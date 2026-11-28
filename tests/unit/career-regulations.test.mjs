@@ -42,11 +42,12 @@ test("bannedIds does not cache an empty set before Parts is available", () => {
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/career/regulations.js"), "utf8"), ctx, { filename: absSrc("js/career/regulations.js") });
-  const era = vm.runInContext("Regulations.ERAS.find((e) => e.id === 'powertrain')", ctx);
-  const beforeParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx);
+  const fn = { filename: absSrc("js/career/regulations.js") };
+  const era = vm.runInContext("Regulations.ERAS.find((e) => e.id === 'powertrain')", ctx, fn);
+  const beforeParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx, fn);
   assert.equal(beforeParts.size, 0);
   vm.runInContext(readFileSync(join(ROOT, "js/car/parts.js"), "utf8"), ctx, { filename: absSrc("js/car/parts.js") });
-  const afterParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx);
+  const afterParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx, fn);
   assert.ok(afterParts.size > 0, "once Parts loads, banned ids must not stay stuck on the pre-Parts empty cache");
 });
 
