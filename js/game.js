@@ -4185,7 +4185,7 @@ Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
-Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
+Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { redOrder.clear(); if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race; the red's grid order holds the race's cars (#7402)
 Scopes.register("race", { id: "pass-watch", on: ["restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
@@ -4390,7 +4390,7 @@ function quitToMenu() {
   sessionEntry.cancel();
   qualiSheet.close();
   if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
-  feel.shake = 0; feel.hitStop = 0; redOrder.clear();   // the red's grid order holds the race's cars (#7402)
+  feel.shake = 0; feel.hitStop = 0;
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
   if (setupTrialSession) setupTrialSession.cancel();
   if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Session ended before attempt completed");
