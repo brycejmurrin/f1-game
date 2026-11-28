@@ -5,6 +5,7 @@ const SceneryNature = (function () {
   // Opt-in opaque broadleaf silhouettes, in a 12 m canonical frame. Each
   // [x,z,y,radius,lowerRise,capRise] lobe intersects the trunk/other lobes.
   // Heights/tints belong to placements, never to the model cache key.
+  const _treeOcc = new Set();
   const LOBED_CROWNS = [
     [[-0.6, -0.2, 3.8, 2.55, 2.4, 3.0], [0.7, 0.45, 4.3, 2.45, 2.7, 3.4], [-0.05, -0.65, 5.2, 2.05, 3.0, 3.8]],
     [[-0.7, 0.35, 3.5, 2.4, 2.5, 3.2], [0.6, -0.5, 4.8, 2.55, 2.2, 3.2], [0.2, 0.3, 5.4, 1.9, 2.8, 3.8]],
@@ -370,12 +371,12 @@ const SceneryNature = (function () {
     // so a later row cannot move its matching facet planes into that tree.
     const TREE_CELL = 24, placedTrees = new Map();
     const treeOccupied = (f, relocated) => {
-      const seen = new Set();
+      _treeOcc.clear();
       for (let x = Math.floor((f.c[0] - f.ex) / TREE_CELL); x <= Math.floor((f.c[0] + f.ex) / TREE_CELL); x++)
         for (let z = Math.floor((f.c[2] - f.ez) / TREE_CELL); z <= Math.floor((f.c[2] + f.ez) / TREE_CELL); z++)
           for (const site of placedTrees.get(`${x}|${z}`) || []) {
-            if (seen.has(site) || (!relocated && !site.relocated)) continue;
-            seen.add(site);
+            if (_treeOcc.has(site) || (!relocated && !site.relocated)) continue;
+            _treeOcc.add(site);
             if (palmBoundsOverlap(f, site) && site.parts.some((p) => palmOverlaps(f, p))) return true;
           }
       return false;
@@ -529,9 +530,10 @@ const SceneryNature = (function () {
       // pine() does (#5699): a trunk the pit guard refuses must not hold its
       // TREE_GAP spot and block a neighbour that would have stood (#7243 3b).
       if (spotOccupied(a.c[0], a.c[2], false)) return;
+      const ap = partsAt(a);
       const reserve = () => {
         spotTaken(a.c[0], a.c[2]);
-        const parts = partsAt(a).map(palmFootprint);
+        const parts = ap.map(palmFootprint);
         const minX = Math.min(...parts.map((f) => f.c[0] - f.ex)), maxX = Math.max(...parts.map((f) => f.c[0] + f.ex));
         const minZ = Math.min(...parts.map((f) => f.c[2] - f.ez)), maxZ = Math.max(...parts.map((f) => f.c[2] + f.ez));
         const site = { parts, relocated: dist !== initialDist, c: [(minX + maxX) / 2, 0, (minZ + maxZ) / 2],
