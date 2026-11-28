@@ -809,3 +809,84 @@ test("worker preparation admits Monaco-sized props ahead of earlier terrain with
   assert.ok(msg.recs[2].prepared,"small records can use the remaining budget");
   assert.ok(msg.preparationBytes<=64*1048576,"admission remains bounded across the complete reply");
 });
+
+// Fence pick: this file is the existing worker VM for OWNED build-worker.js.
+// No open PR touches it, and it is not on a sibling lane's list.
+test("two overlapping builds import one scenery file once", async () => {
+  const seen = [];
+  const w = spawnWorker({
+    importScripts(_ctx, ...files) {
+      for (const f of files) if (String(f).indexOf("circuits/scenery/") >= 0) seen.push(String(f));
+    },
+  });
+  const scenery = "http://x/js/circuits/scenery/okayama.js?v=1";
+  const msg = (seq) => ({ type: "build", seq, idx: 0, id: "okayama", scenery });
+  await Promise.all([w.send(msg(1)), w.send(msg(2))]);
+  assert.equal(w.posted.length, 2, "both builds answered");
+  assert.equal(seen.length, 1, "overlapping builds share one scenery import, saw " + seen.length);
+});
+
+test("transferables reads a plain number array once and still transfers nested buffers", () => {
+  let indexReads = 0;
+  const numeric = (k) => {
+    if (typeof k !== "string" || !k.length) return false;
+    for (let i = 0; i < k.length; i++) {
+      const c = k.charCodeAt(i);
+      if (c < 48 || c > 57) return false;
+    }
+    return true;
+  };
+  const nums = new Proxy([1, 2, 3, 4, 5, 6, 7, 8], {
+    get(target, key, receiver) {
+      if (numeric(key)) indexReads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const made = vm.runInContext("(() => { const buried = new ArrayBuffer(32); const view = new Float64Array(buried); view[0] = 4; return { buried, view }; })()", worker.ctx);
+  const buried = made.buried;
+  const view = made.view;
+  const list = worker.ctx.transferables({
+    nums,
+    recs: [{ op: "mesh", args: [{ pos: view }] }],
+  });
+  let buriedHit = false;
+  for (let i = 0; i < list.length; i++) if (list[i] === buried) buriedHit = true;
+  assert.equal(buriedHit, true, "a typed array nested in a record list still transfers");
+  assert.equal(indexReads, 1, "a plain number array is probed at [0], not walked element by element");
+});
+
+test("a built circuit transfers the same buffers after number arrays are left unwalked", async () => {
+  const w = spawnWorker();
+  const oracle = vm.runInContext(`(function (root) {
+    const out = new Set(), seen = new Set(), stack = [root];
+    while (stack.length) {
+      const o = stack.pop();
+      if (!o || typeof o !== "object" || seen.has(o)) continue;
+      seen.add(o);
+      if (ArrayBuffer.isView(o)) { if (o.buffer instanceof ArrayBuffer) out.add(o.buffer); continue; }
+      if (o instanceof ArrayBuffer) { out.add(o); continue; }
+      for (const k in o) stack.push(o[k]);
+    }
+    return out;
+  })`, w.ctx);
+  let msg = null, listed = null;
+  const prev = w.ctx.postMessage;
+  w.ctx.postMessage = (m, t) => {
+    if (m && m.type === "built") { msg = m; listed = t || []; }
+    prev(m, t);
+  };
+  await w.send({ type: "init", files: vmFiles.map((f) => "http://x/" + f + "?v=1") });
+  const id = "okayama";
+  await w.send({
+    type: "build", seq: 7, idx: MANIFEST.CIRCUITS.indexOf(id), id,
+    opts: { chunkRibbons: true, retainGraph: false },
+    scenery: "http://x/" + MANIFEST.sceneryPath(id) + "?v=1",
+  });
+  assert.equal(msg && msg.type, "built", msg && msg.message);
+  const expect = oracle(msg);
+  assert.equal(listed.length, expect.size, "transfer list length");
+  for (const b of listed) assert.ok(expect.has(b), "posted buffer is reachable by a full walk");
+  const again = w.ctx.transferables(msg);
+  assert.equal(again.length, expect.size);
+  for (const b of again) assert.ok(expect.has(b));
+});
