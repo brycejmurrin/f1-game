@@ -472,6 +472,7 @@ const CarDraw = (function () {
     // browsed-away ones. A canvas with no numeric size counts 0 (tests, stubs).
     const DECAL_TEX_BYTES_MAX = 160 * 1024 * 1024;
     const _decalTexBytes = {};   // key -> estimated GPU bytes (RGBA + mip chain)
+    const _hiResGrave = []; _hiResGrave.gb = 0;
     let _near = null;   // CarHero.nearAtlases (desktop EXTREME): the nearest rivals' 2048 atlases; 0 without CarHero
     const atlasBytes = (canvas) => canvas && canvas.width > 0 && canvas.height > 0
       ? Math.round(canvas.width * canvas.height * 4 * 4 / 3) : 0;
@@ -479,7 +480,7 @@ const CarDraw = (function () {
     // just minted or swapped in) is never the victim.
     function trimDecalCache(keep) {
       for (;;) {
-        let bytes = graveDecalBytes();
+        let bytes = _hiResGrave.gb;
         for (let i = 0; i < _decalTexOrder.length; i++) bytes += _decalTexBytes[_decalTexOrder[i]] || 0;
         if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= DECAL_TEX_BYTES_MAX + (_near ? _near.b : 0))) return;
         let oi = -1, ot = Infinity;
@@ -544,7 +545,7 @@ const CarDraw = (function () {
     }
     // Live decal-atlas bytes: _decalTexBytes summed over exactly the cached keys (a test hook; the trim reads the same sum).
     function decalBytes() {
-      let b = graveDecalBytes();
+      let b = _hiResGrave.gb;
       for (let i = 0; i < _decalTexOrder.length; i++) b += _decalTexBytes[_decalTexOrder[i]] || 0;
       return { bytes: b, live: _decalTexOrder.length, recorded: Object.keys(_decalTexBytes).length, hiPending: _hiResPending.size };
     }
@@ -724,21 +725,13 @@ const CarDraw = (function () {
     // Two tries per key (a failure used to retry, a 2048 paint, every draw); invalidate forgets them.
     const HIRES_TRIES = 2, _hiResFail = new Map();
     const HIRES_IDLE_MAX_MS = 4000;   // then the 2048 runs, roomy idle slot or not
-    const _hiResGrave = [];   // {key, tex} prev preview; free AFTER the next bind
-    function graveDecalBytes() {
-      let b = 0;
-      for (let i = 0; i < _hiResGrave.length; i++) {
-        const g = _hiResGrave[i], c = g && g.tex && g.tex.canvas;
-        if (c) b += atlasBytes(c);
-      }
-      return b;
-    }
     function reapHiResGrave() {
       if (!_hiResGrave.length) return;
       if (G.gfx && G.gfx.freeTexture) {
         for (let i = 0; i < _hiResGrave.length; i++) G.gfx.freeTexture(_hiResGrave[i].tex);
       }
       _hiResGrave.length = 0;
+      _hiResGrave.gb = 0;
     }
     // C-P3 (perf hunt 4): the idle slot only picked WHEN the 2048x2560 atlas uploaded — the upload itself
     // (WGX copyExternalImageToTexture from a canvas, GLX/TLX texImage2D with UNPACK_FLIP_Y + PREMULTIPLY
@@ -814,11 +807,12 @@ const CarDraw = (function () {
           _decalTexCache[key] = next;
           _decalTexBytes[key] = atlasBytes(canvas);
           _hiResDone.add(key);
-          if (prev && prev !== next) _hiResGrave.push({ key: key, tex: prev });
+          if (prev && prev !== next) (prev.canvas && (_hiResGrave.gb += atlasBytes(prev.canvas)), _hiResGrave.push({ key: key, tex: prev }));
           if (typeof G.gfx.uploadTexture === "function") G.gfx.uploadTexture(next);
           trimDecalCache(key);   // the swap grew this key's bytes
         } catch (e) {
           fail(e);
+          releaseAtlas(canvas, false);
         } finally {
           if (bitmap && !keep) closeBitmap(bitmap);
           // The bitmap or the GPU copy owns the pixels now: free the 2048 canvas (#7516). A TLX texture whose
@@ -842,7 +836,7 @@ const CarDraw = (function () {
           });
         } catch (e) {
           fail(e);
-          releaseAtlas(canvas, false);   // never reached finish(): hand the 2048 canvas back
+          releaseAtlas(canvas, false);
         }
       };
       _hiResPending.set(key, kick);

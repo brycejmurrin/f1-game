@@ -1803,27 +1803,11 @@ const CarBodyGeom = (function () {
   }
 
   const COVER_LIFT_TOP = 0.92;   // a concept coverLift ends under the hoop crown (0.946 at z -0.55)
-  const _anchorCache = new Map();
-  const _ANCHOR_PART_IDS = ["engine", "aero", "ers", "gearbox", "suspension", "brakes", "tyres", "wheels", "fuel", "exhaust", "floor", "cockpit"];
-  function partsAnchorKey(parts) {
-    const T = parts || {};
-    let s = "";
-    for (let i = 0; i < _ANCHOR_PART_IDS.length; i++) {
-      const id = _ANCHOR_PART_IDS[i];
-      s += (T[id] != null ? T[id] : 1) + "," + (T._ids && T._ids[id] != null ? T._ids[id] : "") + ";";
-      const vis = T._visual && T._visual[id];
-      if (vis) s += JSON.stringify(vis) + ";";
-    }
-    return s;
-  }
+  const _aK = {};
   function bodyAnchors(parts, teamId, spineHeight, round) {
-    const rise = spineRise(spineHeight);
-    const ck = partsAnchorKey(parts) + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
-    const hit = _anchorCache.get(ck);
-    if (hit) return hit;
-    const built = buildBodyAnchors(parts, teamId, rise, round);
-    _anchorCache.set(ck, built);
-    return built;
+    const rise = spineRise(spineHeight), T = parts || {}, e = T._visual && T._visual.engine;
+    const ck = (T.engine != null ? T.engine : 1) + "," + (e && e.coke || 1) + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
+    return _aK[ck] || (_aK[ck] = buildBodyAnchors(parts, teamId, rise, round));
   }
 
   function buildBodyAnchors(parts, teamId, rise, round) {
