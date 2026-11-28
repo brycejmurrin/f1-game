@@ -188,10 +188,41 @@ test("badge(): the picker's read judges an unjudged circuit once, then repaints 
   assert.equal(b.loads.length, 1);
 });
 
+test("judgeStored() keeps sweeping while new designs land and clears _asked after a -1 (#7317 row 4)", async () => {
+  const b = boot([design()]);
+  const good = b.Tracks.LIST.find((t) => t.custom).id;
+  assert.equal(await b.C.ensureEditor(), true);
+  const run = b.C.judgeStored();
+  await new Promise((r) => setImmediate(r));
+  b.C.upsert(SHORT, { name: "Mid sweep" });
+  assert.equal(await run, 2, "both the original and the mid-sweep save are judged");
+  const newId = b.Tracks.LIST.filter((t) => t.custom).find((t) => t.id !== good).id;
+  assert.equal(b.C.stale(newId), "Lap is 1.03 km — at least 2.5 km");
+});
+
+test("judgeStored() -1 clears _asked so badge can retry after the bundle loads (#7317 row 4)", async () => {
+  const c = boot([SHORT], { bundle: "missing" });
+  const id = c.Tracks.LIST.find((t) => t.custom).id;
+  assert.equal(c.C.badge(id), null);
+  assert.equal(c.C.badge(id), null, "repaints during the sweep do not start a second load");
+  await settle();
+  assert.equal(c.loads.length, 1);
+  assert.equal(c.C.stale(id), null, "still unjudged after -1");
+  c.state.bundle = "ok";
+  let again = 0;
+  assert.equal(c.C.badge(id, () => again++), null, "after -1 cleared _asked, a fresh badge can judge again");
+  await settle();
+  assert.equal(again, 1, "the picker repaints when the verdict lands");
+  assert.equal(c.C.stale(id), "Lap is 1.03 km — at least 2.5 km");
+  assert.equal(c.loads.length, 2, "the retry after -1 loads the bundle once more");
+});
+
 test("badge(): a bundle that does not load is asked once per circuit, not on every repaint", async () => {
   const b = boot([SHORT], { bundle: "missing" });
   const id = b.Tracks.LIST.find((t) => t.custom).id;
-  for (let i = 0; i < 4; i++) { assert.equal(b.C.badge(id), null); await settle(); }
+  assert.equal(b.C.badge(id), null);
+  for (let i = 0; i < 3; i++) assert.equal(b.C.badge(id), null);
+  await settle();
   assert.equal(b.loads.length, 1);
   b.state.inRace = true;
   const c = boot([SHORT]); c.state.inRace = true;
