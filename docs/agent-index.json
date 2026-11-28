@@ -170,7 +170,7 @@
       "name": "rivals[].pace",
       "group": "fields",
       "signature": "rivals[].pace",
-      "summary": "AI skill ~0.92-1.02"
+      "summary": "AI skill ~0.965-0.972 (clamped 0.9-1.0)"
     },
     {
       "name": "session.seed",
