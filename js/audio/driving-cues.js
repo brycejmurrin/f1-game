@@ -99,9 +99,9 @@ var DrivingCues = (function () {
 
   let inst = null;
 
-  /** Real-race WATCH (js/race/real-race.js): nobody is driving — same gate as the spotter. */
+  /** Real-race WATCH (js/race/real-race.js): nobody is driving — same gate as assist cues in engine.js. */
   function watchPlayback() {
-    return typeof RealRace !== "undefined" && RealRace.isWatch && RealRace.isWatch();
+    return typeof GameAudio !== "undefined" && GameAudio.assistPlaybackQuiet && GameAudio.assistPlaybackQuiet();
   }
 
   function create(G) {

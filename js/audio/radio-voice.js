@@ -196,7 +196,8 @@ var RadioVoice = (function () {
   }
 
   /** Estimated seconds to speak `text` at `rate`. */
-  const estimate = (text, rate) => (text ? text.split(" ").length : 0) / WORDS_PER_S / Math.max(0.1, rate);
+  const wordCount = (text) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0);
+  const estimate = (text, rate) => wordCount(text) / WORDS_PER_S / Math.max(0.1, rate);
 
   /* SQUELCH + BAND — the frame around an ENGINEER line (speaker `radio`).
    *
@@ -208,7 +209,8 @@ var RadioVoice = (function () {
    * TEAM RADIO off, volRadio 0, coach / control / announcer, the results
    * sheet and a pause: no burst. A spotter cut cancels the scheduled close
    * so it cannot fire over the call that replaced the line. */
-  const RADIO_LO = 300, RADIO_HI = 3400;
+  const RADIO_LO = typeof GameAudioRadioFx !== "undefined" ? GameAudioRadioFx.RADIO_LO : 300;
+  const RADIO_HI = typeof GameAudioRadioFx !== "undefined" ? GameAudioRadioFx.RADIO_HI : 3400;
   const SQUELCH_MS_MIN = 40, SQUELCH_MS_MAX = 80;
   const SQUELCH_POOL = 2;
 

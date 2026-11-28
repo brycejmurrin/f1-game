@@ -3212,6 +3212,7 @@ var GameAudio = (function () {
     finish,
     uiTick,
     brakeCue,
+    assistPlaybackQuiet,
     driveBrakeTone,
     cornerCall,
     uiSelect,

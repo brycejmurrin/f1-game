@@ -477,13 +477,14 @@ var Announcer = (function () {
     return out;
   }
 
-  // Words a second at this channel's own rate, measured the way RadioVoice
-  // measures every line it budgets (WORDS_PER_S over the channel rate). SLOW on
-  // purpose in both places: over-estimating the read is what makes the fit
-  // conservative, and a script cut off mid-sentence is the failure here.
-  const WORDS_PER_S = 2.4;
+  // One WORDS_PER_S and word-count rule: RadioVoice.estimate in the real load
+  // order; the same formula when a harness loads Announcer without RadioVoice.
+  const WORDS_PER_SEC = 2.4;
+  const wordCount = (text) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0);
   function seconds(text, rate) {
-    return (text ? String(text).split(/\s+/).filter(Boolean).length : 0) / WORDS_PER_S / Math.max(0.1, rate || 1);
+    const r = Math.max(0.1, rate || 1);
+    if (typeof RadioVoice !== "undefined" && RadioVoice.estimate) return RadioVoice.estimate(text, r);
+    return wordCount(text) / WORDS_PER_SEC / r;
   }
 
   /** Drop the least important lines until the read fits `budgetMs`.
