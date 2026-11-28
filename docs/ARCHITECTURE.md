@@ -750,7 +750,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `agentview-corners.js` | `AgentCorners` | LAZY_AGENT | AgentCorners: the corner table of the agent view (buildCorners, roadShapeAt, peakFracs, corners, nextCorner, upcomingCorners). |
 | `agentview.js` | `AgentView` | LAZY_AGENT | AgentView: the agent-facing JSON view of the running game. __apex is a dev console: ~180 flat hooks, each answering one narrow question, most of them … |
 | `apex-net.js` | `ApexNet` | LAZY_AGENT | ApexNet: the netplay and VS FRIEND lobby hooks of the window.__apex API (net, netLoopback, netPeer*, netTick, lobby*). |
-| `apex-cam.js` | `ApexCam` | LAZY_AGENT | ApexCam: camera hooks of window.__apex (camera, flyby, free-cam, orbit). |
+| `apex-cam.js` | `ApexCam` | LAZY_AGENT | ApexCam: camera hooks of window.__apex (camera, flyby, free-cam, orbit, garage). |
 | `apex-track.js` | `ApexTrack` | LAZY_AGENT | ApexTrack: track-geometry hooks of window.__apex. |
 | `apex-lobby.js` | `ApexLobby` | LAZY_AGENT | ApexLobby: session and field hooks of window.__apex. |
 | `apex-play.js` | `ApexPlay` | LAZY_AGENT | ApexPlay: the def() registry for NEW __apex hooks (#6962, #6920 U4.4). |
@@ -828,6 +828,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `charge.js` | `ChargeDrill` | LAZY_LEARN | CHARGE-SUSTAINING LAP: LEARN's hybrid lesson on track (#6559 step 13, #6550 D2). |
 | `rain-groove.js` | `RainDrill` | LAZY_LEARN | WET WEATHER LINES: find the groove (#6559 step 15, #6551 §5 variant A). |
 | `dive.js` | `DiveDrill` | LAZY_LEARN | DIVE TEST: the Suspension & Anti-Dive lesson on track (#6559 step 9, #6555 §2; Bryce's decision D2, #6559). |
+| `sim-drill.js` | `SimDrill` | LAZY_LEARN | SimDrill: the runtime the strategy drills share (#6559 kind "sim", steps 16-17; design #6554 §0). |
+| `vsc.js` | `VscDrill` | LAZY_LEARN | VSC: BOX OR STAY, the VSC Pit Strategy drill (#6559 step 17, design #6554 §1). |
 <!-- /@gen-arch:modules -->
 
 ---
@@ -2234,18 +2236,6 @@ object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-2
 
 Adding or closing a row is a docs edit; closing a GLX gap needs a correctness or
 phone-safety reason (`.claude/rules/render-glx.md`).
-
-#### Cross-backend divergence table
-
-Same contract, different numbers or maths: by design, not drift (hunt #5777 R13, #7435). A row changes with
-its source, named in the row.
-
-| what | TLX | GLX | WGX | source |
-|---|---|---|---|---|
-| Point-lamp slots per fragment | 48 desktop / 24 phone; 16 on the WebGL2 lite path (`_liteGpu`) | 48 / 24 | 48 / 24 | `js/render/shared/light-budget.js` (`MAX`, `MOBILE`, `LITE`) |
-| Rear-mirror lamp cap (8, `apex26.tlxMirLampCap`) | the shortened list, and also per chunk (`U.lampCap`) | the shortened list | the shortened list | `js/render/shared/mirror-pass.js` (`_lampCap`); `js/render/three/tsl-lit.js` (`frame.mirrorLampCap`) |
-| Road micro-normal / asphalt bump | analytic octave gradient (ROAD NORMAL V2, `apex26.tlxRoadNormalV2=0` restores the finite difference) | 3-tap finite difference | 3-tap finite difference | `js/render/three/tsl-lit.js`, `js/render/three/tsl-chunks.js` |
-| Bloom on a software rasteriser | no compensation | bright-pass threshold up and bloom amount down (`swSoft`) | no compensation | `js/render/glx/post.js` (`PerfGov.softwareRaster()`) |
 
 
 **GLX's job — safe mode.** GLX is the renderer every backend failure lands on
