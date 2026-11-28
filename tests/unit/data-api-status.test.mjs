@@ -373,7 +373,7 @@ function cancelHarness() {
 test("cancelAll() aborts the in-flight fetch, drops the queued one, and frees the serialized queue", async () => {
   const h = cancelHarness();
   const inFlight = h.api.weather(1, 0).catch((e) => e);     // on the wire, never answers
-  const queued = h.api.positions(1, 0).catch((e) => e);     // waiting behind it in the queue
+  const queued = h.api.sessionPositions(1).catch((e) => e);     // waiting behind it in the queue
   await h.settle();
   assert.equal(h.calls.length, 1, "the second request is serialized behind the first");
   assert.equal(h.calls[0].signal.aborted, false);
@@ -853,7 +853,7 @@ async function quotaCtx() {
 
 test("a multi-MB data-hub body is not cached, so the next save stays durable", async () => {
   const { m, run } = await quotaCtx();
-  await run("F1API.positions(9999, 7*24*3600e3)");
+  await run("F1API.sessionPositions(9999)");
   assert.equal([...m.keys()].filter((k) => k.startsWith("apex26.api.")).length, 0);
   const r = run("GameStore.store.write('career', {money: 2e6, blob: 'y'.repeat(400000)})");
   assert.equal(r.durable, true);

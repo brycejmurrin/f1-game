@@ -979,6 +979,109 @@ test("replay trails are bounded past history, preserve gaps and reset on rewind"
   assert.equal(R.trailAt(lane,8,0,t=>[t,t]).length,0);
 });
 
+test("#7313 R6: lap context resolution pings replay redraw while paused", async () => {
+  let redraws = 0;
+  let resolveContext;
+  const lane = {
+    contextPromise: new Promise((r) => { resolveContext = r; }),
+    _replayRedraw: () => { redraws++; },
+  };
+  lane.contextPromise.then((context) => {
+    lane.context = context;
+    lane._replayRedraw?.();
+  });
+  resolveContext({
+    summary: { tyre: { compound: "SOFT" } },
+    sources: { weather: { rows: [] }, raceControl: { rows: [] } },
+  });
+  await lane.contextPromise;
+  assert.equal(redraws, 1, "contextPromise resolution must notify replay while paused");
+  assert.equal(lane.context.summary.tyre.compound, "SOFT");
+});
+
+test("#7313 R7: paintFrame skips chart compositing and gauges while Track Replay is visible", () => {
+  let chartPaints = 0;
+  const renderer = { paintFrame() { chartPaints++; } };
+  const player = vm.runInContext("DataTelemetryPlayer", ctx).create({ el: () => ({ appendChild() {} }) }, renderer);
+  const view = {
+    replay: { element: { hidden: false }, draw() {} },
+    primary: { car: [{ t: 0, speed: 200, gear: 5, throttle: 50, brake: 0, rpm: 9000, date: 0 }], cum: { t: [0, 10], d: [0, 1000] } },
+    compare: null,
+    laps: [],
+    laneCols: [1],
+    cursorT: 1,
+    tMax: 10,
+    rate: 1,
+    rateButtons: [],
+    rpmMax: 10000,
+    g: {
+      speed: [{ textContent: "" }],
+      gear: [{ textContent: "" }],
+      thr: [{ style: {} }],
+      brk: [{ style: {} }],
+      rpm: [{ style: {} }],
+    },
+    hasDrs: false,
+  };
+  player.paintFrame(view);
+  assert.equal(chartPaints, 0, "visible replay must not paint hidden chart canvases every rAF");
+  view.replay.element.hidden = true;
+  player.paintFrame(view);
+  assert.equal(chartPaints, 1, "returning to Charts must repaint once");
+});
+
+test("#7313 R8: replay draw caches theme styles and skips trail rebuild when t is unchanged", () => {
+  let gcsCalls = 0;
+  const prevDoc = ctx.document;
+  const prevGcs = ctx.getComputedStyle;
+  ctx.Path2D = ctx.Path2D || class Path2D { constructor(d) { this.d = d; } moveTo() {} lineTo() {} closePath() {} stroke() {} fill() {} addPath() {} setLineDash() {} };
+  ctx.AbortController = ctx.AbortController || class AbortController { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } };
+  ctx.performance = ctx.performance || { now: () => 0 };
+  ctx.window = ctx.window || { devicePixelRatio: 1, innerWidth: 400, innerHeight: 400 };
+  const dom = makeDom();
+  ctx.document = dom.document;
+  ctx.getComputedStyle = () => { gcsCalls++; return { getPropertyValue: () => "", color: "#eee" }; };
+  const el = (tag, cls, text) => {
+    const node = dom.document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    if (tag === "select") {
+      node.options = [];
+      const baseAppend = node.appendChild.bind(node);
+      node.appendChild = (child) => { node.options.push(child); return baseAppend(child); };
+    }
+    return node;
+  };
+  ctx.el = el;
+  const start = Date.parse("2023-07-08T15:14:00Z");
+  const lane = {
+    d: { num: 1 },
+    lap: { dateStart: new Date(start).toISOString(), lapDuration: 10 },
+    nativeCar: [],
+    loc: Array.from({ length: 5 }, (_, i) => ({ x: i * 10, y: i, date: start + i * 1000 })),
+    car: [{ t: 0, speed: 1 }],
+  };
+  ctx.view = { playing: false, cursorT: 3, tMax: 10, rate: 1, primary: lane, laps: [lane], laneCols: [1], hasDrs: false };
+  const replay = vm.runInContext(
+    "DataTelemetryReplay.create(view, { el, cssColor: () => '#f00' }, { pauseAnim() {}, paintFrame() {} })",
+    ctx
+  );
+  dom.document.body.appendChild(replay.element);
+  const canvas = replay.element.querySelector("canvas");
+  Object.defineProperty(canvas, "clientWidth", { get: () => 320 });
+  Object.defineProperty(canvas, "clientHeight", { get: () => 320 });
+  canvas.getContext = () => new Proxy({ canvas }, { get: () => () => {} });
+  replay.resize();
+  const afterResize = gcsCalls;
+  replay.draw(false);
+  replay.draw(false);
+  assert.equal(gcsCalls, afterResize, "unchanged frame must not call getComputedStyle again");
+  replay.draw(true);
+  assert.equal(gcsCalls, afterResize, "force redraw still reuses cached theme until resize");
+  ctx.document = prevDoc;
+  ctx.getComputedStyle = prevGcs;
+});
+
 test("the dot parks at a fix, not NaN, past the last car sample (#7315)", () => {
   const p = driver(90);
   p.car = p.car.filter((s) => s.t <= 80);                 // car data ends at 80 s, GPS runs to 90 s

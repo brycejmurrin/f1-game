@@ -426,6 +426,7 @@ const DataTelemetryView = (function () {
           track.setAttribute("aria-pressed", String(show));
           detail.scrollTop = 0;
           if (show) view.replay.resize();
+          else player.paintFrame(view);
         }
         charts.addEventListener("click", () => { showReplay(false); charts.focus(); });
         track.addEventListener("click", () => { showReplay(true); track.focus(); });
