@@ -348,7 +348,7 @@ const TLX = (function () {
       try {
         if (navigator.gpu && navigator.gpu.requestAdapter) {
           // The boot probe's adapter when it resolved one (renderer-boot.js): one GPU-process round trip fewer.
-          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter(); checkInit();
+          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter();
           _gpuAdapterOk = !!ad;
           if (ad) {
             const info = ad.info || null;
@@ -386,6 +386,7 @@ const TLX = (function () {
           }
         }
       } catch (_) { _softAdapter = false; /* sniff is best-effort; AUTO still tries WebGPU when gpu exists */ }
+      checkInit();   // outside the try: the sniff's catch would swallow a superseded init's throw
       // `!_gpuAdapterOk`, not just `!_hasGpu`. The two differ exactly when
       // navigator.gpu exists but requestAdapter() resolves null, and on that
       // path three binds WebGL WITHOUT THROWING — so the catch below never
@@ -842,7 +843,7 @@ const TLX = (function () {
         try { raw = localStorage.getItem("apex26.tlxForceHw") || ""; } catch (_) { raw = ""; }
         const set = new Set(String(raw).split(",").map((p) => p.trim()).filter(Boolean));
         const all = set.has("1") || set.has("all");
-        return { on: all || set.size > 0, has: (part) => all || set.has(part) };
+        return { on: all || set.size > 0, has: (part) => all || set.has(part), named: (part) => set.has(part) };
       })();
       // Content skips ask these, not softGpu()/softwareGL, so the switches reach them.
       // Which backend three ACTUALLY bound. `_softAdapter` is a fact about
@@ -880,6 +881,9 @@ const TLX = (function () {
       // so that was every desktop Safari boot. On the WebGPU path the two terms
       // are the same value, so nothing there changes.
       function softContent(part) { return softwareGL && !_forceHw.has(part); }
+      // APEX (#7411, D-050): a desktop-class adapter is a desktop, non-WebKit, hardware adapter with three bound to
+      // WebGPU (the backend is bound: init() was awaited above). apex26.tlxForceHw=apex opens it on a software adapter for a container still; no player has that key.
+      const _apexTier = (_deskTier && isWebGPU()) || _forceHw.named("apex");   // by name: tlxForceHw=1 / all (probes, the census) do not open it
       function softOutRT() {
         if (!softGpu()) return null;
         const up = wantSpatialUpscale();
@@ -1482,6 +1486,7 @@ const TLX = (function () {
               postSubmitHold: function () { return _postSubmitOn; },
               // Desktop tiers (tsl-aa.js): TRAA on native WebGPU in place of FXAA; the HDR composite peak (1 = SDR).
               traa: !forceWebGL && _deskTier && _gfxx("traa"), hdrPeak: _hdrPeak,
+              contactSS: _apexTier && _gfxx("contactSS"),   // APEX (#7411): long contact shadows, tsl-post.js
               // SCENE MSAA: on the desktop WebGL2 backend only, sized by the
               // GRAPHICS preset exactly like glx/post.js (4x on ULTRA, 2x
               // below, clamped to what the HDR format supports). The WebGL
@@ -1877,8 +1882,8 @@ const TLX = (function () {
       // 4 x 1024 RGBA32F lampTex, 64 KB, for ~235 lamps. So for that upload
       // only, the image reports height = the baked lamp count rounded up to 64
       // rows: the GPU texture keeps its full size (an initialised DataTexture is
-      // never re-created), rows past the count were zeroed by the bake and no
-      // colour refresh writes them, and the shader's textureLoad addressing is
+      // never re-created), rows past the count are never read (the grid's indices
+      // reference only the packed lamps; the bake leaves stale rows) and no colour refresh writes them, and the shader's textureLoad addressing is
       // unchanged. onUpdate restores the full height after every upload, and no
       // shrink happens while a full-height upload is owed (the texture's
       // creation, or a bake — it rewrites every row), so both see 4 x LG_LAMPS.
@@ -2524,6 +2529,21 @@ const TLX = (function () {
         return batch;
       }
 
+      // d >= 1 when ks[0..kN) is the resident cell set minus its first d cells, then (maybe) new cells: the resident
+      // run _cellKey[d..N) equals ks[0..N-d) and is not empty; 0 otherwise. Cells are in lap order, so a camera moving
+      // down the lap drops cell 0, which the common-prefix reuse cannot serve (hunt #7385 S6). TLX only (#7335 A),
+      // and here, not in the eager InstCells (boot-load budget).
+      function cellDroppedHead(batch, ks, kN) {
+        const res = batch._cellKey, rN = batch._cellKeyN;
+        if (!res || rN <= 1 || kN <= 0) return 0;
+        let d = 1;
+        while (d < rN && res[d] !== ks[0]) d++;
+        const keep = rN - d;
+        if (keep <= 0 || keep > kN) return 0;
+        for (let i = 1; i < keep; i++) if (res[d + i] !== ks[i]) return 0;
+        return d;
+      }
+
       function cullInstances(batch, planes, opts) {
         if (!batch || !batch.cells) return batch ? batch.instances : 0;
         const shadow = !!(opts && opts.upload === false);
@@ -2593,6 +2613,21 @@ const TLX = (function () {
         const reach = shadow && opts.reach && opts.reach[3] > 0 ? opts.reach : null, reach2 = reach ? reach[3] * reach[3] : 0;
         const sc = batch.srcColors, dc = shadow ? null : batch.packColors;
         let n = firstDirty;
+        // DROPPED HEAD (hunt #7385 S6): no shared prefix, but the resident run minus its first d cells leads the new
+        // set (the camera drove past cell 0). Slide those bytes down with one memmove and pack only the new tail.
+        // Same order and bytes as a full repack; the upload stays whole (every offset moved: firstDirty is 0).
+        if (useKey && firstCell === 0 && batch._cellKeyN > 1) {
+          const d = cellDroppedHead(batch, ks, kN);
+          if (d > 0) {
+            const res = batch._cellKey, rN = batch._cellKeyN;
+            let off = 0, keep = 0;
+            for (let q = 0; q < d; q++) off += cs[res[q]].idx.length;
+            for (let q = d; q < rN; q++) keep += cs[res[q]].idx.length;
+            dst.copyWithin(0, off * 16, (off + keep) * 16);
+            if (dc) dc.copyWithin(0, off * 3, (off + keep) * 3);
+            firstCell = rN - d; n = keep;
+          }
+        }
         for (let ci = firstCell, cn = useKey ? kN : cs.length; ci < cn; ci++) {
           const c = useKey ? cs[ks[ci]] : cs[ci];
           if (!useKey && !TLXShaders.aabbInFrustum(planes, c.mn, c.mx)) continue;
@@ -3456,9 +3491,9 @@ const TLX = (function () {
             await compileWarmProbe(probe.geo, mat);
           } else {
             ensureStream(stream, 1);
-            // A·W50 (#3673): the line draws INDEXED, and three keys a pipeline on the geometry's index too ("index,"
-            // in getGeometryCacheKey), so an unindexed probe warmed a pipeline the race never used: the first race
-            // frame built it synchronously (lavapipe census after the pin).
+            // A·W50 (#3673): the line draws INDEXED. r186 keyed a pipeline on the index ("index," in
+            // getGeometryCacheKey); r187 keys attributes and morphs only (vendor/three-0.187.0/PATCHES.md), so the
+            // probe's index no longer splits the key. It still gets the race's index: the warm draws what the race draws.
             if (stream === lineStream) lineIndex(stream);
             await compileWarmProbe(stream.geo, mat);
           }
@@ -3503,8 +3538,10 @@ const TLX = (function () {
         { roughness: 1, specular: 0, noAlphaWrite: true, alpha: 1 }];
       let _lateFxGeo = null;   // one tiny HDR quad for every entry warm, like the mirror-glass probe
       const _lateFxOn = () => typeof FieldLod === "undefined" || FieldLod.on;
+      // The vertex-layout half of three r187's getGeometryCacheKey: attributes only, no index term (#7510), so a
+      // Uint16- and a Uint32-indexed geometry with the same attributes share one warm pipeline, as they do in three.
       function _layoutKey(g) {
-        let k = g.index ? g.index.array.constructor.name : "-";
+        let k = "";
         for (const n of Object.keys(g.attributes).sort()) {
           const a = g.attributes[n];
           k += "|" + n + ":" + (a.array ? a.array.constructor.name : "?") + a.itemSize + (a.normalized ? "n" : "");
@@ -4025,7 +4062,7 @@ const TLX = (function () {
           let fin;
           const job = _rigWarm = { recs: todo, mirror, finished: new Promise((r) => { fin = r; }),
             done: (ok) => { clearTimeout(job.timer); if (_rigWarm === job) _rigWarm = null; fin(); resolve(ok); } };
-          job.timer = setTimeout(() => job.done(false), 20000);   // no present came (hidden tab): race entry never waits on it
+          job.timer = setTimeout(() => { if (job.started) return; job.done(false); }, 20000);   // no present came (hidden tab): race entry never waits on it; a started warm resolves itself
         });
       }
       function _captureRec(mesh, model, opts) {
@@ -4560,17 +4597,18 @@ const TLX = (function () {
       //    frustumCulled = false, so three never calls computeBoundingSphere()
       //    and so never reads position.array to cull. A geometry that IS
       //    frustum-culled would be culled to nothing by this.
-      //  - the array is swapped for a ZERO-LENGTH array of the same class, not
-      //    null: draw()'s `index.array.BYTES_PER_ELEMENT` still resolves, and
-      //    .count is a plain property set once in the BufferAttribute
-      //    constructor (`this.count = t.length / e`), so it is untouched.
+      //  - the array is set to NULL (see drop() below and tlx-chunked.js
+      //    releaseMirrors for the A/B); the INDEX is never touched, and .count
+      //    is a plain property set once in the BufferAttribute constructor
+      //    (`this.count = t.length / e`), so it is untouched.
       //  - only AFTER a completed render: __tlxDrawnBatch is stamped when the
       //    mesh is acquired and must be strictly older than the current batch,
       //    so the upload has happened. Releasing before first draw uploads
       //    nothing and the mesh vanishes.
-      //  - instanced and DynamicDrawUsage attributes are skipped: those ARE
-      //    version-bumped, and updateAttribute() would then bufferSubData a
-      //    zero-length array — a silent no-op instead of the new data.
+      //  - instanced, DynamicDrawUsage and StreamDrawUsage attributes are
+      //    skipped: those ARE version-bumped (_instUsage puts plain-mesh
+      //    instance buffers on Stream), and updateAttribute() would then read
+      //    a null array instead of the new data.
       function releaseGeoMirrors(g) {
         if (!g || g.__tlxFreed) return 0;
         // Not on the WebGPU backend: r187 rebuilds a pipeline's vertex-layout key from attribute.array
@@ -4613,7 +4651,7 @@ const TLX = (function () {
         };
         const drop = (a) => {
           if (!a || !a.array || !a.array.length) return;
-          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage) return;
+          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage || a.usage === THREE.StreamDrawUsage) return;
           if (!uploaded(a)) { kept++; return; }
           freed += a.array.byteLength;
           // NULL, not zero-length — see tlx-chunked.js releaseMirrors() for the
@@ -5383,7 +5421,9 @@ const TLX = (function () {
         maxRenderScale() { return _ssCeil(); },
         mirrorMax: _mirHi ? [_mirCapW, _mirCapH] : null,   // mirrorHi: mirror-pass.js targetSize's cap (GLX/WGX: none, 1024x512)   // superSample / ss2x ceiling (1 everywhere else): the governor's climb
         // PerfGov.init (after create) caps the backing store at DPR 1 once the crash sentinel holds two strikes: the scene/ldr/canvas targets shrink with dpr^2 (#1641). Only ever lowers.
+        // capDpr(0) lifts the ceiling again: PerfGov calls it once the strikes clear (#7508).
         capDpr(n) {
+          if (n === 0) { if (!_dprCeil) return false; _dprCeil = 0; return reCapDpr(); }
           if (!(n >= 1) || n >= DPR_CAP) return false;
           _dprCeil = n; return reCapDpr();
         },
@@ -6147,10 +6187,13 @@ const TLX = (function () {
             renderer.setRenderTarget(mirRT);
             _gpuLastOperation = "render-mirror";
             const mrt = _mirMrt(), prevMrt = mrt ? renderer.getMRT() : null;
-            if (mrt) _mirMrtArm(true);
-            // A-P2W: WebGPU takes the same discard as a hint set BEFORE the pass (vendored patch 17).
-            const hinted = !!(post && post.discardHint && post.discardHint(mirRT, mrt ? 2 : 0, true));
-            try { renderer.render(scene, mirCam); } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
+            let hinted = false;
+            try {   // #7438: armed inside the try its finally undoes (a throw arming or hinting left the MRT bound)
+              if (mrt) _mirMrtArm(true);
+              // A-P2W: WebGPU takes the same discard as a hint set BEFORE the pass (vendored patch 17).
+              hinted = !!(post && post.discardHint && post.discardHint(mirRT, mrt ? 2 : 0, true));
+              renderer.render(scene, mirCam);
+            } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
             // A-P2: nothing reads the mirror's depth or its ssrTag attachment (only textures[0] is
             // ever sampled), so on WebGL2 drop both stores while its FBO is still bound (tlx-post).
             if (hinted || (post && post.discardAttachments && post.discardAttachments(mirRT, _mirInv(mrt)))) _mirDiscards++;
@@ -6236,6 +6279,7 @@ const TLX = (function () {
         // The opt-out as a capability: game.js skips its whole probe branch (a track
         // sample, the latch bookkeeping) instead of calling a begin that returns null.
         hdrOutputActive: _hdrPeak > 1,
+        apexTier: _apexTier,
         garageProbeEnabled: !!(garageProbeRequested && envRT && lit && lit.uniforms && lit.uniforms.garageBox),
         get envProbeOptOut() { return raceProbeOff || !envRT || _envGaveUp; },
         envProbeReady() { return !garageProbeRoom && (envReady || _envGaveUp); },
@@ -7003,17 +7047,20 @@ const TLX = (function () {
               pinSkyMaterial();
               if (!_postF.noEnv) skyCacheStep();   // E1: before the MRT goes on (its own target, MRT null)
               const _tag = !post.tagOn || post.tagOn();   // R3: a one-attachment scene target takes no MRT
-              if (_tag && lit && lit.setSsrMrt) lit.setSsrMrt(true);
-              if (_tag && fx && fx.setSsrMrt) fx.setSsrMrt(true);
-              const _hadMrt = _tag && !!(TSL.mrt && renderer.setMRT);
-              const _prevMrt = _hadMrt && renderer.getMRT ? renderer.getMRT() : null;
-              if (_hadMrt) renderer.setMRT(_ssrMrtNode());
-              if (post.setMirror) {
-                // Pixels of the present target (the SGSR output size when upscaling).
-                const up = wantSpatialUpscale(), ok = !_postF.noEnv && !!(_mirRect && mirRT && _mirReady && !_mirDead);
-                post.setMirror(ok ? mirRT.texture : null, ok ? _mirPx(up ? presentW : W, up ? presentH : H) : null, ok && mirRT.texture.type !== THREE.UnsignedByteType, _mirFlip);
-              }
+              // #7438: arm INSIDE the try its finally undoes, so a throw from setMirror/_mirPx/_ssrMrtNode cannot
+              // leave the MRT bound for paintCanvas (and saved as the next frame's _prevMrt).
+              let _hadMrt = false, _prevMrt = null;
               try {
+                if (_tag && lit && lit.setSsrMrt) lit.setSsrMrt(true);
+                if (_tag && fx && fx.setSsrMrt) fx.setSsrMrt(true);
+                _hadMrt = _tag && !!(TSL.mrt && renderer.setMRT);
+                _prevMrt = _hadMrt && renderer.getMRT ? renderer.getMRT() : null;
+                if (_hadMrt) renderer.setMRT(_ssrMrtNode());
+                if (post.setMirror) {
+                  // Pixels of the present target (the SGSR output size when upscaling).
+                  const up = wantSpatialUpscale(), ok = !_postF.noEnv && !!(_mirRect && mirRT && _mirReady && !_mirDead);
+                  post.setMirror(ok ? mirRT.texture : null, ok ? _mirPx(up ? presentW : W, up ? presentH : H) : null, ok && mirRT.texture.type !== THREE.UnsignedByteType, _mirFlip);
+                }
                 renderer.setRenderTarget(post.sceneTarget());
                 _gpuLastOperation = "render-scene";
                 if (post.depthBegin) post.depthBegin(opts, _postF);   // A-P1: does this frame's post read the depth?

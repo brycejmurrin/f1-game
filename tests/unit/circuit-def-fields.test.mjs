@@ -391,6 +391,19 @@ test("every OSM-imported circuit is either surveyed or explicitly flat", () => {
   assert.ok(hi - lo < 1e-6, `korea's centreline relief must be 0, got ${(hi - lo).toFixed(4)} m`);
 });
 
+test("no authored circuit def keeps dead elevations when CircuitElevations already has a profile", () => {
+  const vm = require("node:vm");
+  const Tracks = buildContext();
+  const raw = Tracks._vmContext.TrackDefs;
+  const elev = vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/track/circuit-elevations.js"), "utf8") + ";CircuitElevations", {}, { filename: absSrc("js/track/circuit-elevations.js") });
+  const dead = [];
+  for (const d of raw) {
+    if (Array.isArray(d.elevations) && d.elevations.length &&
+        Array.isArray(elev[d.id]) && elev[d.id].length) dead.push(d.id);
+  }
+  assert.deepEqual(dead, [], "no dead authored elevations when CircuitElevations has a profile");
+});
+
 // A zero-length segment in a shipped trace (nurburgring pts[130] == pts[131]
 // until 2026-10-04) is harmless on a straight and a NaN tangent anywhere else.
 // The designer rejects spacing under 8 m; shipped data had no check at all.

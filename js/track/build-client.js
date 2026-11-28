@@ -140,6 +140,11 @@ const TrackBuildClient = (function () {
     const R = typeof ApexRoster !== "undefined" ? ApexRoster : null;
     const files = R && R.TRACK_VM && R.TRACK_VM.concat(R.TRACK_WORKER_EXTRA || []);
     if (!enabled() || typeof Worker === "undefined" || !files) return null;
+    // The version gate (ScriptLoader honours it for lazy scripts): under a
+    // mismatched build the worker's importScripts would fetch the wrong files,
+    // so build in steps on this thread instead. Quiet: the stepped build still
+    // runs, and must not rewrite the UPDATE READY chip the way a refused script does.
+    if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })) return null;
     try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message); return null; }
     let ok;
     const worker = _w, ready = _ready = new Promise((res) => { ok = _readyRes = res; });
@@ -194,7 +199,10 @@ const TrackBuildClient = (function () {
     const hrefs = pageUrls(files);
     try { if (typeof ScriptLoader !== "undefined" && ScriptLoader.warm) ScriptLoader.warm(hrefs); }
     catch (_) { /* the worker still warms its own list */ }
-    try { worker.postMessage({ type: "init", files: hrefs, base: location.href }); }
+    // `build`: the page's build number, so the worker's Assets asks for the pack manifest
+    // under the same `?b=` key the page does (sw.js answers that stale-first; #7388).
+    const build = typeof window !== "undefined" && window ? Number(window.__APEX_BUILD) || 0 : 0;
+    try { worker.postMessage({ type: "init", files: hrefs, base: location.href, build }); }
     catch (e) { failed("init " + e.message); }
     return ready;
   }

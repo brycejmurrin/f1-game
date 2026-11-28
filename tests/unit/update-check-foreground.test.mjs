@@ -134,3 +134,14 @@ test('17a: the build-mixing guard stays: a newer build seen at idle still blocks
   await flush();
   assert.equal(h.U.blocksLazyLoad(), true);
 });
+
+test('a quiet blocksLazyLoad is the same answer and leaves the chip text alone', () => {
+  const h = harness();
+  assert.equal(h.U.blocksLazyLoad({ quiet: true }), false);
+  assert.equal(h.chip.textContent, '');
+  h.api.markReady(105);
+  assert.equal(h.U.blocksLazyLoad({ quiet: true }), true);
+  assert.equal(h.chip.textContent, '', 'quiet read does not explain the refusal');
+  assert.equal(h.U.blocksLazyLoad(), true);
+  assert.equal(h.chip.textContent, 'UPDATE READY · RELOAD TO CONTINUE');
+});

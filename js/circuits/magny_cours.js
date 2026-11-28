@@ -44,11 +44,6 @@
       grass:         [0.22, 0.44, 0.20],
       sunDir:        [0.50, 0.50, 0.43],
     },
-    elevations: [
-      { s: 0.24, halfM: 360, rise: 5.0 },
-      { s: 0.52, halfM: 340, rise: -6.0 },
-      { s: 0.80, halfM: 320, rise: 4.5 },
-    ],
     // hwZones are control-point INDEX fractions (docs/SCENERY-API.md §hwZones), not lap
     // fractions. Measured built narrowing (full width / eased edge, arc fraction):
     // Estoril 0.148-0.191 / 0.140-0.198 (T2-T5 0.145-0.195), Adelaide 0.413-0.419 /
