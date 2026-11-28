@@ -215,6 +215,14 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("caution", `{"a":${deep}}`).length, 0, "a structural row refuses depth past its bound");
 });
 
+test("wire helpers with no caller outside the module are not exported (#7312 row 6)", () => {
+  assert.equal(NetWire.plain, undefined);
+  assert.equal(NetWire.LAP_KEYS, undefined);
+  assert.equal(NetWire.roleOk, undefined);
+  assert.equal(typeof NetWire.lapRecord, "function", "the LAP row's decoder stays, a test reads it");
+  assert.equal(NetPlay.EVENT_WINDOW_MS, undefined, "quali-wire reads NetWire's window, not NetPlay's re-export");
+});
+
 test("the one rate primitive replaced both gates: neither module exports its own any more", () => {
   assert.equal(globalThis.QualiWire.create(NetWire.EV).rateGate, undefined);
   assert.equal(NetPlay.rateGate, undefined);
