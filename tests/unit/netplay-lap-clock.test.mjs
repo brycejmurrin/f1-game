@@ -74,6 +74,36 @@ function hostWith2() {
   return { G, net, a, b };
 }
 
+test("a backwards pump clock lets publishing resume within one interval (#7312 row 7)", () => {
+  const G = stubG(3, 1);
+  const net = NetPlay.create(G);
+  const s = fakeSession();
+  const states = [];
+  s.sendState = (pkt) => { states.push(pkt); return true; };
+  assert.equal(net.start({ role: "guest", session: s }).ok, true);
+  net.tick(10_000);
+  assert.equal(states.length, 1, "the first tick publishes");
+  states.length = 0;
+  net.tick(10_040);
+  assert.equal(states.length, 0, "precondition: still inside the 50 ms publish interval");
+  net.tick(5_000);
+  net.tick(5_050);
+  assert.ok(states.length >= 1,
+    "publishing resumes within one interval after the clock steps back, got " + states.length);
+  net.stop();
+});
+
+test("a backwards pump clock does not stretch the arm wait (#7312 row 7)", () => {
+  const { G, net } = hostWith2();
+  net.tick(10_000);
+  assert.equal(net.hostStart(), true);
+  assert.equal(G.netStart, null, "the host is still waiting for both guests to arm");
+  net.tick(0);
+  net.tick(45_000);
+  assert.ok(G.netStart, "the arm deadline follows the clock instead of waiting out the step");
+  net.stop();
+});
+
 test("W5: a relayed LAP clamps the owner's lap to lapsTarget+1", () => {
   const { G, net, a, b } = hostWith2();
   const wireA = net.status().remotes[0].wire;
