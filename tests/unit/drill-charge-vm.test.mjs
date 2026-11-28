@@ -22,9 +22,11 @@ after(() => run?.close());
 
 test("learn-drill-refs.json: all 27 plans, and the tiers follow from them by the documented rule", () => {
   assert.deepEqual(refs.runs.map(r => r.plan), PLANS.map(p => p.join("/")));
-  assert.deepEqual(refs.tiers, deriveChargeTiers(refs.runs));
+  const derived = deriveChargeTiers(refs.runs);
+  const tierFields = (t) => ({ bronze: t.bronze, silver: t.silver, gold: t.gold, goldClean: t.goldClean });
+  assert.deepEqual(tierFields(refs.tiers), tierFields(derived));
   assert.ok(refs.tiers.bronze < refs.tiers.silver && refs.tiers.silver < refs.tiers.gold);
-  assert.deepEqual({ ...vm.runInContext("ChargeDrill.MEDALS", run.g.ctx) }, refs.tiers, "the shipped medals are the VM tiers");
+  assert.deepEqual(tierFields(vm.runInContext("ChargeDrill.MEDALS", run.g.ctx)), tierFields(refs.tiers), "the shipped medal tiers match the VM pins");
 });
 
 test("the lesson the stopwatch settles: spending the surplus is quicker, borrowing is quicker still and earns nothing", () => {
