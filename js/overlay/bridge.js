@@ -25,15 +25,17 @@ const OverlayBridge = (function () {
     const timers = opts.timers || { setInterval, clearInterval };
     const id = opts.id || "ov-" + Math.random().toString(36).slice(2, 10);
     const hello = (resume) => { try { ch.postMessage(resume === true ? { type: "hello", id, resume: true } : { type: "hello", id }); } catch (_) { /* closed */ } };
-    let seen = "", seq = -Infinity;
+    let seen = "", seq = -Infinity, heard = 0;
     ch.onmessage = (e) => {
       const m = e && e.data, f = m && m.frame, h = m && (m.id || f && f.host);
       if (!m || m.type !== "frame" || !f || !h || typeof onFrame !== "function") return;
-      if (seen && h !== seen) return;
+      const t = Date.now();
+      // A live second tab keeps publishing inside this window. A reload mints a new id and goes quiet first.
+      if (seen && h !== seen && t - heard < 1000) return;
+      if (h !== seen) seq = -Infinity;
       const s = +f.seq;
-      if (s === s && s <= seq) return;
-      seen = h;
-      if (s === s) seq = s;
+      if (s === s) { if (s <= seq) return; seq = s; }
+      seen = h; heard = t;
       onFrame(f);
     };
     hello();

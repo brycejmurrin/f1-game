@@ -257,8 +257,19 @@ const LookAvail = (function () {
     };
     window.addEventListener("resize", refresh);
     window.addEventListener("orientationchange", refresh);
-    if (doc && doc.body && typeof MutationObserver !== "undefined")
+    if (doc && doc.body && typeof MutationObserver !== "undefined") {
       new MutationObserver(refresh).observe(doc.body, { attributes: true, attributeFilter: ["data-density", "data-shape", "data-width"] });
+      let racing = !!(doc.body.classList && doc.body.classList.contains("in-race"));
+      new MutationObserver(() => {
+        const on = !!(doc.body.classList && doc.body.classList.contains("in-race"));
+        if (on === racing) return;
+        racing = on;
+        if (!on) refresh();
+      }).observe(doc.body, { attributes: true, attributeFilter: ["class"] });
+    }
+    const settings = byId("pmsettings");
+    if (settings && typeof MutationObserver !== "undefined")
+      new MutationObserver(() => { if (!settings.hidden) refresh(); }).observe(settings, { attributes: true, attributeFilter: ["hidden"] });
     if (root && typeof MutationObserver !== "undefined") {   // UI SIZE writes --ui-scale; HUD fit writes the rest
       let scaleSeen = scaleOf();
       new MutationObserver(() => {

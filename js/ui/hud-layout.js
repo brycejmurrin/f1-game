@@ -421,8 +421,12 @@ const HudLayout = (function () {
   // CSS spends --hl-x as 1vw and --hl-y as 1svh of the layout viewport. inner* is the
   // visual viewport on iOS and must not convert a pixel clamp into that share (#7403).
   function vp() {
-    const r = doc && doc.documentElement;
-    return [r && r.clientWidth > 0 ? r.clientWidth : window.innerWidth, r && r.clientHeight > 0 ? r.clientHeight : window.innerHeight];
+    const r = (doc && doc.documentElement) || {};
+    return [r.clientWidth || window.innerWidth, r.clientHeight || window.innerHeight];
+  }
+  function packNow() {
+    if (!doc || typeof window === "undefined" || !vp()[0]) return;
+    packPhone(...vp());
   }
   function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE) {
     const safe = doc && doc.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(doc.documentElement) : null;
@@ -525,15 +529,9 @@ const HudLayout = (function () {
     _packFollow = 1;
     const run = () => {
       _packFollow = 0;
-      if (!doc || typeof window === "undefined" || !vp()[0]) return;
-      packPhone(...vp());
+      packNow();
       // One more pack a beat later: the 10 Hz tick may unhide a readout the observer missed.
-      if (typeof setTimeout === "function") {
-        setTimeout(() => {
-          if (!doc || typeof window === "undefined" || !vp()[0]) return;
-          packPhone(...vp());
-        }, 120);
-      }
+      if (typeof setTimeout === "function") setTimeout(packNow, 120);
     };
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => requestAnimationFrame(run));
@@ -733,8 +731,7 @@ const HudLayout = (function () {
     if (_packMo || !doc || typeof MutationObserver !== "function") return;
     try {
       _packMo = new MutationObserver(() => {
-        if (typeof window === "undefined" || !vp()[0]) return;
-        packPhone(...vp());
+        packNow();
       });
       const watch = (id) => {
         const el = doc.getElementById(id);

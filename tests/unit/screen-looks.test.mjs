@@ -927,6 +927,31 @@ test("a HUD style write does not read layout while appearance is hidden or the s
   assert.equal(reads, 0, "in a race: no layout read");
 });
 
+test("showing appearance after a hidden resize reads layout once (#7403)", () => {
+  let reads = 0;
+  const h = boot({ win: {
+    innerWidth: 400, innerHeight: 300,
+    getComputedStyle() { reads++; return { getPropertyValue() { return "1"; } }; },
+  } });
+  Object.defineProperty(h.html, "clientWidth", { configurable: true, get() { reads++; return 400; } });
+  Object.defineProperty(h.html, "clientHeight", { configurable: true, get() { reads++; return 300; } });
+  h.M.build();
+  const settings = h.dom.byId("pmsettings");
+  settings.hidden = true;
+  const resize = (h.winL.get("resize") || [])[0];
+  assert.ok(resize, "LookAvail listens for resize");
+  Object.defineProperty(h.html, "clientWidth", { configurable: true, get() { reads++; return 852; } });
+  reads = 0;
+  resize.fn();
+  assert.equal(reads, 0, "a resize while settings are hidden does not read layout");
+  settings.hidden = false;
+  const shown = h.observers.filter((o) => o.target === settings && o.opts && o.opts.attributeFilter && o.opts.attributeFilter.includes("hidden"));
+  assert.ok(shown.length, "LookAvail watches the settings panel");
+  reads = 0;
+  for (const o of shown) o.fn([]);
+  assert.ok(reads > 0, "opening settings paints the size the hidden resize deferred");
+});
+
 test("Data Hub standings, trace selection and nested telemetry playback retain independent arrangements", () => {
   const window = {};
   vm.runInNewContext(read("js/ui/screen-regions.js"), { window }, { filename: absSrc("js/ui/screen-regions.js") });
