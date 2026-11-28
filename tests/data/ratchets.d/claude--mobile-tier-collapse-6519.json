@@ -5,8 +5,6 @@
     }
   },
   "tree": {
-    "assertPinsAll": 1,
-    "typeofGuards": -1,
-    "vmSrcLoads": 1
+    "typeofGuards": -1
   }
 }

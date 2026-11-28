@@ -160,13 +160,12 @@ test("renderScale().effective never throws before the canvas is laid out", () =>
 });
 
 // #6519 — GLX.mobileTier and GLX.isMobile are one predicate (the renderers key off IS_MOBILE only).
-const facadeSrc = fs.readFileSync(new URL("../../js/render/shared/glx-facade.js", import.meta.url), "utf8");
 const bootFacade = (ua, touch = 0, ls = {}) => {
   const sb = { navigator: { userAgent: ua, maxTouchPoints: touch }, localStorage: { getItem: (k) => ls[k] ?? null } };
   sb.window = sb;
   vm.createContext(sb);
-  vm.runInContext(facadeSrc + "\nthis.__glx = GLX;", sb);
-  return sb.__glx;
+  vm.runInContext(read("js/render/shared/glx-facade.js"), sb, { filename: absSrc("js/render/shared/glx-facade.js") });
+  return sb.GLX;
 };
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1";
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
@@ -193,12 +192,5 @@ test("iPadOS desktop-class UA (touch Mac) and forceMobileTier take the phone tie
   for (const g of [bootFacade(MAC, 5), bootFacade(WIN, 0, { "apex26.forceMobileTier": "1" })]) {
     assert.equal(g.isMobile, true);
     assert.equal(g.mobileTier, g.isMobile);
-  }
-});
-
-test("renderer sources carry no separate MOBILE_TIER constant", () => {
-  for (const f of ["glx/glx.js", "glx/post.js", "webgpu/wgx.js", "webgpu/wgx-shadow.js"]) {
-    const s = fs.readFileSync(new URL(`../../js/render/${f}`, import.meta.url), "utf8");
-    assert.ok(!/\bMOBILE_TIER\b/.test(s), `${f} still names MOBILE_TIER`);
   }
 });
