@@ -37,22 +37,6 @@
       grass:         [0.20, 0.42, 0.19],
       sunDir:        [0.46, 0.58, 0.36],
     },
-    // Fallback when the SRTM profile is unavailable. The normal runtime uses
-    // the 64-sample survey of this same unchicaned Boot trace.
-    elevations: [
-      // ONE climb from Turn 1's exit up through the Esses (T2-T4, 0.118-0.256),
-      // peaking where they open onto the back straight, then easing down the
-      // straight into the Outer Loop, where "the road falls away". Sources:
-      // nasaspeed.news lap guide ("Turn 1 is downhill on the entry … uphill on
-      // the exit", "the uphill Esses"); nascar.com turn guide ("ascent through
-      // the esses"). Until 2026-11-18 a +9 m bump at 0.11 and a -12 m dip at
-      // 0.19 made the Esses a ~20 m DROP (#5316 CIRC4-07). The 12 m is the
-      // def's old figure, not a survey.
-      { s: 0.27, halfM: 900, rise: 12.0 },
-      { s: 0.52, halfM: 340, rise: -8.0 },   // into the Boot
-      { s: 0.70, halfM: 360, rise: 13.0 },   // the climb back out
-      { s: 0.90, halfM: 300, rise: -5.0 },   // drop to the front straight
-    ],
     hwZones: [
       { s0: 0.0434, s1: 0.0747, hw: 6.3, ease: 0.012 },  // Turn 1 / the 90 (index; arc 0.070-0.115)
       { s0: 0.430, s1: 0.480, hw: 6.2, ease: 0.012 },  // the Boot entry
