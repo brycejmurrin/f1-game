@@ -182,7 +182,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
     click(id) { const el = elements.get(id); return el && el.onclick ? el.onclick() : undefined; },
     emit(type) { for (const fn of listeners.get(type) || []) fn(); },
     emitWindow(type) { for (const fn of winListeners.get(type) || []) fn(); },
-    winListeners,
+    winListeners, docListeners: listeners,
   };
 }
 
@@ -227,9 +227,16 @@ test("an invite link opened in a RUNNING tab opens the lobby on hashchange, once
   };
   const h = harness({ handshake, scanFactory: () => ({ stop() {}, start() {} }), href: "https://x.test/play" });
   try {
+    const inviteIn = { paste: [] }; inviteIn.addEventListener = (ev, fn) => { if (ev === "paste") inviteIn.paste.push(fn); };
+    const answerIn = { paste: [] }; answerIn.addEventListener = (ev, fn) => { if (ev === "paste") answerIn.paste.push(fn); };
+    h.elements.set("vs-invite-in", inviteIn);
+    h.elements.set("vs-answer-in", answerIn);
     h.lobby.wire();
     h.lobby.wire();                                   // a second wire must not stack listeners
     assert.equal((h.winListeners.get("hashchange") || []).length, 1, "one hashchange listener");
+    assert.equal((h.docListeners.get("visibilitychange") || []).length, 2, "wake and scan-stop visibility listeners, once each");
+    assert.equal(inviteIn.paste.length, 1, "one paste listener on the invite box");
+    assert.equal(answerIn.paste.length, 1, "one paste listener on the answer box");
     assert.equal(h.elements.get("vsfriend").hidden, true, "no fragment at boot: nothing opens");
 
     hash = "abc";

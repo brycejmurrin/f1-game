@@ -233,7 +233,14 @@ const NetNostr = (function () {
       }).finally(() => { active--; st.active--; });
       return true;
     };
-    return { accept, stats: () => ({ seen: seen.size, seenChars, active }) };
+    const dropSource = (src) => {
+      const st = sources.get(src);
+      if (!st) return;
+      active -= st.active;
+      st.active = 0;
+      sources.delete(src);
+    };
+    return { accept, dropSource, stats: () => ({ seen: seen.size, seenChars, active }) };
   }
 
   /*
@@ -481,7 +488,11 @@ const NetNostr = (function () {
       const connect = (url, attempt) => {
         if (done) return;
         let w;
-        try { w = new WebSocket(url); } catch (e) { return; }
+        try { w = new WebSocket(url); } catch (e) {
+          const n = Math.min(attempt, RECONNECT_MS.length - 1);
+          later(() => { if (!done && !sockets.some((s) => socketUrl.get(s) === url)) connect(url, attempt + 1); }, RECONNECT_MS[n]);
+          return;
+        }
         sockets.push(w);
         socketUrl.set(w, url);
         let openAt = 0;
@@ -505,6 +516,7 @@ const NetNostr = (function () {
           const i = sockets.indexOf(w);
           if (i >= 0) sockets.splice(i, 1);
           socketUrl.delete(w);
+          inbox.dropSource(w);
           if (done) return;
           if (openAt && Date.now() - openAt >= 5000) attempt = 0;
           const n = Math.min(attempt, RECONNECT_MS.length - 1);

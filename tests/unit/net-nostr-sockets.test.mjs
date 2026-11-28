@@ -22,10 +22,17 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot({ joinMs, listenMs, stableMs } = {}) {
+function boot({ joinMs, listenMs, stableMs, throwUrls } = {}) {
   const sockets = [];
+  const throws = new Set(throwUrls || []);
+  const throwCount = new Map();
   class FakeWebSocket {
     constructor(url) {
+      if (throws.has(url)) {
+        const n = throwCount.get(url) || 0;
+        throwCount.set(url, n + 1);
+        if (n === 0) throw new TypeError("WebSocket stub refused");
+      }
       this.url = url; this.readyState = 0; this.sent = [];
       this.onopen = null; this.onmessage = null; this.onclose = null; this.onerror = null;
       sockets.push(this);
@@ -75,6 +82,18 @@ function boot({ joinMs, listenMs, stableMs } = {}) {
   const untilSockets = async (n) => { for (let i = 0; i < 300 && sockets.length < n; i++) await tick(); };
   return { NetNostr, NetRendezvous: vm.runInContext("NetRendezvous", ctx), NetBytes: vm.runInContext("NetBytes", ctx), sockets, document, listeners, tick, untilSockets, fire: (ev) => { const fn = listeners.get(ev); if (fn) fn(); } };
 }
+
+test("a WebSocket constructor throw schedules the same backoff retry as onclose", async () => {
+  const h = boot({ throwUrls: ["wss://a.test"] });
+  const roomP = h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {} });
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(h.sockets.filter((s) => s.url === "wss://a.test").length, 1,
+    "the first connect attempt threw but a retry was scheduled for relay a");
+  h.sockets[0].open();
+  const room = await roomP;
+  assert.equal(room.ok, true);
+  room.stop();
+});
 
 test("the REQ carries no `since`: a fast device clock must not filter the host's offer", async () => {
   const h = boot();

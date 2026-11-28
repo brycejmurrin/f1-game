@@ -2073,9 +2073,11 @@ const NetLobby = (function () {
       wake = null;
       releaseWake(held);
     }
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && wakeWanted) holdWake();
-    });
+    let lobbyListenersWired = false, wakeVisibleWired = false;
+    if (!wakeVisibleWired && typeof document !== "undefined" && document.addEventListener) {
+      wakeVisibleWired = true;
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && wakeWanted) holdWake(); });
+    }
 
     // Title sheets that own the top layer. ensureNet().then(open) must not
     // unhide #vsfriend after How to Play (or Career / Select / …) already
@@ -2269,18 +2271,13 @@ const NetLobby = (function () {
         if ($("vs-code-join")) $("vs-code-join").hidden = false;
         show("pick"); say("");
       };
-      // A paste straight into the box runs too, so all four routes in behave
-      // the same. Deferred a tick because the value is not in the textarea yet
-      // while the paste event is being dispatched.
-      const onPaste = (id, kind) => {
-        const box = $(id);
-        if (box) box.addEventListener("paste", () => setTimeout(() => deliver(kind, box.value), 0));
-      };
-      onPaste("vs-invite-in", "invite");
-      onPaste("vs-answer-in", "answer");
-      // A camera must not outlive the tab being backgrounded — on a phone that
-      // is someone walking away with the light still on.
-      document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
+      if (!lobbyListenersWired) {
+        lobbyListenersWired = true;
+        const onPaste = (id, kind) => { const box = $(id); if (box) box.addEventListener("paste", () => setTimeout(() => deliver(kind, box.value), 0)); };
+        onPaste("vs-invite-in", "invite"); onPaste("vs-answer-in", "answer");
+        document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
+        if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("hashchange", openFromUrl);
+      }
       if (!NetScan.supported()) {
         for (const id of ["vs-scan-invite", "vs-scan-answer"]) {
           const b = $(id);
@@ -2292,13 +2289,6 @@ const NetLobby = (function () {
       const sa = $("vs-share-answer");
       if (sa && !canShare()) sa.hidden = true;
       openFromUrl();
-      // An invite link opened in a tab that is ALREADY running only changes the
-      // fragment — no reload, so the boot read above never sees it and the link
-      // did nothing. Same path, on hashchange; registered once per lobby.
-      if (!hashWired && typeof window !== "undefined" && window.addEventListener) {
-        hashWired = true;
-        window.addEventListener("hashchange", openFromUrl);
-      }
       return true;
     }
 
@@ -2307,7 +2297,6 @@ const NetLobby = (function () {
     // in makeAnswer/close), exactly as at boot. Idempotent: the same code on an
     // open lobby is not re-run, and a live room or a running race is never torn
     // down by a link — the fragment waits for the player instead.
-    let hashWired = false;
     let urlInvite = null;          // the code last opened from the URL
     let deferredInvite = null;     // a link that arrived while in a room: CLOSE opens it
     function openFromUrl() {

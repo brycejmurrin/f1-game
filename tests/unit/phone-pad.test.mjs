@@ -2142,6 +2142,33 @@ test('host recovery timing comes only from actual public subscription and clears
   await settle(); assert.equal(privateHost.ctl.state().recovery.publicRelay, false); assert.equal(privateHost.ctl.state().recovery.deadlineAt, null); privateHost.ctl.cancel();
 });
 
+test("PhonePairingUI cancel() and start() clear a visible recovery note and MAKE NEW CODE", async () => {
+  const nodes = new Map();
+  const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode() {},
+    $(id) { if (!nodes.has(id)) nodes.set(id, fakeEl()); return nodes.get(id); } };
+  let hostN = 0;
+  const context = vm.createContext({
+    G, Date, document: { createElement: () => fakeEl() }, PhysicsConsts: {}, CamModes: { CAM_MODES: [{ id: "helmet" }] },
+    PhonePad: { padUrl: () => "https://apex.test/controller.html",
+      host() { hostN++; return { cancel() {}, recovery() {} }; } },
+    LobbyCodes: { paintQr() {} },
+  });
+  const ui = loadPairingUI(context).create(G, () => {}, () => false);
+  const [note, button] = G.$("pm-phonepad-box").children;
+  note.textContent = "Reconnecting — same code available for up to 12 seconds. Or choose MAKE NEW CODE.";
+  button.hidden = false;
+  ui.cancel();
+  assert.equal(note.textContent, "", "cancel clears stale recovery copy");
+  assert.equal(button.hidden, true, "cancel hides MAKE NEW CODE");
+  note.textContent = "Reconnecting…";
+  button.hidden = false;
+  ui.start();
+  assert.equal(note.textContent, "", "start resets recovery before a new pairing");
+  assert.equal(button.hidden, true, "start hides MAKE NEW CODE until recovery fires again");
+  assert.equal(hostN, 1, "start hosted once");
+  ui.cancel();
+});
+
 test('PlatformSession MAKE NEW CODE cancels the current owner before replacement and private relay has no countdown', async () => {
   const nodes = new Map(), hosts = [], order = [];
   const G = { els: {}, store: {}, camMode: 1, announce() {}, setCamMode(i) { this.camMode = i; },
