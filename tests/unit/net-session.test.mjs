@@ -725,6 +725,42 @@ test("a PONG without t2 (21 bytes) is still a sample, read as if unheld", () => 
 // Truncated type=4 must not refresh lastHeardAt after sync — otherwise a silent
 // (or hostile) peer keeps the 6 s timeout from firing and the rival freezes
 // with no AI hand-back.
+// #7312 row 1: a peer that only PINGs must not refresh lastHeardAt, and the
+// 29-byte PONG we send back is capped near one per half the live ping cadence.
+test("a peer that sends only PINGs is declared dead after the timeout (#7312 row 1)", () => {
+  const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(13) });
+  const near = NetSession.create({
+    transport: ta, timeoutMs: 600, pingEveryMs: 500, syncPingEveryMs: 100,
+  });
+  let pongs = 0;
+  const realSend = ta.send.bind(ta);
+  ta.send = (channel, data) => {
+    if (channel === NetTransport.STATE && data && data.byteLength === 29) {
+      const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (dv.getUint8(0) === NetSession.PONG) pongs++;
+    }
+    return realSend(channel, data);
+  };
+  const ping = (id, t0) => {
+    const dv = new DataView(new ArrayBuffer(13));
+    dv.setUint8(0, NetSession.PING);
+    dv.setUint32(1, id >>> 0);
+    dv.setFloat64(5, t0);
+    return new Uint8Array(dv.buffer);
+  };
+  near.pump(0);
+  tb.pump(0);
+  for (let t = 25; t <= 1200; t += 25) {
+    tb.send(NetTransport.STATE, ping(t, t));
+    near.pump(t);
+    tb.pump(t);
+  }
+  assert.equal(near.alive(), false, "PING-only traffic must not keep the session alive past timeoutMs");
+  assert.ok(pongs >= 1, "a valid PING is still answered");
+  assert.ok(pongs <= 20, "PONG replies stay near one per syncPingEveryMs/2, got " + pongs);
+  near.close();
+});
+
 test("a truncated PONG after sync does not keep the session alive past timeout", () => {
   const [ta, tb] = NetTransport.loopback({ latencyMs: 0, rnd: seededRnd(77) });
   const realSend = tb.send.bind(tb);
