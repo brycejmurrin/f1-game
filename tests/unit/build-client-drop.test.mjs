@@ -421,12 +421,16 @@ test("previewMap and a build share one worker and one readiness wait", async () 
 // caller builds in steps, the same path as a missing Worker.
 test("spawn() under the version gate builds no Worker and the caller builds in steps", async () => {
   let blocked = true;
-  const { client, workers } = page({ UpdateCheck: { blocksLazyLoad: () => blocked } });
+  const asks = [];
+  const { client, workers } = page({ UpdateCheck: { blocksLazyLoad: (o) => { asks.push(o); return blocked; } } });
   assert.equal(client.spawn(), null, "no readiness promise");
   assert.equal(workers.length, 0, "no Worker constructed");
   assert.equal(await client.build(0, def, opts, gfx, null), null, "null = build in steps");
   assert.equal(workers.length, 0);
   assert.equal(client.busy(), false);
+  assert.equal(asks.length, 2);
+  assert.equal(asks[0].quiet, true, "spawn asks for a quiet read");
+  assert.equal(asks[1].quiet, true, "the stepped build asks for a quiet read");
   // The same build with the gate open is the base path: it reaches a worker.
   blocked = false;
   const nogate = page();

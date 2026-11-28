@@ -142,8 +142,9 @@ const TrackBuildClient = (function () {
     if (!enabled() || typeof Worker === "undefined" || !files) return null;
     // The version gate (ScriptLoader honours it for lazy scripts): under a
     // mismatched build the worker's importScripts would fetch the wrong files,
-    // so build in steps on this thread instead.
-    if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.()) return null;
+    // so build in steps on this thread instead. Quiet: the stepped build still
+    // runs, and must not rewrite the UPDATE READY chip the way a refused script does.
+    if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })) return null;
     try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message); return null; }
     let ok;
     const worker = _w, ready = _ready = new Promise((res) => { ok = _readyRes = res; });
