@@ -1803,21 +1803,26 @@ const CarBodyGeom = (function () {
   }
 
   const COVER_LIFT_TOP = 0.92;   // a concept coverLift ends under the hoop crown (0.946 at z -0.55)
-  const _anchorCache = new WeakMap();
-  const _anchorNullKey = {};   // stand-in for a null/undefined parts (legacy bodies)
+  const _anchorCache = new Map();
+  const _ANCHOR_PART_IDS = ["engine", "aero", "ers", "gearbox", "suspension", "brakes", "tyres", "wheels", "fuel", "exhaust", "floor", "cockpit"];
+  function partsAnchorKey(parts) {
+    const T = parts || {};
+    let s = "";
+    for (let i = 0; i < _ANCHOR_PART_IDS.length; i++) {
+      const id = _ANCHOR_PART_IDS[i];
+      s += (T[id] != null ? T[id] : 1) + "," + (T._ids && T._ids[id] != null ? T._ids[id] : "") + ";";
+      const vis = T._visual && T._visual[id];
+      if (vis) s += JSON.stringify(vis) + ";";
+    }
+    return s;
+  }
   function bodyAnchors(parts, teamId, spineHeight, round) {
-    const outer = parts || _anchorNullKey;
-    let byTeam = _anchorCache.get(outer);
-    if (!byTeam) { byTeam = new Map(); _anchorCache.set(outer, byTeam); }
-    // The livery's spine lift shares the per-parts map: a "standard" (or
-    // absent) spine keys exactly as before, so no caller that never heard of
-    // it sees a different object.
     const rise = spineRise(spineHeight);
-    const tk = (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");   // round: the rounded car's coke-bottle shape (CarShade)
-    const hit = byTeam.get(tk);
+    const ck = partsAnchorKey(parts) + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
+    const hit = _anchorCache.get(ck);
     if (hit) return hit;
     const built = buildBodyAnchors(parts, teamId, rise, round);
-    byTeam.set(tk, built);
+    _anchorCache.set(ck, built);
     return built;
   }
 

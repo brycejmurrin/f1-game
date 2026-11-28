@@ -479,7 +479,7 @@ const CarDraw = (function () {
     // just minted or swapped in) is never the victim.
     function trimDecalCache(keep) {
       for (;;) {
-        let bytes = 0;
+        let bytes = graveDecalBytes();
         for (let i = 0; i < _decalTexOrder.length; i++) bytes += _decalTexBytes[_decalTexOrder[i]] || 0;
         if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= DECAL_TEX_BYTES_MAX + (_near ? _near.b : 0))) return;
         let oi = -1, ot = Infinity;
@@ -544,7 +544,7 @@ const CarDraw = (function () {
     }
     // Live decal-atlas bytes: _decalTexBytes summed over exactly the cached keys (a test hook; the trim reads the same sum).
     function decalBytes() {
-      let b = 0;
+      let b = graveDecalBytes();
       for (let i = 0; i < _decalTexOrder.length; i++) b += _decalTexBytes[_decalTexOrder[i]] || 0;
       return { bytes: b, live: _decalTexOrder.length, recorded: Object.keys(_decalTexBytes).length, hiPending: _hiResPending.size };
     }
@@ -725,6 +725,14 @@ const CarDraw = (function () {
     const HIRES_TRIES = 2, _hiResFail = new Map();
     const HIRES_IDLE_MAX_MS = 4000;   // then the 2048 runs, roomy idle slot or not
     const _hiResGrave = [];   // {key, tex} prev preview; free AFTER the next bind
+    function graveDecalBytes() {
+      let b = 0;
+      for (let i = 0; i < _hiResGrave.length; i++) {
+        const g = _hiResGrave[i], c = g && g.tex && g.tex.canvas;
+        if (c) b += atlasBytes(c);
+      }
+      return b;
+    }
     function reapHiResGrave() {
       if (!_hiResGrave.length) return;
       if (G.gfx && G.gfx.freeTexture) {
