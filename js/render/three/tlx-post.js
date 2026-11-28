@@ -60,6 +60,18 @@
   const _gk = (T, id) => PostCommon.knob(T, id);
   const POST_VIZ = ["ssao", "bloom", "shafts", "godray", "composite-off", "scene"];
 
+  // The build ladder, as [hi, extras] rows tried in order. APEX (#7411): each rung is followed by the same rung with the
+  // long contact march off, so a march that fails to build costs only itself, never GTAO/SSGI or the desktop extras.
+  function postAttempts(HI, EX0, contactSS) {
+    const rungs = [];
+    if (EX0) rungs.push([HI, EX0]);
+    rungs.push([HI, null]);
+    if (HI) rungs.push([null, null]);
+    if (!contactSS) return rungs;
+    const out = [];
+    for (const [hi, ex] of rungs) out.push([hi, ex], [hi, Object.assign({}, ex, { contactSS: false })]);
+    return out;
+  }
   function postChain(THREE, TSL, ctx) {
     const renderer = ctx.renderer;
     // Manual experiment, read once per chain; opt-in takes effect on reload.
@@ -410,6 +422,11 @@
         bloomLv = [];
         for (let i = 0; i < BLOOM_LEVELS_MAX; i++) {
           const rt = bloom11 ? makeRT(1, 1, THREE.UnsignedInt101111Type, THREE.RGBFormat) : makeRT(1, 1, hdrType);
+          // #7420: present() runs with the scene's ssrTag MRT still set, and three takes each attachment's blend
+          // from MRTNode.getBlendMode(texture.name) (WebGPU pipelines, and the WebGL2 backend's setMRTBlending):
+          // only "output" keeps the material's (ONE,ONE) up-pass blend; an unnamed target draws with no blend
+          // and the additive octaves overwrite instead of summing.
+          rt.texture.name = "output";
           bloomLv.push({ rt, w: 1, h: 1 });
         }
         layoutBloom();
@@ -508,14 +525,11 @@
       sceneTex: sceneRT.texture, sceneTagTex, sceneDepthTex,
       dirtTex, whiteTex, blackTex,
       trackMaterial, vp: phys ? VP : null, hdrPeak,
-      hi, ownTexture,
+      hi, ownTexture, contactSS: !!ctx.contactSS,
     }, ex || {});
     // A desktop extra that fails to build must not cost the chain: first without this PR's extras (velocity, SSGI
     // accumulation, AgX), then today's pass set with nothing extra. With neither, a throw is the chain's (as before).
-    const attempts = [];
-    if (EX0) attempts.push([HI, EX0]);
-    attempts.push([HI, null]);
-    if (HI) attempts.push([null, null]);
+    const attempts = postAttempts(HI, EX0, !!ctx.contactSS);
     let P = null, EX = null;
     for (let i = 0; i < attempts.length && !P; i++) {
       try { P = TLXShaders.post(THREE, TSL, postCtx(attempts[i][0], attempts[i][1])); HI = attempts[i][0]; EX = attempts[i][1]; } catch (e) {
@@ -523,7 +537,7 @@
         try { Log.warn("gfx", "TLX post: desktop-tier passes failed to build, falling back: " + (e && e.message)); } catch (_) { /* harness */ }
       }
     }
-    if (!EX) agx = false;
+    if (!EX || !EX.agx) agx = false;
     ownTexture(P.composite && P.composite.giOffTex);
     let _hiLive = null, _hiAge = 0, _hiLatched = false;
     // feature() reads storage; a 15-present cadence keeps it off the hot path (a shed or the cinema flag lands <0.25 s late).
@@ -541,7 +555,7 @@
     // keeps FXAA: AA stays null and nothing below changes.
     if (ctx.traa && webgpu && window.TLXAA && TLXAA.taa) {
       try {
-        const aaCtx = { waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
+        const aaCtx = { waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
         // Per-object velocity first; a throw keeps the camera-only TRAA, a second throw FXAA.
         if (velTex) { try { AA = TLXAA.taa(THREE, TSL, Object.assign({ velTex }, aaCtx)); } catch (_) { AA = null; } }
         if (!AA) AA = TLXAA.taa(THREE, TSL, aaCtx);
@@ -555,7 +569,7 @@
     // flicker keeps the pair, short enough that a shed does not hold the
     // half-res surfaces for the rest of the session (plan M-11).
     const SHED_FRAMES = 8;
-    let aoIdle = 0, grIdle = 0, bloomIdle = 0, giIdle = 0, cineIdle = 0;
+    let aoIdle = 0, grIdle = 0, bloomIdle = 0, giIdle = 0, cineIdle = 0, aaIdle = 0;
     function dropRT(rt) {
       if (!rt) return;
       ownedRTs.delete(rt);
@@ -1617,6 +1631,8 @@
         bloomIdle = shedIdle(!!(haveBloom && useLv > 0), bloomIdle, releaseBloom);
         if (HI) giIdle = shedIdle(!!haveGI, giIdle, releaseGI);
         if (HI || photoGi) cineIdle = shedIdle(!!(_last.dof || _last.mblur), cineIdle, releaseCine);
+        // TAA history: held while the TAA presents; a spell of spatial upscale, photo sampling or viz frees it.
+        if (AA) aaIdle = shedIdle(!!_last.taa, aaIdle, AA.release);
         // Capture RTs: a one-off screenshot must not pin a full-size RGBA8 target. The soft present asks
         // every frame (cap8 resets the count), so it keeps cap8RT.
         if (cap8RT) { cap8Idle++; if (capShed(cap8Idle, cap8T)) { dropRT(cap8RT); cap8RT = null; cap8Idle = 0; } }
@@ -1677,13 +1693,20 @@
       const car = o.carReflect != null ? o.carReflect : PostCommon.knob(o.tune || null, "carReflect");
       return !!(F.invProj && F.proj && F.upVS) && ((o.reflect || 0) > 0.001 || car > 0.001);   // the composite's SSR gate, exactly
     }
+    // Is fb one of three's per-target FBOs? A keyed walk: `Object.values(…).indexOf` built an array on every
+    // discard, twice a frame (hunt #5777 R17c).
+    function ownsFb(fbs, fb) {
+      if (!fbs || !fb) return false;
+      for (const k in fbs) if (fbs[k] === fb) return true;
+      return false;
+    }
     // WebGL2 only: invalidate `list` on rt's FBO, and only while three still has THAT FBO bound
     // (the pass it just rendered) — never a guess. Returns true when it did.
     function discardAttachments(rt, list) {
       const be = renderer.backend, gl = be && be.gl, st = be && be.state;
       if (!rt || !list || !list.length || !gl || typeof gl.invalidateFramebuffer !== "function" || !st || !st.currentBoundFramebuffers) return false;
       const d = be.get(rt), fb = st.currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER];
-      if (!fb || !d || !d.framebuffers || Object.values(d.framebuffers).indexOf(fb) < 0) return false;
+      if (!d || !ownsFb(d.framebuffers, fb)) return false;
       gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, list);
       return true;
     }
@@ -1752,7 +1775,7 @@
       // Only the FBO three just rendered the scene into (and, under MSAA, resolved out of) — never a guess.
       const target = msaa ? gl.READ_FRAMEBUFFER : gl.DRAW_FRAMEBUFFER;
       const fb = st.currentBoundFramebuffers[target];
-      const ours = msaa ? (fb && fb === d.msaaFrameBuffer) : (fb && d.framebuffers && Object.values(d.framebuffers).indexOf(fb) >= 0);
+      const ours = msaa ? (fb && fb === d.msaaFrameBuffer) : ownsFb(d.framebuffers, fb);
       if (!ours) return false;
       if (!_invDepth) { _invDepth = [gl.DEPTH_ATTACHMENT]; _invTag = [gl.COLOR_ATTACHMENT1]; _invBoth = [gl.DEPTH_ATTACHMENT, gl.COLOR_ATTACHMENT1]; }
       gl.invalidateFramebuffer(target, _depthKeep ? _invTag : _tagKeep ? _invDepth : _invBoth);
@@ -1941,5 +1964,5 @@
     }
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { postChain });
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { postChain, postAttempts });
 })();

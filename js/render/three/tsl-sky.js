@@ -615,7 +615,9 @@
     }
     function cacheState() {
       return C ? { size: C.S, u0: C.U0, on: D.cacheOn.value, valid: C.valid, filling: C.filling, band: C.band,
-        fills: C.fills, bands: C.bands, maxOff: +C.maxOff.toFixed(4), dead: C.dead, tex: C.tex.value } : null;
+        fills: C.fills, bands: C.bands, maxOff: +C.maxOff.toFixed(4), dead: C.dead,
+        // Scalars only: __tlx.skyState() is JSON-stringified by the census harness (a live Texture is circular, #7451).
+        texIsPlaceholder: !!C.ph && C.tex.value === C.ph, texW: (C.tex.value && C.tex.value.image && C.tex.value.image.width) | 0 } : null;
     }
     function dispose() { retireCache(); }
     // A steady sky still animates clouds and dithering as the clock advances.
@@ -1046,7 +1048,9 @@
       // CITY SKYGLOW: light-pollution dome hugging the horizon + a hint of
       // cloud-belly pickup (clouds over a lit city glow from below).
       If(U.cityGlow.x.add(U.cityGlow.y).add(U.cityGlow.z).greaterThan(0.001), () => {
-        const horiz = pow(clamp(max(dir.y, 0.0).mul(2.4).oneMinus(), 0.0, 1.0),
+        // max(…, 1e-4) as GLX (glsl-sky.js): pow(0, y) is undefined in GLSL/WGSL, and the base is 0 at
+        // and above dir.y = 1/2.4 (hunt #5777 R17b). 1e-4^(3·reach) is ~0, so no pixel moves.
+        const horiz = pow(max(clamp(max(dir.y, 0.0).mul(2.4).oneMinus(), 0.0, 1.0), 1e-4),
           U.cityGlowReach.mul(3.0));
         c.addAssign(U.cityGlow.mul(horiz));
         const pickup = cityCov.mul(cityThick.mul(0.65).add(0.35))

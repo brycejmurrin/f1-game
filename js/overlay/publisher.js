@@ -44,14 +44,18 @@ const OverlayPublisher = (function () {
     const field = src.field && Array.isArray(src.field.positions) ? src.field : null;
     const info = src.info || {};
     const sec = src.sectors || null;
-    const ranked = field ? field.positions.map((r) => ({
+    // A tower only in a session: quitToMenu leaves the finished race's cars in
+    // __apex.field(), so the menus would keep the last race's tower (#7406).
+    const state = info.state || (field && field.raceState) || "idle";
+    const inSession = state === "race" || state === "count" || state === "results";
+    const ranked = field && inSession ? field.positions.map((r) => ({
       pos: r.pos, code: r.code, team: teamColour(r.team, src.teams),
       intervalS: r.pos === 1 ? null : r.intervalS, gapToLeaderS: r.pos === 1 ? null : r.gapToLeaderS,
       isPlayer: r.isPlayer, pit: !!r.inPit, out: !!r.retired,
     })) : [];
     return {
       seq: src.seq | 0, t: field ? field.t : 0,
-      state: info.state || (field && field.raceState) || "idle",
+      state,
       track: info.track || null,
       lap: field && field.player ? field.player.lap : 0,
       laps: (field && field.lapsTarget) || info.lapsTarget || 0,
@@ -122,19 +126,25 @@ const OverlayPublisher = (function () {
   // loaded (GameMetrics holds game.js's memoised loader) and publish; stop at none.
   function boot() {
     if (typeof document === "undefined" || !document.getElementById("announce") || typeof OverlayBridge === "undefined") return null;
-    let pub = null;
+    let pub = null, askedFor = null;
+    const loader = () => (typeof GameMetrics !== "undefined" && GameMetrics.agentLoader && GameMetrics.agentLoader()) || null;
+    // An overlay that connects before game.js installs the loader (boot) has none to ask: the tick asks once it exists.
+    const ask = () => {
+      const load = window.__apex ? null : loader();
+      if (!load || load === askedFor) return Promise.resolve();
+      askedFor = load;
+      return Promise.resolve().then(load).catch(() => Log.warn("ui", "overlay: the agent surface did not load"));
+    };
+    const apex = () => { if (window.__apex) return window.__apex; ask(); return null; };
     const bridge = OverlayBridge.host({
       onPeers(n) {
         if (n > 0 && !pub) {
-          const ready = window.__apex ? Promise.resolve()
-            : typeof GameMetrics !== "undefined" && GameMetrics.agentLoader && GameMetrics.agentLoader()
-              ? Promise.resolve(GameMetrics.agentLoader()()) : Promise.resolve();
-          ready.then(() => {
+          ask().then(() => {
             if (pub || bridge.peers() === 0) return;
             Log.info("ui", "overlay listener connected: publishing");
-            pub = start({ bridge, apex: () => window.__apex || null, document,
+            pub = start({ bridge, apex, document,
               teams: typeof Teams !== "undefined" ? Teams.LIST : [] });
-          }, () => Log.warn("ui", "overlay: the agent surface did not load"));
+          });
         } else if (n === 0 && pub) {
           pub.stop(); pub = null;
           Log.info("ui", "overlay listeners gone: stopped publishing");

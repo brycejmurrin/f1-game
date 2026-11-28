@@ -457,6 +457,7 @@ const FULL = [
   // has to satisfy "before whatever consumes it" — game.js, last as always.
   "js/race/car-fields.js", // CarFields.predeclare(car): the late-added car fields as `undefined` at spawn, so all cars share one hidden class (game.js makeCars)
   "js/car/field-lod.js",  // FieldLod: rival-car distance LOD table + selectors (wheels / flaps / flame / whole-car / shadow casters / mirror cap)
+  "js/car/bounded-cache.js", // BoundedCache: LRU-bounded key→mesh cache with a disposer (put / clear), car-draw's mesh caches
   "js/car/car-draw.js",   // car mesh/atlas caches, decal queue, cockpit rig, planted wheels (CarDraw.create(G, deps)), extracted from game.js
   "js/render/shared/shadow-pass.js",   // sun / car / lamp shadow maps, snap caches, caster pools (ShadowPass.create(G, deps)), extracted from game.js
   "js/render/shared/mirror-pass.js",   // HUD rear-view mirror: second camera + rival poses, gfx.mirrorBegin/End (MirrorPass.create(G, deps))
@@ -1938,7 +1939,7 @@ const MOVED = {
 
 // Learn's modal loads only after the title door is used. The iframe requests
 // its standalone page and lesson assets without a ScriptLoader version query.
-const LAZY_LEARN = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js", "js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js", "js/learn-drills/lines.js", "js/learn-drills/tyre-heat.js", "js/learn-drills/taper.js", "js/learn-drills/grip.js", "js/learn-drills/torque.js", "js/learn-drills/wake.js", "js/learn-drills/telemetry.js", "js/learn-drills/harvest.js", "js/learn-drills/charge.js", "js/learn-drills/rain-groove.js"];
+const LAZY_LEARN = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js", "js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js", "js/learn-drills/lines.js", "js/learn-drills/tyre-heat.js", "js/learn-drills/taper.js", "js/learn-drills/grip.js", "js/learn-drills/torque.js", "js/learn-drills/wake.js", "js/learn-drills/telemetry.js", "js/learn-drills/harvest.js", "js/learn-drills/charge.js", "js/learn-drills/rain-groove.js", "js/learn-drills/dive.js", "js/learn-drills/sim-drill.js", "js/learn-drills/vsc.js"];
 // DrillFork (#6559 B2): the strategy drills' what-if service, its own bundle, loaded only by a kind:"sim" drill.
 // The drill host (LAZY_LEARN, itself lazy) loads it with ScriptLoader as title-menu.js loads LAZY_LEARN, after
 // LazyBundles.ensureRaceSession(): no loader in the eager shell, whose bytes are at budget. It reads the coach and
@@ -2285,6 +2286,7 @@ const FULL_TIERS = {
     "js/physics/wall-clamp.js": "race",
     "js/race/car-fields.js": "race",
     "js/car/field-lod.js": "race",
+    "js/car/bounded-cache.js": "race",
     "js/car/car-draw.js": "race",
     "js/render/shared/shadow-pass.js": "boot",
     "js/render/shared/mirror-pass.js": "boot",

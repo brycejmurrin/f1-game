@@ -587,6 +587,7 @@
         "tests/unit/pu-harvest-audio.test.mjs",
         "tests/unit/race-frame-alloc-6752.test.mjs",
         "tests/unit/radio-duration.test.mjs",
+        "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
         "tests/unit/real-replay-captions.test.mjs",
         "tests/unit/rival-attach-init.test.mjs",
@@ -816,6 +817,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -825,6 +827,7 @@
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
         "tests/unit/drill-tyre-heat-vm.test.mjs",
+        "tests/unit/drill-vsc-vm.test.mjs",
         "tests/unit/drill-wake-vm.test.mjs",
         "tests/unit/drive-to-box-vm.test.mjs",
         "tests/unit/driving-line-pace.test.mjs",
@@ -846,6 +849,7 @@
         "tests/unit/jump-start-vm.test.mjs",
         "tests/unit/kerb-drive-from-rest-vm.test.mjs",
         "tests/unit/lap-retry-vm.test.mjs",
+        "tests/unit/learn-drill-reach.test.mjs",
         "tests/unit/local-storm-gates-vm.test.mjs",
         "tests/unit/lockup-bench-vm.test.mjs",
         "tests/unit/lockup-smoke-vm.test.mjs",
@@ -974,6 +978,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -983,6 +988,7 @@
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
         "tests/unit/drill-tyre-heat-vm.test.mjs",
+        "tests/unit/drill-vsc-vm.test.mjs",
         "tests/unit/drill-wake-vm.test.mjs",
         "tests/unit/drive-to-box-vm.test.mjs",
         "tests/unit/driving-line-pace.test.mjs",
@@ -1003,6 +1009,7 @@
         "tests/unit/jump-start-vm.test.mjs",
         "tests/unit/kerb-drive-from-rest-vm.test.mjs",
         "tests/unit/lap-retry-vm.test.mjs",
+        "tests/unit/learn-drill-reach.test.mjs",
         "tests/unit/local-storm-gates-vm.test.mjs",
         "tests/unit/lockup-bench-vm.test.mjs",
         "tests/unit/lockup-smoke-vm.test.mjs",
@@ -1169,6 +1176,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -1178,12 +1186,14 @@
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
         "tests/unit/drill-tyre-heat-vm.test.mjs",
+        "tests/unit/drill-vsc-vm.test.mjs",
         "tests/unit/drill-wake-vm.test.mjs",
         "tests/unit/drive-to-box-vm.test.mjs",
         "tests/unit/driving-line-pace.test.mjs",
         "tests/unit/g-pace-vm.test.mjs",
         "tests/unit/hot-path-memo-vm.test.mjs",
         "tests/unit/lap-retry-vm.test.mjs",
+        "tests/unit/learn-drill-reach.test.mjs",
         "tests/unit/lockup-bench-vm.test.mjs",
         "tests/unit/lockup-smoke-vm.test.mjs",
         "tests/unit/longitudinal-vm.test.mjs",
@@ -1786,6 +1796,7 @@
         "tests/unit/screen-looks.test.mjs",
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",
+        "tests/unit/season-fields.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
@@ -2642,6 +2653,11 @@
     {
       "path": "js/camera/vantage.js",
       "global": "GameCams",
+      "roster": "tag"
+    },
+    {
+      "path": "js/car/bounded-cache.js",
+      "global": "BoundedCache",
       "roster": "tag"
     },
     {
@@ -3970,6 +3986,11 @@
       "roster": "LAZY_LEARN"
     },
     {
+      "path": "js/learn-drills/dive.js",
+      "global": "DiveDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
       "path": "js/learn-drills/drill-card.js",
       "global": "DrillCard",
       "roster": "LAZY_LEARN"
@@ -4000,6 +4021,11 @@
       "roster": "LAZY_LEARN"
     },
     {
+      "path": "js/learn-drills/sim-drill.js",
+      "global": "SimDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
       "path": "js/learn-drills/taper.js",
       "global": "TaperDrill",
       "roster": "LAZY_LEARN"
@@ -4022,6 +4048,11 @@
     {
       "path": "js/learn-drills/tyre-heat.js",
       "global": "TyreHeatDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
+      "path": "js/learn-drills/vsc.js",
+      "global": "VscDrill",
       "roster": "LAZY_LEARN"
     },
     {
