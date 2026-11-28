@@ -114,13 +114,14 @@ const RaceInsights = (function () {
       boundedPush(events, { seq: ++sequence, time: G.raceT || 0, lap: G.player ? G.player.lap : 0, kind, text }, 128);
     }
     let runId = null, runs = 0;   // one id per session: settle() replaces its row rather than appending
-    function reset() { lapEnergy = lastLapEnergy = null; runId = null; previous = sector = tyreStart = drill = lastDrill = null; events = []; sequence = distance = 0; lapClean = false; weather = null; laps = []; energy = [[], [], []]; attempts = {}; }
+    function reset() { lapEnergy = lastLapEnergy = null; runId = null; previous = sector = tyreStart = drill = lastDrill = null; events = []; sequence = distance = 0; lapClean = false; weather = null; laps = []; energy = [[], [], []]; attempts = {}; paceRef = null; paceWin = []; }
     // A drill that cannot start says why on screen, then refuses.
     const refuse = (msg) => (G.announce(msg, 2, "practice"), false);
     function startDrill(mode) {
       if (!Object.hasOwn(DRILLS, mode)) mode = "free";
       const c = G.player;
       if (!c) return false;
+      if (drill) { paceRef = null; paceWin = []; }
       if (mode === "cooling" && (!G.practice || !G.tyres || !G.tyres.on() || !coolingSample(c))) {
         G.announce("COOLING LAP NEEDS UNSCORED PRACTICE AND TYRE WEAR", 3, "practice"); return false;
       }
@@ -324,6 +325,7 @@ const RaceInsights = (function () {
       // The verdict goes on screen where the drive happened, not only in the pause menu.
       G.announce(drill.clean ? "PRACTICE DONE — " + text.toUpperCase() + (improved ? " · NEW BEST" : "")
         : "PRACTICE — TRY AGAIN: " + drill.reason.toUpperCase(), 3, "practice");
+      paceRef = null; paceWin = [];
     }
     // Cooling is a measured comparison, never a time/mastery competition.
     function coolingSample(c) {
