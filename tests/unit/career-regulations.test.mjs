@@ -36,6 +36,20 @@ function load() {
   return { Parts: grab("Parts"), Teams: grab("Teams"), Regulations: grab("Regulations"), Planning: grab("CareerPlanning") };
 }
 
+test("bannedIds does not cache an empty set before Parts is available", () => {
+  const ctx = { console, Math, JSON, Object, Array, String, Number, Boolean,
+    isFinite, isNaN, Map, Set, WeakMap, Date, Log: { warn() {}, info() {}, debug() {}, error() {} } };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/career/regulations.js"), "utf8"), ctx, { filename: absSrc("js/career/regulations.js") });
+  const era = vm.runInContext("Regulations.ERAS.find((e) => e.id === 'powertrain')", ctx);
+  const beforeParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx);
+  assert.equal(beforeParts.size, 0);
+  vm.runInContext(readFileSync(join(ROOT, "js/car/parts.js"), "utf8"), ctx, { filename: absSrc("js/car/parts.js") });
+  const afterParts = vm.runInContext(`Regulations.bannedIds(${JSON.stringify(era.id)})`, ctx);
+  assert.ok(afterParts.size > 0, "once Parts loads, banned ids must not stay stuck on the pre-Parts empty cache");
+});
+
 test("the first era is OPEN, and it lasts the whole first build", () => {
   // The measurement says an optimal build takes 2.6-3.7 seasons. A rule change
   // landing inside that window taxes the part of the mode that already works.

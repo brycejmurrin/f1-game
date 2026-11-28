@@ -119,8 +119,8 @@ const Regulations = (function () {
             || tieHash(eraId, a.rep) - tieHash(eraId, b.rep) || (a.rep < b.rep ? -1 : a.rep > b.rep ? 1 : 0));
         for (const c of ranked.slice(0, BAN_TOP)) for (const o of c.opts) set.add(o.id);
       }
+      _banCache.set(eraId, set);
     }
-    _banCache.set(eraId, set);
     return set;
   }
   function isLegal(optId, eraId) { return !bannedIds(eraId).has(optId); }

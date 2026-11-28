@@ -161,6 +161,6 @@ const CareerPlanning = (function () {
       stake, stakeShort, chooseStake, escrow, refund, sponsorOffers, chooseSponsor, lastSponsor };
   }
   // STAKE stays module-local (remapWeekend / create stake helpers).
-  return { create, protect, missing, remapWeekend };
+  return { create, protect, missing, remapWeekend, STAKE };
 })();
 Object.freeze(CareerPlanning);

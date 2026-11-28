@@ -616,7 +616,7 @@ test("RAISE THE CAP is not for sale at a rung the derived ceiling already binds"
 
 // ── settleRound idempotency, money floor, exhausted-calendar clamps ───────────
 // SEASON + seasonIndex stubs: trackIndex/seasonDone need a real calendar length.
-function loadWithSeason(n) {
+function loadWithSeason(n, trackPlanningCalls = false) {
   const stored = new Map();
   const SEASON = [];
   for (let i = 0; i < n; i++) SEASON.push({ id: "t" + i, name: "T" + i });
@@ -660,10 +660,31 @@ function loadWithSeason(n) {
   vm.runInContext(readFileSync(join(ROOT, "js/data/driver-ratings.js"), "utf8"), ctx,
     { filename: absSrc("js/data/driver-ratings.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
-  vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx,
-    { filename: absSrc("js/career/career.js") });
-  return vm.runInContext("Career", ctx);
+  let careerSrc = readFileSync(join(ROOT, "js/career/career.js"), "utf8");
+  if (trackPlanningCalls) {
+    vm.runInContext("var __planCalls = 0;", ctx);
+    careerSrc = careerSrc.replace("function planning() {", "function planning() { __planCalls++;");
+  }
+  vm.runInContext(careerSrc, ctx, { filename: absSrc("js/career/career.js") });
+  const Career = vm.runInContext("Career", ctx);
+  if (!trackPlanningCalls) return Career;
+  return { Career, planCalls: () => vm.runInContext("__planCalls", ctx) };
 }
+
+test("settleRound builds the planning bundle once per settlement", () => {
+  const { Career, planCalls } = loadWithSeason(3, true);
+  Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
+  Career.engage(true);
+  const career = Career.data();
+  career.season.round = 1;
+  career.briefStake = { year: career.year, round: 0, committed: true, escrow: 0 };
+  const mk = (id) => ({ team: { id }, retired: false, cuts: 0, penalty: 0, gridPos: 5 });
+  const player = mk("custom");
+  const order = [player, mk("haas"), mk("haas")];
+  const res = Career.settleRound(order, player);
+  assert.ok(res, "settleRound should pay the round");
+  assert.equal(planCalls(), 1, "settleRound must not call planning() more than once per settlement");
+});
 
 test("settleRound is idempotent: a second call for the same raced round pays nothing", () => {
   const Career = loadWithSeason(3);

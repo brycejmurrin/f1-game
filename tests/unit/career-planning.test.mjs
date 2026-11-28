@@ -86,6 +86,46 @@ test("driver cash().high stays a single prizeFor(1)", () => {
   assert.equal(planning.cash(0).high, 500 + prizeFor(1));
 });
 
+test("planning UI objective copy tracks OBJ_BONUS and STAKE constants", () => {
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite, document: { createElement: (t) => ({ tagName: t, className: "", textContent: "", children: [], appendChild(c) { this.children.push(c); return c; }, setAttribute() {}, onclick: null, disabled: false, type: "" }) } });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of [
+    "js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
+    "js/car/parts.js", "js/career/regulations.js",
+  ]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const BONUS = 111, STAKE = 77;
+  vm.runInContext(read("js/career/career-planning.js").replace(/^const CareerPlanning/m, "var CareerPlanning")
+    + `; CareerPlanning = Object.freeze(Object.assign({}, CareerPlanning, { STAKE: ${STAKE} }));`, ctx, { filename: absSrc("js/career/career-planning.js") });
+  const CareerPlanning = vm.runInContext("CareerPlanning", ctx);
+  const career = { flavour: "myteam", money: 500, facility: 0, owned: [], fitted: {}, year: 2026, team: "haas",
+    season: { round: 0 }, roster: [], briefStake: null };
+  ctx.Teams = { LIST: [{ id: "haas" }] };
+  ctx.Career = {
+    planning: () => CareerPlanning.create({
+      data: () => career, blocked: () => false, commit: () => true,
+      api: () => ({ freeMoney: () => false, objectiveLocked: () => false, seasonDone: () => false,
+        round: () => 0, seasonsElapsed: () => 0, facility: () => 0, facilityCost: () => 3000,
+        prizeFor: () => 0 }),
+      raw: () => "{}", protection: () => null, revision: () => 1, armed: () => 1,
+      adopt: () => false,
+    }),
+    conflicted: () => false, round: () => 0, objectiveLocked: () => false,
+    sponsor: () => null, OBJ_BONUS: BONUS,
+  };
+  career.objPick = 0;
+  vm.runInContext(read("js/career/career-planning-ui.js"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  const CareerPlanningUI = vm.runInContext("CareerPlanningUI", ctx);
+  const notes = [];
+  const left = { appendChild(n) { notes.push(n.textContent || n.children?.map((c) => c.textContent).join(" ")); } };
+  const objective = { textContent: "", children: [], appendChild(c) { this.children.push(c); if (c.textContent) this.textContent += c.textContent + " "; return c; } };
+  CareerPlanningUI.append({ left, objective, factory: null, rebuild() {}, el: (t, c, text) => { const n = ctx.document.createElement(t); n.className = c; n.textContent = text || ""; return n; }, row: () => {} });
+  const objectiveText = objective.textContent + notes.join(" ");
+  assert.match(objectiveText, new RegExp(`\\+${BONUS} cr`));
+  assert.match(objectiveText, new RegExp(String(STAKE)));
+  assert.doesNotMatch(objectiveText, /\+150 cr|250 cr|need 50 cr|50 cr stake/);
+});
+
 test("factory() skips the next era's banned ids while the open era is live", () => {
   const { planning, Parts, Regulations, Teams, career } = bootPlanning({
     flavour: "driver", seasonsElapsed: 0, teamId: "haas",

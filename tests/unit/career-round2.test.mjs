@@ -74,6 +74,44 @@ const adoptAfterLoad = (h) => {
 };
 const raced = (h) => h.run("Tracks.LIST")[h.Career.trackIndex()].id;
 
+test("NEW CAREER name oninput clears draftFieldErr before the next pane rebuild", () => {
+  const src = readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8");
+  const start = src.indexOf("    const addField = (label, value, maxlen, onInput, type, errKey) => {");
+  const end = src.indexOf('    addField("NAME", draft.name, 22', start);
+  const addFieldFn = src.slice(start, end);
+  const ctx = vm.createContext({
+    console, draft: { name: "" }, draftFieldErr: { name: "Enter a name" },
+    el: (t, c, text = "") => ({
+      className: c, textContent: text, children: [], attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      appendChild(x) { this.children.push(x); return x; },
+      append(...xs) { xs.forEach((x) => this.appendChild(x)); },
+    }),
+    form: { appendChild() {} },
+    document: { createElement: () => {
+      const n = { value: "", type: "text", className: "", oninput: null, attrs: {} };
+      n.setAttribute = (k, v) => { n.attrs[k] = v; };
+      n.getAttribute = (k) => n.attrs[k] ?? null;
+      return n;
+    } },
+  });
+  ctx.globalThis = ctx;
+  vm.runInContext(`const draft = globalThis.draft; let draftFieldErr = globalThis.draftFieldErr;
+const err = draftFieldErr || {};
+${addFieldFn}
+const paint = () => addField("NAME", draft.name, 22, (v) => { draft.name = v; }, "text", "name");
+globalThis.stale = paint();
+globalThis.staleHadErr = globalThis.stale.getAttribute("aria-invalid");
+globalThis.stale.value = "Test Driver";
+globalThis.stale.oninput();
+globalThis.fresh = paint();
+`, ctx, { filename: absSrc("js/career/career-ui.js") });
+  assert.equal(ctx.staleHadErr, "true");
+  assert.equal(ctx.draftFieldErr.name, undefined);
+  assert.equal(ctx.fresh.getAttribute("aria-invalid"), null);
+  assert.ok(!ctx.stale.parentElement?.children?.some((n) => n.textContent === "Enter a name"));
+});
+
 // This build is obtainable through the garage in the OPEN era. The 2030
 // POWERTRAIN FREEZE bans by stat class (#5038), so Aston Martin's own
 // sig_astonmartin_ers (full_attack's twin) and hydro_synth go too: its works-based
