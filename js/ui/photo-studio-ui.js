@@ -931,7 +931,16 @@ function create(G, deps) {
     const pending = gfx && gfx.softPresent && gfx.softPresent() && gfx.awaitSoftPresent ? Promise.allSettled([gfx.awaitSoftPresent(15000)]) : null;
     const draws = pass ? pass.draws : 0;
     if (gfx && gfx.renderCaptureFrame && deps.renderFrame) {
-      if (!gfx.renderCaptureFrame(deps.renderFrame)) throw new Error("The scene is still getting ready");
+      const deadline = Date.now() + CAPTURE_MS;
+      while (!gfx.renderCaptureFrame(deps.renderFrame)) {
+        if (Date.now() >= deadline) throw new Error("The scene is still getting ready");
+        if (!gfx.awaitSoftPresent) throw new Error("The scene is still getting ready");
+        const wait = Math.min(15000, deadline - Date.now());
+        const wantFrame = !(gfx.softPresent && gfx.softPresent());
+        try { await gfx.awaitSoftPresent(wait, wantFrame ? "frame" : undefined); }
+        catch (_) { throw new Error("The scene is still getting ready"); }
+        if ((pass && activePass !== pass) || st.closing || !st.open) throw new Error("Capture cancelled");
+      }
     } else if (deps.renderFrame) deps.renderFrame();
     if (pass && pass.draws === draws) throw new Error("The scene is not ready to sample");
     rendered?.();
