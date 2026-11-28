@@ -225,11 +225,27 @@ const AgentCorners = (function () {
     }
 
     function corners() {
-      const key = G.track.def.id + "|" + Math.round(G.track.total);
-      if (!cornerCache || cornerCache.key !== key) {
-        cornerCache = { key, corners: buildCorners(G.track) };
+      const t = G.track;
+      if (!cornerCache || cornerCache.track !== t) {
+        cornerCache = { track: t, corners: buildCorners(t) };
       }
-      return cornerCache.corners;
+      return cornerCache.corners.slice();
+    }
+
+    function trackSections(list, total) {
+      if (!list.length) return [{ from: "start", to: "start", s0: 0, s1: total }];
+      if (list.length === 1) {
+        const a = list[0];
+        const arc = Math.max(a.lengthM || 0, 0);
+        const span = Math.max(total - arc, ((a.entryS - a.exitS + total) % total) || total);
+        return [{ from: a.turn, to: a.turn, s0: a.exitS, s1: a.entryS, lengthM: span }];
+      }
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i], b = list[(i + 1) % list.length];
+        out.push({ from: a.turn, to: b.turn, s0: a.s, s1: b.s });
+      }
+      return out;
     }
 
     // The single field an agent cannot derive from k and hw but can act on
@@ -307,7 +323,7 @@ const AgentCorners = (function () {
       });
     }
 
-    return { corners, nextCorner, upcomingCorners };
+    return { corners, nextCorner, upcomingCorners, trackSections };
   }
 
   return { create };

@@ -341,3 +341,128 @@ test("map plan() paints a continuous road on a tight hairpin at many columns", (
   } });
   assert.equal(lonely, 0, "isolated road cells = stamp gaps");
 });
+
+// ── #7490 agentview carve (rows 26, 28-33): behaviour harnesses on tip ─────
+
+test("#7490 row 26: unchanged NaN grip fields do not force a delta ego blob", () => {
+  const Tracks = { sample(t, s, out) { out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
+    curvature: () => 0, wallAt: () => 6, terrainY: () => 0, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
+  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
+  const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
+  const view = get("AgentView").create({
+    wrapS: (s) => s, gripMult: () => NaN, LONG_GRIP: 34, update() {}, els: {}, camVantage() {},
+    track: { total: 400, n: 40, def: { id: "stub", name: "Stub" }, props: { list: [], count: 0 } },
+    player, cars: [player], state: "race",
+  });
+  const base = view.world({ detail: "drive" });
+  const delta = view.world({ detail: "drive", since: base.seq });
+  assert.equal(delta.deltaBase, base.seq);
+  assert.equal("ego" in delta, false, "equal NaN numbers must not re-send ego every delta");
+});
+
+test("#7490 row 28: corners cache keys on the track object, not id+length", () => {
+  const TOTAL = 1000;
+  const Tracks = { sample(t, s, out) {
+    const ss = ((s % TOTAL) + TOTAL) % TOTAL;
+    out.p = [0, 0, ss]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6;
+  }, curvature: () => 0, wallAt: () => 6, banking: () => null };
+  const smoothK = (s) => (Math.abs(((s % TOTAL) + TOTAL) % TOTAL - 250) < 40 ? 0.08 : 0);
+  const G = { track: { total: TOTAL, n: 100, def: { id: "oval", turns: [0.25] }, kerbL: [], kerbR: [] } };
+  const get = evalGlobals(["js/agent/agentview-corners.js"], { Tracks });
+  const corners = get("AgentCorners").create({
+    G, r1: (v) => Math.round(v * 10) / 10,
+    wrapS: (s) => ((s % TOTAL) + TOTAL) % TOTAL,
+    smoothK, sweep: () => 0.5, severityOf: () => "medium",
+    LAT_GRIP: 20, BRAKE_DECEL: 30, STRAIGHT_R: 500, STRAIGHT_EXIT_M: 80,
+  });
+  const a = corners.corners()[0];
+  G.track = { total: TOTAL, n: 100, def: { id: "oval", turns: [0.75] }, kerbL: [], kerbR: [] };
+  const b = corners.corners()[0];
+  assert.notEqual(a.frac, b.frac, "same id+length, different turn lists must not share a cache entry");
+  const live = corners.corners();
+  live[0] = { hacked: true };
+  assert.notEqual(corners.corners()[0].hacked, true, "corners() must return a copy");
+});
+
+test("#7490 row 30: query() filters on model s before Tracks.project", () => {
+  let projects = 0;
+  const TOTAL = 500;
+  const Tracks = {
+    sample(t, s, out) { out.p = [s, 0, 0]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
+    curvature: () => 0, wallAt: () => 6, terrainY: () => 0, banking: () => null,
+    project() { projects++; return { s: 400, lat: 0 }; },
+  };
+  const list = Array.from({ length: 12 }, (_, i) => ({ kind: "tree", x: i * 10, z: 0, w: 1, h: 1, d: 1 }));
+  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
+  const player = { px: 0, pz: 0, s: 5, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
+  const view = get("AgentView").create({
+    wrapS: (s) => ((s % TOTAL) + TOTAL) % TOTAL, gripMult: () => 1, LONG_GRIP: 34,
+    update() {}, els: {}, camVantage() {},
+    track: { total: TOTAL, n: 50, def: { id: "q", name: "Q" }, props: { list, count: list.length } },
+    player, cars: [player], state: "race",
+  });
+  view.query({ fromS: 0, toS: 1, limit: 1 });
+  projects = 0;
+  view.query({ fromS: 0, toS: 30, limit: 50 });
+  assert.equal(projects, 0, "narrow window must not project every prop before filtering");
+});
+
+test("#7490 row 32: one-corner track section length is not zero", () => {
+  const TOTAL = 800;
+  const Tracks = { sample(t, s, out) {
+    const ss = ((s % TOTAL) + TOTAL) % TOTAL;
+    out.p = [0, 0, ss]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6;
+  }, curvature: () => 0.05, wallAt: () => 6, terrainY: () => 0, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
+  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
+  const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, isPlayer: true };
+  const track = { total: TOTAL, n: 80, def: { id: "one", name: "One", turns: [0.25] }, kerbL: [], kerbR: [],
+    props: { list: [{ kind: "tree", x: 0, z: 0, w: 1, h: 1, d: 1, k: 0 }], count: 1, spans: [], spanCount: 0, dropped: 0 } };
+  const view = get("AgentView").create({
+    wrapS: (s) => ((s % TOTAL) + TOTAL) % TOTAL, gripMult: () => 1, LONG_GRIP: 34,
+    update() {}, els: {}, camVantage() {}, track, player, cars: [player], state: "race",
+  });
+  const circuit = view.render({ what: "circuit", detail: "sections" });
+  assert.ok(circuit.sections && circuit.sections.length === 1);
+  assert.ok(circuit.sections[0].lengthM > 50,
+    "one-corner loop section must span exit→entry, not length 0; got " + circuit.sections[0].lengthM);
+});
+
+test("#7490 row 29: plan() samples the current G.track after a switch", () => {
+  const TOTAL = 200;
+  let sampled = null;
+  const Tracks = {
+    sample(t, s, out) { sampled = t; out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
+    curvature: () => 0, wallAt: () => 6, banking: () => ({ dy: 0 }),
+  };
+  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    { Tracks, CamModes: { CAM_MODES: [{ id: "chase" }] } });
+  const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, isPlayer: true };
+  const trackA = { total: TOTAL, n: 25, def: { id: "a" }, props: { list: [], count: 0, spans: [], spanCount: 0, dropped: 0 } };
+  const trackB = { total: TOTAL, n: 25, def: { id: "b" }, props: { list: [], count: 0, spans: [], spanCount: 0, dropped: 0 } };
+  const G = { wrapS: (s) => s, track: trackA, player, cars: [player] };
+  const view = get("AgentView").create(G);
+  view.render({ what: "map", radiusM: 40, cols: 40 });
+  assert.equal(sampled, trackA);
+  G.track = trackB;
+  view.render({ what: "map", radiusM: 40, cols: 40 });
+  assert.equal(sampled, trackB, "walkC must rebuild for the new track, not keep walking the old one");
+});
+
+test("#7490 row 33: survey({reachM:\"abc\"}) refuses bad reachM", () => {
+  const Tracks = { sample(t, s, out) { out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
+    curvature: () => 0, wallAt: () => 6, terrainY: () => 12, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
+  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
+  const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
+  const view = get("AgentView").create({
+    wrapS: (s) => s, gripMult: () => 1, LONG_GRIP: 34, update() {}, els: {}, camVantage() {},
+    track: { total: 400, n: 40, def: { id: "t", name: "T" }, props: { list: [] } },
+    player, cars: [player], state: "race",
+  });
+  const r = view.survey({ reachM: "abc" });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "BadArgumentError");
+});
