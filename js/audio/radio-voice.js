@@ -209,8 +209,8 @@ var RadioVoice = (function () {
    * TEAM RADIO off, volRadio 0, coach / control / announcer, the results
    * sheet and a pause: no burst. A spotter cut cancels the scheduled close
    * so it cannot fire over the call that replaced the line. */
-  const RADIO_LO = typeof GameAudioRadioFx !== "undefined" ? GameAudioRadioFx.RADIO_LO : 300;
-  const RADIO_HI = typeof GameAudioRadioFx !== "undefined" ? GameAudioRadioFx.RADIO_HI : 3400;
+  const _radioFx = (function () { try { return GameAudioRadioFx; } catch (e) { return null; } })();
+  const { RADIO_LO, RADIO_HI } = _radioFx || { RADIO_LO: 300, RADIO_HI: 3400 };
   const SQUELCH_MS_MIN = 40, SQUELCH_MS_MAX = 80;
   const SQUELCH_POOL = 2;
 

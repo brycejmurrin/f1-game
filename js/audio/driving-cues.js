@@ -101,7 +101,7 @@ var DrivingCues = (function () {
 
   /** Real-race WATCH (js/race/real-race.js): nobody is driving — same gate as assist cues in engine.js. */
   function watchPlayback() {
-    return typeof GameAudio !== "undefined" && GameAudio.assistPlaybackQuiet && GameAudio.assistPlaybackQuiet();
+    return !!(GameAudio && GameAudio.assistPlaybackQuiet && GameAudio.assistPlaybackQuiet());
   }
 
   function create(G) {

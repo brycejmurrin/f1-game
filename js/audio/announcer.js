@@ -477,14 +477,8 @@ var Announcer = (function () {
     return out;
   }
 
-  // One WORDS_PER_S and word-count rule: RadioVoice.estimate in the real load
-  // order; the same formula when a harness loads Announcer without RadioVoice.
-  const WORDS_PER_SEC = 2.4;
-  const wordCount = (text) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0);
   function seconds(text, rate) {
-    const r = Math.max(0.1, rate || 1);
-    if (typeof RadioVoice !== "undefined" && RadioVoice.estimate) return RadioVoice.estimate(text, r);
-    return wordCount(text) / WORDS_PER_SEC / r;
+    return RadioVoice.estimate(text, Math.max(0.1, rate || 1));
   }
 
   /** Drop the least important lines until the read fits `budgetMs`.
