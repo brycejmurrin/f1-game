@@ -14,7 +14,7 @@ const Tracks = (function () {
   const { cr, crc, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
   const { upOf, bankingProfile, onKerb, bankAngle, banking,
           buildRoad, buildTerrainSteps, buildFloor } = TrackMesh;
-  const lerp = M4.lerp, __M = Math, __isFinite = Number.isFinite;
+  const lerp = M4.lerp, __M = Math;
   // The def factory (js/track/core/def.js): palettes, SRTM readers, realPoints
   // and the LIST field copy all live there, so a runtime def (the track
   // designer's) is built by the same code as a script-tag circuit.
@@ -55,7 +55,6 @@ const Tracks = (function () {
     return track;
   }
   function buildCenterlineFresh(def, opts) {
-    ensurePoints(def);
     const P = def.points, N = P.length;
     const idx = (i) => ((i % N) + N) % N;
     const SUB = 16;
@@ -623,8 +622,6 @@ const Tracks = (function () {
     if (d && d._metaOnly) def._metaOnly = true;
     return def;
   });
-
-  function ensurePoints(def) { return def.points; }
 
   // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
   function circuitPayloadResident(def) {

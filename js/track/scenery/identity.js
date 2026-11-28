@@ -5,7 +5,7 @@ const SceneryIdentity = (function () {
   function create(ctx) {
     const { out, track, n, hw, px, py, pz, NIGHT,
             addBox, addCyl, addFrustum, RAW, rejBox, rejRad, blockAt,
-            recordBarrier, onTrack, overheadSpan, every, hash, upOf, vadd,
+            recordBarrier, overheadSpan, every, hash, upOf, vadd,
             anchor, along, building, indexSolid } = ctx;
     Log.info("scenery", "scenery-identity dress " + (ctx.def && ctx.def.id));
 
