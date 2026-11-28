@@ -587,6 +587,7 @@
         "tests/unit/pu-harvest-audio.test.mjs",
         "tests/unit/race-frame-alloc-6752.test.mjs",
         "tests/unit/radio-duration.test.mjs",
+        "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
         "tests/unit/real-replay-captions.test.mjs",
         "tests/unit/rival-attach-init.test.mjs",
@@ -796,6 +797,7 @@
         "tests/unit/apex-surface-pin-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
         "tests/unit/cam-avoid-vm.test.mjs",
+        "tests/unit/cam-surge-hold.test.mjs",
         "tests/unit/camera-mode-scope.test.mjs",
         "tests/unit/car-field-writes.test.mjs",
         "tests/unit/car-fields-lifetimes-vm.test.mjs",
@@ -815,6 +817,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -973,6 +976,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -1168,6 +1172,7 @@
         "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
         "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
         "tests/unit/drill-fork-vm.test.mjs",
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
@@ -1244,6 +1249,7 @@
         "tests/unit/fill-gating.test.mjs",
         "tests/unit/fin-design.test.mjs",
         "tests/unit/front-wing-decal.test.mjs",
+        "tests/unit/garage-error-paths.test.mjs",
         "tests/unit/garage-followups.test.mjs",
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
@@ -3965,6 +3971,11 @@
     {
       "path": "js/learn-drills/charge.js",
       "global": "ChargeDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
+      "path": "js/learn-drills/dive.js",
+      "global": "DiveDrill",
       "roster": "LAZY_LEARN"
     },
     {

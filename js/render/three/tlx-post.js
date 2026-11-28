@@ -410,6 +410,11 @@
         bloomLv = [];
         for (let i = 0; i < BLOOM_LEVELS_MAX; i++) {
           const rt = bloom11 ? makeRT(1, 1, THREE.UnsignedInt101111Type, THREE.RGBFormat) : makeRT(1, 1, hdrType);
+          // #7420: present() runs with the scene's ssrTag MRT still set, and three takes each attachment's blend
+          // from MRTNode.getBlendMode(texture.name) (WebGPU pipelines, and the WebGL2 backend's setMRTBlending):
+          // only "output" keeps the material's (ONE,ONE) up-pass blend; an unnamed target draws with no blend
+          // and the additive octaves overwrite instead of summing.
+          rt.texture.name = "output";
           bloomLv.push({ rt, w: 1, h: 1 });
         }
         layoutBloom();
@@ -541,7 +546,7 @@
     // keeps FXAA: AA stays null and nothing below changes.
     if (ctx.traa && webgpu && window.TLXAA && TLXAA.taa) {
       try {
-        const aaCtx = { waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
+        const aaCtx = { waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
         // Per-object velocity first; a throw keeps the camera-only TRAA, a second throw FXAA.
         if (velTex) { try { AA = TLXAA.taa(THREE, TSL, Object.assign({ velTex }, aaCtx)); } catch (_) { AA = null; } }
         if (!AA) AA = TLXAA.taa(THREE, TSL, aaCtx);
@@ -555,7 +560,7 @@
     // flicker keeps the pair, short enough that a shed does not hold the
     // half-res surfaces for the rest of the session (plan M-11).
     const SHED_FRAMES = 8;
-    let aoIdle = 0, grIdle = 0, bloomIdle = 0, giIdle = 0, cineIdle = 0;
+    let aoIdle = 0, grIdle = 0, bloomIdle = 0, giIdle = 0, cineIdle = 0, aaIdle = 0;
     function dropRT(rt) {
       if (!rt) return;
       ownedRTs.delete(rt);
@@ -1617,6 +1622,8 @@
         bloomIdle = shedIdle(!!(haveBloom && useLv > 0), bloomIdle, releaseBloom);
         if (HI) giIdle = shedIdle(!!haveGI, giIdle, releaseGI);
         if (HI || photoGi) cineIdle = shedIdle(!!(_last.dof || _last.mblur), cineIdle, releaseCine);
+        // TAA history: held while the TAA presents; a spell of spatial upscale, photo sampling or viz frees it.
+        if (AA) aaIdle = shedIdle(!!_last.taa, aaIdle, AA.release);
         // Capture RTs: a one-off screenshot must not pin a full-size RGBA8 target. The soft present asks
         // every frame (cap8 resets the count), so it keeps cap8RT.
         if (cap8RT) { cap8Idle++; if (capShed(cap8Idle, cap8T)) { dropRT(cap8RT); cap8RT = null; cap8Idle = 0; } }
@@ -1677,13 +1684,20 @@
       const car = o.carReflect != null ? o.carReflect : PostCommon.knob(o.tune || null, "carReflect");
       return !!(F.invProj && F.proj && F.upVS) && ((o.reflect || 0) > 0.001 || car > 0.001);   // the composite's SSR gate, exactly
     }
+    // Is fb one of three's per-target FBOs? A keyed walk: `Object.values(…).indexOf` built an array on every
+    // discard, twice a frame (hunt #5777 R17c).
+    function ownsFb(fbs, fb) {
+      if (!fbs || !fb) return false;
+      for (const k in fbs) if (fbs[k] === fb) return true;
+      return false;
+    }
     // WebGL2 only: invalidate `list` on rt's FBO, and only while three still has THAT FBO bound
     // (the pass it just rendered) — never a guess. Returns true when it did.
     function discardAttachments(rt, list) {
       const be = renderer.backend, gl = be && be.gl, st = be && be.state;
       if (!rt || !list || !list.length || !gl || typeof gl.invalidateFramebuffer !== "function" || !st || !st.currentBoundFramebuffers) return false;
       const d = be.get(rt), fb = st.currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER];
-      if (!fb || !d || !d.framebuffers || Object.values(d.framebuffers).indexOf(fb) < 0) return false;
+      if (!d || !ownsFb(d.framebuffers, fb)) return false;
       gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, list);
       return true;
     }
@@ -1752,7 +1766,7 @@
       // Only the FBO three just rendered the scene into (and, under MSAA, resolved out of) — never a guess.
       const target = msaa ? gl.READ_FRAMEBUFFER : gl.DRAW_FRAMEBUFFER;
       const fb = st.currentBoundFramebuffers[target];
-      const ours = msaa ? (fb && fb === d.msaaFrameBuffer) : (fb && d.framebuffers && Object.values(d.framebuffers).indexOf(fb) >= 0);
+      const ours = msaa ? (fb && fb === d.msaaFrameBuffer) : ownsFb(d.framebuffers, fb);
       if (!ours) return false;
       if (!_invDepth) { _invDepth = [gl.DEPTH_ATTACHMENT]; _invTag = [gl.COLOR_ATTACHMENT1]; _invBoth = [gl.DEPTH_ATTACHMENT, gl.COLOR_ATTACHMENT1]; }
       gl.invalidateFramebuffer(target, _depthKeep ? _invTag : _tagKeep ? _invDepth : _invBoth);

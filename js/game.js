@@ -586,7 +586,7 @@ function isWetRoad() { return trackWetness() >= 0.25; }
 function isRaining() { return trackWetness() >= 0.72; }
 // The view's own sky / surface (a local storm cell, js/race/rain-cells.js), not the lap mean: lightning, thunder and wet-car SFX follow what the player is under.
 function isRainingView() { return wxArc ? wxArc.viewRainfall() >= 0.72 : isRaining(); }
-function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c) { return carWet(c) >= 0.25; }   // the surface under car c (lap mean without an arc)
+function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return carWet(c) >= 0.25; }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
 // Road grip by weather AND fitted tyre (table WET_GRIP) — see docs/PHYSICS.md
 // "Weather and tyres". No car => the slick column.
 function trackWetness() { return wxArc ? wxArc.wetness() : TyreModel.wetness(raceWeather, null); } function roadWetness() { return trackWetness(); }   // the arc's lagged road state (js/race/weather-arc.js); roadWetness = alias for grip / pits / engineer
@@ -4598,7 +4598,7 @@ function update(dt) {
       // reaches the gantry, and then the lap is driven from the line.
       if (isQuali() && !wasRestart) launchFlyingLap();
     }
-    _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetRoad(); _gridIdleOpts.step = _audioParamStep;
+    _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetAt(); _gridIdleOpts.step = _audioParamStep;
     GameAudio.setGridIdle(player, _gridIdleOpts); return;
   }
   if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar);
@@ -4771,7 +4771,7 @@ function update(dt) {
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
     // straight silent — the most audible arc-coupling in the game.
-    GameAudio.setSkid(player.skidIntensity || 0, isWetAt(player));
+    GameAudio.setSkid(player.skidIntensity || 0, isWetAt());
     // THE BRAKING CUE. Driven from the sim tick and not the draw, because it is
     // the one part of the driving line that has to work with the line OFF — a
     // player who cannot read the ribbon is exactly who it is for. DrivingLine
@@ -5176,7 +5176,7 @@ function updateCar(c, dt, ranked) {
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && soundOn) GameAudio.deployBoost();
   otFree = c.otT > 0;
-  if (otFree || (wantBoost && c.energy > 0)) deploy = DEPLOY_A * Math.max(driveTune.PACE, 0.05) * deployTaper(c);
+  if (otFree || (wantBoost && c.energy > 0)) deploy = DEPLOY_A * pace.k * deployTaper(c);
   if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
 
@@ -5249,7 +5249,7 @@ function updateCar(c, dt, ranked) {
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
   // the one below it accelerates up to — vmax plus the ERS overspeed margin, a
   // speed, so it rides the pace scale.
-  let gearMult = 1, accelCeil = vmax + 14 * Math.max(driveTune.PACE, 0.05);
+  let gearMult = 1, accelCeil = vmax + 14 * pace.k;
   if (!c.human && aq.safeV < Infinity) accelCeil = Math.min(accelCeil, aq.safeV * vT / VMAX);   // …past tow and ERS too: it lifts
   if (c.human) {
     c.shiftT = Math.max(0, c.shiftT - dt);
@@ -5530,7 +5530,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
       // and a stopped AI can never steer out. The crawl is itself capped at the
       // vmax race control already granted, so VSC and red flag still win.
       const q = blocker._snapSpeed + clamp(blockerGap - follow, -6, 8);
-      const crawl = onLane ? 0 : Math.min(AiDrive.queueFloor(!!track.street) * Math.max(driveTune.PACE, 0.05), vmax);
+      const crawl = onLane ? 0 : Math.min(AiDrive.queueFloor(!!track.street) * pace.k, vmax);
       vmax = Math.min(vmax, Math.max(q, crawl));
       const qb = AiDrive.queueBrake(c.speed, blocker._snapSpeed, !!track.street, blockerGap, follow, BRAKE, vT / VMAX);
       if (qb) { braking = true; brakeLvl = qb; }
@@ -5674,7 +5674,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
 
   // Passive resistance never raises speed to the crawl floor or prevents a stop.
   if (c.offroad) {
-    const grassFloor = GRASS_V * 0.6 * Math.max(driveTune.PACE, 0.05);
+    const grassFloor = GRASS_V * 0.6 * pace.k;
     if (c.speed > grassFloor) c.speed = Math.max(grassFloor, c.speed - grassDrag * dt);
     c.offT += dt;
     // ONE STRIKE PER TRIP OFF (#5945 1A): `offCut` latches the count until the car rejoins.
@@ -6557,12 +6557,12 @@ function updateCarAdvance(c, dt, ranked, S) {
         // Stuck IN THE LANE (a queue behind a parked car): back onto the lane's
         // own line at the limit, the stop still on — never onto the road.
         c.x = pits.laneX(c, smp.hw, c.x);
-        c.speed = Math.min(pits.limit(), Math.max(c.speed, 8 * Math.max(driveTune.PACE, 0.05)));
+        c.speed = Math.min(pits.limit(), Math.max(c.speed, 8 * pace.k));
       } else {
         c.x = Collide.rescueX(c, cars, track.total, smp.hw);   // back onto the track, clear of every car (#6763 K2; the player's rescue does the same)
         // Pace-scaled restore floor (same shape as coast()); never above vTop(); not with a car within 8 m (fired into it).
         const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
-        if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * Math.max(driveTune.PACE, 0.05)));
+        if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
       c.rescueT = 0; c.offT = 0; c.stuckT = 0; c.contactT = 0; c.digEscHeld = false;
     }
@@ -6588,7 +6588,7 @@ function rescuePlayer(c) {
   c.x = Collide.rescueX(c, cars, track.total, smp.hw); c.xVis = c.x;   // centre, unless a car is there (#5775 R5)
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
-  c.speed = Math.min(vTop(), 16 * Math.max(driveTune.PACE, 0.05));   // CALLER row: pace-scaled, never the car's own (#5876)
+  c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
   const rw = worldFromTrack(c.s, c.x, smp); c.px = rw.x; c.pz = rw.z;   // x = 0: the centre line exactly
   c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head;   // re-seed the render anchors (as retireCar does) or the car smears from the wall for a frame
   c.rescueLastT = raceT;
@@ -6688,7 +6688,7 @@ function coast(c, dt) {
   // that reached the floor HOLDS it (_coastHeld): scrubbing it on to 0 the next
   // step parked every finisher ~v²/40 m past the line on one shared line, where
   // the next car home rear-ended it at 14-29 m/s (bug hunt 2026-09-22).
-  const floor = GRASS_V * 0.6 * Math.max(driveTune.PACE, 0.05);
+  const floor = GRASS_V * 0.6 * pace.k;
   const next = c.speed - 20 * dt;
   if (c.speed > floor) { c.speed = Math.max(floor, next); if (c.speed === floor) c._coastHeld = true; }
   else c.speed = c._coastHeld ? floor : Math.max(0, next);
@@ -8635,7 +8635,7 @@ function tickBody(now) {
       if (settingsOnly ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
         render(Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));   // garage's 100 ms stall limit preserves motion below 20 fps
     }
-    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetRoad, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
+    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
   banner.tick(dt);
@@ -8689,7 +8689,7 @@ function tickBody(now) {
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
   if (photoMode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }
-  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetRoad, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
+  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
   if (RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
     dt = RenderRate.dt();

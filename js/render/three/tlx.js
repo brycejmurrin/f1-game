@@ -2525,6 +2525,21 @@ const TLX = (function () {
         return batch;
       }
 
+      // d >= 1 when ks[0..kN) is the resident cell set minus its first d cells, then (maybe) new cells: the resident
+      // run _cellKey[d..N) equals ks[0..N-d) and is not empty; 0 otherwise. Cells are in lap order, so a camera moving
+      // down the lap drops cell 0, which the common-prefix reuse cannot serve (hunt #7385 S6). TLX only (#7335 A),
+      // and here, not in the eager InstCells (boot-load budget).
+      function cellDroppedHead(batch, ks, kN) {
+        const res = batch._cellKey, rN = batch._cellKeyN;
+        if (!res || rN <= 1 || kN <= 0) return 0;
+        let d = 1;
+        while (d < rN && res[d] !== ks[0]) d++;
+        const keep = rN - d;
+        if (keep <= 0 || keep > kN) return 0;
+        for (let i = 1; i < keep; i++) if (res[d + i] !== ks[i]) return 0;
+        return d;
+      }
+
       function cullInstances(batch, planes, opts) {
         if (!batch || !batch.cells) return batch ? batch.instances : 0;
         const shadow = !!(opts && opts.upload === false);
@@ -2594,6 +2609,21 @@ const TLX = (function () {
         const reach = shadow && opts.reach && opts.reach[3] > 0 ? opts.reach : null, reach2 = reach ? reach[3] * reach[3] : 0;
         const sc = batch.srcColors, dc = shadow ? null : batch.packColors;
         let n = firstDirty;
+        // DROPPED HEAD (hunt #7385 S6): no shared prefix, but the resident run minus its first d cells leads the new
+        // set (the camera drove past cell 0). Slide those bytes down with one memmove and pack only the new tail.
+        // Same order and bytes as a full repack; the upload stays whole (every offset moved: firstDirty is 0).
+        if (useKey && firstCell === 0 && batch._cellKeyN > 1) {
+          const d = cellDroppedHead(batch, ks, kN);
+          if (d > 0) {
+            const res = batch._cellKey, rN = batch._cellKeyN;
+            let off = 0, keep = 0;
+            for (let q = 0; q < d; q++) off += cs[res[q]].idx.length;
+            for (let q = d; q < rN; q++) keep += cs[res[q]].idx.length;
+            dst.copyWithin(0, off * 16, (off + keep) * 16);
+            if (dc) dc.copyWithin(0, off * 3, (off + keep) * 3);
+            firstCell = rN - d; n = keep;
+          }
+        }
         for (let ci = firstCell, cn = useKey ? kN : cs.length; ci < cn; ci++) {
           const c = useKey ? cs[ks[ci]] : cs[ci];
           if (!useKey && !TLXShaders.aabbInFrustum(planes, c.mn, c.mx)) continue;
@@ -3457,9 +3487,9 @@ const TLX = (function () {
             await compileWarmProbe(probe.geo, mat);
           } else {
             ensureStream(stream, 1);
-            // A·W50 (#3673): the line draws INDEXED, and three keys a pipeline on the geometry's index too ("index,"
-            // in getGeometryCacheKey), so an unindexed probe warmed a pipeline the race never used: the first race
-            // frame built it synchronously (lavapipe census after the pin).
+            // A·W50 (#3673): the line draws INDEXED. r186 keyed a pipeline on the index ("index," in
+            // getGeometryCacheKey); r187 keys attributes and morphs only (vendor/three-0.187.0/PATCHES.md), so the
+            // probe's index no longer splits the key. It still gets the race's index: the warm draws what the race draws.
             if (stream === lineStream) lineIndex(stream);
             await compileWarmProbe(stream.geo, mat);
           }
@@ -3504,8 +3534,10 @@ const TLX = (function () {
         { roughness: 1, specular: 0, noAlphaWrite: true, alpha: 1 }];
       let _lateFxGeo = null;   // one tiny HDR quad for every entry warm, like the mirror-glass probe
       const _lateFxOn = () => typeof FieldLod === "undefined" || FieldLod.on;
+      // The vertex-layout half of three r187's getGeometryCacheKey: attributes only, no index term (#7510), so a
+      // Uint16- and a Uint32-indexed geometry with the same attributes share one warm pipeline, as they do in three.
       function _layoutKey(g) {
-        let k = g.index ? g.index.array.constructor.name : "-";
+        let k = "";
         for (const n of Object.keys(g.attributes).sort()) {
           const a = g.attributes[n];
           k += "|" + n + ":" + (a.array ? a.array.constructor.name : "?") + a.itemSize + (a.normalized ? "n" : "");
@@ -4561,17 +4593,18 @@ const TLX = (function () {
       //    frustumCulled = false, so three never calls computeBoundingSphere()
       //    and so never reads position.array to cull. A geometry that IS
       //    frustum-culled would be culled to nothing by this.
-      //  - the array is swapped for a ZERO-LENGTH array of the same class, not
-      //    null: draw()'s `index.array.BYTES_PER_ELEMENT` still resolves, and
-      //    .count is a plain property set once in the BufferAttribute
-      //    constructor (`this.count = t.length / e`), so it is untouched.
+      //  - the array is set to NULL (see drop() below and tlx-chunked.js
+      //    releaseMirrors for the A/B); the INDEX is never touched, and .count
+      //    is a plain property set once in the BufferAttribute constructor
+      //    (`this.count = t.length / e`), so it is untouched.
       //  - only AFTER a completed render: __tlxDrawnBatch is stamped when the
       //    mesh is acquired and must be strictly older than the current batch,
       //    so the upload has happened. Releasing before first draw uploads
       //    nothing and the mesh vanishes.
-      //  - instanced and DynamicDrawUsage attributes are skipped: those ARE
-      //    version-bumped, and updateAttribute() would then bufferSubData a
-      //    zero-length array — a silent no-op instead of the new data.
+      //  - instanced, DynamicDrawUsage and StreamDrawUsage attributes are
+      //    skipped: those ARE version-bumped (_instUsage puts plain-mesh
+      //    instance buffers on Stream), and updateAttribute() would then read
+      //    a null array instead of the new data.
       function releaseGeoMirrors(g) {
         if (!g || g.__tlxFreed) return 0;
         // Not on the WebGPU backend: r187 rebuilds a pipeline's vertex-layout key from attribute.array
@@ -4614,7 +4647,7 @@ const TLX = (function () {
         };
         const drop = (a) => {
           if (!a || !a.array || !a.array.length) return;
-          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage) return;
+          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage || a.usage === THREE.StreamDrawUsage) return;
           if (!uploaded(a)) { kept++; return; }
           freed += a.array.byteLength;
           // NULL, not zero-length — see tlx-chunked.js releaseMirrors() for the
