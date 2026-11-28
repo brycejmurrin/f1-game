@@ -872,6 +872,9 @@ const CareerBackup = (function () {
   }
   async function applyWithUndo(envelope, opts) {
     const o = opts || {};
+    const checked = validate(envelope, o.rawText);
+    if (!checked.ok) return checked;
+    o._checked = checked;
     const dry = applyCore(envelope, o, DRY);
     if (!dry.ok) return dry;
     const s = store(), expected = Object.assign({}, o.expectedRevisions);
@@ -902,7 +905,7 @@ const CareerBackup = (function () {
           if (refused) return refused;
         }
       }
-      return applyCore(envelope, Object.assign({}, o, { expectedRevisions: expected }), UNDO_READY);
+      return applyCore(envelope, Object.assign(o, { expectedRevisions: expected }), UNDO_READY);
     } finally {
       if (unsubscribe) unsubscribe();
     }
@@ -910,7 +913,7 @@ const CareerBackup = (function () {
 
   function applyCore(envelope, opts, mode) {
     const o = opts || {};
-    const checked = validate(envelope, o.rawText);
+    const checked = o._checked || validate(envelope, o.rawText);
     if (!checked.ok) return checked;
 
     const focus = o.focusFlavour != null ? flavourIn(o.focusFlavour) : null;
@@ -1078,23 +1081,7 @@ const CareerBackup = (function () {
     };
   }
 
-  function wipeAllSlots() {
-    const s = store();
-    if (!s) return { ok: false, reason: "no-store" };
-    if (s.careerWriteStatus && !s.careerWriteStatus().ok) return s.careerWriteStatus();
-    for (const f of FLAVOURS) {
-      for (let i = 0; i < SLOTS; i++) {
-        if (typeof s.write === "function") s.write(slotKey(f, i), null);
-        else s.set(slotKey(f, i), null);
-      }
-    }
-    if (typeof Career !== "undefined" && Career && Career.load) Career.load();
-    return { ok: true };
-  }
-
-  // slotKey, IDENTITY_KEYS and otherFlavourPending stay internal: applyCore /
-  // collectIdentity own them; the UI only passes otherFlavourConfirmed.
-  // FLAVOURS / SLOTS stay module-local (collectSlots / wipeAllSlots / applyCore).
+  // slotKey, IDENTITY_KEYS and otherFlavourPending stay internal (applyCore owns them).
   return {
     FORMAT: FORMAT,
     MAX_BYTES: MAX_BYTES,
@@ -1108,7 +1095,6 @@ const CareerBackup = (function () {
     applyWithUndo: applyWithUndo,
     preview: preview,
     writeSlot: writeSlot,
-    wipeAllSlots: wipeAllSlots,
     revisionOf: revisionOf,
   };
 })();
