@@ -241,13 +241,34 @@ const LookAvail = (function () {
   function wire() {
     if (wired || typeof window === "undefined" || typeof window.addEventListener !== "function" || typeof ScreenLooks === "undefined") return;
     wired = true;
-    const refresh = () => ScreenLooks.refreshAvail();
+    let dirty = false;
+    const refresh = () => { if (pageQuiet()) { dirty = true; return; } dirty = false; ScreenLooks.refreshAvail(); };
+    const pageQuiet = () => {
+      if (doc && doc.hidden) return true;
+      const body = doc && doc.body;
+      if (body && body.classList && body.classList.contains("in-race")) return true;
+      const settings = byId("pmsettings");
+      return !!(settings && settings.hidden);
+    };
+    const scaleOf = () => {
+      const raw = root && root.getAttribute ? (root.getAttribute("style") || "") : "";
+      const m = /--ui-scale\s*:\s*([^;]+)/.exec(raw);
+      return m ? m[1].trim() : "";
+    };
     window.addEventListener("resize", refresh);
     window.addEventListener("orientationchange", refresh);
     if (doc && doc.body && typeof MutationObserver !== "undefined")
       new MutationObserver(refresh).observe(doc.body, { attributes: true, attributeFilter: ["data-density", "data-shape", "data-width"] });
-    if (root && typeof MutationObserver !== "undefined")   // UI SIZE writes --ui-scale inline on <html>
-      new MutationObserver(refresh).observe(root, { attributes: true, attributeFilter: ["style"] });
+    if (root && typeof MutationObserver !== "undefined") {   // UI SIZE writes --ui-scale; HUD fit writes the rest
+      let scaleSeen = scaleOf();
+      new MutationObserver(() => {
+        if (pageQuiet()) { dirty = true; return; }
+        const scale = scaleOf();
+        if (scale === scaleSeen && !dirty) return;
+        scaleSeen = scale;
+        refresh();
+      }).observe(root, { attributes: true, attributeFilter: ["style"] });
+    }
     ScreenLooks.refreshAvail(true);
   }
 

@@ -418,7 +418,13 @@ const HudLayout = (function () {
   const EDGE = 4;
   // Intersect the visible viewport with hardware insets. Browser zoom and
   // keyboards can expose only part of the layout viewport; never save this fit.
-  function screenBounds(W = window.innerWidth, H = window.innerHeight, gap = EDGE) {
+  // CSS spends --hl-x as 1vw and --hl-y as 1svh of the layout viewport. inner* is the
+  // visual viewport on iOS and must not convert a pixel clamp into that share (#7403).
+  function vp() {
+    const r = doc && doc.documentElement;
+    return [r && r.clientWidth > 0 ? r.clientWidth : window.innerWidth, r && r.clientHeight > 0 ? r.clientHeight : window.innerHeight];
+  }
+  function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE) {
     const safe = doc && doc.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(doc.documentElement) : null;
     const inset = (name) => safe && safe.getPropertyValue ? Math.max(0, parseFloat(safe.getPropertyValue(name)) || 0) : 0;
     const vv = typeof window !== "undefined" && window.visualViewport;
@@ -444,7 +450,7 @@ const HudLayout = (function () {
   // screen" branch pinned it (BIG + TOWER SIZE 200 at 844 wide left the tower
   // ~170 px off the left edge).
   function fit() {
-    if (!doc || typeof window === "undefined" || !window.innerWidth) return;
+    if (!doc || typeof window === "undefined" || !vp()[0]) return;
     // The fold is never collapsed when SETTINGS closes (or a race resumes), so
     // its preview outlived the page and pinned the edited layout over every
     // camera for the session. A fold no longer on screen hands back the camera's.
@@ -454,25 +460,26 @@ const HudLayout = (function () {
     }
     resetClearance();
     clearPackMarks();
-    const W = window.innerWidth, H = window.innerHeight;
+    const box = vp(), W = box[0], H = box[1];
     const bounds = screenBounds(W, H);
     const a = all()[shown()];
     const groups = new Map();   // "x,y" offset (or "solo:id" at 0,0) -> [{ el, e, r }]
+    const measured = [];
     for (const [id, , sel] of ELEMENTS) {
       const e = a[id];
       if (!e || isDefEl(e)) continue;
       const el = doc.querySelector(sel);
       if (!el || !el.getBoundingClientRect || !el.hasAttribute("data-hl")) continue;
       if (manuallyPlaced(el)) continue;
-      el.style.setProperty("--hl-x", String(e.x));
-      el.style.setProperty("--hl-y", String(e.y));
-      // fitHud may have crossed TRACK LIMITS to the other column since apply().
-      el.style.setProperty("--hl-o", originOf(id));
-      const r = el.getBoundingClientRect();
+      el.style.setProperty("--hl-x", String(e.x)); el.style.setProperty("--hl-y", String(e.y)); el.style.setProperty("--hl-o", originOf(id));
+      measured.push({ id, el, e });
+    }
+    for (const m of measured) {
+      const r = m.el.getBoundingClientRect();
       if (!r.width || !r.height) continue;                // hidden right now: nothing to keep on screen
-      const k = e.x || e.y ? e.x + "," + e.y : "solo:" + id;
+      const k = m.e.x || m.e.y ? m.e.x + "," + m.e.y : "solo:" + m.id;
       if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push({ el, e, r });
+      groups.get(k).push({ el: m.el, e: m.e, r });
     }
     for (const g of groups.values()) {
       let l = Infinity, t = Infinity, rr = -Infinity, bb = -Infinity;
@@ -508,14 +515,9 @@ const HudLayout = (function () {
     // INPUTS off SPEED & GEAR) so a placed chip cannot cover a tap target.
     clearControls(W, H);
     keepUser(W, H);
-    // Pack primary instruments first, then place secondary readouts around them.
-    // Both corrections reset before measurement and never enter saved settings.
+    // Pack primary instruments, then secondary readouts. Neither correction is saved.
     packPhone(W, H);
-    // HudRelative / HudStrategy / tyre paint AFTER fitHud in the same tick
-    // (js/ui/hud.js), so the first pack often misses them. One double-rAF
-    // follow-up re-packs once they have boxes — without editing hud.js
-    // (open PRs own that file).
-    schedulePackFollowUp();
+    schedulePackFollowUp(); // strat/rel/tyres paint after fitHud, so the first pack misses them
   }
   let _packFollow = 0;
   function schedulePackFollowUp() {
@@ -523,15 +525,13 @@ const HudLayout = (function () {
     _packFollow = 1;
     const run = () => {
       _packFollow = 0;
-      if (!doc || typeof window === "undefined" || !window.innerWidth) return;
-      packPhone(window.innerWidth, window.innerHeight);
-      // Strat/rel paint on the 10 Hz HUD tick after fitHud; one more pack a
-      // beat later catches the unhide the MutationObserver may miss when the
-      // hidden flag never flipped (first race tick already showed them).
+      if (!doc || typeof window === "undefined" || !vp()[0]) return;
+      packPhone(...vp());
+      // One more pack a beat later: the 10 Hz tick may unhide a readout the observer missed.
       if (typeof setTimeout === "function") {
         setTimeout(() => {
-          if (!doc || typeof window === "undefined" || !window.innerWidth) return;
-          packPhone(window.innerWidth, window.innerHeight);
+          if (!doc || typeof window === "undefined" || !vp()[0]) return;
+          packPhone(...vp());
         }, 120);
       }
     };
@@ -733,8 +733,8 @@ const HudLayout = (function () {
     if (_packMo || !doc || typeof MutationObserver !== "function") return;
     try {
       _packMo = new MutationObserver(() => {
-        if (typeof window === "undefined" || !window.innerWidth) return;
-        packPhone(window.innerWidth, window.innerHeight);
+        if (typeof window === "undefined" || !vp()[0]) return;
+        packPhone(...vp());
       });
       const watch = (id) => {
         const el = doc.getElementById(id);
@@ -851,7 +851,7 @@ const HudLayout = (function () {
     }
     return out;
   }
-  function keepUser(W = window.innerWidth, H = window.innerHeight, only) {
+  function keepUser(W = vp()[0], H = vp()[1], only) {
     if (!doc || !doc.querySelectorAll) return;
     const editing = !!(doc.body && doc.body.hasAttribute && doc.body.hasAttribute("data-hud-arrange"));
     let obs = null;
@@ -894,7 +894,7 @@ const HudLayout = (function () {
     }
   }
   let _blkBounds = new Float64Array(128);
-  function clearReadouts(W = window.innerWidth, H = window.innerHeight) {
+  function clearReadouts(W = vp()[0], H = vp()[1]) {
     if (!doc.querySelectorAll) return;
     resetClearance();
     const rows = ELEMENTS.filter((e) => CLEAR_READOUTS.indexOf(e[0]) >= 0);
@@ -1040,7 +1040,7 @@ const HudLayout = (function () {
     // Text, late fonts and radio wrapping can change a box after the HUD tick.
     // Placement must use those final dimensions, including while the race is paused.
     clearanceObserver = new ResizeObserver(() => {
-      if (typeof window !== "undefined" && window.innerWidth) clearReadouts();
+      if (typeof window !== "undefined" && vp()[0]) clearReadouts();
     });
     for (const [id, , sel] of ELEMENTS) {
       if (CLEAR_READOUTS.indexOf(id) < 0) continue;
@@ -1049,8 +1049,8 @@ const HudLayout = (function () {
     }
     // A saved piece that appears (DAMAGE) or grows mid-race is re-kept on its own; others cost a hasAttribute.
     const keepObs = new ResizeObserver((es) => {
-      if (typeof window === "undefined" || !window.innerWidth) return;
-      for (const e of es) if (fixedReadout(e.target)) keepUser(window.innerWidth, window.innerHeight, e.target);
+      if (typeof window === "undefined" || !vp()[0]) return;
+      for (const e of es) if (fixedReadout(e.target)) keepUser(...vp(), e.target);
     });
     for (const [id, , sel] of ELEMENTS) { const el = id !== "announce" && doc.querySelector(sel); if (el) keepObs.observe(el, { box: "border-box" }); }
   }

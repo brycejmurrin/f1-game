@@ -899,6 +899,34 @@ test("diameter fits the touch disc at UI zoom and keeps the other stick and orie
   assert.equal(dpad.decls.get("width"), dpad.decls.get("height"));
 });
 
+test("a HUD style write does not read layout while appearance is hidden or the style is not UI SIZE (#7403)", () => {
+  let reads = 0;
+  const h = boot({ win: {
+    innerWidth: 400, innerHeight: 300,
+    getComputedStyle() { reads++; return { getPropertyValue() { return "1"; } }; },
+  } });
+  Object.defineProperty(h.html, "clientWidth", { configurable: true, get() { reads++; return 852; } });
+  Object.defineProperty(h.html, "clientHeight", { configurable: true, get() { reads++; return 393; } });
+  h.M.build();
+  const styleObs = h.observers.find((o) => o.target === h.html && o.opts && o.opts.attributeFilter && o.opts.attributeFilter.includes("style"));
+  assert.ok(styleObs, "LookAvail watches <html> style");
+  const fire = () => styleObs.fn([{ attributeName: "style", target: h.html }]);
+  reads = 0;
+  h.html.setAttribute("style", "--hud-z:1;--hud-fit-stamp:2");
+  fire();
+  assert.equal(reads, 0, "a fit token write reads clientWidth / computed style before the unchanged-key return");
+  reads = 0;
+  h.dom.byId("pmsettings").hidden = true;
+  h.html.setAttribute("style", "--ui-scale:1.5");
+  fire();
+  assert.equal(reads, 0, "settings hidden: no layout read");
+  reads = 0;
+  h.dom.byId("pmsettings").hidden = false;
+  h.dom.body.classList.add("in-race");
+  fire();
+  assert.equal(reads, 0, "in a race: no layout read");
+});
+
 test("Data Hub standings, trace selection and nested telemetry playback retain independent arrangements", () => {
   const window = {};
   vm.runInNewContext(read("js/ui/screen-regions.js"), { window }, { filename: absSrc("js/ui/screen-regions.js") });
