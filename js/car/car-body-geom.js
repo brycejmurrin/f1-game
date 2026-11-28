@@ -1806,7 +1806,9 @@ const CarBodyGeom = (function () {
   const _aK = {};
   function bodyAnchors(parts, teamId, spineHeight, round) {
     const rise = spineRise(spineHeight), T = parts || {}, e = T._visual && T._visual.engine;
-    const ck = (T.engine != null ? T.engine : 1) + "," + (e && e.coke || 1) + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
+    const ek = (e ? [e.podWidth, e.shoulderHeight, e.undercut, e.coke, e.tailWidth, e.coverHeight] : [1, 1, 1, 1, 1, 1])
+      .map((v) => (v == null ? 1 : v)).join(",");
+    const ck = (T.engine != null ? T.engine : 1) + "," + ek + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
     return _aK[ck] || (_aK[ck] = buildBodyAnchors(parts, teamId, rise, round));
   }
 

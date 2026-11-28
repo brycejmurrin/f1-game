@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-11-28 — PR #7568 (cursor/car-garage-decal-anchor-2b5a): C3 bodyAnchors cache keys six engine visual fields (#7343)
+
+`(tree) eagerCodeBytes` 4042159 → **4042284** (+125). Deliberate raise past the absorb: the first C3 fix keyed `_aK` on
+`coke` only to stay under the ceiling; that collided in `parts-physics.spec.js` and `parts-mesh-cache.spec.js` because
+`podWidth` and the other bodywork knobs must separate cached anchors. The key now serialises all six engine visual fields
+alongside tier and team/spine/round. Fragment: `ratchets.d/cursor--car-garage-decal-anchor-2b5a.json`.
+
 ## 2026-11-27 — claude/ratchet-ui-rows-7208: 8 new per-file rows for the big UI files (#7208; #6548 item 3)
 
 Eight NEW `lines` rows, each seeded at its current value on tip `f18eba40` (re-measured after the #7294 and #7304 syncs), so these files can only shrink from here
