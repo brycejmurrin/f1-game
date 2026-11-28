@@ -14,7 +14,9 @@
    the lesson with {type:"apex-learn-result"} posted into it (#6559 step 2, #7039). `variants` ([{id, label, cta?,
    dirtyAir?}], the first is the default) are runs of one drill scored and saved apart: the card's NEXT button is
    rerun(next id), which applies the variant's dirtyAir and retries in place (#6559 step 5, A6). `medals` is a tier
-   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a).
+   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `vary(G, variant)`
+   (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
+   stage()'s undo puts it back.
    A kind "sim" drill (vsc.js, on sim-drill.js) has no goal: it hands its own score to port.result(scored), and its
    own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
@@ -144,6 +146,7 @@ const DrillRegistry = (function () {
       setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
       Wind.setLevel(s.wind);
       if (typeof d.stage === "function") undo = d.stage(G) || null;
+      if (typeof d.vary === "function") d.vary(G, current.variant);
       port.startRace();
       return true;
     }
@@ -181,13 +184,14 @@ const DrillRegistry = (function () {
       if (v.id !== variant) return false;
       current.variant = v.id;
       setDirtyAir(v.dirtyAir || current.d.setup.dirtyAir);
+      if (typeof current.d.vary === "function") current.d.vary(G, v.id);
       return retry();
     }
 
     /** One finished run: score, medal, save, card. */
     function finish(last) {
       const a = current;
-      return settle(a.d.score(G, last, a.run.acc, a.variant));
+      return settle(a.d.score(G, last, a.run.acc, a.variant, a.history.slice()));   // history: a drill that compares runs (the Dive Test)
     }
     /** A scored run (finish()'s, or a sim drill's port.result) → medal, save, card. */
     function settle(scored) {
