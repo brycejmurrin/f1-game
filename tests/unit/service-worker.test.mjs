@@ -36,7 +36,7 @@ function requestKey(value) {
   return value.url;
 }
 
-function createHarness({ fetchImpl, putImpl, matchImpl, immediateTimeout = false, immediateTimeoutMs = null, navigator, hostname = "apex.test", registration, posted, workerURL, globals, clientWindows, source = SW_SOURCE } = {}) {
+function createHarness({ fetchImpl, putImpl, matchImpl, storageMatchImpl, immediateTimeout = false, immediateTimeoutMs = null, navigator, hostname = "apex.test", registration, posted, workerURL, globals, clientWindows, source = SW_SOURCE } = {}) {
   const listeners = new Map();
   const stores = new Map();
   const deleted = [];
@@ -78,6 +78,7 @@ function createHarness({ fetchImpl, putImpl, matchImpl, immediateTimeout = false
     // the option it walks every cache in creation order — Map insertion order.
     async match(request, options) {
       const key = requestKey(request);
+      if (storageMatchImpl) await storageMatchImpl(request, options);
       if (options && options.cacheName != null) {
         const store = stores.get(options.cacheName);
         return store && store.has(key) ? store.get(key).clone() : undefined;
@@ -775,13 +776,13 @@ test("a failed cache-bust navigation with no cached shell at all still fails (no
 });
 
 // A SPENT ?b= (no newer than the cached shell) is an ordinary query navigation.
-// THE SHELL RACE IS 1 s ONLY WHERE A CACHED SHELL CAN ANSWER. A plain navigation with a cached shell stops waiting
+// THE SHELL RACE IS 300 ms ONLY WHERE A CACHED SHELL CAN ANSWER. A plain navigation with a cached shell stops waiting
 // for a silent host at SHELL_RACE_MS; with no cached shell, and for the `?b=` bust and version.json, the waits are
-// the ones above. The harness fires only the 1000 ms timer at once, so a branch that still needed 3 s would take 3 s.
+// the ones above. The harness fires only the SHELL_RACE_MS timer at once, so a branch that still needed 3 s would take 3 s.
 const SHELL_RACE_MS = Number(/const SHELL_RACE_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
 const lateShell = (ms, body) => () => new Promise((resolve) => setTimeout(() => resolve(new Response(body, { status: 200 })), ms));
 test("a plain navigation with a cached shell stops waiting for the network at SHELL_RACE_MS", async () => {
-  assert.equal(SHELL_RACE_MS, 1000);
+  assert.equal(SHELL_RACE_MS, 300); // Bryce's `decision: #7387 row 8 A` (2026-11-28 02:31Z; was 1000, #6671), not a widened tolerance
   const harness = createHarness({ immediateTimeoutMs: SHELL_RACE_MS, navigator: { onLine: true }, fetchImpl: () => new Promise(() => {}) });
   harness.stores.set("apex26-old", new Map([[`${ORIGIN}/index.html`, new Response("precached shell", { status: 200 })]]));
   const t0 = Date.now();
@@ -3036,4 +3037,27 @@ test("promotion waits for a settled current generation and hashes a mismatching 
   digests = 0;
   for (let i = 0; i < 3; i++) await hit(forged);
   assert.equal(digests, 1, "a key whose digest misses is hashed once per worker, not on every hit");
+});
+
+// #7497 row 2: shellAtLeast ran before the fetch handler's try, and its per-cache
+// index.html match was unguarded, so one rejected CacheStorage.match rejected
+// respondWith: the update-bust navigation got the browser's network error.
+test("a rejected shell match under a ?b= bust still answers the navigation (#7497)", async () => {
+  let failed = 0;
+  const h = createHarness({
+    immediateTimeoutMs: 3000,
+    navigator: { onLine: false },
+    fetchImpl: () => Promise.reject(new TypeError("offline")),
+    storageMatchImpl: async (request, options) => {
+      if (!failed && options && options.cacheName && requestKey(request).endsWith("/index.html")) {
+        failed += 1;
+        throw new DOMException("cache read failed", "UnknownError");
+      }
+    },
+  });
+  h.stores.set("apex26-9999", new Map([[`${ORIGIN}/index.html`, new Response("shell 9999", { status: 200 })]]));
+  const res = await h.fetchEvent({ method: "GET", mode: "navigate", url: `${ORIGIN}/index.html?b=9999` }).responsePromise;
+  assert.equal(failed, 1, "the shell lookup did reject");
+  assert.ok(res instanceof Response, "respondWith resolves to a Response");
+  await assertBustHop(res, "the bust falls through to bustFallback", `${ORIGIN}/index.html`);
 });

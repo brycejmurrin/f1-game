@@ -284,6 +284,8 @@ const Collide = (() => {
 
   const _lim = { r: 0, l: 0, laneMin: 0, side: 0 }, _postLim = { r: 0, l: 0, minOut: 0, side: 0 };
   const _prevPos = { s: 0, x: 0 };
+  const _faceLim = { r: 0, l: 0, laneMin: 0, side: 0 };
+  const FACE_DROP = 1.5;   // m: WallEndFace's threshold — a limit that tightens more in one step is an end face
   _lim.laneMin = 0.5; _lim.laneMin = 0;   // born Double, like _traf
 
   function create(G, collideFx, ownsPose = () => false) {
@@ -292,7 +294,7 @@ const Collide = (() => {
     // shipped slider default so a default-pace hit scores exactly what it always did: the
     // same shunt at OVERALL SPEED min/max used to score 0.36 / 1.0 (wall strikes: #4947).
     const sevRef = Math.pow(1.06, -3);   // fixed at notch 11, the pace used to calibrate impacts
-    const sevV = (v) => v * (sevRef / Math.max(G.PACE, 0.05));
+    const sevV = (v) => v * (sevRef / G.pace.k);
     Log.info("game", "Collide.create");
     const wrapS = G.wrapS;
     const incidentSim = IncidentSim;   // static owns()/notifyCar() — one instance per page
@@ -395,7 +397,7 @@ const Collide = (() => {
       if (!(gain > 0)) return;
       const w1 = hb.omega + dw, rot = hb.invInertia > 0 ? (w1 * w1 - hb.omega * hb.omega) / hb.invInertia : 0;
       if (!((v1 * v1 - v0 * v0) / hb.invMass + rot > 0)) return;
-      const cap = hb.invMass * (1 + CG.bumpRestitution(j.closing)) * CG.humanPuntCap() * Math.max(G.PACE, 0.05) / (hb.invMass + ob.invMass);
+      const cap = hb.invMass * (1 + CG.bumpRestitution(j.closing)) * CG.humanPuntCap() * G.pace.k / (hb.invMass + ob.invMass);
       const give = punt(h, gain, cap);
       if (give >= gain) return;
       const f = give / gain;
@@ -695,7 +697,7 @@ const Collide = (() => {
             // per STEP across the passes: punt(), #5894) while the AI behind pays
             // its whole share (54 -> ~0 m/s in one tick): momentum is not conserved
             // on purpose, the player is never launched. Hard hits go to Rapier.
-            const capV = CG.humanPuntCap() * Math.max(G.PACE, 0.05);
+            const capV = CG.humanPuntCap() * G.pace.k;
             if (sgn >= 0) {
               if (iB) b.speed = floorFwd(b, b.speed - iB * jImp);
               if (iA) a.speed += a.human ? punt(a, iA * jImp, iA * (1 + e) * capV / iSum) : iA * jImp;
@@ -806,7 +808,7 @@ const Collide = (() => {
       for (let i = 0; i < ranked.length; i++) { const c = ranked[i]; if (c.human && !ownsPose(c)) c._puntGot = 0; }
       // Side-rub speed loss for this step, in m/s: a deceleration (ContactGeometry.rubDecel, standard scale x PACE)
       // times the step, so the headless harness's arbitrary dt scrubs per second.
-      const rubScrub = CG.rubDecel(!!track.street) * Math.max(G.PACE, 0.05) * (dt || FIXED_DT);   // standard-scale decel x PACE = ground m/s^2
+      const rubScrub = CG.rubDecel(!!track.street) * G.pace.k * (dt || FIXED_DT);   // standard-scale decel x PACE = ground m/s^2
       // Tiny fields: all-pairs is fine and avoids bucket rebuild cost. Larger
       // fields (MP / expanded AI) use arc buckets so pairContact stays O(n·k).
       const useBuckets = ranked.length > 12;
@@ -866,7 +868,20 @@ const Collide = (() => {
         let prev = null;
         if (c === player) { _prevPos.s = _preColS; _prevPos.x = _preColX; prev = _prevPos; }
         else if (!c.human && Number.isFinite(c._preColS) && Number.isFinite(c._preColX)) { _prevPos.s = c._preColS; _prevPos.x = c._preColX; prev = _prevPos; }
-        const lim = ContactGeometry.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
+        let lim = ContactGeometry.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
+        // A shove past a wall END FACE (#7399 row 1, decision A): the pin at the new s snapped a car held at
+        // the face 8.4 m sideways; WallEndFace never sees it (shiftLong leaves _prevS). Hold the face: undo
+        // the shove along s (prog and the banked _pushD with it) and keep x, legal at the pre-shove s.
+        if (c === player && c.s !== _preColS && (c.x > lim.r || c.x < -lim.l)) {
+          const right = c.x > lim.r;
+          ContactGeometry.wallLimits(track, _preColS, c.x, _faceLim, _postLim, prev);
+          const oldLim = right ? _faceLim.r : _faceLim.l;
+          if (oldLim - (right ? lim.r : lim.l) > FACE_DROP && Math.abs(c.x) <= oldLim) {
+            const d = wrapDelta(_preColS - c.s, track.total);
+            c.s = _preColS; c.prog += d; c._pushD = (c._pushD || 0) + d;
+            lim = ContactGeometry.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
+          }
+        }
         if (c.x > lim.r) c.x = lim.r; else if (c.x < -lim.l) c.x = -lim.l;
         if (lim.laneMin > 0 && c.x * lim.side < lim.laneMin) c.x = lim.laneMin * lim.side;
         if (!c.human && (c.s !== c._preColS || c.x !== c._preColX)) {

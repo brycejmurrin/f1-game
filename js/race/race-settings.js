@@ -450,7 +450,7 @@ const RaceSettings = (function () {
       }
       const stops = plan.stops || 0;
       $("rs-plan-loss").textContent = (stops ? stops + (stops === 1 ? " STOP · BOX L" : " STOPS · BOX L") + plan.lapsAt.join(", L") : "NO STOP")
-        + (pin === 0 && stops ? " · 2 DRY COMPOUNDS" : "")   // NO STOP pinned, the rule raised it (AiDrive.stintPlan)
+        + (pin === 0 && stops ? " · 2 DRY COMPOUNDS" : "")   // NO STOP pinned, the rule raised it (AiStrategy.stintPlan)
         + " · PIT LOSS ≈ " + Math.round(pits.lossS()) + " s";
     }
 
@@ -755,11 +755,13 @@ const RaceSettings = (function () {
           G.raceWeather = c ? c.weather : "dry";
           G.raceTimeOfDay = c ? c.tod : "default";
           const d = soloGp() ? draftFor(store.get("raceDraft", DEFAULT_DRAFT), fullLaps()) : null;
+          // MIXED resets with the weather (#7319 R4, Bryce: "reset per round"): a one-off GP's
+          // changeable pick never carries into a season round; only the solo-GP draft restores it.
+          G.raceChangeable = !!(d && d.mixed); G.wxArcPlan = null;
           if (d) {
             if (d.laps != null) G.raceLaps = d.laps;
             if (d.weather) G.raceWeather = d.weather;
             if (d.tod) G.raceTimeOfDay = d.tod;
-            if (d.mixed != null) { G.raceChangeable = d.mixed; G.wxArcPlan = null; }
           }
         }
       }

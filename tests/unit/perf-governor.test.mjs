@@ -623,7 +623,7 @@ test("the crash-sentinel floor still cannot be defeated by pinning the resolutio
 });
 
 test("two crash strikes cap the backend's DPR at 1 at init; one strike or a desktop leaves it alone (#1641)", () => {
-  const boot = (strikes, isMobile) => {
+  const boot = (strikes, isMobile, after) => {
     globalThis.localStorage = {
       _s: { "apex26.crashStrikes": String(strikes), "apex26.crashStrikesBuild": "1" },
       getItem(k) { return this._s[k] ?? null; }, setItem(k, v) { this._s[k] = String(v); },
@@ -633,6 +633,7 @@ test("two crash strikes cap the backend's DPR at 1 at init; one strike or a desk
     const PerfGov = eval(SRC + ";PerfGov");
     const caps = [];
     PerfGov.init({ isMobile, getRenderScale: () => 1, setRenderScale: () => false, capDpr: (n) => { caps.push(n); return true; } });
+    if (after) after(PerfGov);
     return caps;
   };
   assert.deepEqual(boot(2, true), [1], "two strikes on a phone cap DPR at 1");
@@ -640,9 +641,15 @@ test("two crash strikes cap the backend's DPR at 1 at init; one strike or a desk
   assert.deepEqual(boot(1, true), [], "one strike sheds features but keeps DPR");
   assert.deepEqual(boot(0, true), []);
   assert.deepEqual(boot(2, false), [], "a desktop never enters safe mode");
+  // #7508: the ceiling lifts once the strikes clear, and not before.
+  assert.deepEqual(boot(2, true, (g) => g.cleanRace()), [1], "one strike still pending keeps the cap");
+  assert.deepEqual(boot(2, true, (g) => { g.cleanRace(); g.cleanRace(); }), [1, 0], "two clean races lift it (capDpr(0))");
+  assert.deepEqual(boot(2, true, (g) => { g.cleanRace(); g.cleanRace(); g.cleanRace(); }), [1, 0], "lifted once, never re-sent");
+  assert.deepEqual(boot(4, true, (g) => g.clearStrikes()), [1, 0], "clearStrikes lifts it too");
+  assert.deepEqual(boot(1, true, (g) => g.cleanRace()), [], "never capped, never lifted");
 });
 
-test("TLX capDpr only ever lowers the cap and re-sizes; RESOLUTION MAX's boost cannot lift it back (#1641, #5222)", () => {
+test("TLX capDpr lowers the cap and re-sizes, capDpr(0) lifts it; RESOLUTION MAX's boost cannot lift it back (#1641, #5222)", () => {
   // create()'s cap state, reCapDpr and the facade's capDpr / setDprBoost / getDprBoost, lifted verbatim and run.
   const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
   const slice = (from, to) => { const a = tlx.indexOf(from); return tlx.slice(a, tlx.indexOf(to, a) + to.length); };
@@ -660,9 +667,10 @@ test("TLX capDpr only ever lowers the cap and re-sizes; RESOLUTION MAX's boost c
     ["setDprBoost(3)", true, 3], ["setDprBoost(3)", false, 3], // MAX lifts the phone's 1.5 to 3; a repeat is a no-op
     ["capDpr(1)", true, 1], ["setDprBoost(0)", false, 1],      // the sentinel's ceiling wins, with or without MAX
     ["setDprBoost(3)", false, 1], ["getDprBoost()", 3, 1],
+    ["capDpr(0)", true, 3], ["capDpr(0)", false, 3],           // #7508: strikes cleared, the tier's (MAX-boosted) cap returns
   ];
   assert.deepEqual(rows.map(([c]) => { const r = vm.runInContext("f." + c, ctx, { filename: "vm-page:evaluate" }); return [c, r, cap()]; }), rows);
-  assert.equal(ctx.resized, 2, "one re-size per cap that moved (1.5 -> 3 -> 1)");
+  assert.equal(ctx.resized, 3, "one re-size per cap that moved (1.5 -> 3 -> 1 -> 3)");
 });
 
 // ── The GRAPHICS preset's user tier (js/perf/quality-preset.js) ────────────────
@@ -1614,7 +1622,10 @@ test("replay A: a 120 Hz phone drawing every second rAF is judged on drawn frame
     assert.equal(r.scale, 1); assert.equal(r.tier, 0); assert.equal(r.autoShed, 0);
   }
   const old = replay("half", (i, s, drew) => (drew ? 16.67 : 8.33), 7200, { legacy: true });
-  assert.ok(old.moves >= 2 && old.floor < 10, `the un-gated feed still shows the defect (${JSON.stringify(old)})`);
+  // The un-gated feed still sinks the floor to the fast cadence; since #7402 the half-cadence
+  // draw budget (2 x vsync) keeps that sunk floor from cutting scale, so it no longer moves.
+  assert.ok(old.floor < 10, `the un-gated feed still shows the defect (${JSON.stringify(old)})`);
+  assert.equal(old.moves, 0, "the cadence budget absorbs it");
 });
 
 test("replay B: the opt-in \"30\" tier on a 60 Hz phone never sheds (was 10 moves, tier 4)", () => {
@@ -1974,4 +1985,21 @@ test("GRAPHICS HIGH: a crash-sentinel floor keeps a struck phone at 1.5 until th
   assert.deepEqual([PerfGov.strikes(), calls], [1, [0]], "one strike: HIGH boots at the tier's 1.5");
   PerfGov.setUserTier(2); PerfGov.setUserTier(0);
   assert.deepEqual(calls, [0, 0, 0], "the floor (tier 2) wins over the HIGH preset");
+});
+
+test("a halved or tiered 120 Hz phone is judged against its drawn cadence, not the 8.3 ms vsync (#7402)", () => {
+  // 120 Hz vsync quantisation: a drawn rAF presents at the next 8.33 ms multiple of its cost,
+  // a skipped one is the bare vsync. Cheap 7 ms frames for 20 s pull the floor to 8.3; the
+  // scene then costs 11 ms (fill-scaled), which still holds the 60 fps half/tier cadence.
+  const q120 = (c) => Math.max(1, Math.ceil(c / 8.333 - 1e-9)) * 8.333;
+  const raf = (i, s, drew) => (!drew ? 8.333 : q120(i < 2400 ? 7 : 11 * (0.4 + 0.6 * s * s)));
+  for (const rate of ["half", "45"]) {
+    const r = replay(rate, raf, 36000);
+    assert.equal(r.moves, 0, `${rate}: no scale move while the cadence holds (${JSON.stringify(r)})`);
+    assert.equal(r.scale, 1); assert.equal(r.tier, 0); assert.equal(r.autoShed, 0);
+  }
+  for (const rate of ["half", "45"]) {   // a constant 11 ms scene never moved, and still does not
+    assert.equal(replay(rate, (i, s, drew) => (!drew ? 8.333 : q120(11)), 36000).moves, 0, rate);
+  }
+  assert.equal(replay("auto", quantised(() => 11), 18000).moves, 0, "a 60 Hz panel never halves and never moves");
 });

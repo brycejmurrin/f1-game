@@ -523,7 +523,7 @@ const PhonePad = (function () {
                   open();
                   return;
                 }
-                phase = "lost";
+                phase = "lost"; active = transport = null;
                 say("Phone disconnected — press STEER THIS GAME WITH A PHONE for a new code.", true);
                 Log.info("input", "phone pad lost");
                 if (ui.lost) { try { ui.lost(); } catch (e) { /* ui's problem */ } }
@@ -698,11 +698,10 @@ const PhonePad = (function () {
     };
   }
 
+  // The wire (encode*/decode*, EVENTS, fmtLap, codeFromUrl) is PhonePadCodec's and HELD is
+  // PhonePadPage's: read them there. HEARTBEAT_MS and askOnScreen are this file's own test seams.
   return {
-    PROTO, HELD, EVENTS, DASH, HEARTBEAT_MS, HUD_MS,
-    encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, decodeEvent,
-    teamHex, fmtLap, paintHud,
-    padUrl, codeFromUrl,
+    DASH, HEARTBEAT_MS, teamHex, paintHud, padUrl,
     link, host, padSession, pad, askOnScreen,
   };
 })();

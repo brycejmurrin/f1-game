@@ -38,7 +38,8 @@ const NAV_RACE_MS = 3000;
 // A plain shell navigation that HAS a cached shell stops waiting for the network here: on a link that does not
 // answer, an installed app opened to 3 s of nothing. The shell's own version guard still reloads onto a newer build
 // when version.json comes through. With no cached shell (the first launch) the full race above still applies.
-const SHELL_RACE_MS = 1000;
+// 300 ms is Bryce's `decision: #7387 row 8 A` (2026-11-28; was 1000, #6671): a repeat launch waits at most this for a fresh shell.
+const SHELL_RACE_MS = 300;
 // A `?b=` bust with NO cached shell at or above b has nothing to fall back to, so
 // a 3 s fail-fast only dropped a slow-but-alive fetch (#4924); it waits this long.
 const BUST_WAIT_MS = 15000;
@@ -422,7 +423,9 @@ async function shellAtLeast(b) {
   try { ordered = await cacheOrder(); } catch (_) { return undefined; }
   for (const name of ordered) {
     if (!(cacheBuild(name) >= want)) continue;
-    const hit = await caches.match("index.html", { cacheName: name });
+    // A rejected match must not reject respondWith: fall through to the network, then bustFallback (#7497 row 2).
+    let hit;
+    try { hit = await caches.match("index.html", { cacheName: name }); } catch (_) { return undefined; }
     if (hit) return hit;
   }
   return undefined;
@@ -968,6 +971,9 @@ async function precacheAssetLists() {
     "js/learn-drills/harvest.js",
     "js/learn-drills/charge.js",
     "js/learn-drills/rain-groove.js",
+    "js/learn-drills/dive.js",
+    "js/learn-drills/sim-drill.js",
+    "js/learn-drills/vsc.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",

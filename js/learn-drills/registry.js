@@ -14,7 +14,11 @@
    the lesson with {type:"apex-learn-result"} posted into it (#6559 step 2, #7039). `variants` ([{id, label, cta?,
    dirtyAir?}], the first is the default) are runs of one drill scored and saved apart: the card's NEXT button is
    rerun(next id), which applies the variant's dirtyAir and retries in place (#6559 step 5, A6). `medals` is a tier
-   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a).
+   object or a pure (r, history) function, history this launch's earlier results (#6559 §1a). `vary(G, variant)`
+   (optional) sets the drill-scoped knob a variant names (the Dive Test's pitch scale) at launch and on every rerun();
+   stage()'s undo puts it back.
+   A kind "sim" drill (vsc.js, on sim-drill.js) has no goal: it hands its own score to port.result(scored), and its
+   own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
    (tests/unit/drill-registry.test.mjs). Not RaceInsights.DRILLS (practice goals): a separate namespace.
    LAZY_LEARN; js/ui/learn-door.js defines the Aero drill lazily (its open()), never at eval: the bundle loads with no
@@ -42,6 +46,23 @@ const DrillRegistry = (function () {
   /** The named variant, else the drill's first; a drill with none runs as "classic". */
   const variantOf = (d, id) => (d.variants || []).find(v => v.id === id) || (d.variants || [])[0] || { id: "classic" };
 
+  /** The drills' read of the player's car: the __apex.physState() fields a drill uses (js/agent/apex.js), with its
+   *  rounding, built from G alone so a scored drill runs on a build without the agent surface (#7342). axFrac is
+   *  AgentView.slipBudget's (player-forces' stored share, the axEstSm estimate before the first tick). Pinned equal to
+   *  __apex.physState() by tests/unit/drill-grip-vm.test.mjs. Read-only; no curvature, no racing line. */
+  function physOf(G) {
+    const p = G.player;
+    if (!p || p.px == null) return null;
+    if (!G.track) return { error: "no track" };
+    const axFrac = p.axFrac ?? Math.min(1, Math.abs(p.axEstSm ?? 0) / (G.LONG_GRIP * G.gripMult()));
+    return {
+      prog: p.prog, speed: p.speed, yawRate: p.yawRateCur || 0,
+      slipDeg: Math.atan2(p.vLat || 0, Math.max(1, p.speed)) * 180 / Math.PI, wrongWay: !!p.wrongWay,
+      axEstSm: +(p.axEstSm ?? 0).toFixed(2), axFrac: +axFrac.toFixed(3),
+      frontUtil: p.frontUtil || 0, rearUtil: p.rearUtil || 0, wheelLock: p.wheelLock || 0, brakeStab: p.brakeStab ?? 1, brakeDemand: p.brakeDemand || 0,
+    };
+  }
+
   /** hooks: { retry() (the coach's RETRY LAP), setDirtyAir(level) (raceDirtyAir is a game.js let), insights() (the
    *  coach's RaceInsights), reopenLesson?(lesson, result) (default LearnDoor.reopen) }. The host builds the DrillPort
    *  (types/game-ctx.d.ts) a drill's begin() and guide() get: G's own members plus the host's retry, never all of G. */
@@ -52,9 +73,11 @@ const DrillRegistry = (function () {
       goRolling: () => G.goRolling(),
       retry: () => retry(),
       rerun: (variant) => rerun(variant),   // a variant chip: that variant's run from the checkpoint
-      physState: () => (typeof window !== "undefined" && window.__apex ? window.__apex.physState() : null),   // null while LAZY_AGENT is absent
+      physState: () => physOf(G),   // the player's car, read here: __apex is LAZY_AGENT, absent on a player's Pages build (#7342)
+      variant: () => (current ? current.variant : null),   // the variant being run and scored (rerun() moves it, the card's NEXT included)
       announce: (msg, dur, kind) => G.announce(msg, dur, kind),
       store: G.store,
+      result: (scored) => settle(scored),   // a kind "sim" drill (vsc.js) has no RaceInsights goal: it hands its own score
     });
     let current = null;
     let lastResult = null;
@@ -123,6 +146,7 @@ const DrillRegistry = (function () {
       setDirtyAir(variantOf(d, variant).dirtyAir || s.dirtyAir);
       Wind.setLevel(s.wind);
       if (typeof d.stage === "function") undo = d.stage(G) || null;
+      if (typeof d.vary === "function") d.vary(G, current.variant);
       port.startRace();
       return true;
     }
@@ -149,6 +173,7 @@ const DrillRegistry = (function () {
       if (typeof DrillCard !== "undefined") DrillCard.hide();
       current.result = null;
       current.run = null;
+      if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
       return !!hooks.retry();
     }
 
@@ -159,13 +184,20 @@ const DrillRegistry = (function () {
       if (v.id !== variant) return false;
       current.variant = v.id;
       setDirtyAir(v.dirtyAir || current.d.setup.dirtyAir);
+      if (typeof current.d.vary === "function") current.d.vary(G, v.id);
       return retry();
     }
 
     /** One finished run: score, medal, save, card. */
     function finish(last) {
-      const a = current, d = a.d;
-      const scored = d.score(G, last, a.run.acc, a.variant);
+      const a = current;
+      return settle(a.d.score(G, last, a.run.acc, a.variant, a.history.slice()));   // history: a drill that compares runs (the Dive Test)
+    }
+    /** A scored run (finish()'s, or a sim drill's port.result) → medal, save, card. */
+    function settle(scored) {
+      const a = current;
+      if (!a || !scored) return null;
+      const d = a.d;
       const r = { id: d.id, variant: a.variant, title: d.title || d.id, attempt: ++a.attempt, ...scored };
       r.medal = typeof d.medals === "function" ? d.medals(r, a.history.slice()) : DrillCard.medalOf(r, d.medals);
       a.history.push(r);
@@ -226,6 +258,6 @@ const DrillRegistry = (function () {
     };
   }
 
-  return { define, get, ids, forLesson, create, hold };
+  return { define, get, ids, forLesson, create, physOf, hold };
 })();
 Object.freeze(DrillRegistry);
