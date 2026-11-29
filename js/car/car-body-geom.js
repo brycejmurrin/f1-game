@@ -1148,6 +1148,7 @@ const CarBodyGeom = (function () {
       scoopLip: 0,
     }, recipe);
   }
+  function eK(e) { return [e.podWidth, e.shoulderHeight, e.undercut, e.coke, e.tailWidth, e.coverHeight].join(","); }
   // sduct (#3411): the S-DUCT exit on the nose crown: a carbon ramp rising rearward with a dark
   // throat and exit slot between two lips (the inlet under the nose is not drawn: no camera sees it).
   function addNoseSDuct(out, anchors, c1) {
@@ -1805,18 +1806,11 @@ const CarBodyGeom = (function () {
   const COVER_LIFT_TOP = 0.92;   // a concept coverLift ends under the hoop crown (0.946 at z -0.55)
   const _aK = {};
   function bodyAnchors(parts, teamId, spineHeight, round) {
-    const rise = spineRise(spineHeight), T = parts || {}, e = T._visual && T._visual.engine;
-    const ek = (e ? [e.podWidth, e.shoulderHeight, e.undercut, e.coke, e.tailWidth, e.coverHeight] : [1, 1, 1, 1, 1, 1])
-      .map((v) => (v == null ? 1 : v)).join(",");
-    const ck = (T.engine != null ? T.engine : 1) + "," + ek + "|" + (teamId || "") + (rise ? "|" + spineHeight : "") + (round ? "|r" : "");
-    return _aK[ck] || (_aK[ck] = buildBodyAnchors(parts, teamId, rise, round));
-  }
-
-  function buildBodyAnchors(parts, teamId, rise, round) {
-    rise = rise || 0;
-    const T = parts || {};
-    const tier = T.engine != null ? T.engine : 1;
-    const eng = buildEngineParts(T._visual && T._visual.engine, tier);
+    const rise0 = spineRise(spineHeight), T = parts || {}, t = T.engine != null ? T.engine : 1;
+    const eng = buildEngineParts(T._visual && T._visual.engine, t);
+    const ck = t + "," + eK(eng) + "|" + (teamId || "") + (rise0 ? "|" + spineHeight : "") + (round ? "|r" : "");
+    if (_aK[ck]) return _aK[ck];
+    const rise = rise0 || 0;
     const style = teamStyleOf(teamId);
     const coverHeight = Math.max(0.78, Math.min(1.28, eng.coverHeight));
     const crown = style.coverCrown || 0;
@@ -1882,10 +1876,8 @@ const CarBodyGeom = (function () {
       z: station.z, side: station.w * 0.5, topSide: station.w * station.t * 0.5,
       bottom: station.y - station.h * 0.5, top: station.y + station.h * 0.5,
     }));
-    return {
-      key: [eng.podWidth, eng.shoulderHeight, eng.undercut, eng.coke,
-            eng.tailWidth, eng.coverHeight, rise,
-            style === DEFAULT_STYLE ? "" : (teamId || "")].join(",") + (round ? "|r" : ""),
+    return _aK[ck] = {
+      key: eK(eng) + "," + rise + "," + (style === DEFAULT_STYLE ? "" : (teamId || "")) + (round ? "|r" : ""),
       podAt(z) {
         const p = podSample(z);
         return { z, x: p.outer, inner: p.inner, bottom: p.outerBottom, top: p.outerTop,

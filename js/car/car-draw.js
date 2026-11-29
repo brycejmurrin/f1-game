@@ -503,9 +503,7 @@ const CarDraw = (function () {
       _decalTexUse.delete(key); _photoKeys.delete(key); if (_near) _near.m.delete(key);
       _hiResDone.delete(key); _hiResPending.delete(key); _hiResFail.delete(key); _decalSeen.delete(key);
       const oi = _decalTexOrder.indexOf(key); if (oi >= 0) _decalTexOrder.splice(oi, 1);
-      // A deferred hi-res swap parks the preview in _hiResGrave until the next
-      // bind. Invalidate / LRU / photo-release must free that parked tex now
-      // — otherwise a color-save leaks the preview (custom-team.spec.js).
+      // Hi-res swap parks preview tex in _hiResGrave until bind; drop it on invalidation (custom-team.spec.js).
       if (_hiResGrave.length) {
         for (let i = _hiResGrave.length - 1; i >= 0; i--) {
           const g = _hiResGrave[i];
@@ -815,8 +813,6 @@ const CarDraw = (function () {
           releaseAtlas(canvas, false);
         } finally {
           if (bitmap && !keep) closeBitmap(bitmap);
-          // The bitmap or the GPU copy owns the pixels now: free the 2048 canvas (#7516). A TLX texture whose
-          // upload has not run yet still reads it as .image (releaseTexSource swaps that after upload).
           releaseAtlas(canvas, !bitmap && !!(next && next.tex && next.tex.image === canvas));
           done();
         }
