@@ -22,7 +22,10 @@ const OverlayBridge = (function () {
     opts = opts || {};
     const ch = channel(opts.BroadcastChannel);
     if (!ch) return null;
-    const timers = opts.timers || { setInterval, clearInterval };
+    const timers = opts.timers || {
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
+    };
     const id = opts.id || "ov-" + Math.random().toString(36).slice(2, 10);
     const hello = (resume) => { try { ch.postMessage(resume === true ? { type: "hello", id, resume: true } : { type: "hello", id }); } catch (_) { /* closed */ } };
     let seen = "", seq = -Infinity, heard = 0;

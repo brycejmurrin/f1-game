@@ -151,6 +151,15 @@ test("bridge: an overlay's hello starts the host, frames reach it, a full frame 
   assert.equal(Bridge.subscribe(() => {}, { BroadcastChannel: null }), null, "no BroadcastChannel: no bridge");
 });
 
+test("publisher default timers call through the global, not unbound refs (#7566 overlay-live)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/overlay/publisher.js"), "utf8");
+  assert.doesNotMatch(src, /deps\.timers \|\| \{ setInterval, clearInterval \}/,
+    "bare setInterval loses |this| in a browser (Illegal invocation) and the 4 Hz loop never runs");
+  assert.match(src, /setInterval:\s*\(fn,\s*ms\)\s*=>\s*setInterval\(fn,\s*ms\)/);
+  const bridge = fs.readFileSync(path.join(ROOT, "js/overlay/bridge.js"), "utf8");
+  assert.doesNotMatch(bridge, /opts\.timers \|\| \{ setInterval, clearInterval \}/);
+});
+
 test("the publisher boots only on the game page and never on overlay.html", () => {
   const announce = { hidden: true, dataset: {}, classList: { contains: () => false } };
 

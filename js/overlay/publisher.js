@@ -103,7 +103,10 @@ const OverlayPublisher = (function () {
   // Publish while a bridge reports listeners. deps: { bridge, apex(), document,
   // teams, timers }. Returns { tick, stop } (tick is exposed for tests).
   function start(deps) {
-    const timers = deps.timers || { setInterval, clearInterval };
+    const timers = deps.timers || {
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
+    };
     const differ = OverlayFeed.createDiffer();
     let seq = 0, caption = null;
     const tap = tapCaptions(deps.document, (c) => { caption = c; });
