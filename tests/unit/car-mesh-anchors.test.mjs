@@ -284,3 +284,15 @@ test("functionalEmissive stays reserved for the FIA rain light", () => {
   }
   assert.deepEqual(offenders, []);
 });
+
+test("C3 (#7343): repeated appearanceParts with a style livery reuse bodyAnchors", () => {
+  const { Parts, Teams, Car3D } = loadParts();
+  const team = Teams.LIST.find((t) => t.id === "ferrari") || Teams.LIST[0];
+  const fitted = Parts.getVisualTiers(Parts.getFactorySetup(team), team);
+  const liv = { aeroShape: "style_aero_rift" };
+  const anchors = [];
+  for (let i = 0; i < 8; i++) anchors.push(Car3D.bodyAnchors(Car3D.appearanceParts(fitted, liv), team.id));
+  assert.equal(anchors.length, 8);
+  for (let i = 1; i < anchors.length; i++) assert.equal(anchors[i], anchors[0],
+    "call " + i + " must not rebuild anchors when only parts identity changed");
+});
