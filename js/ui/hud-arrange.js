@@ -14,6 +14,11 @@ const HudArrange = (() => {
     const x = finite(orig && orig.x, 0), y = finite(orig && orig.y, 0);
     return { x: finite(x + (dx / Math.max(1, W)) * 100, x), y: finite(y + (dy / Math.max(1, H)) * 100, y) };
   }
+  // Same viewport HudLayout.fit uses: CSS spends the percent as 1vw / 1svh, not inner*.
+  function layoutWH() {
+    const r = typeof document !== "undefined" && document.documentElement;
+    return [r && r.clientWidth > 0 ? r.clientWidth : window.innerWidth, r && r.clientHeight > 0 ? r.clientHeight : window.innerHeight];
+  }
   /** Pure: a positive finite size after a pinch, without visual bounds. */
   function pinchTo(s0, d0, d1) {
     if (!(d0 > 0) || !(d1 > 0)) return s0;
@@ -293,7 +298,7 @@ const HudArrange = (() => {
     /* Dock the strip to an edge away from the selected widget (#5198); see barSlot. */
     function placeBar(rects) {
       if (!bar) return;
-      const bounds = HudLayout.screenBounds(window.innerWidth, window.innerHeight, 8);
+      const bounds = HudLayout.screenBounds(...layoutWH(), 8);
       const W = Math.max(0, bounds.right - bounds.left), H = Math.max(0, bounds.bottom - bounds.top);
       bar.style.maxWidth = W + "px"; bar.style.maxHeight = H + "px";
       // One row whenever one row fits; wrap only when it cannot (a portrait phone), never to "use" spare height.
@@ -399,8 +404,8 @@ const HudArrange = (() => {
       HudLayout.set(id, base, context.set, context.profile, true);
       after = el.getBoundingClientRect();
       const adopted = Object.assign({}, base, {
-        x: orig.x + (before.left - after.left) / window.innerWidth * 100,
-        y: orig.y + (before.top - after.top) / window.innerHeight * 100,
+        x: orig.x + (before.left - after.left) / layoutWH()[0] * 100,
+        y: orig.y + (before.top - after.top) / layoutWH()[1] * 100,
       });
       HudLayout.set(id, adopted, context.set, context.profile, true);
       return adopted;
@@ -474,7 +479,7 @@ const HudArrange = (() => {
         if (base == null) {
           const el = elOf(selected), horizontal = metric === "width";
           const extent = horizontal ? el.offsetWidth : el.offsetHeight;
-          const viewport = horizontal ? window.innerWidth : window.innerHeight;
+          const viewport = horizontal ? layoutWH()[0] : layoutWH()[1];
           base = Math.round(extent * (el.currentCSSZoom || 1) * 100 / viewport);
         }
         value = base + dir * (metric === "textSize" ? 5 : 1) * (coarse ? 5 : 1);
@@ -514,7 +519,7 @@ const HudArrange = (() => {
       remember();
       const orig = dragOrig(selected);
       delta = move(el.getBoundingClientRect());
-      HudLayout.set(selected, Object.assign({}, orig, dragTo(orig, delta.x, delta.y, window.innerWidth, window.innerHeight)), context.set, context.profile, true);
+      HudLayout.set(selected, Object.assign({}, orig, dragTo(orig, delta.x, delta.y, ...layoutWH())), context.set, context.profile, true);
       after(message);
     }
 
@@ -732,7 +737,7 @@ const HudArrange = (() => {
         if (Math.hypot(dx, dy) < 3) return;
         remember(); drag.orig = dragOrig(drag.id);
       }
-      queue(drag.id, dragTo(drag.orig, dx, dy, window.innerWidth, window.innerHeight));
+      queue(drag.id, dragTo(drag.orig, dx, dy, ...layoutWH()));
     }
     function onPointerUp(e) {
       if (!editing) return;

@@ -2088,3 +2088,80 @@ test("an ARRANGE HUD gesture frame paints the --hl-* vars without a layout read;
   H.set("map", { x: 7 }, "other", undefined, true, true);
   assert.ok(rects + styles > 0, "outside ARRANGE HUD the flag is ignored: the fit still runs");
 });
+
+// #7403 row 2: --hl-x is spent as 1vw of the layout viewport (documentElement.clientWidth).
+// iOS innerWidth is the visual viewport and can disagree. The clamp must land on the bound.
+test("fit clamp spends the pixel correction against the layout viewport, not innerWidth (#7403)", () => {
+  const layoutW = 852, layoutH = 393, innerW = 400, innerH = 300, gap = 4;
+  const bound = layoutW - gap;
+  const props = {}, attrs = { "data-hl": "" };
+  const aero = {
+    props, attrs,
+    style: { setProperty(k, v) { props[k] = v; }, removeProperty(k) { delete props[k]; }, getPropertyValue(k) { return props[k] || ""; } },
+    setAttribute(k, v) { attrs[k] = v; }, removeAttribute(k) { delete attrs[k]; }, hasAttribute(k) { return k in attrs; },
+    // CSS: translate uses --hl-x * 1vw, and 1vw is the layout width. At the shipped +30 the chip is 20px past the clamp.
+    getBoundingClientRect() {
+      const x = 788 + (parseFloat(props["--hl-x"] || 30) - 30) / 100 * layoutW;
+      return { left: x, right: x + 80, top: 100, bottom: 130, width: 80, height: 30 };
+    },
+  };
+  const blank = { style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => "" }, setAttribute() {}, removeAttribute() {}, hasAttribute: () => false };
+  const ctx = {
+    console, window: { innerWidth: innerW, innerHeight: innerH },
+    document: {
+      readyState: "complete", documentElement: { clientWidth: layoutW, clientHeight: layoutH },
+      getElementById: () => null, addEventListener() {},
+      body: { classList: { contains: (c) => c === "desktop" } },
+      querySelector: (sel) => (sel === "#hud-aero" ? aero : blank),
+    },
+    GameStore: { store: { get: (k, d) => d, set() { throw new Error("fit must not persist"); } } },
+  };
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  ctx.HudLayout.setCam("cockpit");
+  ctx.HudLayout.fit();
+  const right = aero.getBoundingClientRect().right;
+  assert.ok(Math.abs(right - bound) < 0.1, "clamped edge " + right + " lands on " + bound + " (layout " + layoutW + ", inner " + innerW + ")");
+});
+
+// #7403 row 14: one write pass, then one read pass. A read between pieces forces a layout per chip.
+test("fit writes every clamped piece before it reads a box (#7403)", () => {
+  const mk = () => {
+    const props = {}, attrs = { "data-hl": "" };
+    return {
+      props,
+      style: {
+        setProperty(k, v) {
+          props[k] = v;
+          if (!sawRead && (k === "--hl-x" || k === "--hl-y" || k === "--hl-o")) writesBeforeRead++;
+        },
+        removeProperty(k) { delete props[k]; }, getPropertyValue(k) { return props[k] || ""; },
+      },
+      setAttribute(k, v) { attrs[k] = v; }, removeAttribute(k) { delete attrs[k]; }, hasAttribute(k) { return k in attrs; },
+      getBoundingClientRect() {
+        if (!sawRead) { sawRead = true; atFirstRead = writesBeforeRead; }
+        return { left: 40, right: 120, top: 40, bottom: 80, width: 80, height: 40 };
+      },
+    };
+  };
+  let writesBeforeRead = 0, sawRead = false, atFirstRead = 0;
+  const ot = mk(), aero = mk();
+  const ctx = {
+    console, window: { innerWidth: 1000, innerHeight: 600 },
+    document: {
+      readyState: "complete", documentElement: { clientWidth: 1000, clientHeight: 600 },
+      getElementById: () => null, addEventListener() {},
+      body: { classList: { contains: (c) => c === "desktop" } },
+      querySelector: (sel) => (sel === "#hud-ot" ? ot : sel === "#hud-aero" ? aero : null),
+    },
+    GameStore: { store: { get: (k, d) => d, set() {} } },
+  };
+  vm.createContext(ctx);
+  loadDom(ctx);
+  loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
+  ctx.HudLayout.setCam("cockpit");
+  writesBeforeRead = 0; sawRead = false; atFirstRead = 0;
+  ctx.HudLayout.fit();
+  assert.equal(atFirstRead, 6, "both chips' --hl-x/--hl-y/--hl-o are written before either box is read");
+});

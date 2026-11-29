@@ -65,7 +65,7 @@ const OverlayPublisher = (function () {
       isPlayer: r.isPlayer, pit: !!r.inPit, out: !!r.retired,
     })) : [];
     return {
-      seq: src.seq | 0, t: field ? field.t : 0,
+      seq: src.seq | 0, t: field ? field.t : 0, host: String(src.host || ""),
       state,
       track: info.track || null,
       lap: field && field.player ? field.player.lap : 0,
@@ -103,7 +103,7 @@ const OverlayPublisher = (function () {
   // Publish while a bridge reports listeners. deps: { bridge, apex(), document,
   // teams, timers }. Returns { tick, stop } (tick is exposed for tests).
   function start(deps) {
-    const timers = deps.timers || { setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (id) => clearInterval(id) };
+    const timers = deps.timers || { setInterval, clearInterval };
     const differ = OverlayFeed.createDiffer();
     let seq = 0, caption = null;
     const tap = tapCaptions(deps.document, (c) => { caption = c; });
@@ -121,7 +121,7 @@ const OverlayPublisher = (function () {
       // ranked list and wipe the tower for a tick. Hold the last good publish.
       if (field && field.ok === false) return null;
       latest = ++seq;
-      const frame = OverlayFeed.frame(input({ seq, field, info, sectors, caption, teams: deps.teams }));
+      const frame = OverlayFeed.frame(input({ seq, host: deps.bridge.id, field, info, sectors, caption, teams: deps.teams }));
       const patch = differ.next(frame, Date.now());
       if (patch) deps.bridge.send(patch);
       return patch;

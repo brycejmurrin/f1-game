@@ -265,6 +265,24 @@ test("no two curated turns resolve to the same apex", () => {
   assert.deepEqual(doubled, []);
 });
 
+test("elevRange is null when the map compute throws, so the picker does not say Flat (#7403)", () => {
+  const ctx = vm.createContext({
+    Math, Object, Array, JSON, console,
+    Log: { info() {}, warn() {} },
+    Tracks: { LIST: [], buildCenterline() { throw new Error("centreline failed"); } },
+  });
+  ctx.window = ctx;
+  const src = fs.readFileSync(path.join(ROOT, "js/ui/track-maps.js"), "utf8").replace(/^const\b/gm, "var");
+  vm.runInContext(src, ctx, { filename: absSrc("js/ui/track-maps.js") });
+  const TrackMaps = ctx.TrackMaps;
+  const boom = { id: "boom", path: { pts: [[0, 0, 0]] } };
+  const elev = TrackMaps.elevRange(boom);
+  const shown = elev > 2 ? "+" + elev + " m" : (elev == null ? "—" : "Flat");
+  assert.equal(elev, null);
+  assert.equal(shown, "—", "the picker prints the elevation only when the range is known");
+  assert.equal(TrackMaps.elevRange({ id: "stub", _metaOnly: true }), 0, "a map that has not been built is still the zero the other callers expect");
+});
+
 test("cold 2-D map uses the same corner and elevation data without baking banking", () => {
   const { Tracks, TrackMaps } = loadTrackMaps();
   const def = Tracks.LIST.find(t => t.id === "zandvoort");
