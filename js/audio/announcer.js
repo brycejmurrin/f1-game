@@ -477,13 +477,8 @@ var Announcer = (function () {
     return out;
   }
 
-  // Words a second at this channel's own rate, measured the way RadioVoice
-  // measures every line it budgets (WORDS_PER_S over the channel rate). SLOW on
-  // purpose in both places: over-estimating the read is what makes the fit
-  // conservative, and a script cut off mid-sentence is the failure here.
-  const WORDS_PER_S = 2.4;
   function seconds(text, rate) {
-    return (text ? String(text).split(/\s+/).filter(Boolean).length : 0) / WORDS_PER_S / Math.max(0.1, rate || 1);
+    return RadioVoice.estimate(text, Math.max(0.1, rate || 1));
   }
 
   /** Drop the least important lines until the read fits `budgetMs`.

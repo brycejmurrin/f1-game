@@ -1569,6 +1569,14 @@ test("the braking cue is silent on the pace, tightens with urgency, and banks no
   assert.equal(fired() - t0, 1, "exactly one blip on resume, not a banked burst");
 });
 
+test("assistPlaybackQuiet is exported and true only in real-race WATCH (#7151 twin 2d)", async () => {
+  const off = boot();
+  assert.equal(typeof off.GameAudio.assistPlaybackQuiet, "function");
+  assert.equal(off.GameAudio.assistPlaybackQuiet(), false);
+  const on = boot({ realWatch: true });
+  assert.equal(on.GameAudio.assistPlaybackQuiet(), true);
+});
+
 test("assist brake cues stay silent during a real-race WATCH", async () => {
   const { GameAudio, release, ctxTime } = boot({ realWatch: true });
   GameAudio.init();
