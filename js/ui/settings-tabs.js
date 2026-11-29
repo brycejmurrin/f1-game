@@ -184,6 +184,9 @@ const SettingsNav = (function () {
     // changes inside its own sheet, so keep this explicitly and restore it on
     // the same page-stack BACK path that Escape presses.
     let originDoor = null, direct = false;
+    // The stub AudioPanel's loader, kept: the real AudioPanel (no _ensure) lands before its rows are wired.
+    const stubAsk = () => (typeof AudioPanel !== "undefined" && typeof AudioPanel._ensure === "function" ? AudioPanel._ensure : null);
+    let audioAsk = stubAsk();
     const stack = [];
 
     const visible = (el) => {
@@ -290,15 +293,16 @@ const SettingsNav = (function () {
       // LAZY_AUDIO: same gate as the audio door — SettingRow must wire before
       // #audioset is revealed (programmatic show("audio") included). The door
       // click goes through here too, so it asks the bundle exactly once.
-      const loadAudio = id === "audio" && typeof AudioPanel !== "undefined" && typeof AudioPanel._ensure === "function"
-        && (typeof GameAudio === "undefined" || GameAudio._stub);
+      audioAsk = stubAsk() || audioAsk;
+      const loadAudio = id === "audio" && !!audioAsk
+        && (typeof GameAudio === "undefined" || GameAudio._stub || audioAsk.ready?.() === false);
       const loadTouch = id === "controls" && typeof Input !== "undefined" && Input.setPedalSlide
         && typeof TouchButtonSettings === "undefined" && typeof ScriptLoader !== "undefined";
       const loadFiles = id === "files" && typeof SettingsExport !== "undefined" && SettingsExport.loaded && !SettingsExport.loaded();
       const loadAppearance = id === "appearance" && typeof AppearanceStudio !== "undefined" && !AppearanceStudio.loaded();
       if (!bundleTried && (loadAudio || loadTouch || loadFiles || loadAppearance)) {
         let asked;
-        try { asked = Promise.resolve(loadAppearance ? AppearanceStudio.ensureLoaded() : loadFiles ? SettingsExport.ready() : loadAudio ? AudioPanel._ensure()
+        try { asked = Promise.resolve(loadAppearance ? AppearanceStudio.ensureLoaded() : loadFiles ? SettingsExport.ready() : loadAudio ? audioAsk()
           : ScriptLoader.create().load(["js/ui/touch-button-settings.js"], [], { strict: true })); }
         catch (_) { asked = Promise.resolve(false); }
         asked.then((ok) => ok, () => false).then((ok) => {
