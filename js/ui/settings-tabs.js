@@ -184,8 +184,9 @@ const SettingsNav = (function () {
     // changes inside its own sheet, so keep this explicitly and restore it on
     // the same page-stack BACK path that Escape presses.
     let originDoor = null, direct = false;
-    // The stub AudioPanel's loader, kept: the real AudioPanel (no _ensure) replaces it before its rows are wired.
-    let audioAsk = null;
+    // The stub AudioPanel's loader, kept: the real AudioPanel (no _ensure) lands before its rows are wired.
+    const stubAsk = () => (typeof AudioPanel !== "undefined" && typeof AudioPanel._ensure === "function" ? AudioPanel._ensure : null);
+    let audioAsk = stubAsk();
     const stack = [];
 
     const visible = (el) => {
@@ -292,9 +293,9 @@ const SettingsNav = (function () {
       // LAZY_AUDIO: same gate as the audio door — SettingRow must wire before
       // #audioset is revealed (programmatic show("audio") included). The door
       // click goes through here too, so it asks the bundle exactly once.
-      if (typeof AudioPanel !== "undefined" && typeof AudioPanel._ensure === "function") audioAsk = AudioPanel._ensure;
+      audioAsk = stubAsk() || audioAsk;
       const loadAudio = id === "audio" && !!audioAsk
-        && (typeof GameAudio === "undefined" || GameAudio._stub || (typeof audioAsk.ready === "function" && !audioAsk.ready()));
+        && (typeof GameAudio === "undefined" || GameAudio._stub || audioAsk.ready?.() === false);
       const loadTouch = id === "controls" && typeof Input !== "undefined" && Input.setPedalSlide
         && typeof TouchButtonSettings === "undefined" && typeof ScriptLoader !== "undefined";
       const loadFiles = id === "files" && typeof SettingsExport !== "undefined" && SettingsExport.loaded && !SettingsExport.loaded();

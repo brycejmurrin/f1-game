@@ -862,9 +862,9 @@ function ensureAudio() {
   })();
   return audioLoad;
 }
-// SettingsNav gates MUSIC & SOUND on this, not GameAudio._stub: the real GameAudio and
-// AudioPanel evaluate before onAudioReady wires the as-* rows (several yielded tasks later).
-ensureAudio.ready = () => audioHooked;
+// SettingsNav's MUSIC & SOUND gate: GameAudio turns real before onAudioReady wires the rows.
+// Real before this loader ran (ensureAudio's early return): no hook to wait for.
+ensureAudio.ready = () => audioHooked || (!audioScriptsLoaded.size && globalThis.GameAudio?._stub === false);
 
 function wantAgentSurface() {
   if (typeof window !== "undefined" && window.__TEST_MODE) return true;

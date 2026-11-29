@@ -115,8 +115,7 @@ test("MUSIC & SOUND: a real GameAudio whose rows are not wired yet still waits f
   let hooked = false, finish;
   const { nav, audio, calls, ctx } = boot({ stub: false, ensure: () => new Promise((r) => { finish = () => { hooked = true; r(true); }; }) });
   ctx.AudioPanel._ensure.ready = () => hooked;
-  nav.show("driving", false);            // the stub's loader is seen before the real panel lands
-  ctx.AudioPanel = { create() {} };       // the real AudioPanel: no _ensure
+  ctx.AudioPanel = { create() {} };       // the real AudioPanel (no _ensure) lands before Settings first shows a page
   nav.show("audio", false);
   await tick();
   assert.equal(calls.ensure, 1, "asked the bundle although GameAudio is no longer the stub");
@@ -127,6 +126,19 @@ test("MUSIC & SOUND: a real GameAudio whose rows are not wired yet still waits f
   nav.show("audio", false);
   assert.equal(calls.ensure, 1, "a hooked bundle reveals at once");
   assert.equal(audio.hidden, false);
+});
+
+test("MUSIC & SOUND: a failed ready hook (real GameAudio, never hooked) asks again on the next open", async () => {
+  const { nav, audio, calls, ctx } = boot({ stub: false, ensure: () => Promise.resolve(false) });
+  ctx.AudioPanel._ensure.ready = () => false;
+  nav.show("audio", false);
+  await tick(); await tick();
+  assert.equal(calls.ensure, 1);
+  assert.equal(audio.hidden, false, "revealed with the offline note");
+  nav.show("home", false);
+  nav.show("audio", false);
+  await tick(); await tick();
+  assert.equal(calls.ensure, 2, "the retry path asks once more");
 });
 
 test("onLeave(fn) is called with the page id when back() / show() hides a page", () => {
