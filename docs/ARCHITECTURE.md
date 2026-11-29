@@ -1502,7 +1502,6 @@ F1API.driverStandings(year?)  -> [{pos, points, wins, name, code, number, team}]
 F1API.constructorStandings(year?) -> [{pos, points, wins, name}]
 F1API.latestSession(ttl?)     -> {sessionKey, name, type, circuit, country, dateStart, dateEnd} | null
 F1API.weather(sessionKey)     -> {airT, trackT, humidity, rainfall, windSpeed} | null
-F1API.positions(sessionKey)   -> [{num, pos}] | null      // folded latest per driver
 F1API.sessionPositions / sessionIntervals(sessionKey) -> {values, cursor}  // cached whole session
 F1API.livePositions / liveIntervals(sessionKey, sinceISO) -> {values, cursor}  // uncached delta
 F1API.sessionDrivers(sessionKey) -> [{num, code, name, team, color}] | null

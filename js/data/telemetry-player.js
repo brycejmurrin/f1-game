@@ -18,9 +18,12 @@ const DataTelemetryPlayer = (function () {
           button.setAttribute("aria-pressed", selected);
         }
       });
+      const replayOpen = view.replay && view.replay.element && !view.replay.element.hidden;
       if (view.replay) view.replay.draw();
-      renderer.paintFrame(view);
-      updateGauges(view);
+      if (!replayOpen) {
+        renderer.paintFrame(view);
+        updateGauges(view);
+      }
       if (view.seek) {
         view.seek.value = String(view.cursorT || 0);
         setText(view.seekTime, summaryTime(view.cursorT || 0));

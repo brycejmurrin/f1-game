@@ -50,7 +50,9 @@ const ApexBridge = (function () {
   const API = "https://api.github.com";
   const TOKEN_KEY = "apex26.bridgeToken";
   const POLL_MS = 4000;                    // idle cadence
+  const HIDDEN_POLL_MS = 60000;            // hidden tab: no 4 s timer wake just to skip (#7490)
   const POLL_BUSY_MS = 1000, BUSY_TAIL_MS = 60000;   // busy cadence, and how long it lasts after a reply
+  const RELOAD_WAIT_MS = 500, RELOAD_REPLY_CAP_MS = 4000;   // reload after the reply POST (#7490)
   const RATE_LOW = 200, RATE_FLOOR = 25, RATE_MAX_WAIT_MS = 15 * 60000;   // as watch.mjs LOW / FLOOR / MAX_WAIT_MS
   const BACKOFF_MS = 60000;
   const MAX_REPLY = 60000;
@@ -96,32 +98,87 @@ const ApexBridge = (function () {
   // rAF interval stats over `seconds` (clamped 1–60): what the page really gets, unlike the governor's smoothed fps.
   function frames(args) {
     const secs = Math.max(1, Math.min(60, Number(args && args.seconds) || 5));
+    const run = _run;
+    const capMs = secs * 1000 + 2000;
     return new Promise((resolve) => {
       const dts = [];
-      let last = null, longTasks = 0, obs = null;
+      let last = null, longTasks = 0, obs = null, settled = false;
+      const hidden0 = typeof document !== "undefined" && !!document.hidden;
+      const finish = (out) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (obs) try { obs.disconnect(); } catch (_) { /* gone */ }
+        resolve(out);
+      };
+      const timer = setTimeout(() => finish({
+        seconds: secs, timedOut: true, frames: dts.length,
+        hidden: typeof document !== "undefined" ? document.hidden : null,
+        linkEnded: _run !== run,
+      }), capMs);
+      if (hidden0) {
+        finish({ seconds: secs, timedOut: true, hidden: true, frames: 0, linkEnded: _run !== run });
+        return;
+      }
       try {
         obs = new PerformanceObserver((l) => { longTasks += l.getEntries().length; });
         obs.observe({ type: "longtask", buffered: false });
       } catch (_) { obs = null; }
       const t0 = performance.now();
       const tick = (t) => {
+        if (_run !== run) {
+          finish({ seconds: secs, timedOut: true, linkEnded: true, frames: dts.length, hidden: document.hidden });
+          return;
+        }
+        if (typeof document !== "undefined" && document.hidden) {
+          finish({ seconds: secs, timedOut: true, hidden: true, frames: dts.length, linkEnded: false });
+          return;
+        }
         if (last != null) dts.push(t - last);
         last = t;
         if (t - t0 < secs * 1000) requestAnimationFrame(tick);
         else {
-          if (obs) try { obs.disconnect(); } catch (_) { /* gone */ }
           const s = dts.slice().sort((a, b) => a - b);
           const mean = s.reduce((a, b) => a + b, 0) / (s.length || 1);
-          resolve({
+          finish({
             seconds: secs, frames: s.length, fps: r2(1000 / mean), meanMs: r2(mean),
             p50: r2(pct(s, 0.5)), p95: r2(pct(s, 0.95)), p99: r2(pct(s, 0.99)), maxMs: r2(s[s.length - 1]),
             over33: s.filter((d) => d > 33.4).length, longTasks: obs ? longTasks : null,
-            hidden: typeof document !== "undefined" ? document.hidden : null,
+            hidden: typeof document !== "undefined" ? document.hidden : null, timedOut: false,
           });
         }
       };
       requestAnimationFrame(tick);
     });
+  }
+
+  // Hello facts: never post invite hashes or unrelated query params (#7490).
+  function safeHref() {
+    const raw = String(location.href || "");
+    const noHash = raw.split("#")[0];
+    let origin = typeof location !== "undefined" && location.origin ? String(location.origin) : "";
+    let path = typeof location !== "undefined" && location.pathname ? String(location.pathname) : "";
+    if (typeof URL !== "undefined") {
+      try {
+        const u = new URL(noHash);
+        origin = u.origin;
+        path = u.pathname;
+      } catch (_) { /* fall through */ }
+    }
+    if (!origin) {
+      const m = /^([^:]+:\/\/[^/]+)(\/[^?]*)?/.exec(noHash);
+      if (m) { origin = m[1]; path = m[2] || "/"; }
+      else if (!path) path = noHash.startsWith("/") ? noHash.split("?")[0] || "/" : "/";
+    }
+    if (!path) path = "/";
+    const q = noHash.indexOf("?");
+    const search = q >= 0 ? noHash.slice(q + 1) : String(location.search || "").replace(/^\?/, "");
+    const bits = [];
+    for (const k of ["apex", "bridge"]) {
+      const m = new RegExp("(?:^|&)" + k + "=([^&]*)").exec(search);
+      if (m) bits.push(k + "=" + m[1]);
+    }
+    return origin + path + (bits.length ? "?" + bits.join("&") : "");
   }
 
   function facts() {
@@ -130,7 +187,7 @@ const ApexBridge = (function () {
     let info = null;
     try { info = window.__apex && window.__apex.info ? window.__apex.info() : null; } catch (e) { info = { error: String(e && e.message) }; }
     return {
-      v: V, sha: meta ? meta.content : null, href: location.href,
+      v: V, sha: meta ? meta.content : null, href: safeHref(),
       ua: nav.userAgent || null, dpr: window.devicePixelRatio, w: window.innerWidth, h: window.innerHeight,
       gpu: !!nav.gpu, cores: nav.hardwareConcurrency || null, mem: nav.deviceMemory || null,
       apex: !!window.__apex, info, render: pathState(), wakeLock: wakeState(_run),
@@ -278,6 +335,7 @@ const ApexBridge = (function () {
   // the link turned on ends with the link (stop() turns it off and clears the stored mode); one already on when the
   // link started is the player's own and stays.
   const gpuMod = () => window.ApexGpuCapture || null;   // its file sets window.ApexGpuCapture; callers try/catch
+  function gpuStored() { try { const g = gpuMod(); return !!(g && g.stored()); } catch (_) { return false; } }
   function gpuOn() { try { const g = gpuMod(); return !!(g && (g.stored() || g.status().on)); } catch (_) { return false; } }
   function gpuOff() {
     try { const g = gpuMod(); if (g) g.disable(); } catch (e) { say("gpuCapture off failed: " + ((e && e.message) || e)); }
@@ -307,6 +365,23 @@ const ApexBridge = (function () {
     const s = gs();
     try { if (v == null) { if (s) s.rawDel(k); else localStorage.removeItem(k); } else if (s) s.rawSet(k, v); else localStorage.setItem(k, v); } catch (_) { /* blocked */ }
   }
+  async function waitReplies(run, capMs) {
+    const t0 = Date.now();
+    while (_run === run && run.inflight.size && Date.now() - t0 < capMs) {
+      const ps = [...run.inflight];
+      if (ps.length) await Promise.allSettled(ps);
+      else break;
+      await new Promise((res) => setTimeout(res, 0));
+    }
+  }
+  function laterReload(fn) {
+    const run = _run;
+    setTimeout(async () => {
+      if (_run !== run) return;
+      await waitReplies(run, RELOAD_REPLY_CAP_MS);
+      if (_run === run) fn();
+    }, RELOAD_WAIT_MS);
+  }
   const later = (fn) => { setTimeout(fn, 500); };
 
   // The renderer pin BENCHMARK uses (BenchRun.pathPrefs): three.js on WebGPU or WebGL2, or AUTO. THREE PATH is chosen
@@ -335,7 +410,7 @@ const ApexBridge = (function () {
     rawSet("apex26.tlxForceGL", p.threePath);
     try { for (const k of (typeof RendererPicker !== "undefined" && RendererPicker.RENDERER_SS_KEYS) || []) sessionStorage.removeItem(k); } catch (_) { /* private mode */ }
     const reloading = args.reload !== false;
-    if (reloading) later(() => location.reload());
+    if (reloading) laterReload(() => location.reload());
     return { was, pinned: p, reloading };
   }
 
@@ -962,7 +1037,7 @@ const ApexBridge = (function () {
     gpuTest: (a) => perfModule("GpuTestRun", typeof GpuTestRun !== "undefined" ? GpuTestRun : null, ["start", "stop", "status", "active"], a),
     recorder: (a) => perfModule("PhoneRecorder", typeof PhoneRecorder !== "undefined" ? PhoneRecorder : null, ["start", "stop", "isOn", "json"], a),
     ledger,
-    reload: () => { later(() => location.reload()); return { reloading: true }; },
+    reload: () => { laterReload(() => location.reload()); return { reloading: true }; },
     wait: (a) => new Promise((res) => { const ms = Math.max(0, Math.min(30000, Number(a && a.ms) || 0)); setTimeout(() => res({ waited: ms }), ms); }),
     path,
     bench,
@@ -1153,9 +1228,9 @@ const ApexBridge = (function () {
       if (_run !== run) return;
       const slow = e.status === 403 || e.status === 429;
       run.backoff = Math.max(run.backoff, Date.now() + (slow ? REPLY_SLOW_MS : POLL_MS * 3));
-      if (n >= OUTBOX_TRIES) { say("reply to " + obj.re + " dropped after " + n + " tries (" + e.message + ")"); return; }
+      if (n >= OUTBOX_TRIES) { run.dropped++; say("reply to " + obj.re + " dropped after " + n + " tries (" + e.message + ")"); return; }
       run.outbox.push({ obj, tries: n });
-      if (run.outbox.length > OUTBOX_MAX) say("reply to " + run.outbox.shift().obj.re + " dropped (outbox full)");
+      if (run.outbox.length > OUTBOX_MAX) { run.dropped++; say("reply to " + run.outbox.shift().obj.re + " dropped (outbox full)"); }
       say("reply to " + obj.re + " failed (" + e.message + "), retried " + (slow ? "after " + REPLY_SLOW_MS / 1000 + " s" : "next poll"));
     }
   }
@@ -1204,7 +1279,7 @@ const ApexBridge = (function () {
     try { driving = typeof SoakRun !== "undefined" && SoakRun.driving ? !!SoakRun.driving() : null; } catch (_) { /* no driver */ }
     return { status: true, v: V, at: new Date().toISOString(), linked: !ended, ended: ended || undefined, sha, screen,
       state: gameState(), visible: d ? !d.hidden : null, wake: wakeState(run).held, driving, served: run.served, last: run.last || null, hello: run.cutoff,
-      running: run.running || 0, queued: run.queue ? run.queue.length : 0, pollMs: run.poll ? run.poll.ms : null };
+      running: run.running || 0, queued: run.queue ? run.queue.length : 0, dropped: run.dropped || 0, pollMs: run.poll ? run.poll.ms : null };
   }
   // An edit asked for while one is in flight (a visibility flip, the link's end) is queued and sent right after it, so
   // the newest state always lands; a 403 / 429 (GitHub's rate limits) slows the cadence to STATUS_SLOW_MS.
@@ -1260,6 +1335,10 @@ const ApexBridge = (function () {
     run.statusTimer = setTimeout(async () => {
       if (_run !== run) return;
       run.statusTimer = null;
+      if (typeof document !== "undefined" && document.hidden) {
+        if (_run === run) armStatus(STATUS_MIN_MS);
+        return;
+      }
       await postStatus(run);
       if (_run === run) armStatus(run.statusSlow ? STATUS_SLOW_MS : run.last && run.last.busy ? STATUS_BUSY_MS : STATUS_IDLE_MS);
     }, ms);
@@ -1288,7 +1367,8 @@ const ApexBridge = (function () {
   function pollPlan(run, now) {
     const busy = run.running > 0 || run.queue.length > 0 || !!run.acting || now - run.activeAt < BUSY_TAIL_MS;
     const hidden = typeof document !== "undefined" && !!document.hidden;
-    const d = pollDelay(run.lastRes, { baseMs: busy && !hidden ? POLL_BUSY_MS : POLL_MS, now, errors: run.errors });
+    if (hidden) return { ms: HIDDEN_POLL_MS, busy: false, why: "hidden" };
+    const d = pollDelay(run.lastRes, { baseMs: busy ? POLL_BUSY_MS : POLL_MS, now, errors: run.errors });
     const held = run.backoff - now;
     return held > d.ms ? { ms: held, busy, why: "backoff" } : { ms: d.ms, busy, why: d.why };
   }
@@ -1314,8 +1394,8 @@ const ApexBridge = (function () {
     if (_run) return false;
     const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
       lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null,   // POLLING
-      queue: [], acting: null, running: 0, inflight: new Set(), outbox: [],   // CONCURRENCY
-      gpuTouched: false, gpu0: gpuOn(),   // GPU CAPTURE (#7491): on before the link? then stop() leaves it
+      queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
+      gpuTouched: false, gpu0: gpuStored(),   // GPU CAPTURE (#7491): stored before the link? stop() leaves it
       last: null, statusId: 0, statusTimer: null, statusDue: 0, statusBusy: null, statusAgain: null, statusSlow: false, statusAt: 0, onVis: null, wake: null, wakePending: null, wakeErr: null };
     paintBadge();
     try {
@@ -1472,7 +1552,7 @@ const ApexBridge = (function () {
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX,
     READ_CMDS, CALL_READ, isRead, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
-    pollDelay, POLL_MS, POLL_BUSY_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
+    pollDelay, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
     active: () => !!_run };
 })();
