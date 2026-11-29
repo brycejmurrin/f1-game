@@ -424,6 +424,13 @@ function rivalFixture({ aheadAt = 20, behindAt = -6 } = {}) {
 // fills from update() — which is the point: fairness is judged on history.
 const settle = (f, n = 12) => { for (let i = 0; i < n; i++) f.tick({}, 0.1); };
 
+test('stale pace samples cannot arm a second OVERTAKE (#7319 R8)', () => {
+  const f = rivalFixture(); settle(f);
+  assert.equal(f.api.startDrill('overtake'), true);
+  f.lead._vmaxNow = 77;
+  assert.equal(f.api.startDrill('overtake'), false, 'stale parity must not arm against a faster rival');
+});
+
 test('the rival drills refuse with the reason, and OVERTAKE refuses a mismatched pace outright', () => {
   const f = rivalFixture(); const { api, G, c } = f;
   G.cars = [c];

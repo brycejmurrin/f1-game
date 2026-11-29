@@ -84,9 +84,9 @@ const PaceMath = (function () {
       const cars = getCars();
       const track = getTrack();
       let r = paceRef.r;
-      if (!r || r.cars !== cars) {
+      if (!r || r.cars !== cars || r.n !== track.n) {
         r = paceRef.r = new Float32Array(track.n);
-        r.cars = cars;
+        r.cars = cars; r.n = track.n;
       }
       return r;
     }

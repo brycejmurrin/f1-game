@@ -627,6 +627,9 @@ test('WATCH probes only at eligible cuts and uses the incoming driver', () => {
   const st={script:{drivers:[]},T:0,speed:1,reel:false,follow:a,list:[{t:10,kind:'pass',num:2}],isOut:()=>false,carOf:()=>b,running:()=>[]};
   bc.start({auto:true,tower:false});probed.length=0;
   st.T=1;bc.tick(1,st);assert.equal(probed.length,0);
+  let pipSets = 0; const Set0 = Set; ctx.Set = (...a) => (pipSets++, new Set0(...a));
+  for (let i = 0; i < 20; i++) bc.tick(0.25, st);
+  assert.equal(pipSets, 0, "#7319 R12: pipTick must not allocate a Set per tower tick");
   st.T=5;bc.tick(4,st);assert.deepEqual(probed,[b]);
   probed.length=0;bc.setLocked(true);st.T=25;bc.tick(20,st);assert.equal(probed.length,0);
   bc.setAuto(true);xr=true;bc.tick(20,st);assert.equal(probed.length,0);
