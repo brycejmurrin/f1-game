@@ -473,3 +473,20 @@ test("offline render specs wait for apex:audio:ready, marked after the last audi
   assert.deepEqual({ found: specs.some(([f]) => f === "engine-audio-offline.spec.js"), bad },
     { found: true, bad: [] }, "every spec that builds an offline graph first waits for apex:audio:ready (not merely !GameAudio._stub)");
 });
+
+// deploy-red b2a01c12: SettingsNav gates MUSIC & SOUND on ensureAudio.ready(). It is false in the
+// window where the real GameAudio has evaluated but onAudioReady has not wired the rows, true after,
+// and true for a GameAudio that was real before this loader ran anything (no hook to wait for).
+test("ensureAudio.ready() is false until onAudioReady returns, true for a pre-resident engine", async () => {
+  const bag = { ready: 0, yields: [], inits: 0 };
+  let seen = null;
+  bag.hook = () => { seen = ctx.__ensure.ready(); };
+  const ctx = bootEnsure({ bag, hasBeenActive: true });
+  assert.equal(ctx.__ensure.ready(), false, "stub resident");
+  assert.equal(await ctx.__ensure(), true);
+  assert.equal(seen, false, "real GameAudio, rows not wired yet: not ready");
+  assert.equal(ctx.__ensure.ready(), true, "hooked");
+  const pre = bootEnsure({ bag: { ready: 0, yields: [], inits: 0 } });
+  pre.GameAudio = { _stub: false };
+  assert.equal(pre.__ensure.ready(), true, "a real engine before the loader ran has no hook to wait for");
+});

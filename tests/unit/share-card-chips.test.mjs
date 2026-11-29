@@ -37,6 +37,19 @@ function harness() {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const model = () => ({ title: "T", rows: [], link: "https://x.test/" });
 
+test("#7346 row 8: size chips are disabled while share/save is in flight", async () => {
+  const h = harness();
+  h.chips.preview(model, "n", "t");
+  h.api.renders.shift()(); await tick();
+  let finish;
+  h.api.deliverGate = () => new Promise((r) => { finish = r; });
+  h.nodes["scp-share"].onclick(); await tick();
+  assert.equal(h.nodes["scp-size-square"].disabled, true, "size chips latch off during deliver");
+  assert.equal(h.nodes["scp-size-landscape"].disabled, true);
+  finish("cancelled"); await tick();
+  assert.equal(h.nodes["scp-size-square"].disabled, false);
+});
+
 test("R8: a finished share does not clear the busy state of a newer draw", async () => {
   const h = harness();
   h.chips.preview(model, "n", "t");

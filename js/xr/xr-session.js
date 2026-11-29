@@ -42,6 +42,20 @@ const XrSession = (function () {
   let _enabledFeatures = [];
   let _bindings = null;             // { attachSession, detachSession, onFrame, onStart, onEnd }
   let _inputLatch = { primary: false, secondary: false };
+  let _inRev = -1, _useExisting = false;
+  function xrStoreRev() {
+    try {
+      const s = GameStore.store;
+      return s && s.rawRev;
+    } catch (_) { return null; }
+  }
+  function xrDriving() {
+    const rev = xrStoreRev();
+    if (rev != null && rev === _inRev) return !_useExisting;
+    _useExisting = !!(typeof XROpts !== "undefined" && XROpts.xrInput && XROpts.xrInput() === "existing");
+    if (rev != null) _inRev = rev;
+    return !_useExisting;
+  }
   let _anchor = { eye: [0, 1.2, 0], fwd: [0, 0, 1], up: [0, 1, 0] };
   const _eyeFrames = [];          // borrowed until the next eyeFrames call
   let _resetPending = false;      // explicit recenter required after origin loss
@@ -344,7 +358,7 @@ const XrSession = (function () {
     const sources = _session.inputSources;
     const menuOpen = typeof UiLayers !== "undefined" && UiLayers.navOpen && UiLayers.navOpen();
     const mapped = XrInput.mapFrame(sources, _inputLatch, {
-      driving: typeof XROpts === "undefined" || !XROpts.xrInput || XROpts.xrInput() !== "existing",
+      driving: xrDriving(),
       menuOpen: !!menuOpen, overlay: !!_session.domOverlayState && !_resetPending,
     });
     _inputLatch = mapped.latch;
