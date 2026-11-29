@@ -2,6 +2,7 @@
 "use strict";
 
 var GameAudioRadioFx = (function () {
+  const RADIO_LO = 300, RADIO_HI = 3400;
   function create(host, signal) {
     /* ── TEAM RADIO FX: THE FRAME AROUND THE VOICE ──────────────────────────
      *
@@ -32,7 +33,6 @@ var GameAudioRadioFx = (function () {
      * card it inherits the same ANN_PRI queue the voice does, and a player who
      * never turns speech on still gets a race that sounds like team radio.
      */
-    const RADIO_LO = 300, RADIO_HI = 3400;
     /* Per channel, because they are not the same source. `control` is a race
        control feed: clean, brief, no tail. `radio` is the engineer talking to a
        car at 300 km/h and gets the full treatment. `coach` gets NOTHING — the
@@ -464,6 +464,6 @@ var GameAudioRadioFx = (function () {
   }
   // No WATCH media player: real team radio in WATCH is caption-only (docs/DECISIONS.md
   // D-032); the broadcast recordings are never fetched or played.
-  return { create };
+  return { create, RADIO_LO, RADIO_HI };
 })();
 Object.freeze(GameAudioRadioFx);
