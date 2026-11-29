@@ -1653,18 +1653,237 @@ test("#7491: a batch reply over the cap keeps every step's ok (fitSteps), not {v
 });
 
 const GPU_SRC = fs.readFileSync(new URL("../../js/agent/apex-gpu-capture.js", import.meta.url), "utf8");
+// #7490 row 4 — hello facts must not leak query/hash beyond apex+bridge.
+test("#7490 row 4: facts href is origin, path and apex/bridge params only", async () => {
+  const href = "https://brycejmurrin.github.io/f1-game/play?apex=1&bridge=42&code=secret#vs=invite";
+  const b = load({
+    tok: "tok",
+    search: "?apex=1&bridge=42&code=secret",
+    extra: { location: { search: "?apex=1&bridge=42&code=secret", href, reload() {} } },
+  });
+  await flush();
+  const body = JSON.parse(b.gh.thread[0].body.replace(/```apex-result\n|\n```/g, ""));
+  assert.equal(body.facts.href, "https://brycejmurrin.github.io/f1-game/play?apex=1&bridge=42");
+});
+
+// #7490 row 5 — reload must not run until the command reply POST finishes (injected slow fetch).
+test("#7490 row 5: reload waits for the in-flight reply before location.reload", async () => {
+  let releasePost;
+  const reloads = [];
+  const real = fakeGitHub();
+  const posts = [];
+  const fetch = async (url, opts) => {
+    if (opts.method === "POST" && JSON.parse(opts.body).body.includes('"re":')) {
+      posts.push(1);
+      await new Promise((res) => { releasePost = res; });
+      return real.fetch(url, opts);
+    }
+    return real.fetch(url, opts);
+  };
+  const clock = fakeClock();
+  const b = load({
+    tok: "tok",
+    gh: { ...real, fetch },
+    extra: {
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      Date: clock.Date,
+      location: { search: "?apex=1&bridge=42", href: "https://brycejmurrin.github.io/f1-game/?apex=1&bridge=42", reload: () => reloads.push(1) },
+    },
+  });
+  await flush();
+  real.thread.push(cmd(90, { cmd: "reload" }));
+  real.bump();
+  await clock.advance(1500);
+  await b.api.pollOnce();
+  assert.equal(posts.length, 1, "reply POST is in flight");
+  await clock.advance(600);
+  assert.equal(reloads.length, 0, "reload must not beat the reply");
+  releasePost();
+  await flush();
+  await clock.advance(600);
+  assert.equal(reloads.length, 1, "reload runs after the reply lands");
+  b.api.stop();
+});
+
+// #7490 row 6 — dropped replies surface in statusOf for the agent.
+test("#7490 row 6: statusOf reports how many replies were dropped after retries", async () => {
+  const gh = fakeGitHub();
+  let limited = true;
+  const fetch = async (url, opts) => {
+    if (limited && opts.method === "POST" && JSON.parse(opts.body).body.includes('"re":'))
+      return { status: 403, ok: false, json: async () => ({}), headers: { get: () => null } };
+    return gh.fetch(url, opts);
+  };
+  const b = load({ tok: "tok", gh: { ...gh, fetch }, extra: { setTimeout: () => 0 } });
+  await flush();
+  gh.thread.push(cmd(1, { cmd: "ping" }));
+  gh.bump();
+  await b.api.pollOnce();
+  await b.api.drain();
+  for (let i = 0; i < b.api.OUTBOX_TRIES; i++) await b.api.pollOnce();
+  await b.api.status();
+  const statusBody = gh.thread.find((c) => c.body.startsWith("```apex-status"));
+  assert.equal(statusOf(statusBody).dropped, 1, "one reply dropped after OUTBOX_TRIES");
+});
+
+// #7490 row 7 — frames settles when the page is hidden (rAF stalls).
+test("#7490 row 7: frames times out on a hidden page", async () => {
+  let rafCb = null;
+  const document = { hidden: true, addEventListener() {}, removeEventListener() {} };
+  const clock = fakeClock();
+  const b = load({
+    search: "",
+    extra: {
+      document,
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      Date: clock.Date,
+      requestAnimationFrame: (fn) => { rafCb = fn; return 1; },
+      cancelAnimationFrame() {},
+      performance: { now: () => clock.Date.now(), getEntriesByType: () => [] },
+    },
+  });
+  const p = b.api.handle({ cmd: "frames", args: { seconds: 1 } });
+  await clock.advance(3500);
+  const r = await p;
+  assert.equal(r.ok, true);
+  assert.deepEqual(plain({ timedOut: r.value.timedOut, hidden: r.value.hidden }), { timedOut: true, hidden: true });
+});
+
+// #7490 row 8 — hidden page suspends poll (no 4 s wake loop) and status edits.
+test("#7490 row 8: pollPlan backs off while the page is hidden", async () => {
+  const document = {
+    hidden: true,
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: () => null,
+    querySelector: () => null,
+    body: { appendChild() {} },
+    createElement: () => ({ style: {}, addEventListener() {}, appendChild() {} }),
+  };
+  const b = load({ tok: "tok", gh: editingGitHub(), extra: { document } });
+  await flush();
+  assert.deepEqual(plain(b.api.pollPlan()), { ms: b.api.HIDDEN_POLL_MS, busy: false, why: "hidden" });
+});
+
+test("#7490 row 8: a hidden idle status tick does not PATCH", async () => {
+  let now = 1_000_000;
+  const FakeDate = class extends Date { static now() { return now; } };
+  const timers = [];
+  const document = {
+    hidden: true,
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: () => null,
+    querySelector: () => null,
+    body: { appendChild() {} },
+    createElement: () => ({ style: {}, addEventListener() {}, appendChild() {} }),
+  };
+  const gh = editingGitHub();
+  const b = load({
+    tok: "tok",
+    gh,
+    extra: {
+      Date: FakeDate,
+      document,
+      setTimeout: (fn, ms) => { const id = timers.length + 1; timers.push({ fn, ms, id }); return id; },
+      clearTimeout() {},
+    },
+  });
+  await flush();
+  const patches = () => gh.calls.filter((c) => c.method === "PATCH").length;
+  const n0 = patches();
+  now += 65000;
+  const idle = timers.find((t) => t.ms >= 60000);
+  assert.ok(idle, "status timer armed");
+  await idle.fn();
+  await flush();
+  assert.equal(patches(), n0);
+});
+
+test("#7490 row 9a: a failed gpuCapture enable leaves no stored mode", async () => {
+  const store = new Map();
+  const ctx = vm.createContext({
+    window: {},
+    location: { search: "", href: "https://example.test/", reload() {} },
+    document: {
+      head: { appendChild(el) { queueMicrotask(() => el.onerror && el.onerror()); } },
+      documentElement: {},
+      createElement: () => ({ async: true, dataset: {}, onerror: null, onload: null, remove() {} }),
+      querySelector: () => null,
+    },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    Log: { info() {} }, setTimeout, clearTimeout, Promise, Error, Object, Array, JSON, queueMicrotask,
+  });
+  loadDom(ctx);
+  vm.runInContext(GPU_SRC, ctx, { filename: absSrc("js/agent/apex-gpu-capture.js") });
+  const cap = vm.runInContext("ApexGpuCapture", ctx);
+  await assert.rejects(() => cap.enable("spector"), /failed to load/);
+  assert.equal(store.has("apex26.gpuCapture"), false);
+});
+
+test("#7490 row 9b: a second captureOnce supersedes the first without an 8 s stall", async () => {
+  const store = new Map();
+  let capHandler = null;
+  const spector = {
+    onCapture: { add: (fn) => { capHandler = fn; }, remove() {} },
+    onError: { remove() {} },
+    captureCanvas() {},
+  };
+  function Spector() { this.onCapture = spector.onCapture; this.onError = spector.onError; this.captureCanvas = spector.captureCanvas; }
+  const ctx = vm.createContext({
+    window: { SPECTOR: { Spector } },
+    location: { search: "", href: "https://example.test/", reload() {} },
+    document: {
+      getElementById: () => ({ id: "game", width: 1, height: 1 }),
+      head: { appendChild(el) { queueMicrotask(() => el.onload && el.onload()); } },
+      documentElement: {},
+      createElement: () => ({
+        async: true, dataset: {}, onerror: null, onload: null, remove() {}, set src(_) {},
+        addEventListener(t, fn) { if (t === "load") this.onload = fn; if (t === "error") this.onerror = fn; },
+      }),
+      querySelector: () => null,
+    },
+    localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
+    Log: { info() {} }, setTimeout, clearTimeout, Promise, Error, Object, Array, JSON, queueMicrotask,
+  });
+  loadDom(ctx);
+  vm.runInContext(GPU_SRC, ctx, { filename: absSrc("js/agent/apex-gpu-capture.js") });
+  const cap = vm.runInContext("ApexGpuCapture", ctx);
+  await cap.enable("spector");
+  const p1 = cap.api("capture");
+  const p2 = cap.api("capture");
+  const r1 = await p1;
+  assert.equal(r1.reason, "superseded");
+  capHandler({ commands: [{ name: "clear" }], canvas: { width: 1, height: 1, id: "game" } });
+  const r2 = await p2;
+  assert.equal(r2.ok, true);
+});
+
 test("#7491: gpuCapture turned on over the link ends with the link; one stored before the link stays", async () => {
   for (const before of [null, "webgl-lint"]) {
     const store = new Map(before ? [["apex26.gpuCapture", before]] : []);
     store.set("apex26.bridgeToken", "tok");
     const apex = {};
+    const failDoc = {
+      head: { appendChild(el) { if (el.onerror) el.onerror(new Event("error")); } },
+      documentElement: {},
+      createElement: (tag) => (tag === "button"
+        ? { id: "", type: "", style: {}, textContent: "", disabled: false, addEventListener() {} }
+        : { async: true, dataset: {}, onerror: null, onload: null, remove() {} }),
+      querySelector: () => null,
+      getElementById: () => null,
+      body: { appendChild() {} },
+    };
     const ctx = vm.createContext({
       window: { __apex: apex, devicePixelRatio: 3, innerWidth: 844, innerHeight: 390 },
       location: { search: "?apex=1&bridge=42", href: "https://brycejmurrin.github.io/f1-game/?apex=1&bridge=42", reload() {} },
       navigator: { userAgent: "test", gpu: {} },
+      document: failDoc,
       localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
       performance: { now: () => 0 }, setTimeout: () => 0, clearTimeout() {}, fetch: fakeGitHub().fetch, Log: { info() {} },
-      Object, Array, JSON, Math, Number, String, Set, Promise, Error, Date, encodeURIComponent,
+      Object, Array, JSON, Math, Number, String, Set, Promise, Error, Date, encodeURIComponent, queueMicrotask,
     });
     loadDom(ctx);
     vm.runInContext(GPU_SRC, ctx, { filename: absSrc("js/agent/apex-gpu-capture.js") });
@@ -1673,10 +1892,11 @@ test("#7491: gpuCapture turned on over the link ends with the link; one stored b
     const api = vm.runInContext("ApexBridge", ctx);
     await flush();
     assert.equal(api.active(), true);
-    await api.handle({ cmd: "call", args: { method: "gpuCapture", args: [true] } });   // no document here: the load fails, the mode is stored
-    assert.equal(store.get("apex26.gpuCapture"), "spector");
+    const cap = await api.handle({ cmd: "call", args: { method: "gpuCapture", args: [true] } });
+    assert.equal(cap.ok, false, "a failed script load does not enable capture");
+    assert.equal(store.has("apex26.gpuCapture"), !!before, "storage only reflects a mode that was on before the link");
     api.stop("test");
-    if (before) assert.equal(store.get("apex26.gpuCapture"), "spector", "a capture on before the link is the player's: left alone");
+    if (before) assert.equal(store.get("apex26.gpuCapture"), "webgl-lint", "a capture on before the link is the player's: left alone");
     else assert.equal(store.has("apex26.gpuCapture"), false, "the link's capture is off and its stored mode cleared");
   }
 });
