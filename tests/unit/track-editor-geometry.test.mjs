@@ -46,6 +46,12 @@ test("resample: a spacing of 0 (or NaN, negative) returns the minimum count inst
   }
 });
 
+test("enforceSpacing([]) returns [] (#7317 row 10)", () => {
+  const { S } = bootEditor();
+  assert.equal(S.enforceSpacing([], 8).length, 0);
+  assert.equal(S.enforceSpacing([], 8, new Set()).length, 0);
+});
+
 test("enforceSpacing: a protected tangent crowding index 0 at the seam survives; index 0 yields (#4355)", () => {
   const { S } = bootEditor();
   // A 200 m square loop whose last point (a stamp tangent) sits 5 m from index 0.
