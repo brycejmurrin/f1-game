@@ -41,8 +41,10 @@ const CF = new Function(SRC.replace(/^const CarFields\b/m, "var CarFields") + "\
 // a refactor: a change here means the migration changed a car field.
 // All four digests re-recorded for #7440: body-attitude.js adds c.baClear (floor clearance, seeded in seed() beside
 // baScrape; no RESETS row, same lifetime). With baClear excluded the four old pins still match (verified on 1bf3af1c).
-const DIGEST_GRID = "40a72797e011dacc6f655f8f5727f65e8810f9b0a036792f7559ab95e923d7a4";
-const DIGEST_RESCUE = "bdc44948a51766dea2a7bdf0222e0d0a3488c4cce6cfe29a8dd924932c58cbf8";
+// Grid and rescue re-recorded for #7399 row 15 (gripSteerCapSm in WARM_GROUPS / declareNewRace predeclare; warm
+// transient, not a RESETS row).
+const DIGEST_GRID = "8d39732fc6ba164630489109f40f0ba991648b5affbba5a85e96c5ac086fc426";
+const DIGEST_RESCUE = "ece8a55a28e08c1087b5ee3a4f65292653264755f5b3e51ff46dc5d397992a18";
 
 /** Object.is-exact serialisation: -0, NaN and undefined kept apart; an object by its own key list; another car by
  * its index; the circuit by name. */
@@ -117,8 +119,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 
 // Captured on the pre-migration tip 059e6cff (U1.1 merged; APEX_PRINT_DIGEST=1). NEVER regenerate in a refactor.
 // DIGEST_REDFLAG re-recorded for #7155 (wall and side-rub scrubs scale with PACE: an intended behaviour change, not a refactor; DIGEST_EPISODE unchanged).
-const DIGEST_REDFLAG = "145d69d00df6cde608eae73f53e47a314573b190eb2e868e695e8076775c4039";
-const DIGEST_EPISODE = "012ca0be35a99080082a9cf9cb0aee351f3fbe310752d75f22f8bca1e4a88bec";
+// Red flag and episode re-recorded with grid/rescue for #7399 row 15 (gripSteerCapSm predeclare on every car).
+const DIGEST_REDFLAG = "8d8e1c0b2127a115e29760642f6defd844c3f1034746334adede00a068d0ba44";
+const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.
