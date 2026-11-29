@@ -574,7 +574,8 @@ const AgentRaster = (function () {
 
       // Centreline walk cached per track (2 m spacing); each on-screen pair is
       // subdivided to half a column so the road never has holes.
-      if (!walkC || walkC.t !== G.track) {
+      if (walkC && walkC.t !== G.track) walkC = null;
+      if (!walkC) {
         const pts = [], total = G.track.total;
         for (let s = 0; s < total; s += 2) {
           Tracks.sample(G.track, s, scr);
