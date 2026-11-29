@@ -369,17 +369,34 @@ test("the seat-only visor rows follow the seat, and nudges wait while a capture 
   b.api.close(false);
 });
 
+test("capture waits for a capture-ready frame after a deferred time change instead of refusing", async () => {
+  let ready = false;
+  const b = boot();
+  b.G.gfx.softPresent = () => false;
+  b.G.gfx.renderCaptureFrame = (draw) => { draw(); return ready; };
+  b.G.gfx.awaitSoftPresent = () => new Promise((resolve) => { queueMicrotask(() => { ready = true; resolve("frame"); }); });
+  b.api.open({ source: "race" });
+  b.G.paused = true;
+  const tod = b.dom.byId("ps-tod");
+  tod.value = "night";
+  b.dom.dispatch(tod, { type: "change" });
+  assert.equal(ready, false);
+  assert.equal(await b.api.capture(), true, "first capture should wait for readiness, not refuse");
+  assert.equal(b.dom.byId("ps-message").textContent.includes("Capture failed"), false);
+  b.api.close(false);
+});
+
 test("a garage still waits for a fresh capture draw even when a previous photo exists", async () => {
   const b = boot();
   b.api.open({source: "garage"});
   assert.equal(await b.api.capture(), true);
-  b.G.gfx.renderCaptureFrame = () => false;
-  assert.equal(await b.api.capture(), false);
-  assert.equal(b.dom.byId("ps-message").textContent,
-    "Capture failed: The scene is still getting ready. Try again once the scene is ready.");
-  assert.equal(b.order.filter(action => action === "read").length, 1);
-  b.G.gfx.renderCaptureFrame = draw => { draw(); return true; };
+  let ready = false;
+  b.G.gfx.softPresent = () => false;
+  b.G.gfx.renderCaptureFrame = (draw) => { draw(); return ready; };
+  b.G.gfx.awaitSoftPresent = () => new Promise((resolve) => { queueMicrotask(() => { ready = true; resolve("frame"); }); });
   assert.equal(await b.api.capture(), true);
+  assert.equal(b.order.filter(action => action === "read").length, 2);
+  b.api.close(false);
 });
 
 test("a first capture after a shader warm waits a frame and retries instead of refusing (#7514)", async () => {
