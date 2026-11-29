@@ -51,6 +51,21 @@ test("carOrbit(1) frames the AI and echoes carIdx 1 (no fallback)", () => {
   assert.ok(Math.abs(res.target[2] - 250) < 1e-9);
 });
 
+test("view() and previewCam() return copies; mutating them does not move dbgCam", () => {
+  const G = grid();
+  G.track.n = 100;
+  const api = loadCam(G);
+  const v = api.view({ eye: [1, 2, 3], target: [4, 5, 6] });
+  v.eye[0] = 99;
+  assert.equal(G.dbgCam.eye[0], 1);
+  G.dbgCam = null;
+  const p = api.previewCam("chase", 0.1, 0, 50);
+  assert.ok(p);
+  const ex = G.dbgCam.eye[0];
+  p.eye[0] = 88;
+  assert.equal(G.dbgCam.eye[0], ex);
+});
+
 test("carOrbit(99) falls back to the player and sets fallback: true", () => {
   const G = grid();
   const api = loadCam(G);

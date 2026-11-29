@@ -145,8 +145,8 @@ function simCareerRound() {
 // it as a hook, so the loop must sit above the literal AND this comment must
 // not quote that text (quoting it moves the slice and invents a hook called
 // `for`).
-// READ-ONLY hooks never force it (#6488: menuPrep pollers in a picker tap's settle froze 0.5-1 s, replacing the stepped build).
-const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "garagePrebuild", "garageCam", "visorScene"]);
+// READ-ONLY hooks never force it (#6488: menuPrep pollers in a picker tap's settle froze 0.5-1 s, replacing the stepped build). Every hook documented read-only belongs here (#7147).
+const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle"]);
 function lazyTrackEnsure(o) {
   for (const k of Object.keys(o)) {
     const fn = o[k];
@@ -162,13 +162,11 @@ function lazyTrackEnsure(o) {
       if (k !== "race" && k !== "tt" && !G.track && !entering() && !Tracks.building()
           && !(typeof TrackBuildClient !== "undefined" && TrackBuildClient.busy()) && !(G.menuPrep && (G.menuPrep() || {}).building)) {   // menuPrep: the picker's stepped load owns it from ensureCircuit on
         const def = Tracks.LIST[G.trackIdx];
-        // LAZY_TRACK_BUILD: ensureScenery hydrates the circuit BESIDE the toolkit.
-        // Sync loadTrack here while the toolkit is still in flight throws
-        // "TrackBuildProps is not defined" (new-hooks "before a track is loaded"
-        // vs idle menu prep). Leave track null until the toolkit is resident —
-        // race()/startRace await ensureScenery; hooks then return null correctly.
-        const toolkitReady = typeof TrackBuildProps !== "undefined" && !!TrackBuildProps;
-        if (payloadReady(def) && toolkitReady) loadTrack(G.trackIdx);
+        // LAZY_TRACK_BUILD: ensureScenery hydrates the circuit BESIDE the toolkit; a sync loadTrack while any of it is
+        // in flight throws (TrackBuildProps, or TrackGraph: #7147). Leave track null until the loader's own residency
+        // check passes — race()/startRace await ensureScenery; hooks then return null correctly.
+        const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
+        if (payloadReady(def) && lb && lb.trackBuildResident()) loadTrack(G.trackIdx);
       }
       return fn.apply(this, a);
     };
@@ -401,6 +399,9 @@ const api = {
   // picking the sharpest corner inside a braking window. Pure read — no state change.
   scan(distAhead) {
     if (!G.player || !G.track) return null;
+    if (Array.isArray(distAhead)) {
+      if (!distAhead.every((d) => d == null || Number.isFinite(d))) return badArg("scan", "distAhead", distAhead, "pass metres as numbers, e.g. scan(10) or scan([10, 30])");
+    } else if (distAhead != null && !Number.isFinite(distAhead)) return badArg("scan", "distAhead", distAhead, "pass metres as a number, e.g. scan(10)");
     const one = (d) => {
       const s = wrapS(G.player.s + (d || 0));
       Tracks.sample(G.track, s, smp);
@@ -1045,8 +1046,12 @@ const api = {
   async assetLoad(tier) {
     if (typeof Assets === "undefined") return { supported: false, pack: false, error: "no-module" };
     if (tier === false) { Assets.unload(); return Assets.state(); }
-    Assets.unload();                                   // clear the memoised promise so a tier switch re-uploads
-    await Assets.load(tier ? { tier } : {});
+    Assets.unload();
+    try {
+      await Assets.load(tier ? { tier } : {});
+    } catch (e) {
+      return Object.assign({}, Assets.state(), { ok: false, error: String((e && e.message) || e) });
+    }
     return Assets.state();
   },
   // Resident GPU memory by kind. Each backend lists its own coverage in excludes.
@@ -1070,25 +1075,13 @@ const api = {
     }
     return LT.matTexMix;
   },
-  // envProbe(on?) — the clear path for the apex26.envProbeOff LATCH.
-  //
-  // GLX sets that key on a WebGL context loss that happened while the page was
-  // VISIBLE (the memory-pressure signal, as opposed to iOS's benign loss on
-  // backgrounding). Persisting it stops a lose→reload→lose loop on genuinely
-  // memory-tight devices, which is right — but there was one setItem, one
-  // getItem, and nothing anywhere that could clear it: no UI, no hook, no
-  // mention in the docs. A device that lost its context once kept the live
-  // env-probe reflections disabled forever, and it presents as "reflections
-  // are just worse on my phone" rather than as a setting.
-  //
-  // No argument reads the state. `true` re-enables the probe, `false` disables
-  // it. game.js latches the value at module init, so a change needs a reload —
-  // reported rather than done silently.
+  // envProbe(on?) — clear the apex26.envProbeOff latch (GLX memory-loss); needs a reload when it changes.
   envProbe(on) {
     const KEY = "apex26.envProbeOff";
     const read = () => { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } };
     const was = read();
     if (on !== undefined) {
+      if (on !== true && on !== false && on !== 0 && on !== 1) return badArg("envProbe", "on", on, "pass true, false, 0, or 1");
       try { if (on) localStorage.removeItem(KEY); else localStorage.setItem(KEY, "1"); }
       catch (e) { /* private mode / storage disabled — nothing to clear */ }
     }
@@ -1480,8 +1473,9 @@ const api = {
   },
   thermalDrift(on) {
     if (on !== undefined) {
-      PerfGov.setThermalDrift(!!on);
-      try { localStorage.setItem("apex26.thermalDrift", on ? "1" : "0"); } catch (_) { /* session-only */ }
+      if (on !== true && on !== false && on !== 0 && on !== 1) return badArg("thermalDrift", "on", on, "pass true, false, 0, or 1");
+      const en = !!on; PerfGov.setThermalDrift(en);
+      try { localStorage.setItem("apex26.thermalDrift", en ? "1" : "0"); } catch (_) { /* session-only */ }
     }
     return PerfGov.thermalDrift();
   },
@@ -1529,13 +1523,12 @@ const api = {
     const has = !!(gfx && typeof gfx.setSpatialUpscale === "function" && typeof gfx.getSpatialUpscale === "function");
     if (!has) return { on: false, active: false, scale: gfx && gfx.getRenderScale ? gfx.getRenderScale() : null, available: false };
     if (v !== undefined) {
-      const on = !!(+v || v === true || v === "1");
-      GameStore.store.rawSet("spatialUpscale", on ? "1" : "0");
-      gfx.setSpatialUpscale(on);
+      if (v !== true && v !== false && v !== 0 && v !== 1) return badArg("spatialUpscale", "v", v, "pass true, false, 0, or 1");
+      const on = !!v; GameStore.store.rawSet("spatialUpscale", on ? "1" : "0"); gfx.setSpatialUpscale(on);
     }
-    const on = !!gfx.getSpatialUpscale();
+    const curOn = !!gfx.getSpatialUpscale();
     const scale = gfx.getRenderScale();
-    const out = { on, active: !!(on && scale < 0.98), scale, available: true };
+    const out = { on: curOn, active: !!(curOn && scale < 0.98), scale, available: true };
     if (typeof gfx.getSpatialUpscaleGather === "function") out.gather = !!gfx.getSpatialUpscaleGather();
     return out;
   },
@@ -1864,20 +1857,21 @@ const api = {
     };
   },
   setEnergy(v) {
-    if (!G.player) return false;
-    G.player.energy = Math.max(0, Math.min(1, +v || 0));
+    if (!G.player || !Number.isFinite(v)) return false;
+    G.player.energy = Math.max(0, Math.min(1, v));
     return { energy: +G.player.energy.toFixed(3) };
   },
 
   setLap(n) {
-    if (!G.player || !Number.isFinite(+n || 0)) return false;
-    G.player.lap = Math.max(0, Math.floor(+n || 0));
+    if (!G.player || !Number.isFinite(n)) return false;
+    G.player.lap = Math.max(0, Math.floor(n));
     return { lap: G.player.lap };
   },
 
   trackShape(n) {
     if (!G.track) return null;
-    const steps = Math.max(4, Math.min(2000, n != null ? Math.floor(+n) : 200));
+    if (n != null && !Number.isFinite(n)) return badArg("trackShape", "n", n, "pass a step count, e.g. trackShape(200)");
+    const steps = Math.max(4, Math.min(2000, n != null ? Math.floor(n) : 200));
     const xs = [], zs = [], ks = [], fracs = [];
     for (let i = 0; i < steps; i++) {
       const frac = i / steps;
@@ -1906,7 +1900,8 @@ const api = {
   // elevation visualisation and curvature analysis without a live race.
   trackProfile(n) {
     if (!G.track) return null;
-    const steps = Math.max(2, Math.min(1000, n != null ? Math.floor(+n) : 100));
+    if (n != null && !Number.isFinite(n)) return badArg("trackProfile", "n", n, "pass a sample count, e.g. trackProfile(100)");
+    const steps = Math.max(2, Math.min(1000, n != null ? Math.floor(n) : 100));
     const out = [];
     for (let i = 0; i < steps; i++) {
       const frac = i / steps;
@@ -2157,21 +2152,7 @@ const api = {
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   },
 
-  // stats(on?) — a live FPS / frame-time / GPU overlay, the stats.js role.
-  //
-  // stats.js itself is a three-oriented add-on with nothing to attach to on the
-  // DEFAULT renderer (GLX is hand-written WebGL2, not three), so this reads the
-  // numbers the game already keeps — PerfGov's frame-time EMA, the adaptive
-  // render scale and its tier, and the optional GPU timer — and works
-  // identically on GLX, TLX and WGX.
-  //
-  // The render SCALE and TIER matter as much as the fps here: the performance
-  // governor holds 60 by quietly dropping resolution, so a screenshot that
-  // "looks fine at 60 fps" may be rendering at 0.6x. That is invisible without
-  // this readout, and it is a common source of "why is it blurry".
-  //
-  //   __apex.stats(true)   // show    __apex.stats(false)   // hide
-  //   __apex.stats()       // toggle, returns whether it is now on
+  // stats(on?) — live fps / render-scale tier overlay.
   stats(on) {
     const ID = "__apexStats";
     let el = document.getElementById(ID);

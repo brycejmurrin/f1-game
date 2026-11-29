@@ -94,7 +94,7 @@ const ShareCardChips = (function () {
 
       let blob = null, url = null, outcome = "cancelled", drawing = 0;
       const fileName = () => "apex26-" + slug(typeof name === "function" ? name() : name) + (size === "portrait" ? "" : "-" + size) + ShareCard.extension(blob);
-      const busy = (on) => { shareBtn.disabled = saveBtn.disabled = on; };
+      const busy = (on) => { shareBtn.disabled = saveBtn.disabled = on; for (const b of sizes.children) b.disabled = on; };
       async function draw() {
         const mine = ++drawing;
         busy(true); status.textContent = "Drawing the card…";
