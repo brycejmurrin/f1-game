@@ -175,6 +175,46 @@ test("I-02: a stored per-pad map loads; the old scalar goes to the first pad tha
   assert.equal(Input.padRest(), 0, "and the second pad does not inherit it");
 });
 
+// Hunt #7320 row 5 (A7): calibratePad and setPadRest must cap identically (newest 16 win).
+test("Hunt #7320 A7: reloaded padRest keeps the newest calibrations after more than 16 pads", () => {
+  const { Input, sb, fire } = boot();
+  for (let i = 0; i < 17; i++) {
+    const pad = rawPad({ id: `Pad ${i}`, index: 0, axes: [0.05 + i * 0.001, 0, 0, 0] });
+    sb.navigator.getGamepads = () => [pad];
+    fire("gamepadconnected", { gamepad: pad });
+    Input.poll();
+    assert.equal(Input.calibratePad(), true, `pad ${i}`);
+  }
+  const saved = plain(Input.padRestStore());
+  const newest = saved["Pad 16"];
+  assert.ok(Number.isFinite(newest), "the 17th calibration is stored");
+  Input.setPadRest(saved);
+  const pad16 = rawPad({ id: "Pad 16", index: 0, axes: [0.05, 0, 0, 0] });
+  sb.navigator.getGamepads = () => [pad16];
+  fire("gamepadconnected", { gamepad: pad16 });
+  Input.poll();
+  assert.ok(Math.abs(Input.padRest() - newest) < 1e-9, "reload keeps the newest pad's offset");
+});
+
+// Hunt #7320 row 1 (A2): UiLayers walks per poll / pollGamepad frame.
+test("Hunt #7320 A2: poll asks anyOpen once; pollGamepad asks navOpen once with menu open", () => {
+  const r = menuRig();
+  const { Input, sb, fire } = r;
+  const pad = rawPad();
+  sb.navigator.getGamepads = () => [pad];
+  fire("gamepadconnected", { gamepad: pad });
+  let anyOpenN = 0;
+  let navOpenN = 0;
+  const baseAny = sb.UiLayers.anyOpen.bind(sb.UiLayers);
+  const baseNav = sb.UiLayers.navOpen.bind(sb.UiLayers);
+  sb.UiLayers.anyOpen = () => { anyOpenN++; return baseAny(); };
+  sb.UiLayers.navOpen = () => { navOpenN++; return baseNav(); };
+  r.anyOpen.on = true;
+  Input.poll();
+  assert.equal(anyOpenN, 1, "anyOpen is read once per poll()");
+  assert.equal(navOpenN, 1, "navOpen is read once per pollGamepad()");
+});
+
 test("I-05: a set-up wheel is linear with no dead zone by default; the DEAD ZONE row still overrides", () => {
   const { Input, sb, fire } = boot();
   Input.setSteerExpo(2.4);
