@@ -4,7 +4,6 @@
     "_xSndWant": { "sites": ["js/game.js :: updateCar"], "note": "per-frame engine-sound target scratch; written every frame so it never leaks, but has no RESETS row" },
     "wrongCueT": { "sites": ["js/game.js :: updateCarAdvance"], "note": "wrong-way cue countdown (`(c.wrongCueT || 0) - dt`); a stale value only delays the next cue" },
     "parkedOnRoad": { "sites": ["js/game.js :: retireCar"], "note": "retired car's on-road flag, set once at retirement" },
-    "gripSteerCapSm": { "sites": ["js/physics/grip-steer.js :: forPlayer"], "note": "smoothed GRIP STEER cap, player only; carries across a rescue or episode" },
     "duelRival": { "sites": ["js/race/duel.js :: bump", "js/race/duel.js :: asLegend"], "note": "marks the duel rival car; set at duel start, never cleared by a reset" },
     "legendId": { "sites": ["js/race/duel.js :: asLegend"], "note": "legend driver id on a duel rival" },
     "dsq": { "sites": ["js/race/real-race.js :: arm", "js/race/real-replay.js :: finish", "js/race/sporting-regs.js :: applyCompoundRule"], "note": "disqualification marker; three writers, none reset by the table" },
