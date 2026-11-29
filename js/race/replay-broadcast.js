@@ -230,7 +230,7 @@ const ReplayBroadcast = (function () {
   function create(G, replay) {
     let on = false, auto = false, locked = false, tower = null, rowsEl = [], head = null, listEl = null;
     let wall = 0, lastCut = -1e9, eventUntil = -Infinity, manualUntil = 0, cuts = 0, onAirShot = null, setCam = null;
-    let shown = new Set(), towerT = 0, mode = "gap", prevPos = new Map(), deltaAt = new Map();
+    let shown = new Set(), pipEventShown = new Set(), towerT = 0, mode = "gap", prevPos = new Map(), deltaAt = new Map();
     let clickBound = null;
     let cameraSuspended = false;
     let pip = null;   // {key, label, at (wall), seen (wall)} — the car in the inset
@@ -468,7 +468,8 @@ const ReplayBroadcast = (function () {
     function pipTick(st) {
       const follow = st.follow;
       const running = st.running();
-      const ev = nextEvent(st.list, st.T, new Set(), EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.isOut(num)));
+      pipEventShown.clear();
+      const ev = nextEvent(st.list, st.T, pipEventShown, EVENT_LEAD_S * Math.max(1, st.speed), st.canFeature || (num => !st.isOut(num)));
       let evCar = ev ? st.carOf(ev.h.num) : null;
       // The director is already on the event's car: the inset takes the other one
       // (the car being passed).
