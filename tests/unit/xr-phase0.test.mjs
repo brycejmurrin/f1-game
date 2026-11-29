@@ -1425,6 +1425,22 @@ test("XrSession.probe keeps a seeded supported answer until isSessionSupported r
   assert.equal(ctx.XrSession.isSupported(), false, "the resolved answer wins");
 });
 
+test("#7346 row 13: pollInput memoizes xrInput on GameStore.rawRev (not one read per frame)", async () => {
+  const h = xrHarness();
+  let xrIn = 0;
+  h.ctx.GameStore = { store: { rawRev: 3 } };
+  h.ctx.XROpts = { xrInput() { xrIn++; return "controllers"; } };
+  h.ctx.Input = { remoteSample() {}, remoteEvent() {}, remoteLost() {} };
+  await h.ctx.XrSession.start();
+  h.sessions[0].inputSources = [];
+  for (let i = 0; i < 120; i++) h.fire();
+  assert.equal(xrIn, 1, "stable rawRev: one xrInput read for many frames");
+  h.ctx.GameStore.store.rawRev++;
+  h.fire();
+  assert.equal(xrIn, 2, "rawRev bump re-seeds the memo");
+  await h.ctx.XrSession.end();
+});
+
 // #7414 (ledger #7346 row 14): mapFrame ran every XR frame (72-120 Hz) and built a fresh result, sample and events
 // array each time. It now reuses one scratch, so every field must be rewritten on each call, nothing carried over.
 test("XrInput.mapFrame reuses one result per call and rewrites every field (no per-frame garbage, no stale edge)", () => {

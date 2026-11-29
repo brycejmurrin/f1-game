@@ -135,6 +135,17 @@ function loadHarness(options = {}) {
   };
 }
 
+function wipeAllSlotsHarness(h) {
+  const s = h.store;
+  for (const f of ["driver", "myteam"]) {
+    for (let i = 0; i < 3; i++) {
+      if (typeof s.write === "function") s.write("career." + f + "." + i, null);
+      else s.set("career." + f + "." + i, null);
+    }
+  }
+  h.Career.load();
+}
+
 function fillSix(h) {
   const specs = [
     ["driver", 0, 110], ["driver", 1, 120], ["driver", 2, 130],
@@ -166,7 +177,7 @@ test("export → wipe → import round-trips byte-equal across all six slots", (
   // Canonicalise through one export/import so migrateCareer's fill-in of
   // optional fields is not mistaken for drift on the second pass.
   const first = h.CareerBackup.build();
-  h.CareerBackup.wipeAllSlots();
+  wipeAllSlotsHarness(h);
   assert.equal(h.CareerBackup.apply(first, { otherFlavourConfirmed: true }).ok, true);
   const before = slotSnap(h.disk);
   const envelope = h.CareerBackup.build();
@@ -175,7 +186,7 @@ test("export → wipe → import round-trips byte-equal across all six slots", (
   assert.equal(envelope.slots.filter((s) => s.data).length, 6);
   assert.equal(envelope.build, "test-build");
 
-  h.CareerBackup.wipeAllSlots();
+  wipeAllSlotsHarness(h);
   for (const f of ["driver", "myteam"]) {
     for (let i = 0; i < 3; i++) {
       assert.equal(h.disk.get("apex26.career." + f + "." + i), "null");
@@ -210,7 +221,7 @@ test("a v0 save exports and imports through the migration ladder", () => {
   assert.equal(row.data.v, h.SaveMigrate.CAREER_V);
   assert.equal(row.data.money, 77);
 
-  h.CareerBackup.wipeAllSlots();
+  wipeAllSlotsHarness(h);
   const applied = h.CareerBackup.apply(envelope, { otherFlavourConfirmed: true });
   assert.equal(applied.ok, true);
   h.Career.load();
@@ -337,7 +348,7 @@ test("import from a driver card does not touch myteam without confirm", () => {
   const h = loadHarness();
   fillSix(h);
   const envelope = h.CareerBackup.build();
-  h.CareerBackup.wipeAllSlots();
+  wipeAllSlotsHarness(h);
   // Seed a MY TEAM save that must survive an unconfirmed driver-focused import.
   const keep = save({ flavour: "myteam", money: 555, team: "custom" });
   h.disk.set("apex26.career.myteam.0", JSON.stringify(keep));
@@ -2445,6 +2456,29 @@ test("#7309 season config laps/drop follow SeasonCal's option lists", () => {
   assert.equal(ok.CareerBackup.apply({ format: ok.CareerBackup.FORMAT, slots: [], season }).ok, true);
   assert.equal(ok.store.get("season").config.laps, 25);
   assert.equal(ok.store.get("season").config.drop, 2);
+});
+
+test("#7310 R6 validate memoizes one envelope across preview and import apply passes", async () => {
+  const h = loadHarness();
+  h.store.set("career.driver.1", save({ money: 100 }));
+  withPoints(h, () => ({ ok: true, durable: true, id: "p1" }));
+  const envelope = overwrite(h);
+  let blobs = 0;
+  const OrigBlob = h.ctx.Blob;
+  h.ctx.Blob = function (parts, opts) {
+    if (Array.isArray(parts) && parts[0] && typeof parts[0] === "string" && parts[0].includes("\"format\"")) blobs++;
+    return new OrigBlob(parts, opts);
+  };
+  h.CareerBackup.preview(envelope);
+  await h.CareerBackup.applyWithUndo(envelope);
+  assert.ok(blobs <= 2, "validate Blob size check should memoize dry/real apply passes, got " + blobs);
+  envelope.slots.push({ flavour: "driver", i: 0, data: save({ money: 1 }) });
+  assert.equal(h.CareerBackup.preview(envelope).ok, true, "a mutated envelope must revalidate");
+});
+
+test("#7310 R8 wipeAllSlots is not exported", () => {
+  const h = loadHarness();
+  assert.equal(h.CareerBackup.wipeAllSlots, undefined);
 });
 
 test("#7309 a seat-less older backup still yields to local qualifying or a finished sprint", () => {
