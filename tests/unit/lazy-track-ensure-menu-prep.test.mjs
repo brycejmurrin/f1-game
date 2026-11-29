@@ -73,6 +73,23 @@ function countBuilds(S) {
   return n;
 }
 
+test("hunt #7490 row 10: pure roster hooks at the title build no track", async () => {
+  const g = await createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G, A = S.__apex;
+    const n = countBuilds(S);
+    assert.equal(G.track, null);
+  for (const call of [
+    () => A.tracks(), () => A.teams(), () => A.assets(), () => A.careerState(),
+    () => A.cameraState(), () => A.camState(), () => A.inputState(), () => A.flags(),
+    () => A.persistState(), () => A.audio(), () => A.cars(), () => A.carState(),
+    () => (A.carAt(0), true), () => A.viewState(), () => A.lightState(), () => A.lifecycle(),
+  ]) { call(); }
+    assert.equal(n.builds, 0);
+    assert.equal(G.track, null);
+  } finally { g.close(); }
+});
+
 test("read-only hooks at the title (toolkit resident) build no track", async () => {
   const g = await createGame({ carMeshes: false });
   try {

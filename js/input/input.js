@@ -675,7 +675,7 @@ const Input = (function () {
   // set of open overlays changes without notice.
   // THE LIST LIVES IN js/ui/layers.js.
   function menuOverlayOpen() {
-    return !!(window.UiLayers && window.UiLayers.anyOpen());
+    return !!window.UiLayers?.anyOpen();
   }
 
   let /** @type {ReturnType<typeof ControllerProfiles.create> | null} */ deviceProfiles = null;
@@ -1004,9 +1004,10 @@ const Input = (function () {
     // bake a permanent offset that steers the car on its own.
     if (Math.abs(v) > 0.5) return false;
     padRestLegacy = null;
-    if (v) padRestMap.set(padIdOf(pad), v); else padRestMap.delete(padIdOf(pad));
+    if (v) { padRestMap.set(padIdOf(pad), v); if (padRestMap.size > 16) padRestMap.delete(padRestMap.keys().next().value); }
+    else padRestMap.delete(padIdOf(pad));
     padRestOffset = v;
-    try { Log.info("input", `pad calibrated, rest offset ${v.toFixed(3)}`); } catch (_) { /* Log absent */ }
+    Log.info?.("input", `pad calibrated, rest offset ${v.toFixed(3)}`);
     return true;
   }
   // The driving pad's offset (before any pad is seen, a pending legacy scalar).
@@ -1027,7 +1028,7 @@ const Input = (function () {
     padRestMap.clear(); padRestLegacy = null; padRestOffset = 0;
     if (restOk(v)) { if (v) padRestLegacy = v; }
     else if (v && typeof v === "object" && !Array.isArray(v)) {
-      for (const k of Object.keys(v).slice(0, 16)) if (restOk(v[k]) && v[k]) padRestMap.set(k.slice(0, 120), v[k]);
+      for (const k of Object.keys(v).slice(-16)) if (restOk(v[k]) && v[k]) padRestMap.set(k.slice(0, 120), v[k]);
     }
     return padRestLegacy !== null ? padRestLegacy : 0;   // no claim here: the pad that DRIVES takes a legacy scalar
   }
@@ -1882,6 +1883,7 @@ const Input = (function () {
       return;
     }
     padConnected = true;
+    const navMenu = window.UiLayers?.navOpen(), menuOpen = navMenu || camPickerOpen();
     setPhysicalPadAvailable(true);
     // EDGES ARE PER DEVICE. padPrevButtons holds the LAST pad's buttons, so
     // when another pad takes over, a button already held on it would read as
@@ -1956,7 +1958,7 @@ const Input = (function () {
     padSteer = padSteerAnalog ? stick : dpad;
     // Capture/menu presses still enter padPrevButtons below, but cannot arm a
     // driving toggle — even if their callback closes that owner this poll.
-    const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !window.UiLayers?.navOpen();
+    const padOwnsDrive = !cameraPad && !padCameraHeld && !axisCaptureHeld() && !padCaptureCb && !navMenu;
     // pedals: analog triggers, a wheel's pedal AXES, or the A/B face buttons.
     const throttleInput = pedalLevel(Math.max(padActVal(pad, "throttle", consumed), padPedalAxis(axes, "throttle")), padPedalDeadzone.throttle);
     if (throttleIsToggle()) {
@@ -2011,7 +2013,6 @@ const Input = (function () {
       // held LB/RB/trigger can never also queue a gear shift or camera cycle
       // that fires the instant the menu closes (see docs/research note above
       // clearEdges() for the bug class this avoids).
-      const menuOpen = window.UiLayers?.navOpen() || camPickerOpen();
       if (cameraPad || menuOpen || padCameraHeld) {
         padCamDownAt = -1;   // a CAM hold never outlives the menu that took the pad
         lookStickX = lookStickY = 0;
@@ -2179,10 +2180,10 @@ const Input = (function () {
   // never polled (a harness stepping with no frame loop): ask live, as before.
   // debugState() always asks live (it is a readout, not the drive path).
   let _navLatch = -1;
-  function navBlocksTouchLive() { return !!(window.UiLayers && window.UiLayers.anyOpen()); }
+  function navBlocksTouchLive() { return !!window.UiLayers?.anyOpen(); }
   function navBlocksTouch() { return _navLatch < 0 ? navBlocksTouchLive() : _navLatch === 1; }
   function poll() {
-    const menu = menuOverlayOpen();
+    const menu = !!(_navLatch = window.UiLayers?.anyOpen()?1:0);
     if (menu !== _menuWasOpen && activeTouch) { dragFilterClear(); updateDragAnchor(activeTouch); }
     if (menu && !_menuWasOpen) clearDriveToggles();
     _menuWasOpen = menu;
@@ -2196,7 +2197,6 @@ const Input = (function () {
       setPhysicalPadAvailable(false);
       padMenu.reset();   // the grace is over: the controller's focus ring goes with it
     }
-    _navLatch = navBlocksTouchLive() ? 1 : 0;
     if (photoCamera?.isActive()) {
       const remote = remoteCamera();
       if (remote) photoCamera.setRemoteCameraInput(remote.moveX, remote.moveY, remote.lookX, remote.lookY, remote.lift);
@@ -2387,7 +2387,7 @@ const Input = (function () {
     // and WCAG 2.2 SC 2.5.4. M40: Input used to default unknown to "tilt" with no
     // motion permission, so a bad store/API call left a phone unable to steer.
     steerMode = (m === "tilt" || m === "touch") ? m : "buttons";
-    try { Log.info("input", `steerMode ${steerMode}`); } catch (_) { /* Log absent in isolated VM */ }
+    Log.info?.("input", `steerMode ${steerMode}`);
     if (steerMode !== "buttons") {
       btnSteerLeft = btnSteerRight = false;   // drop held buttons
       btnSteerLeftVal = btnSteerRightVal = 0;
@@ -2737,8 +2737,7 @@ const Input = (function () {
       if (e.gamepad) padPedalSeenByDevice.delete(padKey(e.gamepad, e.gamepad.index));
       // A new connection re-reads its own pedals from rest.
       setPhysicalPadAvailable(true);
-      try { Log.info("input", `gamepad connected ${padLogId(e)}`); }
-      catch (_) { /* Log absent */ }
+      Log.info?.("input", `gamepad connected ${padLogId(e)}`);
     });
     window.addEventListener("gamepaddisconnected", function (e) {
       // Another pad (a wheel + a controller, a hub re-enumerating) may still be
@@ -2769,8 +2768,7 @@ const Input = (function () {
         padMenuButtons.delete(padKey(e.gamepad, e.gamepad.index));
       }
       setPhysicalPadAvailable(still);
-      try { Log.info("input", `gamepad disconnected ${padLogId(e)}`); }
-      catch (_) { /* Log absent */ }
+      Log.info?.("input", `gamepad disconnected ${padLogId(e)}`);
       /* A PAD LEAVING MID-RACE IS AN EVENT, not just a state change. Zeroing
          the inputs (above) stops a stale axis snapshot pinning the throttle,
          but the race carried on regardless, so a flat battery at 300 km/h

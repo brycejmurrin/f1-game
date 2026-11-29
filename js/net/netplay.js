@@ -23,7 +23,7 @@ const NetPlay = (function () {
   // loads the dedicated policy first (manifest edge); this identical fallback
   // keeps those harnesses testing NetPlay rather than its script loader.
   const SpectatePolicy = typeof NetSpectate !== "undefined" ? NetSpectate : Object.freeze({
-    DRIVER: "driver", SPECTATOR: "spectator",
+    SPECTATOR: "spectator",
     kind: (peer) => ((typeof peer === "string" ? peer : peer && (peer.kind || peer.role)) === "spectator" ? "spectator" : "driver"),
     isSpectator(peer) { return this.kind(peer) === this.SPECTATOR; },
     canPublish: (role) => role !== "spectator",
@@ -134,7 +134,7 @@ const NetPlay = (function () {
   // lobby calls NetPlay.bindQuali / qualiReporters, and lapTimeOk reads QUALI_MAX_S.
   const {
     validQuali, validQualiLive, bindQuali, qualiReporters,
-    QUALI_MIN_S, QUALI_MAX_S, QUALI_RATE, QUALI_GUEST_RATE, EVENT_WINDOW_MS,
+    QUALI_MIN_S, QUALI_MAX_S, QUALI_RATE, QUALI_GUEST_RATE,
   } = QualiWire.create(EV);
   function validClassification(rows, cars) {
     if (!Array.isArray(rows) || !Array.isArray(cars) || rows.length !== cars.length) return false;
@@ -253,7 +253,7 @@ const NetPlay = (function () {
       }
       if (!r.hostAi) G.setCarRole(r.car, true, false);
     }
-    let lastPublish = -Infinity, lastStrategy = -Infinity;
+    let lastPublish = -Infinity, lastStrategy = -Infinity, lastTickAt = 0;
     const aiStrategyPhases = new Map(); // wire -> last sent phase/time, host-owned cars only
     // Compare phase scalars before allocating any reliable history payload.
     let lastPhaseA = null, lastPhaseB = null, lastPhaseC = null, lastFitted = null, lastNext = null, lastCompound = null;
@@ -914,7 +914,7 @@ const NetPlay = (function () {
       publishN = 0;
       eventLog.length = 0;   // status().events is per race, not per page (#7312 row 3)
 
-      lastPublish = -Infinity; lastStrategy = -Infinity;
+      lastPublish = -Infinity; lastStrategy = -Infinity; lastTickAt = 0;
       aiStrategyPhases.clear();
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
@@ -1140,6 +1140,16 @@ const NetPlay = (function () {
     // than the frame. Absent (a test pumping by hand), the pose is `now`.
     function tick(now, poseAt) {
       if (!active || !sessions.size) return;
+      // NetSession.pump rebases its stamps when the pump clock steps backwards.
+      // A last-sent time resets so the next send is not deferred across the
+      // lost time; a deadline slides with the clock, the way lastHeardAt does.
+      const tickGap = lastTickAt ? now - lastTickAt : 0;
+      if (tickGap < 0) {
+        lastPublish = -Infinity;
+        lastStrategy = -Infinity;
+        if (armDeadline) armDeadline += tickGap;
+      }
+      lastTickAt = now;
       G.netNow = now;
       if (!holdUntil) holdUntil = now + HOLD_MAX_MS;
       // pump() can deliver the close that ends a session — onClose removes it
@@ -1426,6 +1436,6 @@ const NetPlay = (function () {
   // QUALI_MAX_S stay module-local (NetWire / QualiWire / StrategyWire own them).
   return { create, EV, strategyState, applyStrategy,
     clampWire, validQuali, bindQuali, qualiReporters,
-    QUALI_RATE, QUALI_GUEST_RATE, EVENT_WINDOW_MS, LAP_RATE, STRATEGY_RATE, MODEL_RATE };
+    QUALI_RATE, QUALI_GUEST_RATE, LAP_RATE, STRATEGY_RATE, MODEL_RATE };
 })();
 Object.freeze(NetPlay);
