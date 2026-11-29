@@ -342,7 +342,6 @@ const CustomTracks = (function () {
     return raw;
   }
 
-  const isCustom = (def) => !!(def && def.custom);
   const _verdicts = new Map();
 
   /** Rebuild the custom tail of Tracks.LIST from storage. Never mid-race: the
@@ -572,9 +571,9 @@ const CustomTracks = (function () {
     const run = _judging = ensureEditor().then(async (ok) => {
       if (!ok || typeof TrackValidate === "undefined") return -1;
       let n = 0;
-      for (const it of unjudged()) {
+      for(let it;it=unjudged()[0];) {
         if (racing()) break;
-        let red = null;
+        let red;
         try { const v = TrackValidate.check(it), bad = v.issues.find((i) => i.level === "red"); red = v.ok ? null : (bad && bad.msg) || "This loop cannot be built"; }
         catch (e) { red = "This loop cannot be checked: " + (e && e.message || e); }
         _verdicts.set(it.id, red);
@@ -600,7 +599,7 @@ const CustomTracks = (function () {
     const why = stale(id);
     if (why || _verdicts.has(id) || _asked.has(id) || racing()) return why;
     _asked.add(id);
-    judgeStored().then(() => { if (stale(id)) { tellStale(id); if (again) again(); } });
+    judgeStored().then(n=>{n<0?unjudged().forEach(x=>_asked.delete(x.id)):stale(id)&&tellStale(id)&&again&&again();});
     return null;
   }
   function staleSweep() {
@@ -728,6 +727,6 @@ const CustomTracks = (function () {
 
   sync();   // at EVAL: before game.js resolves the stored trackId
 
-  return { COLLECTION_FORMAT, exportCollection, importCollection, preflightCollection, commitCollectionPreflight, cancelCollectionPreflight, LIMITS, KERB_STYLES, stale, badge, judgeStored, tellStale, sanitize, heldCount, sanitizeName, sanitizeCountry, sanitizeHeights, canonical, toRaw, arcToIndexFrac, sync, list, get, upsert, remove, select, isCustom, draft, setDraft, draftPrev, setDraftPrev, ensureEditor, consumeTrackHash, create, armReturn, afterStart };
+  return { COLLECTION_FORMAT, exportCollection, importCollection, preflightCollection, commitCollectionPreflight, cancelCollectionPreflight, LIMITS, KERB_STYLES, stale, badge, judgeStored, tellStale, sanitize, heldCount, sanitizeName, sanitizeCountry, sanitizeHeights, canonical, toRaw, arcToIndexFrac, sync, list, get, upsert, remove, select, draft, setDraft, draftPrev, setDraftPrev, ensureEditor, consumeTrackHash, create, armReturn, afterStart };
 })();
 Object.freeze(CustomTracks);
