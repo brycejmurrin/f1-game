@@ -426,6 +426,10 @@ const DataTelemetryView = (function () {
           track.setAttribute("aria-pressed", String(show));
           detail.scrollTop = 0;
           if (show) view.replay.resize();
+          // The first Charts state is applied before buildBases, so a lap with a
+          // map has no view.mapT yet. Painting then throws in mapPoint and aborts
+          // the popup with an empty summary and a detached replay.
+          else if (view.mapT || !view.map) player.paintFrame(view);
         }
         charts.addEventListener("click", () => { showReplay(false); charts.focus(); });
         track.addEventListener("click", () => { showReplay(true); track.focus(); });
