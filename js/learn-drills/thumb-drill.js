@@ -193,11 +193,13 @@ const ThumbDrill = (function () {
       if (e.key === "ArrowLeft") keys.left = e.type === "keydown";
       if (e.key === "ArrowRight") keys.right = e.type === "keydown";
     }
-    // A keyup lost to a blur (alt-tab, a system sheet) must not leave an arrow held (#7414).
-    function onBlur() { keys.left = keys.right = false; }
+    // A keyup lost to a blur or a hidden tab (alt-tab, a system sheet) must not leave an arrow held (#7414, #7346).
+    function clearKeys() { keys.left = keys.right = false; }
+    function onVis() { if (document.hidden) clearKeys(); }
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
-    window.addEventListener("blur", onBlur);
+    window.addEventListener("blur", clearKeys);
+    document.addEventListener("visibilitychange", onVis);
 
     function sample(c) {
       const lv = Input.touchLevels ? Input.touchLevels() : { left: 0, right: 0 };
@@ -276,7 +278,8 @@ const ThumbDrill = (function () {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKey);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("blur", clearKeys);
+      document.removeEventListener("visibilitychange", onVis);
       root.remove(); card.remove();
       live = null;
       if (typeof DrillRegistry !== "undefined") DrillRegistry.hold(false);

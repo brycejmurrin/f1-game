@@ -27,7 +27,7 @@ const SRC = readFileSync(join(ROOT, "js/physics/incident-sim.js"), "utf8");
 const RACE_SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");
 
 function load(over = {}) {
-  const promoted = [], launched = {};
+  const promoted = [], launched = {}, demoted = [];
   const pose = over.pose || null;
   const DebrisWorld = {
     active: () => true,
@@ -37,7 +37,7 @@ function load(over = {}) {
       if (over.failPromotion || (over.promote && !over.promote(i))) return false;
       promoted.push(i); launched[i] = lin; return true;
     },
-    demoteCarKinematic: () => {},
+    demoteCarKinematic: (i) => { demoted.push(i); },
     carBodyPose: () => pose,
   };
   const wall = over.wallAt != null ? over.wallAt : 8;
@@ -69,7 +69,7 @@ function load(over = {}) {
               worldFromTrack: over.worldFromTrack || (() => ({ x: 0, z: 0 })),
               rescuePlayer: () => {}, smp: {} };
   const sim = IncidentSim.create(G);
-  return { sim, cars, promoted, launched, G };
+  return { sim, cars, promoted, launched, demoted, G };
 }
 
 test("r2-only config: a car-car launch at relV >= R2_CAR_V queues AND promotes as r2", () => {
@@ -606,6 +606,19 @@ test("failed promotions do not consume slots or hide later cars behind a per-clu
   assert.deepEqual(promoted, [2, 3, 4, 5, 6, 7, 8, 9]);
   assert.deepEqual(attempts, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.ok([0, 1, 10, 11].every(i => !sim.owns(cars[i]) && !cars[i].incidentInvalidLap));
+});
+
+test("a missing car during a live incident demotes its dynamic body (#7399 row 19)", () => {
+  const pose = { x: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 10, vz: 0 };
+  const { sim, G, demoted } = load({ pose });
+  sim.notifyCar(G.cars[0], G.cars[1], 30);
+  sim.preStep(1 / 60);
+  assert.equal(sim.status().owned, 2, "both cars are in the live window");
+  assert.equal(demoted.length, 0, "promotion does not demote");
+  G.cars = [];
+  sim.postStep(1 / 60);
+  assert.equal(sim.status().owned, 0, "both missing cars leave the incident");
+  assert.deepEqual([...demoted].sort((a, b) => a - b), [0, 1], "each missing car is demoted, as handbackCar does");
 });
 
 test("a world-generation handback frees the full budget for the replacement world", () => {

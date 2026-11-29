@@ -170,3 +170,15 @@ test("the shed list on a phone: nothing to shed at detail 0", () => {
   assert.deepEqual([...Q.SHED_ORDER].filter(Q.shedFeature), []);
   Q.setShed(0);
 });
+
+test("GfxHi keeps the live seams and does not publish the cache reset or the internal slot names", async () => {
+  const h = boot({ preset: "extreme" });
+  await h.rb.start();
+  const hi = vm.runInContext("GfxHi", h.ctx);
+  assert.equal(typeof hi.hiOn, "function");
+  assert.equal(typeof hi.hiOn(), "boolean");
+  assert.equal(hi.HI_CHUNK, 48);
+  assert.equal(Object.hasOwn(hi, "_hiReset"), false);
+  assert.equal(Object.hasOwn(hi, "HI_MAX"), false);
+  assert.equal(Object.hasOwn(hi, "hiBoot"), false);
+});

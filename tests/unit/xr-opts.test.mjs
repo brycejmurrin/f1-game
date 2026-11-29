@@ -35,6 +35,7 @@ function bootOpts(lsSeed, ssSeed) {
   seedLog(ctx);
   ctx.GameStore = {
     store: {
+      rawRev: 0,
       raw(k) {
         const key = k.startsWith("apex26.") ? k : "apex26." + k;
         return ls.getItem(key);
@@ -42,6 +43,7 @@ function bootOpts(lsSeed, ssSeed) {
       rawSet(k, v) {
         const key = k.startsWith("apex26.") ? k : "apex26." + k;
         ls.setItem(key, v);
+        this.rawRev++;
         return true;
       },
     },
@@ -161,7 +163,7 @@ test("VR driving input applies live and releases only XR-owned samples", () => {
   assert.equal(h.ctx.XROpts.setXrInput("existing"), "existing");
   assert.equal(h.ls.getItem("apex26.xrInput"), "existing");
   assert.deepEqual(releases, ["xr"]);
-  h.ls.setItem("apex26.xrInput", "controllers");
+  h.ctx.GameStore.store.rawSet("xrInput", "controllers");
   assert.equal(h.ctx.XROpts.xrInput(), "controllers", "storage import is visible without a reload");
   h.ls.setItem("apex26.xrInput", "invalid");
   assert.equal(h.ctx.XROpts.xrInput(), "controllers");

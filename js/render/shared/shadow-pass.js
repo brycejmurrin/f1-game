@@ -725,7 +725,6 @@ const ShadowPass = (function () {
     return {
       reset, beginFrame, pushCaster, flushBlobs, sunPass, lampPass, resolvePlayer,
       livePlayerMat: _livePlayerShadowMat,
-      get count() { return _shadowCount; },
     };
   }
   return { create };
