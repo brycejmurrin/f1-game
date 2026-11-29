@@ -295,6 +295,37 @@ test("an overlay that connects while the game boots gets its feed once the agent
 });
 
 // #7503: the team colour is memoised per id, so a 4 Hz tick does not scan the team table per car.
+test("two game tabs do not interleave frames on one overlay (#7403)", () => {
+  const { FakeChannel } = bus();
+  const { Bridge } = load();
+  const a = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-a" });
+  const b = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-b" });
+  const got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  const frame = (host, seq, track) => ({ v: 1, seq, t: 0, state: "race", host, track });
+  a.send(frame("host-a", 1, "monza"));
+  b.send(frame("host-b", 1, "spa"));
+  a.send(frame("host-a", 2, "monza"));
+  a.send(frame("host-a", 1, "old"));
+  assert.deepEqual(got.map((f) => [f.host, f.seq, f.track]), [["host-a", 1, "monza"], ["host-a", 2, "monza"]]);
+});
+
+test("a silent game tab gives the overlay to the next one (#7403)", () => {
+  let now = 10000;
+  const { FakeChannel } = bus();
+  const { Bridge } = load({ Date: { now: () => now } });
+  const a = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-a" });
+  const b = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-b" });
+  const got = [];
+  Bridge.subscribe((f) => got.push([f.host, f.seq, f.track]), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  const frame = (host, seq, track) => ({ v: 1, seq, t: 0, state: "race", host, track });
+  a.send(frame("host-a", 5, "monza"));
+  b.send(frame("host-b", 1, "spa"));
+  now += 1000;
+  b.send(frame("host-b", 1, "spa"));
+  assert.deepEqual(got, [["host-a", 5, "monza"], ["host-b", 1, "spa"]]);
+});
+
 test("team colours are memoised per team id and follow a livery edit or a new table", () => {
   const { Pub } = load();
   const ids = Array.from({ length: 20 }, (_, i) => "t" + i);
