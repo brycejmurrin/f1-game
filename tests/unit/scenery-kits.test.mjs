@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
@@ -1301,6 +1302,79 @@ test("a day wall mass carries its facade material into the instanced model (H27)
     assert.ok(m.mat > 0, `mass model stamps a facade material (got ${m.mat})`);
     assert.equal(m.key, "unit-box:" + m.mat, "one model per material id");
   }
+});
+
+test("buildCenterlineFresh does not double-read lazy def.points (#7151 C10)", () => {
+  const require = createRequire(import.meta.url);
+  const H = require("../../tools/lib/track-build-vm.cjs");
+  const e = H.buildContext({});
+  const raw = e.Tracks.LIST.find((d) => d.id === "monaco");
+  let reads = 0;
+  const def = Object.create(raw, {
+    points: {
+      get() {
+        reads++;
+        return raw.points;
+      },
+      configurable: true,
+    },
+  });
+  e.Tracks.buildCenterline(def, {});
+  assert.equal(reads, 1, "centreline build must touch def.points once, not via a no-op ensurePoints");
+});
+
+test("CircuitKit uses LandmarkKit helpers directly (#7151 C4)", () => {
+  const seen = { vector: 0, count: 0 };
+  const LandmarkKit = {
+    finiteVector: (v, len) => {
+      seen.vector++;
+      return Array.isArray(v) && v.length === len && v.every(Number.isFinite);
+    },
+    boundedCount: (v, fb, mx) => {
+      seen.count++;
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.min(n, mx) : fb;
+    },
+    roof: () => true,
+    canopy: () => true,
+    tower: () => true,
+  };
+  const ctx = vm.createContext({ console, Math, LandmarkKit, Log: { info() {} } });
+  vm.runInContext(
+    fs.readFileSync(path.join(ROOT, "js/track/scenery/circuit-kit.js"), "utf8").replace(/^const\b/gm, "var"),
+    ctx,
+    { filename: absSrc("js/track/scenery/circuit-kit.js") },
+  );
+  const Kit = ctx.CircuitKit;
+  const models = {
+    box: () => true,
+    modelGroup: (_id, _b, fn) => {
+      fn({ _mat: 0, pos: [], nrm: [], col: [], mat: [], idx: [] });
+      return true;
+    },
+    diagnostics: { suppressed: [] },
+  };
+  const api = Kit.create({
+    models,
+    landmarks: LandmarkKit,
+    theme: {
+      palette: { shell: [0.5, 0.5, 0.5], roof: [0.2, 0.2, 0.2], service: [0.3, 0.3, 0.3] },
+      budgets: { facility: 50000, hero: 50000, repeated: 50000 },
+    },
+    frameAt: () => ({
+      c: [0, 0, 0],
+      r: [1, 0, 0],
+      u: [0, 1, 0],
+      t: [0, 0, 1],
+      hw: 8,
+      k: 0,
+    }),
+    groundHeight: () => 0,
+    pitBuilt: false,
+  });
+  assert.ok(api.trackSigns({ id: "t-signs", frac: 0.5, side: 1, gap: 4, count: 8, required: true }));
+  assert.ok(seen.count > 0 && seen.vector > 0, `LandmarkKit hooks used (vector=${seen.vector} count=${seen.count})`);
+  assert.equal(api.finiteVector, undefined, "CircuitKit does not re-export a finiteVector wrapper");
 });
 
 test("facade detail boxes carry the material register they were called under (H27 siblings)", () => {

@@ -35,36 +35,61 @@ const SceneryStands = (function () {
     // lengthening at spacing·(1+|κ|·|x|) so a hairpin fold's back-row chord
     // cannot stretch a box across the apex. Aim along the neighbour chord on
     // moderate bends so the ends meet; past the centre of curvature drop the row.
+    // #7345 row 4: a bay's rows share one anchor, so κ (anchor centres only)
+    // is measured once, and a repeated lateral reuses its neighbour chord.
+    const tierBay = new WeakMap();
     const curveTier = (a, kn, latFromAnchor, halfW, factor, spacing, side, gap, k) => {
+      const prof = track && track._tierProfile;
+      if (prof) prof.invocations++;
+      let bay = tierBay.get(a);
+      if (!bay || bay.kn !== kn) {
+        bay = { kn, kappa: undefined, chords: new Map() };
+        tierBay.set(a, bay);
+      }
       const xAnchor = side * (hw[k] + gap);
       const lat = xAnchor + latFromAnchor;
       const at = (anc, L) => vadd(anc.c, anc.r, L);
       const p = at(a, latFromAnchor);
-      let cMin = Infinity, swing = 0;
-      const nbr = [];
-      for (const q of kn) {
-        const pq = at(q, latFromAnchor);
-        const d = Math.hypot(pq[0] - p[0], pq[1] - p[1], pq[2] - p[2]);
-        if (d > 1e-6) { cMin = Math.min(cMin, d); nbr.push(pq); }
-        for (const s of [-1, 1]) {
-          const p2 = at(a, latFromAnchor + s * halfW);
-          const q2 = at(q, latFromAnchor + s * halfW);
-          const d2 = Math.hypot(q2[0] - p2[0], q2[1] - p2[1], q2[2] - p2[2]);
-          if (d2 > 1e-6) cMin = Math.min(cMin, d2);
+      const chordKey = latFromAnchor + "\0" + halfW;
+      let chord = bay.chords.get(chordKey);
+      if (chord) {
+        if (prof) prof.chordCacheHits++;
+      } else {
+        if (prof) prof.chordBuilds++;
+        let cMin = Infinity, swing = 0;
+        const nbr = [];
+        for (const q of kn) {
+          const pq = at(q, latFromAnchor);
+          const d = Math.hypot(pq[0] - p[0], pq[1] - p[1], pq[2] - p[2]);
+          if (d > 1e-6) { cMin = Math.min(cMin, d); nbr.push(pq); }
+          for (const s of [-1, 1]) {
+            const p2 = at(a, latFromAnchor + s * halfW);
+            const q2 = at(q, latFromAnchor + s * halfW);
+            const d2 = Math.hypot(q2[0] - p2[0], q2[1] - p2[1], q2[2] - p2[2]);
+            if (d2 > 1e-6) cMin = Math.min(cMin, d2);
+          }
+          const dx = q.c[0] - a.c[0], dy = q.c[1] - a.c[1], dz = q.c[2] - a.c[2];
+          const dl = Math.hypot(dx, dy, dz) || 1;
+          const cos = Math.abs((dx * a.t[0] + dy * a.t[1] + dz * a.t[2]) / dl);
+          swing = Math.max(swing, Math.sqrt(Math.max(0, 1 - cos * cos)) / Math.max(0.2, cos));
         }
-        const dx = q.c[0] - a.c[0], dy = q.c[1] - a.c[1], dz = q.c[2] - a.c[2];
-        const dl = Math.hypot(dx, dy, dz) || 1;
-        const cos = Math.abs((dx * a.t[0] + dy * a.t[1] + dz * a.t[2]) / dl);
-        swing = Math.max(swing, Math.sqrt(Math.max(0, 1 - cos * cos)) / Math.max(0.2, cos));
+        chord = { cMin, swing, nbr };
+        bay.chords.set(chordKey, chord);
       }
+      const cMin = chord.cMin, swing = chord.swing, nbr = chord.nbr;
       if (!(cMin < Infinity)) return { seg: 0, off: null, b: [a.r, a.u, a.t] };
-      let κ = 0;
-      if (kn.length >= 2) {
-        const prev = kn[1], next = kn[0];
-        const e1x = a.c[0] - prev.c[0], e1z = a.c[2] - prev.c[2];
-        const e2x = next.c[0] - a.c[0], e2z = next.c[2] - a.c[2];
-        const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
-        κ = Math.atan2(e1x * e2z - e1z * e2x, e1x * e2x + e1z * e2z) / ((l1 + l2) / 2);
+      let κ = bay.kappa;
+      if (κ === undefined) {
+        if (prof) prof.kappaBuilds++;
+        κ = 0;
+        if (kn.length >= 2) {
+          const prev = kn[1], next = kn[0];
+          const e1x = a.c[0] - prev.c[0], e1z = a.c[2] - prev.c[2];
+          const e2x = next.c[0] - a.c[0], e2z = next.c[2] - a.c[2];
+          const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
+          κ = Math.atan2(e1x * e2z - e1z * e2x, e1x * e2x + e1z * e2z) / ((l1 + l2) / 2);
+        }
+        bay.kappa = κ;
       }
       // Hairpin / fold ceiling: never longer than the curvature-scaled arc.
       // This κ is the x-z cross product, NEGATIVE on a left turn (the opposite of

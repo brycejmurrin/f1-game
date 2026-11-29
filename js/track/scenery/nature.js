@@ -53,10 +53,10 @@ const SceneryNature = (function () {
   }
 
   function create(ctx) {
-    const { out, track, n, ds, hw, px, py, pz, NIGHT, MAT, def, theme,
+    const { out, track, n, ds, hw, px, py, pz, NIGHT, MAT, def,
             clearTreeDist,
-            addBox, addCyl, addCone, addFrustum, addPrism, addPyramid,
-            addMountain, emit, rejBox, recordBarrier, groundYAt,
+            addBox, addCyl, addCone, addFrustum, addPrism,
+            emit, rejBox, recordBarrier, groundYAt,
             terrainYAt, onTrack, hash, upOf, norm, vadd, bankOffsetAt } = ctx;
     Log.info("scenery", "scenery-nature dress " + (def && def.id));
     const { CROWD_DAY } = TrackSceneryData;

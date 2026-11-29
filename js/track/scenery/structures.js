@@ -5,11 +5,11 @@ const SceneryStructures = (function () {
   function create(ctx) {
     const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
             indexBarrier,
-            addBox, addCyl, addFrustum, addPrism, RAW, blockAt, post, recordBarrier,
-            groundYAt, terrainYAt, onTrack, overheadSpan, hash, cross, norm, vadd,
+            addBox, addCyl, addFrustum, RAW, blockAt, post, recordBarrier,
+            groundYAt, terrainYAt, overheadSpan, cross, norm, vadd,
             anchor, rejBox } = ctx;
     Log.info("scenery", "scenery-structures dress " + (def && def.id));
-    const { SIGN_SEG, SIGN_DIGIT, CROWD_DAY } = TrackSceneryData;
+    const { SIGN_SEG, SIGN_DIGIT } = TrackSceneryData;
     // EXTREME props detail (TrackModels.propsHi; sources in models.js): every hi shape below is a
     // SEPARATE model key or an extra emission behind this one flag, so detail 0 builds today's exact
     // bytes. Visual only: no recordBarrier / blockAt / post / indexBarrier call reads it.
