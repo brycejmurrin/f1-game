@@ -239,8 +239,8 @@ function create(ctx) {
   // "0" is the SettingsDefaults value, so opt-IN is the interesting direction.
   const opt = GameStore.store.raw("debris");
   // Group B disable flags — default ON, read once at boot (any value but "0" is on).
-  try { _breakBarriers = (localStorage.getItem("apex26.breakBarriers") || "1") !== "0"; } catch (e) { /* storage blocked — default ON */ }
-  try { _marbleGripOn = (localStorage.getItem("apex26.marbleGrip") || "1") !== "0"; } catch (e) { /* storage blocked — default ON */ }
+  try { _breakBarriers = (localStorage.getItem("apex26.breakBarriers") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
+  try { _marbleGripOn = (localStorage.getItem("apex26.marbleGrip") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
   // The 2.2 MB Rapier import + WASM compile stays out of the boot burst (shader
   // compiles, the asset pack, the first track build): nothing needs the
   // side-world before a race is primed. It waits for the first idle slice (Safari has no requestIdleCallback: a plain timer there);
@@ -319,8 +319,8 @@ function promoteCarDynamic(i, lin, ang) {
     if (ang) b.setAngvel({ x: ang.x || 0, y: ang.y || 0, z: ang.z || 0 }, true);
     _dynCars.add(i);
     return true;
-  } catch (e) {
-    try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch (_e) { /* best-effort revert; the caller already returns false */ }
+  } catch {
+    try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch { /* best-effort revert; the caller already returns false */ }
     _dynCars.delete(i);
     return false;
   }
@@ -332,7 +332,7 @@ function demoteCarKinematic(i) {
   const b = _mirrors[i];
   if (!b) return false;
   if (i < _mpOk.length) _mpOk[i] = 0;   // re-pose on the next solve, whatever the dynamic phase left
-  try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch (e) { return false; }
+  try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch { return false; }
   return true;
 }
 
@@ -346,7 +346,7 @@ function carBodyPose(i) {
     return { x: t.x, y: t.y, z: t.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w,
              vx: lv.x, vy: lv.y, vz: lv.z, wx: av.x, wy: av.y, wz: av.z,
              sleeping: b.isSleeping() };
-  } catch (e) { return null; }
+  } catch { return null; }
 }
 
 function groupBFlags(o) {
@@ -390,8 +390,8 @@ function prime() {
 
 // ── world lifecycle ─────────────────────────────────────────────────────────
 function destroyWorld() {
-  if (_events) { try { _events.free(); } catch (e) { /* already freed / wasm torn down */ } }
-  if (world) { try { world.free(); } catch (e) { /* already freed / wasm torn down */ } }
+  if (_events) { try { _events.free(); } catch { /* already freed / wasm torn down */ } }
+  if (world) { try { world.free(); } catch { /* already freed / wasm torn down */ } }
   world = null; _worldTrack = null; _mirrors = []; _slots = []; _queue.length = 0;
   _dynCars.clear();   // any in-flight takeover's bodies die with the world — IncidentSim aborts via worldGen()
   _events = null; _colliderCar = null; _furnHandles = null;
@@ -411,7 +411,7 @@ function capOverride() {
   if (_capRev === rev) return _capOverride;
   _capRev = rev;
   let o = 0;
-  try { o = parseInt(localStorage.getItem("apex26.debrisCap") || "", 10); } catch (e) { /* storage blocked — fall through to the tier default */ }
+  try { o = parseInt(localStorage.getItem("apex26.debrisCap") || "", 10); } catch { /* storage blocked — fall through to the tier default */ }
   _capOverride = (Number.isFinite(o) && o > 0) ? Math.min(o, 256) : null;
   return _capOverride;
 }
@@ -430,9 +430,9 @@ function furnCapFor() { return (G.gfx && G.gfx.mobileTier) ? FURN_CAP_MOBILE : F
 function _buildWorldSafe(track, cars) {
   try { buildWorld(track, cars); return true; }
   catch (e) {
-    try { Log.warn("game", "[debris] world build failed — debris disabled", e); } catch (_e) { /* Log absent in isolated VM */ }
+    try { Log.warn("game", "[debris] world build failed — debris disabled", e); } catch { /* Log absent in isolated VM */ }
     _active = false;
-    try { destroyWorld(); } catch (_e) { /* half-built world: nothing more to free */ }
+    try { destroyWorld(); } catch { /* half-built world: nothing more to free */ }
     return false;
   }
 }
@@ -921,7 +921,7 @@ function step(dt) {
       _ageAndCullPool(_slots, dt, pos.px, pos.pz, pos.have, REST_DESPAWN_S, FAR_DESPAWN_M);
       _ageAndCullPool(_marbles, dt, pos.px, pos.pz, pos.have, MARBLE_REST_DESPAWN_S, MARBLE_FAR_DESPAWN_M);
       for (let i = 0; i < _panels.length; i++) _panels[i].force = 0;
-      if (_panels.length) updatePanels(dt, pos.px, pos.pz);
+      if (_panels.length) updatePanels(dt, pos.px, pos.pz, pos.have);
       return;
     }
   }
@@ -952,9 +952,9 @@ function step(dt) {
     world.step(_events);
     _drawPoseGen++;
   } catch (e) {
-    try { Log.warn("game", "[debris] rapier step trapped — debris disabled", e); } catch (_e) { /* Log absent in isolated VM */ }
+    try { Log.warn("game", "[debris] rapier step trapped — debris disabled", e); } catch { /* Log absent in isolated VM */ }
     _active = false;
-    try { destroyWorld(); } catch (_e) { /* already tearing down after the trapped step */ }
+    try { destroyWorld(); } catch { /* already tearing down after the trapped step */ }
     return;
   }
 
@@ -978,15 +978,15 @@ function step(dt) {
   }
 
   // B2: snap over-loaded panels off their joints and free settled/far ones.
-  if (_panels.length) updatePanels(dt, px, pz);
+  if (_panels.length) updatePanels(dt, px, pz, pos.have);
 }
 
-function updatePanels(dt, px, pz) {
+function updatePanels(dt, px, pz, have) {
   let changed = false;
   for (const p of _panels) {
     if (!p.live) continue;
     if (!p.broken && p.joint && p.force > PANEL_BREAK) {
-      try { world.removeImpulseJoint(p.joint, true); } catch (e) { /* p.joint is nulled below regardless */ }
+      try { world.removeImpulseJoint(p.joint, true); } catch { /* p.joint is nulled below regardless */ }
       p.joint = null; p.broken = true; p.restT = 0; _panelsBroken++;
       // Seeded scatter kick (game state only, no wall clock / Math.random).
       const r = rng32((Math.imul(_tick + 1, 0x27D4EB2F) ^ Math.imul((p.s | 0) + 1, 0x9E3779B1)
@@ -1009,17 +1009,17 @@ function updatePanels(dt, px, pz) {
       if (p.force > 0) p.restT = 0; else p.restT += dt;
     }
     const t = p.body.translation();
-    const dx = t.x - px, dz = t.z - pz;
-    const far = dx * dx + dz * dz > FAR_DESPAWN_M * FAR_DESPAWN_M;
+    // Same rule as _ageAndCullPool: with no player the origin is not a stand-in (#7399 row 18).
+    const far = have && (t.x - px) ** 2 + (t.z - pz) ** 2 > FAR_DESPAWN_M * FAR_DESPAWN_M;
     if (far || p.restT > (p.broken ? PANEL_REST_DESPAWN_S : PANEL_IDLE_DESPAWN_S)) {
       if (p.joint) {
-        try { world.removeImpulseJoint(p.joint, true); } catch (e) { /* ignored:
+        try { world.removeImpulseJoint(p.joint, true); } catch { /* ignored:
           this throws only if Rapier already dropped the joint, which is the
           state the call is trying to reach. */ }
         p.joint = null;
       }
-      try { world.removeRigidBody(p.body); } catch (e) { /* p.body is nulled below regardless */ }
-      try { world.removeRigidBody(p.anchor); } catch (e) { /* p.anchor is nulled below regardless */ }
+      try { world.removeRigidBody(p.body); } catch { /* p.body is nulled below regardless */ }
+      try { world.removeRigidBody(p.anchor); } catch { /* p.anchor is nulled below regardless */ }
       p.live = false; p.body = null; p.anchor = null; changed = true;
     }
   }

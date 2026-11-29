@@ -71,9 +71,9 @@ const IncidentSim = (function () {
     Log.info("game", "IncidentSim.create");
     G = ctx;
     onLapInvalidated = lapInvalidated;
-    try { _r2 = (localStorage.getItem("apex26.r2Airborne") || "1") !== "0"; } catch (e) { /* storage blocked — default ON */ }
-    try { _r3 = (localStorage.getItem("apex26.r3Contact") || "1") !== "0"; } catch (e) { /* storage blocked — default ON */ }
-    try { _c1 = (localStorage.getItem("apex26.c1Pileup") || "1") !== "0"; } catch (e) { /* storage blocked — default ON */ }
+    try { _r2 = (localStorage.getItem("apex26.r2Airborne") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
+    try { _r3 = (localStorage.getItem("apex26.r3Contact") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
+    try { _c1 = (localStorage.getItem("apex26.c1Pileup") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
     return { owns, active, notifyWall, notifyCar, preStep, postStep, status,
              setFlags, reset, forceLaunch, release };
   }
@@ -219,7 +219,7 @@ const IncidentSim = (function () {
   function startIncident(kind, idxs, sev, dt) {
     const cars = G.cars, track = G.track;
     if (!cars || !track) return;
-    let gen = 0; try { gen = DebrisWorld.worldGen(); } catch (e) { return; }
+    let gen = 0; try { gen = DebrisWorld.worldGen(); } catch { return; }
     const snap = new Map(), good = new Map(), settle = new Map();
     const promoted = [];
     for (const i of idxs) {
@@ -234,7 +234,7 @@ const IncidentSim = (function () {
       // already derives the AI yaw from the tangent; the launch must agree.
       let head = 0;
       if (c.human && fin(c.head)) head = c.head;
-      else { try { Tracks.sample(track, c.s, G.smp); head = Math.atan2(G.smp.t[0], G.smp.t[2]); } catch (e) { head = fin(c.head) ? c.head : 0; } }
+      else { try { Tracks.sample(track, c.s, G.smp); head = Math.atan2(G.smp.t[0], G.smp.t[2]); } catch { head = fin(c.head) ? c.head : 0; } }
       const spd = fin(c.speed) ? c.speed : 0;
       const vLat = fin(c.vLat) ? c.vLat : 0;
       const fx = Math.sin(head), fz = Math.cos(head);
@@ -259,7 +259,7 @@ const IncidentSim = (function () {
       const lin = { x: fin(vWx) ? vWx : 0, y: vy, z: fin(vWz) ? vWz : 0 };
       const ang = { x: rollX, y: yaw, z: rollZ };
       let ok = false;
-      try { ok = DebrisWorld.promoteCarDynamic(i, lin, ang); } catch (e) { ok = false; }
+      try { ok = DebrisWorld.promoteCarDynamic(i, lin, ang); } catch { ok = false; }
       if (!ok) { _rejected.failedPromotion++; continue; }
       snap.set(i, snapOf(c));
       good.set(i, snapOf(c));
@@ -282,7 +282,7 @@ const IncidentSim = (function () {
     if (!_incidents.length) return;
     let worldOk = false, gen = -1;
     try { worldOk = DebrisWorld.active() && DebrisWorld.rapierReady(); gen = DebrisWorld.worldGen(); }
-    catch (e) { worldOk = false; }
+    catch { worldOk = false; }
     const stepBound = 6 + 240 * (fin(dt) ? Math.abs(dt) : FIXED_DT);
 
     for (const inc of _incidents.slice()) {
@@ -292,10 +292,14 @@ const IncidentSim = (function () {
       }
       for (const i of inc.cars.slice()) {
         const c = G.cars && G.cars[i];
-        if (!c) { finishCar(inc, i); continue; }
+        if (!c) {
+          try { DebrisWorld.demoteCarKinematic(i); } catch { /* missing car: demote like handbackCar (#7399 row 19) */ }
+          finishCar(inc, i);
+          continue;
+        }
         if (c.retired || c.finished) { handbackCar(inc, i, true); continue; }
         let /** @type {ReturnType<typeof DebrisWorld.carBodyPose> | null} */ pose = null;
-        try { pose = DebrisWorld.carBodyPose(i); } catch (e) { pose = null; }
+        try { pose = DebrisWorld.carBodyPose(i); } catch { pose = null; }
         if (!pose || !fin(pose.x) || !fin(pose.z) || !fin(pose.qw)) { handbackCar(inc, i, true); continue; }
         // Candidate world position + heading from the 6-DoF body.
         const px = pose.x, pz = pose.z;
@@ -314,7 +318,7 @@ const IncidentSim = (function () {
         // trackFrom): trackFrom pins the perpendicular foot within a few m of
         // c.s, so it can't snap onto the wrong leg of a hairpin.
         let tf = null;
-        try { tf = G.trackFrom(px, pz, c.s); } catch (e) { tf = null; }
+        try { tf = G.trackFrom(px, pz, c.s); } catch { tf = null; }
         if (!tf || !fin(tf.s) || !fin(tf.x)) { handbackCar(inc, i, true); continue; }
         if (G.track && typeof Tracks !== "undefined" && Tracks.wallAt) {
           const lim = ContactGeometry.wallLimits(G.track, tf.s, tf.x, _boundary, _boundaryPost, c);
@@ -347,14 +351,14 @@ const IncidentSim = (function () {
             Tracks.sample(G.track, tf.s, G.smp);
             const vT = vWx * G.smp.t[0] + vWz * G.smp.t[2];
             if (fin(vT)) speed = vT;
-          } catch (e) { /* keep the body-relative speed */ }
+          } catch { /* keep the body-relative speed */ }
         }
         let wx = px, wz = pz;
         if (G.worldFromTrack) {
           try {
             const w = G.worldFromTrack(tf.s, tf.x);
             if (w && fin(w.x) && fin(w.z)) { wx = w.x; wz = w.z; }
-          } catch (e) { /* wx/wz keep the (px, pz) fallback set above */ }
+          } catch { /* wx/wz keep the (px, pz) fallback set above */ }
         }
         // Human and AI share one branch: the seven fields (px/pz/head/s/x/speed/
         // vLat) are independent writes, and ds/_lapCross only read c.s before it
@@ -412,7 +416,7 @@ const IncidentSim = (function () {
 
   function handbackCar(inc, i, anomaly, pose) {
     const c = G.cars && G.cars[i];
-    try { DebrisWorld.demoteCarKinematic(i); } catch (e) { /* handback must complete regardless (window bounds contract) */ }
+    try { DebrisWorld.demoteCarKinematic(i); } catch { /* handback must complete regardless (window bounds contract) */ }
     if (c) {
       if (anomaly) {
         // Degrade to bespoke: restore the last validated (or promote) state so
@@ -436,7 +440,7 @@ const IncidentSim = (function () {
         const inverted = pose ? upYOf(pose) < INVERT_UP_Y : false;
         if (inverted) {
           // rescuePlayer begins with release(c): leave the takeover FIRST or it re-enters handbackCar (a 2nd demote, a spurious fallback).
-          if (c.human && G.rescuePlayer) { finishCar(inc, i); try { G.rescuePlayer(c); } catch (e) { /* handback must complete regardless */ } }
+          if (c.human && G.rescuePlayer) { finishCar(inc, i); try { G.rescuePlayer(c); } catch { /* handback must complete regardless */ } }
           else rescueAI(c);
         } else {
           try {
@@ -444,7 +448,7 @@ const IncidentSim = (function () {
               const w = G.worldFromTrack(c.s, c.x);
               if (w && fin(w.x) && fin(w.z)) { c.px = w.x; c.pz = w.z; }
             }
-          } catch (e) { /* c.px/pz keep their prior value */ }
+          } catch { /* c.px/pz keep their prior value */ }
           // NEVER HAND A CAR BACK RACING BACKWARDS. The RETAIN band is a
           // FORWARD relaunch: a floor of 0.43× entry speed exists so an upright
           // landing from a dead stop does not instantly trip rescue. It used to
@@ -464,7 +468,7 @@ const IncidentSim = (function () {
             Tracks.sample(G.track, c.s, G.smp);
             const t = G.smp && G.smp.t;
             if (t) { const tl = Math.hypot(t[0], t[2]) || 1; tX = t[0] / tl; tZ = t[2] / tl; }
-          } catch (e) { /* no tangent: fall back to the body's own heading below */ }
+          } catch { /* no tangent: fall back to the body's own heading below */ }
           const haveT = fin(tX) && fin(tZ);
           const pvx = pose && fin(pose.vx) ? pose.vx : 0, pvz = pose && fin(pose.vz) ? pose.vz : 0;
           const settled = !pose || !!pose.sleeping || Math.hypot(pvx, pvz) < SETTLE_V;
@@ -504,7 +508,7 @@ const IncidentSim = (function () {
         if (w) { c.px = w.x; c.pz = w.z; }
       }
       c.vLat = 0; c.yawRateCur = 0; c.offT = 0; c.stuckT = 0; c.rescueT = 0;
-    } catch (e) { /* last-resort rescue must never throw back into handbackCar */ }
+    } catch { /* last-resort rescue must never throw back into handbackCar */ }
   }
 
   function finishCar(inc, i) {
