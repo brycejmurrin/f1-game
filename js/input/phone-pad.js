@@ -610,6 +610,7 @@ const PhonePad = (function () {
     const vibrate = opts.vibrate || ((ms) => {
       try { if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* advisory */ }
     });
+    const wireSample = { seq: 0, roll: null, thr: 0, brk: 0, held: 0 };
 
     function send(force) {
       if (closed || transport.status !== "open") return false;
@@ -618,12 +619,28 @@ const PhonePad = (function () {
       // sends the latest values once the 15 ms gap has passed (audit4 UB4).
       if (!force && t - lastSent < MIN_SAMPLE_GAP_MS) { dirty = true; return false; }
       lastSent = t; dirty = false;
-      const ok = transport.send(T.STATE, encodeSample({
-        seq: seq++, roll: src.roll(), thr: src.thr(), brk: src.brk(), held: src.held(), calibratedPedals: peerCalibratedPedals,
-        ...(peerDriveFence ? { driveEcho: lastHudSeq } : {}),
-        ...(peerSteer && src.steer && src.steer() != null ? { steer: src.steer() } : {}),
-        camera: peerCamera ? src.camera?.() : null,
-      }));
+      const cam = peerCamera ? src.camera?.() : null;
+      wireSample.seq = seq++;
+      wireSample.thr = src.thr();
+      wireSample.brk = src.brk();
+      wireSample.held = src.held();
+      if (cam) {
+        wireSample.camera = cam;
+        delete wireSample.roll;
+        delete wireSample.steer;
+        delete wireSample.calibratedPedals;
+        delete wireSample.driveEcho;
+      } else {
+        wireSample.roll = src.roll();
+        if (peerCalibratedPedals) wireSample.calibratedPedals = true;
+        else delete wireSample.calibratedPedals;
+        if (peerSteer && src.steer && src.steer() != null) wireSample.steer = src.steer();
+        else delete wireSample.steer;
+        if (peerDriveFence) wireSample.driveEcho = lastHudSeq;
+        else delete wireSample.driveEcho;
+        delete wireSample.camera;
+      }
+      const ok = transport.send(T.STATE, encodeSample(wireSample));
       if (ok) { sent++; sentTimes.set(seq - 1, t); while (sentTimes.size > 128) sentTimes.delete(sentTimes.keys().next().value); }
       return ok;
     }

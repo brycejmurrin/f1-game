@@ -3768,3 +3768,112 @@ test("a dash team that is not a string decodes to no colour (#7322 B4)", () => {
   assert.equal(PhonePadCodec.decodeHud(frame("#aabbcc")).team, "#aabbcc", "a real hex passes");
   assert.equal(PhonePadCodec.decodeHud(frame(["#aabbcc"])).team, "", "an array that stringifies to a hex is not a colour");
 });
+
+test("#7320 row 8: a second pad() must not stack document/window listeners", () => {
+  const previous = { document: globalThis.document, window: globalThis.window };
+  const stores = { document: new Map(), window: new Map() };
+  const keyOf = (type, opts) => type + (opts === true || opts?.capture ? ":capture" : "") +
+    (opts && typeof opts === "object" && opts.passive ? ":passive" : "");
+  const root = (bag) => ({
+    hidden: false, visibilityState: "visible",
+    addEventListener(type, fn, opts) {
+      const key = keyOf(type, opts);
+      if (!bag.has(key)) bag.set(key, []);
+      bag.get(key).push(fn);
+    },
+    removeEventListener(type, fn, opts) {
+      const key = keyOf(type, opts);
+      const arr = bag.get(key);
+      if (!arr) return;
+      const i = arr.indexOf(fn);
+      if (i >= 0) arr.splice(i, 1);
+    },
+  });
+  globalThis.document = root(stores.document);
+  globalThis.window = Object.assign(root(stores.window), { addEventListener: root(stores.window).addEventListener,
+    removeEventListener: root(stores.window).removeEventListener });
+  const count = () => [...stores.document.values(), ...stores.window.values()].reduce((n, a) => n + a.length, 0);
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl() };
+  let first, second;
+  try {
+    first = PhonePad.pad(dom);
+    const perPad = count();
+    assert.ok(perPad > 0, "pad() attaches global listeners");
+    second = PhonePad.pad(dom);
+    assert.ok(count() > perPad, "tip repro: building two pads stacks global listeners");
+    assert.equal(typeof first.dispose, "function", "pad() exposes a disposer");
+    first.dispose();
+    assert.equal(count(), perPad, "dispose drops the first pad's globals so one set remains");
+    second.dispose();
+    assert.equal(count(), 0, "every pad's dispose clears its listeners");
+  } finally {
+    first?.dispose?.();
+    second?.dispose?.();
+    for (const [k, old] of Object.entries(previous)) {
+      if (old === undefined) delete globalThis[k]; else globalThis[k] = old;
+    }
+  }
+});
+
+test("#7320 row 7: encodeSample reuses its fields buffer", () => {
+  const arrays = [];
+  const origStringify = JSON.stringify;
+  JSON.stringify = (v, ...rest) => {
+    if (Array.isArray(v) && typeof v[0] === "number" && v[0] >= 1 && v[0] <= 4) arrays.push(v);
+    return origStringify(v, ...rest);
+  };
+  try {
+    const a = PhonePadCodec.encodeSample({ seq: 1, roll: 10, thr: 0.5, brk: 0, held: 0 });
+    const b = PhonePadCodec.encodeSample({ seq: 2, roll: 0, thr: 1, brk: 0.25, held: 1 });
+    assert.notEqual(a, b, "wire bytes still change with the sample");
+    assert.equal(arrays.length, 2);
+    assert.equal(arrays[0], arrays[1], "the fields array is reused, not reallocated");
+    assert.equal(PhonePadCodec.decodeSample(a).roll, 10);
+    assert.equal(PhonePadCodec.decodeSample(b).thr, 1);
+  } finally { JSON.stringify = origStringify; }
+});
+
+test("#7320 row 7: padSession send reuses one scratch sample object", () => {
+  const clock = { t: 0 };
+  const transport = { status: "open", onMessage() {}, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const src = { roll: () => 0, thr: () => 1, brk: () => 0, held: () => 0 };
+  const session = PhonePad.padSession(transport, src, { now: () => clock.t, heartbeat: false });
+  try {
+    assert.ok(session.sample(true));
+    const first = PhonePadCodec.encodeSample.lastInput;
+    clock.t = 20;
+    assert.ok(session.sample(true));
+    assert.equal(PhonePadCodec.encodeSample.lastInput, first, "send() mutates one scratch object");
+  } finally { session.close(); }
+});
+
+test("#7320 N2: camera→drive must not ship stale tilt from the camera surface", async () => {
+  let receive, heartbeat;
+  const samples = [];
+  const h = wakePad({ rtc: () => ({
+    status: "open", pump() {}, close() {}, onClose() {},
+    onMessage(fn) { receive = fn; },
+    send(channel, data) {
+      if (channel === NetTransport.STATE) samples.push(PhonePadCodec.decodeSample(data));
+      return true;
+    },
+  }) }, { sensor: true, interval(fn) { heartbeat = fn; return 1; } });
+  try {
+    await h.ctl.connect("ABC234");
+    const hud = (surface) => PhonePadCodec.encodeHud({ gear: 3, kmh: 100, rpm: 0.5, lap: 1, laps: 5, pos: 1, cars: 2, ers: 0.5,
+      flags: 0, caution: 0, lastLapMs: 0, state: "race", surface, team: "" }, false, true);
+    receive(NetTransport.EVENT, PhonePadCodec.encodeHello("host", false, true));
+    receive(NetTransport.STATE, hud("drive"));
+    h.ctl.setRoll(38);
+    heartbeat();
+    assert.equal(samples.at(-1).roll, 38, "tilt is live on the drive wheel");
+    receive(NetTransport.STATE, hud("camera"));
+    heartbeat();
+    samples.length = 0;
+    receive(NetTransport.STATE, hud("drive"));
+    heartbeat();
+    assert.ok(samples.length > 0, "surface flip sends a drive sample");
+    assert.notEqual(samples[0].roll, 38, "the first sample after camera→drive must not replay the pre-camera roll");
+    assert.equal(samples[0].roll, null, "tilt clears on the flip until the sensor speaks again");
+  } finally { h.ctl.cancel(); }
+});
