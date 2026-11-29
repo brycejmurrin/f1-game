@@ -809,6 +809,11 @@ test("an edit under a full quota keeps the old circuit's board and ghosts until 
 });
 
 
+test("CustomTracks export surface omits unused isCustom (#7317 row 10)", () => {
+  const { C } = boot();
+  assert.equal("isCustom" in C, false);
+});
+
 test("delayed title designer respects newer navigation, race ownership and repeated taps", async () => {
   for (const action of ["none", "settings", "settings-return", "escape", "race", "repeat", "failed"]) {
     const b = boot(), listeners = new Map(), opened = [];
