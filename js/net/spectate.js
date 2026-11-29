@@ -18,6 +18,6 @@ const NetSpectate = (function () {
     return role !== SPECTATOR;
   }
 
-  return { DRIVER, SPECTATOR, kind, isSpectator, canPublish };
+  return { SPECTATOR, kind, isSpectator, canPublish };
 })();
 Object.freeze(NetSpectate);

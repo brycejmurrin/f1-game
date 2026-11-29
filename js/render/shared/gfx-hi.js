@@ -128,7 +128,6 @@ const GfxHi = (function () {
     };
   }
 
-  return { HI_MAX, HI_CHUNK, hiBoot, hiOn, tlxSlots, frameMax, chunkFor, hiExtra, chunkCap, hiKey, hd, shadow,
-    _hiReset() { _hiT = -1e9; } };
+  return { HI_CHUNK, hiOn, tlxSlots, frameMax, chunkFor, hiExtra, chunkCap, hiKey, hd, shadow };
 })();
 if (typeof window !== "undefined") window.GfxHi = GfxHi;

@@ -192,6 +192,37 @@ test("confirmed restore saves a replacement checkpoint and the selected progress
   assert.equal(h.store.get("career.driver.0").season.round, 1);
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 5 && x.reason === "before-restore")); await h.store.mirrorFlush();
 });
+test("#7310 R12 restore point clean tolerates missing SaveMigrate", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  h.c.SaveMigrate = undefined;
+  assert.equal((await p.capture("driver", 0, save(1), { reason: "round" })).ok, false);
+});
+
+test("#7310 R7 listing restore points trusts stored json without re-migrating every row", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  const origMigrate = h.c.SaveMigrate.migrateCareer;
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  let migrates = 0;
+  h.c.SaveMigrate = Object.assign({}, h.c.SaveMigrate, { migrateCareer(c) {
+    migrates++;
+    return origMigrate(c);
+  } });
+  const items = (await p.list("driver", 0)).items;
+  assert.equal(items.length, 3);
+  assert.equal(migrates, 0, "read path should not migrate every stored point on each list");
+});
+
+test("#7310 R7 corrupt stored restore point is dropped on read", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  for (const round of [1, 2, 3]) assert.ok((await p.capture("driver", 0, save(round), { reason: "round" })).durable);
+  const history = h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  history[1].json = "{invalid";
+  assert.deepEqual(Array.from((await p.list("driver", 0)).items, (x) => x.summary.round), [3, 1]);
+});
+
 test("round capture validates history only until the retained slots are full", async () => {
   const h = boot(); await h.store.mirror.ready;
   const p = points(h);
@@ -535,7 +566,7 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   assert.equal((await points(viewer).capture("driver", 0, save(2), { reason: "round" })).reason, "writer-busy");
   vm.runInContext(src("js/career/career-backup.js") + ";globalThis.backup=CareerBackup", viewer.c, { filename: absSrc("js/career/career-backup.js") });
   assert.equal(viewer.c.backup.writeSlot("driver", 0, save(2)).reason, "writer-busy");
-  assert.equal(viewer.c.backup.wipeAllSlots().reason, "writer-busy");
+  assert.equal(viewer.c.backup.wipeAllSlots, undefined, "no test-only slot wipe export");
   assert.equal(viewer.store.write("career.driver.0", save(3)).reason, "writer-busy");
   assert.equal(viewer.store.retryFailed().retried, 0);
   const row = idb.dbs.get("apex26-store").get("kv").get("apex26.career.driver.0");

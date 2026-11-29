@@ -69,6 +69,7 @@ const NetSession = (function () {
 
     let pingId = 0;
     let lastPingAt = -Infinity;
+    let lastPongAt = -Infinity;
     // THE LAST FEW PINGS WE SENT. A PONG carries the id and t0 the peer
     // ECHOES, and neither is taken on trust: a peer (or anything that could
     // inject on the state channel) choosing t0 would choose our RTT and clock
@@ -154,8 +155,15 @@ const NetSession = (function () {
           // t1 = when the PING arrived (the transport's stamp), t2 = now, as
           // this reply leaves — pump time. A reply held for a frame used to
           // count as path, biasing the offset by half the hold.
-          transport.send(CH_STATE, encodePong(dv.getUint32(1), dv.getFloat64(5), now, lastNow));
-          return true;
+          // A PING is not liveness. Only a real payload, or a PONG to a ping
+          // WE sent, refreshes lastHeardAt — otherwise a peer that never
+          // answers keeps alive() true by pinging. Replies are capped near
+          // one per half the live cadence so that flood cannot fill the channel.
+          const replyEvery = (synced() ? cfg.pingEveryMs : cfg.syncPingEveryMs) / 2;
+          if (!(now - lastPongAt < replyEvery)) {
+            lastPongAt = now;
+            transport.send(CH_STATE, encodePong(dv.getUint32(1), dv.getFloat64(5), now, lastNow));
+          }
         }
         return false;
       }
@@ -295,6 +303,7 @@ const NetSession = (function () {
       // peer is not heard to be silent for that much longer.
       if (gap < 0) {
         lastPingAt = -Infinity;
+        lastPongAt = -Infinity;
         if (lastHeardAt != null) lastHeardAt += gap;
         if (firstPumpAt != null) firstPumpAt += gap;
       }

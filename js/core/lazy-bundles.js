@@ -862,6 +862,9 @@ function ensureAudio() {
   })();
   return audioLoad;
 }
+// SettingsNav's MUSIC & SOUND gate: GameAudio turns real before onAudioReady wires the rows.
+// Real before this loader ran (ensureAudio's early return): no hook to wait for.
+ensureAudio.ready = () => audioHooked || (!audioScriptsLoaded.size && globalThis.GameAudio?._stub === false);
 
 function wantAgentSurface() {
   if (typeof window !== "undefined" && window.__TEST_MODE) return true;
