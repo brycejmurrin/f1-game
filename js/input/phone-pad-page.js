@@ -197,7 +197,7 @@ const PhonePadPage = (function () {
       } catch (e) { return false; }
       if (!sensorAttached) {
         sensorAttached = true;
-        window.addEventListener("deviceorientation", onOrient);
+        if (typeof window !== "undefined") track(window, "deviceorientation", onOrient);
       }
       return true;
     }
@@ -207,6 +207,21 @@ const PhonePadPage = (function () {
     // anywhere on the pedal is full travel, and sliding the thumb UP from where
     // it landed eases it off. An absolute "height on the pedal" mapping gave a
     // thumb aimed at the label of a ~150 px pedal half a brake (R3-PHONE-2).
+    const globalListeners = [];
+    function track(root, type, fn, opts) {
+      root.addEventListener(type, fn, opts);
+      globalListeners.push({ root, type, fn, opts });
+    }
+    function dispose() {
+      for (const { root, type, fn, opts } of globalListeners) {
+        try { root.removeEventListener(type, fn, opts); } catch (_) { /* already gone */ }
+      }
+      globalListeners.length = 0;
+      if (sensorAttached) {
+        sensorAttached = false;
+        try { if (typeof window !== "undefined") window.removeEventListener("deviceorientation", onOrient); } catch (_) { /* advisory */ }
+      }
+    }
     const releases = [], pointerReleases = [], touchPointers = new Set();
     const rememberPointer = e => {
       if (e.pointerType === "touch") touchPointers.add(e.pointerId);
@@ -360,14 +375,19 @@ const PhonePadPage = (function () {
       // The last finger up clears pointer holds, including a lost lift.
       // Backgrounding or a window blur clears keyboard holds as well.
       const allUp = (e) => { if (!e.touches || !e.touches.length) releaseAll(true); };
-      document.addEventListener("pointerup", releasePointer, true);
-      document.addEventListener("pointercancel", releasePointer, true);
-      if (typeof window !== "undefined" && window.addEventListener) { window.addEventListener("pointerup", releasePointer, true); window.addEventListener("pointercancel", releasePointer, true); window.addEventListener("blur", releaseAll); }
+      const onHide = () => { if (document.hidden) releaseAll(); };
+      track(document, "pointerup", releasePointer, true);
+      track(document, "pointercancel", releasePointer, true);
+      if (typeof window !== "undefined" && window.addEventListener) {
+        track(window, "pointerup", releasePointer, true);
+        track(window, "pointercancel", releasePointer, true);
+        track(window, "blur", releaseAll);
+      }
       // Passive: these only READ touches.length and never preventDefault, so the
       // compositor need not wait on them for every lift (same net as input.js).
-      document.addEventListener("touchend", allUp, { capture: true, passive: true });
-      document.addEventListener("touchcancel", allUp, { capture: true, passive: true });
-      document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
+      track(document, "touchend", allUp, { capture: true, passive: true });
+      track(document, "touchcancel", allUp, { capture: true, passive: true });
+      track(document, "visibilitychange", onHide);
     }
     // aria-valuenow is an integer percent (controller.html: min -100, max 100), written
     // only when it changes; a drag/slide (edge false) keeps the session's 15 ms cap.
@@ -639,18 +659,20 @@ const PhonePadPage = (function () {
         if (e.detail !== 0) return;
         if (panel.hidden) { open(); choices.camera.focus(); } else hideUtilities();
       });
-      window.addEventListener("resize", hideUtilities);
+      if (typeof window !== "undefined") track(window, "resize", hideUtilities);
       trigger.addEventListener("contextmenu", e => e.preventDefault());
       for (const [key, button] of options) button.addEventListener("click", () => {
         if (panel.hidden) return;
         activate(key); trigger.focus();
       });
-      document.addEventListener("keydown", e => {
+      const utilityKey = (e) => {
         if (e.key === "Escape" && !panel.hidden) { e.preventDefault(); hideUtilities(); trigger.focus(); }
-      });
-      document.addEventListener("pointerdown", e => {
+      };
+      const utilityOutside = (e) => {
         if (utilityPointer === null && !panel.hidden && !trigger.contains(e.target) && !panel.contains(e.target)) hideUtilities();
-      }, true);
+      };
+      track(document, "keydown", utilityKey);
+      track(document, "pointerdown", utilityOutside, true);
     }
     // THE MENU STICK: one disc that is both the D-pad and a thumbstick. A tap
     // on an edge fires that arrow at once; a thumb dragged from anywhere on it
@@ -727,23 +749,25 @@ const PhonePadPage = (function () {
         if (e.target?.closest?.("input, select, textarea, dialog, #arrange-bar")) return null;
         return k;
       };
-      if (typeof document !== "undefined") {
-        document.addEventListener("keydown", (e) => {
-          const k = padKey(e);
-          if (!k) return;
-          e.preventDefault();
-          if (e.repeat || id !== null || k === keyDir) return;
-          keyDir = k; base.classList.add("on"); aim(k);
-        });
-        document.addEventListener("keyup", (e) => {
-          if (KEY_DIR[e.key] && KEY_DIR[e.key] === keyDir) { e.preventDefault(); release(); }
-        });
-        if (typeof window !== "undefined") window.addEventListener?.("blur", release);
-      }
-      if (typeof window !== "undefined") window.addEventListener?.("resize", release);
-      if (typeof document !== "undefined") document.addEventListener("focusin", e => {
+      const menuKeyDown = (e) => {
+        const k = padKey(e);
+        if (!k) return;
+        e.preventDefault();
+        if (e.repeat || id !== null || k === keyDir) return;
+        keyDir = k; base.classList.add("on"); aim(k);
+      };
+      const menuKeyUp = (e) => {
+        if (KEY_DIR[e.key] && KEY_DIR[e.key] === keyDir) { e.preventDefault(); release(); }
+      };
+      const menuFocusIn = (e) => {
         if (e.target?.closest?.("#screen-arranger")) release();
-      });
+      };
+      if (typeof document !== "undefined") {
+        track(document, "keydown", menuKeyDown);
+        track(document, "keyup", menuKeyUp);
+      }
+      if (typeof window !== "undefined") { track(window, "blur", release); track(window, "resize", release); }
+      if (typeof document !== "undefined") track(document, "focusin", menuFocusIn);
       pointerReleases.push(up);   // an outside lift must work even when capture was refused
       base.addEventListener("pointerup", up);
       base.addEventListener("pointercancel", up);
@@ -786,7 +810,7 @@ const PhonePadPage = (function () {
       // WebKit may retarget the first touch after a second control takes capture.
       // Track the pointer in one place, including moves still targeted at the stick.
       const moveTarget = typeof document !== "undefined" ? document : base;
-      moveTarget.addEventListener("pointermove", e => { if (e.pointerId === pointer) aim(e, false); }, true);
+      track(moveTarget, "pointermove", e => { if (e.pointerId === pointer) aim(e, false); }, true);
       base.addEventListener("lostpointercapture", e => { if (!base.getClientRects().length) release(e); });
       releases.push(release);
       pointerReleases.push(release);
@@ -799,7 +823,8 @@ const PhonePadPage = (function () {
           Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp")), true);
       });
       base.addEventListener("blur", () => release());
-      if (typeof window !== "undefined") window.addEventListener("resize", () => release());
+      const cameraResize = () => release();
+      if (typeof window !== "undefined") track(window, "resize", cameraResize);
     }
     const cameraPad = dom.cameraPad;
     if (cameraPad) {
@@ -830,6 +855,9 @@ const PhonePadPage = (function () {
         closeUtilities();
         // Controls up, tilt kept: a surface flip is no loss of the sensor (pagehide/cancel clear it).
         if (changedFrom) releaseControls();
+        // Camera freezes roll in memory while onOrient is gated; drop it returning to drive
+        // so the immediate push() cannot replay a pre-camera angle (#7320 N2).
+        if (changedFrom === "camera" && next === "drive") { roll = null; paintRoll(); }
         // A new link's first dash forgets an owed lift.
         if (!changedFrom || next === "drive") for (const l of latches.values()) l.latch.heard(!changedFrom);
         dom.body?.classList.remove("camera-panel");
@@ -866,9 +894,8 @@ const PhonePadPage = (function () {
       } catch (e) { /* not granted: the page dims like any other */ }
       finally { if (wakeRequest === request) wakeRequest = null; }
     }
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && session) keepAwake(); });
-    }
+    const wakeOnShow = () => { if (document.visibilityState === "visible" && session) keepAwake(); };
+    if (typeof document !== "undefined") track(document, "visibilitychange", wakeOnShow);
 
     let connecting = false, attempt = null;
     // RE-DIAL (R3-PHONE-3): a link whose wire died (this phone slept, took a
@@ -894,7 +921,7 @@ const PhonePadPage = (function () {
       redialing = true;
       connect(c);
     }
-    if (typeof document !== "undefined") document.addEventListener("visibilitychange", redialNow);
+    if (typeof document !== "undefined") track(document, "visibilitychange", redialNow);
     function cancel() {
       stopScan();
       stopRedial();
@@ -927,9 +954,10 @@ const PhonePadPage = (function () {
       cancel();
       if (code && !deps.privateRelay()) { reconnectSteering = mode; redial = code; say("Link paused — reconnecting when this page is back…", true); }
     }
+    const onPageShow = () => redialNow();
     if (typeof window !== "undefined" && window.addEventListener) {
-      window.addEventListener("pagehide", pageHide);
-      window.addEventListener("pageshow", () => redialNow());
+      track(window, "pagehide", pageHide);
+      track(window, "pageshow", onPageShow);
     }
     async function connect(codeIn) {
       const isRedial = redialing; redialing = false;
@@ -1174,12 +1202,11 @@ const PhonePadPage = (function () {
       if (!Scan || !Scan.supported()) dom.scan.hidden = true;
       else dom.scan.addEventListener("click", () => { scan(); });
     }
-    if (typeof document !== "undefined" && document.addEventListener) {
-      document.addEventListener("visibilitychange", () => { if (document.hidden) stopScan(); });
-    }
+    const scanHide = () => { if (document.hidden) stopScan(); };
+    if (typeof document !== "undefined" && document.addEventListener) track(document, "visibilitychange", scanHide);
     // A NEW #pad= LINK INTO AN OPEN TAB (#5739 row 6): a hash-only navigation keeps
     // this page, so re-read the pairing; a dial still on the OLD code is stopped.
-    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("hashchange", () => {
+    const onHash = () => {
       const next = PhonePadCodec.pairingFromUrl(typeof location !== "undefined" ? location.href : "");
       if (!next || (pairing && next.code === pairing.code && next.relay === pairing.relay)) return;
       const linked = !!session;   // a live link stays up; the new code is what the next CONNECT dials
@@ -1188,7 +1215,8 @@ const PhonePadPage = (function () {
       if (dom.codeIn) dom.codeIn.value = next.code;
       paintCodeInput();
       say(linked ? "A new pairing link arrived — the current link stays; CONNECT uses the new code after it ends." : "Tap CONNECT to pair with the game.");
-    });
+    };
+    if (typeof window !== "undefined" && window.addEventListener) track(window, "hashchange", onHash);
     const fromUrl = pairing && pairing.code;
     if (fromUrl && dom.codeIn) dom.codeIn.value = fromUrl;
     say(fromUrl ? "Tap CONNECT to pair with the game." : Scan && Scan.supported() ? "Scan the game's QR code, or type its room code and CONNECT." : "Type the room code the game shows, then CONNECT.");
@@ -1196,6 +1224,7 @@ const PhonePadPage = (function () {
     return {
       connect,
       cancel,
+      dispose,
       scan,
       setSteeringMode, closeUtilities, releaseControls,
       // The test/console handle: what the page holds, and a way to paint a
