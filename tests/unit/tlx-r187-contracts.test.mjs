@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -27,7 +28,7 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 function chunkedSys(ctx) {
   const sb = { window: {}, localStorage: { getItem: () => null }, Frustum: {},
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Math };
-  vm.createContext(sb);
+  vm.createContext(withTlxUtil(sb));
   vm.runInContext(CHUNKED, sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sb.window.TLXShaders.chunked(THREE, ctx);
 }
@@ -119,7 +120,7 @@ test("TLX's software-adapter sniff reads GPUAdapterInfo.isFallbackAdapter first 
   const a = TLX.indexOf("            const info = ad.info || null;");
   const b = TLX.indexOf("\n", TLX.indexOf("_softAdapter = !_phoneHw", a));
   assert.ok(a > 0 && b > a, "the adapter sniff moved: re-pin this slice");
-  const pcCtx = vm.createContext({ console, Log: { warn() {} } });
+  const pcCtx = vm.createContext(withTlxUtil({ console, Log: { warn() {} } }));
   for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pcCtx, { filename: absSrc(f) });
   const PostCommon = vm.runInContext("PostCommon", pcCtx);
   const soft = (ad, phone = false) => new Function("ad", "_phoneHw", "PostCommon", `"use strict"; let _softAdapter = false; ${TLX.slice(a, b)} return _softAdapter;`)(ad, phone, PostCommon);
@@ -315,4 +316,34 @@ test("LP-01: both release sites record what they null (WebGL2 leg), so the repai
   const noted = [], gl = sharedGeos(2);
   chunkedSys({ isWebGPU: () => false, noteNulled: (x) => noted.push(x) }).releaseMirrors({ chunks: gl.geos.map((geo) => ({ geo })) });
   assert.deepEqual(noted, Object.values(gl.attrs), "the chunked release notes each shared attribute before nulling it");
+});
+
+// ── #7435 (hunt #5777 R17c, R22) ──────────────────────────────────────────────────────────────────────────────
+test("#7435 R17c: the discard FBO checks walk the framebuffers with no per-call array", () => {
+  const post = read("js/render/three/tlx-post.js");
+  assert.doesNotMatch(code(post), /Object\.values\(d\.framebuffers\)/, "no array built per discard");
+  const ownsFb = new Function(`"use strict"; ${fnSource(post, "function ownsFb(fbs, fb) {")}; return ownsFb;`)();
+  const a = {}, b = {}, fbs = { 0: a, 7: b };
+  assert.equal(ownsFb(fbs, a), true);
+  assert.equal(ownsFb(fbs, b), true);
+  assert.equal(ownsFb(fbs, {}), false, "a foreign FBO is not ours");
+  assert.equal(ownsFb(fbs, null), false, "nothing bound");
+  assert.equal(ownsFb(undefined, a), false, "no framebuffers yet");
+});
+
+test("#7435 R22: releaseGeoMirrors keeps a Stream attribute's array and still frees a static one", () => {
+  const data = new Map();
+  const backend = { isWebGPUBackend: false, get: (a) => (data.has(a) ? data.get(a) : (data.set(a, { buffer: {} }), data.get(a))) };
+  const release = new Function("THREE", "renderer", "_mirrorLedger", `"use strict";
+    ${fnSource(TLX, "function releaseGeoMirrors(g) {")}
+    return releaseGeoMirrors;`)(THREE, { backend }, { note() {} });
+  const g = new THREE.BufferGeometry();
+  const pos = new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3);
+  const stream = new THREE.BufferAttribute(new Float32Array(9), 3).setUsage(THREE.StreamDrawUsage);
+  const dyn = new THREE.BufferAttribute(new Float32Array(9), 3).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute("position", pos); g.setAttribute("iOffset", stream); g.setAttribute("iDyn", dyn);
+  release(g);
+  assert.equal(pos.array, null, "a static uploaded attribute is still freed");
+  assert.ok(stream.array && stream.array.length === 9, "the Stream attribute keeps its array: its writes bump the version");
+  assert.ok(dyn.array && dyn.array.length === 9, "Dynamic is kept, as before");
 });

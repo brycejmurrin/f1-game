@@ -423,7 +423,9 @@ async function shellAtLeast(b) {
   try { ordered = await cacheOrder(); } catch (_) { return undefined; }
   for (const name of ordered) {
     if (!(cacheBuild(name) >= want)) continue;
-    const hit = await caches.match("index.html", { cacheName: name });
+    // A rejected match must not reject respondWith: fall through to the network, then bustFallback (#7497 row 2).
+    let hit;
+    try { hit = await caches.match("index.html", { cacheName: name }); } catch (_) { return undefined; }
     if (hit) return hit;
   }
   return undefined;
@@ -969,6 +971,9 @@ async function precacheAssetLists() {
     "js/learn-drills/harvest.js",
     "js/learn-drills/charge.js",
     "js/learn-drills/rain-groove.js",
+    "js/learn-drills/dive.js",
+    "js/learn-drills/sim-drill.js",
+    "js/learn-drills/vsc.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",

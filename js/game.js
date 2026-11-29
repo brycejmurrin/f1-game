@@ -76,7 +76,7 @@ const lazyBundles = LazyBundles.create({
   els, loadBackendScripts, getContext: () => G,
   applyLightTuneIfReady: () => { if (ltStore) applyLightTune(); },
   createNetwork: () => { netPlay = NetPlay.create(G, { qualiNet }); netLobby = NetLobby.create(G, { raceSettings, qualiNet }); return netLobby; },
-  bindAgent: () => { if (typeof ApexApi !== "undefined") { window.__apex = ApexApi.create(G, restoreFreePlaySelection); window.__apex.visorScene = () => typeof VisorOptics !== "undefined" ? VisorOptics.sceneFromG(G) : null; } },
+  bindAgent: () => { if (typeof ApexApi !== "undefined") { window.__apex = ApexApi.create(G, restoreFreePlaySelection); } },
   // Adopt the real audio instances onto the boot handles once LAZY_AUDIO reinjects the `var` globals (#6952); `once` latches each part (a retry re-runs only the one that threw).
   onAudioReady: (once = (k, f) => f()) => {
     once("radio", () => { adoptAudio(radioVoice, RadioVoice.create(G)); });
@@ -242,11 +242,16 @@ let unlimitedBudget = store.get("unlimitedBudget", true); // removes credit cap 
 const STEER_MODES = ["tilt", "buttons", "touch"];
 let steerMode = store.get("steerMode", "buttons"); if (!STEER_MODES.includes(steerMode)) steerMode = "buttons";   // a foreign stored value would leave Input in tilt with no motion permission
 const HUD_PROFILES = ["minimal", "standard", "broadcast"];
-let hudProfile = store.get("hudProfile", "standard");
-if (HUD_PROFILES.indexOf(hudProfile) < 0) hudProfile = "standard";
 const HUD_MET_LAYOUTS = ["auto", "full", "timing", "driver", "compact"];
-let hudMetricsLayout = store.get("hudMetricsLayout", "full");
-if (HUD_MET_LAYOUTS.indexOf(hudMetricsLayout) < 0) hudMetricsLayout = "full";   // the default above, not AUTO (settings-export def "full")
+const HUD_VIS_MODES = ["auto", "on", "off"];
+// One coercion for each HUD choice: the boot read, the G façade setter and the chip all go through
+// storedChoice/commitHud (#7147 row 4). An unknown value is the shipped default (LAYOUT: "full", not AUTO; settings-export def).
+const HUD_CHOICE = { hudProfile: [HUD_PROFILES, "standard"], hudMetricsLayout: [HUD_MET_LAYOUTS, "full"],
+  hudMapVis: [HUD_VIS_MODES, "on"], hudGapsVis: [HUD_VIS_MODES, "on"] };
+const hudChoice = (key, v) => (HUD_CHOICE[key][0].indexOf(v) < 0 ? HUD_CHOICE[key][1] : v);
+const storedChoice = (key) => hudChoice(key, store.get(key, HUD_CHOICE[key][1]));
+let hudProfile = storedChoice("hudProfile");
+let hudMetricsLayout = storedChoice("hudMetricsLayout");
 // AUTO is always the full set: fitHud scales / stacks / drops gaps instead of
 // hiding a cluster. A FORCED name strips the half of the metrics the other
 // half is named for (css/hud.css) — TIMING keeps sectors+gaps, DRIVER keeps
@@ -258,11 +263,15 @@ function hudLayoutNote() {
   const m = document.body.className.match(/hud-met-([a-z]+)/);
   return base + (m ? " Here AUTO is " + m[1].toUpperCase() + "." : "");
 }
-const HUD_VIS_MODES = ["auto", "on", "off"];
-let hudMapVis = store.get("hudMapVis", "on");
-let hudGapsVis = store.get("hudGapsVis", "on");
-if (HUD_VIS_MODES.indexOf(hudMapVis) < 0) hudMapVis = "on";
-if (HUD_VIS_MODES.indexOf(hudGapsVis) < 0) hudGapsVis = "on";
+let hudMapVis = storedChoice("hudMapVis");
+let hudGapsVis = storedChoice("hudGapsVis");
+// Write one HUD choice (coerced; `set` stores it) and repaint the fold and the HUD, whoever wrote it (chip, G., settings import).
+function commitHud(key, v, set) {
+  set(hudChoice(key, v));
+  paintHudDetailsSummary();
+  syncMetricsOverlayCompact();
+  updateHud(true);
+}
 function paintHudDetailsSummary() {
   // One refresh for the whole HUD fold: the closed summary (a READOUT, so it
   // keeps its gold/red words) and the setting rows inside it (js/ui/setting-row.js).
@@ -398,8 +407,8 @@ function aTop()  { return ACCEL * pace.k; }
 // A car's driveTune.PACE as the AI judges it: vmax less its X-mode gain, and for a HUMAN x its paceF (AiDrive.paceSample). A net-owned human never reaches updateCar's stamp, so it reads vTop().
 // xVmaxGain / paceRef / xDfLoss / xCoastCut: js/race/pace-math.js
 function paceVmax(o) { return (o._vmaxNow || (o.human ? vTop() : 0)) / (1 + xVmaxGain(o) * (o.aeroX || 0)) * (o.human ? (o.paceF || 1) : 1); }
-// Scripted field pace (tierV×skill) for AiDrive.pairEdgeN (pass-completion).
-function scriptPace(o) { return (o && o.tierV > 0 && o.skill > 0) ? o.tierV * o.skill : 0; }
+// Scripted field pace (tierV×skill) for AiDrive.pairEdgeN (pass-completion): the one body is AiDrive's (trailStep reads it too).
+const scriptPace = AiDrive.scriptPaceOf;
 // These four are `let` so the tuning harness (setPhysics) can sweep them: the core feel levers, not pause-menu sliders.
 // driveTune.FRONT_GRIP: front friction bias (<1, understeer-safe). YAW_DAMP: arcade yaw stability. YAW_INERTIA: rotational
 // inertia scale (<1 = snappier turn-in, quicker chicanes). PLAYER_GRIP: forgiveness headroom over the AI.
@@ -580,13 +589,13 @@ function naturalGear(speed) {
 }
 const GAME_LAPS = 3;
 const TT_LAPS = 4;          // time trial: four flying laps (a rolling start: js/race/flying-start.js)
-// Weather predicates from continuous trackWetness (same 0.25 / 0.72 ladder as
-// TyreModel.treadFor). Atmosphere profiles keep reading raceWeather enum.
-function isWetRoad() { return trackWetness() >= 0.25; }
-function isRaining() { return trackWetness() >= 0.72; }
+// Weather predicates from continuous trackWetness (TyreModel's WET_ROAD / RAIN
+// ladder, the one treadFor reads). Atmosphere profiles keep reading raceWeather enum.
+function isWetRoad() { return trackWetness() >= TyreModel.WET_ROAD; }
+function isRaining() { return trackWetness() >= TyreModel.RAIN; }
 // The view's own sky / surface (a local storm cell, js/race/rain-cells.js), not the lap mean: lightning, thunder and wet-car SFX follow what the player is under.
-function isRainingView() { return wxArc ? wxArc.viewRainfall() >= 0.72 : isRaining(); }
-function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c) { return carWet(c) >= 0.25; }   // the surface under car c (lap mean without an arc)
+function isRainingView() { return wxArc ? wxArc.viewRainfall() >= TyreModel.RAIN : isRaining(); }
+function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return carWet(c) >= TyreModel.WET_ROAD; }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
 // Road grip by weather AND fitted tyre (table WET_GRIP) — see docs/PHYSICS.md
 // "Weather and tyres". No car => the slick column.
 function trackWetness() { return wxArc ? wxArc.wetness() : TyreModel.wetness(raceWeather, null); } function roadWetness() { return trackWetness(); }   // the arc's lagged road state (js/race/weather-arc.js); roadWetness = alias for grip / pits / engineer
@@ -734,7 +743,7 @@ function blueFlagCall(ev) {
 const PIT_LAMP_GREEN = ["near", "enter", "armed", "lane", "keep", "near-box", "square", "stop", "box"];
 let /** @type {ReturnType<typeof RaceEngineer.create> | null} */ engineer = null;  // RaceEngineer.create(G), same deferral
 function setCautionEnabled(on) { return raceCtl.setEnabled(on); }
-const redOrder = new Map();   // the field's order when a red flag first shows: redFlagRestart grids from it (#5783 H1)
+const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };   // redOrder: the field's order when a red flag first shows: redFlagRestart grids from it (#5783 H1)
 function updateCaution(dt) { raceCtl.update(dt); if (raceCtl.level < 4) redOrder.clear(); else if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog).forEach((c, i) => redOrder.set(c, i)); }
 function applyCaution(d) { return raceCtl.apply(d); }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(); i.owed = w.owed; i.owedT = w.t; i.owedCode = w.code; return i; }   // + the give-back window (hud.js flag chip)
@@ -2526,7 +2535,7 @@ async function startRaceBody() {
   if (aeroDrill) {
     const rival = cars.find(c => c !== player && c.team === player?.team) || cars.find(c => c !== player);
     cars = [rival, player].filter(Boolean);
-    lapsTarget = 1;
+    lapsTarget = aeroDrill.d.setup.laps || 1;
   } else if (isQuali()) {
     // Keep the full field for the qualifying simulation. The player drives one lap.
     qualiField = cars;
@@ -3153,29 +3162,13 @@ const G = {
   get camMode() { return camMode; }, set camMode(v) { camMode = v; },
   get camCutT() { return camCutT; }, set camCutT(v) { camCutT = v; },   // for js/camera/mode-switch.js
   get hudProfile() { return hudProfile; },
-  set hudProfile(v) {
-    if (HUD_PROFILES.indexOf(v) < 0) v = "standard";
-    hudProfile = v;
-    store.set("hudProfile", hudProfile);
-  },
+  set hudProfile(v) { commitHud("hudProfile", v, (x) => store.set("hudProfile", hudProfile = x)); },
   get hudMetricsLayout() { return hudMetricsLayout; },
-  set hudMetricsLayout(v) {
-    if (HUD_MET_LAYOUTS.indexOf(v) < 0) v = "full";
-    hudMetricsLayout = v;
-    store.set("hudMetricsLayout", hudMetricsLayout);
-  },
+  set hudMetricsLayout(v) { commitHud("hudMetricsLayout", v, (x) => store.set("hudMetricsLayout", hudMetricsLayout = x)); },
   get hudMapVis() { return hudMapVis; },
-  set hudMapVis(v) {
-    if (HUD_VIS_MODES.indexOf(v) < 0) v = "on";
-    hudMapVis = v;
-    store.set("hudMapVis", hudMapVis);
-  },
+  set hudMapVis(v) { commitHud("hudMapVis", v, (x) => store.set("hudMapVis", hudMapVis = x)); },
   get hudGapsVis() { return hudGapsVis; },
-  set hudGapsVis(v) {
-    if (HUD_VIS_MODES.indexOf(v) < 0) v = "on";
-    hudGapsVis = v;
-    store.set("hudGapsVis", hudGapsVis);
-  },
+  set hudGapsVis(v) { commitHud("hudGapsVis", v, (x) => store.set("hudGapsVis", hudGapsVis = x)); },
   get camRoll() { return feel.camRoll; }, set camRoll(v) { feel.camRoll = v; },
   get camTgt() { return camTgt; }, set camTgt(v) { camTgt = v; },
   get dbgCam() { return dbgCam; }, set dbgCam(v) { dbgCam = v; },
@@ -3471,7 +3464,7 @@ setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
 const daily = DailyChallenge.create(G);   // the day's time-trial plan (js/race/daily-challenge.js)
 const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
-function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active(), setPaused }; }   // setPaused: its RETRY LAP (js/race/lap-retry.js, #6965)
+function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused }; }   // setPaused: its RETRY LAP (js/race/lap-retry.js, #6965)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
 var jumpStartPenalty = JumpStartPenalty.create(G, {
   autoThrottle, inputOf, launchT0: () => launchT0, soundOn: () => soundOn, isQuali, isTimeTrial,
@@ -4185,7 +4178,7 @@ Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
-Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
+Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { redOrder.clear(); if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race; the red's grid order holds the race's cars (#7402)
 Scopes.register("race", { id: "pass-watch", on: ["restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
@@ -4598,7 +4591,7 @@ function update(dt) {
       // reaches the gantry, and then the lap is driven from the line.
       if (isQuali() && !wasRestart) launchFlyingLap();
     }
-    _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetRoad(); _gridIdleOpts.step = _audioParamStep;
+    _gridIdleOpts.soundOn = soundOn; _gridIdleOpts.wet = isWetAt(); _gridIdleOpts.step = _audioParamStep;
     GameAudio.setGridIdle(player, _gridIdleOpts); return;
   }
   if (state === "results") return RaceCeremony.get()?.stepResultsField(cars, dt, updateCar);
@@ -4675,7 +4668,7 @@ function update(dt) {
   PerfSpans.begin("ai"); raceCtl.stepGrip(true); try { for (let i = 0; i < cars.length; i++) updateCar(cars[i], dt, ranked); } finally { raceCtl.stepGrip(false); } PerfSpans.end("ai");   // per-car step: AI + player
   pits.stepEnd();
   if (!drills?.active() && jumpStartPenalty.reactWindowOpen()) { // this drill starts with both cars at speed
-    for (const c of cars) jumpStartPenalty.tickReaction(c);
+    for (let i = 0; i < cars.length; i++) jumpStartPenalty.tickReaction(cars[i]);
   }
   RaceControl.settleLineStep();   // finishers cannot be promoted to a new incident
 
@@ -4724,7 +4717,7 @@ function update(dt) {
   // countdown below would hit zero in that window and endRace() would run
   // before takeRestart() ever asked. Once anyone has finished the restart is
   // off the table and the countdown stands.
-  if (raceCtl.level === 4 && !cars.some((c) => c.finished)) resultT = 0;
+  if (raceCtl.level === 4 && !anyFinished()) resultT = 0;
   else if (resultT === 0) {
     postFinish.net = session === "race" && netPlay.active(); postFinish.solo = session === "race" && !postFinish.net && !realRace.isWatch();
     resultT = RaceControl.finishDelay(cars, raceT, lapsTarget, realRace.raceT0(), postFinish);
@@ -4771,7 +4764,7 @@ function update(dt) {
     // use, never the road's curvature (|k| * speed): that squeals every corner
     // whether or not the car is sliding and leaves a genuine slide down a
     // straight silent — the most audible arc-coupling in the game.
-    GameAudio.setSkid(player.skidIntensity || 0, isWetAt(player));
+    GameAudio.setSkid(player.skidIntensity || 0, isWetAt());
     // THE BRAKING CUE. Driven from the sim tick and not the draw, because it is
     // the one part of the driving line that has to work with the line OFF — a
     // player who cannot read the ribbon is exactly who it is for. DrivingLine
@@ -5110,8 +5103,7 @@ function updateCar(c, dt, ranked) {
     _aiBoost.ourVmax = S.pvA; _aiBoost.ourPace = scriptPace(c); _aiBoost.towPace = towCar ? scriptPace(towCar) : 0;
     aiWantsBoost = AiDrive.wantBoost(_aiBoost);
   }
-  const wantBoost = ((c.human ? c.boostOn : aiWantsBoost) && !ersHeld)
-    ;   // OVERTAKE eligibility is resolved below from this tick's toggle.
+  const wantBoost = ((c.human ? c.boostOn : aiWantsBoost) && !ersHeld);   // OVERTAKE eligibility is resolved below from this tick's toggle.
   // OVERTAKE IS FREE. Its push does not come out of the battery, so an OT burst
   // costs nothing, fires on a flat ERS, and never competes with BOOST for charge.
   // It is already rationed by its own 0.5 MJ allowance per earned lap, which is what
@@ -5120,8 +5112,6 @@ function updateCar(c, dt, ranked) {
   // press emptied 80% of the battery, so using the overtake button left you
   // slower for the rest of the lap than if you had never pressed it.
   let otFree = false;
-  // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
-  // The drain and `c.deploying` follow `onThrottle` below: the push only enters `a` on the throttle branch.
 
 
   // --- overtake mode --- (FIA 2026 B7.2.3(c), js/race/overtake-mode.js)
@@ -5176,6 +5166,7 @@ function updateCar(c, dt, ranked) {
   if (S.recordInput) S.recordInput.overtake = !!fire;
   if (OvertakeMode.prepare(c, fire, otGate, otFast, otTimeFor(c)) && c.isPlayer && soundOn) GameAudio.deployBoost();
   otFree = c.otT > 0;
+  // driveTune.PACE-scaled like every other accel term (docs/PHYSICS.md): unscaled it was 2.56x a pace-0.44 car's build-up but 1.54x a 1.34 one's.
   if (otFree || (wantBoost && c.energy > 0)) deploy = DEPLOY_A * pace.k * deployTaper(c);
   if (c.isPlayer && c.otArmed && !c.wasArmed && soundOn) GameAudio.overtakeReady();
   c.wasArmed = c.otArmed;
@@ -5541,7 +5532,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // SQUEEZED (AiDrive.squeezeEase / squeezeBrake): touching a car we must
     // yield to, with no lane to yield into — back out under its speed, brake
     // dabbed, until we are clear. The pass latch below reads it too.
-    if (alongO && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // sbsCommitT's floor: below it no bag is filled
+    if (alongO && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // sbsLimits' commitT floor: below it no bag is filled
       const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, alongO, S.pvA, scriptPace(c), paceVmax(alongO), scriptPace(alongO)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
       if (c.sbsT > sbl.commitT && c.passOf !== alongO && alongO._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, alongO._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
     }
@@ -5584,6 +5575,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
     ? (inp ? !!inp.throttle : ((autoThrottle() && !wallPinned) || Input.throttle()))
     : true;
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
+  // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)
   // BOOST alone still pays: deploy always produces thrust while held (see deployTaper), so it always costs energy — a BOOST that drains nothing does nothing.
   if (deploy > 0 && !otFree) { c.energy = Math.max(0, c.energy - drainFor(c) * dt); if (c.energy <= 0) c.boostOn = false; }   // auto-release the toggle when drained
@@ -6550,8 +6542,8 @@ function updateCarAdvance(c, dt, ranked, S) {
     // window — do not stack another 7 s on top (that left monaco crawls at 10 s).
     if (c.rescueT > AiDrive.aiRescueDelay((c.contactT || 0) > 0, digEsc)) {
       Tracks.sample(track, c.s, smp);
-      // Break the weld SIDEWAYS first: a car pinned against another is stuck
-      // laterally, and a bare speed restore re-loads the same contact next frame.
+      // A car welded to another: shove toward the roomier side. On the road rescueX
+      // overwrites c.x, so this only picks the side it tries first; in the lane it feeds laneX.
       if ((c.contactT || 0) > 0) c.x += (roomR >= roomL ? 1 : -1) * 1.2;
       if (pits.inLane(c)) {
         // Stuck IN THE LANE (a queue behind a parked car): back onto the lane's
@@ -6650,17 +6642,17 @@ function retireCar(c, reason) {
 // fraction of the full race at the green light (see armReliability), so a 3-lap
 // blast and a 25-lap race lose their cars at the same points of the story.
 // A drawn failure is a fraction of the RACE, so it is tested against the leader's distance: a backmarker (0.93 pace) never covers the full distance itself (#6634 F8).
-const dnfDue = (c) => cars.reduce((m, o) => Math.max(m, o.prog - (o._progGift || 0)), 0) / (lapsTarget * track.total) >= c.dnfAt;
+const leadFrac = () => { let m = 0; for (let i = 0; i < cars.length; i++) m = Math.max(m, cars[i].prog - (cars[i]._progGift || 0)); return m / (lapsTarget * track.total); }, dnfDue = (c, lead = leadFrac()) => lead >= c.dnfAt;   // checkRetirements reads the lead once per step (#7402)
 const stallRetire = (c) => retireCar(c, "stationary");   // ONE function, not a fresh arrow per step (#7070, #6506 row 6)
 function checkRetirements(dt) {
   AiDrive.stallSweep(cars, dt, state === "race" && !paused && raceCtl.level < 4 && raceT > 0 && !isPractice() && !isQuali(), stallRetire);   // a parked player is retired after 60 s, under its own caution too (#5892); a red or a pause stops the clock; practice (a drill, TT) never retires (#6631)
-  for (const c of cars) {
+  for (let i = 0, lead = -1; i < cars.length; i++) { const c = cars[i];
     if (c.dnfAt == null || c.retired || c.finished) continue;
     // The remote human's slot was still an AI when armReliability drew its
     // dnfAt (netPlay.start() re-roles it afterwards) — never park a car
     // another person is driving.
     if (netPlay.owns(c) || realRace.owns(c)) continue;
-    if (dnfDue(c)) retireCar(c, c.dnfWhy);
+    if (dnfDue(c, lead < 0 ? (lead = leadFrac()) : lead)) retireCar(c, c.dnfWhy);
   }
 }
 
@@ -8635,7 +8627,7 @@ function tickBody(now) {
       if (settingsOnly ? RenderRate.settle(dt, _dtMs, XrBoot.comfort()) : RenderRate.force(dt, _dtMs))
         render(Math.min(RenderRate.dt(), setupPreviewOn ? 0.1 : 1 / 20));   // garage's 100 ms stall limit preserves motion below 20 fps
     }
-    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetRoad, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
+    GameAudio.feedReplayScrub(soundOn && player, replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop); return;   // instant-replay engine/rivals while scrubbing; silence on scrub exit
   }
   replayBuf.onTick(raceT, cars, state); // 30 Hz solo ring — never under netplay / scrub
   banner.tick(dt);
@@ -8689,7 +8681,7 @@ function tickBody(now) {
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
   if (photoMode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
   if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }
-  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetRoad, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
+  if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
   if (RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame
     dt = RenderRate.dt();
@@ -9507,22 +9499,16 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 } });
 // HUD fold setting rows. Each write repaints the whole fold through
 // paintHudDetailsSummary, so the summary and the chips can never disagree.
-function wireHudChips(id, list, read, write, after) {
-  SettingRow.wire(id, { values: SettingRow.labels(list), read, write: (v) => {
-    if (list.indexOf(v) < 0) return;
-    write(v);
-    paintHudDetailsSummary();
-    if (after) after();
-    updateHud(true);
-  } });
+// The chips write through the G façade setter: one path (commitHud) for chip, agent and settings import.
+for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
+  SettingRow.wire(id, { values: SettingRow.labels(HUD_CHOICE[key][0]), read: () => G[key], write: (v) => { G[key] = v; } });
 }
-wireHudChips("pm-hudprofile", HUD_PROFILES, () => hudProfile,
-  (v) => { hudProfile = v; store.set("hudProfile", hudProfile); }, syncMetricsOverlayCompact);
-wireHudChips("pm-hudmetrics", HUD_MET_LAYOUTS, () => hudMetricsLayout,
-  (v) => { hudMetricsLayout = v; store.set("hudMetricsLayout", hudMetricsLayout); }, syncMetricsOverlayCompact);
-wireHudChips("pm-hudmap", HUD_VIS_MODES, () => hudMapVis, (v) => { hudMapVis = v; store.set("hudMapVis", hudMapVis); });
-wireHudChips("pm-hudgaps", HUD_VIS_MODES, () => hudGapsVis, (v) => { hudGapsVis = v; store.set("hudGapsVis", hudGapsVis); });
-wireHudChips("pm-hudmirror", MirrorPass.MODES, () => mirrorPass.mode(), (v) => mirrorPass.setMode(v));
+SettingRow.wire("pm-hudmirror", { values: SettingRow.labels(MirrorPass.MODES), read: () => mirrorPass.mode(), write: (v) => {
+  if (MirrorPass.MODES.indexOf(v) < 0) return;
+  mirrorPass.setMode(v);
+  paintHudDetailsSummary();
+  updateHud(true);
+} });
 
 // ACTIVE AERO: MANUAL / AUTO. Same shape as GEARS and for the same reason —
 // both answer "how much of the car do you operate yourself?". Takes effect

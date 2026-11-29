@@ -824,9 +824,7 @@ const TrackBuildProps = (function () {
         let a = rows.get(iz); if (!a) rows.set(iz, a = []);
         a.push(ix);
       }
-      // Bands stay at the lap floor (pyMin - 0.82): coastal seas and river
-      // basins are authored as one flat plane, and per-cell terrainY raised
-      // montreal flatCoplanar 2→11. Hillside ponds use waterSurface (local).
+      // pyMin - 0.82 flat: waterEmit never samples terrain (waterSurface does; hillside ponds use that).
       // 2 cm below waterSurface's -0.8 so overlapping bands z-fight less (S5/S7).
       const y = pyMin - 0.82;
       const vert0 = waterBuf.pos.length / 3;

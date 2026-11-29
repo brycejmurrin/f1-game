@@ -250,8 +250,7 @@ const TLX = (function () {
       })();
       const _hasGpu = !!(typeof navigator !== "undefined" && navigator.gpu);
       const ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
-      const isWebKit = /CriOS|FxiOS|EdgiOS/.test(ua) ||
-        (/Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua));
+      const isWebKit = (typeof GLX !== "undefined" && !!GLX.isWebKit);   // the one sniff: js/render/shared/glx-facade.js
       // The per-DEVICE kill switch for WebKit AUTO. tlxAutoGL above is per TAB
       // (sessionStorage), so an iPhone whose WebGPU fails would retry it on
       // every new tab; this localStorage marker sends AUTO on WebKit straight
@@ -349,7 +348,7 @@ const TLX = (function () {
       try {
         if (navigator.gpu && navigator.gpu.requestAdapter) {
           // The boot probe's adapter when it resolved one (renderer-boot.js): one GPU-process round trip fewer.
-          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter(); checkInit();
+          const ad = (opts && opts.adapter) || await navigator.gpu.requestAdapter();
           _gpuAdapterOk = !!ad;
           if (ad) {
             const info = ad.info || null;
@@ -387,6 +386,7 @@ const TLX = (function () {
           }
         }
       } catch (_) { _softAdapter = false; /* sniff is best-effort; AUTO still tries WebGPU when gpu exists */ }
+      checkInit();   // outside the try: the sniff's catch would swallow a superseded init's throw
       // `!_gpuAdapterOk`, not just `!_hasGpu`. The two differ exactly when
       // navigator.gpu exists but requestAdapter() resolves null, and on that
       // path three binds WebGL WITHOUT THROWING — so the catch below never
@@ -843,7 +843,7 @@ const TLX = (function () {
         try { raw = localStorage.getItem("apex26.tlxForceHw") || ""; } catch (_) { raw = ""; }
         const set = new Set(String(raw).split(",").map((p) => p.trim()).filter(Boolean));
         const all = set.has("1") || set.has("all");
-        return { on: all || set.size > 0, has: (part) => all || set.has(part) };
+        return { on: all || set.size > 0, has: (part) => all || set.has(part), named: (part) => set.has(part) };
       })();
       // Content skips ask these, not softGpu()/softwareGL, so the switches reach them.
       // Which backend three ACTUALLY bound. `_softAdapter` is a fact about
@@ -881,6 +881,9 @@ const TLX = (function () {
       // so that was every desktop Safari boot. On the WebGPU path the two terms
       // are the same value, so nothing there changes.
       function softContent(part) { return softwareGL && !_forceHw.has(part); }
+      // APEX (#7411, D-050): a desktop-class adapter is a desktop, non-WebKit, hardware adapter with three bound to
+      // WebGPU (the backend is bound: init() was awaited above). apex26.tlxForceHw=apex opens it on a software adapter for a container still; no player has that key.
+      const _apexTier = (_deskTier && isWebGPU()) || _forceHw.named("apex");   // by name: tlxForceHw=1 / all (probes, the census) do not open it
       function softOutRT() {
         if (!softGpu()) return null;
         const up = wantSpatialUpscale();
@@ -1462,7 +1465,7 @@ const TLX = (function () {
         if (!post || !post.tagOn || _warmPending || post.tagOn() === _wantTag()) return;
         const old = post; post = null;
         _cancelSoftBlits();
-        try { if (old.dispose) old.dispose(); } catch (_) { /* best effort */ }
+        TLXUtil.safeDispose(old);   // best effort
         post = buildPost(); if (post) post.resize(W, H, presentW, presentH);
       }
       // One viewport mapper for the sky (scene pass) and the post chain; identity
@@ -1483,6 +1486,7 @@ const TLX = (function () {
               postSubmitHold: function () { return _postSubmitOn; },
               // Desktop tiers (tsl-aa.js): TRAA on native WebGPU in place of FXAA; the HDR composite peak (1 = SDR).
               traa: !forceWebGL && _deskTier && _gfxx("traa"), hdrPeak: _hdrPeak,
+              contactSS: _apexTier && _gfxx("contactSS"),   // APEX (#7411): long contact shadows, tsl-post.js
               // SCENE MSAA: on the desktop WebGL2 backend only, sized by the
               // GRAPHICS preset exactly like glx/post.js (4x on ULTRA, 2x
               // below, clamped to what the HDR format supports). The WebGL
@@ -1493,7 +1497,7 @@ const TLX = (function () {
               // cannot resolve a depth attachment (docs/research/WEBGPU-PARITY.md).
               sceneSamples: (_sceneSamples = sceneSamplesFor(renderer, forceWebGL, isMobile)) });
           if (post && !post.enabled()) {
-            try { if (post.dispose) post.dispose(); } catch (_) { /* disabled factory cleanup */ }
+            TLXUtil.safeDispose(post);   // disabled factory cleanup
             post = null;
           }
           // GLX keeps the post chain on an RGBA8 scene when half-float is not
@@ -1505,7 +1509,7 @@ const TLX = (function () {
         }
       } catch (e) {
         try { Log.warn("gfx", "TLX: post factory failed, direct to canvas —", e); } catch (_) {}
-        try { if (post && post.dispose) post.dispose(); } catch (_) { /* partial factory cleanup */ }
+        TLXUtil.safeDispose(post);   // partial factory cleanup
         post = null;
       }
       return post;
@@ -1878,8 +1882,8 @@ const TLX = (function () {
       // 4 x 1024 RGBA32F lampTex, 64 KB, for ~235 lamps. So for that upload
       // only, the image reports height = the baked lamp count rounded up to 64
       // rows: the GPU texture keeps its full size (an initialised DataTexture is
-      // never re-created), rows past the count were zeroed by the bake and no
-      // colour refresh writes them, and the shader's textureLoad addressing is
+      // never re-created), rows past the count are never read (the grid's indices
+      // reference only the packed lamps; the bake leaves stale rows) and no colour refresh writes them, and the shader's textureLoad addressing is
       // unchanged. onUpdate restores the full height after every upload, and no
       // shrink happens while a full-height upload is owed (the texture's
       // creation, or a bake — it rewrites every row), so both see 4 x LG_LAMPS.
@@ -2692,10 +2696,7 @@ const TLX = (function () {
       // hide the TypeError from calling a nonexistent Mesh.dispose()).
       function disposeInstancedObject(mesh) {
         if (!mesh) return;
-        try {
-          if (mesh.isInstancedMesh && typeof mesh.dispose === "function") mesh.dispose();
-          else if (typeof mesh.dispatchEvent === "function") mesh.dispatchEvent({ type: "dispose" });
-        } catch (_) { /* best-effort: the renderer may already be tearing down */ }
+        TLXUtil.releaseObject(mesh);   // best-effort, the renderer may already be tearing down
       }
 
       function freeInstancedBatch(batch) {
@@ -2708,7 +2709,7 @@ const TLX = (function () {
           if (ix >= 0) _instRegistry.splice(ix, 1);
           try { _instRemove(mv.imesh); } catch (_) { /* */ }
           disposeInstancedObject(mv.imesh);
-          try { mv.imesh.geometry.dispose(); } catch (_) { /* */ }
+          TLXUtil.safeDispose(mv.imesh && mv.imesh.geometry);
           mv.imesh = null; mv.cells = null; mv.srcMatrices = mv.srcColors = mv.packMatrices = mv.packColors = null;
         }
         if (batch.imesh) {
@@ -2719,7 +2720,7 @@ const TLX = (function () {
           batch.imesh = null;
         }
         if (batch.geo) {
-          try { batch.geo.dispose(); } catch (_) { /* */ }
+          TLXUtil.safeDispose(batch.geo);
           batch.geo = null;
         }
         // Drop the shadow cull's private pack with the batch (R3-RENDER-6): a
@@ -3433,7 +3434,7 @@ const TLX = (function () {
             }
             if (p.pending) return;
             for (const m of p.meshes.values()) {
-              try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+              TLXUtil.dropRenderObject(m);   // no render object yet
               m.geometry = null; m.material = null;
             }
             p.meshes.clear();
@@ -3487,9 +3488,9 @@ const TLX = (function () {
             await compileWarmProbe(probe.geo, mat);
           } else {
             ensureStream(stream, 1);
-            // A·W50 (#3673): the line draws INDEXED, and three keys a pipeline on the geometry's index too ("index,"
-            // in getGeometryCacheKey), so an unindexed probe warmed a pipeline the race never used: the first race
-            // frame built it synchronously (lavapipe census after the pin).
+            // A·W50 (#3673): the line draws INDEXED. r186 keyed a pipeline on the index ("index," in
+            // getGeometryCacheKey); r187 keys attributes and morphs only (vendor/three-0.187.0/PATCHES.md), so the
+            // probe's index no longer splits the key. It still gets the race's index: the warm draws what the race draws.
             if (stream === lineStream) lineIndex(stream);
             await compileWarmProbe(stream.geo, mat);
           }
@@ -3534,8 +3535,10 @@ const TLX = (function () {
         { roughness: 1, specular: 0, noAlphaWrite: true, alpha: 1 }];
       let _lateFxGeo = null;   // one tiny HDR quad for every entry warm, like the mirror-glass probe
       const _lateFxOn = () => typeof FieldLod === "undefined" || FieldLod.on;
+      // The vertex-layout half of three r187's getGeometryCacheKey: attributes only, no index term (#7510), so a
+      // Uint16- and a Uint32-indexed geometry with the same attributes share one warm pipeline, as they do in three.
       function _layoutKey(g) {
-        let k = g.index ? g.index.array.constructor.name : "-";
+        let k = "";
         for (const n of Object.keys(g.attributes).sort()) {
           const a = g.attributes[n];
           k += "|" + n + ":" + (a.array ? a.array.constructor.name : "?") + a.itemSize + (a.normalized ? "n" : "");
@@ -3707,7 +3710,7 @@ const TLX = (function () {
           _mirWarmUnswap();
           sRT.scissor.copy(sSc); sRT.scissorTest = sST;
           renderer.autoClear = autoClear0;
-          if (tmp) try { tmp.dispose(); } catch (_) { /* device dying */ }
+          TLXUtil.safeDispose(tmp);   // device dying
         }
         return drawn;
       }
@@ -4056,7 +4059,7 @@ const TLX = (function () {
           let fin;
           const job = _rigWarm = { recs: todo, mirror, finished: new Promise((r) => { fin = r; }),
             done: (ok) => { clearTimeout(job.timer); if (_rigWarm === job) _rigWarm = null; fin(); resolve(ok); } };
-          job.timer = setTimeout(() => job.done(false), 20000);   // no present came (hidden tab): race entry never waits on it
+          job.timer = setTimeout(() => { if (job.started) return; job.done(false); }, 20000);   // no present came (hidden tab): race entry never waits on it; a started warm resolves itself
         });
       }
       function _captureRec(mesh, model, opts) {
@@ -4358,10 +4361,10 @@ const TLX = (function () {
           flushDropLater(true);
         }
         m.__tlxDropped = true;
-        try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+        TLXUtil.dropRenderObject(m);   // no render object yet
         if (m._ownGeo && m.geometry) m.geometry.dispose();   // a mesh that owns its geometry (an R1 run's view)
         m.geometry = null; m.material = null;
-        if (ownedGeometry) try { ownedGeometry.dispose(); } catch (_) { /* already lost */ }
+        TLXUtil.safeDispose(ownedGeometry);   // already lost
       }
       function flushDropped(force) {
         if ((!force && _warmPending) || !_dropQueue.length) return;
@@ -4377,16 +4380,16 @@ const TLX = (function () {
         try { if (m.parent) m.parent.remove(m); } catch (_) { /* already detached */ }
         const live = freedGeo && m.geometry && m.geometry !== freedGeo;
         if (live) {
-          try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* stale render object only */ }
+          TLXUtil.dropRenderObject(m);   // stale render object only
           return;
         }
         m.visible = false;
         if (m.__tlxDropped) return;
         m.__tlxDropped = true;
-        try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+        TLXUtil.dropRenderObject(m);   // no render object yet
         if (m._ownGeo && m.geometry) m.geometry.dispose();
         m.geometry = null; m.material = null;
-        if (owned) try { owned.dispose(); } catch (_) { /* already lost */ }
+        TLXUtil.safeDispose(owned);   // already lost
       }
       function purgeOwnershipRenderObjects(freedGeos) {
         const ros = renderer._objects && renderer._objects._renderObjects;
@@ -4401,10 +4404,10 @@ const TLX = (function () {
             try { if (o.parent) o.parent.remove(o); } catch (_) { /* already detached */ }
             o.visible = false;
             if (!o.__tlxDropped) ownershipDropQueued(o, o._ownGeo ? o.geometry : null, g);
-            else try { o.dispatchEvent({ type: "dispose" }); } catch (_) { /* stale render object */ }
+            else TLXUtil.dropRenderObject(o);   // stale render object
           }
           if (typeof g.dispatchEvent === "function") {
-            try { g.dispatchEvent({ type: "dispose" }); } catch (_) { /* already torn down */ }
+            TLXUtil.dropRenderObject(g);   // a geometry: its own "dispose" event; already torn down
           }
           if (typeof ros.delete === "function") ros.delete(ro);
         }
@@ -4591,17 +4594,18 @@ const TLX = (function () {
       //    frustumCulled = false, so three never calls computeBoundingSphere()
       //    and so never reads position.array to cull. A geometry that IS
       //    frustum-culled would be culled to nothing by this.
-      //  - the array is swapped for a ZERO-LENGTH array of the same class, not
-      //    null: draw()'s `index.array.BYTES_PER_ELEMENT` still resolves, and
-      //    .count is a plain property set once in the BufferAttribute
-      //    constructor (`this.count = t.length / e`), so it is untouched.
+      //  - the array is set to NULL (see drop() below and tlx-chunked.js
+      //    releaseMirrors for the A/B); the INDEX is never touched, and .count
+      //    is a plain property set once in the BufferAttribute constructor
+      //    (`this.count = t.length / e`), so it is untouched.
       //  - only AFTER a completed render: __tlxDrawnBatch is stamped when the
       //    mesh is acquired and must be strictly older than the current batch,
       //    so the upload has happened. Releasing before first draw uploads
       //    nothing and the mesh vanishes.
-      //  - instanced and DynamicDrawUsage attributes are skipped: those ARE
-      //    version-bumped, and updateAttribute() would then bufferSubData a
-      //    zero-length array — a silent no-op instead of the new data.
+      //  - instanced, DynamicDrawUsage and StreamDrawUsage attributes are
+      //    skipped: those ARE version-bumped (_instUsage puts plain-mesh
+      //    instance buffers on Stream), and updateAttribute() would then read
+      //    a null array instead of the new data.
       function releaseGeoMirrors(g) {
         if (!g || g.__tlxFreed) return 0;
         // Not on the WebGPU backend: r187 rebuilds a pipeline's vertex-layout key from attribute.array
@@ -4644,7 +4648,7 @@ const TLX = (function () {
         };
         const drop = (a) => {
           if (!a || !a.array || !a.array.length) return;
-          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage) return;
+          if (a.isInstancedBufferAttribute || a.usage === THREE.DynamicDrawUsage || a.usage === THREE.StreamDrawUsage) return;
           if (!uploaded(a)) { kept++; return; }
           freed += a.array.byteLength;
           // NULL, not zero-length — see tlx-chunked.js releaseMirrors() for the
@@ -5297,8 +5301,7 @@ const TLX = (function () {
         _postRebuild = false;   // lit/fx go too: no chain to rebuild for
         postFailure("Renderer fallback requires reload for post-processing");
         _cancelSoftBlits();
-        try { if (deadPost && deadPost.dispose) deadPost.dispose(); } catch (_) { /* best-effort degradation */ }
-        try { if (sky && sky.dispose) sky.dispose(); } catch (_) { /* its two bake targets: best-effort */ }
+        TLXUtil.safeDispose(deadPost, sky);   // best-effort degradation; sky: its two bake targets
         sky = null;
         hideSkyMesh();
         try { scene.backgroundNode = null; } catch (_) { /* node already gone */ }
@@ -5414,7 +5417,9 @@ const TLX = (function () {
         maxRenderScale() { return _ssCeil(); },
         mirrorMax: _mirHi ? [_mirCapW, _mirCapH] : null,   // mirrorHi: mirror-pass.js targetSize's cap (GLX/WGX: none, 1024x512)   // superSample / ss2x ceiling (1 everywhere else): the governor's climb
         // PerfGov.init (after create) caps the backing store at DPR 1 once the crash sentinel holds two strikes: the scene/ldr/canvas targets shrink with dpr^2 (#1641). Only ever lowers.
+        // capDpr(0) lifts the ceiling again: PerfGov calls it once the strikes clear (#7508).
         capDpr(n) {
+          if (n === 0) { if (!_dprCeil) return false; _dprCeil = 0; return reCapDpr(); }
           if (!(n >= 1) || n >= DPR_CAP) return false;
           _dprCeil = n; return reCapDpr();
         },
@@ -5778,7 +5783,7 @@ const TLX = (function () {
               for (const t of [matOwnedAlbedo, matOwnedNormal]) {
                 if (!t || seen.has(t) || kept.has(t)) continue;
                 seen.add(t);
-                try { t.dispose(); } catch (_) { /* already disposed */ }
+                TLXUtil.safeDispose(t);   // already disposed
               }
               matOwnedAlbedo = null;
               matOwnedNormal = null;
@@ -6178,10 +6183,13 @@ const TLX = (function () {
             renderer.setRenderTarget(mirRT);
             _gpuLastOperation = "render-mirror";
             const mrt = _mirMrt(), prevMrt = mrt ? renderer.getMRT() : null;
-            if (mrt) _mirMrtArm(true);
-            // A-P2W: WebGPU takes the same discard as a hint set BEFORE the pass (vendored patch 17).
-            const hinted = !!(post && post.discardHint && post.discardHint(mirRT, mrt ? 2 : 0, true));
-            try { renderer.render(scene, mirCam); } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
+            let hinted = false;
+            try {   // #7438: armed inside the try its finally undoes (a throw arming or hinting left the MRT bound)
+              if (mrt) _mirMrtArm(true);
+              // A-P2W: WebGPU takes the same discard as a hint set BEFORE the pass (vendored patch 17).
+              hinted = !!(post && post.discardHint && post.discardHint(mirRT, mrt ? 2 : 0, true));
+              renderer.render(scene, mirCam);
+            } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
             // A-P2: nothing reads the mirror's depth or its ssrTag attachment (only textures[0] is
             // ever sampled), so on WebGL2 drop both stores while its FBO is still bound (tlx-post).
             if (hinted || (post && post.discardAttachments && post.discardAttachments(mirRT, _mirInv(mrt)))) _mirDiscards++;
@@ -6232,7 +6240,7 @@ const TLX = (function () {
           const t = mirRT.texture;
           try { if (post && post.releaseMirror) post.releaseMirror(); } catch (_) { /* node values only */ }
           try { if (fx && fx.releaseTexture) fx.releaseTexture(t); } catch (_) { /* cache bookkeeping only */ }
-          try { mirRT.dispose(); } catch (_) { /* already gone */ }
+          TLXUtil.safeDispose(mirRT);   // already gone
           mirRT = null; mirCam = null; _mirReady = false; _mirRenders = 0;
           resetMirrorRoadStats();
           return true;
@@ -6267,6 +6275,7 @@ const TLX = (function () {
         // The opt-out as a capability: game.js skips its whole probe branch (a track
         // sample, the latch bookkeeping) instead of calling a begin that returns null.
         hdrOutputActive: _hdrPeak > 1,
+        apexTier: _apexTier,
         garageProbeEnabled: !!(garageProbeRequested && envRT && lit && lit.uniforms && lit.uniforms.garageBox),
         get envProbeOptOut() { return raceProbeOff || !envRT || _envGaveUp; },
         envProbeReady() { return !garageProbeRoom && (envReady || _envGaveUp); },
@@ -7034,17 +7043,20 @@ const TLX = (function () {
               pinSkyMaterial();
               if (!_postF.noEnv) skyCacheStep();   // E1: before the MRT goes on (its own target, MRT null)
               const _tag = !post.tagOn || post.tagOn();   // R3: a one-attachment scene target takes no MRT
-              if (_tag && lit && lit.setSsrMrt) lit.setSsrMrt(true);
-              if (_tag && fx && fx.setSsrMrt) fx.setSsrMrt(true);
-              const _hadMrt = _tag && !!(TSL.mrt && renderer.setMRT);
-              const _prevMrt = _hadMrt && renderer.getMRT ? renderer.getMRT() : null;
-              if (_hadMrt) renderer.setMRT(_ssrMrtNode());
-              if (post.setMirror) {
-                // Pixels of the present target (the SGSR output size when upscaling).
-                const up = wantSpatialUpscale(), ok = !_postF.noEnv && !!(_mirRect && mirRT && _mirReady && !_mirDead);
-                post.setMirror(ok ? mirRT.texture : null, ok ? _mirPx(up ? presentW : W, up ? presentH : H) : null, ok && mirRT.texture.type !== THREE.UnsignedByteType, _mirFlip);
-              }
+              // #7438: arm INSIDE the try its finally undoes, so a throw from setMirror/_mirPx/_ssrMrtNode cannot
+              // leave the MRT bound for paintCanvas (and saved as the next frame's _prevMrt).
+              let _hadMrt = false, _prevMrt = null;
               try {
+                if (_tag && lit && lit.setSsrMrt) lit.setSsrMrt(true);
+                if (_tag && fx && fx.setSsrMrt) fx.setSsrMrt(true);
+                _hadMrt = _tag && !!(TSL.mrt && renderer.setMRT);
+                _prevMrt = _hadMrt && renderer.getMRT ? renderer.getMRT() : null;
+                if (_hadMrt) renderer.setMRT(_ssrMrtNode());
+                if (post.setMirror) {
+                  // Pixels of the present target (the SGSR output size when upscaling).
+                  const up = wantSpatialUpscale(), ok = !_postF.noEnv && !!(_mirRect && mirRT && _mirReady && !_mirDead);
+                  post.setMirror(ok ? mirRT.texture : null, ok ? _mirPx(up ? presentW : W, up ? presentH : H) : null, ok && mirRT.texture.type !== THREE.UnsignedByteType, _mirFlip);
+                }
                 renderer.setRenderTarget(post.sceneTarget());
                 _gpuLastOperation = "render-scene";
                 if (post.depthBegin) post.depthBegin(opts, _postF);   // A-P1: does this frame's post read the depth?
@@ -7088,7 +7100,7 @@ const TLX = (function () {
             _postRetryAt = (typeof performance !== "undefined" ? performance.now() : Date.now()) + 2000;   // begin() retries; a resize is not required
             try { paintCanvas(this); painted = true; } catch (e) { persistFail(e); }
             finally {
-              try { if (deadPost.dispose) deadPost.dispose(); } catch (_) { /* device already dying */ }
+              TLXUtil.safeDispose(deadPost);   // device already dying
             }
           }
           if (!painted) {
@@ -7180,7 +7192,7 @@ const TLX = (function () {
           sweepCarShadowMirrors(_now);
           // Evicted materials dispose only now — after paint, when no drawList
           // record can still reference them (safe since the #33952 backport).
-          for (let i = 0; i < _matDispose.length; i++) { try { _matDispose[i].dispose(); } catch (_) { /* already disposed */ } }
+          for (let i = 0; i < _matDispose.length; i++) TLXUtil.safeDispose(_matDispose[i]);   // already disposed
           _matDispose.length = 0;
           if (_dropLater.length) flushDropLater(false);   // after paint: their successors hold the pipelines now
           if (fx && fx.flushEvicted) fx.flushEvicted();

@@ -3,8 +3,13 @@
  * background()/create() for the title; this file is the capture UI + library. */
 const PhotoStudioBody = (function () {
 const DB = "apex26.photoLibrary", LIMIT = 6;
-const ASPECTS = { scene: 0, wide: 16 / 9, square: 1, portrait: 4 / 5 };
 const CAPTURE_MS = 8000;   // a frame readback that has not come back by then never will (a hidden tab, a stalled loop)
+const CAPTURE_RETRY_FRAMES = 8, CAPTURE_RETRY_MS = 1000;   // a capture draw skipped by a shader warm is retried this long
+// One frame, or a timer where rAF is paused (a hidden tab), whichever comes first.
+const nextFrame = () => new Promise(resolve => {
+  const timer = setTimeout(resolve, CAPTURE_RETRY_MS / CAPTURE_RETRY_FRAMES);
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+});
 // TIME and WEATHER are the engine's own discrete sets (js/race/weather-arc.js VALID, setTimeOfDay): no continuous clock exists.
 const TODS = [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"], ["default", "Track default"]];
 const WXS = [["dry", "Dry"], ["overcast", "Overcast"], ["fog", "Fog"], ["wet", "Wet"], ["rain", "Rain"], ["storm", "Storm"]];
@@ -46,33 +51,6 @@ function capturePass(count) {
   };
 }
 const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max || 80);
-function filename(label) { return "apex26-" + (text(label).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "photo") + ".png"; }
-function crop(width, height, aspect) {
-  const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height)), r = ASPECTS[aspect] || w / h;
-  const cw = Math.min(w, h * r), ch = Math.min(h, w / r);
-  return { x: (w - cw) / 2, y: (h - ch) / 2, width: cw, height: ch };
-}
-const KEYS = { landscape: "apex26.photoBackground", portrait: "apex26.photoBackgroundPortrait" };
-const orient = () => { try { return window.innerHeight > window.innerWidth ? "portrait" : "landscape"; } catch (_) { return "landscape"; } };
-const readSlot = (slot) => { try { const v = localStorage.getItem(KEYS[slot]); return v && /^data:image\/(jpeg|png);base64,/.test(v) && v.length < 1.5e6 ? v : ""; } catch (_) { return ""; } };
-// 4:5 or taller goes to the portrait slot, a wide photo to landscape; unknown or square follows the device orientation.
-const slotFor = (aspect) => (aspect && aspect <= 0.8 ? "portrait" : aspect >= 1.25 ? "landscape" : orient());
-// No slot: the current orientation's image, else the other one. A named slot reads strictly.
-function background(slot) {
-  if (KEYS[slot]) return readSlot(slot);
-  const o = orient();
-  return readSlot(o) || readSlot(o === "portrait" ? "landscape" : "portrait");
-}
-function setBackground(value, slot) {
-  slot = KEYS[slot] ? slot : orient();
-  if (value && (!/^data:image\/(jpeg|png);base64,/.test(value) || value.length >= 1.5e6)) return false;
-  try {
-    const S = GameStore.store;   // raw lane: setRoomy's quota sweep, failedKeys (#5023); a failed write leaves the other slot untouched
-    if (!(value ? S.rawSet(KEYS[slot], value) : S.rawDel(KEYS[slot]))) return false;
-    window.dispatchEvent(new CustomEvent("apex26:photo-background", { detail: { available: !!value, slot } }));
-    return true;
-  } catch (_) { return false; }
-}
 function openDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new Error("Photo storage unavailable")); return; }
@@ -660,7 +638,7 @@ function create(G, deps) {
         sampleRow, mk("p", { className: "adv-help", textContent: "More samples smooth edges on a frozen scene. Online sessions use Instant." }),
         mk("img", { id: "ps-preview", alt: "Captured photo preview", hidden: true }),
         mk("div", { className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
-        mk("div", { className: "balanced-row" }, [button("USE AS MENU BACKGROUND", useBackground, "ps-background"), button("CLEAR BACKGROUND", () => say(setBackground("", orient()) ? (orient() === "portrait" ? "Portrait" : "Landscape") + " menu background cleared." : "Background could not be cleared."))]),
+        mk("div", { className: "balanced-row" }, [button("USE AS MENU BACKGROUND", useBackground, "ps-background"), button("CLEAR BACKGROUND", () => say(PhotoStudio.setBackground("", PhotoStudio.orient()) ? (PhotoStudio.orient() === "portrait" ? "Portrait" : "Landscape") + " menu background cleared." : "Background could not be cleared."))]),
         mk("label", { className: "tune-row" }, [mk("span", { className: "tune-label", textContent: "Import your photo" }), importFile]),
       ]),
       mk("details", { id: "ps-album" }, [mk("summary", { textContent: "MY PHOTOS · up to 6" }),
@@ -925,21 +903,26 @@ function create(G, deps) {
    */
   async function frame(pass = null, rendered = null, studioRead = false) {
     const gfx = G.gfx;
-    if (gfx && gfx.invalidateSoftPresent && gfx.softPresent && gfx.softPresent()) gfx.invalidateSoftPresent();
     // Observe the display blit immediately. Its result matters only if the
-    // capture needs to copy the software canvas.
-    const pending = gfx && gfx.softPresent && gfx.softPresent() && gfx.awaitSoftPresent ? Promise.allSettled([gfx.awaitSoftPresent(15000)]) : null;
+    // capture needs to copy the software canvas. Re-armed after a retry wait so a blit during it cannot count.
+    const arm = () => {
+      if (gfx && gfx.invalidateSoftPresent && gfx.softPresent && gfx.softPresent()) gfx.invalidateSoftPresent();
+      return gfx && gfx.softPresent && gfx.softPresent() && gfx.awaitSoftPresent ? Promise.allSettled([gfx.awaitSoftPresent(15000)]) : null;
+    };
+    let pending = arm();
     const draws = pass ? pass.draws : 0;
     if (gfx && gfx.renderCaptureFrame && deps.renderFrame) {
-      const deadline = Date.now() + CAPTURE_MS;
-      while (!gfx.renderCaptureFrame(deps.renderFrame)) {
-        if (Date.now() >= deadline) throw new Error("The scene is still getting ready");
-        if (!gfx.awaitSoftPresent) throw new Error("The scene is still getting ready");
-        const wait = Math.min(15000, deadline - Date.now());
-        const wantFrame = !(gfx.softPresent && gfx.softPresent());
-        try { await gfx.awaitSoftPresent(wait, wantFrame ? "frame" : undefined); }
-        catch (_) { throw new Error("The scene is still getting ready"); }
-        if ((pass && activePass !== pass) || st.closing || !st.open) throw new Error("Capture cancelled");
+      // A shader warm skips the draw: wait a frame and retry (#7514). A deferred
+      // time change stays unready until awaitSoftPresent("frame") (#7453).
+      for (let tries = 1, t0 = Date.now(); !gfx.renderCaptureFrame(deps.renderFrame); tries++) {
+        const onPresent = gfx.awaitSoftPresent && !(gfx.softPresent && gfx.softPresent());
+        if (tries >= CAPTURE_RETRY_FRAMES || Date.now() - t0 >= (onPresent ? CAPTURE_MS : CAPTURE_RETRY_MS)) throw new Error("The scene is still getting ready");
+        if (onPresent) {
+          try { await gfx.awaitSoftPresent(Math.min(15000, CAPTURE_MS - (Date.now() - t0)), "frame"); }
+          catch (_) { throw new Error("The scene is still getting ready"); }
+        } else await nextFrame();
+        if (!st.open || st.closing || (pass && activePass !== pass)) throw new Error("Capture cancelled");
+        pending = arm();
       }
     } else if (deps.renderFrame) deps.renderFrame();
     if (pass && pass.draws === draws) throw new Error("The scene is not ready to sample");
@@ -1028,7 +1011,7 @@ function create(G, deps) {
     box.appendChild(button("DISMISS TIPS", () => { box.hidden = true; })); return box;
   }
   function compose(source, opts = options()) {
-    const box = crop(source.width, source.height, opts.aspect), scale = Math.min(1, opts.maxEdge / box.width, opts.maxEdge / box.height), out = mk("canvas");
+    const box = PhotoStudio.crop(source.width, source.height, opts.aspect), scale = Math.min(1, opts.maxEdge / box.width, opts.maxEdge / box.height), out = mk("canvas");
     out.width = Math.round(box.width * scale); out.height = Math.round(box.height * scale);
     const ctx = out.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable");
     ctx.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
@@ -1153,7 +1136,7 @@ function create(G, deps) {
   async function exportPhoto() {
     if (!st.open || !last || st.busy || downloading) return;
     downloading = true;
-    const gen = st.generation, name = filename(st.metadata.title || "photo"), canvas = last;
+    const gen = st.generation, name = PhotoStudio.filename(st.metadata.title || "photo"), canvas = last;
     try { await download(await blobOf(canvas), name); if (gen === st.generation) say("PNG download requested."); }
     catch (e) { if (gen === st.generation) say(downloadError(e)); }
     finally { downloading = false; }
@@ -1179,8 +1162,8 @@ function create(G, deps) {
     finally { if (gen === st.generation) busy(false); }
   }
   function chooseBackground(image, aspect) {
-    const slot = slotFor(aspect), name = slot === "portrait" ? "Portrait" : "Landscape";
-    if (!setBackground(image, slot)) { say(name + " background could not be saved. Device storage may be full" + (background(slot) ? "; the previous one is kept." : ".")); return; }
+    const slot = PhotoStudio.slotFor(aspect), name = slot === "portrait" ? "Portrait" : "Landscape";
+    if (!PhotoStudio.setBackground(image, slot)) { say(name + " background could not be saved. Device storage may be full" + (PhotoStudio.background(slot) ? "; the previous one is kept." : ".")); return; }
     const result = AppearanceStudio.setScene("photo");
     say(result?.durable === false ? name + " menu background selected for this visit." : name + " menu background set.");
   }
@@ -1208,7 +1191,7 @@ function create(G, deps) {
           if (downloading) return;
           downloading = true;
           const gen = st.generation;
-          try { await download(p.blob || await library("get", p.id), filename(p.title).replace(/\.png$/, ".jpg")); if (gen === st.generation) say("Photo download requested."); }
+          try { await download(p.blob || await library("get", p.id), PhotoStudio.filename(p.title).replace(/\.png$/, ".jpg")); if (gen === st.generation) say("Photo download requested."); }
           catch (e) { if (gen === st.generation) say(downloadError(e)); }
           finally { downloading = false; }
         }),
@@ -1245,7 +1228,7 @@ function create(G, deps) {
     } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + text(e.message)); }
     finally { if (gen === st.generation) { busy(false); importFile.value = ""; } }
   }
-  function state() { return { open: st.open, generation: st.generation, source: st.source, subject: !!st.subject, aspect: st.aspect, samples: G.netPlay?.active?.() ? 1 : st.samples, grid: st.grid, postcard: st.postcard, dock: st.dock, collapsed: st.collapsed, busy: st.busy, captured: !!last, width: last ? last.width : 0, height: last ? last.height : 0, background: !!background() }; }
+  function state() { return { open: st.open, generation: st.generation, source: st.source, subject: !!st.subject, aspect: st.aspect, samples: G.netPlay?.active?.() ? 1 : st.samples, grid: st.grid, postcard: st.postcard, dock: st.dock, collapsed: st.collapsed, busy: st.busy, captured: !!last, width: last ? last.width : 0, height: last ? last.height : 0, background: !!PhotoStudio.background() }; }
   async function album() {
     let photos;
     try { photos = await library("list", null, session); } catch (e) { if (!session.length) throw e; photos = []; }
@@ -1261,7 +1244,7 @@ function create(G, deps) {
       if (cancelled()) throw new Error("Contact sheet cancelled");
       seek(times[i]); const image = await frame();
       if (cancelled()) throw new Error("Contact sheet cancelled");
-      const box = crop(image.width, image.height, "wide");
+      const box = PhotoStudio.crop(image.width, image.height, "wide");
       ctx.drawImage(image, box.x, box.y, box.width, box.height, i * 512, 0, 512, 288);
       ctx.fillStyle = "#0c0c14"; ctx.fillRect(i * 512, 288, 512, 54); ctx.fillStyle = "#f6f6f9"; ctx.font = "18px sans-serif";
       ctx.fillText(["BEFORE", "MOMENT", "AFTER"][i] + " · " + times[i].toFixed(2) + "s", i * 512 + 16, 322);
@@ -1277,10 +1260,10 @@ function create(G, deps) {
     // Depth focus Off: focus undefined, not null (#6445). null is tlx-post's autofocus-on-the-car, which bakes blur in.
     offLens.mm = lens.mm; return offLens;
   }
-  const api = { open, close, capture, state, contactSheet, album, background, setBackground, exportPhoto, savePhoto, hasCar, lens: activeLens };
+  const api = { open, close, capture, state, contactSheet, album, exportPhoto, savePhoto, hasCar, lens: activeLens };
   live = api; busy(false); paintSheet(); return api;
 }
-// ASPECTS / LIMIT stay module-private (crop + library only); no external callers.
-return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, shareCancelled, background, setBackground, slotFor, crop, filename, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
+// LIMIT stays module-private; crop/filename/background/setBackground/slotFor live on the stub (PhotoStudio.*, read at call time).
+return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, shareCancelled, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
 })();
 Object.freeze(PhotoStudioBody);

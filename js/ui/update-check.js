@@ -288,9 +288,11 @@ const UpdateCheck = (function () {
   // For js/core/script-loader.js: true when a lazy load would mix builds. Only
   // once the session is wired (create() ran) — at boot the shell guard owns a
   // stale shell, and refusing a backend there would cost the renderer.
-  function blocksLazyLoad() {
+  // { quiet: true } is the same answer without noteRefused(): a stepped track
+  // build still runs, and must not rewrite the chip or speak the refusal.
+  function blocksLazyLoad(o) {
     const b = !!(_active && _active.blocked());
-    if (b) _active.noteRefused();
+    if (b && !(o && o.quiet)) _active.noteRefused();
     return b;
   }
 
@@ -314,9 +316,7 @@ const UpdateCheck = (function () {
   }
   // True when the load may go ahead; a refusal is explained to the player once.
   function allowed() {
-    const b = _active.blocked();
-    if (b) _active.noteRefused();
-    return !b;
+    return !blocksLazyLoad();
   }
 
   // Foreground polls (#6633 L2): also a bfcache restore and focus; check() coalesces a double fire.

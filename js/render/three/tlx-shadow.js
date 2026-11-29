@@ -414,7 +414,7 @@
     // passes that GLX refuses on EVERY phone — i.e. the config most likely to
     // be jetsam-killed got the allocations GLX withholds from it.
     // mobileTier is kept as the fallback for a caller that predates
-    // ctx.isMobile: MOBILE_TIER implies IS_MOBILE (js/render/glx/glx.js), so the
+    // ctx.isMobile: GLX.mobileTier === GLX.isMobile (glx-facade.js), so the
     // OR can only ever be conservative, never wrong.
     const isMobile = !!ctx.isMobile || !!ctx.mobileTier;
     // Software GL (SwiftShader / llvmpipe / WARP) is fill-bound: a 2048² sun
@@ -561,7 +561,7 @@
     const _f32Filt = () => { try { return !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { return false; } };
     const _canCopy = () => typeof renderer.copyTextureToTexture === "function" && (isWebGPU ? _f32Filt() : seedUnpackCache());
     let csmCarsOn = false;
-    const _disposeAll = (list) => { for (const rt of list) { try { rt.dispose(); } catch (_) { /* */ } } list.length = 0; };
+    const _disposeAll = (list) => { for (const rt of list) TLXUtil.safeDispose(rt); list.length = 0; };
     if (sunRT && _xFeat("csm")) {
       let carsWanted = true;
       try { carsWanted = localStorage.getItem("apex26.tlxCsmCars") !== "0"; } catch (_) { /* no storage: on */ }
@@ -739,7 +739,7 @@
     }
     // Object disposal drops the renderer's retained RenderObject (tlx.js dropWrapper).
     function disposeCaster(m) {
-      try { if (m.isInstancedMesh) m.dispose(); else m.dispatchEvent({ type: "dispose" }); } catch (_) { /* */ }
+      TLXUtil.releaseObject(m);
     }
 
     // caster scene + pooled mesh wrappers (the tlx.js draw-list pattern)
@@ -836,8 +836,20 @@
       g.userData.casterOf = src;
       return g;
     }
+    // #7438: three's geometry dispose deletes the index and EVERY attribute still on the geometry from the backend,
+    // and the clone shares the lit batch's — so a regrow freed the live batch's GPU buffers (re-uploaded on its next
+    // draw). Detach what the clone does not own (all but attrCaster's iM0..3) first; disposeCaster has already
+    // dropped the caster's RenderObjects, so only the geometry's own listener reads the trimmed lists.
     function freeCasterGeo(m) {
-      try { m.geometry.dispose(); } catch (_) { /* the clone releases its own instanceMatrix */ }
+      // #7438: detach shared lit-batch buffers before dispose. A throw skips dispose so a
+      // half-detached clone cannot free the live batch. The dispose itself is the funnel.
+      let g;
+      try {
+        g = m.geometry;
+        if (g.index) g.setIndex(null);
+        for (const k of Object.keys(g.attributes)) if (!/^iM[0-3]$/.test(k)) g.deleteAttribute(k);
+      } catch (_) { return; }
+      TLXUtil.safeDispose(g);   // the clone releases its own instanceMatrix
     }
     const iCast = [];             // this pass's casts, hidden again at the next Begin
     // M-12: phones skip only the shadow caster UBO pad (lit batches keep it).
@@ -946,7 +958,7 @@
           const m = pl.pool[i];
           if (m.geometry !== geo && !(m.geometry === parkedGeo && m.__lastGeo === geo)) continue;   // a PARKED slot's RenderObject still holds __lastGeo (#2693); a re-used slot is left alone
           m.visible = false; m.geometry = parkedGeo; m.__lastGeo = null;
-          try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+          TLXUtil.dropRenderObject(m);   // no render object yet
         }
       }
     }
@@ -963,7 +975,7 @@
           if (!m) continue;
           const live = m.geometry !== e.geo && m.geometry !== parkedGeo;
           if (!live) { m.visible = false; m.geometry = parkedGeo; m.__lastGeo = null; }
-          try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+          TLXUtil.dropRenderObject(m);   // no render object yet
         }
         releaseGeometry(e.geo);
       }
@@ -972,11 +984,11 @@
       if (!m || !geo) return;
       const live = m.geometry !== geo && m.geometry !== parkedGeo && m.__lastGeo !== geo;
       if (live) {
-        try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* stale render object only */ }
+        TLXUtil.dropRenderObject(m);   // stale render object only
         return;
       }
       m.visible = false; m.geometry = parkedGeo; m.__lastGeo = null;
-      try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+      TLXUtil.dropRenderObject(m);   // no render object yet
     }
     function purgeCastersForGeos(freedGeos) {
       if (!freedGeos || !freedGeos.size) return;
@@ -1023,14 +1035,14 @@
           if (!m) continue;
           const live = m.geometry !== e.geo && m.geometry !== parkedGeo;
           if (!live) { m.visible = false; m.geometry = parkedGeo; m.__lastGeo = null; }
-          try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+          TLXUtil.dropRenderObject(m);   // no render object yet
         }
         for (const pl of pools.values()) {
           for (let j = 0; j < pl.pool.length; j++) {
             const m = pl.pool[j];
             if (m.geometry !== e.geo && !(m.geometry === parkedGeo && m.__lastGeo === e.geo)) continue;
             m.visible = false; m.geometry = parkedGeo; m.__lastGeo = null;
-            try { m.dispatchEvent({ type: "dispose" }); } catch (_) { /* no render object yet */ }
+            TLXUtil.dropRenderObject(m);   // no render object yet
           }
         }
       }
@@ -1119,6 +1131,8 @@
       cur.prevUsed = used; cur.used = used; shown = cur;
       const prev = renderer.getRenderTarget();
       const keepDepth = _passKeepsDepth, autoClear0 = renderer.autoClear;
+      // three's render() bumps _callDepth with no try/finally: a throw would leave it raised and later renders re-keyed as nested.
+      const depth0 = renderer._callDepth;
       _passKeepsDepth = false; _passOpen = null; _lastPassOk = false;
       try {
         renderer.setRenderTarget(target);
@@ -1132,6 +1146,7 @@
           castScene.children = _passKids;
         }
         try { renderer.render(castScene, shadowCam); } finally {
+          if (depth0 !== undefined) renderer._callDepth = depth0;
           castScene.children = all;
           _passKids.length = 0;   // release loaned casters even if this is the track's last pass
         }
@@ -1171,6 +1186,7 @@
           blockerQuad.render(renderer);
         } catch (e) {
           try { Log.warn("gfx", "TLX: PCSS blocker pass failed —", e); } catch (_) { /* Log absent */ }
+          if (depth0 !== undefined) renderer._callDepth = depth0;
           S.pcssEnabled = false;
         }
       }
@@ -1633,7 +1649,7 @@
           const retired = compiled ? _probePrev : probes;
           if (retired) {
             for (const m of retired.meshes) disposeCaster(m);
-            for (const g of retired.geos) { try { g.dispose(); } catch (_) { /* device dying */ } }
+            for (const g of retired.geos) TLXUtil.safeDispose(g);   // device dying
           }
           if (compiled) { _probePrev = probes; S.probeLayouts = probes.geos.length; }
           hideCasters(shown);

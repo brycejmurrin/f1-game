@@ -50,6 +50,26 @@ function ndcZ(m, p) {
 
 const ELEVATIONS_DEG = [25, 40, 55, 70, 85];
 
+test("the shadow pass drives the sun map without publishing the caster count", () => {
+  const ctx = vm.createContext({ Math, Float32Array, Array, Object, Number, Infinity });
+  seedLog(ctx);
+  vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(`var LightTune = { LT: { shadowRange: 80, carShadow: false, moonShadow: 0, lampShadow: false } };
+    var PerfGov = { tier: () => 0 };`, ctx);
+  vm.runInContext(read("js/render/shared/shadow-pass.js").replace(/^const\b/gm, "var"), ctx,
+    { filename: absSrc("js/render/shared/shadow-pass.js") });
+  let began = 0;
+  const G = {
+    track: { meshes: { terrainChunked: null, roadChunked: null, terrain: {}, road: {}, props: {} } },
+    gfx: { shadowBegin: () => { began++; }, shadowEnd() {}, castShadow() {}, castShadowChunked() {} },
+    camEye: [0, 3, -8], camTgt: [0, 0, 0], player: null, state: "race",
+  };
+  const sp = ctx.ShadowPass.create(G, { vStd: (v) => v, teamMesh() {} });
+  sp.sunPass({ sunDir: [0.6, 0.8, 0.3], sunColor: [1, 1, 1] }, 0, false);
+  assert.equal(began, 1, "sunPass still opens the sun map");
+  assert.equal(Object.hasOwn(sp, "count"), false);
+});
+
 test("a 250 m prop at the anchor lies inside the sun map's depth range", () => {
   for (const e of ELEVATIONS_DEG) {
     const r = e * Math.PI / 180;

@@ -15,7 +15,6 @@ const GLXPost = (function () {
   function init(core) {
     const gl = core.gl;
     const { useProg, bindVAO, setBlend, setDepthMask, setCull, link, locs, beginLinks, resolveLinks } = core;
-    const MOBILE_TIER = core.MOBILE_TIER;
     const IS_MOBILE = core.IS_MOBILE;
     const { POST_VS, BRIGHT_FS, BLUR_FS, DOWN_FS, UP_FS, SSAO_FS, GODRAY_FS, SSR_FS,
             COMPOSITE_FS, FXAA_FS, SGSR_FS, MIRROR_FS, DECAL_VS, MIRROR_GLASS_FS } = GLXShaders;
@@ -331,7 +330,7 @@ const GLXPost = (function () {
       msaaSamples = requestedSamples;
       // Phone / mobile-tier: allocate a square cover of max(w,h) so the first
       // portrait↔landscape flip never rebuilds (#3311). Desktop keeps exact size.
-      const cover = (IS_MOBILE || MOBILE_TIER) ? Math.max(1, width, height) : 0;
+      const cover = IS_MOBILE ? Math.max(1, width, height) : 0;
       const aw = cover || width, ah = cover || height;
       const internal = colorType === gl.HALF_FLOAT ? gl.RGBA16F : gl.RGBA8;
       // Slimmer formats where full RGBA16F is waste (bandwidth is the tiled-GPU
@@ -583,8 +582,7 @@ const GLXPost = (function () {
     // invalidate into an ANGLE no-op). Device A/B: patch
     // WebGL2RenderingContext.prototype.invalidateFramebuffer from Web Inspector
     // (docs/notes/PERF-HUNT-8-2026-10-30.md).
-    const _ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
-    const _webkit = /CriOS|FxiOS|EdgiOS/.test(_ua) || (/Safari\//.test(_ua) && !/Chrome\/|Chromium\/|Edg\//.test(_ua));
+    const _webkit = typeof GLX !== "undefined" && !!GLX.isWebKit;   // the one sniff: js/render/shared/glx-facade.js
     const _invFbo = _canInvalidate;
     const _invDefault = _invFbo && !_webkit;
     // COVER MODE CLEARS INSTEAD (iPhone GLX black canvas, perf hunt 9): a phone's

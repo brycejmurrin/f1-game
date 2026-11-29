@@ -34,6 +34,12 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+// The real CvdPalette (manifest loads cvd-palette first): HudSkin linearises through it (#7444).
+const CVD = (() => {
+  const c = vm.createContext({ Math, Number, String });
+  vm.runInContext(fs.readFileSync(new URL("../../js/ui/cvd-palette.js", import.meta.url), "utf8").replace(/^const\b/gm, "var"), c, { filename: absSrc("js/ui/cvd-palette.js") });
+  return c.CvdPalette;
+})();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -110,6 +116,7 @@ function boot(opts = {}) {
       : opts.tokens ? () => ({ getPropertyValue: (k) => ALL_TOKENS[k] || "" }) : undefined,
   };
   sb.window = sb;
+  sb.CvdPalette = CVD;
   // #announce-live's one writer, as in the shell (it loads before hud.js).
   vm.runInNewContext(src("js/ui/live-region.js"), sb, { filename: absSrc("js/ui/live-region.js") });
   vm.runInNewContext(src("js/ui/hud-skin.js"), sb, { filename: absSrc("js/ui/hud-skin.js") });
@@ -1832,4 +1839,25 @@ test("instruments HUD ELEMENTS hides are not computed per tick: plan, brake bias
   assert.equal(arranging.plan, 1, "ARRANGE HUD shows hidden pieces as ghosts: they paint");
   assert.notEqual(els.ot.textContent, otWas);
   assert.equal(els.aero.textContent, "AERO AUTO");
+});
+
+// #7406 (#7403 rows 7+8): ENERGY hidden by HUD ELEMENTS builds no per-tick strings, and turning it back on
+// mid-race paints the current value on the next tick (no stale memo).
+test("a hidden ENERGY readout is not painted per tick, and paints the current value once shown again (#7406)", () => {
+  const { sb, els, dom, player, tick } = boot();
+  const off = new Set();
+  sb.HudElements = { isOn: (id) => !off.has(id) };
+  const n = dom.byId("hud-energy-n");
+  player.energy = 0.5; tick();
+  const shownText = n.textContent, shownWidth = els.energy.style.width;
+  assert.equal(shownWidth, "50%");
+  off.add("energy");
+  player.energy = 0.3; tick();
+  player.energy = 0.2; tick();
+  assert.equal(n.textContent, shownText, "hidden: the MJ text is not rebuilt");
+  assert.equal(els.energy.style.width, shownWidth, "hidden: the bar is not written");
+  off.delete("energy");
+  tick();
+  assert.equal(els.energy.style.width, "20%", "shown again: the next tick paints the current pack");
+  assert.notEqual(n.textContent, shownText);
 });

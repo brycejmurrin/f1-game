@@ -640,3 +640,18 @@ test("TLX and GLX free a retired bake at its next unbaked frame, not after 120 o
   assert.match(src("js/render/three/tsl-lit.js"), /\(_bakeSrc && _bakeSrc\.retired\) \|\| \+\+_bakeOffN > 120/);
   assert.match(src("js/render/glx/glx.js"), /\(_bakeSrc && _bakeSrc\.retired\) \|\| \+\+_bakeOffN > 120/);
 });
+
+test("scratch pools keep repeat bakes atlas-identical", () => {
+  const LB = load();
+  const lights = [...LAMP_A, ...LAMP_B];
+  const ref = LB.bake(lights, () => 0, 4.0);
+  const acc0 = LB.scratchAcc();
+  const again = LB.bake(lights, () => 0, 4.0);
+  assert.equal(LB.scratchAcc(), acc0, "same-size rebake reuses the acc pool");
+  assert.deepEqual(Array.from(again.data), Array.from(ref.data));
+  assert.deepEqual(Array.from(again.indir), Array.from(ref.indir));
+  LB.reset();
+  assert.equal(LB.scratchAcc(), null);
+  assert.deepEqual(Array.from(LB.bake(lights, () => 0, 4.0).data), Array.from(ref.data));
+});
+
