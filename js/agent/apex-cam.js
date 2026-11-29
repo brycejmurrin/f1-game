@@ -2,7 +2,6 @@
    Pure move out of apex.js (#1660). hooks() is spread onto the same API object. */
 const ApexCam = (function () {
   "use strict";
-
   function hooks(G, deps) {
     const { smp, smp2, camVantage, setCamMode, snapGameCam, stepArgs } = deps;
     const { CAM_MODES } = CamModes;
@@ -67,7 +66,7 @@ previewCam(mode, frac = 0, speed = 60, lat = 0) {
     const head = Math.atan2(smp.t[0], smp.t[2]);
     const v = camVantage(m, s, lat, speed, 0, { carPos: [px, pz], carHead: head });
     G.dbgCam = { eye: v.eye.slice(), target: v.tgt.slice(), fov: v.fov, far: 6000 };
-    return { eye: v.eye, target: v.tgt, fov: +v.fov.toFixed(1), mode: m };
+    return { eye: v.eye.slice(), target: v.tgt.slice(), fov: +v.fov.toFixed(1), mode: m };
   },
 // flybyCam(u, shots?) — park the camera at progress `u` (0..1) through the
 // PRE-RACE FLYBY's shot sequence (js/camera/flyby-seq.js) and report where it
@@ -175,8 +174,9 @@ view(opts) {
       return { eye: e.slice(), yaw: opts.yaw || 0, pitch: opts.pitch || 0 };
     }
     if (opts.eye && opts.target) {
-      G.dbgCam = { eye: opts.eye.slice(), target: opts.target.slice(), fov: Math.min(170, Math.max(1, opts.fov || 60)), far: opts.far || 6000, fog: opts.fog };
-      return G.dbgCam;
+      const dc = { eye: opts.eye.slice(), target: opts.target.slice(), fov: Math.min(170, Math.max(1, opts.fov || 60)), far: opts.far || 6000, fog: opts.fog };
+      G.dbgCam = dc;
+      return { eye: dc.eye.slice(), target: dc.target.slice(), fov: dc.fov, far: dc.far, fog: dc.fog };
     }
     if (opts.s != null && opts.side != null) {
       if (opts.clear) {

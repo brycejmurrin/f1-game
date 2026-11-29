@@ -62,10 +62,11 @@ function lateRapier({ enabled = true } = {}) {
   // Mock only the external import and costly WASM construction. All readiness,
   // activation and first-step decisions execute the real module.
   // __marbles exposes the private pool so a test can seat a settled body without Rapier.
-  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _marbles, create, active,")
+  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _marbles, __panels: () => _panels, create, active,")
     .replace(extractFn(SRC, "buildWorld"), `function buildWorld(track, cars) {
       __build(); world = { timestep: FIXED_DT, step() { __solve(); } }; _worldTrack = track;
       _mirrors = cars.map(() => ({ setNextKinematicTranslation() {}, setNextKinematicRotation() {} }));
+      _panelHandles = new Map();
     }`);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
   vm.runInContext(src, ctx);
@@ -445,6 +446,29 @@ function harness() {
   ].join("\n"), ctx, { filename: absSrc("js/physics/debris-world.js") });
   return ctx;
 }
+
+test("updatePanels keeps a panel far from the origin when there is no player (#7399 row 18)", async () => {
+  // _ageAndCullPool skips the distance cull unless _playerSample().have. updatePanels
+  // used the same (0, 0) sample and retired the panel anyway. FAR_DESPAWN_M is 250.
+  const d = lateRapier();
+  const ready = d.M.ready(); d.finish(); await ready;
+  d.G.player = null;
+  d.G.cars = [{ s: 0, x: 0 }];
+  assert.equal(d.M.prime(), true);
+  const panel = {
+    live: true, broken: false, joint: null, force: 0, restT: 0, anchor: {},
+    body: { isSleeping: () => true, translation: () => ({ x: 400, y: 1, z: 0 }) },
+  };
+  d.M.__panels().push(panel);
+  d.M.step(1 / 60);
+  assert.equal(panel.live, true, "no player: a panel 400 m from the origin stays");
+  panel.body.isSleeping = () => false;
+  d.M.step(1 / 60);
+  assert.equal(panel.live, true, "the solve path also keeps it when there is no player");
+  d.G.player = { px: 0, pz: 0 };
+  d.M.step(1 / 60);
+  assert.equal(panel.live, false, "a player at the origin still distance-culls that panel");
+});
 
 test("#7088 F10: 200 tyreMarble calls at one fixed slip, no step(), shed at least one marble", () => {
   // Scan slips until one whose frozen-tick roll loses on the first draw: on
