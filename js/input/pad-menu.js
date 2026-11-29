@@ -18,7 +18,7 @@ const InputPadMenu = (function () {
 
     // Synthetic arrows move DOM focus, but Safari can keep touch modality
     // and suppress :focus-visible. Arm the existing pad ring on actual input.
-    function showGamepadFocus() {
+    function showGamepadFocus(scope) {
       if (!document.documentElement || !window.MenuNav?.activeLayer()) return;
       if (!focusRoot) {
         focusRoot = document.documentElement;
@@ -27,7 +27,7 @@ const InputPadMenu = (function () {
         window.addEventListener("keydown", clearGamepadFocus, true);
       }
       // A touch or key inside a lesson frame never reaches the parent's listeners.
-      const doc = padFrameScope()?.doc || null;
+      const doc = (scope ?? padFrameScope())?.doc || null;
       if (doc === frameDoc) return;
       clearFrameRing();
       if (!doc?.documentElement) return;
@@ -129,8 +129,8 @@ const InputPadMenu = (function () {
     // fires input/change the way a real key would; Up/Down go to MenuNav as
     // the ordinary row move they are for the keyboard too.
     function padNavKey(dir, physical = false) {
-      if (physical) showGamepadFocus();
       const scope = padFrameScope();
+      if (physical) showGamepadFocus(scope);
       if (scope) { padFrameNav(scope, dir); return; }
       const el = window.MenuNav ? padFocusableInLayer() : document.activeElement;
       const key = PAD_NAV_KEYS[dir];

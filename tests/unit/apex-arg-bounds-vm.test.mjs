@@ -59,6 +59,47 @@ test("race({laps}) is rounded and bounded; step(dt, n) is capped and says so", a
   } finally { g.close(); }
 });
 
+test("hunt #7490 row 16: bad arguments refuse instead of coercing", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    await g.race("monza");
+    const A = g.apex, G = g.G, P = G.player;
+    P.energy = 0.5; P.lap = 3;
+    assert.equal(A.setSpeed(NaN), false);
+    assert.equal(A.setEnergy(NaN), false);
+    assert.equal(P.energy, 0.5);
+    assert.equal(A.setLap("abc"), false);
+    assert.equal(P.lap, 3);
+    const badScan = A.scan("5");
+    assert.equal(badScan && badScan.ok, false);
+    assert.equal(badScan.error, "bad_argument");
+    assert.equal(A.trackShape("x").error, "bad_argument");
+    assert.equal(A.trackProfile("x").error, "bad_argument");
+    const su0 = A.spatialUpscale().on;
+    assert.equal(A.spatialUpscale("true").error, "bad_argument");
+    assert.equal(A.spatialUpscale().on, su0);
+    assert.equal(A.thermalDrift("0").error, "bad_argument");
+    assert.equal(A.envProbe("false").error, "bad_argument");
+  } finally { g.close(); }
+});
+
+test("hunt #7490 row 17: assetLoad returns failure state when Assets.load rejects", async () => {
+  const g = await createGame({ track: "monza" });
+  try {
+    const A = g.apex;
+    const load = g.sandbox.Assets.load;
+    g.sandbox.Assets.load = () => Promise.reject(new Error("tier_broken"));
+  try {
+    const r = await A.assetLoad("low");
+    assert.equal(r.ok, false);
+    assert.equal(r.error, "tier_broken");
+    assert.equal(typeof r.pack, "boolean");
+  } finally {
+    g.sandbox.Assets.load = load;
+  }
+  } finally { g.close(); }
+});
+
 test("renderClock refuses a non-finite t and keeps G.skyT", async () => {
   const g = await createGame({ track: "monza" });
   try {

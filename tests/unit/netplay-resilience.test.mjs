@@ -101,6 +101,7 @@ test("a dropped driver hands its car to AI while the host race stays live", () =
 
 test("a spectator consumes no grid seat, receives field state, and cannot publish inputs", () => {
   assert.ok(NetSpectate, "js/net/spectate.js defines the spectator policy module");
+  assert.equal(NetSpectate.DRIVER, undefined, "kind() still defaults to a driver; nothing outside reads the export");
   assert.match(src("js/net/lobby.js"), /const MAX_GUESTS = 3;/,
     "spectators share the connection layer without changing the three guest seats");
   const G = stubG(4);

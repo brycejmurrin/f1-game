@@ -108,6 +108,17 @@ test("the garage reaps the preview a hi-res swap parked; the race waits for flus
   assert.ok(names(q.freed).includes("me#1:prev"), "flushDecals still reaps, after the queue");
 });
 
+test("C5 (#7343): byte accounting for trim includes preview textures in the hi-res grave", () => {
+  const r = rig(), t = team("me");
+  r.carDraw.drawCarDecals(t, new Float32Array(16), true, 1, false, true);
+  r.drain();
+  assert.ok(!names(r.freed).includes("me#1:prev"), "parked preview is not freed yet");
+  const prevB = Math.round(1024 * 1024 * 4 * 4 / 3);
+  const hiB = Math.round(2048 * 2560 * 4 * 4 / 3);
+  assert.equal(r.carDraw.decalBytes().bytes, hiB + prevB,
+    "trim and decalBytes count the grave until the next bind reaps it");
+});
+
 test("the atlas LRU is bounded by bytes: browsing hi-res liveries cannot hold 36 x 26.7 MB", () => {
   const r = rig();
   const m = new Float32Array(16);

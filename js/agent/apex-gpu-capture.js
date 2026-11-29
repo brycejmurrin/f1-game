@@ -18,6 +18,7 @@ const ApexGpuCapture = (function () {
   let loadGeneration = 0;
   let scriptErrHook = null;
   let captureToken = null;  // current captureOnce identity; late events ignore a stale token
+  let activeCapture = null; // { done } for superseding overlap (#7490)
 
   function say(msg) {
     try { Log.info("apex", "[gpuCapture] " + msg); } catch (_) { /* Log may not be up */ }
@@ -127,7 +128,6 @@ const ApexGpuCapture = (function () {
     const want = next === "webgl-lint" || next === "lint" ? "webgl-lint" : "spector";
     if (mode === want && (want !== "spector" || spector)) return status();
     const generation = ++loadGeneration;
-    store(want);
     mode = want;
     const src = want === "webgl-lint" ? LINT_SRC : SPECTOR_SRC;
     const pending = loadScript(src).then(function () {
@@ -146,6 +146,7 @@ const ApexGpuCapture = (function () {
         attachLintCollector();
         say("webgl-lint on");
       }
+      store(want);   // persist only after a full enable (#7490)
     }).catch(function (e) {
       if (generation !== loadGeneration) return;
       mode = null;
@@ -189,6 +190,7 @@ const ApexGpuCapture = (function () {
     return new Promise(function (resolve) {
       let settled = false;
       const token = {};
+      if (activeCapture) activeCapture.done({ ok: false, reason: "superseded" });
       const onCap = function (cap) {
         if (captureToken !== token) return;
         done(summarizeCapture(cap));
@@ -200,6 +202,7 @@ const ApexGpuCapture = (function () {
       const done = function (summary) {
         if (settled) return;
         settled = true;
+        if (activeCapture && activeCapture.token === token) activeCapture = null;
         if (captureToken === token) captureToken = null;
         try {
           if (spector.onCapture && typeof spector.onCapture.remove === "function") {
@@ -213,6 +216,7 @@ const ApexGpuCapture = (function () {
         resolve(summary);
       };
       captureToken = token;
+      activeCapture = { token, done };
       try {
         if (spector.onCapture && typeof spector.onCapture.add === "function") {
           spector.onCapture.add(onCap);

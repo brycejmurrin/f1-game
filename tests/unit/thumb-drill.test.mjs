@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 
 const require = createRequire(import.meta.url);
 const src = rel => readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
@@ -172,6 +173,84 @@ test("the arc never reaches the driver: no curvature or racing-line read, no wri
   assert.doesNotMatch(code, /\b(?:c|player|G\.player|car)\.\w+(?:\.\w+)*\s*(?:[-+*/]?=)(?!=|>)/, "thumb-drill.js writes a car field");
   // It reads inputs through Input's read-only levels, never a setter.
   for (const m of code.matchAll(/\bInput\.(\w+)/g)) assert.ok(["touchLevels", "brakeLevel", "throttleLevel"].includes(m[1]), "Input." + m[1]);
+});
+
+/** Minimal window + G so ThumbDrill.launch installs its desktop arrow fallback (#7346 row 10). */
+function thumbDrillKeysHarness() {
+  const dom = makeDom();
+  const winListeners = new Map();
+  const { Tracks } = require("../../tools/lib/track-build-vm.cjs").buildContext({});
+  const vegas = Tracks.LIST.findIndex((d) => d.id === "vegas");
+  const sb = {
+    Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document, devicePixelRatio: 1,
+    Log: { info() {}, warn() {} },
+    performance: { now: () => 5000 },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    Tracks,
+    Input: { touchLevels: () => ({ left: 0, right: 0 }), brakeLevel: () => 0, throttleLevel: () => 1 },
+    DrillRegistry: { hold() {}, active: () => null },
+    MenuQuitTail: { keepFlow() {} },
+    UiExperience: { leavePracticePick() {} },
+    addEventListener(t, fn) {
+      if (!winListeners.has(t)) winListeners.set(t, []);
+      winListeners.get(t).push(fn);
+    },
+    removeEventListener(t, fn) {
+      const l = winListeners.get(t);
+      if (l) {
+        const i = l.indexOf(fn);
+        if (i >= 0) l.splice(i, 1);
+      }
+    },
+    dispatchEvent(ev) {
+      const l = winListeners.get(ev.type);
+      if (l) for (const fn of [...l]) fn.call(sb, ev);
+    },
+  };
+  sb.window = sb;
+  for (const rel of ["js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js"]) {
+    vm.runInNewContext(src(rel), sb, { filename: absSrc(rel) });
+  }
+  const TD = vm.runInNewContext("ThumbDrill", sb);
+  const G = {
+    state: "menu",
+    flow: "gp",
+    session: "tt",
+    trackIdx: vegas,
+    track: null,
+    player: { s: 100, speed: 40 },
+    coach: { practiceGoal: () => null, setPracticeGoal() {}, canPractice: () => true, mark: () => true },
+    drills: () => ({ active: () => null }),
+    netPlay: { active: () => false },
+    startRace: () => {
+      G.state = "race";
+      G.track = { def: Tracks.LIST[vegas], total: 6200 };
+      return Promise.resolve();
+    },
+  };
+  Object.defineProperty(G, "flow", { get: () => G._flow, set: (v) => { G._flow = v; } });
+  Object.defineProperty(G, "session", { get: () => G._session, set: (v) => { G._session = v; } });
+  Object.defineProperty(G, "trackIdx", { get: () => G._trackIdx, set: (v) => { G._trackIdx = v; } });
+  G._flow = "gp"; G._session = "tt"; G._trackIdx = vegas;
+  return { TD, G, winListeners, dom, sb };
+}
+
+test("arrow keys clear on blur and visibilitychange without a keyup (#7346 row 10)", () => {
+  const { TD, G, sb, dom } = thumbDrillKeysHarness();
+  assert.equal(TD.launch(G), true);
+  G.state = "race";
+  sb.dispatchEvent({ type: "keydown", key: "ArrowLeft" });
+  assert.equal(TD.state().arrow, -1, "left held");
+  sb.dispatchEvent({ type: "blur" });
+  assert.equal(TD.state().arrow, 0, "blur clears latched keys");
+  sb.dispatchEvent({ type: "keydown", key: "ArrowRight" });
+  assert.equal(TD.state().arrow, 1);
+  Object.defineProperty(dom.document, "hidden", { value: true, configurable: true });
+  dom.document.dispatchEvent({ type: "visibilitychange" });
+  assert.equal(TD.state().arrow, 0, "visibilitychange clears latched keys");
+  TD.stop();
+  assert.equal(TD.state(), null);
 });
 
 test("the drill is LAZY_LEARN, never the eager shell, and needs no game.js branch", () => {

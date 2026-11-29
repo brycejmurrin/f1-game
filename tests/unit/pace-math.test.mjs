@@ -117,7 +117,7 @@ test("pins wet (lowGrip) half-trade on X-mode gains (pre-refactor)", () => {
   assert.equal(env.api.aeroDfMult(CAR_B), GOLDEN.wet.aeroDfMult_B);
 });
 
-test("paceRef caches per cars identity and track.n", () => {
+test("paceRef caches per cars identity and track.n (#7399 row 12)", () => {
   const env = load();
   env.setTrack({ n: 8 });
   const cars1 = [];
@@ -134,9 +134,9 @@ test("paceRef caches per cars identity and track.n", () => {
   assert.equal(r3.cars, cars2);
   env.setTrack({ n: 12 });
   env.setCars(cars2);
-  // cars identity unchanged → still returns cached (original length 8)
-  assert.equal(env.api.paceRef(), r3);
-  assert.equal(env.api.paceRef().length, 8);
+  const r4 = env.api.paceRef();
+  assert.notEqual(r3, r4, "a new track length reallocates even when the cars array is unchanged");
+  assert.equal(r4.length, 12);
   env.setCars([]);
   assert.equal(env.api.paceRef().length, 12);
 });
