@@ -108,3 +108,22 @@ test("props near the road are seated on the drawn ground, not the road frame (#5
   const panels = j.floats.filter((f) => f.name === "addBox");
   assert.deepEqual(panels, [], `jeddah: ${panels.length} boxes float near the road (37 panels on the base)`);
 });
+
+test("stand terraces reuse per-lateral tier chord data within a bay (#7345 row 4)", () => {
+  const prof = { invocations: 0, chordBuilds: 0, chordCacheHits: 0, kappaBuilds: 0 };
+  try {
+    const e = ctx();
+    const jdef = def("jerez");
+    jdef._tierProfile = prof;
+    const m0 = e.mark();
+    const t = e.Tracks.build(jdef);
+    e.trim(m0);
+    e.release(t);
+    assert.ok(prof.invocations > 500, `curveTier ran ${prof.invocations} times on jerez terraces`);
+    assert.ok(prof.kappaBuilds < prof.chordBuilds * 0.5,
+      `kappa must be measured once per bay, not per tier row (kappa=${prof.kappaBuilds} chords=${prof.chordBuilds})`);
+  } finally {
+    const jdef = def("jerez");
+    if (jdef) delete jdef._tierProfile;
+  }
+});

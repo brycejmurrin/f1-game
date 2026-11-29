@@ -13,7 +13,7 @@ const SceneryFacade = (function () {
       const nc = [neon[0] * 0.95, neon[1] * 0.95, neon[2] * 0.95];
       const litShare = 0.20 + neonAmt * 0.08, neonShare = neonAmt * 0.7;
       const rows = lod(Math.max(4, Math.min(10, Math.round(sh / 4.4))), 3);   // perf: coarser window grid (was 15 / 3.4); mobile LOD via lod()
-      const fh = sh / rows, frameT = 0.30, railH = Math.max(0.4, fh * 0.24), winH = Math.max(0.5, fh - railH);
+      const fh = sh / rows, frameT = 0.30, railH = Math.max(0.4, fh * 0.24);
       const drawFace = (nAxis, nSign, nHalf, wAxis, faceW, sOff, simple) => {
         const nVec = bb[nAxis], wVec = bb[wAxis];
         // Spend the secondary-face detail budget on nearby venue facilities.
