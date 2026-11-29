@@ -97,7 +97,9 @@ const DataTelemetryContext = (function () {
     // Reopening the popup reuses the lane's completed request instead of refetching.
     if (!tel.contextPromise) tel.contextPromise = load(tel);
     tel.contextPromise.then((context) => {
-      tel.context = context; content.textContent = ""; const s = context.summary;
+      tel.context = context;
+      tel._replayRedraw?.();
+      content.textContent = ""; const s = context.summary;
       line(s.tyre ? "Tyres: " + s.tyre.compound + " · age at stint start: " + (s.tyre.ageAtStintStart ?? "unknown") +
         " laps · " + s.tyre.lapsSinceStintStart + " laps since stint start" : "Tyres: unavailable or ambiguous stint");
       const w = s.weatherAtStart;

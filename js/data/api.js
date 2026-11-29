@@ -323,14 +323,6 @@ const F1API = (function () {
     return out.sort(byPos);
   }
 
-  function positions(sessionKey, ttl) {
-    const url = OPENF1 + "/position?session_key=" + encodeURIComponent(sessionKey);
-    return request(url, ttl != null ? ttl : sessionTtl(sessionKey)).then(function (list) {
-      const out = positionValues(arr(list));
-      return out.length ? out : null;
-    });
-  }
-
   function deltaUrl(path, sessionKey, sinceISO) {
     let url = OPENF1 + path + "?session_key=" + encodeURIComponent(sessionKey);
     if (sinceISO) url += "&date%3E=" + encodeURIComponent(sinceISO);
@@ -371,18 +363,10 @@ const F1API = (function () {
     return out;
   }
 
-  function intervals(sessionKey, ttl) {
-    const url = OPENF1 + "/intervals?session_key=" + encodeURIComponent(sessionKey);
-    return request(url, ttl != null ? ttl : sessionTtl(sessionKey)).then(function (list) {
-      const a = arr(list);
-      return a.length ? intervalValues(a) : null;
-    });
-  }
-
   // Whole-session snapshots in the delta shape ({values, cursor}), read through
   // the cache (sessionTtl): a FINISHED session's LIVE tab paints from these
   // instead of re-downloading several MB per build, and the cursor they carry
-  // seeds the delta requests that follow. Same URL as positions()/intervals().
+  // seeds the delta requests that follow.
   function sessionPositions(sessionKey) {
     const url = OPENF1 + "/position?session_key=" + encodeURIComponent(sessionKey);
     return request(url, sessionTtl(sessionKey)).then(function (list) {
@@ -615,10 +599,8 @@ const F1API = (function () {
     meetings,
     sessionsForMeeting,
     weather,
-    positions,
     livePositions,
     sessionPositions,
-    intervals,
     liveIntervals,
     sessionIntervals,
     sessionDrivers,

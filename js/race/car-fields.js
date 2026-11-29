@@ -1,16 +1,8 @@
 /* Apex 26 — CAR FIELDS: pre-declare the fields a car only gains once the frame loop is running.
  *
  * makeCars() (js/game.js) spawns a car with ~176 own fields. The frame loop then
- * adds ~68 more, each the first time some branch runs (a pass plan, a kerb strike,
- * the first lap line, a render-side wheel spin ...), so WHICH field arrives first
- * depends on the car and the race. V8 gives every distinct add-order its own hidden
- * class: the 22 cars drifted into 4-5 maps ([10,7,1,3,1] after 60 frames), every
- * hot function that touches a car (updateCar, sweepContacts, extLong, observe,
- * followGap ...) went polymorphic, and "wrong map" deopts and boxed doubles
- * followed. Measured (scratch/hunt-consolidate/round2-perf.md PERF-1, same sim
- * hash): ~504 -> ~291 KB/frame of garbage, post-warm-up deopts 137 -> 53, steps
- * over 10 ms 229 -> 44. Declaring the whole set up front, in one fixed order, puts
- * every car in ONE map from frame 0.
+ * adds ~68 more on first branch hit; distinct add-orders split hidden classes, so hot
+ * car paths go polymorphic. Pre-declaring the set in one fixed order keeps one map from frame 0.
  *
  * The value is `undefined`, NEVER 0 and never a "real" default: an absent field and
  * an `undefined` one read the same everywhere (`=== undefined`, `|| 0`, `?? x`,
@@ -24,9 +16,7 @@
  * listed: they are not in the frame loop's steady state and adding them would only
  * widen every car for nothing. Add one here when a probe shows it in a plain race.
  *
- * One map is not the whole story: the map's FIELD REPRESENTATIONS still widen mid-race (an integer field takes a
- * fraction, an undefined one a number), and each widening deopts every hot function that checks a car. warmShape()
- * (below, run once per car by game.js gridUp) widens the probe-derived WARM list at the grid instead, values untouched.
+ * Field representations still widen mid-race; warmShape() (below, game.js gridUp) applies the probe-derived WARM list once at the grid.
  *
  * Re-derive the table with scratch/b13/disc.cjs-style probe: run a race for ~1500
  * frames and list Object.keys(car) minus the spawn keys, in first-seen order.
@@ -43,15 +33,15 @@ const CarFields = (function () {
     // game.js updateCar bookkeeping the physics step writes on every car (AI and player).
     ["standings and per-step snapshots (rank, last-step progress/lateral/speed)",
       ["rank", "_snapProg", "_snapX", "_snapSpeed"]],
-    ["curvature, tyre-load telemetry, applied speed band, last along-track delta (_alPrevDp), overtake-armed edge (wasArmed), vmax",
+    ["curvature, tyre load, speed band, along-track delta (_alPrevDp), overtake arm (wasArmed), vmax",
       ["kCur", "_tyreLoad", "_bandNow", "_alPrevDp", "wasArmed", "_vmaxNow"]],
-    ["surface/pit flags and the driver's own turn-in/steer state (the steerSm seed MUST stay undefined)",
+    ["surface/pit flags and driver turn-in (steerSm seed MUST stay undefined)",
       ["onKerb", "inPitLane", "kTurn", "wheelLock", "steerSm", "aiHeadV", "brakeDemand", "throttleDemand", "steerCommand"]],
     ["brake heat, exhaust pop, throttle edge and the last push distance (audio/fx and Collide)",
       ["brakeHeat", "exhaustPop", "wasOnThrottle", "_pushD"]],
     ["sector timing and the pre-collision snapshot Collide restores from",
       ["_secValid", "_secIdx", "_secT0", "_prevS", "_preColS", "_preColX", "_preColSpd", "_puntGot"]],
-    ["the stopped-car hazard: seconds stationary, the hazard being passed and its committed side (clean-room 39/40)",
+    ["stopped-car hazard timer (clean-room 39/40)",
       ["stillT", "_hzOf", "_hzSide"]],
     ["body attitude springs (js/physics/body-attitude.js seed())",
       ["_ba", "baPitch", "baRoll", "baHeave", "baScrape", "baClear"]],
@@ -60,14 +50,14 @@ const CarFields = (function () {
     ["player force model (js/physics/player-forces.js) and its HUD/coach readouts",
       ["vertLoad", "axFrac", "axFracF", "axFracR", "_dirtyAirMul", "_coachAssisted", "_aeroGrip", "slipFactor", "lateralAccel", "slipFront", "slipRear",
         "steerAngle", "gripFront", "gripRear", "forceFront", "forceRear", "frontUtil", "rearUtil", "skidIntensity",
-        "_cueConditionGrip", "_cueCornering", "_cueBraking", "vwF", "vwR", "kappaF", "kappaR", "_wsV"]],
+        "_cueConditionGrip", "_cueCornering", "_cueBraking", "vwF", "vwR", "kappaF", "kappaR", "_wsV", "gripSteerCapSm"]],
     ["AI overtake planner (game.js ai-drive pass plan/side/best)",
       ["passPlan", "passSide", "passBest"]],
     ["player under-/over-slip dwell timer (player-forces.js)",
       ["uslipDwell"]],
-    ["lap-line bookkeeping (race-control.js crossing, invalid-lap marker, the last lap's time — game.js, first line crossing)",
+    ["lap-line bookkeeping (race-control crossing, invalid lap, last lap time)",
       ["_recross", "_lapTimeAtLine", "incidentInvalidLap", "lastLap"]],
-    ["player feedback timers: kerb sparks, understeer haptics, kerb sound + haptic, slide + lock-up haptics (player-forces.js)",
+    ["player feedback timers (player-forces haptics)",
       ["fxSparkI", "oslipHapT", "kerbSndT", "kerbHapT", "uslipHapT", "lockHapT"]],
     ["pit work time accrued in the box (pit-lane.js) and the player's brake-bias setup (startRace)",
       ["pitWorked", "brakeBias"]],
@@ -117,7 +107,7 @@ const CarFields = (function () {
       "_planLap", "_recutLap", "_stuckFrom", "vertLoad", "axFrac", "axFracF", "axFracR", "_dirtyAirMul", "_aeroGrip", "slipFactor",
       "lateralAccel", "slipFront", "slipRear", "steerAngle", "gripFront", "gripRear", "forceFront", "forceRear",
       "frontUtil", "rearUtil", "uslipDwell", "brakeStab", "oslipHapT", "lastLap", "uslipHapT", "lockHapT",
-      "_cueConditionGrip", "_cueCornering", "_cueBraking", "vwF", "vwR", "kappaF", "kappaR", "_wsV", "stallT", "_hzSide", "tyreFitProg"]],
+      "_cueConditionGrip", "_cueCornering", "_cueBraking", "vwF", "vwR", "kappaF", "kappaR", "_wsV", "gripSteerCapSm", "stallT", "_hzSide", "tyreFitProg"]],
   ];
   const WARM = [];
   for (const g of WARM_GROUPS) for (const k of g[1]) WARM.push(k);
@@ -415,6 +405,7 @@ const CarFields = (function () {
     if (!("kappaF" in c)) c.kappaF = undefined;
     if (!("kappaR" in c)) c.kappaR = undefined;
     if (!("_wsV" in c)) c._wsV = undefined;
+    if (!("gripSteerCapSm" in c)) c.gripSteerCapSm = undefined;
     if (!("passPlan" in c)) c.passPlan = undefined;
     if (!("passSide" in c)) c.passSide = undefined;
     if (!("passBest" in c)) c.passBest = undefined;
