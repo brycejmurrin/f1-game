@@ -107,6 +107,28 @@ test("MUSIC & SOUND: a bundle that loads reveals the wired page without the offl
   assert.equal(audio.querySelector("#audioset-offline"), null);
 });
 
+// deploy-red b2a01c12 (settings-reload persistence matrix): the real GameAudio and AudioPanel
+// evaluate before onAudioReady wires the as-* rows, so a door click in that window revealed
+// unwired rows. The gate asks the stub's loader until it reports ready, even after the real
+// AudioPanel (no _ensure) has replaced the stub.
+test("MUSIC & SOUND: a real GameAudio whose rows are not wired yet still waits for the bundle", async () => {
+  let hooked = false, finish;
+  const { nav, audio, calls, ctx } = boot({ stub: false, ensure: () => new Promise((r) => { finish = () => { hooked = true; r(true); }; }) });
+  ctx.AudioPanel._ensure.ready = () => hooked;
+  nav.show("driving", false);            // the stub's loader is seen before the real panel lands
+  ctx.AudioPanel = { create() {} };       // the real AudioPanel: no _ensure
+  nav.show("audio", false);
+  await tick();
+  assert.equal(calls.ensure, 1, "asked the bundle although GameAudio is no longer the stub");
+  assert.equal(audio.hidden, true, "not revealed before onAudioReady wired the rows");
+  finish(); await tick(); await tick();
+  assert.equal(audio.hidden, false);
+  nav.show("home", false);
+  nav.show("audio", false);
+  assert.equal(calls.ensure, 1, "a hooked bundle reveals at once");
+  assert.equal(audio.hidden, false);
+});
+
 test("onLeave(fn) is called with the page id when back() / show() hides a page", () => {
   const { nav, ctx } = boot({ ensure: () => Promise.resolve(true), stub: false });
   const left = [];

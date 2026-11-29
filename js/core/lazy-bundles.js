@@ -862,6 +862,9 @@ function ensureAudio() {
   })();
   return audioLoad;
 }
+// SettingsNav gates MUSIC & SOUND on this, not GameAudio._stub: the real GameAudio and
+// AudioPanel evaluate before onAudioReady wires the as-* rows (several yielded tasks later).
+ensureAudio.ready = () => audioHooked;
 
 function wantAgentSurface() {
   if (typeof window !== "undefined" && window.__TEST_MODE) return true;
