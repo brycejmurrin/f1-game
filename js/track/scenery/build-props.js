@@ -93,9 +93,8 @@ const TrackBuildProps = (function () {
   // produces byte-identical buffers.
   function* buildSteps(track, buildOptions) {
     Log.info("track", "buildProps start " + (track.def && track.def.id));
-    const { NC, DC, BLD, CROWD_DAY, WINTINTS, HOUSE_WALLS, HOUSE_ROOFS,
-            MOTORHOME_BODY, SIGN_SEG, SIGN_DIGIT, FURN_DEF,
-            THEME_DEF, ATM, COL, resolveCityStyle } = TrackSceneryData;
+    if (track.def && track.def._tierProfile) track._tierProfile = track.def._tierProfile;
+    const { FURN_DEF, THEME_DEF, ATM, COL, resolveCityStyle } = TrackSceneryData;
     const { n, px, py, pz, hw } = track;
     // Mobile geometry LOD: the street-circuit city facade is the single biggest GPU
     // allocation (the props VBO is ~88 MB on Vegas, ~73 on Baku), and the detailed
@@ -739,8 +738,8 @@ const TrackBuildProps = (function () {
     // Water finds its level at the LOCAL ground, not the lap's global low point.
     // pyMin - 0.8 buried Eau Rouge's brook ~50 m under the valley floor (and every
     // other elevated pond) while coastal sheets whose terrainY ≈ pyMin looked fine.
-    // Prefer terrainYAt at the sheet's XZ; fall back to the station's road height
-    // (waterSurface) or pyMin (waterEmit, far cells with no terrain hit).
+    // waterSurface samples terrainYAt here; waterEmit keeps a flat pyMin - 0.82 on
+    // purpose (far cells with no terrain hit, never hillside ponds).
     const waterLevelY = (x, z, fallbackY) => {
       const gy = terrainYAt(x, z);
       return (gy != null ? gy : fallbackY) - 0.8;
@@ -1390,7 +1389,7 @@ const TrackBuildProps = (function () {
             signBoard, signDigit, sponsorHoarding, cameraTower, ferrisWheel,
             bleacher, scaffoldStand, terrace, tieredBowl,
             building, house, motorhome, tower, billboard, cityFront,
-            streetLamp, neonSign, neonTower,
+            neonSign, neonTower,
             underpassPortal, floodMast, floodMastRing, ledFacadeBands,
             concreteCanyon, sailCanopy, gridshellCanopy, runoffApron,
             bankedKerbStrip, bowlSeatWall, pastelStreetRow,
