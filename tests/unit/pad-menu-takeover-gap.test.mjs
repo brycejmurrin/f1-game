@@ -147,6 +147,21 @@ function frameRig() {
   return { h, root, inner, controls, frame, back, press, pad };
 }
 
+// Hunt #7320 B8: padFrameScope runs once per physical nav press inside a lesson frame.
+test("Hunt #7320 B8: one D-pad press resolves the lesson frame scope once", () => {
+  const rig = frameRig();
+  const layer = rig.h.sb.MenuNav.activeLayer();
+  let scopeQueries = 0;
+  const baseQs = layer.querySelector;
+  layer.querySelector = (sel) => {
+    if (typeof sel === "string" && sel.includes("iframe[data-pad-scope]")) scopeQueries++;
+    return baseQs.call(layer, sel);
+  };
+  const before = scopeQueries;
+  rig.press(13);
+  assert.equal(scopeQueries - before, 1, "padFrameScope must not run twice on one nav press");
+});
+
 test("#6275 D-pad and Cross walk the lesson frame's own controls, not the parent's Back", () => {
   const { h, root, inner, controls, press } = frameRig();
   const outer = h.dispatched.length;
