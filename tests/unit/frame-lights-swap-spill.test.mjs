@@ -3,8 +3,9 @@
  * 1. A LAMPS rebuild knob nulls track._lights, so setFrameLights sees a new
  *    source array with the same lamps. The entry ramp reallocated its levels on
  *    any new array, so every lamp of a truncated set faded up from black.
- * 2. With tail-light emit off (paint mode, the default) brake spill still
- *    reserved two slots and trimmed the two farthest lamps off a full set.
+ * 2. With tail-light emit off (paint mode, the default) brake spill trimmed
+ *    the two farthest lamps off a full set the frame the discs got hot. Bryce's
+ *    Q2=A: lampCap reserves the two slots up front while the feature is on.
  *
  * Run: node --test tests/unit/frame-lights-swap-spill.test.mjs
  */
@@ -62,16 +63,36 @@ test("a swap to a set of a different size still ramps in", () => {
   assert.ok(maxR(frame.lights) < 0.5, "indices name other lamps: the ramp restarts");
 });
 
-test("paint mode: brake spill on a full lamp set evicts no lamp", () => {
+test("Q2=A: the spill's two slots are reserved up front, so hot brakes pop no lamp", () => {
+  const { FL, clock } = load();
+  const track = { _lights: street(12), total: 5000 }, eye = [0, 1.2, 500], fwd = [0, 0, 1];
+  const wheels = [{ front: true, x: 0.8, y: 0.3, z: 1.6 }, { front: true, x: -0.8, y: 0.3, z: 1.6 }];
+  const groundPose = (_p, m) => { m.fill(0); m[0] = m[5] = m[10] = m[15] = 1; return m; };
+  const player = { s: 0, brakeHeat: 0 };
+  const lampsAt = (heat) => {
+    player.brakeHeat = heat; clock.now += 16;
+    const f = { brakeSpillEnabled: 1 };
+    FL.setFrameLights(f, track, [{}], eye, 1, fwd, 0);
+    const lit = f.lights.slice();
+    FL.appendCarTailLights(f, track, [], player, false, groundPose, wheels);
+    return { f, lit };
+  };
+  const cold = lampsAt(0), hot = lampsAt(1);
+  assert.equal(cold.f.brakeSpillCount, 0);
+  assert.equal(hot.f.brakeSpillCount, 2, "hot discs still light the spill");
+  assert.equal(cold.f.tailStart, hot.f.tailStart, "same lamp count cold and hot");
+  assert.deepEqual(hot.f.lights.slice(0, hot.lit.length), hot.lit, "no lamp trimmed for the spill");
+  assert.ok(hot.f.lights.length / 15 <= 48, "inside the slot budget");
+});
+
+test("paint mode: a full hand-made set (no reserve) is never trimmed for the spill", () => {
   const { FL } = load();
   const lamps = street(12).slice(0, 48 * 15);
   const frame = { lights: lamps.slice(), brakeSpillEnabled: 1 };
-  const player = { s: 0, brakeHeat: 1 };
   const wheels = [{ front: true, x: 0.8, y: 0.3, z: 1.6 }, { front: true, x: -0.8, y: 0.3, z: 1.6 }];
   const groundPose = (_p, m) => { m.fill(0); m[0] = m[5] = m[10] = m[15] = 1; return m; };
-  FL.appendCarTailLights(frame, { _lights: lamps, total: 5000 }, [], player, false, groundPose, wheels);
-  assert.equal(frame.lights.length, 48 * 15, "all 48 lamps kept, no spill pushed past the budget");
-  assert.deepEqual(frame.lights, lamps, "the lamps are untouched");
+  FL.appendCarTailLights(frame, { _lights: lamps, total: 5000 }, [], { s: 0, brakeHeat: 1 }, false, groundPose, wheels);
+  assert.deepEqual(frame.lights, lamps, "all 48 lamps kept");
   assert.equal(frame.brakeSpillCount, 0);
 });
 

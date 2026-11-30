@@ -137,7 +137,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   // measuring room against 48 there meant the tail-lights appended below never
   // reached the shader at all.
   const SLOTS = tierShed(Math.min(mobileTier ? LightBudget.MOBILE : LightBudget.MAX + _hiExtra(), LightBudget.slots()));
-  // Paint mode evicts nothing: spill takes free slots only (#7684).
+  // Paint mode evicts nothing: spill uses lampCap's reserve, else no slot (#7684).
   let spillOn = spill;
   if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
   const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
@@ -320,7 +320,7 @@ function resetRankStats() { _rankRebuilds = _rankReuses = _viewRebuilds = _viewR
 // instead sees 8 free slots on the mobile tier (CAP 24) that do not exist,
 // evicts nothing, and runs 29 lights through the per-fragment loop the 24 was
 // chosen to protect.
-function lampCap(carCount, mobileTier) {
+function lampCap(carCount, mobileTier, spill) {
   // With traffic, CAP defaults to lampCull (40) so ~8 of the 48 shader slots stay
   // free for tail-lights; solo runs use the full 48. Mobile tier clamps both
   // paths to 24: the per-fragment lamp loop (GGX + clearcoat per lamp) is the
@@ -341,7 +341,11 @@ function lampCap(carCount, mobileTier) {
     LightBudget.slots());
   // Shed the nearest-lamp budget under PerfGov load before the fragment loop
   // pays for distant slots (tier 1 drops env probe; tier 2 drops lamp shadow).
-  return tierShed(cap);
+  cap = tierShed(cap);
+  // BRAKE SPILL reserve (#7684, Q2=A): while the feature is on, keep its two
+  // slots free whether the discs are hot or not, so a brake never pops a lamp.
+  if (spill && !mobileTier) cap = Math.min(cap, tierShed(Math.min(LightBudget.MAX + hi, LightBudget.slots())) - 2);
+  return cap;
 }
 // The PerfGov half of the budget, alone. lampCap's OTHER term (lampCull with
 // traffic) is a TAIL-LIGHT RESERVE and must never reach the slot budget below —
@@ -741,7 +745,7 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   frame.lampLum = _S_MAIN.lum;
   // Reserve slots for car tail lights: appendCarTailLights fills AFTER this
   // cull, against the same budget (see lampCap).
-  const CAP = lampCap(cars.length, mobileTier);
+  const CAP = lampCap(cars.length, mobileTier, frame.brakeSpillEnabled > 0);
   frame.chunkLampCap = _hb() ? GfxHi.chunkCap(_lim) : 0;   // lightsHi cell cap; 0 = tsl-lit keeps its own
   // scale may be a scalar (uniform dim) or a [r,g,b] vector (time-of-day brightness
   // + warmth: dim & warm at twilight, full & neutral at deep night).
