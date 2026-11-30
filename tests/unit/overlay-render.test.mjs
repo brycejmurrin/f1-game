@@ -268,3 +268,22 @@ test("after a stale timeout a patch frame is withheld and a hello is sent; a ful
   assert.equal(painter.rows[0].el.hidden, false, "a full frame after the timeout paints the tower");
   assert.equal(feed.frame({ v: 1, seq: 4, t: 2 }) !== false, true, "patches flow again once a full frame landed");
 });
+
+test("after a game-tab handover a patch from the new host is withheld until its full frame (#7403)", () => {
+  const dom = makeDom();
+  const { Render, Feed } = load({ document: dom.document, setTimeout() { return 0; }, clearTimeout() {} });
+  const { root } = overlayRoot(dom);
+  const painter = Render.create(root, {});
+  let hellos = 0;
+  const feed = Render.watch(painter, { now: () => 0, setInterval() {}, hello: () => { hellos++; } });
+  const a = { ...Feed.frame({ seq: 9, state: "race", track: "monza", ranked: [{ code: "LEC", pos: 1 }] }), host: "host-a", full: true };
+  assert.equal(feed.frame(a), true);
+  assert.equal(feed.frame({ v: 1, seq: 10, t: 1, host: "host-a" }) !== false, true, "the same host's patches flow");
+  assert.equal(feed.frame({ v: 1, seq: 1, t: 1, host: "host-b" }), false, "a new host's patch never merges onto the old host's tower");
+  assert.equal(hellos, 1, "the overlay asks the new host for a full frame");
+  assert.equal(feed.frame({ v: 1, seq: 2, t: 2, host: "host-b" }), false, "still withheld until that full frame");
+  const b = { ...Feed.frame({ seq: 3, state: "race", track: "spa", ranked: [{ code: "VER", pos: 1 }] }), host: "host-b", full: true };
+  assert.equal(feed.frame(b), true);
+  assert.equal(feed.frame({ v: 1, seq: 4, t: 3, host: "host-b" }) !== false, true, "then its patches flow");
+  assert.equal(hellos, 2);
+});
