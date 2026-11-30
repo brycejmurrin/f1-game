@@ -63,7 +63,7 @@ const RainDrill = (function () {
 
   /** Higher is better: % of the sector's frames in the groove. last is RaceInsights' lastDrill. */
   function score(G, last, acc) {
-    const n = acc.n || 0, share = n ? (100 * acc.inG) / n : 0;
+    const n = acc.n || 0, share = n && last.clean ? (100 * acc.inG) / n : 0;   // a run that fails earns no medal and saves no best
     const gIn = acc.inG ? acc.gripIn / acc.inG : null, gOut = acc.nOut ? acc.gripOut / acc.nOut : null;
     const pct = v => (v == null ? "—" : "×" + v.toFixed(3));
     const verdict = !last.clean ? "The run ended: " + last.reason + ". Stay on the road and steer for the drier groove."

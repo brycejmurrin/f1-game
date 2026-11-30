@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
@@ -143,4 +144,14 @@ test("Wet Weather Lines: deterministic score and medal over two runs on one seed
     assert.deepEqual(deriveRainTiers(ref.runs), ref.tiers, "the ref tiers follow the documented rule");
     assert.deepEqual(medals, ref.tiers, "RainDrill.MEDALS are the ref tiers");
   } finally { run.g.close(); }
+});
+
+test("a failed run (clean:false) scores value 0 and earns no medal, a clean one scores its share (#7713)", () => {
+  const ctx = vm.createContext({ document: { createElement: () => ({}), body: { append() {} } }, DrillRegistry: undefined, Tracks: {}, G: {} });
+  vm.runInContext(readFileSync(absSrc("js/learn-drills/rain-groove.js"), "utf8") + ";globalThis.RainDrill = RainDrill;", ctx, { filename: absSrc("js/learn-drills/rain-groove.js") });
+  const acc = { n: 100, inG: 90, gripIn: 90, nOut: 10, gripOut: 9 };
+  const failed = ctx.RainDrill.score({}, { clean: false, reason: "left the road", seconds: 20 }, acc);
+  assert.deepEqual([failed.clean, failed.value], [false, 0]);
+  const ok = ctx.RainDrill.score({}, { clean: true, reason: "", seconds: 20 }, acc);
+  assert.deepEqual([ok.clean, ok.value], [true, 90]);
 });
