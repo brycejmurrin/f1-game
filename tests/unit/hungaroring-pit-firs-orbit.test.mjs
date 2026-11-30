@@ -134,7 +134,7 @@ test("hungaroring-pit-complex still emits; dressPit stays pale (#3317)", () => {
 // (turn direction read from the built centreline, not the source), and the
 // T14 wall must stand without moving the driving limit (barL/barR) anywhere.
 const HU_ASPHALT = "0.33,0.33,0.34";
-function buildHu({ skipT14Wall = false } = {}) {
+function buildHu({ armcoAtT14 = false } = {}) {
   const env = buildContext();
   const def = env.Tracks.LIST.find((d) => d.id === "hungaroring");
   const runs = [];
@@ -147,8 +147,13 @@ function buildHu({ skipT14Wall = false } = {}) {
       runs.push({ s, racing: (((s + api.def._sceneryShift) % 1) + 1) % 1, side, gap, col: col.join(","), prims: env.prims.slice(from) });
       return r;
     };
+    // armcoAtT14: the base geometry — armco where the T14 concrete now stands.
     api.wall = function (s0, s1, side, gap, h, ...rest) {
-      if (skipT14Wall && side === -1 && gap === 8.0 && h === 0.9) return undefined;
+      const t14 = (((api.def.turns[13] - api.def._sceneryShift) % 1) + 1) % 1;
+      if (side === -1 && Math.abs(s0 - t14) < 1e-3) {
+        runs.t14Wall = { s0, s1, gap };
+        if (armcoAtT14) return api.guardrail(s0, s1, side, gap, [0.62, 0.64, 0.66]);
+      }
       return realWall.call(this, s0, s1, side, gap, h, ...rest);
     };
     runs.turns = api.def.turns;
@@ -191,25 +196,36 @@ test("hungaroring: T3/T8/T9 asphalt run-off is emitted on each corner's outside"
   env.release(track);
 });
 
-test("hungaroring: T14 concrete wall + fence stand on the left without moving the driving limit", () => {
+test("hungaroring: T14 concrete replaces the armco on the left without moving the driving limit", () => {
   const withWall = buildHu();
+  assert.ok(withWall.runs.t14Wall, "the T14 wall is authored at the T14 apex");
   const t14 = withWall.runs.turns[13];
   const spans = withWall.track.props.spans;
+  const near = () => JSON.stringify(spans.filter((r) => r.side === -1 && Math.abs(r.s0 - t14) < 0.05));
   const wall = spans.find((r) => r.kind === "wall" && r.side === -1 && r.gap === 8 && Math.abs(r.s0 - t14) < 0.01);
-  const fence = spans.find((r) => r.kind === "fence" && r.side === -1 && Math.abs(r.s0 - t14) < 0.01);
-  assert.ok(wall, `T14 wall span at turn frac ${t14}: ${JSON.stringify(spans.filter((r) => Math.abs(r.s0 - t14) < 0.02))}`);
-  assert.ok(fence, "T14 fence span");
-  const lapLen = withWall.track.total;
-  const spanM = (((wall.s1 - wall.s0) % 1) + 1) % 1 * lapLen;
+  assert.ok(wall, `T14 wall span at turn frac ${t14}: ${near()}`);
+  const spanM = (((wall.s1 - wall.s0) % 1) + 1) % 1 * withWall.track.total;
   assert.ok(spanM > 90 && spanM < 130, `T14 wall runs ~110 m, got ${spanM.toFixed(0)}`);
-  const without = buildHu({ skipT14Wall: true });
+  // Racing-frame span membership, wrap-aware.
+  const covers = (r, s) => ((s - r.s0 + 1) % 1) < ((r.s1 - r.s0 + 1) % 1);
+  const mid = (wall.s0 + (((wall.s1 - wall.s0) % 1) + 1) % 1 / 2) % 1;
+  for (const s of [wall.s0 + 0.002, mid, wall.s1 - 0.002]) {
+    const armco = spans.filter((r) => r.kind === "guardrail" && r.side === -1 && covers(r, s % 1));
+    assert.equal(armco.length, 0, `no armco under the T14 concrete at ${s.toFixed(3)}: ${JSON.stringify(armco)}`);
+    assert.ok(spans.some((r) => r.kind === "fence" && r.side === -1 && r.gap === 10 && covers(r, s % 1)),
+      `the gap-10 catch fence stays continuous behind the concrete at ${s.toFixed(3)}`);
+  }
+  assert.ok(spans.some((r) => r.kind === "guardrail" && r.side === -1 && r.gap === 8 && covers(r, (wall.s1 + 0.01) % 1)),
+    "armco resumes after the concrete");
+  const armco = buildHu({ armcoAtT14: true });
+  assert.ok(armco.runs.t14Wall, "the armco build swapped the T14 wall");
   const moved = [];
   for (let k = 0; k < withWall.track.n; k++) {
     for (const arr of ["barL", "barR"]) {
-      if (withWall.track[arr][k] !== without.track[arr][k]) moved.push(`${arr}[${k}] ${without.track[arr][k]}→${withWall.track[arr][k]}`);
+      if (withWall.track[arr][k] !== armco.track[arr][k]) moved.push(`${arr}[${k}] ${armco.track[arr][k]}→${withWall.track[arr][k]}`);
     }
   }
-  assert.deepEqual(moved, [], "the T14 wall is visual: the driving limit must not move");
+  assert.deepEqual(moved, [], "concrete at the armco's gap: the driving limit must not move");
   withWall.env.release(withWall.track);
-  without.env.release(without.track);
+  armco.env.release(armco.track);
 });

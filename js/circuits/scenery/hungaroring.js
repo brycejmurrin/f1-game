@@ -361,7 +361,15 @@
         }
       }
 
-      guardrail(0.95, 0.20, -1, 8, STEEL);  // main straight + Turn 1 (opposite the pits)
+      // Main straight + Turn 1 (opposite the pits). Over T14's 110 m from the
+      // apex the armco gives way to the 2025 concrete blocks (FIA: "concrete
+      // blocks with fences at Turn 14 on the left"), at the same gap 8, so the
+      // driving limit is the armco's; the gap-10 catch fence stays continuous
+      // behind it as the fencing. Sources: the trackside block at the end.
+      const T14_END = (T14 + 110 / (n * ds)) % 1;
+      guardrail(0.95, T14, -1, 8, STEEL);
+      wall(T14, T14_END, -1, 8, 0.9, [0.78, 0.78, 0.76], 0.6);
+      guardrail(T14_END, 0.20, -1, 8, STEEL);
       guardrail(0.30, 0.45, -1, 8, STEEL);  // mid-sector inside
       guardrail(0.52, 0.62,  1, 8, STEEL);  // twisty-sector stands
       // Catch fences in front of busy spectator zones
@@ -926,12 +934,6 @@
         const s = (TURN(t) + past / HU_LAP) % 1;
         drapeRun(s, side, gap, [depth, 0.18, len], col, res, len);
       }
-      // T14 (right-hander): concrete blocks topped by fencing on the left from
-      // the apex to the footbridge (2025). wall() calls recordBarrier, and its
-      // offset is not surveyed, so it stands at gap 8.0: limit hw+8.0-1.1 =
-      // 13.9 m, the engine's exit run-off limit there, leaving barL unchanged
-      // (a 3.0 m gap cut the exit from 13.9 to 8.9 m; pinned in the test).
-      const t14 = TURN(14), t14End = (t14 + 110 / HU_LAP) % 1;
-      wall(t14, t14End, -1, 8.0, 0.9, [0.78, 0.78, 0.76], 0.6);
-      fence(t14, t14End, -1, 8.3, 3.5, STEEL);
+      // T14: the 2025 concrete blocks replace the armco in the guardrail
+      // block above (same gap 8, same driving limit).
     };
