@@ -38,6 +38,12 @@
       { kind: "lamps", s0: 0, s1: 1 },
     ],
     lengthKm: 5.4,
+    // The scenery's bankedKerbStrip spans ([s0, s1, side], as js/circuits/scenery/qatar.js
+    // calls it): physics reads them as kerb, not grass (#7643). Keep the two in step;
+    // tests/unit/kerb-strip-surface.test.mjs fails on a strip with no span here.
+    // ±25 m (25 / 5400 of the lap) round each bankZones apex, both edges.
+    kerbStrips: [0.0415, 0.1914, 0.4199, 0.4636, 0.6217, 0.7404, 0.8487]
+      .flatMap((f) => [[f - 25 / 5400, f + 25 / 5400, -1], [f - 25 / 5400, f + 25 / 5400, 1]]),
     tyreSeverity: 1.60,  // Pirelli hardest C1–C3; 'one of the toughest' on tyres — near Austria outlier
     sunAzimBias: -0.30,   // art-directed day-sun yaw offset (rad, atmosphere.js); the real GP runs at night
     baseHW: 8,

@@ -151,6 +151,25 @@ test("bridge: an overlay's hello starts the host, frames reach it, a full frame 
   assert.equal(Bridge.subscribe(() => {}, { BroadcastChannel: null }), null, "no BroadcastChannel: no bridge");
 });
 
+test("default timers call the global with no receiver, as a browser requires (#7566 overlay-live)", () => {
+  // A browser's setInterval throws "Illegal invocation" when called as a method of another object,
+  // e.g. `{ setInterval }.setInterval(fn)`: the 4 Hz loop then never runs and the tower stays empty.
+  const live = new Map(); let n = 0;
+  const strictTimer = {
+    setInterval(fn) { if (this !== undefined) throw new TypeError("Illegal invocation"); live.set(++n, fn); return n; },
+    clearInterval(id) { if (this !== undefined) throw new TypeError("Illegal invocation"); live.delete(id); },
+  };
+  const { FakeChannel } = bus();
+  const { Bridge, Pub } = load({ setInterval: strictTimer.setInterval, clearInterval: strictTimer.clearInterval });
+  const host = Bridge.host({ BroadcastChannel: FakeChannel });
+  const sub = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, id: "ov" });
+  assert.equal(live.size, 1, "the overlay's hello heartbeat is armed");
+  const pub = Pub.start({ bridge: host, apex: () => null, document: null, teams: TEAMS });
+  assert.equal(live.size, 2, "the publish loop is armed");
+  pub.stop(); sub.close();
+  assert.equal(live.size, 0, "both clear through the global too");
+});
+
 test("the publisher boots only on the game page and never on overlay.html", () => {
   const announce = { hidden: true, dataset: {}, classList: { contains: () => false } };
 
@@ -295,6 +314,37 @@ test("an overlay that connects while the game boots gets its feed once the agent
 });
 
 // #7503: the team colour is memoised per id, so a 4 Hz tick does not scan the team table per car.
+test("two game tabs do not interleave frames on one overlay (#7403)", () => {
+  const { FakeChannel } = bus();
+  const { Bridge } = load();
+  const a = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-a" });
+  const b = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-b" });
+  const got = [];
+  Bridge.subscribe((f) => got.push(f), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  const frame = (host, seq, track) => ({ v: 1, seq, t: 0, state: "race", host, track });
+  a.send(frame("host-a", 1, "monza"));
+  b.send(frame("host-b", 1, "spa"));
+  a.send(frame("host-a", 2, "monza"));
+  a.send(frame("host-a", 1, "old"));
+  assert.deepEqual(got.map((f) => [f.host, f.seq, f.track]), [["host-a", 1, "monza"], ["host-a", 2, "monza"]]);
+});
+
+test("a silent game tab gives the overlay to the next one (#7403)", () => {
+  let now = 10000;
+  const { FakeChannel } = bus();
+  const { Bridge } = load({ Date: { now: () => now } });
+  const a = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-a" });
+  const b = Bridge.host({ BroadcastChannel: FakeChannel, id: "host-b" });
+  const got = [];
+  Bridge.subscribe((f) => got.push([f.host, f.seq, f.track]), { BroadcastChannel: FakeChannel, timers: timers(), id: "ov" });
+  const frame = (host, seq, track) => ({ v: 1, seq, t: 0, state: "race", host, track });
+  a.send(frame("host-a", 5, "monza"));
+  b.send(frame("host-b", 1, "spa"));
+  now += 1000;
+  b.send(frame("host-b", 1, "spa"));
+  assert.deepEqual(got, [["host-a", 5, "monza"], ["host-b", 1, "spa"]]);
+});
+
 test("team colours are memoised per team id and follow a livery edit or a new table", () => {
   const { Pub } = load();
   const ids = Array.from({ length: 20 }, (_, i) => "t" + i);

@@ -150,7 +150,7 @@ const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMe
 function lazyTrackEnsure(o) {
   for (const k of Object.keys(o)) {
     const fn = o[k];
-    if (typeof fn !== "function" || LAZY_READ_ONLY.has(k) || (typeof ApexPlay !== "undefined" && ApexPlay.isReadOnly(k))) continue;   // tiltSim (namespace)
+    if (typeof fn !== "function" || LAZY_READ_ONLY.has(k) || (typeof ApexPlay !== "undefined" && ApexPlay.skipsTrackBuild(k))) continue;   // tiltSim (namespace)
     // Never under the loading screen, nor over a stepped or worker build in flight:
     // RACE!'s intro owns the build and `track` is null by design until it lands; race()/tt() build their OWN circuit (a cold title-pick build here doubled race entry, CI 38604708051).
     // Title boots LAZY_CIRCUIT meta stubs (_metaOnly, no path): a sync loadTrack
@@ -208,6 +208,7 @@ function placeBeside(c, dProg, dx, speed) {
 let apexSeed = null;   // the last seed an agent set through seed(n) / reset(…, seed)
 let raceTok = 0;        // race(): the newest scripted start, so an older one never restores the grid rule over it
 const simTick = (d) => ApexLobby.tick(G, d);   // one step()/act() tick (apex-lobby.js)
+let statsEl = null;   // the stats() overlay; its own interval is el._t
 const api = {
   // place the player at fraction [0,1) of the lap; optional speed (m/s), x (m). DELETES the lap in
   // progress (60 m before the line then across it set a 2.97 s best); {keepLap:true} for fixtures.
@@ -2152,34 +2153,33 @@ const api = {
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   },
 
-  // stats(on?) — live fps / render-scale tier overlay.
+  // stats(on?) — live fps / render-scale tier overlay. Reads `api`, not `this` (a detached call works); the
+  // ticker stops itself once the overlay leaves the page (#7490 row 20).
   stats(on) {
-    const ID = "__apexStats";
-    let el = document.getElementById(ID);
+    if (statsEl && (statsEl.isConnected === false || !statsEl.parentNode)) { clearInterval(statsEl._t); statsEl = null; }
+    let el = statsEl;
     const want = on === undefined ? !el : !!on;
-    if (!want) {
-      if (el) { clearInterval(el._t); el.remove(); }
-      return false;
-    }
+    if (!want) { if (el) { clearInterval(el._t); el.remove(); statsEl = null; } return false; }
     if (!el) {
-      el = document.createElement("div");
-      el.id = ID;
+      el = statsEl = document.createElement("div");
+      el.id = "__apexStats";
       el.style.cssText = "position:fixed;left:6px;top:6px;z-index:99999;padding:5px 8px;" +
         "font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre;" +
         "background:rgba(0,0,0,.72);color:#7fff9f;border-radius:5px;pointer-events:none;" +
         "text-shadow:0 1px 2px #000";
       document.body.appendChild(el);
-      el._t = setInterval(() => {
+      const own = el; own._t = setInterval(() => {
+        if (own.isConnected === false || !own.parentNode || statsEl !== own) { clearInterval(own._t); if (statsEl === own) statsEl = null; return; }
         try {
-          const r = this.renderScale({ lite: true });
-          const g = this.gpuTimer();
+          const r = api.renderScale({ lite: true });
+          const g = api.gpuTimer();
           const a = (typeof Assets !== "undefined") ? Assets.state() : null;
-          el.textContent =
+          own.textContent =
             `fps   ${String(r.fps).padStart(5)}\n` +
             `scale ${r.scale.toFixed(2)}${r.auto ? " auto" : "    "}  tier ${r.tier}\n` +
             `gpu   ${g.supported ? (g.on ? g.ms.toFixed(1) + " ms" : "off") : "n/a"}\n` +
-            `matTex ${this.matTex().toFixed(2)}  layers ${a ? a.layers : "-"}`;
-        } catch (e) { el.textContent = "stats error: " + ((e && e.message) || e); }
+            `matTex ${api.matTex().toFixed(2)}  layers ${a ? a.layers : "-"}`;
+        } catch (e) { own.textContent = "stats error: " + ((e && e.message) || e); }
       }, 250);
     }
     return true;

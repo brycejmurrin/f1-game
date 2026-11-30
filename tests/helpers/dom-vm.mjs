@@ -7,10 +7,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DOM_SRC = fs.readFileSync(path.join(ROOT, "js/ui/dom.js"), "utf8");
 
 export function loadDom(ctx) {

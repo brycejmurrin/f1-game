@@ -5,24 +5,10 @@
 "use strict";
 
 const PhonePadPage = (function () {
-  const HELD = Object.freeze({ lookBack: 1 });
+  // The wire's bit sets are PhonePadCodec's; re-exported here so no caller changes name.
+  const { HELD, DASH } = PhonePadCodec;
   const REPEAT_DELAY_MS = 380, REPEAT_RATE_MS = 110;
   const CAM_MENU_HOLD_MS = 340;   // the game's CAM hold (js/camera/mode-switch.js HOLD_MS)
-
-  // Dash flag bits (desktop → phone).
-  const DASH = Object.freeze({ boost: 1, otArmed: 2, otActive: 4, xArmed: 8, xOpen: 16,
-    retired: 32, timeTrial: 64, paused: 128, redline: 256,
-    // The desktop's CONTROL MODES: what the wheel should not offer. Gears on
-    // AUTO have no paddles, throttle on AUTO has no GAS zone, aero on AUTO (or
-    // a circuit with no zones) has no AERO button. Sent with every dash so a
-    // setting changed mid-session reaches the phone within a frame.
-    gearsAuto: 512, throttleAuto: 1024, aeroAuto: 2048, aeroNone: 4096,
-    // The SESSION, so the LCD does not paint a race position where there is none: qualifying's
-    // field is the player alone ("P1/1") and practice's rank is road order (hud.js: Q / PRAC).
-    quali: 8192, practice: 16384,
-    // OT switched on (#6365). otActive is only "deploying now" and drops under braking; a host
-    // without this bit leaves the phone on otActive.
-    otOn: 32768 });
 
   // PRESS MODE (#6365): one latch per toggle action (BOOST / OT / AERO), shared by its buttons. Its state is the
   // HOST's dash bit; after an edge the asked-for state stands until the host shows it or CONFIRM_MS passes

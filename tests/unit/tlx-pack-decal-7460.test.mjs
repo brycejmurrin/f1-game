@@ -1,0 +1,127 @@
+/* #7460 (from hunt #7459), the members that change anything on the real TLX renderer:
+ *   T2  tlx.js createTextureArray lets the decoded strip go once every layer is copied into `data`, not at the first
+ *       GPU upload. The real method body runs against stubs, and reachability is a WeakRef after a forced GC.
+ *   C2  tsl-fx.js DECAL_CACHE_CAP 24 -> 64: a 22-car race uses 23-24 texture|glow keys, so photo mode's extra atlases
+ *       evicted and re-minted. The real fx factory runs on the real vendored bundle.
+ * Dropped from the batch (PR #7623): L1 (vendor patch for the count > 1 uuid) and C3 (decal glow in three's key).
+ * TLX replaces renderer._nodes.getForRenderCacheKey (tlx.js, "r185.1 keys the TSL node-builder cache") with
+ * family|attributes|index|instancing|attachment. That key never reads initialCacheKey, so plain count > 1 meshes and
+ * every decal glow already share one node build there. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import v8 from "node:v8";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { installThreeGlobals } from "../helpers/fake-webgl2.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const TLX = read("js/render/three/tlx.js");
+
+installThreeGlobals();
+globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
+if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
+const TSL = THREE.TSL;
+
+// ── T2 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The real createTextureArray method, cut from tlx.js and compiled against stubs.
+function textureArrayFactory(async) {
+  const at = TLX.indexOf("createTextureArray(size, images, layers) {");
+  assert.ok(at > 0, "createTextureArray moved");
+  let depth = 0, i = TLX.indexOf("{", at);
+  for (; i < TLX.length; i++) { if (TLX[i] === "{") depth++; else if (TLX[i] === "}" && --depth === 0) break; }
+  const body = TLX.slice(at, i + 1);
+  const resolvers = [];
+  const sandbox = {
+    THREE: {
+      RGBAFormat: 1, UnsignedByteType: 2, NoColorSpace: "", RepeatWrapping: 3, LinearMipmapLinearFilter: 4, LinearFilter: 5,
+      DataArrayTexture: class {
+        constructor(data, w, h, d) { this.image = { data, width: w, height: h, depth: d }; this.isTexture = true; this._l = {}; this.needsUpdate = false; }
+        addEventListener(k, f) { (this._l[k] = this._l[k] || []).push(f); }
+        dispose() { for (const f of this._l.dispose || []) f(); }
+      },
+    },
+    _packAsync: async,
+    // assets.js readLayerBytesAsync's contract: copy each layer into `data`, notify it, resolve later. It keeps
+    // nothing of `images` past the call (the real one uploads synchronously inside the call).
+    Assets: {
+      readLayerBytesAsync(size, images, n, data, onLayer) {
+        const page = size * size * 4;
+        for (let l = 0; l < n; l++) if (images[l]) { data.set(images[l].subarray(0, page), l * page); onLayer(l, data.subarray(l * page, (l + 1) * page)); }
+        return new Promise((r) => resolvers.push(r));
+      },
+    },
+    readbackTextureLayers(size, images, n, data) {
+      const page = size * size * 4; let k = 0;
+      for (let l = 0; l < n; l++) if (images[l]) { data.set(images[l].subarray(0, page), l * page); k++; }
+      return k;
+    },
+    fill2dLayer() { return 0; },
+    materialArrayAnisotropy: () => 1,
+    TLXShaders: undefined,
+  };
+  vm.createContext(sandbox);
+  const fn = vm.runInContext("({" + body + "}).createTextureArray", sandbox, { filename: absSrc("js/render/three/tlx.js") });
+  return { fn, resolveAll: () => { for (const r of resolvers.splice(0)) r(); } };
+}
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
+// A strip as assets.js _decodeStrip hands it over: subarray views of one decoded buffer, indexed by MAT layer.
+function strip(size, n) {
+  const page = size * size * 4, pix = new Uint8Array(page * n);
+  for (let i = 0; i < pix.length; i++) pix[i] = (i * 7) & 255;
+  const out = new Array(n);
+  for (let l = 0; l < n; l++) out[l] = pix.subarray(l * page, (l + 1) * page);
+  return { out, pix };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+for (const async of [true, false]) {
+  test(`createTextureArray (${async ? "async readback, after ready" : "sync readback"}): the decoded strip is unreachable before the first upload; the upload still gets every byte`, async () => {
+    const size = 4, n = 3, page = size * size * 4;
+    const { fn, resolveAll } = textureArrayFactory(async);
+    let s = strip(size, n);
+    const want = Uint8Array.from(s.pix);
+    const refs = [new WeakRef(s.out), new WeakRef(s.pix.buffer)];
+    const t = fn(size, s.out, n);
+    s = null;
+    assert.ok(t, "a texture");
+    if (async) {
+      assert.equal(t.pending, true);
+      resolveAll();
+      assert.equal(await t.ready, true, "every layer landed");
+    }
+    assert.equal(t.needsUpdate, true, "uploadable");
+    assert.equal(typeof t.onUpdate, "function", "no upload has run yet");
+    for (let k = 0; k < 4; k++) { await tick(); gc(); }
+    assert.equal(refs[0].deref(), undefined, "the layer array is no longer reachable from the texture");
+    assert.equal(refs[1].deref(), undefined, "the decoded strip buffer is no longer reachable from the texture");
+    // The upload (three reads image.data, then calls onUpdate) still has the full copy.
+    assert.equal(t.image.data.length, page * n);
+    assert.deepEqual(Array.from(t.image.data), Array.from(want), "the upload receives every layer's bytes");
+    t.onUpdate(t);
+    assert.equal(t.image.data, null, "data goes after the upload, as before");
+  });
+}
+
+// ── C2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+test("the decal cache keeps a photo-mode set of 30 texture|glow keys without evicting one", () => {
+  for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js"])
+    if (!(f.endsWith("tsl-lit.js") && globalThis.TLXShaders?.lit)) vm.runInThisContext(read(f), { filename: absSrc(f) });
+  if (!globalThis.TLXShaders.fx) vm.runInThisContext(read("js/render/three/tsl-fx.js"), { filename: absSrc("js/render/three/tsl-fx.js") });
+  const chunks = globalThis.TLXShaders.chunks(THREE, TSL);
+  const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks, shadow: null, ssrTag: false, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
+  const fx = globalThis.TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: true, lit });
+  // 22 car atlases at glow 0 and 0.35 would be 44; a day race is 23-24 keys, photo mode adds a handful.
+  const keys = Array.from({ length: 30 }, (_, i) => [new THREE.DataTexture(new Uint8Array(4), 1, 1), i % 2 ? 0.35 : 0]);
+  // One decal per frame: last frame's materials are evictable again (tsl-fx updateFrame), as across race frames.
+  const frame = { sunDir: [0, 1, 0], sunColor: [1, 1, 1], ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.2, 0.2, 0.2] };
+  const first = keys.map(([t, g]) => { fx.updateFrame(frame); return fx.decalMaterialFor(t, g); });
+  assert.equal(new Set(first).size, 30, "a material per key");
+  const again = keys.map(([t, g]) => { fx.updateFrame(frame); return fx.decalMaterialFor(t, g); });
+  assert.deepEqual(again.map((m, i) => m === first[i]), first.map(() => true), "every key is still cached: none evicted and re-minted");
+});

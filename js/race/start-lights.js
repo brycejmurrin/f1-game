@@ -113,8 +113,9 @@ var StartLights = (function () {
     function countdownCamera() {
       const lit = G.lightsLit | 0;
       if (G.state === "count" && lit >= 1 && lit <= 3 && G.track &&
-          typeof FlybySeq !== "undefined" && FlybySeq.solve) {
-        const fb = FlybySeq.solve(G.track, FlybySeq.gridProgress(lit), FlybySeq.GRID_SHOTS);
+          typeof FlybySeq !== "undefined" && FlybySeq.solve && FlybySeq.countdownCue) {
+        const cue = FlybySeq.countdownCue(lit, G.flybyShots);
+        const fb = FlybySeq.solve(G.track, cue.u, cue.shots);
         if (!_countCam) _countCam = { eye: [0, 0, 0], target: [0, 0, 0], fov: 50, far: FlybySeq.FAR, fog: FlybySeq.FOG, cine: true, startLights: true };
         for (let i = 0; i < 3; i++) { _countCam.eye[i] = fb.eye[i]; _countCam.target[i] = fb.tgt[i]; }
         _countCam.fov = fb.fov;

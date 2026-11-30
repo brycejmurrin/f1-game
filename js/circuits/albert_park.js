@@ -16,6 +16,14 @@
     theme: "green",
     sceneryTheme: "park",
     lengthKm: 5.3,
+    // The scenery's bankedKerbStrip spans ([s0, s1, side], as js/circuits/scenery/albert_park.js
+    // calls it): physics reads them as kerb, not grass (#7643). Keep the two in step;
+    // tests/unit/kerb-strip-surface.test.mjs fails on a strip with no span here.
+    kerbStrips: [
+      [0.030, 0.075,  1], [0.055, 0.075, -1], [0.760, 0.815, -1], [0.780, 0.815,  1],
+      [0.180, 0.195,  1], [0.220, 0.235, -1], [0.250, 0.260,  1], [0.530, 0.570, -1],
+      [0.585, 0.600,  1],
+    ],
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap

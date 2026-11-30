@@ -156,6 +156,8 @@ const TrackDef = (function () {
       // banked corners. Absent → engine defaults (flat kerbs, no forced berms).
       ...(d.kerbStyle === "sausage" || d.kerbStyle === "rumble" || d.kerbStyle === "flat" ? { kerbStyle: d.kerbStyle } : {}),
       ...(d.berms === true || d.berms === false ? { berms: !!d.berms } : {}),
+      // [s0, s1, side] bankedKerbStrip spans, scenery frame: onKerb reads them (#7643).
+      ...(Array.isArray(d.kerbStrips) && d.kerbStrips.length ? { kerbStrips: d.kerbStrips } : {}),
       // Desktop close-up surface pilot (#6509): kerb / aggregate / paint layers + the wear mask (tsl-surface.js).
       ...(d.surfaceDetail === true ? { surfaceDetail: true } : {}),
       barrierGap: d.barrierGap || null,

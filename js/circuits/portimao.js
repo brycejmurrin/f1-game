@@ -29,6 +29,14 @@
     night: false,
     theme: "green",
     lengthKm: 4.7,
+    // The scenery's bankedKerbStrip spans ([s0, s1, side], as js/circuits/scenery/portimao.js
+    // calls it): physics reads them as kerb, not grass (#7643). Keep the two in step;
+    // tests/unit/kerb-strip-surface.test.mjs fails on a strip with no span here.
+    kerbStrips: [
+      [0.034, 0.078,  1], [0.034, 0.076, -1], [0.135, 0.176, -1], [0.190, 0.234,  1],
+      [0.284, 0.322, -1], [0.360, 0.402,  1], [0.468, 0.512,  1], [0.560, 0.602, -1],
+      [0.624, 0.664,  1], [0.758, 0.800, -1], [0.884, 0.922, -1], [0.884, 0.920,  1],
+    ],
     tyreSeverity: 1.25,  // Abrasive Portimão surface (2020–21 Portuguese GP Pirelli)
     gpLaps: 66,   // real race distance (4.653 km); lengthKm's 1 dp derives 65
     baseHW: 7.5,

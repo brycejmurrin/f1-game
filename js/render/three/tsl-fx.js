@@ -287,7 +287,9 @@
       const t = v && v.map, g = t && decalByTex.get(t);
       if (g) { g.delete(v.tlxGlow); if (!g.size) decalByTex.delete(t); }
     }
-    const DECAL_CACHE_CAP = 24;
+    // A 22-car race uses 23-24 texture|glow keys; photo mode's extra atlases evicted and re-minted at 24 (#7459 C2).
+    // A material per key holds no texture memory of its own.
+    const DECAL_CACHE_CAP = 64;
     // ONE GRAPH, THE GLOW A PER-MATERIAL UNIFORM (A·W14). The graph used to close
     // over `glow` as a JS constant, one graph and one program per value, so a
     // night race (car tails 0.35, floodlit signs 0.5, lamps 1.6) built three

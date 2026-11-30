@@ -25,6 +25,7 @@ globalThis.M4 = load("js/core/mat4.js", "M4");
 globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");   // transport.js binds it at call time
 const NetIce = load("js/net/ice.js", "NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = load("js/net/transport.js", "NetTransport");
+globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");   // NetTransport.loopback binds it at call time
 // session.js shares NetSnapshot's ONE toView() rather than keeping a second
 // copy that can drift. Loading it is not optional decoration: without it every
 // state packet throws inside the message handler, the transport swallows the

@@ -11,7 +11,7 @@ const { bench } = await import(path.join(path.resolve(root), "tools/check/player
 const TRACK = process.env.TRACK || "monza";
 const DT = 1 / 60, DEG = 180 / Math.PI, G_ = 9.81;
 const r1 = (v) => +v.toFixed(1), r2 = (v) => +v.toFixed(2), r3 = (v) => +v.toFixed(3);
-// Bryce's steering/driving store, tests/data/settings-live-export-2026-11-25.json (carWeight per-device: phone = 10).
+// Bryce's steering/driving store, his 2026-11-25 settings export (retired by #7607; in git at dc8f8859) (carWeight per-device: phone = 10).
 const storage = { pace: 17, steerRate: 6, steerExpo: 7, steerSmooth: 3, steerLock: 7, steerSpeed: 4, carWeight: 10,
   brakeCue: 1, gripSteer: 1, drivingHelp: 1, raceLine: 0, steerSchema: 5, difficulty: "hard", autoThrottle: false,
   steerMode: "buttons", wheelAssist: "off", analogSpeedSteer: 1, tyreWear: "off" };

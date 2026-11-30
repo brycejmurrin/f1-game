@@ -412,8 +412,13 @@ const Collide = (() => {
       // ~2π "rotation" and its swept contact was skipped every such step.
       // ONE motion lookup per car, not one per pair (231 WeakMap gets a step
       // before the arc reject); nothing below sets or deletes an entry.
+      // A retirement is a static body (sepShares): its sweep starts where it is
+      // parked, so a stale pose neither rolls it back nor skews the TOI (#7635).
       _swP.length = ranked.length;
-      for (let i = 0; i < ranked.length; i++) _swP[i] = motion.get(ranked[i]);
+      for (let i = 0; i < ranked.length; i++) {
+        const c = ranked[i], p = _swP[i] = motion.get(c);
+        if (p && c.retired) { p.prog = c.prog; p.x = c.x; p.angle = bodyAngle(c); }
+      }
       for (let i = 0; i < ranked.length; i++) {
         const a = ranked[i], pa = _swP[i];
         if (!pa || ownsPose(a) || incidentSim.owns(a) || netPlay.owns(a)) continue;
@@ -801,11 +806,12 @@ const Collide = (() => {
       // AI cars mirrored their world pose BEFORE this pass (updateCar's tail), so a
       // shove rendered one step late; snapshot so the clamp loop can re-mirror.
       for (let i = 0; i < ranked.length; i++) { const c = ranked[i]; if (!ownsPose(c) && !c.human) { c._preColS = c.s; c._preColX = c.x; } }
-      sweepContacts(ranked, dt || FIXED_DT);
       // PRE-STEP CLOSING SPEED, for the restitution ramp only: read live, a concertina's bounce
       // depended on solver order. The impulse keeps the live relV (momentum); a net car's is its prediction.
+      // Both run BEFORE the sweep: a swept shunt read the last step's speed and punt budget (#7635).
       for (let i = 0; i < ranked.length; i++) { const c = ranked[i]; if (!ownsPose(c)) c._preColSpd = c._nOk ? c._nSpd : c.speed; }
       for (let i = 0; i < ranked.length; i++) { const c = ranked[i]; if (c.human && !ownsPose(c)) c._puntGot = 0; }
+      sweepContacts(ranked, dt || FIXED_DT);
       // Side-rub speed loss for this step, in m/s: a deceleration (ContactGeometry.rubDecel, standard scale x PACE)
       // times the step, so the headless harness's arbitrary dt scrubs per second.
       const rubScrub = CG.rubDecel(!!track.street) * G.pace.k * (dt || FIXED_DT);   // standard-scale decel x PACE = ground m/s^2
@@ -916,7 +922,9 @@ const Collide = (() => {
     // both are still used INSIDE resolveCollisions, which is the contract.
     // Race teardown: the bindings above are refreshed at the next resolveCollisions entry; until then they held the last race.
     function releaseTrack() { track = motionTrack = player = netPlay = null; motion = new WeakMap(); motionTime = -1; }
-    return { resolveCollisions, pairContact, releaseTrack };
+    // A teleport (rescue, retirement park) is not motion: drop the car's last pose so the next sweep skips it (#7635).
+    function forgetMotion(c) { motion.delete(c); }
+    return { resolveCollisions, pairContact, releaseTrack, forgetMotion };
   }
 
   // The nearest PARKED retirement (#2162) ahead of (or still beside) `c` on

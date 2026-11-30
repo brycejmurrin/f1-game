@@ -57,13 +57,17 @@ const MenuSheetGate = (function () {
    *  and GaragePrebuild wait instead of compiling on top of the interaction. */
   async function idle(current, idleMs, inputAt, sliceFn) {
     const pause = sliceFn || (() => slice(32));
+    // One mark per deferral, not one per 32 ms slice: marking every slice wrote
+    // ~31 User Timing entries a second while Settings sat open (#7490 row 36).
+    let deferred = false;
     for (;;) {
       if (!current()) return false;
       if (open()) {
-        mark("apex:menu-prep:deferred");
+        if (!deferred) { deferred = true; mark("apex:menu-prep:deferred"); }
         await pause();
         continue;
       }
+      deferred = false;
       const wait = idleMs - (performance.now() - inputAt());
       if (wait <= 0) return current();
       await new Promise((r) => setTimeout(r, wait));

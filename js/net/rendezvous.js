@@ -114,14 +114,15 @@ const NetRendezvous = (function () {
   };
   const valid = (code) => usingPrivateRelay() ? validLength(code, PRIVATE_CODE_LEN)
     : validLength(code, CODE_LEN) || validLength(code, LEGACY_CODE_LEN);
-  const privateCodeError = () => ERR("bad_code", "Private rooms need a new 32-character token. Ask the host to share a new token, or use the invite link.");
-  const protocolError = () => ERR("relay_version", "Update the private room Worker and reload both players, or use the invite link. This relay uses an incompatible protocol.");
+  const privateCodeError = () => ERR(NetBytes.CODE.BAD_CODE, "Private rooms need a new 32-character token. Ask the host to share a new token, or use the invite link.");
+  const protocolError = () => ERR(NetBytes.CODE.RELAY_VERSION, "Update the private room Worker and reload both players, or use the invite link. This relay uses an incompatible protocol.");
 
-  const ERR = (error, message) => ({ ok: false, error, message });
+  // The shared typed-failure builder (NetBytes.ERR), bound at call time like every NetBytes read.
+  const ERR = (error, message, extra) => NetBytes.ERR(error, message, extra);
   const enc = () => new TextEncoder();
   const dec = () => new TextDecoder();
   // Only reachable if a private relay URL was set and then cleared mid-flight.
-  const NO_URL = () => ERR("not_configured", "That relay is no longer configured.");
+  const NO_URL = () => ERR(NetBytes.CODE.NOT_CONFIGURED, "That relay is no longer configured.");
 
   // Every network call funnels through here so a dead relay reads the same way
   // everywhere: a typed result, never an exception, never an indefinite hang.
@@ -132,22 +133,22 @@ const NetRendezvous = (function () {
       return await NetBytes.fetchBounded(base + path, Object.assign({ cache: "no-store" }, opts), FETCH_TIMEOUT_MS, async (res) => {
         const protocol = res.headers && res.headers.get("x-apex-rendezvous");
         if (res.status === 426 || (res.status === 404 && protocol !== PRIVATE_PROTOCOL)) return protocolError();
-        if (res.status === 404) return ERR("not_found", "Nobody is waiting on that code.");
-        if (res.status === 409) return ERR("taken", "That code is already in use — make a new one.");
-        if (res.status === 429) return ERR("rate_limited", "The room service is busy. Wait a minute or use the invite link.");
-        if (!res.ok) return ERR("relay", "The room service is not answering. Use the invite link instead.");
+        if (res.status === 404) return ERR(NetBytes.CODE.NOT_FOUND, "Nobody is waiting on that code.");
+        if (res.status === 409) return ERR(NetBytes.CODE.TAKEN, "That code is already in use — make a new one.");
+        if (res.status === 429) return ERR(NetBytes.CODE.RATE_LIMITED, "The room service is busy. Wait a minute or use the invite link.");
+        if (!res.ok) return ERR(NetBytes.CODE.RELAY, "The room service is not answering. Use the invite link instead.");
         const text = await res.text();
         let body = null;
         // A captive portal or proxy answers 200 with HTML: that is not "offline"
         // (which spends the poll's retries on it) — this network is intercepting.
         try { body = text ? JSON.parse(text) : null; }
-        catch (e) { return ERR("relay", "The room service answered with something unexpected — this network may be intercepting it. Use the invite link instead."); }
+        catch (e) { return ERR(NetBytes.CODE.RELAY, "The room service answered with something unexpected — this network may be intercepting it. Use the invite link instead."); }
         if (protocol !== PRIVATE_PROTOCOL) return protocolError();
         return { ok: true, body };
       });
     } catch (e) {
       const aborted = e && e.name === "AbortError";
-      return ERR(aborted ? "timeout" : "offline",
+      return ERR(aborted ? NetBytes.CODE.TIMEOUT : NetBytes.CODE.OFFLINE,
         aborted ? "The room service timed out." : "Could not reach the room service.");
     }
   }
@@ -332,7 +333,7 @@ const NetRendezvous = (function () {
         body: JSON.stringify({ payload: sealed, ...(owner ? { owner } : {}) }),
       });
     } catch (e) {
-      return ERR("crypto", "This browser could not protect the room code. Use the invite link instead.");
+      return ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room code. Use the invite link instead.");
     }
   }
 
@@ -340,11 +341,11 @@ const NetRendezvous = (function () {
     if (!validLength(code, PRIVATE_CODE_LEN)) return privateCodeError();
     let room;
     try { room = await privateRoomId(code); }
-    catch (e) { return ERR("crypto", "This browser could not protect the room token. Use the invite link instead."); }
+    catch (e) { return ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room token. Use the invite link instead."); }
     const got = await call(`/v3/r/${room}/${slot}`, { method: "GET" });
     if (!got.ok) return got;
     const payload = got.body && await openPrivate(code, slot, got.body.payload);
-    if (!payload) return ERR("corrupt", "The room service returned an unreadable code. Use the invite link instead.");
+    if (!payload) return ERR(NetBytes.CODE.CORRUPT, "The room service returned an unreadable code. Use the invite link instead.");
     return { ok: true, body: { payload } };
   }
 
@@ -358,8 +359,8 @@ const NetRendezvous = (function () {
   function hostRoom(o) {
     if (usingPrivateRelay()) {
       Log.warn("net", "room host fail not_supported");
-      return Promise.resolve({ ok: false, error: "not_supported",
-        message: "Room codes on a private relay take one guest. Use the invite link for the others." });
+      return Promise.resolve(ERR(NetBytes.CODE.NOT_SUPPORTED,
+        "Room codes on a private relay take one guest. Use the invite link for the others."));
     }
     Log.info("net", "room host");
     return NetNostr.directExchange({
@@ -383,13 +384,13 @@ const NetRendezvous = (function () {
     try {
       if (slot === "offer") owner = ownerFor(code, payload);
     } catch (e) {
-      return ERR("crypto", "This browser could not protect the room code. Use the invite link instead.");
+      return ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room code. Use the invite link instead.");
     }
     return httpPut(code, slot, payload, owner);
   };
   function rvLog(action, res) {
     if (res && res.ok) Log.info("net", action + " ok");
-    else if (res && (res.error === "cancelled")) Log.info("net", action + " cancelled");
+    else if (res && (res.error === NetBytes.CODE.CANCELLED)) Log.info("net", action + " cancelled");
     else Log.warn("net", action + " fail " + ((res && res.error) || "error"));
     return res;
   }
@@ -402,7 +403,7 @@ const NetRendezvous = (function () {
       if (!got.ok) return rvLog("swap", got);
       let out = null;
       try { out = await reply(got.payload); } catch (e) { out = null; }
-      if (!out) return rvLog("swap", ERR("reply_failed", "Could not answer that invite."));
+      if (!out) return rvLog("swap", ERR(NetBytes.CODE.REPLY_FAILED, "Could not answer that invite."));
       const posted = await httpPut(code, slot, out, null);
       return rvLog("swap", posted.ok ? { ok: true, payload: got.payload } : posted);
     }
@@ -410,7 +411,7 @@ const NetRendezvous = (function () {
     // derived from the ciphertext, whose random IV makes repeat seals differ.
     let owner = null;
     try { owner = slot === "offer" ? ownerFor(code, mine) : null; }
-    catch (e) { return rvLog("swap", ERR("crypto", "This browser could not protect the room code. Use the invite link instead.")); }
+    catch (e) { return rvLog("swap", ERR(NetBytes.CODE.CRYPTO, "This browser could not protect the room code. Use the invite link instead.")); }
     const posted = await httpPut(code, slot, mine, owner);
     if (!posted.ok) return rvLog("swap", posted);
     const got = await waitFor(code, want, token, onTick, HOST_POLL_TIMEOUT_MS);
@@ -427,9 +428,9 @@ const NetRendezvous = (function () {
     const started = Date.now();
     let transient = 0;
     for (;;) {
-      if (token && token.cancelled) return ERR("cancelled", "");
+      if (token && token.cancelled) return ERR(NetBytes.CODE.CANCELLED, "");
       const res = await httpGet(code, slot);
-      if (token && token.cancelled) return ERR("cancelled", "");
+      if (token && token.cancelled) return ERR(NetBytes.CODE.CANCELLED, "");
       if (res.ok && res.body && res.body.payload) return { ok: true, payload: res.body.payload };
       if (!res.ok && res.error !== "not_found") {
         if (!TRANSIENT.has(res.error) || ++transient >= WAIT_TRANSIENT_MAX) return res;
@@ -437,7 +438,7 @@ const NetRendezvous = (function () {
       if (Date.now() - started > limit) {
         // Lobby codeJoin already say(why.message) on !done.ok — keep this useful.
         // waitFor is the private-relay path (32-char tokens); do not claim "six".
-        return ERR("expired",
+        return ERR(NetBytes.CODE.EXPIRED,
           "Nobody answered that code. Double-check it, or ask your friend for a fresh one.");
       }
       if (onTick) { try { onTick(Math.round((Date.now() - started) / 1000)); } catch (e) { /* a caller bug must not stop the poll */ } }

@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 
 const read = (rel) => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const STUDIO = "js/ui/appearance-studio.js", PRESETS = "js/ui/layout-presets.js";
@@ -188,7 +189,7 @@ test("normalizeShapes: junk reads SHARED; a park is clamped like the live keys a
 });
 
 test("#6598 SEPARATE parks hudLayout per orientation: his landscape HELMET offsets never reach portrait", async () => {
-  const live = JSON.parse(read("tests/data/settings-live-export-2026-11-25.json")).settings.hud.hudLayout;
+  const live = readProfile("live").settings.hud.hudLayout;
   assert.ok(live && live.standard.helmet.map, "his export carries the landscape map drag");
   const t = boot({ ...bryceStore(), hudLayout: structuredClone(live), appearanceShapes: { v: 2, mode: "separate", live: "wide", park: null } });
   assert.ok(t.lp().SHAPE_KEYS.includes("hudLayout"));

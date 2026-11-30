@@ -2202,10 +2202,12 @@ test("WGX phone post targets use the slim GLX-equivalent formats", () => {
   assert.match(post, /pBlur\s*=\s*blurPipe\((?:core\.)?SSAO_FORMAT\)/);
 });
 
-test("TLX present() records gfxBound when a fallback still paints", () => {
+// #7638: a rung that throws while a later TLX rung still paints must NOT label the session WebGL2 (SETTINGS,
+// __apex.diag() and the visor water field read gfxBound); the GLX bind writes it. Behaviour: tlx-bound-label.test.mjs.
+test("TLX present() leaves gfxBound to the GLX bind when a fallback rung still paints", () => {
   const tlx = read("js/render/three/tlx.js");
   const persist = tlx.slice(tlx.indexOf("const persistFail"), tlx.indexOf("const paintCanvas"));
-  assert.match(persist, /apex26\.gfxBound/);
+  assert.ok(persist.length > 100 && !/apex26\.gfxBound/.test(persist));
 });
 
 function makePickerDom(byId, hostKids) {
@@ -4889,8 +4891,8 @@ test("boot audit: scenery loads are memoised, car assets warm in startRace, deca
   // .test.mjs) around startRaceBody(), which still carries this whole flow.
   const sr = game.slice(game.indexOf("async function startRaceBody("), game.indexOf("function showTouchControls("));
   // Stepped since perf hunt 4 F3.3: awaited, then the stale check, then debris.
-  // render() draws nothing while it runs (_carWarm.busy), so no frame builds the cars it has not reached.
-  assert.match(sr, /_carWarm\.busy = true;\s*\n\s*try \{ await RaceEntryProfile\.spanAsync\("warmCarAssets", \(\) => warmCarAssetsAsync\([^\n]*\)\); \} finally \{ _carWarm\.busy = false; \}\s*\n\s*if \(stale\(\)\) return false;\s*\n\s*RaceEntryProfile\.span\("debrisPrime"/,
+  // render() draws nothing while it runs (_carWarm.busy, owned per body by carWarmed: #7518), so no frame builds the cars it has not reached.
+  assert.match(sr, /\n\s*await carWarmed\(\(\) => RaceEntryProfile\.spanAsync\("warmCarAssets", \(\) => warmCarAssetsAsync\([^\n]*\)\)\);\s*\n\s*if \(stale\(\)\) return false;\s*\n\s*RaceEntryProfile\.span\("debrisPrime"/,
     "startRace warms car assets right before DebrisWorld.prime()");
   // The warm-up and the decal atlas cache live in the car-draw seam (js/car/car-draw.js).
   const cd = read("js/car/car-draw.js").replace(/^[ \t]*\/\/.*$/gm, "");

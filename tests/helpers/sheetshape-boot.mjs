@@ -6,10 +6,8 @@ import { loadUiShape } from "./ui-shape-load.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { makeDom } from "./mini-dom.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "./root.mjs";
 
 class NoopObserver { observe() {} unobserve() {} disconnect() {} }
 

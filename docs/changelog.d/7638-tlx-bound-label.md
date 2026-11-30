@@ -1,0 +1,1 @@
+Fixed: After a graphics hiccup that the three.js renderer recovered from on its own, SETTINGS and the diagnostics no longer claim the session fell back to WebGL2, and the visor rain-water refraction stays on (#7638).

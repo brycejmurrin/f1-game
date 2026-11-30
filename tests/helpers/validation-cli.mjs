@@ -3,10 +3,10 @@
 // dir under artifacts/tmp.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { ROOT } from "./root.mjs";
+export { ROOT };
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const cli = (file, args = [], env = {}) => spawnSync(process.execPath, [file, ...args], {
   cwd: ROOT, encoding: "utf8", timeout: 10000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...env },
 });

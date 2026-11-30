@@ -30,6 +30,7 @@ const load = (rel, name) => eval(read(rel) + ";" + name);
 globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");
 const NetIce = load("js/net/ice.js", "NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = globalThis.NetTransport = load("js/net/transport.js", "NetTransport");
+globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");
 const TiltRoll = globalThis.TiltRoll = load("js/input/tilt-roll.js", "TiltRoll");
 globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");

@@ -29,6 +29,7 @@ const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 globalThis.M4 = eval(src("js/core/mat4.js") + ";M4");
 globalThis.NetIce = eval(src("js/net/ice.js") + ";NetIce");
 globalThis.NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
+globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");
 globalThis.NetInterp = eval(src("js/net/interp.js") + ";NetInterp");
 globalThis.NetSnapshot = eval(src("js/net/snapshot.js") + ";NetSnapshot");
 globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");   // NetSession / QualiWire / NetPlay read the wire table

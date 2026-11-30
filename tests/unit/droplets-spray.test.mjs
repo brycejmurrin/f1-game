@@ -537,3 +537,32 @@ test("non-Three renderers keep surface water without generating an unused displa
     assert.ok(arm.D.stats().n > 0 && arm.calls.draw > 0);
   }
 });
+
+// #7478 member 1, decision D (#7614): with refraction off the lens repaints at most 60 Hz.
+// A 120 Hz clock paints <= 60/s (120 on base); a 60 Hz clock, jittered like a real rAF, still paints every frame.
+test("refraction-off lens paints at most 60 Hz: 120 Hz clock halves, jittery 60 Hz clock unchanged", () => {
+  const paints = (frameDt) => {
+    const arm = makeDroplets({ helmet: true, mobile: true });
+    for (let i = 0; i < 600; i++) arm.D.tick(frameDt(i), true, 1, false, 55, false); // warm up, drops alive
+    const before = arm.calls.clear;
+    let t = 0;
+    for (let i = 0; t < 1 - 1e-9; i++) { const dt = frameDt(i); arm.D.tick(dt, true, 1, false, 55, false); t += dt; }
+    assert.ok(arm.D.stats().n > 0, "drops are live");
+    return arm.calls.clear - before;
+  };
+  const at120 = paints(() => 1 / 120);
+  assert.ok(at120 <= 60 && at120 >= 58, `120 Hz clock: ${at120} redraws in 1 s of race time (want ~60, base 120)`);
+  const at60 = paints((i) => (i % 2 ? 16.9 : 16.4) / 1000);
+  assert.ok(at60 >= 60, `jittery 60 Hz clock: ${at60} redraws in 1 s (want every frame)`);
+  const at90 = paints(() => 1 / 90);
+  assert.ok(at90 <= 62, `90 Hz clock: ${at90} redraws in 1 s (want <= 60)`);
+});
+
+test("refraction-on lens keeps its 30 Hz field cadence under the 60 Hz paint cap", () => {
+  const arm = makeDroplets({ helmet: true, mobile: true, refraction: "medium" });
+  for (let i = 0; i < 600; i++) arm.D.tick(1 / 120, true, 1, false, 55, false);
+  const before = arm.calls.clear;
+  for (let i = 0; i < 120; i++) arm.D.tick(1 / 120, true, 1, false, 55, false);
+  const n = arm.calls.clear - before;
+  assert.ok(n >= 29 && n <= 31, `refraction on: ${n} redraws/s at 120 Hz (30 on base)`);
+});
