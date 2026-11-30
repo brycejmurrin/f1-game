@@ -1304,8 +1304,14 @@ const SceneryNature = (function () {
           const e2x = next.c[0] - a.c[0], e2z = next.c[2] - a.c[2];
           const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
           const κ = Math.atan2(e1x * e2z - e1z * e2x, e1x * e2x + e1z * e2z) / ((l1 + l2) / 2);
+          // #4967 / #7639: this κ is NEGATIVE on a left turn and x is +right, so
+          // the outside of a bend is κ·x < 0 and its arc is `1 − κ0·x`, not
+          // `1 + κ·x` (which cut outside treads short). κ is measured on the
+          // anchor curve (offset xA); back it out to the centreline's first.
+          const xA = side * (hw[k] + gap);
+          const κ0 = κ / Math.max(0.05, 1 + κ * xA);
           const x = side * (hw[k] + gap + back);
-          const curveCap = spacing * Math.min(1.85, Math.max(0.15, 1 + κ * x));
+          const curveCap = spacing * Math.min(1.85, Math.max(0.15, 1 - κ0 * x));
           let treadSpan = curveCap;
           for (const dk of [-nodes, nodes]) {
             const q = anchor((k + dk + n) % n, side, gap);
@@ -1329,7 +1335,7 @@ const SceneryNature = (function () {
           // Tracks.terrainY, so they keep the bisector span and full crowd.
           if (treadSpan > 0 && typeof Tracks !== "undefined" &&
               typeof Tracks.terrainY === "function") {
-            const bend = Math.min(0.35, Math.abs(κ * x));
+            const bend = Math.min(0.35, Math.abs(κ0 * x));
             treadSpan *= 0.96 * (1 - bend);
           }
           if (!(treadSpan > 0) || rejBox(tc, [depth, rise + 0.5, treadSpan], b)) { previousRow = false; continue; }
