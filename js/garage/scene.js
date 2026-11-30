@@ -23,7 +23,7 @@ const AMB_SKY = [0.200, 0.215, 0.250], AMB_GROUND = [0.130, 0.125, 0.118];
 // Mesh primitives, room dimensions and the shared colours live in
 // js/garage/scene-prims.js (GaragePrims); the pit equipment in scene-equipment.js
 // (GarageEquipment); the live atlas in scene-live.js (GarageLive).
-const { HALF_W, Z_BACK, Z_DOOR, CEIL_Y, PANEL, STEEL, DARK, panelGrid, block, cyl, tube, hose, MAT, smooth, scale, rgb, css, pushMat, tile, ex } = GaragePrims;
+const { HALF_W, Z_BACK, Z_DOOR, CEIL_Y, PANEL, STEEL, DARK, panelGrid, block, cyl, tube, hose, MAT, smooth, scale, rgb, pushMat, tile, ex } = GaragePrims;
 
 // ── the bay shell ──────────────────────────────────────────────────────────
 // A CLOSED six-sided room whose every face is wound to be seen from INSIDE.
@@ -375,7 +375,7 @@ function buildProps(g, liv) {
 // car's x +/-0.95 and off the FRONT / REAR sight lines (the front jack rule).
 // The car's wheels: x +/-0.79 front at z 1.7, x +/-0.76 rear at z -1.6, r 0.34
 // (js/car/car3d.js AXLES) — the floor boxes and the guns are placed off those.
-const { RUBBER, FAN, SCREEN } = GarageEquipment;   // the fan and screen anchors (the blades, the timing face) and the tyre rubber
+const { RUBBER, FAN } = GarageEquipment;   // the fan anchor (the blades) and the tyre rubber
 // ── LED ceiling fixtures ───────────────────────────────────────────────────
 // The VISIBLE source for every lamp in the rig that has a glare weight. A halo
 // painted where there is no lamp reads as a smudge on the lens, which is what
