@@ -68,11 +68,10 @@ const Badges = (function () {
       d.got.tour_2026 = ts;
     }
     if (!fresh.length) return fresh;
-    // A refused write notifies nothing and reports nothing: the unlock is not
-    // held, so the next call would otherwise toast the same badge again.
-    let durable = false;
-    try { durable = store.set(KEY, d) !== false; } catch (e) { Log.warn("game", "Badges.unlock write failed: " + e); }
-    if (!durable) return [];
+    // A write that THROWS leaves nothing held (the cache never moved), so the next
+    // call would toast the same badge again: report nothing. A non-durable but
+    // non-throwing write (private mode) is held for the session: toast once.
+    try { store.set(KEY, d); } catch (e) { Log.warn("game", "Badges.unlock write failed: " + e); return []; }
     Log.info("game", "Badges.unlock " + fresh.join(","));
     if (notify) {
       try { notify(fresh.map(labelOf)); } catch (e) { Log.warn("game", "Badges notify failed: " + e); }
