@@ -183,10 +183,61 @@ function ambientReads(source) {
 
 test('graph and browser attempt retain separate lexical authority', () => {
   const graphAllowed = new Set(['Promise', 'Log']);
-  const browserAllowed = new Set(['Promise', 'document', 'window', 'SLOW_MS', 'DEADLINE_MS', 'Math', 'Date', 'Log']);
+  const browserAllowed = new Set(['Promise', 'document', 'window', 'SLOW_MS', 'DEADLINE_MS', 'Math', 'Date', 'Log', 'sriFailureTransient']);
   const denied = (source, allowed) => ambientReads(source).filter(name => !allowed.has(name));
   assert.deepEqual(denied(fnSource(loader, 'function runLoadGraph('), graphAllowed), []);
   assert.deepEqual(denied(fnSource(loader, 'function browserAttempt('), browserAllowed), []);
   assert.deepEqual(denied('function graph() { document.head.appendChild(script); }', graphAllowed), ['document', 'script']);
   assert.deepEqual(denied('function attempt() { evaluated.add(src); }', browserAllowed), ['evaluated', 'src']);
+});
+
+// #7683 (#7492 P4): an SRI-bearing load that fails for good is fetched ONCE. onerror cannot tell a
+// 503 from a hash mismatch, so the loader asks the same URL once; only a transient answer retries.
+function sriRig(fetchImpl) {
+  const appended = [], probes = [];
+  const sri = "sha256-" + "A".repeat(43) + "=";
+  const block = { tagName: "SCRIPT", type: "application/json", textContent: JSON.stringify({ "x.js": sri }) };
+  const ctx = vm.createContext({
+    ApexRoster: { DEFERRED_EDGES: [] }, Log: { warn() {} },
+    window: { __APEX_BUILD: "t", setTimeout, clearTimeout },
+    UpdateCheck: { prepareLazyLoad: async () => true, blocksLazyLoad: () => false },
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    ...(fetchImpl ? { fetch: (href, init) => { probes.push({ href, cache: init && init.cache }); return fetchImpl(href); } } : {}),
+    document: {
+      getElementById: (id) => (id === "apex-lazy-integrity" ? block : null),
+      createElement: () => ({ dataset: {}, remove() {} }),
+      head: { appendChild(el) { appended.push(el); queueMicrotask(() => el.onerror()); } },
+    },
+  });
+  vm.runInContext(loader + "\nthis.ScriptLoader = ScriptLoader;", ctx, { filename: absSrc("js/core/script-loader.js") });
+  return { ctx, appended, probes, sri };
+}
+
+test("an SRI load that errors with no way to probe is attempted exactly once", async () => {
+  const r = sriRig(null);
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.equal(r.appended.length, 1, "no retry ladder for an SRI-bearing permanent failure");
+  assert.equal(r.appended[0].integrity, r.sri);
+});
+
+test("an SRI load whose URL now serves other bytes (hash mismatch) is attempted exactly once", async () => {
+  const r = sriRig(async () => ({ ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode("new build").buffer }));
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.equal(r.appended.length, 1);
+  assert.deepEqual(r.probes, [{ href: "x.js?v=t", cache: "no-store" }], "one probe of the same URL, past the HTTP cache");
+});
+
+test("an SRI load answered 404 is attempted exactly once", async () => {
+  const r = sriRig(async () => ({ ok: false, status: 404 }));
+  assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+  assert.equal(r.appended.length, 1);
+});
+
+test("an SRI load that met a 5xx or a dropped connection still runs the retry ladder", async () => {
+  for (const f of [async () => ({ ok: false, status: 503 }), async () => { throw new TypeError("network"); }]) {
+    const r = sriRig(f);
+    assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), false);
+    assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=t", "x.js?v=t&retry=1", "x.js?v=t&retry=2"],
+      "a transient failure keeps its two cache-busted retries");
+  }
 });

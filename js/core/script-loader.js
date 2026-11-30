@@ -161,9 +161,32 @@ function browserAttempt(src, href, sri, opts, onLoad) {
       const ready = onLoad();
       settle(ready, false);
     };
-    el.onerror = () => { if (el.remove) el.remove(); settle(false, true); };
+    el.onerror = () => {
+      if (el.remove) el.remove();
+      if (!sri) { settle(false, true); return; }
+      if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }   // the probe is not the file's deadline
+      sriFailureTransient(href, sri).then((t) => settle(false, t));
+    };
     document.head.appendChild(el);
   });
+}
+// AN SRI LOAD THAT FAILED FOR GOOD IS NOT RETRIED (#7683, #7492 P4). onerror cannot
+// tell a 503 from a hash mismatch (a deploy replaced the file under an old key):
+// a retry can cure the first and never the second. Ask once: a network error or a
+// 5xx is transient; a 4xx, or a body that still fails its pin, is permanent. With
+// no fetch (or no digest to compare) a 2xx counts as the mismatch.
+function sriFailureTransient(href, sri) {
+  if (typeof fetch !== "function") return Promise.resolve(false);
+  return fetch(href, { cache: "no-store", credentials: "same-origin" }).then(async (res) => {
+    if (!res || res.status >= 500) return true;
+    if (!res.ok) return false;
+    const subtle = typeof crypto !== "undefined" && crypto.subtle;
+    if (!subtle || typeof res.arrayBuffer !== "function") return false;
+    const d = new Uint8Array(await subtle.digest("SHA-256", await res.arrayBuffer()));
+    let bin = "";
+    for (let i = 0; i < d.length; i++) bin += String.fromCharCode(d[i]);
+    return "sha256-" + btoa(bin) === sri;   // the bytes match now: that failure was in flight
+  }).catch(() => true);
 }
 
 // Group lifecycle: drain started siblings before resolving a strict failure,
