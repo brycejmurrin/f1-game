@@ -18,10 +18,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { LEGACY_EXPORT, ownerStore } from "../../tools/lib/bryce-phone.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "./root.mjs";
 
 // A clean phone and the owner's legacy export both keep Career on its own row and Continue / Daily
 // together beneath it. The six play buttons share two or three columns, or join Watch / Data in

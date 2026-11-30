@@ -5,10 +5,8 @@
 // its test list at module load, before any circuit VM exists.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { allCircuitIds } from "./tracks-walls-roster.js";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "./root.mjs";
 
 /** Ids whose def declares `crossover: true`, sorted. A `bridges` table without the flag throws. */
 export function crossoverIds(root = ROOT) {

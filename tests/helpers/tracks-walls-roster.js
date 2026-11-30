@@ -4,9 +4,7 @@
 // Tracks.LIST is built from — same reasoning as tests/specs/tracks-walls.spec.js.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "./root.mjs";
 
 /** Every circuit definition id, sorted. */
 export function allCircuitIds(root = ROOT) {

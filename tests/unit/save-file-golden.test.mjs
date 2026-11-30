@@ -37,7 +37,7 @@ const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
 const BRYCE = {
   "2026-11-09": "992c072080f1d44d7b057d6b9a8a863a2afb9b11e12a87c77e72406d96ddffd5",
   "2026-11-10": "d56452c47e6b8ee5c8091325c1fe7f1c87d4d0a6f8122b458cfea0ebced55a56",
-  "2026-11-25": "7c42bd22bcde12063765e31d72276ecd41149c96dfba7a1619d49aec7f9e9c5a",
+  "2026-11-26": "088ee6c587b17f0a5d65c700471617461e42eab740ced8ff54fd67fcff6d8df2",
 };
 const brycePath = (d) => "tests/data/settings-live-export-" + d + ".json";
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1";
@@ -141,9 +141,10 @@ const SETTINGS_GOLDEN = {
     phone: { applied: 194, skipped: 0, deviceSkipped: 0, preferences: { applied: 194, skipped: 0, failed: 0 }, ttlb: 0, progress: 0 },
     desktop: { applied: 184, skipped: 7, deviceSkipped: 7, preferences: { applied: 184, skipped: 7, failed: 0 }, ttlb: 0, progress: 0 },
   },
-  // 11-25 on the phone: one preference skip (the noImport METRICS switch, #5032) and one progress skip: his
+  // 11-26 (his current export; 11-25 retired in #7607 with the same receipt) on the phone: one preference skip
+  // (the noImport METRICS switch, #5032) and one progress skip: his
   // MY CIRCUIT (progress.circuits) waits for the editor's CustomTracks, which this VM does not load.
-  "2026-11-25": {
+  "2026-11-26": {
     phone: { applied: 330, skipped: 2, deviceSkipped: 0, preferences: { applied: 228, skipped: 1, failed: 0 }, ttlb: 100, progress: 2 },
     desktop: { applied: 315, skipped: 13, deviceSkipped: 11, preferences: { applied: 213, skipped: 12, failed: 0 }, ttlb: 100, progress: 2 },
   },
@@ -154,7 +155,7 @@ const NEVER_WRITTEN = (row) => row.info || row.noImport;
 const HEADLINE = {
   "2026-11-09": { uiScale: 61, hudBtnScale: null },
   "2026-11-10": { uiScale: 70, hudBtnScale: 143.25 },
-  "2026-11-25": { uiScale: null, hudBtnScale: 130 },
+  "2026-11-26": { uiScale: null, hudBtnScale: 130 },
 };
 
 for (const d of Object.keys(BRYCE)) {
@@ -253,7 +254,7 @@ test("legacy fixtures cross the doors the way career-ui routes them", async () =
   assert.equal(h.CB.validate(fixture("recovery-v1.json")).reason, "wrong-format");
   assert.equal(h.CB.recoveryEnvelope(fixture("career-backup-v1.json"), { flavour: "driver", i: 0 }).reason, "wrong-format");
   assert.equal(h.settings(fixture("garage-v1.json")).ok, false);
-  assert.equal(h.garage(JSON.parse(read(brycePath("2026-11-25")))).ok, false);
+  assert.equal(h.garage(JSON.parse(read(brycePath("2026-11-26")))).ok, false);
 });
 
 // ── the known list: corrupt variants, today vs #6602 P4 ────────────────────

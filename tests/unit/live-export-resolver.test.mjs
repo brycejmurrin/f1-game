@@ -12,13 +12,13 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 test("pickNewestLiveExport picks the newest date in the name and ignores names that do not match", () => {
   assert.equal(pickNewestLiveExport([
-    "settings-live-export-2026-11-09.json", "settings-live-export-2026-12-01.json", "settings-live-export-2026-11-25.json",
+    "settings-live-export-2026-11-09.json", "settings-live-export-2026-12-01.json", "settings-live-export-2026-11-24.json",
     "settings-live-export-2027-01-01.json.bak", "settings-live-export-2099-1-1.json", "settings-live-export-latest.json",
     "settings-defaults-export.json", "x-settings-live-export-2099-12-31.json", "settings-live-export-2099-12-31.txt",
   ]), "settings-live-export-2026-12-01.json");
   assert.equal(pickNewestLiveExport(["settings-defaults-export.json"]), null);
   assert.equal(pickNewestLiveExport([]), null);
-  assert.equal(LIVE_EXPORT_RE.test("settings-live-export-2026-11-25.json"), true);
+  assert.equal(LIVE_EXPORT_RE.test("settings-live-export-2026-11-24.json"), true);
 });
 
 test("live resolves to the newest dated file in tests/data, not a pinned date", () => {
@@ -47,4 +47,26 @@ test("select-specs routes the resolver and any dated export to the four specs th
   assert.deepEqual(specsAffectedByImpact(["tests/data/settings-defaults-export.json"]), [], "legacy is not `live`");
   assert.equal(pinKeyMatches(data("settings-live-export-*.json"), data("sub/settings-live-export-x.json")), false, "* stops at /");
   assert.equal(pinKeyMatches(["js", "a.js"].join("/"), "js/aXjs"), false, "a plain key is its own path, dots literal");
+});
+
+// #7607 (#7404 row 7): a test that wants his CURRENT profile reads it through the resolver, so a superseded export
+// is never read as "live" and can be deleted. Only the deliberately pinned history may be named by its date.
+test("no test or tool names a dated export by path except the pinned history and the newest", () => {
+  const PINNED = new Set(["2026-11-09", "2026-11-10"]);   // nov10 legacy profile, scale-defaults; see bryce-phone.mjs
+  const newest = newestLiveExport().match(/(\d{4}-\d{2}-\d{2})/)[1];
+  const self = path.join("tests", "unit", "live-export-resolver.test.mjs");
+  const hits = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
+      const r = path.join(rel, e.name);
+      if (e.isDirectory()) { if (r !== path.join("tests", "data")) walk(r); continue; }
+      if (r === self || !/\.(m?js|cjs|json)$/.test(e.name)) continue;
+      for (const m of fs.readFileSync(path.join(ROOT, r), "utf8").matchAll(/settings-live-export-(\d{4}-\d{2}-\d{2})\.json/g)) {
+        if (!PINNED.has(m[1]) && m[1] !== newest) hits.push(`${r}: ${m[0]}`);
+      }
+    }
+  };
+  for (const dir of ["tests", "tools"]) walk(dir);
+  assert.deepEqual(hits, [], "load the current profile with readProfile(\"live\") / newestLiveExport(), not a superseded date");
+  for (const d of PINNED) assert.ok(fs.existsSync(path.join(ROOT, `tests/data/settings-live-export-${d}.json`)), `${d} stays`);
 });

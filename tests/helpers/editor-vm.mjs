@@ -6,12 +6,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { buildContext } = require(path.join(ROOT, "tools/track/verify-track.cjs"));
 export const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 export const plain = (o) => JSON.parse(JSON.stringify(o));

@@ -2,9 +2,7 @@
 // SwiftShader race-entry stage harness — menu path, stage table + race vs practice diff.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "./root.mjs";
 
 export const SCENARIO = {
   track: "bahrain",
