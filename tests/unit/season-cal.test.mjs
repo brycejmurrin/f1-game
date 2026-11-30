@@ -1366,3 +1366,10 @@ test("rounds/canRace read the season's own calendar, not the setup cfg (#7752)",
   assert.equal(S.rounds(), 5, "no season: the setup calendar");
   assert.equal(S.canRace({ round: 24, config: { trackIds: ids } }), false, "finished is still finished");
 });
+
+test("rounds(season) ignores a season config in career flow (#7752)", () => {
+  const { S } = load({});
+  S.engage("career");
+  const season = { round: 0, config: { trackIds: ["monza", "monaco"] } };
+  assert.equal(S.rounds(season), S.rounds());
+});

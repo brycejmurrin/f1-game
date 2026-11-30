@@ -174,7 +174,8 @@ function list() {
 // setup cfg can be rewritten by another tab (nulling cfg) while the saved
 // season still runs its original trackIds.
 function rounds(season) {
-  const ids = season && season.config && season.config.trackIds;
+  // A career races the calendar it stamped (list()), never a season config.
+  const ids = flow !== "career" && season && season.config && season.config.trackIds;
   return Array.isArray(ids) && ids.length ? ids.length : list().length;
 }
 function track(round) { return list()[round] || null; }

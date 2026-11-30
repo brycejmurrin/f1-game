@@ -639,7 +639,7 @@ function buildResults(order, race) {
     // The view marker distinguishes a race result from the champion panel;
     // navigation never depends on this translated action label.
     els.resNext.textContent = sprint ? tr("results.toGrandPrix", null, "TO THE GRAND PRIX")
-      : season.round >= SeasonCal.rounds() ? tr("results.viewChampion", null, "VIEW CHAMPION") : tr("results.nextRound", null, "NEXT ROUND");
+      : season.round >= SeasonCal.rounds(season) ? tr("results.viewChampion", null, "VIEW CHAMPION") : tr("results.nextRound", null, "NEXT ROUND");
   } else {
     els.resNext.textContent = watched ? tr("results.watchAgain", null, "WATCH AGAIN") : friend ? tr("results.raceAgainSolo", null, "RACE AGAIN (SOLO)") : tr("results.raceAgain", null, "RACE AGAIN");   // a watched real race re-runs the replay, it is not a new race
     if (friend) {
@@ -911,7 +911,7 @@ function buildStandings() {
   // "AFTER ROUND r" would name the previous round while showing this one's
   // sprint points. Say which half of the weekend the table is standing on.
   const midWeekend = SeasonCal.midWeekend(season);
-  const rounds = SeasonCal.rounds();
+  const rounds = SeasonCal.rounds(season);
   G.$("standings-title").textContent = round >= rounds
     ? tr("results.finalChampionship", null, "FINAL CHAMPIONSHIP")
     : midWeekend ? tr("results.championshipSprint", { round: trN(round + 1), rounds: trN(rounds) }, "CHAMPIONSHIP — AFTER THE SPRINT, ROUND {round} / {rounds}")
@@ -996,7 +996,7 @@ function buildChampion() {
   if (typeof ShareCardChips !== "undefined") {
     const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c),
       value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars
-    const champOpts = { round: season.round, rounds: SeasonCal.rounds(), headline: tr("results.championHeadline", { code: champ.code }, "{code} IS WORLD CHAMPION") };
+    const champOpts = { round: season.round, rounds: SeasonCal.rounds(season), headline: tr("results.championHeadline", { code: champ.code }, "{code} IS WORLD CHAMPION") };
     ShareCardChips.append(els.resultsTable, "res-champion-card", () => ShareCardData.fromSeason(champRows, champOpts), "champion");
   }
   els.resNext.textContent = tr("results.mainMenu", null, "MAIN MENU");
