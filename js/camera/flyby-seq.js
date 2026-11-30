@@ -963,7 +963,7 @@ const FlybySeq = (function () {
   const isGrid = (sh) => /^grid/.test(sh.id || "");
   let _cd = null, _cdKey;
   function countdownCue(lit, list) {
-    if (!(list && list.some(isGrid))) {
+    if (!(list && list.some(isGrid) && list.every(fitsGrid))) {   // a skipped flyby leaves a list unfiltered for this grid
       if (_cdKey !== _slotKnown + "|" + _gridSize) { _cdKey = _slotKnown + "|" + _gridSize; _cd = withoutSlot(GRID_SHOTS); }
       list = _cd;
     }

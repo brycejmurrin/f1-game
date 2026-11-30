@@ -310,7 +310,9 @@ test("#7612 D2: on a random grid, a real race or a duel the countdown frames onl
       for (const [slot, n, why] of [[null, 22, "random grid"], [null, 20, "real race"], [0, 2, "duel"]]) {
         F.setPlayerSlot(slot, n);
         const shots = F.withoutSlot(F.vary(F.DEFAULT, 7641));   // what raceIntro plays
-        for (const flyby of [shots, null]) {   // the flyby's list, and none (a headless start)
+        // the flyby's list; none (a headless start); a mid-race join's withoutGrid
+        // list; and a skipped flyby's stale, unfiltered one (game.js skipFly)
+        for (const flyby of [shots, null, F.withoutGrid(shots), F.vary(F.DEFAULT, 7641, false)]) {
           const cd = countdownOn(g, track, flyby);
           for (const lit of [1, 2, 3]) {
             const shot = cd.at(lit);
