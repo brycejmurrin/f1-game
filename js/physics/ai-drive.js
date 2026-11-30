@@ -716,13 +716,9 @@ const AiDrive = (function () {
   // On streets, a one-car nose-to-tail also fans once queue pressure builds —
   // wall-lined packs otherwise lock on the racing line (monaco T1). Permanents
   // keep the dens≥2 gate: queue-pressure fan there thrashed monza oscillation.
-  // CLEAR AIR TAKES IT HOME (#7671): the uncrowded return kept the fanned lane for the
-  // race. Slow on purpose: 0.12/s re-formed trains (monza tactics AI-AI contact 16 -> 21);
-  // 0.04/s (~75 s) left the digest at base (the tactics A/B in the #7671 PR).
-  const LANE_HOME = 0.04;
   function adaptLane(lane, ctx, dt) {
     const dens = ctx.nearby || 0;
-    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return ctx.baseLane != null ? damp(lane, ctx.baseLane, LANE_HOME, dt) : lane;
+    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return lane;
     const freer = (ctx.roomR || 0) - (ctx.roomL || 0);
     const minFree = ctx.street ? 1.35 : 0.9;
     if (Math.abs(freer) < minFree) return lane;

@@ -120,8 +120,7 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // Captured on the pre-migration tip 059e6cff (U1.1 merged; APEX_PRINT_DIGEST=1). NEVER regenerate in a refactor.
 // DIGEST_REDFLAG re-recorded for #7155 (wall and side-rub scrubs scale with PACE: an intended behaviour change, not a refactor; DIGEST_EPISODE unchanged).
 // Red flag and episode re-recorded with grid/rescue for #7399 row 15 (gripSteerCapSm predeclare on every car).
-// DIGEST_REDFLAG re-recorded for #7671 (clear-air lane homing moves the restarted field; DIGEST_EPISODE unchanged).
-const DIGEST_REDFLAG = "483f4e44bb45f3450efd2cedc72d5389d4f8a0b2fb8134afe34900ac87565236";
+const DIGEST_REDFLAG = "8d8e1c0b2127a115e29760642f6defd844c3f1034746334adede00a068d0ba44";
 const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
