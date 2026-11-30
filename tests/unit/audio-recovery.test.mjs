@@ -1010,15 +1010,16 @@ test("a context rebuild mid-clip releases the radio voice count (no onended fire
   A.init(); await flush();
   const clip = { duration: 5, sampleRate: 8000, length: 40000, numberOfChannels: 1, getChannelData: () => new Float32Array(1) };
   const h = A.radioVoice([clip], 0.1, { channel: "radio", volume: 0.8 });
-  assert.ok(h, "clip scheduled");
-  assert.equal(A.radioVoicesLive(), 1);
+  const sp = A.radioVoice([clip], 0.1, { channel: "spotter", fx: "spotter", volume: 0.8 });   // takes the spotter duck + focus hold the teardown releases
+  assert.ok(h && sp, "clips scheduled");
+  assert.equal(A.radioVoicesLive(), 2);
   for (let i = 0; i < 3; i++) fireDeviceChange();
   now += DEVICE_REBUILD_DEBOUNCE_MS + 50;
   await new Promise((r) => setTimeout(r, DEVICE_REBUILD_DEBOUNCE_MS + 40));
   await flush();
   assert.equal(contexts.length, 2, "the context was rebuilt");
   assert.equal(A.radioVoicesLive(), 0, "the dead context's clip no longer holds the radio lock");
-  assert.doesNotThrow(() => h.stop(), "a stale handle's stop is a no-op");
+  assert.doesNotThrow(() => { h.stop(); sp.stop(); }, "a stale handle's stop is a no-op");
   assert.equal(A.radioVoicesLive(), 0);
 });
 
@@ -1039,4 +1040,9 @@ test("SOUND EFFECTS off stops the rain loop; on restarts it", async () => {
   assert.ok(rain()[0].disc > 0, "the rain source is disconnected once SFX are off");
   A.setSfxEnabled(true);
   assert.equal(rain().length, 2, "re-enabling SFX restarts the wanted rain");
+  // off then on inside the 1.2 s teardown window: still exactly one live loop afterwards
+  A.setSfxEnabled(false); A.setSfxEnabled(true);
+  for (const [id, t] of timers) if (t.ms === 1200) { timers.delete(id); t.fn(); }
+  const live = rain().filter((n) => !n.disc);
+  assert.equal(live.length, 1, "one live rain source after a quick off/on");
 });
