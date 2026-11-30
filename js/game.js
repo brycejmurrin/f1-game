@@ -3647,8 +3647,8 @@ function flybyGridOrder() {
 
 // RACE! before the menu's idle build: prepare under the card, then drive out
 // and fly. The race reuses this build; its outgoing shot never waits for shaders.
-let _introKey = "", _introRun = 0, _introSkip = 0;
-function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; _introSkip = 0; sheetRelease(false); }
+let _introKey = "", _introRun = 0;
+function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; sheetRelease(false); }
 // HIDDEN TIME DOES NOT COUNT against the intro's safety caps. The shader warm is spent in present()
 // and the drive-out advances only on rendered frames, both stopped with requestAnimationFrame in a
 // hidden tab, while the caps ran on the wall clock: tap START, switch apps for 30 s during the cold
@@ -3747,11 +3747,10 @@ function studioReady(n) {
   _studio.ready = true;
   if (!_studio.cardUp && loadingScreen.ready) loadingScreen.ready();
 }
-// A skip after ready goes straight to the start: studioDone ends and raceIntro skips the flyby too.
+// A skip after ready ends the drive-out ONLY: studioDone ends, afterGarageOut hands to raceIntro and the flyby
+// plays, itself skippable (#7696: garage → SKIP → flyby → SKIP → race; never straight past the flyby).
 function studioSkip(n) {
-  if (n !== _introRun) return;
-  _introSkip = n;
-  if (_studio && _studio.n === n) _studio.skip = true;
+  if (n === _introRun && _studio && _studio.n === n) _studio.skip = true;
 }
 function studioClose(n) {
   if (!_studio || _studio.n !== n) return;
@@ -3898,7 +3897,7 @@ function introBuild(go) {
         built = true;
       });
       // The drive-out is playback, not build: a sibling of introBuild in raceEntryStages (hunt row #4).
-      if (built && _introSkip !== n) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info0); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
+      if (built) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info0); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
       prepared = built;
     } catch (e) {
       if (live()) { Log.warn("gfx", "intro build failed", e); quitToMenu(); announce("PREPARATION FAILED — please retry", 5, "info"); }
@@ -3931,7 +3930,7 @@ function introWarm(go) {
           if (!ready) return;
           if (ready.fly) _menuFly = ready.fly;
           _menuGate.warm = 0;
-          if (_introSkip !== n) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
+          RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end");
         } else {
           // Warm world: garage-out and prepare overlap; never wait on prepare before studioDone.
           const prepP = introPrepare(live, key, info, n, false); prepP.then((r) => { if (r && live()) studioReady(n); }, () => {});   // handled: awaited below, after the drive-out (as introGarage)
@@ -4032,9 +4031,7 @@ function raceIntro(go) {
     })();
     return;
   }
-  sheetRelease(true);   // no drive-out to give way to (or it was skipped): the flyby or the race does
-  const skipFly = !!built && _introSkip === _introRun;   // SKIP in the garage (only once ready, studioReady): straight to the start
-  if (skipFly) _introSkip = 0;
+  sheetRelease(true);   // no drive-out to give way to (or it ended, skipped or not): the flyby does
   const world = menuWorld();
   if (world) menuGridCars();
   // A REAL RACE grids from its script at the lights (RealRace.arm), not in the
@@ -4051,10 +4048,6 @@ function raceIntro(go) {
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
-  if (skipFly) {   // the race card (studioClose raised it) covers to the first race frame, as a flyby skip's does: no bare black frame
-    _menuFly = null; RaceEntryProfile.mark("flyby:skipped");
-    go(); return;   // a throw reaches afterGarageOut: stop() and one more go(), as a failed flyby hand-off does
-  }
   // And fly the shots the EDITOR saved, for the same reason: a list edited in
   // the pause menu is only read here, so every run picks up the latest one.
   reloadFlybyShots();

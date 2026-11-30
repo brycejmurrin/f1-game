@@ -22,7 +22,7 @@ test("introBuild: a rejected joined menu build still reaches the stepped rebuild
   const step = new Promise((_ok, no) => { fail = no; });   // the menu's stepped build, rejected once introBuild awaits it
   const ctx = vm.createContext({
     Promise, performance, setTimeout, requestAnimationFrame: (f) => setImmediate(f),
-    trackIdx: 3, _introRun: 0, state: "menu", flybyBuildTimer: 0, _introSkip: 0, _menuFly: null,
+    trackIdx: 3, _introRun: 0, state: "menu", flybyBuildTimer: 0, _menuFly: null,
     menuKey: (i) => "k" + i, buildKey: (i) => "b" + i, entrySettings: () => "s",
     _menuGate: { prep: { building: true, want: 3, bkey: "b3", step }, generation: 0, ready: "", track: null, warm: 0 },
     loadingInfo: () => ({}), introCover() {}, ensureScenery: async () => {}, awaitIntroWarm: async () => true,
