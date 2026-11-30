@@ -561,3 +561,49 @@ test("Android FileProvider exposes only the cache folder NativeDownload shares f
   assert.deepEqual(roots, [{ tag: "cache-path", path: exportDir + "/" }],
     "one cache-path root at EXPORT_DIR; no external-path / '.' roots");
 });
+
+test("a DETACHED blob:<a download>.click() is saved natively; web and attached anchors keep the browser click (#7606)", async () => {
+  function run(native) {
+    const writes = [];
+    const nativeClicks = [];
+    class HTMLAnchorElement {
+      constructor(connected) { this.isConnected = connected; this.attrs = { href: "blob:https://game.test/y", download: "trace.json" }; }
+      getAttribute(n) { return this.attrs[n] ?? null; }
+      click() { nativeClicks.push(this); }
+    }
+    const sandbox = {
+      console, Promise, Date, Math, JSON, Object, Array, String, Number, Uint8Array, HTMLAnchorElement,
+      btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+      Log: { info() {}, warn() {} },
+      document: { addEventListener() {} },
+      location: { origin: "https://game.test" },
+      fetch: async () => ({ ok: true, blob: async () => bytesBlob([7, 8]) }),
+    };
+    if (native) sandbox.Capacitor = {
+      isNativePlatform: () => true, getPlatform: () => "ios",
+      Plugins: {
+        Filesystem: { writeFile: async (args) => { writes.push(args); return { uri: "file://" + args.path }; } },
+        Share: { share: async () => ({}) },
+      },
+    };
+    sandbox.window = sandbox;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(NATIVE_SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/native.js") });
+    vm.runInContext(DL_SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/native-download.js") });
+    return { HTMLAnchorElement, writes, nativeClicks };
+  }
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+  const app = run(true);
+  new app.HTMLAnchorElement(false).click();
+  await settle();
+  assert.equal(app.writes.length, 1, "a detached anchor on native mobile must reach Filesystem.writeFile");
+  assert.match(app.writes[0].path, /\/trace\.json$/);
+  assert.equal(app.nativeClicks.length, 0, "the routed click must not also fire the WebView's ignored download");
+  new app.HTMLAnchorElement(true).click();
+  assert.equal(app.nativeClicks.length, 1, "an attached anchor keeps the browser click (the capture listener owns it)");
+  const web = run(false);
+  new web.HTMLAnchorElement(false).click();
+  await settle();
+  assert.equal(web.nativeClicks.length, 1, "on the web the browser click is untouched");
+  assert.equal(web.writes.length, 0);
+});

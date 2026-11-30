@@ -3061,3 +3061,53 @@ test("a rejected shell match under a ?b= bust still answers the navigation (#749
   assert.ok(res instanceof Response, "respondWith resolves to a Response");
   await assertBustHop(res, "the bust falls through to bustFallback", `${ORIGIN}/index.html`);
 });
+
+// #7520 2a: ONE STALLED ESSENTIAL NO LONGER HOLDS THE INSTALL OPEN. The essential
+// idle window is scaled to 30 ms here (every other timer is real), so a hung
+// request or a body that stops mid-stream rejects the install like a 404 does.
+// On a base without the bound these tests time out instead of hanging the file.
+const ESSENTIAL_IDLE_MS = Number(/const ESSENTIAL_ASSET_IDLE_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
+const scaledEssentialTimer = { setTimeout: (cb, ms, ...a) => setTimeout(cb, ms === ESSENTIAL_IDLE_MS ? 30 : ms, ...a) };
+function stallingFetch(mode, seen) {
+  const ordinary = installFetch();
+  return (request, init) => {
+    if (!requestKey(request).endsWith("/js/game.js?v=321")) return ordinary(request, init);
+    seen.signal = init && init.signal;
+    if (mode === "request") return new Promise(() => {});
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("half")); } });   // never closes
+    return Promise.resolve(new Response(body, { status: 200 }));
+  };
+}
+
+test("an essential idle bound exists and is longer than the optional one (#7520 2a)", () => {
+  const optional = Number(/const OPTIONAL_ASSET_MS = (\d+);/.exec(SW_SOURCE)[1]);
+  assert.ok(ESSENTIAL_IDLE_MS > optional && ESSENTIAL_IDLE_MS <= 30000, `ESSENTIAL_ASSET_IDLE_MS ${ESSENTIAL_IDLE_MS}`);
+});
+
+for (const mode of ["request", "body"]) {
+  test(`a stalled essential ${mode} rejects the install within the idle bound (#7520 2a)`, { timeout: 5000 }, async () => {
+    const seen = {}, posted = [];
+    const h = createHarness({ fetchImpl: stallingFetch(mode, seen), globals: scaledEssentialTimer, posted });
+    const t0 = Date.now();
+    await assert.rejects(h.lifecycleEvent("install").done(), /Unable to precache essential asset: js\/game\.js\?v=321/);
+    assert.ok(Date.now() - t0 < 2000, `rejected after ${Date.now() - t0} ms`);
+    assert.equal(seen.signal && seen.signal.aborted, true, "the stalled fetch is aborted, not left open");
+    assert.equal(h.skipped, 0, "a failed install never skips waiting");
+    await settle();
+    assert.ok(posted.some((m) => /^install failed: Unable to precache essential asset/.test(m.msg)), JSON.stringify(posted));
+  });
+}
+
+test("an install with no stall is unchanged by the essential idle bound (#7520 2a)", { timeout: 5000 }, async () => {
+  const inits = [];
+  const ordinary = installFetch();
+  const h = createHarness({ globals: scaledEssentialTimer,
+    fetchImpl: async (request, init) => { inits.push([requestKey(request), init]); await new Promise((r) => setTimeout(r, 5)); return ordinary(request, init); } });
+  await h.lifecycleEvent("install").done();
+  assert.equal(h.skipped, 1);
+  const cache = h.stores.get("apex26-321");
+  assert.equal(await cache.get(`${ORIGIN}/js/game.js?v=321`).text(), "asset");
+  const game = inits.find(([u]) => u.endsWith("/js/game.js?v=321"));
+  assert.equal(game[1] && game[1].cache, undefined, "an immutable essential still reads through the HTTP cache");
+  assert.notEqual(game[1] && game[1].signal && game[1].signal.aborted, true);
+});

@@ -66,7 +66,11 @@ const M4 = (function () {
     return m;
   }
 
+  // out may alias a or b (#7606): an aliased `a` is copied first, since every
+  // output column reads all of a; an aliased b is safe (column c is read before written).
+  const _mulA = new Float32Array(16);
   function mulTo(out, a, b) {
+    if (out === a) { _mulA.set(a); a = _mulA; }
     for (let c = 0; c < 4; c++) {
       const b0=b[c*4],b1=b[c*4+1],b2=b[c*4+2],b3=b[c*4+3];
       out[c*4]  =a[0]*b0+a[4]*b1+a[8] *b2+a[12]*b3;

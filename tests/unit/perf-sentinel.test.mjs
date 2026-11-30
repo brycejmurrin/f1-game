@@ -158,3 +158,70 @@ test("lifetime evidence counts ticked crashes once across same/new builds, exclu
     assert.equal(boot(store, next).crashSeen().seen, ticked ? 3 : 2);
   }
 });
+
+// #7598 (#7500 row 4): cleanRace() is the only pay-down and runs only from endRace, so a phone with strikes
+// that samples maps (start, race a while, quit) kept its tier floor for the session and across boots.
+test("a minute of race time pays one strike even when the race is quit, not finished (#7598)", () => {
+  const store = { "apex26.crashStrikesBuild": "900", "apex26.crashStrikes": "2" };
+  const g = boot(store, 900);
+  assert.equal(g.tierFloor(), 4);
+  g.sentinelArm(true);
+  for (let i = 0; i < 3700; i++) g.tick(16.7);   // ~62 s of race frames
+  g.sentinelArm(false);                         // quit to menu: no cleanRace()
+  g.sentinelArm(true);                          // the next map
+  assert.equal(g.strikes(), 1, "the sampled race paid a strike");
+  assert.equal(store["apex26.crashStrikes"], "1", "and the pay-down is persisted");
+  assert.equal(g.tierFloor(), 2, "the next race starts on the lower floor");
+});
+
+test("a tab-hide mid-race does not let one race pay twice (#7598)", () => {
+  const g = boot({ "apex26.crashStrikesBuild": "900", "apex26.crashStrikes": "2" }, 900);
+  g.sentinelArm(true);
+  for (let i = 0; i < 3700; i++) g.tick(16.7);
+  g.sentinelArm(false);                         // visibilitychange: hidden (platform-session.js)
+  for (let i = 0; i < 600; i++) g.tick(16.7);   // back in the same race
+  g.cleanRace();
+  assert.equal(g.strikes(), 1, "one race, one strike");
+  g.sentinelArm(true);
+  assert.equal(g.strikes(), 1);
+});
+
+test("a short sample pays nothing, and a finished race does not pay twice (#7598)", () => {
+  const g = boot({ "apex26.crashStrikesBuild": "900", "apex26.crashStrikes": "2" }, 900);
+  g.sentinelArm(true);
+  for (let i = 0; i < 600; i++) g.tick(16.7);   // ~10 s, then a restart re-arms
+  g.sentinelArm(true);
+  assert.equal(g.strikes(), 2, "ten seconds is not evidence");
+  for (let i = 0; i < 3700; i++) g.tick(16.7);
+  g.cleanRace();
+  assert.equal(g.strikes(), 1, "one finish, one strike");
+  g.sentinelArm(true);
+  assert.equal(g.strikes(), 1, "the finished race's time was spent by cleanRace");
+});
+
+// #7598 (#7500 row 5): the stall watchdog's LOW used to stay until a GRAPHICS change or a reload, so one bad stall
+// left every later map on LOW (and the lower DPR preset) while the menu still read HIGH.
+test("the stall watchdog's forced LOW hands the player's tier back at the next race start (#7598)", () => {
+  const g = boot({ "apex26.crashStrikesBuild": "900" }, 900);
+  g.setUserTier(0);                // GRAPHICS HIGH
+  g.sentinelArm(true);
+  g.forceLow();
+  assert.equal(g.userTier(), 4, "the watchdog sheds to LOW for the rest of this race");
+  g.forceLow();                    // a second shed must not record LOW as the player's tier
+  g.sentinelArm(false);
+  assert.equal(g.userTier(), 4, "still LOW in the menu after the stalled race");
+  g.sentinelArm(true);
+  assert.equal(g.userTier(), 0, "the next race starts on the player's own tier");
+  g.sentinelArm(false); g.sentinelArm(true);
+  assert.equal(g.userTier(), 0, "and nothing is restored twice");
+});
+
+test("a GRAPHICS choice after the forced LOW wins over the restore (#7598)", () => {
+  const g = boot({ "apex26.crashStrikesBuild": "900" }, 900);
+  g.setUserTier(1);
+  g.sentinelArm(true);
+  g.forceLow();
+  g.setUserTier(3);                // the player picks a preset in the menu
+  g.sentinelArm(true);
+  assert.equal(g.userTier(), 3, "the player's later choice is kept");
+});

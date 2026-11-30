@@ -85,11 +85,11 @@ const LITERAL_EXEMPT = new Map([
   ["js/agent/apex-cam.js", new Set(["aeroEdge"])],   // __apex.aeroEdge debug latch (CarMesh.drawAeroEdge), off by default, no export/backup; moved with the garage hooks (#7445)
 ]);
 
-function loadRegistry() {
+function loadRegistry(log) {
   const ctx = {
     console, Math, JSON, Object, Array, Number, String, Map, Set, isFinite,
     Teams: { LIST: [{ id: "haas", drivers: [{ code: "A" }, { code: "B" }] }] },
-    Log: { warn() {}, info() {} },
+    Log: log || { warn() {}, info() {} },
   };
   vm.createContext(ctx);
   seedSaveMigrate(ctx);
@@ -351,4 +351,16 @@ test("deviceOnly marks the phone bridge token, and only credentials (#6638)", ()
   const R = loadRegistry();
   assert.deepEqual([R.deviceOnly("apex26.bridgeToken"), R.deviceOnly("bridgeToken")], [true, true]);
   for (const k of ["bridgeStatus", "gfxBackend", "benchRun", "livery.x", "nope.unregistered"]) assert.equal(R.deviceOnly(k), false, k);
+});
+
+test("noteWrite warns once per unregistered key, not on every write (#7606)", () => {
+  const warns = [];
+  const R = loadRegistry({ warn(_ch, msg) { warns.push(String(msg)); }, info() {} });
+  for (let i = 0; i < 3; i++) R.noteWrite("apex26.noSuchKey7606");
+  R.noteWrite("apex26.otherMissing7606");
+  assert.equal(R.noteWrite("noSuchKey7606"), null, "short and prefixed keys share one memo row");
+  assert.deepEqual(warns, ["unregistered save key apex26.noSuchKey7606", "unregistered save key apex26.otherMissing7606"]);
+  assert.ok(R.noteWrite("apex26.designerCoached"), "a registered key still resolves through the memo");
+  R.strict = true;
+  assert.throws(() => R.noteWrite("apex26.noSuchKey7606"), /unregistered save key/, "strict still throws on a repeat");
 });
