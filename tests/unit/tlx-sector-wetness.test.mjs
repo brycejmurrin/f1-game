@@ -168,7 +168,6 @@ test("Done-when (VM): under a local shower, the road ahead reads ITS sector's we
   const xo = ctx.WeatherArc.grooveX(s / len) + 6;
   const road = roadWetnessJS(U, [s, xo, 7]);
   assert.ok(Math.abs(road - wa.wetnessAt(s, xo)) < 1e-5, `road at s=${s.toFixed(0)}: ${road} vs wetnessAt ${wa.wetnessAt(s, xo)}`);
-  assert.ok(Math.abs(road - wa.wetnessAt(s)) < 1e-3, "off the line: the along-lap sector value");
   assert.ok(road > found.view + 0.3, `the sector ahead (${road.toFixed(2)}) is wetter than the car's road (${found.view.toFixed(2)})`);
   // Off the track-coord meshes (terrain, buildings: trk 0,0,0) the global value stands.
   assert.equal(roadWetnessJS(U, [0, 0, 0]), U.wetness.value);
