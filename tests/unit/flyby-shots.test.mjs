@@ -224,6 +224,7 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
   const FlybySeqStub = {
     GRID_SHOTS: [{ id: "grid-a", dur: 1 }, { id: "grid-b", dur: 1 }, { id: "grid-c", dur: 1 }],
     gridProgress: (lit) => (lit - 0.5) / 3,
+    countdownCue: (lit, list) => ({ u: (lit - 0.5) / 3, shots: list || FlybySeqStub.GRID_SHOTS }),
     solve: (track, u, shots) => {
       calls.push({ track, u, shots });
       return { eye: [u, 2, 3], tgt: [4, 5, 6], fov: 40 + u };
@@ -235,11 +236,12 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
   vm.createContext(sb);
   const SL = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/start-lights.js"), "utf8") + ";StartLights", sb, { filename: absSrc("js/race/start-lights.js") });
   const track = { id: "grid" };
-  const G = { state: "count", lightsLit: 1, track, dbgCam: null };
+  const flybyShots = [{ id: "wide", dur: 1 }].concat(FlybySeqStub.GRID_SHOTS);
+  const G = { state: "count", lightsLit: 1, track, dbgCam: null, flybyShots };
   const runtime = SL.create(G, { Particles: null });
   runtime.update();
   assert.equal(calls.length, 1);
-  assert.strictEqual(calls[0].shots, FlybySeqStub.GRID_SHOTS);
+  assert.strictEqual(calls[0].shots, flybyShots, "the countdown films the flyby's own list (#7612 D1 + D2)");
   assert.equal(calls[0].u, 1 / 6, "light 1 keys the first grid shot");
   assert.equal(G.dbgCam.cine, true);
   G.lightsLit = 3;
@@ -248,6 +250,86 @@ test("#1572: lights 1-3 select grid shots and light 4 restores the player camera
   G.lightsLit = 4;
   runtime.update();
   assert.equal(G.dbgCam, null, "light 4 hands back to the player's selected camera");
+});
+
+// #7612 D1: the countdown passed the bare GRID_SHOTS, so each grid shot got a
+// bigger screen share than the flyby gave it: planShot's cache missed, it
+// re-planned synchronously as each light came on, and the countdown's plan
+// evicted the flyby's. It now films the flyby's list at the flyby's share.
+function countdownOn(g, track, flybyShots) {
+  // start-lights as shipped, in the game's VM, over the real FlybySeq (frozen)
+  // with solve() read back: the shot it put on air at `lit`.
+  const F = g.sandbox.FlybySeq, G = { state: "count", lightsLit: 1, track, dbgCam: null, flybyShots };
+  let call = null;
+  const spy = { ...F, solve(t, u, shots) { call = { u, shots }; return F.solve(t, u, shots); } };
+  const src = fs.readFileSync(path.join(ROOT, "js/race/start-lights.js"), "utf8");
+  const SL = vm.runInContext("(function (FlybySeq) {" + src + "\n;return StartLights; })", g.sandbox, { filename: absSrc("js/race/start-lights.js") })(spy);
+  const runtime = SL.create(G, { Particles: null });
+  return {
+    G,
+    at(lit) {
+      call = null;
+      G.lightsLit = lit; runtime.update();
+      if (!call) return null;
+      return F.bindCorners(track, call.shots)[F.shotAt(call.u, call.shots).index];
+    },
+  };
+}
+
+test("#7612 D1: lights 1-3 reuse the flyby's grid plans — no re-plan, the flyby's plan kept", async () => {
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq;
+    F.setDuration(20000); F.setPlayerSlot(11, 22);
+    const shots = F.withoutSlot(F.vary(F.DEFAULT, 7641));
+    const list = F.bindCorners(track, shots), total = list.reduce((a, s) => a + (s.dur || 0), 0);
+    const grid = list.filter((s) => /^grid/.test(s.id));
+    assert.ok(grid.length >= 3, "the varied flyby keeps its grid finale");
+    const planned = grid.map((s) => F.planShot(track, s, s.dur / total));   // what the flyby played
+    const cd = countdownOn(g, track, shots), seen = [];
+    for (const lit of [1, 1, 2, 2, 3, 3]) {
+      const shot = cd.at(lit);
+      assert.ok(shot && cd.G.dbgCam && cd.G.dbgCam.startLights, "light " + lit + " is on the grid camera");
+      seen.push(shot.id);
+    }
+    assert.equal(new Set(seen).size, 3, "three lights, three grid shots: " + seen.join(","));
+    grid.forEach((s, i) => assert.strictEqual(F.planShot(track, s, s.dur / total), planned[i],
+      s.id + ": the countdown re-planned it and evicted the flyby's plan"));
+    cd.at(4);
+    assert.equal(cd.G.dbgCam, null, "light 4 hands back");
+  });
+});
+
+// #7612 D2: the countdown's grid shots were unfiltered, so a grid whose slot
+// is not known (a random grid, a real race) filmed slot 11 — a stranger — as
+// YOUR CAR, and a two-car grid filmed grid-walk's numbered slots, empty boxes.
+test("#7612 D2: on a random grid, a real race or a duel the countdown frames only cars that are there", async () => {
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq;
+    F.setDuration(20000);
+    try {
+      for (const [slot, n, why] of [[null, 22, "random grid"], [null, 20, "real race"], [0, 2, "duel"]]) {
+        F.setPlayerSlot(slot, n);
+        const shots = F.withoutSlot(F.vary(F.DEFAULT, 7641));   // what raceIntro plays
+        // the flyby's list; none (a headless start); a mid-race join's withoutGrid
+        // list; and a skipped flyby's stale, unfiltered one (game.js skipFly)
+        for (const flyby of [shots, null, F.withoutGrid(shots), F.vary(F.DEFAULT, 7641, false)]) {
+          const cd = countdownOn(g, track, flyby);
+          for (const lit of [1, 2, 3]) {
+            const shot = cd.at(lit);
+            assert.ok(shot && /^grid/.test(shot.id), why + ": light " + lit + " films the grid");
+            for (const p of [shot.eye[0], shot.eye[1], shot.look[0], shot.look[1]].filter((q) => q.at === "slot")) {
+              if (p.n === "player" || p.n === undefined) assert.ok(F.slotKnown(), why + ": light " + lit + ", " + shot.id + " frames slot 11 as YOUR CAR");
+              else assert.ok((p.n | 0) < n, why + ": light " + lit + ", " + shot.id + " frames slot " + p.n + " of a " + n + "-car grid");
+            }
+          }
+        }
+      }
+      F.setPlayerSlot(5, 22);
+      const mine = countdownOn(g, track, F.withoutSlot(F.vary(F.DEFAULT, 7641))).at(3);
+      assert.equal(mine.id, "grid-mine", "a known slot keeps YOUR CAR on light 3");
+      assert.equal(F.slotIndex(mine.eye[0]), 5, "…aimed at the player's slot");
+    } finally { F.setPlayerSlot(11, 22); }
+  });
 });
 
 test("#1575: boundaries drive a 150 ms dip, slower under reduced motion, and expose wide-sector progress", () => {
