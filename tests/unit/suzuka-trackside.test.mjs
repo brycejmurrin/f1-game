@@ -1,6 +1,6 @@
 // Suzuka trackside pass (2026-11-30): gravel beds on the OUTSIDE of the
-// corners that have them (T1-T2, Esses, Degner, Spoon), asphalt at the
-// hairpin and the Casio escape. Pins the colour runs and the side: a sign
+// corners that have them (T1-T2, Esses, Degner, hairpin, Spoon), asphalt on
+// the Casio escape. Pins the colour runs and the side: a sign
 // flip would lay T1's gravel on the inside of the corner.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
 
 const near = (a, b) => Math.abs(a - b) < 0.004;
-const GRAVEL = [0.66, 0.63, 0.57];
+const GRAVEL = [0.58, 0.48, 0.36];
 
 test("suzuka gravel beds sit on the outside of T1-T2", () => {
   const Tracks = buildContext(null, { quiet: true });

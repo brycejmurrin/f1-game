@@ -621,8 +621,8 @@
       // Hairpin inner tyreWall dropped: SRTM rise under the stack buried the
       // cap 0.71 m (ground-audit, the tyreWall cap instance in structures.js) and a wider gap still sat
       // in the bowl. Casio / 130R stacks stay.
-      tyreWall(0.93, 0.96,  1, 2.5, [0.20, 0.35, 0.80]);   // Casio chicane outer
-      tyreWall(0.83, 0.86,  1, 6.0, [0.85, 0.20, 0.20]);   // 130R outer, behind the tarmac + gravel strip
+      tyreWall(0.93, 0.96,  1, 2.5, [0.92, 0.92, 0.90]);   // Casio chicane outer (white covers)
+      tyreWall(0.83, 0.86,  1, 6.0, [0.92, 0.92, 0.90]);   // 130R outer, white covers
 
       // ── Run-off and corner barriers, corner by corner (trackside pass 2026-11-30) ──
       // Keyed off def.turns (racing frame, FIA T1-T18) minus the scenery shift,
@@ -635,14 +635,15 @@
       // tracinginsights.substack.com/p/all-you-need-to-know-2025-japanese-gp;
       // 130R: tarmac first, then a gravel trap (2003 rebuild) —
       // en.wikipedia.org/wiki/130R; TecPro on the left after T15 (2014) —
-      // racingcircuits.info/asia/japan/suzuka.html. The hairpin and Casio
-      // escape are asphalt.
+      // racingcircuits.info/asia/japan/suzuka.html. Brown gravel at the hairpin,
+      // white tyre covers: researcher gallery claude.ai/artifact/LANhZFJSZFmA9cZzLgoinH.
+      // The Casio escape road is asphalt.
       {
         const shift = api.def._sceneryShift || 0;
         const T = (i) => (((api.def.turns[i - 1] - shift) % 1) + 1) % 1;
-        const GRAVEL = [0.66, 0.63, 0.57];   // pale grey-beige Suzuka gravel
+        const GRAVEL = [0.58, 0.48, 0.36];   // brown Suzuka gravel (research gallery LANhZFJSZFmA9cZzLgoinH)
         const TARMAC = [0.30, 0.30, 0.31];
-        const TYRE_CAP = [0.20, 0.35, 0.80];
+        const TYRE_CAP = [0.92, 0.92, 0.90];   // tyre walls under white covers
         // A painted bed of 9 m slabs (runoffApron's seating: the top clears the
         // highest of three ground samples by 3-15 cm). Each slab closes the pitch at
         // its far edge; where neighbours overlap they are never coplanar,
@@ -681,8 +682,8 @@
         tyreWall(T(8) - 0.003, T(8) + 0.007, -1, 15, TYRE_CAP);
         bed(T(9) - 0.003, T(9) + 0.005, -1, 2.5, 5, GRAVEL);
         tyreWall(T(9) - 0.002, T(9) + 0.006, -1, 8, TYRE_CAP);
-        // Hairpin (left): asphalt run-off on the outside.
-        bed(T(11) - 0.006, T(11) + 0.006, 1, 2.0, 16, TARMAC);
+        // Hairpin (left): gravel on the outside.
+        bed(T(11) - 0.006, T(11) + 0.006, 1, 2.0, 16, GRAVEL);
         // Spoon (left, left): gravel then tyres on the outside.
         bed(T(13) - 0.006, T(14) + 0.006, 1, 2.5, 18, GRAVEL);
         tyreWall(T(13) - 0.004, T(14) + 0.006, 1, 21, TYRE_CAP);
