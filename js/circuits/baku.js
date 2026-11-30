@@ -67,7 +67,13 @@
     // re-seats turns when the start line moves.
     sectors: [0.3, 0.62],
     turns: [0.0315, 0.0880, 0.2340, 0.2705, 0.3260, 0.3355, 0.4005, 0.4340, 0.4380, 0.4430, 0.4495, 0.4605, 0.5290, 0.5645, 0.6030, 0.6630, 0.6900, 0.7375, 0.7600, 0.8240],
-    barrier: { a: [0.93, 0.94, 0.96], b: [0.00, 0.62, 0.58], c: [0.95, 0.45, 0.08], night: [0.08, 0.22, 0.22], tyre: [0.00, 0.62, 0.58] },  // teal/white + flame orange
+    // Street edge (#7704, research gallery 2026-11-30): grey concrete blocks
+    // in long one-colour sponsor wraps (navy, red, maroon), a 3.5 m mesh
+    // debris fence on top; a/b/c stay for the tyre ring only.
+    barrier: { a: [0.93, 0.94, 0.96], b: [0.00, 0.62, 0.58], c: [0.95, 0.45, 0.08], night: [0.08, 0.22, 0.22], tyre: [0.00, 0.62, 0.58],
+               base: [0.66, 0.65, 0.62], wraps: [[0.08, 0.13, 0.32], [0.74, 0.08, 0.10], [0.42, 0.07, 0.18]], wrapM: 30, fence: 3.5 },
+    // Pavement and stone at the edge, not grass (#7704).
+    terrainMat: "CONCRETE",
     furniture: { tree: "palm",  fol: [0.30, 0.42, 0.20], lamp: "globe", lc: [1.0, 0.82, 0.50] },  // Caspian boulevard palms
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink",  tyre: "tecpro",  board: "fascia",    gantry: "portal",     camera: "scaffold",  hoarding: "barrierTop" },
     standSet: ["scaffold", "sandstone", "steel"],

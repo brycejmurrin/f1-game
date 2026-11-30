@@ -567,7 +567,7 @@ building(K(0.55), -1, 40, 46, 26, 46, { kind: "drum" });
 ### Composite models — barriers / track furniture
 | Model | Builds |
 |---|---|
-| `wall(s0, s1, side, gap, h, col, thick)` | continuous solid wall (pit/concrete) |
+| `wall(s0, s1, side, gap, h, col, thick, alt?, opts?)` | continuous solid wall (pit/concrete); `opts.wraps` (+ `base`, `wrapM`, `bare`) dresses the slabs in one-colour sponsor-wrap blocks — pass `def.barrier` to match the street panels (#7704) |
 | `fence(s0, s1, side, gap, h, col)` | catch/debris fence — posts + pale mesh |
 | `guardrail(s0, s1, side, gap, col)` | waist-high armco rail on posts |
 | `tyreWall(s0, s1, side, gap, capCol)` | stacked tyres + coloured conveyor cap |

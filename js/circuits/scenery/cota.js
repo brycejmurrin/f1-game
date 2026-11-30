@@ -562,11 +562,38 @@
       cotaGantry(0.00, "cota-start-gantry", 7.5, 2, true);   // carries the countdown lamps (js/race/start-lights.js)
       cotaGantry(0.50, "cota-drs-gantry", 7.0);
 
-      // Ground-conforming runoff at COTA's two defining braking zones.
-      groundPatch(K(0.075), 1, 1.2, [18, 0.16, 76], redSoil,
-                  { id: "cota-t1-runoff", samples: 6 });
-      groundPatch(K(0.63), 1, 1.2, [24, 0.16, 96], [0.48, 0.49, 0.51],
-                  { id: "cota-t12-runoff", samples: 8 });
+      // Run-off at COTA's two defining braking zones (T1, T12) is PAVED, not
+      // red soil: wide asphalt aprons painted in broad red / white / blue bands
+      // across the escape road. Each band is its own draped patch, laid end to
+      // end along the corner with 1 m of overlap; groundPatch lifts each patch
+      // its own minSep step, so the overlap never shares a plane. The patches
+      // are paint only: the driving limit is the barrier record, untouched.
+      const paintedRunoff = (s, side, gap, depth, len, bands, id) => {
+        const cols = [[0.70, 0.16, 0.14], [0.90, 0.90, 0.92], [0.14, 0.26, 0.52], [0.90, 0.90, 0.92]];
+        // K() snaps to a node, so a band pitch that is not a whole number of
+        // node steps left bare dirt between bands: snap the pitch to ds and
+        // run each band 1 m long so neighbours meet on the outside of a curve.
+        const bl = Math.max(1, Math.round(len / bands / ds)) * ds;
+        for (let i = 0; i < bands; i++)
+          groundPatch(K(s + mFrac(-bl * bands / 2 + bl * (i + 0.5))), side, gap, [depth, 0.16, bl + 1],
+                      cols[i % cols.length], { id: `${id}-${i}`, samples: 4 });
+      };
+      paintedRunoff(0.075, 1, 1.2, 18, 76, 8, "cota-t1-runoff");
+      // T12: 4.6 m deep, the strip in front of its TecPro (tyreWall gap 6).
+      paintedRunoff(0.63, 1, 1.2, 4.6, 96, 8, "cota-t12-runoff");
+      // 2024 track-limits works (motorsport.com, "Resurfaced Austin adds fake
+      // gravel, grass…"): the asphalt verge on the INSIDE of T6, T13, T14 and
+      // T15 was narrowed 1.5 m and turfed, and T11's exit run-off became a
+      // resin-bound gravel insert. Insides from the built tangent turn: T6, T13
+      // and T14 are rights (+1), T15 a left (-1); T11 is a left, its exit
+      // run-off on the outside (+1).
+      const turf = [0.30, 0.52, 0.22];
+      for (const [s, side, len, gapT, id] of [
+        [0.2326, 1, 44, 1.6, "cota-t6-turf"], [0.6737, 1, 16, 3.0, "cota-t13-turf"],
+        [0.6911, 1, 16, 3.0, "cota-t14-turf"], [0.7260, -1, 36, 1.4, "cota-t15-turf"],
+      ]) groundPatch(K(s), side, gapT, [1.5, 0.16, len], turf, { id, samples: 3 });
+      groundPatch(K(0.4157 + mFrac(30)), 1, 1.2, [10, 0.16, 40], [0.58, 0.52, 0.42],
+                  { id: "cota-t11-resin-gravel", samples: 4 });
 
       fence(0.00, 0.06,  1, 5, 3.4, [0.62, 0.64, 0.68]);   // main straight, R
       fence(0.94, 1.00,  1, 5, 3.4, [0.62, 0.64, 0.68]);   // run from the last apex to the line, R

@@ -108,7 +108,24 @@ const SceneryStructures = (function () {
       // tyre-pair note in tracks.js) — and promotes a genuinely sub-node
       // authored span to a surprise full lap of geometry.
       const span = wrapped === 0 && Math.abs(s1 - s0) > 0.5 ? n - 1 : wrapped;
-      const step = Math.max(1, Math.round(stepM / (ctx.sceneryStepM || ds)));
+      const nodesOf = (m) => Math.max(1, Math.round(m / (ctx.sceneryStepM || ds)));
+      // stepM may be a function k -> metres (a variable stride): fn then also gets
+      // `shift`, the along-track offset that centres a span between its neighbours
+      // (it reaches half-way to each), so the spans still abut.
+      if (typeof stepM === "function") {
+        const seen = tag ? (walked.get(tag) || walked.set(tag, new Set()).get(tag)) : null;
+        const at = [];
+        for (let i = 0; i <= span; i += nodesOf(stepM((k0 + i) % n))) at.push(i);
+        for (let j = 0; j < at.length; j++) {
+          const k = (k0 + at[j]) % n;
+          if (seen) { if (seen.has(k)) continue; seen.add(k); }
+          const nx = j + 1 < at.length ? at[j + 1] - at[j] : (j > 0 ? at[j] - at[j - 1] : 1);
+          const pv = j > 0 ? at[j] - at[j - 1] : nx;
+          fn(k, (pv + nx) * ds / 2, (nx - pv) * ds / 4);
+        }
+        return;
+      }
+      const step = nodesOf(stepM);
       let seen = null, i0 = 0;
       if (tag) {
         seen = walked.get(tag);
@@ -137,12 +154,15 @@ const SceneryStructures = (function () {
       }
     };
     // Continuous solid wall (concrete / pit wall) at clearance `gap` beyond the edge.
-    const wall = (s0, s1, side, gap, h, col, thick, alt) => {
+    // opts.wraps (#7704): per-slab sponsor colour (TrackSceneryData.wrapColour).
+    const wall = (s0, s1, side, gap, h, col, thick, alt, opts) => {
       const a = thick || 0.5;
       // `alt` is part of the wall's identity: two runs that differ only in it
       // are two walls, not a repeat (#7243 3d).
       const altQ = alt || 0;
-      if (alreadyLaid("wall", s0, s1, side, gap, `${a}|${h}|${(col || []).join(",")}|${altQ}`)) return;
+      const wrapSpec = opts && Array.isArray(opts.wraps) && opts.wraps.length ? opts : null;
+      const wrapSig = wrapSpec ? `|w:${JSON.stringify([wrapSpec.wraps, wrapSpec.base || 0, wrapSpec.wrapM || 0, wrapSpec.bare || 0])}` : "";
+      if (alreadyLaid("wall", s0, s1, side, gap, `${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`)) return;
       ctx.noteSpan("wall", s0, s1, side, gap, { h });
       recordBarrier(s0, s1, side, gap);
       let slab = 0;   // not `n`: that is the node count in this scope
@@ -151,19 +171,20 @@ const SceneryStructures = (function () {
         if (SceneryGuards.refuseOnRoad(ctx, "wall", p.c[0], p.c[2], a / 2, () => `wall SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
-        const wallCol = col || [0.78, 0.78, 0.80];
-        const capCol = [wallCol[0] * 0.72, wallCol[1] * 0.72, wallCol[2] * 0.74];
+        const baseCol = col || [0.78, 0.78, 0.80];
+        const wallCol = (wrapSpec && TrackSceneryData.wrapColour(wrapSpec, k * ds)) || baseCol;
+        const capCol = [baseCol[0] * 0.72, baseCol[1] * 0.72, baseCol[2] * 0.74];
         // `alt` (opt-in, metres): every other slab stands `alt` thicker, so slope-overlapped
         // neighbours never share a side plane (z-fight, coplanar-audit; TrackGeom.MIN_SEP).
         const t = alt && (slab++ & 1) ? a + alt : a;
-        ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}`,
+        ctx.instance(`wall|${t}|${h}|${wallCol.join(",")}${wrapSpec ? `|cap:${capCol.join(",")}` : ""}`,
           { o: p.c, r: p.r, u: p.u, t: p.t, s: [1, 1, spacing] },
           (rec) => {
             rec.box([0, (h - 0.4) / 2, 0], [t, h + 0.4, 1], wallCol);   // slab
             rec.box([0, h, 0], [t * 1.1, 0.16, 1], capCol);            // coping rail on top
           },
           { kind: "wall", k, side });
-      }, `wall|${side}|${gap}|${a}|${h}|${(col || []).join(",")}|${altQ}`);
+      }, `wall|${side}|${gap}|${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`);
     };
     const kitOf = ctx.kitOf;
 
@@ -186,7 +207,9 @@ const SceneryStructures = (function () {
       // define-once contract already assumes.
       const postCol = (opts && opts.postCol) || [0.28, 0.28, 0.30];
       const meshCol = col || [0.72, 0.74, 0.78];
-      const postKey = `fence-post|unit|${st}|${postCol.join(",")}`;
+      // A strided (detail 0) run also turns its 0.13 m post with 3 facets, not 5.
+      const postSeg = opts && typeof opts.strideAt === "function" ? 3 : 5;
+      const postKey = `fence-post|unit|${st}|${postCol.join(",")}` + (postSeg === 5 ? "" : `|${postSeg}`);
       // SIDE JOINS THE KEY, BUT ONLY WHERE THE MESH ACTUALLY USES IT. The
       // "leaning" top rail is offset by `-side * h * 0.09`, so its geometry
       // differs per side while the key did not — the first caller's side was
@@ -200,7 +223,10 @@ const SceneryStructures = (function () {
       const meshKey = `fence-mesh|${h}|${st}|${meshCol.join(",")}`
         + (st === "leaning" || hiF ? `|${side}` : "") + (hiF ? "|hi" : "");
       const crankKey = `fence-crank|${h}|${st}|${postCol.join(",")}|${side}`;
-      along(s0, s1, 5, (k, spacing) => {
+      // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
+      // variable stride, long on straights and 5 m in corners.
+      const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
+      along(s0, s1, strideAt || 5, (k, spacing, shift) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
@@ -220,7 +246,7 @@ const SceneryStructures = (function () {
                             r: p.r, u: p.u, t: p.t, s: [1, h + 0.4 + extra, 1] };
         ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
           (rec) => {
-            rec.cyl([0, 0, 0], 0.13, 1, postCol, 5);
+            rec.cyl([0, 0, 0], 0.13, 1, postCol, postSeg);
           },
           { kind: "fence", k, side });
         if (hiF) ctx.instance(crankKey, { o: vadd(p.c, p.u, h), r: p.r, u: p.u, t: p.t },
@@ -234,7 +260,7 @@ const SceneryStructures = (function () {
               rec.cyl([bx * 0.16, -h + 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
-        const span = Object.assign({ s: [1, 1, spacing] }, place);
+        const span = Object.assign({ s: [1, 1, spacing] }, place, shift ? { o: vadd(p.c, p.t, shift) } : null);
         ctx.instance(meshKey, span,
           (rec) => {
             if (hiF) {
