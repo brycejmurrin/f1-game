@@ -536,7 +536,9 @@ fn fsTriNDC(vi: u32) -> vec2<f32> {
   //    edit to the microfacet model happens here, mirrored into the GLSL leaf.
   const brdf = `
 const PI : f32 = 3.14159265359;
-fn D_GGX(NoH: f32, a: f32) -> f32 {
+// GGX_A_MIN (#7604): floor a at 0.024 so the 1e-6 guard never engages (GLX/TLX: the same).
+fn D_GGX(NoH: f32, aIn: f32) -> f32 {
+  let a = max(aIn, 0.024);
   let a2 = a * a;
   let d = (NoH * NoH) * (a2 - 1.0) + 1.0;
   return a2 / max(PI * d * d, 1e-6);
