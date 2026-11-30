@@ -173,20 +173,22 @@ const NetRendezvous = (function () {
   // full join window, on exactly the phone the room-code path exists for. The
   // HKDF CryptoKey is extractable:false, so caching it discloses nothing new;
   // the per-envelope HKDF step it feeds is microseconds.
-  let _keyCode = null, _keyP = null;
+  const KEY_CACHE_MAX = 4;
+  const _keyCache = new Map();
   function keyFor(code) {
     const norm = normalise(code);
-    if (_keyP && _keyCode === norm) return _keyP;
-    _keyCode = norm;
-    _keyP = (async () => {
+    const hit = _keyCache.get(norm);
+    if (hit) return hit;
+    const p = (async () => {
       const base = await crypto.subtle.importKey(
         "raw", enc().encode(norm), "PBKDF2", false, ["deriveBits"]);
       const bits = await crypto.subtle.deriveBits(
         { name: "PBKDF2", salt: PBKDF2_SALT, iterations: 120000, hash: "SHA-256" }, base, 256);
       return crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey", "deriveBits"]);
     })();
-    const p = _keyP;
-    p.catch(() => { if (_keyP === p) { _keyP = null; _keyCode = null; } });   // a failed derive must not stick
+    p.catch(() => { _keyCache.delete(norm); });
+    _keyCache.set(norm, p);
+    while (_keyCache.size > KEY_CACHE_MAX) _keyCache.delete(_keyCache.keys().next().value);
     return p;
   }
 

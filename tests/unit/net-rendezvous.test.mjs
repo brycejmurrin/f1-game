@@ -467,6 +467,20 @@ test("the private-relay envelope is v2 only — plaintext from the Worker is ref
 });
 
 // ── round 8: the key derives once per code ───────────────────────────────────
+test("alternating two room codes still runs PBKDF2 once per code, not on every seal", async () => {
+  const orig = crypto.subtle.deriveBits.bind(crypto.subtle);
+  let derives = 0;
+  Object.defineProperty(crypto.subtle, "deriveBits", {
+    configurable: true,
+    value: (...args) => { if (args[0] && args[0].name === "PBKDF2") derives++; return orig(...args); },
+  });
+  try {
+    const a = "APEX1.z.CODEA", b = "APEX1.z.CODEB";
+    for (let i = 0; i < 6; i++) await NetRendezvous.seal(i % 2 ? b : a, "x" + i);
+    assert.equal(derives, 2, "two cached codes, not one PBKDF2 per alternation");
+  } finally { delete crypto.subtle.deriveBits; }
+});
+
 test("repeated seals and opens of one code run PBKDF2 exactly once", async () => {
   // 120 000 rounds per derivation, and the callers are hot (repost every 5 s,
   // one per relay onopen, one per inbound frame). The memo keys on the

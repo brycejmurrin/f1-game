@@ -1173,6 +1173,35 @@ test("with no courier, ICE failed after connecting closes at the grace end, not 
   } finally { h.done(); }
 });
 
+test("endEpisode resolves offerRestart's 8 s sleep instead of leaving the timer orphaned", async () => {
+  let offers = 0;
+  let releaseFirst;
+  const courier = {
+    offer: (code, sdp, token) => new Promise((resolve) => {
+      offers++;
+      if (offers === 1) releaseFirst = () => resolve({ ok: true, payload: "v=0\r\na=ice-pwd:p0pwd2\r\n" });
+      else resolve({ ok: false });
+    }),
+    answer: () => Promise.resolve({ ok: false }),
+  };
+  const h = restartPair(courier);
+  try {
+    await h.connect();
+    h.set(h.a, "disconnected");
+    h.advance(3000);
+    await h.until(() => !!releaseFirst, 3000);
+    releaseFirst();
+    await h.until(() => offers === 1, 3000);
+    h.set(h.a, "connected");
+    h.advance(100);
+    await h.flush();
+    h.set(h.a, "disconnected");
+    h.advance(3000);
+    await h.flush();
+    assert.equal(offers, 2, "a second outage restarts ICE without waiting out the orphaned 8 s sleep");
+  } finally { h.done(); }
+});
+
 test("a disconnect that heals before the restart answer rolls the pending offer back", async () => {
   const pending = { offer: () => new Promise(() => {}), answer: () => new Promise(() => {}) };
   const h = restartPair(pending);
