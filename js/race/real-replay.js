@@ -326,7 +326,7 @@ const RealReplay = (function () {
       if (o.startLap > 1 && lead && Array.isArray(lead.lapStart) && lead.lapStart[o.startLap - 1] != null) T = lead.lapStart[o.startLap - 1];
       if (reel && reel.length) T = reel[0].t - LEAD_S;
       T = clamp(T, startT, duration);
-      run = { script, cars, T, speed: o.rate > 0 ? o.rate : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, list, eventCursor: eventCursor(list, T), fit: built.fit, finished: false, onKey: null };
+      run = { script, cars, T, speed: o.rate > 0 ? o.rate : 1, paused: false, follow: null, reel, reelIdx: 0, deferredHighlight: null, cutItem: null, list, eventCursor: eventCursor(list, T), fit: built.fit, finished: false, onKey: null };
       run.startT = startT; run.duration = duration; run.events = events; run.onTimeline = o.onTimeline;
       run.savedCamera = G.camMode;
       run.cameraOwner = {};
@@ -455,12 +455,15 @@ const RealReplay = (function () {
       if (run.reel) {
         // NEXT/PREV names its item: findIndex would land on an earlier one still in its hold, and its skip() rewinds.
         const k = highlight ? run.reel.indexOf(highlight) : -1;
+        // Only a scrub holds the shot on air (#7637): a named item (NEXT/PREV, a chapter) always cuts.
+        if (highlight) run.cutItem = null;
         const i = k >= 0 ? k : run.reel.findIndex((h) => h.t + HOLD_S >= T);
         run.reelIdx = i < 0 ? Math.max(0, run.reel.length - 1) : i;
         // A scrub keeps its clock but cuts to the item ahead, so its event is on camera (#2196).
         if (!highlight && i >= 0) highlight = run.reel[i];
       }
-      reposition(T, highlight, true);
+      // The main loop draws every frame unless the outer pause menu holds it: paint only then (#7637).
+      reposition(T, highlight, !!G.paused);
     }
     // Discontinuities release timeline history. An automatic overlapping clip
     // only changes the picture: its clock and event cursor keep running.
@@ -482,7 +485,10 @@ const RealReplay = (function () {
           // Keep the running fallback until the event car can be filmed.
           else if (run.T < highlight.t) run.deferredHighlight = { car: c, highlight };
         }
-        if (!recoverSubject() && bc) bc.onCut(highlight.kind);
+        // A seek inside the item on air repositions its shot; only a new item, or SHOT_MIN_S, cuts (#7637).
+        const sameItem = !continuous && highlight === run.cutItem;
+        run.cutItem = highlight;
+        if (!recoverSubject() && bc) bc.onCut(highlight.kind, sameItem);
       } else if (!continuous) recoverSubject();
       if (!continuous && G.raceRadio && G.raceRadio.resetTimeline) G.raceRadio.resetTimeline();
       if (bc) bc.refresh(bcState, !continuous);
