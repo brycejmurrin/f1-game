@@ -433,6 +433,14 @@ const NetTransport = (function () {
     const courier = opts.restartCourier !== undefined ? opts.restartCourier : nostrCourier();
     let everConnected = false;
     let restartTimer = null;
+    /** @type {(() => void) | null} */
+    let restartSleepResolve = null;
+    function cancelRestartSleep() {
+      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      const done = restartSleepResolve;
+      restartSleepResolve = null;
+      if (done) done();
+    }
     let episode = null;               // { code, attempt, token } while an outage lasts
     let listener = null;              // answerer-only, last completed credentials
     let resume = null;                // { code, attempt } of an episode that ended still down
@@ -450,7 +458,7 @@ const NetTransport = (function () {
       }, disconnectGraceMs);
     }
     function endEpisode() {
-      if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+      cancelRestartSleep();
       const pending = episode;
       cancelRestart(episode); cancelRestart(listener);
       episode = listener = resume = null;
@@ -503,8 +511,10 @@ const NetTransport = (function () {
         await pc.setRemoteDescription({ type: "answer", sdp: r.payload });
         if (!live(ctx)) return;
         ctx.attempt++;
-        await new Promise((resolve) => { restartTimer = setTimeout(resolve, RESTART_RETRY_MS); });
-        restartTimer = null;
+        await new Promise((resolve) => {
+          restartSleepResolve = resolve;
+          restartTimer = setTimeout(() => { restartTimer = null; restartSleepResolve = null; resolve(); }, RESTART_RETRY_MS);
+        });
       }
     }
     async function answerRestart(ctx) {

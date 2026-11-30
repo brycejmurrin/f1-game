@@ -58,12 +58,19 @@ const PhonePairingUI = (function () {
       ownsCamera = false;
       G.setCamMode(helmetCam, { owner: cameraOwner, release: true, persist: false });
     }
+    function resetRecovery() {
+      recoveryOwner = null;
+      recoveryNote.textContent = "";
+      newPhoneCode.hidden = true;
+    }
     function cancel() {
       if (phonePad) phonePad.cancel();
       phonePad = null;
+      resetRecovery();
       restoreCamera();
     }
     function start() {
+      resetRecovery();
       $("pm-phonepad-url").textContent = phoneLink(PhonePad.padUrl("")).replace(/#.*$/, "");
       phonePad = PhonePad.host({
         hud: () => dash(G),
