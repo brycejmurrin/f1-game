@@ -6556,6 +6556,7 @@ function updateCarAdvance(c, dt, ranked, S) {
         const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
         if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
+      collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
       c.rescueT = 0; c.offT = 0; c.stuckT = 0; c.contactT = 0; c.digEscHeld = false;
     }
   }
@@ -6578,6 +6579,7 @@ function rescuePlayer(c) {
   incidentSim.release(c);
   Tracks.sample(track, c.s, smp);
   c.x = Collide.rescueX(c, cars, track.total, smp.hw); c.xVis = c.x;   // centre, unless a car is there (#5775 R5)
+  collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
@@ -6619,7 +6621,7 @@ function retireCar(c, reason) {
   const halfW = Collide.WCAR / 2;
   c.x = side * clamp(Math.max(smp.hw + halfW + 0.1, wall - 1.6), 0, Math.max(0, wall - 0.6));
   c.parkedOnRoad = Math.abs(c.x) - halfW < smp.hw - 0.3;
-  c.xVis = c.x;
+  c.xVis = c.x; collide.forgetMotion(c);   // the park pose is a teleport: no sweep rollback (#7635)
   const w = worldFromTrack(c.s, c.x, smp);
   c.px = w.x; c.pz = w.z;
   c.inPitLane = Tracks.inPitLane(track, c.s, c.x);   // the park pose moved it: a stale lane flag hid a car parked on the road from stopped-cars (#6763 K8)
