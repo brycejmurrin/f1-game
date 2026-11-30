@@ -31,7 +31,7 @@ const Droplets = (function () {
   // full-DPR clearRect every frame cleared an already-clear canvas (#4532 note).
   let _painted = false;
   let _lens, _reduced = false;
-  const WATER_SIZE = 128, WATER_HZ = 30;
+  const WATER_SIZE = 128, WATER_HZ = 30, PAINT_HZ = 60;
   const WATER_LEVEL = { light: 1.2, medium: 2.4, strong: 4 }, DARK_LIGHT = [0, 0, 0];
   const waterField = { data: null, size: WATER_SIZE, x: 0, y: 0, revision: 0 };
   let _waterOn = false, _waterStrength = 0, _waterAcc = 1, _lightRevision = -1;
@@ -363,8 +363,13 @@ const Droplets = (function () {
     _acc += rate(rain, storm, !!reduced) * dt * (amount === "light" ? 0.4 : amount === "heavy" ? 1.8 : 1);
     while (_acc >= 1) { _acc -= 1; if (_n < c) _spawn(!!reduced, helmet); }
     _waterAcc += dt;
-    if (!_waterStrength || _waterAcc >= 1 / (reduced ? 15 : WATER_HZ) || resized || changed || sizeChanged || waterChanged || motionChanged) {
-      _draw(!!reduced, helmet); _waterAcc = 0;
+    // Refraction on: field and paint share WATER_HZ (15 under reduced motion). Off: paint at most PAINT_HZ,
+    // so a 120 Hz screen repaints 60/s and a 60 Hz one is unchanged (decision D, #7614). The 0.75 slack and
+    // the clamped carry keep 60 Hz frame jitter from dropping a paint.
+    const period = 1 / (_waterStrength ? (reduced ? 15 : WATER_HZ) : PAINT_HZ);
+    if (_waterAcc >= (_waterStrength ? period : 0.75 * period) || resized || changed || sizeChanged || waterChanged || motionChanged) {
+      _draw(!!reduced, helmet);
+      _waterAcc = _waterStrength ? 0 : Math.max(0, Math.min(_waterAcc - period, 0.25 * period));
     }
     if (!_n && rain < RAIN_MIN) _show(false);
   }
