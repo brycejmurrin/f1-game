@@ -5,6 +5,11 @@ const NetTransport = (function () {
   const STATE = "state";                 // unreliable / unordered
   const EVENT = "event";                 // reliable / ordered
   const CHANNELS = [STATE, EVENT];
+  // An endpoint's lifecycle, in order. "closing" is rtc only: a local close
+  // that is still draining the reliable channel (see shutdown()).
+  const STATUS = Object.freeze({ CONNECTING: "connecting", OPEN: "open", CLOSING: "closing", CLOSED: "closed" });
+  // Closed, or on its way there: nothing new may start on this endpoint.
+  const isDead = (ep) => ep.status === STATUS.CLOSED || ep.status === STATUS.CLOSING;
 
   // Both implementations expose the same surface, so NetSession/NetPlay never
   // learn which one they are on.
@@ -13,7 +18,7 @@ const NetTransport = (function () {
     return {
       name,
       _handlers: handlers,
-      status: "connecting",
+      status: STATUS.CONNECTING,
       onMessage(fn) { handlers.message.push(fn); return this; },
       onOpen(fn) { handlers.open.push(fn); return this; },
       onClose(fn) { handlers.close.push(fn); return this; },
@@ -29,110 +34,13 @@ const NetTransport = (function () {
     };
   }
 
-  // A REPRODUCIBLE `rnd` for loopback's loss/jitter. Math.random makes a lossy
-  // link a coin flip the caller cannot re-run — measured at 50% loss, one
-  // second of pumping syncs the clock on 473 of 500 seeded links, so a spec
-  // built on the unseeded default fails a few runs in a hundred for reasons
-  // that have nothing to do with what it asserts. Same LCG the net unit suite
-  // already uses, published so the BROWSER hook can reach it too.
-  function seededRnd(seed) {
-    let s = (seed >>> 0) || 1;
-    return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 0x100000000; };
-  }
-
-  function loopback(opts) {
-    opts = opts || {};
-    const latency = opts.latencyMs != null ? opts.latencyMs : 50;
-    const jitter  = opts.jitterMs  != null ? opts.jitterMs  : 0;
-    const loss    = opts.loss      || 0;
-    const rnd     = opts.rnd       || Math.random;
-
-    const a = makeEndpoint("a"), b = makeEndpoint("b");
-    let queue = [];          // { at, to, channel, data, seq } — `at` is WIRE time
-    let seq = 0;
-    let dropped = 0, delivered = 0;
-
-    // Each endpoint pumps with ITS OWN clock, because that is the situation
-    // being modelled: two browsers share no clock, and the session layer exists
-    // precisely to reconcile them. So the transport cannot assume one shared
-    // `now`. Each endpoint's first pump establishes its epoch, and everything
-    // on the queue is scheduled in the neutral wire time that follows from it —
-    // otherwise a peer whose clock reads ten seconds ahead would yank a shared
-    // clock forward and deliver the whole queue instantly.
-    //
-    // This means BOTH endpoints must start pumping at the same real moment for
-    // wire time to line up — pump each one before sending anything. A live
-    // session does this naturally (both sides pump every frame from the moment
-    // they connect); a test has to do it explicitly.
-    function wireNow(ep, localNow) {
-      if (ep._epoch == null) ep._epoch = localNow;
-      ep._wire = localNow - ep._epoch;
-      return ep._wire;
-    }
-
-    function enqueue(from, to, channel, data) {
-      if (channel === STATE) {
-        if (loss > 0 && rnd() < loss) { dropped++; return; }
-      }
-      let at = (from._wire || 0) + latency + (jitter ? (rnd() * 2 - 1) * jitter : 0);
-      // The EVENT channel is reliable AND ordered on the real wire (SCTP
-      // ordered): jitter must not reorder it here, or a test passes or fails
-      // on an order production never produces.
-      if (channel === EVENT) { at = Math.max(at, to._lastEventAt || 0); to._lastEventAt = at; }
-      queue.push({ at, to, channel, data, seq: seq++ });
-    }
-
-    function deliverTo(self, localNow) {
-      const t = wireNow(self, localNow);
-      if (!queue.length) return 0;
-      queue.sort((p, q) => (p.at - q.at) || (p.seq - q.seq));
-      const held = [];
-      let n = 0;
-      for (const m of queue) {
-        // A handler may close this endpoint mid-walk (EV.BYE → stop): what is
-        // left for a closed endpoint is dropped, as the real wire drops it.
-        if (m.to.status === "closed") continue;
-        if (m.to === self && m.at <= t) { m.to._emit("message", m.channel, m.data); delivered++; n++; }
-        else held.push(m);
-      }
-      queue = held;
-      // A peer that closed with reliable messages still in flight closes
-      // here, once the last one of them has been handed over (see close()).
-      if (self._closing && !queue.some((m) => m.to === self)) {
-        self._closing = false; self.status = "closed";
-        self._emit("close", "peer");
-      }
-      return n;
-    }
-
-    function wire(self, peer) {
-      self.send = function (channel, data) {
-        if (self.status !== "open") return false;
-        enqueue(self, peer, channel, data);
-        return true;
-      };
-      self.pump = (localNow) => deliverTo(self, localNow);
-      self.close = function () {
-        if (self.status === "closed") return;
-        self.status = "closed";
-        // The reliable channel delivers what was sent before a close (a
-        // RESULT then BYE in the same tick, #2199): the peer receives those
-        // and only then its close. Unreliable state and anything for us go.
-        queue = queue.filter((m) => m.to === peer && m.channel === EVENT && peer.status !== "closed");
-        self._emit("close", "local");
-        if (peer.status === "closed") return;
-        if (queue.length) { peer._closing = true; return; }
-        peer.status = "closed"; peer._emit("close", "peer");
-      };
-      self.stats = () => ({ dropped, delivered, queued: queue.length, wire: self._wire || 0 });
-    }
-    wire(a, b); wire(b, a);
-
-    a.status = b.status = "open";
-    a._emit("open"); b._emit("open");
-    Log.info("net", "loopback create");
-    return [a, b];
-  }
+  // The in-memory test wire lives in transport-loopback.js (NetLoopback), so
+  // the product path does not carry it inline. These two names stay here
+  // because every caller (apex-net, the net unit suite) already uses them;
+  // they bind NetLoopback at CALL time, so load order is not an edge, and hand
+  // it this module's endpoint factory, so it reads no NetTransport global.
+  const loopback = (opts) => NetLoopback.create(opts, { STATE, EVENT, STATUS, makeEndpoint });
+  const seededRnd = (seed) => NetLoopback.seededRnd(seed);
 
   // The DataChannel configs are the whole point of having two of them:
   //   state: {ordered:false, maxRetransmits:0}  — fire and forget
@@ -240,10 +148,10 @@ const NetTransport = (function () {
     let discTimer = null;   // the disconnect grace window below; shutdown reclaims it
     let terminalReason = null;
     function shutdown(reason) {
-      if (ep.status === "closed" || (ep.status === "closing" && reason !== "local")) return;
+      if (ep.status === STATUS.CLOSED || (ep.status === STATUS.CLOSING && reason !== "local")) return;
       const drain = reason !== "local" && reason !== "overflow" && inbox.length > 0;
       terminalReason = drain ? reason : null;
-      ep.status = drain ? "closing" : "closed";
+      ep.status = drain ? STATUS.CLOSING : STATUS.CLOSED;
       if (discTimer) { clearTimeout(discTimer); discTimer = null; }
       endEpisode();
       if (!drain) inbox.length = 0;
@@ -319,11 +227,11 @@ const NetTransport = (function () {
         ch.onbufferedamountlow = () => { flushEventOut(); };
       }
       ch.onopen = () => {
-        if (ep.status === "closed" || ep.status === "closing") return;
+        if (isDead(ep)) return;
         if (opened[kind]) return;   // counted by DISTINCT kind, never by number of opens
         opened[kind] = true;
         if (++openCount === CHANNELS.length) {
-          ep.status = "open";
+          ep.status = STATUS.OPEN;
           Log.info("net", "rtc open");
           ep._emit("open");
           if (pc.connectionState === "connected") listenRestart();
@@ -337,7 +245,7 @@ const NetTransport = (function () {
         shutdown("peer");
       };
       ch.onmessage = (e) => {
-        if (ep.status === "closed" || ep.status === "closing") return;
+        if (isDead(ep)) return;
         const bytes = messageBytes(e.data);
         if (queuedBytes + bytes > INBOX_BYTE_CAP ||
             (kind === EVENT && queuedEvents + 1 > EVENT_INBOX_CAP)) {
@@ -399,7 +307,7 @@ const NetTransport = (function () {
       discTimer = setTimeout(() => {
         discTimer = null;
         const s = pc.connectionState;
-        if (ep.status !== "closed" && s !== "connected") {
+        if (ep.status !== STATUS.CLOSED && s !== "connected") {
           Log.info("net", "connection closed (" + s + " " + disconnectGraceMs + " ms)");
           shutdown(s);
         }
@@ -464,9 +372,9 @@ const NetTransport = (function () {
       episode = listener = resume = null;
       // A blip that healed before the answer came leaves our restart offer
       // pending; roll it back so the next episode starts from stable.
-      if (pending && pc.signalingState === "have-local-offer" && ep.status === "open") {
+      if (pending && pc.signalingState === "have-local-offer" && ep.status === STATUS.OPEN) {
         Promise.resolve().then(() => {
-          if (ep.status === "open" && !episode && pc.signalingState === "have-local-offer") return pc.setLocalDescription({ type: "rollback" });
+          if (ep.status === STATUS.OPEN && !episode && pc.signalingState === "have-local-offer") return pc.setLocalDescription({ type: "rollback" });
         })
           .catch((e) => { Log.warn("net", "ice restart rollback failed:", e && e.message); });
       }
@@ -493,7 +401,7 @@ const NetTransport = (function () {
         pc.addEventListener("icegatheringstatechange", check);
       });
     }
-    const live = (ctx) => (episode === ctx || listener === ctx) && !ctx.token.cancelled && ep.status === "open";
+    const live = (ctx) => (episode === ctx || listener === ctx) && !ctx.token.cancelled && ep.status === STATUS.OPEN;
     async function offerRestart(ctx) {
       while (live(ctx) && ctx.attempt < 3) {
         if (pc.signalingState !== "stable") await pc.setLocalDescription({ type: "rollback" });
@@ -560,7 +468,7 @@ const NetTransport = (function () {
     // after the usual delay on the same code and attempt (a failed offer never
     // advanced the answerer either); the grace still bounds the whole outage.
     function settleEpisode(ctx) {
-      if (episode !== ctx || ctx.token.cancelled || ep.status !== "open") return;
+      if (episode !== ctx || ctx.token.cancelled || ep.status !== STATUS.OPEN) return;
       cancelRestart(ctx); episode = null;
       const s = pc.connectionState;
       if (!ctx.code || ctx.attempt >= 3 || !(s === "disconnected" || s === "failed")) return;
@@ -570,7 +478,7 @@ const NetTransport = (function () {
     }
     function beginRestart() {
       restartTimer = null;
-      if (episode || !courier || ep.status !== "open") return;
+      if (episode || !courier || ep.status !== STATUS.OPEN) return;
       // The healthy listener's sockets may be minutes old and silently dead (a NAT
       // rebind or network switch closes nothing on an idle reader). An outage
       // re-dials: a fresh episode on the same code and attempt, short windows.
@@ -599,7 +507,7 @@ const NetTransport = (function () {
       // authenticated, bounded courier exchange used during an outage; the
       // original offerer remains the only side allowed to create offers.
       const local = pc.currentLocalDescription || pc.localDescription;
-      if (!courier || ep.status !== "open" || !local || local.type !== "answer") return;
+      if (!courier || ep.status !== STATUS.OPEN || !local || local.type !== "answer") return;
       if (rotate) { cancelRestart(listener); listener = null; }
       if (listener) return;
       const ctx = listener = { code: null, attempt: 0, token: { cancelled: false } };
@@ -614,7 +522,7 @@ const NetTransport = (function () {
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (Log.enabled("net", Log.DEBUG)) Log.debug("net", "pc state -> " + s);
-      if (ep.status === "closed" || ep.status === "closing") return;
+      if (isDead(ep)) return;
       const down = s === "disconnected" || (s === "failed" && everConnected);
       if (s === "connected") {
         if (discTimer) { clearTimeout(discTimer); discTimer = null; }
@@ -637,7 +545,7 @@ const NetTransport = (function () {
 
     ep.pc = pc;
     ep.send = function (channel, data) {
-      if (ep.status === "closed" || ep.status === "closing") return false;
+      if (isDead(ep)) return false;
       const ch = chans[channel];
       if (!ch || ch.readyState !== "open") return false;
       // maxRetransmits:0 drops on the NETWORK — the local SCTP queue still
@@ -686,17 +594,17 @@ const NetTransport = (function () {
         // A handler shut us down (EV.BYE → stop → shutdown): the rest of the
         // batch is a closed connection's mail — a trailing MODEL mismatch
         // announced "GAME VERSIONS DIFFER" for a peer that had already left.
-        if (ep.status === "closed") break;
+        if (ep.status === STATUS.CLOSED) break;
         // m.at is the arrival stamp taken at inbox push — session.js does the
         // PONG clock math on it rather than on handler-run time.
         ep._emit("message", m.channel, m.data, m.at);
       }
       batch.length = 0;
       spare = batch;
-      if (terminalReason && ep.status === "closing") {
+      if (terminalReason && ep.status === STATUS.CLOSING) {
         const reason = terminalReason;
         terminalReason = null;
-        ep.status = "closed";
+        ep.status = STATUS.CLOSED;
         ep._emit("close", reason);
       }
       return count;
@@ -735,7 +643,7 @@ const NetTransport = (function () {
   }
 
   return {
-    STATE, EVENT, loopback, rtc, supported, seededRnd,
+    STATE, EVENT, STATUS, isDead, loopback, rtc, supported, seededRnd,
     STUN, prefetchIce, iceServers, hasRelay,
   };
 })();

@@ -236,6 +236,8 @@ const PauseOpts = (function () {
     btn.textContent = ARMED_LABEL;
     btn.setAttribute("aria-label", ARIA[btn.id]);
     if (btn.classList) btn.classList.add("armed");
+    // A label swap on the focused button is not reliably re-read (#7497 row 11).
+    if (typeof LiveRegion !== "undefined") LiveRegion.say(ARIA[btn.id] + ". Press again.", "save");
     armTimer = setTimeout(expireArmTimer, ARM_MAX_MS);
   }
   const armAge = (t) => {
