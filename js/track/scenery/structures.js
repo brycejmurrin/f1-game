@@ -160,6 +160,27 @@ const SceneryStructures = (function () {
       // `alt` is part of the wall's identity: two runs that differ only in it
       // are two walls, not a repeat (#7243 3d).
       const altQ = alt || 0;
+      // opts.wallHeights: [{ turn, before, after, side, h }] — metres either
+      // side of a def.turns apex (racing frame, as barrier.fenceGaps) where this
+      // side's wall stands `h` tall instead. A run that holds the stretch whole
+      // is laid in three pieces; the middle one starts and ends a node inside,
+      // so no seam node carries two coincident slabs.
+      const hRows = opts && Array.isArray(opts.wallHeights) && def && def.turns ? opts.wallHeights : null;
+      if (hRows && hRows.length) {
+        const rest = Object.assign({}, opts, { wallHeights: hRows.slice(1) });
+        const r = hRows[0], tf = r.turn >= 1 && r.turn <= def.turns.length ? def.turns[r.turn - 1] : null;
+        // A run past the start line (s1 < s0) is unrolled to s0..s1 + 1, and
+        // the stretch with it; the pieces wrap back through along()'s index.
+        const e1 = s1 > s0 ? s1 : s1 + 1, lift = tf != null && tf < s0 ? 1 : 0;
+        const ra = tf == null ? 0 : tf + lift - ((r.before || 0) / ds + 1) / n, rb = tf == null ? 0 : tf + lift + ((r.after || 0) / ds + 1) / n;
+        if (tf != null && r.side === side && r.h > 0 && s0 < ra && rb < e1) {
+          wall(s0, ra % 1, side, gap, h, col, thick, alt, rest);
+          wall((ra + 1 / n) % 1, (rb - 1 / n) % 1, side, gap, r.h, col, thick, alt, rest);
+          wall(rb % 1, s1, side, gap, h, col, thick, alt, rest);
+          return;
+        }
+        return wall(s0, s1, side, gap, h, col, thick, alt, rest);
+      }
       const wrapSpec = opts && Array.isArray(opts.wraps) && opts.wraps.length ? opts : null;
       const wrapSig = wrapSpec ? `|w:${JSON.stringify([wrapSpec.wraps, wrapSpec.base || 0, wrapSpec.wrapM || 0, wrapSpec.bare || 0])}` : "";
       if (alreadyLaid("wall", s0, s1, side, gap, `${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`)) return;
