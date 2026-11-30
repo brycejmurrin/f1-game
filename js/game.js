@@ -4476,8 +4476,7 @@ function releaseFieldScratch(quit) {
 // Live weather (setWeatherLive/setTimeOfDay) and the dynamic weather arc live in
 // js/race/weather-arc.js — WeatherArc.create(G, deps), wired as `wxArc` above.
 
-const _engArg = { slip: 1, ax: 0, onKerb: false, wet: false, tow: 0,
-                  deploy: 0, energy: 1, ersDeploy: 0.5, throttle: 1, brake: 0, regen: 0.5 };  // setEngine reads synchronously
+const _engArg = {};  // setEngine reads synchronously; update() writes every field before each call
 let _audioParamStep = true;   // tickBody clears it on all but a frame's last physics step
 const _engAcc = { dt: 0 };   // the local car's sim time since the engineer last listened (S8: once per frame)
 // S8 presentation dt; stamp null until first flush (0 would latch harness coach.update loops).
@@ -4756,7 +4755,7 @@ function update(dt) {
     _engArg.deploy = player.deploying ? 1 : 0; _engArg.energy = player.energy ?? 1;
     _engArg.ersDeploy = player.ersDeploy ?? 0.5;
     _engArg.throttle = player.throttleDemand ?? 0; _engArg.brake = player.brakeDemand ?? 0;
-    _engArg.regen = player.ersRegen ?? 0.5;
+    _engArg.regen = player.ersRegen ?? 0.5; _engArg.manual = gearsManual();
     GameAudio.setEngine(revFrac, player.deploying ? 1 : 0, player.offroad,
       clamp(player.speed / vTop(), 0, 1), player.gear, _engArg);
     // Squeal from the CAR's slip, via the same skidIntensity the marks and smoke
@@ -7784,10 +7783,9 @@ function render(dt) {
   } else if (PerfGov.tier() >= 1 && gfx.envProbeReady && gfx.envProbeReady()) {
     gfx.envProbeReset(); _envHold = false; _envFace = -1;   // tier 1 sheds PRODUCER; envReady latches
   }
-  // Advance render-only wheel phases once, shared by mirror, PiP and main view.
-  // Solo photo and tuner views redraw while physics holds the car in place.
-  const wheelDt = paused && !setupPreviewOn && !netPlay.active() && !replayBuf.isScrubbing() ? 0 : dt;
-  carDraw.advanceWheelPhases(wheelDt);
+  // World dt: 0 on a solo photo/tuner/SETTINGS redraw; drives wheel phases and all fx below (#7716).
+  const fxDt = paused && !setupPreviewOn && !netPlay.active() && !replayBuf.isScrubbing() ? 0 : dt;
+  carDraw.advanceWheelPhases(fxDt);
   // REAR-VIEW MIRROR: its own camera and target, BEFORE the main begin() like the probe above.
   mirrorPass.render(frame, frameSky, night, wet, _floodEmit);
   let _b;
@@ -7872,6 +7870,7 @@ function render(dt) {
   const _fxCullR = 110 / (1 + ((typeof PerfGov !== "undefined" && PerfGov.autoShed) ? (PerfGov.autoShed() | 0) : 0));
   const _fxCullR2 = _fxCullR * _fxCullR;
   for (const c of cars) {
+    const spk = c.fxSparkI; c.fxSparkI = 0;   // fired below this frame or dropped by a cull (#7716)
     // The title-screen flyby draws the WORLD, not the last race's grid.
     // quitToMenu() resets state to "menu" but never clears `cars`/`player` —
     // both are rebuilt only by makeCars() at the next race start — and the
@@ -7991,7 +7990,7 @@ function render(dt) {
     // drawPlayerWheels lifts by the same number off _groundMat.
     if (c.pitState === "box") { const a = pits.stopAnim(c); if (a.lift) tmpMat[13] += a.lift; }
     if (!FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c);   // blob now; sun / lamp caster next frame
-    carFx.marks(c, _groundMat, dt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
+    carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
     if (c === hazeAnchor) haze.mark(c, tmpMat);   // EXHAUST HEAT HAZE: the anchor's wake (the player, or from an onboard eye the car ahead on power — js/fx/car-fx.js)
     const _lodD2 = FieldLod.d2(tmpP, camEye, c.isPlayer), _lod = FieldLod.tier(_lodD2, fovY, c);   // rival LOD by projected size: camera distance x lens, with hysteresis (js/car/field-lod.js)
     // Side frustum: 8 m sphere, same planes as propBatches. Player never culled.
@@ -8019,7 +8018,7 @@ function render(dt) {
     // smoke/sparks/kickup/spray. Camera-independent: none of these is a draw.
     if (c.isPlayer && state === "race") {
       const skid = c.skidIntensity || 0;
-      skids.stamp(_groundMat, (skid > 0.25 || c.offroad) && c.speed > 10, dt);
+      skids.stamp(_groundMat, (skid > 0.25 || c.offroad) && c.speed > 10, fxDt);
     }
     // ── Transient particle FX emitters (visual-only: they READ car state and
     // write none of it, so headless physics is untouched). They live HERE
@@ -8028,15 +8027,12 @@ function render(dt) {
     // framerate-independent; far cars are skipped (sub-pixel puffs would only
     // starve the shared pool).
     if (state !== "menu") {
-      const fdx = tmpP[0] - camEye[0], fdz = tmpP[2] - camEye[2];
-      if (fdx * fdx + fdz * fdz < _fxCullR2) {
+      const fdx = tmpP[0] - camEye[0], fdz = tmpP[2] - camEye[2], dt = fxDt;   // held frames emit nothing
+      if (dt > 0 && fdx * fdx + fdz * fdz < _fxCullR2) {
         // Collision sparks — flag set by collideFx during the physics step
         // (it has no world coords there); consumed once, at the car.
-        if (c.fxSparkI) {
-          Particles.sparks(tmpMat[12], tmpMat[13] + 0.18, tmpMat[14],
-            -tmpF[0], -tmpF[2], 4 + c.fxSparkI * 10, 6 + Math.round(c.fxSparkI * 14));
-          c.fxSparkI = 0;
-        }
+        if (spk) Particles.sparks(tmpMat[12], tmpMat[13] + 0.18, tmpMat[14],
+          -tmpF[0], -tmpF[2], 4 + spk * 10, 6 + Math.round(spk * 14));
         // Player wall-scrape sparks: read-only proximity check against the
         // same solid-barrier boundary physics clamps to (Tracks.wallAt).
         if (c.isPlayer && c.speed > 14 && Math.random() < dt * 22) {
@@ -8127,7 +8123,7 @@ function render(dt) {
       GameCams.cockpitViewmodelAxes(smp2.r, smp2.t, yv, camEye, tmpR, _cockU, tmpF, _cockP,
         GameCams.seatFwd(), GameCams.seatUp(), bankC ? bankC.roll : 0);
       basisMat(tmpR, _cockU, tmpF, _cockP, _cockMat);
-      drawCockpitRig(c, _cockMat, wheelDt, paint);
+      drawCockpitRig(c, _cockMat, fxDt, paint);
       // THE STOP'S CREW still: cockpit and helmet continue before the exterior path,
       // so without this the player's own stop drew no crew at all. Kit stands
       // on the grounded basis (not the camera-anchored viewmodel). The
@@ -8149,7 +8145,7 @@ function render(dt) {
       gfx.draw(body, tmpMat, sharedBody ? carDraw.coOpt(paint) : paint);
       if (_lod < 2) queueCarDecals(pt, tmpMat, carDecalNum(c.team, c), false, c.isPlayer, c.isPlayer ? null : c.visualSetup, c.isPlayer ? null : c.visStamp);   // FieldLod: no decal past 120 m
       _wheelOpts.emissive = night ? 0.12 : 0;
-      drawPlayerWheels(c, _groundMat, wheelDt, _wheelOpts);
+      drawPlayerWheels(c, _groundMat, fxDt, _wheelOpts);
       if (c.pitState === "box") drawPitCrew(c, _groundMat, _wheelOpts);   // crew + kit, on the ground beside it
     } else {
       const wholeCarMat = c.isPlayer ? _groundMat : tmpMat;
@@ -8314,7 +8310,7 @@ function render(dt) {
   if (rainField) Particles.rainUpdate(dt, camEye, underCover ? 0 : rainfall, camId, rainCameraCut);
   startLights.update();   // the gantry's lit lamps: one-frame flares each count frame
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
-  Particles.update(dt);
+  Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
   Droplets.tick(paused ? 0 : dt, onboard && !photoMode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
