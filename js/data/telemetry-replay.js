@@ -127,6 +127,7 @@ const DataTelemetryReplay = (function () {
     box.append(heading, controls, fields, mapTools, canvas, mapHint, clock, seekLabel, note, rows, source);
     let geometry = null, models = [], disposed = false, dialog = null, placeholder = null, lastFrame = -Infinity, lastContext = "";
     let w = 320, h = 320, ratio = 1, timeout = 0, drawable = true;
+    let theme = null, lastTrailKey = "", lastTrails = null;
     let magnification = 1, panX = 0, panY = 0, lastScale = 1, moving = false;
     const pointers = new Map();
     const abort = new AbortController();
@@ -156,6 +157,7 @@ const DataTelemetryReplay = (function () {
       if (!drawable) return;
       w = width; h = height;
       ratio = Math.min(2, (window.devicePixelRatio || 1) * (typeof CssZoom !== "undefined" ? CssZoom.of(canvas) : 1));
+      theme = getComputedStyle(box);
       canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); draw(true);
     }
     function draw(force = false) {
@@ -165,11 +167,18 @@ const DataTelemetryReplay = (function () {
       lastFrame = now;
       setText(play, view.playing ? "PAUSE" : "PLAY"); rate.value = String(view.rate);
       seek.value = String(t); setText(clock, t.toFixed(2) + " s");
-      const c = canvas.getContext("2d"), colors = getComputedStyle(box);
+      const c = canvas.getContext("2d");
+      const colors = theme || getComputedStyle(box);
       const ink = colors.getPropertyValue("--text").trim() || colors.color;
       c.setTransform(ratio, 0, 0, ratio, 0, 0); c.clearRect(0, 0, w, h);
       const positions = view.laps.map((lane, i) => position(lane, i, t));
-      const trails = view.laps.map((lane, i) => trailAt(lane, t, +trail.value, (at) => position(lane, i, at)));
+      const trailKey = t + ":" + trail.value;
+      let trails = lastTrails;
+      if (force || trailKey !== lastTrailKey) {
+        lastTrailKey = trailKey;
+        trails = view.laps.map((lane, i) => trailAt(lane, t, +trail.value, (at) => position(lane, i, at)));
+        lastTrails = trails;
+      }
       if (bounds && linePath) {
         const [x0, y0, x1, y1] = bounds, extent = Math.max(x1 - x0, y1 - y0, 1), selected = positions[+focus.value];
         const overview = mode.value === "overview" || !selected;
@@ -319,6 +328,11 @@ const DataTelemetryReplay = (function () {
         resize();
       }).catch(() => { if (!disposed) { note.textContent = "Width-aware replay unavailable; showing feed positions. " + fallback; draw(true); } }).finally(() => clearTimeout(timeout));
     }
+    view.laps.forEach((lane) => {
+      lane._replayRedraw = () => draw(true);
+      if (lane.context) draw(true);
+      else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); });
+    });
     return { element: box, draw, resize, dispose() { disposed = true; clearPointers(); abort.abort(); clearTimeout(timeout); observer?.disconnect(); if (dialog) { dialog.close(); restore(); } } };
   }
   return { supports, validGeometry, motion, interpolate, contextAt, sampleAt, trailAt, create };

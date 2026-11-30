@@ -22,6 +22,8 @@ const PhonePadCodec = (function () {
   const num = (v, lo, hi) => (typeof v === "number" && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : 0;
   const CAMERA_AXES = ["moveX", "moveY", "lookX", "lookY", "lift"];
   const SURFACES = ["drive", "menu", "camera"];
+  const driveFields = [PROTO, 0, null, 0, 0, 0];
+  const cameraFields = [CAMERA_SAMPLE, 0, 0, 0, 0, 0, 0];
 
   // ── wire ──────────────────────────────────────────────────────────────────
   // STATE channel, phone → desktop: one JSON array per sample,
@@ -34,15 +36,27 @@ const PhonePadCodec = (function () {
   // sample pads its steer slot with null). The host neutralises a sample whose
   // echo predates the first drive dash it sent after Resume.
   function encodeSample(s) {
-    if (s.camera) return JSON.stringify([CAMERA_SAMPLE, s.seq | 0, ...CAMERA_AXES.map(key => round2(num(s.camera[key], -1, 1)))]);
+    encodeSample.lastInput = s;
+    if (s.camera) {
+      cameraFields[1] = s.seq | 0;
+      for (let i = 0; i < CAMERA_AXES.length; i++) cameraFields[i + 2] = round2(num(s.camera[CAMERA_AXES[i]], -1, 1));
+      return JSON.stringify(cameraFields);
+    }
     const roll = (typeof s.roll === "number" && isFinite(s.roll)) ? round2(s.roll) : null;
     const touch = typeof s.steer === "number" && isFinite(s.steer);
     const version = s.calibratedPedals === true ? 3 : touch ? 2 : PROTO;
-    const fields = [version, s.seq | 0, touch ? null : roll, round2(s.thr), round2(s.brk), s.held | 0];
     const echo = Number.isSafeInteger(s.driveEcho);
-    if (version !== PROTO || echo) fields.push(touch ? num(s.steer, -1, 1) : null);
-    if (echo) fields.push(Math.max(-1, s.driveEcho));
-    return JSON.stringify(fields);
+    driveFields[0] = version;
+    driveFields[1] = s.seq | 0;
+    driveFields[2] = touch ? null : roll;
+    driveFields[3] = round2(s.thr);
+    driveFields[4] = round2(s.brk);
+    driveFields[5] = s.held | 0;
+    let len = 6;
+    if (version !== PROTO || echo) { driveFields[6] = touch ? num(s.steer, -1, 1) : null; len = 7; }
+    if (echo) { driveFields[7] = Math.max(-1, s.driveEcho); len = 8; }
+    driveFields.length = len;
+    return JSON.stringify(driveFields);
   }
   function decodeSample(text) {
     let a;

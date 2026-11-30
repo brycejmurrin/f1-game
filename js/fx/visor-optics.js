@@ -60,6 +60,49 @@ const VisorOptics = (function () {
   let _lens = null, _portW = 0, _portH = 0, _portV = "", _portC = "", _portS = "";
   const _stats = { ticks: 0, paints: 0, msLast: 0, msMax: 0, msSum: 0, glints: 0, sun: 0, rim: 0, lamp: 0, msBend: 0, msLookup: 0, msVisibility: 0, visibilityRays: 0, visibilityCandidates: 0, errors: 0 };
   const _tmpSun = [0, 0, 0], _glintBuf = [];
+  const glintSort = (a, b) => b.k - a.k;
+  const _sunOut = { x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0] };
+  const _ghostOut = { x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0] };
+  const _raysOut = { x: 0, y: 0, k: 0, len: 0, rgb: [0, 0, 0], short: false };
+  const _rimOut = { k: 0, dx: 0, dy: 0, rgb: [0, 0, 0] };
+  const _glintOutPool = Array.from({ length: MAX_GLINTS }, () => ({ x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0], beam: null, star: null }));
+  const _beamOutPool = Array.from({ length: MAX_GLINTS }, () => ({ dx: 0, dy: 0, len: 0, k: 0 }));
+  const _starOutPool = Array.from({ length: MAX_GLINTS }, () => ({ len: 0, k: 0, short: false }));
+  const _mapOut = { sun: null, ghost: null, rays: null, rim: null, glints: [], fringe: 0, haze: 0, bloom: 0 };
+  function resetMapOut() {
+    _mapOut.sun = _mapOut.ghost = _mapOut.rays = _mapOut.rim = null;
+    _mapOut.glints.length = 0;
+    _mapOut.fringe = _mapOut.haze = 0;
+    _mapOut.bloom = 0;
+  }
+  function copySpot(s) {
+    if (!s) return null;
+    const spot = { x: s.x, y: s.y, k: s.k, r: s.r, rgb: s.rgb.slice() };
+    if (s.len != null) { spot.len = s.len; spot.short = s.short; }
+    if (s.dx != null) { spot.dx = s.dx; spot.dy = s.dy; }
+    return spot;
+  }
+  function copyGlint(g) {
+    const dst = { x: g.x, y: g.y, k: g.k, r: g.r, rgb: g.rgb.slice(), beam: null, star: null };
+    if (g.beam) dst.beam = { dx: g.beam.dx, dy: g.beam.dy, len: g.beam.len, k: g.beam.k };
+    if (g.star) dst.star = { len: g.star.len, k: g.star.k, short: !!g.star.short };
+    return dst;
+  }
+  function exportLightMap(out) {
+    return { sun: copySpot(out.sun), ghost: copySpot(out.ghost), rays: copySpot(out.rays),
+      rim: out.rim ? { k: out.rim.k, dx: out.rim.dx, dy: out.rim.dy, rgb: out.rim.rgb.slice() } : null,
+      glints: out.glints.map(copyGlint), fringe: out.fringe, haze: out.haze, bloom: out.bloom };
+  }
+  function copyLightMap(m) {
+    const glints = m.glints.map((g) => {
+      const dst = { x: g.x, y: g.y, k: g.k, r: g.r, rgb: g.rgb.slice(), beam: null, star: null };
+      if (g.beam) dst.beam = { ...g.beam };
+      if (g.star) dst.star = { ...g.star };
+      return dst;
+    });
+    return { sun: copySpot(m.sun), ghost: copySpot(m.ghost), rays: copySpot(m.rays), rim: copySpot(m.rim),
+      glints, fringe: m.fringe, haze: m.haze, bloom: m.bloom };
+  }
   const _basis = { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
   // CPU halo geometry is retained once when the cockpit mesh is built. Its actual draw matrix is published
   // before Droplets.tick; no depth readback, screen-space pillar guess or duplicate cockpit rig is needed.
@@ -413,8 +456,10 @@ const VisorOptics = (function () {
    *  (its inner reflections read stronger against the darker transmitted scene). Every intensity is 0..~1.5 and
    *  proportional to light actually reaching the shield: a dark scene returns zeros. */
   function lightMap(scene, w, h, { level = 1, fringe = 0, smoke = false, tint = null, bloom = 1, glare = 0.12, beams = 1, glintLimit = MAX_GLINTS, style = "classic", visibilitySamples = 1, smoothVisibility = false, visibilityDt = 0 } = {}) {
-    const out = { sun: null, ghost: null, rays: null, rim: null, glints: [], fringe: 0, haze: 0, bloom: clampTo(bloom, 0, 2.5) };
-    if (!scene || !scene.eye || !scene.tgt || !(level > 0)) return out;
+    resetMapOut();
+    const out = _mapOut;
+    out.bloom = clampTo(bloom, 0, 2.5);
+    if (!scene || !scene.eye || !scene.tgt || !(level > 0)) return exportLightMap(out);
     // VISOR BEAMS: one scale for every streak — the lamps' beams, the sun's rays, the star flares; 0 keeps the glints alone.
     const bm = Number.isFinite(beams) ? clampTo(beams, 0, 2) : 1;
     if (smoothVisibility) _coverageEpoch++;
@@ -448,14 +493,25 @@ const VisorOptics = (function () {
         if (fade > 0.01) {
           const k = clampTo(2.0 * key * sunUp * gain * fade, 0, 1.4) * sunVisible;
           const x = clampTo(p.x, -0.08 * w, 1.08 * w), y = clampTo(p.y, -0.08 * h, 1.08 * h);
-          out.sun = { x, y, k, r: base * 0.12 * (1 + 0.5 * (1 - fade)), rgb };
+          const sun = out.sun = _sunOut;
+          sun.x = x; sun.y = y; sun.k = k; sun.r = base * 0.12 * (1 + 0.5 * (1 - fade));
+          sun.rgb[0] = rgb[0]; sun.rgb[1] = rgb[1]; sun.rgb[2] = rgb[2];
           // Fade the scratch rays and ghost over six degrees beyond the view instead of popping at its edge.
           // Keep their true projected source: the clamped rim glow must never drag a ray origin onto the frame.
           const edge = clampTo(over / (6 * Math.PI / 180), 0, 1);
           const rayFade = 1 - edge * edge * (3 - 2 * edge);
-          if (rayFade > 0) out.ghost = { x: w - p.x, y: h - p.y, k: k * 0.15 * rayFade, r: base * 0.18, rgb };
+          if (rayFade > 0) {
+            const ghost = out.ghost = _ghostOut;
+            ghost.x = w - p.x; ghost.y = h - p.y; ghost.k = k * 0.15 * rayFade; ghost.r = base * 0.18;
+            ghost.rgb[0] = rgb[0]; ghost.rgb[1] = rgb[1]; ghost.rgb[2] = rgb[2];
+          } else out.ghost = null;
           // These are visor diffraction spokes, independent of the world's volumetric god-ray pass.
-          if (rayFade > 0 && bm > 0) out.rays = { x: p.x, y: p.y, k: k * bm * 0.35 * rayFade, len: Math.hypot(w, h) * 0.35 * (0.7 + 0.3 * bm), rgb };
+          if (rayFade > 0 && bm > 0) {
+            const rays = out.rays = _raysOut;
+            rays.x = p.x; rays.y = p.y; rays.k = k * bm * 0.35 * rayFade; rays.len = Math.hypot(w, h) * 0.35 * (0.7 + 0.3 * bm);
+            rays.short = false;
+            rays.rgb[0] = rgb[0]; rays.rgb[1] = rgb[1]; rays.rgb[2] = rgb[2];
+          } else out.rays = null;
         }
       }
       // Fresnel rim sheen: the inner rim is seen at grazing angles, where reflectance climbs, and it is lit on
@@ -465,7 +521,11 @@ const VisorOptics = (function () {
       const side = Math.hypot(p.sx, p.sy);
       const rake = sunFacing(p.z) * (0.35 + 0.3 * side);
       const rk = clampTo(1.0 * key * sunUp * rake * gain, 0, 1) * sunVisible;
-      if (rk > 0.004) out.rim = { k: rk, dx: side > 1e-3 ? p.sx / side : 0, dy: side > 1e-3 ? -p.sy / side : -1, rgb };
+      if (rk > 0.004) {
+        const rim = out.rim = _rimOut;
+        rim.k = rk; rim.dx = side > 1e-3 ? p.sx / side : 0; rim.dy = side > 1e-3 ? -p.sy / side : -1;
+        rim.rgb[0] = rgb[0]; rim.rgb[1] = rgb[1]; rim.rgb[2] = rgb[2];
+      }
       sceneLight += key * sunUp * sunVisible;
     }
 
@@ -518,7 +578,7 @@ const VisorOptics = (function () {
         const vol = Number.isFinite(L[i + 13]) ? clampTo(L[i + 13], 0, 2) : 0;
         _glintBuf.push({ x, y, k: kl, d: dl, source: i, rgb: [L[i + 3] / m * 255, L[i + 4] / m * 255, L[i + 5] / m * 255], bx: bl > 1e-3 ? bx / bl : 0, by: bl > 1e-3 ? by / bl : 1, beam, vol });
       }
-      _glintBuf.sort((a, b) => b.k - a.k);
+      _glintBuf.sort(glintSort);
       const n = Math.min(MAX_GLINTS, Math.max(0, glintLimit | 0), _glintBuf.length);
       // Look beyond blocked bright lamps, but cap visibility work even when the whole city is occluded.
       // Full detail examines at most 32 candidates; reduced/minimal examine 16. A dimmer source past the
@@ -533,18 +593,30 @@ const VisorOptics = (function () {
         const k = clampTo(g.k * gain * (0.7 + 0.3 * clampTo(glare / 0.12, 0, 2.5)), 0, 1.2) * visible;   // LENS GLARE lifts the cores
         // Nearer fixtures smear wider across the curved shield; far ones stay small.
         const r = base * clampTo(0.035 + 1.5 / Math.max(8, g.d), 0.035, 0.10) * (0.8 + 0.2 * out.bloom);
-        out.glints.push({ x: g.x, y: g.y, k, r, rgb: g.rgb,
-          // The fixture's beam, seen in the air and on the shield: longer and brighter the harder the lamp hits the eye.
-          beam: bm > 0 && k > 0.25 && g.vol > 0 ? { dx: g.bx, dy: g.by, len: base * (0.16 + 0.24 * g.beam) * clampTo(k, 0, 1) * (0.6 + 0.4 * bm), k: k * 0.24 * bm * g.vol } : null,
-          // A star flare on the brightest three: the shield's micro-scratches split a hard point source into spokes.
-          star: bm > 0 && out.glints.length < 3 && k > 0.45 ? { len: r * 2.8 * (0.7 + 0.3 * bm), k: k * 0.2 * bm } : null });
+        const gi = _glintOutPool[out.glints.length];
+        gi._pooled = true;
+        gi.x = g.x; gi.y = g.y; gi.k = k; gi.r = r;
+        gi.rgb[0] = g.rgb[0]; gi.rgb[1] = g.rgb[1]; gi.rgb[2] = g.rgb[2];
+        // The fixture's beam, seen in the air and on the shield: longer and brighter the harder the lamp hits the eye.
+        if (bm > 0 && k > 0.25 && g.vol > 0) {
+          const beam = gi.beam = _beamOutPool[out.glints.length];
+          beam.dx = g.bx; beam.dy = g.by;
+          beam.len = base * (0.16 + 0.24 * g.beam) * clampTo(k, 0, 1) * (0.6 + 0.4 * bm);
+          beam.k = k * 0.24 * bm * g.vol;
+        } else gi.beam = null;
+        // A star flare on the brightest three: the shield's micro-scratches split a hard point source into spokes.
+        if (bm > 0 && out.glints.length < 3 && k > 0.45) {
+          const star = gi.star = _starOutPool[out.glints.length];
+          star.len = r * 2.8 * (0.7 + 0.3 * bm); star.k = k * 0.2 * bm; star.short = false;
+        } else gi.star = null;
+        out.glints.push(gi);
         sceneLight += g.k * visible * 0.6;
       }
     }
 
     // Chromatic fringe: a lens property, but ADDED colour, so it needs light in the scene to show.
     out.fringe = clampTo(fringe * clampTo(sceneLight, 0, 1) * 0.22 * level, 0, 0.28);
-    if (tint && out.sun) { const t = tint; out.sun.rgb = [(out.sun.rgb[0] * 2 + t[0]) / 3, (out.sun.rgb[1] * 2 + t[1]) / 3, (out.sun.rgb[2] * 2 + t[2]) / 3]; }
+    if (tint && out.sun) { const t = tint, s = out.sun; s.rgb[0] = (s.rgb[0] * 2 + t[0]) / 3; s.rgb[1] = (s.rgb[1] * 2 + t[1]) / 3; s.rgb[2] = (s.rgb[2] * 2 + t[2]) / 3; }
     if (style === "compact" || style === "scratches") {
       // Fixed per-source attenuation: a new lamp cannot dim another one. Eight bounded 1.2 cores sum to
       // at most 2.4 after this scale; this is an amplitude limit, not a physical energy-conservation model.
@@ -556,14 +628,17 @@ const VisorOptics = (function () {
         out.rays.len = base * 0.22 * (0.7 + 0.3 * bm);
         out.rays.short = true;
       } else out.rays = null;
-      for (const g of out.glints) {
+      for (let i = 0; i < out.glints.length; i++) {
+        const g = out.glints[i];
         g.k *= 0.25; g.r *= 0.7; g.beam = null;
         // Every selected fixture gets the same response; no top-three rank bonus that jumps between lamps.
-        g.star = style === "scratches" && bm > 0
-          ? { len: g.r * 1.7 * (0.7 + 0.3 * bm), k: g.k * 0.25 * bm, short: true } : null;
+        if (style === "scratches" && bm > 0) {
+          const star = g.star = _starOutPool[i];
+          star.len = g.r * 1.7 * (0.7 + 0.3 * bm); star.k = g.k * 0.25 * bm; star.short = true;
+        } else g.star = null;
       }
     }
-    return out;
+    return exportLightMap(out);
   }
 
   // ---------- scene reader ----------
@@ -1071,12 +1146,15 @@ const VisorOptics = (function () {
   }
   // Only a visible race HUD owns the lens. These are also the CSS fallback gates.
   const lensFrame = { bend: null, water: null, light: null, revision: 0, additive: false };
+  let _frameHud = null, _frameDrops = null;
   function frameLens() {
     const water = typeof Droplets !== "undefined" && typeof Droplets.waterLens === "function" ? Droplets.waterLens() : null;
     if ((!_bendActive && !_shown && !water) || !document.body.matches("body[data-helmet-cam]:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)")) return null;
-    const hud = document.getElementById("hud");
+    if (_frameHud && _frameHud.isConnected === false) _frameHud = null;
+    if (_frameDrops && _frameDrops.isConnected === false) _frameDrops = null;
+    const hud = _frameHud || (_frameHud = document.getElementById("hud"));
     if (!hud || hud.hidden) return null;
-    const drops = document.getElementById("fx-droplets");
+    const drops = _frameDrops || (_frameDrops = document.getElementById("fx-droplets"));
     lensFrame.bend = _bendActive ? bendField : null;
     lensFrame.water = water;
     // Draining drops remain between the world and the reflected light.
@@ -1094,22 +1172,39 @@ const VisorOptics = (function () {
   function clear() { _cameraSampled = false; _motionHold = 0; for (const rec of _coverage) rec.age = -1; _cockpitBlocked = false; _syncBend(false); folded(false); _syncBudget(0); _show(false); }
 
   /** Live scene snapshot for __apex.visorScene — keeps apex.js a one-line delegate. */
-  const _sceneInternals = { occluder: { value: null }, track: { value: null } };
+  const _sceneLive = {};
+  Object.defineProperties(_sceneLive, {
+    eye: { value: null, writable: true, enumerable: true, configurable: true },
+    tgt: { value: null, writable: true, enumerable: true, configurable: true },
+    fov: { value: 0, writable: true, enumerable: true, configurable: true },
+    roll: { value: 0, writable: true, enumerable: true, configurable: true },
+    sunDir: { value: null, writable: true, enumerable: true, configurable: true },
+    sunColor: { value: null, writable: true, enumerable: true, configurable: true },
+    exposure: { value: 1, writable: true, enumerable: true, configurable: true },
+    ambientSky: { value: null, writable: true, enumerable: true, configurable: true },
+    lights: { value: null, writable: true, enumerable: true, configurable: true },
+    tailStart: { value: 0, writable: true, enumerable: true, configurable: true },
+    floodEmit: { value: 0, writable: true, enumerable: true, configurable: true },
+    fogDensity: { value: 0, writable: true, enumerable: true, configurable: true },
+    fogHeight: { value: 0, writable: true, enumerable: true, configurable: true },
+    track: { value: null, writable: true, enumerable: false, configurable: true },
+    occluder: { value: null, writable: true, enumerable: false, configurable: true },
+  });
   function sceneFromG(G) {
     const tune = typeof LightTune !== "undefined" ? LightTune.LT : null;
-    _sceneInternals.occluder.value = _cockpitBlocked ? _cockpitBlocker : null;
-    _sceneInternals.track.value = G.track;
-    // Production needs the live spatial structures; diagnostic JSON needs only the bounded scene fields.
-    // Descriptors are reused, but each call still returns a fresh snapshot object.
-    return Object.defineProperties({
-      // The lens the world was drawn with: G.lens.fovY is the fitted FOV, not the raw camFov (#5018).
-      eye: G.camEye, tgt: G.camTgt, fov: G.lens && G.lens.fovY > 0 ? G.lens.fovY * 180 / Math.PI : G.camFov, roll: G.camRoll || 0,
-      sunDir: G.frame.sunDir, sunColor: G.frame.sunColor, exposure: G.frame.exposure != null ? G.frame.exposure : 1,
-      ambientSky: G.frame.ambientSky, lights: G.frame.lights, tailStart: G.frame.tailStart, floodEmit: G._lastFloodEmit,
-      // Match the rendered scene's height fog, including a user tuning override of zero.
-      fogDensity: (G.frame.fogDensity || 0) * (tune?.fogDensityMul ?? 1),
-      fogHeight: tune?.fogHeight ?? G.frame.fogHeight ?? 0,
-    }, _sceneInternals);
+    const scene = _sceneLive;
+    scene.eye = G.camEye; scene.tgt = G.camTgt;
+    scene.fov = G.lens && G.lens.fovY > 0 ? G.lens.fovY * 180 / Math.PI : G.camFov;
+    scene.roll = G.camRoll || 0;
+    scene.sunDir = G.frame.sunDir; scene.sunColor = G.frame.sunColor;
+    scene.exposure = G.frame.exposure != null ? G.frame.exposure : 1;
+    scene.ambientSky = G.frame.ambientSky; scene.lights = G.frame.lights;
+    scene.tailStart = G.frame.tailStart; scene.floodEmit = G._lastFloodEmit;
+    scene.fogDensity = (G.frame.fogDensity || 0) * (tune?.fogDensityMul ?? 1);
+    scene.fogHeight = tune?.fogHeight ?? G.frame.fogHeight ?? 0;
+    scene.track = G.track;
+    scene.occluder = _cockpitBlocked ? _cockpitBlocker : null;
+    return scene;
   }
 
   // Freeze the rendered camera/light values before asynchronous GPU readback.
@@ -1138,7 +1233,7 @@ const VisorOptics = (function () {
       out: new Path2D(portPath(w, h, base * .006, shape)), inn: new Path2D(portPath(w, h, base * .014, shape)) } : null;
     g.save();
     try { _paint(m, g, w, h, paths, false); } finally { g.restore(); }
-    return m;
+    return copyLightMap(m);
   }
   // The helmet's eye-port bezel painted into a HELMET photo: the live --visor-port layer is DOM,
   // so a canvas readback never carries it. Same two layers as portImage: a soft inner falloff, then the edge.
@@ -1160,6 +1255,7 @@ const VisorOptics = (function () {
 
   // camBasis / projectDir / LEVEL / FRINGE stay module-private: lightMap + tick
   // close over them; no js/ or test reader used the public VisorOptics.* forms.
-  return { bind, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG };
+  function peekGlintPool(i) { return _glintOutPool[i | 0]; }
+  return { bind, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG, peekGlintPool };
 })();
 Object.freeze(VisorOptics);

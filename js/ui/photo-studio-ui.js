@@ -912,11 +912,16 @@ function create(G, deps) {
     let pending = arm();
     const draws = pass ? pass.draws : 0;
     if (gfx && gfx.renderCaptureFrame && deps.renderFrame) {
-      // A shader warm skips the draw right after a race load or a time change: wait a frame and retry (#7514).
+      // A shader warm skips the draw: wait a frame and retry (#7514). A deferred
+      // time change stays unready until awaitSoftPresent("frame") (#7453).
       for (let tries = 1, t0 = Date.now(); !gfx.renderCaptureFrame(deps.renderFrame); tries++) {
-        if (tries >= CAPTURE_RETRY_FRAMES || Date.now() - t0 >= CAPTURE_RETRY_MS) throw new Error("The scene is still getting ready");
-        await nextFrame();
-        if (!st.open || (pass && activePass !== pass)) throw new Error("Capture cancelled");
+        const onPresent = gfx.awaitSoftPresent && !(gfx.softPresent && gfx.softPresent());
+        if (tries >= CAPTURE_RETRY_FRAMES || Date.now() - t0 >= (onPresent ? CAPTURE_MS : CAPTURE_RETRY_MS)) throw new Error("The scene is still getting ready");
+        if (onPresent) {
+          try { await gfx.awaitSoftPresent(Math.min(15000, CAPTURE_MS - (Date.now() - t0)), "frame"); }
+          catch (_) { throw new Error("The scene is still getting ready"); }
+        } else await nextFrame();
+        if (!st.open || st.closing || (pass && activePass !== pass)) throw new Error("Capture cancelled");
         pending = arm();
       }
     } else if (deps.renderFrame) deps.renderFrame();

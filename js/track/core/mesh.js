@@ -712,6 +712,12 @@ const TrackMesh = (function () {
     return grid;
   }
 
+  // Verge drop, one row for the module: outer rails 5 cm and 2 cm, the running
+  // surface flat. `add` is the lateral additive of columns 0..6; column 13-i
+  // is its negation, so the right half is not stored again. buildRoadSteps
+  // rewrites one `offs` row from this each node.
+  const rise = [-.05, -.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -.02, -.05], add = [-2.2, -.4, 0, .2, .25, -.35, -.3];
+
   function buildRoad(track) {
     return finishSteps(buildRoadSteps(track));
   }
@@ -774,18 +780,14 @@ const TrackMesh = (function () {
     const _pit = track.pit && !track.pit.painted ? track.pit : null;
     const pitPaved = (k, side) => !!_pit && side === _pit.side && _pit.w[k] > 0.01;
     const ds = track.total / n;
-    const V = 14;
+    const V = 14, offs = [];
     for (let k = 0; k < n; k++) {
       if (k && k % 32 === 0) yield;
       const u = upOf(track, k);
       const r = [track.rx[k], track.ry[k], track.rz[k]];
       const w = hw[k];
-      let   offs = [-w - 2.2, -w - 0.4,
-                    -w, -w + 0.2, -w + 0.25,        // left edge line + step
-                    -0.35, -0.30,                    // centre line (left half)
-                    0.30, 0.35,                      // centre line (right half)
-                    w - 0.25, w - 0.2, w,            // right step + edge line
-                    w + 0.4, w + 2.2];
+      for (let i = 0; i < 7; i++)
+        offs[i] = -(offs[13 - i] = (i < 5 ? w : 0) - add[i]);
       // Reuse the ten asphalt columns for the curved cross-section. Markings
       // use the lateral coordinate in the shader, independent of column index.
       if (track.bankP && track.bankP.varying && track.bankP.varying[k]) {
@@ -821,7 +823,6 @@ const TrackMesh = (function () {
           }
         }
       }
-      const rise = [-0.05, -0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -0.02, -0.05];
       for (let v = 0; v < V; v++) {
         const o = offs[v];
         // Shared with buildKerbSteps so the two can never disagree about where the

@@ -1138,15 +1138,16 @@ test("visor scene diagnostics omit spatial indexes without losing live occlusion
   const G = { camEye: DAY.eye, camTgt: DAY.tgt, camFov: 62, frame: DAY, track };
   V.setCockpitOccluder(haloBlocker(), identityModel());
   const first = V.sceneFromG(G), second = V.sceneFromG(G);
-  assert.notEqual(first, second, "hook callers still receive separate scene snapshot objects");
+  assert.equal(first, second, "sceneFromG reuses one hoisted object");
   assert.equal(first.track, track); assert.ok(first.occluder.triangles.length > 0);
-  const json = JSON.parse(JSON.stringify(first));
+  const snap = V.captureSnapshot(G);
+  const json = JSON.parse(JSON.stringify(snap.scene));
   assert.equal(json.track, undefined); assert.equal(json.occluder, undefined);
   assert.deepEqual(json.eye, DAY.eye);
-  assert.ok(JSON.stringify(first).length < 1000, "diagnostic output cannot balloon with cockpit or world geometry");
+  assert.ok(JSON.stringify(snap.scene).length < 1000, "diagnostic output cannot balloon with cockpit or world geometry");
   G.track = {};
   assert.equal(V.sceneFromG(G).track, G.track);
-  assert.equal(first.track, track, "reused property descriptors do not mutate an earlier snapshot's reference");
+  assert.equal(snap.scene.track, track, "captureSnapshot keeps the prior track reference");
 });
 
 test("fully occluded lamp lists have bounded candidate and sample work without inventing glare", () => {
@@ -1237,4 +1238,30 @@ test("photo visor light strokes the port outline only for a HELMET photo; captur
   for (const f of fills) assert.ok(f.p.d.startsWith("M-400,-400H2320V1480H-400ZM"), "an over-sized frame, then the port cut out of it");
   assert.equal(fills[1].p.d, "M-400,-400H2320V1480H-400Z" + V.portPath(1920, 1080, 0), "the edge is the true port");
   assert.equal(V.capturePort({ width: 0, height: 0, getContext: () => g }), false);
+});
+
+test("#7385 A8: lightMap pools glint records instead of allocating per paint", () => {
+  const { V } = load();
+  const scene = { ...NIGHT, lights: new Float32Array(lamp(0, -40)) };
+  V.lightMap(scene, 844, 390, { level: 1 });
+  assert.equal(V.peekGlintPool(0)._pooled, true, "internal glint records are reused");
+  const first = V.lightMap(scene, 844, 390, { level: 1 });
+  const second = V.lightMap(scene, 844, 390, { level: 1 });
+  assert.deepEqual(second, first, "numeric output stays identical");
+});
+
+test("#7385 A10: frameLens caches hud and droplet nodes across repeated presents", () => {
+  let lookups = 0;
+  const { V, ctx } = load({ apex: { visorScene: () => DAY }, refraction: "medium" });
+  const hud = { hidden: false, isConnected: true };
+  const drops = { hidden: true, isConnected: true };
+  ctx.document.body.matches = () => true;
+  ctx.document.getElementById = (id) => {
+    lookups++;
+    return id === "hud" ? hud : id === "fx-droplets" ? drops : null;
+  };
+  V.tick(1 / 60, true, 0, false);
+  lookups = 0;
+  for (let i = 0; i < 100; i++) V.frameLens();
+  assert.ok(lookups <= 2, `cached DOM nodes, got ${lookups} getElementById calls over 100 presents`);
 });

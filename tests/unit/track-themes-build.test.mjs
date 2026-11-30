@@ -197,6 +197,15 @@ test("every preset with NIGHT · MANY TREES · PACKED CROWD at ~6.9 km stays und
 // CustomTracks.toRaw (js/editor/custom-tracks.js) must pass the design:
 // `TrackThemes.defFields(it.theme, it)`. Without the design the length-scaled
 // fields never reach a saved circuit. Strict: a regression fails here, never a TODO.
+test("twilight TIME OF DAY = day carries sky keys on its palette (#7317 row 5)", () => {
+  const { ctx } = boot();
+  const pal = ctx.TrackThemes.defFields("twilight", { theme: "twilight", look: { time: "day" } }).pal;
+  for (const k of ["zenith", "horizon", "fog"]) {
+    assert.ok(Array.isArray(pal[k]) && pal[k].length === 3, "twilight day pal." + k);
+    assert.ok(pal[k].every((v) => v > 0 && v <= 1), "twilight day pal." + k + " is rgb unit");
+  }
+});
+
 test("CustomTracks.toRaw hands the design to TrackThemes.defFields (a long street lap carries its city gaps)", () => {
   const probe = boot().ctx;
   const d = { theme: "harbour", baseHW: 7, seed: 1, pts: Array.from({ length: 40 }, (_, i) => [Math.round(1400 * Math.cos(i / 40 * 2 * Math.PI)), Math.round(900 * Math.sin(i / 40 * 2 * Math.PI))]) };

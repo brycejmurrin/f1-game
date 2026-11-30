@@ -480,7 +480,7 @@ test("a timed-out API fetch releases the shared queue", async () => {
   seedLog(context);
   vm.runInContext(apiSource + ";globalThis.__api=F1API", context);
   const first = context.__api.weather(1, 0).catch((e) => e);
-  const second = context.__api.positions(1, 0);
+  const second = context.__api.sessionPositions(1);
   for (let i = 0; i < 4; i++) await Promise.resolve();
   assert.equal(calls.length, 1);
   timers.shift()(); // fetch deadline
@@ -516,7 +516,7 @@ test("a response whose BODY stalls still times out and releases the queue", asyn
   seedLog(context);
   vm.runInContext(apiSource + ";globalThis.__api=F1API", context);
   const first = context.__api.weather(1, 0).catch((e) => e);
-  const second = context.__api.positions(1, 0);
+  const second = context.__api.sessionPositions(1);
   for (let i = 0; i < 4; i++) await Promise.resolve();
   assert.equal(calls.length, 1);
   timers.shift()(); // fetch deadline, with the body still unread
@@ -640,7 +640,7 @@ test("mergeIntervalBatch ignores values:null and never writes meta keys into gap
   assert.equal(state.intervals[4], 0.5);
   assert.equal(state.intervals[44], 1.2);
 
-  // Snapshot shape from intervals(): a plain number map, no values wrapper.
+  // Snapshot shape from sessionIntervals(): a plain number map, no values wrapper on merge input.
   const plain = { intervals: {}, intervalCursor: null };
   live._mergeIntervalBatch(plain, { 44: 0, 4: 1.1 });
   assert.deepEqual(plain.intervals, { 44: 0, 4: 1.1 });
@@ -693,22 +693,26 @@ test("snapshot and delta classification share row mapping while retaining their 
     { driver_number: 7, gap_to_leader: "+2 LAPS", date: newer }
   ];
   const h = dataApiHarness([positions, positions, intervals, intervals, [], [], [], []]);
-  const snapshot = await h.api.positions(7, 0);
+  const snapshot = await h.api.sessionPositions(7);
   const delta = await h.api.livePositions(7, older);
-  assert.deepEqual(Array.from(snapshot, (row) => [row.num, row.pos]), [[44, 1], [4, 2], [7, null]]);
-  assert.deepEqual(Array.from(delta.values, (row) => [row.num, row.pos]), Array.from(snapshot, (row) => [row.num, row.pos]));
+  assert.deepEqual(Array.from(snapshot.values, (row) => [row.num, row.pos]), [[44, 1], [4, 2], [7, null]]);
+  assert.deepEqual(Array.from(delta.values, (row) => [row.num, row.pos]), Array.from(snapshot.values, (row) => [row.num, row.pos]));
   assert.equal(delta.cursor, newer);
-  const gaps = await h.api.intervals(7, 0);
+  const gaps = await h.api.sessionIntervals(7);
   const gapDelta = await h.api.liveIntervals(7, older);
-  assert.equal(gaps[4], "+1 LAP");
-  assert.equal(gaps[7], "+2 LAPS");
-  assert.equal(gapDelta.values[4], gaps[4]);
-  assert.equal(gapDelta.values[7], "+2 LAPS");
+  assert.equal(gaps.values[4], "+1 LAP");
+  assert.equal(gaps.values[7], "+2 LAPS");
+  assert.equal(gapDelta.values[4], gaps.values[4]);
+  assert.equal(gapDelta.values[7], gaps.values[7]);
   assert.equal(gapDelta.values[44], 0);
   assert.equal(gapDelta.cursor, newer);
-  assert.equal(await h.api.positions(7, 0), null);
+  h.api.forget("https://api.openf1.org/v1/position?session_key=7");
+  h.api.forget("https://api.openf1.org/v1/intervals?session_key=7");
+  assert.equal((await h.api.sessionPositions(7)).values.length, 0);
   assert.equal((await h.api.livePositions(7, newer)).values.length, 0);
-  assert.equal(await h.api.intervals(7, 0), null);
+  assert.equal(Object.keys((await h.api.sessionIntervals(7)).values).length, 0);
+  assert.equal(h.api.positions, undefined, "#7313 R3: legacy positions() removed from F1API exports");
+  assert.equal(h.api.intervals, undefined);
   const empty = await h.api.liveIntervals(7, newer);
   assert.equal(Object.keys(empty.values).length, 0);
   assert.equal(empty.cursor, null);

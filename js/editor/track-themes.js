@@ -417,7 +417,7 @@ const TrackThemes = (function () {
       furniture: clone(p.furniture), standSet: clone(p.standSet),
     };
     const dayBase = p.night ? (p.dayPal || {}) : p.pal;
-    if (look.time === "day" && p.night) { out.night = false; out.pal = clone(dayBase); }
+    if (look.time === "day" && p.night) { out.night = false; out.pal = clone({ ...p.pal, ...dayBase }); }
     else if (look.time === "dusk") { out.night = false; out.pal = clone(duskPal(dayBase)); }
     else if (look.time === "night" && !p.night) {
       out.night = true; out.pal = clone(nightPalFor(p));
