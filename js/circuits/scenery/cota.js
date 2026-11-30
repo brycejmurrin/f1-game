@@ -589,7 +589,7 @@
       // run-off on the outside (+1).
       const turf = [0.30, 0.52, 0.22];
       for (const [s, side, len, gapT, id] of [
-        [0.2326, 1, 44, 1.4, "cota-t6-turf"], [0.6737, 1, 16, 3.0, "cota-t13-turf"],
+        [0.2326, 1, 44, 1.6, "cota-t6-turf"], [0.6737, 1, 16, 3.0, "cota-t13-turf"],
         [0.6911, 1, 16, 3.0, "cota-t14-turf"], [0.7260, -1, 36, 1.4, "cota-t15-turf"],
       ]) groundPatch(K(s), side, gapT, [1.5, 0.16, len], turf, { id, samples: 3 });
       groundPatch(K(0.4157 + mFrac(30)), 1, 1.2, [10, 0.16, 40], [0.58, 0.52, 0.42],
