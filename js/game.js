@@ -5548,11 +5548,11 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   S.vmax = vmax; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, ranked, S) {
-  const hw = S.hw; const slopeSin = S.slopeSin; const slopeNose = S.slopeNose; const mods = S.mods; const trMul = S.trMul; const gmC = S.gmC; const gm0 = S.gm0; const perfMul = S.perfMul; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; let deploy = S.deploy; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const throttleLvl = S.throttleLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil;
+  const { hw, gmC, gm0, perfMul } = S; const slopeSin = S.slopeSin; const slopeNose = S.slopeNose; const mods = S.mods; const trMul = S.trMul; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const throttleLvl = S.throttleLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil; let deploy = S.deploy;
   c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
-  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - hw) / 1.5, 0, 1)) : 1;
+  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - hw - 1.1 * Tracks.onKerb(track, c.s, c.x > 0 ? hw : -hw)) / 1.5, 0, 1)) : 1;   // the ramp starts past a laid kerb's outer edge (onKerb's hw+1.1 band), not under it: no one-tick μ/drag step (#7642)
   const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
