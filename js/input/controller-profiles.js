@@ -16,7 +16,7 @@ const ControllerProfiles = (function () {
       }
       for (const k of Object.keys(row.buttons || {}).slice(0, 32)) {
         if (!/^[a-zA-Z]{1,24}$/.test(k) || !Array.isArray(row.buttons[k])) continue;
-        buttons[k] = row.buttons[k].slice(0, 2).map((v) => Number.isInteger(v) && v >= 0 && v < 32 ? v : null);
+        buttons[k] = row.buttons[k].slice(0, 2).map(InputBindings.padIndex);
       }
       devices.push({ id: row.id.slice(0, 120), axes, buttons });
     }
@@ -74,7 +74,7 @@ const ControllerProfiles = (function () {
       const slots = values[action];
       if (!/^[a-zA-Z]{1,24}$/.test(action) || !Array.isArray(slots)) continue;
       map[action] = slots.slice(0, 2).map(v => mode === "pad"
-        ? (Number.isInteger(v) && v >= 0 && v < 32 ? v : null)
+        ? InputBindings.padIndex(v)
         : (typeof v === "string" && /^[a-zA-Z0-9]{1,32}$/.test(v) ? v : null));
     }
     return map;

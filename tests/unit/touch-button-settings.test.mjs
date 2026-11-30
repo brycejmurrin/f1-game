@@ -8,7 +8,7 @@ import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 
 function boot(globals = {}) {
   const dom = makeDom(), context = vm.createContext({ document: dom.document, ...globals });
-  for (const path of ["js/input/pedal-travel.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/ui/touch-button-settings.js"]) {
+  for (const path of ["js/input/pedal-travel.js", "js/input/bindings.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/ui/touch-button-settings.js"]) {
     vm.runInContext(fs.readFileSync(absSrc(path), "utf8"), context, { filename: absSrc(path) });
   }
   const host = dom.document.createElement("div"); host.id = "touch-test"; dom.body.appendChild(host);

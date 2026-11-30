@@ -50,7 +50,7 @@ function boot({ lazy = false, mobile = true, disk: seed = {} } = {}) {
       resolve(true);
     }));
   } }) };
-  for (const f of ["js/input/controller-profiles.js", "js/input/steer-tuning.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  for (const f of ["js/input/bindings.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   if (!lazy) body();
   const SE = vm.runInContext("SettingsExport", ctx);
