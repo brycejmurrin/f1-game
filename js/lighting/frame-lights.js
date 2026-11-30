@@ -137,7 +137,10 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   // measuring room against 48 there meant the tail-lights appended below never
   // reached the shader at all.
   const SLOTS = tierShed(Math.min(mobileTier ? LightBudget.MOBILE : LightBudget.MAX + _hiExtra(), LightBudget.slots()));
-  const dynamic = (emit ? nT : 0) + (spill ? 2 : 0);
+  // Paint mode evicts nothing: spill takes free slots only (#7684).
+  let spillOn = spill;
+  if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
+  const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
   if (dynamic) L.length = Math.min(L.length, Math.max(0, SLOTS - dynamic) * 15);
   frame.tailStart = L.length / 15;
   // TAIL-LIGHT FADE: ease the glow out over the last `tailFade` m before the range
@@ -168,7 +171,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
     frame.tailCount = nT;
     frame.tailStart = ((L.length / 15) | 0) - nT;
   }
-  if (spill) appendBrakeSpill(frame, player, groundPose, wheels, spill);
+  if (spillOn) appendBrakeSpill(frame, player, groundPose, wheels, spillOn);
 }
 
 // Cull the track light set to the nearest CAP lamps (shader max 48; traffic uses
@@ -621,8 +624,12 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
   // boundary, and a steady lamp converges to exactly the geometric value, so no
   // camera-direction dependence is added.
   const _nSrc = (src.length / 15) | 0;
+  // Same lamp count = a value-only rebuild (a LAMPS knob): keep the levels (#7684).
   if (S.entrySrc !== src || S.entryLvl.length < _nSrc) {
-    S.entrySrc = src; S.entryLvl = new Float32Array(_nSrc); S.entryStamp = new Uint32Array(_nSrc); S.entryFrame = 1;
+    if (S.entrySrc === null || S.entryN !== _nSrc || S.entryLvl.length < _nSrc) {
+      S.entryLvl = new Float32Array(_nSrc); S.entryStamp = new Uint32Array(_nSrc); S.entryFrame = 1;
+    }
+    S.entrySrc = src; S.entryN = _nSrc;
   }
   const _eStep = Math.min(1, Math.max(0, tNow - S.entryT) / _ENTRY_S);
   S.entryT = tNow;
@@ -657,7 +664,7 @@ function _rankState() {
     rankEyeX: NaN, rankEyeY: NaN, rankEyeZ: NaN, rankFwdX: NaN, rankFwdZ: NaN,
     rankGRef: 1, rankDEdge: 1, rankTrunc: false, rankReach: NaN, rankBias: NaN,
     rankT: -1e9,
-    entrySrc: null, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0 };
+    entrySrc: null, entryN: 0, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0 };
 }
 const _S_MAIN = _rankState(), _S_VIEW = _rankState();
 // The last forward cull's inputs, so a SECOND viewpoint can re-rank the same
