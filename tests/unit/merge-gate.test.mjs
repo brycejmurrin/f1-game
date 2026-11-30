@@ -3637,6 +3637,19 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
     ["a train/ ref without the `train` label", trainPR({ labels: [{ name: "land" }] })]]) armed(go({ FAKE_ARM_BOARD: JSON.stringify([t]) }), why);
 });
 
+// #7047 (#6913 phase 2): which arm cases the tip covers. Fixer: solo. A train in flight: the PR waits and boards the
+// next one (#6686). No train open: the gap — a passing non-train PR arms at once, so solo merges keep starving trains.
+test("#7047 coverage on the tip: the fixer arms, a PR waits for a train in flight, and with no train open a pass arms at once", () => {
+  const { env, files } = postFixture();
+  const post = LAND.jobs.post.steps.find(s => s.id === "post");
+  const go = (extra = {}, e = env) => runStep(post.run, { ...e, ...extra }, files);
+  const verdict = (r) => [r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)).state)[0], Boolean(r.out.arm)];
+  const fixer = { ...env, TRUSTED: JSON.stringify([{ ...JSON.parse(env.TRUSTED)[0], fixer: true }]) };
+  assert.deepEqual(verdict(go({ FAKE_ARM_BOARD: "[]" }, fixer)), ["success", true], "fixer: arms alone");
+  assert.deepEqual(verdict(go({ FAKE_ARM_BOARD: JSON.stringify([trainPR()]) })), ["pending", false], "train in flight: boards the next train");
+  assert.deepEqual(verdict(go({ FAKE_ARM_BOARD: "[]" })), ["success", true], "THE GAP: no train open, a pass arms at once");
+});
+
 test("land.yml trusted-rows (trains as default): `fixer` is true only when the base row passed as the red-tip fixer", () => {
   const run = LAND.jobs["trusted-rows"].steps.find(s => s.id === "rows").run;
   const go = (base) => {
