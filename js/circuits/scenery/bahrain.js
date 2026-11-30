@@ -634,15 +634,15 @@
       tyreWall(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 16, TYRE_CAP);
       fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6, 3.2, [0.70, 0.72, 0.76]);
       fence(wrap01(T4F + 0.003), wrap01(T4F + 0.030), -1, 18, 3.2, [0.70, 0.72, 0.76]);
-      // T3 exit, driver's RIGHT: the Armco Grosjean's car went through (2020)
-      // now has a tyre wall in front of it — formula1.com/en/latest/article/
-      // race-director-announces-barrier-where-grosjean-crashed-will-have-tyres-added.GVwQ893yXsXsnoZJORiey
-      const T3F = wrapFrac(def.turns[2] - shift);
-      guardrail(wrap01(T3F + 0.006), wrap01(T3F + 0.026), 1, 12, [0.80, 0.80, 0.82]);
-      tyreWall(wrap01(T3F + 0.008), wrap01(T3F + 0.024), 1, 10.5, TYRE_CAP);
       billboard(K(T4F - 0.012), 1, 11, 12, 4, [0.85, 0.12, 0.12]);
       billboard(K(T4F + 0.020), 1, 11, 12, 4, [0.90, 0.55, 0.05]);
       marshalPost(K(T4F + 0.004), -1, 24);
+      // T3 exit, on the OUTSIDE (the built T3 turns right like T4, so driver's LEFT): the Armco Grosjean's car went through (2020)
+      // now has a tyre wall in front of it — formula1.com/en/latest/article/
+      // race-director-announces-barrier-where-grosjean-crashed-will-have-tyres-added.GVwQ893yXsXsnoZJORiey
+      const T3F = wrapFrac(def.turns[2] - shift);
+      guardrail(wrap01(T3F + 0.006), wrap01(T3F + 0.026), -1, 12, [0.80, 0.80, 0.82]);
+      tyreWall(wrap01(T3F + 0.008), wrap01(T3F + 0.024), -1, 10.5, TYRE_CAP);
 
       // Open desert left + grandstand right. Sparse dry scrub only — no green palms.
       yield;
