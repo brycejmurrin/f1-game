@@ -1,0 +1,368 @@
+[
+ {
+  "id": "B01",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: AI racecraft \u2014 late weather stop, defend vs lapped cars, lane home (#7495 rows 1-3)",
+  "labels": [
+   "batch",
+   "area:ai",
+   "source:orchestrator"
+  ],
+  "body": "B01.md"
+ },
+ {
+  "id": "B02",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: rain shading \u2014 TLX sun spec from the rippled normal, puddle WET_ON from AQUA_WET (#7615 row 2, #7611 C4)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "B02.md"
+ },
+ {
+  "id": "B03",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: mirror grade parity \u2014 HDR grade and 8-bit grade in the mirror pass, no swFlareK on the streak (#7615 rows 3-6)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "B03.md"
+ },
+ {
+  "id": "B04",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: CSS cascade \u2014 tyre chip beats HUD-off, cam picker beats photo hide, two-chip clearance (#7497 rows 7, 8, 10)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B04.md"
+ },
+ {
+  "id": "B05",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: CSS tokens \u2014 undefined --surf-0 and --fs-body, double border shorthand resets custom colour (#7497 rows 5, 6, 9)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B05.md"
+ },
+ {
+  "id": "B06",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: physics hygiene \u2014 _pushD on the fallback path, dead Coulomb bleed, wrapped aero span (#7613 rows 7-10 + pit probe)",
+  "labels": [
+   "batch",
+   "area:physics",
+   "source:orchestrator"
+  ],
+  "body": "B06.md"
+ },
+ {
+  "id": "B07",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: kerb surfaces \u2014 gravel edge from base seeds, one home for kerb KW/KH0 (#7611 A1, A4)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "B07.md"
+ },
+ {
+  "id": "B08",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: camera per-frame cost and the replay ghost \u2014 TV director, pooled outputs, interpolated ghost (#7612)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B08.md"
+ },
+ {
+  "id": "B09",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: camera rigs tidy \u2014 speed scale and drone flip, dead helmetShake, photo look restore (#7612)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B09.md"
+ },
+ {
+  "id": "B10",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: camera framing and pose probes \u2014 flyby at the phone aspect, tuner swim, heli under the apron (#7612 D4 + N2, #7611 N4)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B10.md"
+ },
+ {
+  "id": "B11",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: scenery build-props \u2014 RAW roundNormals, _pitRejected per op, verdict replay, billboard panel seat (#7616 rows 6, 16, 17, 10)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "B11.md"
+ },
+ {
+  "id": "B12",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: scenery city and structures \u2014 fin tower axes, refused building unnote, crank plate, palm frond axis (#7616 rows 7, 15, 11 + palm)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "B12.md"
+ },
+ {
+  "id": "B13",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: boot \u2014 no retry on an SRI failure, title doors before the backend await (#7492 P4, P11a, P11b)",
+  "labels": [
+   "batch",
+   "area:core",
+   "source:orchestrator"
+  ],
+  "body": "B13.md"
+ },
+ {
+  "id": "B14",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: lighting and Interlagos \u2014 lamp swap keeps levels, spill does not evict lamps, lake cells under ground (#7493 Q2, Q3a)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "B14.md"
+ },
+ {
+  "id": "B15",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: perf governor \u2014 hold shed tiers while the derived floor sits above refresh on a pinned phone (#7500 row 2)",
+  "labels": [
+   "batch",
+   "area:perf",
+   "source:orchestrator"
+  ],
+  "body": "B15.md"
+ },
+ {
+  "id": "B16",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: scenery build perf \u2014 mesh graph models only for inst keys, minimum-saving rule, propTop per prop (#7616 row 18, #7385 S1, #7387 row 11)",
+  "labels": [
+   "batch",
+   "area:perf",
+   "source:orchestrator"
+  ],
+  "body": "B16.md"
+ },
+ {
+  "id": "B17",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: UI perf \u2014 settings search caches misses, THUMB TRAINER memo, bumpDock reads --sar once (#7403 rows 19, 21, 17)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "B17.md"
+ },
+ {
+  "id": "B18",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: audio \u2014 cue leaves read GameAudio.enabled(), stub and panel paint the same sound button (#7407 items 3, 7)",
+  "labels": [
+   "batch",
+   "area:audio",
+   "source:orchestrator"
+  ],
+  "body": "B18.md"
+ },
+ {
+  "id": "B19",
+  "op": "new-issue",
+  "issue": null,
+  "title": "batch: circuit scenery tidy \u2014 dead api names, duplicate indexSolid, stripNeon copies, Red Bull motorhome side (#7616 rows 20-22, 14)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "B19.md"
+ },
+ {
+  "id": "park-7148",
+  "op": "comment",
+  "issue": 7148,
+  "body": "comment-7148.md"
+ },
+ {
+  "id": "park-7149",
+  "op": "comment",
+  "issue": 7149,
+  "body": "comment-7149.md"
+ },
+ {
+  "id": "close-7437",
+  "op": "close",
+  "issue": 7437,
+  "body": "close-7437.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7399",
+  "op": "close",
+  "issue": 7399,
+  "body": "close-7399.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7502",
+  "op": "close",
+  "issue": 7502,
+  "body": "close-7502.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7611",
+  "op": "close",
+  "issue": 7611,
+  "body": "close-7611.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7612",
+  "op": "close",
+  "issue": 7612,
+  "body": "close-7612.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7613",
+  "op": "close",
+  "issue": 7613,
+  "body": "close-7613.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7615",
+  "op": "close",
+  "issue": 7615,
+  "body": "close-7615.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "close-7616",
+  "op": "close",
+  "issue": 7616,
+  "body": "close-7616.md",
+  "state_reason": "completed"
+ },
+ {
+  "id": "carve-7495",
+  "op": "comment",
+  "issue": 7495,
+  "body": "carve-7495.md"
+ },
+ {
+  "id": "carve-7497",
+  "op": "comment",
+  "issue": 7497,
+  "body": "carve-7497.md"
+ },
+ {
+  "id": "carve-7493",
+  "op": "comment",
+  "issue": 7493,
+  "body": "carve-7493.md"
+ },
+ {
+  "id": "carve-7492",
+  "op": "comment",
+  "issue": 7492,
+  "body": "carve-7492.md"
+ },
+ {
+  "id": "carve-7500",
+  "op": "comment",
+  "issue": 7500,
+  "body": "carve-7500.md"
+ },
+ {
+  "id": "carve-7403",
+  "op": "comment",
+  "issue": 7403,
+  "body": "carve-7403.md"
+ },
+ {
+  "id": "carve-7385",
+  "op": "comment",
+  "issue": 7385,
+  "body": "carve-7385.md"
+ },
+ {
+  "id": "carve-7387",
+  "op": "comment",
+  "issue": 7387,
+  "body": "carve-7387.md"
+ },
+ {
+  "id": "carve-7407",
+  "op": "comment",
+  "issue": 7407,
+  "body": "carve-7407.md"
+ },
+ {
+  "id": "strike-7405",
+  "op": "comment",
+  "issue": 7405,
+  "body": "comment-7405.md"
+ },
+ {
+  "id": "PR",
+  "op": "new-pr",
+  "issue": null,
+  "title": "docs(notes): issue close-out 2026-11-30b \u2014 verdicts, 19 batches, launch order",
+  "head": "claude/issue-closeout-2026-11-30b",
+  "base": "claude/f1-game-project-26h3ng",
+  "draft": true,
+  "body": "pr-body.md"
+ }
+]
