@@ -553,7 +553,7 @@ function introPlanBudgetHarness({ stepMs = 20, yieldMs = 10000, shotCount = 11, 
         steps++; now += stepMs;
         if (steps === interruptAtStep) {
           if (interrupt === "cancel") wanted = false;
-          if (interrupt === "skip") c._introSkip = 1;
+          if (interrupt === "skip") c._studio = c._studio && { ...c._studio, skip: true };   // a garage skip (#7696) ends the drive-out only: planning goes on
         }
         return steps >= shotCount;
       },
@@ -561,7 +561,7 @@ function introPlanBudgetHarness({ stepMs = 20, yieldMs = 10000, shotCount = 11, 
     menuSlice: async () => {
       yields++; now += yieldMs;
       if (interrupt === "cancel") wanted = false;
-      if (interrupt === "skip") c._introSkip = 1;
+      if (interrupt === "skip") c._studio = c._studio && { ...c._studio, skip: true };   // a garage skip (#7696) ends the drive-out only: planning goes on
     },
   };
   vm.createContext(c); vm.runInContext(source, c);
