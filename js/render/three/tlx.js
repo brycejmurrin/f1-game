@@ -2303,6 +2303,46 @@ const TLX = (function () {
         if (r) rec.geo.__tlxDrawnBatch = _poolBatch;   // the shared buffers upload with the slots; releaseGeoMirrors keys on the parent
         return true;
       }
+      // #7420 row 4: the mirror's plain identity records (floor, start line, water, gate, pit signs) had no bounds
+      // test, and three does not cull (frustumCulled false). Their rest box, padded by the vertex motion it does
+      // not hold (Frustum MOTION_PAD: flag cloth and foliage sway at WIND 3), against the mirror frustum: a box
+      // outside it draws no pixel, so skipping it is pixel-identical. Unmeasurable or moving geometry draws.
+      const MIR_MOTION_PAD = 2, _mirPlanes = [0, 1, 2, 3, 4, 5].map(() => new Float32Array(4));
+      const _mirBn = [0, 0, 0], _mirBx = [0, 0, 0];
+      let _mirRecCulled = 0;
+      function mirrorRecVisible(geo) {
+        // Only a box that cannot go stale culls: a plain static position attribute, read once. A stream
+        // (skid marks, driving line: interleaved, __tlxPin), a morph or a non-static usage always draws, and a
+        // geometry whose positions move after the box was taken (version bump) draws from then on.
+        if (geo.__tlxMirDyn || geo.__tlxPin) return true;
+        const p = geo.attributes && geo.attributes.position;
+        if (!p || p.isInterleavedBufferAttribute || p.usage !== THREE.StaticDrawUsage
+          || (geo.morphAttributes && geo.morphAttributes.position)) { geo.__tlxMirDyn = true; return true; }
+        let bx = geo.__tlxMirBox;
+        if (bx && geo.__tlxMirVer !== p.version) { geo.__tlxMirDyn = true; geo.__tlxMirBox = null; return true; }
+        if (!bx) {
+          const a = p.array, st = p.itemSize;
+          if (!a || !a.length || st < 3) {
+            // A released mirror (releaseGeoMirrors) froze its data and cached its bounds from it first.
+            const bb = geo.__tlxFreed ? geo.boundingBox : null;
+            if (!bb) return true;
+            bx = [bb.min.x, bb.min.y, bb.min.z, bb.max.x, bb.max.y, bb.max.z];
+          } else {
+            bx = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+            for (let i = 0; i + 2 < a.length; i += st) {
+              const x = a[i], y = a[i + 1], z = a[i + 2];
+              if (x < bx[0]) bx[0] = x; if (x > bx[3]) bx[3] = x;
+              if (y < bx[1]) bx[1] = y; if (y > bx[4]) bx[4] = y;
+              if (z < bx[2]) bx[2] = z; if (z > bx[5]) bx[5] = z;
+            }
+          }
+          if (!(bx[0] <= bx[3] && bx[1] <= bx[4] && bx[2] <= bx[5])) { geo.__tlxMirDyn = true; return true; }   // empty or NaN
+          geo.__tlxMirBox = bx; geo.__tlxMirVer = p.version;
+        }
+        _mirBn[0] = bx[0] - MIR_MOTION_PAD; _mirBn[1] = bx[1] - MIR_MOTION_PAD; _mirBn[2] = bx[2] - MIR_MOTION_PAD;
+        _mirBx[0] = bx[3] + MIR_MOTION_PAD; _mirBx[1] = bx[4] + MIR_MOTION_PAD; _mirBx[2] = bx[5] + MIR_MOTION_PAD;
+        return TLXShaders.aabbInFrustum(_mirPlanes, _mirBn, _mirBx);
+      }
       function makeSplit(geo, data) {
         geo.computeBoundingSphere(); geo.computeBoundingBox();
         const slots = [];
@@ -3139,17 +3179,23 @@ const TLX = (function () {
         if (neg) m.matrixWorld.copy(_coReflect);
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
-        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1 });
+        return (pair[s] = { __tlx: true, imesh: m, ib, instances: CO_CAP, visible: 0, rec: -1, key: "" });
       }
       function _coAppend(geo, w, opts) {
         if (!_coOn || !w || _drawMatMode || vizMat || !lit || geo.__tlxCasterOnly || (opts.alpha !== undefined && opts.alpha < 1) || skipBatches() || fxFor(geo, opts)) return false;
         const neg = w[0] * (w[5] * w[10] - w[6] * w[9]) - w[4] * (w[1] * w[10] - w[2] * w[9]) + w[8] * (w[1] * w[6] - w[2] * w[5]) < 0;
-        const b = _coRun(geo, neg), mat = materialFor(opts, false, 2), em = drawEm(opts);
+        const b = _coRun(geo, neg), em = drawEm(opts), key = matKeyFor(opts, false, 2);
         // This pass's run is live while its record is (resetRecs nulls it) — A6's sentinel.
         if (b.rec >= 0 && b.rec < drawList.n && drawList[b.rec].instanced === b) {
           const r = drawList[b.rec];
+          // #7420 row 9: a live run already holds its material; the same key resolves to it (an entry used this
+          // frame is never evicted, lruVictim), so only a different key pays materialFor's cache lookup.
+          const mat = key === b.key ? r.mat : materialFor(opts, false, 2);
           if (r.mat !== mat || r.em !== em || b.visible >= CO_CAP) { _coStat.fall++; return false; }
-        } else { b.visible = 0; b.rec = drawList.n; pushRec(null, null, mat, em, 1, 0, null, b); _coStat.recs++; }
+        } else {
+          b.visible = 0; b.rec = drawList.n; b.key = key;
+          pushRec(null, null, materialFor(opts, false, 2), em, 1, 0, null, b); _coStat.recs++;
+        }
         const a = b.ib.array, o = b.visible * CO_STRIDE;
         for (let k = 0; k < 16; k++) a[o + k] = w[k];
         if (neg) { a[o] = -w[0]; a[o + 4] = -w[4]; a[o + 8] = -w[8]; a[o + 12] = -w[12]; }   // R x W
@@ -6167,10 +6213,13 @@ const TLX = (function () {
           try {
             _poolBatch++;
             _kidsBegin(_kidsMir);
+            const mirCull = !!(TLXShaders.makeFrustumPlanes && TLXShaders.aabbInFrustum);
+            if (mirCull) TLXShaders.makeFrustumPlanes(_mirVP, _mirPlanes);
             for (let i = 0; i < drawList.n; i++) {
               const rec = drawList[i];
               if (rec.instanced) { _showInstanced(rec, i); continue; }
               if (rec.chunked) { _drawChunked(rec, i, _mirVP, _mirEye, _mirCull, _mirFog, 1); continue; }
+              if (mirCull && !rec.m && rec.geo && !rec.geo.__tlxSplit && !mirrorRecVisible(rec.geo)) { _mirRecCulled++; continue; }
               const road = mirrorRearView && rec.geo && rec.geo.__tlxSplit;
               if (road) mirrorRoadStats.totalTriangles += rec.geo.index.count / 3;
               if (rec.split && _drawSplit(rec, i, _mirVP, _mirEye, _mirCull, _mirFog, mirrorRearView)) continue;
@@ -6217,7 +6266,7 @@ const TLX = (function () {
         mirrorState() {
           return { ready: _mirReady, dead: _mirDead, w: mirRT ? mirRT.width : 0, h: mirRT ? mirRT.height : 0,
             hdr: !!(mirRT && mirRT.texture.type !== THREE.UnsignedByteType), renders: _mirRenders, allocs: prepareMirrorTarget.allocs | 0,
-            composites: post && post.mirrorComposites ? post.mirrorComposites() : 0, glass: _mirGlass, rect: _mirRect, flip: _mirFlip, error: _mirErr, discards: _mirDiscards,
+            composites: post && post.mirrorComposites ? post.mirrorComposites() : 0, glass: _mirGlass, rect: _mirRect, flip: _mirFlip, error: _mirErr, discards: _mirDiscards, recCulled: _mirRecCulled,
             mips: mirRT ? _mirLevelsNow(mirRT.width, mirRT.height) : 0, mipCap: _mirMipCap, mipFull: _mirGlassSeen && !_mirMipPinned && !(_mirGlassLod < Infinity), glassLod: _mirGlassLod };   // A-H5
         },
         // Quit-to-menu (#4219): the largest race-only target (colour + ssrTag + depth + mips) leaves the menu and
