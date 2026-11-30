@@ -865,7 +865,7 @@ function ensureAudio() {
       }
     } catch (e) {
       Log.error("audio", "the audio ready hook threw: " + (e && e.message));
-      audioLoadFailed();
+      audioLoad = null;   // scripts landed: no fetch to cool down, the next gesture retries the part that threw (audit4 F1)
       return false;
     }
     // Crowd ambience (Radio r9): bind the live G façade without touching game.js.
