@@ -13,7 +13,7 @@ Closes #7631
 - [x] Draft CI fast tier on 91597f1f = ci passed (30 jobs, 0 failed)
 - [x] Changelog fragment (orchestrator ask) — 3c49f4fa; changelog-fragments + docs-integrity tests green
 - [x] review: 3 findings, 0 accepted (3c49f4fa) — all nits: def-factory-golden `_doc` is a dated 2026-11-10 history entry (true then); voice-pack.test.mjs already fails any announcer pack missing a fullPhrases key (it failed on these before the append); "Mexican GP" survives only in 4 code comments in js/circuits/scenery/mexico.js (no runtime string, outside this lane's paths)
-- [ ] **now:** draft CI on 3c49f4fa, then ship-pr
+- [x] **now:** draft CI on 3c49f4fa = ci passed (30 jobs, 0 failed, 22 skipped); ship-pr's only refusal was this Plan item (plan-open)
 - [ ] land: add the `land` label once ready-gate exits 0
 
 ## Verified / Not run
@@ -22,6 +22,7 @@ Closes #7631
 - `tooling-fast --changed --jobs=3 --quiet` = tooling-fast passed (94 files, 0 failed)
 - pre-commit `test:guards` green; ratchet auto-raise eagerCodeBytes +5 B (tests/data/ratchets.d/claude--voice-rebake-7661-mx2.json, in the diff)
 - Draft CI on 91597f1f = ci passed (30 jobs, 0 failed, 22 skipped)
+- Draft CI on 3c49f4fa = ci passed (30 jobs, 0 failed, 22 skipped)
 - `needs-sync` = sync needed: no (clean-behind)
 - Not run: browser groups (CI runs them when ready, rule 5). No listening check of the 24 new clips by ear.
 
@@ -29,7 +30,7 @@ Closes #7631
 ```handoff
 head: 3c49f4fa
 owner: cloud:session_017YzwxwyPm1bDiNr7kMZnKK until 2026-11-30T15:15:00Z
-next: wait for draft CI on 3c49f4fa, then pr-reviewer, ship-pr, ready + land
+next: re-run ship-pr on 3c49f4fa once this body is posted, then ready + land
 ```
 
 ## Locale checklist
