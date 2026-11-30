@@ -749,6 +749,10 @@
     [
       "js/input/phone-pad-page.js",
       "js/input/phone-pad.js"
+    ],
+    [
+      "js/input/phone-pad-codec.js",
+      "js/input/phone-pad-page.js"
     ]
   ],
     LAZY_EDITOR: [

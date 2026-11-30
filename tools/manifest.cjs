@@ -1623,6 +1623,7 @@ const LAZY_NET_EDGES = [
   ["js/net/lobby-settings.js", "js/net/lobby.js"], // lobby destructures LobbySettings inside create()
   ["js/input/phone-pad-codec.js", "js/input/phone-pad.js"], // session destructures PhonePadCodec at eval
   ["js/input/phone-pad-page.js", "js/input/phone-pad.js"],  // session destructures PhonePadPage at eval
+  ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"], // the page destructures HELD/DASH from PhonePadCodec at eval
 ];
 
 const DEFERRED_EDGES = [

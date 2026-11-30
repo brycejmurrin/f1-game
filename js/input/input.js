@@ -20,7 +20,13 @@ const Input = (function () {
   let KEY_RAMP_OUT = 8;       // legacy return for digital steering and canvas drag
   let digitalRampOut = null;  // null follows Steer Rate at the original 2:1 ratio
   let adaptiveMix = 0;
-  let steerSpeedRef = 41.7;   // default SPEED STEER v5; pushed from steer-tuning
+  // THE STEERING TUNABLES THIS FILE READS have one home: G.STEER_EXPO and
+  // G.STEER_SPEED_REF, read through the source steer-tuning wires once
+  // (setSteerTuneSource, the setSpeedProvider pattern). This local pair is the
+  // source until then, and in VM tests: the shipped LINEARITY 5 and SPEED STEER v5.
+  let steerTune = { expo: 2.3889, speedRef: 41.7 };
+  function steerSpeedRef() { const r = steerTune.speedRef; return r > 1 ? r : 41.7; }
+  function steerExpo() { const e = steerTune.expo; return typeof e === "number" && isFinite(e) && e > 0.05 ? e : 2.3889; }
   let speedStdOverride = null;
   let speedProvider = null;
 
@@ -645,7 +651,7 @@ const Input = (function () {
 
   function digitalRateIn(mix = adaptiveMix) {
     if (mix <= 0) return KEY_RAMP_IN;
-    const ref = steerSpeedRef > 1 ? steerSpeedRef : 41.7;
+    const ref = steerSpeedRef();
     const full = KEY_RAMP_IN / (1 + currentSpeedStd() / ref);
     return KEY_RAMP_IN + (full - KEY_RAMP_IN) * mix;
   }
@@ -2118,13 +2124,13 @@ const Input = (function () {
   let analogSpeedMix = 0;
   function analogSpeedGain() {
     if (analogSpeedMix <= 0) return 1;
-    const ref = steerSpeedRef > 1 ? steerSpeedRef : 41.7;
+    const ref = steerSpeedRef();
     const v = currentSpeedStd();
     return 1 - analogSpeedMix * (1 - ANALOG_SPEED_FLOOR) * (v / (v + ref));
   }
   function analogShape(v, src) {
     // "wheel": the pad trim on a LINEAR base (cancel STEER_EXPO), so a set-up wheel is 1:1 by default.
-    const t = (analogTrim[src === "wheel" ? "pad" : src] || 1) / (src === "wheel" ? steerExpo : 1);
+    const t = (analogTrim[src === "wheel" ? "pad" : src] || 1) / (src === "wheel" ? steerExpo() : 1);
     const shaped = t === 1 ? v : Math.sign(v) * Math.pow(Math.abs(v), t);
     return clamp(shaped * analogSpeedGain(), -1, 1);
   }
@@ -2463,15 +2469,19 @@ const Input = (function () {
    * moves, so the characterization baseline is unaffected (it drives through
    * __apex.setInput, which bypasses this file entirely).
    */
-  let steerExpo = 2.3889;     // pushed from steer-tuning; the shipped LINEARITY 5
-  function setSteerExpo(e) {
-    if (typeof e === "number" && isFinite(e) && e > 0.05) steerExpo = e;
-  }
-  const toShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), steerExpo);
-  const fromShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), 1 / steerExpo);
+  const toShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), steerExpo());
+  const fromShaped = (v) => (v < 0 ? -1 : 1) * Math.pow(Math.abs(v), 1 / steerExpo());
 
+  // src: { expo, speedRef } read live (getters onto G in the game). Once a source
+  // is wired the two setters below write the LOCAL pair only, which nothing reads:
+  // write G instead. They stay for VM tests and harnesses that run without G.
+  function setSteerTuneSource(src) { if (src && typeof src === "object") steerTune = src; }
+  const localTune = steerTune;
+  function setSteerExpo(e) {
+    if (typeof e === "number" && isFinite(e) && e > 0.05) localTune.expo = e;
+  }
   function setSteerSpeedRef(ref) {
-    if (typeof ref === "number" && isFinite(ref) && ref > 1) steerSpeedRef = ref;
+    if (typeof ref === "number" && isFinite(ref) && ref > 1) localTune.speedRef = ref;
   }
   function setSpeedStd(v) {
     if (v == null) { speedStdOverride = null; return; }
@@ -2896,7 +2906,7 @@ const Input = (function () {
       adaptiveButtons: adaptiveMix,
       adaptiveMix,
       speedStd: currentSpeedStd(),
-      steerSpeedRef,
+      steerSpeedRef: steerSpeedRef(),
       rateIn: digitalRateIn(),
       rateOut: digitalRampOut ?? KEY_RAMP_OUT,
       pad: { connected: padConnected, steer: padSteer, throttle: padThrottle, brake: padBrake },
@@ -2966,6 +2976,7 @@ const Input = (function () {
     consumeLookMouse,
     lockEscape, unlockEscape, lockLandscape, unlockLandscape,
     tiltActive,
+    REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD,
     remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,
@@ -2975,6 +2986,7 @@ const Input = (function () {
     setAdaptiveButtons,
     setSteerSpeedRef,
     setSteerExpo,
+    setSteerTuneSource,
     setSpeedStd,
     setSpeedProvider,
     setTimeScale,
