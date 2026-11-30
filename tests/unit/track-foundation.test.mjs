@@ -472,7 +472,10 @@ test("explicit concrete terrain keeps paved inner rails without changing terrain
   const def = env.Tracks.LIST.find((entry) => entry.id === "singapore");
   const MAT = env.TrackGeom.MAT;
   assert.equal(def.terrainMat, "CONCRETE", "Singapore explicitly authors pavement beyond the kerb");
-  assert.equal(env.Tracks.LIST.find((entry) => entry.id === "monaco").terrainMat, undefined,
+  // Jeddah: a street circuit that authors no terrainMat (Monaco and Baku opt in, #7704).
+  const jeddah = env.Tracks.LIST.find((entry) => entry.id === "jeddah");
+  assert.equal(jeddah.street, true, "the example must be a street circuit");
+  assert.equal(jeddah.terrainMat, undefined,
     "a street circuit alone must not opt into the paved-terrain exception");
   // Materialize the real def once. Its lazy points getter remaps elevations,
   // bridges and width zones in place; spreading a still-lazy def copies those
