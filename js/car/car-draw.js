@@ -924,7 +924,7 @@ const CarDraw = (function () {
     let _aeroCustomTick = 0;
     const partStyleFields = Object.keys(Car3D.PART_STYLE_FIELDS || { aeroShape: "aero", floorShape: "floor" });
     function samePartStyles(state, liv) {
-      for (const key of partStyleFields) if (state.styles[key] !== liv[key]) return false;
+      for (let i = 0; i < partStyleFields.length; i++) { const key = partStyleFields[i]; if (state.styles[key] !== liv[key]) return false; }
       return true;
     }
     function rememberPartStyles(liv) {

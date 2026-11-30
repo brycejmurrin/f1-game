@@ -25,8 +25,8 @@ const RaceControl = (function () {
   function finishPending(cars, raceT, lapsTarget, raceT0) {
     if (raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget) return false;
     let running = false, pending = false;
-    for (const c of cars || []) {
-      if (!c) continue;
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
+      const c = cars[i]; if (!c) continue;
       if (!c.finished && !c.retired) running = true;
       if (c.finished && !c.retired && raceT < (c.finishT || 0) + (c.penalty || 0)) pending = true;
     }
@@ -35,8 +35,8 @@ const RaceControl = (function () {
   function finishDelay(cars, raceT, lapsTarget, raceT0, post) {
     const ran = raceT - (raceT0 > 0 ? raceT0 : 0);
     let anyHuman = false, allHumansDone = true, anyFinished = false, running = false, humanFinished = false;
-    for (const c of cars || []) {
-      if (!c) continue;
+    for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
+      const c = cars[i]; if (!c) continue;
       if (c.finished) anyFinished = true;
       else if (!c.retired) running = true;
       if (!c.human && !c._nHuman) continue;
