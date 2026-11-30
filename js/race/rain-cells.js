@@ -97,13 +97,14 @@ const RainCells = (function () {
    *  Under the cell the target is the arc's ramp rs → w1 over dur (then w1); outside it, wOut. Each piece is
    *  the exact solution of dw/dt = (target − w)/τ, wetting at tauW and drying at tauD — WeatherArc.wetAt's rule. */
   const _cuts = [];
+  const byNum = (a, b) => a - b;
   function segWet(p, frac, t) {
     if (!(t > 0)) return p.rs;
     const cuts = _cuts; cuts.length = 0;
     flips(p.cell, frac, t, cuts);
     if (p.dur < t) cuts.push(p.dur);
     if (p.cell && p.cell.life < t) cuts.push(p.cell.life);
-    cuts.sort((a, b) => a - b);
+    cuts.sort(byNum);
     cuts.push(t);
     const s = (p.w1 - p.rs) / p.dur;
     let w = p.rs, ta = 0;
