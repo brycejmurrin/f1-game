@@ -59,6 +59,7 @@ function load({ api = true, voices = [], stored = {}, soundOn = true, lore = tru
   ctx.window = api ? { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } } : {};
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
+  vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   // The authored half. Loaded by default because the shipped game always has
   // it; `lore: false` is how a test asks for the derived-only floor, which is
@@ -1386,6 +1387,16 @@ test('starting an announcer audition releases the radio owner and pending cue', 
   const {A: An,G}=load(); let stops=0;
   G.radio.stop=()=>{stops++;};
   const ann=An.create(G); assert.equal(ann.sample(),true); assert.equal(stops,1); ann.stop();
+});
+
+// #7151 audio twins 2b — one WORDS_PER_S budget and one word-count rule (RadioVoice + Announcer).
+test("Announcer.seconds and RadioVoice.estimate agree on word count (double spaces count once)", () => {
+  const { A, RV } = load();
+  const text = "Pit  box  now";
+  assert.equal(A.seconds(text, 1), RV.estimate(text, 1));
+  assert.equal(A.seconds(text, 0.92), RV.estimate(text, 0.92));
+  assert.equal(RV.WORDS_PER_S, 2.4);
+  assert.equal(A.seconds("one two three four", 1.2), 4 / 2.4 / 1.2);
 });
 
 // ── THE FIT IS THE READ AS SPOKEN (loading-screen hunt, 2026-09-29) ──────────

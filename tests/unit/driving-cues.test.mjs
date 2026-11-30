@@ -317,6 +317,7 @@ test("audio driving cues stay silent during a real-race WATCH (same gate as the 
     },
     BrakeCue: { on: () => false, debug: () => ({ urgency: 0 }) },
     GameAudio: {
+      assistPlaybackQuiet: () => ctx.RealRace.isWatch(),
       driveBrakeTone() { ctx._brakeN = (ctx._brakeN || 0) + 1; },
       cornerCall(side) { ctx._calls = (ctx._calls || []).concat([side]); },
     },

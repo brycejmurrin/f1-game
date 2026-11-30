@@ -60,7 +60,9 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   const synth = api ? synthStub({ voices }) : null;
   ctx.window = api ? { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } } : {};
   ctx.GameAudio = { setRadioDuck() {} };
-  withM4(ctx); vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
+  withM4(ctx);
+  vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
+  vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
   const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
   return { RV, G, synth, saved, ctx };
@@ -1045,6 +1047,15 @@ test("squelchPlan is absent with TEAM RADIO off, vol 0, a pause, results, or a n
   const lite = RV.squelchPlan({ ...base, mobile: true });
   assert.equal(lite.play, true, "mobile still schedules — the card sting is not this layer");
   assert.equal(lite.lite, true);
+});
+
+test("RADIO_LO/HI match GameAudioRadioFx home (#7151 twin 2a)", () => {
+  const { RV: R, ctx } = load();
+  const Fx = vm.runInContext("GameAudioRadioFx", ctx);
+  assert.equal(R.RADIO_LO, Fx.RADIO_LO);
+  assert.equal(R.RADIO_HI, Fx.RADIO_HI);
+  assert.equal(R.RADIO_LO, 300);
+  assert.equal(R.RADIO_HI, 3400);
 });
 
 test("radioBand is a light 300–3400 Hz pair and is deterministic for a seed", () => {

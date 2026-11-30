@@ -74,12 +74,12 @@ test("M4.isNight / M4.isWet are the reference table", () => {
 
 // A spy on the ONE home (M4 is frozen, so the sandbox gets a copy as its M4):
 // the site answers through it (it is called) and its answer is the site's answer.
-function spiedContext(files) {
+function spiedContext(files, extra = {}) {
   const real = vm.runInContext("M4", context([])), calls = { isNight: 0, isWet: 0, smoothEdge: 0 };
   const M4 = Object.assign({}, real);
   for (const k of Object.keys(calls)) M4[k] = (...a) => { calls[k]++; return real[k](...a); };
-  const ctx = vm.createContext({ M4, Math, JSON, Object, Array, Number, String, Map, Set, WeakMap, Float32Array, Uint32Array,
-    Uint16Array, isFinite, Promise, Date, setTimeout: () => 0, performance: { now: () => 0 }, Log: { info() {}, warn() {} } });
+  const ctx = vm.createContext(Object.assign({ M4, Math, JSON, Object, Array, Number, String, Map, Set, WeakMap, Float32Array, Uint32Array,
+    Uint16Array, isFinite, Promise, Date, setTimeout: () => 0, performance: { now: () => 0 }, Log: { info() {}, warn() {} } }, extra));
   for (const f of files) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   return { ctx, calls };
 }
@@ -97,7 +97,8 @@ test("FlybySeq and GarageExterior answer through M4.isNight / M4.isWet; the dead
 });
 
 test("Announcer and LoadingScreen answer night through M4.isNight (the lit session, not the circuit default)", () => {
-  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer.js"]);
+  const estimate = (text, rate) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0) / 2.4 / Math.max(0.1, rate);
+  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer.js"], { RadioVoice: { estimate } });
   vm.runInContext("Announcer", actx).script({ track: { id: "x", name: "Test Ring", night: true }, tod: "day", laps: 3 }, 20000, 1);
   assert.ok(ac.isNight >= 1, "Announcer.script asked M4.isNight");
 
