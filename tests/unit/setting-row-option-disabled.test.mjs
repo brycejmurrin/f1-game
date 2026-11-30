@@ -53,6 +53,18 @@ test("optionDisabled clears the fill key, so a repaint with the original list re
   assert.equal(opt(sel, "b").disabled, true, "the caller's list wins again");
 });
 
+test("an overlay disable on every sync keeps the key: no rebuild per sync (audio/panel.js as-src)", () => {
+  const { M, sel } = load();
+  const values = [["builtin", "BUILT-IN"], ["user", "MY MUSIC"]];
+  M.paint("row", "builtin", values);
+  M.optionDisabled("row", "user", true);
+  const node = opt(sel, "user");
+  M.paint("row", "builtin", values);
+  M.optionDisabled("row", "user", true);
+  assert.equal(opt(sel, "user"), node, "the option nodes were not replaced");
+  assert.equal(node.disabled, true);
+});
+
 test("optionDisabled that changes nothing keeps the key (no needless rebuild)", () => {
   const { M, sel } = load();
   M.paint("row", "a", [["a", "A"], ["b", "B"]]);

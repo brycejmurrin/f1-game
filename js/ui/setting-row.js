@@ -102,11 +102,11 @@ window.SettingRow = (function () {
   function optionDisabled(h, value, off) {
     const p = parts(h);
     if (!p || !p.sel) return;
-    let changed = false;
-    for (const o of options(p.sel)) if (o.value === S(value) && o.disabled !== !!off) { o.disabled = !!off; changed = true; }
-    // The DOM no longer matches fill()'s key ("!" marks a disabled option): drop
-    // it, or the next paint with the original list is skipped (#7497 row 13).
-    if (changed) p.sel._srKey = null;
+    let enabled = false;
+    for (const o of options(p.sel)) if (o.value === S(value)) { if (o.disabled && !off) enabled = true; o.disabled = !!off; }
+    // An option fill() marked "!" is enabled now: drop the key so the caller's
+    // list repaints it (#7497 row 13). Disabling is an overlay callers re-apply.
+    if (enabled) p.sel._srKey = null;
   }
 
   function value(h) {
