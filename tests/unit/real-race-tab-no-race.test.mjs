@@ -170,3 +170,11 @@ test("a picker change cancels the abandoned session's queued OpenF1 requests (#7
   pick({ sessionKey: 7318, name: "Race", type: "Race" });
   assert.equal(cancels, 3, "an idle picker change cancels nothing");
 });
+
+test("lapList's WATCH passes the real slot, not the detached .wrap (#7712)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/data/real-race-tab.js"), "utf8");
+  assert.match(src, /function lapList\(script, slot\)/);
+  assert.match(src, /lapList\(script, slot\)/, "the caller hands lapList the slot");
+  assert.doesNotMatch(src, /tbody\.parentNode\.parentNode/, "no detachable wrap as the WATCH slot");
+  assert.match(src, /watch\(script, slot, b\.lap, false\)/);
+});
