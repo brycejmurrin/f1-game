@@ -212,6 +212,47 @@ test("ABS level: default off; medium/full cap front lock vs off (#3983)", () => 
   assert.ok(full.minK >= med.minK - 1e-9, `full no worse than medium: ${full.minK} vs ${med.minK}`);
 });
 
+// #7741 (#7613 row 5 = A): ABS means all four wheels. Rear brake demand ~2× the rear's capacity locked the rear
+// with ABS selected because only the front demand was clamped. ABS pulses (latch past |κ| = abs, hold, release), and
+// the medium threshold sits past the lock readout's start, as on the front, so the bound is on the 30-step mean;
+// full's threshold is tighter and holds the peak too. Measured: off mean 0.85, medium 0.20 (peak 0.76), full 0.01 (0.24).
+test("ABS medium/full also clamps the REAR brake demand: rear demand 2× muLongR holds wheelLock < 0.25", () => {
+  const run = (level) => {
+    const { WheelState } = load();
+    WheelState.setEnabled(true, false);
+    WheelState.setAssistLevel(level, false);
+    const c = { speed: 55, vwF: 55, vwR: 55, kappaF: 0, kappaR: 0 };
+    let sum = 0, peak = 0;
+    for (let i = 0; i < 30; i++) {
+      WheelState.stepPlayer(c, opts({ braking: true, aReqF: -10, aReqR: -24, muLongF: 30, muLongR: 12 }));
+      c.speed = Math.max(3.5, c.speed - 15 * DT);
+      sum += c.wheelLock || 0;
+      peak = Math.max(peak, c.wheelLock || 0);
+    }
+    return { mean: sum / 30, peak };
+  };
+  const off = run("off");
+  assert.ok(off.mean > 0.5, `assists off: the over-braked rear locks (mean ${off.mean})`);
+  for (const level of ["medium", "full"]) {
+    const r = run(level);
+    assert.ok(r.mean < 0.25, `${level}: ABS holds the rear under lock, mean wheelLock ${r.mean} (off ${off.mean})`);
+  }
+  assert.ok(run("full").peak < 0.25, "full: the tighter threshold holds the peak too");
+});
+
+test("TC still clamps rear drive demand after the rear ABS latch (#7741)", () => {
+  const { WheelState } = load();
+  WheelState.setEnabled(true, false);
+  WheelState.setAssistLevel("full", false);
+  const c = { speed: 20, vwF: 20, vwR: 20, kappaF: 0, kappaR: 0 };
+  let maxK = 0;
+  for (let i = 0; i < 60; i++) {
+    WheelState.stepPlayer(c, opts({ thrOn: true, aReqF: 0, aReqR: 30, muLongR: 10 }));
+    maxK = Math.max(maxK, c.kappaR);
+  }
+  assert.ok(maxK < 0.6, `TC caps rear spin: max κR ${maxK}`);
+});
+
 test("setAssistLevel rejects junk to off", () => {
   const { WheelState } = load();
   assert.equal(WheelState.setAssistLevel("full"), "full");
