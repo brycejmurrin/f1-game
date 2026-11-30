@@ -645,7 +645,12 @@
     // LAYOUT, not style. Each lobe (lamp, lamp clearcoat, sun, sun clearcoat)
     // and both env Fresnels inlined its own copy, and the fx program inlined
     // the set again. Pure arguments only — the same rule as apexMatBumpHeight.
-    const D_GGX = Fn(([NoH, a]) => {
+    // GGX_A_MIN (#7604, #7437 row 3, D2 A): the 1e-6 floor below engages under a = 0.02375
+    // (roughness 0.154) and there made smoother surfaces DIMMER (a puddle at 0.02 peaked at
+    // 0.16, not 2e6). Floor a just above it: bit-identical for every a >= 0.024, and the
+    // peak never falls as a surface gets smoother. Same constant in GLX and WGX.
+    const D_GGX = Fn(([NoH, aIn]) => {
+      const a = max(aIn, 0.024);
       const a2 = a.mul(a);
       const d = NoH.mul(NoH).mul(a2.sub(1.0)).add(1.0);
       return a2.div(max(d.mul(d).mul(PI), 1e-6));

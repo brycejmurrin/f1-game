@@ -262,7 +262,10 @@ out vec4 outColor;
 
 const float PI = 3.14159265359;
 
-float D_GGX(float NoH, float a) {
+// GGX_A_MIN (#7604): floor a at 0.024 so the 1e-6 guard never engages and a smoother
+// surface is never dimmer (tsl-lit.js D_GGX carries the reasoning; WGX: the same).
+float D_GGX(float NoH, float aIn) {
+  float a = max(aIn, 0.024);
   float a2 = a * a;
   float d = (NoH * NoH) * (a2 - 1.0) + 1.0;
   return a2 / max(PI * d * d, 1e-6);
