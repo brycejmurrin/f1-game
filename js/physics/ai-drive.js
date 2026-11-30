@@ -716,9 +716,13 @@ const AiDrive = (function () {
   // On streets, a one-car nose-to-tail also fans once queue pressure builds —
   // wall-lined packs otherwise lock on the racing line (monaco T1). Permanents
   // keep the dens≥2 gate: queue-pressure fan there thrashed monza oscillation.
+  // CLEAR AIR TAKES IT HOME (#7671): the uncrowded return kept the fanned lane for the
+  // race. Slow on purpose: 0.12/s re-formed trains (monza tactics AI-AI contact 16 -> 21);
+  // 0.04/s (~75 s) left the digest at base (the tactics A/B in the #7671 PR).
+  const LANE_HOME = 0.04;
   function adaptLane(lane, ctx, dt) {
     const dens = ctx.nearby || 0;
-    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return lane;
+    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return ctx.baseLane != null ? damp(lane, ctx.baseLane, LANE_HOME, dt) : lane;
     const freer = (ctx.roomR || 0) - (ctx.roomL || 0);
     const minFree = ctx.street ? 1.35 : 0.9;
     if (Math.abs(freer) < minFree) return lane;
@@ -1456,8 +1460,9 @@ const AiDrive = (function () {
   // MID-TRAIN TOO (2026-10-01): a car with a car ahead never defended at all,
   // so every car in a train was a free pass. It defends when the attack
   // behind is nearer than the car ahead (blockerGap) — the threat that matters.
+  // ctx.lapped: the chaser is a lap or more down, no threat (#7671).
   function defendPull(ctx) {
-    if (!ctx.chaser || (ctx.blocker && (ctx.street || !(ctx.chaserGap < ctx.blockerGap)))) return 0;
+    if (!ctx.chaser || ctx.lapped || (ctx.blocker && (ctx.street || !(ctx.chaserGap < ctx.blockerGap)))) return 0;
     const gT = (ctx.chaserGap == null ? 99 : ctx.chaserGap) / Math.max(ctx.speed || 0, 10);
     const winT = defendWindowT(ctx.traits);
     if (gT >= winT) return 0;
