@@ -1083,7 +1083,12 @@ export const TRACKED = [
   // A path inside a regex literal is invisible to a rename; the lint in
   // tests/unit/select-specs.test.mjs now fails on any member that matches no
   // tracked file, which is what pick-tests.mjs's RULES have had all along.
-  /^tools\/(ci\/)?(manifest\.cjs|pick-tests\.mjs|select-specs\.mjs|select-budget\.mjs|run-playwright\.mjs|fat-shard\.mjs|pick-unit-slices\.mjs|node-plan\.mjs|geometry-paths\.mjs|twinned-specs\.mjs|ci-select-specs-step\.sh|ci-resolve-before\.sh)$/,
+  // A module those planners IMPORT decides the selection as much as they do (#7089, hunt #7249 row 6): the
+  // docs-only classifier (change-kind, and the docs-fast list tooling-fast runs for it), the changed-path
+  // reader, the impact map, the timings reader and the twin observer. select-specs.test.mjs fails on any
+  // tools/ci or tools/lib module a planner imports that this list misses.
+  /^tools\/(ci\/)?(manifest\.cjs|pick-tests\.mjs|select-specs\.mjs|select-budget\.mjs|run-playwright\.mjs|fat-shard\.mjs|pick-unit-slices\.mjs|node-plan\.mjs|geometry-paths\.mjs|twinned-specs\.mjs|ci-select-specs-step\.sh|ci-resolve-before\.sh|change-kind\.mjs|docs-fast-tests\.mjs|tooling-fast\.mjs|spec-timings\.mjs|test-observed\.mjs)$/,
+  /^tools\/lib\/(changed-files|impact-map)\.mjs$/,
   /^tests\/helpers\/(fixtures|global-setup|live-reporter)\.js$/,  // EVERY spec's plumbing
   /^\.github\//,                      // the job that runs the selection
   /^(index\.html|sw\.js|version\.json)$/,   // the shell, its precache, its cache key

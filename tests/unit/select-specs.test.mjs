@@ -25,7 +25,7 @@ import { failedSpecsFrom, unattributedFailuresFrom } from "../../tools/ci/junit-
 import { recall } from "../../tools/ci/select-recall.mjs";
 import { MEASURED, capacity, declaredTests, declaredTestsIn, honoursCircuitScope } from "../../tools/ci/select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "../../tools/ci/spec-timings.mjs";
-import { FAT_UI_SPEC, specTitles, unlistable, fatShardPlan, titleCosts, lptPieces, countSplitPieces, fatShardArgs, listFile, PW_ROOT_DIR } from "../../tools/ci/fat-shard.mjs";
+import { FAT_UI_SPEC, BALANCED_SHARD_SPEC, specTitles, unlistable, fatShardPlan, titleCosts, lptPieces, countSplitPieces, fatShardArgs, listFile, PW_ROOT_DIR } from "../../tools/ci/fat-shard.mjs";
 import fs from "node:fs";
 import { spawnSync, execFileSync, spawn } from "node:child_process";
 import path from "node:path";
@@ -2419,6 +2419,151 @@ test("#4812 fat-shard: real Playwright runs every fat-spec test on exactly one l
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
+});
+
+// #7089 (#6557 P7): DURATION-AWARE hud-layout AND title-fit LEGS. hud-layout's longest-first split is the
+// runtime rewrite above (fat-shard.mjs, P8 #4548); these pin the issue's Done-when on recorded data, as
+// max/median leg time, and extend the rewrite to title-fit.
+const maxOverMedian = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return Math.max(...xs) / (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2);
+};
+// title-fit's per-title medians (s, llvmpipe), read from bot/spec-timings on 2026-11-30 (10 runs each): the
+// committed table holds no title-fit rows, so this is the recorded data the CI overlay plans with.
+// A large title-fit rewrite that leaves fewer than 30 of these titles: refresh it from that branch.
+const TITLE_FIT_RECORDED = new Map([
+  ["Phone controller page — fits without a document scroll › landscape 844x390 › menu pad screen: scrollHeight <= innerHeight", 1.0],
+  ["Phone controller page — fits without a document scroll › landscape 844x390 › pairing screen: scrollHeight <= innerHeight", 0.6],
+  ["Phone controller page — fits without a document scroll › landscape 844x390 › wheel screen: scrollHeight <= innerHeight", 0.9],
+  ["Phone controller page — fits without a document scroll › portrait 390x844 › menu pad screen: scrollHeight <= innerHeight", 0.5],
+  ["Phone controller page — fits without a document scroll › portrait 390x844 › pairing screen: scrollHeight <= innerHeight", 0.5],
+  ["Phone controller page — fits without a document scroll › portrait 390x844 › wheel screen: scrollHeight <= innerHeight", 0.6],
+  ["Title doors — a fast double tap is one tap › #mb-designer: a 120 ms double tap lands where a single tap does", 8.1],
+  ["Title doors — a fast double tap is one tap › #mb-race: a 120 ms double tap lands where a single tap does", 7.9],
+  ["Title doors — a fast double tap is one tap › #mb-season: a 120 ms double tap lands where a single tap does", 7.6],
+  ["Title doors — a fast double tap is one tap › #mb-settings: a 120 ms double tap lands where a single tap does", 7.6],
+  ["Title doors — a fast double tap is one tap › #mb-vs: a 120 ms double tap lands where a single tap does", 7.3],
+  ["Wheel Layout keeps keyboard focus inside and Escape returns to the wheel", 0.7],
+  ["the companion fallback opens Appearance and consumes its return parameter", 3.2],
+  ["title fit 844x390 › boots export without a scroll", 3.8],
+  ["title fit 844x390 › boots export-w40-stack without a scroll, then every stored layout", 33.4],
+  ["title fit 844x390 › boots fresh without a scroll", 3.4],
+  ["title fit 852x283-safari › boots export without a scroll", 4.3],
+  ["title fit 852x283-safari › boots export-w40-stack without a scroll, then every stored layout", 41.1],
+  ["title fit 852x283-safari › boots fresh without a scroll", 3.7],
+  ["title fit 852x368-safari › boots export without a scroll", 4.0],
+  ["title fit 852x368-safari › boots export-w40-stack without a scroll, then every stored layout", 33.3],
+  ["title fit 852x368-safari › boots fresh without a scroll", 3.5],
+  ["title fit 852x393-standalone › boots export without a scroll", 4.7],
+  ["title fit 852x393-standalone › boots export-w40-stack without a scroll, then every stored layout", 34.6],
+  ["title fit 852x393-standalone › boots fresh without a scroll", 9.7],
+  ["title fit 932x430 › boots export without a scroll", 3.7],
+  ["title fit 932x430 › boots export-w40-stack without a scroll, then every stored layout", 34.6],
+  ["title fit 932x430 › boots fresh without a scroll", 3.6],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 40 % boots export to the same rows, doors 44 px and labels readable", 3.6],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 40 % boots fresh to the same rows, doors 44 px and labels readable", 3.2],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 51 % boots export to the same rows, doors 44 px and labels readable", 3.5],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 51 % boots fresh to the same rows, doors 44 px and labels readable", 3.1],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 60 % boots export to the same rows, doors 44 px and labels readable", 3.5],
+  ["title fit at a small UI SIZE 852x393-standalone › UI SIZE 60 % boots fresh to the same rows, doors 44 px and labels readable", 3.1],
+  ["title fit stale landscape launch 852x393-standalone › boots the export with inner* and visualViewport stale: ICB flags, no keyboard band, no scroll", 3.4],
+  ["title fit stale landscape launch 852x393-standalone › boots the export with inner* stale, visualViewport right: ICB flags, no keyboard band, no scroll", 3.2],
+  ["title layout controls 852x393-standalone › art size: moves its own piece the right way, no dead travel, persists", 11.3],
+  ["title layout controls 852x393-standalone › art x: moves its own piece the right way, no dead travel, persists", 10.7],
+  ["title layout controls 852x393-standalone › art y: moves its own piece the right way, no dead travel, persists", 10.6],
+  ["title layout controls 852x393-standalone › btns size: moves its own piece the right way, no dead travel, persists", 12.5],
+  ["title layout controls 852x393-standalone › btns width: moves its own piece the right way, no dead travel, persists", 11.1],
+  ["title layout controls 852x393-standalone › btns x: moves its own piece the right way, no dead travel, persists", 11.5],
+  ["title layout controls 852x393-standalone › btns y: moves its own piece the right way, no dead travel, persists", 11.2],
+  ["title layout controls 852x393-standalone › title size: moves its own piece the right way, no dead travel, persists", 11.1],
+  ["title layout controls 852x393-standalone › title x: moves its own piece the right way, no dead travel, persists", 11.4],
+  ["title layout controls 852x393-standalone › title y: moves its own piece the right way, no dead travel, persists", 11.2],
+  ["title touch floor 844x390 › the live stored layout paints 44 px doors, and BUTTONS SIZE runs from the floor to the box", 6.2],
+  ["title touch floor 852x368 › the live stored layout paints 44 px doors, and BUTTONS SIZE runs from the floor to the box", 12.0],
+  ["title touch floor 852x368-safari › the live stored layout paints 44 px doors, and BUTTONS SIZE runs from the floor to the box", 6.4],
+  ["title touch floor 852x393-standalone › the live stored layout paints 44 px doors, and BUTTONS SIZE runs from the floor to the box", 6.3],
+]);
+
+test("#7089: hud-layout's legs split longest-first by the committed timings, max/median under 1.4", () => {
+  const f = "tests/specs/hud-layout.spec.js";
+  const db = loadDb(path.join(ROOT, TIMINGS_FILE));
+  const titles = specTitles(f);
+  const n = fatPieces(f);
+  const plan = fatShardPlan(f, n, db, FAT_UI_SEC_PER_TEST, titles);
+  assert.ok(plan && n >= 2, `${f}: a ${n}-piece plan`);
+  const measured = titles.filter((t) => db.specs[f]?.t?.[t]).length;
+  // 39 of 56 on 2026-11-30; the rest are priced at the measured titles' median (titleCosts), never dropped.
+  assert.ok(measured >= titles.length / 2, `${f}: only ${measured} of ${titles.length} titles carry recorded times`);
+  const lpt = plan.pieces.map((p) => p.sec);
+  assert.ok(maxOverMedian(lpt) < 1.4, `LPT legs ${lpt.map(Math.round).join("/")} s: max/median ${maxOverMedian(lpt).toFixed(2)}`);
+  // Longest-first: the slowest title opens a leg of its own before any leg takes a second title.
+  const order = plan.costs.map((c, i) => [c, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, n);
+  const firstOf = new Set(order.map(([, i]) => plan.pieces.findIndex((p) => p.titles.includes(titles[i]))));
+  assert.equal(firstOf.size, n, "the n slowest titles land on n different legs");
+  // Every rewritten leg carries a --test-list, never Playwright's count shard.
+  const outDir = mkTmpDir("fat-shard-7089-");
+  try {
+    for (let i = 1; i <= n; i++) {
+      const r = fatShardArgs([f, `--shard=${i}/${n}`], { db, fallbackSec: FAT_UI_SEC_PER_TEST, outDir, titlesOf: () => titles });
+      assert.ok(r.args.some((a) => a.startsWith("--test-list")) && !r.args.some((a) => a.startsWith("--shard")), r.note);
+    }
+  } finally { fs.rmSync(outDir, { recursive: true, force: true }); }
+});
+
+test("#7089: a title-fit --shard leg is rewritten to a duration-balanced test list", () => {
+  const f = "tests/specs/title-fit.spec.js";
+  assert.ok(BALANCED_SHARD_SPEC.test(f) && !FAT_UI_SPEC.test(f), "balanced at run time, but not billed as a fat UI spec");
+  for (const g of FAT_SPECS) assert.ok(BALANCED_SHARD_SPEC.test(g), `${g}: every fat spec stays balanced`);
+  const titles = specTitles(f);
+  assert.ok(titles && titles.length >= 5, `${f}: the stub lister read its titles`);
+  assert.equal(unlistable(titles), null, `${f}: every title round-trips a --test-list line`);
+  const known = titles.filter((t) => TITLE_FIT_RECORDED.has(t)).length;
+  assert.ok(known >= 30, `${f}: only ${known} of ${titles.length} titles in TITLE_FIT_RECORDED — refresh it`);
+  const db = { specs: { [f]: { t: Object.fromEntries([...TITLE_FIT_RECORDED].map(([t, sec]) => [t, [["2026-11-30T00:00:00Z", "llvmpipe", sec]]])) } } };
+  const outDir = mkTmpDir("fat-shard-title-fit-");
+  try {
+    for (const n of [3, 4, 5]) {
+      const plan = fatShardPlan(f, n, db, FAT_UI_SEC_PER_TEST, titles);
+      const lpt = plan.pieces.map((p) => p.sec);
+      const count = pieceSecsOf(plan.costs, countSplitPieces(titles.length, n));
+      assert.ok(maxOverMedian(lpt) < 1.4, `${n} legs: LPT ${lpt.map(Math.round).join("/")} s, max/median ${maxOverMedian(lpt).toFixed(2)}`);
+      assert.ok(maxOverMedian(count) > 1.4, `${n} legs: the count shard (${count.map(Math.round).join("/")} s) is what this fixes`);
+      const hits = new Map(titles.map((t) => [t, 0]));
+      for (let i = 1; i <= n; i++) {
+        const r = fatShardArgs([f, "--retries=0", `--shard=${i}/${n}`], { db, fallbackSec: FAT_UI_SEC_PER_TEST, outDir, titlesOf: () => titles });
+        const flag = r.args.find((a) => a.startsWith("--test-list"));
+        assert.ok(flag && !r.args.some((a) => a.startsWith("--shard")), `leg ${i}/${n} keeps the count shard: ${r.args.join(" ")}`);
+        const [name, file] = flag.split("=");
+        const head = `${listFile(f)} › `;
+        const named = new Set(fs.readFileSync(file, "utf8").trim().split("\n").map((l) => l.slice(head.length)));
+        for (const t of titles) if (named.has(t) !== (name === "--test-list-invert")) hits.set(t, hits.get(t) + 1);
+      }
+      assert.deepEqual([...hits].filter(([, k]) => k !== 1), [], `${n} legs: every title-fit test runs on exactly one leg`);
+    }
+  } finally { fs.rmSync(outDir, { recursive: true, force: true }); }
+});
+
+// #7089 member 3 (hunt #7249 row 6): a tools/ci or tools/lib module a selection planner imports decides the
+// selection too, so an edit to it must fail safe to the full gate like an edit to the planner.
+test("#7089: every tools/ci or tools/lib module a selection planner imports is TRACKED", async () => {
+  const planners = ["tools/manifest.cjs", ...["pick-tests", "select-specs", "select-budget", "run-playwright", "fat-shard",
+    "pick-unit-slices", "node-plan", "geometry-paths", "twinned-specs", "change-kind"].map((x) => `tools/ci/${x}.mjs`)];
+  const missing = [];
+  for (const p of planners) {
+    assert.ok(TRACKED.some((re) => re.test(p)), `${p} is a planner and must be TRACKED`);
+    const src = fs.readFileSync(path.join(ROOT, p), "utf8");
+    for (const m of src.matchAll(/(?:\bfrom\s*|\bimport\(\s*|\brequire\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
+      const dep = path.posix.normalize(path.posix.join(path.posix.dirname(p), m[1]));
+      if (/^tools\/(ci|lib)\//.test(dep) && !TRACKED.some((re) => re.test(dep))) missing.push(`${dep} <- ${p}`);
+    }
+  }
+  assert.deepEqual(missing, [], "add each to TRACKED (select-specs.mjs)");
+  // tooling-fast runs the docs-only set change-kind classifies for; both are named in the hunt row.
+  for (const f of ["tools/ci/tooling-fast.mjs", "tools/ci/docs-fast-tests.mjs"]) assert.ok(TRACKED.some((re) => re.test(f)), f);
+  // ...and the node plan runs every unit slice for the docs-only classifier, not a scoped one.
+  const { RUN_ALL_PATHS } = await import("../../tools/ci/node-plan.mjs");
+  for (const f of ["tools/ci/change-kind.mjs", "tools/ci/docs-fast-tests.mjs"]) assert.ok(RUN_ALL_PATHS.some((re) => re.test(f)), `${f} in RUN_ALL_PATHS`);
 });
 
 test("W31 row 12: a renderer, loop or vendor edit runs the unpinned shipped-defaults spec", async () => {
