@@ -521,14 +521,20 @@ const TrackMesh = (function () {
     }
   }
 
-  // def.kerbStrips: the scenery's bankedKerbStrip spans (identity.js; hw+0.825..1.875, past the
-  // painted band), mapped as the wrapped api maps them, read as kerb (#7643, D2 A).
+  // def.kerbStrips: scenery kerbs past the painted band, [s0, s1, side, lo?, hi?], mapped as the wrapped
+  // api maps them, read as kerb over hw+lo..hw+hi (#7643, D2 A). Default band = bankedKerbStrip's
+  // (identity.js; hw+0.825..1.875); run-off kerb paint names its own (#7703). Overlaps take the union.
   function markKerbStrips(track) {
     const n = track.n, def = track.def, L = track.kerbStripL = new Uint8Array(n), R = track.kerbStripR = new Uint8Array(n);
+    const B = track.kerbStripBand = new Float32Array(4 * n);   // per node: loL, hiL, loR, hiR
     for (const z of def.kerbStrips || []) {
-      const r = TrackSpace.sceneryRange(def, z[0], z[1]), m = (def.reverse ? -z[2] : z[2]) > 0 ? R : L;
+      const r = TrackSpace.sceneryRange(def, z[0], z[1]), right = (def.reverse ? -z[2] : z[2]) > 0;
+      const m = right ? R : L, lo = z[3] != null ? z[3] : 0.8, hi = z[4] != null ? z[4] : 1.9;
       const k0 = M4.wrapIndex(r.s0 * n, n), span = (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
-      for (let i = 0; i <= span; i++) m[(k0 + i) % n] = 1;
+      for (let i = 0; i <= span; i++) {
+        const k = (k0 + i) % n, o = 4 * k + (right ? 2 : 0);
+        B[o] = m[k] ? Math.min(B[o], lo) : lo; B[o + 1] = m[k] ? Math.max(B[o + 1], hi) : hi; m[k] = 1;
+      }
     }
   }
 
@@ -540,7 +546,8 @@ const TrackMesh = (function () {
     if (ax < hw - 0.6) return 0;
     if (ax <= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k])) return 1;
     const strip = x > 0 ? track.kerbStripR : track.kerbStripL;
-    if (strip && strip[k] && ax >= hw + 0.8 && ax <= hw + 1.9) return 1;
+    const o = 4 * k + (x > 0 ? 2 : 0), B = track.kerbStripBand;
+    if (strip && strip[k] && ax >= hw + B[o] && ax <= hw + B[o + 1]) return 1;
     return 0;
   }
 
