@@ -112,21 +112,23 @@
       const RAIL = [0.86, 0.86, 0.90], MESH = [0.74, 0.76, 0.80];
       // Left (-1) = outside of the right-handers.
       // [s0, s1, barrier gap, tyre cap | null, candy stripes, gravel strip]
+      // Gap stays 8 m: the Red Bull foundation spec wants >99 % of barrier sides within 8.99 m
+      // of the road edge (wallStats tightFrac); the rail sits 0.8 m behind the tyres, inside it.
       const RB_RUNOFF = [
-        [0.080, 0.130, 12, rbRed, true, true],    // T1 Niki Lauda: tyre wall at the back of the asphalt
-        [0.2785, 0.3285, 12, rbYel, true, true],  // T3 Remus hairpin
-        [0.467, 0.517, 12, rbRed, true, true],    // T4 Schlossgold (tyres deepened 2017)
-        [0.700, 0.770, 8.8, rbNavy, false, false],  // T7-T8 (tyres deepened 2017)
-        [0.856, 0.886, 10, null, true, true],     // T9 Jochen Rindt exit: asphalt beyond the gravel strip
-        [0.909, 0.940, 10, null, true, true],     // T10 exit onto the pit straight
+        [0.080, 0.130, 8, rbRed, true, true],    // T1 Niki Lauda: tyre wall at the back of the asphalt
+        [0.2785, 0.3285, 8, rbYel, true, true],  // T3 Remus hairpin
+        [0.467, 0.517, 8, rbRed, true, true],    // T4 Schlossgold (tyres deepened 2017)
+        [0.700, 0.770, 8, rbNavy, false, false],  // T7-T8 (tyres deepened 2017)
+        [0.856, 0.886, 8, null, true, true],     // T9 Jochen Rindt exit: asphalt beyond the gravel strip
+        [0.909, 0.940, 8, null, true, true],     // T10 exit onto the pit straight
       ];
       let rbAt = 0;
       for (const [s0, s1, g, cap] of RB_RUNOFF) {
         guardrail(rbAt, s0, -1, 3.2, RAIL);
         fence(rbAt, s0, -1, 4.2, 4.5, MESH);
         if (cap) tyreWall(s0, s1, -1, g, cap);
-        guardrail(s0, s1, -1, g + 1.4, RAIL);
-        fence(s0, s1, -1, g + 2.4, 4.5, MESH);
+        guardrail(s0, s1, -1, g + 0.8, RAIL);
+        fence(s0, s1, -1, g + 1.8, 4.5, MESH);
         rbAt = s1;
       }
       guardrail(rbAt, 1.0, -1, 3.2, RAIL);
