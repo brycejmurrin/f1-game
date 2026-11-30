@@ -22,4 +22,4 @@ contradicts the current code or AGENTS.md is stale: fix or delete it. Hosts: `np
 - [Phone checks via Claude Link](phone-checks-via-claude-link.md) — run every device check over the phone bridge, batched into ONE hands-off `drive` window per wave; the orchestrator drives, reads state and posts the results
 - [Ask Bryce with AskUserQuestion](orchestrator-questions-via-tool.md) — orchestrator: anything you need from him goes through the AskUserQuestion tool, not a question buried in prose
 - [Launch independent of the merge queue](launch-independent-of-merge-queue.md) — hunters/reviewers/research launch any time; workers wait only on a real code dependency, fix workers also while 10+ PRs are ready+land
-- [Orchestrator standing routines](orchestrator-routines.md) — FULL cycle hourly at :19, LIGHT PR follow-up at :49, self-bound scheduled tasks; a successor re-creates them and disables the old ones
+- [Orchestrator standing routines](orchestrator-routines.md) — FULL :19 + LIGHT :49 self-bound tasks (successor re-creates, disables old); both rebuild ONE status-page artifact (sessions, Try these, Needs Bryce with exact phone steps) + a PR sentinel on ownerless PRs
