@@ -927,8 +927,11 @@
         drapeRun(s, side, gap, [depth, 0.18, len], col, res, len);
       }
       // T14 (right-hander): concrete blocks topped by fencing on the left from
-      // the apex to the footbridge (2025).
+      // the apex to the footbridge (2025). wall() calls recordBarrier, and its
+      // offset is not surveyed, so it stands at gap 8.0: limit hw+8.0-1.1 =
+      // 13.9 m, the engine's exit run-off limit there, leaving barL unchanged
+      // (a 3.0 m gap cut the exit from 13.9 to 8.9 m; pinned in the test).
       const t14 = TURN(14), t14End = (t14 + 110 / HU_LAP) % 1;
-      wall(t14, t14End, -1, 3.0, 0.9, [0.78, 0.78, 0.76], 0.6);
-      fence(t14, t14End, -1, 3.3, 3.5, STEEL);
+      wall(t14, t14End, -1, 8.0, 0.9, [0.78, 0.78, 0.76], 0.6);
+      fence(t14, t14End, -1, 8.3, 3.5, STEEL);
     };

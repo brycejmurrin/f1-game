@@ -126,16 +126,90 @@ test("hungaroring-pit-complex still emits; dressPit stays pale (#3317)", () => {
     "dressPit must keep pale glazing on the track face");
 });
 
-// ── Trackside pin (trackside accuracy pass, 2026-11-30) ──
+// ── Trackside pin (trackside accuracy pass, 2026-11-30, PR #7766) ──
 // Pirelli: gravel at T3/T8/T9 replaced by asphalt run-off; T4 exit gravel with
 // asphalt beyond; T11 astroturf; FIA 2025: concrete blocks + fence at T14 left.
-// Sources in the block header of js/circuits/scenery/hungaroring.js.
-test("hungaroring: run-off surfaces and the T14 concrete + fence stay authored", async () => {
-  const fs = await import("node:fs");
-  const src = fs.readFileSync(new URL("../../js/circuits/scenery/hungaroring.js", import.meta.url), "utf8");
-  for (const t of [3, 4, 8, 9, 11]) assert.match(src, new RegExp(`\\[${t}, \\d+, \\d+, -?1, `), `T${t} run-off row`);
-  assert.match(src, /HU_ASPHALT/);
-  assert.match(src, /HU_TURF/);
-  assert.match(src, /wall\(t14, t14End, -1,/);
-  assert.match(src, /fence\(t14, t14End, -1,/);
+// Sources in the block header of js/circuits/scenery/hungaroring.js. Built in
+// the VM: every run-off drapeRun must EMIT boxes, all on the corner's outside
+// (turn direction read from the built centreline, not the source), and the
+// T14 wall must stand without moving the driving limit (barL/barR) anywhere.
+const HU_ASPHALT = "0.33,0.33,0.34";
+function buildHu({ skipT14Wall = false } = {}) {
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "hungaroring");
+  const runs = [];
+  const orig = env.sandbox.TrackScenery.hungaroring;
+  env.sandbox.TrackScenery.hungaroring = function (api) {
+    const realRun = api.drapeRun, realWall = api.wall;
+    api.drapeRun = function (s, side, gap, sz, col, ...rest) {
+      const from = env.mark();
+      const r = realRun.call(this, s, side, gap, sz, col, ...rest);
+      runs.push({ s, racing: (((s + api.def._sceneryShift) % 1) + 1) % 1, side, gap, col: col.join(","), prims: env.prims.slice(from) });
+      return r;
+    };
+    api.wall = function (s0, s1, side, gap, h, ...rest) {
+      if (skipT14Wall && side === -1 && gap === 8.0 && h === 0.9) return undefined;
+      return realWall.call(this, s0, s1, side, gap, h, ...rest);
+    };
+    runs.turns = api.def.turns;
+    return orig(api);
+  };
+  const track = env.Tracks.build(def, {});
+  return { env, track, runs };
+}
+// Outside of turn t: -1 (left) when the centreline bends toward +r (right).
+function outsideOf(track, k) {
+  const n = track.n, a = (k - 8 + n) % n, b = (k + 8) % n;
+  const bend = (track.tx[b] - track.tx[a]) * track.rx[k] + (track.tz[b] - track.tz[a]) * track.rz[k];
+  return bend > 0 ? -1 : 1;
+}
+function lateralOf(track, pr) {
+  const cx = (pr.minX + pr.maxX) / 2, cz = (pr.minZ + pr.maxZ) / 2;
+  const { k } = nearestRacing(track, cx, cz);
+  return { lat: (cx - track.px[k]) * track.rx[k] + (cz - track.pz[k]) * track.rz[k], hw: track.hw[k] };
+}
+
+test("hungaroring: T3/T8/T9 asphalt run-off is emitted on each corner's outside", () => {
+  const { env, track, runs } = buildHu();
+  // track.* arrays and def.turns are racing-frame; drapeRun's s is authored.
+  const n = track.n;
+  for (const t of [3, 8, 9]) {
+    const apexK = Math.round(runs.turns[t - 1] * n) % n;
+    const out = outsideOf(track, apexK);
+    const dk = (r) => { const d = (Math.round(r.racing * n) - apexK + n) % n; return Math.min(d, n - d); };
+    const run = runs.filter((r) => r.col === HU_ASPHALT && r.gap === 2.2 && dk(r) < 0.02 * n)
+      .sort((a, b) => dk(a) - dk(b))[0];
+    assert.ok(run, `T${t}: an asphalt drapeRun near the apex`);
+    assert.equal(run.side, out, `T${t}: run-off on the outside (${out})`);
+    assert.ok(run.prims.length >= 3, `T${t}: run-off emits boxes, got ${run.prims.length}`);
+    for (const pr of run.prims) {
+      const { lat, hw } = lateralOf(track, pr);
+      assert.ok(Math.sign(lat) === out && Math.abs(lat) > hw,
+        `T${t}: box at lateral ${lat.toFixed(1)} m (hw ${hw.toFixed(1)}) must sit off the road on side ${out}`);
+    }
+  }
+  env.release(track);
+});
+
+test("hungaroring: T14 concrete wall + fence stand on the left without moving the driving limit", () => {
+  const withWall = buildHu();
+  const t14 = withWall.runs.turns[13];
+  const spans = withWall.track.props.spans;
+  const wall = spans.find((r) => r.kind === "wall" && r.side === -1 && r.gap === 8 && Math.abs(r.s0 - t14) < 0.01);
+  const fence = spans.find((r) => r.kind === "fence" && r.side === -1 && Math.abs(r.s0 - t14) < 0.01);
+  assert.ok(wall, `T14 wall span at turn frac ${t14}: ${JSON.stringify(spans.filter((r) => Math.abs(r.s0 - t14) < 0.02))}`);
+  assert.ok(fence, "T14 fence span");
+  const lapLen = withWall.track.total;
+  const spanM = (((wall.s1 - wall.s0) % 1) + 1) % 1 * lapLen;
+  assert.ok(spanM > 90 && spanM < 130, `T14 wall runs ~110 m, got ${spanM.toFixed(0)}`);
+  const without = buildHu({ skipT14Wall: true });
+  const moved = [];
+  for (let k = 0; k < withWall.track.n; k++) {
+    for (const arr of ["barL", "barR"]) {
+      if (withWall.track[arr][k] !== without.track[arr][k]) moved.push(`${arr}[${k}] ${without.track[arr][k]}→${withWall.track[arr][k]}`);
+    }
+  }
+  assert.deepEqual(moved, [], "the T14 wall is visual: the driving limit must not move");
+  withWall.env.release(withWall.track);
+  without.env.release(without.track);
 });
