@@ -4,6 +4,12 @@ const ControllerProfiles = (function () {
   const KEY = "padProfiles", MAX = 16;
   const idOf = (pad) => String(pad && pad.id || "").slice(0, 120);
   const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Same rule as InputBindings.padIndex (numeric strings from older saves coerce).
+  // Kept local: controller.html loads this file without bindings.js.
+  function padIndex(v) {
+    if (typeof v === "string" && v.trim()) v = Number(v);
+    return Number.isInteger(v) && v >= 0 && v < 32 ? v : null;
+  }
   function clean(raw) {
     const devices = [];
     for (const row of raw && Array.isArray(raw.devices) ? raw.devices : []) {
@@ -16,7 +22,7 @@ const ControllerProfiles = (function () {
       }
       for (const k of Object.keys(row.buttons || {}).slice(0, 32)) {
         if (!/^[a-zA-Z]{1,24}$/.test(k) || !Array.isArray(row.buttons[k])) continue;
-        buttons[k] = row.buttons[k].slice(0, 2).map(InputBindings.padIndex);
+        buttons[k] = row.buttons[k].slice(0, 2).map(padIndex);
       }
       devices.push({ id: row.id.slice(0, 120), axes, buttons });
     }
@@ -74,7 +80,7 @@ const ControllerProfiles = (function () {
       const slots = values[action];
       if (!/^[a-zA-Z]{1,24}$/.test(action) || !Array.isArray(slots)) continue;
       map[action] = slots.slice(0, 2).map(v => mode === "pad"
-        ? InputBindings.padIndex(v)
+        ? padIndex(v)
         : (typeof v === "string" && /^[a-zA-Z0-9]{1,32}$/.test(v) ? v : null));
     }
     return map;

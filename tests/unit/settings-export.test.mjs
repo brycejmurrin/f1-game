@@ -98,7 +98,7 @@ function boot(opts = {}) {
   }
   vm.runInContext(read("js/ui/dock-layout.js"), ctx, { filename: absSrc("js/ui/dock-layout.js") });
   const pedals = opts.touch && vm.runInContext(read("js/input/pedal-travel.js") + "\nPedalTravel", ctx, { filename: absSrc("js/input/pedal-travel.js") });
-  for (const f of ["js/input/bindings.js", "js/input/controller-profiles.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  vm.runInContext(read("js/input/controller-profiles.js"), ctx, { filename: absSrc("js/input/controller-profiles.js") });
   vm.runInContext(read("js/car/custom-liveries.js"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   loadDom(ctx);
