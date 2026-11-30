@@ -356,11 +356,11 @@ test('research-only purchase keeps fitted part and explains the exact cap shortf
   const c = vm.createContext({ document: dom.document, row, main, opt: { id: 'new', cost: 80 }, active: false, locked: true,
     team: { id: 'haas' }, activeCat: { id: 'aero' }, unlimited: false, cap: 100,
     G: { soundOn: false }, $: id => dom.byId(id), reject() {},
-    getTeamParts: () => ({ aero: fitted }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
+    fitCostNow: () => 50, getTeamParts: () => ({ aero: fitted }), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 },
     Career: { research: () => { if (!allowResearch) return false; unlocked = true; money -= 30; return true; } },
     buildSetup: () => dom.byId('cs-options').replaceChildren(), saveTeamParts: (_id, p) => { fitted = p.aero; },
   });
-  const start = sheet.indexOf('    const fitted = getTeamParts(team.id), replacing'), end = sheet.indexOf('\n\n    const reject', start);
+  const start = sheet.indexOf('    const shortfall = locked && !unlimited'), end = sheet.indexOf('\n\n    const reject', start);
   vm.runInContext(sheet.slice(start, end), c); assert.match(main.children[0].textContent, /Research only.*30 cr short/);
   const click = sheet.indexOf('    row.onclick = () => {\n      if (active) return;');
   vm.runInContext(sheet.slice(click, sheet.indexOf('\n    optsEl.appendChild(row);', click)), c);
@@ -403,9 +403,11 @@ test('research cash advisory uses actual research price and active career, witho
     planning: () => { planCalls++; return { cash: price => { askedPrice = price; return { afterPurchase: 43, wages: 60, low: 0, unlimited: false }; } }; },
   };
   const c = vm.createContext({ document: dom.document, main, Career, opt: { cost: 20 }, locked: true, unlimited: false, cap: 100,
-    team: { id: 'haas' }, activeCat: { id: 'aero' }, getTeamParts: () => ({}), resolveOpt: () => ({ cost: 20 }), Parts: { getCost: () => 70 } });
-  const start = sheet.indexOf('    const fitted = getTeamParts(team.id), replacing'), end = sheet.indexOf('\n\n    const reject', start);
+    team: { id: 'haas' }, activeCat: { id: 'aero' }, fitCostNow: () => 50 });
+  const start = sheet.indexOf('    const shortfall = locked && !unlimited'), end = sheet.indexOf('\n\n    const reject', start);
   const run = () => vm.runInContext('{' + sheet.slice(start, end) + '}', c);
+  const loopSrc = sheet.slice(sheet.indexOf('  for (const opt of shownOpts) {'), sheet.indexOf('\n\n    const reject'));
+  assert.ok(!loopSrc.includes('Parts.getCost(') && !loopSrc.includes('getTeamParts('), 'no per-option parts/cost lookup in the row loop (#7756)');
   run(); assert.equal(askedPrice, 57, 'discounted research price, not fitted cost'); assert.equal(planCalls, 1);
   assert.match(main.children[0].textContent, /43 cr after research.*60 cr upcoming wages.*0 cr before income/);
   assert.match(main.children[0].textContent, /Upcoming wages exceed the remaining cash/);
@@ -769,4 +771,8 @@ test('a free-play, career slot or career seed switch keeps recovery with the tri
     active = change !== 'free-play to career'; slot = 1; seed = 101;
     assert.equal(reloadable(saved, opts).S.get('haas').arbF, 8);
   }
+});
+test('syncDeps caches each dep row control list, no querySelectorAll per input (#7756)', () => {
+  const i = sheet.indexOf('const syncDeps = () => {'), body = sheet.slice(i, sheet.indexOf('\n  };', i));
+  assert.match(body, /dep\.ctl \|\| \(dep\.ctl = dep\.row\.querySelectorAll\(/);
 });
