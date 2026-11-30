@@ -82,7 +82,7 @@ test("Zandvoort's left kerb where the road narrows: no decel step at the outer e
       if (!worst || gap > worst.gap) worst = { i, gap };
     }
     assert.ok(worst && worst.gap > 0.05, `Zandvoort must have a left-kerbed node where the road narrows (max ${worst && worst.gap.toFixed(3)} m)`);
-    const s = (worst.i + 0.9) / n * T.total, e = T.hw[worst.i] + KERB_OUT;
+    const s = (worst.i + 0.9) / n * T.total, e = T.hw[worst.i] + (T.kerbStripL[worst.i] ? 1.9 : KERB_OUT);   // the outer edge onKerb reads (a banked strip, #7643, reaches 1.9)
     const dec = (x) => {
       h.apex.jump(s / T.total, 30, x); p.kerbGripSm = 1;
       const v0 = p.speed; h.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
@@ -93,3 +93,34 @@ test("Zandvoort's left kerb where the road narrows: no decel step at the outer e
     assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `node ${worst.i} left: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
   } finally { h.close(); }
 });
+
+// #7643 interaction: a banked kerb strip reads as kerb out to hw + 1.9 (Tracks.onKerb), so the ramp must anchor on
+// that edge (Tracks.kerbEdge), not on the painted band's hw + 1.1 (which put the ramp under the strip). Fails on the
+// merged tree without kerbEdge: the car stepping off the strip lands 0.8 m into the ramp, a large one-tick step.
+for (const id of ["albert_park"]) {   // one strip circuit: node-plan routes a circuit-only diff by the circuit ids a test names
+  test(`${id}: no decel step at a banked kerb strip's outer edge`, async () => {
+    const h = await createGame({ track: id });
+    try {
+      await h.race(id); h.apex.headless(true); h.apex.go();
+      h.G.cars.forEach((c, i) => { if (!c.isPlayer) h.apex.retire(i, "bench"); });
+      const T = h.G.track, n = T.n, p = h.G.player;
+      let side = 1, i0 = -1;
+      for (let i = Math.floor(n / 4); i < n && i0 < 0; i++) {   // (past the pit lane at the start) a strip node with the next one also in it, no painted kerb to muddy the edge
+        for (const sd of [1, -1]) {
+          const st = sd > 0 ? T.kerbStripR : T.kerbStripL, kb = sd > 0 ? T.kerbR : T.kerbL;
+          if (st[i] && st[(i + 1) % n] && !kb[i] && !kb[(i + 1) % n]) { i0 = i; side = sd; break; }
+        }
+      }
+      assert.ok(i0 >= 0, `${id} has a strip node`);
+      const s = (i0 + 0.5) / n * T.total, e = T.hw[i0] + 1.9;
+      const dec = (x) => {
+        h.apex.jump(s / T.total, 30, x); p.kerbGripSm = 1;
+        const v0 = p.speed; h.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+        return { d: (v0 - p.speed) / DT, onKerb: p.onKerb, off: p.offroad };
+      };
+      const on = dec(side * (e - 0.02)), off = dec(side * (e + 0.02));
+      assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, `the trial straddles the strip's outer edge ${JSON.stringify({ on, off, i0, side, e, hw: T.hw[i0] })}`);
+      assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `${id} node ${i0}: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
+    } finally { h.close(); }
+  });
+}
