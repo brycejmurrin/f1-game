@@ -285,7 +285,7 @@
     function _decalDrop(k, v) {
       decalCache.delete(k);
       const t = v && v.map, g = t && decalByTex.get(t);
-      if (g) { g.delete(v._tlxGlow); if (!g.size) decalByTex.delete(t); }
+      if (g) { g.delete(v.tlxGlow); if (!g.size) decalByTex.delete(t); }
     }
     // A 22-car race uses 23-24 texture|glow keys; photo mode's extra atlases evicted and re-minted at 24 (#7459 C2).
     // A material per key holds no texture memory of its own.
@@ -294,20 +294,18 @@
     // over `glow` as a JS constant, one graph and one program per value, so a
     // night race (car tails 0.35, floodlit signs 0.5, lamps 1.6) built three
     // decal pipelines no day race had, two of them synchronously at their first
-    // draw on WebGPU. Each material now carries its own _tlxGlow, read through
+    // draw on WebGPU. Each material now carries its own tlxGlow, read through
     // materialReference into the object uniform block (one more property read per
     // decal draw, beside the `map` one it already pays): one program for
     // every glow, and no value can leak from one material onto another (the
     // garage 0.62 onto the night car's 0.35 was the bucket-by-truthiness bug).
-    // The property is `_tlxGlow`: three's material cache key skips `_` names, where an own number reduces to "0" or
-    // "1" and split glow 0 (day) from glow > 0 into two node builds of this one graph (#7460).
     let _decalGraph = null;
     const DL = (opts && opts.lit && opts.lit.decalLight) || null;
     function sharedDecal() {
       let packed = _decalGraph;
       if (!packed) {
         packed = Fn(() => {
-          const glow = materialReference("_tlxGlow", "float");
+          const glow = materialReference("tlxGlow", "float");
           // The atlas is PREMULTIPLIED (tlx.js createTexture premultiplyAlpha,
           // ONE / ONE_MINUS_SRC_ALPHA below): t.rgb x light stays premultiplied.
           const t = materialReference("map", "texture").toVar();
@@ -376,7 +374,7 @@
         m.blendSrc = THREE.OneFactor;            // premultiplied atlas (GLX drawDecal ONE / ONE_MINUS_SRC_ALPHA)
         m.alphaTest = 0.02;                      // DECAL_FS: if (t.a < 0.02) discard
         m.map = tex;
-        m._tlxGlow = glow;                       // the graph's per-material uniform (sharedDecal): one-level, the cheapest reference walk
+        m.tlxGlow = glow;                        // the graph's per-material uniform (sharedDecal): one-level, the cheapest reference walk
         const packed = sharedDecal();
         m.colorNode = packed.rgb;
         m.opacityNode = packed.a;

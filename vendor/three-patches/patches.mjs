@@ -291,26 +291,6 @@ export const PATCHES = [
       },
     ],
   },
-  {
-    id: 22,
-    title: "an opted-in plain Mesh drawing count > 1 instances shares one node build",
-    file: "build/three.webgpu.js",
-    why: "RenderObject.getMaterialCacheKey appends object.uuid for any non-InstancedMesh with count > 1, and that " +
-      "key is initialCacheKey, the NodeManager's node-builder cache key: every such mesh runs its own full " +
-      "NodeBuilder build of an identical graph. TLX's attribute-instanced batches (tlx.js _aiMesh, _coRun, the " +
-      "mirror views) read their instance matrices from named geometry attributes iM0..3, so nothing per object " +
-      "sits in the graph; they set object.__tlxSharedProgram = true and keep the rest of the key. Every other " +
-      "object keeps the uuid.",
-    upstream: "the uuid came in with three PR #29066 (r168: two InstancedMeshes of one count shared the InstanceNode's " +
-      "per-object instanceMatrix buffer binding); unchanged on r187 with a TODO to share the state through referenceBuffer()",
-    edits: [
-      {
-        find: "\t\t} else if ( object.count > 1 ) {\n\n\t\t\t// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850\n",
-        replace: "\t\t} else if ( object.count > 1 && object.__tlxSharedProgram !== true ) {\n\n\t\t\t// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850\n",
-        count: 1,
-      },
-    ],
-  },
 ];
 
 /** Retired patches, kept so the canary can assert the UPSTREAM form is present. */

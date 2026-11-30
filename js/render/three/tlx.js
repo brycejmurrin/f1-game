@@ -3103,7 +3103,6 @@ const TLX = (function () {
         for (let c = 0; c < 4; c++) geo.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
         const m = new THREE.Mesh(geo, mat);
         m.instanceMatrix = ib; m.count = n;
-        m.__tlxSharedProgram = true;   // vendor patch 22: nothing per object in the graph, so one node build per material
         return m;
       }
       // The fallback / viz rungs on the instance step (three's instancing never reaches a plain Mesh). Unlit
@@ -3137,7 +3136,6 @@ const TLX = (function () {
         v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16));
         const m = new THREE.Mesh(v, unlitMat);
         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
-        m.__tlxSharedProgram = true;   // vendor patch 22, as _aiMesh; _coWarm's count = 1 build now matches a run's key
         if (neg) m.matrixWorld.copy(_coReflect);
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
