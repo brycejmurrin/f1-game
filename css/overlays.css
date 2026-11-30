@@ -2010,7 +2010,7 @@ body[data-width="narrow"] .res-stints { width: calc(3 * var(--fs-micro)); }
      handed to #5153 PR D); it had the bottom inset only. */
   padding: max(calc(var(--pad) * 1.2), var(--sat)) max(calc(var(--pad) * 1.2), var(--sar)) max(calc(var(--pad) * 1.2), var(--sab)) max(calc(var(--pad) * 1.2), var(--sal));
   pointer-events: none;
-  background: linear-gradient(to top, color-mix(in oklab, var(--surf-0) 78%, transparent) 0%, transparent 55%);
+  background: linear-gradient(to top, color-mix(in oklab, var(--bg) 78%, transparent) 0%, transparent 55%);
 }
 #ceremony-podium[hidden] { display: none; }
 #ceremony-podium-body {

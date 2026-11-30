@@ -5540,11 +5540,11 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   S.vmax = vmax; S.aiFreeSpeed = aiFreeSpeed; S.squeezed = squeezed; S.queued = queued; S.braking = braking; S.brakeLvl = brakeLvl; S.throttleLvl = throttleLvl;
 }
 function updateCarLongitudinal(c, dt, ranked, S) {
-  const hw = S.hw; const slopeSin = S.slopeSin; const slopeNose = S.slopeNose; const mods = S.mods; const trMul = S.trMul; const gmC = S.gmC; const gm0 = S.gm0; const perfMul = S.perfMul; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; let deploy = S.deploy; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const throttleLvl = S.throttleLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil;
+  const { hw, slopeSin, slopeNose, mods, gm0, perfMul, throttleLvl } = S; const trMul = S.trMul; const gmC = S.gmC; const inp = S.inp; const vmax = S.vmax; const pitV = S.pitV; const cautionV = S.cautionV; const otFree = S.otFree; const braking = S.braking; const brakeLvl = S.brakeLvl; const gearMult = S.gearMult; const accelCeil = S.accelCeil; let deploy = S.deploy;
   c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
-  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - hw) / 1.5, 0, 1)) : 1;
+  const kh = track.hw[Math.floor(c.s / track.total * track.n) % track.n], ks = Math.sign(c.x), surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - (Tracks.onKerb(track, c.s, ks * (kh + 1.9)) ? kh + 1.9 : Tracks.onKerb(track, c.s, ks * (kh + 1.1)) ? kh + 1.1 : hw)) / 1.5, 0, 1)) : 1;   // the ramp starts at a laid kerb's outer edge, probed through onKerb itself (painted hw+1.1, banked strip hw+1.9), not under it: no one-tick μ/drag step (#7642, #7643)
   const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
@@ -6548,6 +6548,7 @@ function updateCarAdvance(c, dt, ranked, S) {
         const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
         if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
+      collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
       c.rescueT = 0; c.offT = 0; c.stuckT = 0; c.contactT = 0; c.digEscHeld = false;
     }
   }
@@ -6570,6 +6571,7 @@ function rescuePlayer(c) {
   incidentSim.release(c);
   Tracks.sample(track, c.s, smp);
   c.x = Collide.rescueX(c, cars, track.total, smp.hw); c.xVis = c.x;   // centre, unless a car is there (#5775 R5)
+  collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
@@ -6611,7 +6613,7 @@ function retireCar(c, reason) {
   const halfW = Collide.WCAR / 2;
   c.x = side * clamp(Math.max(smp.hw + halfW + 0.1, wall - 1.6), 0, Math.max(0, wall - 0.6));
   c.parkedOnRoad = Math.abs(c.x) - halfW < smp.hw - 0.3;
-  c.xVis = c.x;
+  c.xVis = c.x; collide.forgetMotion(c);   // the park pose is a teleport: no sweep rollback (#7635)
   const w = worldFromTrack(c.s, c.x, smp);
   c.px = w.x; c.pz = w.z;
   c.inPitLane = Tracks.inPitLane(track, c.s, c.x);   // the park pose moved it: a stale lane flag hid a car parked on the road from stopped-cars (#6763 K8)
