@@ -16,8 +16,9 @@ batch issues, in the shape set by `ISSUE-TRIAGE-2026-11-30b.md` (PR #7690).
   - the B1 batch shape: at most 3 members, from one area or the same files;
   - D-033: open PRs may share files.
 - **Cap:** 29 batches were open against the D-059 cap of 30. Bryce's 11:02Z ask lifts the cap for tonight.
-- **GitHub writes:** none from this session. #7632, the gh api guard, has not merged yet, so every write went to the orchestrator
-  as a relay. The bodies are on branch `claude/triage-relay-2026-11-30c` (`relay/triage-2026-11-30c/`), which is not for
+- **GitHub writes:** relay 1 (21 batches #7708-#7728 and 2 park comments) was posted by the orchestrator at
+  ~11:38Z, after #7632 merged at 11:35:59Z. This session posted the closes and the PR itself.
+  The relay 1 bodies are on branch `claude/triage-relay-2026-11-30c` (`relay/triage-2026-11-30c/`), which is not for
   merge.
 
 ## Method
@@ -49,27 +50,27 @@ Ranking:
 
 | rank | id | issue | members | area | waits on | model |
 |---|---|---|---|---|---|---|
-| 1 | H13 | #TBD | #7665 rows 2, 4, 7: phone prebuild released (RACE! freeze), room key, crew rig | garage | — | Opus |
-| 2 | H12 | #TBD | #7665 rows 1, 3, 10: livery atlas rebuilt every frame, race rim, wheel key | garage | — | Opus |
-| 3 | H09 | #TBD | #7664 rows 1, 6, 9: fx emitters fed raw dt while paused, latched sparks, hypot | render | — | Opus |
-| 4 | H04 | #TBD | #7662 rows 2, 3, 6: host-left rules, clock-step blanking, nostr count | net | — | Opus |
-| 5 | H07 | #TBD | #7663 rows 2, 5, 8: FIX ALL grade wall, drag nudge, comment | track | — | Opus |
-| 6 | H06 | #TBD | #7663 rows 1, 7: unclean drill runs score, setup.laps | race | — | Sonnet |
-| 7 | U04 | #TBD | #7694 rows 5, 16, 6: dock in the safe area, title row, ENDURANCE tile | ui | rebase on #7674 if open | Sonnet |
-| 8 | U03 | #TBD | #7694 rows 2, 15: garage dock over the sheet, My Team customise | ui | — | Sonnet |
-| 9 | U01 | #TBD | #7694 rows 3, 4, 1: see-through standings and loading card, export button | ui | — | Sonnet |
-| 10 | H11 | #TBD | #7664 rows 2, 7: voicesLive on rebuild, rain with SFX off | audio | after H10 | Sonnet |
-| 11 | H10 | #TBD | #7664 rows 3, 4, 5: limiter before auto upshift, synth blip, synth rivals | audio | — | Opus |
-| 12 | H05 | #TBD | #7662 rows 1, 5, 4: WATCH slot, telemetry rejection, New Year flip | net | — | Sonnet |
-| 13 | H01 | #TBD | #7660 rows 2, 3: pad pause frame still drives | input | — | Opus |
-| 14 | H02 | #TBD | #7660 rows 1, 5, 6: stale phone edges, decode allocs, dead hook | input | — | Opus |
-| 15 | U05 | #TBD | #7694 rows 8, 9, 14: Photo Studio pad, flyby editor, camera tuner rows | ui | — | Sonnet |
-| 16 | U02 | #TBD | #7694 rows 11, 12, 13: Data Hub column, selects, gaps | ui | after U01 | Sonnet |
-| 17 | U06 | #TBD | #7694 rows 10, 7: double disclosure arrows, designer point row | ui | after H07/H08 if designer.js | Sonnet |
-| 18 | H14 | #TBD | #7665 rows 5, 6, 12: Sprint Soft band, flags, arrival guard | garage | — | Sonnet |
-| 19 | H15 | #TBD | #7665 rows 8, 11, 9: garage and cockpit per-frame allocations | perf | after H14 | Sonnet |
-| 20 | H03 | #TBD | #7660 rows 4, 7: pad rest cap, dead steer setters | input | after H01 | Sonnet |
-| 21 | H08 | #TBD | #7663 rows 4, 6, 9: share blob, country slice, randomise seed | track | after H07 | Sonnet |
+| 1 | H13 | #7720 | #7665 rows 2, 4, 7: phone prebuild released (RACE! freeze), room key, crew rig | garage | — | Opus |
+| 2 | H12 | #7719 | #7665 rows 1, 3, 10: livery atlas rebuilt every frame, race rim, wheel key | garage | — | Opus |
+| 3 | H09 | #7716 | #7664 rows 1, 6, 9: fx emitters fed raw dt while paused, latched sparks, hypot | render | — | Opus |
+| 4 | H04 | #7711 | #7662 rows 2, 3, 6: host-left rules, clock-step blanking, nostr count | net | — | Opus |
+| 5 | H07 | #7714 | #7663 rows 2, 5, 8: FIX ALL grade wall, drag nudge, comment | track | — | Opus |
+| 6 | H06 | #7713 | #7663 rows 1, 7: unclean drill runs score, setup.laps | race | — | Sonnet |
+| 7 | U04 | #7726 | #7694 rows 5, 16, 6: dock in the safe area, title row, ENDURANCE tile | ui | rebase on #7674 if open | Sonnet |
+| 8 | U03 | #7725 | #7694 rows 2, 15: garage dock over the sheet, My Team customise | ui | — | Sonnet |
+| 9 | U01 | #7723 | #7694 rows 3, 4, 1: see-through standings and loading card, export button | ui | — | Sonnet |
+| 10 | H11 | #7718 | #7664 rows 2, 7: voicesLive on rebuild, rain with SFX off | audio | after H10 (#7717) | Sonnet |
+| 11 | H10 | #7717 | #7664 rows 3, 4, 5: limiter before auto upshift, synth blip, synth rivals | audio | — | Opus |
+| 12 | H05 | #7712 | #7662 rows 1, 5, 4: WATCH slot, telemetry rejection, New Year flip | net | — | Sonnet |
+| 13 | H01 | #7708 | #7660 rows 2, 3: pad pause frame still drives | input | — | Opus |
+| 14 | H02 | #7709 | #7660 rows 1, 5, 6: stale phone edges, decode allocs, dead hook | input | — | Opus |
+| 15 | U05 | #7727 | #7694 rows 8, 9, 14: Photo Studio pad, flyby editor, camera tuner rows | ui | — | Sonnet |
+| 16 | U02 | #7724 | #7694 rows 11, 12, 13: Data Hub column, selects, gaps | ui | after U01 (#7723) | Sonnet |
+| 17 | U06 | #7728 | #7694 rows 10, 7: double disclosure arrows, designer point row | ui | after H07 (#7714)/H08 if designer.js | Sonnet |
+| 18 | H14 | #7721 | #7665 rows 5, 6, 12: Sprint Soft band, flags, arrival guard | garage | — | Sonnet |
+| 19 | H15 | #7722 | #7665 rows 8, 11, 9: garage and cockpit per-frame allocations | perf | after H14 (#7721) | Sonnet |
+| 20 | H03 | #7710 | #7660 rows 4, 7: pad rest cap, dead steer setters | input | after H01 (#7708) | Sonnet |
+| 21 | H08 | #7715 | #7663 rows 4, 6, 9: share blob, country slice, randomise seed | track | after H07 (#7714) | Sonnet |
 
 U04 and U03 rank above the other UI batches because they sit on Bryce's own phone cell: the HUD buttons, the title
 screen, and the garage at UI SIZE 115.
@@ -96,4 +97,4 @@ Open batches after this pass: 29 + 21 = **50** (the cap is lifted for tonight). 
 ## Next
 
 The five new hunts (js/race, js/career and saves, garage scene and car, js/ui logic, js/physics) are batched as the
-orchestrator forwards their numbers. Each one first gets a fold check against this table.
+orchestrator forwards their numbers (#7705 js/physics so far). Each one first gets a fold check against this table.
