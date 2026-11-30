@@ -1524,6 +1524,7 @@
     "tests/unit/track-zones.test.mjs",
     "// D·DP5: previewCL only via adopt/{preview:true}; plain {line:false} must rebuild.",
     "tests/unit/tracks-preview-cache.test.mjs",
+    "tests/unit/trackside-spa.test.mjs",
     "tests/unit/trackside.test.mjs",
     "// Wrap-aware arc buckets vs the O(n) updateCar traffic / slipstream / OT-ahead",
     "// walks (collide.js helper). Seeded 22-car old-vs-new characterization, no browser.",
