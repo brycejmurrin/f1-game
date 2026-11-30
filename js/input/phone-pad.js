@@ -34,6 +34,9 @@ const PhonePad = (function () {
   const FRESH_PAIR_MS = 5 * 60000; // a code this screen minted admits its first phone without ALLOW this long
   const ASK_MS = 20000;            // an unanswered ALLOW card is a REJECT after this long (#6621)
   const RELINK_STRIKES = 3;        // REJECTs a re-link absorbs before the code is given up (#6621)
+  // The host ages a menu move against one-way delay, which Wi-Fi power save jitters
+  // by a few hundred ms: double the phone's own queue limit, so a single press is not lost.
+  const HOST_NAV_MAX_AGE_MS = 2 * NAV_MAX_AGE_MS;
   const CLOCK_DRIFT = 2e-4;        // the base delay creeps up this much per ms: 10x a phone crystal's drift
 
   // ── desktop: the focus ring the phone moves ──────────────────────────────
@@ -172,7 +175,9 @@ const PhonePad = (function () {
       }
       const ev = decodeEvent(data);
       if (!ev) { junk++; return; }
-      if (ev.at !== undefined && ev.t === "hi") edgeAge(ev.at);   // seeds the base delay before any edge
+      // A stamped hello seeds the base delay before any edge, and RE-seeds it: a page
+      // that reloaded restarts its clock, and the old base would age every edge.
+      if (ev.at !== undefined && ev.t === "hi") { baseDelay = Infinity; edgeAge(ev.at); }
       if (ev.t === "hi" && ev.side === "pad" && ev.p === PROTO) {
         peerAck = !!ev.ack; peerGrip = !!ev.grip; peerCamera = !!ev.camera;
         peerHudOrder = !!ev.hudOrder;
@@ -185,7 +190,7 @@ const PhonePad = (function () {
       if (ev.t === "sus") { suspended = true; return; }   // the page is going away: its close is not a goodbye
       if (ev.t === "ev" && !admitted) { gated++; return; }
       if (ev.t === "ev") {
-        if (ev.at !== undefined && edgeAge(ev.at) > (NAV_REPEAT[ev.k] ? NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { expired++; return; }
+        if (ev.at !== undefined && edgeAge(ev.at) > (NAV_REPEAT[ev.k] ? HOST_NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { expired++; return; }
         events++;
         const nav = ev.k.startsWith("nav") && ring;
         if (nav) ring.arm();

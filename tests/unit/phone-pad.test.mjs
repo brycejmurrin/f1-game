@@ -3938,6 +3938,25 @@ test("#7709: a Wi-Fi stall holding the EVENT channel past EDGE_MAX_AGE_MS replay
   } finally { session.close(); }
 });
 
+test("#7709: a re-hello with a restarted phone clock re-seeds the base delay; nav tolerates jitter", () => {
+  const delivered = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const clock = { t: 1000 };
+  const input = { remoteSample() { return true; }, remoteEvent(k) { delivered.push(k); }, remoteLost() {}, setRemoteHaptics() {} };
+  PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null });
+  const hello = (at) => receive(NetTransport.EVENT, PhonePadCodec.encodeHello("pad", false, true, undefined, true, true, undefined, at));
+  hello(50000);
+  clock.t = 1400;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("navDown", 50000 + 395));   // 5 ms base, arrives 400 ms late
+  assert.deepEqual(delivered, ["navDown"], "one jittery menu move inside the host's allowance lands");
+  clock.t = 2000;
+  hello(100);                                   // the page reloaded: its clock starts again
+  clock.t = 2025;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("navDown", 120));
+  assert.deepEqual(delivered, ["navDown", "navDown"], "an edge after the re-hello is measured against the new clock");
+});
+
 test("#7709: an edge from a phone that stamps no time is never aged", () => {
   const delivered = [];
   let receive;
