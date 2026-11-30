@@ -8551,11 +8551,9 @@ function tick(now) {
     // falls through to the fatal path, so a DETERMINISTIC fault still stops
     // instead of repainting the error overlay 60x/s.
     if (LoopHealth.fault(e)) { XrBoot.afterTick(tick); return; }
-    // Report the REAL error once (cross-origin window.onerror shows only a bare
+    // Report the REAL error once per recovery (cross-origin window.onerror shows only a bare
     // "Script error.").
-    if (!tick._reported && typeof window.__apexReportError === "function") {
-      tick._reported = true; window.__apexReportError("tick", e);
-    }
+    if (typeof window.__apexReportError === "function" && LoopHealth.reportFatal()) window.__apexReportError("tick", e);
     // Arm here too: a fatal render() may throw before its own present() call
     // ever reaches armBackendProbe().
     if (_backendBound && !_backendProved) armBackendProbe();

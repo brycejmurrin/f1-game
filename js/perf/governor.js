@@ -226,6 +226,20 @@ const SENT_SEEN_BUILD = "apex26.crashSeenBuild";
 let _crashStrikes = 0;
 let _dprCapped = false;   // init's capDpr(1) is live; _setCrashFloor lifts it once the strikes reach 0 (#7508)
 let _raceTicked = false;   // this document already stamped SENT_TICKED
+// Race time survived since the last arm. A quit, restart or circuit switch never
+// reaches cleanRace(), so a minute of it pays one strike at the next race start
+// (#7598, #7500 row 4): sampling maps and quitting no longer keeps the floor.
+// Only arm(true) pays: a tab-hide disarms mid-race and the race resumes.
+const STRIKE_PAY_MS = 60000;
+let _cleanMs = 0;
+function _payCleanTime() {
+  if (_cleanMs >= STRIKE_PAY_MS && _crashStrikes > 0) {
+    _crashStrikes--;
+    GameStore.store.rawSet(SENT_STRIKES, String(_crashStrikes));
+    _setCrashFloor();
+  }
+  _cleanMs = 0;
+}
 // Safe-mode floor the governor's restore path can't climb below (per session —
 // only strikes paying off across boots lift it): one strike starts with
 // lamp-shadow/SSR-class features shed (tier 2), two or more shed the whole
@@ -245,6 +259,9 @@ let _openMax = 0;
 let _openSlow = 0;
 // Why: docs/GOVERNOR-RATIONALE.md §gov-19.
 let _userTier = 0;
+// The player's tier before the stall watchdog's forceLow(); handed back at the
+// next race start (#7598, #7500 row 5). null = nothing forced.
+let _forcedFrom = null;
 // The combined floor nothing may restore below. Both terms are "shed AT LEAST
 // this much": one because the device has been crashing, one because the player
 // asked for it.
@@ -331,6 +348,8 @@ function sentinelResume() {
   GameStore.store.rawSet(SENT_ACTIVE, "1");
 }
 function sentinelArm(on) {
+  if (on) _payCleanTime();
+  if (on && _forcedFrom !== null) setUserTier(_forcedFrom);   // before the cooldown reset below
   // Why: docs/GOVERNOR-RATIONALE.md §gov-22.
   if (on) { _frameEMA = _floorMs = 16.7; _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;
             // Evaluation and verification state is race-local too. A quality
@@ -357,6 +376,7 @@ function sentinelArm(on) {
   }
 }
 function cleanRace() {
+  _cleanMs = 0;   // the finish pays below; the same race must not pay twice
   sentinelArm(false);
   if (_crashStrikes > 0) {
     _crashStrikes--;
@@ -435,6 +455,7 @@ function tick(dtMs, drawn) {
   // A zero / negative / NaN interval is a stamp artefact (pause -> resume: lastFrame is set in a handler, so the next rAF stamp can be earlier), not a frame: fed to the EMA and the derived floor it drags the floor under every healthy frame and trips a spurious step-down (then a revert). The history above already skips it.
   if (!(dtMs > 0)) return;
   const stepMs = Number.isFinite(dtMs) ? Math.min(dtMs, COOL_STEP_MAX_MS) : 16.7;
+  _cleanMs += stepMs;
   // Thermal windows age on every active interval, but skipped rAFs are not cost evidence.
   const driftDue = _drift && _drift.feed(drawn !== false && dtMs < SPIKE_MS ? dtMs : 0, dtMs);
   if (drawn === false) { _ageClocks(stepMs); return; }   // see _ageClocks
@@ -671,6 +692,25 @@ function driftStep() {
   return false;
 }
 
+function setUserTier(n) {
+  _forcedFrom = null;   // a player or preset choice ends a forced LOW
+  const t = Math.max(0, Math.min(4, n | 0));
+  if (t === _userTier) return;
+  const prev = _userTier;
+  _userTier = t;
+  _syncPresetDpr();
+  _tierFutile = false; _chaseFutile = false;   // a new preset changes what a step means
+  _scaleCap = Infinity; _armCapProbe();   // ...and what the frame costs, so the measured ceiling expires with it
+  // Why: docs/GOVERNOR-RATIONALE.md §gov-36.
+  if (t < prev) {
+    _phoneSlowLatch = false;
+    if (_perfTier > _floorTier()) { _perfTier = _floorTier(); _autoShed = 0; }
+  }
+  // Why: docs/GOVERNOR-RATIONALE.md §gov-37.
+  _pendingVerify = null;
+  if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
+}
+
 function clearStrikes() {
   _crashStrikes = 0;
   // Same latch release as cleanRace(): lifting the floor alone leaves
@@ -712,23 +752,9 @@ return {
   // attributes the next EMA delta to the governor's own last provisional step,
   // so a user changing quality one evaluation later would make the governor
   // revert a step that was actually working.
-  setUserTier: (n) => {
-    const t = Math.max(0, Math.min(4, n | 0));
-    if (t === _userTier) return;
-    const prev = _userTier;
-    _userTier = t;
-    _syncPresetDpr();
-    _tierFutile = false; _chaseFutile = false;   // a new preset changes what a step means
-    _scaleCap = Infinity; _armCapProbe();   // ...and what the frame costs, so the measured ceiling expires with it
-    // Why: docs/GOVERNOR-RATIONALE.md §gov-36.
-    if (t < prev) {
-      _phoneSlowLatch = false;
-      if (_perfTier > _floorTier()) { _perfTier = _floorTier(); _autoShed = 0; }
-    }
-    // Why: docs/GOVERNOR-RATIONALE.md §gov-37.
-    _pendingVerify = null;
-    if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
-  },
+  setUserTier,
+  // The stall watchdog's shed (loop-health.js): LOW until the next race start.
+  forceLow: () => { const from = _forcedFrom !== null ? _forcedFrom : _userTier; setUserTier(4); _forcedFrom = from; },
   strikes: () => _crashStrikes,
   // The lifetime, NOT build-keyed, kill count — see SENT_SEEN. `strikes` can be
   // 0 on a device that has been killed repeatedly, because a deploy resets it;

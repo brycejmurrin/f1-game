@@ -69,6 +69,7 @@ const LoopHealth = (() => {
   let lastMsg = "";
   let stopped = false;
   let recoveries = 0;
+  let reportedAt = -1;     // the recovery epoch whose fatal fault was reported (#7598)
   let slowRun = 0;
   let slowFrames = 0;
   let worstMs = 0;
@@ -146,7 +147,8 @@ const LoopHealth = (() => {
   function shed() {
     sheds++; stallAct = "shed"; shedRun = true;
     Log.warn("game", `stall watchdog: ${slowRun} frames over ${SLOW_MS} ms (worst ${Math.round(worstMs)} ms) — shedding to the lowest quality rung`);
-    try { if (typeof PerfGov !== "undefined" && PerfGov.setUserTier) PerfGov.setUserTier(4); } catch (_) { /* no governor in a harness */ }
+    // forceLow, not setUserTier: the governor hands the player's tier back at the next race start (#7598)
+    try { if (typeof PerfGov !== "undefined" && PerfGov.forceLow) PerfGov.forceLow(); } catch (_) { /* no governor in a harness */ }
   }
   function reload() {
     let spent = 0;
@@ -240,6 +242,14 @@ const LoopHealth = (() => {
       run = 0; total = 0; stopped = false; recoveries++;
       prevCleanAt = 0; slowRun = 0; shedRun = reloadRun = false;   // the dead stretch is not a slow frame
       Log.warn("game", `loop re-armed after the fault cap (recovery ${recoveries})`);
+      return true;
+    },
+
+    // TRUE once per recovery epoch: game.js reports the first fatal fault of
+    // each, so a second stall after recover() is reported too (#7598).
+    reportFatal() {
+      if (reportedAt === recoveries) return false;
+      reportedAt = recoveries;
       return true;
     },
 

@@ -437,7 +437,8 @@ test("the audio block cannot deref a null player, and a lone throw no longer kil
   // never reached its own arm-and-present — that call is allowed in the gap,
   // but the report must still precede the rethrow with nothing else fatal
   // skipped in between.
-  assert.match(src, /tick\._reported = true; window\.__apexReportError\("tick", e\);[^]*?\n\s*\}\n(?:\s*\/\/[^\n]*\n)*\s*(?:if \(_backendBound[^\n]*\n)?\s*throw e;/,
+  // Once per recovery epoch (LoopHealth.reportFatal, #7598), not once per page.
+  assert.match(src, /LoopHealth\.reportFatal\(\)\) window\.__apexReportError\("tick", e\);\n(?:\s*\/\/[^\n]*\n)*\s*(?:if \(_backendBound[^\n]*\n)?\s*throw e;/,
     "at the cap the loop must still report once and rethrow");
 });
 

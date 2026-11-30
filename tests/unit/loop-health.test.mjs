@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { gameSource } from "../helpers/game-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/loop-health.js"), "utf8");
@@ -164,7 +165,7 @@ function loadStall(opts = {}) {
     performance: { now: () => clock.t }, Date: { now: () => clock.t }, Math, console,
     navigator: { webdriver, userAgent: ua }, document: doc, location: { search, reload: () => { calls.reload++; } },
     localStorage: store(ls), sessionStorage: store(ss),
-    PerfGov: { setUserTier: (n) => calls.tier.push(n), softwareRaster: () => softwareGL },
+    PerfGov: { forceLow: () => calls.tier.push(4), softwareRaster: () => softwareGL },
     PostCommon: { softwareRaceShed: (gl, nav, knob) => gl && !(knob === "0") && (knob === "1" || (nav && !nav.webdriver && !/apex-game-vm/.test(nav.userAgent || ""))) },
     G: { state: "menu" },
     RaceEntryProfile: {
@@ -299,7 +300,7 @@ test("stall: #race-settings (PREPARING…) uses the same relaxed cover as #loadi
     performance: { now: () => clock.t }, Date: { now: () => clock.t }, Math, console,
     navigator: { webdriver: false, userAgent: "Mozilla/5.0" }, document: doc, location: { search: "", reload: () => { calls.reload++; } },
     localStorage: store(ls), sessionStorage: store(ss),
-    PerfGov: { setUserTier: (n) => calls.tier.push(n) },
+    PerfGov: { forceLow: () => calls.tier.push(4) },
   };
   vm.createContext(ctx);
   seedLog(ctx);
@@ -382,6 +383,23 @@ test("recover(): a stopped loop re-arms one window rAF and forgets the tally (#4
   for (let i = 1; i <= 7; i++) assert.equal(LoopHealth.fault(new Error("boom")), true, `fault ${i} after a recovery survives`);
   assert.equal(LoopHealth.fault(new Error("boom")), false);
   assert.equal(LoopHealth.state().stopped, true);
+});
+
+// #7598 (#7399 row 21): game.js reported the fatal fault through a page-lifetime tick._reported, so the fault
+// that stopped the loop a second time, after recover(), was never reported.
+test("reportFatal(): stall -> recover -> stall reports both fatal faults (#7598)", () => {
+  const { LoopHealth } = load({ t: 0 }, { XrBoot: { chainWindowRaf: () => true } });
+  for (let i = 0; i < 8; i++) LoopHealth.fault(new Error("boom"));
+  assert.equal(LoopHealth.reportFatal(), true, "the first stop is reported");
+  assert.equal(LoopHealth.reportFatal(), false, "once");
+  assert.equal(LoopHealth.recover(), true);
+  for (let i = 0; i < 8; i++) LoopHealth.fault(new Error("boom"));
+  assert.equal(LoopHealth.state().stopped, true);
+  assert.equal(LoopHealth.reportFatal(), true, "the stop after a recovery is reported too");
+  assert.equal(LoopHealth.reportFatal(), false, "and again only once");
+  const game = gameSource();
+  assert.doesNotMatch(game, /tick\._reported/, "game.js no longer keeps its own page-lifetime latch");
+  assert.match(game, /LoopHealth\.reportFatal\(\)\) window\.__apexReportError\("tick", e\)/);
 });
 
 test("recover(): stays stopped when no frame could be scheduled", () => {
