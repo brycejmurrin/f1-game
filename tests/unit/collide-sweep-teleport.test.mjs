@@ -54,6 +54,18 @@ test("a retired car's park move is never rolled back by the sweep", () => {
   close(b.x, 2.6); close(b.prog, 100);
 });
 
+// Review of #7647: a mover sweeping into a retiree that carries a STALE motion entry must
+// stop at the retiree's real (parked) pose: the retiree is static, so its TOI motion is zero.
+test("a mover sweeping into a teleported retiree stops at its parked pose", () => {
+  const { collision, G } = setup(), a = car(0, 600), b = car(9, 0, -3);
+  collision.resolveCollisions([a, b], 0.03);
+  b.retired = true; b.x = 0;   // parked in a's path, no motion reset
+  a.prog = a.s = 18; G.raceT = 0.03;
+  collision.resolveCollisions([a, b], 0.03);
+  close(b.x, 0); close(b.prog, 9);
+  assert.ok(a.prog <= 9 - 4.8 + 1e-6, `tunnelled into the retiree: a.prog ${a.prog}`);
+});
+
 // Row 4: the swept pass ran before the human's per-step punt budget was reset, so a
 // swept shunt was capped by the PREVIOUS step's spend: a spent budget = no punt at all.
 test("a swept punt gets this step's budget, not the last step's leftover", () => {

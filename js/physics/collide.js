@@ -412,8 +412,13 @@ const Collide = (() => {
       // ~2π "rotation" and its swept contact was skipped every such step.
       // ONE motion lookup per car, not one per pair (231 WeakMap gets a step
       // before the arc reject); nothing below sets or deletes an entry.
+      // A retirement is a static body (sepShares): its sweep starts where it is
+      // parked, so a stale pose neither rolls it back nor skews the TOI (#7635).
       _swP.length = ranked.length;
-      for (let i = 0; i < ranked.length; i++) _swP[i] = motion.get(ranked[i]);
+      for (let i = 0; i < ranked.length; i++) {
+        const c = ranked[i], p = _swP[i] = motion.get(c);
+        if (p && c.retired) { p.prog = c.prog; p.x = c.x; p.angle = bodyAngle(c); }
+      }
       for (let i = 0; i < ranked.length; i++) {
         const a = ranked[i], pa = _swP[i];
         if (!pa || ownsPose(a) || incidentSim.owns(a) || netPlay.owns(a)) continue;
@@ -458,10 +463,9 @@ const Collide = (() => {
           const hit = ContactGeometry.sweep(x0, y0, x1, y1, a0, b0, swept);
           if (!hit) continue;
           const t = hit.time;
-          // Roll back only a body that takes a share: a static one (a retirement's park pose) stays put (#7635).
+          shiftLong(a, da * (t - 1)); shiftLong(b, db * (t - 1));
+          a.x = pa.x + xa * t; b.x = pb.x + xb * t;
           const shares = sepShares(a, b);
-          if (shares.sA > 0) { shiftLong(a, da * (t - 1)); a.x = pa.x + xa * t; }
-          if (shares.sB > 0) { shiftLong(b, db * (t - 1)); b.x = pb.x + xb * t; }
           hit.dProg = x0 + (da - db) * t; hit.dX = y0 + (xa - xb) * t;
           hit.aSp = a.speed; hit.bSp = b.speed; hit.sA = shares.sA; hit.sB = shares.sB;
           orientedResponse(a, b, hit);
