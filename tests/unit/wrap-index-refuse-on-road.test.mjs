@@ -54,7 +54,11 @@ test("per-kind SUPPRESSED counts of three real builds are unchanged by the refac
   const { buildContext } = require("../../tools/track/verify-track.cjs");
   const Tracks = buildContext(null, { quiet: true });
   const expect = {
-    monaco: { building: 5, cypress: 1, lampMast: 3, palm: 72, place: 1, plane: 1, stonePine: 3 },
+    // palm 72 -> 73, lampMast 3 -> 5 (#7704): the lap-long debris fence
+    // (def.barrier.fence) is solid to scenery, so the one palm planted through
+    // its line is refused, and two of the masts #7636 walks out past the limit
+    // find no clear ground behind it.
+    monaco: { building: 5, cypress: 1, lampMast: 5, palm: 73, place: 1, plane: 1, stonePine: 3 },
     redbull: { tree: 61 },
     zolder: { building: 1, grandstand: 1, pine: 5, tree: 5 },
   };

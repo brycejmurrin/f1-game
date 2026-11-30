@@ -1436,3 +1436,41 @@ test("wet ladder: js/game.js types no 0.25 / 0.72 threshold by hand", () => {
   assert.equal((src.match(/>=\s*0\.25\b/g) || []).length, 0, ">= 0.25 in game.js: read TyreModel.WET_ROAD");
   assert.equal((src.match(/TyreModel\.(WET_ROAD|RAIN)\b/g) || []).length, 4, "the four predicates read the exports");
 });
+
+// #7741 (#7613 row 6 = A): per-compound thermal equilibrium. A clean 900 s run at the coolFor reference load
+// (1.10, vFrac 0.95) from 70 C; `amb`/`track` as the live model reads them (T_AMBIENT + T_TRACK_DELTA).
+const WX = Object.fromEntries(["dry", "wet", "rain"].map((w) => [w, [T.T_AMBIENT[w], T.T_AMBIENT[w] + T.T_TRACK_DELTA[w]]]));
+const COMPOUND = { soft: [0.48, 0], medium: [0.74, 0], hard: [1.05, 0], inter: [1.00, 1], wet: [1.10, 2] };
+function settle(compound, wx) {
+  const [life, tread] = COMPOUND[compound], [amb, track] = WX[wx];
+  let ts = 70, tb = 70;
+  for (let i = 0; i < 900 * 60; i++) [ts, tb] = T.stepTemp(ts, tb, { load: 1.10, vFrac: 0.95, amb, track, life, tread, slide: 0, dt: 1 / 60 });
+  return { ts, tb, grip: T.tempGrip(ts, life, tread), opt: T.optTemp(life, tread) };
+}
+
+test("dry slick equilibria are pinned: 2-5 C under the optimum (the coolFor solve omits EXCH), full temp-grip", () => {
+  // Measured on the base before #7741; the fix must not move a dry slick.
+  const pins = { soft: [89.06, 72.19], medium: [97.22, 78.01], hard: [106.47, 84.62] };
+  for (const [k, [ts, tb]] of Object.entries(pins)) {
+    const r = settle(k, "dry");
+    assert.ok(Math.abs(r.ts - ts) < 0.01 && Math.abs(r.tb - tb) < 0.01, `${k}: ${r.ts.toFixed(2)}/${r.tb.toFixed(2)} vs ${ts}/${tb}`);
+    assert.ok(r.ts < r.opt && r.opt - r.ts < 5, `${k} sits just under its optimum (${r.ts.toFixed(1)} vs ${r.opt.toFixed(1)})`);
+    assert.equal(r.grip, 1, `${k}: dry grip stays inside T_WINDOW`);
+  }
+});
+
+test("in rain the full wet and the inter out-grip a soft slick on temperature (#7741)", () => {
+  const soft = settle("soft", "rain"), wet = settle("wet", "rain"), inter = settle("inter", "rain");
+  assert.ok(wet.grip >= soft.grip, `tempGrip(wet) ${wet.grip} >= tempGrip(soft) ${soft.grip}`);
+  assert.ok(inter.grip >= soft.grip, `tempGrip(inter) ${inter.grip} >= tempGrip(soft) ${soft.grip}`);
+  assert.ok(Math.abs(wet.ts - wet.opt) < T.T_WINDOW, `the wet settles inside its own window in rain (${wet.ts.toFixed(1)} vs ${wet.opt})`);
+  assert.ok(Math.abs(settle("inter", "wet").ts - inter.opt) < T.T_WINDOW, "the inter settles inside its window on a wet track");
+});
+
+test("treaded tyres have their own optimum, cooler than any slick; tread 0 is the slick line", () => {
+  assert.ok(T.optTemp(1.00, 1) < T.optTemp(0.48), "inter works cooler than a soft");
+  assert.ok(T.optTemp(1.10, 2) < T.optTemp(1.00, 1), "full wet works coolest");
+  assert.equal(T.optTemp(1.05, 0), T.optTemp(1.05), "tread 0 / omitted reads the life line");
+  const dryWet = settle("wet", "dry");
+  assert.ok(dryWet.ts > dryWet.opt, `a full wet on a dry track runs over its optimum (${dryWet.ts.toFixed(1)} vs ${dryWet.opt})`);
+});

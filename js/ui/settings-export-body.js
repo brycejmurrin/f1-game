@@ -624,12 +624,19 @@ function collectCareer() {
   let build = null;
   try { const m = document.querySelector('meta[name="apex-build"]'); build = (m && m.content) || null; } catch (_) { /* no DOM */ }
   const extras = {};
+  const dropped = [];   // validate() refuses the WHOLE file over one bad extra (#7737 row 2): drop and name it
   for (const [name, key] of Object.entries(CAREER_EXTRA_KEYS)) {
     const v = store && store.get ? store.get(key, null) : null;
-    if (isObj(v)) { extras[name] = JSON.parse(JSON.stringify(v)); n++; }
+    const why = isObj(v) && careerExtraReason(name, v);
+    if (why) { dropped.push(why); Log.warn("ui", "career file: extra dropped", { name, why }); } else if (isObj(v)) { extras[name] = JSON.parse(JSON.stringify(v)); n++; }
   }
   return Object.assign({ format: CAREER_FORMAT, exportedAt: new Date().toISOString(), build,
-           excluded: CAREER_EXCLUDED, count: n, careers: out }, extras);
+           excluded: CAREER_EXCLUDED, count: n, careers: out }, extras, dropped.length ? { dropped } : null);
+}
+// null when CareerBackup.validate keeps this extra, else its reason; without the lazy module, its byte caps.
+function careerExtraReason(name, v) {
+  if (typeof CareerBackup !== "undefined") { const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
+  try { return new Blob([JSON.stringify(v)]).size > (name === "daily" ? CAREER_FILE_MAX_BYTES : 256 * 1024) ? name + "-too-large" : null; } catch (_) { return name + "-invalid"; }
 }
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons await
 // it so futureCareerSlot / poisonedCareerMoney never run without their gate.
@@ -875,7 +882,7 @@ function create(G) {
         if (file && typeof file.then === "function") file = await file;   // CAREER FILE waits for CareerBackup
         await download(file, name(file));
         const n = file.changed ? `${file.changed.length} changed` : `${file.count} keys`;
-        flash(b, label, `SAVED (${n})`);
+        flash(b, label, `SAVED (${n}${file.dropped ? `, ${file.dropped.length} DROPPED` : ""})`, file.dropped ? 3200 : undefined);
         Log.info("ui", "file saved", { id, n });
       } catch (e) {
         flash(b, label, e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE"
@@ -915,8 +922,11 @@ function create(G) {
         if (!r || !r.ok) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
         Log.info("ui", "file loaded", { id, applied: r.applied, skipped: r.skipped, failed: r.failed });
         // Storage refused some writes: a reload would drop them, so say so and stay.
-        if (settingsFile) receipt(restoreSummary(r), r.applied > 0 && !r.failed);
-        if (r.failed) { flash(b, label, `STORAGE FULL — ${r.failed} NOT SAVED${r.applied ? "" : ", NOTHING CHANGED"}`, 3200); return; }
+        // Prefs can land while ttlb/progress are refused (#7736 row 1): stay so a retry can save the rest, but say so.
+        const prefsLanded = !!(r.sections && r.sections.preferences && r.sections.preferences.applied > 0);
+        if (settingsFile) receipt(restoreSummary(r) + (r.failed && prefsLanded
+          ? " Preferences are saved and apply after a reload; retry to save the rest." : ""), r.applied > 0 && (!r.failed || prefsLanded));
+        if (r.failed) { flash(b, label, `STORAGE FULL — ${r.failed} NOT SAVED${prefsLanded ? "; PREFERENCES SAVED, RELOAD TO APPLY" : r.applied ? "" : ", NOTHING CHANGED"}`, prefsLanded ? 6000 : 3200); return; }
         if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
         // A reload is the honest way to apply this: half these values are read
         // once at boot (the backend pick, the grid, every tuner's first
