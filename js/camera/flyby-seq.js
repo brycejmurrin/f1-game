@@ -958,6 +958,25 @@ const FlybySeq = (function () {
     const lit = Math.max(1, Math.min(3, lightsLit | 0));
     return (lit - 0.5) / 3;
   }
+  /* Lights 1-3 film the flyby's own grid shots (G.flybyShots, withoutSlot'd) at
+     its screen share, so its plans hold and YOUR CAR is a known slot (#7612). */
+  const isGrid = (sh) => /^grid/.test(sh.id || "");
+  let _cd = null, _cdKey;
+  function countdownCue(lit, list) {
+    if (!(list && list.some(isGrid))) {
+      if (_cdKey !== _slotKnown + "|" + _gridSize) { _cdKey = _slotKnown + "|" + _gridSize; _cd = withoutSlot(GRID_SHOTS); }
+      list = _cd;
+    }
+    let tot = 0, g = 0, acc = 0;
+    for (const sh of list) { tot += sh.dur || 0; if (isGrid(sh)) g += sh.dur || 0; }
+    let w = gridProgress(lit) * g;
+    for (const sh of list) {
+      const d = sh.dur || 0;
+      if (isGrid(sh)) { if (w <= d) return { u: (acc + w) / tot, shots: list }; w -= d; }
+      acc += d;
+    }
+    return { u: gridProgress(lit), shots: list };
+  }
 
   const _eye = [0, 0, 0], _tgt = [0, 0, 0];
   const _out = { eye: _eye, tgt: _tgt, fov: 50, index: 0, id: "", cut: false, lift: 0, corner: 0 };
@@ -2080,7 +2099,7 @@ const FlybySeq = (function () {
     solve: viaStore(solve), shotAt, warmProgress, airCorner, reset, clearEye, floorEye, insideProp, blockers, isSolid, onRoadPose,
     landmarks, bounds, lmBase, landmarkFallback: viaStore(landmarkFallback), planShot: viaStore(planShot),
     anchorS, posePoint, cornerS, cornerSide, cornerTurn,
-    poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid,
+    poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,
     bindCorners: viaStore(bindCorners), warm: viaStore(warm), cancelWarm, setDuration, planSteps: viaStore(planSteps),
     boundaries, presentation, syncPresentation, swayAt, setHeroCars, driveHero: viaStore(driveHero), rollHero: viaStore(rollHero), gridProgress,
     DEFAULT, GRID_SHOTS,
