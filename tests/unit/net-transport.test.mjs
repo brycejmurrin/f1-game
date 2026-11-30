@@ -31,6 +31,7 @@ const load = (rel, name) =>
 globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");   // both bind it at call time
 const NetIce = load("js/net/ice.js", "NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = load("js/net/transport.js", "NetTransport");
+globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");   // NetTransport.loopback binds it at call time
 const NetHandshake = load("js/net/handshake.js", "NetHandshake");
 
 test("ice.js is on the net roster ahead of transport.js", () => {
@@ -1197,7 +1198,9 @@ test("endEpisode resolves offerRestart's 8 s sleep instead of leaving the timer 
     await h.flush();
     h.set(h.a, "disconnected");
     h.advance(3000);
-    await h.flush();
+    // The second episode's restart code is a crypto.subtle.digest, which
+    // settles on the thread pool: wait for the offer, not a fixed turn count.
+    await h.until(() => offers === 2);
     assert.equal(offers, 2, "a second outage restarts ICE without waiting out the orphaned 8 s sleep");
   } finally { h.done(); }
 });

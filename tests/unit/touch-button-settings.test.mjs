@@ -4,6 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 
 function boot(globals = {}) {
   const dom = makeDom(), context = vm.createContext({ document: dom.document, ...globals });
@@ -675,17 +676,33 @@ test("RESPONSE preset: FULL ONLY holds full input, edits show CUSTOM, split arro
   assert.equal(saved.buttons.right.adaptive, 1);
 });
 
-test("RESPONSE preset reads Bryce's live export unchanged (#6794)", () => {
-  const live = JSON.parse(fs.readFileSync(absSrc("tests/data/settings-live-export-2026-11-25.json"), "utf8"));
-  const profiles = live.settings.driving.touchButtonProfiles;
+// The touchButtonProfiles of his 2026-11-25 export, the file #6794 was found on, kept inline once that file retired (#7607).
+const PROFILES_2026_11_25 = { v: 1, buttons: { left: { travel: 51 },
+  gas: { idleColor: "white", pressedColor: "green", travel: 80, direction: "up", indicator: "bar" },
+  brake: { idleColor: "white", pressedColor: "red", travel: 78, direction: "up" }, camera: { activation: "double" } } };
+
+function mountWithProfiles(profiles) {
   const storage = new Map([["touchButtonProfiles", profiles]]);
   const store = { get: (k, f) => storage.has(k) ? storage.get(k) : f, getStored: k => storage.get(k), subscribe: () => () => {},
     set(k, v) { storage.set(k, v); return true; } };
   const { host, dom, editor } = boot({ GameStore: { store } });
   editor.mount(host);
+  return { storage, dom };
+}
+
+test("RESPONSE preset reads Bryce's 2026-11-25 profiles unchanged (#6794)", () => {
+  const profiles = structuredClone(PROFILES_2026_11_25);
+  const { storage, dom } = mountWithProfiles(profiles);
   assert.equal(dom.byId("touch-test-preset").value, "ease");
-  assert.deepEqual(storage.get("touchButtonProfiles"), profiles);
+  assert.deepEqual(storage.get("touchButtonProfiles"), PROFILES_2026_11_25);
   assert.ok(dom.byId("touch-test-preset-help").textContent.includes("differ: slide distance is 51 px left and 90 px right"));
+});
+
+test("RESPONSE preset mounts Bryce's newest live export without rewriting it (#6794, #7607)", () => {
+  const profiles = readProfile("live").settings.driving.touchButtonProfiles;
+  const before = structuredClone(profiles);
+  const { storage } = mountWithProfiles(profiles);
+  assert.deepEqual(storage.get("touchButtonProfiles"), before);
 });
 
 test("SLIDE DEAD ZONE ignores the first pixels of an explicit slide and is OFF until chosen", () => {

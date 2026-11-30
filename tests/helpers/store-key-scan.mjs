@@ -2,9 +2,8 @@
 // the apex26.* key tripwires (store-registry, save-schema-registry; #3040 T4-15).
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "./root.mjs";
+export { ROOT };
 
 /** Data-table files the apex26.* write/read scans skip (not writers). Do NOT
  *  exclude `setup-presets.js` — it writes `setupPresets.<team>` (#review F1). */

@@ -83,12 +83,17 @@ geometryDiagnostics() {
     if (!G.track || !G.track.geometryDiagnostics) return null;
     return JSON.parse(JSON.stringify(G.track.geometryDiagnostics));
   },
+// trackGeometry(keep?) — the active track's raw geometry buffers (live, not copies: never write them).
+// `keep` sets the GLOBAL Tracks keep-geometry flag for builds that start afterwards; the result names it
+// (`keep`, still set until trackGeometry(false)) and whether THIS build kept its full geometry (`kept`),
+// so a caller can tell stripped buffers from kept ones and restore the flag (#7490 row 22).
 trackGeometry(keep) {
     if (typeof keep === "boolean") Tracks.setKeepGeometry(keep);
     if (!G.track || !G.track.roadGeo || !G.track.terrainGeo) return null;
     return {
       road: G.track.roadGeo, terrain: G.track.terrainGeo,
       props: G.track.propsGeo, glass: G.track.glassGeo, water: G.track.waterGeo,
+      keep: typeof Tracks.keepGeometry === "function" && !!Tracks.keepGeometry(), kept: !!G.track.roadGeo._keepFullGeometry,
     };
   },
 maxWallOvershoot() {

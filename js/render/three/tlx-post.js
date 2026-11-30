@@ -734,6 +734,11 @@
 
     // fullscreen runner
     quad = new THREE.QuadMesh();
+    // #7420 row 5: the quad and its camera never move (identity world, no parent), yet with auto-update on
+    // every one of the 10-25 post renders recomposes both matrices (renderer.render updateMatrixWorld on the
+    // quad as scene, _updateCamera on the camera). The camera is three's shared quad camera: identity for all.
+    quad.matrixAutoUpdate = false; quad.matrixWorldAutoUpdate = false;
+    if (quad.camera) { quad.camera.matrixAutoUpdate = false; quad.camera.matrixWorldAutoUpdate = false; }
     // QuadMesh.render() swaps three's own full-screen vertex node in for the
     // draw only; compileAsync(quad) builds the material's (null) one, a
     // different program, so no quad compile warm ever matched a draw (W6).

@@ -102,7 +102,11 @@ window.SettingRow = (function () {
   function optionDisabled(h, value, off) {
     const p = parts(h);
     if (!p || !p.sel) return;
-    for (const o of options(p.sel)) if (o.value === S(value)) o.disabled = !!off;
+    let enabled = false;
+    for (const o of options(p.sel)) if (o.value === S(value)) { if (o.disabled && !off) enabled = true; o.disabled = !!off; }
+    // An option fill() marked "!" is enabled now: drop the key so the caller's
+    // list repaints it (#7497 row 13). Disabling is an overlay callers re-apply.
+    if (enabled) p.sel._srKey = null;
   }
 
   function value(h) {

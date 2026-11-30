@@ -71,7 +71,7 @@ const NetNostr = (function () {
 
   function nostrLog(r) {
     if (r && r.ok) Log.info("net", "nostr ok");
-    else if (r && (r.error === "stopped" || r.error === "cancelled")) Log.info("net", "nostr " + r.error);
+    else if (r && (r.error === NetBytes.CODE.STOPPED || r.error === NetBytes.CODE.CANCELLED)) Log.info("net", "nostr " + r.error);
     else Log.warn("net", "nostr fail " + ((r && r.error) || "error"));
     return r;
   }
@@ -276,16 +276,16 @@ const NetNostr = (function () {
     const { code, send, reply, token, onTick, mintOffer, onJoiner, onFail, listen, reanswer } = opts;
     Log.info("net", "nostr start");
     if (!available()) {
-      return nostrLog({ ok: false, error: "unsupported",
-               message: "This browser cannot reach the room service." });
+      return nostrLog(NetBytes.ERR(NetBytes.CODE.UNSUPPORTED,
+               "This browser cannot reach the room service."));
     }
     let mod;
     try { mod = await load(); }
     catch (e) {
       const why = (e && (e.message || String(e))) || "unknown";
-      return nostrLog({ ok: false, error: "no_module", detail: why,
-               message: "Could not load the room service (" + why.slice(0, 90) + ")."
-                      + " Use the invite link or QR instead." });
+      return nostrLog(NetBytes.ERR(NetBytes.CODE.NO_MODULE,
+               "Could not load the room service (" + why.slice(0, 90) + ")."
+                      + " Use the invite link or QR instead.", { detail: why }));
     }
 
     const hosting = !reply;
@@ -299,8 +299,8 @@ const NetNostr = (function () {
       mineTopic  = await NetRendezvous.topic(code, mineSlot);
       theirTopic = await NetRendezvous.topic(code, theirSlot);
     } catch (e) {
-      return nostrLog({ ok: false, error: "crypto",
-               message: "This browser could not protect the room code. Use the invite link instead." });
+      return nostrLog(NetBytes.ERR(NetBytes.CODE.CRYPTO,
+               "This browser could not protect the room code. Use the invite link instead."));
     }
 
     const sockets = [];
@@ -414,7 +414,7 @@ const NetNostr = (function () {
         if (!out) {
           if (redo) return;   // the answer already on the wire stands
           answering = false;
-          finish({ ok: false, error: "reply_failed", message: "Could not answer that invite." });
+          finish(NetBytes.ERR(NetBytes.CODE.REPLY_FAILED, "Could not answer that invite."));
           return;
         }
         await publish(out);
@@ -440,20 +440,20 @@ const NetNostr = (function () {
           // offers until the caller cancels the token or the window ends.
           settled = true;
           resolve(nostrLog({ ok: true, payload: text }));
-          later(() => finish({ ok: false, error: "stopped", message: "" }), REANSWER_WINDOW_MS);
+          later(() => finish(NetBytes.ERR(NetBytes.CODE.STOPPED, "")), REANSWER_WINDOW_MS);
         }, 5200);
       };
       let answering = false, replying = false, answeredText = null, answeredAt = -Infinity;
       let reanswers = 0, settleTimer = null;
-      const expire = () => finish({ ok: false, error: "expired",
+      const expire = () => finish(NetBytes.ERR(NetBytes.CODE.EXPIRED,
         // Also what a build on another NetRendezvous.PROTOCOL sees: its topics
         // differ, so the two never meet — say what fixes that too. Lobby
         // codeJoin already surfaces why.message; keep this actionable.
         // A relay that refused us for our timestamp knows better than the code.
-        message: clockRefused ? CLOCK_MESSAGE
+        clockRefused ? CLOCK_MESSAGE
           : "Nobody answered that code. Check the letters, or ask "
                + "your friend for a fresh one — if it keeps happening, both "
-               + "reload the game and try a new code." });
+               + "reload the game and try a new code."));
       // Session start (unix s). Offers with created_at before this − slack are
       // ignored — `since` stays stripped so a fast phone clock still hears a
       // live host, but a relay replaying an earlier host session is not answered.
@@ -464,7 +464,7 @@ const NetNostr = (function () {
       // overwrite Connected during the 5.2 s answer re-post (build 14296).
       // Host keeps ticking ("Waiting for them…") for the whole host window.
       const tick = setInterval(() => {
-        if (token && token.cancelled) finish({ ok: false, error: "cancelled", message: "" });
+        if (token && token.cancelled) finish(NetBytes.ERR(NetBytes.CODE.CANCELLED, ""));
         else if (onTick && !answering) {
           try { onTick(); } catch (e) { /* a caller bug must not stop the exchange */ }
         }
@@ -573,17 +573,17 @@ const NetNostr = (function () {
         advisedRejected = true;
         if (clockRefused) { adviseClock(); return; }   // the cause is known: say that, not "this code"
         try {
-          onFail({ ok: false, error: "all_rejected", advisory: true,
-            message: "Every room relay is refusing this code. It may still connect —"
+          onFail(NetBytes.ERR(NetBytes.CODE.ALL_REJECTED,
+            "Every room relay is refusing this code. It may still connect —"
                    + " if it does not, use the invite link or QR, which need no"
-                   + " third party." });
+                   + " third party.", { advisory: true }));
         } catch (e) { /* a caller bug must not re-enter this advisory path */ }
       };
       // One relay is enough to say so: they all read the same clock of ours.
       const adviseClock = () => {
         if (done || advisedClock || !onFail) return;
         advisedClock = true;
-        try { onFail({ ok: false, error: "clock_skew", advisory: true, message: CLOCK_MESSAGE }); }
+        try { onFail(NetBytes.ERR(NetBytes.CODE.CLOCK_SKEW, CLOCK_MESSAGE, { advisory: true })); }
         catch (e) { /* a caller bug must not re-enter this advisory path */ }
       };
       later(maybeAdviseRejected, RELAY_CHECK_MS);
@@ -598,9 +598,9 @@ const NetNostr = (function () {
       later(() => {
         if (done) return;
         if (!sockets.some((w) => w.readyState === 1)) {
-          finish({ ok: false, error: "no_relay",
-            message: "Could not reach any room service — this network may be blocking it."
-                   + " Use the invite link or QR instead." });
+          finish(NetBytes.ERR(NetBytes.CODE.NO_RELAY,
+            "Could not reach any room service — this network may be blocking it."
+                   + " Use the invite link or QR instead."));
         }
       }, RELAY_CHECK_MS);
 
@@ -618,7 +618,7 @@ const NetNostr = (function () {
             }
             return publish(current);
           },
-          stop: () => finish({ ok: false, error: "stopped", message: "" }),
+          stop: () => finish(NetBytes.ERR(NetBytes.CODE.STOPPED, "")),
         });
       }
     });

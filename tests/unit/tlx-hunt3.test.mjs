@@ -639,8 +639,11 @@ async function r1Rig(t, ls = {}) {
     function resetRecs() { for (let i = 0; i < drawList.n; i++) drawList[i].instanced = null; drawList.n = 0; }
     const cache = new Map();
     const fxFor = (geo, opts) => !!(opts && opts.carFinish && geo && geo.userData.tlxFx);
+    const matKeyFor = (o, chunked, instanced) => JSON.stringify(o) + instanced;   // the key materialFor below caches by
+    let _mfN = 0;
     function materialFor(o, chunked, instanced) {
-      const k = JSON.stringify(o) + instanced;
+      _mfN++;
+      const k = matKeyFor(o, chunked, instanced);
       if (!cache.has(k)) { const m = lit.makeMaterial(instanced ? Object.assign({ instanced: true }, o) : o); if (instanced === 2) _attrInst(m); cache.set(k, m); }
       return cache.get(k);
     }
@@ -649,7 +652,7 @@ async function r1Rig(t, ls = {}) {
     ${DROP}
     ${H1_USAGE}
     ${R1}
-    return { warming(value) { _warmPending = value; }, flush: flushDropped, append: _coAppend, drop: _coDrop, runs: _coRuns, stat: _coStat, drawList, resetRecs, materialFor, _instRegistry,
+    return { mfCalls: () => _mfN, warming(value) { _warmPending = value; }, flush: flushDropped, append: _coAppend, drop: _coDrop, runs: _coRuns, stat: _coStat, drawList, resetRecs, materialFor, _instRegistry,
       aiMesh: _aiMesh, aiOf: _aiOf, aiOn: _aiInst, unlitMat, warm: _coWarm,
       show() { for (let i = 0; i < drawList.n; i++) { const r = drawList[i]; if (!r.instanced) continue;
         const b = r.instanced; b.imesh.count = b.visible; b.imesh.material = r.mat; b.imesh.userData.tlxEmissive = r.em; b.imesh.visible = true; } } };`);
@@ -734,6 +737,20 @@ test("R1: the sentinel, the fallbacks and the kill switch", async (t) => {
   assert.equal(R.runs.has(geo), false); assert.equal(R._instRegistry.length, reg - 2, "a freed source takes both runs");
   const off = await r1Rig(t, { "apex26.tlxCoalesce": "0" });
   assert.equal(off.R.append(geo, carWheel(0), o), false, "apex26.tlxCoalesce=0: per record");
+});
+
+test("#7420 row 9 (#7601): a live run's reused draws skip materialFor; a new key still resolves its own", async (t) => {
+  const { R } = await r1Rig(t);
+  const geo = r1Geo(), o = { roughness: 0.55, doubleSided: true, coalesce: true, emissive: 0 };
+  for (let i = 0; i < 4; i++) assert.equal(R.append(geo, carWheel(i), o), true);
+  assert.equal(R.drawList.n, 1, "four wheels, one run");
+  assert.equal(R.mfCalls(), 1, "only the draw that opens the run looks the material up (base: one per wheel)");
+  assert.equal(R.append(geo, carWheel(5), Object.assign({}, o, { roughness: 0.9 })), false, "a second material still falls back");
+  assert.equal(R.mfCalls(), 2, "a different key pays the lookup it needs to compare");
+  R.resetRecs();
+  assert.equal(R.append(geo, carWheel(6), o), true);
+  assert.equal(R.mfCalls(), 3, "a new pass re-opens the run through materialFor");
+  assert.equal(R.drawList[0].mat, R.materialFor(o, false, 2), "the reopened record holds the cached material");
 });
 
 test("R1: shared body transforms, finish fallback and warm remain bounded", async (t) => {

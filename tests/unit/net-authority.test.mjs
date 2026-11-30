@@ -491,6 +491,7 @@ globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");   // transport
 const NetIce = eval(src("js/net/ice.js") + ";NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
 globalThis.NetTransport = NetTransport;
+globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");   // NetTransport.loopback binds it at call time
 const NetHandshake = eval(src("js/net/handshake.js") + ";NetHandshake");
 globalThis.NetHandshake = NetHandshake;
 globalThis.document = { getElementById: () => null, addEventListener: () => {} };
@@ -1708,7 +1709,7 @@ test("the host's actual AI retirement reaches a guest, including one that binds 
   hs.deliver("model", gm); gs.deliver("model", hm);
   // Execute the game's real sender, not a reproduction of its local/host gate.
   vm.runInNewContext(symbolSource("function retireCar(c, reason)") + ";retireCar(car, 'engine');", {
-    car: host.cars[2], netPlay: hn, incidentSim: { release() {} }, track: host.track,
+    car: host.cars[2], netPlay: hn, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: host.track,
     smp: { hw: 8, t: [0, 0, 1] }, Tracks: { sample() {}, wallAt: () => 10, inPitLane: () => false }, Collide: { WCAR: 2 },
     clamp: M4.clamp, worldFromTrack: (s, x) => ({ x, z: s }), IDLE_RPM: 4000,
     OvertakeMode: { reset() {} }, announce() {}, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)

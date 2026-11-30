@@ -229,7 +229,7 @@ const ReplayBroadcast = (function () {
   // ── The live module ───────────────────────────────────────────────────────
   function create(G, replay) {
     let on = false, auto = false, locked = false, tower = null, rowsEl = [], head = null, listEl = null;
-    let wall = 0, lastCut = -1e9, eventUntil = -Infinity, manualUntil = 0, cuts = 0, onAirShot = null, setCam = null;
+    let wall = 0, lastCut = -1e9, reelCutAt = -1e9, eventUntil = -Infinity, manualUntil = 0, cuts = 0, onAirShot = null, setCam = null;
     let shown = new Set(), pipEventShown = new Set(), towerT = 0, mode = "gap", prevPos = new Map(), deltaAt = new Map();
     let clickBound = null;
     let cameraSuspended = false;
@@ -276,7 +276,7 @@ const ReplayBroadcast = (function () {
     function start(o) {
       stop();
       live = !!o?.live;
-      on = true; auto = !!(o && o.auto); locked = false; wall = 0; lastCut = -1e9; eventUntil = -Infinity; manualUntil = 0; cuts = 0;
+      on = true; auto = !!(o && o.auto); locked = false; wall = 0; lastCut = reelCutAt = -1e9; eventUntil = -Infinity; manualUntil = 0; cuts = 0;
       cameraSuspended = false;
       shown = new Set(); towerT = 0; mode = "gap"; prevPos = new Map(); deltaAt = new Map();
       syncCamera();
@@ -443,12 +443,15 @@ const ReplayBroadcast = (function () {
       Log.debug("game", "Broadcast.cut T=" + (+T).toFixed(1) + " kind=" + (kind || "-") + " shot=" + onAirShot + " car=" + (c ? c.code : "-"));
     }
 
-    /** The reel cut to a new highlight (RealReplay.cutTo): a new shot for it, unless the viewer has the picture. */
-    function onCut(kind) {
+    /** The reel cut to a new highlight (RealReplay.cutTo): a new shot for it, unless the viewer has the picture.
+     *  sameItem: a seek inside the item on air keeps its shot until SHOT_MIN_S has passed (#7637). */
+    function onCut(kind, sameItem) {
       if (!autoOn()) return;
       if (suspendCamera()) return;
       if (setCam != null && G.camMode !== setCam) { manual(); return; }
-      lastCut = wall; cuts++;
+      // reelCutAt, not lastCut: every seek's resetTiming() clears lastCut.
+      if (sameItem && wall - reelCutAt < SHOT_MIN_S) return;
+      lastCut = reelCutAt = wall; cuts++;
       camTo(Broadcast.chooseWatchShot(G, G.player, kind, onAirShot, cuts));
     }
 

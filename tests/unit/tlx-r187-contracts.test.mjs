@@ -281,7 +281,7 @@ test("LP-01: present() repairs and skips the frame before the ladder; a device l
   const src = code(TLX);
   // Wiring: the main present catch tries the repair before the post-only / unlit / raw rungs, and the last rung
   // tries it again before refuseTab (one pin: both sites, in order).
-  assert.match(src, /\} catch \(e\) \{\s*if \(!nullMirrorSkip\(e\)\) persistFail\(e, !!post\);\s*else painted = true;\s*\}[\s\S]*?dropTo\(2, rawUnlitMat\);[\s\S]*?catch \(e\) \{ if \(nullMirrorSkip\(e\)\) painted = true; else \{ persistFail\(e\); refuseTab\(\); \} \}/);
+  assert.match(src, /\} catch \(e\) \{\s*if \(!nullMirrorSkip\(e\)\) persistFail\(e\);\s*else painted = true;\s*\}[\s\S]*?dropTo\(2, rawUnlitMat\);[\s\S]*?catch \(e\) \{ if \(nullMirrorSkip\(e\)\) painted = true; else \{ persistFail\(e\); refuseTab\(\); \} \}/);
   // The REAL nullMirrorSkip (tlx.js, verbatim) over the real ledger.
   const at = TLX.indexOf("      let _nullMirrorLogged = false;"), end = TLX.indexOf("      const refuseTab = () => {", at);
   const mk = (deviceLost) => {

@@ -372,6 +372,7 @@ export const SPECIFIC_RULES = [
   [/^vendor\/gpu-capture\//, ["hooks"], "the GPU capture toggle (gpu-capture.spec.js)"],
   [/^vendor\//, ["tiny"], "a vendored script the page may load"],
   [/^controller\.html$/, ["tiny", "input"], "the phone-as-controller page"],
+  [/^js\/overlay\//, ["modes", "state-unit"], "the same-browser overlay bridge (overlay-live.spec.js)"],
   [/^overlay\.html$/, ["modes"], "the stream overlay page (overlay-live.spec.js)"],
   [/^cockpit-view\.html$/, ["tiny", "ui"], "the cockpit-view page"],
   [/^bench\.html$/, ["perf-frametime"], "the benchmark page (perf-frametime.spec.js)"],

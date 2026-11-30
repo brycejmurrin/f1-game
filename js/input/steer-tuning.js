@@ -645,10 +645,8 @@ function applySteerTuning() {
   Input.setTiltSmoothing(cutoffFromSmooth(smooth));
   Input.setTiltSensitivity(tiltDegFromRange(tiltdeg));
   Input.setAdaptiveButtons(adaptMixFromSlider(adapt));
-  Input.setSteerSpeedRef(G.STEER_SPEED_REF);
-  // LINEARITY reaches the digital ramp too: it ramps in SHAPED space so a held
-  // button builds road-wheel angle linearly instead of as t^expo.
-  if (Input.setSteerExpo) Input.setSteerExpo(G.STEER_EXPO);
+  // G.STEER_EXPO / G.STEER_SPEED_REF reach the digital ramp through the source
+  // wired below (Input.setSteerTuneSource): nothing to push.
   /* THE NEW DEVICE ROWS. Every one of these defaults to the notch that
      reproduces exactly what shipped, so applySteerTuning() on a store that has
      never seen them is a no-op by construction — the rule this file's schema
@@ -764,11 +762,9 @@ $("pm-rate").oninput = (e) => {
 };
 $("pm-expo").oninput = (e) => {
   const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerExpo", v);
-  G.STEER_EXPO = expoFromSlider(v);
   // LINEARITY reaches the DIGITAL ramp too — it ramps in shaped (road-wheel)
-  // space, so the curve has to follow the slider or a held button goes back to
-  // building angle as t^expo (see digitalStep in js/input/input.js).
-  if (Input.setSteerExpo) Input.setSteerExpo(G.STEER_EXPO);
+  // space and reads G.STEER_EXPO live (digitalStep in js/input/input.js).
+  G.STEER_EXPO = expoFromSlider(v);
   $("pm-expo-v").textContent = v; clearPreset();
 };
 $("pm-smooth").oninput = (e) => {
@@ -782,7 +778,6 @@ $("pm-lock").oninput = (e) => {
 $("pm-speedsteer").oninput = (e) => {
   const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerSpeed", v);
   G.STEER_SPEED_REF = speedRefFromSlider(v);
-  Input.setSteerSpeedRef(G.STEER_SPEED_REF);
   $("pm-speedsteer-v").textContent = v; clearPreset();
 };
 if ($("pm-weight")) $("pm-weight").oninput = (e) => {
@@ -972,6 +967,8 @@ SettingRow.wire("pm-linemode", { values: LINE_VALUES, read: lineBand, write: (n)
 // vStd(v) = v * VMAX / vTop() = v / max(PACE, 0.05). Same identity, no
 // game.js growth — adaptive digital rate must track the pace-5 scale the
 // SPEED STEER reference is written on.
+// The one home of LINEARITY and SPEED STEER is G: Input reads them live (#7400 item 4).
+Input.setSteerTuneSource?.({ get expo() { return G.STEER_EXPO; }, get speedRef() { return G.STEER_SPEED_REF; } });
 Input.setSpeedProvider(function () {
   const p = G.player;
   if (!p) return 0;

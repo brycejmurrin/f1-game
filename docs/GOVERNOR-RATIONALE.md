@@ -492,7 +492,13 @@ the governor runs everywhere, only the sentinel is mobile.
 _scaleMoves resets with the race so every race gets one prompt cut; the
 confirmation gate then applies to the repeats within it. The ceiling and
 the probation reset with it for the same reason: a new race is a fresh
-device, and neither half may carry a verdict into it.
+device, and neither half may carry a verdict into it. The restore hold
+and its backoff reset too (#7501): a refused climb doubles the wait
+within one race, but the next race's first climb must not wait out the
+last race's penalty. Likewise the phone slow latch only engages on a
+verified shed once a climb was tried this race (`_tierClimbTried`), so a
+shed that verified because an opening slow spell ended gets its one
+restore probe instead of carrying the tier into every later race.
 ```
 
 ### gov-23
@@ -875,9 +881,10 @@ Above `function _shedDprBoost() {` (#5222).
 RESOLUTION MAX's DPR boost (gfx.setDprBoost, TLX and GLX) is what a missed
 frame budget or a thermal drift takes back first, ahead of the scale and
 feature rungs (a drift's 45 Hz rate cap still comes before it): one step
-down to the tier's DPR cap. Never restored by the governor: it stays off
-until the player picks a RESOLUTION again or reloads (UiScale re-applies
-it). In UiScale only MAX carries a `dpr`; every other mode passes 0 and
+down to the tier's DPR cap. Not restored within the race; the next
+sentinelArm(true) gives back the boost the player chose (UiScale reports
+it through setDprBoostWant, #7500 row 7), and a RESOLUTION pick or reload
+re-applies it at once. In UiScale only MAX carries a `dpr`; every other mode passes 0 and
 drops the boost. MAX is HIGH's scale plus the device's own pixel ratio (up
 to 3) instead of the phone's 1.5 DPR cap; no default picks it.
 ```

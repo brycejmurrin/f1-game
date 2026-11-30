@@ -5,14 +5,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "./abs-src.mjs";
 import { evalRealRace } from "./eval-real-race.mjs";
+import { ROOT } from "./root.mjs";
+export { ROOT };
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
-
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 export const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 
