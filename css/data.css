@@ -552,7 +552,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 .dh-row-cons .dh-cons-main .dh-name { min-width: 6.5em; }
 .dh-wins { font-size: var(--fs-2); color: #f6d200; font-weight: 700; flex: 0 0 auto; }
 .dh-pts { font-family: var(--font-hud); min-width: 44px; text-align: right; font-weight: 800; flex: 0 0 auto; color: var(--text); font-variant-numeric: tabular-nums; }
-.dh-gap { font-size: var(--fs-2); color: var(--dim); flex: 0 0 auto; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.dh-gap { font-size: var(--fs-2); color: var(--dim); flex: 0 0 auto; min-width: 36px; text-align: right; font-variant-numeric: tabular-nums; margin-right: calc(var(--gap) / 2); }
 
 /* last race */
 #dh-lr-head { margin-bottom: var(--gap); }
@@ -1206,7 +1206,10 @@ body[data-density="compact"][data-width="wide"] {
     padding-bottom: 8px;
     gap: calc(var(--gap) * 0.5) 8px;
   }
-  .dh-split-L .dh-pick-years { gap: calc(var(--gap) * 0.25); }
+  .dh-split-L .dh-pick-years { gap: calc(var(--gap) * 0.25); flex-wrap: wrap; overflow-x: hidden; }
+  /* #7724: end padding clears the clipped edge; one-row selects outside the sidebar. */
+  .dh-split-L { padding-right: calc(var(--gap) * 1.5); }
+  .dh-pick-fields:not(.dh-split-L .dh-pick-fields) { flex-direction: row; }
   .dh-split-L .dh-pill { padding: calc(var(--gap) * 0.25) 7px; font-size: var(--fs-micro); }
   .dh-split-L .dh-pick-fields { flex-direction: column; gap: 5px; }
   .dh-split-L .dh-pick-label { font-size: var(--fs-micro); }
