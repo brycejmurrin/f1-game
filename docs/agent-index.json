@@ -1855,6 +1855,7 @@
         "tests/unit/pause-resume-fence.test.mjs",
         "tests/unit/pedal-slide.test.mjs",
         "tests/unit/phone-input-improvements.test.mjs",
+        "tests/unit/phone-pad-codec.test.mjs",
         "tests/unit/phone-pad.test.mjs",
         "tests/unit/phone-press-mode.test.mjs",
         "tests/unit/player-tools-backup.test.mjs",

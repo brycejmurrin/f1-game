@@ -9,14 +9,32 @@ const PhonePadCodec = (function () {
   const PROTO = 1;
   const CAMERA_SAMPLE = 4;
 
-  // The edges the phone may send; each is a name Input.remoteEvent knows.
+  // The edges the phone may send; each is a name Input.remoteEvent knows, and
+  // the two lists are one set (input.js REMOTE_EDGES; phone-pad-codec.test.mjs).
   const EVENTS = Object.freeze(["shiftUp", "shiftDown", "overtake", "boost", "aero",
-    "camera", "cameraMenu", "recover", "radio", "calib", "pause",
+    "camera", "cameraMenu", "recover", "radio", "mirror", "calib", "pause",
     // The menu pad (desktop: input.js REMOTE_EDGES → the gamepad's nav seam).
     "navUp", "navDown", "navLeft", "navRight", "navSelect", "navBack"]);
   // A held direction repeats like a keyboard's (OS-style delay, then rate) so a
   // long list is walked with a thumb held down, not tapped twenty times.
   const NAV_REPEAT = Object.freeze({ navUp: 1, navDown: 1, navLeft: 1, navRight: 1 });
+  // A sample's `held` bits (phone → desktop): buttons that are held, not edged.
+  // input.js REMOTE_HELD is evaluated before this lazy file loads; a test keeps it equal.
+  const HELD = Object.freeze({ lookBack: 1 });
+  // Dash flag bits (desktop → phone, the HUD packet's `flags` field).
+  const DASH = Object.freeze({ boost: 1, otArmed: 2, otActive: 4, xArmed: 8, xOpen: 16,
+    retired: 32, timeTrial: 64, paused: 128, redline: 256,
+    // The desktop's CONTROL MODES: what the wheel should not offer. Gears on
+    // AUTO have no paddles, throttle on AUTO has no GAS zone, aero on AUTO (or
+    // a circuit with no zones) has no AERO button. Sent with every dash so a
+    // setting changed mid-session reaches the phone within a frame.
+    gearsAuto: 512, throttleAuto: 1024, aeroAuto: 2048, aeroNone: 4096,
+    // The SESSION, so the LCD does not paint a race position where there is none: qualifying's
+    // field is the player alone ("P1/1") and practice's rank is road order (hud.js: Q / PRAC).
+    quali: 8192, practice: 16384,
+    // OT switched on (#6365). otActive is only "deploying now" and drops under braking; a host
+    // without this bit leaves the phone on otActive.
+    otOn: 32768 });
 
   const round2 = (v) => Math.round((+v || 0) * 100) / 100;
   const num = (v, lo, hi) => (typeof v === "number" && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : 0;
@@ -124,6 +142,9 @@ const PhonePadCodec = (function () {
   // DTLS channel, so a host that saw it from the phone the player ALLOWed can
   // tell that phone's re-link from a stranger's answer to the same code.
   // Accepted sample acknowledgements use STATE ["A", seq]; older peers ignore them.
+  function encodeAck(seq) { return JSON.stringify(["A", seq]); }
+  // The parsed half (the STATE handler parses each packet once): the acked seq, or null.
+  function ackOf(a) { return Array.isArray(a) && a[0] === "A" && Number.isInteger(a[1]) ? a[1] : null; }
   const PEER_ID_RE = /^[0-9a-f]{16,64}$/;
   function encodeEvent(k) { return JSON.stringify({ t: "ev", k }); }
   // SUSPEND: the phone page is going away (pagehide: navigate, switch-away, Safari
@@ -213,7 +234,7 @@ const PhonePadCodec = (function () {
   }
 
   return {
-    PROTO, EVENTS, NAV_REPEAT, num, round2, hudOf,
+    PROTO, EVENTS, NAV_REPEAT, HELD, DASH, num, round2, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
     teamHex, fmtLap, padUrl, codeFromUrl, pairingFromUrl,
   };
