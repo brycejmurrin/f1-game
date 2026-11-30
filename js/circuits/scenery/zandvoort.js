@@ -25,7 +25,6 @@
       const railRW    = [0.86, 0.20, 0.18];   // red/white armco
       const kerbRed   = [0.80, 0.14, 0.14];
       const kerbWht   = [0.92, 0.92, 0.92];
-      const gravel    = [0.62, 0.55, 0.42];
       const { bankedKerbStrip } = api;
       // Corner tyre walls (gap 8) on each corner's OUTSIDE; run-off and the
       // sources are with RUNOFF further down. [s0, s1, side, cap colour].

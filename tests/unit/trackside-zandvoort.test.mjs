@@ -39,9 +39,9 @@ function record(id) {
 
 const inSpan = (s, s0, s1) => s >= s0 && s <= s1;
 const near = (a, b, tol) => Math.abs(((a - b + 1.5) % 1) - 0.5) <= tol;
-const SAND = "sand", TARMAC = "tarmac";
-// Sand gravel is warm and light; grey asphalt is not.
-const surfaceOf = (col) => (col[0] > 0.5 && col[1] > 0.45 && col[0] - col[2] > 0.15 ? SAND : TARMAC);
+const SAND = "sand", TARMAC = "tarmac", EPOXY = "epoxy";
+// Sand gravel is warm and light (r > 0.7); the epoxy border is a darker brown; grey asphalt is neither.
+const surfaceOf = (col) => (col[0] - col[2] <= 0.15 ? TARMAC : col[0] > 0.7 ? SAND : EPOXY);
 
 // [name, apex, outside side, run-off surface, barrier: "tyre" | "armco"]
 const CORNERS = [
@@ -67,6 +67,9 @@ test("zandvoort: each corner's barrier and run-off sit on its outside, in the re
     const pads = calls.groundPatch.filter(([k, sd]) => sd === side && near(k / n, apex, 0.02));
     if (!pads.length) bad.push(`${name}: no run-off on side ${side}`);
     else if (!pads.some((p) => surfaceOf(p[4]) === surf)) bad.push(`${name}: run-off is not ${surf}`);
+    // T11/T12: the 1 m epoxy "fake gravel" border sits against the track edge.
+    if (/^T1[12]$/.test(name) && !pads.some((p) => surfaceOf(p[4]) === EPOXY && p[2] <= 1.6 && p[3][0] <= 1.2))
+      bad.push(`${name}: no 1 m epoxy border at the track edge`);
     // The barrier stands behind the run-off, not in front of it.
     const wallGap = Math.min(...walls.map((w) => w[3]));
     const past = pads.filter((p) => near(p[0] / n, apex, 0.01) && p[2] < wallGap && p[2] + p[3][0] > wallGap + 0.1);
