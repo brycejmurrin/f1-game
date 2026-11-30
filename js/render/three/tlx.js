@@ -5711,7 +5711,7 @@ const TLX = (function () {
                 if (bytes) filled++;
                 else if (images[i] && fill2dLayer(c2d, size, images[i], i, data) > 0) filled++;   // refused: 2d, sync
               }) : null;
-            if (!job) filled = readbackTextureLayers(size, images, n, data);
+            if (!job) { filled = readbackTextureLayers(size, images, n, data); images = null; }   // copied: the strip may go
             if (!job && !filled) return null;
             const t = new THREE.DataArrayTexture(data, size, size, n); t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");
             t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
@@ -5738,6 +5738,9 @@ const TLX = (function () {
               t.pending = false;
               if (t._freed) { letGo(); return false; }
               if (!filled || filled !== expected) { t.dispose(); letGo(); return false; }
+              // Every layer is in `data` (readLayerBytesAsync notifies each one before it resolves), so the decoded
+              // strip (~4.3 MB) goes now, not at the first GPU upload; `data` stays until onUpdate.
+              images = null;
               t.needsUpdate = true;
               return true;
             };
