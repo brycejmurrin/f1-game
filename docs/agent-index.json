@@ -1858,6 +1858,7 @@
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
         "tests/unit/setting-deps.test.mjs",
+        "tests/unit/setting-row-option-disabled.test.mjs",
         "tests/unit/settings-defaults.test.mjs",
         "tests/unit/settings-export-lazy.test.mjs",
         "tests/unit/settings-export.test.mjs",

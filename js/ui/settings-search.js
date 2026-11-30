@@ -202,7 +202,9 @@ const SettingsSearch = (function () {
     input.setAttribute("aria-label", "Find a setting"); input.autocomplete = "off";
     label.appendChild(input);
     const list = mk("ul"); list.className = "settings-find-results"; list.setAttribute("aria-label", "Matching settings");
-    const note = mk("p"); note.className = "adv-help"; note.setAttribute("role", "status");
+    // The note is the visible copy; LiveRegion is the one voice (say/speak), so
+    // aria-live="off" keeps the status role from reading it a second time (#7497 row 5a).
+    const note = mk("p"); note.className = "adv-help"; note.setAttribute("role", "status"); note.setAttribute("aria-live", "off");
     box.append(label, note, list); host.insertBefore(box, host.firstChild);
     // held: the query whose result feedback the note shows; a re-paint (a lazy
     // owner registering after the click) keeps it until the query changes.
@@ -219,7 +221,7 @@ const SettingsSearch = (function () {
         : document.querySelector("#" + (row.page === "advanced" ? "advanced" : row.page === "audio" ? "audioset" : "pm-panel-" + row.page));
       if (panel) {
         destinationNote = mk("p"); destinationNote.className = "adv-help";
-        destinationNote.setAttribute("role", "status"); destinationNote.textContent = message;
+        destinationNote.setAttribute("role", "status"); destinationNote.setAttribute("aria-live", "off"); destinationNote.textContent = message;
         panel.insertBefore(destinationNote, panel.firstChild);
       }
       const why = row.unavailableReason || message;
