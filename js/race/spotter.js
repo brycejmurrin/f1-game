@@ -94,6 +94,39 @@ var Spotter = (() => {
     const dirty = () => spoke || !!(st.cur || st.cand || st.called || st.stillSaid);
     const reset = (pack) => { st = fresh(); spoke = false; if (pack && pack.stop) pack.stop("spotter"); };
 
+    // speak() reads this tick's pack/voice/player here: hoisted out of update() so no closure is built per radio tick.
+    const ctx = { pack: null, voice: "", p: null };
+    const speak = (key) => {
+      const pack = ctx.pack, voice = ctx.voice, p = ctx.p;
+      const synth = typeof window !== "undefined" && window.speechSynthesis;
+      if (pack.busy("spotter")) return false;
+      // Do not interrupt a useful line for a pack that is still loading.
+      if (pack.plan && !pack.plan(voice, KEYS[key])) return false;
+      if (key !== "still there" && G.radio.yieldToSpotter) G.radio.yieldToSpotter();
+      if (pack.busy() || (synth && synth.speaking) || (G.radio.busy && G.radio.busy())) return false;
+      const state = st, before = { ...st };
+      let validated = false;
+      const rollback = () => { if (st === state) st = { ...before, t: st.t, lastCallT: st.lastCallT }; };
+      const expected = key === "clear" ? 0 : key === "three wide" ? 3 : key === "car left" ? LEFT : key === "car right" ? RIGHT : st.cur;
+      spoke = true;
+      const spokeOk = pack.speak(voice, KEYS[key], { channel: "spotter", volume: G.radio.volume ? G.radio.volume() : 1,
+        // Decode failure/watchdog calls onEnd without valid(): roll back the
+        // unheard transition so it can retry, retaining any earlier heard side
+        // and the attempt's call gap to avoid decoding again every physics tick.
+        onEnd: () => { if (!validated) rollback(); },
+        // Recheck after decoding: a late "car left" is worse than silence.
+        valid: () => { const valid = G.state === "race" && !G.paused && G.player === p && !p.finished && !p.retired && on() && G.soundOn
+          && !(p.pitState && p.pitState !== "none") && Math.abs(p.speed || 0) >= G.vTop() * 0.12
+          && G.track && occupancy(p, G.cars, G.track.total, occupied) === expected;
+          // Discard this unheard call, retaining any earlier heard warning
+          // so a late still-there/side change cannot swallow its clear.
+          if (!valid) rollback();
+          validated = !!valid;
+          return validated; } });
+      if (spokeOk && typeof Captions !== "undefined" && Captions.onSpotter) Captions.onSpotter(KEYS[key], key, true);
+      return spokeOk;
+    };
+
     // `quiet`: a REAL RACE WATCH (js/race/race-radio.js) — every car is a
     // puppet and nobody is driving, so there is nobody to spot for.
     function update(dt, quiet) {
@@ -130,35 +163,7 @@ var Spotter = (() => {
       // The engineer's chosen voice, from its radio pack (where the spotter's calls are).
       const voice = G.radio.recordedPack ? G.radio.recordedPack("radio") : G.radio.recordedVoice ? G.radio.recordedVoice("radio") : "george";
       pack.ensure(voice);
-      const synth = typeof window !== "undefined" && window.speechSynthesis;
-      const speak = (key) => {
-        if (pack.busy("spotter")) return false;
-        // Do not interrupt a useful line for a pack that is still loading.
-        if (pack.plan && !pack.plan(voice, KEYS[key])) return false;
-        if (key !== "still there" && G.radio.yieldToSpotter) G.radio.yieldToSpotter();
-        if (pack.busy() || (synth && synth.speaking) || (G.radio.busy && G.radio.busy())) return false;
-        const state = st, before = { ...st };
-        let validated = false;
-        const rollback = () => { if (st === state) st = { ...before, t: st.t, lastCallT: st.lastCallT }; };
-        const expected = key === "clear" ? 0 : key === "three wide" ? 3 : key === "car left" ? LEFT : key === "car right" ? RIGHT : st.cur;
-        spoke = true;
-        const spokeOk = pack.speak(voice, KEYS[key], { channel: "spotter", volume: G.radio.volume ? G.radio.volume() : 1,
-          // Decode failure/watchdog calls onEnd without valid(): roll back the
-          // unheard transition so it can retry, retaining any earlier heard side
-          // and the attempt's call gap to avoid decoding again every physics tick.
-          onEnd: () => { if (!validated) rollback(); },
-          // Recheck after decoding: a late "car left" is worse than silence.
-          valid: () => { const valid = G.state === "race" && !G.paused && G.player === p && !p.finished && !p.retired && on() && G.soundOn
-            && !(p.pitState && p.pitState !== "none") && Math.abs(p.speed || 0) >= G.vTop() * 0.12
-            && G.track && occupancy(p, G.cars, G.track.total, occupied) === expected;
-            // Discard this unheard call, retaining any earlier heard warning
-            // so a late still-there/side change cannot swallow its clear.
-            if (!valid) rollback();
-            validated = !!valid;
-            return validated; } });
-        if (spokeOk && typeof Captions !== "undefined" && Captions.onSpotter) Captions.onSpotter(KEYS[key], key, true);
-        return spokeOk;
-      };
+      ctx.pack = pack; ctx.voice = voice; ctx.p = p;
       const key = step(st, occupied, dt, speak);
       return key;
     }
