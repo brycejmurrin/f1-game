@@ -151,13 +151,23 @@ test("bridge: an overlay's hello starts the host, frames reach it, a full frame 
   assert.equal(Bridge.subscribe(() => {}, { BroadcastChannel: null }), null, "no BroadcastChannel: no bridge");
 });
 
-test("publisher default timers call through the global, not unbound refs (#7566 overlay-live)", () => {
-  const src = fs.readFileSync(path.join(ROOT, "js/overlay/publisher.js"), "utf8");
-  assert.doesNotMatch(src, /deps\.timers \|\| \{ setInterval, clearInterval \}/,
-    "bare setInterval loses |this| in a browser (Illegal invocation) and the 4 Hz loop never runs");
-  assert.match(src, /setInterval:\s*\(fn,\s*ms\)\s*=>\s*setInterval\(fn,\s*ms\)/);
-  const bridge = fs.readFileSync(path.join(ROOT, "js/overlay/bridge.js"), "utf8");
-  assert.doesNotMatch(bridge, /opts\.timers \|\| \{ setInterval, clearInterval \}/);
+test("default timers call the global with no receiver, as a browser requires (#7566 overlay-live)", () => {
+  // A browser's setInterval throws "Illegal invocation" when called as a method of another object,
+  // e.g. `{ setInterval }.setInterval(fn)`: the 4 Hz loop then never runs and the tower stays empty.
+  const live = new Map(); let n = 0;
+  const strictTimer = {
+    setInterval(fn) { if (this !== undefined) throw new TypeError("Illegal invocation"); live.set(++n, fn); return n; },
+    clearInterval(id) { if (this !== undefined) throw new TypeError("Illegal invocation"); live.delete(id); },
+  };
+  const { FakeChannel } = bus();
+  const { Bridge, Pub } = load({ setInterval: strictTimer.setInterval, clearInterval: strictTimer.clearInterval });
+  const host = Bridge.host({ BroadcastChannel: FakeChannel });
+  const sub = Bridge.subscribe(() => {}, { BroadcastChannel: FakeChannel, id: "ov" });
+  assert.equal(live.size, 1, "the overlay's hello heartbeat is armed");
+  const pub = Pub.start({ bridge: host, apex: () => null, document: null, teams: TEAMS });
+  assert.equal(live.size, 2, "the publish loop is armed");
+  pub.stop(); sub.close();
+  assert.equal(live.size, 0, "both clear through the global too");
 });
 
 test("the publisher boots only on the game page and never on overlay.html", () => {
