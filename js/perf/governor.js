@@ -227,8 +227,9 @@ let _crashStrikes = 0;
 let _dprCapped = false;   // init's capDpr(1) is live; _setCrashFloor lifts it once the strikes reach 0 (#7508)
 let _raceTicked = false;   // this document already stamped SENT_TICKED
 // Race time survived since the last arm. A quit, restart or circuit switch never
-// reaches cleanRace(), so a minute of it pays one strike at the next arm or disarm
+// reaches cleanRace(), so a minute of it pays one strike at the next race start
 // (#7598, #7500 row 4): sampling maps and quitting no longer keeps the floor.
+// Only arm(true) pays: a tab-hide disarms mid-race and the race resumes.
 const STRIKE_PAY_MS = 60000;
 let _cleanMs = 0;
 function _payCleanTime() {
@@ -347,7 +348,7 @@ function sentinelResume() {
   GameStore.store.rawSet(SENT_ACTIVE, "1");
 }
 function sentinelArm(on) {
-  _payCleanTime();
+  if (on) _payCleanTime();
   if (on && _forcedFrom !== null) setUserTier(_forcedFrom);   // before the cooldown reset below
   // Why: docs/GOVERNOR-RATIONALE.md §gov-22.
   if (on) { _frameEMA = _floorMs = 16.7; _slowRun = 0; _openN = 0; _openMax = 0; _openSlow = 0;

@@ -168,10 +168,22 @@ test("a minute of race time pays one strike even when the race is quit, not fini
   g.sentinelArm(true);
   for (let i = 0; i < 3700; i++) g.tick(16.7);   // ~62 s of race frames
   g.sentinelArm(false);                         // quit to menu: no cleanRace()
+  g.sentinelArm(true);                          // the next map
   assert.equal(g.strikes(), 1, "the sampled race paid a strike");
   assert.equal(store["apex26.crashStrikes"], "1", "and the pay-down is persisted");
-  g.sentinelArm(true);
   assert.equal(g.tierFloor(), 2, "the next race starts on the lower floor");
+});
+
+test("a tab-hide mid-race does not let one race pay twice (#7598)", () => {
+  const g = boot({ "apex26.crashStrikesBuild": "900", "apex26.crashStrikes": "2" }, 900);
+  g.sentinelArm(true);
+  for (let i = 0; i < 3700; i++) g.tick(16.7);
+  g.sentinelArm(false);                         // visibilitychange: hidden (platform-session.js)
+  for (let i = 0; i < 600; i++) g.tick(16.7);   // back in the same race
+  g.cleanRace();
+  assert.equal(g.strikes(), 1, "one race, one strike");
+  g.sentinelArm(true);
+  assert.equal(g.strikes(), 1);
 });
 
 test("a short sample pays nothing, and a finished race does not pay twice (#7598)", () => {
