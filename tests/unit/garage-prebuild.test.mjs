@@ -355,6 +355,33 @@ test("phoneHold: title skips / releases on mobile; desktop and settings keep the
   assert.ok(hold.logs.includes("game: garage released for the race"));
 });
 
+test("phoneHold: the idle poll keeps a race-settings prebuild — only the title frees it (#7720, the RACE! freeze)", async () => {
+  const timers = [];
+  const h = page({ surface: "settings", timers });
+  h.G.gfx.isMobile = true;
+  const go = h.pre.run(owned(h), "settings");
+  await h.flush(2); h.gate.garageReady = true; await h.flush();
+  assert.equal(await go, true, "race settings builds on a phone");
+  h.pre.start();
+  timers.shift()();
+  assert.equal(h.cam.released, 0, "a phone on race settings keeps the garage RACE! drives out of");
+  assert.equal(h.gate.garageReady, true);
+  // Back on the title, the same poll frees it (PERF item 13).
+  h.els["race-settings"].hidden = true; h.els.overlay.hidden = false;
+  timers.shift()();
+  assert.equal(h.cam.released, 1, "the idle title releases the held build");
+});
+
+test("a Home night switch under an hour-pinning mood re-keys the room geometry (#7720)", () => {
+  const { GarageScene } = sceneHarness();
+  const ctx = { track: { id: "monza" }, weather: "dry", tod: "default", night: true, bayNight: false };
+  GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, ctx);
+  const day = GarageScene.debug().geomKey;
+  GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { ...ctx, bayNight: true });
+  assert.notEqual(GarageScene.debug().geomKey, day, "bayNight flips the apron and pit lane even with ctx.night unchanged");
+  GarageScene.release();
+});
+
 test("the title poll does no work during a race; back on the title the quiet clock restarts (perf hunt 9)", async () => {
   const timers = [];
   const h = page({ timers });

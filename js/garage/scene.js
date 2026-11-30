@@ -1242,7 +1242,7 @@ function roomStamp(team, liv, info, ctx) {
   if (ctx) {
     const last = ctx.last, a = ctx.achievements, sp = ctx.sponsor;
     const hyd = ctx.track && typeof Tracks !== "undefined" && Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(ctx.track) ? 1 : 0;
-    o.push(ctx.track ? ctx.track.id : "-", hyd, ctx.weather, ctx.tod, ctx.wins | 0, !!ctx.night, !!ctx.career, ctx.round | 0,
+    o.push(ctx.track ? ctx.track.id : "-", hyd, ctx.weather, ctx.tod, ctx.wins | 0, hourNight(ctx), !!ctx.career, ctx.round | 0,
       !!last, last && last.dnf, last && (last.p | 0), last && (last.pts | 0), sp && sp.label, !!ctx.studio,
       !!(a && a.active), a && a.facility, a && a.wins, a && a.podiums, a && a.titles);
   }
@@ -1770,6 +1770,7 @@ function reflectionProbe(team, liv, getParts, driverIdx, ctx) {
 function release() {
   if (!_gfx) return 0;
   let n = typeof GarageCrew !== "undefined" && GarageCrew.free ? GarageCrew.free() : 0;
+  if (typeof PitCrewAnim !== "undefined" && PitCrewAnim.free) n += PitCrewAnim.free(_gfx);
   const fm = (m) => { if (m) { _gfx.freeMesh(m); n++; } return null; };
   const ft = (t) => { if (t && _gfx.freeTexture) { _gfx.freeTexture(t); n++; } return null; };
   roomProbe.room = null;
