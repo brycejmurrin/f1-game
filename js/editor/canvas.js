@@ -502,16 +502,17 @@ const DesignerCanvas = (function () {
       }
       // Mid-gesture the committed points are stale: a nudge built from them would
       // be overwritten by the release (#7714). Fold it into a live drag instead,
-      // so the release commits ONE change that includes it; else swallow it.
+      // so the release commits ONE change that includes it (an insert is placed
+      // at its pointerdown); else drop it, prevented only when it would nudge.
       if (busy()) {
-        ev.preventDefault();
-        if (mode === "drag" && work && moved && dragGroup && dragOrigins) {
+        if (mode === "drag" && work && (moved || inserted) && dragGroup && dragOrigins) {
+          ev.preventDefault();
           for (let k = 0; k < dragGroup.length; k++) {
             dragOrigins[k] = [dragOrigins[k][0] + dx, dragOrigins[k][1] + dz];
             work[dragGroup[k]] = place(work[dragGroup[k]][0] + dx, work[dragGroup[k]][1] + dz);
           }
           render();
-        }
+        } else if (sel >= 0 && sel < N && !pickOnly) ev.preventDefault();
         return;
       }
       // With nothing selected the arrows are not ours: MenuNav walks focus off
