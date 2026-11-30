@@ -136,6 +136,7 @@ const OverlayFeed = (function () {
     return {
       v: VERSION,
       seq: input.seq | 0,
+      host: String(input.host || ""),
       t: number(input.t) || 0,
       state: String(input.state || "idle"),
       track: input.track == null ? null : String(input.track),

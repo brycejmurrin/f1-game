@@ -22,12 +22,24 @@ const OverlayBridge = (function () {
     opts = opts || {};
     const ch = channel(opts.BroadcastChannel);
     if (!ch) return null;
-    const timers = opts.timers || { setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (id) => clearInterval(id) };
+    const timers = opts.timers || {
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
+    };
     const id = opts.id || "ov-" + Math.random().toString(36).slice(2, 10);
     const hello = (resume) => { try { ch.postMessage(resume === true ? { type: "hello", id, resume: true } : { type: "hello", id }); } catch (_) { /* closed */ } };
-    ch.onmessage = (event) => {
-      const msg = event && event.data;
-      if (msg && msg.type === "frame" && msg.frame && typeof onFrame === "function") onFrame(msg.frame);
+    let seen = "", seq = -Infinity, heard = 0;
+    ch.onmessage = (e) => {
+      const m = e && e.data, f = m && m.frame, h = m && (m.id || f && f.host);
+      if (!m || m.type !== "frame" || !f || !h || typeof onFrame !== "function") return;
+      const t = Date.now();
+      // A live second tab keeps publishing inside this window. A reload mints a new id and goes quiet first.
+      if (seen && h !== seen && t - heard < 1000) return;
+      if (h !== seen) seq = -Infinity;
+      const s = +f.seq;
+      if (s === s) { if (s <= seq) return; seq = s; }
+      seen = h; heard = t;
+      onFrame(f);
     };
     hello();
     const timer = timers.setInterval(() => hello(), HELLO_MS);
@@ -53,7 +65,8 @@ const OverlayBridge = (function () {
     opts = opts || {};
     const ch = channel(opts.BroadcastChannel);
     if (!ch) return null;
-    const now = opts.now || (() => Date.now());
+    const now = opts.now || Date.now;
+    const hostId = opts.id || ("host-" + Math.random().toString(36).slice(2, 10));
     const peers = new Map();
     let count = 0, fresh = false;
     const report = () => {
@@ -77,9 +90,11 @@ const OverlayBridge = (function () {
       peers: () => { report(); return count; },
       // True once per new overlay: the caller resets its differ so a full frame goes out.
       takeFresh() { const f = fresh; fresh = false; return f; },
+      id: hostId,
       send(frame) {
         if (!frame) return false;
-        try { ch.postMessage({ type: "frame", frame }); return true; } catch (_) { return false; }
+        frame.host = hostId;
+        try { ch.postMessage({ type: "frame", id: hostId, frame }); return true; } catch (_) { return false; }
       },
       close() { ch.close(); },
     };

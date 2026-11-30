@@ -299,7 +299,9 @@ const TrackMaps = (function () {
   }
 
   // Build the outline + corner list once from the spline engine, then cache.
+  let threw = 0;
   function compute(def) {
+    threw = 0;
     if (!def || !def.id) return null;
     if (Object.prototype.hasOwnProperty.call(cache, def.id)) return cache[def.id];
     // Title boots meta-only stubs — do not cache a null miss; ensureCircuit
@@ -351,6 +353,7 @@ const TrackMaps = (function () {
         out = { pts: pts, py: tr.py, corners: crns, dir: dir, elevRange: elevRange, drsZones: drsZones, sectors: sectors };
       }
     } catch (e) {
+      threw = 1;
       Log.warn("track", "track-maps compute failed for " + def.id + ": " + (e && e.message));
       return null; // not cached: a one-off throw must not blank the map for the page's life
     }
@@ -496,7 +499,7 @@ const TrackMaps = (function () {
   }
   function elevRange(def) {
     const c = def && compute(def);
-    return c ? c.elevRange : 0;
+    return c ? c.elevRange : threw ? null : 0;
   }
   function elevProfile(def) {
     const c = def && compute(def);
@@ -617,6 +620,13 @@ const TrackMaps = (function () {
     const ox = (W - spanx * sc) / 2, oy = (H - spany * sc) / 2;
     function PX(x) { return ox + (x - minx) * sc; }
     function PY(y) { return oy + (y - miny) * sc; }
+    const trace = (from, to, at) => {
+      g.beginPath();
+      for (let i = from; i <= to; i++) {
+        const p = at(i);
+        i === from ? g.moveTo(PX(p[0]), PY(p[1])) : g.lineTo(PX(p[0]), PY(p[1]));
+      }
+    };
     const cornerX = (c) => PX(opts.rotate ? -c.y : c.x);
     const cornerY = (c) => PY(opts.rotate ? c.x : c.y);
     const cx = PX((minx + maxx) / 2), cy = PY((miny + maxy) / 2);
@@ -628,11 +638,7 @@ const TrackMaps = (function () {
       // Draw the full casing first so sectors don't have gaps in the outline
       g.strokeStyle = opts.casing || "rgba(0,0,0,0.55)";
       g.lineWidth = width + 2.5;
-      g.beginPath();
-      for (let i = 0; i <= pts.length; i++) {
-        const p = pts[i % pts.length];
-        i === 0 ? g.moveTo(PX(p[0]), PY(p[1])) : g.lineTo(PX(p[0]), PY(p[1]));
-      }
+      trace(0, pts.length, (i) => pts[i % pts.length]);
       g.closePath();
       g.stroke();
       // Draw three coloured sectors on top (curated splits when available)
@@ -645,11 +651,7 @@ const TrackMaps = (function () {
         const to = s === 2 ? m - 1 : Math.max(from, Math.floor(splits[s + 1] * m));
         g.strokeStyle = SC[s];
         g.lineWidth = width;
-        g.beginPath();
-        for (let i = from; i <= to; i++) {
-          const p = pts[i];
-          i === from ? g.moveTo(PX(p[0]), PY(p[1])) : g.lineTo(PX(p[0]), PY(p[1]));
-        }
+        trace(from, to, (i) => pts[i]);
         // close S3 back to start
         if (s === 2) {
           const p0 = pts[0];
@@ -659,11 +661,7 @@ const TrackMaps = (function () {
       }
     } else {
       // Single-color outline
-      g.beginPath();
-      for (let i = 0; i <= pts.length; i++) {
-        const p = pts[i % pts.length];
-        i === 0 ? g.moveTo(PX(p[0]), PY(p[1])) : g.lineTo(PX(p[0]), PY(p[1]));
-      }
+      trace(0, pts.length, (i) => pts[i % pts.length]);
       g.closePath();
       g.strokeStyle = opts.casing || "rgba(0,0,0,0.55)"; g.lineWidth = width + 2.5; g.stroke();
       g.strokeStyle = opts.color || themeColor(def); g.lineWidth = width; g.stroke();
@@ -679,11 +677,7 @@ const TrackMaps = (function () {
         const from = Math.floor(zone.a * m);
         const to = Math.floor(zone.b * m);   // past m when the zone crosses the line
         g.strokeStyle = aeroColor();
-        g.beginPath();
-        for (let i = from; i <= to; i++) {
-          const p = pts[i % m];
-          i === from ? g.moveTo(PX(p[0]), PY(p[1])) : g.lineTo(PX(p[0]), PY(p[1]));
-        }
+        trace(from, to, (i) => pts[i % m]);
         g.stroke();
       }
     }
@@ -699,12 +693,7 @@ const TrackMaps = (function () {
         const from = Math.floor(corner.entry * m - padSamples);
         const to = Math.ceil(corner.exit * m + padSamples);
         g.strokeStyle = cornerSpeedColor(speed, colors);
-        g.beginPath();
-        for (let j = from; j <= to; j++) {
-          const p = pts[(j + m) % m];
-          if (j === from) g.moveTo(PX(p[0]), PY(p[1]));
-          else g.lineTo(PX(p[0]), PY(p[1]));
-        }
+        trace(from, to, (j) => pts[(j + m) % m]);
         g.stroke();
       }
     }
