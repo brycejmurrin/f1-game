@@ -455,6 +455,8 @@ const RealReplay = (function () {
       if (run.reel) {
         // NEXT/PREV names its item: findIndex would land on an earlier one still in its hold, and its skip() rewinds.
         const k = highlight ? run.reel.indexOf(highlight) : -1;
+        // Only a scrub holds the shot on air (#7637): a named item (NEXT/PREV, a chapter) always cuts.
+        if (highlight) run.cutItem = null;
         const i = k >= 0 ? k : run.reel.findIndex((h) => h.t + HOLD_S >= T);
         run.reelIdx = i < 0 ? Math.max(0, run.reel.length - 1) : i;
         // A scrub keeps its clock but cuts to the item ahead, so its event is on camera (#2196).

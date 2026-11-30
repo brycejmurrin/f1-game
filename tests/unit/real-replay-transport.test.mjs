@@ -929,6 +929,23 @@ test("HIGHLIGHTS timeline drag inside one item keeps its shot; a new item cuts o
   G.paused = false; replay.stop();
 });
 
+test("HIGHLIGHTS same-item hold: a playing scrub re-cuts after SHOT_MIN_S, a named item always cuts", () => {
+  const { replay, G, cuts } = highlightsDrag(false);
+  replay.seek(3);   // back to the lead-in: playing on stays inside the first item
+  replay.setPaused(false);
+  for (let i = 0; i < 24; i++) replay.tick(0.25);   // past SHOT_MIN_S of wall time, still inside the first item
+  replay.setPaused(true);
+  assert.equal(replay.status().reelIdx, 0);
+  const played = cuts();
+  replay.seek(5);
+  assert.equal(cuts() - played, 1, "a scrub past the minimum shot hold takes a new angle");
+  replay.seek(6);
+  assert.equal(cuts() - played, 1, "and holds it again");
+  replay.seekEvent(0);
+  assert.equal(cuts() - played, 2, "a chapter jump to the item on air is a deliberate cut");
+  G.paused = false; replay.stop();
+});
+
 test("WATCH timeline drag renders each seek once: the loop draws it, the outer pause menu needs the paint", () => {
   for (const outerPaused of [false, true]) {
     const { replay, G, paints, drag } = highlightsDrag(outerPaused);
