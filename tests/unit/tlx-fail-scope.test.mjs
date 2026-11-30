@@ -6,7 +6,7 @@
  *        renderer whose render() throws on demand.
  *   M13  tlx.js present(): a single throw in the post chain retired it for the
  *        session (no rebuild ever) and persistFail() wrote gfxBound=webgl2 while
- *        TLX kept painting. Source pins: the chain is a re-callable factory, a
+ *        TLX kept painting (#7638: no rung writes it now). Source pins: the chain is a re-callable factory, a
  *        post-only death owes a rebuild at the next render-target realloc, and
  *        the post-only candidate does not move the bound label.
  *   #7504 (hunt #7437 row 8) a throwing depth pass left three 0.187's render() `_callDepth` raised (it has no
@@ -142,9 +142,9 @@ test("TLX post chain: re-callable factory, rebuilt at the next realloc, bound la
   const death = src.slice(src.indexOf("// Post-only death:"), src.indexOf("if (!painted)", src.indexOf("// Post-only death:")));
   assert.match(death, /_postRebuild = \+\+_postStrikes <= 3;/, "a post-only death owes a rebuild, bounded at 3");
   const persist = src.slice(src.indexOf("const persistFail"), src.indexOf("const paintCanvas"));
-  assert.match(persist, /if \(!postOnly\) try \{ sessionStorage\.setItem\("apex26\.gfxBound", "webgl2"\)/,
-    "a post-only candidate must not label the session WEBGL2 while TLX keeps painting");
-  assert.match(src, /\} catch \(e\) \{[^}]*?if \(!nullMirrorSkip\(e\)\) persistFail\(e, !!post\);/, "the first catch marks a post-only candidate (after the LP-01 null-mirror repair declines)");
+  assert.ok(persist.length > 100 && !/gfxBound/.test(persist),
+    "no rung failure labels the session WEBGL2 while a later rung may keep painting on TLX (#7638; behaviour: tlx-bound-label.test.mjs)");
+  assert.match(src, /\} catch \(e\) \{[^}]*?if \(!nullMirrorSkip\(e\)\) persistFail\(e\);/, "the first catch records the failure after the LP-01 null-mirror repair declines");
 });
 
 // 08-F4: _mirFails was a lifetime counter (four throws anywhere in a session retired the rear-view for good).

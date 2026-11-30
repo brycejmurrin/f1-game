@@ -361,6 +361,7 @@ const TrackMesh = (function () {
     const markKerb = (k0, k1, side) => {
       for (let i = 0; i <= k1 - k0; i++) { const k = (k0 + i + n) % n; if (side > 0) track.kerbR[k] = 1; else track.kerbL[k] = 1; }
     };
+    markKerbStrips(track);
     // Kerb STYLE (designer / optional def.kerbStyle). Peak height stays ≤ ~9 cm
     // so physics onKerb (binary ride detect) is unchanged; the mesh carries the
     // look. flat = historic ribbon; sausage = taller crowned block; rumble =
@@ -520,14 +521,26 @@ const TrackMesh = (function () {
     }
   }
 
+  // def.kerbStrips: the scenery's bankedKerbStrip spans (identity.js; hw+0.825..1.875, past the
+  // painted band), mapped as the wrapped api maps them, read as kerb (#7643, D2 A).
+  function markKerbStrips(track) {
+    const n = track.n, def = track.def, L = track.kerbStripL = new Uint8Array(n), R = track.kerbStripR = new Uint8Array(n);
+    for (const z of def.kerbStrips || []) {
+      const r = TrackSpace.sceneryRange(def, z[0], z[1]), m = (def.reverse ? -z[2] : z[2]) > 0 ? R : L;
+      const k0 = M4.wrapIndex(r.s0 * n, n), span = (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
+      for (let i = 0; i <= span; i++) m[(k0 + i) % n] = 1;
+    }
+  }
+
   function onKerb(track, s, x) {
     if (!track.kerbR) return 0;
     const n = track.n, L = track.total;
     const k = Math.floor((((s % L) + L) % L) / L * n) % n;
     const hw = track.hw[k], ax = Math.abs(x);
-    if (ax < hw - 0.6 || ax > hw + 1.1) return 0;
-    if (x > 0 && track.kerbR[k]) return 1;
-    if (x < 0 && track.kerbL[k]) return 1;
+    if (ax < hw - 0.6) return 0;
+    if (ax <= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k])) return 1;
+    const strip = x > 0 ? track.kerbStripR : track.kerbStripL;
+    if (strip && strip[k] && ax >= hw + 0.8 && ax <= hw + 1.9) return 1;
     return 0;
   }
 
