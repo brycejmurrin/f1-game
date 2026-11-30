@@ -1198,7 +1198,9 @@ test("endEpisode resolves offerRestart's 8 s sleep instead of leaving the timer 
     await h.flush();
     h.set(h.a, "disconnected");
     h.advance(3000);
-    await h.flush();
+    // The second episode's restart code is a crypto.subtle.digest, which
+    // settles on the thread pool: wait for the offer, not a fixed turn count.
+    await h.until(() => offers === 2);
     assert.equal(offers, 2, "a second outage restarts ICE without waiting out the orphaned 8 s sleep");
   } finally { h.done(); }
 });
