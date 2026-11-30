@@ -94,6 +94,20 @@ Open batches after this pass: 29 + 21 = **50** (the cap is lifted for tonight). 
 
 #7660, #7662, #7663, #7664, #7665 and #7694. Each close comment carries a row ledger: row → batch, park or drop.
 
+## Wave 2: the new hunts
+
+The new hunts are batched as the orchestrator forwards them. Each one first gets a fold check, then a finding-verifier
+pass on the tip. The new batches are added to this table.
+
+| id | issue | members | area | waits on | model |
+|---|---|---|---|---|---|
+| P1 | #7732 | #7705 rows 1, 6, 7: manual-gearbox rescue gear, player paceVmax, banking calls | physics | rebase after #7647/#7695/#7699 (`rescuePlayer`) | Opus |
+| P2 | #7733 | #7705 rows 2, 3: flatSpot from the κ lock, stale `_wsV` | physics | — | Opus |
+| P3 | #7734 | #7705 rows 4, 5: dead `fuelLoadMul`, BAND_CEIL comment | physics | — | Sonnet |
+
+- **#7705 (js/physics):** verified on `24d7378d`, 7 of 7 CONFIRMED. There was no fold, because #7676 already has 3 members.
+  N1, the end-face strike booked at about 1/5 of its severity, is a runtime-hunt suspect. #7705 is closed with a ledger.
+
 ## Next
 
 The five new hunts (js/race, js/career and saves, garage scene and car, js/ui logic, js/physics) are batched as the
