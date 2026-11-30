@@ -1439,7 +1439,7 @@ test("wet ladder: js/game.js types no 0.25 / 0.72 threshold by hand", () => {
 
 // #7741 (#7613 row 6 = A): per-compound thermal equilibrium. A clean 900 s run at the coolFor reference load
 // (1.10, vFrac 0.95) from 70 C; `amb`/`track` as the live model reads them (T_AMBIENT + T_TRACK_DELTA).
-const WX = { dry: [30, 48], wet: [16, 19], rain: [13, 14] };
+const WX = Object.fromEntries(["dry", "wet", "rain"].map((w) => [w, [T.T_AMBIENT[w], T.T_AMBIENT[w] + T.T_TRACK_DELTA[w]]]));
 const COMPOUND = { soft: [0.48, 0], medium: [0.74, 0], hard: [1.05, 0], inter: [1.00, 1], wet: [1.10, 2] };
 function settle(compound, wx) {
   const [life, tread] = COMPOUND[compound], [amb, track] = WX[wx];
