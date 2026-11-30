@@ -2931,3 +2931,46 @@ test("a pause at the redline does not carry the limiter hold clock across the re
   assert.ok(A.limiterDepth() > 0, "resuming at the redline gets the limiter chop again");
   assert.equal(A.limiterHeld(), 0, "the hold clock restarts at resume");
 });
+
+// ── #7717: engine voice — auto limiter, synth blip, synth rivals on the tune ──
+
+test("auto box: no limiter chop in the 0.1-0.2 s before an upshift; manual and top gear keep it (#7717)", async () => {
+  // naturalGear upshifts just past gearHi(g), so rev > 0.985 below top gear in
+  // AUTO is only ever the instant before a shift — a buzz, not a cue.
+  const A = await sampleEngine();
+  for (let v = 0.99; v <= 1.0001; v += 0.0025) {
+    const rev = (v * 15000 - 5000) / 10000;   // rpmFor at v·gearHi(7), as game.js's revFrac reads it
+    A.setEngine(Math.max(rev, 0.986), 0, false, 0.9, 7, { manual: false });
+    assert.equal(A.limiterDepth(), 0, `auto 7th at ${v.toFixed(4)}·gearHi(7) chops`);
+  }
+  A.setEngine(0.99, 0, false, 0.9, 7, { manual: true });
+  assert.ok(A.limiterDepth() > 0, "manual 7th at the redline is the shift cue: it chops");
+  A.setEngine(0.99, 0, false, 0.9, 7, {});
+  assert.ok(A.limiterDepth() > 0, "a feed with no gearbox flag (replay, grid) keeps the cut");
+  A.setEngine(0.99, 0, false, 0.95, 8, { manual: false });
+  assert.ok(A.limiterDepth() > 0, "auto top gear still gets its burst");
+});
+
+test("synth fallback: a downshift blips the note like the sample core does (#7717)", () => {
+  const A = synthEngine();
+  const frame = () => { A.setEngine(0.6, 0, false, 0.5, 4, {}); return A.fundamentalHz(); };
+  frame();
+  const steady = frame();
+  A.shift(false);
+  const blipped = frame();
+  assert.ok(blipped > steady * 1.02, `after shift(false) the synth aim ${blipped} Hz sits above ${steady} Hz`);
+});
+
+test("synth rivals follow the player's PITCH trim (#7717)", () => {
+  const row = [{ lat: 0, arc: 4, rev: 0.6, approach: 0, slot: 0 }];
+  const X = synthEngine();
+  X.setTune({ pitch: 1 });   // 0.6 is TUNE_RANGE's floor, so measure from 1
+  X.setRivals(row);
+  const base = X.rivalState()[0].hz;
+  const Y = synthEngine();
+  Y.setTune({ pitch: 0.6 });
+  Y.setRivals(row);
+  const scaled = Y.rivalState()[0].hz;
+  assert.ok(base > 0, "precondition: a synth rival voice sings");
+  assert.ok(Math.abs(scaled / base - 0.6) < 0.01, `rival Hz ${scaled} / ${base} should be 0.6`);
+});
