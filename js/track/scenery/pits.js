@@ -9,7 +9,7 @@
 const SceneryPits = (function () {
   "use strict";
 
-  const CONCRETE = [0.70, 0.70, 0.68], PLATFORM = [0.62, 0.62, 0.60];
+  const PLATFORM = [0.62, 0.62, 0.60];
   const WALL = [0.82, 0.82, 0.84], WALL_TOP = [0.46, 0.47, 0.50];
   const BARRIER = [0.86, 0.86, 0.88], GLASS = [0.24, 0.34, 0.44];
   const SHELL = [0.86, 0.87, 0.89], ROOF = [0.30, 0.32, 0.36], DARK = [0.16, 0.17, 0.19];

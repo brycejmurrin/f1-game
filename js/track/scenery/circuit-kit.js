@@ -24,12 +24,8 @@ const CircuitKit = (function () {
     trackSigns: "repeated",
   };
 
-  function finiteVector(value, length) {
-    return LandmarkKit.finiteVector(value, length);
-  }
-
   function validSize(value) {
-    return finiteVector(value, 3) && value.every((part) => part > 0);
+    return LandmarkKit.finiteVector(value, 3) && value.every((part) => part > 0);
   }
 
   function validIdAndFraction(spec) {
@@ -38,14 +34,10 @@ const CircuitKit = (function () {
       Number.isFinite(spec.frac) && spec.frac >= 0 && spec.frac <= 1;
   }
 
-  function boundedCount(value, fallback, maximum) {
-    return LandmarkKit.boundedCount(value, fallback, maximum);
-  }
-
   function validFrame(frame) {
-    return !!frame && finiteVector(frame.c, 3) &&
-      finiteVector(frame.r, 3) && finiteVector(frame.u, 3) &&
-      finiteVector(frame.t, 3) && Number.isFinite(frame.hw) && frame.hw >= 0;
+    return !!frame && LandmarkKit.finiteVector(frame.c, 3) &&
+      LandmarkKit.finiteVector(frame.r, 3) && LandmarkKit.finiteVector(frame.u, 3) &&
+      LandmarkKit.finiteVector(frame.t, 3) && Number.isFinite(frame.hw) && frame.hw >= 0;
   }
 
   function addScaled(base, a, aScale, b, bScale) {
@@ -67,7 +59,7 @@ const CircuitKit = (function () {
 
     function color(name, fallback) {
       const value = palette[name] || palette[fallback];
-      return finiteVector(value, 3) ? value : null;
+      return LandmarkKit.finiteVector(value, 3) ? value : null;
     }
 
     function placement(spec, method) {
@@ -91,7 +83,7 @@ const CircuitKit = (function () {
       const lateral = spec.side * (frame.hw + spec.gap + size[0] / 2);
       const base = [frame.c[0], ground, frame.c[2]];
       const center = addScaled(base, frame.r, lateral, frame.u, size[1] / 2);
-      if (!finiteVector(center, 3)) return null;
+      if (!LandmarkKit.finiteVector(center, 3)) return null;
       return {
         frame,
         size: size.slice(),
@@ -132,7 +124,7 @@ const CircuitKit = (function () {
     }
 
     function boxRgb(stage, place, offset, size, tint) {
-      return finiteVector(tint, 3) && call(models.box, [
+      return LandmarkKit.finiteVector(tint, 3) && call(models.box, [
         stage,
         localCenter(place, offset[0], offset[1], offset[2]),
         size,
@@ -211,7 +203,7 @@ const CircuitKit = (function () {
         }
         return true;
       }
-      const garages = boundedCount(spec && spec.garages, 12, 24);
+      const garages = LandmarkKit.boundedCount(spec && spec.garages, 12, 24);
       if (!garages) return false;
       return route("pitBuilding", spec, (stage, place) => {
         const W = place.size[0], H = place.size[1], L = place.size[2];
@@ -249,7 +241,7 @@ const CircuitKit = (function () {
     }
 
     function hospitality(spec) {
-      const modules = boundedCount(spec && spec.modules, 4, 12);
+      const modules = LandmarkKit.boundedCount(spec && spec.modules, 4, 12);
       if (!modules) return false;
       return route("hospitality", spec, (stage, place) => {
         const moduleDepth = place.size[2] / modules;
@@ -346,7 +338,7 @@ const CircuitKit = (function () {
     }
 
     function serviceCompound(spec) {
-      const vehicles = boundedCount(spec && spec.vehicles, 6, 16);
+      const vehicles = LandmarkKit.boundedCount(spec && spec.vehicles, 6, 16);
       if (!vehicles) return false;
       return route("serviceCompound", spec, (stage, place) => {
         const columns = 4;
@@ -367,7 +359,7 @@ const CircuitKit = (function () {
     }
 
     function trackSigns(spec) {
-      const signs = boundedCount(spec && spec.count, 8, 64);
+      const signs = LandmarkKit.boundedCount(spec && spec.count, 8, 64);
       if (!signs) return false;
       return route("trackSigns", spec, (stage, place) => {
         const spacing = place.size[2] / signs;
