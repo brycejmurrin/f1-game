@@ -238,7 +238,11 @@ const STRIP = {
   //   stripped: strip-after 255754 → 255749.
   // → #7636 floodlight masts stand past the driving limit / clear of solids (2026-11-30):
   //   same emission; the moved poles leave 4 more faces unstripped: strip-after 255749 → 255753.
-  monaco: { before: 274734, after: 255753 },
+  // → #7704 street-edge wraps + 3.5 m debris fence (lap-long Armco at 1.1 m, two partial
+  //   fences dropped), measured on the tip with #7636: 312549 / 293917.
+  // → #7768 the phone-tier fence walks a 5/10/15 m curvature stride with 3-facet posts
+  //   (detail 2 keeps the 5 m lattice): 287220 / 268739.
+  monaco: { before: 287220, after: 268739 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
