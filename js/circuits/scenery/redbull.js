@@ -116,7 +116,7 @@
         [0.080, 0.130, 12, rbRed, true, true],    // T1 Niki Lauda: tyre wall at the back of the asphalt
         [0.2785, 0.3285, 12, rbYel, true, true],  // T3 Remus hairpin
         [0.467, 0.517, 12, rbRed, true, true],    // T4 Schlossgold (tyres deepened 2017)
-        [0.700, 0.770, 9, rbNavy, false, false],  // T7-T8 (tyres deepened 2017)
+        [0.700, 0.770, 8.8, rbNavy, false, false],  // T7-T8 (tyres deepened 2017)
         [0.856, 0.886, 10, null, true, true],     // T9 Jochen Rindt exit: asphalt beyond the gravel strip
         [0.909, 0.940, 10, null, true, true],     // T10 exit onto the pit straight
       ];
