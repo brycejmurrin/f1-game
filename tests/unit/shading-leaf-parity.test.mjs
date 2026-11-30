@@ -30,7 +30,8 @@ const ACES = { a: 2.51, b: 0.03, c: 2.43, d: 0.59, e: 0.14 };   // the shipped c
 const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
 const REF = {
   aces(x0, k = ACES) { const x = Math.max(x0, 0); return clamp((x * (k.a * x + k.b)) / (x * (k.c * x + k.d) + k.e), 0, 1); },
-  dGgx(NoH, a) { const a2 = a * a, d = NoH * NoH * (a2 - 1) + 1; return a2 / Math.max(Math.PI * d * d, 1e-6); },
+  // alpha floored at 0.024 (#7604, #7437 D2 A): the 1e-6 guard then never engages (tests/unit/ggx-roughness-floor.test.mjs)
+  dGgx(NoH, a0) { const a = Math.max(a0, 0.024), a2 = a * a, d = NoH * NoH * (a2 - 1) + 1; return a2 / Math.max(Math.PI * d * d, 1e-6); },
   vSmith(NoV, NoL, a) { const a2 = a * a; return 0.5 / Math.max(NoL * Math.sqrt(NoV * NoV * (1 - a2) + a2) + NoV * Math.sqrt(NoL * NoL * (1 - a2) + a2), 1e-5); },
   schlick(VoH, f0, f90) { const v = 1 - VoH; return f0 + (f90 - f0) * v * v * v * v * v; },
   knee(l, th) { const kn = th * 0.5 + 1e-4, s = clamp(l - th + kn, 0, 2 * kn); return Math.max(s * s / (4 * kn), l - th) / Math.max(l, 1e-4); },
