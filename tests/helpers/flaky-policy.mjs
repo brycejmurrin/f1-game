@@ -11,9 +11,8 @@
 // verdict lives here and not in a CLI flag.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const QUARANTINE = path.join(ROOT, "tests/data/flaky-quarantine.json");
 
 /** Specs under quarantine, as repo-relative paths (the reporter's key().spec shape). */

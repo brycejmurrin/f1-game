@@ -236,7 +236,9 @@ const STRIP = {
   // → #7132 one terrain sampler (2026-11-27): terrainYAt is Tracks.terrainY, so props read the
   //   1 cm-slack edge height instead of the old 0.01-barycentric one. Same emission; 5 more faces
   //   stripped: strip-after 255754 → 255749.
-  monaco: { before: 274734, after: 255749 },
+  // → #7636 floodlight masts stand past the driving limit / clear of solids (2026-11-30):
+  //   same emission; the moved poles leave 4 more faces unstripped: strip-after 255749 → 255753.
+  monaco: { before: 274734, after: 255753 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)

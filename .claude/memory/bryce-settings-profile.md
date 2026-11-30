@@ -12,7 +12,7 @@ metadata:
 Screen app (exportedAt 2026-11-26T06:09:45Z = 22:09 Pacific on 11-25, build 29936, mode `all`, made in landscape),
 sent to the orchestrator session with: "those are my current settings you can use this to find issues with code or better
 layouts or how to update my settings to be better". It is his real play profile and replaced the 2026-11-25 10:32Z
-landscape export (`settings-live-export-2026-11-25.json`, build 29497), which stays as the previous snapshot.
+landscape export (build 29497). That file was retired from `tests/data/` by #7607 and is in git history only.
 `tools/lib/bryce-phone.mjs` `live` is the newest dated file by name, so tests that read `live` moved with it.
 
 **Read the shapes first.** `appearanceShapes` is `{mode:"separate", live:"wide"}`: the top-level keys are his

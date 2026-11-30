@@ -23,7 +23,7 @@
 
 const PhonePad = (function () {
   const {
-    PROTO, EVENTS, NAV_REPEAT, hudOf,
+    PROTO, EVENTS, NAV_REPEAT, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent,
     teamHex, fmtLap, padUrl, codeFromUrl,
   } = PhonePadCodec;
@@ -152,7 +152,7 @@ const PhonePad = (function () {
         if (fenceSeq !== undefined && !s.camera && s.driveEcho !== undefined &&
             (fenceSeq === null || fenceGen !== input.remoteDriveGeneration?.() || s.driveEcho < fenceSeq)) { s.driveFenced = true; fenced++; }
         const accepted = input.remoteSample(Object.assign({ source: "phone" }, s));
-        if (accepted !== false && peerAck && now() - ackAt >= HEARTBEAT_MS) { ackAt = now(); transport.send(T.STATE, JSON.stringify(["A", s.seq])); }
+        if (accepted !== false && peerAck && now() - ackAt >= HEARTBEAT_MS) { ackAt = now(); transport.send(T.STATE, encodeAck(s.seq)); }
         return;
       }
       const ev = decodeEvent(data);
@@ -656,7 +656,8 @@ const PhonePad = (function () {
       if (closed) return;
       if (channel === T.STATE) {
         let ack; try { ack = JSON.parse(data); } catch (_) { ack = null; }
-        if (peerAck && Array.isArray(ack) && ack[0] === "A" && Number.isInteger(ack[1]) && sentTimes.has(ack[1])) { ackAt = sentTimes.get(ack[1]); for (const key of sentTimes.keys()) if (key <= ack[1]) sentTimes.delete(key); }
+        const acked = ackOf(ack);
+        if (peerAck && acked !== null && sentTimes.has(acked)) { ackAt = sentTimes.get(acked); for (const key of sentTimes.keys()) if (key <= acked) sentTimes.delete(key); }
         const h = hudOf(ack);
         if (!h) return;
         // The dash shares the unordered state channel. After the first ordered
@@ -715,8 +716,8 @@ const PhonePad = (function () {
     };
   }
 
-  // The wire (encode*/decode*, EVENTS, fmtLap, codeFromUrl) is PhonePadCodec's and HELD is
-  // PhonePadPage's: read them there. HEARTBEAT_MS and askOnScreen are this file's own test seams.
+  // The wire (encode*/decode*, EVENTS, HELD, DASH, the ack, fmtLap, codeFromUrl) is
+  // PhonePadCodec's: read it there. HEARTBEAT_MS and askOnScreen are this file's own test seams.
   return {
     DASH, HEARTBEAT_MS, teamHex, paintHud, padUrl,
     link, host, padSession, pad, askOnScreen,

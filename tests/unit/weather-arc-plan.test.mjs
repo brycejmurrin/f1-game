@@ -43,7 +43,7 @@ function boot(over = {}) {
   seedLog(ctx);
   ctx.Career = { inCareer: () => false, hash };
   // SeasonCal.luckSeed's contract: the season's stamped seed wins over the session's.
-  ctx.SeasonCal = { drawRound: (s) => s.round, luckSeed: (season, session) => season.seed || session };
+  ctx.SeasonCal = { drawRound: (s) => s.round, luckSeed: (season, session) => season.seed || session, lapsFor: (n) => n };
   vm.runInContext(SRC, ctx, { filename: absSrc("js/race/weather-arc.js") });
   const G = fakeG(Object.assign({
     state: "menu", flow: "single", season: null, seasonMode: false,

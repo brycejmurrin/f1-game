@@ -8,9 +8,10 @@
 // w844 is an iPhone 12–14 comparison cell. CDP emulates the safe area; display-mode stays browser.
 //
 // THE PROFILE. `live` is the NEWEST dated settings export in tests/data (settings-live-export-<YYYY-MM-DD>.json) by the date in its name
-// (`newestLiveExport`, Bryce's #6602 decision D5(a): a new export he drops in is `live` with no code edit). The
-// 2026-11-25 export (#6590) is landscape at the top level (appearanceShapes.live "wide") with the portrait shape parked
-// (appearanceShapes.park): UI SIZE unset = shipped, BUTTON SIZE 130 %, uiContrast high. Older dated exports beside it
+// (`newestLiveExport`, Bryce's #6602 decision D5(a): a new export he drops in is `live` with no code edit). Every
+// test that wants his CURRENT profile reads it through `readProfile("live")` / `newestLiveExport()`, never a dated
+// path (#7607 retired the 11-25 snapshot). His exports since 11-25 (#6590) are landscape at the top level
+// (appearanceShapes.live "wide") with the portrait shape parked (appearanceShapes.park): UI SIZE unset = shipped, BUTTON SIZE 130 %, uiContrast high. Older dated exports beside it
 // are history (2026-11-10: UI SIZE 70, BUTTON 143.25; 2026-11-09: UI SIZE 61). `legacy` is the 2026-10-05 export
 // (tests/data/settings-defaults-export.json: HUD SIZE 155, BUTTON SIZE 245) that ~59 tests pin to; it no longer
 // describes his phone. `uiScale` (a percent, as the store keeps it) overrides the profile's UI SIZE.

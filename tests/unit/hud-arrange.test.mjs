@@ -136,8 +136,9 @@ function editor(pieceId = "piece", options = {}) {
         const anchor = options.manualAnchor || (pieceId === 'announce'
           ? { left: viewport.innerWidth / 2, top: viewport.innerHeight / 4 }
           : base);
-        const left = anchor.left + current.x / 100 * viewport.innerWidth;
-        const top = anchor.top + current.y / 100 * viewport.innerHeight;
+        const vw = options.layoutWidth || viewport.innerWidth, vh = options.layoutHeight || viewport.innerHeight;
+        const left = anchor.left + current.x / 100 * vw;
+        const top = anchor.top + current.y / 100 * vh;
         const manualSize = options.manualSize || base;
         const width = manualSize.width * current.s / 100, height = manualSize.height * current.s / 100;
         return { left, top, right: left + width, bottom: top + height, width, height };
@@ -158,6 +159,7 @@ function editor(pieceId = "piece", options = {}) {
   }
   const body = new El(); body.dataset = {};
   const doc = { body, createElement: tag => new El(tag), activeElement: null,
+    documentElement: { clientWidth: options.layoutWidth || 0, clientHeight: options.layoutHeight || 0 },
     getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)), querySelectorAll: () => [],
     addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
   for (const id of [pieceId, 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
@@ -223,6 +225,17 @@ function editor(pieceId = "piece", options = {}) {
     chooseVisibility(value) { const select = ids.get('hud-arrange-vis'); select.value = value; select.dispatchEvent({ type: 'change' }); },
     context(sn, pn = profile) { set = sn; profile = pn; for (const fn of observers) fn(); } };
 }
+
+test("a drag spends the pointer delta as a share of the layout viewport (#7403)", () => {
+  const layoutW = 852, innerW = 400, dx = 84;
+  const e = editor("piece", { width: innerW, height: 300, layoutWidth: layoutW, layoutHeight: 393 });
+  e.api.setEditing(true);
+  e.fire("pointerdown", { clientX: 100, clientY: 100 });
+  e.fire("pointermove", { clientX: 100 + dx, clientY: 100 });
+  e.tick();
+  const x = e.writes.at(-1).v.x;
+  assert.ok(Math.abs(x - dx / layoutW * 100) < 0.05, "offset " + x + " is " + dx + "px of layout " + layoutW + ", not inner " + innerW);
+});
 
 test('editor: exit flushes the final drag once into its original camera/style and clears its frame', () => {
   const e = editor(); e.api.setEditing(true);

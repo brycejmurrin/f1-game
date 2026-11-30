@@ -3,9 +3,8 @@
  * the test process exits, so a run leaves no litter behind. */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = path.join(ROOT, "artifacts", "tmp");
 const made = [];
 

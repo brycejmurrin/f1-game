@@ -89,7 +89,7 @@ const WatchTransport = (function () {
       const seek = node("input", "seek"); seek.type = "range"; seek.min = String(t0); seek.max = String(duration); seek.step = "0.1";
       seek.setAttribute("aria-label", "Race replay timeline");
       // A drag fires `input` far faster than the screen refreshes, and replay.seek() poses 22 cars and
-      // renders synchronously: the clock text follows every event, the seek itself runs once per frame
+      // snaps the camera: the clock text follows every event, the seek itself runs once per frame
       // with the latest value (a browser without rAF seeks at once).
       seek.addEventListener("input", () => {
         scrubbing = true; refs.time.textContent = clock(+seek.value);

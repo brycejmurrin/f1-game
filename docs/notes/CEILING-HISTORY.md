@@ -1,5 +1,21 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-11-30 — PR #7626 (claude/n05-per-frame-scratch-7602): per-frame scratch in game.js (#7602, N-05)
+
+`(tree) eagerCodeBytes` 4042233 → **4042681** (+448). The base had 0 slack, so this is a deliberate raise under a
+`ratchet-raise` label (D-042). The bytes split between two members, each bit-identical with a test that fails on base:
+- Member 2, about 206 B: `trackFrom` memoises (track, px, pz, s) and its private (s, x). That costs four memo fields, the hit
+  line, the store and the reset. The director's `camPoseOf(player)` and `render()`'s `playerAnchor` then share one
+  search per frame.
+- Member 3, about 242 B: `entrySettings` keeps the flattened fields and their last JSON (two pooled arrays, a hoisted
+  comparator and the rebuild line) and skips the stringify on an unchanged intro poll.
+
+There is no cheaper form. The memo key has to be the full input set because `__apex.trackFrom` hands out a mutable `_tf`.
+The entrySettings key has to flatten `wxArc.plan` and treat an object field as always changed, or a key could differ
+from the original stringify. `js/game.js` lines −1. Member 1 (`_tlGlowBuf`) is deferred: removing that copy needs
+`drawGlow` (js/render) to take a lamp list plus a tail suffix. #7617 also raises this metric (+358); whichever lands
+second syncs and re-books once. Fragment: `ratchets.d/claude--n05-per-frame-scratch-7602.json`.
+
 ## 2026-11-27 — claude/ratchet-ui-rows-7208: 8 new per-file rows for the big UI files (#7208; #6548 item 3)
 
 Eight NEW `lines` rows, each seeded at its current value on tip `f18eba40` (re-measured after the #7294 and #7304 syncs), so these files can only shrink from here
@@ -4232,3 +4248,7 @@ R6 `cinemaPost` allocates no closure on its live path (no arrow, no `next(`, the
 reset ahead of the 8-bit early return and both `dropRT` sites; R7 the TAA history resize goes through `ctx.rtSetSize` so `rtResizes`
 counts it. Trimming to the absorb would drop one of the three. Fragment: `ratchets.d/claude--tlx-post-rt-lifetimes-7229.json`.
 Human step: `ratchet-raise`.
+
+## 2026-11-30 — PR #7617 (claude/issue-7518-game-flags-scratch): game.js owned flags, joined menu build, per-step scratch (#7518, hunt #7515)
+
+`(tree) eagerCodeBytes` 4042233 → **4042572** (+339). The base had 0 bytes of slack. M1+M2 bug fixes are +179: the joined menu build may fail, `carWarmed` generation token, `_menuGate.done` cleared beside `ready`, `_dlApi` nulled only for its own world. M3 per-step scratch is +160: indexed loops in `RaceControl.finishPending`/`finishDelay` and `samePartStyles`, and the render `fitFovY` option bag. The `applyLookShed` bag stays a literal: `post-fx-opts.test.mjs` forbids a `po.flareMul =` write, so the ceiling holds headroom. No cheaper form: `quali.order` is impure (`restoreFromSeason`); carWet-once and the indexed car loop are source-pinned by five suites, so both were dropped. `js/game.js lines`/`codeLines` +1, within the absorb. Fragment: `ratchets.d/claude--issue-7518-game-flags-scratch.json`. Human step: `ratchet-raise`.

@@ -61,7 +61,10 @@ const LampBake = (function () {
   // Atlas slot grid limits: 4096 texels a side (phones) for the w x 2h texture.
   const SLOT_COLS = Math.floor(4096 / SLOT), SLOT_ROWS = Math.floor(4096 / (2 * SLOT));
 
-  let _wA, _wH, _wT, _wM;
+  // Per-bake working arrays stay LOCAL to bakeSteps: a module-scope pool kept ~17 MB
+  // (monza night: 14 MB acc + 2.4 MB hgt + 0.6 MB tried) on the JS heap for the whole
+  // race after the bake had finished, and a paused pre-bake and a draw-frame job are
+  // separate generators that would have shared it (perf-frametime heap red, 2026-11-30).
   function _now() { return typeof performance !== "undefined" ? performance.now() : Date.now(); }
 
   // float32 -> IEEE half, round-to-nearest (enough for irradiance).
@@ -239,8 +242,7 @@ const LampBake = (function () {
     for (;;) {
       tilesX = Math.max(1, Math.ceil((mxx - mnx) / (TILE * cell)));
       tilesY = Math.max(1, Math.ceil((mxz - mnz) / (TILE * cell)));
-      const ml = tilesX * tilesY;
-      if (!_wM || _wM.length !== ml) _wM = new Uint8Array(ml); else _wM.fill(0); mask = _wM;
+      mask = new Uint8Array(tilesX * tilesY);
       nt = tileMask(lights, n, mnx, mnz, cell, tilesX, tilesY, mask);
       grid = atlasGrid(Math.max(1, nt));
       if ((grid && grid.area * SS <= budget) || nt <= 1) break;
@@ -252,11 +254,10 @@ const LampBake = (function () {
     const slotOf = new Int32Array(tilesX * tilesY).fill(-1);
     for (let k = 0, s = 0; k < mask.length; k++) if (mask[k]) slotOf[k] = s++;
     const N = Math.max(1, nt) * SS;
-    const l3 = N * 3, l6 = l3 * 2;
-    if (!_wA || _wA.length !== l6) _wA = new Float32Array(l6); else _wA.fill(0);
-    if (!_wH || _wH.length !== N) _wH = new Float32Array(N); _wH.fill(NaN);
-    if (!_wT || _wT.length !== N) _wT = new Uint8Array(N); else _wT.fill(0);
-    const acc = _wA.subarray(0, l3), accB = _wA.subarray(l3, l6), hgt = _wH, tried = _wT;
+    const acc = new Float32Array(N * 3);
+    const accB = new Float32Array(N * 3);            // LAMP BOUNCE: att * (0.55 + 0.45 N.L), no cone
+    const hgt = new Float32Array(N).fill(NaN);       // surface height: road splat, then terrain lazily
+    const tried = new Uint8Array(N);                 // terrain already queried for this texel
     // Global texel (i, j) lives in its own tile's interior and, on a tile edge,
     // in the gutter of the neighbour(s): the splat writes every stored copy.
     const cx = [0, 0, 0, 0], cz = [0, 0, 0, 0];
@@ -431,7 +432,6 @@ const LampBake = (function () {
     _retire(_bake);
     _pre = null; _job = null; _jobSrc = null; _jobTrk = null; _src = null; _bake = null; _trk = null;
     _pendSrc = null; _pend = NaN; _clamp = NaN; _budget = 0; _shK = -1;
-    _wA = _wH = _wT = _wM = null;
   }
   // `maxTexels` (optional) caps atlas texels per layer; omitted or 0 = MAX_TEXELS.
   function forTrack(track, lights, nearClamp, now, sync, maxTexels) {
@@ -563,6 +563,6 @@ const LampBake = (function () {
   // A sliced job (draw-frame rebake or menu pre-bake) still holds its working arrays.
   function pending() { return !!(_job || _pre); }
 
-  return { bake, forTrack, prebake, reset, shadowCol, liveOnlyAt, gen, pending, budget, toHalf, MAX_TEXELS, DESKTOP_TEXELS, TILE, scratchAcc: () => _wA };
+  return { bake, forTrack, prebake, reset, shadowCol, liveOnlyAt, gen, pending, budget, toHalf, MAX_TEXELS, DESKTOP_TEXELS, TILE };
 })();
 Object.freeze(LampBake);

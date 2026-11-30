@@ -218,7 +218,7 @@ const OverlayRender = (function () {
   function watch(painter, deps) {
     const now = deps.now;
     const clearInt = deps.clearInterval || ((id) => clearInterval(id));
-    let lastAt = null, timer = 0, open = true, waiting = false;
+    let lastAt = null, timer = 0, open = true, waiting = false, host = "";
     const hello = () => { if (typeof deps.hello === "function") deps.hello(); };
     function check() {
       if (!open) return false;
@@ -234,8 +234,11 @@ const OverlayRender = (function () {
     return {
       frame(f) {
         if (!open) return false;
-        // After the waiting card a patch would merge onto empty rows: withhold it and ask for a full frame.
-        if (waiting && f && !f.full) { hello(); return false; }
+        // After the waiting card a patch would merge onto empty rows, and after a host handover (#7403) onto
+        // the old game tab's tower: withhold it and ask for a full frame.
+        const switched = !!(f && f.host && host && f.host !== host);
+        if ((waiting || switched) && f && !f.full) { hello(); return false; }
+        if (f && f.host) host = f.host;
         waiting = false;
         lastAt = now();
         return painter.paint(f);

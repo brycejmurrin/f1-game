@@ -1030,6 +1030,7 @@ const LAZY_AGENT = [
   "js/agent/agentview-raster.js",
   "js/agent/agentview-corners.js",
   "js/agent/agentview.js",
+  "js/net/transport-loopback.js", // NetLoopback: the in-memory wire behind NetTransport.loopback(); only apex-net and tests build one (#7609)
   "js/agent/apex-net.js",
   "js/agent/apex-cam.js",
   "js/agent/apex-track.js",
@@ -1623,6 +1624,7 @@ const LAZY_NET_EDGES = [
   ["js/net/lobby-settings.js", "js/net/lobby.js"], // lobby destructures LobbySettings inside create()
   ["js/input/phone-pad-codec.js", "js/input/phone-pad.js"], // session destructures PhonePadCodec at eval
   ["js/input/phone-pad-page.js", "js/input/phone-pad.js"],  // session destructures PhonePadPage at eval
+  ["js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"], // the page destructures HELD/DASH from PhonePadCodec at eval
 ];
 
 const DEFERRED_EDGES = [

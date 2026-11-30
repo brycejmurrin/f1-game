@@ -29,11 +29,10 @@ const WeatherArc = (function () {
   const wetOf = (w) => hasTM() ? TyreModel.wetness(asRain(w), null)
     : asRain(w) === "rain" ? 1 : w === "wet" ? 0.5 : 0;
 
+  const P = { tauW: TAU_WET, tauD: TAU_DRY };   // one pooled param object, not one per call (#7640)
   function segAt(a, i, n, t) {
-    return RainCells.segWet({
-      rs: a.w0s ? a.w0s[i] : a.w0, w1: wetOf(a.to), dur: a.dur, wOut: a.w0, cell: a.cell || null,
-      tauW: TAU_WET, tauD: TAU_DRY,
-    }, RainCells.segFrac(i, n), t);
+    P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = wetOf(a.to); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null;
+    return RainCells.segWet(P, RainCells.segFrac(i, n), t);
   }
 
   // Price a move off slicks using the wetness of each segment. Grip-limited
@@ -174,10 +173,11 @@ const WeatherArc = (function () {
      *  session's once a race is counting down or running; before that it still
      *  holds the LAST session's (1 after qualifying, 4 after a time trial), so the
      *  host's lobby shipped a plan capped for the wrong distance and the guest
-     *  adopted it unchanged. Outside a live race the choice on the sheet decides. */
+     *  adopted it unchanged. Outside a live race the sheet's choice, a sprint divided (#7640). */
     function capLaps() {
       const live = G.state === "race" || G.state === "count";
-      return live ? ((G.lapsTarget | 0) || (G.raceLaps | 0)) : (G.raceLaps | 0);
+      const n = G.raceLaps | 0;
+      return live ? (G.lapsTarget | 0) || n : G.season ? SeasonCal.lapsFor(n, G.season) : n;
     }
     /** Cap a derived MIXED walk so a 3–5 lap race still reaches `to` before the
      *  flag. The seed still draws 2–7 minutes; a host-supplied wxArc.dur is

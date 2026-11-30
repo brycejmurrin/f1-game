@@ -3,12 +3,12 @@
 // hang and bank are exercised instead of a straight stub (test-review R1-05/R1-18).
 // CamTune is a stub whose cornerLead/cornerHang return null = the rig's shipped default (state.lead / state.hang override).
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import vm from "node:vm";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
+export { ROOT };
 
-export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const CAM_FILES = ["js/camera/fov-mode.js", 
   "js/camera/feel.js", "js/camera/extra-rigs.js", "js/camera/vantage-ride.js", "js/camera/vantage.js"];
 

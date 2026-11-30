@@ -124,6 +124,7 @@
     "NetHandshake",
     "NetIce",
     "NetInterp",
+    "NetLoopback",
     "NetLobby",
     "NetNostr",
     "NetPlay",

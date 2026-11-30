@@ -51,7 +51,7 @@ function button(id, text, listenerSink) {
   };
 }
 
-function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null } = {}) {
+function load({ stored = {}, readyState = "complete", looks = null, secondary = null, modalShield = null, liveRegion = null } = {}) {
   const timers = new Map();
   let nextTimer = 1;
   const written = {};
@@ -127,6 +127,7 @@ function load({ stored = {}, readyState = "complete", looks = null, secondary = 
   // too — the module must read it at call time, never capture it.
   if (secondary) ctx.InputHoldButtons = secondary;
   if (modalShield) ctx.TopModal = modalShield;
+  if (liveRegion) ctx.LiveRegion = liveRegion;
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });
   if (looks) ctx.ScreenLooks = looks;
   // A click as the browser dispatches it: capture listeners on #pausemenu
@@ -295,6 +296,16 @@ test("CONFIRM QUIT: the first press arms, the second runs the game's handler", (
   assert.equal(quit.getAttribute("aria-label"), null);
 });
 
+test("arming QUIT or RESTART is announced, not only a label swap on the focused button (#7497 row 11)", () => {
+  const said = [];
+  const { press, quit, restart } = load({ liveRegion: { say: (t, k) => said.push([t, k]) } });
+  press(quit);
+  assert.deepEqual(said, [["Confirm: quit to menu. Press again.", "save"]]);
+  press(restart);
+  assert.deepEqual(said[1], ["Confirm: restart race. Press again.", "save"]);
+  press(restart);
+  assert.equal(said.length, 2, "the confirming press commits; it announces no new arm");
+});
 test("RESTART arms the same way; arming one button disarms the other", () => {
   const { press, handled, quit, restart } = load();
   press(quit);

@@ -25,6 +25,7 @@ globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");
 globalThis.NetIce = load("js/net/ice.js", "NetIce");
 const NetTransport = load("js/net/transport.js", "NetTransport");
 globalThis.NetTransport = NetTransport;
+globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");
 globalThis.NetInterp = load("js/net/interp.js", "NetInterp");
 globalThis.NetSnapshot = load("js/net/snapshot.js", "NetSnapshot");
 globalThis.NetWire = load("js/net/wire-schema.js", "NetWire");

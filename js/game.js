@@ -443,10 +443,10 @@ const _trk = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 // Writes into the module-scope _tf (no per-frame allocation, like the rest of
 // the loop). Returns it for convenience.
 const _tf = { s: 0, x: 0 };
-const _tfSamp = { track: null, s: NaN };   // the (track, s) of _trk's last sample: sampleAt below
+const _tfSamp = { track: null, s: NaN, x: NaN, px: NaN, pz: NaN, sp: NaN };   // the (track, s) of _trk's last sample: sampleAt below
 // Two plain steps, then secant steps along/h (no curvature read); bit-identical on-road (track-from-projection-vm).
 function trackFrom(px, pz, sPredicted) {
-  let s = wrapS(sPredicted), aPrev = 0, dPrev = 0, fresh = false;
+  const m = _tfSamp; if (px === m.px && pz === m.pz && sPredicted === m.sp && track === m.track) { _tf.s = m.s; _tf.x = m.x; return _tf; } let s = wrapS(sPredicted), aPrev = 0, dPrev = 0, fresh = false;
   for (let i = 0; i < 6; i++) {
     Tracks.sample(track, s, _trk);
     let tx = _trk.t[0], tz = _trk.t[2];
@@ -461,7 +461,7 @@ function trackFrom(px, pz, sPredicted) {
   const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
   _tf.s = s;
   _tf.x = (px - _trk.p[0]) * rx + (pz - _trk.p[2]) * rz;
-  _tfSamp.track = track; _tfSamp.s = s;
+  m.track = track; m.s = s; m.x = _tf.x; m.px = px; m.pz = pz; m.sp = sPredicted;
   return _tf;
 }
 // Tracks.sample(track, s, out), served from trackFrom's LAST sample when it is
@@ -1895,7 +1895,7 @@ const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === s
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
 function dropTrackWorld() {
-  _menuGate.track = null; _menuGate.ready = ""; _menuGate.warm = 0; _menuFly = null;
+  _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
   track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
@@ -1981,7 +1981,7 @@ function rebuildWorldDeferred() {
 function loadTrack(idx) {
   globalThis.TLXShaders?.memScope?.set("circuit");   // tlxMem scope (#6958)
   // Every loader releases selector ownership before replacing the world.
-  _menuGate.track = null; _menuGate.ready = ""; _menuGate.warm = 0;
+  _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0;
   const def = Tracks.LIST[idx];
   // Sync build: caller must have awaited ensureCircuit (or game-vm hydrated).
   // A title meta stub has no path — refuse rather than throw deep in realPoints.
@@ -2003,7 +2003,7 @@ function loadTrack(idx) {
 // Every GPU resource a built track owns (the old world before a rebuild, or a
 // stepped build abandoned part-way: loadTrackStepped). Null-safe per handle.
 function freeTrackMeshes(t) {
-  _dlApi.track = _dlApi.sample = _dlApi.curvature = _dlApi.lineAt = null;   // drivingLineApi's closures pin the world being freed (~10 MB) through the next build
+  if (t === _dlApi.track) _dlApi.track = _dlApi.sample = _dlApi.curvature = _dlApi.lineAt = null;   // drivingLineApi's closures pin the world being freed (~10 MB) through the next build
   if (!t || !t.meshes) return;
   Tracks.free(t, gfx);
   if (typeof PitSigns !== "undefined") PitSigns.free(gfx, t);
@@ -2172,7 +2172,8 @@ let _menuFly = null;
 // (SwiftShader) and linked NOTHING — a held card for nothing
 // (23 links, all in the menu and the flyby).
 let _warmKey = "";
-const _carWarm = { busy: false };   // the stepped race car warm (startRaceBody): render() draws nothing, as under gfx.warming()
+const _carWarm = { busy: false, gen: 0 };   // the stepped race car warm (startRaceBody): render() draws nothing, as under gfx.warming()
+async function carWarmed(run) { const w = _carWarm, g = ++w.gen; w.busy = true; try { return await run(); } finally { if (w.gen === g) w.busy = false; } }   // a superseded body's finally never clears a newer warm's flag
 // ONE WARM PER WORLD PER SESSION (`_warmed`; "|lit" is a dark world's second one).
 // Its programs stay built, and a repeat links nothing yet holds TLX's presents for
 // seconds: on a phone, RACE! on a circuit already raced met it pending, so the
@@ -2627,10 +2628,9 @@ async function startRaceBody() {
   // Meshes HERE, not on the first countdown frame — stepped (≤ 1 heavy piece per task, apex26.carWarmSlice; 0 = one sync task).
   // game-vm pumps no timers: an endless slice there never yields (like yieldMain above).
   // A frame drawn between steps built the not-yet-warmed cars itself (census 502/503: GLX ~1 s tasks, steps <= 199 ms).
-  _carWarm.busy = true;
   // deferRear: the cars behind the player hand their atlas upload and caster to the lights (car-draw.js
   // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in.
-  try { await RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })); } finally { _carWarm.busy = false; }
+  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })));
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
@@ -2705,16 +2705,15 @@ async function startRaceBody() {
 }
 const sessionEntry = SessionEntry.create();
 const _seasonEntryIds = new WeakMap();
-let _nextSeasonEntryId = 0;
+let _nextSeasonEntryId = 0, _esJson = ""; const _esA = [], _esB = [], _esDiff = (v, i) => v !== _esB[i] || (typeof v === "object" && v !== null);
 function entrySettings() {
   if (season && !_seasonEntryIds.has(season)) _seasonEntryIds.set(season, ++_nextSeasonEntryId);
-  return JSON.stringify([trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
+  const a = _esA, pl = wxArc.plan; a.length = 0; a.push(trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
     teamIdx, driverIdx, difficulty, raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
-    wxArc.changeable, wxArc.plan && [wxArc.plan.to, wxArc.plan.dur],
-    netPlay.active(), raceSettings && raceSettings.netRoom,
-    season ? _seasonEntryIds.get(season) : null, season && season.round,
-    season && season.stage, SeasonCal.quali()]);
+    wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
+    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
+  if (!_esB.length || a.some(_esDiff)) { _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); _esB.length = 0; _esB.push(...a); } return _esJson;
 }
 const _customTrackStarts = new WeakSet();
 // Perf hunt 7: startRaceBody awaited the race-session, lighting and audio bundles one after another, and only once
@@ -3883,7 +3882,7 @@ function introBuild(go) {
         await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));   // the preparation card paints first
         stage = "build:warm"; if (!(await awaitIntroWarm(live)) || !live()) return;   // compilation retains ownership of its scene
         // In steps, a few ms per frame: the preparation card and skip remain responsive.
-        stage = join ? "build:join" : "build:prior"; if (join) await mp.step;
+        stage = join ? "build:join" : "build:prior"; if (join) await mp.step.catch(() => false);   // a failed menu build: the stepped load below rebuilds
         else if (prior) await prior.catch(() => false);
         stage = "build:load"; if (!(await RaceEntryProfile.spanAsync("loadTrackStepped", () => loadTrackStepped(idx, live))) || !live()) return;
         stage = "build:prepare"; _menuGate.ready = key; _menuGate.track = track;
@@ -4375,7 +4374,7 @@ function quitToMenu() {
   if (typeof MenuTeardown !== "undefined") MenuTeardown.beginQuit();
   els.pausemenu.hidden = true;
   Input.unlockLandscape();
-  _menuGate.warm = 0; _menuGate.garageWarm = 0; _menuGate.track = null; _menuGate.ready = ""; _menuFly = null;
+  _menuGate.warm = 0; _menuGate.garageWarm = 0; _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuFly = null;
   resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release();
   if (raceMessageHistory) raceMessageHistory.clear();
   if (typeof InputGhost !== "undefined") InputGhost.flush();
@@ -4471,7 +4470,7 @@ function rankFinishers() {
 function releaseFieldScratch(quit) {
   if (quit && typeof HudReadouts !== "undefined") HudReadouts.gaps.reset();
   ranked.length = 0; parked.length = 0; stillCars.length = 0; _colField.length = 0; _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
-  _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = NaN;
+  _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = _tfSamp.px = NaN;
   for (let i = 0; i < cars.length; i++) if (cars[i] && cars[i]._lk) cars[i]._lk.track = null;
 }
 // Live weather (setWeatherLive/setTimeOfDay) and the dynamic weather arc live in
@@ -6556,6 +6555,7 @@ function updateCarAdvance(c, dt, ranked, S) {
         const near = cars.some(o => o !== c && !o.finished && Math.hypot(wrapS(o._snapProg - c.prog + track.total / 2) - track.total / 2, o._snapX - c.x) < 8);
         if (!near) c.speed = Math.min(vT, Math.max(c.speed, 14 * pace.k));
       }
+      collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
       c.rescueT = 0; c.offT = 0; c.stuckT = 0; c.contactT = 0; c.digEscHeld = false;
     }
   }
@@ -6578,6 +6578,7 @@ function rescuePlayer(c) {
   incidentSim.release(c);
   Tracks.sample(track, c.s, smp);
   c.x = Collide.rescueX(c, cars, track.total, smp.hw); c.xVis = c.x;   // centre, unless a car is there (#5775 R5)
+  collide.forgetMotion(c);   // a teleport, not motion: the sweep must not roll it back (#7635)
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
@@ -6619,7 +6620,7 @@ function retireCar(c, reason) {
   const halfW = Collide.WCAR / 2;
   c.x = side * clamp(Math.max(smp.hw + halfW + 0.1, wall - 1.6), 0, Math.max(0, wall - 0.6));
   c.parkedOnRoad = Math.abs(c.x) - halfW < smp.hw - 0.3;
-  c.xVis = c.x;
+  c.xVis = c.x; collide.forgetMotion(c);   // the park pose is a teleport: no sweep rollback (#7635)
   const w = worldFromTrack(c.s, c.x, smp);
   c.px = w.x; c.pz = w.z;
   c.inPitLane = Tracks.inPitLane(track, c.s, c.x);   // the park pose moved it: a stale lane flag hid a car parked on the road from stopped-cars (#6763 K8)
@@ -7279,6 +7280,7 @@ function gfxContextLost() {
   try { if (gfx && gfx.ctxLost) return !!gfx.ctxLost(); const s = gfx && gfx.backendState && gfx.backendState(); return !!(s && s.ctxLost); }
   catch (_) { return false; }
 }
+const _fovO = { cine: false, boost: 0 };   // render()'s per-frame fitFovY option bag (CamFovFit keeps none)
 function render(dt) {
   // Headless presents nothing, so the handoff card (below, after present) would wait forever: down at once, as before it existed.
   if (headlessMode) { mirrorPass.cancelPreparation(); loadingScreen.lowerWaitPlate(); return; }
@@ -7579,7 +7581,7 @@ function render(dt) {
   } else {
     // camFov is vertical; CamFovFit caps HFOV on wide screens and floors it on
     // portrait (js/camera/fov-fit.js). cine stays authored / uncapped.
-    fovY = CamFovFit.fitFovY(camFov * Math.PI / 180, gfx.aspect, { cine, boost: camFovBoost * Math.PI / 180 });
+    _fovO.cine = cine; _fovO.boost = camFovBoost * Math.PI / 180; fovY = CamFovFit.fitFovY(camFov * Math.PI / 180, gfx.aspect, _fovO);
   }
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   if (photoLens?.mm) fovY = PhotoStudio.focalFov(photoLens.mm, gfx.aspect);

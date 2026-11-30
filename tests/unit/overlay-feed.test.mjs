@@ -368,6 +368,12 @@ test("TV graphics paint only in the broadcast HUD profile", () => {
   assert.match(graphics.element().querySelector(".tvg-battle").textContent, /LEC.*NOR.*0\.40/);
 });
 
+test("a frame carries its publisher host id (#7403)", () => {
+  const Feed = load();
+  assert.equal(Feed.frame({ seq: 4, state: "race", host: "tab-a" }).host, "tab-a");
+  assert.equal(Feed.frame({ seq: 4, state: "race" }).host, "", "a frame with no publisher stays unmarked");
+});
+
 test("overlay page explicitly owns transparent and chroma backgrounds and is staged", () => {
   const html = source("overlay.html");
   assert.match(html, /html,\s*body\s*\{[^}]*background:\s*transparent/s);

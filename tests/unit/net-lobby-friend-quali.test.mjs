@@ -26,6 +26,7 @@ globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");
 const NetIce = eval(src("js/net/ice.js") + ";NetIce");
 const NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
 globalThis.NetTransport = NetTransport;
+globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");
 globalThis.NetHandshake = eval(src("js/net/handshake.js") + ";NetHandshake");
 globalThis.document = { getElementById: () => null, addEventListener: () => {} };
 globalThis.Teams = { LIST: [

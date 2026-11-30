@@ -1,6 +1,6 @@
 // @ts-check
 // #6596: ARRANGE (js/ui/screen-placement.js) has no safe-area clamp. Bryce's saved screen placement (his
-// 2026-11-25 export) moved, widened and heightened the garage, Photo Studio and lighting tuner into the iPhone 15
+// 2026-11-25 export, unchanged in the newest one) moved, widened and heightened the garage, Photo Studio and lighting tuner into the iPhone 15
 // insets: portrait garage CAMERA / PHOTO / ACTIVE AERO 26 px into the 34 px home-indicator band, landscape
 // #cs-options 16 px into the right inset, Photo Studio CAPTURE / DONE 17 px into the bottom inset, lighting
 // FREE CAMERA 15 px into the right inset. The applied sheet now caps sizes at the safe box and a measured
@@ -9,10 +9,10 @@
 // Chromium emulation, not Safari on the device: real env() insets through CDP
 // (Emulation.setSafeAreaInsetsOverride), iPhone 15 windows from tests/data/phone-windows.json, his export seeded
 // the way a boot reads it (tools/lib/bryce-phone.mjs ownerStore). DPR 1: CSS geometry does not depend on it.
-import { BRYCE_WINDOWS, ownerStore } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS, newestLiveExport, ownerStore } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
 
-const EXPORT = "tests/data/settings-live-export-2026-11-25.json";
+const EXPORT = newestLiveExport();   // his current export; 11-25 and 11-26 carry the same screenPlacement (#7607)
 const GARAGE = ["cs-cam", "cs-photo", "cs-aero", "cs-options", "cs-done"];
 // #ps-focus-camera (MOVE CAMERA) is the circuit studio's: the garage studio hides it (js/ui/photo-studio-ui.js
 // `focusCamera.hidden = isGarage()`), so this garage walk has no rect for it. Every control the garage studio draws is here.

@@ -52,9 +52,9 @@
 
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { expect } from "@playwright/test";
+import { ROOT } from "./root.mjs";
 
 const require_ = createRequire(import.meta.url);
 // node:test is required LAZILY, never imported. tests/helpers/fixtures.js
@@ -63,7 +63,6 @@ const require_ = createRequire(import.meta.url);
 // has no tests to run. Under APEX_VM_PAGE=1 makeVmTest() asks for it; under
 // Playwright nothing here loads beyond node:vm.
 const nodeTest = () => require_("node:test");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Deep-copy a value out of the VM realm into the test realm, the way
  *  Playwright's serialiser hands back a page value. Preserves NaN/Infinity

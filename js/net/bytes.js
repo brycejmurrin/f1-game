@@ -67,6 +67,19 @@ const NetBytes = (function () {
     }
   }
 
-  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, fetchBounded };
+  // THE TYPED FAILURE every js/net call returns instead of throwing: { ok:false, error, message } plus any extra fields
+  // (advisory, detail). `error` is a CODE value, so a misspelt code is an undefined property at the producer, not a
+  // silent miss at a caller's `r.error === "cancelled"`.
+  const CODE = Object.freeze({
+    CANCELLED: "cancelled", STOPPED: "stopped", EXPIRED: "expired", UNSUPPORTED: "unsupported", NOT_SUPPORTED: "not_supported",
+    NO_MODULE: "no_module", CRYPTO: "crypto", REPLY_FAILED: "reply_failed", ALL_REJECTED: "all_rejected",
+    CLOCK_SKEW: "clock_skew", NO_RELAY: "no_relay", NO_DECODER: "no_decoder", DENIED: "denied", NO_CAMERA: "no_camera",
+    NO_CANVAS: "no_canvas", BAD_CODE: "bad_code", RELAY_VERSION: "relay_version", NOT_CONFIGURED: "not_configured",
+    NOT_FOUND: "not_found", TAKEN: "taken", RATE_LIMITED: "rate_limited", RELAY: "relay", TIMEOUT: "timeout",
+    OFFLINE: "offline", CORRUPT: "corrupt",
+  });
+  const ERR = (error, message, extra) => Object.assign({ ok: false, error, message }, extra);
+
+  return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, fetchBounded, CODE, ERR };
 })();
 Object.freeze(NetBytes);

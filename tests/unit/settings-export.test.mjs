@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { readDefaults } from "../../tools/gen/settings-defaults.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -710,8 +711,8 @@ test("a marker-only changed controller profile import retains saved wheel device
 });
 
 test("a changes import that omits legacyClaimed keeps the receiver's claim (#6446)", () => {
-  // Bryce's own profile (the 2026-11-25 live export) has claimed the legacy pad map with his DualSense.
-  const live = JSON.parse(fs.readFileSync(absSrc("tests/data/settings-live-export-2026-11-25.json"), "utf8"));
+  // Bryce's own profile (the newest live export) has claimed the legacy pad map with his DualSense.
+  const live = readProfile("live");
   const profiles = live.settings.driving.padProfiles;
   assert.equal(profiles.legacyClaimed, true);
   const disk = { "apex26.padProfiles": JSON.stringify(profiles) };

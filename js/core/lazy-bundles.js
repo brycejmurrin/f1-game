@@ -123,6 +123,10 @@ function ensureRaceSession() {
       }
     }
     return true;
+  }).catch((e) => {   // a rejected loader (prepareLazyLoad threw) must not latch or escape unhandled (#7599)
+    Log.warn("race", "the race-session load rejected: " + (e && e.message));
+    raceSessionLoad = null;
+    return false;
   });
   return raceSessionLoad;
 }
@@ -513,6 +517,9 @@ const NET_READY = {
   "js/input/phone-pad.js": () => typeof PhonePad !== "undefined",
   "js/net/phone-pairing-ui.js": () => typeof PhonePairingUI !== "undefined",
 };
+// The network pair is built ONCE: a retry after wire() threw re-wires the same lobby
+// instead of running NetPlay.create / NetLobby.create again over the globals (#7599).
+let netLobbyMade = null;
 function ensureNet() {
   if (netLoad) return netLoad;
   netLoad = loadBackendScripts(NET_FILES, NET_EDGES, {
@@ -528,7 +535,7 @@ function ensureNet() {
       return false;
     }
     try {
-      const netLobby = deps.createNetwork();
+      const netLobby = netLobbyMade || (netLobbyMade = deps.createNetwork());
       // The real lobby binds #vsfriend here — the boot position the stub's inert
       // wire() stood in for. Once, because ensureNet() memoises on the promise.
       netLobby.wire();
@@ -538,6 +545,10 @@ function ensureNet() {
       return false;
     }
     return true;
+  }).catch((e) => {
+    Log.warn("net", "the multiplayer load rejected: " + (e && e.message));
+    netLoad = null;
+    return false;
   });
   return netLoad;
 }
@@ -747,9 +758,16 @@ function restoreOnEngine() {
 // real GameAudio.init() INSIDE the gesture (creates the context, or resumes it).
 const AUDIO_GESTURES = ["pointerup", "touchend", "click", "keydown"];
 let audioGestureArmed = false;
+// After a failed load a gesture retries at most once per AUDIO_RETRY_MS, and never
+// on a key auto-repeat: every tap and repeat re-requested the bundle and logged (#7599).
+const AUDIO_RETRY_MS = 5000;
+let audioFailedAt = -Infinity;
+const audioNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+function audioLoadFailed() { audioLoad = null; audioFailedAt = audioNow(); }
 function audioGestureUnlock(e) {
   if (e && (e.isTrusted === false || (e.type === "keydown" && e.key === "Escape"))) return;
-  if (!audioHooked) ensureAudio();   // memoised; after a failed load or ready hook this is the retry
+  // memoised; after a failed load or ready hook this is the (cooled-down) retry
+  if (!audioHooked && !(e && e.repeat) && audioNow() - audioFailedAt >= AUDIO_RETRY_MS) ensureAudio();
   // The bundle evaluates off this turn. WebKit only resumes a context created
   // inside the gesture, so prime one on the stub before returning (#6448).
   if (typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
@@ -824,7 +842,7 @@ function ensureAudio() {
     });
     if (!ok || AUDIO_FILES.some((f) => !audioScriptsLoaded.has(f)) || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
       Log.warn("audio", "the audio bundle did not load — sound stays silent");
-      audioLoad = null;
+      audioLoadFailed();
       return false;
     }
     if (audioHooked) return true;
@@ -847,7 +865,7 @@ function ensureAudio() {
       }
     } catch (e) {
       Log.error("audio", "the audio ready hook threw: " + (e && e.message));
-      audioLoad = null;
+      audioLoad = null;   // scripts landed: no fetch to cool down, the next gesture retries the part that threw (audit4 F1)
       return false;
     }
     // Crowd ambience (Radio r9): bind the live G façade without touching game.js.
@@ -859,7 +877,11 @@ function ensureAudio() {
     audioHooked = true;
     audioMark("apex:audio:ready");
     return true;
-  })();
+  })().catch((e) => {
+    Log.warn("audio", "the audio load rejected: " + (e && e.message));
+    audioLoadFailed();
+    return false;
+  });
   return audioLoad;
 }
 // SettingsNav's MUSIC & SOUND gate: GameAudio turns real before onAudioReady wires the rows.
@@ -913,7 +935,10 @@ function loadAgentSurface() {
       Log.warn("game", "the agent surface did not fully load — a later ask retries");
       _agentLoad = null;
     }
-  })();
+  })().catch((e) => {
+    Log.warn("game", "the agent surface load rejected: " + (e && e.message));
+    _agentLoad = null;
+  });
   return _agentLoad;
 }
 // SETTINGS > CLAUDE LINK (#5259): the door loads js/agent/bridge-link.js ALONE (a LAZY_AGENT file; the shared
