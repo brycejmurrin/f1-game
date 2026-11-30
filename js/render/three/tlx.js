@@ -3103,6 +3103,7 @@ const TLX = (function () {
         for (let c = 0; c < 4; c++) geo.setAttribute("iM" + c, new THREE.InterleavedBufferAttribute(ib, 4, c * 4));
         const m = new THREE.Mesh(geo, mat);
         m.instanceMatrix = ib; m.count = n;
+        m.__tlxSharedProgram = true;   // vendor patch 22: nothing per object in the graph, so one node build per material
         return m;
       }
       // The fallback / viz rungs on the instance step (three's instancing never reaches a plain Mesh). Unlit
@@ -3136,6 +3137,7 @@ const TLX = (function () {
         v.setAttribute("instanceTint", new THREE.InterleavedBufferAttribute(ib, 3, 16));
         const m = new THREE.Mesh(v, unlitMat);
         m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false;
+        m.__tlxSharedProgram = true;   // vendor patch 22, as _aiMesh; _coWarm's count = 1 build now matches a run's key
         if (neg) m.matrixWorld.copy(_coReflect);
         m.visible = false;
         _instAdd(m); _instRegistry.push(m);   // _showInstanced / _hideUndrawnInstanced, like every run
@@ -5711,7 +5713,7 @@ const TLX = (function () {
                 if (bytes) filled++;
                 else if (images[i] && fill2dLayer(c2d, size, images[i], i, data) > 0) filled++;   // refused: 2d, sync
               }) : null;
-            if (!job) filled = readbackTextureLayers(size, images, n, data);
+            if (!job) { filled = readbackTextureLayers(size, images, n, data); images = null; }   // copied: the strip may go
             if (!job && !filled) return null;
             const t = new THREE.DataArrayTexture(data, size, size, n); t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");
             t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;
@@ -5738,6 +5740,9 @@ const TLX = (function () {
               t.pending = false;
               if (t._freed) { letGo(); return false; }
               if (!filled || filled !== expected) { t.dispose(); letGo(); return false; }
+              // Every layer is in `data` (readLayerBytesAsync notifies each one before it resolves), so the decoded
+              // strip (~4.3 MB) goes now, not at the first GPU upload; `data` stays until onUpdate.
+              images = null;
               t.needsUpdate = true;
               return true;
             };

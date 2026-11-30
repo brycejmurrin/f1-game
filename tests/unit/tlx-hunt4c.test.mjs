@@ -563,7 +563,7 @@ test("A·W14: decal glows share one program; each material keeps its own glow", 
   const glows = [0, 0.35, 0.5, 1.6];
   const mats = glows.map((g) => fx.decalMaterialFor(tex, g));
   assert.equal(new Set(mats).size, glows.length, "a material per glow (the cache key is texture|glow)");
-  assert.deepEqual(mats.map((m) => m.tlxGlow), glows, "each material carries its own glow");
+  assert.deepEqual(mats.map((m) => m._tlxGlow), glows, "each material carries its own glow");
   assert.equal(new Set(mats.map((m) => m.customProgramCacheKey())).size, 1, "one program key for every glow");
   assert.equal(fx.decalMaterialFor(tex, 0.35), mats[1], "cached per texture and glow");
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(); camera.position.z = 3;

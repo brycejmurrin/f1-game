@@ -440,3 +440,37 @@ drawn a second time, and submits before it sheds a target. Default off
 
 Upstream: no issue or PR for batching submits found on `dev` as of 2026-11-18. Canary:
 `gfx-backend-canary.test.mjs` "submit() parks a command buffer on device.apexSubmitHold".
+
+## 22. An opted-in plain Mesh drawing `count > 1` instances shares one node build (#7460)
+
+`RenderObject.getMaterialCacheKey()` appends `object.uuid` for every object that is not an
+`InstancedMesh` and has `count > 1`. That string is the render object's `initialCacheKey`, which
+`NodeManager.getForRenderCacheKey()` uses as the node-builder cache key. So every such mesh missed the
+cache and ran its own full `NodeBuilder` build of an identical graph, once per render context. TLX's
+attribute-instanced batches are exactly this case: the prop batches (`tlx.js` `_aiMesh`), their
+desktop mirror views (`_mirOf`, which goes through `_aiMesh`) and the R1 coalesced runs (`_coRun`).
+Shader modules and pipelines were already shared, because they are keyed by code.
+
+The edit keeps the uuid unless the object sets `__tlxSharedProgram = true`:
+`else if ( object.count > 1 && object.__tlxSharedProgram !== true )`. No other mesh's key changes.
+
+What the uuid guards: three PR #29066 (r168) added it because two `InstancedMesh` objects of one
+`count` shared a node-builder state, and with it the `InstanceNode`'s instance-matrix buffer. That
+buffer is a per-object binding baked into the graph, so the second mesh drew with the first one's
+matrices. The `TODO` beside the line points at sunag's review comment there: share the state through
+`referenceBuffer()` instead. The flagged TLX meshes cannot hit that case, for three reasons:
+- `NodeMaterial.setupPosition` applies instancing only for `isInstancedMesh`, and morph instancing
+  only for a `morphTexture`. A plain Mesh gets neither.
+- The instance step (`_aiInstance`) reads the named geometry attributes `iM0..3`, and `instanceTint`
+  on a run. Vertex buffers come from each render object's own geometry.
+- Per-object uniforms live in non-shared bind groups, which `NodeBuilderState.createBindings()`
+  clones per render object. A `count = 1` mesh shares its state this way already.
+
+`_coWarm` warms with `count = 1`. That build now has the same key as a live run, where before a run's
+uuid always missed the warm.
+
+Upstream: unchanged on r187 (`src/renderers/common/RenderObject.js`). Canary:
+`gfx-backend-canary.test.mjs`, the manifest test's §22 row. Behaviour:
+`tests/unit/tlx-node-build-7460.test.mjs` (real bundle over the fake WebGL2: two flagged count-5
+meshes give one `nodeBuilderCache` entry and an equal `getMaterialCacheKey`; unflagged, two). Device
+probe still open: `renderer._nodes.nodeBuilderCache.size` after race entry and after a lap (#7459 N1).
