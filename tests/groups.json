@@ -307,6 +307,8 @@
     "// mapping reads as 0 %, not as an error, so its filters are pinned here. ~2 s.",
     "// #6563 R1a corner-speed instrument: refs file validates, every cited turn resolves, one Monaco VM lap (~15 s).",
     "tests/unit/corner-speeds.test.mjs",
+    "// COTA trackside: painted paved T1/T12 run-off bands, 2024 turf verges (T6, T13-T15) and T11 resin gravel all emit. Track VM, ~2.5 s.",
+    "tests/unit/cota-trackside.test.mjs",
     "tests/unit/coverage-merge.test.mjs",
     "tests/unit/cross-file-paths.test.mjs",
     "// cross-tool-guards: Cursor/Codex reach bash-guard through one adapter; .githooks",
