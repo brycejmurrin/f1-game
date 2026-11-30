@@ -31,6 +31,7 @@ const load = (rel, name) =>
 globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");   // both bind it at call time
 const NetIce = load("js/net/ice.js", "NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = load("js/net/transport.js", "NetTransport");
+globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");   // NetTransport.loopback binds it at call time
 const NetHandshake = load("js/net/handshake.js", "NetHandshake");
 
 test("ice.js is on the net roster ahead of transport.js", () => {

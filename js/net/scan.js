@@ -149,11 +149,11 @@ const NetScan = (function () {
     async function start(videoEl, cb) {
       stop();
       const attempt = generation;
-      const cancelled = () => ({ ok: false, error: "cancelled", message: "Camera scan cancelled." });
+      const cancelled = () => NetBytes.ERR(NetBytes.CODE.CANCELLED, "Camera scan cancelled.");
       if (!supported()) {
         Log.info("net", "scan unsupported");
-        return { ok: false, error: "unsupported",
-                 message: "This browser cannot use the camera, so paste the code instead." };
+        return NetBytes.ERR(NetBytes.CODE.UNSUPPORTED,
+                 "This browser cannot use the camera, so paste the code instead.");
       }
       const platform = await platformDetector();
       if (attempt !== generation) return cancelled();
@@ -162,8 +162,8 @@ const NetScan = (function () {
         catch (e) {
           if (attempt !== generation) return cancelled();
           Log.warn("net", "scan fail no_decoder");
-          return { ok: false, error: "no_decoder",
-                   message: "Could not load the QR reader — paste the code instead." };
+          return NetBytes.ERR(NetBytes.CODE.NO_DECODER,
+                   "Could not load the QR reader — paste the code instead.");
         }
         if (attempt !== generation) return cancelled();
       }
@@ -179,13 +179,10 @@ const NetScan = (function () {
         const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
         if (denied) Log.info("net", "scan denied");
         else Log.warn("net", "scan fail no_camera");
-        return {
-          ok: false,
-          error: denied ? "denied" : "no_camera",
-          message: denied
+        return NetBytes.ERR(denied ? NetBytes.CODE.DENIED : NetBytes.CODE.NO_CAMERA,
+          denied
             ? "Camera access was refused. Allow it, or paste the code instead."
-            : "No camera available — paste the code instead.",
-        };
+            : "No camera available — paste the code instead.");
       }
       if (attempt !== generation) {
         stopTracks(nextStream);
@@ -204,7 +201,7 @@ const NetScan = (function () {
       if (!platform && !ctx) {
         stop();
         Log.warn("net", "scan fail no_canvas");
-        return { ok: false, error: "no_canvas", message: "Could not start the QR reader — paste the code instead." };
+        return NetBytes.ERR(NetBytes.CODE.NO_CANVAS, "Could not start the QR reader — paste the code instead.");
       }
       video.srcObject = stream;
       video.setAttribute("playsinline", "");    // or iOS takes over the whole screen

@@ -761,22 +761,11 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `apex-bridge.js` | `ApexBridge` | LAZY_AGENT | ApexBridge: drive the live game on a real phone from a Claude session, through one GitHub issue. |
 | `bridge-link.js` | `BridgeLink` | LAZY_AGENT | BridgeLink: start the phone bridge (js/agent/apex-bridge.js) from INSIDE the running app (#5259). |
 
-**`js/circuits/`**
-
-| File | Global | Loaded | Purpose (header, first sentence) |
-|---|---|---|---|
-| `<id>.js × 52` | `TrackDefs` | LAZY_CIRCUIT | 52 full circuit definitions (LAZY_CIRCUIT); title boots `js/track/circuit-meta.js` and hydrates path/payload on pick — see the "js/circuits/<id>.js" section |
-
-**`js/circuits/scenery/`**
-
-| File | Global | Loaded | Purpose (header, first sentence) |
-|---|---|---|---|
-| `<id>.js × 52` | `TrackScenery` | LAZY_SCENERY | 52 bespoke `scenery(api)` closures, one per circuit, fetched when that circuit is built |
-
 **`js/net/`**
 
 | File | Global | Loaded | Purpose (header, first sentence) |
 |---|---|---|---|
+| `transport-loopback.js` | `NetLoopback` | LAZY_AGENT | NetLoopback — the in-memory two-endpoint wire behind NetTransport.loopback(): latency, jitter and seeded loss on the unreliable channel, ordered delivery on… |
 | `bytes.js` | `NetBytes` | LAZY_NET | NetBytes — the byte<->text codecs every js/net module needs, in ONE place. |
 | `nostr.js` | `NetNostr` | LAZY_NET | NetNostr — the room-code rendezvous, over public Nostr relays. |
 | `rendezvous.js` | `NetRendezvous` | LAZY_NET | NetRendezvous — a short room code instead of a pasted invite. |
@@ -799,6 +788,18 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `netplay.js` | `NetPlay` | LAZY_NET | NetPlay — the game side of multiplayer. |
 | `lobby.js` | `NetLobby` | LAZY_NET | NetLobby — getting two people into the same race, with no server. |
 | `phone-pairing-ui.js` | `PhonePairingUI` | LAZY_NET | PhonePairingUI — desktop side of the paired phone wheel. |
+
+**`js/circuits/`**
+
+| File | Global | Loaded | Purpose (header, first sentence) |
+|---|---|---|---|
+| `<id>.js × 52` | `TrackDefs` | LAZY_CIRCUIT | 52 full circuit definitions (LAZY_CIRCUIT); title boots `js/track/circuit-meta.js` and hydrates path/payload on pick — see the "js/circuits/<id>.js" section |
+
+**`js/circuits/scenery/`**
+
+| File | Global | Loaded | Purpose (header, first sentence) |
+|---|---|---|---|
+| `<id>.js × 52` | `TrackScenery` | LAZY_SCENERY | 52 bespoke `scenery(api)` closures, one per circuit, fetched when that circuit is built |
 
 **`js/share/`**
 

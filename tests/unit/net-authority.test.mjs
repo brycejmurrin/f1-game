@@ -491,6 +491,7 @@ globalThis.NetBytes = eval(src("js/net/bytes.js") + ";NetBytes");   // transport
 const NetIce = eval(src("js/net/ice.js") + ";NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = eval(src("js/net/transport.js") + ";NetTransport");
 globalThis.NetTransport = NetTransport;
+globalThis.NetLoopback = eval(src("js/net/transport-loopback.js") + ";NetLoopback");   // NetTransport.loopback binds it at call time
 const NetHandshake = eval(src("js/net/handshake.js") + ";NetHandshake");
 globalThis.NetHandshake = NetHandshake;
 globalThis.document = { getElementById: () => null, addEventListener: () => {} };

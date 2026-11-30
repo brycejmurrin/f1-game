@@ -6,7 +6,9 @@ import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const scanSource = await readFile(new URL("../../js/net/scan.js", import.meta.url), "utf8");
+// scan.js builds its typed failures with NetBytes.ERR at call time, so its context carries bytes.js (LAZY_NET order).
+const scanSource = (await Promise.all(["bytes", "scan"].map((name) =>
+  readFile(new URL(`../../js/net/${name}.js`, import.meta.url), "utf8")))).join("\n");
 const musicSource = await readFile(new URL("../../js/audio/music-lib.js", import.meta.url), "utf8");
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");

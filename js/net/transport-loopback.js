@@ -1,0 +1,115 @@
+/* NetLoopback — the in-memory two-endpoint wire behind NetTransport.loopback(): latency, jitter and seeded loss on the unreliable channel, ordered delivery on the reliable one, per-endpoint clocks. Test and agent harness only (js/agent/apex-net.js, tests/unit): product code never builds one. NetTransport.loopback() hands it the endpoint factory, so it reads no NetTransport global and may load before or after transport.js. */
+"use strict";
+
+const NetLoopback = (function () {
+  // A REPRODUCIBLE `rnd` for loopback's loss/jitter. Math.random makes a lossy
+  // link a coin flip the caller cannot re-run — measured at 50% loss, one
+  // second of pumping syncs the clock on 473 of 500 seeded links, so a spec
+  // built on the unseeded default fails a few runs in a hundred for reasons
+  // that have nothing to do with what it asserts. Same LCG the net unit suite
+  // already uses, published so the BROWSER hook can reach it too.
+  function seededRnd(seed) {
+    let s = (seed >>> 0) || 1;
+    return () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 0x100000000; };
+  }
+
+  // `kit` is NetTransport's own { STATE, EVENT, STATUS, makeEndpoint }, so a
+  // loopback endpoint is the same object an rtc() one is.
+  function create(opts, kit) {
+    opts = opts || {};
+    const { STATE, EVENT, STATUS, makeEndpoint } = kit;
+    const latency = opts.latencyMs != null ? opts.latencyMs : 50;
+    const jitter  = opts.jitterMs  != null ? opts.jitterMs  : 0;
+    const loss    = opts.loss      || 0;
+    const rnd     = opts.rnd       || Math.random;
+
+    const a = makeEndpoint("a"), b = makeEndpoint("b");
+    let queue = [];          // { at, to, channel, data, seq } — `at` is WIRE time
+    let seq = 0;
+    let dropped = 0, delivered = 0;
+
+    // Each endpoint pumps with ITS OWN clock, because that is the situation
+    // being modelled: two browsers share no clock, and the session layer exists
+    // precisely to reconcile them. So the transport cannot assume one shared
+    // `now`. Each endpoint's first pump establishes its epoch, and everything
+    // on the queue is scheduled in the neutral wire time that follows from it —
+    // otherwise a peer whose clock reads ten seconds ahead would yank a shared
+    // clock forward and deliver the whole queue instantly.
+    //
+    // This means BOTH endpoints must start pumping at the same real moment for
+    // wire time to line up — pump each one before sending anything. A live
+    // session does this naturally (both sides pump every frame from the moment
+    // they connect); a test has to do it explicitly.
+    function wireNow(ep, localNow) {
+      if (ep._epoch == null) ep._epoch = localNow;
+      ep._wire = localNow - ep._epoch;
+      return ep._wire;
+    }
+
+    function enqueue(from, to, channel, data) {
+      if (channel === STATE) {
+        if (loss > 0 && rnd() < loss) { dropped++; return; }
+      }
+      let at = (from._wire || 0) + latency + (jitter ? (rnd() * 2 - 1) * jitter : 0);
+      // The EVENT channel is reliable AND ordered on the real wire (SCTP
+      // ordered): jitter must not reorder it here, or a test passes or fails
+      // on an order production never produces.
+      if (channel === EVENT) { at = Math.max(at, to._lastEventAt || 0); to._lastEventAt = at; }
+      queue.push({ at, to, channel, data, seq: seq++ });
+    }
+
+    function deliverTo(self, localNow) {
+      const t = wireNow(self, localNow);
+      if (!queue.length) return 0;
+      queue.sort((p, q) => (p.at - q.at) || (p.seq - q.seq));
+      const held = [];
+      let n = 0;
+      for (const m of queue) {
+        // A handler may close this endpoint mid-walk (EV.BYE → stop): what is
+        // left for a closed endpoint is dropped, as the real wire drops it.
+        if (m.to.status === STATUS.CLOSED) continue;
+        if (m.to === self && m.at <= t) { m.to._emit("message", m.channel, m.data); delivered++; n++; }
+        else held.push(m);
+      }
+      queue = held;
+      // A peer that closed with reliable messages still in flight closes
+      // here, once the last one of them has been handed over (see close()).
+      if (self._closing && !queue.some((m) => m.to === self)) {
+        self._closing = false; self.status = STATUS.CLOSED;
+        self._emit("close", "peer");
+      }
+      return n;
+    }
+
+    function wire(self, peer) {
+      self.send = function (channel, data) {
+        if (self.status !== STATUS.OPEN) return false;
+        enqueue(self, peer, channel, data);
+        return true;
+      };
+      self.pump = (localNow) => deliverTo(self, localNow);
+      self.close = function () {
+        if (self.status === STATUS.CLOSED) return;
+        self.status = STATUS.CLOSED;
+        // The reliable channel delivers what was sent before a close (a
+        // RESULT then BYE in the same tick, #2199): the peer receives those
+        // and only then its close. Unreliable state and anything for us go.
+        queue = queue.filter((m) => m.to === peer && m.channel === EVENT && peer.status !== STATUS.CLOSED);
+        self._emit("close", "local");
+        if (peer.status === STATUS.CLOSED) return;
+        if (queue.length) { peer._closing = true; return; }
+        peer.status = STATUS.CLOSED; peer._emit("close", "peer");
+      };
+      self.stats = () => ({ dropped, delivered, queued: queue.length, wire: self._wire || 0 });
+    }
+    wire(a, b); wire(b, a);
+
+    a.status = b.status = STATUS.OPEN;
+    a._emit("open"); b._emit("open");
+    Log.info("net", "loopback create");
+    return [a, b];
+  }
+
+  return { create, seededRnd };
+})();
+Object.freeze(NetLoopback);
