@@ -25,9 +25,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // `const Career` lands in the context's global LEXICAL scope, not on the global
 // object — read it back by evaluating its name (same shape as race-control).
-function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true) {
+function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, extra = {}) {
   const stored = new Map();
   const ctx = vm.createContext({
+    ...extra,
     Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
     GameStore: {
       CAREER_V: 3,
@@ -283,29 +284,6 @@ test("MY TEAM standings include the hired second driver", () => {
   assert.equal(custom.find((row) => row.id === "custom:1").pts, 18);
 });
 
-test("MY TEAM sponsor settlement records one payout even when settlement is retried", () => {
-  const Career = load(24);
-  Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
-  Career.engage(true);
-  const career = Career.data(), sp = Career.sponsorAt(0);
-  assert.ok(sp && sp.pay > 0);
-  for (let r = sp.start; r <= sp.end; r++) career.results.push({ r, pts: 1000, double: true, clean: true, dnf: false });
-  career.season.round = sp.end + 1;
-  assert.equal(Career.sponsorAt(sp.end).met, true, "the actual generated contract is fulfilled");
-  const cash = career.money;
-  assert.equal(Career.settleSponsor(), sp.pay);
-  assert.equal(career.money, cash + sp.pay);
-  assert.deepEqual(Array.from(career.paidSponsors), [sp.idx]);
-  assert.equal(Career.settleSponsor(), 0);
-  assert.equal(career.money, cash + sp.pay, "retry does not mint cash twice");
-  // Results and the paid ledger are separate owners; rebuilding results must
-  // not make a formerly-paid window payable again.
-  career.results = career.results.map((r) => ({ ...r }));
-  assert.equal(Career.settleSponsor(), 0);
-  assert.equal(career.money, cash + sp.pay);
-  assert.deepEqual(Array.from(career.paidSponsors), [sp.idx]);
-});
-
 test("MY TEAM completing a sponsor window through settleRound cannot pay twice", () => {
   const Career = load(24);
   Career.start({ flavour: "myteam", teamId: "custom", seed: 7 });
@@ -323,9 +301,11 @@ test("MY TEAM completing a sponsor window through settleRound cannot pay twice",
   assert.equal(career.money, cash, "round retry preserves the entire MY TEAM balance");
   assert.equal(JSON.stringify(career.paidSponsors), ledger);
   assert.equal(career.results.length, results);
-  assert.equal(Career.settleSponsor(), 0, "direct sponsor retry is protected by the same ledger");
-  assert.equal(career.money, cash);
-  career.results = career.results.filter((row) => row.r !== sp.end);
+  assert.deepEqual(Array.from(career.paidSponsors), [sp.idx], "one window, one ledger entry");
+  // Results and the paid ledger are separate owners (settleSponsor is internal
+  // to settleRound, #7750): rebuilding results as copies, minus the window's
+  // last row, must not make the paid window payable again.
+  career.results = career.results.map((row) => ({ ...row })).filter((row) => row.r !== sp.end);
   const rebuilt = Career.settleRound(order, player);
   assert.equal(rebuilt.sponsorPay, 0, "paidSponsors independently guards a rebuilt results row");
   assert.equal(rebuilt.stake, 0, "this fixture commits no brief stake (career-planning stake() is 0 until chooseStake)");
@@ -553,6 +533,24 @@ test(`rollover restores the season when durable storage refuses the winter write
   assert.equal(Career.conflicted(), expectConflict);
 });
 }
+
+// #7750: a throw inside rolloverApply (after year++) restores the snapshot like a
+// refused save; base advanced the year with results and offers untouched.
+test("a throw mid-winter restores the pre-rollover career instead of leaving it half-rolled", () => {
+  const CareerAiDev = { scrubFitted() {}, developWinter() { throw new Error("winter dev blew up"); } };
+  const Career = load(3, false, () => {}, true, { CareerAiDev });
+  Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
+  Career.engage(true);
+  const career = Career.data();
+  career.results.push({ r: 0, p: 3, pts: 15, obj: false, dnf: null });
+  const before = JSON.stringify({ year: career.year, results: career.results, offers: career.offers, round: career.season.round });
+  const seasonRef = career.season;
+  assert.equal(Career.rollover(), null, "a thrown winter must not report success");
+  assert.equal(JSON.stringify({ year: career.year, results: career.results, offers: career.offers, round: career.season.round }), before);
+  assert.equal(career.season, seasonRef, "game.js's season alias survives the restore");
+  assert.equal(Career.conflicted(), false, "a throw is not a revision conflict");
+  assert.equal(Career.saveStatus().reason, "error");
+});
 
 test("a multi-year contract suppresses the winter market until it expires", () => {
   // deal.left 3 -> 2 after the decrement: still under contract, so no seats are

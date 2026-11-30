@@ -1,0 +1,1 @@
+Fixed: a rescue that put a car back on the track past another car is no longer pulled back beside it, a retired car stays parked on the verge instead of being dragged toward the racing line, and a fast car hitting yours from behind between two physics steps now gives your car its proper push (#7635).

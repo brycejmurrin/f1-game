@@ -111,3 +111,13 @@ for (const mode of ["module root", "alternate root"]) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// #7631 / #7661: the two values the announcer reads aloud, pinned to their cited sources (formula1.com's
+// Madring circuit guide; the event is the Mexico City Grand Prix). A change re-bakes the voice packs.
+test("roster pins madrid lengthKm 5.416 and mexico gp 'Mexico City GP'", () => {
+  const sandbox = { window: { TrackDefs: [] } };
+  vm.runInNewContext(readFileSync(join(ROOT, MANIFEST.CIRCUIT_META), "utf8"), sandbox, { filename: absSrc(MANIFEST.CIRCUIT_META) });
+  const byId = Object.fromEntries(sandbox.window.TrackDefs.map((d) => [d.id, d]));
+  assert.equal(byId.madrid.lengthKm, 5.416);
+  assert.equal(byId.mexico.gp, "Mexico City GP");
+});

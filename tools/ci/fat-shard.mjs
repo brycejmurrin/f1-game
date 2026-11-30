@@ -43,6 +43,12 @@ const SELF = fileURLToPath(import.meta.url);
 
 /** The fat UI specs shards() splits into native --shard pieces. */
 export const FAT_UI_SPEC = /(?:^|\/)(career|career-season|career-hub|hud-layout)\.spec\.js$/;
+/** The specs whose --shard=i/n leg fatShardArgs rewrites to a duration-balanced test list: the fat UI specs, plus
+ *  title-fit (#7089 / #6557 P7). title-fit is not fat (one worker, the ordinary oversize split), but its per-title
+ *  times run 0.5-41 s in declaration-order clumps (five 33-41 s `export-w40-stack` tests), so whenever it IS split,
+ *  Playwright's count shard of the recorded times gives legs of max/median 1.55-2.51 (3-5 pieces) where LPT gives
+ *  1.00-1.01. Kept apart from FAT_UI_SPEC, which also sets select-specs' fat-UI billing and piece count. */
+export const BALANCED_SHARD_SPEC = /(?:^|\/)(career|career-season|career-hub|hud-layout|title-fit)\.spec\.js$/;
 /** Playwright's title-path delimiter in a --test-list line. */
 const SEP = " › ";
 /** Playwright's rootDir (playwright.config.js testDir), repo-relative. A list
@@ -199,7 +205,7 @@ export function fatShardPlan(file, n, db, fallbackSec, titles = specTitles(file)
   return { titles, costs, pieces };
 }
 
-/** Rewrite one leg's Playwright argv: a lone fat spec + `--shard=i/n` becomes
+/** Rewrite one leg's Playwright argv: a lone BALANCED_SHARD_SPEC + `--shard=i/n` becomes
  *  `--test-list` (pieces 1..n-1) or `--test-list-invert` (piece n) over a
  *  list file under `outDir`. Anything else, or a plan that cannot be made,
  *  returns the argv unchanged. `note` says what happened, for the log. */
@@ -209,7 +215,7 @@ export function fatShardArgs(args, { db, fallbackSec, outDir, titlesOf = specTit
   const tok = args[at] === "--shard" ? args[at + 1] : args[at].slice("--shard=".length);
   const m = /^(\d+)\/(\d+)$/.exec(tok || "");
   const specs = args.filter((a, i) => !a.startsWith("-") && !(args[at] === "--shard" && i === at + 1));
-  if (!m || specs.length !== 1 || !FAT_UI_SPEC.test(specs[0])
+  if (!m || specs.length !== 1 || !BALANCED_SHARD_SPEC.test(specs[0])
       || args.some((a) => /^(--test-list|--test-list-invert|--grep|-g|--grep-invert|-G|--last-failed|--list)(=|$)/.test(a))) {
     return { args, note: null };
   }
