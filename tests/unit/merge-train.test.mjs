@@ -1322,3 +1322,37 @@ test("#7254 row 1: a plain screen measured on a tip that has since moved opens n
     affix((await f.build()).logs.at(-1), "= merge-train opened #200 — cars=#3,#4 ");
   } finally { f.rm(); }
 });
+
+test("#7047 member 3: planTrain pages closed PRs back through HISTORY_H, so a red 1-car train behind 150 newer closes still keeps its car out", async () => {
+  const { planTrain, HISTORY_H } = await import("../../tools/ci/merge-train.mjs");
+  const f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T12:00:00Z"), at = (minAgo) => new Date(now - minAgo * 60_000).toISOString();
+    const car = (i) => ({ number: 1000 + i, state: "closed", closed_at: at(10 + i), updated_at: at(10 + i), head: { sha: "0".repeat(40), ref: `claude/c-${i}` }, base: { ref: DEPLOY }, labels: [] });
+    const redTrain = { number: 99, state: "closed", closed_at: at(200), updated_at: at(200), head: { sha: "9".repeat(40), ref: "train/r-3" }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [{ pr: 3, head: f.heads[3], ref: "car-3" }] }) };
+    const closed = [...Array.from({ length: 150 }, (_, i) => car(i)), redTrain];
+    const pagesRead = [];
+    const request = (p, o) => {
+      if (p.startsWith("pulls?state=closed")) {
+        const page = Number(/[?&]page=(\d+)/.exec(p)[1]); pagesRead.push(page);
+        return { json: closed.slice((page - 1) * 100, page * 100) };
+      }
+      return f.request(p, o);
+    };
+    const r = await planTrain({ request, cwd: f.dir, now, carGate: () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) }) });
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual(pagesRead, [1, 2], "page 1's oldest row is inside the window, so page 2 is read; page 2 is short");
+    assert.ok(r.dropped.some((d) => d.pr === 3 && d.why === "alone in a red train at this head"), "the red 1-car train on page 2 still excludes #3 (base: page 1 only, #3 boarded)");
+    assert.equal(r.cars.some((c) => c.pr === 3), false);
+    // The window bounds the read: a full page whose oldest row is older than HISTORY_H stops the paging.
+    pagesRead.length = 0;
+    const old = Array.from({ length: 100 }, (_, i) => ({ ...car(i), updated_at: at(HISTORY_H * 60 + 1 + i) }));
+    const { listPulls } = await import("../../tools/ci/merge-train.mjs");
+    const l = listPulls((p) => { pagesRead.push(p); return { json: old }; }, "closed", { since: now - HISTORY_H * 3600_000 });
+    assert.deepEqual([l.rows.length, pagesRead.length], [100, 1], "past the window: one page");
+    const open = listPulls((p) => { pagesRead.push(p); return { json: /[?&]page=1$/.test(p) ? old : [] }; }, "open");
+    assert.equal(open.rows.length, 100, "open PRs page as before");
+  } finally { f.rm(); }
+});
