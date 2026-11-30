@@ -1,0 +1,97 @@
+// #7520 M1: THE SERVICE-WORKER UPDATE MACHINE, PINNED. One scripted N -> N+1
+// run drives the REAL shell version guard (index.html) and the REAL UpdateCheck
+// (js/ui/update-check.js) against a fake ServiceWorkerContainer with browser
+// semantics (tests/unit/fixtures/fake-sw-container.mjs), and records which
+// worker serves each request and when the new worker's install starts. The
+// record is a golden: an order change fails here until the golden is rewritten
+// on purpose (APEX_SW_GOLDEN=write), in the same diff that changes the order.
+// "same-bytes" is the ordinary deploy (pages.yml never stamps sw.js); "changed-
+// bytes" is a deploy that edited sw.js. #7492 phase 2b is carved against this.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { createSwWorld } from "./fixtures/fake-sw-container.mjs";
+
+const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
+const INDEX = read("index.html");
+const UPDATE_CHECK = read("js/ui/update-check.js");
+const GOLDEN_URL = new URL("../data/sw-update-machine.golden.json", import.meta.url);
+const GUARD = /<script>(\/\/ ── SHELL VERSION GUARD[\s\S]*?)<\/script>/.exec(INDEX)[1];
+const flush = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+const N = 2100;
+
+// One page load: the navigation is served by the registration's active worker
+// (a ?b= bust or no worker reads the network shell), then the guard runs.
+async function loadPage(world, session, search) {
+  world.container.controller = (world.registration && world.registration.active) || null;
+  const by = world.serve("navigate /" + search);
+  const shell = !by || /[?&]b=/.test(search) ? world.server.build : by.build;
+  const replaced = [];
+  const ctx = vm.createContext({
+    URL, URLSearchParams, Promise, Date, AbortController,
+    document: { readyState: "complete", hidden: false, querySelector: (s) => (s.includes("apex-build") ? { content: String(shell) } : null) },
+    location: { search, pathname: "/", hash: "", replace: (u) => replaced.push(u) },
+    history: { state: null, replaceState() {} },
+    navigator: { serviceWorker: world.container },
+    sessionStorage: session,
+    fetch: (u) => {
+      world.serve("fetch " + String(u).replace(/\?.*$/, ""));
+      return Promise.resolve({ ok: true, json: async () => ({ build: world.server.build }) });
+    },
+    // The guard registers at window load + an idle slice (1200 ms where
+    // requestIdleCallback is absent); run that slice at once, keep the rest real.
+    setTimeout: (f, ms, ...a) => (ms === 1200 ? (queueMicrotask(() => f(...a)), 0) : setTimeout(f, ms, ...a)),
+    clearTimeout, setInterval: () => 0, clearInterval() {},
+  });
+  ctx.window = ctx;
+  ctx.addEventListener = () => {};
+  vm.runInContext(GUARD, ctx, { filename: absSrc("index.html") });
+  await flush();
+  world.events.push(`page shell ${shell}` + (replaced.length ? `; guard reloads to ${replaced[0]}` : ""));
+  return { ctx, shell, replaced };
+}
+
+function updateCheck(world, page) {
+  vm.runInContext(UPDATE_CHECK + ";globalThis.UpdateCheck = UpdateCheck;", page.ctx, { filename: absSrc("js/ui/update-check.js") });
+  const chip = { hidden: true, textContent: "", setAttribute() {} };
+  return page.ctx.UpdateCheck.create({ booted: page.shell, guardOk: () => true, chip: () => chip, location: page.ctx.location, fetch: page.ctx.fetch });
+}
+
+async function run(changedBytes) {
+  const world = createSwWorld();
+  const session = new Map();
+  const sessionStorage = { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, String(v)) };
+  world.deploy(N, "sw-source-1");
+  await loadPage(world, sessionStorage, "");                 // first visit: install N
+  let page = await loadPage(world, sessionStorage, "");     // a later launch, controlled by N
+  world.deploy(N + 1, changedBytes ? "sw-source-2" : "sw-source-1");
+  const uc = updateCheck(world, page);
+  world.events.push("update check finds " + (await uc.check(true) ? "a newer build" : "nothing"));
+  await flush();
+  world.serve("lazy load");
+  assert.equal(await uc.apply(), true, "the chip reload goes");
+  uc.stop();
+  assert.deepEqual(page.replaced, ["/?b=" + (N + 1)]);
+  await loadPage(world, sessionStorage, "?b=" + (N + 1));
+  world.serve("lazy load");
+  return world.events;
+}
+
+test("the N -> N+1 update machine matches its golden (#7520 M1)", async () => {
+  const got = { "same-bytes": await run(false), "changed-bytes": await run(true) };
+  if (process.env.APEX_SW_GOLDEN === "write") fs.writeFileSync(GOLDEN_URL, JSON.stringify(got, null, 2) + "\n");
+  const want = JSON.parse(fs.readFileSync(GOLDEN_URL, "utf8"));
+  assert.deepEqual(got, want, "the update order changed: rewrite the golden with APEX_SW_GOLDEN=write only if that is intended");
+});
+
+test("today's order: an unchanged sw.js installs nothing until the chip reload (#7520 M1)", async () => {
+  const ev = await run(false);
+  const at = (e) => ev.indexOf(e);
+  const nudge = at(`update sw.js?v=${N}: byte-identical, nothing installs`);
+  const reload = at(`navigate /?b=${N + 1} served by W1(sw.js?v=${N})`);
+  const install = at(`register sw.js?v=${N + 1}: install starts W2(sw.js?v=${N + 1})`);
+  assert.ok(nudge > 0 && reload > nudge && install > reload, JSON.stringify(ev, null, 1));
+  assert.equal(ev.at(-1), `lazy load served by W2(sw.js?v=${N + 1})`);
+});

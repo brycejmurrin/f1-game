@@ -47,6 +47,13 @@ const BUST_WAIT_MS = 15000;
 // PROGRESS: no headers yet, or no body chunk since the last one (#6823 17d). A
 // slow link that keeps delivering is never cut off; a stalled one still is.
 const OPTIONAL_ASSET_MS = 4000;
+// AN ESSENTIAL FETCH IS IDLE-BOUNDED TOO (#7520 2a). One required asset whose
+// request or body stops arriving used to hold the install open for good: the
+// old worker kept serving and the new build never activated. Same idle timer as
+// the optionals (re-armed per body chunk, so a slow but moving download lives),
+// a longer window because the install fails on it, and a stall rejects exactly
+// as a network error does.
+const ESSENTIAL_ASSET_IDLE_MS = 15000;
 // A dev host serves the committed shell, whose asset tags all read `?v=dev`
 // (see the fetch handler). Playwright pages run on 127.0.0.1, so the suite
 // exercises this branch; the deployed site never does.
@@ -1093,10 +1100,19 @@ async function verifyHashedResponse(url, res) {
 
 async function cacheRequiredAsset(cache, url) {
   const mutable = url === "./" || url === "index.html" || url === "version.json";
-  const res = await fetch(url, mutable ? { cache: "no-store" } : undefined);
-  if (!res || !res.ok) throw new Error("Unable to precache essential asset: " + url);
-  await verifyHashedResponse(url, res);
-  await cache.put(url, res);
+  const idle = idleDeadline(ESSENTIAL_ASSET_IDLE_MS);
+  try {
+    const init = mutable ? { cache: "no-store" } : {};
+    if (idle.signal) init.signal = idle.signal;
+    // The abort this timer fires is the stall itself, not a second error.
+    const sent = fetch(url, init).catch((e) => { if (idle.signal && idle.signal.aborted) return null; throw e; });
+    let res = await Promise.race([sent, idle.expired]);
+    if (res && res.ok) res = await readIdle(res, idle);
+    if (!res || !res.ok) throw new Error("Unable to precache essential asset: " + url);
+    idle.clear();   // the body is in memory: the digest and the put are not network waits
+    await verifyHashedResponse(url, res);
+    await cache.put(url, res);
+  } finally { idle.clear(); }
 }
 
 // A CONTENT-HASHED KEY ANOTHER GENERATION ALREADY HOLDS IS NOT DOWNLOADED AGAIN.
@@ -1299,17 +1315,17 @@ async function carryRuntime(cache, name) {
 }
 
 // THE OPTIONAL DEADLINE IS AN IDLE TIMER (#6823 17d): arm() restarts it, so it
-// fires only after OPTIONAL_ASSET_MS with no progress, then aborts the fetch and
+// fires only after `ms` (OPTIONAL_ASSET_MS by default) with no progress, then aborts the fetch and
 // resolves `expired` with null. A 4 s wall clock dropped a large module that was
 // still arriving on a slow phone link, and its retry started from byte zero.
-function idleDeadline() {
+function idleDeadline(ms = OPTIONAL_ASSET_MS) {
   const ctrl = typeof AbortController === "function" ? new AbortController() : null;
   let timer = null, fire = null;
   const expired = new Promise((resolve) => { fire = resolve; });
   const clear = () => { if (timer !== null) { clearTimeout(timer); timer = null; } };
   const arm = () => {
     clear();
-    timer = setTimeout(() => { timer = null; if (ctrl) ctrl.abort(); fire(null); }, OPTIONAL_ASSET_MS);
+    timer = setTimeout(() => { timer = null; if (ctrl) ctrl.abort(); fire(null); }, ms);
   };
   arm();
   return { signal: ctrl ? ctrl.signal : undefined, expired, arm, clear };
