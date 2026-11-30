@@ -243,18 +243,23 @@ test("WATCH follow lock survives director holds and event navigation, AUTO relea
   assert.equal(replay.status(), null);
 });
 
-test("WATCH paused event navigation paints the final subject and event shot in one camera snap", () => {
-  const { replay, G, cars } = transportReplay({}, { completeSubject: true });
-  const frames = [];
-  G.snapGameCam = (paint) => frames.push({ paint, car: G.player.code, prog: G.player.prog,
-    camera: G.camMode, T: G.raceT });
-  replay.setPaused(true);
-  replay.eventStep(1);
-  assert.deepEqual(frames, [{ paint: true, car: "BBB", prog: 180, camera: 2, T: 4 }]);
-  assert.equal(replay.status().broadcast.shot, "heli");
-  assert.equal(replay.status().paused, true);
-  for (const car of cars) assert.equal(car.rPrevPx, car.px, "event navigation clears interpolation");
-  replay.stop();
+test("WATCH paused event navigation snaps the final subject and event shot once, painting only under the outer pause", () => {
+  // Playback pause still runs the main loop, which draws the frame; the outer pause menu holds it (#7637).
+  for (const outerPaused of [false, true]) {
+    const { replay, G, cars } = transportReplay({}, { completeSubject: true });
+    const frames = [];
+    G.snapGameCam = (paint) => frames.push({ paint, car: G.player.code, prog: G.player.prog,
+      camera: G.camMode, T: G.raceT });
+    replay.setPaused(true);
+    G.paused = outerPaused;
+    replay.eventStep(1);
+    assert.deepEqual(frames, [{ paint: outerPaused, car: "BBB", prog: 180, camera: 2, T: 4 }]);
+    assert.equal(replay.status().broadcast.shot, "heli");
+    assert.equal(replay.status().paused, true);
+    for (const car of cars) assert.equal(car.rPrevPx, car.px, "event navigation clears interpolation");
+    G.paused = false;
+    replay.stop();
+  }
 });
 
 test("WATCH timeline changes reset commentary at the new clock and pose before snapping", () => {
@@ -895,4 +900,41 @@ test("WATCH bar docks its secondary controls into the ⋯ popover on the phone b
   assert.equal(listener, null, "the band listener is removed with the bar");
   assert.equal(observed.length, 0, "the observer is disconnected with the bar");
   assert.equal(body.style.props["--wt-h"], undefined, "--wt-h leaves with the bar");
+});
+
+// #7637: dragging the HIGHLIGHTS timeline inside one item re-cut the camera on every seek (R1), and every
+// seek painted a frame the main loop then drew again (R3). A drag is N seeks: one cut per item, and N
+// renders (the loop's), not 2N; only the outer pause menu, which holds the loop, needs a seek to paint.
+function highlightsDrag(outerPaused) {
+  const { replay, G, options } = transportReplay();
+  options.reel = true;
+  options.script.passes = [{ t: 10, by: 2, over: 1 }, { t: 50, by: 1, over: 2 }];
+  options.traces.cars = { 1: line(0, 50, 0, 0, 100), 2: line(0, 45, 0, 0, 100) };
+  replay.start(options);
+  replay.setPaused(true);
+  G.paused = outerPaused;
+  const paints = [];
+  G.snapGameCam = (paint) => paints.push(!!paint);
+  const cuts0 = replay.status().broadcast.cuts;
+  const drag = [3, 4, 5, 6, 7, 8, 9, 10, 11];   // all inside the first item's lead-in and hold
+  for (const T of drag) replay.seek(T);
+  return { replay, G, paints, drag, cuts: () => replay.status().broadcast.cuts - cuts0 };
+}
+
+test("HIGHLIGHTS timeline drag inside one item keeps its shot; a new item cuts once", () => {
+  const { replay, G, cuts } = highlightsDrag(false);
+  assert.equal(cuts(), 0, "a drag inside the item on air keeps its shot");
+  replay.seek(45);   // into the second item
+  assert.equal(cuts(), 1, "a new item cuts once");
+  G.paused = false; replay.stop();
+});
+
+test("WATCH timeline drag renders each seek once: the loop draws it, the outer pause menu needs the paint", () => {
+  for (const outerPaused of [false, true]) {
+    const { replay, G, paints, drag } = highlightsDrag(outerPaused);
+    assert.equal(paints.length, drag.length, "each seek snaps the camera once");
+    assert.equal(paints.filter(Boolean).length, outerPaused ? drag.length : 0,
+      outerPaused ? "the outer pause holds the loop: each seek paints" : "the loop draws the frame: a seek does not paint too");
+    G.paused = false; replay.stop();
+  }
 });
