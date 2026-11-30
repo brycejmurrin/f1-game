@@ -27,7 +27,6 @@
       const DARK2       = [0.11, 0.12, 0.18];        // nearer hazed silhouette
       const CONCRETE    = [0.30, 0.30, 0.34];
       const ARMCO       = [0.74, 0.76, 0.82];        // steel guardrail
-      const FENCE_COL   = [0.55, 0.58, 0.66];        // catch-fence mesh
       const SEA         = [0.07, 0.10, 0.20];        // dark Caspian water (lifted: night frames read as a black void at 0.04/0.06/0.12)
       const TARMAC_AD   = [0.85, 0.20, 0.18];        // red ad accent
       const AZ_BLUE     = [0.10, 0.45, 0.78];        // Azerbaijan flag blue
@@ -80,11 +79,10 @@
       wall(0.50, 0.62, -1, 2.0, 1.3, CONCRETE, 0.4);
       wall(0.97, 1.0, -1, 2.0, 1.3, CONCRETE, 0.4);
 
-      fence(0.0261, 0.35, 1, 2.6, 3.4, FENCE_COL);
-      fence(0.86, 0.9203, 1, 2.6, 3.4, FENCE_COL);
-      fence(0.0, 0.32, -1, 2.6, 3.4, FENCE_COL);
+      // The debris fence is the engine's now (def.barrier.fence, #7704): one
+      // continuous 3.5 m mesh just behind the wrapped wall, both sides, all
+      // lap. The four partial runs here stood 1-3 m further out, a second line.
       guardrail(0.63, 0.9203, 1, 3.0, ARMCO);
-      fence(0.63, 0.9203, 1, 4.0, 3.0, FENCE_COL);
 
       for (let i = 0; i < 22; i++) {
         const k = K(i / 22), side = (i % 2) ? 1 : -1;

@@ -135,7 +135,13 @@
     // T18-T19 Anthony Noghes. The tight 0.8799 right (T18) is the corner the
     // scenery's Rascasse bar and the "Rascasse" bank zone stand on.
     turns: [0.0666, 0.1820, 0.2135, 0.2742, 0.3433, 0.3834, 0.4077, 0.4344, 0.5413, 0.6323, 0.6408, 0.7171, 0.7633, 0.7755, 0.8143, 0.8227, 0.8459, 0.8797, 0.9064],
-    barrier: { a: [0.95, 0.95, 0.96], b: [0.86, 0.16, 0.15], c: [0.13, 0.28, 0.55], night: [0.20, 0.20, 0.24], tyre: [0.86, 0.16, 0.15] },  // red/white + Riviera navy
+    // Street edge (#7704, research gallery 2026-11-30): bare galvanised Armco
+    // in long one-colour sponsor wraps (Monte Carlo SBM red, Rolex green, aramco teal), a
+    // 3.5 m mesh debris fence over it; a/b/c stay for the tyre ring only.
+    barrier: { a: [0.95, 0.95, 0.96], b: [0.86, 0.16, 0.15], c: [0.13, 0.28, 0.55], night: [0.20, 0.20, 0.24], tyre: [0.86, 0.16, 0.15],
+               base: [0.62, 0.64, 0.66], wraps: [[0.76, 0.10, 0.12], [0.06, 0.34, 0.22], [0.76, 0.10, 0.12], [0.00, 0.50, 0.54]], wrapM: 24, fence: 3.5 },
+    // No grass at the Monaco trackside: pavement and stone (#7704).
+    terrainMat: "CONCRETE",
     furniture: { tree: "palm",  fol: [0.25, 0.45, 0.22], lamp: "globe", lc: [1.0, 0.92, 0.70] },  // Riviera palms
     kit: { marshal: "tent",      rail: "armco",       fence: "hoarding",  tyre: "tecpro",  board: "fascia",    gantry: "cantilever", camera: "scaffold",  hoarding: "barrierTop" },
     standSet: ["scaffold", "pastel", "alu"],

@@ -66,6 +66,7 @@ const SWEEPS_ONLY = new Map([
   ["grid-boxes.test.mjs", "test:sweeps — per-circuit geometry"],
   ["lamp-fixture-anchor.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-complex.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["street-edge-wraps.test.mjs", "test:sweeps — per-circuit geometry (Monaco/Baku builds, #7704)"],
   ["pit-signs.test.mjs", "test:sweeps — per-circuit geometry"],
   ["prop-clipping.test.mjs", "test:sweeps — per-circuit geometry"],
   ["scenery-seats.test.mjs", "test:sweeps — per-circuit geometry (qatar verges, crowd under road, seats on terrain)"],

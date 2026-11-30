@@ -197,6 +197,18 @@ const TrackSceneryData = (function () {
   // the circuit(s) listed by id. tracks.js derives every def's gpLaps from it.
   const GP_DISTANCE_KM = { default: 305, monaco: 260 };
 
-  return { NC, DC, BLD, CROWD_DAY, WINTINTS, HOUSE_WALLS, HOUSE_ROOFS, MOTORHOME_BODY, SIGN_SEG, SIGN_DIGIT, FURN_DEF, THEME_DEF, resolveCityStyle, ATM, COL, STAND_LIVERIES, STAND_SET_DEF, GP_DISTANCE_KM };
+  // Street sponsor wraps (#7704): wrapM-long (24 m) one-colour blocks, every
+  // `bare`-th (3rd) the bare `base`. null without `wraps` (caller's livery).
+  const wrapColour = (spec, sM) => {
+    if (!spec || !Array.isArray(spec.wraps) || !spec.wraps.length) return null;
+    const len = spec.wrapM > 0 ? spec.wrapM : 24;
+    const bare = spec.bare > 1 ? Math.floor(spec.bare) : 3;
+    const i = Math.floor(Math.max(0, sM) / len);
+    if (spec.base && i % bare === bare - 1) return spec.base;
+    const w = i - Math.floor(i / bare) * (spec.base ? 1 : 0);
+    return spec.wraps[w % spec.wraps.length];
+  };
+
+  return { NC, DC, BLD, CROWD_DAY, WINTINTS, HOUSE_WALLS, HOUSE_ROOFS, MOTORHOME_BODY, SIGN_SEG, SIGN_DIGIT, FURN_DEF, THEME_DEF, resolveCityStyle, ATM, COL, STAND_LIVERIES, STAND_SET_DEF, GP_DISTANCE_KM, wrapColour };
 })();
 Object.freeze(TrackSceneryData);

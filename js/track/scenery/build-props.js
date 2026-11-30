@@ -1457,7 +1457,10 @@ const TrackBuildProps = (function () {
           // The last panel closes on node 0 (odd n: a single-node span), never wraps past it onto node 1.
           const kn = k + STEP >= n ? 0 : k + STEP, km = (k + 1) % n;
           if (pitOwned(k, side) || pitOwned(kn, side)) continue;
-          const col = NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
+          // barrier.wraps (#7704): sponsor blocks, dimmed at night; else stripes.
+          const wrap = TrackSceneryData.wrapColour(bt, k * ds);
+          const col = wrap ? (NIGHT ? wrap.map((c) => Math.round(c * 45) / 100) : wrap)
+            : NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
           // Every panel is the same 0.4 x 1.1 m cross-section; only its length
           // and livery colour vary. One model per colour (three by day, one at
           // night) covers a whole street lap, with length on the node scale.
@@ -1487,6 +1490,27 @@ const TrackBuildProps = (function () {
       }
       const off = def.barrierGap != null ? def.barrierGap : 0.35;
       for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, off);
+      // barrier.fence (#7704): a mesh debris fence behind the panels wherever
+      // they stand; visual only, the driving limit stays the panel's.
+      const fenceH = bt.fence > 0 ? bt.fence : 0;
+      if (fenceH) {
+        const fGap = barrierOffset + WT / 2 + 0.3;
+        const fCol = bt.fenceCol || [0.55, 0.58, 0.62];
+        for (const side of [-1, 1]) {
+          let k0 = -1;
+          for (let k = 0; k <= n; k++) {
+            // Not where the ground at the fence line rises over the road (a rock
+            // wall or hillside stands there): ground-audit buried the mesh 6.5 m.
+            const g = k < n ? terrainYAt(px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)) : null;
+            const free = k < n && !pitOwned(k, side) && !(Number.isFinite(g) && g > py[k] + 1);
+            if (free && k0 < 0) k0 = k;
+            if (!free && k0 >= 0) {
+              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, { style: "mesh" });
+              k0 = -1;
+            }
+          }
+        }
+      }
     }
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     if (!def.street) {
