@@ -917,7 +917,8 @@ test("TLX HDR accepts iOS half-float and a refused create records why", () => {
 test("TLX composite skips ACES and HDR grade on an 8-bit scene target", () => {
   const tsl = read("js/render/three/tsl-post.js");
   assert.match(tsl, /sceneHdr: uniform\(1\)/);
-  assert.match(tsl, /C\.sceneHdr\.greaterThan\(0\.5\)[\s\S]*?toneMap\(/);
+  assert.match(tsl, /function toneOutT\(c, hdr\) \{\s*If\(hdr\.greaterThan\(0\.5\), \(\) => \{[\s\S]*?toneMap\([\s\S]*?toneOutT\(c, C\.sceneHdr\);/,
+    "the composite's curve is gated on the scene target's type");
   assert.match(tsl, /C\.hdrGradeOn\.greaterThan\(0\.5\)\.and\(C\.sceneHdr\.greaterThan\(0\.5\)\)/);
   const post = read("js/render/three/tlx-post.js");
   assert.match(post, /P\.composite\.U\.sceneHdr\.value = _sceneHdr/);
