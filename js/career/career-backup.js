@@ -157,21 +157,6 @@ const CareerBackup = (function () {
     return extras;
   }
 
-  // Legacy envelopes carried one global MY TEAM block. New exports embed a
-  // sanitized identity in each career; importing legacy blocks adopts them per
-  // destination slot and never rewrites the one-off GP garage identity.
-  const IDENTITY_KEYS = Object.freeze(["customTeam", "customLogo", "livery.custom.custom", "livery.custom"]);
-  function collectIdentity() {
-    const s = store();
-    const out = {};
-    if (!s) return out;
-    for (const k of IDENTITY_KEYS) {
-      const v = s.get(k, null);
-      if (v != null) out[k] = JSON.parse(JSON.stringify(v));
-    }
-    return out;
-  }
-
   function build(skipped) {
     const envelope = {
       format: FORMAT,
@@ -1081,7 +1066,7 @@ const CareerBackup = (function () {
     };
   }
 
-  // slotKey, IDENTITY_KEYS and otherFlavourPending stay internal (applyCore owns them).
+  // slotKey and otherFlavourPending stay internal (applyCore owns them).
   return {
     FORMAT: FORMAT,
     MAX_BYTES: MAX_BYTES,
