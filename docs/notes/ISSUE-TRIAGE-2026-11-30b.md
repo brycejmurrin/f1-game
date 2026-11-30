@@ -13,7 +13,7 @@ and plan". It follows the 00:45Z pass in `ISSUE-TRIAGE-2026-11-30.md`.
   most 3 members from one area or the same files).
 - **GitHub writes:** none from this session. The working-tree guard apply in the brief was reverted at ~09:21Z on the
   orchestrator's instruction, after a classifier refusal on another worker. Every write went to the orchestrator as a
-  relay block (Bryce's "orchestrator relay" choice). The bodies are in `scratch/triage/out/`, which is session-local.
+  relay block (Bryce's "orchestrator relay" choice). The bodies and the manifest are on branch `claude/closeout-relay-2026-11-30b`, under `relay/closeout-2026-11-30b/`.
 
 ## Method
 
@@ -66,29 +66,29 @@ Ranking:
 2. batches with no wait on an open PR go first;
 3. one batch per file family at a time.
 
-Issue numbers are filled in from the orchestrator's relay reply.
+Issue numbers come from the orchestrator's relay reply (2026-11-30 09:48Z: #7671-#7689). The closes, parks and carve comments were posted at the same time, and the draft PR is #7690.
 
 | rank | id | issue | members | area | waits on | model |
 |---|---|---|---|---|---|---|
-| 1 | B01 | #TBD | #7495 rows 1-3: late weather stop, defend vs lapped, lane home | ai | — | Opus |
-| 2 | B13 | #TBD | #7492 P4, P11a, P11b: SRI no-retry, title before backend | core | — | Opus |
-| 3 | B05 | #TBD | #7497 rows 5, 6, 9: undefined tokens, border shorthand | ui css | — | Sonnet |
-| 4 | B14 | #TBD | #7493 Q2, Q3a: lamp swap levels, spill eviction, Interlagos lake | render/track | — | Opus |
-| 5 | B03 | #TBD | #7615 rows 3-6: mirror grade parity | render | — | Opus |
-| 6 | B15 | #TBD | #7500 row 2: governor tier climb on a pinned phone | perf | — | Opus |
-| 7 | B18 | #TBD | #7407 items 3, 7: GameAudio.enabled, sound button parity | audio | — | Sonnet |
-| 8 | B08 | #TBD | #7612: TV director cost, pooled camera outputs, interpolated ghost | camera | — | Opus |
-| 9 | B10 | #TBD | #7612 D4, N2; #7611 N4: flyby phone aspect + two pose probes | camera | — | Opus |
-| 10 | B09 | #TBD | #7612: rig speed scale, dead helmetShake, photo look restore | camera | after B08 (director.js) | Sonnet |
-| 11 | B02 | #TBD | #7615 row 2, #7611 C4: rippled sun spec, puddle WET_ON | render | #7649 | Opus |
-| 12 | B06 | #TBD | #7613 rows 7-10 + pit probe | physics | #7647, #7654 | Opus |
-| 13 | B07 | #TBD | #7611 A1, A4: gravel edge, kerb KW/KH0 | track | #7648, #7654 | Opus |
-| 14 | B04 | #TBD | #7497 rows 7, 8, 10: cascade (tyre chip, cam picker, two chips) | ui css | #7566 | Sonnet |
-| 15 | B17 | #TBD | #7403 rows 19, 21, 17: settings search, thumb trainer, bumpDock | ui perf | #7566 | Sonnet |
-| 16 | B11 | #TBD | #7616 rows 6, 16, 17, 10: build-props verdicts, billboard seat | track | #7650, #7651 | Sonnet |
-| 17 | B12 | #TBD | #7616 rows 7, 15, 11 + palm: fins, unnote, crank plate | track | #7651 | Sonnet |
-| 18 | B16 | #TBD | #7616 row 18, #7385 S1, #7387 row 11: scenery build perf | perf | after B11 | Opus |
-| 19 | B19 | #TBD | #7616 rows 20-22, 14: circuit scenery tidy, Red Bull motorhomes | track | — | Sonnet |
+| 1 | B01 | #7671 | #7495 rows 1-3: late weather stop, defend vs lapped, lane home | ai | — | Opus |
+| 2 | B13 | #7683 | #7492 P4, P11a, P11b: SRI no-retry, title before backend | core | — | Opus |
+| 3 | B05 | #7675 | #7497 rows 5, 6, 9: undefined tokens, border shorthand | ui css | — | Sonnet |
+| 4 | B14 | #7684 | #7493 Q2, Q3a: lamp swap levels, spill eviction, Interlagos lake | render/track | — | Opus |
+| 5 | B03 | #7673 | #7615 rows 3-6: mirror grade parity | render | — | Opus |
+| 6 | B15 | #7685 | #7500 row 2: governor tier climb on a pinned phone | perf | — | Opus |
+| 7 | B18 | #7688 | #7407 items 3, 7: GameAudio.enabled, sound button parity | audio | — | Sonnet |
+| 8 | B08 | #7678 | #7612: TV director cost, pooled camera outputs, interpolated ghost | camera | — | Opus |
+| 9 | B10 | #7680 | #7612 D4, N2; #7611 N4: flyby phone aspect + two pose probes | camera | — | Opus |
+| 10 | B09 | #7679 | #7612: rig speed scale, dead helmetShake, photo look restore | camera | after B08 (director.js) | Sonnet |
+| 11 | B02 | #7672 | #7615 row 2, #7611 C4: rippled sun spec, puddle WET_ON | render | #7649 | Opus |
+| 12 | B06 | #7676 | #7613 rows 7-10 + pit probe | physics | #7647, #7654 | Opus |
+| 13 | B07 | #7677 | #7611 A1, A4: gravel edge, kerb KW/KH0 | track | #7648, #7654 | Opus |
+| 14 | B04 | #7674 | #7497 rows 7, 8, 10: cascade (tyre chip, cam picker, two chips) | ui css | #7566 | Sonnet |
+| 15 | B17 | #7687 | #7403 rows 19, 21, 17: settings search, thumb trainer, bumpDock | ui perf | #7566 | Sonnet |
+| 16 | B11 | #7681 | #7616 rows 6, 16, 17, 10: build-props verdicts, billboard seat | track | #7650, #7651 | Sonnet |
+| 17 | B12 | #7682 | #7616 rows 7, 15, 11 + palm: fins, unnote, crank plate | track | #7651 | Sonnet |
+| 18 | B16 | #7686 | #7616 row 18, #7385 S1, #7387 row 11: scenery build perf | perf | after B11 | Opus |
+| 19 | B19 | #7689 | #7616 rows 20-22, 14: circuit scenery tidy, Red Bull motorhomes | track | — | Sonnet |
 
 Already ready and unclaimed, ahead of the new wave where a lane is free:
 - #7653 (after #7648);
