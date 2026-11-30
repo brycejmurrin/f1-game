@@ -851,7 +851,7 @@
         ["blanchimont-b", 0.900, 1, GRAVEL, 80], ["bus-stop", 0.985, -1, TARMAC, 56],
       ];
       for (const [id, s, side, col, len] of RUNOFF)
-        groundPatch(K(s), side, 1.5, [6, 0.35, len], col, { id: `spa-runoff-${id}`, samples: 6 });
+        groundPatch(K(s), side, 1.5, [6, 0.35, len], col, { id: `spa-runoff-${id}`, samples: 3 });
       const TECPRO = "tecpro", step = 12 / (n * api.ds);
       for (const [s0, s1, side, col] of [
         [0.070, 0.092, -1, [0.78, 0.12, 0.12]],          // La Source
