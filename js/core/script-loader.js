@@ -165,7 +165,7 @@ function browserAttempt(src, href, sri, opts, onLoad) {
       if (el.remove) el.remove();
       if (!sri) { settle(false, true); return; }
       if (timed) { W.clearTimeout(slowT); W.clearTimeout(deadT); }   // the probe is not the file's deadline
-      sriFailureTransient(href, sri).then((t) => settle(false, t));
+      sriFailureTransient(href, sri, timed ? W : null, deadlineMs).then((t) => settle(false, t));
     };
     document.head.appendChild(el);
   });
@@ -174,10 +174,14 @@ function browserAttempt(src, href, sri, opts, onLoad) {
 // tell a 503 from a hash mismatch (a deploy replaced the file under an old key):
 // a retry can cure the first and never the second. Ask once: a network error or a
 // 5xx is transient; a 4xx, or a body that still fails its pin, is permanent. With
-// no fetch (or no digest to compare) a 2xx counts as the mismatch.
-function sriFailureTransient(href, sri) {
+// no fetch (or no digest to compare) a 2xx counts as the mismatch. The probe busts
+// the key as a retry would (a cache-first SW must not answer it), and a probe that
+// hangs past the deadline counts as transient: the load always settles (#2582).
+function sriFailureTransient(href, sri, W, deadlineMs) {
   if (typeof fetch !== "function") return Promise.resolve(false);
-  return fetch(href, { cache: "no-store", credentials: "same-origin" }).then(async (res) => {
+  let t;
+  const hung = W ? new Promise((r) => { t = W.setTimeout(() => r(true), deadlineMs); }) : null;
+  const probe = fetch(href + (href.indexOf("?") >= 0 ? "&" : "?") + "probe=1", { cache: "no-store", credentials: "same-origin" }).then(async (res) => {
     if (!res || res.status >= 500) return true;
     if (!res.ok) return false;
     const subtle = typeof crypto !== "undefined" && crypto.subtle;
@@ -187,6 +191,7 @@ function sriFailureTransient(href, sri) {
     for (let i = 0; i < d.length; i++) bin += String.fromCharCode(d[i]);
     return "sha256-" + btoa(bin) === sri;   // the bytes match now: that failure was in flight
   }).catch(() => true);
+  return hung ? Promise.race([probe, hung]).finally(() => W.clearTimeout(t)) : probe;
 }
 
 // Group lifecycle: drain started siblings before resolving a strict failure,
