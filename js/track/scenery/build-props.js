@@ -234,13 +234,26 @@ const TrackBuildProps = (function () {
     // registry in thousands of near-identical records and describe the world
     // worse: "armco on the left from 1.20 to 1.55 km" IS the object. They carry
     // an arc-length span instead of a world point.
+    // A run laid in pieces is still one run: Monza's TecPro is one tyreWall call
+    // per ~12 m red/white block, each ending a node short of the next, and one
+    // record per block put 54 spans (and a zero-length block read as a whole
+    // lap) where 9 barriers stand. A call that picks up within two nodes of the
+    // previous span's end, same kind/side/gap/extras, extends that span.
     const spanList = [];
+    let spanLast = null, spanLastS1 = 0, spanLastKey = "";
     const noteSpan = (kind, s0, s1, side, gap, extra) => {
-      if (spanList.length >= PROP_CAP) { propDropped++; return; }
       const r3 = (v) => Math.round(v * 1000) / 1000;
-      const rec = { kind, s0: r3(s0), s1: r3(s1), side, gap: Math.round(gap * 10) / 10 };
+      const g10 = Math.round(gap * 10) / 10;
+      const key = kind + "|" + side + "|" + g10 + "|" + (extra ? JSON.stringify(extra) : "");
+      if (spanLast && key === spanLastKey && s0 >= spanLastS1 - 1e-9 && s0 - spanLastS1 <= 2 / n && s1 > spanLastS1) {
+        spanLast.s1 = r3(s1); spanLastS1 = s1;
+        return;
+      }
+      if (spanList.length >= PROP_CAP) { propDropped++; return; }
+      const rec = { kind, s0: r3(s0), s1: r3(s1), side, gap: g10 };
       if (extra) { for (const key in extra) rec[key] = extra[key]; }
       spanList.push(rec);
+      spanLast = rec; spanLastS1 = s1; spanLastKey = key;
     };
 
     // The named emitters above cover the shared toolkit, but each circuit's
