@@ -958,7 +958,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
     display: flex; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain;
     touch-action: manipulation;
     margin: 0 -14px 4px; padding: 5px 14px 6px;
-    scrollbar-width: none;
+    scrollbar-width: none; mask-image: linear-gradient(to right, currentcolor calc(100% - var(--gap) * 3), transparent);   /* fade the right edge: a half-cut chip reads as scrollable (#7727) */
   }
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #lt-tabs .lt-tab,
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #ct-modes .lt-tab { white-space: nowrap; flex: 0 0 auto; }
@@ -1139,7 +1139,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] .lt-tabs {
     display: flex; flex-wrap: wrap;
     --balance-basis: 5.5rem; --balance-min: 5rem;
-    overflow: visible; touch-action: manipulation;
+    overflow: visible; touch-action: manipulation; mask-image: none;
     margin: 2px 0 4px; padding: 0;
     background: none; border-bottom: none;
   }
