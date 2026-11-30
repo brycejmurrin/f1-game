@@ -108,7 +108,24 @@ const SceneryStructures = (function () {
       // tyre-pair note in tracks.js) — and promotes a genuinely sub-node
       // authored span to a surprise full lap of geometry.
       const span = wrapped === 0 && Math.abs(s1 - s0) > 0.5 ? n - 1 : wrapped;
-      const step = Math.max(1, Math.round(stepM / (ctx.sceneryStepM || ds)));
+      const nodesOf = (m) => Math.max(1, Math.round(m / (ctx.sceneryStepM || ds)));
+      // stepM may be a function k -> metres (a variable stride): fn then also gets
+      // `shift`, the along-track offset that centres a span between its neighbours
+      // (it reaches half-way to each), so the spans still abut.
+      if (typeof stepM === "function") {
+        const seen = tag ? (walked.get(tag) || walked.set(tag, new Set()).get(tag)) : null;
+        const at = [];
+        for (let i = 0; i <= span; i += nodesOf(stepM((k0 + i) % n))) at.push(i);
+        for (let j = 0; j < at.length; j++) {
+          const k = (k0 + at[j]) % n;
+          if (seen) { if (seen.has(k)) continue; seen.add(k); }
+          const nx = j + 1 < at.length ? at[j + 1] - at[j] : (j > 0 ? at[j] - at[j - 1] : 1);
+          const pv = j > 0 ? at[j] - at[j - 1] : nx;
+          fn(k, (pv + nx) * ds / 2, (nx - pv) * ds / 4);
+        }
+        return;
+      }
+      const step = nodesOf(stepM);
       let seen = null, i0 = 0;
       if (tag) {
         seen = walked.get(tag);
@@ -190,7 +207,9 @@ const SceneryStructures = (function () {
       // define-once contract already assumes.
       const postCol = (opts && opts.postCol) || [0.28, 0.28, 0.30];
       const meshCol = col || [0.72, 0.74, 0.78];
-      const postKey = `fence-post|unit|${st}|${postCol.join(",")}`;
+      // A strided (detail 0) run also turns its 0.13 m post with 3 facets, not 5.
+      const postSeg = opts && typeof opts.strideAt === "function" ? 3 : 5;
+      const postKey = `fence-post|unit|${st}|${postCol.join(",")}` + (postSeg === 5 ? "" : `|${postSeg}`);
       // SIDE JOINS THE KEY, BUT ONLY WHERE THE MESH ACTUALLY USES IT. The
       // "leaning" top rail is offset by `-side * h * 0.09`, so its geometry
       // differs per side while the key did not — the first caller's side was
@@ -204,7 +223,10 @@ const SceneryStructures = (function () {
       const meshKey = `fence-mesh|${h}|${st}|${meshCol.join(",")}`
         + (st === "leaning" || hiF ? `|${side}` : "") + (hiF ? "|hi" : "");
       const crankKey = `fence-crank|${h}|${st}|${postCol.join(",")}|${side}`;
-      along(s0, s1, 5, (k, spacing) => {
+      // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
+      // variable stride, long on straights and 5 m in corners.
+      const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
+      along(s0, s1, strideAt || 5, (k, spacing, shift) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
@@ -224,7 +246,7 @@ const SceneryStructures = (function () {
                             r: p.r, u: p.u, t: p.t, s: [1, h + 0.4 + extra, 1] };
         ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
           (rec) => {
-            rec.cyl([0, 0, 0], 0.13, 1, postCol, 5);
+            rec.cyl([0, 0, 0], 0.13, 1, postCol, postSeg);
           },
           { kind: "fence", k, side });
         if (hiF) ctx.instance(crankKey, { o: vadd(p.c, p.u, h), r: p.r, u: p.u, t: p.t },
@@ -238,7 +260,7 @@ const SceneryStructures = (function () {
               rec.cyl([bx * 0.16, -h + 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
-        const span = Object.assign({ s: [1, 1, spacing] }, place);
+        const span = Object.assign({ s: [1, 1, spacing] }, place, shift ? { o: vadd(p.c, p.t, shift) } : null);
         ctx.instance(meshKey, span,
           (rec) => {
             if (hiF) {

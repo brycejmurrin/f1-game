@@ -1507,6 +1507,22 @@ const TrackBuildProps = (function () {
           }
           return hi > py[k] + 1 || hi - lo > 1;
         };
+        // Detail 0 (every phone): a post every 15 m on a straight, 10 m in a
+        // sweep, 5 m in a corner. The heading turned over +/-stride keeps a
+        // straight span within ~0.1 m of the curve (dev ~ L*theta/16).
+        // Monaco phone d0 at a flat 5 m: 7167 instances, 4261 without the fence.
+        // Detail 2 keeps the 5 m lattice and its cranked tops.
+        const turn = (k, m) => {
+          const a = (k - m + n) % n, b = (k + m) % n;
+          const d = track.tx[a] * track.tx[b] + track.tz[a] * track.tz[b];
+          const c = Math.hypot(track.tx[a], track.tz[a]) * Math.hypot(track.tx[b], track.tz[b]);
+          return Math.acos(Math.max(-1, Math.min(1, c > 0 ? d / c : 1)));
+        };
+        const strideAt = (k) => {
+          for (const L of [15, 10]) if (turn(k, Math.max(1, Math.round(L / ds))) < 0.12) return L;
+          return 5;
+        };
+        const fOpts = streetHi ? { style: "mesh" } : { style: "mesh", strideAt };
         for (const side of [-1, 1]) {
           let k0 = -1;
           for (let k = 0; k <= n; k++) {
@@ -1519,7 +1535,7 @@ const TrackBuildProps = (function () {
             const free = k < n && !pitOwned(k, side) && !fenceRise(k, side);
             if (free && k0 < 0) k0 = k;
             if (!free && k0 >= 0) {
-              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, { style: "mesh" });
+              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, fOpts);
               k0 = -1;
             }
           }
