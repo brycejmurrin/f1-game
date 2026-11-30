@@ -521,3 +521,24 @@ test("#7711 row 3: dropping a relay with decrypts in flight never drives the act
   }
   assert.ok(accepted <= NetNostr.MAX_HEARD_ACTIVE, "the decrypt cap still holds, accepted " + accepted);
 });
+
+test("#7711 row 3: a relay re-added under the same key keeps an exact count while its old decrypts finish", async () => {
+  const { NetNostr } = boot();
+  const pending = [];
+  const inbox = NetNostr.createBoundedInbox(() => new Promise((r) => pending.push(r)), null);
+  const now = Math.floor(Date.now() / 1000);
+  const A = {};
+  inbox.accept("o1", now, A); inbox.accept("o2", now, A);
+  await new Promise((r) => setImmediate(r));
+  inbox.dropSource(A);
+  assert.equal(inbox.stats().active, 0, "the dropped relay's slots come back at once");
+  inbox.accept("n1", now, A);                     // the same socket key, a fresh budget
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 1);
+  pending[0](); pending[1]();                     // the OLD decrypts finish
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 1, "old completions do not count down the new entry");
+  pending[2]();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 0);
+});
