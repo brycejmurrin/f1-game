@@ -886,9 +886,9 @@
       // Interlagos's Armco never stands alone: a tall catch fence rides just
       // behind every rail run (Curva do Sol, Reta Oposta, Pinheirinho to Bico
       // de Pato). fence() indexes geometry only, so the driving limit stays on
-      // the rail. Same for the outer concrete wall up the Subida dos Boxes and
-      // along the pit straight in front of Setor A, which carries the fence on
-      // its top: a 7.6 m fence behind the 4.5 m wall shows 3 m of mesh over it.
+      // the rail. Same for the outer concrete wall up the Subida dos Boxes
+      // (fence 0.5 m behind the gap-3 wall: at 7.6 m it shows 3 m of mesh
+      // over the 4.5 m wall) and along the pit straight in front of Setor A.
       fence(0.10, 0.22,  1, 3.6, 3.6, [0.64, 0.66, 0.68]);
       fence(0.30, 0.42, -1, 3.6, 3.6, [0.64, 0.66, 0.68]);
       fence(0.50, 0.66,  1, 3.6, 3.6, [0.64, 0.66, 0.68]);

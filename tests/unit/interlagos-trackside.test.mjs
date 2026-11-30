@@ -23,6 +23,7 @@ test("Senna S T1 outside wall is TecPro at the original gap", () => {
   const t1 = calls("tyreWall").find((a) => a[0] === "0.04" && a[1] === "0.07" && a[2] === "1");
   assert.ok(t1, "T1 outside tyreWall(0.04, 0.07, 1, …) present");
   assert.equal(t1[3], "5", "gap unchanged: the driving limit must not move");
+  assert.equal(t1.slice(4, 7).join(","), "[0.16,0.34,0.70]", "TecPro body blue");
   assert.equal(t1[t1.length - 1].replace(/\s/g, ""), '{style:"tecpro"}', "TecPro style");
 });
 
@@ -42,5 +43,6 @@ test("pit straight and Subida dos Boxes carry an outer catch fence", () => {
   assert.ok(fences.some((a) => a[0] === "0.96" && a[1] === "0.04"), "pit straight outer fence");
   const wall = calls("wall").find((a) => a[0] === "0.88" && a[1] === "0.96");
   const fenceOnWall = fences.find((a) => a[0] === "0.88");
+  assert.ok(wall && fenceOnWall, "Subida wall and its fence present");
   assert.ok(Number(fenceOnWall[4]) > Number(wall[4]), "fence rises above the 4.5 m wall");
 });
