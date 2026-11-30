@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["redbull"] =
   function (api) {
-      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, groundPatch, modelGroup, overheadSpan, cameraTower, broadcastCompound } = api;
+      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, groundPatch, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound } = api;
       // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
       // Ask the same question first, so a hill that overlaps a parallel stretch
       // is skipped instead of staged and dropped (295 per build here
@@ -92,14 +92,68 @@
       forestEdge(0.70, 0.97, 1, 12, { density: 0.25, hMin: 7, hMax: 12,
         col: [0.14, 0.30, 0.15], col2: [0.24, 0.42, 0.20], pineFrac: 0.55 });
 
-      // Armco guardrail backed by catch fencing around the whole lap edge.
-      guardrail(0.0, 1.0, -1, 3.2, [0.86, 0.86, 0.90]);
-      guardrail(0.0, 1.0, 1, 3.2, [0.86, 0.86, 0.90]);
-      fence(0.0, 1.0, -1, 4.2, 4.5, [0.74, 0.76, 0.80]);
-      fence(0.0, 1.0, 1, 4.2, 4.5, [0.74, 0.76, 0.80]);
-
-      // Big braking-zone tyre walls on the outside of the corners (FIA 2026 numbering).
+      // Trackside — matched to the real ring (sources: FIA 2024 circuit-update
+      // note fia.com/news/f1-ringing-changes-how-fia-finding-limit-red-bull-ring-
+      // thanks-key-circuit-updates; formula1.com "EXPLAINED: How key changes to
+      // the Red Bull Ring…" 2024; pitpass.com/59498 for the 2017 barrier work).
+      //  * Run-off is PAVED ASPHALT (the "asphalt verge" whose grip caused the
+      //    2023 track-limits flood), not meadow: the old green pans read as grass.
+      //    At T1, T3, T4 and T9-T10 it is painted in wide red/white candy stripes
+      //    (aerial: commons.wikimedia.org, Vanessa Machelett, CC BY-SA 4.0, via the
+      //    permanent-circuit reference gallery); T7-T8 stays plain grey.
+      //  * Since 2024 a gravel strip sits directly behind the exit kerb at T1, T3,
+      //    T4, T6 (1.8 m past the white line) and a 2.5 m strip at the T9 and T10
+      //    exits on the LEFT, with "the usual asphalt run-off" beyond it.
+      //  * Tyre barriers were deepened at T4, T7 and T8 (2017); they stand IN
+      //    FRONT of the Armco at the back of the run-off, not behind a rail 3 m
+      //    off the kerb. Elsewhere Armco + catch fence stays close to the road.
       const rbRed = [0.82, 0.10, 0.16], rbNavy = [0.10, 0.14, 0.40], rbYel = [0.95, 0.80, 0.10];
+      const RB_ASPHALT = [0.30, 0.30, 0.32], RB_GRAVEL = [0.66, 0.60, 0.50];
+      const RAIL = [0.86, 0.86, 0.90], MESH = [0.74, 0.76, 0.80];
+      // Left (-1) = outside of the right-handers.
+      // [s0, s1, barrier gap, tyre cap | null, candy stripes, gravel strip]
+      const RB_RUNOFF = [
+        [0.080, 0.130, 12, rbRed, true, true],    // T1 Niki Lauda: tyre wall at the back of the asphalt
+        [0.2785, 0.3285, 12, rbYel, true, true],  // T3 Remus hairpin
+        [0.467, 0.517, 12, rbRed, true, true],    // T4 Schlossgold (tyres deepened 2017)
+        [0.700, 0.770, 9, rbNavy, false, false],  // T7-T8 (tyres deepened 2017)
+        [0.856, 0.886, 10, null, true, true],     // T9 Jochen Rindt exit: asphalt beyond the gravel strip
+        [0.909, 0.940, 10, null, true, true],     // T10 exit onto the pit straight
+      ];
+      let rbAt = 0;
+      for (const [s0, s1, g, cap] of RB_RUNOFF) {
+        guardrail(rbAt, s0, -1, 3.2, RAIL);
+        fence(rbAt, s0, -1, 4.2, 4.5, MESH);
+        if (cap) tyreWall(s0, s1, -1, g, cap);
+        guardrail(s0, s1, -1, g + 1.4, RAIL);
+        fence(s0, s1, -1, g + 2.4, 4.5, MESH);
+        rbAt = s1;
+      }
+      guardrail(rbAt, 1.0, -1, 3.2, RAIL);
+      fence(rbAt, 1.0, -1, 4.2, 4.5, MESH);
+      guardrail(0.0, 1.0, 1, 3.2, RAIL);
+      fence(0.0, 1.0, 1, 4.2, 4.5, MESH);
+
+      // Paint the run-off: gravel strip behind the kerb, asphalt out to the barrier.
+      // Draped decals (colour only; the kerb and its grip are #7703's, not here).
+      // Candy stripes run ACROSS the run-off, ~8 m bands, red then white.
+      const RB_GRAVEL_AT = 1.2, RB_GRAVEL_D = 2.0, RB_STRIPE = 8;
+      const RB_CANDY = [[0.80, 0.12, 0.13], [0.90, 0.90, 0.90]];
+      for (const [s0, s1, g, , candy, gravel] of RB_RUNOFF) {
+        const len = (s1 - s0) * n * ds, s = (s0 + s1) / 2;
+        const at = gravel ? RB_GRAVEL_AT + RB_GRAVEL_D : RB_GRAVEL_AT;
+        const depth = g - at - 0.4;
+        if (gravel) drapeRun(s, -1, RB_GRAVEL_AT, [RB_GRAVEL_D, 0.18, len], RB_GRAVEL, 0.06, len);
+        if (!candy) { drapeRun(s, -1, at, [depth, 0.18, len], RB_ASPHALT, 0.03, len); continue; }
+        const bands = Math.max(2, Math.round(len / RB_STRIPE)), bl = len / bands;
+        for (let i = 0; i < bands; i++) {
+          const si = s0 + (i + 0.5) * bl / (n * ds);
+          // One tile per band: drapeRun lays ~20 m stations, which stretched the 8 m bands.
+          drape(K(si), -1, at, [depth, 0.18, bl], RB_CANDY[i & 1], { res: (i & 1) ? 0.09 : 0.03, line: true });
+        }
+      }
+      // T6 (left-hander, outside on +1): gravel strip only, inside the Armco.
+      drapeRun(0.689, 1, RB_GRAVEL_AT, [1.6, 0.18, 0.022 * n * ds], RB_GRAVEL, 0.06);
       const RB_HILL_CROWD = [
         [1.00, 0.58, 0.05], [0.98, 0.62, 0.10], [0.94, 0.66, 0.22],
         [0.90, 0.90, 0.92], [0.80, 0.80, 0.84],
@@ -107,19 +161,6 @@
         [0.20, 0.20, 0.24],
       ];
       const rbSpan = (s, len) => { const h = (len / 2) / (ds * n); return [s - h, s + h]; };
-      tyreWall(0.08, 0.13, -1, 6.5, rbRed);    // outside Turn 1 (Niki Lauda)
-      tyreWall(0.2785, 0.3285, -1, 6.5, rbYel); // outside Turn 3 (Remus) hairpin
-      tyreWall(0.467, 0.517, -1, 6.5, rbRed);   // outside Turn 4 (Schlossgold)
-      tyreWall(0.72, 0.77, -1, 6.0, rbNavy);    // outside Turn 8 (right-hander, apex 0.7323)
-
-      // Green runoff aprons at the heavy stops — alpine meadow pans, not grey gravel.
-      const GRN_APRON = (pal && pal.runoff) || [0.32, 0.52, 0.24];
-      groundPatch(K(0.10), 1, 5.5, [16, 0.32, 30], GRN_APRON, { id: "redbull-t1-runoff-a", samples: 5 });
-      groundPatch(K(0.12), 1, 6.0, [14, 0.32, 26], GRN_APRON, { id: "redbull-t1-runoff-b", samples: 5 });
-      groundPatch(K(0.2985), -1, 5.5, [15, 0.32, 28], GRN_APRON, { id: "redbull-remus-runoff-a", samples: 5 });
-      groundPatch(K(0.3185), -1, 6.0, [14, 0.32, 24], GRN_APRON, { id: "redbull-remus-runoff-b", samples: 5 });
-      groundPatch(K(0.487), -1, 5.5, [15, 0.32, 28], GRN_APRON, { id: "redbull-t4-runoff-a", samples: 5 });
-      groundPatch(K(0.507), -1, 6.0, [14, 0.32, 24], GRN_APRON, { id: "redbull-t4-runoff-b", samples: 5 });
 
       // Marshal posts spaced around the lap (orange-roofed huts + flag poles).
       for (const [s, side] of [[0.05, -1], [0.15, 1], [0.27, -1], [0.40, 1], [0.52, -1], [0.66, 1], [0.80, -1], [0.92, 1]]) {
