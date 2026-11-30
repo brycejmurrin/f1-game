@@ -1303,6 +1303,7 @@
     "tests/unit/suzuka-circuit-wheel.test.mjs",
     "// Suzuka figure-8 green span must sit flush on the lifted ribbon (clearance ≤ 0.5 m) — a prior overheadSpan at clearance 8.6 hung ~8 m above the SRTM-baked back-straight. Pure verify-track diagnostics, ~2 s.",
     "tests/unit/suzuka-crossover-span.test.mjs",
+    "tests/unit/suzuka-trackside.test.mjs",
     "tests/unit/sw-kill-stamp.test.mjs",
     "// #7520 M1: the N -> N+1 service-worker update machine (real shell guard + UpdateCheck, fake ServiceWorkerContainer) against its golden. Pure, ~0.2 s.",
     "tests/unit/sw-update-machine.test.mjs",

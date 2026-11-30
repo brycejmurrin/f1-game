@@ -608,19 +608,91 @@
       });
 
       // ── Track furniture: catch fences, guardrails, tyre walls, marshal posts ─
-      fence(0.10, 0.24,  1, 6, 4, [0.70, 0.72, 0.76]);   // Esses outer
-      fence(0.10, 0.24, -1, 6, 4, [0.70, 0.72, 0.76]);   // Esses inner
-      fence(0.80, 0.90,  1, 6, 4, [0.70, 0.72, 0.76]);   // 130R outer
+      // T1-T2 outside (-1) is a deep gravel bed now (trackside block below):
+      // the Esses fences start past T2 instead of standing 6 m off T1's apex.
+      fence(0.155, 0.24,  1, 6, 4, [0.70, 0.72, 0.76]);   // Esses outer
+      fence(0.155, 0.24, -1, 6, 4, [0.70, 0.72, 0.76]);   // Esses inner
+      fence(0.80, 0.90,  1, 7.5, 4, [0.70, 0.72, 0.76]);  // 130R outer, behind the tyre wall
       fence(0.845, 0.925, -1, 6, 4, [0.70, 0.72, 0.76]);
       fence(0.92, 0.98,  1, 5, 4, [0.70, 0.72, 0.76]);   // Casio chicane
       fence(0.92, 0.98, -1, 5, 4, [0.70, 0.72, 0.76]);
       guardrail(0.24, 0.36, -1, 3, [0.84, 0.84, 0.88]);  // Degner inner
-      guardrail(0.55, 0.66,  1, 3, [0.84, 0.84, 0.88]);  // Spoon outer
+      guardrail(0.55, 0.635, 1, 3, [0.84, 0.84, 0.88]);  // 200R exit to Spoon entry; Spoon itself is gravel + tyres
       // Hairpin inner tyreWall dropped: SRTM rise under the stack buried the
       // cap 0.71 m (ground-audit, the tyreWall cap instance in structures.js) and a wider gap still sat
       // in the bowl. Casio / 130R stacks stay.
       tyreWall(0.93, 0.96,  1, 2.5, [0.20, 0.35, 0.80]);   // Casio chicane outer
-      tyreWall(0.83, 0.86,  1, 3.0, [0.85, 0.20, 0.20]);   // 130R outer
+      tyreWall(0.83, 0.86,  1, 6.0, [0.85, 0.20, 0.20]);   // 130R outer, behind the tarmac + gravel strip
+
+      // ── Run-off and corner barriers, corner by corner (trackside pass 2026-11-30) ──
+      // Keyed off def.turns (racing frame, FIA T1-T18) minus the scenery shift,
+      // so each bed sits on its corner, not on a stale frac. Outside of a corner:
+      // a right-hander's is LEFT (-1), a left-hander's RIGHT (+1).
+      // Sources: 2025 works put gravel where grass was at the corners (Degner,
+      // 130R) — gpblog.com/en/news/suzuka-circuit-modifications-formula-1-2025.html,
+      // racingnews365.com/suzuka-track-undergoes-major-change-for-japanese-gp;
+      // Degner 2 has minimal run-off and close tyre barriers —
+      // tracinginsights.substack.com/p/all-you-need-to-know-2025-japanese-gp;
+      // 130R: tarmac first, then a gravel trap (2003 rebuild) —
+      // en.wikipedia.org/wiki/130R; TecPro on the left after T15 (2014) —
+      // racingcircuits.info/asia/japan/suzuka.html. The hairpin and Casio
+      // escape are asphalt.
+      {
+        const shift = api.def._sceneryShift || 0;
+        const T = (i) => (((api.def.turns[i - 1] - shift) % 1) + 1) % 1;
+        const GRAVEL = [0.66, 0.63, 0.57];   // pale grey-beige Suzuka gravel
+        const TARMAC = [0.30, 0.30, 0.31];
+        const TYRE_CAP = [0.20, 0.35, 0.80];
+        // A painted bed of 9 m slabs (runoffApron's seating: the top clears the
+        // highest of three ground samples by 3-15 cm). Each slab closes the pitch at
+        // its far edge; where neighbours overlap they are never coplanar,
+        // and a slab that would touch tarmac or the Esses footbridge is skipped.
+        const kFoot = K(0.135);
+        let slab = 0;
+        const bed = (s0, s1, side, gap, depth, col) => api.along(s0, s1, 9, (k, spacing) => {
+          if (Math.abs(k - kFoot) < 6) return;
+          const a = anchor(k, side, gap + depth / 2);
+          // Level basis: a flat top on the grid below, whatever the road's bank.
+          const lr = Math.hypot(a.r[0], a.r[2]) || 1, lt = Math.hypot(a.t[0], a.t[2]) || 1;
+          const b = [[a.r[0] / lr, 0, a.r[2] / lr], [0, 1, 0], [a.t[0] / lt, 0, a.t[2] / lt]];
+          for (const [dr, dt] of [[-depth / 2, -4.5], [-depth / 2, 4.5], [depth / 2, -4.5], [depth / 2, 4.5]]) {
+            const x = a.c[0] + a.r[0] * dr * side + a.t[0] * dt, z = a.c[2] + a.r[2] * dr * side + a.t[2] * dt;
+            if (onTrack(x, z, 0.4)) return;
+          }
+          const gy = (d) => anchor(k, side, d).c[1] + 0.3;
+          const g0 = gy(gap), g1 = a.c[1] + 0.3, g2 = gy(gap + depth);
+          // Top on a 9 cm grid plus a 0/3/6 cm phase: two neighbours never share a plane.
+          const top = Math.ceil((Math.max(g0, g1, g2) + 0.03) / 0.09) * 0.09 + (slab++ % 3) * 0.03;
+          const h = Math.ceil(Math.max(0.3, top - Math.min(g0, g1, g2) + 0.05) / 0.09) * 0.09;   // bottom on the grid too
+          // Long enough to close the pitch at the bed's FAR edge (the outside of
+          // the bend fans out); the near edge overlaps its neighbour, a plane apart.
+          const half = Math.max(1, Math.round((spacing || 9) / api.ds / 2));
+          const e0 = anchor(k - half, side, gap + depth).c, e1 = anchor(k + half, side, gap + depth).c;
+          const len = Math.max(spacing || 9, Math.hypot(e1[0] - e0[0], e1[2] - e0[2]) + 0.3);
+          addBox(out, [a.c[0], top - h / 2, a.c[2]], [depth, h, len], col, b);
+        });
+        // T1-T2 (right, right): the long gravel bed on the outside, tyres behind it.
+        bed(T(1) - 0.010, T(2) + 0.006, -1, 2.5, 22, GRAVEL);
+        tyreWall(T(1) - 0.008, T(2) + 0.004, -1, 25, TYRE_CAP);
+        // Esses T3-T6: narrow gravel on each outside (2025: gravel, not grass).
+        for (const [t, sd] of [[3, 1], [4, -1], [5, 1], [6, -1]]) bed(T(t) - 0.004, T(t) + 0.004, sd, 2.5, 4.5, GRAVEL);
+        // Degner 1 (right): gravel then tyres; Degner 2 (right): tight, tyres close.
+        bed(T(8) - 0.005, T(8) + 0.007, -1, 2.5, 12, GRAVEL);
+        tyreWall(T(8) - 0.003, T(8) + 0.007, -1, 15, TYRE_CAP);
+        bed(T(9) - 0.003, T(9) + 0.005, -1, 2.5, 5, GRAVEL);
+        tyreWall(T(9) - 0.002, T(9) + 0.006, -1, 8, TYRE_CAP);
+        // Hairpin (left): asphalt run-off on the outside.
+        bed(T(11) - 0.006, T(11) + 0.006, 1, 2.0, 16, TARMAC);
+        // Spoon (left, left): gravel then tyres on the outside.
+        bed(T(13) - 0.006, T(14) + 0.006, 1, 2.5, 18, GRAVEL);
+        tyreWall(T(13) - 0.004, T(14) + 0.006, 1, 21, TYRE_CAP);
+        // 130R (left): the tyre wall moved out to 6 m above; no bed here — the
+        // crossover deck and the spectator bank (8 m) leave no room for one.
+        // After T15 toward Casio, driver's left: TecPro blocks ahead of the fence.
+        tyreWall(T(15) + 0.010, T(16) - 0.010, -1, 4.5, null, { style: "tecpro", tyreCol: [0.15, 0.30, 0.70] });
+        // Casio (T16 right): the straight-on escape road is asphalt.
+        bed(T(16) - 0.006, T(16) + 0.004, -1, 1.5, 8, TARMAC);
+      }
       for (const [s, sd] of [[0.12, 1], [0.28, -1], [0.43, 1], [0.58, -1], [0.72, 1], [0.85, 1], [0.95, -1]]) {
         marshalPost(Math.round(n * s) % n, sd, 5);
       }
