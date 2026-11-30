@@ -104,11 +104,33 @@ pass on the tip. The new batches are added to this table.
 | P1 | #7732 | #7705 rows 1, 6, 7: manual-gearbox rescue gear, player paceVmax, banking calls | physics | rebase after #7647/#7695/#7699 (`rescuePlayer`) | Opus |
 | P2 | #7733 | #7705 rows 2, 3: flatSpot from the κ lock, stale `_wsV` | physics | — | Opus |
 | P3 | #7734 | #7705 rows 4, 5: dead `fuelLoadMul`, BAND_CEIL comment | physics | — | Sonnet |
+| R1 | #7745 | #7735 rows 1, 4: a refused grid cue is never re-offered, quiet queued cards | race | — | Sonnet |
+| R2 | #7746 | #7735 rows 2, 3: retire place before the rank update, spotter closure | race | — | Sonnet |
+| R3 | #7747 | #7735 rows 5, 6: one nextSlot helper, COMMIT_M comment | race | after #7671 / PR #7698 | Sonnet |
+| S1 | #7748 | #7736 row 1, #7737 rows 2, 7: settings import reload, CAREER FILE cleanExtra, registry own-keys | career | — | Opus |
+| S2 | #7749 | #7736 rows 2, 4, 3: deep-link staging, unknown door, CVD set twice | ui | — | Sonnet |
+| C1 | #7750 | #7737 rows 1, 5, 9: rollover throw, UNLIMITED brief copy, dead identity/export | career | — | Opus |
+| C2 | #7751 | #7737 rows 3, 4, 6: GO vs a pending hire, badge toast, orphan careerSetup keys | career | after #7750 | Sonnet |
+| C3 | #7752 | #7737 row 8: title rounds()/canRace() read the setup cfg | career | — | Sonnet |
+| G5 | #7753 | #7738 rows 1, 9: trophy cabinet at 5+ wins, unused scene.js names | garage | rebase after #7720 | Sonnet |
+| G6 | #7754 | #7738 rows 2, 5, 7: previewKey parts read, double garageCtx, typeof guards | perf | after #7722 | Sonnet |
+| G7 | #7755 | #7738 rows 6, 8: CUT fallback copies, elevation clamps | garage | after #7754 | Sonnet |
+| G8 | #7756 | #7738 rows 3, 4: setup-sheet per-option lookups, syncDeps | perf | — | Sonnet |
+| G9 | #7757 | #7738 rows 10, 11: car3d dead arms, isVisor copy | garage | — | Sonnet |
+| G10 | #7758 | #7738 rows 12, 13: car-wheels latent nut colour and rotor count | garage | — | Sonnet |
 
 - **#7705 (js/physics):** verified on `24d7378d`, 7 of 7 CONFIRMED. There was no fold, because #7676 already has 3 members.
   N1, the end-face strike booked at about 1/5 of its severity, is a runtime-hunt suspect. #7705 is closed with a ledger.
+- **#7735 (race), #7736 (ui logic), #7737 (career and saves), #7738 (garage and car):** verified on `24d7378d`. All 32
+  rows are CONFIRMED (rows 12 and 13 of #7738 are latent).
+  - No fold was possible: the same-file open batches (#7720, #7721, #7722, and #7671's `pit-lane.js`) are full or
+    in flight. #7736 row 1 and #7737 row 2 share `settings-export-body.js`, so they went into one batch (#7748).
+  - Not filed: #7736's per-device screen-looks design question (Bryce's call); #7738's two NEEDS-BROWSER rows
+    (pinGarageRes, `role` reflection).
+  - All four hunts are closed with ledgers.
+- **Open batches:** 68 at ~11:47Z (`search/issues`, label:batch). That count includes batches filed by other sessions.
 
 ## Next
 
 The five new hunts (js/race, js/career and saves, garage scene and car, js/ui logic, js/physics) are batched as the
-orchestrator forwards their numbers (#7705 js/physics so far). Each one first gets a fold check against this table.
+orchestrator forwards their numbers. All five are done (#7705, #7735-#7738). Each one first gets a fold check against this table.
