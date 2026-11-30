@@ -1457,7 +1457,10 @@ const TrackBuildProps = (function () {
           // The last panel closes on node 0 (odd n: a single-node span), never wraps past it onto node 1.
           const kn = k + STEP >= n ? 0 : k + STEP, km = (k + 1) % n;
           if (pitOwned(k, side) || pitOwned(kn, side)) continue;
-          const col = NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
+          // barrier.wraps (#7704): sponsor blocks, dimmed at night; else stripes.
+          const wrap = TrackSceneryData.wrapColour(bt, k * ds);
+          const col = wrap ? (NIGHT ? wrap.map((c) => Math.round(c * 45) / 100) : wrap)
+            : NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
           // Every panel is the same 0.4 x 1.1 m cross-section; only its length
           // and livery colour vary. One model per colour (three by day, one at
           // night) covers a whole street lap, with length on the node scale.
@@ -1487,6 +1490,57 @@ const TrackBuildProps = (function () {
       }
       const off = def.barrierGap != null ? def.barrierGap : 0.35;
       for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, off);
+      // barrier.fence (#7704): a mesh debris fence behind the panels wherever
+      // they stand; visual only, the driving limit stays the panel's.
+      const fenceH = bt.fence > 0 ? bt.fence : 0;
+      if (fenceH) {
+        const fGap = barrierOffset + WT / 2 + 0.3;
+        const fCol = bt.fenceCol || [0.55, 0.58, 0.62];
+        const fenceAt = (k, side) => [px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)];
+        const fenceRise = (k, side) => {
+          const a = fenceAt(k, side);
+          let lo = Infinity, hi = -Infinity;
+          for (const j of [(k + n - 1) % n, k, (k + 1) % n]) {
+            const b = fenceAt(j, side);
+            const g = terrainYAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+            if (Number.isFinite(g)) { lo = Math.min(lo, g); hi = Math.max(hi, g); }
+          }
+          return hi > py[k] + 1 || hi - lo > 1;
+        };
+        // Detail 0 (every phone): a post every 15 m on a straight, 10 m in a
+        // sweep, 5 m in a corner. The heading turned over +/-stride keeps a
+        // straight span within ~0.1 m of the curve (dev ~ L*theta/16).
+        // Monaco phone d0 at a flat 5 m: 7167 instances, 4261 without the fence.
+        // Detail 2 keeps the 5 m lattice and its cranked tops.
+        const turn = (k, m) => {
+          const a = (k - m + n) % n, b = (k + m) % n;
+          const d = track.tx[a] * track.tx[b] + track.tz[a] * track.tz[b];
+          const c = Math.hypot(track.tx[a], track.tz[a]) * Math.hypot(track.tx[b], track.tz[b]);
+          return Math.acos(Math.max(-1, Math.min(1, c > 0 ? d / c : 1)));
+        };
+        const strideAt = (k) => {
+          for (const L of [15, 10]) if (turn(k, Math.max(1, Math.round(L / ds))) < 0.12) return L;
+          return 5;
+        };
+        const fOpts = streetHi ? { style: "mesh" } : { style: "mesh", strideAt };
+        for (const side of [-1, 1]) {
+          let k0 = -1;
+          for (let k = 0; k <= n; k++) {
+            // Not where the ground at the fence line rises over the road (a rock
+            // wall or hillside stands there): ground-audit buried the mesh 6.5 m.
+            // Nor where it steps more than 1 m across a span (a sea wall: the post
+            // finds the low ground and the span runs into the high side). The
+            // spans run between nodes, so the half-node points count too:
+            // Monaco k=325 left, road 12.5 m, ground 10.8 / 0.9 / -3.4 m.
+            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side);
+            if (free && k0 < 0) k0 = k;
+            if (!free && k0 >= 0) {
+              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, fOpts);
+              k0 = -1;
+            }
+          }
+        }
+      }
     }
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     if (!def.street) {
