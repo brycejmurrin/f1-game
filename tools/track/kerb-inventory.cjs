@@ -11,7 +11,8 @@
 //      or kerb white, low (top ≤ LOW_TOP m over the road surface) and close (hw−0.6 .. hw+MAX_OUT m out).
 //      Triangles are attributed to the outermost api call that emitted them (bankedKerbStrip, place, addBox,
 //      groundPatch …) and clustered per (call, side) into runs of nodes. An element counts as KERB-LOOKING when
-//      it is striped (red AND white triangles) or is a bankedKerbStrip.
+//      it is striped (red AND white triangles) or is a bankedKerbStrip, and its run carries no blue paint
+//      (red / white / blue bands are painted run-off or a sponsor logo: scenery:runoff).
 // For each element, every node it covers is sampled at the element's lateral centre:
 //   onKerb   share of samples where Tracks.onKerb says kerb (kerb grip, ride, audio)
 //   blocked  share of samples behind the driving limit (barL/barR, the lateral wall the car stops at)
@@ -29,6 +30,8 @@ const LOW_TOP = 0.7;     // m over the road surface: a kerb-height box (a 1.1 m 
 const MAX_OUT = 6.0;     // m past the road edge
 const isRed = (r, g, b) => r > 0.6 && g < 0.32 && b < 0.32 && r - g > 0.45;
 const isWhite = (r, g, b) => r > 0.82 && g > 0.82 && b > 0.8 && Math.max(r, g, b) - Math.min(r, g, b) < 0.1;
+// A third paint colour (COTA's red / white / blue T1 and T12 run-off bands, #7774) marks painted run-off, not a kerb.
+const isBlue = (r, g, b) => b > 0.4 && b - r > 0.25 && b - g > 0.15;
 
 let T = null;
 const engine = () => { T = T || buildContext(null, { quiet: true }); return T; };
@@ -160,8 +163,8 @@ function inventory(id) {
     const groups = new Map();   // name|side → { name, side, tris }
     for (const call of ranges) for (const tri of call.tris) {
       const [cr, cg, cb] = tri.c;
-      const red = isRed(cr, cg, cb), white = !red && isWhite(cr, cg, cb);
-      if (!red && !white) continue;
+      const red = isRed(cr, cg, cb), white = !red && isWhite(cr, cg, cb), blue = !red && !white && isBlue(cr, cg, cb);
+      if (!red && !white && !blue) continue;
       const x = (tri.p[0][0] + tri.p[1][0] + tri.p[2][0]) / 3, z = (tri.p[0][2] + tri.p[1][2] + tri.p[2][2]) / 3;
       const k = locate(x, z);
       if (k < 0) continue;
@@ -175,11 +178,14 @@ function inventory(id) {
       // The centroid's own arc position: the node's s plus its run along the node's tangent.
       const tl = Math.hypot(track.tx[k], track.tz[k]) || 1;
       const s = k * track.total / n + ((x - track.px[k]) * track.tx[k] + (z - track.pz[k]) * track.tz[k]) / tl;
-      groups.get(key).tris.push({ k, s, lat: al - hw[k], red, top: top - ground });
+      groups.get(key).tris.push({ k, s, lat: al - hw[k], red, blue, top: top - ground });
     }
     for (const gr of groups.values()) {
-      for (const r of runs(gr.tris.map((q) => q.k), n, 4)) {
-        const set = new Set(r), tris = gr.tris.filter((q) => set.has(q.k));
+      // Runs come from the red / white triangles; blue ones only mark a run as painted run-off.
+      const kerbTris = gr.tris.filter((q) => !q.blue), blueKs = new Set(gr.tris.filter((q) => q.blue).map((q) => q.k));
+      for (const r of runs(kerbTris.map((q) => q.k), n, 4)) {
+        const set = new Set(r), tris = kerbTris.filter((q) => set.has(q.k));
+        const nBlue = r.filter((k) => blueKs.has(k)).length;
         // A box is 12 triangles; its median triangle top is the box's top. A 1.15 m hoarding's floor
         // triangles are low too, so the filter is per element, not per triangle: kerb height means 90 %
         // of its triangles top out under LOW_TOP (a broadcast van's white roof does not).
@@ -191,11 +197,11 @@ function inventory(id) {
         const nRed = tris.filter((q) => q.red).length, nWhite = tris.length - nRed;
         const lats = tris.map((q) => q.lat).sort((p, q) => p - q);
         const lo = lats[Math.floor(lats.length * 0.05)], hi = lats[Math.floor(lats.length * 0.95)];
-        const looking = gr.name === "bankedKerbStrip" || (nRed > 0 && nWhite > 0);
+        const looking = gr.name === "bankedKerbStrip" || (nRed > 0 && nWhite > 0 && !nBlue);
         // Every kerb-coloured triangle is one sample at its own arc position: the gaps between pads are
         // not sampled, and a box end weighs what its triangles weigh.
         const t = tally(tris.map((q) => sample(track, ctx, q.s, gr.side, lo, hi)));
-        rows.push({ id, kind: looking ? "scenery:kerb" : (nRed ? "scenery:red" : "scenery:white"), source: gr.name, side: gr.side,
+        rows.push({ id, kind: looking ? "scenery:kerb" : nBlue ? "scenery:runoff" : (nRed ? "scenery:red" : "scenery:white"), source: gr.name, side: gr.side,
           s0: frac(r[0], n), s1: frac(r[r.length - 1] + 1, n), nodes: r.length,
           lat: `hw+${lo.toFixed(2)}..${hi.toFixed(2)}`, top: +medTop.toFixed(2),
           red: nRed, white: nWhite, kerbLooking: looking, maxTop: +tops[tops.length - 1].toFixed(2),
@@ -208,6 +214,10 @@ function inventory(id) {
 
 function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log("usage: node tools/track/kerb-inventory.cjs [id …] [--json] [--md] [--all]   # kerb-looking things and how they drive");
+    return;
+  }
   const json = argv.includes("--json"), md = argv.includes("--md"), all = argv.includes("--all");
   const ids = argv.filter((a) => !a.startsWith("--"));
   const list = ids.length ? ids : engine().LIST.map((d) => d.id);

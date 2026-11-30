@@ -30,13 +30,14 @@ Madrid is **not** on the list: its La Monumental bowl deliberately does not use 
 A `kerbStrips` entry takes an optional lateral band, `[s0, s1, side, lo, hi]`. The default is #7648's hw+0.8..1.9. `js/track/core/mesh.js` keeps the band per node (`kerbStripBand`), and `onKerb` reads it. Each of the 6 defs lists the spans of its scenery calls in the scenery's frame. No drawn geometry changed. Short `place()` pads get spans padded by one ~4 m node each side, because `K()` seats the box on a rounded node and the mask rounds again.
 
 Nothing kerb-looking had to stay non-drivable, so no paint changed. Not counted as kerb-looking and left as they are:
-- **WALLED, never reachable**: low striped `sponsorHoarding` at Baku (4) and Singapore (7), and Montreal's 0.896 hairpin pads (2) behind the tyre wall.
+- **WALLED, never reachable**: low striped `sponsorHoarding` at Singapore (5; its 2 blue-logo runs and Baku's 4 now read `scenery:runoff`), and Montreal's 0.896 hairpin pads (2) behind the tyre wall.
 - **Solid single-colour markers** (not red and white): Silverstone, Imola, Jeddah, Hungaroring and Singapore. `--all` lists them as `scenery:red` / `scenery:white`.
 - **Buried, never drawn**: Interlagos's 0.6265 and 0.7414 pads are 0.18 m boxes that `place()` buries whole.
+- **Painted run-off, not kerb** (a third paint colour, blue, in the run): COTA's red / white / blue T1 and T12 escape-road bands (#7774) and blue-logo hoardings. Real COTA paves and paints that run-off; it is asphalt, not a kerb, so `--all` lists it as `scenery:runoff`. The driving limit there is the barrier record.
 
-## After (this branch)
+## After (this branch, merged onto deploy tip 518b4142)
 
-`node tools/track/kerb-inventory.cjs --md`: 52 circuits, 1610 ribbon runs (0 not ok), 66 kerb-looking scenery elements, 0 mismatches.
+`node tools/track/kerb-inventory.cjs --md`: 52 circuits, 1610 ribbon runs (0 not ok), 60 kerb-looking scenery elements, 0 mismatches. Re-run 2026-11-30 after merging the tip, which carries #7642 (kerb-edge ramp) and #7774 (COTA painted run-off).
 
 | circuit | kind | source | side | s0–s1 | nodes | lateral | top m | onKerb | blocked | verdict |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -57,10 +58,8 @@ Nothing kerb-looking had to stay non-drivable, so no paint changed. Not counted 
 | monza | scenery:kerb | along | -1 | 0.0873–0.1115 | 34 | hw+3.72..4.68 | 0.41 | 0.98 | 0.17 | ok |
 | monza | scenery:kerb | along | -1 | 0.2853–0.3206 | 50 | hw+3.72..4.68 | 0.42 | 0.95 | 0.8 | ok |
 | singapore | scenery:kerb | sponsorHoarding | -1 | 0.533–0.5387 | 6 | hw+4.79..5.06 | 0.45 | 0 | 1 | WALLED |
-| singapore | scenery:kerb | sponsorHoarding | -1 | 0.5477–0.5534 | 6 | hw+4.61..5.06 | 0.38 | 0 | 1 | WALLED |
 | singapore | scenery:kerb | sponsorHoarding | -1 | 0.5632–0.5681 | 6 | hw+4.88..5.08 | 0.44 | 0 | 1 | WALLED |
 | singapore | scenery:kerb | sponsorHoarding | -1 | 0.5778–0.5827 | 6 | hw+4.94..5.15 | 0.44 | 0 | 1 | WALLED |
-| singapore | scenery:kerb | sponsorHoarding | -1 | 0.5917–0.5982 | 7 | hw+3.05..5.06 | 0.12 | 0 | 1 | WALLED |
 | singapore | scenery:kerb | sponsorHoarding | -1 | 0.6072–0.6121 | 6 | hw+4.94..5.06 | 0.46 | 0 | 1 | WALLED |
 | singapore | scenery:kerb | sponsorHoarding | -1 | 0.6218–0.6267 | 6 | hw+4.94..5.06 | 0.47 | 0 | 1 | WALLED |
 | interlagos | scenery:kerb | place | 1 | 0.662–0.6648 | 3 | hw+1.53..4.53 | -0.16 | 1 | 0 | ok |
@@ -80,10 +79,6 @@ Nothing kerb-looking had to stay non-drivable, so no paint changed. Not counted 
 | montreal | scenery:kerb | place | -1 | 0.896–0.9006 | 2 | hw+1.56..4.63 | 0.06 | 0 | 1 | WALLED |
 | montreal | scenery:kerb | place | 1 | 0.0386–0.0534 | 6 | hw+1.56..4.63 | 0.06 | 1 | 0.75 | ok |
 | montreal | scenery:kerb | place | 1 | 0.8979–0.9089 | 5 | hw+1.56..4.66 | 0.04 | 0 | 1 | WALLED |
-| baku | scenery:kerb | sponsorHoarding | 1 | 0.7661–0.7749 | 8 | hw+2.33..2.47 | 0.24 | 0 | 1 | WALLED |
-| baku | scenery:kerb | sponsorHoarding | 1 | 0.7797–0.7885 | 8 | hw+2.32..2.48 | 0.24 | 0 | 1 | WALLED |
-| baku | scenery:kerb | sponsorHoarding | 1 | 0.7932–0.802 | 8 | hw+2.32..2.48 | 0.22 | 0 | 1 | WALLED |
-| baku | scenery:kerb | sponsorHoarding | 1 | 0.8068–0.8156 | 8 | hw+2.33..2.47 | 0.26 | 0 | 1 | WALLED |
 | mexico | scenery:kerb | place | -1 | 0.1987–0.2015 | 3 | hw+1.81..5.03 | 0.06 | 1 | 0 | ok |
 | mexico | scenery:kerb | place | -1 | 0.2649–0.2677 | 3 | hw+1.92..4.94 | 0.06 | 1 | 0 | ok |
 | mexico | scenery:kerb | place | -1 | 0.7593–0.7621 | 3 | hw+1.81..5.03 | 0.06 | 1 | 0 | ok |
