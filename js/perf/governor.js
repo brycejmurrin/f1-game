@@ -84,6 +84,9 @@ let _tierFutile = false;
 // back. A refused tier climb sets the latch again, so a still-hot phone is
 // probed once per race, not every cooldown (clean-room fix 38).
 let _phoneSlowLatch = false;
+// #7501: the latch blocks restore only once this race tried a tier climb (§gov-22).
+// #7500 row 7: the player's RESOLUTION MAX boost, given back at race start (§gov-39).
+let _tierClimbTried = false, _dprBoostWant = 0;
 // Why: docs/GOVERNOR-RATIONALE.md §gov-9.
 let _computeBound = false;
 let _floorMinMs = 16.7;
@@ -344,7 +347,10 @@ function sentinelArm(on) {
             _scaleMoves = 0; _degradeArm = 0;
             // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
             _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _chaseMiss = 0;
-            _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; } else _live = false;   // §2au verdicts are race-local too
+            _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
+            _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
+            if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
+  } else _live = false;   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
   if (on) {
     _raceTicked = false;
@@ -535,6 +541,7 @@ function tick(dtMs, drawn) {
     // effects (tile-GPU fill cost comes back with autoTier 0). A futile probe
     // that rolls every rung back never reaches here.
     if (v.kind === "tier" && !v.up && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
+    if (v.kind === "tier" && v.up) _phoneSlowLatch = false;
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
     // episode, if any, is over.
@@ -617,9 +624,8 @@ function tick(dtMs, drawn) {
     // Features come back only at full res under the same sustained headroom,
     // one per ~4 s. tier() retains both floors even when a measured post cut
     // taken AT the user's floor is released; the crash floor is never lifted.
-    // Phone slow latch: never promote effects back after a verified shed.
-    if (!stepped && !_tierHold && !_phoneSlowLatch && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
-      stepped = true;
+    if (!stepped && !_tierHold && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
+      stepped = true; _tierClimbTried = true;
       _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, up: true };
       // LOW starts at its preset floor: its measured post/lamp cut still
       // needs recovery. tier() keeps the preset and crash floors intact.
@@ -758,6 +764,7 @@ return {
   // The configured ceiling of the resolution stage (see _resCeil). Clamped to the stage's own
   // range; it never moves the scale by itself: the caller that lowers it also lowers the scale.
   resCeil: () => _resCeil,
+  setDprBoostWant: (n) => { _dprBoostWant = +n || 0; },
   setResCeil: (v) => { v = +v; _resCeil = v >= 0.5 && v <= 1 ? v : 1; return _resCeil; },
   // Drop any unverified SCALE step on the way in or out of manual resolution.
   // _pendingVerify holds {kind:"scale", prev} and the next evaluation would

@@ -1,0 +1,123 @@
+/* perf-governor-carryover.test.mjs — governor state that must not carry from one race into the next (#7501).
+ *
+ * Member 1: a tier shed whose verify passed only because a slow opening spell ended latched the phone for the race,
+ *   and the tier carried into the next race, so a pinned phone ratcheted one rung per race (end tiers 1, 2, 3, 4).
+ * Member 2: sentinelArm(true) left `_downHold` / `_upBackoff` from the previous race, so the first climb of a new
+ *   race waited out the old race's backoff (57 s).
+ * #7500 row 7: RESOLUTION MAX's DPR boost, once shed on a budget miss, never came back until the player re-picked
+ *   RESOLUTION or reloaded.
+ * The real governor.js, eval'd with a stub gfx, driven the way js/game.js drives it: sentinelArm(true), tick() per
+ * frame, cleanRace() at the flag. Run: node --test tests/unit/perf-governor-carryover.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { seedLogGlobal } from "../helpers/seed-log.mjs";
+import { seedStoreGlobal } from "../helpers/seed-store.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+seedLogGlobal();
+seedStoreGlobal();
+const SRC = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
+const FRAME = 1000 / 60;
+
+function makeGov({ autoRes = true, ceil = null, boost = 0 } = {}) {
+  const mem = {};
+  globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  globalThis.window = { __APEX_BUILD: 1 };
+  delete globalThis.RenderRate;
+  const PerfGov = eval(SRC + ";PerfGov");
+  let scale = ceil == null ? 1 : ceil, dpr = boost;
+  const climbs = [];
+  PerfGov.init({ isMobile: true, getRenderScale: () => scale,
+    setRenderScale: (s) => { s = Math.max(0.5, Math.min(1, s)); if (Math.abs(s - scale) < 0.02) return false; if (s > scale) climbs.push(s); scale = s; return true; },
+    getDprBoost: () => dpr, setDprBoost: (n) => { n = n > 0 ? Math.min(+n, 3) : 0; if (n === dpr) return false; dpr = n; return true; } });
+  if (ceil != null) PerfGov.setResCeil(ceil);
+  PerfGov.setAutoRes(autoRes);
+  return { PerfGov, scale: () => scale, setScale: (v) => { scale = v; }, dpr: () => dpr, climbs };
+}
+
+// One race: `cost(t, tier)` gives the frame time at race second t.
+function race(PerfGov, seconds, cost) {
+  PerfGov.sentinelArm(true);
+  let t = 0, tierTime = {};
+  while (t < seconds * 1000) {
+    const ms = cost(t / 1000, PerfGov.autoTier());
+    PerfGov.tick(ms); t += ms;
+    const k = PerfGov.autoTier(); tierTime[k] = (tierTime[k] || 0) + ms;
+  }
+  const end = { tier: PerfGov.autoTier(), latch: PerfGov.phoneSlowLatch(), tierTime };
+  PerfGov.cleanRace();
+  return end;
+}
+
+test("member 1: a slow race opening on a pinned phone does not ratchet the tier race after race", () => {
+  const { PerfGov } = makeGov({ autoRes: false });
+  const ends = [];
+  for (let r = 0; r < 6; r++) ends.push(race(PerfGov, 120, (s) => (s < 1.5 ? 70 : FRAME)).tier);
+  assert.deepEqual(ends, [0, 0, 0, 0, 0, 0], `every race ends at full quality (end tiers ${ends})`);
+});
+
+test("member 1: a phone that needs tier 2 still holds tier 2 with the latch set at every race end", () => {
+  const { PerfGov } = makeGov({ autoRes: false });
+  for (let r = 0; r < 4; r++) {
+    const e = race(PerfGov, 180, (s, tier) => (tier >= 2 ? FRAME : 24));
+    assert.equal(e.tier, 2, `race ${r + 1} ends at tier 2`);
+    assert.equal(e.latch, true, `race ${r + 1} ends latched`);
+  }
+});
+
+test("member 2: the first climb of a new race is not held by the previous race's backoff", () => {
+  const { PerfGov, scale, climbs } = makeGov({ ceil: 0.75 });
+  // A device that fits only at scale <= 0.62 for 400 s: every climb above it is refused, doubling the backoff.
+  PerfGov.sentinelArm(true);
+  let t = 0;
+  while (t < 400000) { const ms = scale() <= 0.62 + 1e-9 ? FRAME : 26; PerfGov.tick(ms); t += ms; }
+  assert.ok(scale() < 0.75, `the hard race left the scale below the ceiling (${scale()})`);
+  PerfGov.sentinelArm(false);
+  PerfGov.sentinelArm(true);
+  climbs.length = 0;
+  t = 0;
+  while (t < 60000 && !climbs.length) { PerfGov.tick(FRAME); t += FRAME; }
+  assert.ok(climbs.length && t <= 10000, `first climb within 10 s of the new race (got ${climbs.length ? (t / 1000).toFixed(1) + " s" : "none in 60 s"})`);
+});
+
+test("member 2: a refused climb inside one race still doubles the wait", () => {
+  const { PerfGov, scale, climbs } = makeGov({ ceil: 0.75 });
+  PerfGov.sentinelArm(true);
+  const at = [];
+  let t = 0, n = 0;
+  while (t < 300000) {
+    const ms = scale() <= 0.62 + 1e-9 ? FRAME : 26; PerfGov.tick(ms); t += ms;
+    if (climbs.length > n) { n = climbs.length; at.push(t); }
+  }
+  assert.ok(at.length >= 3, `several refused climbs (${at.length})`);
+  const gaps = at.slice(1).map((v, i) => v - at[i]);
+  assert.ok(gaps[gaps.length - 1] > gaps[0] * 1.5, `the wait grows (${gaps.map((g) => (g / 1000).toFixed(1))})`);
+});
+
+test("#7500 row 7: RESOLUTION MAX's DPR boost comes back at the next race after a budget shed", () => {
+  const { PerfGov, dpr } = makeGov({ autoRes: false, boost: 3 });
+  PerfGov.setDprBoostWant(3);
+  PerfGov.sentinelArm(true);
+  for (let i = 0; i < 600; i++) PerfGov.tick(FRAME);
+  for (let i = 0; i < 3000 && dpr() > 0; i++) PerfGov.tick(26);
+  assert.equal(dpr(), 0, "the miss shed the boost");
+  PerfGov.cleanRace();
+  PerfGov.sentinelArm(true);
+  assert.equal(dpr(), 3, "the player's MAX is given back for the new race");
+});
+
+test("#7500 row 7: a RESOLUTION the player picked after the shed is not overridden", () => {
+  const { PerfGov, dpr } = makeGov({ autoRes: false, boost: 3 });
+  PerfGov.setDprBoostWant(3);
+  PerfGov.sentinelArm(true);
+  for (let i = 0; i < 600; i++) PerfGov.tick(FRAME);
+  for (let i = 0; i < 3000 && dpr() > 0; i++) PerfGov.tick(26);
+  PerfGov.cleanRace();
+  PerfGov.setDprBoostWant(0);   // UiScale: the player picked HIGH
+  PerfGov.sentinelArm(true);
+  assert.equal(dpr(), 0);
+});

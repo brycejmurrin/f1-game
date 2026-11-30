@@ -308,6 +308,7 @@ const UiScale = (() => {
       SettingRow.paint($("pm-res"), m.id);
       const gfx = G.gfx;
       if (gfx.setDprBoost) gfx.setDprBoost(m.dpr || 0);
+      if (PerfGov.setDprBoostWant) PerfGov.setDprBoostWant(m.dpr || 0);
       if (m.v != null) { PerfGov.setAutoRes(false); if (gfx.setRenderScale) gfx.setRenderScale(m.v); return; }
       // AUTO: the governor takes over from wherever the scale sits now, under the device's ceiling.
       // A scale above a phone's ceiling (the boot's 1.0, or a HIGH pin just left) comes down to it.
