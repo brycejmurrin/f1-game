@@ -236,7 +236,9 @@ const STRIP = {
   // → #7132 one terrain sampler (2026-11-27): terrainYAt is Tracks.terrainY, so props read the
   //   1 cm-slack edge height instead of the old 0.01-barycentric one. Same emission; 5 more faces
   //   stripped: strip-after 255754 → 255749.
-  monaco: { before: 274734, after: 255749 },
+  // → #7636 floodlight masts stand past the driving limit / clear of solids (2026-11-30):
+  //   same emission; the moved poles leave 4 more faces unstripped: strip-after 255749 → 255753.
+  monaco: { before: 274734, after: 255753 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -299,7 +301,8 @@ const STRIP = {
   // → merged (#5303 over #5254, 2026-11-10): the deltas add exactly (+180 emitted) → 314096 / 285079.
   // Surveyed Lesmo–Ascari descent and re-seated paddock and verge scenery.
   // #5652: props drape on the reshaped banks, remeasured on the same layout.
-  monza: { before: 313448, after: 284701 },
+  // #7639: bleacher bays and outside hill treads at full pitch (2026-11-30). Emission 313448 → 313436, strip-after 284701 → 284693.
+  monza: { before: 313436, after: 284693 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

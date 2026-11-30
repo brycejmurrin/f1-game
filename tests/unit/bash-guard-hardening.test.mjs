@@ -166,14 +166,26 @@ test("4. gh run cancel, pr merge, pr ready and their REST / GraphQL forms are re
   assert.equal(run("gh run cancel 1", {}, { APEX_RUN_CANCEL_OK: "1" }).status, 2, "no env hatch for a cancel");
 });
 
-// 5. Owner decision 2026-11-11 ("Hook refuses gh writes"): a write on the gh token is recorded as Bryce's own act, so
-// agents write through the GitHub MCP tools (app-marked). Every read the session rules use must keep working.
-test("5. a GitHub write from a shell is refused in any spelling; gh reads, GET searches and prose pass", () => {
-  for (const cmd of ["gh api -X POST repos/a/b/issues/1/labels -f 'labels[]=x'", "gh api repos/a/b/issues/1/labels -f labels[]=x",
-    "gh api -X DELETE repos/a/b/issues/1/labels/x", "gh api --method PATCH repos/a/b/pulls/1", "gh api --method=put repos/a/b/x",
-    "gh api -XPOST repos/a/b/forks", "gh api -fa=b repos/x", "gh api repos/a/b/issues/1/comments --input body.json",
-    "gh api repos/a/b/issues/1/comments -F body=@note.md", "gh api --field=title=x repos/a/b/issues",
-    "gh api graphql -f query='mutation { addLabelsToLabelable(input:{}) { clientMutationId } }'",
+// 5. Owner decision 2026-11-30 ("you have my permission to allow guard"; the GitHub MCP is retired): gh api REST
+// writes pass, but a gh write reads as Bryce's own act, so the writes that would impersonate him (config-ok / hold,
+// a whole label list, a `decision:` body), merge / arm, refs, contents and settings stay refused; porcelain writes,
+// GraphQL mutations, raw HTTP writes and APEX_GH_OWNER_WRITE stay refused as under the 2026-11-11 rule.
+test("5. gh api REST writes pass except the owner-impersonating ones; porcelain, GraphQL and raw HTTP writes are refused", () => {
+  for (const cmd of ["gh api -X POST repos/a/b/issues/1/labels -f 'labels[]=x'", "gh api repos/a/b/issues/1/labels -f labels[]=lane:claude",
+    "gh api -X DELETE repos/a/b/issues/1/labels/x", "gh api --method PATCH repos/a/b/pulls/1 -f title=t",
+    "gh api repos/a/b/issues/1/comments -f body='CI note: green'", "gh api repos/a/b/pulls -f title=t -f head=h -f base=b -F draft=true",
+    "gh api -X POST repos/a/b/pulls/1/ccr/ready_for_review", "gh api -X POST repos/a/b/pulls/1/ccr/convert_to_draft",
+    "gh api -X PATCH repos/a/b/issues/3 -f state=closed"])
+    allowed(cmd);
+  for (const cmd of ["gh api -X POST repos/a/b/issues/1/labels -f 'labels[]=config-ok'", "gh api repos/a/b/issues/1/labels -f labels[]=hold",
+    "gh api -X DELETE repos/a/b/issues/1/labels/config-ok", "gh api -X DELETE repos/a/b/issues/1/labels/hold",
+    "gh api -X PUT repos/a/b/issues/1/labels -f 'labels[]=x'", "gh api -X DELETE repos/a/b/issues/1/labels",
+    "gh api -X PATCH repos/a/b/issues/1 -f 'labels[]=x'", "gh api repos/a/b/issues/1/comments -f body='decision: ship it'",
+    "gh api repos/a/b/issues/1/comments -F body=@missing-note.md", "gh api repos/a/b/issues/1/comments --input -",
+    "gh api -X PUT repos/a/b/pulls/1/ccr/auto_merge", "gh api -X POST repos/a/b/git/refs -f ref=refs/heads/x",
+    "gh api -X PUT repos/a/b/contents/x.js -f message=m", "gh api --method=PATCH repos/a/b", "gh api -X POST repos/a/b/rulesets"])
+    refused(cmd, /not this one/);
+  for (const cmd of ["gh api graphql -f query='mutation { addLabelsToLabelable(input:{}) { clientMutationId } }'",
     "gh api graphql -F query=@missing-query.graphql", "gh api graphql --input -",
     "gh pr create --draft", "gh pr ready 1 --undo", "gh pr comment 1 -b x", "gh pr edit 1 --add-label land", "gh pr review 1 --approve", "gh pr close 1",
     "gh issue create -t x", "gh issue edit 1 --add-label x", "gh issue close 3", "gh issue comment 1 -b x", "gh issue delete 1",
@@ -185,7 +197,7 @@ test("5. a GitHub write from a shell is refused in any spelling; gh reads, GET s
     "command gh pr comment 1", "env GH_TOKEN=x gh issue edit 1", "GH_TOKEN=x gh issue edit 1", "sudo gh label create x",
     "timeout 30 gh pr comment 1", "echo y | gh pr review 1 --approve", "true && gh pr close 1", "ls; gh pr close 1",
     "false || gh pr close 1", "(gh issue reopen 1)", "{ gh issue reopen 1; }", "bash -c 'gh label delete x'", "eval 'gh pr comment 1'",
-    "x=$(gh api -X POST repos/a/b/forks)", "echo \"$(gh pr comment 1 -b y)\"", "echo 1 | xargs gh run rerun",
+    "x=$(gh pr comment 1 -b y)", "echo \"$(gh pr comment 1 -b y)\"", "echo 1 | xargs gh run rerun",
     "bash <<'EOF'\ngh pr comment 1 -b x\nEOF", "if true; then gh issue close 1; fi",
     // raw HTTP to the API, and the owner's opt-in set by an agent
     "curl -X POST https://api.github.com/repos/a/b/issues/1/labels", "curl -XDELETE https://api.github.com/repos/a/b/x",
@@ -221,20 +233,23 @@ test("fail closed on a payload or a command it cannot read; an empty command pas
     assert.ok(!src.includes(gone), `bash-guard still names ${gone}`);
 });
 
-test("4/5. a run act from a shell is refused for the orchestrator and a worker alike, and names the MCP route (owner request 2026-11-18)", () => {
+test("4/5. only the orchestrator re-runs or dispatches through gh api; nobody cancels from a shell (owner requests 2026-11-18, 2026-11-30)", () => {
   const ORCH = { APEX_ROLE: "orchestrator", CLAUDE_CODE_CHILD_SESSION: "" }, WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
-  const shapes = ["gh run cancel 123", "gh api -X POST repos/a/b/actions/runs/1/cancel", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
-    "gh run rerun 123 --failed", "gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", "gh workflow run ci.yml --ref x",
-    "gh api -X POST repos/a/b/actions/workflows/ci.yml/dispatches -f ref=x", "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches",
-    "APEX_ROLE=orchestrator gh run cancel 1"];
+  const never = ["gh run cancel 123", "gh api -X POST repos/a/b/actions/runs/1/cancel", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
+    "gh run rerun 123 --failed", "gh workflow run ci.yml --ref x",
+    "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches", "APEX_ROLE=orchestrator gh run cancel 1"];
+  const orchOnly = ["gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", "gh api -X POST repos/a/b/actions/workflows/ci.yml/dispatches -f ref=x",
+    "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'"];
   const got = [], want = [];
-  for (const [who, env] of [["orchestrator", ORCH], ["worker", WORKER]])
-    for (const cmd of shapes) {
-      const r = run(cmd, {}, env);
-      got.push(`${who} ${cmd} → ${r.status} ${/Only the orchestrator acts on runs, and only through the GitHub MCP `actions_run_trigger`/.test(r.stderr)}`);
-      want.push(`${who} ${cmd} → 2 true`);
-    }
+  for (const [who, env] of [["orchestrator", ORCH], ["worker", WORKER]]) {
+    for (const cmd of never) { got.push(`${who} ${cmd} → ${run(cmd, {}, env).status}`); want.push(`${who} ${cmd} → 2`); }
+    for (const cmd of orchOnly) { got.push(`${who} ${cmd} → ${run(cmd, {}, env).status}`); want.push(`${who} ${cmd} → ${who === "orchestrator" ? 0 : 2}`); }
+  }
   assert.deepEqual(got, want);
+  assert.match(run("gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", {}, WORKER).stderr, /Only the orchestrator acts on runs/);
+  for (const cmd of ["gh api -X POST repos/a/b/actions/workflows/land.yml/dispatches -f ref=feature", "gh api -X POST repos/a/b/actions/workflows/123/dispatches -f ref=x",
+    "gh api -X DELETE repos/a/b/actions/runs/1", "gh api -X PUT repos/a/b/actions/secrets/X"])
+    assert.equal(run(cmd, {}, ORCH).status, 2, cmd);
   for (const cmd of ["gh run view 123", "gh run list --limit 5", "gh api repos/a/b/actions/runs/1"]) assert.equal(run(cmd, {}, ORCH).status, 0, cmd);
 });
 

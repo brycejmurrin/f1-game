@@ -2213,13 +2213,57 @@ const TrackBuildProps = (function () {
       // so nothing here can put a circuit in the dark.
       const noMasts = fz.lamp === "none";
       track.lampPosts = [];
+      // A POLE IS A SOLID, so it stands where the car cannot reach and where
+      // nothing else already stands (#7636). At a flat 6 m it sat 3 m inside
+      // the default hw + RUNOFF_DEFAULT driving limit with no physics reader
+      // (Silverstone 183 of 254 masts), and through the roof of the 4.5-13.5 m
+      // retail block on street circuits (Baku 7). The pass runs after every
+      // barrier, block and mass, so it asks them, in order of preference:
+      //   1. behind the limit (`lim + WALL_CLEAR` is the barrier face when a
+      //      barrier set it), walking out like clearTreeDist;
+      //   2. in the wall's clearance, just past the limit, as a post(): `lim`
+      //      bounds the car's centre, so its body still reaches the pole;
+      //   3. the old 6 m spot, registered as a post() so the car stops at it —
+      //      a solid can sit inside the limit (Mugello's grid grandstand starts
+      //      at 8 m, the limit is 9 m), and the start-line flood banks light
+      //      the grid (lamp-fixture-anchor's unlit-stretch guard);
+      // and drops the mast when none is clear.
+      const MAST_R = 0.26, MAST_CLEAR = 0.6;
+      let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
+      const mastClear = (k, side, d, r) => {
+        const o = side * (hw[k] + d);
+        const c = [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o];
+        const b = [[track.rx[k], 0, track.rz[k]], 0, [track.tx[k], 0, track.tz[k]]];
+        return barrierClear(c[0], c[2], r) && !onTrack(c[0], c[2], 1.2) && !massBlocked(c, 2 * r, 2 * r, b);
+      };
+      const mastDist = (k, side) => {
+        const lim = (side > 0 ? track.barR : track.barL)[k] - hw[k];
+        const d0 = Math.max(6, lim + WALL_CLEAR + MAST_R + 0.5);
+        for (let extra = 0; extra <= 12; extra += 1.5)
+          if (mastClear(k, side, d0 + extra, MAST_CLEAR)) return { d: d0 + extra, post: false };
+        const dw = lim + MAST_R + 0.3;
+        if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: true };
+        if (mastClear(k, side, 6, MAST_R)) return { d: 6, post: 6 - MAST_R < lim };
+        return null;
+      };
       for (let k = 0; k < n; k += mstride, mi++) {
         const side = (mi % 2 === 0) ? 1 : -1;
+        // Parity wraps at the line: a last station closer than half a stride
+        // to mast 0 and on its side stood beside it (Interlagos: two flood
+        // banks 4 m apart).
+        if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
+        // The pit window on the pit side becomes pit lane (openBoundary runs
+        // after props, as post() knows); the pit complex lights its own lane.
+        if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
         if (dressingExcluded("lamps", k, side)) continue;
-        const a = anchor(k, side, 6);
-        if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
         const kind = pickKind(k, hash(mi * 13.7 + 3.1));
         if (noMasts && kind !== "flood_bank") continue;
+        const spot = mastDist(k, side);
+        if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
+        const dist = spot.d;
+        const a = anchor(k, side, dist);
+        if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
+        if (spot.post) post(k, side, dist, MAST_R, MAST_R);
         const lensCol = lensAlbedo(kind);
         const b = [a.r, a.u, a.t];
         addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
@@ -2241,7 +2285,8 @@ const TrackBuildProps = (function () {
           lens = vadd(top, a.r, -side * 0.7);
           addBox(out, lens, [2.2, 0.8, 0.4], lensCol, b);
         }
-        track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind });
+        track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
+        if (k === 0) mast0 = true;
       }
     }
     const keptLamps = selectCustomLamps();
