@@ -1895,7 +1895,7 @@ const builtWorldFits = (def) => builtTrackId === def.id && builtTrackNight === s
 const trackBuildOpts = (night, gridSlots) => ({ night, gfx, chunkRibbons: PerfGov.tier() < 3, gridSlots, retainGraph: wantAgentSurface() });
 // The world freed: the old one before a stepped rebuild, or one the player picked away from (scheduleFlybyTrack).
 function dropTrackWorld() {
-  _menuGate.track = null; _menuGate.ready = ""; _menuGate.warm = 0; _menuFly = null;
+  _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0; _menuFly = null;
   shadowPass.reset(); freeTrackMeshes(track);
   track = null; builtTrackId = null; if (gfx && gfx.flushTexPool) gfx.flushTexPool();   // retired atlases go with the world (TLX)
   if (typeof LampBake !== "undefined") LampBake.reset();
@@ -1981,7 +1981,7 @@ function rebuildWorldDeferred() {
 function loadTrack(idx) {
   globalThis.TLXShaders?.memScope?.set("circuit");   // tlxMem scope (#6958)
   // Every loader releases selector ownership before replacing the world.
-  _menuGate.track = null; _menuGate.ready = ""; _menuGate.warm = 0;
+  _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuGate.warm = 0;
   const def = Tracks.LIST[idx];
   // Sync build: caller must have awaited ensureCircuit (or game-vm hydrated).
   // A title meta stub has no path — refuse rather than throw deep in realPoints.
@@ -2003,7 +2003,7 @@ function loadTrack(idx) {
 // Every GPU resource a built track owns (the old world before a rebuild, or a
 // stepped build abandoned part-way: loadTrackStepped). Null-safe per handle.
 function freeTrackMeshes(t) {
-  _dlApi.track = _dlApi.sample = _dlApi.curvature = _dlApi.lineAt = null;   // drivingLineApi's closures pin the world being freed (~10 MB) through the next build
+  if (t === _dlApi.track) _dlApi.track = _dlApi.sample = _dlApi.curvature = _dlApi.lineAt = null;   // drivingLineApi's closures pin the world being freed (~10 MB) through the next build
   if (!t || !t.meshes) return;
   Tracks.free(t, gfx);
   if (typeof PitSigns !== "undefined") PitSigns.free(gfx, t);
@@ -2172,7 +2172,8 @@ let _menuFly = null;
 // (SwiftShader) and linked NOTHING — a held card for nothing
 // (23 links, all in the menu and the flyby).
 let _warmKey = "";
-const _carWarm = { busy: false };   // the stepped race car warm (startRaceBody): render() draws nothing, as under gfx.warming()
+const _carWarm = { busy: false, gen: 0 };   // the stepped race car warm (startRaceBody): render() draws nothing, as under gfx.warming()
+async function carWarmed(run) { const w = _carWarm, g = ++w.gen; w.busy = true; try { return await run(); } finally { if (w.gen === g) w.busy = false; } }   // a superseded body's finally never clears a newer warm's flag
 // ONE WARM PER WORLD PER SESSION (`_warmed`; "|lit" is a dark world's second one).
 // Its programs stay built, and a repeat links nothing yet holds TLX's presents for
 // seconds: on a phone, RACE! on a circuit already raced met it pending, so the
@@ -2627,10 +2628,9 @@ async function startRaceBody() {
   // Meshes HERE, not on the first countdown frame — stepped (≤ 1 heavy piece per task, apex26.carWarmSlice; 0 = one sync task).
   // game-vm pumps no timers: an endless slice there never yields (like yieldMain above).
   // A frame drawn between steps built the not-yet-warmed cars itself (census 502/503: GLX ~1 s tasks, steps <= 199 ms).
-  _carWarm.busy = true;
   // deferRear: the cars behind the player hand their atlas upload and caster to the lights (car-draw.js
   // drainDeferredCarWarm, one piece a countdown frame below); headless has no frames to drain them in.
-  try { await RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })); } finally { _carWarm.busy = false; }
+  await carWarmed(() => RaceEntryProfile.spanAsync("warmCarAssets", () => warmCarAssetsAsync(() => !stale(), vmNoFramePump ? Infinity : 8, { deferRear: !headlessMode })));
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
@@ -3883,7 +3883,7 @@ function introBuild(go) {
         await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));   // the preparation card paints first
         stage = "build:warm"; if (!(await awaitIntroWarm(live)) || !live()) return;   // compilation retains ownership of its scene
         // In steps, a few ms per frame: the preparation card and skip remain responsive.
-        stage = join ? "build:join" : "build:prior"; if (join) await mp.step;
+        stage = join ? "build:join" : "build:prior"; if (join) await mp.step.catch(() => false);   // a failed menu build: the stepped load below rebuilds
         else if (prior) await prior.catch(() => false);
         stage = "build:load"; if (!(await RaceEntryProfile.spanAsync("loadTrackStepped", () => loadTrackStepped(idx, live))) || !live()) return;
         stage = "build:prepare"; _menuGate.ready = key; _menuGate.track = track;
@@ -4375,7 +4375,7 @@ function quitToMenu() {
   if (typeof MenuTeardown !== "undefined") MenuTeardown.beginQuit();
   els.pausemenu.hidden = true;
   Input.unlockLandscape();
-  _menuGate.warm = 0; _menuGate.garageWarm = 0; _menuGate.track = null; _menuGate.ready = ""; _menuFly = null;
+  _menuGate.warm = 0; _menuGate.garageWarm = 0; _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuFly = null;
   resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release();
   if (raceMessageHistory) raceMessageHistory.clear();
   if (typeof InputGhost !== "undefined") InputGhost.flush();
@@ -7279,6 +7279,7 @@ function gfxContextLost() {
   try { if (gfx && gfx.ctxLost) return !!gfx.ctxLost(); const s = gfx && gfx.backendState && gfx.backendState(); return !!(s && s.ctxLost); }
   catch (_) { return false; }
 }
+const _fovO = { cine: false, boost: 0 };   // render()'s per-frame fitFovY option bag (CamFovFit keeps none)
 function render(dt) {
   // Headless presents nothing, so the handoff card (below, after present) would wait forever: down at once, as before it existed.
   if (headlessMode) { mirrorPass.cancelPreparation(); loadingScreen.lowerWaitPlate(); return; }
@@ -7579,7 +7580,7 @@ function render(dt) {
   } else {
     // camFov is vertical; CamFovFit caps HFOV on wide screens and floors it on
     // portrait (js/camera/fov-fit.js). cine stays authored / uncapped.
-    fovY = CamFovFit.fitFovY(camFov * Math.PI / 180, gfx.aspect, { cine, boost: camFovBoost * Math.PI / 180 });
+    _fovO.cine = cine; _fovO.boost = camFovBoost * Math.PI / 180; fovY = CamFovFit.fitFovY(camFov * Math.PI / 180, gfx.aspect, _fovO);
   }
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   if (photoLens?.mm) fovY = PhotoStudio.focalFov(photoLens.mm, gfx.aspect);
@@ -8458,7 +8459,7 @@ function render(dt) {
   // after env/SSR/shadows. GRAPHICS: LOW sheds look post via lookPostShed (not autoTier alone).
   po.exposure = frame.exposure * LT.exposureMul;
   po.threshold = clamp(_thresh + LT.threshOff, 0.4, 1.2) * frame.exposure; po.grade = _grade;   // exposed units (BRIGHT_FS): x the TOD exposure keeps the shipped bloom; EXPOSURE now moves it
-  PostFxOpts.applyLookShed(po, { bloom: _bloom * LT.bloomMul, ssao: _ao, godray: _gr, contact: _cs, lampVol: _lampVol, flareMul: LT.flareMul });
+  po.bloom = _bloom * LT.bloomMul; po.ssao = _ao; po.godray = _gr; po.contact = _cs; po.lampVol = _lampVol; po.flareMul = LT.flareMul; PostFxOpts.applyLookShed(po, po);   // po is its own option bag: applyLookShed reads each v.X just before it writes po.X
   // Feature-shedding tiers (see perfGovernor): resolution scaling can't rescue
   // passes whose cost doesn't shrink with the render target, so a device still
   // slow at the scale floor sheds those instead. Tier 2 drops dry + car-paint SSR; wet roads use a reduced budget.

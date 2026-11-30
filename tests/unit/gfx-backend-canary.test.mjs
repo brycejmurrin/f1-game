@@ -4644,7 +4644,7 @@ test("GLX software GL knees when lowest rung sheds bloom (tier 4 stall watchdog)
   assert.ok(body.includes("swFlareK") && body.includes("swSoft") && body.includes("doBloom ? 0.42 : 0"));
   assert.ok(body.includes("swExposureK") && body.includes("doBloom ? 1 : 0.72"));
   const race = gameUnionCode();
-  assert.ok(race.includes("PostFxOpts.applyLookShed(po,") && race.includes("bloom: _bloom * LT.bloomMul"));
+  assert.ok(race.includes("PostFxOpts.applyLookShed(po,") && race.includes("po.bloom = _bloom * LT.bloomMul"));
   const shed = read("js/ui/post-fx-opts.js");
   assert.ok(shed.includes("po.bloom = off ? 0 : v.bloom"));
   assert.ok(shed.includes("lookPostShed"));
@@ -4889,8 +4889,8 @@ test("boot audit: scenery loads are memoised, car assets warm in startRace, deca
   // .test.mjs) around startRaceBody(), which still carries this whole flow.
   const sr = game.slice(game.indexOf("async function startRaceBody("), game.indexOf("function showTouchControls("));
   // Stepped since perf hunt 4 F3.3: awaited, then the stale check, then debris.
-  // render() draws nothing while it runs (_carWarm.busy), so no frame builds the cars it has not reached.
-  assert.match(sr, /_carWarm\.busy = true;\s*\n\s*try \{ await RaceEntryProfile\.spanAsync\("warmCarAssets", \(\) => warmCarAssetsAsync\([^\n]*\)\); \} finally \{ _carWarm\.busy = false; \}\s*\n\s*if \(stale\(\)\) return false;\s*\n\s*RaceEntryProfile\.span\("debrisPrime"/,
+  // render() draws nothing while it runs (_carWarm.busy, owned per body by carWarmed: #7518), so no frame builds the cars it has not reached.
+  assert.match(sr, /\n\s*await carWarmed\(\(\) => RaceEntryProfile\.spanAsync\("warmCarAssets", \(\) => warmCarAssetsAsync\([^\n]*\)\)\);\s*\n\s*if \(stale\(\)\) return false;\s*\n\s*RaceEntryProfile\.span\("debrisPrime"/,
     "startRace warms car assets right before DebrisWorld.prime()");
   // The warm-up and the decal atlas cache live in the car-draw seam (js/car/car-draw.js).
   const cd = read("js/car/car-draw.js").replace(/^[ \t]*\/\/.*$/gm, "");

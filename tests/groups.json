@@ -528,6 +528,7 @@
     "tests/unit/gallery-capture-draws.test.mjs",
     "tests/unit/game-ctx-closed.test.mjs",
     "tests/unit/game-ctx-surface.test.mjs",
+    "tests/unit/game-flags-scratch-7518.test.mjs",
     "// Expensive game-systems CLIs (ai-pace/field/line/human, player-dyn,",
     "// physics-tune-sweep, career-economy) must answer --help without booting",
     "// the VM / Chromium. Measured 2026-10-01: --help silently ran the full work.",
