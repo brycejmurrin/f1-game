@@ -1,0 +1,1 @@
+Improved: Hungaroring trackside is closer to the real place. T3, T8 and T9 have asphalt run-off where the gravel used to be, T4 has its exit gravel with asphalt beyond, and T11 has astroturf behind the kerb. T14 gets the 2025 concrete blocks and fence on the left.

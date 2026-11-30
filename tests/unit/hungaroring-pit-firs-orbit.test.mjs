@@ -125,3 +125,17 @@ test("hungaroring-pit-complex still emits; dressPit stays pale (#3317)", () => {
   assert.equal(/\[0\.78,\s*0\.84,\s*0\.90\]/.test(dress), true,
     "dressPit must keep pale glazing on the track face");
 });
+
+// ── Trackside pin (trackside accuracy pass, 2026-11-30) ──
+// Pirelli: gravel at T3/T8/T9 replaced by asphalt run-off; T4 exit gravel with
+// asphalt beyond; T11 astroturf; FIA 2025: concrete blocks + fence at T14 left.
+// Sources in the block header of js/circuits/scenery/hungaroring.js.
+test("hungaroring: run-off surfaces and the T14 concrete + fence stay authored", async () => {
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../../js/circuits/scenery/hungaroring.js", import.meta.url), "utf8");
+  for (const t of [3, 4, 8, 9, 11]) assert.match(src, new RegExp(`\\[${t}, \\d+, \\d+, -?1, `), `T${t} run-off row`);
+  assert.match(src, /HU_ASPHALT/);
+  assert.match(src, /HU_TURF/);
+  assert.match(src, /wall\(t14, t14End, -1,/);
+  assert.match(src, /fence\(t14, t14End, -1,/);
+});
