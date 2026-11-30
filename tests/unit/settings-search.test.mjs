@@ -378,6 +378,19 @@ test("blocked search results reach LiveRegion, not only the status note (#6883 r
   assert.match(said[0][0], /^Pause during a session to open /);
   assert.equal(said[0][1], "hud");
 });
+test("a search notice has ONE live voice: LiveRegion speaks, the status note stays silent (#7497 row 5a)", () => {
+  const h = boot(), said = [];
+  h.ctx.LiveRegion = { say: (t) => said.push(t) };
+  h.ctx.window.UiLayers = { inRace: () => false };
+  h.result("pit stop tyres").onclick();
+  const text = said[0];
+  assert.match(text, /^Pause during a session to open /);
+  // role=status is an implicit polite live region; aria-live="off" is the only way it stays quiet.
+  const loud = [...h.index.querySelectorAll('[role="status"]')]
+    .filter((n) => n.getAttribute("aria-live") !== "off" && n.textContent === text);
+  assert.equal(said.length + loud.length, 1, "the notice is spoken once, not by the note AND LiveRegion");
+  assert.equal(h.index.querySelector('[role="status"]').textContent, text, "the note still shows it");
+});
 test("FIND A SETTING shows one chip per destination when catalog rows share a target (#7416)", () => {
   const h = boot();
   const chips = (query) => { h.search.value = query; h.search.oninput(); return [...h.index.querySelectorAll("button")].filter((b) => b.dataset.settingResult); };
