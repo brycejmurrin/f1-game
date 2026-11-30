@@ -2973,4 +2973,9 @@ test("synth rivals follow the player's PITCH trim (#7717)", () => {
   const scaled = Y.rivalState()[0].hz;
   assert.ok(base > 0, "precondition: a synth rival voice sings");
   assert.ok(Math.abs(scaled / base - 0.6) < 0.01, `rival Hz ${scaled} / ${base} should be 0.6`);
+  const Z = synthEngine();
+  Z.setTune({ pitch: 1, idle: 1, curve: 1, revRange: 2 });
+  Z.setRivals(row);
+  const want = base * (95 + 0.6 * 700 * 2) / (95 + 0.6 * 700 * X.tune().revRange);
+  assert.ok(Math.abs(Z.rivalState()[0].hz / want - 1) < 0.01, "and the REV RANGE trim, like the player's synth");
 });
