@@ -9,6 +9,9 @@
 //      node tests/unit/track-detail.test.mjs --write
 //  * 2026-11-21 (#6037): monza detail2 props 567361 -> 575591 — treesHi stamps the rebaked pine/tree LOD0 crowns
 //    (lod0 tris 36->42 / 40->48); measured, not widened.
+//  * 2026-11-30 (#7704): monaco detail0 props 255754 -> 293917, detail2 457557 -> 739583 — the lap-long 3.5 m
+//    debris fence (def.barrier.fence; its detail-2 form adds cables, overhang and crank per span) and the 1.1 m
+//    wrapped Armco; measured on the tip with #7636, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.
