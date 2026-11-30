@@ -92,6 +92,16 @@ window.ScreenPlacement = (function () {
     return { dx: axes.x ? axisShift(rect.left, rect.right, box.left, box.right) : 0,
       dy: axes.y ? axisShift(rect.top, rect.bottom, box.top, box.bottom) : 0 };
   }
+  // #7725: a placed garage dock (#cs-stack) stays out of the setup sheet. The safe box loses the sheet's side of the
+  // dock, with the dock's own gap left between them, so the same pull-back that keeps a moved region on screen keeps
+  // CAMERA / PHOTO / ACTIVE AERO clear of CLOSE GARAGE and the category column. Default profiles never shift.
+  function dockBox(rect, box, sheet, gap) {
+    if (!sheet || (!sheet.width && !sheet.height)) return box;
+    const out = { ...box };
+    if (rect.left + rect.right < sheet.left + sheet.right) out.right = Math.min(box.right, sheet.left - gap);
+    else out.left = Math.max(box.left, sheet.right + gap);
+    return out;
+  }
   function safeBox() {
     const de = document.documentElement, cs = getComputedStyle(de);
     const inset = name => parseFloat(cs.getPropertyValue(name)) || 0;
@@ -111,7 +121,12 @@ window.ScreenPlacement = (function () {
     for (let pass = 0; pass < 3; pass++) {
       const r = rectOf(node);
       if (!r.width && !r.height) return;
-      const { dx, dy } = safeShift(r, safeBox(), axes);
+      let box = safeBox();
+      if (node.id === "cs-stack") {
+        const sheet = document.getElementById("cs-inner");
+        if (sheet) box = dockBox(r, box, rectOf(sheet), parseFloat(getComputedStyle(node).getPropertyValue("--gap")) || 8);
+      }
+      const { dx, dy } = safeShift(r, box, axes);
       if (!dx && !dy) return;
       const z = zoomOf(node);
       [dx, dy].forEach((d, i) => {
@@ -381,6 +396,6 @@ window.ScreenPlacement = (function () {
       else if (change.key === "uiScale") resized();
     });
   }
-  return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, safeSize,
+  return Object.freeze({ read, save, apply, restore, restoreAll, normalize, orientation, resetLegacy, fieldValue, formControls, safeShift, dockBox, safeSize,
     get garageRevision() { return garageRevision; }, get garagePanelMoved() { return garagePanelMoved; } });
 })();
