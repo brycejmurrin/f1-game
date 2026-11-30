@@ -170,7 +170,13 @@ function list() {
   }
   return resolved;
 }
-function rounds() { return list().length; }
+// Given a season that carries its own config, ITS calendar length wins: the
+// setup cfg can be rewritten by another tab (nulling cfg) while the saved
+// season still runs its original trackIds.
+function rounds(season) {
+  const ids = season && season.config && season.config.trackIds;
+  return Array.isArray(ids) && ids.length ? ids.length : list().length;
+}
 function track(round) { return list()[round] || null; }
 /** The round's Grand Prix name. A circuit carries its classic name (Sepang is
  *  the "Malaysian GP"); the 2026 REAL calendar, raced as published, renames two
@@ -402,7 +408,7 @@ function clear() {
 function conflicted() { return seasonConflict; }
 function saveStatus() { return Object.assign({}, lastSave); }
 function canRace(season) {
-  return !!(season && Number.isInteger(season.round) && season.round >= 0 && season.round < rounds());
+  return !!(season && Number.isInteger(season.round) && season.round >= 0 && season.round < rounds(season));
 }
 function hasProgress(season) {
   return !!(season && (season.round > 0 || season.stage === "race"));
