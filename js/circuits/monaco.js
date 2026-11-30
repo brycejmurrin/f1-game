@@ -139,7 +139,10 @@
     // in long one-colour sponsor wraps (Monte Carlo SBM red, Rolex green, aramco teal), a
     // 3.5 m mesh debris fence over it; a/b/c stay for the tyre ring only.
     barrier: { a: [0.95, 0.95, 0.96], b: [0.86, 0.16, 0.15], c: [0.13, 0.28, 0.55], night: [0.20, 0.20, 0.24], tyre: [0.86, 0.16, 0.15],
-               base: [0.62, 0.64, 0.66], wraps: [[0.76, 0.10, 0.12], [0.06, 0.34, 0.22], [0.76, 0.10, 0.12], [0.00, 0.50, 0.54]], wrapM: 24, fence: 3.5 },
+               base: [0.62, 0.64, 0.66], wraps: [[0.76, 0.10, 0.12], [0.06, 0.34, 0.22], [0.76, 0.10, 0.12], [0.00, 0.50, 0.54]], wrapM: 24, fence: 3.5,
+               // No debris fence on the Fairmont hairpin's -1 side (Bryce, 2026-11-30):
+               // it stood across the flyby's turn-mid frame (82/76/70, floor 78).
+               fenceGaps: [{ turn: 6, before: 32, after: 32, side: -1 }] },
     // No grass at the Monaco trackside: pavement and stone (#7704).
     terrainMat: "CONCRETE",
     furniture: { tree: "palm",  fol: [0.25, 0.45, 0.22], lamp: "globe", lc: [1.0, 0.92, 0.70] },  // Riviera palms

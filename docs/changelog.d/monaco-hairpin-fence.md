@@ -1,0 +1,1 @@
+Fixed: the Monaco flyby's hairpin shot no longer looks through a debris fence. The fence on the inside of the Fairmont hairpin is gone (a circuit can now leave gaps in its fence by turn); the rest of the lap keeps it.

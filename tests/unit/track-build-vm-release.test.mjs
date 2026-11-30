@@ -242,7 +242,9 @@ const STRIP = {
   //   fences dropped), measured on the tip with #7636: 312549 / 293917.
   // → #7768 the phone-tier fence walks a 5/10/15 m curvature stride with 3-facet posts
   //   (detail 2 keeps the 5 m lattice): 287220 / 268739.
-  monaco: { before: 287220, after: 268739 },
+  // → no debris fence on the Fairmont hairpin's -1 side (barrier.fenceGaps, turn 6 ±32 m;
+  //   Bryce 2026-11-30, the flyby turn-mid frame): 286926 / 268453.
+  monaco: { before: 286926, after: 268453 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
