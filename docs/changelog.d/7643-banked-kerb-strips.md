@@ -1,1 +1,0 @@
-Fixed: At Albert Park, Zandvoort, Portimão and Qatar, the raised red-and-white kerb strips beside the corners now drive as kerbs, with kerb grip and kerb ride, instead of as grass (#7643). They look the same as before.
