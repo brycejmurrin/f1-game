@@ -2221,13 +2221,15 @@ const TrackBuildProps = (function () {
       // barrier, block and mass, so it asks them, in order of preference:
       //   1. behind the limit (`lim + WALL_CLEAR` is the barrier face when a
       //      barrier set it), walking out like clearTreeDist;
-      //   2. in the wall's clearance, just past the limit;
+      //   2. in the wall's clearance, just past the limit, as a post(): `lim`
+      //      bounds the car's centre, so its body still reaches the pole;
       //   3. the old 6 m spot, registered as a post() so the car stops at it —
       //      a solid can sit inside the limit (Mugello's grid grandstand starts
       //      at 8 m, the limit is 9 m), and the start-line flood banks light
       //      the grid (lamp-fixture-anchor's unlit-stretch guard);
       // and drops the mast when none is clear.
       const MAST_R = 0.26, MAST_CLEAR = 0.6;
+      let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
       const mastClear = (k, side, d, r) => {
         const o = side * (hw[k] + d);
         const c = [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o];
@@ -2240,7 +2242,7 @@ const TrackBuildProps = (function () {
         for (let extra = 0; extra <= 12; extra += 1.5)
           if (mastClear(k, side, d0 + extra, MAST_CLEAR)) return { d: d0 + extra, post: false };
         const dw = lim + MAST_R + 0.3;
-        if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: false };
+        if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: true };
         if (mastClear(k, side, 6, MAST_R)) return { d: 6, post: 6 - MAST_R < lim };
         return null;
       };
@@ -2249,7 +2251,7 @@ const TrackBuildProps = (function () {
         // Parity wraps at the line: a last station closer than half a stride
         // to mast 0 and on its side stood beside it (Interlagos: two flood
         // banks 4 m apart).
-        if (k > 0 && side === 1 && n - k < mstride / 2) continue;
+        if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
         // The pit window on the pit side becomes pit lane (openBoundary runs
         // after props, as post() knows); the pit complex lights its own lane.
         if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
@@ -2284,6 +2286,7 @@ const TrackBuildProps = (function () {
           addBox(out, lens, [2.2, 0.8, 0.4], lensCol, b);
         }
         track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
+        if (k === 0) mast0 = true;
       }
     }
     const keptLamps = selectCustomLamps();
