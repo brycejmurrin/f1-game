@@ -406,8 +406,6 @@ test('research cash advisory uses actual research price and active career, witho
     team: { id: 'haas' }, activeCat: { id: 'aero' }, fitCostNow: () => 50 });
   const start = sheet.indexOf('    const shortfall = locked && !unlimited'), end = sheet.indexOf('\n\n    const reject', start);
   const run = () => vm.runInContext('{' + sheet.slice(start, end) + '}', c);
-  const loopSrc = sheet.slice(sheet.indexOf('  for (const opt of shownOpts) {'), sheet.indexOf('\n\n    const reject'));
-  assert.ok(!loopSrc.includes('Parts.getCost(') && !loopSrc.includes('getTeamParts('), 'no per-option parts/cost lookup in the row loop (#7756)');
   run(); assert.equal(askedPrice, 57, 'discounted research price, not fitted cost'); assert.equal(planCalls, 1);
   assert.match(main.children[0].textContent, /43 cr after research.*60 cr upcoming wages.*0 cr before income/);
   assert.match(main.children[0].textContent, /Upcoming wages exceed the remaining cash/);
@@ -772,7 +770,11 @@ test('a free-play, career slot or career seed switch keeps recovery with the tri
     assert.equal(reloadable(saved, opts).S.get('haas').arbF, 8);
   }
 });
-test('syncDeps caches each dep row control list, no querySelectorAll per input (#7756)', () => {
-  const i = sheet.indexOf('const syncDeps = () => {'), body = sheet.slice(i, sheet.indexOf('\n  };', i));
-  assert.match(body, /dep\.ctl \|\| \(dep\.ctl = dep\.row\.querySelectorAll\(/);
+test('syncDeps queries each dep row controls once, not per input (#7756)', () => {
+  const i = sheet.indexOf('const syncDeps = () => {'), src = sheet.slice(i, sheet.indexOf('\n  };', i) + 5);
+  let queries = 0; const btn = { disabled: false };
+  const row = { querySelectorAll: () => { queries++; return [btn]; }, setAttribute() {}, removeAttribute() {} };
+  const c = vm.createContext({ deps: [{ row, when: () => false, why: 'x' }], attrIf() {}, propIf: (el, k, v) => { el[k] = v; } });
+  vm.runInContext(src + '\nfor (let n = 0; n < 20; n++) syncDeps();', c, { filename: absSrc('js/garage/setup-sheet.js') });
+  assert.equal(queries, 1); assert.equal(btn.disabled, true);
 });

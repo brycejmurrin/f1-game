@@ -1385,6 +1385,7 @@ function buildLiveryCreator(container, team) {
       }
     }
     paletteKey = key;
+    for (const dep of deps) dep.ctl = null;
     return replacement;
   };
 
