@@ -246,7 +246,7 @@
         ["luffield", 0.845, -1, GRAVEL, 50], ["woodcote", 0.900, -1, APRON, 54],
       ];
       for (const [id, s, side, col, len] of RUNOFF)
-        groundPatch(k(s), side, 1.5, [5.5, 0.28, len], col, { id: `silverstone-runoff-${id}`, samples: 6 });
+        groundPatch(k(s), side, 1.5, [5.5, 0.28, len], col, { id: `silverstone-runoff-${id}`, samples: 4 });
 
       const STAND_LIVS = ["navy", "steel", "alu"];      // the def's standSet rotation
       const SIL_ROOF   = [0.16, 0.30, 0.58];             // shared Silverstone-blue roof
