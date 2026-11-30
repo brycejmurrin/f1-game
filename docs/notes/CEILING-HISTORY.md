@@ -4232,3 +4232,7 @@ R6 `cinemaPost` allocates no closure on its live path (no arrow, no `next(`, the
 reset ahead of the 8-bit early return and both `dropRT` sites; R7 the TAA history resize goes through `ctx.rtSetSize` so `rtResizes`
 counts it. Trimming to the absorb would drop one of the three. Fragment: `ratchets.d/claude--tlx-post-rt-lifetimes-7229.json`.
 Human step: `ratchet-raise`.
+
+## 2026-11-30 — PR #7617 (claude/issue-7518-game-flags-scratch): game.js owned flags, joined menu build, per-step scratch (#7518, hunt #7515)
+
+`(tree) eagerCodeBytes` 4042233 → **4042591** (+358). The base had 0 bytes of slack. M1+M2 bug fixes are +179: the joined menu build may fail, `carWarmed` generation token, `_menuGate.done` cleared beside `ready`, `_dlApi` nulled only for its own world. M3 per-step scratch is +179: indexed loops in `RaceControl.finishPending`/`finishDelay` and `samePartStyles`, and the render `fitFovY`/`applyLookShed` option bags. No cheaper form: `quali.order` is impure (`restoreFromSeason`); carWet-once and the indexed car loop are source-pinned by five suites, so both were dropped. `js/game.js lines`/`codeLines` +1, within the absorb. Fragment: `ratchets.d/claude--issue-7518-game-flags-scratch.json`. Human step: `ratchet-raise`.
