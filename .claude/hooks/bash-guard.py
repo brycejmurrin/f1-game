@@ -15,11 +15,14 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
-     forms through `gh api`, for every session: the orchestrator's run acts go through the GitHub MCP tool.
-  5. no GitHub write from a shell (owner decision 2026-11-11): a write on the gh token is recorded as Bryce's own act,
-     with no app marker, so agents write through the GitHub MCP tools. Refused: every gh subcommand that is not a
-     known read (an alias or extension too), `gh api` with a non-GET method or with fields / --input and no explicit
-     GET, a GraphQL mutation, a curl / wget write to api.github.com, and an agent setting APEX_GH_OWNER_WRITE.
+     forms through `gh api`, for every session.
+  5. GitHub writes from a shell go through `gh api` REST only (owner decision 2026-11-30, the GitHub MCP is retired;
+     it replaces the 2026-11-11 MCP-only rule). A gh write carries no app marker, so the gate reads it as Bryce's
+     own act; refused therefore: adding or removing `config-ok` / `hold`, replacing a whole label list, a comment or
+     body starting `decision:`, merge / auto-merge, refs, contents and repo settings, and every /actions/ write but
+     the orchestrator's rerun-failed-jobs / workflow dispatch. Also refused: every gh porcelain subcommand that is
+     not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
+     agent setting APEX_GH_OWNER_WRITE.
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
@@ -329,11 +332,12 @@ def rule_commit(cmds):
 
 
 # --- 4. no cancel, merge or ready flip from a shell -----------------------------------------------------------
-# Owner request 2026-11-18: the ORCHESTRATOR (skill steward §CI) cancels, re-runs failed jobs and dispatches, but
-# through the GitHub MCP tool, which carries the app marker; from a shell the gh token would record it as Bryce's
-# own act, so every session is refused here alike and github-mcp-guard.sh tells the orchestrator from a worker.
-ORCH_CI = ("Only the orchestrator acts on runs, and only through the GitHub MCP `actions_run_trigger` (cancel_workflow_run, "
-           "rerun_failed_jobs, run_workflow), each act logged in one comment (skill `steward` §CI); workers never.")
+# Owner request 2026-11-18: only the ORCHESTRATOR (skill steward §CI) acts on runs. Since the GitHub MCP retired
+# (2026-11-30) it re-runs failed jobs and dispatches through `gh api` REST (rest_write below); a cancel stays refused
+# from a shell for every session.
+ORCH_CI = ("Only the orchestrator acts on runs: `gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs` or "
+           "`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`, each act logged in "
+           "one comment (skill `steward` §CI); workers never, and no session cancels from a shell.")
 
 
 def rule_gh(cmds):
@@ -349,8 +353,8 @@ def rule_gh(cmds):
             if w[:2] == ["pr", "merge"]:
                 refuse("no session merges or arms (AGENTS.md §Coordination): add the 'land' label and land.yml's gate arms auto-merge.")
             if w[:2] == ["pr", "ready"] and "--undo" not in w:
-                refuse("a draft goes ready through 'node tools/ci/ship-pr.mjs' and the GitHub MCP update_pull_request flip "
-                       "(the Plan gate and CI check it), never 'gh pr ready'.")
+                refuse("a draft goes ready through 'node tools/ci/ship-pr.mjs' and then "
+                       "'gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review' (the Plan gate and CI check it), never 'gh pr ready'.")
             if w[:1] == ["api"]:
                 text = " ".join(a)
                 paths = [x for x in w[1:] if not x.startswith("-")]
@@ -370,16 +374,16 @@ def rule_gh(cmds):
                     if re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", text):
                         refuse("no session merges or arms (AGENTS.md §Coordination): the GraphQL merge is the same act as gh pr merge; add the 'land' label.")
                     if re.search(r"\bmarkPullRequestReadyForReview\b", text):
-                        refuse("a draft goes ready through 'node tools/ci/ship-pr.mjs' and the GitHub MCP flip, not the GraphQL mutation.")
+                        refuse("a draft goes ready through 'node tools/ci/ship-pr.mjs' and the REST ccr/ready_for_review flip, not the GraphQL mutation.")
                     if re.search(r"\bcancelWorkflowRun\b", text):
                         refuse("cancelling an Actions run through GraphQL: never. " + ORCH_CI)
         if c.prog in ("curl", "wget", "http", "xh") and any(re.search(r"api\.github\.com/repos/[^\s]*/actions/runs/[^/\s]+/(force-)?cancel\b", x) for x in a):
             refuse("cancelling an Actions run through the API (…/actions/runs/<id>/cancel) from a shell: never. " + ORCH_CI)
 
 
-# --- 5. no GitHub write from a shell with the owner's token ---------------------------------------------------
-# A write made with the gh token is recorded as the owner's own act (no app marker); the GitHub MCP tools carry the
-# app marker, so an agent's label or comment can be told from Bryce's own click (owner decision 2026-11-11).
+# --- 5. GitHub writes from a shell: gh api REST only, never one that reads as the owner's own act ----------------
+# A write made with the gh token is recorded as the owner's own act (no app marker). Owner decision 2026-11-30: the
+# GitHub MCP is retired, so REST writes pass except the ones rest_write() names; porcelain writes stay refused.
 GH_ANY = {"auth", "browse", "completion", "config", "help", "licenses", "search", "status", "version", "preview", "co"}
 GH_READS = {
     "pr": {"view", "list", "diff", "checks", "status", "checkout"},
@@ -397,16 +401,17 @@ GH_READS = {
 }
 GH_NESTED = {("repo", "autolink"), ("repo", "deploy-key")}   # `gh repo autolink list` reads, the rest write
 MCP_FOR = {
-    "label": "labels: issue_write with the live label list (issue_read get_labels) plus or minus ONE name; the list "
-             "replaces the labels and github-mcp-guard refuses any other list (skill steward references/labels.md)",
-    "comment": "a comment: add_issue_comment (issue or PR), add_reply_to_pull_request_comment, update_issue_comment",
-    "pr": "a PR: create_pull_request / update_pull_request (draft, body, title); a review: pull_request_review_write",
-    "issue": "an issue: issue_write (create / update / close; labels: the live list plus or minus one name) or add_issue_comment",
+    "label": "labels: ONE name at a time, `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` or "
+             "`gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>` (never config-ok or hold)",
+    "comment": "a comment: `gh api repos/{o}/{r}/issues/<n>/comments -F body=@<file>` (issue or PR)",
+    "pr": "a PR: `gh api repos/{o}/{r}/pulls -f title=… -f head=… -f base=… -F draft=true -F body=@<file>`, "
+          "`gh api -X PATCH repos/{o}/{r}/pulls/<n> -F body=@<file>`; draft state: `pulls/<n>/ccr/ready_for_review|convert_to_draft`",
+    "issue": "an issue: `gh api repos/{o}/{r}/issues -f title=… -F body=@<file>` or `-X PATCH …/issues/<n> -f state=closed`",
     "run": "a worker never cancels, re-runs or dispatches: say so on the PR (needs-decision). " + ORCH_CI.rstrip("."),
 }
-GH_HOW = ("Write to GitHub through the GitHub MCP tools, which mark the write as the app's; a gh write is recorded as "
-          "Bryce's own click (AGENTS.md §Coordination). Reads stay open: gh api GETs (also -X GET with -f), gh pr "
-          "view|list|diff|checks, gh run view|list, gh auth status.")
+GH_HOW = ("Write to GitHub with `gh api` REST (the GitHub MCP is retired, owner decision 2026-11-30); gh porcelain "
+          "writes and GraphQL are refused. A gh write is recorded as Bryce's own click, so the writes that would "
+          "impersonate him stay refused (AGENTS.md §Coordination). Reads stay open: gh api GETs, gh auth status.")
 OWNER_OPT_IN = "APEX_GH_OWNER_WRITE"
 API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field", "--input", "-q", "--jq",
                    "-t", "--template", "--cache", "--hostname", "-p", "--preview"}
@@ -464,6 +469,107 @@ def graphql_text(fields, inp):
     return "\n".join(parts)
 
 
+# Owner decision 2026-11-30 ~08:25Z ("you have my permission to allow guard"): the built-in GitHub MCP server was
+# retired for the org, so `gh api` REST is now the agents' only write route. REST writes pass, EXCEPT those that
+# would impersonate the owner's own act (a gh write carries no app marker, so the gate's provenance reads it as his
+# click) or that merge, arm, cancel, rewrite refs or change repo settings. GraphQL mutations and gh porcelain
+# writes stay refused (GraphQL is refused upstream anyway).
+OWNER_ONLY_LABELS = {"config-ok", "hold"}
+REST_HOW = ("gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: ")
+
+
+SUBAGENT = False   # set by main() from the payload's agent_id
+
+
+def is_orchestrator():
+    """The same predicate as github-mcp-guard.sh's actions_run_trigger check; a subagent is never the orchestrator."""
+    if SUBAGENT or os.environ.get("APEX_ROLE") != "orchestrator":
+        return False
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    for f in (os.path.join(root, ".claude", "settings.json"), os.path.join(root, ".claude", "settings.local.json"),
+              os.path.expanduser("~/.claude/settings.json")):
+        if os.path.exists(f):
+            try:
+                if any(k in (json.load(open(f)).get("env") or {}) for k in ("APEX_ROLE", "APEX_ORCH_ENV")):
+                    return False
+            except Exception:
+                return False
+    return os.environ.get("CLAUDE_CODE_CHILD_SESSION") != "1" or \
+        re.fullmatch(r"env_[A-Za-z0-9]{6,}", os.environ.get("APEX_ORCH_ENV") or "") is not None
+
+
+def field_values(fields, inp, key):
+    """The values of `key` (and `key[]`) among -f/-F fields and an --input JSON body; None when one cannot be read."""
+    out = []
+    for flag, kv in fields:
+        k, _, v = kv.partition("=")
+        if k.rstrip("[]") != key:
+            continue
+        if flag in ("-F", "--field") and v.startswith("@"):
+            try:
+                v = open(v[1:], encoding="utf8").read()
+            except OSError:
+                return None
+        out.append(v)
+    if inp is not None:
+        try:
+            body = json.load(open(inp, encoding="utf8")) if inp != "-" else None
+        except Exception:
+            return None
+        if body is None:
+            return None
+        val = body.get(key) if isinstance(body, dict) else None
+        out.extend(val if isinstance(val, list) else [] if val is None else [val])
+    return [str(x) for x in out]
+
+
+def rest_write(path, method, fields, inp):
+    """Refuse a gh api REST write that impersonates the owner, merges, arms, rewrites refs or changes settings."""
+    p = path.lstrip("/")
+    if re.search(r"/actions/", p):
+        if not is_orchestrator():
+            gh_refuse("gh api %s %s" % (method, p), "run")
+        if re.search(r"/actions/runs/\d+/rerun-failed-jobs$", p):
+            return
+        wf = re.search(r"/actions/workflows/([^/]+)/dispatches$", p)
+        refs = field_values(fields, inp, "ref") or []
+        ref = re.sub(r"^refs/heads/", "", refs[0]) if refs else ""
+        # the same dispatch rule as github-mcp-guard.sh: ci.yml on any ref, any named workflow on the deploy branch
+        if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"):
+            return
+        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, or dispatches ci.yml (any ref) or a named workflow on "
+               "the deploy branch, through the API (%s %s)." % (method, p))
+    if re.search(r"/pulls/\d+/ccr/auto_merge\b", p) or re.search(r"/pulls/\d+/merge\b", p):
+        refuse(REST_HOW + "no session merges or arms (AGENTS.md §Coordination): add the 'land' label; land.yml arms auto-merge.")
+    if re.search(r"/git/refs\b|/contents/|/rulesets\b|/branches/[^ ]*/protection|/actions/secrets|/actions/variables|"
+                 r"/hooks\b|/keys\b|/collaborators\b|/environments\b", p) or re.fullmatch(r"repos/[^/]+/[^/]+", p):
+        refuse(REST_HOW + "refs, file contents and repository settings change only through git push, a PR and Bryce (%s %s)." % (method, p))
+    lab = re.search(r"/issues/\d+/labels(?:/([^/?]+))?$", p)
+    if lab:
+        name = lab.group(1)
+        if method == "PUT" or (method == "DELETE" and not name):
+            refuse(REST_HOW + "replacing or clearing a label list. Add one label (POST …/labels -f 'labels[]=x') or remove one (DELETE …/labels/x).")
+        if name and name.replace("%20", " ") in OWNER_ONLY_LABELS:
+            refuse(REST_HOW + "'%s' is removed only by Bryce's own click (a gh write reads as his act)." % name)
+        names = field_values(fields, inp, "labels")
+        if names is None:
+            refuse(REST_HOW + "a label write whose labels this guard cannot read (a missing file or stdin) is refused (fail closed).")
+        bad = sorted(set(names) & OWNER_ONLY_LABELS)
+        if bad:
+            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it." % ", ".join(bad))
+        return
+    if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
+        if field_values(fields, inp, "labels"):
+            refuse(REST_HOW + "setting the whole label list through an issue/PR PATCH. Add or remove one label instead.")
+    if re.search(r"/comments\b", p) or re.search(r"/issues/\d+$|/pulls/\d+$|/issues$|/pulls$", p):
+        bodies = field_values(fields, inp, "body")
+        if bodies is None:
+            refuse(REST_HOW + "a body this guard cannot read (a missing file or stdin) is refused (fail closed); pass it with -F body=@file.")
+        if any(re.match(r"\s*decision\s*:", b, re.I) for b in bodies):
+            refuse(REST_HOW + "a comment starting 'decision:' with the gh token reads as Bryce's own decision. Relay one as "
+                   "'Relayed decision (from Bryce, <time>): …' instead.")
+
+
 def gh_write(c):
     """Refuse when this gh argv writes to GitHub."""
     w = gh_split(c.argv)
@@ -481,10 +587,7 @@ def gh_write(c):
             return
         eff = method or ("POST" if fields or inp is not None else "GET")
         if eff not in ("GET", "HEAD"):
-            path = endpoint or ""
-            kind = "label" if re.search(r"/labels\b", path) else "comment" if re.search(r"/comments\b", path) else \
-                "run" if re.search(r"/actions/", path) else "issue" if re.search(r"/issues/", path) else "pr"
-            gh_refuse("gh api %s %s" % (eff, path or "<no endpoint>"), kind)
+            rest_write(endpoint or "", eff, fields, inp)
         return
     verb = w[1] if len(w) > 1 else ""
     if (group, verb) in GH_NESTED:
@@ -585,6 +688,8 @@ def main():
         refuse("bash-guard could not tokenise this command (%s), so it cannot tell what would run and refuses it (fail "
                "closed). Fix the quoting, or put the script in a file under scratch/ and run that." % e)
     sub = isinstance(d.get("agent_id"), str) and d.get("agent_id").strip() != ""
+    global SUBAGENT
+    SUBAGENT = sub
     rule_kill(cmds)
     if sub:
         rule_subagent(cmds)

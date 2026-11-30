@@ -31,13 +31,13 @@ export function pageScripts(html) {
 }
 
 /** Violations: [file, name] where file eval-reads a module global no earlier script on the page assigns. */
-export function closureViolations(order, scan = scanFile, known = () => false) {
+export function closureViolations(order, scan = scanFile) {
   const out = [];
   const seen = new Set();
   for (const f of order) {
     const rec = scan(f);
     for (const nm of rec.evalReads) {
-      if (!moduleGlobals.has(nm) || rec.assigns.has(nm) || seen.has(nm) || known(f, nm)) continue;
+      if (!moduleGlobals.has(nm) || rec.assigns.has(nm) || seen.has(nm)) continue;
       out.push({ file: f, name: nm });
     }
     for (const nm of rec.assigns) seen.add(nm);
@@ -45,23 +45,23 @@ export function closureViolations(order, scan = scanFile, known = () => false) {
   return out;
 }
 
-// Names the scanner reports as unguarded load-time reads though the source guards them with
-// `typeof X === "undefined" ? … : X…` (js/ui/screen-regions.js, SettingsNav.routes) or `typeof X !== "undefined" && X…`
-// (js/input/touch-button-actions.js GameStore guard, where GameStore loads later on controller.html). May only shrink;
-// the scanner fix (tools/check/scan-globals.mjs) is outside this PR's paths.
-const TYPEOF_GUARDED = new Set(["js/ui/screen-regions.js:SettingsNav", "js/input/touch-button-actions.js:GameStore"]);
-const known = (f, nm) => TYPEOF_GUARDED.has(`${f}:${nm}`);
-
-const PAGES = ["controller.html", "overlay.html", "cockpit-view.html"];
+// Every tracked root page that loads classic js/ scripts (#7405: "each tracked root page"). bench.html loads
+// none today; it joins on its first js/ tag. A typeof-guarded read (`typeof X === "undefined" ? null : X.y`)
+// is the scanner's typeofReads, not an eval read, so no exemption list is needed.
 const tracked = new Set(execFileSync("git", ["ls-files", "*.html"], { encoding: "utf8" }).split("\n"));
+const PAGES = [...tracked].filter((p) => p && !p.includes("/") && pageScripts(readFileSync(p, "utf8")).length);
+
+test("the page list covers every root page that ships js/ scripts", () => {
+  const missing = ["index.html", "controller.html", "overlay.html", "cockpit-view.html"].filter((p) => !PAGES.includes(p));
+  assert.deepEqual(missing, [], "a root page that ships js/ scripts fell out of the page list");
+});
 
 for (const page of PAGES) {
   test(`${page}: every eval-time global read has an earlier provider on the page`, () => {
-    assert.ok(tracked.has(page) && existsSync(page), `${page} is not tracked`);
     const order = pageScripts(readFileSync(page, "utf8"));
     assert.ok(order.length > 1, `${page}: no js/ scripts found`);
     for (const f of order) assert.ok(existsSync(f), `${page} loads missing ${f}`);
-    assert.deepEqual(closureViolations(order, scanFile, known).map((v) => `${v.file} reads ${v.name}`), [],
+    assert.deepEqual(closureViolations(order).map((v) => `${v.file} reads ${v.name}`), [],
       `${page}: a script reads a global at load that no earlier script on this page provides (ReferenceError on that page)`);
   });
 }
@@ -76,13 +76,37 @@ test("the UiShape page-load case (#7259/#7284): screen-placement.js needs ui-sha
 
 test("bites: removing ui-shape.js from the controller roster fails, naming UiShape and screen-placement.js", () => {
   const order = pageScripts(readFileSync("controller.html", "utf8")).filter((f) => f !== "js/ui/ui-shape.js");
-  const v = closureViolations(order, scanFile, known);
+  const v = closureViolations(order);
   assert.ok(v.some((x) => x.file === "js/ui/screen-placement.js" && x.name === "UiShape"), JSON.stringify(v));
 });
 
-test("the typeof-guarded exemption list only shrinks: each entry is still reported by the scanner", () => {
-  for (const key of TYPEOF_GUARDED) {
-    const [f, nm] = key.split(":");
-    assert.ok(scanFile(f).evalReads.has(nm), `${key} no longer reported: drop it from TYPEOF_GUARDED`);
+test("scanner: a read in the arm a typeof test proves defined is typeof-guarded, not an eval read", () => {
+  const guarded = [
+    'const r = typeof X === "undefined" || typeof document === "undefined" ? null : X.routes;', // screen-regions.js
+    'if (ok && typeof X !== "undefined") { const s = X.store; }',                              // touch-button-actions.js
+    'const r = typeof X !== "undefined" && X.y;',
+    'const r = !(typeof X === "undefined") ? X.y : 0;',
+    'if (typeof X == "undefined") {} else X.y();',
+  ];
+  for (const src of guarded) {
+    const rec = scanSource(src, "fixture.js");
+    assert.ok(!rec.evalReads.has("X") && rec.typeofReads.has("X"), src);
   }
+  const unguarded = [
+    'const r = typeof X === "undefined" ? X.y : null;',   // the wrong arm
+    'const r = typeof X !== "undefined" || X.y;',
+    'const r = typeof Y !== "undefined" && X.y;',         // guards another name
+    'if (typeof X === "undefined" && a) {} else X.y();',  // falsy && proves nothing
+    'const r = X.y;',
+  ];
+  for (const src of unguarded) assert.ok(scanSource(src, "fixture.js").evalReads.has("X"), src);
+});
+
+test("bites: the screen-regions.js guard still fails the page when its provider-less read is unguarded", () => {
+  const src = readFileSync("js/ui/screen-regions.js", "utf8");
+  const bare = src.replace(/typeof SettingsNav === "undefined" \|\| /, "");
+  assert.notEqual(bare, src, "screen-regions.js guard shape moved: update this case");
+  const scan = (f) => (f === "js/ui/screen-regions.js" ? scanSource(bare, f) : scanFile(f));
+  const v = closureViolations(pageScripts(readFileSync("overlay.html", "utf8")), scan);
+  assert.ok(v.some((x) => x.file === "js/ui/screen-regions.js" && x.name === "SettingsNav"), JSON.stringify(v));
 });

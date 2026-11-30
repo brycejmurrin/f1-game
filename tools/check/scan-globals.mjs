@@ -36,7 +36,9 @@
  *                ReferenceError (or silent undefined for window.X) at load.
  *   callReads    module globals referenced only inside deferred function bodies.
  *   typeofReads  reads guarded by `typeof X` — safe on an absent global, so they
- *                are NOT ordering constraints (gfx.js probing TLX/WGX).
+ *                are NOT ordering constraints (gfx.js probing TLX/WGX). Includes
+ *                reads in the arm a `typeof X` test proves defined
+ *                (`typeof X === "undefined" ? null : X.y`, `typeof X !== "undefined" && X.y`).
  *
  * EVAL vs CALL: a reference is eval-time when every enclosing function is an
  * immediately-invoked function expression (callee of its parent CallExpression).
@@ -173,8 +175,48 @@ function isEvalTime(node) {
 }
 
 function isTypeofGuarded(idNode) {
-  return idNode.parent &&
-         idNode.parent.type === "UnaryExpression" && idNode.parent.operator === "typeof";
+  return (idNode.parent &&
+          idNode.parent.type === "UnaryExpression" && idNode.parent.operator === "typeof") ||
+         isBehindTypeofTest(idNode);
+}
+
+const UNDEF = (n) => n && n.type === "Literal" && n.value === "undefined";
+const TYPEOF_OF = (n, name) => n && n.type === "UnaryExpression" && n.operator === "typeof" &&
+  n.argument.type === "Identifier" && n.argument.name === name;
+
+/** True when `test` evaluating to `truthy` proves global `name` is defined:
+ *  `typeof X !== "undefined"` (truthy), `typeof X === "undefined"` (falsy), through `&&`, `||` and `!`. */
+function provesDefined(test, name, truthy) {
+  if (!test) return false;
+  if (test.type === "UnaryExpression" && test.operator === "!") return provesDefined(test.argument, name, !truthy);
+  if (test.type === "LogicalExpression") {
+    if (test.operator === "&&" && truthy) return provesDefined(test.left, name, true) || provesDefined(test.right, name, true);
+    if (test.operator === "||" && !truthy) return provesDefined(test.left, name, false) || provesDefined(test.right, name, false);
+    return false;
+  }
+  if (test.type !== "BinaryExpression") return false;
+  const pair = TYPEOF_OF(test.left, name) ? test.right : TYPEOF_OF(test.right, name) ? test.left : null;
+  if (!UNDEF(pair)) return false;
+  if (test.operator === "!==" || test.operator === "!=") return truthy;
+  if (test.operator === "===" || test.operator === "==") return !truthy;
+  return false;
+}
+
+/** A read only reached when a `typeof X` test has proved X defined: the guarded arm of a ternary or `if`,
+ *  or the right side of `typeof X !== "undefined" && X…` (#7405: screen-regions.js's SettingsNav,
+ *  touch-button-actions.js's GameStore). Safe on an absent global, so not an ordering constraint. */
+function isBehindTypeofTest(idNode) {
+  const name = idNode.name;
+  for (let child = idNode, p = idNode.parent; p; child = p, p = p.parent) {
+    if (p.type === "ConditionalExpression" || p.type === "IfStatement") {
+      if (child === p.consequent && provesDefined(p.test, name, true)) return true;
+      if (child === p.alternate && provesDefined(p.test, name, false)) return true;
+    } else if (p.type === "LogicalExpression" && child === p.right) {
+      if (p.operator === "&&" && provesDefined(p.left, name, true)) return true;
+      if (p.operator === "||" && provesDefined(p.left, name, false)) return true;
+    }
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

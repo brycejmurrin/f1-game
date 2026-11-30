@@ -111,6 +111,9 @@ export const RUN_ALL_PATHS = [
   /^tools\/ci\/node-plan\.mjs$/,
   /^tools\/ci\/run-group\.mjs$/,
   /^tools\/ci\/tooling-fast\.mjs$/,
+  // The docs-only classifier and its test list (#7089): a bug there ships with floor-level evidence otherwise.
+  /^tools\/ci\/change-kind\.mjs$/,
+  /^tools\/ci\/docs-fast-tests\.mjs$/,
 ];
 
 /** The browser groups the ADAPTED specs belong to, read from package.json's
