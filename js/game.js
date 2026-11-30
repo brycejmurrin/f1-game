@@ -2713,7 +2713,7 @@ function entrySettings() {
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
     wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
     season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
-  if (!_esB.length || a.some(_esDiff)) { _esB.length = 0; _esB.push(...a); _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); } return _esJson;
+  if (!_esB.length || a.some(_esDiff)) { _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); _esB.length = 0; _esB.push(...a); } return _esJson;
 }
 const _customTrackStarts = new WeakSet();
 // Perf hunt 7: startRaceBody awaited the race-session, lighting and audio bundles one after another, and only once
@@ -4470,7 +4470,7 @@ function rankFinishers() {
 function releaseFieldScratch(quit) {
   if (quit && typeof HudReadouts !== "undefined") HudReadouts.gaps.reset();
   ranked.length = 0; parked.length = 0; stillCars.length = 0; _colField.length = 0; _finRanked.length = 0; Collide.releaseArcBuckets(); collide.releaseTrack(); mirrorPass.releaseTrack(quit); pits.releaseTrack();
-  _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = NaN;
+  _wallCtx.track = null; _tfSamp.track = null; _tfSamp.s = _tfSamp.px = NaN;
   for (let i = 0; i < cars.length; i++) if (cars[i] && cars[i]._lk) cars[i]._lk.track = null;
 }
 // Live weather (setWeatherLive/setTimeOfDay) and the dynamic weather arc live in
