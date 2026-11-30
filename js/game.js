@@ -443,10 +443,10 @@ const _trk = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 // Writes into the module-scope _tf (no per-frame allocation, like the rest of
 // the loop). Returns it for convenience.
 const _tf = { s: 0, x: 0 };
-const _tfSamp = { track: null, s: NaN };   // the (track, s) of _trk's last sample: sampleAt below
+const _tfSamp = { track: null, s: NaN, x: NaN, px: NaN, pz: NaN, sp: NaN };   // the (track, s) of _trk's last sample: sampleAt below
 // Two plain steps, then secant steps along/h (no curvature read); bit-identical on-road (track-from-projection-vm).
 function trackFrom(px, pz, sPredicted) {
-  let s = wrapS(sPredicted), aPrev = 0, dPrev = 0, fresh = false;
+  const m = _tfSamp; if (px === m.px && pz === m.pz && sPredicted === m.sp && track === m.track) { _tf.s = m.s; _tf.x = m.x; return _tf; } let s = wrapS(sPredicted), aPrev = 0, dPrev = 0, fresh = false;
   for (let i = 0; i < 6; i++) {
     Tracks.sample(track, s, _trk);
     let tx = _trk.t[0], tz = _trk.t[2];
@@ -461,7 +461,7 @@ function trackFrom(px, pz, sPredicted) {
   const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
   _tf.s = s;
   _tf.x = (px - _trk.p[0]) * rx + (pz - _trk.p[2]) * rz;
-  _tfSamp.track = track; _tfSamp.s = s;
+  m.track = track; m.s = s; m.x = _tf.x; m.px = px; m.pz = pz; m.sp = sPredicted;
   return _tf;
 }
 // Tracks.sample(track, s, out), served from trackFrom's LAST sample when it is
@@ -2705,16 +2705,15 @@ async function startRaceBody() {
 }
 const sessionEntry = SessionEntry.create();
 const _seasonEntryIds = new WeakMap();
-let _nextSeasonEntryId = 0;
+let _nextSeasonEntryId = 0, _esJson = ""; const _esA = [], _esB = [], _esDiff = (v, i) => v !== _esB[i] || (typeof v === "object" && v !== null);
 function entrySettings() {
   if (season && !_seasonEntryIds.has(season)) _seasonEntryIds.set(season, ++_nextSeasonEntryId);
-  return JSON.stringify([trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
+  const a = _esA, pl = wxArc.plan; a.length = 0; a.push(trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
     teamIdx, driverIdx, difficulty, raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
-    wxArc.changeable, wxArc.plan && [wxArc.plan.to, wxArc.plan.dur],
-    netPlay.active(), raceSettings && raceSettings.netRoom,
-    season ? _seasonEntryIds.get(season) : null, season && season.round,
-    season && season.stage, SeasonCal.quali()]);
+    wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
+    season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
+  if (!_esB.length || a.some(_esDiff)) { _esB.length = 0; _esB.push(...a); _esJson = JSON.stringify([...a.slice(0, 20), a[20] === true ? [a[21], a[22]] : a[20], ...a.slice(23)]); } return _esJson;
 }
 const _customTrackStarts = new WeakSet();
 // Perf hunt 7: startRaceBody awaited the race-session, lighting and audio bundles one after another, and only once
