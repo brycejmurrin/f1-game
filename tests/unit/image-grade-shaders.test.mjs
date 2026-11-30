@@ -317,7 +317,7 @@ test("mirror-vs-main grade parity: the inset runs the composite's grade stages i
   const tlx = { comp: calls(comp, TS), mir: calls(tone, TS).map((x) => x.replace("mirrorU.hdr", "C.sceneHdr")) };
   assert.deepEqual(tlx, { comp: ["hdrGradeT", "toneOutT C.sceneHdr", "colourGradeT", "ditherT fragXY"],
     mir: ["hdrGradeT", "toneOutT C.sceneHdr", "colourGradeT", "ditherT vec2"] }, "TLX mirror = composite stages");
-  assert.match(tone, /^\s*const t = vec3\(c\.mul\(C\.exposure\)\)\.toVar\(\);\s*If\(C\.hdrGradeOn\.greaterThan\(0\.5\)\.and\(mirrorU\.hdr\.greaterThan\(0\.5\)\),[\s\S]*return t;\s*$/,
+  assert.match(tone, /^\s*const t = vec3\(c\.mul\(C\.exposure\)\)\.toVar\(\);[\s\S]*?If\(C\.hdrGradeOn\.greaterThan\(0\.5\)\.and\(mirrorU\.hdr\.greaterThan\(0\.5\)\)\.and\(C\.sceneHdr\.greaterThan\(0\.5\)\),[\s\S]*return t;\s*$/,
     "the composite's exposure and HDR-grade gate (on the mirror's target type); graded on BOTH types, no raw passthrough");
   // GLX: COMPOSITE_FS main from the grade up to the flare vs MIRROR_FS main (nested calls read innermost first).
   const glComp = /const COMPOSITE_FS = `([\s\S]*?)`;\n/.exec(GLSL)[1];

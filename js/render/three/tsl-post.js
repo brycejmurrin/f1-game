@@ -1467,7 +1467,9 @@
     // (raw colour beside a graded frame) and an HDR one skipped the HDR grade and the hdrOut stretch.
     function mirrorTone(c) {
       const t = vec3(c.mul(C.exposure)).toVar();
-      If(C.hdrGradeOn.greaterThan(0.5).and(mirrorU.hdr.greaterThan(0.5)), () => { hdrGradeT(t); });
+      // Also gated on the FRAME's target type: the grade's tone/lift/gain uniforms are uploaded only for an HDR scene
+      // (tlx-post.js), and the mirror target is allocated once, so it may outlive a rebuilt chain (#7693 review).
+      If(C.hdrGradeOn.greaterThan(0.5).and(mirrorU.hdr.greaterThan(0.5)).and(C.sceneHdr.greaterThan(0.5)), () => { hdrGradeT(t); });
       toneOutT(t, mirrorU.hdr);
       colourGradeT(t);
       ditherT(t, vec2(screenCoordinate.xy));
