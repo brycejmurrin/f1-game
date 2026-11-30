@@ -291,6 +291,7 @@ const SaveSchemaRegistry = (function () {
   function ingestSettingsSpec(spec) {
     _settings = spec;
     _familyMemo.clear();
+    _writeMemo.clear();
     _settingsMap = new Map();
     if (!spec) return;
     for (const row of spec) {
@@ -331,13 +332,25 @@ const SaveSchemaRegistry = (function () {
   // A credential: never copied or restored by a key snapshot (#6638).
   function deviceOnly(k) { const e = resolve(k); return !!(e && e.deviceOnly); }
 
+  // noteWrite runs on every store write (#7606): resolve once per key and warn once
+  // per unregistered key. ingestSettingsSpec clears the memo; strict still throws each time.
   let strict = false;
+  const _writeMemo = new Map();
+  const _warned = new Set();
   function noteWrite(k, lane) {
-    const e = resolve(k);
+    k = shortKey(k);
+    let e = _writeMemo.get(k);
+    if (e === undefined) {
+      e = resolve(k);
+      if (_writeMemo.size < 4096) _writeMemo.set(k, e);
+    }
     if (e) return e;
-    const msg = "unregistered save key apex26." + shortKey(k);
+    const msg = "unregistered save key apex26." + k;
     if (strict) throw new Error(msg);
-    if (typeof Log !== "undefined") Log.warn("game", msg);
+    if (!_warned.has(k)) {
+      if (_warned.size < 256) _warned.add(k);
+      if (typeof Log !== "undefined") Log.warn("game", msg);
+    }
     return null;
   }
 

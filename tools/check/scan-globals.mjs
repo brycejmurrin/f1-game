@@ -103,7 +103,7 @@ const ENV = new Set([
   "Event", "CustomEvent", "ErrorEvent", "MessageChannel", "MessagePort",
   "MutationObserver", "ResizeObserver", "IntersectionObserver", "PerformanceObserver",
   "DOMParser", "XMLSerializer", "Node", "Element", "HTMLElement", "HTMLCanvasElement",
-  "HTMLInputElement", "HTMLVideoElement", "HTMLImageElement", "HTMLAudioElement",
+  "HTMLInputElement", "HTMLAnchorElement", "HTMLVideoElement", "HTMLImageElement", "HTMLAudioElement",
   "SVGElement", "DocumentFragment", "Range", "Selection", "NodeFilter",
   "Image", "Audio", "Option", "OffscreenCanvas", "ImageData", "ImageBitmap",
   "createImageBitmap", "Path2D", "CanvasRenderingContext2D",

@@ -148,16 +148,26 @@ const NativeDownload = (function () {
     return typeof t.closest === "function" ? t.closest("a[download]") : null;
   }
 
+  // A blob:<a download> this module saves natively: its href and name, else null.
+  function blobDownload(a) {
+    if (!a || typeof a.getAttribute !== "function") return null;
+    const href = a.getAttribute("href") || a.href || "";
+    if (!/^blob:/i.test(href)) return null;
+    const name = a.getAttribute("download");
+    if (name == null || name === "") return null;
+    return { href: href, name: name };
+  }
+
   function onClick(ev) {
     if (!viable()) return;
-    const a = clickTarget(ev);
-    if (!a) return;
-    const href = a.getAttribute("href") || a.href || "";
-    if (!/^blob:/i.test(href)) return;
-    const name = a.getAttribute("download");
-    if (name == null || name === "") return;
+    const dl = blobDownload(clickTarget(ev));
+    if (!dl) return;
     ev.preventDefault();
     ev.stopPropagation();
+    saveHref(dl.href, dl.name);
+  }
+
+  function saveHref(href, name) {
     fetch(href).then(function (res) {
       if (!res.ok) throw new Error("native download HTTP " + res.status);
       return res.blob();
@@ -175,6 +185,19 @@ const NativeDownload = (function () {
     if (installed) return viable();
     if (typeof document === "undefined" || !document.addEventListener) return false;
     document.addEventListener("click", onClick, true);
+    // A DETACHED anchor's a.click() dispatches on the anchor alone, so the document
+    // capture listener never sees it (#7606; e.g. __apex.save). Route it here too.
+    try {
+      const proto = typeof HTMLAnchorElement !== "undefined" ? HTMLAnchorElement.prototype : null;
+      const native = proto && proto.click;
+      if (typeof native === "function") {
+        proto.click = function () {
+          const dl = !this.isConnected && viable() ? blobDownload(this) : null;
+          if (!dl) return native.apply(this, arguments);
+          saveHref(dl.href, dl.name);
+        };
+      }
+    } catch (e) { /* anchor prototype is optional (Node VM tests) */ }
     installed = true;
     return viable();
   }
