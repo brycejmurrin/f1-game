@@ -131,7 +131,7 @@ function heatRun(PerfGov, seconds, late) {
   let t = 0, minLate = 9;
   while (t < seconds * 1000) {
     const s = t / 1000, k = PerfGov.autoTier();
-    const ms = s < 8 ? (k >= 2 ? FRAME : 24) : late;
+    const ms = s < 8 ? (k >= 2 ? FRAME : 24) : typeof late === "function" ? late(s) : late;
     PerfGov.tick(ms); t += ms;
     if (t > 20000) minLate = Math.min(minLate, PerfGov.autoTier());
   }
@@ -151,3 +151,23 @@ test("#7685: pinned phone, floor at refresh: shed tiers climb back", () => {
   assert.ok(e.floor < FRAME + 1, `the floor is at the refresh (${e.floor.toFixed(1)} ms)`);
   assert.equal(e.tier, 0, "the tiers climbed back to full quality");
 });
+
+test("#7685: the hold lifts mid-race once frames return to the refresh", () => {
+  const { PerfGov } = makeGov({ autoRes: false });
+  const e = heatRun(PerfGov, 240, (s) => (s < 90 ? 2 * FRAME : FRAME));
+  assert.equal(e.tier, 0, `the tiers climbed back after the phone cooled (end ${e.tier}, floor ${e.floor.toFixed(1)} ms)`);
+});
+
+// RenderRate's racing budget is the refresh: a player-picked 30 fps cadence (33.3 ms) makes a 33 ms floor AT refresh,
+// so the tiers climb; RenderRate auto "half" on a 120 Hz phone budgets 16.7 ms, so the 33 ms floor is still held.
+for (const [budget, held] of [[1000 / 30, false], [FRAME, true]]) {
+  test(`#7685: RenderRate budget ${budget.toFixed(1)} ms: a 33 ms floor is ${held ? "held" : "at refresh"}`, () => {
+    const { PerfGov } = makeGov({ autoRes: false });
+    globalThis.RenderRate = { targetBudgetMs: () => budget };
+    try {
+      const e = heatRun(PerfGov, 180, 2 * FRAME);
+      if (held) assert.ok(e.minLate >= 2, `held (min tier ${e.minLate})`);
+      else assert.equal(e.tier, 0, `climbed at the player's cadence (end ${e.tier})`);
+    } finally { delete globalThis.RenderRate; }
+  });
+}
