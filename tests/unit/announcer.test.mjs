@@ -620,7 +620,39 @@ test("Baku's night line is a known gap (voice bake pending; NIGHT is selectable 
   assert.ok(CircuitLore.LORE.baku.night, "Baku can be raced at night but has no night lore line");
 });
 
-// Lore-duration assertion dropped by Bryce's decision on #5340 (option b); the lore rewrite + voice-pack re-bake is #5372.
+// #5340 row 28, restored by #5372 with the lore rewrite and voice-pack re-bake (the lines are pre-baked clips, so a reworded
+// line ships with its bake: voice-pack.test.mjs).
+test("no lore line states a duration the circuit does not have (Istanbul turn eight is seconds, not a minute)", () => {
+  const { CircuitLore } = load();
+  assert.ok(CircuitLore.LORE.istanbul.corner, "Istanbul lost its turn-eight line");
+  const minute = /\b(lasts?|for) (most of |nearly |almost )?(a|one|two|\d+) minutes?\b|most of a minute/i;
+  const offenders = Object.entries(CircuitLore.LORE).flatMap(([id, row]) =>
+    Object.entries(row).filter(([, text]) => minute.test(text)).map(([slot]) => `${id}.${slot}`));
+  assert.deepEqual(offenders, [], "these lore lines give a corner a minute-long duration");
+});
+
+// The other #5372 facts (sources on the issue): each row is a claim the real circuit contradicts.
+const LORE_FALSE = [
+  ["vegas", "night", /small hours|early hours|dawn|midnight/i],   // the race has started at 20:00 local since 2025
+  ["sepang", "corner", /final right/i],                            // the last corner is a left hairpin
+  ["shanghai", "line", /opening corner[^.]*before the longest straight/i], // turn one does not lead onto the longest straight
+  ["monaco", "line", /never (needed to )?change/i],               // the layout has changed many times (pool, chicane, Rascasse)
+];
+test("lore lines state no fact the real circuit contradicts (#5372)", () => {
+  const { CircuitLore: { LORE } } = load();
+  const wrong = LORE_FALSE.filter(([id, slot, re]) => !LORE[id]?.[slot] || re.test(LORE[id][slot])).map(([id, slot]) => `${id}.${slot}`);
+  assert.deepEqual(wrong, [], "these lore lines are missing or still state the false fact");
+});
+
+test("the current-calendar group of the lore holds only current rounds; past rounds sit in the archive", () => {
+  const src = readFileSync(join(ROOT, "js/data/circuit-lore.js"), "utf8");
+  const current = src.slice(src.indexOf("the current calendar"), src.indexOf("the archive"));
+  assert.ok(current.length > 100, "the lore file lost its calendar markers");
+  const ids = [...current.matchAll(/^ {4}(\w+): \{/gm)].map((m) => m[1]);
+  for (const past of ["imola", "portimao", "istanbul", "sochi", "sepang"]) {
+    assert.ok(!ids.includes(past), `${past} is not a 2026 round but sits in the current-calendar group`);
+  }
+});
 
 test("the circuit's own line is spoken, and outranks the numbers when the budget is tight", () => {
   const spa = info({ track: { id: "spa", name: "Spa", gp: "Belgian Grand Prix", lengthKm: 7.004 }, turns: 19 });

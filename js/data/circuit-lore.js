@@ -66,10 +66,6 @@ const CircuitLore = (function () {
       corner: "Turn two drops downhill under braking and offers the one clean pass of the lap.",
       wet: "In the rain it becomes the hardest circuit of the year to keep a car on.",
     },
-    imola: {
-      line: "An old-school Italian circuit that runs the wrong way round, with kerbs that bite.",
-      corner: "Acque Minerali drops away downhill and asks you to trust the car over the brow.",
-    },
     interlagos: {
       line: "Sao Paulo, anticlockwise, bumpy, and built on a hillside that never lets the car settle.",
       corner: "The Senna S plunges downhill off the line and sets up the whole lap.",
@@ -94,7 +90,7 @@ const CircuitLore = (function () {
       wet: "The painted surfaces here turn to ice the moment it rains.",
     },
     monaco: {
-      line: "Monaco. Barriers the whole way round, no run-off, and a circuit that has never needed to change.",
+      line: "Monaco. Barriers the whole way round, no run-off, and no margin for a single mistake.",
       corner: "Casino, the tunnel, then the harbour chicane — the most famous sequence in the sport.",
       wet: "Wet, this place stops being about lap time and starts being about survival.",
     },
@@ -107,10 +103,6 @@ const CircuitLore = (function () {
       line: "Monza, the temple of speed, in a royal park where the wings come off and the tow is everything.",
       corner: "Parabolica is a long, loaded right that decides the run to the line.",
     },
-    portimao: {
-      line: "The Algarve circuit, a rollercoaster where half the corners are taken on a crest or a dip.",
-      corner: "The blind drop after the start line is the corner nobody forgets.",
-    },
     qatar: {
       line: "Losail, built for motorcycles, which is why it is one long chain of fast sweeps.",
       corner: "The right-handers through the middle are flat out and merciless on a front tyre.",
@@ -122,7 +114,7 @@ const CircuitLore = (function () {
       wet: "The mountain weather can soak one half of the circuit and leave the other dry.",
     },
     shanghai: {
-      line: "Shanghai, where the opening corner spirals ever tighter before the longest straight on the lap.",
+      line: "Shanghai, where the opening corner spirals ever tighter and the back straight is one of the longest of the year.",
       corner: "Turns one to three wind inward and reward patience over commitment.",
     },
     silverstone: {
@@ -147,27 +139,35 @@ const CircuitLore = (function () {
     vegas: {
       line: "Las Vegas, straight down the Strip at night, with the casinos going past at three hundred.",
       corner: "The long left onto the Strip is where the lap is made.",
-      night: "Run in the small hours, on a cold track that never quite comes to you.",
+      night: "Run after dark in the desert cold, on a track that never quite comes to you.",
     },
     zandvoort: {
       line: "Zandvoort, in the dunes on the Dutch coast, narrow and banked and unlike anywhere else.",
       corner: "The banked final turn fires you onto the straight and can be taken two abreast.",
       wet: "Sea wind carries sand onto the circuit, and rain turns that into a skating rink.",
     },
+    // ── the archive ─────────────────────────────────────────────────────────
+    imola: {
+      line: "An old-school Italian circuit that runs the wrong way round, with kerbs that bite.",
+      corner: "Acque Minerali drops away downhill and asks you to trust the car over the brow.",
+    },
     istanbul: {
       line: "Istanbul Park, anticlockwise and sweeping, with a corner that sits in a class of its own.",
-      corner: "Turn eight is a quadruple-apex left that lasts most of a minute and never stops loading the tyre.",
+      corner: "Turn eight is a multi-apex left that seems to go on forever and never stops loading the tyre.",
+    },
+    portimao: {
+      line: "The Algarve circuit, a rollercoaster where half the corners are taken on a crest or a dip.",
+      corner: "The blind drop after the start line is the corner nobody forgets.",
     },
     sepang: {
       line: "Sepang, two enormous straights joined by fast corners, in tropical heat that punishes everything.",
-      corner: "The long final right feeds the main straight and rewards a patient exit.",
+      corner: "The final hairpin is a slow left onto the main straight and rewards a patient exit.",
       wet: "The afternoon storm here arrives all at once and floods the circuit in minutes.",
     },
     sochi: {
       line: "A circuit through an Olympic park, flat and walled, with one corner that goes on forever.",
       corner: "Turn three is a long left that keeps tightening after you have committed to it.",
     },
-    // ── the archive ─────────────────────────────────────────────────────────
     anderstorp: {
       line: "A Swedish circuit laid out on an airfield, with a runway for a back straight.",
       corner: "The long right onto the runway is flat and endless, and the braking at the end of it is enormous.",
