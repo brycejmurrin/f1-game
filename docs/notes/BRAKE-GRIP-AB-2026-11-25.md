@@ -8,7 +8,7 @@ Ask (Bryce, 2026-11-25 ~21:40Z): "On the current live I feel like breaking and g
 ## Method (repeatable, Node VM, no browser)
 
 `node docs/notes/brake-grip-ab-6705/ab6705.mjs <repoRoot> <label>` runs Bryce's steering and driving store from
-`tests/data/settings-live-export-2026-11-25.json`: PACE 17, steerRate 6, steerExpo 7, steerSmooth 3, steerLock 7,
+his 2026-11-25 settings export (retired by #7607; in git at `dc8f8859`): PACE 17, steerRate 6, steerExpo 7, steerSmooth 3, steerLock 7,
 steerSpeed 4, gripSteer 1, drivingHelp 1, the phone `carWeight` 10, buttons, HARD, wear off. It uses the `shipped` seat,
 because the export excludes the garage. That seat is the fresh-boot Red Bull with GarageDefaults parts: works aero and
 chassis parts, Ford engine. The run is deterministic, Monza, and every point uses the same seed.

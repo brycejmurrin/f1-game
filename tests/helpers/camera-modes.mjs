@@ -3,8 +3,8 @@
 // from the indices the game really produces.
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const text = fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8");
 const block = text.slice(text.indexOf("const CAM_MODES = ["), text.indexOf("];", text.indexOf("const CAM_MODES = [")));
 

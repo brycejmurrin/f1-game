@@ -25,10 +25,9 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MANIFEST = createRequire(import.meta.url)(path.join(ROOT, "tools/manifest.cjs"));
 const GLX_FILE = "js/render/glx/glx.js";
 // Shared dependencies and the deferred GLX group in production order.

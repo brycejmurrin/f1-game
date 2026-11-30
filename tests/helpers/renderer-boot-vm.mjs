@@ -7,11 +7,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedLog } from "./seed-log.mjs";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BOOT_SRC = fs.readFileSync(path.join(ROOT, "js/render/renderer-boot.js"), "utf8")
   .replace(/^const\b/gm, "var");
 

@@ -1312,6 +1312,8 @@
     "tests/unit/test-groups-generated.test.mjs",
     "tests/unit/test-groups.test.mjs",
     "tests/unit/test-observed.test.mjs",
+    "// #7607: tests/helpers/root.mjs owns the repo root; exporters re-export it, own-ROOT helpers shrink-only. < 0.1 s.",
+    "tests/unit/test-root-helper.test.mjs",
     "tests/unit/tex-census.test.mjs",
     "tests/unit/thermal-drift.test.mjs",
     "tests/unit/three-inspector.test.mjs",

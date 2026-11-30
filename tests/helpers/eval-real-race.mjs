@@ -4,10 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "./abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "./root.mjs";
 
 export const REAL_RACE_FILES = [
   "js/data/tab-utils.js",

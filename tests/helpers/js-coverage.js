@@ -22,11 +22,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "./root.mjs";
 
 export const COVERAGE = process.env.APEX_JS_COVERAGE === "1";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PORT = String(Number(process.env.APEX_PORT || 3456));
 /** Where a flagged run writes its raw V8 lists. Port-suffixed, like every
  *  other per-run output, so two runs never clobber each other. */

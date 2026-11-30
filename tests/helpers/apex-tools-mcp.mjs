@@ -7,9 +7,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "./root.mjs";
+export { ROOT };
 
 export const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 

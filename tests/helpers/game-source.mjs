@@ -26,10 +26,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { fnSource } from "./fn-source.mjs";
+import { ROOT } from "./root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = createRequire(import.meta.url)(path.join(ROOT, "tools/manifest.cjs"));
 const GAME = "js/game.js";
 /** Repo-relative game.js path for pins that must not quote the literal (source-pin-hygiene). */

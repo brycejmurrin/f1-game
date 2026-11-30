@@ -5,13 +5,12 @@
  * path without it.
  */
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import vm from "node:vm";
 import { seedLog } from "./seed-log.mjs";
 import { absSrc } from "./abs-src.mjs";
+import { ROOT } from "./root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILES = ["js/core/mat4.js", "js/data/teams.js", "js/car/parts.js", "js/car/helmets.js", "js/car/car-geometry.js",
   "js/car/car-wheels.js", "js/car/car-material-shade.js", "js/car/car-materials.js", "js/car/car-shade.js",
   "js/car/car-body-geom.js", "js/car/car3d.js",
