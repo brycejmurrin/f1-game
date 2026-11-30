@@ -10,7 +10,7 @@ const CareerAiDev = (function () {
 
   function scoreMods(mods) {
     if (!mods) return 0;
-    return (mods.speed || 1) + (mods.accel || 1) + (mods.cornering || 1) + (mods.braking || 1);
+    return (mods.speed ?? 1) + (mods.accel ?? 1) + (mods.cornering ?? 1) + (mods.braking ?? 1);
   }
 
   // F1's ATR sliding scale (#5760): leader ×ATR_LEAD … last ×ATR_LAST, linear.

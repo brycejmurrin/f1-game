@@ -415,6 +415,11 @@ test("the Grand Prix leg then scores the full table and closes the round", () =>
   assert.equal(season.teamPts.t0, 8 + 25);
 });
 
+test("qualiNext is the same function as quali", () => {
+  const { S } = load({ seasonCfg: { sprint: true } });
+  assert.equal(S.qualiNext, S.quali, "qualiNext is an alias, not a separate no-op wrapper");
+});
+
 test("a sprint weekend qualifies TWICE: SPRINT QUALIFYING, then again for the GP (FIA 2026 SR B2.2.1)", () => {
   const { S } = load({ seasonCfg: { sprint: true } });
   S.engage("season");

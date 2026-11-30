@@ -929,7 +929,10 @@ function create(G) {
       input.className = "cr-input";
       const msg = errKey && err[errKey];
       if (msg) input.setAttribute("aria-invalid", "true");
-      input.oninput = () => onInput(input.value);
+      input.oninput = () => {
+        onInput(input.value);
+        if (errKey && draftFieldErr) delete draftFieldErr[errKey];
+      };
       wrap.appendChild(input);
       if (msg) {
         const note = el("div", "cr-note", msg), group = el("div");

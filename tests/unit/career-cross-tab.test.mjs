@@ -456,6 +456,15 @@ function pressHubBack(standalone, startHidden) {
   return { chip, G, calls, dom };
 }
 
+test("slotRevision and deleteSlot tolerate a store without keyRevision", () => {
+  const disk = new Map([["apex26.career.driver.0", JSON.stringify(save(1, 100))], ["apex26.careerSlot", JSON.stringify("driver:0")]]);
+  const { Career, store } = load({ disk });
+  delete store.keyRevision;
+  assert.doesNotThrow(() => Career.slotRevision("driver", 0));
+  assert.equal(Career.slotRevision("driver", 0), null);
+  assert.doesNotThrow(() => Career.deleteSlot("driver", 0, null));
+});
+
 test("career hub BACK hides the title STANDINGS chip from the standalone season", () => {
   // No standalone season: the career's round-2 progress must not show the chip.
   const bare = pressHubBack(null, false);
@@ -790,8 +799,10 @@ function planningUiFixture({ protectedSave = false, conflict = false, locked = f
     cash: (price, wages) => { calls.cash.push([price, wages]); return { afterPurchase: 1000 - price, wages: wages ?? 95, low: Math.max(0, 905 - price), high: 2800 - price }; },
   };
   const Career = { planning: () => p, conflicted: () => conflict, load: (opts) => calls.reload.push(opts),
-    sponsor: () => ({ possible: false, start: 0 }), objectiveLocked: () => locked, round: () => 0, facilityCost: () => 3000 };
-  const ctx = vm.createContext({ Career, Dom: { el }, Blob,
+    sponsor: () => ({ possible: false, start: 0 }), objectiveLocked: () => locked, round: () => 0, facilityCost: () => 3000,
+    OBJ_BONUS: 150 };
+  const CareerPlanning = { STAKE: 50 };
+  const ctx = vm.createContext({ Career, CareerPlanning, Dom: { el }, Blob,
     document: { body: new Node("body"), createElement: (tag) => new Node(tag) },
     URL: { createObjectURL: (blob) => { const id = "blob:" + blobs.size; blobs.set(id, blob); return id; }, revokeObjectURL: (id) => revoked.push(id) },
     setTimeout: (fn) => { fn(); return 0; },

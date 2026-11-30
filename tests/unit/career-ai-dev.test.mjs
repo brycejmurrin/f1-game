@@ -42,6 +42,23 @@ function boot() {
   };
 }
 
+test("scoreMods treats a zero speed modifier as zero, not one", () => {
+  const aiSrc = read("js/career/ai-dev.js").replace(
+    "// scoreMods stays module-local (pickStep / scrubFitted only).",
+    "globalThis.__scoreMods = scoreMods;\n  // scoreMods stays module-local (pickStep / scrubFitted only).",
+  );
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, isFinite, String });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/career/regulations.js"]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  vm.runInContext(aiSrc, ctx, { filename: absSrc("js/career/ai-dev.js") });
+  const scoreMods = vm.runInContext("__scoreMods", ctx);
+  assert.equal(scoreMods({ speed: 0, accel: 1, cornering: 1, braking: 1 }), 3);
+  assert.equal(scoreMods({ speed: 0, accel: 0, cornering: 1, braking: 1 }), 2);
+});
+
 test("absent aiParts leaves fittedOf null (factory path)", () => {
   const { CareerAiDev } = boot();
   assert.equal(CareerAiDev.fittedOf({ aiParts: {} }, { id: "mercedes" }), null);

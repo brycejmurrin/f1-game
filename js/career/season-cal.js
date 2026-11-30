@@ -432,7 +432,6 @@ function quali() { return !fmtActive() || rulesConfig().quali; }
 // SEPARATE SPRINT QUALIFYING (FIA 2026 SR B2.2.1, B2.4.1(b)): a sprint weekend
 // qualifies for the sprint, then again for the Grand Prix, so every racing
 // session qualifies (callers still pass `season`).
-function qualiNext() { return quali(); }
 /** The session's name on the sheet and the GO button. */
 function qualiLabel(season) { return stage(season) === "sprint" ? "SPRINT QUALIFYING" : "QUALIFYING"; }
 
@@ -757,7 +756,7 @@ return {
   engage, list, rounds, track, trackIndex,
   load, lastLoadLossy, save, clear, conflicted, saveStatus,
   resume, blank, restart, canRace, hasProgress,
-  quali, qualiNext, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
+  quali, qualiNext: quali, qualiLabel, stage, midWeekend, sprintOn, lapsFor, formatLaps, roundLaps, pointsTable,
   award, scored, rank, rankTeams, netPts, drawRound, luckSeed, seatPlayer,
   presetIds, preset, shuffled, gpName, legacyIds,
 };

@@ -69,6 +69,7 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
     Parts: vm.runInContext("Parts", ctx),
     Regulations: vm.runInContext("Regulations", ctx),
     Teams: vm.runInContext("Teams", ctx),
+    CareerPlanning: vm.runInContext("CareerPlanning", ctx),
     prizeFor: api.prizeFor,
   };
 }
@@ -87,7 +88,7 @@ test("driver cash().high stays a single prizeFor(1)", () => {
 });
 
 test("factory() skips the next era's banned ids while the open era is live", () => {
-  const { planning, Parts, Regulations, Teams, career } = bootPlanning({
+  const { planning, Parts, Regulations, Teams, career, CareerPlanning } = bootPlanning({
     flavour: "driver", seasonsElapsed: 0, teamId: "haas",
   });
   Parts.setLegality(null, "open");
@@ -108,5 +109,6 @@ test("factory() skips the next era's banned ids while the open era is live", () 
 
   const quote = planning.factory();
   assert.equal(quote.count, expected, "factory count excludes next-era bans");
+  assert.equal(CareerPlanning.STAKE, 50);
   assert.ok(quote.count < naive);
 });

@@ -65,10 +65,13 @@ const CareerPlanningUI = (function () {
     if (last) { const n = card(last.met ? "SPONSOR TARGET MET" : "SPONSOR TARGET MISSED"); note(n, `${last.label} · ${last.done}/${last.need} · ${last.met ? last.pay : 0} cr`); left.appendChild(n); }
     if (objective) {
       const committed = p.stake(Career.round()) > 0;
-      note(objective, "Standard: +150 cr when met. Committed: lock 50 game credits at weekend start; success pays 250 cr, failure loses only that 50. Reputation and race prizes follow the usual rules.");
+      const bonus = Career.OBJ_BONUS;
+      const stakeAmt = CareerPlanning.STAKE;
+      const committedPay = bonus + stakeAmt * 2;
+      note(objective, `Standard: +${bonus} cr when met. Committed: lock ${stakeAmt} game credits at weekend start; success pays ${committedPay} cr, failure loses only that ${stakeAmt}. Reputation and race prizes follow the usual rules.`);
       // A stake the balance cannot cover is refused by chooseStake(): say so on the button, never a dead tap.
       const short = p.stakeShort();
-      for (const [value, label] of [[false, "Standard"], [true, short ? "Committed · need 50 cr" : "Committed · 50 cr stake"]]) {
+      for (const [value, label] of [[false, "Standard"], [true, short ? `Committed · need ${stakeAmt} cr` : `Committed · ${stakeAmt} cr stake`]]) {
         const b = button(objective, label, () => { if (p.chooseStake(value)) rebuild(); }, Career.objectiveLocked() || (value && short));
         b.setAttribute("aria-pressed", String(value === committed));
       }

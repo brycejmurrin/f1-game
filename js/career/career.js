@@ -428,7 +428,7 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   // still be current when the second DELETE tap commits.
   if ((f === slotFlavour && n === slotIdx && (careerConflict ||
        stale())) ||
-      (expectedRevision != null && expectedRevision !== store.keyRevision(key))) {
+      (expectedRevision != null && (store.keyRevision?.(key) ?? expectedRevision) !== expectedRevision)) {
     lastSave = { ok: false, durable: false, reason: "conflict" };
     if (f === slotFlavour && n === slotIdx) careerConflict = true;
     return Object.assign({}, lastSave);
@@ -439,7 +439,7 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   if (f === slotFlavour && n === slotIdx) { career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged(); }
   return Object.assign({}, lastSave);
 }
-function slotRevision(flavour, i) { return store.keyRevision(slotKey(flavourIn(flavour), slotIn(i))); }
+function slotRevision(flavour, i) { return store.keyRevision?.(slotKey(flavourIn(flavour), slotIn(i))) ?? null; }
 // The live slot's revision as this module last ARMED it (load / own save), or
 // null. slotRevision() is the store's CURRENT one, so comparing the two is the
 // "did someone else write the live slot?" test (CareerBackup.liveConflict).
@@ -1310,8 +1310,8 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   // hiring well costs upgrades rather than legality. Wages can exceed a round's
   // income, so the balance floors at zero.
   const wages = wageBill();
-  const stake = planning() ? planning().escrow(raced) : 0;
-  career.money += prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + (stake ? planning().refund(raced) : 0) : 0) - wages;
+  let p, stake = (p = planning()) ? p.escrow(raced) : 0;
+  career.money += prize + matePrize + salary + bonus + (obj.done ? OBJ_BONUS + stake + (stake ? p.refund(raced) : 0) : 0) - wages;
   career.money = Math.max(0, career.money);
   // THREE reputation channels: the result term is relative to the CAR
   // (expectedFinish encodes the tier), the objective term is flat, and race craft
