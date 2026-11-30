@@ -1010,8 +1010,8 @@ const Input = (function () {
     // bake a permanent offset that steers the car on its own.
     if (Math.abs(v) > 0.5) return false;
     padRestLegacy = null;
+    padRestMap.delete(padIdOf(pad));   // re-insert at the newest slot, or the cap evicts a just-recalibrated pad
     if (v) { padRestMap.set(padIdOf(pad), v); if (padRestMap.size > 16) padRestMap.delete(padRestMap.keys().next().value); }
-    else padRestMap.delete(padIdOf(pad));
     padRestOffset = v;
     Log.info?.("input", `pad calibrated, rest offset ${v.toFixed(3)}`);
     return true;
