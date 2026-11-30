@@ -9,7 +9,9 @@
  *   A-P1  the scene depth is discarded on frames whose post chain reads none of it (apex26.tlxDepthDiscard): the
  *         real tlx-post rule (GLX's needDepth) and the WebGL2 invalidateFramebuffer on the scene FBO.
  *   A-W1  the program warm's last stage DRAWS what the first frame draws (apex26.tlxDrawWarm; off on software
- *         adapters): the real startProgramWarm, every draw 1x1 and off the canvas, every touched state restored. */
+ *         adapters): the real startProgramWarm, every draw 1x1 and off the canvas, every touched state restored.
+ *   #7601 #7420 row 4: the mirror pass skips a plain identity record whose padded rest box is outside its frustum;
+ *         row 5: the post QuadMesh and its camera compose no matrix on a post render. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -228,6 +230,8 @@ const tslice = (from, to) => {
   assert.ok(a > 0 && b > a, `tlx.js block "${from.trim()}" moved — check this test, not the code`);
   return TLX.slice(a, b);
 };
+// #7601: the mirror loop's plain-record cull (#7420 row 4), verbatim; the rigs below run it.
+const MIR_CULL = tslice("      const MIR_MOTION_PAD = 2,", "      function makeSplit(geo, data) {");
 // prepareMirrorTarget and the H5 level rule, verbatim, over three r186 on the fake WebGL2; the surroundings are
 // stand-ins. rect() is mirrorRect's canvas fractions at a 1280 x 720 render size.
 async function mirrorRig(t, ls = {}) {
@@ -258,6 +262,7 @@ async function mirrorRig(t, ls = {}) {
     const resetMirrorRoadStats = () => {};
     const _mirRectScratch = [0, 0, 0, 0];
     const _mirCapW = 1024, _mirCapH = 512;   // mirrorBegin's clamp below mirrorHi (ULTRA+ raises it to 2048 x 1024)
+    ${MIR_CULL}
     ${tslice("      function prepareMirrorTarget(w, h, forWarm) {", "      // TLX opts out of the live env probe by default")}
     const backend = { ${tslice("        mirrorBegin(frame, w, h, rearView) {", "        // THE COCKPIT'S LIVE GLASS (gfx.js; GLX post.js")} };
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
@@ -1353,4 +1358,103 @@ test("FB-invalidate audit: depthEnd / discardAttachments / discardHint stay on t
   const r = (await postRig(t)).scenePass(OFF, NIGHT);
   assert.equal(r.keep, false);
   assert.equal(r.dropped, true);
+});
+
+// ── #7601 (#7420 rows 4 and 5) ───────────────────────────────────────────────────────────────────────────────────
+vm.runInThisContext(read("js/render/shared/frustum.js") + "\nglobalThis.Frustum = Frustum;", { filename: absSrc("js/render/shared/frustum.js") });
+const FR = { aabbInFrustum: globalThis.Frustum.aabbInFrustum, makeFrustumPlanes: globalThis.Frustum.makeFrustumPlanes };
+// The mirror camera at the origin looking down -z (the GL-convention viewProj frame.viewProj carries).
+function mirrorVP() {
+  const cam = new THREE.PerspectiveCamera(60, 2, 0.1, 500);
+  cam.updateMatrixWorld();
+  return Float32Array.from(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements);
+}
+function boxGeo(cx, cy, cz, h = 1) {
+  const g = new THREE.BufferGeometry(), p = [];
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) p.push(cx + sx * h, cy + sy * h, cz + sz * h);
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(p), 3));
+  return g;
+}
+function cullRig() {
+  return new Function("THREE", "TLXShaders", "vp", `"use strict";
+    ${MIR_CULL}
+    TLXShaders.makeFrustumPlanes(vp, _mirPlanes);
+    return { visible: mirrorRecVisible };`)(THREE, FR, mirrorVP());
+}
+
+test("#7420 row 4: a plain record behind the mirror is skipped; in front, near the edge (motion pad) or unmeasurable it draws", () => {
+  const R = cullRig();
+  assert.equal(R.visible(boxGeo(0, 0, -20)), true, "in front of the mirror camera");
+  assert.equal(R.visible(boxGeo(0, 0, 20)), false, "behind it: nothing of it reaches the mirror target");
+  // Just outside the left plane at z -20 (half-width ~23.1 m): inside the 2 m pad, so it still draws.
+  assert.equal(R.visible(boxGeo(-25.5, 0, -20)), true, "a box within MOTION_PAD of the frustum draws (sway may carry it in)");
+  assert.equal(R.visible(boxGeo(-40, 0, -20)), false, "well outside the side plane");
+  assert.equal(R.visible(new THREE.BufferGeometry()), true, "no positions: draw, as before");
+  const freed = boxGeo(0, 0, 20); freed.computeBoundingBox(); freed.attributes.position.array = new Float32Array(0);
+  assert.equal(R.visible(freed), true, "an emptied array that is not a released mirror: draw");
+  freed.__tlxFreed = true;
+  assert.equal(R.visible(freed), false, "a released mirror culls by the bounds releaseGeoMirrors cached");
+});
+
+test("#7420 row 4: a box that can go stale never culls (streams, dynamic usage, interleaved, moved positions)", () => {
+  const R = cullRig();
+  const pinned = boxGeo(0, 0, 20); pinned.__tlxPin = true;
+  assert.equal(R.visible(pinned), true, "a pinned stream geometry (skid marks, driving line)");
+  const dyn = boxGeo(0, 0, 20); dyn.attributes.position.setUsage(THREE.DynamicDrawUsage);
+  assert.equal(R.visible(dyn), true, "a dynamic position attribute");
+  const il = new THREE.BufferGeometry(), ib = new THREE.InterleavedBuffer(new Float32Array(24).fill(20), 3);
+  il.setAttribute("position", new THREE.InterleavedBufferAttribute(ib, 3, 0));
+  assert.equal(R.visible(il), true, "an interleaved position stream");
+  const moved = boxGeo(0, 0, 20);
+  assert.equal(R.visible(moved), false, "static and behind: culled");
+  moved.attributes.position.array.fill(-20); moved.attributes.position.needsUpdate = true;
+  assert.equal(R.visible(moved), true, "its positions moved (version bump): it draws");
+  moved.attributes.position.array.fill(20);
+  assert.equal(R.visible(moved), true, "and keeps drawing: a geometry that moved once is never boxed again");
+  const stale = boxGeo(0, 0, -20); stale.computeBoundingBox(); stale.boundingBox.min.set(0, 0, 50); stale.boundingBox.max.set(1, 1, 51);
+  assert.equal(R.visible(stale), true, "the box is read from the positions, never a cached geometry.boundingBox");
+});
+
+test("#7420 row 4: the real mirrorEnd pools only the records the mirror can see, and counts the rest", () => {
+  const front = boxGeo(0, 0, -20), behind = boxGeo(0, 0, 20), pooled = [];
+  const drawList = [{ geo: front, m: null }, { geo: behind, m: null }, { geo: behind, m: new Float32Array(16) }];
+  drawList.n = drawList.length;
+  const ctx = vm.createContext({ THREE, TLXShaders: FR, _mirVP: mirrorVP(), _mirActive: true, _poolBatch: 0, drawList,
+    acquireMesh: (geo, m) => { pooled.push([geo === front ? "front" : "behind", m ? "matrix" : "identity"]); return {}; },
+    _showInstanced() {}, chunkedSys: null, meshPool: [], _hideUndrawnInstanced() {}, scene: { backgroundNode: null },
+    pinSkyMaterial() {}, mirRT: {}, mirCam: {}, _gpuLastOperation: "", _mirRenders: 0, _mirReady: false, _mirFails: 0,
+    _mirDead: false, _mirErr: null, _kidsBegin() {}, _kidsMir: [], _poolShow() {}, _mirMrt: () => false, _mirMrtArm() {},
+    post: null, _mirInv: () => null, _mirDiscards: 0, mirrorRearView: false, resetRecs() {}, softOutRT: () => null,
+    _dMatUsed: 0, _fxMatUsed: 0, renderer: { setRenderTarget() {}, render() {} } });
+  const src = { filename: absSrc("js/render/three/tlx.js") };
+  vm.runInContext(MIR_CULL, ctx, src);
+  const me = tslice("        mirrorEnd() {", "        mirrorRect(r, flip)");
+  vm.runInContext("({" + me.replace(/,\s*$/, "") + "})", ctx, src).mirrorEnd();
+  assert.equal(ctx._mirRenders, 1, "the mirror rendered");
+  assert.deepEqual(pooled, [["front", "identity"], ["behind", "matrix"]],
+    "the identity record behind the mirror is never pooled (base: all three); a matrix record is not boxed");
+  assert.equal(vm.runInContext("_mirRecCulled", ctx), 1, "mirrorState().recCulled's count");
+});
+
+test("#7420 row 5: the post quad and its camera compose no matrix on a post render", async (t) => {
+  const POST = read("js/render/three/tlx-post.js");
+  const a = POST.indexOf("    quad = new THREE.QuadMesh();"), b = POST.indexOf("    let _quadVN = null;", a);
+  assert.ok(a > 0 && b > a, "the tlx-post quad block moved — check this test, not the code");
+  const quad = new Function("THREE", `"use strict"; let quad; ${POST.slice(a, b)} return quad;`)(THREE);
+  quad.material = new THREE.MeshBasicNodeMaterial();
+  const fg = makeFakeGL();
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  t.after(() => renderer.dispose());
+  let quadN = 0, camN = 0;
+  const qU = quad.updateMatrix, cU = quad.camera.updateMatrix;
+  quad.updateMatrix = function () { quadN++; return qU.call(this); };
+  quad.camera.updateMatrix = function () { camN++; return cU.call(this); };
+  t.after(() => { delete quad.updateMatrix; delete quad.camera.updateMatrix; });
+  for (let i = 0; i < 3; i++) quad.render(renderer);
+  assert.ok((fg.counts.drawArrays || 0) + (fg.counts.drawElements || 0) >= 3, "the quad really drew");
+  assert.equal(quadN, 0, "the quad (the render's scene) is not recomposed (base: one per render)");
+  assert.equal(camN, 0, "nor its camera");
+  assert.equal(quad.matrixWorld.equals(new THREE.Matrix4()), true, "identity world: the picture is the same");
+  assert.equal(quad.camera.matrixWorldInverse.equals(new THREE.Matrix4()), true, "identity view");
 });
