@@ -184,6 +184,7 @@
     "js/agent/agentview-raster.js",
     "js/agent/agentview-corners.js",
     "js/agent/agentview.js",
+    "js/net/transport-loopback.js",
     "js/agent/apex-net.js",
     "js/agent/apex-cam.js",
     "js/agent/apex-track.js",

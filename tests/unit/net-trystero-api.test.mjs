@@ -53,7 +53,7 @@ test("the direct exchange owns its sockets and reads NIP-01 refusals itself", ()
   assert.match(ours, /new WebSocket\(url\)/);
   assert.match(ours, /m\[0\] === "OK" && pubIds\.has\(m\[1\]\) && m\[2\] === false/, "an OK=false on OUR event id is a refusal");
   assert.match(ours, /m\[0\] === "CLOSED" && subId && m\[1\] === subId/, "a CLOSED for our REQ is a refusal");
-  assert.match(ours, /all_rejected/, "surfaced as a typed, advisory outcome");
+  assert.match(ours, /NetBytes\.ERR\(NetBytes\.CODE\.ALL_REJECTED,/, "surfaced as a typed, advisory outcome");
   assert.match(ours, /rejectedBy\.size < live\) return/, "one fussy relay out of six must not scare a player off");
   assert.doesNotMatch(oursCode, /console\.warn\s*=/, "no console.warn interception survives");
 });

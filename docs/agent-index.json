@@ -1544,6 +1544,7 @@
         "tests/unit/net-snapshot.test.mjs",
         "tests/unit/net-start-arming.test.mjs",
         "tests/unit/net-stub-surface.test.mjs",
+        "tests/unit/net-transport-seams.test.mjs",
         "tests/unit/net-transport.test.mjs",
         "tests/unit/net-trystero-api.test.mjs",
         "tests/unit/net-wire-schema.test.mjs",
@@ -4212,6 +4213,11 @@
       "path": "js/net/strategy-wire.js",
       "global": "StrategyWire",
       "roster": "LAZY_NET"
+    },
+    {
+      "path": "js/net/transport-loopback.js",
+      "global": "NetLoopback",
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/net/transport.js",
