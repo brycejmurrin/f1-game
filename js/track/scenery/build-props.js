@@ -1498,6 +1498,15 @@ const TrackBuildProps = (function () {
       // face coplanar, same normal, zero gap, so they flicker at ANY distance.
       // Qatar carried 24 such pairs. Claim each (node, side) once.
       const stacked = new Set();
+      // def.kit.runoff (#7769; kit is copied whole, so the eager def.js stays as it
+      // is): [{ turn, depthM } | { turn, stack: "scenery" }]. A named corner with real run-off gets no 2.2 m
+      // box and no 2.2 m limit. `depthM` stands a def.kit.tyre stack at the back
+      // of the run-off (tyreWall records the limit there); `stack: "scenery"`
+      // leaves the stack, and so the limit, to the circuit's own scenery.
+      // Rows key on def.turns (racing frame, as laneCorners below); a peak is
+      // that corner when the apex node lies inside the peak's span.
+      // (A row naming no turn maps to NaN and never matches.)
+      const runoffs = def.turns ? ((def.kit || {}).runoff || []).map((r) => [r, Math.round(def.turns[r.turn - 1] * n) % n]) : [];
       for (const c of findCorners(track, 0.014)) {
         if (region) yield;
         // +curv = LEFT turn (mesh.js banking comment; measured in agentview's
@@ -1507,6 +1516,14 @@ const TrackBuildProps = (function () {
         const outside = c.sign > 0 ? 1 : -1;
         const lo = Math.max(1, Math.round(c.lo * 0.35));
         const hi = Math.max(1, Math.round(c.hi * 0.35));
+        const s0 = (((c.k - lo) % n + n) % n) / n, s1 = (((c.k + hi) % n + n) % n) / n;
+        const runoff = runoffs.find(([, rk]) => { const d = ((rk - c.k) % n + n) % n; return d <= c.hi || n - d <= c.lo; });
+        if (runoff) {
+          const r = runoff[0];
+          if (r.depthM > 0 && r.stack !== "scenery")
+            tyreWall(s0, s1, outside, r.depthM, def.barrier && bt.tyre);
+          continue;
+        }
         const step = Math.max(2, Math.round(3.5 / ds));
         for (let i = -lo; i <= hi; i += step) {
           const k = ((c.k + i) + n) % n;
@@ -1552,7 +1569,7 @@ const TrackBuildProps = (function () {
           // record the tyre barrier along its span so the car stops just short of it
           for (let d = 0; d < step; d++) markBarrier((k + d) % n, outside, 2.2);
         }
-        indexBarrier((((c.k - lo) % n + n) % n) / n, (((c.k + hi) % n + n) % n) / n, outside, 2.2);
+        indexBarrier(s0, s1, outside, 2.2);
       }
     }
 
