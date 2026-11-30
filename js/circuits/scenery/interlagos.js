@@ -492,8 +492,11 @@
           }, { required: true });
         }
       }
-      // Tyre barriers at the Senna S chicane — blue/white for Turn 1, yellow for T2
-      tyreWall(0.04, 0.07,  1, 5, [0.92, 0.92, 0.92]);
+      // Senna S. T1's outside wall (the hardest stop on the lap, braking from
+      // ~330 km/h) is TecPro blocks, not a bare tyre stack: Interlagos is on the
+      // TecPro F1 reference list (TecPro F1 booklet, epartrade.com). Same gap,
+      // so tyreWall's recordBarrier keeps the driving limit where it was.
+      tyreWall(0.04, 0.07,  1, 5, [0.16, 0.34, 0.70], { style: "tecpro" });
       tyreWall(0.06, 0.09, -1, 5, [0.30, 0.55, 0.85]);
       marshalPost(K(0.05),   1, 8);
       marshalPost(K(0.085), -1, 8);
@@ -880,6 +883,17 @@
       guardrail(0.10, 0.22,  1, 3.0, [0.74, 0.74, 0.78]);
       guardrail(0.30, 0.42, -1, 3.0, [0.74, 0.74, 0.78]);
       guardrail(0.50, 0.66,  1, 3.0, [0.74, 0.74, 0.78]);
+      // Interlagos's Armco never stands alone: a tall catch fence rides just
+      // behind every rail run (Curva do Sol, Reta Oposta, Pinheirinho to Bico
+      // de Pato). fence() indexes geometry only, so the driving limit stays on
+      // the rail. Same for the outer concrete wall up the Subida dos Boxes and
+      // along the pit straight in front of Setor A, which carries the fence on
+      // its top: a 7.6 m fence behind the 4.5 m wall shows 3 m of mesh over it.
+      fence(0.10, 0.22,  1, 3.6, 3.6, [0.64, 0.66, 0.68]);
+      fence(0.30, 0.42, -1, 3.6, 3.6, [0.64, 0.66, 0.68]);
+      fence(0.50, 0.66,  1, 3.6, 3.6, [0.64, 0.66, 0.68]);
+      fence(0.88, 0.96,  STAND, 3.5, 7.6, [0.64, 0.66, 0.68]);
+      fence(0.96, 0.04,  STAND, 4.0, 4.0, [0.64, 0.66, 0.68]); // stops where the T1 TecPro starts
 
       // Marshal posts spaced around the lap (orange roofs)
       for (const s of [0.12, 0.20, 0.34, 0.56, 0.62, 0.76]) {

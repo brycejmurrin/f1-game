@@ -1,0 +1,1 @@
+Improved: Interlagos trackside looks more like the real place. The Senna S outside wall is now TecPro blocks, and a tall catch fence stands behind every Armco run and along the outer wall of the pit straight and the climb to the line.
