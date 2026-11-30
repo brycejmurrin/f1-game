@@ -16,11 +16,16 @@
 ) {
   background-image: linear-gradient(color-mix(in srgb, var(--touch-custom-pressed) 35%, transparent), color-mix(in srgb, var(--touch-custom-pressed) 35%, transparent)) !important;
 }
-/* A double line identifies the high-pressure edge before the thumb lands. */
-[data-touch-edge="top"] { border-top: 4px double currentColor !important; }
-[data-touch-edge="bottom"] { border-bottom: 4px double currentColor !important; }
-[data-touch-edge="left"] { border-left: 4px double currentColor !important; }
-[data-touch-edge="right"] { border-right: 4px double currentColor !important; }
+/* A double line identifies the high-pressure edge before the thumb lands. Width and style only, so a custom
+   rim colour (above) keeps its colour on that edge. */
+[data-touch-edge="top"] { border-top-width: 4px !important; border-top-style: double !important; }
+[data-touch-edge="top"]:not([data-custom-idle], [data-custom-pressed]) { border-top-color: currentColor !important; }
+[data-touch-edge="bottom"] { border-bottom-width: 4px !important; border-bottom-style: double !important; }
+[data-touch-edge="bottom"]:not([data-custom-idle], [data-custom-pressed]) { border-bottom-color: currentColor !important; }
+[data-touch-edge="left"] { border-left-width: 4px !important; border-left-style: double !important; }
+[data-touch-edge="left"]:not([data-custom-idle], [data-custom-pressed]) { border-left-color: currentColor !important; }
+[data-touch-edge="right"] { border-right-width: 4px !important; border-right-style: double !important; }
+[data-touch-edge="right"]:not([data-custom-idle], [data-custom-pressed]) { border-right-color: currentColor !important; }
 /* The ring's center stays at touchdown while the steering input turns the rim and spokes. */
 #drag-anchor[data-steering-guide="wheel"] {
   width: 88px; height: 88px; margin: 0; translate: -50% -50%; box-sizing: border-box;
