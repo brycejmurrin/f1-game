@@ -22,6 +22,10 @@
 self.window = self;
 let _loaded = false;
 const _scenery = new Set();
+// In-flight scenery imports, keyed by URL. build() awaits between the has()
+// check and the add(), so two overlapping builds of one circuit used to
+// importScripts the same file twice.
+const _sceneryFlight = new Map();
 const IMPORT_RETRY_MS = [400, 1200];
 function importScriptUrl(u, bust) {
   if (!bust) return u;
@@ -68,6 +72,16 @@ async function importScriptsRetry(urls) {
   }
   return { warmMs, importMs: nowMs() - tImport, files: list.length };
 }
+// One promise per URL, installed before the first await, so a second build
+// that arrives during the import waits on it instead of fetching again.
+function sceneryOnce(url) {
+  let p = _sceneryFlight.get(url);
+  if (p) return p;
+  p = importScriptsRetry(url).then((timing) => { _scenery.add(url); return timing; });
+  p = p.finally(() => { _sceneryFlight.delete(url); });
+  _sceneryFlight.set(url, p);
+  return p;
+}
 
 // Relative URLs resolve against the PAGE (init's `base`), not this script:
 // assets.js fetches "assets/pack/…", which from js/track/ would 404.
@@ -103,6 +117,9 @@ const residentModels = (src) => (typeof Assets === "undefined" || !Assets.modelI
   : Assets.modelIds(src).filter((id) => Assets.modelSync(id)));
 
 // Every ArrayBuffer under `root`, once each: transferred, not copied.
+// Plain arrays of numbers are not channels (geometry is typed before the
+// post). A plain array is walked only when its head is an object — a record
+// list or a nested channel — so a number row is not pushed element by element.
 function transferables(root) {
   const out = new Set(), seen = new Set(), stack = [root];
   while (stack.length) {
@@ -111,7 +128,17 @@ function transferables(root) {
     seen.add(o);
     if (ArrayBuffer.isView(o)) { if (o.buffer instanceof ArrayBuffer) out.add(o.buffer); continue; }
     if (o instanceof ArrayBuffer) { out.add(o); continue; }
-    for (const k in o) stack.push(o[k]);
+    if (Array.isArray(o)) {
+      const head = o.length ? o[0] : null;
+      if (head && typeof head === "object") {
+        for (let i = 0; i < o.length; i++) if (o[i] && typeof o[i] === "object") stack.push(o[i]);
+      }
+      continue;
+    }
+    for (const k in o) {
+      const v = o[k];
+      if (v && typeof v === "object") stack.push(v);
+    }
   }
   return [...out];
 }
@@ -165,7 +192,7 @@ async function build(m, job) {
     // The page's desktop detail level; Tracks.build resolves it (TrackDetail.resolve) onto track._detail*.
     trackDetail: { detail: m.detail | 0, detailFeatures: m.detailFeatures || {} },
   };
-  if (m.scenery && !_scenery.has(m.scenery)) { await importScriptsRetry(m.scenery); _scenery.add(m.scenery); }
+  if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
   const def = Tracks.LIST[m.idx];
   if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
   adoptTeam(m.team);

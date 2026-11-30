@@ -16,9 +16,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import inspector from "node:inspector";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -126,4 +128,109 @@ test("hidden-face strip: a giant box (coarse grid) hides exactly what a brute-fo
   assert.equal(st.boxes, boxes.length);
   assert.equal(st.enclosed, hidden);
   assert.deepEqual(Array.from(geo.idx), want);
+});
+
+// Straight 12-node ribbon. buildRoadSteps used to allocate a fresh 14-wide offs
+// and rise on every node; rise never changes and offs is rewritten from hw[k].
+const ROAD_POS_SHA = "706b8faf6e53d5e38db0ba1dea670234ffd18d41f1d5cbd09562861f1aee8da4";
+const ROAD_NRM_SHA = "79bd8936884a07bb8ed64c5358ab4ccfb23685a1a8bec9cf5f8edd0302415191";
+const ROAD_IDX_SHA = "2ce879da3dd8219eceeabe290f0216fd16c7911b6c370646618d19ff59de8b4f";
+
+function straightRoad(n) {
+  const f64 = () => new Float64Array(n);
+  const px = f64(), py = f64(), pz = f64(), tx = f64(), ty = f64(), tz = f64(), rx = f64(), ry = f64(), rz = f64(), hw = f64();
+  for (let k = 0; k < n; k++) { px[k] = k * 8; tx[k] = 1; rz[k] = 1; hw[k] = 6; }
+  return {
+    n, total: n * 8, px, py, pz, tx, ty, tz, rx, ry, rz, hw,
+    def: {
+      id: "probe", turns: [],
+      palette: { asphalt: [0.17, 0.18, 0.21], grass: [0.3, 0.42, 0.22], kerbA: [0.8, 0.1, 0.1], kerbB: [0.9, 0.9, 0.9] },
+    },
+  };
+}
+
+function shaOf(nums, Type) {
+  return createHash("sha256").update(Buffer.from(Type.from(nums).buffer)).digest("hex");
+}
+
+function roadAnchorLine() {
+  const lines = readFileSync(path.join(ROOT, "js/track/core/mesh.js"), "utf8").split("\n");
+  for (let i = 0; i < lines.length; i++) if (lines[i].indexOf("const by = bankOffsetAt(track, k, o)") >= 0) return i;
+  throw new Error("road column anchor missing");
+}
+
+// One pause per node (v === 0), while offs and rise are both live. Object
+// identity, not a source read: a reused array keeps a single WeakMap tag.
+// The debugger has to be enabled before mesh.js is parsed, or the breakpoint
+// never binds to that script.
+function countColumnArrays(track) {
+  const ctx = vm.createContext({
+    console, Math, Number, Object, Array, Set, WeakMap,
+    Float32Array, Float64Array, Uint8Array, Uint32Array, Int32Array,
+    performance, Date,
+  });
+  const session = new inspector.Session();
+  session.connect();
+  const post = (method, params = {}) => new Promise((resolve, reject) => {
+    session.post(method, params, (err, res) => (err ? reject(err) : resolve(res)));
+  });
+  const rise = new Set(), offs = new Set();
+  let meshUrl = "";
+  session.on("Debugger.scriptParsed", (m) => {
+    if (String(m.params.url).indexOf("core/mesh.js") >= 0) meshUrl = m.params.url;
+  });
+  session.on("Debugger.paused", (m) => {
+    const frame = m.params.callFrames && m.params.callFrames[0];
+    if (!frame) { session.post("Debugger.resume"); return; }
+    session.post("Debugger.evaluateOnCallFrame", {
+      callFrameId: frame.callFrameId,
+      returnByValue: true,
+      expression: `(() => {
+        const wmR = (globalThis.__wmR ||= new WeakMap());
+        const wmO = (globalThis.__wmO ||= new WeakMap());
+        const tag = (wm, key, box) => {
+          if (!box) return 0;
+          if (!wm.has(box)) wm.set(box, (globalThis[key] = (globalThis[key] || 0) + 1));
+          return wm.get(box);
+        };
+        const r = typeof rise !== "undefined" ? rise : (typeof ROAD_RISE !== "undefined" ? ROAD_RISE : null);
+        const o = typeof offs === "undefined" ? null : offs;
+        return [tag(wmR, "__riseN", r), tag(wmO, "__offsN", o)];
+      })()`,
+    }, (_err, res) => {
+      const pair = res && res.result && res.result.value;
+      if (pair) {
+        if (pair[0]) rise.add(pair[0]);
+        if (pair[1]) offs.add(pair[1]);
+      }
+      session.post("Debugger.resume");
+    });
+  });
+  const line = roadAnchorLine();
+  return post("Debugger.enable").then(() => {
+    for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/geom.js", "js/track/core/spline.js"]) {
+      vm.runInContext(readFileSync(path.join(ROOT, f), "utf8").replace(/^const /mg, "var "), ctx, { filename: absSrc(f) });
+    }
+    const file = absSrc("js/track/core/mesh.js");
+    vm.runInContext(readFileSync(file, "utf8") + "\nglobalThis.TrackMesh = TrackMesh;\n", ctx, { filename: absSrc("js/track/core/mesh.js") });
+    if (!meshUrl) throw new Error("mesh.js was not parsed under the debugger");
+    return post("Debugger.setBreakpointByUrl", { lineNumber: line, url: meshUrl, condition: "v === 0" });
+  }).then((bp) => {
+    if (!bp.locations || !bp.locations.length) throw new Error("road breakpoint did not bind");
+    let built;
+    try { built = ctx.TrackMesh.buildRoad(track); }
+    finally { session.disconnect(); }
+    return { built, rise: rise.size, offs: offs.size };
+  });
+}
+
+test("buildRoad reuses one rise row and one offset row across nodes", async () => {
+  const n = 12;
+  const { built, rise, offs } = await countColumnArrays(straightRoad(n));
+  assert.equal(rise, 1, "rise is one array for the whole ribbon, saw " + rise);
+  assert.equal(offs, 1, "offs is rewritten in place, saw " + offs);
+  assert.equal(built.pos.length, (n + 1) * 14 * 3, "twelve nodes, fourteen columns, plus the seam ring");
+  assert.equal(shaOf(built.pos, Float64Array), ROAD_POS_SHA);
+  assert.equal(shaOf(built.nrm, Float64Array), ROAD_NRM_SHA);
+  assert.equal(shaOf(built.idx, Uint32Array), ROAD_IDX_SHA);
 });

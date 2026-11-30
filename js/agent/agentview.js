@@ -239,7 +239,7 @@ const AgentView = (function () {
       return null;
     }
 
-    const { corners, nextCorner, upcomingCorners } = AgentCorners.create({ G, r1, wrapS, smoothK, sweep, severityOf,
+    const { corners, nextCorner, upcomingCorners, trackSections } = AgentCorners.create({ G, r1, wrapS, smoothK, sweep, severityOf,
       LAT_GRIP, BRAKE_DECEL, STRAIGHT_R, STRAIGHT_EXIT_M });
 
     function paceSev(radiusM) {
@@ -337,7 +337,7 @@ const AgentView = (function () {
           lateralM: r1(lateralM),
           side: lateralM > 0.5 ? "right" : lateralM < -0.5 ? "left" : "same line",
           closingMps: r1(closing),
-          // AI pace, 0.92-1.02. Without it every rival looks equally fast and
+          // AI pace ~0.965-0.972 (skill clamp 0.9-1.0). Without it every rival looks equally fast and
           // an agent cannot tell a car it should hold off from one it will
           // never keep behind. Rounded to 3dp (see r3 above) — 2dp used to
           // round the whole field's spread into one bucket.
@@ -495,6 +495,8 @@ const AgentView = (function () {
 
     function sameEnough(a, b, key) {
       if (typeof a !== "number" || typeof b !== "number") return a === b;
+      if (Number.isNaN(a) && Number.isNaN(b)) return true;
+      if (a === b) return true;
       if (key && TIGHT_KEYS[key] === 1) return Math.abs(a - b) <= DEAD_TIGHT;
       return Math.abs(a - b) <= Math.max(DEAD_ABS, Math.abs(a) * DEAD_REL);
     }
@@ -911,7 +913,12 @@ const AgentView = (function () {
       const o = opts || {};
       const track = G.track, total = track.total;
       const nAt = clamp((o.stations | 0) || (o.at | 0) || 24, 2, 200);
-      const reach = clamp(o.reachM || 60, 10, 400);
+      if (o.reachM != null && !isNum(o.reachM)) {
+        return fail("BadArgumentError",
+                    "reachM must be a finite number of metres",
+                    "e.g. survey({reachM:60})");
+      }
+      const reach = clamp(numOr(o.reachM, 60), 10, 400);
       const nLat = clamp(o.lats | 0 || 13, 3, 41);
       const cap = clamp(o.limit | 0 || 20, 1, 200);
 
@@ -1153,9 +1160,9 @@ const AgentView = (function () {
     }
 
     function model() {
-      const key = G.track.def.id + "|" + G.track.props.count + "|" + Math.round(G.track.total);
-      if (!modelCache || modelCache.key !== key) {
-        modelCache = { key, m: buildModel() };
+      const t = G.track;
+      if (!modelCache || modelCache.track !== t) {
+        modelCache = { track: t, m: buildModel() };
       }
       return modelCache.m;
     }
@@ -1424,12 +1431,14 @@ const AgentView = (function () {
       };
       const px = G.player.px, pz = G.player.pz, head = G.player.head;
 
+      const posByP = new Map(model().pts.map((q) => [q.p, q]));
       const hits = [];
       for (let i = 0; i < reg.list.length; i++) {
         const p = reg.list[i];
         if (kinds && kinds.indexOf(p.kind) < 0) continue;
-        const pos = propPos(p);
-        if (!inWindow(pos.s)) continue;
+        const cached = posByP.get(p);
+        if (!cached || !inWindow(cached.s)) continue;
+        const pos = { s: cached.s, lat: cached.lat, sideSel: p.side != null ? p.side : null };
         const dx = p.x - px, dz = p.z - pz;
         const d = Math.hypot(dx, dz);
         if (nearM != null && d > nearM) continue;
@@ -1485,17 +1494,6 @@ const AgentView = (function () {
               + "Results are capped — narrow with kind/near/fromS+toS rather than "
               + "raising limit",
       };
-    }
-
-    // Which corner-to-corner section an arc position falls in.
-    function sectionsOf(list, total) {
-      if (!list.length) return [{ from: "start", to: "start", s0: 0, s1: total }];
-      const out = [];
-      for (let i = 0; i < list.length; i++) {
-        const a = list[i], b = list[(i + 1) % list.length];
-        out.push({ from: a.turn, to: b.turn, s0: a.s, s1: b.s });
-      }
-      return out;
     }
 
     function inSection(s, sec, total) {
@@ -1573,7 +1571,7 @@ const AgentView = (function () {
       };
 
       if (detail === "sections" || detail === "full") {
-        const secs = sectionsOf(cs, total);
+        const secs = trackSections(cs, total);
         out.sections = secs.map((sec) => {
           const contains = {};
           for (const q of m.pts) if (inSection(q.s, sec, total)) {
@@ -1583,7 +1581,7 @@ const AgentView = (function () {
           return {
             from: sec.from, to: sec.to,
             fromFrac: +(sec.s0 / total).toFixed(4),
-            lengthM: r1(((sec.s1 - sec.s0 + total) % total)),
+            lengthM: r1(sec.lengthM != null ? sec.lengthM : (((sec.s1 - sec.s0 + total) % total) || total)),
             corner: corner ? { dir: corner.dir, radiusM: corner.radiusM,
                                severity: corner.severity } : null,
             contains,
@@ -1963,7 +1961,7 @@ const AgentView = (function () {
           "nextCorner.exitsOntoStraight": "true = prioritise exit speed over entry speed here",
           "pacenotes": "co-driver call: dir + severity 1-6 @ distance",
           "rivals[].closingMps": "+ = the gap is shrinking",
-          "rivals[].pace": "AI skill ~0.92-1.02",
+          "rivals[].pace": "AI skill ~0.965-0.972 (clamped 0.9-1.0)",
           "terminal.reason": "why the episode ended",
           "episodeId": "episode counter; reset increments it, clears the delta baseline",
           "session.seed": "replay this exact episode with reset(frac, speed, x, seed)",

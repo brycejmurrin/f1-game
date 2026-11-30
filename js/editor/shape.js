@@ -247,6 +247,7 @@ const TrackShape = (function () {
    *  yields instead (unless index 0 is itself protected): dropping a stamp's
    *  tangent kinks the arc off its circle (#4355). */
   function enforceSpacing(pts, min, protect) {
+    if(!pts[0])return pts;
     const out = [pts[0]], prot = [true];
     const near = (a, b) => hyp(a[0] - b[0], a[1] - b[1]) < min;
     for (let i = 1; i < pts.length; i++) {

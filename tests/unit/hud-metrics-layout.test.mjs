@@ -448,11 +448,13 @@ test("saved TYRES and ERS keep their base width across responsive layers", () =>
 
 test("F-13 slice 7 ratchet: css/hud.css gains no !important line and no :has( site (#4448)", () => {
   // Lower these as the remaining rules fold into plain cascade wins; never raise them.
+  // Intentional !important (tip): :root[data-motion="reduce"] pulse backstop (css/hud.css ~1163–1176);
+  // [data-hl-v4] editor geometry (~2495–2536); spectator / watch / bc-on HUD hides (~2046–2048, #7038).
   const lines = fs.readFileSync(path.join(root, "css/hud.css"), "utf8").split("\n");
-  assert.ok(lines.filter((l) => l.includes("!important")).length <= 51, "!important lines (51 after the slice-7 overlay/captions/REL hide fold)");
-  // :has( counted in PARSED selectors (comments excluded; 6 of the file's 31 raw hits are prose).
+  assert.ok(lines.filter((l) => l.includes("!important")).length <= 48, "!important lines (48 measured on tip after slice-7 folds)");
+  // :has( counted in PARSED selectors (comments excluded; raw-line hits in prose comments are not parsed rules).
   const hasSites = parseCss(readCssSource("css/hud.css")).reduce((n, r) => n + r.selector.split(":has(").length - 1, 0);
-  assert.ok(hasSites <= 19, ":has( selector sites (19 after the slice-7 sibling fold)");
+  assert.ok(hasSites <= 19, ":has( selector sites (19 measured on tip)");
 });
 
 test("F-13 slice 7: the per-element, profile, camera and metrics hides need no !important", () => {

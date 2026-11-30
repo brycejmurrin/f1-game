@@ -53,7 +53,7 @@ jq '.hooks[] | select(.name=="physState")' docs/agent-index.json
 | `nextCorner.status` | `nextCorner.status` | the braking call — BRAKE NOW means brake this instant |
 | `pacenotes` | `pacenotes` | co-driver call: dir + severity 1-6 @ distance |
 | `rivals[].closingMps` | `rivals[].closingMps` | + = the gap is shrinking |
-| `rivals[].pace` | `rivals[].pace` | AI skill ~0.92-1.02 |
+| `rivals[].pace` | `rivals[].pace` | AI skill ~0.965-0.972 (clamped 0.9-1.0) |
 | `session.seed` | `session.seed` | replay this exact episode with reset(frac, speed, x, seed) |
 | `terminal.reason` | `terminal.reason` | why the episode ended |
 ## read
