@@ -68,7 +68,11 @@ const Badges = (function () {
       d.got.tour_2026 = ts;
     }
     if (!fresh.length) return fresh;
-    try { store.set(KEY, d); } catch (e) { Log.warn("game", "Badges.unlock write failed: " + e); }
+    // A refused write notifies nothing and reports nothing: the unlock is not
+    // held, so the next call would otherwise toast the same badge again.
+    let durable = false;
+    try { durable = store.set(KEY, d) !== false; } catch (e) { Log.warn("game", "Badges.unlock write failed: " + e); }
+    if (!durable) return [];
     Log.info("game", "Badges.unlock " + fresh.join(","));
     if (notify) {
       try { notify(fresh.map(labelOf)); } catch (e) { Log.warn("game", "Badges notify failed: " + e); }

@@ -115,9 +115,8 @@ test("missing, corrupt or wrong-shape storage reads as no badges and never throw
   }
   // Storage that throws on every access (private mode, blocked site data).
   const { B, toasts } = load({}, { throwing: true });
-  assert.deepEqual(host(B.onRace(win({ pos: 3, cuts: 1, trackId: null }))), ["podium"]);
-  assert.deepEqual(toasts, [["PODIUM"]]);
-  assert.deepEqual(host(B.onRace(win({ pos: 3, cuts: 1, trackId: null }))), [], "the session cache still remembers it");
+  assert.deepEqual(host(B.onRace(win({ pos: 3, cuts: 1, trackId: null }))), [], "a refused write is not reported (#7751)");
+  assert.deepEqual(toasts, []);
 });
 
 test("a throwing notifier cannot lose the unlock", () => {
@@ -171,4 +170,12 @@ test("seven consecutive daily-challenge days unlock DAILY DEVOTION through Daily
     assert.equal(!!B.read().got.daily_streak, i === 7, "day " + i);
   }
   assert.deepEqual(toasts, [["DAILY DEVOTION"]]);
+});
+
+test("a refused write notifies nothing, so the toast cannot repeat (#7751)", () => {
+  const { B, toasts, ctx } = load();
+  vm.runInContext("GameStore.store.set = () => { throw new Error('quota'); }", ctx);
+  assert.deepEqual(host(B.unlock(["pole"], 1)), []);
+  assert.deepEqual(host(B.unlock(["pole"], 2)), []);
+  assert.ok(toasts.length <= 1);
 });

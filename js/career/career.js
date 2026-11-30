@@ -436,6 +436,10 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   lastSave = writeResult(key, null, options);
   if (!lastSave.ok) return Object.assign({}, lastSave);
   protectedRaw.delete(key);
+  if (lastSave.durable && typeof store.knownKeys === "function") {
+    const prefix = `careerSetup.${f}.${n}.`;
+    for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
+  }
   if (f === slotFlavour && n === slotIdx) { career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged(); }
   return Object.assign({}, lastSave);
 }
