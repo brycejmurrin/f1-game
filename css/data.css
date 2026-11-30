@@ -212,6 +212,8 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 }
 .sheet-head > .dh-developer-tools > summary::-webkit-details-marker { display: none; }
 .sheet-head > .dh-developer-tools > button { position: absolute; right: 0; top: 100%; z-index: 2; white-space: nowrap; }
+/* Open: reserve the button's row so it does not overdraw the intro paragraph (#7694 row 1). */
+.sheet-head > .dh-developer-tools[open] { padding-bottom: var(--tap-paint); }
 /* Narrow: destinations take their own row under the title (the tall grid below still lays them out). */
 body[data-width="narrow"] .dh-card > .sheet-head > .dh-tabs { flex-basis: 100%; order: 3; }
 /* UI SIZE can turn a physically short screen into a very short LOCAL card.
