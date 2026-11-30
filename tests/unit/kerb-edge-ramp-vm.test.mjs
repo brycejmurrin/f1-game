@@ -63,3 +63,33 @@ test("the ramp still reaches full grass drag, and a bare road edge ramps from hw
   assert.ok(!grass.onKerb && grass.off, "the bare-edge trial is on the grass");
   assert.ok(grass.d > road.d + 5, `no kerb: half-way down the ramp already drags (${grass.d.toFixed(2)} vs road ${road.d.toFixed(2)} m/s²)`);
 });
+
+// The x < 0 branch and a node where the road narrows under the kerb: the sample hw the car reads falls below the node
+// hw[k] that Tracks.onKerb bands on, so the ramp anchors on hw[k] + 1.1 to keep the edge exact (pr-reviewer, PR #7654).
+// Measured over 8 circuits, the narrowing gap at a kerbed node is at most 0.15 m (Monaco, whose barrier clamps a
+// placed car, so the trial runs at Zandvoort: left kerb, node 204, 0.07 m); an anchor on the sample hw left at most
+// ~0.06 of μ there, under this bound, so this case pins the left side rather than discriminating that anchor.
+test("Zandvoort's left kerb where the road narrows: no decel step at the outer edge", async () => {
+  const h = await createGame({ track: "zandvoort" });
+  try {
+    await h.race("zandvoort"); h.apex.headless(true); h.apex.go();
+    h.G.cars.forEach((c, i) => { if (!c.isPlayer) h.apex.retire(i, "bench"); });
+    const T = h.G.track, n = T.n, p = h.G.player;
+    let worst = null;
+    for (let i = 0; i < n; i++) {
+      if (!T.kerbL[i] || !T.kerbL[(i + 1) % n]) continue;
+      const gap = T.hw[i] - T.hw[(i + 1) % n];   // narrowing: the sample hw falls below hw[k] late in the node
+      if (!worst || gap > worst.gap) worst = { i, gap };
+    }
+    assert.ok(worst && worst.gap > 0.05, `Zandvoort must have a left-kerbed node where the road narrows (max ${worst && worst.gap.toFixed(3)} m)`);
+    const s = (worst.i + 0.9) / n * T.total, e = T.hw[worst.i] + KERB_OUT;
+    const dec = (x) => {
+      h.apex.jump(s / T.total, 30, x); p.kerbGripSm = 1;
+      const v0 = p.speed; h.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+      return { d: (v0 - p.speed) / DT, onKerb: p.onKerb, off: p.offroad };
+    };
+    const on = dec(-(e - 0.02)), off = dec(-(e + 0.02));
+    assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, "the trial straddles the left kerb's outer edge");
+    assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `node ${worst.i} left: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
+  } finally { h.close(); }
+});
