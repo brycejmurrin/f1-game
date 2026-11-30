@@ -306,7 +306,9 @@ const STRIP = {
   // Surveyed Lesmo–Ascari descent and re-seated paddock and verge scenery.
   // #5652: props drape on the reshaped banks, remeasured on the same layout.
   // #7639: bleacher bays and outside hill treads at full pitch (2026-11-30). Emission 313448 → 313436, strip-after 284701 → 284693.
-  monza: { before: 313436, after: 284693 },
+  // Trackside pass: corner run-off and walls on the outside, verge shrubs and near
+  // pines cleared from the barrier line (trackside-monza.test.mjs).
+  monza: { before: 316071, after: 287154 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
