@@ -114,15 +114,15 @@ Ours is green mountains and grass to the edge. The real circuit is defined by re
 References: [Start-Ziel_Red_Bull_Ring.jpg](https://commons.wikimedia.org/wiki/File:Start-Ziel_Red_Bull_Ring.jpg) (Fitschy99, CC BY-SA 4.0); [Luftaufnahme_(c)Red_Bull_Ring.jpg](https://commons.wikimedia.org/wiki/File:Luftaufnahme_%28c%29Red_Bull_Ring.jpg) (Vanessa Machelett, CC BY-SA 4.0); [2021_4_Hours_of_Red_Bull_Ring_-_The_Bull.jpg](https://commons.wikimedia.org/wiki/File:2021_4_Hours_of_Red_Bull_Ring_-_The_Bull.jpg) (United Autosports, CC BY-SA 2.0)
 
 ### Hungaroring (`hungaroring`)
-Ours has the right dry, dusty palette and a covered stand at T1, but the trackside is bare: no fence, no board row, and a grass trapezoid sits in the run-off. The real corners are yellow/red painted tarmac with a DHL board row on the fence and gravel behind.
+Ours has the right dry, dusty palette and a covered stand at T1, but the trackside is bare: no fence, no board row, and a grass trapezoid sits in the run-off. The 2015 references show gravel outside the corners, a catch fence on cranked posts, a yellow/red sponsor logo painted on the tarmac inside T7, and a continuous DHL board row on the far armco.
 
 | Topic | Real | Apex 26 | Gap |
 |---|---|---|---|
 | Barriers | Armco and TecPro at T1, T2, T4, T11; tyre walls elsewhere | A few low dark tyre boxes at frac 0.50 | partial |
 | Catch fence | Fence on cranked posts along every spectator area | Not visible | MISSING |
-| Run-off | Yellow/red painted tarmac at T1 and T6, gravel at T4 and T11 | Tan band; a grass trapezoid sits in the T1 run-off | MISSING |
-| Kerbs | Flat red/white kerbs, drivable; small sausage kerbs at the T6 chicane | Red/white kerb visible at frac 0.50 | partial |
-| Sponsors | Continuous DHL/Pirelli board row on the fence foot | None visible | MISSING |
+| Run-off | Gravel outside T6 and T7 (2015 refs); a yellow/red sponsor logo painted on the tarmac inside T7, not stripes across the run-off | Tan band; a grass trapezoid sits in the T1 run-off | MISSING |
+| Kerbs | Flat red/white kerbs with a grey/white striped flat extension at the T7 exit | Red/white kerb visible at frac 0.50 | partial |
+| Sponsors | Continuous yellow/red DHL board row on the armco (T7 ref) | None visible | MISSING |
 | Stands, posts, pit wall | Covered T1 stand, main stand opposite the pit building | T1 cantilever stand and pit building present | ok |
 
 References: [Vettel_turn_6_-_FP1_-_Hungary_2015.jpg](https://commons.wikimedia.org/wiki/File:Vettel_turn_6_-_FP1_-_Hungary_2015.jpg) (Conradder, CC BY 4.0); [Nobuharu_Matsushita_-_Turn_7_-_Hungary_2015.jpg](https://commons.wikimedia.org/wiki/File:Nobuharu_Matsushita_-_Turn_7_-_Hungary_2015.jpg) (Conradder, CC BY 4.0)
@@ -240,7 +240,7 @@ Each batch is one engine change (or one data sweep) that fixes several circuits 
 - Real circuits: gravel at named corners, grey tarmac with red/white, red/yellow, green or blue painted stripes elsewhere, grass on most straights.
 - Change: a def key `runoff: [{ turn, side, kind: "gravel" | "tarmac" | "grass", depth, paint: [[r,g,b],…], stripeM }]`, read by turn index (`def.turns`, as `bankZones` does). Copy it in `core/def.js` `fromRaw` (pin in `tests/unit/circuit-def-fields.test.mjs`). `gravelAt` honours it; `core/mesh.js` lays painted stripes as a decal ribbon on the run-off. A circuit with no `runoff` key keeps today's band.
 - Files: `js/track/core/surface.js`, `js/track/core/mesh.js`, `js/track/core/def.js`, `tests/unit/circuit-def-fields.test.mjs`, `docs/SCENERY-API.md`; data in the circuit defs below.
-- Circuits and their tables (first wave): Red Bull Ring (red/white stripes T1, T3, T4; gravel T6–T7), Catalunya (green paint T1–T5, T10, gravel T4/T5 outside), Silverstone (green strip + logos at Stowe/Club; gravel Copse/Club), Hungaroring (yellow/red paint T1, T6; gravel T4, T11), Spa (red/yellow stripes La Source, Raidillon gravel), Monza (red/white Rettifilo; gravel Ascari, outer Parabolica), Suzuka (brown gravel hairpin, Degner, Spoon, chicane), COTA (red/white/blue stripes T1, T12, T15), Bahrain and Qatar (tarmac + sand beyond, green astroturf strip at Lusail), Abu Dhabi (blue/white paint).
+- Circuits and their tables (first wave): Red Bull Ring (red/white stripes T1, T3, T4; gravel T6–T7), Catalunya (green paint T1–T5, T10, gravel T4/T5 outside), Silverstone (green strip + logos at Stowe/Club; gravel Copse/Club), Hungaroring (yellow/red logo field inside T7 per 2015 photo; gravel outside T6/T7; other corners unverified), Spa (red/yellow stripes La Source, Raidillon gravel), Monza (red/white Rettifilo; gravel Ascari, outer Parabolica), Suzuka (brown gravel hairpin, Degner, Spoon, chicane), COTA (red/white/blue stripes T1, T12, T15), Bahrain and Qatar (tarmac + sand beyond, green astroturf strip at Lusail), Abu Dhabi (blue/white paint).
 - Done when: on each first-wave circuit a trackside shot at one listed gravel corner shows gravel only there, and one painted corner shows stripes in the listed colours; a circuit without the key renders byte-identical to today (pin with the scenery hash test the group names).
 
 ### B3. Barriers that match the circuit: TecPro, covered tyre walls, armco lines (engine + data)
