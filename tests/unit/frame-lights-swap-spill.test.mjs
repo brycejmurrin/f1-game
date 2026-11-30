@@ -107,3 +107,23 @@ test("paint mode: brake spill with free slots appends both emitters", () => {
   assert.deepEqual(frame.lights.slice(0, 30 * 15), lamps);
   assert.equal(frame.brakeSpillCount, 2);
 });
+
+test("the spill reserve is latched: an autoTier flicker of brakeSpillEnabled pops no lamp", () => {
+  const { FL, clock } = load();
+  const track = { _lights: street(12) }, eye = [0, 1.2, 500], fwd = [0, 0, 1];
+  const lv = (en) => {
+    clock.now += 16; const f = { brakeSpillEnabled: en };
+    FL.setFrameLights(f, track, [{}], eye, 1, fwd, 0);
+    const m = new Map(); for (let o = 0; o < f.lights.length; o += 15) m.set(f.lights[o] + "," + f.lights[o + 2], f.lights[o + 3]);
+    return m;
+  };
+  for (let i = 0; i < 90; i++) lv(1);
+  let prev = lv(1);
+  assert.equal(prev.size, 46, "reserve held");
+  for (const en of [0, 0, 1, 0, 1]) {
+    const cur = lv(en);
+    assert.equal(cur.size, 46, `cap stays 46 at brakeSpillEnabled ${en}`);
+    for (const [k, v] of prev) assert.ok((cur.get(k) ?? 0) >= v - 0.05, `lamp ${k} holds its level (${v} -> ${cur.get(k)})`);
+    prev = cur;
+  }
+});

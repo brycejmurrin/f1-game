@@ -308,8 +308,11 @@ test("hot front discs use two bounded moving slots with solo, painted and emitti
   const cold = run([], 0);
   assert.equal(cold.brakeSpillCount, 0);
   // #7684 (Q2=A): the feature reserves its two slots up front, hot or cold, so
-  // heating the discs never pops a lamp; with the feature off the lamps keep all 48.
+  // heating the discs never pops a lamp; it is latched until release() (a track
+  // switch), and a world that never enabled the feature keeps all 48.
   assert.equal(cold.lights.length / 15, 46);
+  assert.equal(run([], 0, 0).lights.length / 15, 46, "latched: a flicker to 0 keeps the reserve");
+  FL.release();
   assert.equal(run([], 0, 0).lights.length / 15, 48);
   player.brakeTF = 1000;
   assert.equal(run([], 0, 1, true).brakeSpillCount, 0);

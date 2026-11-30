@@ -683,10 +683,10 @@ const _viewOut = { lights: null, tailStart: 0, tailCount: 0 };
 // x 15 numbers) and its entry ramps reachable until the next lit world. The
 // track itself is already only weakly held (_lampTrackRef).
 // _held: anything to drop. The empty-set return calls release() per frame (#7350).
-let _held = true;
+let _held = true, _spillRes = false;
 function release() {
   if (!_held) return;
-  _held = false;
+  _held = false; _spillRes = false;
   _last.src = null; _last.fl = null; _last.ranked = false;
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
@@ -745,7 +745,10 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   frame.lampLum = _S_MAIN.lum;
   // Reserve slots for car tail lights: appendCarTailLights fills AFTER this
   // cull, against the same budget (see lampCap).
-  const CAP = lampCap(cars.length, mobileTier, frame.brakeSpillEnabled > 0);
+  // Latched until release(): brakeSpillEnabled drops to 0 on a PerfGov autoTier
+  // step, and moving the cap by 2 cut a lamp by 0.69 in one frame (#7729 review).
+  if (frame.brakeSpillEnabled > 0) _spillRes = true;
+  const CAP = lampCap(cars.length, mobileTier, _spillRes);
   frame.chunkLampCap = _hb() ? GfxHi.chunkCap(_lim) : 0;   // lightsHi cell cap; 0 = tsl-lit keeps its own
   // scale may be a scalar (uniform dim) or a [r,g,b] vector (time-of-day brightness
   // + warmth: dim & warm at twilight, full & neutral at deep night).
