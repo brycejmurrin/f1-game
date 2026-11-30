@@ -91,6 +91,25 @@
       // Parabolica steel grandstandEx@0.775 gap 30 — Rank D crowns at gap
       // 42–72 overlapped outer tiers (clip-audit 4.68 m cone×box @ 0.824).
       const parabolicaStandClear = (s) => s >= 0.74 && s <= 0.88;
+      // Corner barriers on each corner's OUTSIDE (laid with RUNOFF further
+      // down): [s0, s1, side, cap colour or TECPRO, gap].
+      const TECPRO = "tecpro", step = 12 / (n * ds);
+      const CORNER_WALLS = [
+        [0.083, 0.100, -1, TECPRO, 8],                 // T1, straight on
+        [0.098, 0.113, 1, TECPRO, 8],                  // T2 exit (starts past T1's apex: not its inside)
+        [0.297, 0.3095, 1, TECPRO, 8],                 // Roggia T4 (ends short of T5's apex)
+        [0.308, 0.322, -1, TECPRO, 8],                 // Roggia T5 (starts past T4's apex)
+        [0.361, 0.381, -1, [0.85, 0.78, 0.20], 8],     // Lesmo 1
+        [0.424, 0.443, -1, [0.85, 0.78, 0.20], 8],     // Lesmo 2
+        [0.610, 0.6265, 1, TECPRO, 8],                 // Ascari T8
+        [0.6245, 0.640, -1, [0.88, 0.20, 0.18], 8],    // Ascari T9
+        [0.6425, 0.659, 1, TECPRO, 8],                 // Ascari T10
+        [0.818, 0.848, -1, [0.88, 0.20, 0.18], 15.5],  // Parabolica, behind the gravel
+      ];
+      // Verge shrubs (gap 5-10.5) and the near pines stood on the run-off or in
+      // the barrier line ("trees where the Armco should be"): keep them behind it.
+      const behindWall = (s, side, gap = 0) => CORNER_WALLS.some(([s0, s1, sd, , g]) =>
+        sd === side && s >= s0 - 0.004 && s <= s1 + 0.004 && gap < g + 2.5);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       every(24, (k) => {
         const h = hash(k * 31);
@@ -99,9 +118,10 @@
         const thin = openParkland(s);
         if (h < (thin ? 0.78 : 0.08)) return;
         const side = h < 0.5 ? -1 : 1;
-        stonePine(k, side, 10 + h * 6, 15 + h * 6, h < 0.3 ? PINE_D : PINE,
-                  { spread: 0.68 + h * 0.14, lean: 0.3 });
-        if (!thin && h > 0.25)
+        if (!behindWall(s, side, 10 + h * 6))
+          stonePine(k, side, 10 + h * 6, 15 + h * 6, h < 0.3 ? PINE_D : PINE,
+                    { spread: 0.68 + h * 0.14, lean: 0.3 });
+        if (!thin && h > 0.25 && !behindWall(s, -side, 11 + h * 7))
           stonePine(k, -side, 11 + h * 7, 14 + h * 6, PINE, { spread: 0.70, lean: 0.25 });
       });
       // Rank B — broadleaf trees interleaved with pines (oaks, maples, ashes).
@@ -113,8 +133,8 @@
         const thin = openParkland(s);
         if (h < (thin ? 0.80 : 0.15)) return;
         const side = h < 0.5 ? -1 : 1;
-        tree(k, side, 12 + h * 8, 11 + h * 8, h < 0.4 ? LEAF_D : LEAF);
-        if (!thin && h > 0.48) tree(k, -side, 13 + h * 9, 10 + h * 7, LEAF_L);
+        if (!behindWall(s, side, 12 + h * 8)) tree(k, side, 12 + h * 8, 11 + h * 8, h < 0.4 ? LEAF_D : LEAF);
+        if (!thin && h > 0.48 && !behindWall(s, -side, 13 + h * 9)) tree(k, -side, 13 + h * 9, 10 + h * 7, LEAF_L);
       });
       // Rank C — set-back taller pines (deep-park wall). Parabolica inner
       // (s≈0.80–0.96, right-hander infield) used pine() cones that read as
@@ -156,9 +176,10 @@
         if (h < 0.50) return;
         const s = k / n;
         if (flyoverClear(s) || curvaGrandeHedge(s)) return;
-        bush(k, h < 0.77 ? -1 : 1, 6.5 + h * 4,
+        const sd = h < 0.77 ? -1 : 1;
+        if (!behindWall(s, sd)) bush(k, sd, 6.5 + h * 4,
              h < 0.66 ? [0.16, 0.36, 0.16] : [0.20, 0.42, 0.18]);
-        if (h > 0.82) bush(k, h > 0.91 ? -1 : 1, 5 + h * 3, [0.18, 0.40, 0.17]);
+        if (h > 0.82 && !behindWall(s, h > 0.91 ? -1 : 1)) bush(k, h > 0.91 ? -1 : 1, 5 + h * 3, [0.18, 0.40, 0.17]);
       });
       // Far canopy fill over the Sopraelevata parkland — Rank A/B were cleared
       // of the banking ruin (severe cone×box), which opened the wide flyby to
@@ -394,8 +415,6 @@
         }
       });
 
-      groundPatch(K(0.099), 1, 5, [24, 0.18, 34], GRAVEL,
-        { id: "monza-rettifilo-gravel", samples: 6 });
       // FIA 2024 preview: 2.5 m gravel replaces the T2 LEFT runoff bollards;
       // T4–T5 RIGHT gets a 2.5 m strip starting 1 m beyond the track edge.
       // Walk short terrain-conforming patches; edge-centre chord spacing also
@@ -416,20 +435,14 @@
       // estimates; the source specifies the side and gravel width only.
       gravelMargin(0.1022 - 10 / (n * ds), 0.1022 + 10 / (n * ds), -1, 2.25,
         "monza-rettifilo-2024-margin");
-      tyreWall(0.089, 0.114, 1, 4, [0.88, 0.20, 0.18]);
       grandstandEx(0.109, -1, 12, 76, null, null,
         { livery: "crimson", roof: "truss", endWalls: true, pylons: true, h: 11 });
-      marshalPost(K(0.104), 1, 10);
+      marshalPost(K(0.104), 1, 12);   // behind the T2 TecPro (gap 8)
 
-      // Variante della Roggia (s~0.30) — shaded chicane, gravel both sides, fog detail.
-      groundPatch(K(0.30), -1, 6, [22, 0.18, 28], GRAVEL,
-        { id: "monza-roggia-gravel-left", samples: 6 });
-      groundPatch(K(0.305), 1, 5, [20, 0.18, 26], GRAVEL,
-        { id: "monza-roggia-gravel-right", samples: 6 });
+      // Variante della Roggia (s~0.30) — shaded chicane, fog detail (run-off: RUNOFF below).
       // Start at curated T4, ending before the tight inside T5 footprint:
       // extent remains estimated; FIA specifies the width and 1 m gap.
       gravelMargin(0.3057, 0.3102, 1, 1, "monza-roggia-2024-margin");
-      tyreWall(0.29, 0.315, -1, 4, [0.20, 0.40, 0.85]);
       // Keep the stand compact and set back: crowdBank uses intentionally cheap
       // raw spectators, so its full footprint must stay clear of the chicane arc.
       // Roggia's stand is the oldest survivor on the lap — a squat poured-concrete
@@ -457,42 +470,73 @@
         addPrism(out, [af.c[0], top - 0.03, af.c[2]], size, col, [af.r, af.u, af.t]);
       }
       out._mat = 0;
-      marshalPost(K(0.31), -1, 9);
+      marshalPost(K(0.31), -1, 12);   // behind the T5 TecPro (gap 8)
       waterBand(0.283, 0.317, -1, 32, 36, 4, [0.30, 0.35, 0.23], { id: "monza-roggia-ditch", required: true });
 
-      // Lesmo 1 & 2 (apexes s 0.3705 / 0.4321, both right) — gravel + tyre on the outside.
-      groundPatch(K(0.3705), -1, 5, [18, 0.18, 26], GRAVEL,
-        { id: "monza-lesmo-one-gravel", samples: 5 });
-      yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      groundPatch(K(0.4321), -1, 5, [18, 0.18, 24], GRAVEL,
-        { id: "monza-lesmo-two-gravel", samples: 5 });
-      tyreWall(0.36, 0.38, -1, 4, [0.85, 0.78, 0.20]);
+      // Lesmo 1 & 2 (apexes s 0.3692 / 0.4321, both right): run-off in RUNOFF below.
       marshalPost(K(0.40), 1, 9);
 
-      // Variante Ascari (apexes s 0.618/0.633/0.650, L-R-L) — triple chicane, gravel run-offs, grandstand.
-      groundPatch(K(0.633), -1, 6, [28, 0.18, 40], GRAVEL,
-        { id: "monza-ascari-gravel-left", samples: 7 });
-      groundPatch(K(0.648), 1, 6, [24, 0.18, 32], GRAVEL,
-        { id: "monza-ascari-gravel-right", samples: 6 });
-      tyreWall(0.623, 0.653, -1, 4, [0.88, 0.20, 0.18]);
+      // Variante Ascari (apexes s 0.6177/0.6309/0.6497, L-R-L) — triple chicane, grandstand.
       grandstandEx(0.633, -1, 14, 80, null, null,
         { livery: "steel", tiers: 2, roof: "truss", pylons: true, endWalls: true, h: 12 });
       marshalPost(K(0.638), 1, 9);
 
-      // Parabolica / Curva Alboreto (apex s 0.824, right) — wide outer gravel, big arc stand.
-      groundPatch(K(0.819), -1, 8, [50, 0.18, 110], GRAVEL,
-        { id: "monza-parabolica-gravel", samples: 10 });
+      // Parabolica / Curva Alboreto (apex s 0.8387, right): run-off in RUNOFF below.
       // Parabolica outer stand = the tifosiBowl below (one stand per anchor; was a doubled red shell).
-      tyreWall(0.804, 0.839, -1, 6, [0.88, 0.20, 0.18]);
       marshalPost(K(0.829), 1, 11);
       // Sponsor hoardings around the Parabolica outside.
       for (const s of [0.789, 0.829]) billboard(K(s), -1, 18, 13, 5, [0.90, 0.86, 0.30]);   // gap 18: clear of the stonePine rank (gap 12 read as a leaning plank)
 
+      // Run-off and barriers on each corner's OUTSIDE, in the real surface.
+      // No sceneryStartFrac: authored = FIA turn frac. Negative curvature is a
+      // right-hander, so its outside is side -1. T1 0.0962 R / T2 0.1022 L
+      // (Rettifilo), T3 0.1918 R (Curva Grande), T4 0.3057 L / T5 0.3122 R
+      // (Roggia), T6 0.3692 R / T7 0.4321 R (Lesmo), T8 0.6177 L / T9 0.6309 R /
+      // T10 0.6497 L (Ascari), T11 0.8387 R (Parabolica). Old tables put the
+      // Roggia and Ascari walls on the inside of T4 and T10, Lesmo 2 had none,
+      // and every wall stood at gap 4-6 IN FRONT of its own gravel. Real: red/
+      // white striped tarmac straight on at T1; TecPro at the chicanes; gravel at
+      // Lesmo, Ascari and the outer Parabolica, whose inner part was asphalted in
+      // 2014 (autosport.com/f1/news/fia-defends-changes-to-parabolica-run-off-
+      // ahead-of-f1-italian-gp-5047918/5047918/); research gallery
+      // claude.ai/artifact/LANhZFJSZFmA9cZzLgoinH. Barriers at gap 8, in front of
+      // the catch fences (gap 10) and stands.
+      yield;   // paced scenery: a step boundary between complete landmarks (#6401)
+      const TARMAC = [0.38, 0.38, 0.40], RW_RED = [0.74, 0.16, 0.15], RW_WHITE = [0.90, 0.90, 0.88];
+      const RUNOFF = [
+        // id, s, side, surface, length (m), gap, depth
+        ["rettifilo-t2", 0.104, 1, GRAVEL, 40, 1.5, 6],
+        ["curva-grande", 0.192, -1, GRAVEL, 110, 1.5, 5],   // Armco at gap 7 behind it
+        ["roggia-t4", 0.305, 1, GRAVEL, 30, 3.6, 3.8],      // behind the FIA 2.5 m strip
+        ["roggia-t5", 0.314, -1, GRAVEL, 34, 1.5, 6],
+        ["lesmo-1", 0.371, -1, GRAVEL, 44, 1.5, 6], ["lesmo-2", 0.434, -1, GRAVEL, 44, 1.5, 6],
+        ["ascari-t8", 0.618, 1, GRAVEL, 36, 1.5, 6], ["ascari-t9", 0.632, -1, GRAVEL, 40, 1.5, 6],
+        ["ascari-t10", 0.651, 1, GRAVEL, 36, 1.5, 6],
+        ["parabolica-asphalt", 0.832, -1, TARMAC, 120, 1.5, 6],
+        ["parabolica-gravel", 0.832, -1, GRAVEL, 110, 7.6, 7],
+      ];
+      for (const [id, s, side, col, len, gap, depth] of RUNOFF)
+        groundPatch(K(s), side, gap, [depth, 0.35, len], col, { id: `monza-runoff-${id}`, samples: 6 });
+      // T1 straight-on run-off: tarmac painted in red and white bands (~6 m),
+      // a short gap between bands so no two patches share an edge.
+      for (let i = 0, s = 0.0875; i < 10; i++, s += 6.6 / (n * ds))
+        groundPatch(K(s), -1, 1.5, [6, 0.35, 6], i % 2 ? RW_WHITE : RW_RED,
+          { id: `monza-runoff-rettifilo-t1-${i}`, samples: 3 });
+      for (const [s0, s1, side, col, gap] of CORNER_WALLS) {
+        if (col !== TECPRO) { tyreWall(s0, s1, side, gap, col); continue; }
+        // Alternate ~12 m red/white runs; each ends a node short of the next
+        // (a shared end node stacks two blocks in one spot).
+        for (let s = s0, i = 0; s < s1 - 1e-6; s += step, i++)
+          tyreWall(s, Math.min(s1, s + step - 1 / n), side, gap,
+            i % 2 ? [0.92, 0.92, 0.92] : [0.82, 0.12, 0.12], { style: "tecpro" });
+      }
+
       // Catch fences behind the major spectator zones.
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      fence(0.089, 0.119, 1, 7, 4, [0.74, 0.76, 0.80]);
-      fence(0.295, 0.32, 1, 8, 4, [0.74, 0.76, 0.80]);
-      fence(0.623, 0.653, -1, 9, 4, [0.74, 0.76, 0.80]);
+      // Gap 10: behind the corner barriers at gap 8 (a 1.5 m TecPro block).
+      fence(0.089, 0.119, 1, 10, 4, [0.74, 0.76, 0.80]);
+      fence(0.295, 0.32, 1, 10, 4, [0.74, 0.76, 0.80]);
+      fence(0.623, 0.653, -1, 10, 4, [0.74, 0.76, 0.80]);
       fence(0.809, 0.849, 1, 9, 4, [0.74, 0.76, 0.80]);
 
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
@@ -507,7 +551,10 @@
       // Marshal posts sprinkled around the rest of the lap.
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       for (const s of [0.12, 0.20, 0.38, 0.58, 0.66, 0.84, 0.96]) {
-        marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 8.5);
+        const side = hash(K(s)) < 0.5 ? -1 : 1;
+        // Not on a corner's run-off: the post stands behind it, or not at all.
+        if (RUNOFF.some(([, c, sd, , len]) => sd === side && Math.abs(s - c) * n * ds <= len / 2 + 6)) continue;
+        marshalPost(K(s), side, 8.5);
       }
 
       (function buildBanking() {
