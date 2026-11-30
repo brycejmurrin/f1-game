@@ -2156,6 +2156,7 @@ const api = {
   // stats(on?) — live fps / render-scale tier overlay. Reads `api`, not `this` (a detached call works); the
   // ticker stops itself once the overlay leaves the page (#7490 row 20).
   stats(on) {
+    if (statsEl && (statsEl.isConnected === false || !statsEl.parentNode)) { clearInterval(statsEl._t); statsEl = null; }
     let el = statsEl;
     const want = on === undefined ? !el : !!on;
     if (!want) { if (el) { clearInterval(el._t); el.remove(); statsEl = null; } return false; }

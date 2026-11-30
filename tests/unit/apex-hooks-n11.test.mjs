@@ -32,6 +32,11 @@ test("hunt #7490 row 20: a detached stats() ticks without `this`, and a removed 
     g.flushTimers();
     assert.ok(cleared.includes(el._t), "the orphaned ticker cleared its own interval");
     assert.equal(stats(), true, "a toggle after the removal builds a fresh overlay");
+    const fresh = S.document.body.children.find((c) => c.id === "__apexStats" && c !== el);
+    fresh.remove(); fresh.parentNode = null;   // removed again, and no tick has run since
+    assert.equal(stats(true), true);
+    assert.ok(cleared.includes(fresh._t), "stats() itself drops a detached overlay's ticker");
+    assert.ok(S.document.body.children.some((c) => c.id === "__apexStats" && c !== fresh && c !== el), "and builds one on the page");
     assert.equal(stats(false), false);
   } finally { g.close(); }
 });
