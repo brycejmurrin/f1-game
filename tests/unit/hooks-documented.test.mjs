@@ -223,7 +223,7 @@ test("the generated play-hooks block lists exactly the registry names", () => {
   const rows = [...doc.slice(a, b).matchAll(/^\| `([a-z][A-Za-z0-9]*)`/gm)].map((m) => m[1]);
   assert.deepEqual(rows, PLAY.map((r) => r.name), "regenerate with: npm run gen");
   const fx = [{ name: "playFixture", args: "{x}", doc: "d", readOnly: true, needsTrack: false }];
-  assert.match(renderPlayBlock([...LIVE, "playFixture"], fx), /^\| `playFixture` \| `\{x\}` \| yes \| no \| d \|$/m);
+  assert.match(renderPlayBlock([...LIVE, "playFixture"], fx), /^\| `playFixture` \| `\{x\}` \| yes \| yes \| no \| d \|$/m);
   assert.throws(() => renderPlayBlock(LIVE, fx), /not live __apex hooks[\s\S]*playFixture/);
 });
 

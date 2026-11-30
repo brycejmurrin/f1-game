@@ -3,8 +3,9 @@
    these hooks call the same host (js/learn-drills/registry.js) from the menu, so a VM test or an agent
    reaches a drill's race in one call. FLAT names through ApexPlay.def() (js/agent/apex-play.js): the
    phone bridge reaches only flat names, so the #6559 `drill.{list,launch,…}` namespace is drillList,
-   drillLaunch, drillState, drillRetry, drillFinish and drillEnd. Every one is readOnly: none builds the
-   picked circuit first (a launch builds the drill's own). LAZY_AGENT, before apex.js (manifest edge). */
+   drillLaunch, drillState, drillRetry, drillFinish and drillEnd. None builds the picked circuit first (a
+   launch builds the drill's own): drillList and drillState are readOnly; the four that start, retry or
+   end a race are noTrackBuild only, so the registry never calls a mutating hook read-only (#7490 row 21). LAZY_AGENT, before apex.js (manifest edge). */
 const ApexDrill = (function () {
   "use strict";
 
@@ -37,7 +38,7 @@ const ApexDrill = (function () {
       const d = DrillRegistry.get(id);
       return { id, lesson: d.lesson, track: d.setup.track, flow: d.setup.flow, session: d.setup.session };
     })) : []) });
-  ApexPlay.def("drillLaunch", { readOnly: true, args: "id = \"aero\", variant?",
+  ApexPlay.def("drillLaunch", { noTrackBuild: true, args: "id = \"aero\", variant?",
     doc: "From the menu, start a drill's race as the LEARN door does (loads LAZY_LEARN). Promise of {ok, id, variant, state}; the race is up once drillState().state is \"race\". variant is echoed only: no drill has one yet.",
     fn: async (G, id = "aero", variant = null) => {
       if (!(await ensureLearn())) return { ok: false, error: "learn_unavailable" };
@@ -47,12 +48,12 @@ const ApexDrill = (function () {
       return ok ? { ok, id, variant, state: G.state } : { ok, error: "refused", id };
     } });
   ApexPlay.def("drillState", { readOnly: true, doc: "The active drill: {active, id, staging, state, cars, lap, s, speed}, or {active:false, state}.", fn: state });
-  ApexPlay.def("drillRetry", { readOnly: true, doc: "The coach's RETRY LAP inside the active drill: {ok}.",
+  ApexPlay.def("drillRetry", { noTrackBuild: true, doc: "The coach's RETRY LAP inside the active drill: {ok}.",
     fn: (G) => { const h = host(G); return h && h.state() ? { ok: !!h.retry() } : { ok: false, error: "no_drill" }; } });
-  ApexPlay.def("drillFinish", { readOnly: true,
+  ApexPlay.def("drillFinish", { noTrackBuild: true,
     doc: "End the active drill as finished: {ok, id, reason:\"finish\", state}. No drill scores a finish yet (#6559 step 2), so it ends as drillEnd does.",
     fn: (G) => end(G, "finish") });
-  ApexPlay.def("drillEnd", { readOnly: true, doc: "Quit the active drill to the menu and restore the player's settings: {ok, id, reason:\"quit\", state}.",
+  ApexPlay.def("drillEnd", { noTrackBuild: true, doc: "Quit the active drill to the menu and restore the player's settings: {ok, id, reason:\"quit\", state}.",
     fn: (G) => end(G, "quit") });
 
   return { ensureLearn };
