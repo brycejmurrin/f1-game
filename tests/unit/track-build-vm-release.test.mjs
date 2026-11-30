@@ -301,7 +301,9 @@ const STRIP = {
   // → merged (#5303 over #5254, 2026-11-10): the deltas add exactly (+180 emitted) → 314096 / 285079.
   // Surveyed Lesmo–Ascari descent and re-seated paddock and verge scenery.
   // #5652: props drape on the reshaped banks, remeasured on the same layout.
-  monza: { before: 313448, after: 284701 },
+  // Trackside pass: corner run-off and walls on the outside, verge shrubs and near
+  // pines cleared from the barrier line (trackside-monza.test.mjs).
+  monza: { before: 316083, after: 287162 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
