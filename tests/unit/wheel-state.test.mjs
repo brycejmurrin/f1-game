@@ -141,6 +141,29 @@ test("a placement (speed step > RESYNC_A·dt) re-syncs the rims instead of readi
   assert.equal(c.wheelLock, 0);
 });
 
+test("#7733: ON → OFF → ON at the same speed re-syncs the rims; no κ history from before the OFF spell", () => {
+  const { WheelState } = load();
+  WheelState.setEnabled(true, false);
+  const c = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0 };
+  for (let i = 0; i < 30; i++) WheelState.stepPlayer(c, opts({ braking: true, aReqF: -14, aReqR: -8, muLongF: 9, muLongR: 20 }));
+  assert.ok(c.kappaF < -0.2, `setup: the front is locked (κF ${c.kappaF})`);
+  WheelState.setEnabled(false, false);
+  for (let i = 0; i < 20; i++) WheelState.stepPlayer(c, opts({}));   // OFF: early return, rims untouched
+  WheelState.setEnabled(true, false);
+  WheelState.stepPlayer(c, opts({}));   // same speed, zero demand
+  const fresh = { speed: 28, vwF: 28, vwR: 28, kappaF: 0, kappaR: 0 };
+  WheelState.stepPlayer(fresh, opts({}));
+  assert.equal(c.kappaF, fresh.kappaF, "first tick back ON reads a fresh car's κF");
+  assert.ok(Math.abs(c.kappaF) < 1e-9, `κF ${c.kappaF}`);
+  assert.equal(c.wheelLock, 0);
+  // A repeat ON (no OFF between) is not a re-enable: the live κ survives.
+  for (let i = 0; i < 30; i++) WheelState.stepPlayer(c, opts({ braking: true, aReqF: -14, aReqR: -8, muLongF: 9, muLongR: 20 }));
+  const k = c.kappaF;
+  WheelState.setEnabled(true, false);
+  WheelState.stepPlayer(c, opts({ braking: true, aReqF: -14, aReqR: -8, muLongF: 9, muLongR: 20 }));
+  assert.ok(c.kappaF < -0.2 && k < -0.2, `still locked: ${k} → ${c.kappaF}`);
+});
+
 test("coast / free-roll keeps |κ| small and latScale ≈ 1", () => {
   const { WheelState } = load();
   WheelState.setEnabled(true);
