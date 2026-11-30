@@ -49,10 +49,11 @@ const PitCrewAnim = (function () {
     rigs.set(key, r);
     return r;
   }
-  /** Free every rig's meshes on backend g (GarageScene.release, race-start memory). Returns the rigs freed. */
+  /** Free every rig's meshes (GaragePrebuild.release off the menu: race start, quit). Returns the rigs dropped. */
   function free(g) {
-    const n = rigs.size, on = g || gfx;
-    if (on) for (const o of rigs.values()) freeRig(o, on);
+    const n = rigs.size;
+    // Only on the backend that built them: after a backend switch they went with the old one.
+    if (gfx && (!g || g === gfx)) for (const o of rigs.values()) freeRig(o, gfx);
     rigs.clear();
     return n;
   }

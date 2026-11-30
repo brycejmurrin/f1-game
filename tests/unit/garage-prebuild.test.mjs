@@ -130,7 +130,7 @@ test("homeKind, packSettled and saveData read the real signals", () => {
 // A scripted page: the gate, the camera's prebuild surface and an explicit
 // slice clock (each menuSlice resolves when the test calls flush()).
 // `timers`: when an array, setTimeout pushes the callback so a test can fire tick().
-function page({ kind = "none", painted = true, surface = "title", worldWarm = 0, quiet = true, listeners = null, timers = null } = {}) {
+function page({ kind = "none", painted = true, surface = "title", worldWarm = 0, quiet = true, listeners = null, timers = null, extra = {} } = {}) {
   let t = 0, team = "mclaren", meshKey = "", warms = 0, slices = [];
   const built = [];
   const els = {
@@ -162,6 +162,7 @@ function page({ kind = "none", painted = true, surface = "title", worldWarm = 0,
     clearTimeout() {},
     ...(listeners ? { addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); } } : {}),
     Assets: { state: () => ({ supported: true, uploaded: true }) },
+    ...extra,
   });
   const deps = {
     gate, setupCam: cam, ui: () => ({ state: () => home }), studio: () => null, worldReady: () => true,
@@ -372,6 +373,20 @@ test("phoneHold: the idle poll keeps a race-settings prebuild — only the title
   assert.equal(h.cam.released, 1, "the idle title releases the held build");
 });
 
+test("release frees the pit-stop rigs off the menu only, never after a mid-race pit visit (#7720, #5051)", () => {
+  const frees = [];
+  const h = page({ extra: { PitCrewAnim: { free: (g) => { frees.push(g); return 1; } } } });
+  h.G.state = "race";
+  assert.equal(h.pre.release(), true);
+  assert.deepEqual(frees, [], "the pit visit's release keeps the rig the next stop draws");
+  h.G.state = "menu";
+  assert.equal(h.pre.release(), true);
+  assert.deepEqual(frees, [h.G.gfx], "race start frees them on the live backend");
+  h.G.setupPreviewOn = true;
+  assert.equal(h.pre.release(), false, "a refused release frees nothing");
+  assert.equal(frees.length, 1);
+});
+
 test("a Home night switch under an hour-pinning mood re-keys the room geometry (#7720)", () => {
   const { GarageScene } = sceneHarness();
   const ctx = { track: { id: "monza" }, weather: "dry", tod: "default", night: true, bayNight: false };
@@ -379,6 +394,10 @@ test("a Home night switch under an hour-pinning mood re-keys the room geometry (
   const day = GarageScene.debug().geomKey;
   GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { ...ctx, bayNight: true });
   assert.notEqual(GarageScene.debug().geomKey, day, "bayNight flips the apron and pit lane even with ctx.night unchanged");
+  // …and the reverse: a mood flips ctx.night with the bay hour pinned; the live painters' key still follows it.
+  const live = GarageScene.debug().key;
+  GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { ...ctx, night: false, bayNight: true });
+  assert.notEqual(GarageScene.debug().key, live, "ctx.night alone re-keys the live atlas");
   GarageScene.release();
 });
 

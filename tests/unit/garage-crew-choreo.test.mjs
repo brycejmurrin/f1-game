@@ -337,10 +337,15 @@ test("PitCrewAnim frees the low-detail rig when hi-prims land, and free() emptie
   Prims.crewHi = false;
 });
 
-test("GarageScene.release frees the pit-stop rig too (#7720)", () => {
-  const src = read("js/garage/scene.js");
-  const fn = src.slice(src.indexOf("function release()"), src.indexOf("function debug()"));
-  assert.ok(/PitCrewAnim\.free\(_gfx\)/.test(fn), "race start drops the pit-stop rig with the bay");
+test("PitCrewAnim.free on another backend forgets the rigs without freeing them through it (#7720)", () => {
+  const { Pit, gfx } = load();
+  const freed = [];
+  gfx.freeMesh = (m) => { freed.push(m); };
+  const { c, G } = raceCtx(Pit, 0.5); G.gfx = gfx;
+  assert.equal(Pit.warm(G, c), true);
+  assert.equal(Pit.free({ freeMesh() { throw new Error("wrong backend"); } }), 1);
+  assert.deepEqual(freed, [], "the old backend's meshes are not freed through a new one");
+  assert.equal(Pit.free(gfx), 0, "the cache is empty");
 });
 
 test("without the garage modules the stop falls back to the static crew", () => {
