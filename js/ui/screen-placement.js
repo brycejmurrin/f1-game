@@ -96,7 +96,8 @@ window.ScreenPlacement = (function () {
   // dock, with the dock's own gap left between them, so the same pull-back that keeps a moved region on screen keeps
   // CAMERA / PHOTO / ACTIVE AERO clear of CLOSE GARAGE and the category column. Default profiles never shift.
   function dockBox(rect, box, sheet, gap) {
-    if (!sheet || (!sheet.width && !sheet.height)) return box;
+    // A dock stacked above or below the sheet (portrait, narrow landscape: grid row 2) has nothing to avoid sideways.
+    if (!sheet || (!sheet.width && !sheet.height) || rect.bottom <= sheet.top || rect.top >= sheet.bottom) return box;
     const out = { ...box };
     if (rect.left + rect.right < sheet.left + sheet.right) out.right = Math.min(box.right, sheet.left - gap);
     else out.left = Math.max(box.left, sheet.right + gap);

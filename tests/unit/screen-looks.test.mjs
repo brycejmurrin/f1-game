@@ -718,6 +718,8 @@ test("garage dock clamp: a dragged dock stays clear of the setup sheet, a defaul
   // A dock on the other side of the sheet (side:left) keeps off its right edge.
   const fullBox = { left: 0, right: 852, top: 0, bottom: 393 }, leftSheet = { left: 59, right: 531, top: 7, bottom: 380, width: 472, height: 373 };
   assert.deepEqual(plain(model.safeShift({ left: 500, right: 700, top: 279, bottom: 373 }, model.dockBox({ left: 500, right: 700 }, fullBox, leftSheet, 8))), { dx: 39, dy: 0 });
+  // Portrait / narrow landscape: the dock is a full-width row under the sheet, so the box stays the safe box.
+  assert.deepEqual(plain(model.dockBox({ left: 20, right: 373, top: 600, bottom: 640 }, { left: 0, top: 59, right: 393, bottom: 818 }, { left: 20, right: 373, top: 80, bottom: 590, width: 353, height: 510 }, 8)), { left: 0, top: 59, right: 393, bottom: 818 });
   // No sheet measured (hidden, 0x0): the safe box is unchanged.
   assert.deepEqual(plain(model.dockBox(dock, landscape, { left: 0, right: 0, width: 0, height: 0 }, 8)), landscape);
 });
