@@ -223,16 +223,30 @@
         [0.80, 0.95, -1, 21, 0.09],   // Luffield infield
       ]) forestEdge(s0, s1, side, gap, { density: dens, hMin: 7, hMax: 12, col: COPSE, col2: COPSE2, pineFrac: 0.25 });
 
-      for (const [id, s, side, gap, size] of [
-        ["copse", 0.04, 1, 4, [38, 0.28, 58]],
-        ["maggotts-left", 0.12, -1, 4, [34, 0.28, 50]],
-        ["maggotts-right", 0.12, 1, 4, [32, 0.28, 48]],
-        ["stowe", 0.30, 1, 5, [42, 0.28, 64]],
-        ["club", 0.40, 1, 4, [36, 0.28, 54]],
-        ["abbey", 0.55, -1, 5, [40, 0.28, 60]],   // outside of Abbey (a right-hander): the inside is stand, hill and tower
-      ]) groundPatch(k(s), side, gap, size, APRON, {
-        id: `silverstone-runoff-${id}`, samples: 6,
-      });
+      // Run-off on each corner's OUTSIDE, in the real surface (2023-2025). Authored
+      // apex = FIA turn frac - _sceneryShift 0.5233: Copse 0.000, Becketts T11 0.109 /
+      // T12 0.137, Chapel 0.189, Stowe 0.334, Vale 0.415, Club 0.458, Abbey 0.547,
+      // Village 0.630, Loop 0.653, Brooklands 0.818, Luffield 0.840, Woodcote 0.897.
+      // Asphalt: Abbey (gravel lifted after Zhou 2022), Village/Loop, Brooklands,
+      // Woodcote, Copse. Gravel: Luffield (T7 trap enlarged), Becketts T11/T12 (gravel
+      // replaced tarmac), Chapel left, Stowe and the Club entry right (2024 track-limits
+      // gravel). autosport.com/f1/news/silverstone-modifies-turn-1-run-off-in-response-to-scary-zhou-f1-crash/10459917/,
+      // autosport.com/f1/news/f1s-austria-track-limits-solution-deployed-at-silverstone-too/10631397/,
+      // en.wikipedia.org/wiki/Development_history_of_Silverstone_Circuit.
+      // Depth stops in front of the barrier line (tyres 8.2 m, boards 9.5, fence 11.5).
+      const GRAVEL = [0.62, 0.57, 0.47];
+      const RUNOFF = [
+        // id, s, side, surface, length (m)
+        ["copse-a", 0.994, -1, APRON, 40], ["copse-b", 0.006, -1, APRON, 40],
+        ["becketts-t11", 0.111, -1, GRAVEL, 40], ["becketts-t12", 0.139, 1, GRAVEL, 40],
+        ["chapel", 0.190, -1, GRAVEL, 44], ["stowe", 0.338, -1, GRAVEL, 64],
+        ["club-entry", 0.424, 1, GRAVEL, 44], ["club", 0.461, -1, APRON, 48],
+        ["abbey", 0.552, -1, APRON, 56], ["village", 0.634, -1, APRON, 44],
+        ["loop", 0.656, 1, APRON, 40], ["brooklands", 0.821, 1, APRON, 50],
+        ["luffield", 0.845, -1, GRAVEL, 50], ["woodcote", 0.900, -1, APRON, 54],
+      ];
+      for (const [id, s, side, col, len] of RUNOFF)
+        groundPatch(k(s), side, 1.5, [5.5, 0.28, len], col, { id: `silverstone-runoff-${id}`, samples: 6 });
 
       const STAND_LIVS = ["navy", "steel", "alu"];      // the def's standSet rotation
       const SIL_ROOF   = [0.16, 0.30, 0.58];             // shared Silverstone-blue roof
@@ -643,22 +657,49 @@
       fence(0.64, 0.70, -1, 11, 4.5, [0.74, 0.76, 0.80]);  // The Loop
 
       guardrail(0.05, 0.10,  1, 5, [0.82, 0.82, 0.84]);
-      guardrail(0.16, 0.22, -1, 5, [0.82, 0.82, 0.84]);
+      guardrail(0.198, 0.22, -1, 5, [0.82, 0.82, 0.84]);  // starts past the Chapel gravel
       guardrail(0.50, 0.56,  1, 6, [0.82, 0.82, 0.84]);
       guardrail(0.72, 0.78,  1, 5, [0.82, 0.82, 0.84]);  // The Loop exit
-      const APEX_TYRES = [
-        [0.038, 0.05,  1, RED], [0.295, 0.31, 1, [0.2, 0.4, 0.8]], [0.395, 0.41, 1, [0.9, 0.6, 0.1]],
-        [0.655, 0.67, -1, RED], [0.84, 0.855, -1, [0.2, 0.4, 0.8]],
-      ];
-      for (const [s0, s1, side, col] of APEX_TYRES) tyreWall(s0, s1, side, 3.5, col);
+      // Belt-fronted tyre barriers on each corner's outside, at the back of the
+      // run-off above (they were on the INSIDE at Copse, Stowe, Club and Abbey).
+      // Copse, Stowe and Club carry red/white TecPro blocks (permanent-circuit
+      // research gallery, claude.ai/artifact/LANhZFJSZFmA9cZzLgoinH): alternate
+      // ~12 m runs of each colour; the rest are belt-faced tyre stacks.
+      const BLUE = [0.2, 0.4, 0.8], ORANGE = [0.9, 0.6, 0.1];
+      const TECPRO = "tecpro";
+      for (const [s0, s1, side, col] of [
+        [0.990, 0.999, -1, TECPRO], [0.000, 0.012, -1, TECPRO],    // Copse
+        [0.105, 0.117, -1, BLUE], [0.133, 0.145, 1, BLUE],         // Becketts T11 / T12
+        [0.185, 0.197, 1, ORANGE],                                 // Chapel (left-hander)
+        [0.330, 0.348, -1, TECPRO],                                // Stowe
+        [0.411, 0.421, 1, BLUE], [0.454, 0.468, -1, TECPRO],       // Vale / Club
+        [0.544, 0.560, -1, RED],                                   // Abbey
+        [0.627, 0.641, -1, BLUE], [0.648, 0.662, 1, ORANGE],       // Village / Loop
+        [0.814, 0.828, 1, RED], [0.837, 0.852, -1, BLUE],          // Brooklands / Luffield
+        [0.893, 0.907, -1, ORANGE],                                // Woodcote
+      ]) {
+        if (col !== TECPRO) { tyreWall(s0, s1, side, 8.2, col); continue; }
+        const step = 12 / (n * ds);
+        for (let s = s0, i = 0; s < s1 - 1e-6; s += step, i++)
+          // Runs end one node short of the next: a shared end node stacks two blocks in one spot.
+          tyreWall(s, Math.min(s1, s + step - 1 / n), side, 8.2, i % 2 ? WHITE : RED, { style: "tecpro" });
+      }
 
-      for (const [s, side] of [[0.05, 1], [0.13, -1], [0.20, -1], [0.31, 1], [0.41, 1],
-                               [0.55, 1], [0.66, -1], [0.78, 1], [0.86, -1], [0.95, 1],
-                               [0.22, 1], [0.48, -1], [0.60, 1]]) {
-        // A post on a tyre-wall span stands BEHIND the stack (3.5 m, ~1.9 m
-        // deep), not inside it: at 4 m its hut was half buried in the tyres.
-        const onTyres = APEX_TYRES.some(([s0, s1, ts]) => ts === side && s > s0 - 0.004 && s < s1 + 0.004);
-        marshalPost(k(s), side, onTyres ? 6.5 : 4);
+      // Marshal posts at the FIA's own stations (2025 British GP circuit map,
+      // fia.com/system/files/decision-document/2025_british_grand_prix_-_event_notes_-_circuit_map_v2.pdf):
+      // post Ma.b stands b-tenths of the way from turn a to turn a+1; side read off
+      // the map (the lap runs clockwise, so the infield is +1). Behind the catch fence.
+      const TURN_A = [0.5472, 0.5862, 0.6300, 0.6533, 0.6868, 0.8182, 0.8395, 0.8970, 0.9996,
+                      1.0913, 1.1091, 1.1372, 1.1632, 1.1885, 1.3336, 1.4151, 1.4274, 1.4575, 1.5472];
+      for (const [m, side] of [
+        [1, 1], [1.5, -1], [2.4, 1], [3, 1], [3.5, -1], [4.5, 1], [5.2, 1], [5.6, -1], [5.8, 1],
+        [6, 1], [7, 1], [7.4, -1], [7.8, -1], [8.2, -1], [8.6, 1], [8.9, 1], [9, -1], [9.7, -1],
+        [9.9, -1], [10, -1], [10.5, 1], [12, 1], [13.7, -1], [14.2, 1], [14.5, -1], [14.9, -1],
+        [15.2, -1], [15.7, 1], [17.4, -1], [18.1, -1], [18.7, -1],
+      ]) {
+        const t = Math.floor(m), f = m - t;
+        const s = (TURN_A[t - 1] + f * (TURN_A[t] - TURN_A[t - 1])) % 1;
+        marshalPost(k(s), side, 13);
       }
 
       billboard(k(0.04),  1, 20, 12, 4.5, [0.18, 0.52, 0.28]);
@@ -1124,29 +1165,18 @@
       ]) marshalBay(id, s, side, gap);
 
       //      gives a straight a sense of speed. gap 7-8 sits just past the verge.
+      // Corner-number boards on each apex's INSIDE (the outside carries the
+      // run-off and tyre wall); +1 = a right-hander. Was 150-280 m off at Copse,
+      // Stowe and Vale (written against the retired segs frame).
       for (const [s, side, num] of [
-        [0.030,  1,  9], [0.105, -1, 10], [0.145,  1, 12], [0.290,  1, 15],
-        [0.345, -1, 16], [0.395,  1, 17], [0.545,  1,  1], [0.605, -1,  3],
-        [0.650, -1,  4], [0.705,  1,  6], [0.775, -1,  7], [0.855, -1,  8],
+        [0.5472, 1, 1], [0.5862, -1, 2], [0.6300, 1, 3], [0.6533, -1, 4], [0.6868, -1, 5],
+        [0.8182, -1, 6], [0.8395, 1, 7], [0.8970, 1, 8], [0.9996, 1, 9], [0.0913, -1, 10],
+        [0.1091, 1, 11], [0.1372, -1, 12], [0.1632, 1, 13], [0.1885, -1, 14], [0.3336, 1, 15],
+        [0.4151, -1, 16], [0.4274, 1, 17], [0.4575, 1, 18],
       ]) signBoard(k(s), side, 7.5, "corner", num);
-      for (const [s, side] of [
-        [0.020,  1], [0.270,  1], [0.375,  1], [0.535,  1], [0.640, -1], [0.765, -1],
-      ]) for (let i = 3; i >= 1; i--) signBoard(k(s - i * 0.006), side, 8, "braking", i);
-
-      //      what an FIA circuit actually carries.
-      for (const [s, side] of [[0.02, -1], [0.09, 1], [0.16, 1], [0.25, -1],
-                               [0.28, 1], [0.35, -1], [0.44, 1], [0.52, -1],
-                               [0.58, -1], [0.63, 1], [0.71, -1], [0.74, 1],
-                               [0.82, 1], [0.90, 1], [0.92, -1], [0.98, -1]]) {
-        marshalPost(k(s), side, 8);
-      }
-
-      tyreWall(0.115, 0.128, -1, 3.5, [0.9, 0.6, 0.1]);
-      tyreWall(0.165, 0.176, -1, 3.5, [0.2, 0.4, 0.8]);
-      tyreWall(0.545, 0.558,  1, 3.5, [0.9, 0.6, 0.1]);
-      tyreWall(0.615, 0.628,  1, 3.5, RED);
-      tyreWall(0.775, 0.788, -1, 3.5, [0.2, 0.4, 0.8]);
-      tyreWall(0.905, 0.918, -1, 3.5, RED);
+      // 3-2-1 boards into the real heavy stops: Village, Brooklands, Stowe, Vale.
+      for (const [s, side] of [[0.630, -1], [0.818, 1], [0.334, -1], [0.415, 1]])
+        for (let i = 3; i >= 1; i--) signBoard(k(s - 0.010 - i * 0.006), side, 8, "braking", i);
 
       for (const [s, side, d, w, ln, tCol] of [
         [0.505, 1, 30, 12, 16, [0.92, 0.93, 0.94]],
