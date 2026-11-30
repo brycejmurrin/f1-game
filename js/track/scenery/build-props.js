@@ -1496,13 +1496,27 @@ const TrackBuildProps = (function () {
       if (fenceH) {
         const fGap = barrierOffset + WT / 2 + 0.3;
         const fCol = bt.fenceCol || [0.55, 0.58, 0.62];
+        const fenceAt = (k, side) => [px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)];
+        const fenceRise = (k, side) => {
+          const a = fenceAt(k, side);
+          let lo = Infinity, hi = -Infinity;
+          for (const j of [(k + n - 1) % n, k, (k + 1) % n]) {
+            const b = fenceAt(j, side);
+            const g = terrainYAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+            if (Number.isFinite(g)) { lo = Math.min(lo, g); hi = Math.max(hi, g); }
+          }
+          return hi > py[k] + 1 || hi - lo > 1;
+        };
         for (const side of [-1, 1]) {
           let k0 = -1;
           for (let k = 0; k <= n; k++) {
             // Not where the ground at the fence line rises over the road (a rock
             // wall or hillside stands there): ground-audit buried the mesh 6.5 m.
-            const g = k < n ? terrainYAt(px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)) : null;
-            const free = k < n && !pitOwned(k, side) && !(Number.isFinite(g) && g > py[k] + 1);
+            // Nor where it steps more than 1 m across a span (a sea wall: the post
+            // finds the low ground and the span runs into the high side). The
+            // spans run between nodes, so the half-node points count too:
+            // Monaco k=325 left, road 12.5 m, ground 10.8 / 0.9 / -3.4 m.
+            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side);
             if (free && k0 < 0) k0 = k;
             if (!free && k0 >= 0) {
               if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, { style: "mesh" });

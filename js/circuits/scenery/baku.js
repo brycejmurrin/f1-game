@@ -8,7 +8,7 @@
   function (api) {
       const {
         K, out, MAT, ds, backdrop, groundPatch, waterBand, modelGroup, building, tower, wall,
-        fence, guardrail, tyreWall, grandstand, grandstandEx, sponsorHoarding, broadcastCompound,
+        guardrail, tyreWall, grandstand, grandstandEx, sponsorHoarding, broadcastCompound,
         gantry, marshalPost, billboard,
         palm, anchor, along, onTrack, addBox, addCyl, addCone, addPrism,
         addFrustum, ferrisWheel, vadd, hash, cityFront,
