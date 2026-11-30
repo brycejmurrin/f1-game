@@ -107,6 +107,7 @@
     "tests/unit/audit-summary.test.mjs",
     "tests/unit/backend-surface-parity.test.mjs",
     "tests/unit/bahrain-grandstand-rake.test.mjs",
+    "tests/unit/bahrain-trackside.test.mjs",
     "// A pack model placed N times is ONE instanced batch when the backend draws",
     "// batches (TrackGraph.meshModel/meshPlace); the VM sweeps keep the copies.",
     "// Four Monza builds with the batch API injected, ~15 s.",

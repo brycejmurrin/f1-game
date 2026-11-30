@@ -243,6 +243,27 @@
         addBox(out, vadd(a.c, a.u, h + 0.55), [w * 1.05, 0.65, d * 1.02], FLOOD, b);
       };
 
+      // Gravel bed of level slabs (pale Sakhir gravel): each closes the pitch at
+      // its far edge, tops on a 9 cm grid plus a 0/3/6 cm phase so overlapping
+      // neighbours never share a plane; a slab touching tarmac is skipped.
+      let gravelSlab = 0;
+      const gravelBed = (s0, s1, side, gap, depth) => api.along(s0, s1, 9, (k, spacing) => {
+        const a = anchor(k, side, gap + depth / 2);
+        const lr = Math.hypot(a.r[0], a.r[2]) || 1, lt = Math.hypot(a.t[0], a.t[2]) || 1;
+        const b = [[a.r[0] / lr, 0, a.r[2] / lr], [0, 1, 0], [a.t[0] / lt, 0, a.t[2] / lt]];
+        for (const [dr, dt] of [[-depth / 2, -4.5], [-depth / 2, 4.5], [depth / 2, -4.5], [depth / 2, 4.5]]) {
+          if (onTrack(a.c[0] + a.r[0] * dr + a.t[0] * dt, a.c[2] + a.r[2] * dr + a.t[2] * dt, 0.4)) return;
+        }
+        const gy = (d) => anchor(k, side, d).c[1] + 0.3;
+        const g0 = gy(gap), g1 = a.c[1] + 0.3, g2 = gy(gap + depth);
+        const top = Math.ceil((Math.max(g0, g1, g2) + 0.03) / 0.09) * 0.09 + (gravelSlab++ % 3) * 0.03;
+        const h = Math.ceil(Math.max(0.3, top - Math.min(g0, g1, g2) + 0.05) / 0.09) * 0.09;
+        const half = Math.max(1, Math.round((spacing || 9) / ds / 2));
+        const e0 = anchor(k - half, side, gap + depth).c, e1 = anchor(k + half, side, gap + depth).c;
+        const len = Math.max(spacing || 9, Math.hypot(e1[0] - e0[0], e1[2] - e0[2]) + 0.3);
+        addBox(out, [a.c[0], top - h / 2, a.c[2]], [depth, h, len], [0.74, 0.66, 0.52], b);
+      });
+
       const accessBox = (k, side, gap, w, h, d) => {
         building(k, side, gap, w, h, d,
           { wall: [0.88, 0.87, 0.82], window: WIN_COOL, lit: true, floor: 2 });
@@ -605,8 +626,20 @@
       // racing 0.48-0.55, on T10, with the tyre wall on its inside. T4 is a
       // RIGHT, so its run-off / tyre wall / catch fence stand on the LEFT (-1).
       cameraTower(K(T4F - 0.006), -1, 46, { h: 20 });
-      tyreWall(wrap01(T4F - 0.004), wrap01(T4F + 0.012), -1, 4, TYRE_CAP);
-      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.030), -1, 6, 3.2, [0.70, 0.72, 0.76]);
+      // T4 exit gravel bed, extended for 2025 (tracinginsights.substack.com/p/
+      // all-you-need-to-know-2025-bahrain): asphalt to the apex, gravel on the
+      // exit, tyres and the catch fence behind it (was a tyre wall 4 m out).
+      tyreWall(wrap01(T4F - 0.004), wrap01(T4F + 0.003), -1, 4, TYRE_CAP);
+      gravelBed(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 3, 12);
+      tyreWall(wrap01(T4F + 0.003), wrap01(T4F + 0.016), -1, 16, TYRE_CAP);
+      fence(wrap01(T4F - 0.010), wrap01(T4F + 0.002), -1, 6, 3.2, [0.70, 0.72, 0.76]);
+      fence(wrap01(T4F + 0.003), wrap01(T4F + 0.030), -1, 18, 3.2, [0.70, 0.72, 0.76]);
+      // T3 exit, driver's RIGHT: the Armco Grosjean's car went through (2020)
+      // now has a tyre wall in front of it — formula1.com/en/latest/article/
+      // race-director-announces-barrier-where-grosjean-crashed-will-have-tyres-added.GVwQ893yXsXsnoZJORiey
+      const T3F = wrapFrac(def.turns[2] - shift);
+      guardrail(wrap01(T3F + 0.006), wrap01(T3F + 0.026), 1, 12, [0.80, 0.80, 0.82]);
+      tyreWall(wrap01(T3F + 0.008), wrap01(T3F + 0.024), 1, 10.5, TYRE_CAP);
       billboard(K(T4F - 0.012), 1, 11, 12, 4, [0.85, 0.12, 0.12]);
       billboard(K(T4F + 0.020), 1, 11, 12, 4, [0.90, 0.55, 0.05]);
       marshalPost(K(T4F + 0.004), -1, 24);
