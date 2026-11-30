@@ -93,6 +93,8 @@
 #results .sheet,
 #standings .sheet,
 #customize .sheet { --compact-at: 480px; }
+/* The championship sheet opens over the pause menu: --panel is ~88% alpha, so the menu read through it (#7694 row 3). Opaque plate. */
+#standings .sheet { background: var(--surf-1); }
 
 /* Dialogs stack over a full screen (the team picker sits on the select screen),
    so the scrim has to actually separate them — 0.6 left the sheet looking
