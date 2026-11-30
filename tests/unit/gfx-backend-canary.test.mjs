@@ -2202,10 +2202,12 @@ test("WGX phone post targets use the slim GLX-equivalent formats", () => {
   assert.match(post, /pBlur\s*=\s*blurPipe\((?:core\.)?SSAO_FORMAT\)/);
 });
 
-test("TLX present() records gfxBound when a fallback still paints", () => {
+// #7638: a rung that throws while a later TLX rung still paints must NOT label the session WebGL2 (SETTINGS,
+// __apex.diag() and the visor water field read gfxBound); the GLX bind writes it. Behaviour: tlx-bound-label.test.mjs.
+test("TLX present() leaves gfxBound to the GLX bind when a fallback rung still paints", () => {
   const tlx = read("js/render/three/tlx.js");
   const persist = tlx.slice(tlx.indexOf("const persistFail"), tlx.indexOf("const paintCanvas"));
-  assert.match(persist, /apex26\.gfxBound/);
+  assert.ok(persist.length > 100 && !/apex26\.gfxBound/.test(persist));
 });
 
 function makePickerDom(byId, hostKids) {

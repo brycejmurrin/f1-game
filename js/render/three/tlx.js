@@ -5214,8 +5214,10 @@ const TLX = (function () {
       // retried the SAME render unwrapped, so a compile error became the
       // crash. Every paint below stays inside try; the pick is never
       // written to webgl2 (session skip + reload if even classic dies).
-      // postOnly: the failure may be the post chain alone and the canvas repaint
-      // below still paints on TLX — then the session stays bound to three.
+      // persistFail records the failure only: a later rung (post-only death → canvas, unlit, raw unlit) may still
+      // paint on TLX, so it never writes gfxBound=webgl2 (#7638: SETTINGS, __apex.diag() and the visor water read
+      // that label for the rest of the session). The label belongs to the path that actually binds GLX
+      // (renderer-boot.js after refuseTab's gfxClaimFail reload, or the context-loss fallback above).
       // LP-01: true when `e` is a freed-mirror read and at least one nulled mirror was repaired (logged once).
       let _nullMirrorLogged = false;
       const nullMirrorSkip = (e) => {
@@ -5237,11 +5239,10 @@ const TLX = (function () {
           recordGfxBudgetExhausted("gfx", new Error("The graphics renderer cannot draw on this device — reload to try again, or pick another RENDERER in settings."));
         } catch (_) { /* shell card absent */ }
       };
-      const persistFail = (e, postOnly) => {
+      const persistFail = (e) => {
         const reason = (e && e.message) || String(e);
         _lastFailure = { reason, at: Date.now() };
         try { localStorage.setItem("apex26.gfxTlxFail", reason); } catch (_) { /* blocked storage */ }
-        if (!postOnly) try { sessionStorage.setItem("apex26.gfxBound", "webgl2"); } catch (_) { /* label keeps the pick */ }
         try { if (!_presentWarned) { _presentWarned = true; Log.warn("gfx", "TLX: present failed —", e); } } catch (_) { /* Log absent in the node harness */ }
       };
       const paintCanvas = (self) => {
@@ -7085,7 +7086,7 @@ const TLX = (function () {
             // device's. Repair every nulled mirror (zero-length view of its own class; the GPU buffer is intact)
             // and skip only this frame: the ladder below would strip post/lit/sky for good and, at its last rung,
             // reload the tab out of the results screen ("Graphics reset").
-            if (!nullMirrorSkip(e)) persistFail(e, !!post);
+            if (!nullMirrorSkip(e)) persistFail(e);
             else painted = true;
           }
           // Post-only death: same materials, canvas (the 1269 intent). The chain is
