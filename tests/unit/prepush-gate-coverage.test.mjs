@@ -65,6 +65,7 @@ const SWEEPS_ONLY = new Map([
   ["driving-line.test.mjs", "test:sweeps — per-circuit geometry"],
   ["grid-boxes.test.mjs", "test:sweeps — per-circuit geometry"],
   ["lamp-fixture-anchor.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["lamp-mast-placement.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-complex.test.mjs", "test:sweeps — per-circuit geometry"],
   ["pit-signs.test.mjs", "test:sweeps — per-circuit geometry"],
   ["prop-clipping.test.mjs", "test:sweeps — per-circuit geometry"],
