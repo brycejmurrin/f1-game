@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import fs from "node:fs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -37,4 +38,12 @@ test("2024 turf verges and T11 resin gravel emit, none suppressed", () => {
   for (const id of want) assert.ok(ids.has(id), `${id} emitted`);
   const sup = diag.suppressed.map((d) => d.id).filter((id) => want.includes(id));
   assert.equal(sup.length, 0, `suppressed: ${sup.join(", ")}`);
+});
+
+test("T12 paint stays in front of its TecPro (gap + depth < tyreWall gap)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/circuits/scenery/cota.js"), "utf8");
+  const paint = /paintedRunoff\(0\.63, 1, ([\d.]+), ([\d.]+),/.exec(src);
+  const wallGap = /tyreWall\(0\.61,\s*0\.66,\s*1, ([\d.]+),/.exec(src);
+  assert.ok(paint && wallGap, "T12 paint and T12 tyreWall present");
+  assert.ok(Number(paint[1]) + Number(paint[2]) < Number(wallGap[1]), "paint ends before the barrier");
 });

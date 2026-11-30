@@ -565,7 +565,8 @@
       // Run-off at COTA's two defining braking zones (T1, T12) is PAVED, not
       // red soil: wide asphalt aprons painted in broad red / white / blue bands
       // across the escape road. Each band is its own draped patch, laid end to
-      // end along the corner (no overlap, so no coplanar faces). The patches
+      // end along the corner with 1 m of overlap; groundPatch lifts each patch
+      // its own minSep step, so the overlap never shares a plane. The patches
       // are paint only: the driving limit is the barrier record, untouched.
       const paintedRunoff = (s, side, gap, depth, len, bands, id) => {
         const cols = [[0.70, 0.16, 0.14], [0.90, 0.90, 0.92], [0.14, 0.26, 0.52], [0.90, 0.90, 0.92]];
