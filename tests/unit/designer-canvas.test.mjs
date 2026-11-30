@@ -405,6 +405,30 @@ test("span group move: drag a member translates every point on the selected span
   assert.deepEqual(nudged[1], before[1]);
 });
 
+test("an arrow nudge mid-drag folds into the drag: one onChange on release, and it carries the nudge (#7714)", () => {
+  const h = boot();
+  const before = plain(h.pts);
+  const a = h.scr(h.pts[4]);
+  h.fire("pointerdown", a, 1, { pointerType: "mouse" });
+  h.fire("pointermove", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  h.dom.dispatch(h.canvas, { type: "keydown", key: "ArrowRight", shiftKey: true, preventDefault() {} });
+  assert.equal(h.ev.changes.length, 0, "no commit while the pointer is down");
+  h.fire("pointermove", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  h.fire("pointerup", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  assert.equal(h.ev.changes.length, 1, "onChange fires once");
+  assert.equal(h.ev.changes[0].kind, "move");
+  const after = plain(h.ev.changes[0].pts);
+  // The same drag without the key, for the delta the pointer alone gives.
+  const g = boot();
+  const b = g.scr(g.pts[4]);
+  g.fire("pointerdown", b, 1, { pointerType: "mouse" });
+  g.fire("pointermove", g.off(b, 40, 0), 1, { pointerType: "mouse" });
+  g.fire("pointerup", g.off(b, 40, 0), 1, { pointerType: "mouse" });
+  const plainDrag = plain(g.ev.changes[0].pts);
+  assert.deepEqual(after[4], [plainDrag[4][0] + 10, plainDrag[4][1]], "the release includes the +10 m nudge");
+  assert.deepEqual(after[3], before[3], "the neighbours stay put");
+});
+
 test("shift-click a second handle keeps the anchor and reports the pick with shiftKey", () => {
   const h = boot();
   h.cv.setSelection(2, -1);
