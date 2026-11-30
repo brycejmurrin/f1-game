@@ -12,7 +12,8 @@ Closes #7631
 - [x] Metadata pin: `tests/unit/circuit-meta.test.mjs` "roster pins madrid lengthKm 5.416 and mexico gp 'Mexico City GP'" (fails on base: 5.47 / "Mexican GP") — 91597f1f
 - [x] Draft CI fast tier on 91597f1f = ci passed (30 jobs, 0 failed)
 - [x] Changelog fragment (orchestrator ask) — 3c49f4fa; changelog-fragments + docs-integrity tests green
-- [ ] **now:** draft CI on 3c49f4fa, then pr-reviewer, ship-pr
+- [x] review: 3 findings, 0 accepted (3c49f4fa) — all nits: def-factory-golden `_doc` is a dated 2026-11-10 history entry (true then); voice-pack.test.mjs already fails any announcer pack missing a fullPhrases key (it failed on these before the append); "Mexican GP" survives only in 4 code comments in js/circuits/scenery/mexico.js (no runtime string, outside this lane's paths)
+- [ ] **now:** draft CI on 3c49f4fa, then ship-pr
 - [ ] land: add the `land` label once ready-gate exits 0
 
 ## Verified / Not run
