@@ -1,9 +1,9 @@
 # Apex 26 — engineering reference
 
-Unofficial 3D F1 fan game: three.js on WebGPU (its WebGL2 backend where WebGPU is absent) by default, a hand-written
-WebGL2 renderer as fallback. No build step, no frameworks: IIFE modules loaded by `<script>` tags, static files on
-GitHub Pages. `CLAUDE.md` imports this file; Cursor and Codex load it directly (`.cursor/rules/apex-shared.mdc`,
-`.codex/config.toml`). Agent-written drafts: Bryce's word wins.
+Unofficial 3D F1 fan game. Static IIFE scripts on GitHub Pages, no build step or framework. Three.js uses WebGPU or
+WebGL2, with a hand-written WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex load it directly
+(`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. On Codex, read matching `.claude/rules/`
+`paths:` rules before editing and include them in editing briefs for children.
 
 ## The loop — every change, in order
 ```sh
