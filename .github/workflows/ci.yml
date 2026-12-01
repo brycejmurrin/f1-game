@@ -2379,6 +2379,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           READY_PR: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && !github.event.pull_request.draft && !startsWith(github.head_ref, 'train/') }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          # #7916 m4: a train PR's manifest names the failed specs of the red trains before it; the step adds them.
+          TRAIN_BODY: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/') && github.event.pull_request.body || '' }}
           CALLED: ${{ inputs.concurrency_key != '' }}
           # The nightly lane (tools/ci/ci-resolve-before.sh): a day's union diff
           # routes ~70 specs, so 60-minute shards and 12 overflow shards, stale

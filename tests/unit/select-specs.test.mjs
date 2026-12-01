@@ -2750,3 +2750,14 @@ test("a quarantined spec's retry leg holds BOTH attempts' timeouts, or plans no 
   assert.equal(h.retries, 0, "an unfittable retry is planned away");
   assert.ok(h.timeout >= 25 + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN, "the single attempt still fits its cap");
 });
+
+test("#7916 m4: a train's carried failed specs run even when its diff does not route them; --failed-from only reorders", async () => {
+  const W31 = await import("../../tools/ci/select-specs.mjs");
+  const planned = (r) => [r.selected, r.oversize, r.overflow, r.spill, r.overBudgetRun].flatMap((b) => (b || []).map((x) => x.file));
+  const X = "tests/specs/offline-precache.spec.js";
+  const plain = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], failed: [X] });
+  assert.ok(!planned(plain).includes(X), "a carried failure this diff does not route is dropped (fail-fast order only)");
+  const train = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], mustRun: [X, ["tests/specs", "no-such.spec.js"].join("/"), "../x.spec.js"] });
+  assert.ok(planned(train).includes(X), "the train's must-run spec is planned");
+  assert.deepEqual(train.mustRun, [X], "only existing spec files ride");
+});

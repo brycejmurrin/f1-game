@@ -28,6 +28,10 @@ export function draftFilter(text, draft) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log("usage: node tools/ci/pick-unit-slices.mjs … --github-output | node tools/ci/lib/draft-node-slices.mjs --draft=<true|false>\n  a draft keeps only its needed vm-a/vm-b rows; any other plan passes through. Writes $GITHUB_OUTPUT (stdout without it).");
+    process.exit(0);
+  }
   const draft = process.argv.includes("--draft=true");
   const out = draftFilter(fs.readFileSync(0, "utf8"), draft).join("\n") + "\n";
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out);
