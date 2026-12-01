@@ -705,7 +705,7 @@ let launchT0 = 0;
 let /** @type {ReturnType<typeof RaceControl.create> | null} */ raceCtl = null;   // RaceControl.create(G), assigned once G exists (below)
 let /** @type {ReturnType<typeof WeatherArc.create> | null} */ wxArc = null;     // WeatherArc.create(G, deps), same deferral — live weather
                       // and the dynamic arc (js/race/weather-arc.js)
-let /** @type {ReturnType<typeof TyreModel.create> | null} */ tyres = null;     // TyreModel.create(G), same deferral
+let /** @type {ReturnType<typeof TyreModel.create> | null} */ tyres = null;     // TyreModel.create(env), same deferral
 let /** @type {ReturnType<typeof PitLane.create> | null} */ pits = null;      // PitLane.create(G), same deferral
 let _pitCrewDrawn = () => 0;   // filled after CarDraw.create — __apex.pit() drains it
 // NO PASSING UNDER THE SC / VSC, for the player (the AI holds station by
@@ -3445,7 +3445,12 @@ raceCtl = RaceControl.create(G);
 wxArc = WeatherArc.create(G, { isTimeTrial, isQuali });
 // Tyre wear, the grip it costs and the fuel that argues with it
 // (js/physics/tyre-model.js). Created before the first gridUp fits a compound.
-tyres = TyreModel.create(G);
+// Its env is the narrow list it reads, live as getters — not the G façade (#7896).
+tyres = TyreModel.create({
+  get raceTyreWear() { return raceTyreWear; }, get track() { return track; }, get session() { return session; },
+  get lapsTarget() { return lapsTarget; }, get raceWeather() { return raceWeather; }, get weatherArc() { return wxArc.arc; },
+  trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_MAX,
+});
 // AUTO SOAK + BENCHMARK + PHONE TEST are LAZY_PERF: idle-loaded, or at once to resume a BENCHMARK run; bound on landing.
 lazyBundles.bootPerfRig(() => { SoakRun.create(G); BenchRun.create(G); });
 const playerForces = PlayerForces.create(G);
