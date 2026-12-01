@@ -1,4 +1,4 @@
-// @doc PR write CLIs (#8053): guard parity with bash-guard.py, gh-body one-line edits, gh-post footer, open-pr idempotence, ship-pr --apply. Fixture API only.
+// @doc PR write CLIs (#8053): guard parity with bash-guard.py, gh-body one-line edits, gh-post footer, open-pr idempotence, ship-pr --apply (owner-only). Fixture API only.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,7 +8,7 @@ import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFoote
 import { main as body, applyOp, openItems } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr } from "../../tools/ci/open-pr.mjs";
-import { main as ship, nextCalls, planEdit } from "../../tools/ci/ship-pr.mjs";
+import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GUARD = fs.readFileSync(path.join(ROOT, ".claude/hooks/bash-guard.py"), "utf8");
@@ -141,13 +141,60 @@ test("open-pr: refuses a body without Closes/Refs; a second run reports the open
   assert.equal(openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => "claude/f1-game-project-26h3ng", readFile: () => "Closes #42", log: () => {} }), 1, "never from the deploy branch");
 });
 
+const ME = { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01ME" };
+const OWNED = "## Hand-off\n```handoff\nhead: abc\nowner: cloud:session_01ME until 2099-01-01T00:00:00Z\nnext: land\n```";
+
+test("ship-pr --apply is owner-only: owned passes; not owned, no session, released or malformed handoff refuse and write nothing", () => {
+  const acts = [], out = [];
+  const go = (body, env, { getPr, draft = true } = {}) => {
+    out.length = 0;
+    return ship(["--pr", "7", "--apply"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
+      getPr: getPr || (() => ({ json: { state: "open", draft, labels: [], body } })), getComments: () => ({ json: [] }),
+      flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env });
+  };
+  assert.equal(go(OWNED, ME), 0, "owned");
+  assert.deepEqual(acts.filter((a) => a[0] !== "closing" && a[0] !== "gate"), [["flip", 7], ["land", 7]]);
+  assert.equal(go(OWNED.replace("owner: ", "owner: landing "), ME), 0, "landing <me> is still mine");
+  assert.equal(go(OWNED.replace(/\n/g, "\r\n"), ME), 0, "CRLF body");
+  const NO_FENCE = "the PR body has no ```handoff block with an owner: line";
+  const refused = [
+    ["not owned", OWNED.replace("session_01ME", "session_01OTHER"), ME, "the Hand-off owner is cloud:session_01OTHER, not this session (cloud:session_01ME)"],
+    ["no session", OWNED, {}, "this is not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset), so it cannot hold the lease"],
+    ["released", OWNED.replace("owner: ", "owner: released "), ME, "the lease is released (owner: released cloud:session_01ME); adopt it and write your lease first (skill steward §Lane 3)"],
+    ["no handoff block", "## Plan\n- [ ] land: x", ME, NO_FENCE],
+    ["owner line missing", "```handoff\nhead: abc\nnext: x\n```", ME, NO_FENCE],
+    ["empty owner", "```handoff\nowner:\n```", ME, NO_FENCE],
+    ["owner: none", OWNED.replace("cloud:session_01ME until 2099-01-01T00:00:00Z", "none"), ME, "the Hand-off owner is none, not this session (cloud:session_01ME)"],
+    ["an example fence naming me ahead of the real one", OWNED + "\n" + OWNED.replace("session_01ME", "session_01OTHER"), ME, "the PR body has more than one ```handoff block; keep only the real one"],
+    ["owner names a prefix of me", OWNED.replace("session_01ME", "session_01M"), ME, "the Hand-off owner is cloud:session_01M, not this session (cloud:session_01ME)"],
+  ];
+  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(0, 2).map((l) => `  ${l}`)];
+  for (const [what, b, env, why] of refused) {
+    acts.length = 0;
+    assert.equal(go(b, env), 1, what);
+    assert.deepEqual(acts, [], `${what}: no gate, no flip, no label`);
+    assert.deepEqual(out, [`ship --apply refused #7: owner-only — ${why}. Nothing written.`, ...manual], `${what}: the reason, then the two gh api lines`);
+  }
+  acts.length = 0;
+  assert.equal(go(OWNED.replace("session_01ME", "session_01OTHER"), ME, { draft: false }), 1, "an already-ready PR (the label-only branch) is refused too");
+  assert.deepEqual(acts, []);
+  assert.equal(go("", ME, { getPr: () => ({ error: "HTTP 502" }) }), 1, "an unreadable PR: refused");
+  assert.deepEqual(acts, []);
+  assert.deepEqual(out, ["ship --apply refused #7: owner-only, and the PR could not be read to check its Hand-off owner (HTTP 502). Nothing written."]);
+  assert.deepEqual(applyOwnerRefusal(7, OWNED, "cloud:session_01ME"), []);
+  acts.length = 0;
+  assert.equal(ship(["--pr", "7"], { run: () => 0, log: () => {}, closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: "" } }),
+    getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: {} }), 0, "plain ship-pr (no --apply) needs no owner");
+  assert.deepEqual(acts, []);
+});
+
 test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the flip and the land POST; hints are gh api REST", () => {
   const acts = [], out = [];
   const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply"]) => {
     pr = { state: "open", ...pr };
     out.length = 0;
-    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "", ...pr } }), getComments: () => ({ json: [] }),
-      flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }) });
+    return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: OWNED, ...pr } }), getComments: () => ({ json: [] }),
+      flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env: ME });
   };
   assert.equal(go(1), 1);
   assert.deepEqual(acts, [], "a red gate: no flip, no label");
@@ -169,7 +216,7 @@ test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the 
   const [flip, land, both] = nextCalls(7);
   assert.equal(flip.split("   (")[0], "1. gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review");
   assert.equal(land.split("   (")[0], "2. gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'");
-  assert.equal(both.split(";")[0], "or both in one call: node tools/ci/ship-pr.mjs --pr 7 --apply");
+  assert.equal(both.split(";")[0], "or both in one call: node tools/ci/ship-pr.mjs --pr 7 --apply (the Hand-off owner only)");
   assert.equal(planEdit("## Plan\n- [ ] it's open\n- [ ] land: x", "abc", 7)[2].split(" --evidence")[0], "  tick:   node tools/ci/gh-body.mjs --pr 7 --tick 'it'\\''s open'");
 });
 

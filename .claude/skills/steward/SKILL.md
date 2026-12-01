@@ -129,7 +129,7 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
    gap 8). An agent-made flip or label never skips it.
 2. `node tools/ci/ship-pr.mjs --pr <n> --apply` (wraps `ready-gate.mjs`; on exit 0 it makes both calls of 3 itself;
-   an already-ready PR only gets the label). Without `--apply` it prints the two calls and flips nothing:
+   a ready PR only gets the label; Hand-off `owner:` only, else refused). Without `--apply` it prints the two calls:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
 4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
