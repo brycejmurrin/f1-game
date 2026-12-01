@@ -446,10 +446,8 @@ const PlayerForces = (function () {
     if (vAbs >= LOW_YAW_V) {
       const rdot = (af * Fyf * cosD - ar * Fyr) / kz2 - YAW_DAMP * brakeYawDamp * speedYawDamp * (c.yawRateCur || 0);
       c.vLat = clamp(vLat0 + (ay - u0 * r0) * dt, -40, 40);
-      // ...and a SLIDING tyre still has friction where the slip model fades out (sp): with both
-      // forces scaled to zero near a standstill, a spun or shunted stopped car skated sideways at
-      // constant speed into the wall (2.000 -> 1.999 m/s over 4 s, measured). Coulomb bleed only.
-      if (sp < 1 && c.vLat) c.vLat = Math.sign(c.vLat) * Math.max(0, Math.abs(c.vLat) - muBase * (1 - sp) * dt);
+      // No Coulomb bleed here: sp = clamp(|speed|/3, 0, 1) is 1 at vAbs >= LOW_YAW_V, so the
+      // standstill bleed lives on the slow path only (#7676).
       c.yawRateCur = clamp((r0 + rdot * dt) / (1 + brakeOver * dt), -4, 4);
       // Increasing head = CCW / left; +yaw rate = nose right, so SUBTRACT.
       c.head -= c.yawRateCur * dt;

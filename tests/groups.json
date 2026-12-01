@@ -2972,6 +2972,7 @@
         "tests/unit/phone-pad-codec.test.mjs",
         "tests/unit/phone-pad.test.mjs",
         "tests/unit/phone-press-mode.test.mjs",
+        "tests/unit/physics-hygiene-7676.test.mjs",
         "tests/unit/player-tools-backup.test.mjs",
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
