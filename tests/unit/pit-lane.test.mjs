@@ -52,6 +52,7 @@ function load() {
   // a built track, its window and row from — loaded beside it, as the game does.
   vm.runInContext(readFileSync(join(ROOT, "js/track/core/pit.js"), "utf8"), ctx, { filename: absSrc("js/track/core/pit.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   return vm.runInContext("PitLane", ctx);
 }
@@ -255,6 +256,7 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   if (real) vm.runInContext(readFileSync(join(ROOT, "js/track/core/pit.js"), "utf8"), ctx, { filename: absSrc("js/track/core/pit.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   const track = real ? real.track : { total, n: 1346, def: {} };
@@ -1084,6 +1086,7 @@ function laneOn(straightM, total = 5386) {
                  curvature: curvatureStub(track) };
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   return { Pl, track, entry: Pl.entryRunM(track), zone: Pl.zoneOf(track) };
@@ -1140,6 +1143,7 @@ test("a circuit may still override the entry by hand", () => {
   ctx.Tracks = { sample: () => { throw new Error("no"); }, curvature: curvatureStub(track) };
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   assert.equal(Pl.zoneOf(track).lenM, 275 + P.EXIT_M, "an authored entryM was ignored");
@@ -1970,7 +1974,7 @@ test("release GO retains qualifying closing traffic without changing pit state",
 test("think() scans for the chequered flag once per step inside the car-loop bracket", () => {
   const { pits, ctx, ai, records } = aiWeatherSession("dry");
   let scans = 0, out = false;
-  ctx.RaceControl = { flagOut: () => { scans++; return out; } };
+  ctx.RaceControl = { ...ctx.RaceControl, flagOut: () => { scans++; return out; } };
   const field = Array.from({ length: 6 }, () => Object.assign(ai(0, null), { pitArmed: false, pitState: "none", pitNext: null }));
   pits.stepBegin();
   for (const c of field) pits.think(c);
