@@ -4,10 +4,10 @@
  * @skill check-changes
  * mcp-smoke — poke the repo shell wrappers (all six .mcp.json servers; host attach optional).
  *
- * Then launches EVERY .mcp.json server with its exact command + args and does
- * initialize + tools/list (no browser starts: browser launches are lazy).
- * No Chromium. A missing chrome-devtools clone = warning, not fail.
- * Exit 0 only when every step passes (exit 1 names each failure). Writes
+ * Launches each available .mcp.json server with its exact command + args and
+ * runs initialize + tools/list without opening a browser. BrowserStack without
+ * a credential binding is reported as blocked.
+ * Exit 0 when the required probes pass (exit 1 names each failure). Writes
  * artifacts/logs/mcp-smoke.json unless --dry-run. --mcp-json=<file> swaps the config (tests).
  *
  *   node tools/mcp/mcp-smoke.mjs
@@ -87,7 +87,7 @@ export function smokePlan() {
 export const NPM_BACKED = {
   "playwright-official": "@playwright/mcp via npx",
   "chrome-devtools": "scratch/chrome-devtools-mcp clone, else chrome-devtools-mcp via npx",
-  browserstack: "@browserstack/mcp-server via npx (tools/list needs no BrowserStack key)",
+  browserstack: "@browserstack/mcp-server via npx (the wrapper requires both BrowserStack credentials)",
 };
 
 /** Every server in .mcp.json, launched with its EXACT command + args (the line every client runs). */
@@ -156,13 +156,20 @@ function rowOf(step) {
   return { server: step.server, command: step.command, args: step.args, backend: step.backend, ...(step.note ? { note: step.note } : {}) };
 }
 
-/** The verdict: every CLI step exits 0, apex_status answers ok, and every .mcp.json launch line lists its tools.
- *  (Before W25 only apex-tools counted: a broken lsp, js-debugger or gateway was recorded and ignored.) */
+function launchServer(step) {
+  if (step.server === "browserstack" && !(process.env.BROWSERSTACK_USERNAME && process.env.BROWSERSTACK_ACCESS_KEY)) {
+    return { ...rowOf(step), pass: false, blocked: "missing_credentials",
+      why: "BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY are required" };
+  }
+  return handshake(step);
+}
+
+/** Require successful CLI probes, apex_status and every MCP launch with the required credentials. */
 export function judgeSmoke({ steps = [], launch = [], apexTools = false }) {
   const failures = [
     ...steps.filter((s) => s.status !== 0).map((s) => `${s.server}: exit ${s.status === null ? "without a code (timeout or signal)" : s.status}`),
     ...(apexTools ? [] : ["apex-tools: apex_status did not answer ok:true"]),
-    ...launch.filter((l) => !l.pass).map((l) => `launch ${l.server}: ${l.why}${l.backend === "npm-package" ? ` [${l.note}; a cold npx cache needs the registry]` : ""}`),
+    ...launch.filter((l) => !l.pass && !(l.server === "browserstack" && l.blocked === "missing_credentials")).map((l) => `launch ${l.server}: ${l.why}${l.backend === "npm-package" ? ` [${l.note}; a cold npx cache needs the registry]` : ""}`),
   ];
   return { ok: failures.length === 0, failures };
 }
@@ -297,7 +304,7 @@ function realRun(argv) {
 }
 
 function help() {
-  process.stdout.write(`mcp-smoke — repo shell wrappers (apex-tools + chrome-devtools are MCP-attached; the rest are CLI only)
+  process.stdout.write(`mcp-smoke — repo shell and stdio MCP readiness probes
 
 Usage:
   node tools/mcp/mcp-smoke.mjs [--dry-run] [--json]
@@ -306,13 +313,14 @@ Usage:
 
 Pokes apex-tools (apex_status), probe help + mock list-tools, chrome-devtools
 status, playwright status, js-debugger / apex-lsp list-tools, browserstack status.
-Then initialize + tools/list on every .mcp.json launch line, exactly as written (--mcp-json=<file> swaps it).
-No Chromium. A missing chrome clone warns. Exit 0 only when every step passes. Writes artifacts/logs/mcp-smoke.json.
+Then initialize + tools/list on each available .mcp.json launch line (--mcp-json=<file> swaps it).
+No Chromium. BrowserStack is BLOCKED when credentials are missing. Exit 0 when the required probes pass.
+Writes artifacts/logs/mcp-smoke.json.
 
 --real runs each tree apex_* tool for real (minimal args); exit 1 on ok:false / out:null.
 --only rejects unknown or unavailable tool names; --timeout is an integer 1..3600 seconds.
 
-Never wraps test-bg. playwright status only (never run).
+Never wraps test-bg. A browser wrapper's tools/list does not launch a browser.
 `);
   return 0;
 }
@@ -329,9 +337,6 @@ async function main(argv) {
   const launch = launchPlan(mcpArg ? path.resolve(mcpArg.slice(11)) : undefined);
   const clone = chromeClone();
   const warnings = [];
-  if (!clone.present) {
-    warnings.push("chrome-devtools clone missing — run tools/mcp/chrome-devtools-mcp.sh clone (npx pin still works)");
-  }
 
   const report = {
     ok: false,
@@ -360,11 +365,11 @@ async function main(argv) {
   const status = parseApexStatus(apex || {});
   report.apexTools = !!(apex && apex.status === 0 && status && status.ok === true);
   report.apexStatus = status;
-  // Every .mcp.json launch line, in parallel (each is its own process group): initialize + tools/list.
-  report.launch = await Promise.all(launch.map((step) => handshake(step)));
+  report.launch = await Promise.all(launch.map(launchServer));
   const verdict = judgeSmoke(report);
   report.ok = verdict.ok;
   report.failures = verdict.failures;
+  const blocked = report.launch.filter((row) => row.blocked);
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2) + "\n");
@@ -375,7 +380,8 @@ async function main(argv) {
   } else {
     process.stdout.write(
       `mcp-smoke ${report.ok ? "ok" : "FAIL"} apex-tools=${report.apexTools} ` +
-        `launch=${report.launch.filter((l) => l.pass).length}/${report.launch.length} (${report.launch.map((l) => `${l.server}:${l.pass ? l.tools : "FAIL"}`).join(" ")})` +
+        `launch=${report.launch.filter((l) => l.pass).length}/${report.launch.length} (${report.launch.map((l) => `${l.server}:${l.pass ? l.tools : l.blocked ? "BLOCKED" : "FAIL"}`).join(" ")})` +
+        (blocked.length ? `\nblocked: ${blocked.map((l) => `${l.server}: ${l.why}`).join("\nblocked: ")}` : "") +
         (report.failures.length ? `\nfail: ${report.failures.join("\nfail: ")}` : "") +
         (warnings.length ? `\nwarn: ${warnings.join("\nwarn: ")}` : "") +
         `\nwrote ${report.out}\n`,

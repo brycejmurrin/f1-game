@@ -42,6 +42,12 @@ let chrome, browser, mcp, httpDaemon;
 const pending = new Map(), checks = [];
 let id = 0;
 const check = (name, fn) => { fn(); checks.push(name); };
+async function stopChild(child, stop) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exit = once(child, "exit");
+  stop(child);
+  await exit;
+}
 try {
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -327,10 +333,14 @@ try {
   await writeFile(path.join(out, "smoke.json"), JSON.stringify(receipt, null, 2) + "\n");
   process.stdout.write(JSON.stringify(receipt, null, 2) + "\n");
 } finally {
-  if (httpDaemon) { const exit = once(httpDaemon, "exit"); httpDaemon.kill("SIGTERM"); await exit; }
-  if (mcp) { const exit = once(mcp, "exit"); mcp.stdin.end(); await exit; }
-  for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Error("Smoke closed")); }
-  if (browser) await browser.close();
-  if (chrome && chrome.exitCode === null) { const exit = once(chrome, "exit"); chrome.kill("SIGTERM"); await exit; }
-  await new Promise(resolve => server.close(resolve)); releaseLock();
+  try {
+    await stopChild(httpDaemon, child => child.kill("SIGTERM"));
+    await stopChild(mcp, child => child.stdin.end());
+    for (const p of pending.values()) { clearTimeout(p.timer); p.reject(Error("Smoke closed")); }
+    if (browser) await browser.close();
+  } finally {
+    await stopChild(chrome, child => child.kill("SIGTERM"));
+    await new Promise(resolve => server.close(resolve));
+    releaseLock();
+  }
 }
