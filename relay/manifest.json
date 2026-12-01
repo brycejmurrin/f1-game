@@ -1,0 +1,338 @@
+[
+ {
+  "act": "new-batch",
+  "slug": "render-parity-7813-7550",
+  "title": "batch: backend parity \u2014 TLX mirror/PiP HDR grade, GLX in-place refillTexture (#7813, #7550)",
+  "labels": [
+   "area:render",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-render-parity-7813-7550.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-contact-limits",
+  "title": "batch: contact-geometry \u2014 one pit/exit-wall face rule, then split road limits out (#7764 rows 2, 10)",
+  "labels": [
+   "area:physics",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-contact-limits.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-player-consts",
+  "title": "batch: player forces and constants \u2014 DriveTune through ctx, one home per constant, GripSteer payload (#7764 rows 3, 4, 5)",
+  "labels": [
+   "area:physics",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-player-consts.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-smoothstep-wheelstate",
+  "title": "batch: one smoothstep, WheelState persisted flags (#7764 rows 8, 13)",
+  "labels": [
+   "area:physics",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-smoothstep-wheelstate.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-tyre-strategy",
+  "title": "batch: TyreModel and AiStrategy \u2014 shared tyre numbers, environment via ctx, one should-pit rule (#7764 rows 1, 9, 12)",
+  "labels": [
+   "area:physics",
+   "area:race",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-tyre-strategy.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-incident-aistart",
+  "title": "batch: IncidentSim out-of-race predicate, AiStart without AiDrive re-exports (#7764 rows 6, 7)",
+  "labels": [
+   "area:physics",
+   "area:race",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-incident-aistart.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "physics-debris-split",
+  "title": "batch: debris-world split \u2014 pool caps and drawPool args, then debris-pools.js (#7764 row 11)",
+  "labels": [
+   "area:physics",
+   "area:perf",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-physics-debris-split.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-focus-target",
+  "title": "batch: one focusable selector for menu-nav, modal, screen-arranger and pad-menu (#7707 row 1)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-focus-target.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-safe-area",
+  "title": "batch: one safe-area inset reader for HUD, dock and overlays (#7707 row 2)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-safe-area.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-css-chips-plates",
+  "title": "batch: selected-chip rule, garage dock chips once, rename --plate-opaque (#7707 rows 4, 6, 8a)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-css-chips-plates.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-css-tokens",
+  "title": "batch: tuner.css layers once, z-index ladder, duration tokens (#7707 rows 5, 9, 10)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-css-tokens.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-disclosure",
+  "title": "batch: one disclosure (<summary>) style (#7707 row 7)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-disclosure.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ui-results-small",
+  "title": "batch: results-sheet rows through buildRow, select-screen forwarders, desktop flag reads (#7707 rows 11, 12)",
+  "labels": [
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui-results-small.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ci-metrics-taps",
+  "title": "batch: dashboard runner-min per PR and latent-red age; pr-board --taps list (#7739 R1, R6)",
+  "labels": [
+   "area:ci",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ci-metrics-taps.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ci-train-protected",
+  "title": "batch: train red classified on the tip; fold-regenerated must-shrink baselines (#7517 phase 5, #7739 R4) \u2014 PROTECTED",
+  "labels": [
+   "area:ci",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ci-train-protected.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "ci-tip-sweep",
+  "title": "batch: 2-hourly tip sweep for unrouted browser groups (#7517 phase 6, Bryce D4 A)",
+  "labels": [
+   "area:ci",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ci-tip-sweep.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "coldstart-curtain",
+  "title": "batch: one curtain owns #game visibility; garage entries adopt it (#7706 phases 1, 2)",
+  "labels": [
+   "area:render",
+   "area:ui",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-coldstart-curtain.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "coldstart-phone-budget",
+  "title": "batch: progress-aware intro cap and phone prebuild budget (#7706 phases 3, 4)",
+  "labels": [
+   "area:render",
+   "area:perf",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-coldstart-phone-budget.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-permanent-barriers",
+  "title": "batch: permanent circuits \u2014 masts off unlit circuits, generic barriers read kit.tyre, spectator catch fence (#7760 B1, B3, B4)",
+  "labels": [
+   "area:track",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-permanent-barriers.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-runoff-paint",
+  "title": "batch: painted and gravel run-off per corner \u2014 permanent and street circuits (#7760 B2, #7740 P5, #7760 B7 Zandvoort)",
+  "labels": [
+   "area:track",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-runoff-paint.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-street-edge",
+  "title": "batch: street edge rollout \u2014 sponsor wraps, debris fence, no grass verges (#7740 P1, P2, P3)",
+  "labels": [
+   "area:track",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-street-edge.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-street-dressing",
+  "title": "batch: street dressing \u2014 gantries and TecPro, Singapore/Jeddah lamp arms, backdrops (#7740 P4, P6, P7)",
+  "labels": [
+   "area:track",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-street-dressing.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-scenery-fixes",
+  "title": "batch: Mugello grid stand inside the driving limit, sponsor stripe and marshal tower, hero-gap re-look (#7655, #7760 B6, B7)",
+  "labels": [
+   "area:track",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-scenery-fixes.md"
+ },
+ {
+  "act": "new-batch",
+  "slug": "track-kerbs-by-corner",
+  "title": "batch: kerbs by corner \u2014 flat at apex, sausage behind exits (#7760 B5)",
+  "labels": [
+   "area:track",
+   "area:physics",
+   "batch",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-kerbs-by-corner.md"
+ },
+ {
+  "act": "close",
+  "issue": 7764,
+  "reason": "completed",
+  "body": "relay/close-7764.md"
+ },
+ {
+  "act": "close",
+  "issue": 7707,
+  "reason": "completed",
+  "body": "relay/close-7707.md"
+ },
+ {
+  "act": "close",
+  "issue": 7739,
+  "reason": "completed",
+  "body": "relay/close-7739.md"
+ },
+ {
+  "act": "close",
+  "issue": 7706,
+  "reason": "completed",
+  "body": "relay/close-7706.md"
+ },
+ {
+  "act": "close",
+  "issue": 7760,
+  "reason": "completed",
+  "body": "relay/close-7760.md"
+ },
+ {
+  "act": "close",
+  "issue": 7740,
+  "reason": "completed",
+  "body": "relay/close-7740.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7109,
+  "body": "relay/c-7109.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7653,
+  "body": "relay/c-7653.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7048,
+  "body": "relay/c-7048.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7401,
+  "body": "relay/c-7401.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7148,
+  "body": "relay/c-7148.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7149,
+  "body": "relay/c-7149.md"
+ }
+]
