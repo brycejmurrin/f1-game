@@ -1296,10 +1296,26 @@ test("windowOf names a rival's window for the gap chips: P<lap> within three lap
 // The REAL worn-tyre payback (wetLapsToStop prices a short wet set with it, #5783 F2), from its
 // own context: strategySession loads ai-strategy.js into the session context, and a second
 // top-level `const AiStrategy` there would not parse.
+// The real TyreModel, alone in a context: AiStrategy reads its tyre numbers from it at eval (#7896).
+function realTyreContext() {
+  const c = vm.createContext({});
+  c.window = c;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), c, { filename: absSrc(f) });
+  }
+  return c;
+}
+// …and the four numbers a stubbed TyreModel must carry for the real planner to load beside it.
+function realTyreNums() {
+  if (!realTyreNums.v) {
+    const T = vm.runInContext("TyreModel", realTyreContext());
+    realTyreNums.v = { FUEL_LOAD: T.FUEL_LOAD, DROP_LIN: T.DROP_LIN, DROP_CLIFF: T.DROP_CLIFF, MIN_LIFE_LAPS: T.MIN_LIFE_LAPS };
+  }
+  return realTyreNums.v;
+}
 function realWornPays(q) {
   if (!realWornPays.fn) {
-    const c = vm.createContext({});
-    vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), c, { filename: absSrc("js/core/mat4.js") });
+    const c = realTyreContext();
     vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
     realWornPays.fn = c.AiStrategy.wornPays;
   }
@@ -1311,6 +1327,7 @@ function realWornPays(q) {
 function strategySession(laps) {
   const s = commitSession();
   const { ctx, G } = s;
+  Object.assign(ctx.TyreModel, realTyreNums());   // the planner's tyre numbers, read at eval (#7896)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", ctx, { filename: absSrc("js/physics/ai-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8") + "\n;globalThis.AiDrive = AiDrive;", ctx, { filename: absSrc("js/physics/ai-drive.js") });
