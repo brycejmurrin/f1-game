@@ -1267,45 +1267,44 @@ const GLXBackend = (function () {
              excludes: TEX_EXCLUDES.slice() };
   }
 
-  function createTexture(src) {
-    if (ctxGone()) return null;
-    const tex = gl.createTexture();
+  // Upload src into content2D tex (texSubImage2D on a same-size refill, #7550). PREMULTIPLIED: every handle is a
+  // drawDecal atlas (ONE / ONE_MINUS_SRC_ALPHA); straight, generateMipmap fringed logo edges dark. Both flags reset even
+  // on a throw (closed ImageBitmap, tainted canvas): texSubImage3D from a buffer (pack arrays) refuses either set.
+  function _uploadContent2D(tex, src, sub) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    // PREMULTIPLIED: every createTexture() handle is a drawDecal atlas, blended
-    // ONE / ONE_MINUS_SRC_ALPHA. A straight upload let generateMipmap average
-    // the transparent (0,0,0,0) surround into the logo edges — dark fringes.
-    // Both flags go back to false: texSubImage3D from a buffer (the pack
-    // arrays) is INVALID_OPERATION with either set.
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    // A throwing upload (closed ImageBitmap, tainted canvas) must not strand the flags or the texture.
-    try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); }
-    catch (e) { gl.deleteTexture(tex); throw e; }
-    finally {
+    try {
+      if (sub) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    } finally {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     }
     gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    // 4× anisotropy: decal atlases are read at grazing angles on the bodywork —
-    // trilinear alone smears the sponsors/numbers into mip blur there.
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    // 4× anisotropy: decal atlases are read at grazing angles; trilinear alone smears sponsors/numbers.
     if (_anisoMax > 1) gl.texParameterf(gl.TEXTURE_2D, _anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, _anisoMax);
-    // Mid-frame uploads (a livery-atlas miss during the lit pass) run with
-    // unit 0 active, and unit 0 must stay bound to the shadow map (see
-    // drawDecal) — a bare null unbind here left every later lit draw sampling
-    // an empty unit as uShadowMap for one frame. Restore the invariant.
-    // …and when the shadow subsystem is absent, the 1x1 DEPTH dummy rather than
-    // `null`: three sampler2DShadow uniforms point at unit 0, and a null there
-    // leaves them sampling an INCOMPLETE unit, which is undefined behaviour on
-    // the drivers ensureShadowDummy() was written for. The dummy reads "lit".
+  }
+  // Unit 0 stays on the shadow map (drawDecal): a mid-frame upload runs with unit 0 active and a null unbind left lit
+  // draws sampling an empty uShadowMap. No shadows: the 1x1 DEPTH dummy, as three's sampler2DShadow reads unit 0 too.
+  function _restoreUnit0() {
     if (!(SHD && SHD.enabled && SHD.mapTex)) ensureShadowDummy();
     gl.bindTexture(gl.TEXTURE_2D, (SHD && SHD.enabled && SHD.mapTex) || shadowDummyTex);
-    // Dimensions come off the source the upload just consumed — a canvas,
-    // ImageBitmap or ImageData all carry width/height.
-    return _texNote(tex, "content2D", src && src.width, src && src.height, 1);
+  }
+  function createTexture(src) {
+    if (ctxGone()) return null;
+    const tex = gl.createTexture();
+    try { _uploadContent2D(tex, src, false); } catch (e) { gl.deleteTexture(tex); throw e; } finally { _restoreUnit0(); }
+    return _texNote(tex, "content2D", src && src.width, src && src.height, 1);   // canvas/ImageBitmap/ImageData size
+  }
+  // TLX contract: same size re-fills in place (true), else false and the caller creates (garage trace tick, #7550).
+  function refillTexture(tex, src) {
+    const r = tex && _texLedger.get(tex);
+    if (!r || r.kind !== "content2D" || !src || src.width !== r.w || src.height !== r.h || ctxGone()) return false;
+    try { _uploadContent2D(tex, src, true); } finally { _restoreUnit0(); }
+    return true;
   }
   function freeTexture(t) {
     if (!t) return;
@@ -2754,6 +2753,7 @@ const GLXBackend = (function () {
     freeInstancedBatch,
     createTexMesh,
     createTexture,
+    refillTexture,
     createTextureArray,
     setMaterialMaps,
     materialMapState: () => ({
