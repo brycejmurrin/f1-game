@@ -104,7 +104,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 4. Fix on the branch, verify at the floor (§Push), ONE push. A flake: AGENTS.md rule 9 (quarantine by name in
    `tests/data/flaky-quarantine.json`). A job that FAILED (infra, setup, timeout) is never re-run on a PR that must
    land: merge-gate refuses a green whose earlier attempt had a red job ([`references/land.md`](references/land.md)),
-   so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (`tools/ci/ci-rerun.mjs`).
+   so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (§CI, `ci-rerun.mjs`).
    The orchestrator's infra re-run (§CI) gives a verdict only; the PR still lands on a fresh commit.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
    and only when `needs-sync` says so (`conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
@@ -152,10 +152,10 @@ PR (a live owner past its until-time is nudged, not replaced). "Live" is an ance
 
 The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
 `dispatcher` [`references/orchestrator-brief.md`](../dispatcher/references/orchestrator-brief.md)); every other session,
-a launched worker or a subagent, is a worker and never cancels, re-runs or dispatches. Owner request 2026-11-18: the
-orchestrator acts on Actions runs for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30;
-`bash-guard.sh` refuses every cancel from a shell, and a re-run or dispatch from any session but the orchestrator):
-- **Cancel**: no shell route until #7958 lands (then `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`). A superseded head's run is
+a launched worker or a subagent, is a worker. **Run acts, every host:** an owner may re-run a run cancelled with zero
+failed jobs once, only via `node tools/ci/ci-rerun.mjs <id>` (never a connector or UI button); every other run act is
+the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuses `gh run cancel` and force-cancel):
+- **Cancel** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`, #7958, Bryce 2026-12-01). A superseded head's run is
   replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
   deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
 - **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only
