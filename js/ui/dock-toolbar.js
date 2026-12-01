@@ -199,7 +199,7 @@ const DockToolbar = (() => {
         editBar.appendChild(sel);
         return sel;
       }
-      notch = select("notch", "Touch layout preset and iPhone 15 notch guide",
+      notch = select("notch", "Touch layout preset and cutout side",
         [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
           cancelDrag();
           selectPreset(side);

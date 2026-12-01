@@ -46,6 +46,21 @@ const SettingsExport = (function () {
   "use strict";
 
 const FORMAT = "apex26-settings-v1";
+
+// Estimated idle cutout in a full landscape display, from Apple's dimensional
+// drawings. Each row gives viewport width/height, edge inset, depth and length.
+const CUTOUT_GUIDES = [
+  ["iphone15", "iPhone 14 Pro / 15 / 15 Pro / 16", 852, 393, 11.42, 36.64, 124.88],
+  ["iphone15plus", "iPhone 15 Plus / 15 Pro Max / 16 Plus", 932, 430, 11, 37, 126],
+  ["iphone17", "iPhone 16 Pro / 17 / 17 Pro", 874, 402, 14, 37, 126],
+  ["iphone17max", "iPhone 16 Pro Max / 17 Pro Max", 956, 440, 14, 37, 126],
+  ["iphone18pro", "iPhone 18 Pro", 874, 402, 14, 37, 94],
+  ["iphone18max", "iPhone 18 Pro Max", 956, 440, 14, 37, 94],
+  ["iphoneair", "iPhone Air", 912, 420, 20, 37, 126],
+  ["iphone17e", "iPhone 17e", 844, 390, 0, 34, 162],
+  ["safe", "Browser safe area · any device"],
+];
+
 const pedalDeadzonePercent = (v) => Number.isFinite(v) ? Math.max(0, Math.min(30, Math.round(v))) : undefined;
 
 // One row per preference: k = key after the prefix, lane, group, def = the
@@ -175,6 +190,7 @@ const SPEC = [
   { k: "hudElements", lane: "json", group: "hud", def: () => typeof HudElements !== "undefined" ? HudElements.defaults() : {}, src: "js/ui/hud-elements.js phone and desktop visibility defaults", perDevice: true, whole: true },
   { k: "hudLayout", lane: "json", group: "hud", def: null, deviceBound: true, src: "js/ui/hud-layout.js MOVE & SIZE (null = shipped; else {v:4, standard?, minimal?, broadcast?}, each {cockpit, helmet, other} of {id: {x, y, s}} with optional width/minHeight in viewport shares and textSize in percent on text panels; offsets are finite and size positive finite, without visual bounds. Missing elements in saved layouts use automatic placement)" },
   { k: "hudIslandLayout", lane: "json", group: "hud", def: "off", deviceBound: true, oneOf: ["off", "safe", "iphone15", "island-left", "island-right"], src: "js/ui/dock-layout.js phone edge layout preset" },
+  { k: "hudCutoutGuide", lane: "json", group: "hud", def: "iphone15", deviceBound: true, oneOf: CUTOUT_GUIDES.map(([id]) => id), src: "js/ui/dock-layout.js editor cutout guide" },
   { k: "hudColors", lane: "json", group: "hud", def: null, src: "js/ui/hud-layout.js per-element colors" },
   { k: "hudMirror", lane: "json", group: "hud", def: "auto", src: "js/render/shared/mirror-pass.js", oneOf: ["auto", "on", "off"] },
   { k: "garageArrival", lane: "json", group: "camera", def: null, src: "js/garage/arrival.js (null = shipped arrival settings)" },
@@ -695,7 +711,7 @@ const _core = Object.freeze({
   CAREER_SLOT_RE, isCareerKey, cleanLivery,
 });
 
-return { FORMAT, GARAGE_FORMAT, CAREER_FORMAT, SPEC, ...api, isGarageKey, isCareerKey, garageValue, create,
+return { FORMAT, GARAGE_FORMAT, CAREER_FORMAT, SPEC, CUTOUT_GUIDES, ...api, isGarageKey, isCareerKey, garageValue, create,
          normalizePlacement, ensureMounted, mount: ensureMounted, ready, loaded: () => !!bodyApi(),
          garageRow: row("garageRow"), careerRow: row("careerRow"), _core, _bind };
 })();

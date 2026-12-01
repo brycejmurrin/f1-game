@@ -392,6 +392,10 @@ const HudLayoutEditor = (() => {
       }
     };
     body.appendChild(phoneHelp);
+    stepper("pm-hl-cutout-guide", "DEVICE GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
+      () => store?.get("hudCutoutGuide", "iphone15") || "iphone15",
+      (value) => store?.set("hudCutoutGuide", value));
+    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, use Safe under Phone Edge Layout for in-race clearance." }));
     body.appendChild(phoneApply);
     body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);

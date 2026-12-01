@@ -86,7 +86,7 @@ function foldEditor(stored = {}) {
     subscribe: (fn) => listeners.push(fn),
   };
   const ctx = {
-    document, GameStore: { store },
+    document, GameStore: { store }, SettingsExport: { CUTOUT_GUIDES: [] },
     setTimeout: (fn) => timers.push(fn),
     Event: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
   };
