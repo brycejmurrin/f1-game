@@ -501,7 +501,7 @@ test("lease: a parked lease lapses PARK_GRACE_HOURS past its until-time; an unpa
 });
 
 test("measure reads every comment page, so adoptions older than the newest 100 comments still count", () => {
-  const pr = prObj(1, { comments: 150 });
+  const pr = prObj(1, { comments: 102 });
   const page1 = [{ created_at: "2026-11-10T00:00:00Z", body: "adopts PR #1 — claude:s1" }, ...Array.from({ length: 99 }, () => ({ body: "x" }))];
   const page2 = [{ created_at: "2026-11-12T00:00:00Z", body: "adopts PR #1 — claude:s2" }, { created_at: "2026-11-13T00:00:00Z", body: "adopts PR #1 — claude:s3" }];
   const { request: inner } = fakeApi({ prs: [pr], checksBySha: { [SHA(1)]: guard() } });
@@ -512,6 +512,44 @@ test("measure reads every comment page, so adoptions older than the newest 100 c
   const v = measure({ request, only: 1 });
   assert.equal(v.ok, true, v.error);
   assert.deepEqual([v.rows[0].adopted, v.rows[0].churn], [3, true]);
+});
+
+test("measure withholds ownership when a comment page is unavailable, malformed, short, or capped", () => {
+  const body = "```handoff\nhead: aaaa\nowner: cloud:old until 2099-01-01T00:00:00Z\n```";
+  const page1 = [{ created_at: "2026-12-01T04:00:00Z", body: "releases PR #1 — cloud:old" },
+    ...Array.from({ length: 99 }, () => ({ body: "filler" }))];
+  const page2 = [{ created_at: "2026-12-01T05:00:00Z", body: "adopts PR #1 — cloud:new" }];
+  const observe = (page, total = 101) => {
+    const { request } = fakeApi({ prs: [prObj(1, { body, comments: total }), prObj(2, { draft: true })],
+      runsBySha: { [SHA(2)]: [{ id: 92, status: "completed", conclusion: "success" }] },
+      checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard() } });
+    return measure({ request: (qs) => /^issues\/1\/comments\?/.test(qs)
+      ? (qs.endsWith("page=1") ? { json: page1 } : page)
+      : request(qs) });
+  };
+  for (const [page, total, error] of [
+    [{ error: "HTTP 502" }, 101, "comments page 2: HTTP 502"],
+    [{ json: {} }, 101, "comments page 2: malformed comment data"],
+    [{ json: [null] }, 101, "comments page 2: malformed comment data"],
+    [{ json: [{ ...page2[0], created_at: "unknown" }] }, 101, "comments page 2: malformed comment data"],
+    [{ json: [] }, 101, "comments page 2: short page for 101 comments"],
+    [{ json: page2 }, 1001, "comments: 11 pages exceed the 10-page limit"],
+  ]) {
+    const v = observe(page, total);
+    assert.equal(v.ok, true);
+    const [unknown, other] = v.rows;
+    assert.equal(unknown.ownershipReadError, error);
+    assert.deepEqual([unknown.owner, unknown.lease, unknown.adopted, unknown.churn, unknown.adoptedUnleased, unknown.suggest],
+      ["cloud:old", "unknown", null, null, null, "WAIT"]);
+    assert.equal(unknown.why, `ownership unknown (${error}): re-run the board`);
+    assert.equal(brief(v).split("\n")[0].split(" | ")[5], "lease unknown");
+    assert.deepEqual(render(v).split("\n")[1].split(/\s+/).slice(3, 5), ["unknown", "unknown"]);
+    assert.equal(other.suggest, "READY");
+    assert.equal(other.ownershipReadError, undefined);
+  }
+  const recovered = observe({ json: page2 }).rows[0];
+  assert.equal(recovered.ownershipReadError, undefined);
+  assert.deepEqual([recovered.lease, recovered.adopted, recovered.churn, recovered.adoptedUnleased], ["live", 1, false, "cloud:new"]);
 });
 
 test("measure prefetches the per-PR reads in parallel rounds, not 3N sequential GETs (#6501 row 11)", () => {

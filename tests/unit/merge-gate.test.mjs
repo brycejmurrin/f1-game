@@ -3652,43 +3652,43 @@ test("#7047 arm cases: the fixer arms; no train open boards the next train and k
   // so write_gate posts over it).
   const gateSt = (minAgo, description) => ({ context: "gate", state: "pending", description, created_at: iso(minAgo),
     creator: { login: "github-actions[bot]" }, target_url: "https://github.com/o/r/actions/runs/1" });
-  const waited = (minAgo) => gateSt(minAgo, "= merge-gate waiting — no train open; this PR boards the next train (arms alone in 20 min)");
+  const waited = (minAgo) => gateSt(minAgo, "= merge-gate waiting — no train open; this PR boards the next train (arms alone in 60 min)");
   const statuses = (...rows) => ({ FAKE_STATUSES: JSON.stringify(rows) });
   const go = (extra = {}, e = env) => runStep(post.run, { ...e, TRAIN_IDLE_MIN: String(LAND.env.TRAIN_IDLE_MIN), FAKE_ARM_BOARD: "[]", ...extra }, files);
   const posted = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
   const verdict = (r) => { assert.equal(r.status, 0, r.stderr); return [posted(r)[0]?.state, Boolean(r.out.arm), r.out.kick]; };
   const waiting = (n) => `= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${n} min)`;
   assert.equal(Number(LAND.env.TRAIN_IDLE_MIN), TRAIN_IDLE_MIN, "land.yml and merge-train.mjs agree");
-  assert.equal(TRAIN_IDLE_MIN, 20, "Bryce's 20 min (#6913 \"A\")");
+  assert.equal(TRAIN_IDLE_MIN, 60, "Bryce's 60 min (2026-12-01 ~04:36Z; 20 in #6913 \"A\" fired before a train screen could build)");
   // 1. boards: green 5 min, no train ever closed, never told to wait: the clock starts now.
   let r = go({ FAKE_CHECKS: checks(5) });
   assert.deepEqual(verdict(r), ["pending", false, "true"], "no train open: boards the next train, no arm, kicks the build");
-  assert.equal(posted(r)[0].description, waiting(20));
+  assert.equal(posted(r)[0].description, waiting(60));
   assert.equal(r.out.retry, "[]", "no immediate re-gate: the sweep re-gates the pending for the fallback");
   assert.ok(r.calls.some((c) => c.includes("pulls -f state=closed")), "the newest train close is read");
   assert.ok(r.calls.some((c) => c.includes(`commits/${HEAD7}/statuses?per_page=100&page=1`)), "the head's statuses are read for the first wait");
   // train-idle-clock (2026-12-01, a backlog armed alone one by one and voided the train screen): the clock starts at
-  // the FIRST "no train open" status on this head, not at CI green. (a) green 3 h, last train 2 h, never told: waits 20.
+  // the FIRST "no train open" status on this head, not at CI green. (a) green 3 h, last train 2 h, never told: waits 60.
   r = go({ FAKE_CHECKS: checks(180), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(120)]) });
   assert.deepEqual(verdict(r), ["pending", false, "true"], "(a) a backlog car green for hours, never told to wait: boards the train");
-  assert.equal(posted(r)[0].description, waiting(20), "(a) IDLE_LEFT = TRAIN_IDLE_MIN");
-  // (b) its first "no train open" status 21 min old: arms alone (the oldest such status counts; others are ignored).
+  assert.equal(posted(r)[0].description, waiting(60), "(a) IDLE_LEFT = TRAIN_IDLE_MIN");
+  // (b) its first "no train open" status 61 min old: arms alone (the oldest such status counts; others are ignored).
   assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(180), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(120)]),
-    ...statuses(waited(6), gateSt(8, "= merge-gate waiting — train #6671 in flight; this PR boards the next train"), waited(21), { ...waited(30), context: "ci" }) })),
-  ["success", true, "false"], "(b) first told to wait 21 min ago: arms alone");
+    ...statuses(waited(6), gateSt(8, "= merge-gate waiting — train #6671 in flight; this PR boards the next train"), waited(61), { ...waited(70), context: "ci" }) })),
+  ["success", true, "false"], "(b) first told to wait 61 min ago: arms alone");
   r = go({ FAKE_CHECKS: checks(180), ...statuses(waited(6), gateSt(30, "= merge-gate waiting — train #6671 in flight; this PR boards the next train")) });
-  assert.equal(posted(r)[0].description, waiting(14), "only a `gate` \"no train open\" status starts the clock");
-  // 2. idle fallback: told to wait 25 min ago and no train closed within 20 min — (c) a train closed since restarts it.
-  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)) })), ["success", true, "false"], "green and waiting 25 min, no train ever: arms alone");
-  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(40)]) })), ["success", true, "false"], "the last train closed 40 min ago: idle");
-  r = go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(40), closedTrain(10, { number: 6680 })]) });
+  assert.equal(posted(r)[0].description, waiting(54), "only a `gate` \"no train open\" status starts the clock");
+  // 2. idle fallback: told to wait 65 min ago and no train closed within 60 min — (c) a train closed since restarts it.
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(65), ...statuses(waited(65)) })), ["success", true, "false"], "green and waiting 65 min, no train ever: arms alone");
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(65), ...statuses(waited(65)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(80)]) })), ["success", true, "false"], "the last train closed 80 min ago: idle");
+  r = go({ FAKE_CHECKS: checks(65), ...statuses(waited(65)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(80), closedTrain(10, { number: 6680 })]) });
   assert.deepEqual(verdict(r), ["pending", false, "true"], "(c) a train closed 10 min ago, after the first wait: not idle yet");
-  assert.equal(posted(r)[0].description, waiting(10));
-  r = go({ FAKE_CHECKS: checks(5), ...statuses(waited(25)) });
-  assert.equal(posted(r)[0].description, waiting(15), "CI green after the first wait (a re-run on this head): the clock runs from green");
+  assert.equal(posted(r)[0].description, waiting(50));
+  r = go({ FAKE_CHECKS: checks(5), ...statuses(waited(65)) });
+  assert.equal(posted(r)[0].description, waiting(55), "CI green after the first wait (a re-run on this head): the clock runs from green");
   for (const [why, t] of [["a speculative stacked PR (no `land`)", closedTrain(10, { labels: [{ name: "train" }] })], ["a fork's train/ ref", closedTrain(10, { head: { sha: TIP_B, ref: "train/x", repo: { full_name: "fork/r" } } })],
     ["a non-train PR", closedTrain(10, { head: { sha: TIP_B, ref: "claude/x", repo: { full_name: "o/r" } } })]]) {
-    assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([t]) })), ["success", true, "false"], `${why} is no train: idle`);
+    assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(65), ...statuses(waited(65)), FAKE_CLOSED_TRAINS: JSON.stringify([t]) })), ["success", true, "false"], `${why} is no train: idle`);
   }
   // Unreadable reads arm, as before (no veto is added on a read failure).
   assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_CLOSED_TRAINS: "not json" })), ["success", true, "false"], "unreadable train list");

@@ -24,7 +24,10 @@
 // Growth: nothing below road wetness 0.6 ("wet" weather is a damp road, not a
 // flooded one); from 0.6 to 1.0 the threshold falls so pools spread out of the
 // deepest spots, and the amount fades in. Drying runs the same curve backwards,
-// so puddles SHRINK to their deepest spots first, then vanish. The PUDDLES
+// so puddles SHRINK to their deepest spots first, then vanish. WET_ON sits
+// between TyreModel.WET_ROAD (0.25) and AQUA_WET (0.72, where aquaplaning
+// depth starts): the pools show BEFORE the tyres feel standing water, and are
+// full at 1.0 where aquaDepth is (pinned in tests/unit/puddles.test.mjs). The PUDDLES
 // tuner knob (js/lighting/knobs.js, def 1) scales the growth.
 const Puddles = (function () {
   const K = Object.freeze({

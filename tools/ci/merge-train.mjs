@@ -57,7 +57,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
-import { readDeployTip } from "./lib/deploy-tip.mjs";
+import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
 import { stableStringify } from "../check/merge-hygiene.mjs";
@@ -671,26 +671,45 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   return { tip, base, cap: hist.cap, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough };
 }
 
-/** The newest CI workflow run on a head ({ status, conclusion }) from an actions/workflows/ci.yml/runs page; null
+/** The newest CI workflow run on a head from an actions/workflows/ci.yml/runs page; null
  *  when there is none. Newest by run id: a re-run keeps its id, a new run on the same head gets a higher one. Pure. */
 export function newestRun(json) {
-  const runs = (json?.workflow_runs || []).filter((r) => r && Number.isFinite(Number(r.id)));
+  if (!Array.isArray(json?.workflow_runs)) return null;
+  const runs = json.workflow_runs.filter((r) => Number.isSafeInteger(Number(r?.id)) && Number(r.id) > 0);
   if (!runs.length) return null;
   const r = runs.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a));
-  return { status: String(r.status || ""), conclusion: String(r.conclusion || "") };
+  const attempt = Number(r.run_attempt);
+  return { id: Number(r.id), attempt: Number.isSafeInteger(attempt) && attempt > 0 ? attempt : null, status: String(r.status || ""), conclusion: String(r.conclusion || "") };
+}
+
+/** Read the jobs from the observed attempt, even if a re-run starts during this read. */
+function cancelledJobs(run, request) {
+  if (!run.attempt) return { error: "workflow response has no valid attempt number" };
+  const jobs = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = request(`actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100&page=${page}`);
+    if (r.error) return { error: r.error };
+    const rows = r.json?.jobs;
+    if (!Array.isArray(rows) || rows.some((job) => job?.status !== "completed" || !job.conclusion)) {
+      return { error: "missing or incomplete jobs" };
+    }
+    jobs.push(...rows);
+    if (jobs.length === r.json.total_count) return { jobs };
+    if (rows.length < 100 || jobs.length > r.json.total_count) break;
+  }
+  return { error: "incomplete job list" };
 }
 
 /** Close an open train the builder can see is finished: a car moved (stale) or its CI/gate went red (red). Pure.
- *  `ciRun` is the head's newest CI workflow run, read when no `CI` check-run has completed (PR #5809: train #5814's
- *  run was cancelled at 01:33Z, no `CI` check ever completed, and the builder waited on it for an hour, holding every
- *  later train). A completed run that was cancelled closes the train `stale` (nothing failed, so no bisect); a
- *  failure, timeout or startup failure closes it `red`.
+ *  `ciRun` is the head's newest CI workflow run, read when its aggregate is missing or cancelled. A cancelled run
+ *  can have failed jobs: red jobs close it `red`, a complete list with none closes it `stale` (as in #5814), and
+ *  an incomplete read keeps waiting. Failure, timeout or startup failure of the workflow itself closes it `red`.
  *  #6667 (train #6580 sat ~6 h, 2026-11-25): a car that MERGED outside the train (on its own, or in another train)
  *  closes it `stale` too: the train's merge result grows with every later tip move, so each re-gate re-tests more
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, stuck = null, gateWhy = "", unread = [] }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [] }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -699,10 +718,17 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   if (moved.length) return { close: true, outcome: "stale", why: `car${moved.length > 1 ? "s" : ""} ${moved.map((c) => `#${c.pr}`).join(" ")} moved, closed or lost land` };
   const merged = manifest.cars.filter((c) => cars.get(c.pr)?.merged_at);
   if (merged.length) return { close: true, outcome: "stale", why: `car${merged.length > 1 ? "s" : ""} ${merged.map((c) => `#${c.pr}`).join(" ")} merged outside the train: the rest ride the next fold onto the tip`, outside: true };
-  if (ciConclusion && ciConclusion !== "success") return { close: true, outcome: "red", why: `CI ${ciConclusion} on the train head` };
-  if (!ciConclusion && ciRun?.status === "completed") {
-    if (ciRun.conclusion === "cancelled") return { close: true, outcome: "stale", why: "the CI run on the train head was cancelled before its CI check completed" };
-    if (["failure", "timed_out", "startup_failure"].includes(ciRun.conclusion)) return { close: true, outcome: "red", why: `the CI run on the train head ended ${ciRun.conclusion} before its CI check completed` };
+  if (ciConclusion && !["success", "cancelled"].includes(ciConclusion)) return { close: true, outcome: "red", why: `CI ${ciConclusion} on the train head` };
+  if (ciConclusion !== "success" && ciRun?.status === "completed") {
+    if (ciRun.conclusion === "cancelled") {
+      if (!cancellation?.jobs) {
+        return { close: false, unreadable: true, why: `jobs for cancelled CI run ${ciRun.id} attempt ${ciRun.attempt ?? "unknown"} unreadable (${cancellation?.error || "no job evidence"}), waiting` };
+      }
+      const failed = cancellation.jobs.find((job) => RED_CONCLUSIONS.has(job?.conclusion));
+      if (failed) return { close: true, outcome: "red", why: `cancelled CI run ${ciRun.id} attempt ${ciRun.attempt} has a failed job: ${failed.name} (${failed.conclusion})` };
+      return { close: true, outcome: "stale", why: "the CI run on the train head was cancelled with no failed jobs" };
+    }
+    if (RED_CONCLUSIONS.has(ciRun.conclusion)) return { close: true, outcome: "red", why: `the CI run on the train head ended ${ciRun.conclusion} before its CI check completed` };
   }
   if (gate === "failure" && broadRetest(gateWhy)) return { close: true, outcome: "stale", why: "the gate refused only its retest row, as too broad to re-test (a base too old): no bisect, the cars ride the next fold onto the tip" };
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
@@ -727,7 +753,7 @@ export const STUCK_GREEN_MIN = 15;
 /** land.yml's TRAIN_IDLE_MIN (#7047, #6913 phase 2): a passing non-train PR arms alone only once no train has been
  *  open for this long while it was green and told to wait (its first `gate` "no train open" status on its head);
  *  until then it boards the next train (a test pins the two equal). */
-export const TRAIN_IDLE_MIN = 20;
+export const TRAIN_IDLE_MIN = 60;
 /** land.yml's RETRY_MAX: immediate re-gates per head (a test pins the two equal). */
 export const RETRY_MAX = 3;
 const RETRY_TITLE = /^Land retry pr=(\d+) head=([0-9a-f]{40}|-) attempt=(\d{1,3})$/;
@@ -1149,16 +1175,19 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       const runs = request(`commits/${t.head.sha}/check-runs?check_name=CI&per_page=20`);
       const ci = (runs.json?.check_runs || []).find((r) => r.app?.slug === "github-actions");
       const ciConclusion = ci?.status === "completed" ? ci.conclusion : "";
-      let ciRun = null, runNote = "";
-      if (!ciConclusion) {
+      let ciRun = null, cancellation = null, runNote = "";
+      if (!ciConclusion || ciConclusion === "cancelled") {
         const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=20`);
         if (wr.error) runNote = ` (its CI run could not be read: ${wr.error})`;
-        else ciRun = newestRun(wr.json);
+        else {
+          ciRun = newestRun(wr.json);
+          if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
+        }
       }
       const g = gateStatus(t.head.sha, request);
       const orphan = unlabeledTrain(t, now);
       let d = orphan ? { close: true, outcome: "stale", why: orphan }
-        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, unread, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
       if (!d.close) {
         if (d.unreadable) log(`  train #${t.number}: ${d.why}`);
         if (!running) { running = t; runNoteOf = runNote; }

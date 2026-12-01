@@ -533,6 +533,9 @@ var Announcer = (function () {
   }
 
   function create(G) {
+    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
+    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
+    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const recorded = typeof RecordedAnnouncer !== "undefined" ? RecordedAnnouncer.create(G) : null;
@@ -757,7 +760,7 @@ var Announcer = (function () {
       // MASTER SOUND gates this like everything else. speechSynthesis is not in
       // the WebAudio graph, so nothing else silences it — a player who turned
       // sound off and then heard a voice would have found a bug, not a feature.
-      if (!G.soundOn) return false;
+      if (!audioOn()) return false;
       if (typeof document !== "undefined" && document.hidden) return false;   // a hidden tab: speechSynthesis would speak unseen (and iOS synthesis then breaks until reload)
       const parts = (Array.isArray(lines) ? lines : [lines])
         .map((l) => { const t = String(l == null ? "" : l); return RadioVoice.speakable ? RadioVoice.speakable(t) : t; })
@@ -859,7 +862,7 @@ var Announcer = (function () {
        *  loading screen stretches a real race's flyby to it (flyMsFor), so the
        *  race-so-far read is said in full rather than fitted down to 24 s. */
       readMs(info) {
-        if (!on || !G.soundOn) return 0;
+        if (!on || !audioOn()) return 0;
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);
