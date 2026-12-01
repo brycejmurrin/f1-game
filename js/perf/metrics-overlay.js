@@ -138,10 +138,8 @@ function resolvePos() {
 }
 
 function applyPos(el) {
-  if (!el) return resolvePos();
   const side = resolvePos();
-  el.dataset.pos = side;
-  return side;
+  if (el.dataset.pos !== side) el.dataset.pos = side;
 }
 
 function on() {
