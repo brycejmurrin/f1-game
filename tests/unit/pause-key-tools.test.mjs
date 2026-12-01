@@ -111,3 +111,19 @@ test("a tool setPaused(false) closes itself (the lighting tuner) still resumes o
   assert.deepEqual(r.toggles, [[false, "key"]]);
   assert.deepEqual(r.clicks, []);
 });
+
+// #7708 member 2 (#7660 row 3): poll() latched anyOpen() before pollGamepad, so a pause the
+// pad's Start opened in that poll left a held key driving the rest of the frame.
+test("#7708: a key held while pad Start opens pause stops driving in that same poll", async () => {
+  const { boot, fakePad } = await import("../helpers/key-binds-rig.mjs");
+  const r = boot({ onPause: () => { r.anyOpen.on = true; } });
+  const { Input, sb, fire, key } = r;
+  const { press } = fakePad(sb, fire);
+  key("KeyW", true);
+  Input.poll();
+  assert.equal(Input.throttle(), true, "control: the held key drives before the pause");
+  press(9);
+  Input.poll();
+  assert.equal(Input.throttle(), false, "the latch was taken again after the pad opened pause");
+  assert.equal(Input.throttleLevel(), 0);
+});

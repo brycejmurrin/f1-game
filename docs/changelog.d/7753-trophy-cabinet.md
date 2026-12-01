@@ -1,1 +1,0 @@
-Fixed: The garage trophy cabinet now has two shelves and every trophy stands on one inside the glass case; with 5 or more wins the helmets move to a counter beside the case instead of clipping the trophies (#7753).

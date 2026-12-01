@@ -73,6 +73,16 @@ test("define/get/ids/forLesson: the Aero drill is defined lazily and once", () =
   assert.throws(() => ctx.DrillRegistry.define({ id: "x", begin() {}, setup: { flow: "gp" } }), /bad descriptor/);
 });
 
+test("define(): setup.laps is optional and a positive integer; an unknown setup key is refused (#7713)", () => {
+  const { ctx } = load();
+  const setup = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" };
+  const mk = (id, extra) => ({ id, lesson: "x", begin() {}, setup: { ...setup, ...extra } });
+  assert.equal(ctx.DrillRegistry.define(mk("laps-ok", { laps: 3 })).setup.laps, 3);
+  assert.equal(ctx.DrillRegistry.define(mk("laps-none", {})).setup.laps, undefined);
+  for (const bad of [{ laps: 0 }, { laps: 1.5 }, { laps: "3" }, { laps: -1 }, { lapz: 3 }, { speed: 2 }])
+    assert.throws(() => ctx.DrillRegistry.define(mk("bad-" + Object.keys(bad)[0] + String(Object.values(bad)[0]), bad)), /bad descriptor/, JSON.stringify(bad));
+});
+
 test("launch(aero) writes the drill's session in order, then end(quit) restores all ten fields, keepFlow last", () => {
   const { ctx, log } = load();
   ctx.LearnDoor.defineDrills();

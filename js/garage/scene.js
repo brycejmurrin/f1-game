@@ -1242,7 +1242,7 @@ function roomStamp(team, liv, info, ctx) {
   if (ctx) {
     const last = ctx.last, a = ctx.achievements, sp = ctx.sponsor;
     const hyd = ctx.track && typeof Tracks !== "undefined" && Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(ctx.track) ? 1 : 0;
-    o.push(ctx.track ? ctx.track.id : "-", hyd, ctx.weather, ctx.tod, ctx.wins | 0, !!ctx.night, !!ctx.career, ctx.round | 0,
+    o.push(ctx.track ? ctx.track.id : "-", hyd, ctx.weather, ctx.tod, ctx.wins | 0, !!ctx.night, hourNight(ctx), !!ctx.career, ctx.round | 0,
       !!last, last && last.dnf, last && (last.p | 0), last && (last.pts | 0), sp && sp.label, !!ctx.studio,
       !!(a && a.active), a && a.facility, a && a.wins, a && a.podiums, a && a.titles);
   }

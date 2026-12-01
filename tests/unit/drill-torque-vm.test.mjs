@@ -84,4 +84,6 @@ test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => 
   const r = T.score(G, { clean: true, reason: "", seconds: 4 }, acc, 6);
   assert.equal(r.value, 2);
   assert.ok(r.metrics.length >= 2 && r.metrics.length <= 6);
+  const failed = T.score(G, { clean: true, reason: "", seconds: 4 }, { ...acc, fail: "lifted before the taper" }, 6);
+  assert.deepEqual([failed.clean, failed.value], [false, 0], "a failed run scores value 0 (#7713)");
 });

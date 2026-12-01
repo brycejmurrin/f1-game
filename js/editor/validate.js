@@ -4,7 +4,7 @@
    Catmull-Rom, the 4 m resample, the curvature LUT) — never on the editor's own
    approximation, so what the player sees RED is what the car would meet. Rules
    mirror the engine's floors: TrackPit's entry/exit straights, the tarmac-fold
-   test from tools/track/verify-track.cjs (R ≤ hw), the 8 % grade cap, and the
+   test from tools/track/verify-track.cjs (R ≤ hw), the 15 % grade wall (8 % amber), and the
    hairpin floor the stamps are built to. RED blocks SAVE / RACE / SHARE; AMBER
    is advice. LAZY_EDITOR; needs TrackShape at eval, the engine at call time. */
 const TrackValidate = (function () {

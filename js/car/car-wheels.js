@@ -310,6 +310,7 @@ const CarWheels = (function () {
       const rotorInner = r * 0.17;
       const rotorDetail = brakeStyle && brakeStyle.rotor || 0;
       const discFaceRotor = Math.max(0, Math.min(2, Math.round((brakeStyle && brakeStyle.discFace) || 0)));
+      const nRot = Math.max(0, Math.round(rotorDetail)) * 3;
       const carbonDisc = rotorDetail >= 2 || discFaceRotor > 0;
       const rotorCol = carbonDisc ? [0.12, 0.12, 0.13] : [0.24, 0.24, 0.26];
       const rotorSurf = carbonDisc ? SURFACES.carbon : SURFACES.metal;
@@ -332,8 +333,8 @@ const CarWheels = (function () {
           addQuad(out, P(rotorOuter,a0), P(rotorOuter,a1), P(rotorInner,a1), P(rotorInner,a0),
             rotorCol, rotorSurf);
         }
-        for (let i = 0; i < rotorDetail * 3; i++) {
-          const a = i / (rotorDetail * 3) * Math.PI * 2, rr = (rotorInner + rotorOuter) * 0.5;
+        for (let i = 0; i < nRot; i++) {
+          const a = i / nRot * Math.PI * 2, rr = (rotorInner + rotorOuter) * 0.5;
           addBox(out, face[0], cy + rr*Math.cos(a), cz + rr*Math.sin(a),
             0.012, 0.018, 0.018, [0.07,0.07,0.08], SURFACES.carbon);
         }
@@ -564,13 +565,19 @@ const CarWheels = (function () {
       const spokeSplit = !!(wheelStyle && wheelStyle.spokeSplit);
       for (const ss of [[x0, -1], [x1, 1]]) {
         const dir = ss[1], hubX = ss[0] + dir * hubLift, xc0 = hubX - dir * 0.014, hcR = rimR * (blownAxle ? 0.44 : hubFrac), ctr = [xc0, cy, cz];
+        // Tyre recipes may own open-rim identity (spokes / dish / nut / gunNut)
+        // when the wheel part leaves them unset — coverVanes alone never builds
+        // a cover after #1190, so factory/sig tyres retarget here. Wheel wins
+        // when it sets a value (factory rim signatures stay intact).
+        const nutOwn = (wheelStyle && wheelStyle.nut) || (tyreStyle && tyreStyle.nut) || null;
+        const nutCol = nutOwn || NUT;
         if (blownAxle) {
           // Bore radius 0.55 hcR (~43 mm) — the axle's open exit; a dark tube
           // 60 mm deep behind a machined lip, the ring carrying the spokes.
           // Round 2: wider ring (0.44 rimR), bore 0.62 of it, the lip in the nut
           // colour and six drive pegs round the ring so the hub reads at 3/4.
           const boreR = hcR * 0.62, BORE = [0.02, 0.02, 0.025];
-          const lipC = (wheelStyle && wheelStyle.nut) || LIP;
+          const lipC = nutOwn || LIP;
           for (let i = 0; i < SEG; i++) {
             const a0 = (i / SEG) * Math.PI * 2, a1 = ((i + 1) / SEG) * Math.PI * 2;
             const P = (rad, a, x) => [x, cy + rad * Math.cos(a), cz + rad * Math.sin(a)];
@@ -590,11 +597,6 @@ const CarWheels = (function () {
           addTri(out, ctr, [xc0, cy + hcR*Math.cos(a0), cz + hcR*Math.sin(a0)],
                            [xc0, cy + hcR*Math.cos(a1), cz + hcR*Math.sin(a1)], HUBCAP, RS);   // single face (cull-off → opaque both sides)
         }
-        // Tyre recipes may own open-rim identity (spokes / dish / nut / gunNut)
-        // when the wheel part leaves them unset — coverVanes alone never builds
-        // a cover after #1190, so factory/sig tyres retarget here. Wheel wins
-        // when it sets a value (factory rim signatures stay intact).
-        const nutCol = (wheelStyle && wheelStyle.nut) || (tyreStyle && tyreStyle.nut) || NUT;
         const gunNut = (wheelStyle && wheelStyle.gunNut) || (tyreStyle && tyreStyle.gunNut) ? 1 : 0;
         if (blownAxle) {
           // no centre nut: the bore IS the hub
@@ -667,7 +669,7 @@ const CarWheels = (function () {
         }
         // Rim TAPE: face band + short OD bead so the set marks read from a ¾ view.
         if (wheelStyle && wheelStyle.tape) {
-          const tr = rimR * 1.02, tc = (wheelStyle.nut) || bandColor;
+          const tr = rimR * 1.02, tc = nutOwn || bandColor;
           for (let k = 0, H = 20 * X2; k < H; k++) {
             const a0 = (k / H) * Math.PI * 2, a1 = ((k + 1) / H) * Math.PI * 2;
             const A = (rad, a) => [ss[0] + dir * 0.010, cy + rad * Math.cos(a), cz + rad * Math.sin(a)];

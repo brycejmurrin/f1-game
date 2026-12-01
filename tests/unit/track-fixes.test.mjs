@@ -301,3 +301,13 @@ test("FIX ALL leaves every START FROM template with no RED: Silverstone (start),
   }
   for (const id of ["silverstone", "korea", "buddh"]) assert.ok(needed.includes(id), id + " still starts red (the regression it guards)");
 });
+
+test("FIX ALL on a hilly Buddh keeps every height: evened()'s inserted points blend their neighbours, no 0 m grade wall (#7714)", () => {
+  const def = B.Tracks.LIST.find((t) => t.id === "buddh");
+  const f = B.ctx.TrackInsight.fromCircuit(def);
+  const d = { name: "Buddh REMIX", seed: 7, theme: "parkland", baseHW: f.baseHW, pts: f.pts, heights: f.pts.map(() => 12) };
+  const r = F.fixAll(d, V.check);
+  assert.equal(r.design.heights.length, r.design.pts.length);
+  assert.ok(r.design.heights.every((h) => h === 12), "every height is still 12: " + r.design.heights.join(","));
+  assert.equal(reds(r.verdict, "grade").length, 0, "no red grade: " + codes(r.verdict));
+});

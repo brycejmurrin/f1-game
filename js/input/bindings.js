@@ -219,11 +219,6 @@ const InputBindings = (function () {
     // reason the stick is not one. Pause left this set when it became a binding.
     const PAD_RESERVED = { 14: 1, 15: 1 };
     const padMap = {};
-    // Numeric strings occur in older saves. Empty slots cannot claim button zero.
-    function padIndex(v) {
-      if (typeof v === "string" && v.trim()) v = Number(v);
-      return Number.isInteger(v) && v >= 0 && v < 32 ? v : null;
-    }
     // Same contract as rebuildKeyIndex → onKeysChanged: any change to the live
     // pad table must drop held pedals whose button may have changed meaning.
     // setPadBinding already did; clear / reset / setPadMap used to skip it, so
@@ -318,7 +313,13 @@ const InputBindings = (function () {
     };
   }
 
+  // Numeric strings occur in older saves. Empty slots cannot claim button zero.
+  function padIndex(v) {
+    if (typeof v === "string" && v.trim()) v = Number(v);
+    return Number.isInteger(v) && v >= 0 && v < 32 ? v : null;
+  }
+
   // HOLD_MODE_ACTIONS stays module-local: parseHoldMode / holdModeDefaults own the list.
-  return { create, holdModeDefaults, parseHoldMode };
+  return { create, holdModeDefaults, parseHoldMode, padIndex };
 })();
 Object.freeze(InputBindings);

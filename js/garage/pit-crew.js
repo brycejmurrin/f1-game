@@ -26,14 +26,17 @@ const PitCrewAnim = (function () {
   }
   let gfx = null, on = true, frames = 0, ms = 0;
   const now = () => { try { return performance.now(); } catch (_) { return 0; } };
-  const rigs = new Map();   // team colour → { body, props }
+  const rigs = new Map();   // team colour → { body, props, hi }
+  const freeRig = (o, g) => { GarageCrewMotion.free(o.body, g); GarageCrewChoreo.freeProps(o.props, g); };
   function rigFor(c) {
     const team = c.team || {}, c1 = team.color || [0.30, 0.32, 0.36], c2 = team.color2 || [0.85, 0.86, 0.88];
-    const key = c1.join(",") + "|" + c2.join(",") + GaragePrims.crewHi;   // EXTREME: GarageHiPrims' landing sets the bit (ready() implies GaragePrims)
+    const key = c1.join(",") + "|" + c2.join(","), hi = !!GaragePrims.crewHi;   // EXTREME: GarageHiPrims' landing sets the bit (ready() implies GaragePrims)
     let r = rigs.get(key);
-    if (r) return r;
+    if (r && r.hi === hi) return r;
+    // Hi-prims landed (or left) for this colour: the old-detail rig is freed, not orphaned (#7720).
+    if (r) { rigs.delete(key); freeRig(r, gfx); }
     if (rigs.size >= 2) {   // a third colour pair: free the old rigs' meshes on this live backend, then forget them
-      for (const o of rigs.values()) { GarageCrewMotion.free(o.body, gfx); GarageCrewChoreo.freeProps(o.props, gfx); }
+      for (const o of rigs.values()) freeRig(o, gfx);
       rigs.clear();
     }
     // EXTREME (crewHi): GaragePrims.run builds denser crew parts once GarageHiPrims has landed.
@@ -42,8 +45,17 @@ const PitCrewAnim = (function () {
       try { return { body, props: GarageCrewChoreo.createProps(gfx, c2) }; }
       catch (error) { GarageCrewMotion.free(body, gfx); throw error; }
     });
+    r.hi = hi;
     rigs.set(key, r);
     return r;
+  }
+  /** Free every rig's meshes (GaragePrebuild.release off the menu: race start, quit). Returns the rigs dropped. */
+  function free(g) {
+    const n = rigs.size;
+    // Only on the backend that built them: after a backend switch they went with the old one.
+    if (gfx && (!g || g === gfx)) for (const o of rigs.values()) freeRig(o, gfx);
+    rigs.clear();
+    return n;
   }
   const ready = () => typeof GarageCrewChoreo !== "undefined" && GarageCrewChoreo.has("pit") && typeof GarageCrewMotion !== "undefined" && typeof GarageCrew !== "undefined" && !!GarageCrew.helmet;
   /** Build the player's rig ahead of the stop (car-draw.js drainDeferredCarWarm, under the start lights), so the
@@ -77,5 +89,5 @@ const PitCrewAnim = (function () {
   function setEnabled(v) { if (v != null) on = !!v; return on; }
   /** Frames drawn and their CPU submit ms since the last read (clears). */
   function stats() { const out = { frames, ms }; frames = 0; ms = 0; return out; }
-  return Object.freeze({ draw, warm, phase, setEnabled, stats, NEAR_M, STEPS });
+  return Object.freeze({ draw, warm, free, phase, setEnabled, stats, NEAR_M, STEPS });
 })();
