@@ -28,6 +28,11 @@ test("GLX refillTexture uploads a same-size source in place: no texture created,
   // The upload flags go back to false (texSubImage3D from a buffer refuses either), and unit 0 leaves the atlas.
   const store = h.calls.filter((c) => c[0] === "pixelStorei");
   assert.deepEqual(store.slice(-2).map((c) => c[1][1]), [false, false], "UNPACK flags reset after the refill");
+  // …and both were SET for the upload itself: a refill without PREMULTIPLY fringes logo edges dark (createTexture).
+  const lastSub = h.calls.map((c) => c[0]).lastIndexOf("texSubImage2D");
+  assert.deepEqual(h.calls.slice(0, lastSub).filter((c) => c[0] === "pixelStorei").slice(-2).map((c) => c[1][1]),
+    [true, true], "FLIP_Y and PREMULTIPLY_ALPHA are on for the in-place upload");
+  assert.deepEqual(h.calls[lastSub][1].slice(1, 4), [0, 0, 0], "level 0 at offset 0,0");
   const binds = h.calls.filter((c) => c[0] === "bindTexture");
   assert.notEqual(binds[binds.length - 1][1][1], tex, "unit 0 is handed back to the shadow map, not left on the atlas");
 });
