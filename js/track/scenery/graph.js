@@ -252,6 +252,7 @@ const TrackGraph = (function () {
         out._matAt = op.sway ? swayAt(out._mat || 0, place.o, place.u, upScale(s), op.sway) : null;
         if (op.sway) swayed = true;
         const col = colourOf(op, place);
+        out._pitRejected = false;   // per op: a stale flag from an earlier op must not read as this one's pit rejection
         let ok = false;
         const v0 = out.pos.length / 3;
         switch (op.op) {
