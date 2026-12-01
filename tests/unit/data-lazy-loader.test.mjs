@@ -142,7 +142,10 @@ test("a failed lighting-presets fetch is retried at the next race start, then no
   assert.deepEqual(attempts, ["js/lighting/presets.js"]);
   assert.equal(ctx.window.LightPresets, undefined);
   assert.equal(applied, 0);
-  await ctx.__lb.ensureCircuit(0);             // the next race start
+  await ctx.__lb.ensureCircuit(0);             // a resident circuit pick: no re-ask (#7889)
+  await flush();
+  assert.equal(attempts.length, 1, "a resident pick does not re-fetch the failed presets");
+  await ctx.__lb.ensureLightPresets();         // the next race start (game.js asks before applyRaceSettings)
   await flush();
   assert.equal(attempts.length, 2, "the failed fetch is asked for again");
   assert.ok(ctx.window.LightPresets, "presets resident");
