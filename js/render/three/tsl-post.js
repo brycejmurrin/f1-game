@@ -656,6 +656,62 @@
       return sampled;
     };
 
+    // The composite's scene-referred tail ahead of colourGradeT (#7673), shared by the composite and the mirror /
+    // PiP inset so both take ONE grade. hdrGradeT: the HDR grade (lift/gamma/gain, the five tone zones, toe and
+    // shoulder; glsl-post.js applyHdrGrade), run only on an HDR source with the grade on. toneOutT: the filmic curve
+    // on an HDR source (an 8-bit target has already clamped its highlights, so running ACES again reads pale), the
+    // white-point clamp on an 8-bit one. hdr is the uniform that says the source is half-float: C.sceneHdr for the
+    // frame, mirrorU.hdr for the inset.
+    function hdrGradeT(c) {
+      const lift = vec3(C.lift).toVar();
+      const gain = max(C.gain, vec3(1e-3)).toVar();
+      If(C.gamma.x.equal(1.0).and(C.gamma.y.equal(1.0)).and(C.gamma.z.equal(1.0)), () => {
+        c.assign(lift.add(gain.sub(lift).mul(max(c, vec3(0.0)))));
+      }).Else(() => {
+        const invGamma = vec3(1.0).div(max(C.gamma, vec3(1e-3))).toVar();
+        c.assign(lift.add(gain.sub(lift).mul(pow(max(c, vec3(0.0)), invGamma))));
+      });
+      // five overlapping exposure masks in log2 stops around 18% grey
+      const y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+      const z = log2(y.div(0.18)).toVar();
+      const w0x = smoothstep(-4.0, -0.75, z).oneMinus().toVar();
+      const w0y = smoothstep(-4.0, -1.5, z).mul(smoothstep(-1.0, 0.75, z).oneMinus()).toVar();
+      const w0z = smoothstep(-2.5, -0.5, z).mul(smoothstep(0.5, 2.5, z).oneMinus()).toVar();
+      const w0w = smoothstep(0.0, 1.5, z).mul(smoothstep(3.0, 5.0, z).oneMinus()).toVar();
+      const wWhite = smoothstep(2.5, 5.0, z).toVar();
+      // per-zone exposure gain (blacks x3, shadows x2 in js/render/glx/shaders/glsl-post.js)
+      const stops = w0x.mul(C.tone0.x.mul(3.0)).add(w0y.mul(C.tone0.y.mul(2.0)))
+        .add(w0z.mul(C.tone0.z)).add(w0w.mul(C.tone0.w))
+        .add(wWhite.mul(C.tone1.x));
+      c.mulAssign(exp2(clamp(stops, -4.0, 4.0)));
+      // additive low-end lift for BLACKS/SHADOWS js/render/glx/shaders/glsl-post.js
+      c.addAssign(w0x.mul(C.tone0.x).mul(0.05).add(w0y.mul(C.tone0.y).mul(0.025)));
+      c.assign(max(c, vec3(0.0)));
+      // toe/shoulder: monotonic power pivoted at middle grey (applyToeShoulder)
+      If(C.tone1.y.notEqual(0.0).or(C.tone1.z.notEqual(0.0)), () => {
+        const oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+        const exponent = select(oldY.lessThan(0.18),
+          exp2(clamp(C.tone1.y, -1.0, 1.0)),
+          exp2(clamp(C.tone1.z.negate(), -1.0, 1.0)));
+        const newY = pow(oldY.div(0.18), exponent).mul(0.18);
+        c.assign(max(c.mul(newY.div(max(oldY, 1e-6))), vec3(0.0)));
+      });
+    }
+    function toneOutT(c, hdr) {
+      If(hdr.greaterThan(0.5), () => {
+        if (!HDR_OUT) { c.assign(toneMap(c.div(C.whitePoint))); return; }
+        const xw = vec3(c.div(C.whitePoint)).toVar();
+        c.assign(toneMap(xw));
+        // hdrOut: the curve stretched to the display's peak takes over only in the SDR curve's top (0.7..1 out):
+        // shadows and mid-tones are today's pixels, highlights rise towards hdrPeak (tests/unit/tlx-aa.test.mjs).
+        const hi = toneMap(xw.div(C.hdrPeak)).mul(C.hdrPeak);
+        c.addAssign(max(hi.sub(c), vec3(0.0)).mul(smoothstep(0.7, 1.0, c)));
+      });
+      If(hdr.lessThanEqual(0.5), () => {
+        c.assign(clamp(c.div(max(C.whitePoint, float(1e-3))), vec3(0.0), vec3(1.0)));
+      });
+    }
+
     // The post-ACES COLOUR GRADE and the output DITHER (glsl-post.js COLOUR_GRADE
     // / DITHER_LSB) as graph builders on a vec3 var: the composite and the
     // mirror / PiP inset call the same nodes on the same C uniforms.
@@ -1062,57 +1118,8 @@
           });
         });
 
-        If(C.hdrGradeOn.greaterThan(0.5).and(C.sceneHdr.greaterThan(0.5)), () => {
-          const lift = vec3(C.lift).toVar();
-          const gain = max(C.gain, vec3(1e-3)).toVar();
-          If(C.gamma.x.equal(1.0).and(C.gamma.y.equal(1.0)).and(C.gamma.z.equal(1.0)), () => {
-            c.assign(lift.add(gain.sub(lift).mul(max(c, vec3(0.0)))));
-          }).Else(() => {
-            const invGamma = vec3(1.0).div(max(C.gamma, vec3(1e-3))).toVar();
-            c.assign(lift.add(gain.sub(lift).mul(pow(max(c, vec3(0.0)), invGamma))));
-          });
-          // five overlapping exposure masks in log2 stops around 18% grey
-          const y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
-          const z = log2(y.div(0.18)).toVar();
-          const w0x = smoothstep(-4.0, -0.75, z).oneMinus().toVar();
-          const w0y = smoothstep(-4.0, -1.5, z).mul(smoothstep(-1.0, 0.75, z).oneMinus()).toVar();
-          const w0z = smoothstep(-2.5, -0.5, z).mul(smoothstep(0.5, 2.5, z).oneMinus()).toVar();
-          const w0w = smoothstep(0.0, 1.5, z).mul(smoothstep(3.0, 5.0, z).oneMinus()).toVar();
-          const wWhite = smoothstep(2.5, 5.0, z).toVar();
-          // per-zone exposure gain (blacks x3, shadows x2 in js/render/glx/shaders/glsl-post.js)
-          const stops = w0x.mul(C.tone0.x.mul(3.0)).add(w0y.mul(C.tone0.y.mul(2.0)))
-            .add(w0z.mul(C.tone0.z)).add(w0w.mul(C.tone0.w))
-            .add(wWhite.mul(C.tone1.x));
-          c.mulAssign(exp2(clamp(stops, -4.0, 4.0)));
-          // additive low-end lift for BLACKS/SHADOWS js/render/glx/shaders/glsl-post.js
-          c.addAssign(w0x.mul(C.tone0.x).mul(0.05).add(w0y.mul(C.tone0.y).mul(0.025)));
-          c.assign(max(c, vec3(0.0)));
-          // toe/shoulder: monotonic power pivoted at middle grey (applyToeShoulder)
-          If(C.tone1.y.notEqual(0.0).or(C.tone1.z.notEqual(0.0)), () => {
-            const oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
-            const exponent = select(oldY.lessThan(0.18),
-              exp2(clamp(C.tone1.y, -1.0, 1.0)),
-              exp2(clamp(C.tone1.z.negate(), -1.0, 1.0)));
-            const newY = pow(oldY.div(0.18), exponent).mul(0.18);
-            c.assign(max(c.mul(newY.div(max(oldY, 1e-6))), vec3(0.0)));
-          });
-        });
-
-        // Filmic tone-map on the HDR scene only. An 8-bit scene target has
-        // already clamped highlights; running ACES again reads pale/washed
-        // (tlx-post.js hdr probe — mirrorTone gates the same way).
-        If(C.sceneHdr.greaterThan(0.5), () => {
-          if (!HDR_OUT) { c.assign(toneMap(c.div(C.whitePoint))); return; }
-          const xw = vec3(c.div(C.whitePoint)).toVar();
-          c.assign(toneMap(xw));
-          // hdrOut: the curve stretched to the display's peak takes over only in the SDR curve's top (0.7..1 out):
-          // shadows and mid-tones are today's pixels, highlights rise towards hdrPeak (tests/unit/tlx-aa.test.mjs).
-          const hi = toneMap(xw.div(C.hdrPeak)).mul(C.hdrPeak);
-          c.addAssign(max(hi.sub(c), vec3(0.0)).mul(smoothstep(0.7, 1.0, c)));
-        });
-        If(C.sceneHdr.lessThanEqual(0.5), () => {
-          c.assign(clamp(c.div(max(C.whitePoint, float(1e-3))), vec3(0.0), vec3(1.0)));
-        });
+        If(C.hdrGradeOn.greaterThan(0.5).and(C.sceneHdr.greaterThan(0.5)), () => { hdrGradeT(c); });
+        toneOutT(c, C.sceneHdr);
 
         colourGradeT(c);
 
@@ -1454,6 +1461,9 @@
       const p = vec2(screenCoordinate).sub(mirrorU.rect.xy).div(mirrorU.rect.zw).toVar();
       return vec3(texN.sample(vec2(mix(p.x, p.x.oneMinus(), mirrorU.flip), p.y)).rgb).toVar();
     }
+    // The TLX inset keeps the base tone path (exposure, ACES, colour grade, dither on an HDR target; raw on 8-bit):
+    // the full #7673 sequence here (hdrGradeT + toneOutT) failed to link on CI's llvmpipe WebGL2 (#7693, hud-mirror
+    // "program not linked" -> device lost). TLX mirror HDR-grade parity is a follow-up.
     function mirrorTone(c) {
       const t = vec3(toneMap(c.mul(C.exposure).div(C.whitePoint))).toVar();
       colourGradeT(t);

@@ -155,18 +155,48 @@ const SceneryStructures = (function () {
     };
     // Continuous solid wall (concrete / pit wall) at clearance `gap` beyond the edge.
     // opts.wraps (#7704): per-slab sponsor colour (TrackSceneryData.wrapColour).
+    const WALL_STEP = 6;   // metres between a wall's slabs (along's stride)
     const wall = (s0, s1, side, gap, h, col, thick, alt, opts) => {
       const a = thick || 0.5;
       // `alt` is part of the wall's identity: two runs that differ only in it
       // are two walls, not a repeat (#7243 3d).
       const altQ = alt || 0;
+      // opts.wallHeights: [{ turn, before, after, side, h }] — metres either
+      // side of a def.turns apex (racing frame, as barrier.fenceGaps) where the
+      // wall on ENGINE side `side` (after a reversed def's flip, as the fence
+      // loop's) stands `h` tall instead. A run that holds the stretch whole is
+      // laid in three pieces whose seams sit on the run's own slab lattice (a
+      // slab every `st` nodes, `st` long), so the pieces abut exactly as one
+      // run's slabs do: no overlap of two heights in one plane.
+      const hRows = opts && Array.isArray(opts.wallHeights) && def && def.turns ? opts.wallHeights : null;
+      if (hRows && hRows.length) {
+        const rest = Object.assign({}, opts, { wallHeights: hRows.slice(1) });
+        const r = hRows[0], tf = r.turn >= 1 && r.turn <= def.turns.length ? def.turns[r.turn - 1] : null;
+        if (tf != null && r.side === side && r.h > 0) {
+          // A run past the start line (s1 < s0) is unrolled to s0..s1 + 1, and
+          // the stretch with it; the pieces wrap back through along()'s index.
+          const e1 = s1 > s0 ? s1 : s1 + 1, lift = tf < s0 ? 1 : 0;
+          const st = Math.max(1, Math.round(WALL_STEP / (ctx.sceneryStepM || ds))), K0 = Math.round(s0 * n), K1 = Math.round(e1 * n);
+          const aEnd = K0 + Math.floor((Math.round((tf + lift) * n - (r.before || 0) / ds) - K0) / st) * st;
+          const bEnd = K0 + Math.ceil((Math.round((tf + lift) * n + (r.after || 0) / ds) - K0) / st) * st;
+          if (aEnd > K0 && bEnd + st < K1) {
+            const u = (k) => (k % n) / n;
+            wall(s0, u(aEnd), side, gap, h, col, thick, alt, rest);
+            wall(u(aEnd + st), u(bEnd), side, gap, r.h, col, thick, alt, rest);
+            wall(u(bEnd + st), s1, side, gap, h, col, thick, alt, rest);
+            return;
+          }
+          Log.warn("scenery", `${def.id}: wallHeights turn ${r.turn} side ${side} is not inside one wall run (${s0.toFixed(3)}..${s1.toFixed(3)}); not applied`);
+        }
+        return wall(s0, s1, side, gap, h, col, thick, alt, rest);
+      }
       const wrapSpec = opts && Array.isArray(opts.wraps) && opts.wraps.length ? opts : null;
       const wrapSig = wrapSpec ? `|w:${JSON.stringify([wrapSpec.wraps, wrapSpec.base || 0, wrapSpec.wrapM || 0, wrapSpec.bare || 0])}` : "";
       if (alreadyLaid("wall", s0, s1, side, gap, `${a}|${h}|${(col || []).join(",")}|${altQ}${wrapSig}`)) return;
       ctx.noteSpan("wall", s0, s1, side, gap, { h });
       recordBarrier(s0, s1, side, gap);
       let slab = 0;   // not `n`: that is the node count in this scope
-      along(s0, s1, 6, (k, spacing) => {
+      along(s0, s1, WALL_STEP, (k, spacing) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "wall", p.c[0], p.c[2], a / 2, () => `wall SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
