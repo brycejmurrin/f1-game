@@ -32,6 +32,7 @@ function load(dom, now = { t: 0 }) {
   const ctx = vm.createContext({ document: dom.document, performance: { now: () => now.t },
     requestAnimationFrame: (f) => { frames.push(f); return frames.length; }, Date });
   seedLog(ctx);
+  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   vm.runInContext(SRC, ctx, { filename: absSrc("js/race/retired-card.js") });
   return { RC: vm.runInContext("RetiredCard", ctx), frames, now };
 }

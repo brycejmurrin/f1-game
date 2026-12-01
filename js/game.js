@@ -340,7 +340,7 @@ const { VMAX, ACCEL, BRAKE, REVERSE_MAX, REVERSE_ACCEL, COAST_DRAG,
         X_MIN_SPEED, OT_MIN_SPEED, OFF_GRIP, ASSIST_KUS, LINE_PURSUIT,
         LONG_GRIP, GRASS_V, KERB_SHAKE, KERB_CUE_HOLD,
         DEPLOY_A,
-        OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, DIFF, BAND_CEIL,
+        OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, diffRow, BAND_CEIL,
         TOW_RANGE, TOW_FADE, TOW_HALF_W } = PhysicsConsts;
 // X_VMAX_GAIN_*/X_DF_LOSS_*/X_COAST_CUT_*/DRAIN_*/REGEN_LO|HI/OT_TIME_* now
 // live behind PaceMath (js/race/pace-math.js) — it reads PhysicsConsts itself.
@@ -4924,7 +4924,7 @@ function updateCar(c, dt, ranked) {
   S.bankMu = bankMu;
   const k = Tracks.curvature(track, c.s);
   c.kCur = k;   // cache for the render loop's body-lean (avoids a 2nd curvature calc/car/frame)
-  const dd = DIFF[difficulty] || DIFF.normal;   // an imported settings file can carry any string; quali-model.js falls back the same way
+  const dd = diffRow(difficulty);
   // This car's own performance multipliers. Every site below reads this, never
   // the module-level `playerMods` — see modsFor. AI cars
   // never reach the branches that use it; the neutral fallback only guards a

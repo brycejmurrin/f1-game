@@ -214,7 +214,7 @@ var PitLane = (function () {
       const loss = lossAt(roadFrac);
       let behind = null;   // the nearest car behind in race distance — one pass, no per-tick filter/sort
       for (const o of G.cars || []) {
-        if (o !== c && !o.retired && !o.finished && o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
+        if (o !== c && !RaceControl.isOut(o) && o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
       }
       // Seconds at OUR pace (the engineer undercut's measure). behind.speed in a
       // slow corner — or a crawl of a few m/s — turned a half-second gap into a
@@ -305,7 +305,7 @@ var PitLane = (function () {
       let best = null, bestGap = MERGE_S;
       for (let i = 0; i < cars.length; i++) {
         const o = cars[i];
-        if (o === c || o.retired || o.finished || inLane(o)) continue;
+        if (o === c || RaceControl.isOut(o) || inLane(o)) continue;
         // Behind ON THE TRACK, not in race distance: the leader arriving to
         // lap you has MORE prog, and a lapped car right behind has far less —
         // a prog test skipped the one and filtered out the other.
@@ -341,7 +341,7 @@ var PitLane = (function () {
      *  The cue's own gate, and the minimap's (js/ui/hud.js): one function, so the
      *  marker on the map and the words on the HUD can never disagree. */
     function worthStopping(c) {
-      if (!enabled() || !c || c.retired || c.finished) return false;
+      if (!enabled() || !c || RaceControl.isOut(c)) return false;
       const wear = G.tyres.spent(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
       const caution = G.cautionInfo ? G.cautionInfo() : null;
@@ -357,7 +357,7 @@ var PitLane = (function () {
       return r;
     }
     function cueOf(c) {
-      if (!laneOpen() || !c || !c.local || c.retired || c.finished) return null;
+      if (!laneOpen() || !c || !c.local || RaceControl.isOut(c)) return null;
       const st = c.pitState || "none";
       if (st === "box") return { phase: "box", text: "STOP", dist: 0, frac: 1 };
       if (st === "lane") {
@@ -596,7 +596,7 @@ var PitLane = (function () {
      *  its own box, while the crew is still on it. Not on the way in, not on
      *  the way out: the car is on jacks for exactly this window. */
     function canWork(c) {
-      return !!(c && c.local && !c.retired && !c.finished &&
+      return !!(c && c.local && !RaceControl.isOut(c) &&
                 c.pitState === "box" && (c.pitT || 0) > 0);
     }
     /** Charge the stop for the work and return the seconds added. Idempotent in
@@ -1552,7 +1552,7 @@ var PitLane = (function () {
       let next = null, nextGap = Infinity;
       let ahead = null, aheadGap = Infinity;
       for (const o of G.cars) {
-        if (o === c || o.retired || o.finished) continue;
+        if (o === c || RaceControl.isOut(o)) continue;
         const gap = ((c.prog || 0) - (o.prog || 0)) / v;
         if (gap > 0 && gap < nextGap) { next = o; nextGap = gap; }
         else if (gap < 0 && -gap < aheadGap) { ahead = o; aheadGap = -gap; }
