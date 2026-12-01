@@ -731,6 +731,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/junit-failed.mjs** | Spec files with a failed/errored testcase in `artifacts/test-results-*/junit.xml`, for `select-specs --failed-from`. |
 | **ci/land-stall.mjs** | Land stall watchdog: a land PR unmoved > 60 min, an idle train with >= 2 cars, a land.yml job queued > 10 min. |
 | **ci/lib/deploy-tip.mjs** | Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not. |
+| **ci/lib/draft-node-slices.mjs** | Draft node plan: keeps a draft PR's needed vm-a*/vm-b* node-suites rows only (#8013 m2). |
 | **ci/lib/gh-rows.mjs** | Shared GitHub row helpers: labelsOf, paginated getAll, closingIssues, batchMembers, ADOPT_RE, RELEASE_RE. |
 | **ci/lib/provenance.mjs** | Provenance of GitHub label events and comments: byOwner (owner, no app), byAgent, decision: comments, label events. |
 | **ci/lib/roles.mjs** | Fleet roles → env ids (tests/data/fleet-roles.json), env-literal scan, rotation-block parser, routine reaper. |
