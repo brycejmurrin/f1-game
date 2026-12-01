@@ -18,7 +18,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      forms through `gh api`, for every session.
   5. GitHub writes from a shell go through `gh api` REST only (owner decision 2026-11-30, the GitHub MCP is retired;
      it replaces the 2026-11-11 MCP-only rule). A gh write carries no app marker, so the gate reads it as Bryce's
-     own act; refused therefore: adding or removing `config-ok` / `hold`, replacing a whole label list, a comment or
+     own act; refused therefore: adding or removing `config-ok` / `hold` (one exception: the orchestrator ADDS
+     `config-ok` on a PR whose files hold no PROTECTED config path, D-042, Bryce 2026-12-01), replacing a whole label list, a comment or
      body starting `decision:`, merge / auto-merge, refs, contents and repo settings, and every /actions/ write but
      the orchestrator's rerun-failed-jobs / workflow dispatch. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
@@ -34,6 +35,7 @@ carries the subagent marker as updatedInput (no permissionDecision, so the norma
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -498,6 +500,30 @@ def is_orchestrator():
         re.fullmatch(r"env_[A-Za-z0-9]{6,}", os.environ.get("APEX_ORCH_ENV") or "") is not None
 
 
+def protected_files_of(path):
+    """D-042 for the gh route (Bryce 2026-12-01 "Routine paths only"): the PR's files (and renamed-from names) that
+    merge-gate's isProtectedConfigPath matches, read live. None when they cannot be read (the caller fails closed)."""
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels", path)
+    if not m:
+        return None
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    try:
+        files = subprocess.run(["gh", "api", "--paginate", "repos/%s/pulls/%s/files?per_page=100" % (m.group(1), m.group(2)),
+                                "--jq", ".[] | .filename, (.previous_filename // empty)"],
+                               capture_output=True, text=True, timeout=20, check=True).stdout
+        if not files.strip():
+            return None
+        prot = subprocess.run(["node", "--input-type=module", "-e",
+                               # argv[1] is a placeholder: merge-gate.mjs runs its CLI when argv[1] is its own path
+                               "const {isProtectedConfigPath:f}=await import(process.argv[2]);let s='';"
+                               "process.stdin.on('data',d=>s+=d).on('end',()=>console.log(s.split('\\n').filter(x=>x&&f(x)).join('\\n')))",
+                               "gate", os.path.join(root, "tools/ci/merge-gate.mjs")],
+                              input=files, capture_output=True, text=True, timeout=20, check=True).stdout
+    except Exception:
+        return None
+    return [x for x in prot.splitlines() if x.strip()]
+
+
 def field_values(fields, inp, key):
     """The values of `key` (and `key[]`) among -f/-F fields and an --input JSON body; None when one cannot be read."""
     out = []
@@ -555,8 +581,18 @@ def rest_write(path, method, fields, inp):
         if names is None:
             refuse(REST_HOW + "a label write whose labels this guard cannot read (a missing file or stdin) is refused (fail closed).")
         bad = sorted(set(names) & OWNER_ONLY_LABELS)
+        if bad == ["config-ok"] and method in (None, "POST") and not name and is_orchestrator():
+            # D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the orchestrator adds config-ok where the
+            # PR's files hold no PROTECTED config path; a protected or unreadable file list stays his tap (fail closed).
+            prot = protected_files_of(p)
+            if prot is None:
+                refuse(REST_HOW + "config-ok: the PR's files could not be read, so a PROTECTED path cannot be ruled out (fail closed).")
+            if prot:
+                refuse(REST_HOW + "config-ok on a PROTECTED config path is Bryce's own tap (D-034): %s." % ", ".join(prot[:4]))
+            return
         if bad:
-            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it." % ", ".join(bad))
+            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it "
+                   "(the orchestrator may add config-ok where the PR holds no PROTECTED path)." % ", ".join(bad))
         return
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
         if field_values(fields, inp, "labels"):
