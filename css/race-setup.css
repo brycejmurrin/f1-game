@@ -618,11 +618,15 @@
 /* #3336: .sheet-body.sf-scroll::before uses margin-right: calc(6px - var(--pad))
    (components.css). When |margin| exceeds the thumb width, Chromium grows
    scrollWidth (menu-mock customize/ios-iphone-portrait: clipped [#cz-body,10,0]).
-   Zero the override here — thumb stays at the content-edge of the padding lane
-   with no overflow-x clip and no new rawSpacing px literal. */
+   Cap the override at the thumb's own 6px (never wider) so there is no overflow-x clip; the lane it
+   moves into is the end padding added below (#7725). */
 #customize #cz-body.sf-scroll::before {
-  margin-right: 0;
+  margin-right: -0.375rem;
 }
+/* #7725 (#7694 row 15): the thumb rides the content edge, so the last column's SHORT CODE input and ACCENT swatch
+   ran under it at 852x393. A 6px lane of end padding holds the thumb (margin-right: -0.375rem above, never wider than the
+   thumb itself, so scrollWidth stays put) clear of the controls. */
+#customize #cz-body.sf-scroll { padding-inline-end: calc(var(--pad) + 0.375rem); }
 #customize .cz-row {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--gap); margin: 6px 0;

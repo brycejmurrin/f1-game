@@ -473,6 +473,71 @@ void main() {
 
   // Composite: scene + bloom, filmic ACES tone-map, colour grading, sun shafts,
   // lens flare, and a soft vignette.
+  // The scene-referred HDR GRADE (lift/gamma/gain, five tone zones, toe/shoulder), shared by COMPOSITE_FS and
+  // MIRROR_FS (#7673) so the rear-view mirror / broadcast PiP take the frame's IMAGE & COLOUR grade. Uniforms:
+  // uLift uGamma uGain uTone0 uTone1 — post.js uploads the same values to both programs.
+  const HDR_GRADE = `// Five overlapping exposure masks in log2 stops around 18% middle grey.
+void gradeZoneWeights(float y, out vec4 w0, out float wWhite) {
+  float z = log2(max(y, 1e-6) / 0.18);
+  // ACES compresses roughly the bottom four linear stops into the first few
+  // display values. Wider low-end masks keep BLACKS and SHADOWS visible after
+  // that compression instead of letting the later black-floor clamp erase them.
+  w0.x = 1.0 - smoothstep(-4.0, -0.75, z);
+  w0.y = smoothstep(-4.0, -1.5, z) * (1.0 - smoothstep(-1.0, 0.75, z));
+  w0.z = smoothstep(-2.5, -0.5, z) * (1.0 - smoothstep(0.5, 2.5, z));
+  w0.w = smoothstep(0.0, 1.5, z) * (1.0 - smoothstep(3.0, 5.0, z));
+  wWhite = smoothstep(2.5, 5.0, z);
+}
+
+// Monotonic power curves pivoted at middle grey. Toe affects only luminance
+// below the pivot; shoulder affects only luminance above it. RGB is rescaled by
+// the luminance ratio, preserving hue and making zero on both controls identity.
+vec3 applyToeShoulder(vec3 c, float toe, float shoulder) {
+  c = max(c, vec3(0.0));
+  if (toe == 0.0 && shoulder == 0.0) return c;
+  float oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+  float exponent = oldY < 0.18
+    ? exp2(clamp(toe, -1.0, 1.0))
+    : exp2(clamp(-shoulder, -1.0, 1.0));
+  float newY = 0.18 * pow(oldY / 0.18, exponent);
+  return c * (newY / max(oldY, 1e-6));
+}
+
+vec3 applyHdrGrade(vec3 c) {
+  vec3 lift = uLift;
+  vec3 gain = max(uGain, vec3(1e-3));
+  if (all(equal(uGamma, vec3(1.0)))) {
+    c = lift + (gain - lift) * max(c, vec3(0.0));
+  } else {
+    vec3 invGamma = 1.0 / max(uGamma, vec3(1e-3));
+    c = lift + (gain - lift) * pow(max(c, vec3(0.0)), invGamma);
+  }
+
+  float y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+  vec4 w0; float wWhite;
+  gradeZoneWeights(y, w0, wWhite);
+  // Per-zone exposure gain. The two dark zones get a wider stop swing than the
+  // 1:1 mid/high zones: a plain +/-1 stop multiply barely moves the low end once
+  // ACES compresses it, so SHADOWS looked weak. Scaling their contribution
+  // (blacks x3, shadows x2) makes both bite harder, while neutral (0) stays an
+  // exact identity.
+  vec4 toneGain = uTone0 * vec4(3.0, 2.0, 1.0, 1.0);
+  float stops = dot(w0, toneGain) + wWhite * uTone1.x;
+  c *= exp2(clamp(stops, -4.0, 4.0));
+  // Additive low-end offset for BLACKS/SHADOWS. A multiply can never move a
+  // near-black pixel (x*0 stays 0), which is exactly why BLACKS "did nothing" on
+  // dark night/dusk scenes. A small signed additive lift, weighted to the black
+  // and shadow zones, is what actually reveals near-black detail (+) or crushes
+  // it to a true black (-) — the DaVinci-style Lift the labels describe. Neutral
+  // (0) adds nothing, so identity is preserved; the clamp keeps blacks solid.
+  c += w0.x * uTone0.x * 0.05 + w0.y * uTone0.y * 0.025;
+  c = max(c, vec3(0.0));
+
+  c = applyToeShoulder(c, uTone1.y, uTone1.z);
+  return max(c, vec3(0.0));
+}
+`;
+
   // The post-ACES COLOUR GRADE, shared by COMPOSITE_FS and MIRROR_FS so the
   // rear-view mirror / broadcast PiP sit in the same look as the frame around
   // them (uniforms: uContrast uVibrance uSaturation uTint uGradeShadow uGradeHi
@@ -975,66 +1040,7 @@ vec3 caScene(vec2 uv) {
   return vec3(texture(uScene, uv + d * a).r, texture(uScene, uv).g, texture(uScene, uv - d * a).b);
 }
 
-// Five overlapping exposure masks in log2 stops around 18% middle grey.
-void gradeZoneWeights(float y, out vec4 w0, out float wWhite) {
-  float z = log2(max(y, 1e-6) / 0.18);
-  // ACES compresses roughly the bottom four linear stops into the first few
-  // display values. Wider low-end masks keep BLACKS and SHADOWS visible after
-  // that compression instead of letting the later black-floor clamp erase them.
-  w0.x = 1.0 - smoothstep(-4.0, -0.75, z);
-  w0.y = smoothstep(-4.0, -1.5, z) * (1.0 - smoothstep(-1.0, 0.75, z));
-  w0.z = smoothstep(-2.5, -0.5, z) * (1.0 - smoothstep(0.5, 2.5, z));
-  w0.w = smoothstep(0.0, 1.5, z) * (1.0 - smoothstep(3.0, 5.0, z));
-  wWhite = smoothstep(2.5, 5.0, z);
-}
-
-// Monotonic power curves pivoted at middle grey. Toe affects only luminance
-// below the pivot; shoulder affects only luminance above it. RGB is rescaled by
-// the luminance ratio, preserving hue and making zero on both controls identity.
-vec3 applyToeShoulder(vec3 c, float toe, float shoulder) {
-  c = max(c, vec3(0.0));
-  if (toe == 0.0 && shoulder == 0.0) return c;
-  float oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
-  float exponent = oldY < 0.18
-    ? exp2(clamp(toe, -1.0, 1.0))
-    : exp2(clamp(-shoulder, -1.0, 1.0));
-  float newY = 0.18 * pow(oldY / 0.18, exponent);
-  return c * (newY / max(oldY, 1e-6));
-}
-
-vec3 applyHdrGrade(vec3 c) {
-  vec3 lift = uLift;
-  vec3 gain = max(uGain, vec3(1e-3));
-  if (all(equal(uGamma, vec3(1.0)))) {
-    c = lift + (gain - lift) * max(c, vec3(0.0));
-  } else {
-    vec3 invGamma = 1.0 / max(uGamma, vec3(1e-3));
-    c = lift + (gain - lift) * pow(max(c, vec3(0.0)), invGamma);
-  }
-
-  float y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6);
-  vec4 w0; float wWhite;
-  gradeZoneWeights(y, w0, wWhite);
-  // Per-zone exposure gain. The two dark zones get a wider stop swing than the
-  // 1:1 mid/high zones: a plain +/-1 stop multiply barely moves the low end once
-  // ACES compresses it, so SHADOWS looked weak. Scaling their contribution
-  // (blacks x3, shadows x2) makes both bite harder, while neutral (0) stays an
-  // exact identity.
-  vec4 toneGain = uTone0 * vec4(3.0, 2.0, 1.0, 1.0);
-  float stops = dot(w0, toneGain) + wWhite * uTone1.x;
-  c *= exp2(clamp(stops, -4.0, 4.0));
-  // Additive low-end offset for BLACKS/SHADOWS. A multiply can never move a
-  // near-black pixel (x*0 stays 0), which is exactly why BLACKS "did nothing" on
-  // dark night/dusk scenes. A small signed additive lift, weighted to the black
-  // and shadow zones, is what actually reveals near-black detail (+) or crushes
-  // it to a true black (-) — the DaVinci-style Lift the labels describe. Neutral
-  // (0) adds nothing, so identity is preserved; the clamp keeps blacks solid.
-  c += w0.x * uTone0.x * 0.05 + w0.y * uTone0.y * 0.025;
-  c = max(c, vec3(0.0));
-
-  c = applyToeShoulder(c, uTone1.y, uTone1.z);
-  return max(c, vec3(0.0));
-}
+${HDR_GRADE}
 
 ${GLXChunks.ignoise}
 ${GLXChunks.tonemap}
@@ -1580,9 +1586,10 @@ void main() {
   // own small target drawn into the HUD mirror's rect of the finished frame,
   // FLIPPED left-right here rather than by a negative-x projection (that would
   // invert winding and back-face cull the world). Same exposure and ACES curve
-  // as COMPOSITE_FS so the mirror sits in the frame's exposure, then the same
-  // COLOUR_GRADE and output dither — an ungraded inset read as a different
-  // camera next to the graded frame (and banded on smooth sky). uHdr 0: the
+  // as COMPOSITE_FS so the mirror sits in the frame's exposure, the same
+  // HDR_GRADE ahead of the curve (behind uHdrGradeOn, as there; #7673), then
+  // the same COLOUR_GRADE and output dither — an ungraded inset read as a
+  // different camera next to the graded frame (and banded on smooth sky). uHdr 0: the
   // target is already LDR (post off, so the frame has no grade either) — copy.
   const MIRROR_FS = `#version 300 es
 precision highp float;
@@ -1606,14 +1613,25 @@ uniform float uSaturation;
 uniform float uTint;
 uniform float uBlackLift;
 uniform float uGrainTime;
+uniform vec4 uTone0;
+uniform vec4 uTone1;
+uniform vec3 uLift;
+uniform vec3 uGamma;
+uniform vec3 uGain;
+uniform float uHdrGradeOn;
 out vec4 outColor;
 ${GLXChunks.ignoise}
 ${GLXChunks.tonemap}
+${HDR_GRADE}
 ${COLOUR_GRADE}
 ${DITHER_LSB}
 void main() {
   vec3 c = texture(uTex, vec2(mix(vUV.x, 1.0 - vUV.x, uFlip), vUV.y)).rgb;
-  if (uHdr > 0.5) c = ditherLSB(colourGrade(acesTonemap(c * uExposure / uWhitePoint)));
+  if (uHdr > 0.5) {
+    c *= uExposure;
+    if (uHdrGradeOn > 0.5) c = applyHdrGrade(c);
+    c = ditherLSB(colourGrade(acesTonemap(c / uWhitePoint)));
+  }
   outColor = vec4(c, 1.0);
 }`;
   // THE COCKPIT'S LIVE MIRROR GLASS (post.js mirror.glass, behind DECAL_VS):
