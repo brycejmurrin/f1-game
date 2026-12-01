@@ -102,7 +102,7 @@ function load(options = {}) {
     Log: { warn() {}, info() {} },
     // the real isReal from js/data/teams.js; a beatRival goal walks the grid through it.
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
-             isReal: realIsReal },
+             byId: (id) => (id === team.id ? team : undefined), isReal: realIsReal },
     Tracks: options.tracks || { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
     Parts: { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0 },
   });
@@ -541,7 +541,7 @@ function fireSeasonRestore(open) {
     document: dom.document, Log: { info() {} },
     Career: { data: () => null, inCareer: () => false },
     SeasonCal: { load: () => { loads++; return restored; } },
-    Tracks: { SEASON: [] }, Teams: { LIST: [] },
+    Tracks: { SEASON: [] }, Teams: { LIST: [], byId: () => undefined },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/ui/title-menu.js"), "utf8"), ctx, { filename: absSrc("js/ui/title-menu.js") });
   const subs = [];

@@ -115,13 +115,12 @@ const CareerExperience = (function () {
     // Same scored gate as settleRound: a stamped classified DNF keeps points;
     // mid-race (classified unset) a retirement scores nothing. Shortened races
     // use SeasonCal.payTable the way scoreRound does.
-    const scored = (car) => (car.classified != null ? !!car.classified : !car.retired);
     const run = (typeof RaceControl !== "undefined" && RaceControl.shortRun && G.lapsTarget)
       ? RaceControl.shortRun(G.cars || [], G.lapsTarget) : null;
     const base = (typeof Teams !== "undefined" && Teams.POINTS) || [];
     const table = (typeof SeasonCal !== "undefined" && SeasonCal.payTable)
       ? SeasonCal.payTable(base, "race", run) : base;
-    const pts = scored(p) ? (table[pos - 1] || 0) : 0;
+    const pts = Career.scored(p) ? (table[pos - 1] || 0) : 0;
     const met = Career.objectiveMet(o, { pos, pts, player: p, mate, matePos: mate ? at(mate) : 0 });
     if (o.type === "finish") return "OBJECTIVE · TARGET P" + o.value + " · NOW P" + pos + (met ? " ✓" : "");
     if (o.type === "clean") return "OBJECTIVE · " + label + (met ? " · CLEAN SO FAR" : " · MISSED");

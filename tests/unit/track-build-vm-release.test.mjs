@@ -244,7 +244,8 @@ const STRIP = {
   //   (detail 2 keeps the 5 m lattice): 287220 / 268739.
   // → no debris fence on the Fairmont hairpin's -1 side (barrier.fenceGaps, turn 6 ±32 m;
   //   Bryce 2026-11-30, the flyby turn-mid frame): 286926 / 268453.
-  monaco: { before: 286926, after: 268453 },
+  // → #7682 palm fronds run radial, clear the terrain and seed on dist, crank plate its own instance: 286248 / 267852.
+  monaco: { before: 286248, after: 267852 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -310,7 +311,9 @@ const STRIP = {
   // #7639: bleacher bays and outside hill treads at full pitch (2026-11-30). Emission 313448 → 313436, strip-after 284701 → 284693.
   // Trackside pass: corner run-off and walls on the outside, verge shrubs and near
   // pines cleared from the barrier line (trackside-monza.test.mjs).
-  monza: { before: 316071, after: 287154 },
+  // #7824 (#7703): the 18 stray start-straight decor boxes are removed. Emission 316071 → 315855 (−216 = 18 × 12),
+  // strip-after 287154 → 286974.
+  monza: { before: 315855, after: 286974 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

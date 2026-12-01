@@ -14,11 +14,14 @@ function boot(extra = {}) {
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
+// Career.scored is exercised for real in career-backup.test.mjs; the stubs below only need its shape.
+const SCORED = (c) => (c.classified != null ? !!c.classified : !c.retired);
+
 test("career garage decoration is gated by live flow, not a loaded save", () => {
   let live = false;
   const c = { team: "custom", seat: 0, year: 2027, season: { pts: { "custom:0": 18 } },
     results: [{ p: 1 }, { p: 3 }, { p: 0 }], history: [{ wins: 2, podiums: 4, pos: 1, cPos: 1 }] };
-  const { career } = boot({ Career: { inCareer: () => live, data: () => c,
+  const { career } = boot({ Career: { scored: SCORED, inCareer: () => live, data: () => c,
     state: () => ({ facility: 2, facilityDiscount: 0.1 }), FACILITY_MAX: 10 } });
   assert.deepEqual(plain(career.garageMetadata()), { active: false });
   live = true;
@@ -108,7 +111,7 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
   const labels = { finish: (v) => `Finish P${v} or better`, beatMate: () => "Finish ahead of your team-mate",
     clean: () => "Clean race — no track limits, no penalty", points: () => "Score championship points",
     outQualMate: () => "Out-qualify your team-mate" };
-  const { career } = boot({ Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] }, Career: { inCareer: () => live, data: () => c,
+  const { career } = boot({ Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] }, Career: { scored: SCORED, inCareer: () => live, data: () => c,
     objectiveFor: (r) => (r === 3 ? obj : null), objectiveLabel: (o) => labels[o.type](o.value), objectiveMet } });
   const haas = { id: "haas" }, other = { id: "ferrari" };
   const field = Array.from({ length: 10 }, (_, i) => ({ team: i === 2 ? haas : other, gridPos: i + 1 }));
@@ -154,7 +157,7 @@ test("pause-card brief keeps a retired team-mate in order (not last-by-absence)"
   const { career } = boot({
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
     Career: {
-      inCareer: () => true, data: () => c,
+      scored: SCORED, inCareer: () => true, data: () => c,
       objectiveFor: () => ({ type: "beatMate", value: 0 }),
       objectiveLabel: () => "Finish ahead of your team-mate",
       objectiveMet,
@@ -179,7 +182,7 @@ test("pause-card brief keeps a retired team-mate in order (not last-by-absence)"
   const pointsCareer = boot({
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },
     Career: {
-      inCareer: () => true, data: () => c,
+      scored: SCORED, inCareer: () => true, data: () => c,
       objectiveFor: () => ({ type: "points", value: 1 }),
       objectiveLabel: () => "Score championship points",
       objectiveMet,

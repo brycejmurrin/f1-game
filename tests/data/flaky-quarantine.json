@@ -9,17 +9,6 @@
   ],
   "quarantine": [
     {
-      "spec": "tests/specs/track-designer.spec.js",
-      "title": "Track designer › pending START FROM preserves a real map drag before pointer release",
-      "signature": "^pending START FROM: __tdPendingResult stayed true",
-      "owner": "brycejmurrin",
-      "since": "2026-11-20",
-      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/44806709337/job/136536638507",
-      "expires": "2026-12-04",
-      "review": "Issue #6031. First red on #5296 be1695c1 (toBe(false) got true after a 19.9 s poll; SW controllerchange at 7.5 s mid-test). Node twin track-designer-dom pending START FROM 6/6 x5 on be1695c1; shard green on 66ad4962 (run 44779257145) and tip eef0e45f (pages 44802440676). By 2026-12-04 the designer owner (#5937/#6000 area) fixes it and removes this row after three cold CI passes without retry; any extension needs fresh failed-run evidence and a new deadline.",
-      "why": "One red on #5296 be1695c1 (job 136536638507): __tdPendingResult stayed true for a 19.9 s poll, SW controllerchange at 7.5 s mid-test; node twin 6/6 x5 and the shard green on 66ad4962 and tip eef0e45f. Issue #6031."
-    },
-    {
       "spec": "tests/specs/perf-idle-pipeline-churn.spec.js",
       "title": "TLX WebGPU: steady driving builds no render pipelines after warm-up",
       "signature": "^a strung-out field minted GPU objects: a shared mesh drawn more times than primeRace drew it \\(#6485\\)",
@@ -35,11 +24,11 @@
       "title": "TLX WebGL2: BOOST presses 2..N re-mint no BOOST pipelines and add no background ones",
       "signature": "^Test timeout of 900000ms exceeded\\.$",
       "owner": "brycejmurrin",
-      "since": "2026-11-25",
-      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/45661985192/job/139374730606",
-      "expires": "2026-12-02",
-      "review": "Fix worker in flight (speed-up of the frame-count waits). Exit: after the fix, three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
-      "why": "Timed out at 903.7 s on #6669 47e16525 (job 139374730606) and 905.5 s on Pages 3834d98d (job 139242485717); passed in 652 s on 1a7caffa (job 139271463724). llvmpipe: slow steps are ~137 s frame-count waits (Wait for function); not caused by the cars."
+      "since": "2026-12-01",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/46569872916/job/142378535056",
+      "expires": "2026-12-08",
+      "review": "Renewed 2026-12-01 (first quarantined 2026-11-25) on fresh failed runs AFTER the swRaceShed speed-up (#6669/#6673) landed. Exit: a fix that bounds the llvmpipe 'Wait for function' frame-count waits (tools/perf/boost-press-census.mjs), then three cold CI passes of this spec without retry, then remove this row; any further extension needs fresh failed-run evidence and a new deadline.",
+      "why": "Post-speed-up runtime on CI llvmpipe is bimodal, all of it in Wait for function: cold passes 501.1 s (job 140255741108), 775.9 s (140263907920), 726.0 s (140278746851), 615.7 s (141500791782), 746.0 s (141605117185), 568.5 s (141647579776), 743.4 s (141765446348), 545.5 s (142475343652), 130.6 s (142500007371); 900 s timeouts on the deploy branch 2026-11-30 (jobs 141587201027, 141626756184, 141639334337) and PR #7824 dd5f5941 2026-12-01 (job 142378535056, retry then killed at the old 18 min leg cap, since raised to 40, RETRY_SELECTED_JOB_MIN). Original reds: 903.7 s on #6669 47e16525 (job 139374730606), 905.5 s on Pages 3834d98d (job 139242485717)."
     },
     {
       "spec": "tests/specs/track-switch-memory.spec.js",

@@ -1265,7 +1265,7 @@ function drawAeroFlaps(team, aLvl, blend, modelMat, mat, style, only, still, vie
 // in-race player/cockpit meshes instead read the cached playerVisualKey
 // (refreshed in recomputePlayerMods) below.
 function partsVisualKey(teamId) {
-  const team = teamById(teamId);
+  const team = Teams.byId(teamId);
   const vt = Parts.getVisualTiers(getTeamParts(teamId), team);
   // Key on the resolved OPTION id per category — the option fully determines the
   // visual (engine airbox, aero package, brake ducts/caliper, tyre compound all
@@ -1847,6 +1847,11 @@ const _vantCarPos = [0, 0];
 const _vantExtra = { bankDy: 0, deploy: false, slipLat: 0, att: null, carPos: null, carHead: 0, reduceMotion: false,
   rival: null, playerProg: 0, snap: false, frameSubject: false };
 const _camAP = [0, 0, 0], _camAN = [0, 0, 0];
+// TV with the director's dbgCam: applyFreeCam overwrites the rig, so hold the drawn pose, no discarded solve (#7678).
+const _tvHold = { eye: [0, 0, 0], tgt: [0, 0, 0], fov: 0, fovBoost: 0, cut: false }, _povExtra = { att: null, noLook: true, reduceMotion: true, dt: 0, bankDy: 0, carPos: null, carHead: 0 }, _povCarPos = [0, 0];
+function tvHold() { for (let i = 0; i < 3; i++) { _tvHold.eye[i] = camEye[i]; _tvHold.tgt[i] = camTgt[i]; } _tvHold.fov = camFov; _tvHold.fovBoost = camFovBoost; return _tvHold; }
+// The ghost draws at the time the car body is drawn (renderAlpha), not the raw per-tick lapTime that stepped it (#7678).
+function ghostDrawTime(c) { return Math.max(0, c.lapTime - (1 - renderAlpha) * PHYS_DT); }
 
 function cameraBankScale(mode) {
   if (mode === "rear" || mode === "reverse") return -1;   // screen right reverses when the rig looks back
@@ -2344,16 +2349,15 @@ function isFloodActiveSession() {
 // `paint` truthy renders one frame AND clears headless mode (UA-9: snapCam(true) re-enables rendering).
 function snapGameCam(paint) {
   if (!player || !track) return;
-  const bankCam = Tracks.banking(track, player.s, player.x, _bankScratch, true);  // smooth lift: match render()
+  const cp = camPoseOf(player), bankCam = Tracks.banking(track, cp.s, cp.x, _bankScratch, true);  // the DRAWN pose render() frames, not the raw step (a paused tuner snap sat 0.7 m off the car, #7680); smooth lift: match render()
   const mode = CAM_MODES[camMode].id;
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
-  const v = camVantage(mode, player.s, player.x, player.speed || 0, 0, {
+  const v = camVantage(mode, cp.s, cp.x, player.speed || 0, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
     // which the comment above says they must not do.
-    carPos: player.px != null ? [player.px, player.pz] : null,
-    carHead: player.head || 0,
+    carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
     rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
     playerProg: player.prog || 0,
     snap: true, reduceMotion: camComfort(), frameSubject: realRace.isWatch(),
@@ -3035,7 +3039,7 @@ const G = {
   // HUD/LCD span the same range at every OVERALL SPEED setting. Debug hooks
   // deliberately keep reporting raw m/s; see vTop/vStd.
   dashKph: (v) => dashKph(v),
-  ttBoard, teamById: (id) => teamById(id), cssCol: (c) => cssCol(c),
+  ttBoard, teamById: Teams.byId, cssCol: (c) => cssCol(c),
   get state() { return state; },
   get track() { return track; },
   get cars() { return cars; },
@@ -3647,8 +3651,8 @@ function flybyGridOrder() {
 
 // RACE! before the menu's idle build: prepare under the card, then drive out
 // and fly. The race reuses this build; its outgoing shot never waits for shaders.
-let _introKey = "", _introRun = 0, _introSkip = 0;
-function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; _introSkip = 0; sheetRelease(false); }
+let _introKey = "", _introRun = 0;
+function cancelIntro() { if (_studio) studioClose(_studio.n); _introRun++; _introKey = ""; sheetRelease(false); }
 // HIDDEN TIME DOES NOT COUNT against the intro's safety caps. The shader warm is spent in present()
 // and the drive-out advances only on rendered frames, both stopped with requestAnimationFrame in a
 // hidden tab, while the caps ran on the wall clock: tap START, switch apps for 30 s during the cold
@@ -3747,11 +3751,10 @@ function studioReady(n) {
   _studio.ready = true;
   if (!_studio.cardUp && loadingScreen.ready) loadingScreen.ready();
 }
-// A skip after ready goes straight to the start: studioDone ends and raceIntro skips the flyby too.
+// A skip after ready ends the drive-out ONLY: studioDone ends, afterGarageOut hands to raceIntro and the flyby
+// plays, itself skippable (#7696: garage → SKIP → flyby → SKIP → race; never straight past the flyby).
 function studioSkip(n) {
-  if (n !== _introRun) return;
-  _introSkip = n;
-  if (_studio && _studio.n === n) _studio.skip = true;
+  if (n === _introRun && _studio && _studio.n === n) _studio.skip = true;
 }
 function studioClose(n) {
   if (!_studio || _studio.n !== n) return;
@@ -3898,7 +3901,7 @@ function introBuild(go) {
         built = true;
       });
       // The drive-out is playback, not build: a sibling of introBuild in raceEntryStages (hunt row #4).
-      if (built && _introSkip !== n) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info0); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
+      if (built) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info0); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
       prepared = built;
     } catch (e) {
       if (live()) { Log.warn("gfx", "intro build failed", e); quitToMenu(); announce("PREPARATION FAILED — please retry", 5, "info"); }
@@ -3931,7 +3934,7 @@ function introWarm(go) {
           if (!ready) return;
           if (ready.fly) _menuFly = ready.fly;
           _menuGate.warm = 0;
-          if (_introSkip !== n) { RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end"); }
+          RaceEntryProfile.mark("studioOpen:start"); studioOpen(n, info); studioReady(n); await RaceEntryProfile.spanAsync("studioDone", () => studioDone(live, n)); RaceEntryProfile.mark("studioOpen:end");
         } else {
           // Warm world: garage-out and prepare overlap; never wait on prepare before studioDone.
           const prepP = introPrepare(live, key, info, n, false); prepP.then((r) => { if (r && live()) studioReady(n); }, () => {});   // handled: awaited below, after the drive-out (as introGarage)
@@ -4032,9 +4035,7 @@ function raceIntro(go) {
     })();
     return;
   }
-  sheetRelease(true);   // no drive-out to give way to (or it was skipped): the flyby or the race does
-  const skipFly = !!built && _introSkip === _introRun;   // SKIP in the garage (only once ready, studioReady): straight to the start
-  if (skipFly) _introSkip = 0;
+  sheetRelease(true);   // no drive-out to give way to (or it ended, skipped or not): the flyby does
   const world = menuWorld();
   if (world) menuGridCars();
   // A REAL RACE grids from its script at the lights (RealRace.arm), not in the
@@ -4051,10 +4052,6 @@ function raceIntro(go) {
   // idempotent by construction (every lighting-slider tick re-runs it), so this
   // costs one pass and startRace still re-applies after its rebuild.
   if (world) applyRaceSettings();
-  if (skipFly) {   // the race card (studioClose raised it) covers to the first race frame, as a flyby skip's does: no bare black frame
-    _menuFly = null; RaceEntryProfile.mark("flyby:skipped");
-    go(); return;   // a throw reaches afterGarageOut: stop() and one more go(), as a failed flyby hand-off does
-  }
   // And fly the shots the EDITOR saved, for the same reason: a list edited in
   // the pause menu is only read here, so every run picks up the latest one.
   reloadFlybyShots();
@@ -4228,7 +4225,6 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 // init() runs at the boot-restore position near the end of this file.
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
-function teamById(id) { return Teams.LIST.find((t) => t.id === id); }
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
 // Convert between an <input type=color> hex string and a [r,g,b] 0..1 array.
 function hexToArr(h) { const n = parseInt(String(h).slice(1), 16) || 0; return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
@@ -5088,7 +5084,7 @@ function updateCar(c, dt, ranked) {
   if (ersHeld !== _ersHeld.has(c)) { if (ersHeld) { _ersHeld.add(c); c.boostOn = false; } else _ersHeld.delete(c); }   // the hold's START drops the toggle (#6546 P4: it resumed, and drained, after the stop or caution with no new press); a press made DURING the hold stays ON (the HUD's data-held, #5783 K3)
   // paceVmax(c) in two slots (#3109): its inputs (aeroX, _vmaxNow) move only at the flap/vmax stamp below, so
   // S.pvA serves every read before it (this step sees last step's flap) and S.pvB, taken in updateCarLateral, every read after.
-  S.pvA = paceVmax(c);
+  S.pvA = c.human ? 0 : paceVmax(c);   // every reader is AI-only (#7732 m2)
   if (!c.human && c.energy > 0.02 && !ersHeld) {
     _aiBoost.traits = aiT; _aiBoost.energy = c.energy; _aiBoost.otActive = c.otT > 0;
     _aiBoost.kAhead60 = Tracks.curvature(track, wrapS(c.s + 60));
@@ -5738,7 +5734,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
 function updateCarLateral(c, dt, ranked, S) {
   const hw = S.hw; const k = S.k; const dd = S.dd; const vT = S.vT; const inp = S.inp; const vmax = S.vmax; const roomL = S.roomL; const roomR = S.roomR; const blocker = S.blocker; const blockerGap = S.blockerGap; const unstuckActive = S.unstuckActive; const letPass = S.letPass; const aiFreeSpeed = S.aiFreeSpeed; const squeezed = S.squeezed; const roadL = S.roadL; const roadR = S.roadR; const alongO = S.alongO; const alongDx = S.alongDx; const alongDprog = S.alongDprog; const chaser = S.chaser; const chaserGap = S.chaserGap; const nearbyN = S.nearbyN; let sep = S.sep; const aiT = S.aiT; const braking = S.braking;
   let steer, gripScale;
-  S.pvB = paceVmax(c);
+  S.pvB = c.human ? 0 : paceVmax(c);
   if (c.human) {
     steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt);   // a scripted/network steer is clamped at the read (W26 row 8)
     if (S.recordInput) S.recordInput.steer = steer;   // dt: ramps advance per physics step
@@ -6285,8 +6281,8 @@ function updateCarAdvance(c, dt, ranked, S) {
   const teleportM = 20;
   if (Math.abs(ds) > teleportM) {
     const trackedMove = c.human && Math.abs(M4.wrapDelta(S.bicycleStartS - oldS - (c._pushD || 0), L)) < 1e-6;
-    if (!trackedMove) {
-      ds = c.speed * dt;
+    if (!trackedMove) {   // speed·dt never held the shove: nothing to take back out of prog (#7676)
+      ds = c.speed * dt; c._pushD = 0;
       oldS = wrapS(c.s - ds);
     }
   }
@@ -6581,6 +6577,7 @@ function rescuePlayer(c) {
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
+  if (gearsManual()) c.gear = naturalGear(c.speed);   // CALLER row: gear 6 at 16 m/s gave no thrust till a downshift (#7732 m1)
   const rw = worldFromTrack(c.s, c.x, smp); c.px = rw.x; c.pz = rw.z;   // x = 0: the centre line exactly
   c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head;   // re-seed the render anchors (as retireCar does) or the car smears from the wall for a frame
   c.rescueLastT = raceT;
@@ -7442,7 +7439,7 @@ function render(dt) {
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
-    const vant = camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
+    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
     eyeT = vant.eye; tgtT = vant.tgt; fovT = vant.fov; fovBoostT = vant.fovBoost || 0; if (vant.cut) camSnapNext = true;
     if (feel.shake > 0) {
       feel.shake = Math.max(0, feel.shake - dt * 1.6);
@@ -7570,8 +7567,9 @@ function render(dt) {
   if (cine) farPlane = FlybySeq.FAR;   // flat, not scaled by RENDER DISTANCE: the editor previews ONE number
   if (dbgCam && dbgCam.onboard && player) {   // Photo Studio POV seat (FreeCam {pov}): the race rig's own eye, att-seated like the rig below; the photo lens stays
     const pa = playerAnchor(player), rp = renderPosOf(player), bk = Tracks.banking(track, pa.cS, pa.cX, _bankScratchCam, true);
-    const v = camVantage(dbgCam.onboard, pa.cS, pa.cX, 0, performance.now(), { att: player, noLook: true, reduceMotion: true, dt: 0, bankDy: bk ? bk.dy : 0, carPos: rp.world ? [rp.x, rp.z] : null, carHead: headInterp(player) });
-    dbgCam.eye = v.eye.slice(); dbgCam.target = v.tgt.slice();
+    _povExtra.att = player; _povExtra.bankDy = bk ? bk.dy : 0; _povExtra.carPos = rp.world ? (_povCarPos[0] = rp.x, _povCarPos[1] = rp.z, _povCarPos) : null; _povExtra.carHead = headInterp(player);
+    const v = camVantage(dbgCam.onboard, pa.cS, pa.cX, 0, performance.now(), _povExtra);
+    for (let i = 0; i < 3; i++) { dbgCam.eye[i] = v.eye[i]; dbgCam.target[i] = v.tgt[i]; }   // in place: the photo cam is pooled
   }
   if (dbgCam) {
     GameCams.applyFreeCam(dbgCam, camEye, camTgt);
@@ -8248,7 +8246,7 @@ function render(dt) {
   // The lesson guide uses the existing transparent ghost draw and never joins the field.
   if ((isTimeTrial() || drillMarkings) && player && (state === "race" || state === "count")) {
     const replayGhost = GhostShare.hasGuest() ? GhostShare : Ghost;
-    const g = drillMarkings ? drills.guide().car() : (player.lap | 0) >= 1 ? replayGhost.at(player.lapTime) : null;
+    const g = drillMarkings ? drills.guide().car() : (player.lap | 0) >= 1 ? replayGhost.at(ghostDrawTime(player)) : null;
     // Skip the ghost while it overlaps the player — at the lap start it sits on
     // your exact grid position, and in the cockpit/onboard cams its bodywork
     // fills the camera as a black box until you pull away ("starts dark, clears

@@ -51,7 +51,7 @@ test('garage gesture lifecycle drops old fingers and held owners without breakin
     const c = vm.createContext({ window: win, document: doc, G: { setupPreviewOn: true, soundOn: false }, home: { active: false },
       $: id => ({ game: canvas, left: control, carsetup: garage, 'photo-studio': photo })[id] || null,
       driveOut: null, preview: false, arrival: { cancel() {} }, spHeld: null, setupPreviewAz: 0, setupPreviewEl: 0,
-      SP_EL_MIN: 0, SP_EL_MAX: 1.5, SP_EL_DEF: .5, SP_DIST_DEF: 8, SP_ORBIT_DEF: [0, 0, 0], SP_TGT_DEF: [0, 0, 0], setupPreviewPan: [0, 0, 0],
+      SP_EL_MIN: 0, spElMin: () => 0, SP_EL_MAX: 1.5, SP_EL_DEF: .5, SP_DIST_DEF: 8, SP_ORBIT_DEF: [0, 0, 0], SP_TGT_DEF: [0, 0, 0], setupPreviewPan: [0, 0, 0],
       setSetupSpin() {}, endHome() {}, setupZoom: value => zooms.push(value), clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
       GarageExperience: { canOrbit: (on, _home, _photo, blocked) => on && !blocked },
       MutationObserver: class { constructor(fn) { this.fn = fn; } observe(el) { observers.set(el, this.fn); } },
@@ -399,4 +399,10 @@ test("arranged Garage camera fits the largest free strip after a move or resize"
   const portrait = rect(0, 0, 390, 844);
   const low = panelCover(rect(0, 550, 390, 270), portrait, 390, 844, () => 844, true);
   assert.equal(low.y, 550 / 844 - 1);
+});
+
+test("held and drag elevation clamp with spElMin() (dev free mode goes below 0), never SP_EL_MIN (#7755)", () => {
+  const src = readFileSync(new URL("../../js/garage/setup-camera.js", import.meta.url), "utf8");
+  assert.equal((src.match(/spElMin\(\), SP_EL_MAX/g) || []).length, 3, "nudge, held and drag all clamp on spElMin()");
+  assert.equal((src.match(/SP_EL_MIN, SP_EL_MAX\)/g) || []).length, 0);
 });

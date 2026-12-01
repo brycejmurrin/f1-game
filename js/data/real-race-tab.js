@@ -322,7 +322,7 @@ const DataRealRace = (function () {
 
     /** The race lap by lap: one row per lap with what it held and a JUMP IN; a
      *  click on the lap opens its classification (gaps, intervals, lap times, sets). */
-    function lapList(script) {
+    function lapList(script, slot) {
       const book = raceBook(script);
       const wrap = el("div");
       wrap.dataset.hubPart = "lap-list";
@@ -356,7 +356,7 @@ const DataRealRace = (function () {
           const w = el("button", "dh-pill", "WATCH");
           w.type = "button";
           w.setAttribute("aria-label", "Watch the race recreated from lap " + b.lap);
-          w.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); watch(script, tbody.parentNode && tbody.parentNode.parentNode, b.lap, false); });
+          w.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); watch(script, slot, b.lap, false); });
           cell.appendChild(w);
         }
         tr.appendChild(cell);
@@ -463,7 +463,7 @@ const DataRealRace = (function () {
       driveAction.type = "button"; driveAction.disabled = !seatCode;
       driveAction.addEventListener("click", () => jumpIn(script, seatCode)); driveCard.appendChild(driveAction); slot.appendChild(driveCard);
       const story = el("details"); story.appendChild(el("summary", "adv-more-btn", "RACE STORY · EVERY LAP, PASS & PIT STOP"));
-      story.appendChild(lapList(script)); slot.appendChild(story);
+      story.appendChild(lapList(script, slot)); slot.appendChild(story);
 
       const entry = el("details"); entry.appendChild(el("summary", "adv-more-btn", "ENTRY LIST · GRID, TYRES & RESULTS"));
       const table = el("table", "dh-table");

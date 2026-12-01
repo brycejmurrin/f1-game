@@ -1117,6 +1117,34 @@ const OVERLAY_PAGE = [
   "js/overlay/render.js",  // OverlayRender: transform-only overlay.html painter
 ];
 
+// The persistent-screen-arrangement tail both phone-side pages load, in order:
+// controller.html (CONTROLLER) and overlay.html (OVERLAY_ROSTER) splice this one
+// constant, so the two pages cannot drift apart.
+const COMPANION_TAIL = [
+  "js/career/save-migrate.js",
+  "js/core/store.js",
+  "js/ui/ui-shape.js",   // UiShape: screen-placement reads it at eval (the phone / screen-shape answer)
+  "js/ui/screen-regions.js",
+  "js/ui/screen-placement.js",
+  "js/ui/screen-arranger.js",
+];
+
+// overlay.html's <script> tags, in document order, each with its kind. The four
+// plain scripts parse-block and boot the painter (render.js reads <main> above
+// the tags, so they must stay plain); the rest are `defer`, and screen-regions.js
+// self-installs by reading document.currentScript.defer. gen-shell writes the
+// @gen-shell:overlay block from this list; the tail is the shared COMPANION_TAIL
+// with companion-return.js after store.js, exactly where the page loaded it.
+const OVERLAY_ROSTER = [
+  { file: "js/race/broadcast.js", defer: false },
+  { file: "js/overlay/feed.js", defer: false },
+  { file: "js/overlay/bridge.js", defer: false },
+  { file: "js/overlay/render.js", defer: false },
+  { file: "js/core/log.js", defer: true },
+  ...COMPANION_TAIL.flatMap((file) => file === "js/core/store.js"
+    ? [file, "js/ui/companion-return.js"] : [file]).map((file) => ({ file, defer: true })),
+];
+
 // RACE PAYLOAD. Data a session needs only once a race resolves, never to paint
 // a menu — so it must not sit in the boot script wall, which is the one perf
 // number this box can measure honestly (docs/notes/PERF-FINDINGS.md §0).
@@ -1592,12 +1620,7 @@ const CONTROLLER = [
   "js/input/phone-pad-codec.js",
   "js/input/phone-pad-page.js",
   "js/input/phone-pad.js",
-  "js/career/save-migrate.js",
-  "js/core/store.js",
-  "js/ui/ui-shape.js",   // UiShape: screen-placement reads it at eval (the phone / screen-shape answer)
-  "js/ui/screen-regions.js",
-  "js/ui/screen-placement.js",
-  "js/ui/screen-arranger.js",
+  ...COMPANION_TAIL,
 ];
 // Eval-time pairs, moved verbatim from HARD_EDGES. Listed, not derived: unlike
 // the data hub these are a real graph (rendezvous needs nostr, handshake needs
@@ -2306,7 +2329,7 @@ const TIERS = { GROUP_TIERS, FULL_TIERS };
 module.exports = {
   MOVED, TIERS,
   SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK,
-  CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, SHELL_NOTES, CARVIEW, CONTROLLER, TRACK_VM, HARD_EDGES,
+  CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, SHELL_NOTES, CARVIEW, CONTROLLER, COMPANION_TAIL, OVERLAY_ROSTER, TRACK_VM, HARD_EDGES,
   DEFERRED, DEFERRED_EDGES, LAZY_AGENT, LAZY_EDGES, LAZY_DEV, LAZY_PERF, LAZY_PERF_EDGES, LAZY_REAL_RACE, LAZY_REAL_RACE_EDGES, OVERLAY_PAGE, LAZY_RACE,
   LAZY_RACE_SESSION, LAZY_RACE_SESSION_EDGES, LAZY_GARAGE_EXTERIOR,
   LAZY_AUDIO, LAZY_AUDIO_EDGES,

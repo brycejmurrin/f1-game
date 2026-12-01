@@ -400,3 +400,21 @@ test("FIND A SETTING shows one chip per destination when catalog rows share a ta
   assert.equal(new Set(rows.map((r) => r.page + "#" + r.target)).size, rows.length);
   assert.equal(h.ctx.Search.find("share settings")[0].target, "pm-files-show-share", "an alias only the second row carries still finds the place");
 });
+
+// #7687: a missing select is queried once per search session, not per keystroke.
+test("settings search: a target with no select is queried once until a session restarts or a register lands", () => {
+  let queries = 0, mounted = null;
+  const document = { querySelector: (sel) => { if (sel === "#late-sel") { queries++; return mounted; } return null; } };
+  const ctx = vm.createContext({ document, window: {}, Log: { info() {}, warn() {} } });
+  vm.runInContext(read("js/ui/settings-search.js") + ";this.S=SettingsSearch;", ctx, { filename: absSrc("js/ui/settings-search.js") });
+  const S = ctx.S;
+  const make = (id) => ({ id, label: "Zzz " + id, page: "p", target: "late-sel", aliases: "", navigate() {} });
+  S.register("t", [make("late")]);
+  S.find("nomatch"); S.find("nomatch two"); S.find("nomatch three");
+  assert.equal(queries, 1, "three keystrokes, one DOM query for the missing target");
+  mounted = { tagName: "SELECT", children: [{ textContent: "Quokka" }], isConnected: true };
+  assert.equal(S.find("quokka").length, 0, "within a session the miss stands");
+  S.find("");   // the box is cleared: a new session
+  assert.equal(S.find("quokka").length, 1, "a select that mounted late is found in the next session");
+});
+

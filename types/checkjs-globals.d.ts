@@ -13,3 +13,6 @@ declare const Log: {
   debug(tag: string, ...args: unknown[]): void;
   trace(tag: string, ...args: unknown[]): void;
 };
+
+/** js/data/teams.js — the team table; AiPace.pre reads TIER_V (the tier pace ladder) for base()'s trim (#7882). */
+declare const Teams: { TIER_V: number[]; LIST: any[] };
