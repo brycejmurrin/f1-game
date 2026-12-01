@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // audit-circuit.cjs — ONE circuit's offline health: every per-circuit audit
 // against its baseline, in one call, no browser.
-// @doc One circuit's offline audits in one call (verify/float/clip/coplanar/props/ground/groundAt) vs baselines; `--json`.
+// @doc Per-circuit audits (verify/float/clip/coplanar/props/ground/groundAt) vs baselines, one call; `--json`, `--checks`.
 // @skill survey-track
 //
 //   node tools/track/audit-circuit.cjs <trackId>                      # every check, a line each, exit 1 on any FAIL
@@ -78,9 +78,10 @@ function fallbackVerdict(n, cap) {
         : slack ? ` — lower ${FALLBACK_BASELINE} to ${n}` : "") };
 }
 let _vmTracks = null;
-/** modelDiagnostics.groundFallback of one circuit, built in verify-track's VM (shared across calls). */
+/** modelDiagnostics.groundFallback of one circuit, built in verify-track's VM with the baked asset pack, as the
+ *  CLI guard and the browser build it (shared across calls; a fresh context gives the same counts). */
 function measureFallback(id) {
-  if (!_vmTracks) _vmTracks = require("./verify-track.cjs").buildContext(null, { quiet: true });
+  if (!_vmTracks) _vmTracks = require("./verify-track.cjs").buildContext(null, { quiet: true, assets: true });
   const def = _vmTracks.LIST.find((d) => d.id === id);
   if (!def) throw new Error(`no such track: ${id}`);
   const d = _vmTracks.build(def, {}).modelDiagnostics;

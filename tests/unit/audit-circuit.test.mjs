@@ -147,3 +147,11 @@ test("CHECKS.groundAt reads the built circuit's counter against its baseline row
   assert.equal(res.fallbacks, 2);
   assert.equal(res.ok, false, "an absent circuit reads as cap 0");
 });
+
+test("CHECKS.groundAt: a build that throws fails with the error, never a count", (t) => {
+  t.mock.method(AC, "measureFallback", () => { throw new Error("no such track: nowhere"); });
+  const res = AC.CHECKS.groundAt("nowhere");
+  assert.equal(res.ok, false);
+  assert.equal(res.fallbacks, null);
+  assert.equal(res.summary, "build threw: no such track: nowhere");
+});
