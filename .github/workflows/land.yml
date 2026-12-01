@@ -472,7 +472,13 @@ jobs:
               # its base row may pass as the fixer, which only the gate can tell). An unreadable read gates as before.
               if [ "$train" != true ] && [ "$armed" != true ] && ! has train && ! has deploy:red && ! has priority \
                   && train_wait && [ -n "$TRAIN_WAIT" ]; then
-                wbody=$(jq -cn --arg t "= merge-gate waiting — $TRAIN_WAIT in flight; this PR boards the next train" \
+                wdesc="= merge-gate waiting — $TRAIN_WAIT in flight; this PR boards the next train"
+                if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
+                      --jq '[.[] | select(.context == "gate")] | first | "\(.state // "") \(.description // "")"' 2>/dev/null)" = "pending $wdesc" ]; then
+                  echo "PR #$n: already waiting for $TRAIN_WAIT on ${head:0:12}; no gate job"
+                  continue
+                fi
+                wbody=$(jq -cn --arg t "$wdesc" \
                   --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
                   '{state: "pending", context: "gate", description: ($t | .[0:140]), target_url: $u}')
                 if gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" --input - <<<"$wbody" >/dev/null; then
@@ -531,9 +537,11 @@ jobs:
       - name: merge-gate --trusted
         id: rows
         if: steps.pick.outputs.landable == 'true'
-        # A failed rows step leaves `rows` without this head: post still runs (resolve succeeded) and writes "will
-        # retry", as it did when the separate trusted-rows job failed.
+        # A failed or timed-out rows step leaves `rows` without this head: post still runs (resolve succeeded) and
+        # writes "will retry", as it did when the separate trusted-rows job failed. The step's own cap sits under the
+        # job's, so a hung merge-gate fails this step, never the job.
         continue-on-error: true
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
           PRS: ${{ steps.pick.outputs.prs }}
@@ -1635,7 +1643,7 @@ jobs:
       # ONE SCREEN PER MERGE (#7877 P2): a merge fires the deploy-branch push AND, minutes later, the Pages success; both
       # screened the same tip (two npm ci + screens per merge). The Pages pass skips its screen when a push run of this
       # file on the SAME tip sha already screened it (its `merge train screen` job succeeded); the train build below
-      # still runs (always()) and, with no verdict, opens nothing. A docs-only merge (no Pages run) and the cron and the
+      # still runs (always()) and reads the skip verdict this step writes: idle, exit 0. A docs-only merge (no Pages run) and the cron and the
       # KICK dispatch screen as before. Any unreadable read screens (fail open: one extra screen, never a lost one).
       - name: Dedupe the screen by tip sha
         id: dedupe
@@ -1656,6 +1664,9 @@ jobs:
             c=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
               --jq '[.jobs[] | select(.name == "merge train screen") | .conclusion] | first // ""' 2>/dev/null) || c=""
             if [ "$c" = success ]; then
+              # A skip verdict (readScreen `skip`), so the build reads "idle — the screen skipped" and exits 0.
+              mkdir -p screen
+              jq -cn --arg t "$tip" --arg w "push run $id already screened this tip (one screen per merge)" '{tip: $t, skip: $w}' > screen/screen.json
               echo "skip=true" >> "$GITHUB_OUTPUT"
               echo "::notice::push run $id already screened ${tip:0:12}; this Pages pass skips its screen" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
@@ -1686,7 +1697,6 @@ jobs:
           printf '### merge train screen\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.dedupe.outputs.skip != 'true'
         with:
           name: train-screen
           path: screen/

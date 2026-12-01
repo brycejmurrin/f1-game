@@ -436,8 +436,8 @@ export function resnapTree({ tree, parent, car, base, git }) {
 // A shrink-only fixture (a count that may only fall) that two cars both edit conflicts on the fold, and a car that
 // lowers it can leave the fold's copy stale. The registry (read from the train's BASE, the deploy branch: a car cannot
 // add an entry) names each fixture; this file holds each entry's derive (pure git reads, no PR code). On every car's
-// merge the fixture is re-derived from the fold's tree and written ONLY when every count is ≤ the larger of the two
-// parents' baselines: a call no parent's baseline allows keeps the fixture (its test stays red; a conflict drops the
+// merge the fixture is re-derived from the fold's tree and written ONLY when every count is ≤ the parent's baseline plus
+// the car's own raise since its merge base (a stale car copy raises nothing): any other call keeps the fixture (its test stays red; a conflict drops the
 // car as before). Deterministic in its inputs, so verifyTrain re-derives it.
 
 export const SHRINK_REGISTRY = "tests/data/must-shrink-baselines.json";
@@ -500,11 +500,12 @@ export const baselineText = (v) => JSON.stringify(v, null, 2) + "\n";
 export const SHRINK_DERIVE = Object.freeze({ "transition-direct-calls": transitionDirectCalls });
 
 const flatCounts = (v) => { const o = new Map(); for (const [g, ks] of Object.entries(v || {})) for (const [k, n] of Object.entries(ks || {})) o.set(`${g}\t${k}`, Number(n) || 0); return o; };
-/** Shrink-only: every derived count is ≤ max(parent's, car's) baseline (a missing key allows 0). → offending keys. Pure. */
-export function shrinkOver(derived, parents) {
-  const allow = new Map();
-  for (const p of parents) for (const [k, n] of flatCounts(p)) allow.set(k, Math.max(allow.get(k) || 0, n));
-  return [...flatCounts(derived)].filter(([k, n]) => n > (allow.get(k) || 0)).map(([k, n]) => `${k.replace("\t", " ")} ${allow.get(k) || 0}→${n}`);
+/** Shrink-only: every derived count is ≤ the parent's baseline plus the car's OWN raise since its merge base (a
+ *  stale car fixture raises nothing; a missing key is 0). → the offending keys. Pure. */
+export function shrinkOver(derived, { parent, car, mb }) {
+  const P = flatCounts(parent), C = flatCounts(car), M = flatCounts(mb);
+  const allow = (k) => (P.get(k) || 0) + Math.max(0, (C.get(k) || 0) - (M.get(k) || 0));
+  return [...flatCounts(derived)].filter(([k, n]) => n > allow(k)).map(([k, n]) => `${k.replace("\t", " ")} ${allow(k)}→${n}`);
 }
 
 /** The registered fixture paths at `rev` (the train base). [] when absent or malformed. */
@@ -523,12 +524,14 @@ export function shrinkTree({ tree, parent, car, base, git, conflicted = [] }) {
   const blob = (rev, p) => { const r = git(["cat-file", "blob", `${rev}:${p}`], { maxBuffer: 64 << 20 }); return r.status === 0 ? r.stdout : null; };
   const json = (t) => { try { return t === null ? null : JSON.parse(t); } catch { return null; } };
   const writes = [], regenerated = [];
+  const mbR = entries.length ? git(["merge-base", parent, car.head]) : null;
+  const mb = mbR?.status === 0 ? mbR.stdout.trim() : "";
   for (const e of entries) {
     let derived;
     try { derived = SHRINK_DERIVE[e.id]((p) => blob(tree, p)); } catch { continue; }
     const text = baselineText(derived);
     if (blob(tree, e.fixture) === text) continue;
-    if (shrinkOver(derived, [json(blob(parent, e.fixture)), json(blob(car.head, e.fixture))]).length) continue;
+    if (!mb || shrinkOver(derived, { parent: json(blob(parent, e.fixture)), car: json(blob(car.head, e.fixture)), mb: json(blob(mb, e.fixture)) }).length) continue;
     writes.push([e.fixture, text]); regenerated.push(e.id);
   }
   const written = new Set(writes.map(([p]) => p));
@@ -549,7 +552,7 @@ export function shrinkTree({ tree, parent, car, base, git, conflicted = [] }) {
 }
 
 /** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, resnapTree, shrinkTree. A
- *  conflict only in registered fixtures that shrinkTree resolves is clean. → { tree, resnapped, refused, regenerated }
+ *  conflict only in registered fixtures that shrinkTree resolves is clean (both parents' trees, so deterministic). → { tree, resnapped, refused, regenerated }
  *  or { conflict: [path], status }. */
 export function carTree({ parent, car, base, git }) {
   const mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", parent, car.head]);

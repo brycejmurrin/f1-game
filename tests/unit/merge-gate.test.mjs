@@ -20,7 +20,7 @@ import {
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
-import { RETEST_BROAD, broadRetest, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
+import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 
@@ -1009,6 +1009,7 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   assert.equal(rs.findIndex((st) => /statuses\//.test(st.run || "")), 0, "the status write runs before any checkout");
   for (const st of rs.slice(1)) assert.equal(st.if, "steps.pick.outputs.landable == 'true'");
   assert.equal(rs[3]["continue-on-error"], true, "a failed rows step still lets post write 'will retry'");
+  assert.equal(rs[3]["timeout-minutes"] < LAND.jobs.resolve["timeout-minutes"], true, "review finding 2: a hung rows step times out the STEP, never the job (post needs resolve success)");
   assert.equal(jobsWhere(usesSecret).includes("resolve"), false, "no secret where deploy-branch code runs with statuses: write");
   // The train screen (#5864) runs the fold's own scripts (gen:check, the ratchets), so it is read-only like land-gate;
   // the build reads its verdict artifact as data and only ever runs the deploy branch's merge-train.mjs.
@@ -2127,14 +2128,20 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
   const [dedupe, ...rest] = job.steps;
   assert.equal(dedupe.id, "dedupe");
   assert.equal(dedupe.if, "github.event_name == 'workflow_run'", "push, cron and the KICK dispatch always screen");
+  const upload = rest.pop();
+  assert.equal(upload.uses.split("@")[0], "actions/upload-artifact");
+  assert.equal(upload.if, undefined, "the skip verdict is uploaded too (review finding 1: no artifact = the build exits 1)");
   for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe`);
   const TIP = "d".repeat(40);
-  const run = (env) => runStep(dedupe.run, { RUN_SHA: TIP, NOW_TIP: TIP,
+  // The step in a subshell, then its screen file on stdout's last line (runStep removes its directory on return).
+  const run = (env) => runStep(`(\n${dedupe.run}\n)\ncat screen/screen.json 2>/dev/null || true`, { RUN_SHA: TIP, NOW_TIP: TIP,
     FAKE_RUNS: JSON.stringify({ workflow_runs: [{ id: 1 }, { id: 5 }] }),
     FAKE_RUNS_BY_ID: JSON.stringify({ 5: { jobs: [{ name: "merge train screen", conclusion: "success" }] } }), ...env });
   const skipped = run({});
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.equal(skipped.out.skip, "true");
+  assert.deepEqual(readScreen(skipped.stdout.trim().split("\n").at(-1)),
+    { tip: TIP, skip: "push run 5 already screened this tip (one screen per merge)", cars: [] }, "the build reads it as idle, exit 0");
   assert.deepEqual(skipped.calls, [`gh api repos/o/r/branches/${DEPLOY_BRANCH} --jq .commit.sha`,
     `gh api repos/o/r/actions/workflows/land.yml/runs?event=push&branch=${DEPLOY_BRANCH}&head_sha=${TIP}&per_page=20 --jq [.workflow_runs[] | select(.id != 1) | .id] | .[]`,
     `gh api repos/o/r/actions/runs/5/jobs?per_page=100 --jq [.jobs[] | select(.name == "merge train screen") | .conclusion] | first // ""`],

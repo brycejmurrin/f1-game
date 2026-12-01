@@ -1523,11 +1523,13 @@ function shrinkRepo({ registry = true } = {}) {
   return { dir, g, base, a, b, c, d, fixture, game, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-test("#7906 m2: shrinkOver allows each count up to the larger parent baseline and names what grew", () => {
-  const p1 = { s: { "a.reset": 1, "b.clear": 1 } }, p2 = { s: { "b.clear": 2 } };
-  assert.deepEqual(shrinkOver({ s: { "b.clear": 2 } }, [p1, p2]), []);
-  assert.deepEqual(shrinkOver({ s: {} }, [p1, null]), [], "a removal is always allowed");
-  assert.deepEqual(shrinkOver({ s: { "b.clear": 3, "e.stop": 1 } }, [p1, p2]), ["s b.clear 2→3", "s e.stop 0→1"]);
+test("#7906 m2: shrinkOver allows the parent's baseline plus only the car's OWN raise since its merge base", () => {
+  const mb = { s: { "a.reset": 1, "b.clear": 1 } };
+  assert.deepEqual(shrinkOver({ s: { "b.clear": 1 } }, { parent: { s: { "b.clear": 1 } }, car: mb, mb }), [], "a removal is always allowed");
+  assert.deepEqual(shrinkOver({ s: { "b.clear": 2 } }, { parent: { s: { "b.clear": 1 } }, car: { s: { "b.clear": 2 } }, mb }), [], "the car's own defended raise");
+  // review finding 4: an earlier car lowered a.reset to 0; this car's STALE copy still says 1 — it raises nothing
+  assert.deepEqual(shrinkOver({ s: { "a.reset": 1 } }, { parent: { s: {} }, car: mb, mb }), ["s a.reset 0→1"]);
+  assert.deepEqual(shrinkOver({ s: { "e.stop": 1 } }, { parent: mb, car: mb, mb }), ["s e.stop 0→1"]);
 });
 
 test("#7906 m2: car A removes a call, car B touches the fixture: the fold re-derives the lowered baseline and verifyTrain proves it", () => {
