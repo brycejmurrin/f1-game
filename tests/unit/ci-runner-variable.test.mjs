@@ -26,7 +26,7 @@ const ALLOWED = {
 };
 
 const EXPR = {
-  "ci.yml:node-suites": "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}",
+  "ci.yml:node-suites": "${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}",
   "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}",
   "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-latest' }}",
 };
@@ -48,11 +48,14 @@ function resolve(expr, ctx) {
     .replace(/\bgithub\.event\.pull_request\.head\.repo\.full_name\b/g, JSON.stringify(ctx.headRepo ?? ""))
     .replace(/\binputs\.concurrency_key\b/g, JSON.stringify(ctx.inputs?.concurrency_key ?? ""))
     .replace(/\bgithub\.event\.pull_request\.draft\b/g, JSON.stringify(ctx.draft ?? false))
+    .replace(/\bgithub\.head_ref\b/g, JSON.stringify(ctx.headRef ?? ""))
+    .replace(/\bstartsWith\(/g, "__startsWith(")
     .replace(/\bgithub\.event_name\b/g, JSON.stringify(ctx.event))
     .replace(/\bgithub\.repository\b/g, JSON.stringify("brycejmurrin/f1-game"))
     .replace(/[!=]=/g, (op) => (op === "!=" ? "!==" : "==="));
   // A context left unsubstituted is an undeclared name: strict-mode Function throws a ReferenceError on it.
-  return Function(`"use strict"; return (${body});`)();
+  // GitHub's startsWith is case-insensitive; train heads are lower-case, so a plain prefix test is exact here.
+  return Function("__startsWith", `"use strict"; return (${body});`)((a, b) => String(a).toLowerCase().startsWith(String(b).toLowerCase()));
 }
 
 test("only the configured browser and Node jobs read their runner variables", () => {
@@ -106,6 +109,21 @@ test("Node suites use Ubicloud on same-repository PRs with an independent rollba
     { ...own, headRepo: "someone/fork" }, { ...own, inputs: { concurrency_key: "pages-1" } },
     ...["workflow_dispatch", "workflow_call", "push", "pull_request_target", "schedule"].map(event => ({ ...own, event })),
   ]) assert.equal(resolve(expr, { ...ctx, vars: { APEX_CI_NODE_RUNNER: "ubicloud-standard-4" } }), "ubuntu-latest");
+});
+
+test("a merge-train head never resolves to a Ubicloud label (Bryce 2026-12-01: trains on GitHub runners)", () => {
+  const own = { event: "pull_request", headRepo: "brycejmurrin/f1-game" };
+  const ubicloud = (expr, ctx) => /ubicloud/i.test(resolve(expr, ctx));
+  for (const { key, job } of jobs()) {
+    const expr = job["runs-on"];
+    if (typeof expr !== "string" || !/ubicloud/i.test(expr)) continue;
+    for (const headRef of ["train/8084", "train-next/8085", "Train/8084"]) for (const vars of [{}, { APEX_CI_NODE_RUNNER: "ubicloud-standard-2" }]) {
+      assert.equal(ubicloud(expr, { ...own, headRef, vars }), false, `${key} on ${headRef} stays GitHub-hosted`);
+    }
+    assert.equal(ubicloud(expr, { ...own, headRef: "claude/some-topic", vars: {} }), true, `${key}: a normal PR keeps Ubicloud`);
+  }
+  // Every Ubicloud reader is in the pinned map, so this loop cannot be vacuous.
+  assert.ok(Object.values(EXPR).some((e) => /ubicloud/.test(e)));
 });
 
 test("set variable: own code gets the label, fork code falls back", () => {
