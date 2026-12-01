@@ -12,6 +12,7 @@
  *
  * Run: node --test tests/unit/season-calendar-default.test.mjs
  */
+import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -57,6 +58,7 @@ function boot(stored0 = {}) {
     Teams: {
       POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
       isReal: (t) => !!t && !t.custom && !t.legends,
+      byId(id) { return this.LIST.find((t) => t.id === id); },
       LIST: [
         { id: "custom", tier: 2, custom: true, color: 0xff2222, drivers: [{ name: "You", code: "YOU", num: 99 }] },
         { id: "haas", tier: 4, color: 0xffffff, drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] },
@@ -269,7 +271,7 @@ test("a stored career's money and salaries are clamped to what play can produce"
 });
 
 test("career-backup skips (and reports) a slot whose money or salary is out of range", () => {
-  const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
+  const ctx = vm.createContext({ Career: careerSlots, Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise });
   seedLog(ctx);
   seedSaveMigrate(ctx);
@@ -304,7 +306,7 @@ test("a stored season whose points hold an unconvertible object loads instead of
 });
 
 function backup() {
-  const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
+  const ctx = vm.createContext({ Career: careerSlots, Math, JSON, Object, Array, String, Number, Set, Map, isNaN, isFinite, console,
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise, Tracks: TRACKS });
   seedLog(ctx);
   seedSaveMigrate(ctx);
