@@ -645,6 +645,8 @@ const SceneryNature = (function () {
     };
     // Palm: tall thin trunk + a crown of drooping frond prisms.
     const placedPalms = [];
+    const foliageGround = (x, z) => typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
+      ? Tracks.terrainY(track, x, z) : terrainYAt(x, z);
     const palm = (k, side, dist, h, frond) => {
       let a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "palm", a.c[0], a.c[2], 4, () => `palm SUPPRESSED at k=${k} side=${side}: dist=${dist}`)) {
@@ -669,13 +671,29 @@ const SceneryNature = (function () {
         const base = joint(3), top = vadd(base, a.u, -0.35);
         parts.push({ type: "box", c: top, size: [1.7, 1.2, 1.7], b, col: frDark });
         for (let i = 0; i < 9; i++) {
-          const ang = (i / 9 + hash(k + i * 1.7) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
+          const ang = (i / 9 + hash(k + i * 1.7 + dist * 0.37) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
           const fr = [dir[0] * a.r[0] + dir[2] * a.t[0], 0, dir[0] * a.r[2] + dir[2] * a.t[2]];
-          const droop = 0.45 + hash(k * 2.1 + i) * 0.5;
+          const droop = 0.45 + hash(k * 2.1 + i + dist * 0.53) * 0.5;
           const fu = [fr[0] * droop + a.u[0] * (1 - droop), a.u[1] * (1 - droop * 0.7), fr[2] * droop + a.u[2] * (1 - droop)];
-          const len = 5.0 + hash(k + i * 3.3) * 2.0;
-          parts.push({ type: "prism", c: vadd(vadd(top, fr, 2.4), a.u, 0.15),
-            size: [1.9, 0.5, len], b: [fr, fu, [-fr[2], 0, fr[0]]], col: i % 2 ? frCol : frDark });
+          let len = 5.0 + hash(k + i * 3.3 + dist * 0.29) * 2.0;
+          // The prism's long axis is its basis[2] (f): the frond runs along its own radial
+          // direction fr, so f must follow fu (the drooped axis) and the width axis is the
+          // tangential one (it was swapped: the 1.9 x len frond lay across its radial).
+          const tg = [-fr[2], 0, fr[0]];
+          const fl = Math.hypot(fu[0], fu[1], fu[2]) || 1, fd = [fu[0] / fl, fu[1] / fl, fu[2] / fl];
+          const fup = [tg[1] * fd[2] - tg[2] * fd[1], tg[2] * fd[0] - tg[0] * fd[2], tg[0] * fd[1] - tg[1] * fd[0]];
+          // A frond that now reaches 7 m out must not run into rising ground (monaco
+          // hillside: 3 buried palms, #7682): shorten it until its tip clears the terrain.
+          for (let f = 0; f < 4; f++, len *= 0.75) {
+            const tip = vadd(vadd(top, fd, len + 0.2), a.u, 0.15);
+            const clear = [-0.95, 0, 0.95].every((o) => {
+              const g = foliageGround(tip[0] + tg[0] * o, tip[2] + tg[2] * o);
+              return !Number.isFinite(g) || tip[1] - 0.3 >= g;
+            });
+            if (clear) break;
+          }
+          parts.push({ type: "prism", c: vadd(vadd(top, fd, len / 2 + 0.2), a.u, 0.15),
+            size: [1.9, 0.5, len], b: [tg, fup[1] < 0 ? [-fup[0], -fup[1], -fup[2]] : fup, fd], col: i % 2 ? frCol : frDark });
         }
         for (let i = 0; i < 3; i++) {
           const ang = i / 3 * 6.2832;
@@ -692,8 +710,7 @@ const SceneryNature = (function () {
           (!barriers || ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2));
       });
       const foliageClear = (parts) => parts.slice(3).every((part) => palmVertices(part).every((v) => {
-        const ground = typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
-          ? Tracks.terrainY(track, v[0], v[2]) : terrainYAt(v[0], v[2]);
+        const ground = foliageGround(v[0], v[2]);
         return Number.isFinite(ground) && v[1] >= ground;
       }));
       let assembly = partsAt();
