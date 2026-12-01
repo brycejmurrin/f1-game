@@ -1889,7 +1889,8 @@ const Input = (function () {
       return;
     }
     padConnected = true;
-    const navMenu = window.UiLayers?.navOpen(), menuOpen = navMenu || camPickerOpen();
+    const navMenu = window.UiLayers?.navOpen();
+    let menuOpen = navMenu || camPickerOpen(), paused;
     setPhysicalPadAvailable(true);
     // EDGES ARE PER DEVICE. padPrevButtons holds the LAST pad's buttons, so
     // when another pad takes over, a button already held on it would read as
@@ -2012,7 +2013,9 @@ const Input = (function () {
       const nb = pad.buttons ? pad.buttons.length : 0;
       for (let i = 0; i < nb; i++) if (btnEdge(pad, i)) { padCaptureCb(i); break; }
     } else {
-      if (padActEdge(pad, "pause")) { clearDriveToggles(); if (onPauseCb) onPauseCb(); }
+      // Start opens the menu after menuOpen was read: re-read it; a menu it opened makes
+      // poll() latch _navLatch again (#7708).
+      if (padActEdge(pad, "pause")) { clearDriveToggles(); if (onPauseCb) { onPauseCb(); paused = menuOpen = window.UiLayers?.navOpen() || camPickerOpen(); } }
       // A MENU OPEN MEANS THE PAD DRIVES THE MENU, NOT THE CAR — mirroring
       // menuOverlayOpen() gating the keyboard's own driving keys elsewhere in
       // this file. Only ONE of the two branches below ever fires per poll, so a
@@ -2063,6 +2066,7 @@ const Input = (function () {
     const n = pad.buttons ? pad.buttons.length : 0;
     padPrevButtons.length = n;
     for (let i = 0; i < n; i++) padPrevButtons[i] = btnDown(pad, i);
+    return paused;
   }
 
   const padMenu = InputPadMenu.create({ btnDown, btnEdge, nowMs, getPadAxisMap: () => padAxisMap, padRest: () => padRestOffset,
@@ -2178,11 +2182,11 @@ const Input = (function () {
       (!steeringBlocked && (remStick ? Math.abs(remSteer) > 0.05 : remRoll && Math.abs(tiltRaw - tiltZero) > 2));
   }
   // anyOpen() = pause/settings/sheets. navOpen() also covers title #overlay.
-  // LATCHED ONCE PER FRAME, at the end of poll() (PERF-HUNT-2 S5): updateCar asks
+  // LATCHED ONCE PER FRAME, at the start of poll() (PERF-HUNT-2 S5): updateCar asks
   // throttle/braking/steer/…Level 3-6 times per physics step and each anyOpen() walks
   // every gated layer twice (isConnected, hidden) — ~64 DOM getters a call. A layer
-  // only opens or closes in an event handler or in poll() itself (the pad-lost
-  // pause), so the end-of-poll answer holds for the frame's whole step loop. -1 =
+  // only opens or closes in an event handler or in poll() itself (a menu pad Start
+  // opens latches again, #7708), so the latch holds for the frame's step loop. -1 =
   // never polled (a harness stepping with no frame loop): ask live, as before.
   // debugState() always asks live (it is a readout, not the drive path).
   let _navLatch = -1;
@@ -2196,7 +2200,7 @@ const Input = (function () {
     const inRace = !!(window.UiLayers && typeof window.UiLayers.inRace === "function" && window.UiLayers.inRace());
     if (_wasInRace && !inRace) clearDriveToggles();
     _wasInRace = inRace;
-    pollGamepad();
+    if (pollGamepad()) _navLatch = window.UiLayers?.anyOpen()?1:0;
     // An empty snapshot can be transient. Use the existing fast re-probe
     // window before relaying polling-only loss to the UI.
     if (physicalPadAvailable && !padConnected && nowMs() - _padLostAt >= PAD_PROBE_FAST_MS) {
