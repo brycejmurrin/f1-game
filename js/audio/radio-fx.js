@@ -339,6 +339,7 @@ var GameAudioRadioFx = (function () {
       return new Promise((res, rej) => host.context().decodeAudioData(ab, res, rej));
     }
     let voicesLive = 0;
+    const _liveTeardowns = new Set();   // a mid-clip context rebuild never fires onended: resetContext runs these
     const CLIP_OVERLAP_S = 0.05;
     /** Play decoded clips back to back from `at` (numbers in `parts` are pauses,
      *  in seconds). Returns { end, stop } or null when nothing can play. */
@@ -391,14 +392,14 @@ var GameAudioRadioFx = (function () {
       };
       const teardown = () => {
         if (dead) return;
-        dead = true; voicesLive--;
+        dead = true; voicesLive--; _liveTeardowns.delete(teardown);
         if (host.setVoiceFocusHold) host.setVoiceFocusHold(false, focusOwner);
         releaseSpotterDuck();
         for (const s of srcs) { try { s.disconnect(); } catch (e) { /* gone */ } }
         for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } }
       };
       if (!srcs.length) { dead = true; for (const n of nodes) { try { n.disconnect(); } catch (e) { /* gone */ } } return null; }
-      voicesLive++;
+      voicesLive++; _liveTeardowns.add(teardown);
       // Audio-clock automation shares the BufferSource schedule, including
       // suspended contexts. No wall timer can promote a future voice early.
       if ((!o || o.channel !== "coach") && host.setVoiceFocusSpan) host.setVoiceFocusSpan(focusOwner, t0, t, focusContext);
@@ -456,6 +457,7 @@ var GameAudioRadioFx = (function () {
       radioFxMax: () => RADIO_FX_MAX,
       resetContext() {
         radioStingStop();
+        for (const td of [..._liveTeardowns]) td();   // zero voicesLive: battle radio must not stay locked out
         for (const ent of _voiceChains.values()) dropVoiceChain(ent);
         _voiceChains.clear();
         radioBed = null;

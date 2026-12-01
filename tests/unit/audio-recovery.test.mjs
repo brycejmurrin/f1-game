@@ -1000,3 +1000,49 @@ test("a rain teardown that straddles a rebuild leaves the new context's rain sta
   timers[0]();                        // the old teardown lands late
   assert.equal(rainStarts(), before, "the stale timer must not clear the new teardown's guard and start a second graph");
 });
+
+// #7718 member 1: a mid-clip rebuild never fires onended on the closed context, so voicesLive stayed
+// at 1 and battle radio / earcons refused for the session. resetContext now runs every live teardown.
+test("a context rebuild mid-clip releases the radio voice count (no onended fires)", async () => {
+  let now = 5000;
+  class ClockDate extends Date { static now() { return now; } }
+  const { A, contexts, fireDeviceChange } = boot({ Date: ClockDate, userActivation: { isActive: true, hasBeenActive: true } });
+  A.init(); await flush();
+  const clip = { duration: 5, sampleRate: 8000, length: 40000, numberOfChannels: 1, getChannelData: () => new Float32Array(1) };
+  const h = A.radioVoice([clip], 0.1, { channel: "radio", volume: 0.8 });
+  const sp = A.radioVoice([clip], 0.1, { channel: "spotter", fx: "spotter", volume: 0.8 });   // takes the spotter duck + focus hold the teardown releases
+  assert.ok(h && sp, "clips scheduled");
+  assert.equal(A.radioVoicesLive(), 2);
+  for (let i = 0; i < 3; i++) fireDeviceChange();
+  now += DEVICE_REBUILD_DEBOUNCE_MS + 50;
+  await new Promise((r) => setTimeout(r, DEVICE_REBUILD_DEBOUNCE_MS + 40));
+  await flush();
+  assert.equal(contexts.length, 2, "the context was rebuilt");
+  assert.equal(A.radioVoicesLive(), 0, "the dead context's clip no longer holds the radio lock");
+  assert.doesNotThrow(() => { h.stop(); sp.stop(); }, "a stale handle's stop is a no-op");
+  assert.equal(A.radioVoicesLive(), 0);
+});
+
+// #7718 member 2: SOUND EFFECTS off tore down the engine graph but left the rain loop running.
+test("SOUND EFFECTS off stops the rain loop; on restarts it", async () => {
+  const timers = new Map(); let nextTimer = 0;
+  const { A, started } = boot({
+    setTimeout: (fn, ms) => { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  A.setMusicEnabled(false);
+  A.init(); await flush();
+  A.startRain(0.12);
+  const rain = () => started.filter((n) => n.kind === "src" && n.loop);
+  assert.equal(rain().length, 1);
+  A.setSfxEnabled(false);
+  for (const [id, t] of timers) if (t.ms === 1200) { timers.delete(id); t.fn(); }
+  assert.ok(rain()[0].disc > 0, "the rain source is disconnected once SFX are off");
+  A.setSfxEnabled(true);
+  assert.equal(rain().length, 2, "re-enabling SFX restarts the wanted rain");
+  // off then on inside the 1.2 s teardown window: still exactly one live loop afterwards
+  A.setSfxEnabled(false); A.setSfxEnabled(true);
+  for (const [id, t] of timers) if (t.ms === 1200) { timers.delete(id); t.fn(); }
+  const live = rain().filter((n) => !n.disc);
+  assert.equal(live.length, 1, "one live rain source after a quick off/on");
+});
