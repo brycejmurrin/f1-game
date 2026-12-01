@@ -1058,20 +1058,49 @@ const SceneryNature = (function () {
       const dotU = (p) => p[0] * u[0] + p[1] * u[1] + p[2] * u[2];
       // One shell section from lateral a..b (metres past the road edge): full
       // height, or capped at the u-coordinate capU just below a rake.
+      // A long stand is split into ~SHELL_SEG m sections along t, each seated
+      // on its OWN Tracks.terrainY samples (the node's groundYAt where the
+      // terrain has no answer): one sample at the stand's middle left a 150 m
+      // shell's ends metres off a sloped verge (#7493 row 1). Sections abut
+      // exactly (their shared end faces point apart); `top` is the LOWEST
+      // section top, so the rear fascia over the full length reaches every one.
+      const SHELL_SEG = 30, SHELL_SINK = 14;
       const shellSection = (a, b, capU) => {
         if (b - a < 0.3) return null;
         const mid = (a + b) / 2, o = side * (hw[k] + gap + mid);
-        const base = [px[k] + r[0] * o, groundYAt(k, gap + mid) - 0.8, pz[k] + r[2] * o];
-        if (capU == null) {
-          const c = [base[0], base[1] + shellH / 2, base[2]];
-          addBox(out, c, [b - a, shellH, len], shellCol, [r, u, t]);
-          return { top: c[1] + shellH / 2 };
+        const nSec = Math.max(1, Math.ceil(len / SHELL_SEG - 1e-6)), segLen = len / nSec;
+        let top = Infinity;
+        for (let i = 0; i < nSec; i++) {
+          const along = nSec === 1 ? 0 : (i + 0.5) * segLen - len / 2;
+          const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
+          // Seat on the LOWEST of the section's four footprint corners (each
+          // corner's ground less its own rise in the tilted box), so no corner
+          // hangs over a falling verge; the high side sinks into its bank.
+          // Never more than SHELL_SINK under the centre sample, past a whole
+          // shell height: a corner that reads another level (an underpass, a
+          // cliff foot) must not drag the section down to it. redbull's
+          // hillside stands need ~13 m (fleet probe 2026-12-01, #7887).
+          const kk = nSec === 1 ? k : M4.wrapIndex(k + Math.round(along / ds), n);
+          const ground = (x, z, dl) => { const ty = terrainYAt(x, z); return ty != null ? ty : groundYAt(kk, gap + dl); };
+          const g0 = nSec === 1 ? groundYAt(k, gap + mid) : ground(bx, bz, mid);
+          let gy = g0;
+          for (const dl of [a, b]) for (const dt of [-segLen / 2, segLen / 2]) {
+            const dr = side * (dl - mid);
+            const cx = bx + r[0] * dr + t[0] * dt, cz = bz + r[2] * dr + t[2] * dt;
+            gy = Math.min(gy, ground(cx, cz, dl) - r[1] * dr - t[1] * dt);
+          }
+          gy = Math.max(gy, g0 - SHELL_SINK);
+          const base = [bx, gy - 0.8, bz];
+          let h = shellH;
+          if (capU != null) {
+            h = Math.min(shellH, capU - dotU(base));
+            if (h < 1) continue;
+          }
+          const c = capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2);
+          addBox(out, c, [b - a, h, segLen], shellCol, [r, u, t]);
+          top = Math.min(top, c[1] + h / 2);
         }
-        const h = Math.min(shellH, capU - dotU(base));
-        if (h < 1) return null;
-        const c = vadd(base, u, h / 2);
-        addBox(out, c, [b - a, h, len], shellCol, [r, u, t]);
-        return { top: c[1] + h / 2 };
+        return top === Infinity ? null : { top };
       };
       const riserTint = crowd ? [crowd[0] * 0.4, crowd[1] * 0.4, crowd[2] * 0.4] : null;
       // Seat first. A shell/roof with no rows is a hollow box that reads as a
