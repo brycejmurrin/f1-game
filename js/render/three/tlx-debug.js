@@ -236,6 +236,10 @@ const TLXDebug = (function () {
           // phone screenshot of the GOV panel carries these, which is the
           // evidence a "see-through car" report has never had.
           gpuErrors: S._gpuErrors, gpuFirstError: S._gpuFirstError,
+          // #7804: the lit fragment stage's sampled-texture slots (ask = requiredLimits sent, 0 = none) and which
+          // EXTREME shadow extras that budget let build.
+          fragTex: { ask: S._texAsk, limit: S._fragTexLimit,
+            csmN: S.shadowSys && S.shadowSys.x ? S.shadowSys.x.csmN : 0, lampXN: S.shadowSys && S.shadowSys.x ? S.shadowSys.x.lampN : 0 },
           gpuRecentErrors: S._gpuRecentErrors.map(e => ({ ...e, lastResize: e.lastResize && { ...e.lastResize } })),
           presents: S._presentN, healed: S._healTried,
           ctxLost: !!S._deviceLost,
