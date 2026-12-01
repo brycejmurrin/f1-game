@@ -58,10 +58,10 @@ const TaperDrill = (function () {
   /** The result: the speed the store bought, in dash km/h (standard pace), measured metrics only, one verdict.
    *  last is RaceInsights' lastDrill. */
   function score(G, last, acc) {
-    const value = +(3.6 * (acc.pushS || 0)).toFixed(1);
     const taper = acc.depS > 0 ? 100 * acc.taperS / acc.depS : 0;
     const reason = acc.fail || last.reason || (acc.emptied ? "" : "store not spent");
     const clean = !!last.clean && !acc.fail && !!acc.emptied;
+    const value = clean ? +(3.6 * (acc.pushS || 0)).toFixed(1) : 0;   // a run that fails earns no medal and saves no best
     const AO = AppearanceOpts;
     const kmh = v => { const k = G.dashKph ? G.dashKph(Math.abs(v)) : Math.abs(v) * 3.6; return (AO ? AO.speed(k) : Math.round(k)) + (AO && AO.units() === "mph" ? " mph" : " km/h"); };
     const fade = kmh(PhysicsConsts.TAPER_LO * G.vTop() / PhysicsConsts.VMAX);

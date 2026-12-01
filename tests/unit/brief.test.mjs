@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { main, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived } from "../../tools/ci/lib/roles.mjs";
+import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -79,6 +80,43 @@ test("duplicates: an open PR closing the issue, a live tagged or titled session;
   assert.equal(isLive({ status: "running" }), true);
 });
 
+test("duplicates recognizes provider and short buckets for the same live session", () => {
+  const worker = { id: "session_worker", tags: [sessionTag("ISSUE", 6400)] };
+  const count = (status_bucket, extra = {}) => duplicates({
+    kind: "ISSUE", number: 6400, sessions: [{ ...worker, status_bucket, ...extra }],
+  }).length;
+  for (const bucket of ["working", "blocked", "review_ready"]) {
+    assert.equal(count(bucket), 1, bucket);
+    assert.equal(count(`SESSION_STATUS_BUCKET_${bucket.toUpperCase()}`), 1, bucket);
+  }
+  for (const bucket of ["archived", "completed", "failed"]) {
+    assert.equal(count(bucket), 0, bucket);
+    assert.equal(count(`SESSION_STATUS_BUCKET_${bucket.toUpperCase()}`), 0, bucket);
+  }
+  assert.equal(count("SESSION_STATUS_BUCKET_WORKING", { archived: true }), 0);
+  assert.equal(count("", { status: "running" }), 1);
+  assert.equal(count("", { status: "completed" }), 0);
+});
+
+test("brief duplicates and ready-sweep agree on closing declarations", () => {
+  const issue = { number: 6400, labels: ["ready"] };
+  const cases = [
+    ["Closes #6400", true],
+    ["Closes brycejmurrin/f1-game#6400", true],
+    ["Closes https://github.com/brycejmurrin/f1-game/issues/6400", true],
+    ["Closes another/project#6400", false],
+    ["Closes https://github.com/another/project/issues/6400", false],
+    ["Example: `Closes #6400`", false],
+    ["```md\nCloses #6400\n```", false],
+    ["<!-- Closes #6400 -->", false],
+  ];
+  for (const [body, closes] of cases) {
+    const pulls = [{ number: 6349, body }];
+    assert.equal(duplicates({ kind: "ISSUE", number: issue.number, pulls }).length, Number(closes), body);
+    assert.deepEqual(launchableReady([issue], pulls), closes ? [] : [issue], body);
+  }
+});
+
 test("main: render refuses a duplicate launch, dup and lint exit codes, a missing sessions file warns", () => {
   const files = { "spec.json": JSON.stringify(SPEC), "brief.txt": renderBrief(SPEC), "s.json": JSON.stringify({ data: [{ id: "session_x", tags: ["apex:issue-6400"], status_bucket: "working" }] }) };
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
@@ -87,7 +125,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {children:true} and pass it)");
   assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+150k");
-  [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes #6400" }]);
+  [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
   assert.equal(out.split("\n").at(-1), "= brief duplicate — ISSUE 6400: 1 already on it; do not launch");
   assert.equal(lineOf(out, "STOP AT:"), undefined, "a refused launch prints no brief");

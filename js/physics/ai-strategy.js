@@ -362,6 +362,12 @@ const AiStrategy = (function () {
     const payback = (ctx.pitLossLaps > 0 ? ctx.pitLossLaps : PIT_LOSS_FALLBACK) / Math.max(1e-3, gainPerLap);
     return ctx.lapsLeft >= payback;
   }
+  // A WRONG-TREAD stop must pay back too (#7671): treadGain = laps/lap gained (pit-lane.js).
+  function treadPays(ctx) {
+    if (ctx.lapsLeft == null || ctx.treadGain == null) return true;
+    const loss = ctx.pitLossLaps > 0 ? ctx.pitLossLaps : PIT_LOSS_FALLBACK;
+    return ctx.treadGain > 0 && ctx.lapsLeft * ctx.treadGain >= loss;
+  }
   function pitNow(ctx) {
     if (!ctx) return "";
     // TWO RULES IGNORE THE PLAN'S STOP BUDGET, because both are about a tyre
@@ -369,7 +375,7 @@ const AiStrategy = (function () {
     // no stops still has to come in for slicks in the rain, and still has to
     // change a set it has run off the cliff — gating these on `stopsLeft` left
     // every 0-stop car circulating on the wrong rubber, measured.
-    if (ctx.wrongTread) return "weather";
+    if (ctx.wrongTread && treadPays(ctx)) return "weather";
     // A SCRIPTED plan (a real race replayed) stops on its real laps and nowhere
     // else: the caution reach would double-stop a car whose next real stop sat
     // inside a held safety car, and the worn rule would add one the real race never made.
@@ -390,7 +396,7 @@ const AiStrategy = (function () {
   }
   return {
     bindTraits,
-    tyreClass, tyrePace, degCost, splitStints, stintPlan, compoundFor, strategyTemper, tasteRoll, wornPays, pitNow,
+    tyreClass, tyrePace, degCost, splitStints, stintPlan, compoundFor, strategyTemper, tasteRoll, wornPays, treadPays, pitNow,
     STRAT: { MAX_STOPS, CLASSES, CAUTION_REACH, UNDERCUT_REACH, UNDERCUT_LAPS, UNDERCUT_MIN_WEAR, STUCK_GAP_S, STUCK_LAPS, COVER_GAP_S, REPLAN_GAP, TEMPER, DEG_LIN, DEG_CLIFF, GRIP_TO_LAP, FUEL_WEAR, PIT_LOSS_FALLBACK, TASTE_BIAS, TASTE_SOFTEN, MIN_STINT, ONE_SET_LAPS },
   };
 })();

@@ -146,6 +146,106 @@ const SHA = "4dc3d6226176b48601a9e9cb0612989cc7ec916b";
 const associated = `commits/${SHA}/pulls?per_page=100&page=1`;
 const pr = (number = 738, head = SHA, state = "open") => ({ number, state, head: { sha: head } });
 
+function watchCli(flags, routes) {
+  // Run the actual CLI in a fresh process with all GitHub I/O stubbed.
+  const fixture = `
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    import { pathToFileURL } from "node:url";
+    const { sha, script, flags, routes } = JSON.parse(process.argv[1]);
+    childProcess.spawnSync = (command, args) => {
+      if (command === "git") return { status: 0, stdout: sha };
+      if (command !== "curl") throw new Error("unexpected command " + command);
+      const url = args.at(-1), prefix = "https://api.github.com/repos/brycejmurrin/f1-game/";
+      const response = url.startsWith(prefix) && routes[url.slice(prefix.length)];
+      if (!response) throw new Error("unexpected endpoint " + url);
+      const [status, body] = response;
+      return { status: 0, stdout: JSON.stringify(body) + "\\n" + status + "  " };
+    };
+    syncBuiltinESMExports();
+    Atomics.wait = () => "timed-out";
+    process.argv = [process.execPath, script, "--sha", sha, ...flags];
+    await import(pathToFileURL(script));
+  `;
+  const script = nodePath.resolve("tools/ci/ci-watch.mjs");
+  const r = spawnSync(process.execPath, ["--input-type=module", "--eval", fixture, JSON.stringify({ sha: SHA, script, flags, routes })],
+    { encoding: "utf8", env: { GH_TOKEN: "fixture" }, timeout: 5000 });
+  assert.ifError(r.error);
+  assert.equal(r.stderr, "");
+  return r;
+}
+
+const ciRoutes = (runId, created) => ({
+  [`actions/runs?head_sha=${SHA}&per_page=50`]: [200, { workflow_runs: [{ ...run(runId, "CI", "completed", "success", created), event: "pull_request" }] }],
+  [`actions/runs/${runId}/jobs?per_page=100`]: [200, { jobs: [job(1, "CI", "completed", "success")] }],
+});
+
+const cliVerdicts = (result, kind) => result.stdout.split("\n")
+  .filter((line) => line.startsWith(`[ci-watch] = ${kind} `))
+  .map((line) => line.split(`= ${kind} `)[1]);
+const ciPass = (runId, tier = "") => `passed (1 jobs, 0 failed, 0 skipped) sha=${SHA} run=#${runId} pull_request${tier}`;
+
+test("CLI refuses a current-tier CI verdict if the same-head trigger timeline is unreadable", () => {
+  const current = { ...pr(), draft: false };
+  const events = "issues/738/events?per_page=100&page=1";
+  const routes = {
+    [associated]: [200, [current]],
+    "pulls/738": [200, current],
+    [events]: [502, {}],
+    ...ciRoutes(41, "2026-12-01T05:00:00Z"),
+  };
+  const broken = watchCli(["--once"], routes);
+  assert.equal(broken.status, 3);
+  assert.deepEqual(cliVerdicts(broken, "ci"), [
+    "unknown — trigger floor unavailable (PR #738 events: HTTP 502); re-arm or use --since none for historical runs",
+  ]);
+
+  const historical = watchCli(["--once", "--since", "none"], ciRoutes(41, "2026-12-01T05:00:00Z"));
+  assert.equal(historical.status, 0);
+  assert.deepEqual(cliVerdicts(historical, "ci"), [ciPass(41)]);
+
+  routes[events] = [200, []];
+  const noTrigger = watchCli(["--once"], routes);
+  assert.equal(noTrigger.status, 0);
+  assert.deepEqual(cliVerdicts(noTrigger, "ci"), [ciPass(41, " ready/full tier")]);
+
+  routes[events] = [200, [{ event: "ready_for_review", created_at: "2026-12-01T05:10:00Z" }]];
+  const stale = watchCli(["--once"], routes);
+  assert.equal(stale.status, 124);
+  assert.deepEqual(cliVerdicts(stale, "ci").map((line) => line.split(" — ")[0]), ["none"]);
+  const ready = watchCli(["--once"], { ...routes, ...ciRoutes(42, "2026-12-01T05:11:00Z") });
+  assert.equal(ready.status, 0);
+  assert.deepEqual(cliVerdicts(ready, "ci"), [ciPass(42, " ready/full tier")]);
+});
+
+test("CLI Pages withholds an older success while the newer head's ancestry is unknown", () => {
+  const olderHead = "1".repeat(40), newerHead = "2".repeat(40);
+  const pagesRuns = "actions/workflows/295002043/runs?branch=claude%2Ff1-game-project-26h3ng&per_page=10";
+  const newer = `compare/${SHA}...${newerHead}`;
+  const routes = {
+    ...ciRoutes(41, "2026-12-01T05:00:00Z"),
+    [pagesRuns]: [200, { workflow_runs: [
+      { ...run(61, "Pages", "completed", "failure"), head_sha: newerHead, event: "push" },
+      { ...run(60, "Pages", "completed", "success"), head_sha: olderHead, event: "push" },
+    ] }],
+    [newer]: [502, {}],
+    [`compare/${SHA}...${olderHead}`]: [200, { status: "ahead" }],
+  };
+  const flags = ["--pages", "--since", "none", "--state", "none", "--timeout", "0.00001"];
+  const failed = watchCli(flags, routes);
+  assert.equal(failed.status, 3);
+  assert.deepEqual(cliVerdicts(failed, "pages"), [
+    `unknown — API: compare ${SHA.slice(0, 7)}...${newerHead.slice(0, 7)}: HTTP 502; re-arm`,
+  ]);
+
+  for (const [status, code, verdict] of [["unknown", 3, "unknown"], ["behind", 0, "success #60"], ["ahead", 1, "failure #61"]]) {
+    const observed = watchCli(flags, { ...routes, [newer]: [200, { status }] });
+    assert.equal(observed.status, code, status);
+    const terminal = cliVerdicts(observed, "pages").map((line) => line.split(" — ")[0].split(" contains ")[0]);
+    assert.deepEqual(terminal, [verdict], status);
+  }
+});
+
 test("exact commit-associated PR lookup ignores a stale broad list and confirms current head/conflicts", () => {
   const calls = [];
   const lookup = openPrFor(SHA, (endpoint) => {
@@ -459,6 +559,9 @@ test("#2259: an older completed run plus a trigger at T and no run after T is ne
   assert.equal(triggerFloor(draft, pages([ev("reopened", "2026-10-15T17:08:05Z")])).floor, T, "a reopen re-runs CI on the same head");
   assert.equal(triggerFloor(draft, pages([])).floor, null);
   assert.match(triggerFloor(draft, () => ({ error: "HTTP 502" })).error, /HTTP 502/);
+  assert.equal(triggerFloor(draft, pages([ev("reopened", "invalid")])).error, `PR #${draft.number} reopened event has no valid timestamp`);
+  assert.equal(triggerFloor(draft, () => ({ json: Array(100).fill(ev("labeled", "2026-10-15T17:00:00Z")) })).error,
+    `PR #${draft.number} event lookup exceeded 10 pages`);
 });
 
 // ── #2384: the CI-verdict friction fixes ────────────────────────────────────

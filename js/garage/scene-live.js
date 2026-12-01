@@ -28,12 +28,12 @@ const FLAGS = {
   Brazil: ["h", "#009c3b", "#ffdf00", "#009c3b"], Canada: ["v", "#ff0000", "#fff", "#ff0000"],
   China: ["h", "#de2910", "#de2910"], France: ["v", "#0055a4", "#fff", "#ef4135"],
   Germany: ["h", "#000", "#dd0000", "#ffce00"], Hungary: ["h", "#ce2939", "#fff", "#477050"],
-  Italy: ["v", "#009246", "#fff", "#ce2b37"], Japan: ["h", "#fff", "#bc002d", "#fff"],
+  India: ["h", "#ff9933", "#fff", "#138808"], Italy: ["v", "#009246", "#fff", "#ce2b37"], Japan: ["h", "#fff", "#bc002d", "#fff"],
   Malaysia: ["h", "#cc0001", "#fff", "#cc0001", "#fff"], Mexico: ["v", "#006847", "#fff", "#ce1126"],
   Monaco: ["h", "#ce1126", "#fff"], Netherlands: ["h", "#ae1c28", "#fff", "#21468b"],
   Portugal: ["v", "#006600", "#ff0000", "#ff0000"], Qatar: ["v", "#fff", "#8a1538", "#8a1538", "#8a1538"],
   Russia: ["h", "#fff", "#0039a6", "#d52b1e"], "Saudi Arabia": ["h", "#006c35", "#006c35"],
-  Singapore: ["h", "#ef3340", "#fff"], "South Africa": ["h", "#de3831", "#fff", "#007a4d", "#fff", "#002395"],
+  Singapore: ["h", "#ef3340", "#fff"], "South Korea": ["h", "#fff", "#fff"], Sweden: ["h", "#006aa7", "#006aa7"], "South Africa": ["h", "#de3831", "#fff", "#007a4d", "#fff", "#002395"],
   Spain: ["h", "#aa151b", "#f1bf00", "#f1bf00", "#aa151b"], Turkey: ["h", "#e30a17", "#e30a17"],
   UAE: ["h", "#00732f", "#fff", "#000"], UK: ["h", "#012169", "#fff", "#c8102e", "#fff", "#012169"],
   USA: ["h", "#b22234", "#fff", "#b22234", "#fff", "#b22234", "#fff", "#b22234"],
@@ -117,6 +117,13 @@ function paintLive(cv, team, liv, ctx) {
       else ctx2.fillRect(R.x + (R.w * i) / n, R.y, R.w / n + 1, R.h);
     }
     if (track && track.country === "Japan") { ctx2.fillStyle = "#bc002d"; ctx2.beginPath(); ctx2.arc(R.x + R.w / 2, R.y + R.h / 2, 18, 0, Math.PI * 2); ctx2.fill(); }
+    const cn = track && track.country, cx = R.x + R.w / 2, cy = R.y + R.h / 2;
+    if (cn === "South Korea" || cn === "India") {
+      const k = cn === "India";
+      ctx2.fillStyle = k ? "#000080" : "#cd2e3a"; ctx2.beginPath(); ctx2.arc(cx, cy, k ? 8 : 16, k ? 0 : Math.PI, Math.PI * 2); ctx2.fill();
+      if (!k) { ctx2.fillStyle = "#0047a0"; ctx2.beginPath(); ctx2.arc(cx, cy, 16, 0, Math.PI); ctx2.fill(); }
+    }
+    if (cn === "Sweden") { ctx2.fillStyle = "#fecc00"; ctx2.fillRect(R.x + 36, R.y, 14, R.h); ctx2.fillRect(R.x, cy - 7, R.w, 14); }
     if (track && track.country === "Canada") { ctx2.fillStyle = "#ff0000"; ctx2.fillRect(R.x + R.w / 2 - 12, R.y + 14, 24, 36); }
     if (track && (track.country === "UK")) { ctx2.fillStyle = "#c8102e"; ctx2.fillRect(R.x + R.w / 2 - 8, R.y, 16, R.h); }
     const T = L_RACE;

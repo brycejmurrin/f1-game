@@ -88,7 +88,7 @@ test("reduced motion still builds, plays the garage-out, then the card and the f
   for (const flow of ["introBuild", "introGarage"]) {
     let now = 0;
     const events = [];
-    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _introSkip: 0, _menuFly: null, flybyShots: null, reloadFlybyShots() {},
+    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _menuFly: null, flybyShots: null, reloadFlybyShots() {},
       RaceEntryProfile: RACE_ENTRY_PROFILE_STUB,
       _menuGate: { generation: 0, warm: 0 }, flybyBuildTimer: 0,
       entrySettings: () => "one", menuKey: () => "world", motionReduced: () => true, titleIfBare: () => events.push("bare"),
@@ -128,7 +128,7 @@ test("introBuild awaits a mismatched-tier picker abort before its own loadTrackS
   const menuStep = new Promise((r) => { resolveMenu = r; });
   const events = [];
   const c = {
-    trackIdx: 0, track: held, state: "menu", _introRun: 0, _introKey: "", _introSkip: 0, _menuFly: null,
+    trackIdx: 0, track: held, state: "menu", _introRun: 0, _introKey: "", _menuFly: null,
     RaceEntryProfile: RACE_ENTRY_PROFILE_STUB,
     _menuGate: {
       generation: 0, warm: 0,
@@ -185,7 +185,7 @@ test("intro builds cancel at async boundaries and never fly over pending compila
   for (const mode of ["ready", "slow", "quit", "supersede", "settings", "plan-cancel", "timeout", "old-timeout", "fetch-fail"]) {
     let resolveScenery, rejectScenery, now = 0, warming = mode === "old-timeout", slices = 0;
     const events = [];
-    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _introSkip: 0, _menuFly: null, flybyShots: null, reloadFlybyShots() {},
+    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _menuFly: null, flybyShots: null, reloadFlybyShots() {},
       RaceEntryProfile: RACE_ENTRY_PROFILE_STUB,
       _menuGate: { generation: 0, warm: 0 }, flybyBuildTimer: 0, settings: "one",
       entrySettings: () => c.settings, menuKey: () => "world", motionReduced: () => false, titleIfBare: () => {},
@@ -243,7 +243,7 @@ test("intro builds cancel at async boundaries and never fly over pending compila
   }
 });
 
-test("cold intros await compilation before drive-out and cut directly afterward; cancellation, failure and skip omit motion", async () => {
+test("cold intros await compilation before drive-out and cut directly afterward; cancellation and failure omit motion, a cover-time press does not (#7696)", async () => {
   const game = gameSource();
   const planStart = game.indexOf("async function introPlan(");
   const handoff = game.slice(game.indexOf("function afterGarageOut("), game.indexOf("function studioOpen("));
@@ -252,13 +252,13 @@ test("cold intros await compilation before drive-out and cut directly afterward;
     const source = handoff + game.slice(planStart, game.indexOf("// A ready, warm world", planStart)) + game.slice(start, game.indexOf("\n}\n", start) + 2);
     let finishGarage, finishWarm, failWarm, warmWait, steps = 0, now = 0, warming = false;
     const events = [], savedShots = [{ id: "authored" }];
-    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _introSkip: 0, _menuFly: null, flybyShots: null,
+    const c = { trackIdx: 0, track: {}, state: "menu", _introRun: 0, _introKey: "", _menuFly: null, flybyShots: null,
       RaceEntryProfile: RACE_ENTRY_PROFILE_STUB,
       _menuGate: { generation: 0, warm: 0 }, flybyBuildTimer: 0, _studio: null, _warmKey: "", gfx: { warm() {}, warming: () => warming },
       entrySettings: () => "settings", menuKey: () => "world", motionReduced: () => false,
       clearTimeout() {}, setTimeout: f => f(), performance: { now: () => now }, introNow: () => now, requestAnimationFrame: f => { c._menuGate.warm--; f(); },
       loadingInfo: () => ({}), loadingScreen: { nextFlyMs: () => 24000, stop() {}, building: (info, skip) => { c.skip = skip; } },
-      studioSkip: n => { c._introSkip = n; }, studioReady() {}, introCover: (info, n) => c.loadingScreen.building(info, () => c.studioSkip(n)),
+      studioSkip: n => { if (c._studio) c._studio.skip = true; }, studioReady() {}, introCover: (info, n) => c.loadingScreen.building(info, () => c.studioSkip(n)),
       studioOpen() { assert.equal(warming, false, "no outgoing motion before compilation settles"); c._studio = {}; events.push("out"); },
       studioDone: () => new Promise(r => { finishGarage = r; }), studioClose() { if (c._studio) { events.push("close"); c._studio = null; } },
       ensureScenery: async () => {}, loadTrackStepped: async () => true, prepareMenuCarAssets: async () => {}, _atmo: { prebakeLamps: () => null },
@@ -267,7 +267,7 @@ test("cold intros await compilation before drive-out and cut directly afterward;
       menuSlice: async () => { assert.equal(events.includes("out"), false, "plans complete before outgoing motion"); now += 32; },
       FlybySeq: { reset() {}, setDuration() {}, DEFAULT: [], vary: () => [],
         planSteps: (track, shots) => { if (authored) assert.strictEqual(shots, savedShots); return () => { events.push("plan"); return ++steps >= 3; }; } },
-      raceIntro: () => events.push(c._introSkip === c._introRun ? "skip" : "intro"), titleIfBare() {},
+      raceIntro: () => events.push("intro"), titleIfBare() {},
       quitToMenu: () => { c.state = "menu"; c._introRun++; events.push("recover"); }, announce() {}, Log: { warn() {} } };
     c.reloadFlybyShots = () => { c.flybyShots = authored ? savedShots : null; };
     vm.createContext(c); vm.runInContext(source, c);
@@ -279,7 +279,7 @@ test("cold intros await compilation before drive-out and cut directly afterward;
     if (mode === "skip") c.skip();
     if (mode === "fail") failWarm(new Error("compile failed")); else finishWarm();
     for (let i = 0; i < 30; i++) await Promise.resolve();
-    if (mode === "ready") {
+    if (mode === "ready" || mode === "skip") {   // a press under the cover is ignored (no skip before ready): the garage still plays
       assert.equal(events.includes("out"), true); assert.equal(events.includes("intro"), false);
       const preparedEvents = events.length;
       finishGarage();
@@ -288,7 +288,6 @@ test("cold intros await compilation before drive-out and cut directly afterward;
     } else {
       assert.equal(events.includes("out"), false, "abandoned or skipped preparation never starts deferred motion");
       assert.equal(events.includes("intro"), false);
-      assert.equal(events.includes("skip"), mode === "skip");
       if (mode === "fail") assert.equal(events.includes("recover"), true);
     }
   }
@@ -545,7 +544,7 @@ function introPlanBudgetHarness({ stepMs = 20, yieldMs = 10000, shotCount = 11, 
   const source = game.slice(start, game.indexOf("\n}\n", start) + 2);
   let now = 0, steps = 0, yields = 0, wanted = true;
   const c = {
-    _introSkip: 0, _menuFly: null, track: {}, trackIdx: 0, flybyShots: null,
+    _menuFly: null, track: {}, trackIdx: 0, flybyShots: null,
     performance: { now: () => now }, reloadFlybyShots() {},
     loadingScreen: { nextFlyMs: () => 24000 },
     FlybySeq: {
@@ -554,7 +553,7 @@ function introPlanBudgetHarness({ stepMs = 20, yieldMs = 10000, shotCount = 11, 
         steps++; now += stepMs;
         if (steps === interruptAtStep) {
           if (interrupt === "cancel") wanted = false;
-          if (interrupt === "skip") c._introSkip = 1;
+          if (interrupt === "skip") c._studio = c._studio && { ...c._studio, skip: true };   // a garage skip (#7696) ends the drive-out only: planning goes on
         }
         return steps >= shotCount;
       },
@@ -562,7 +561,7 @@ function introPlanBudgetHarness({ stepMs = 20, yieldMs = 10000, shotCount = 11, 
     menuSlice: async () => {
       yields++; now += yieldMs;
       if (interrupt === "cancel") wanted = false;
-      if (interrupt === "skip") c._introSkip = 1;
+      if (interrupt === "skip") c._studio = c._studio && { ...c._studio, skip: true };   // a garage skip (#7696) ends the drive-out only: planning goes on
     },
   };
   vm.createContext(c); vm.runInContext(source, c);

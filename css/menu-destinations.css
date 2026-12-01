@@ -468,6 +468,8 @@ body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) .big
 }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-create .bigbtn { font-size: max(calc(var(--home-fs) * .74 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-secondary .bigbtn { font-size: max(calc(var(--home-fs) * .64 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
+/* Bottom row at 852 px: tighter tracking and side padding keep SAVES & DATA off its button edges and the USE AS CONTROLLER wrap balanced (#7726). */
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary > .bigbtn { letter-spacing: -.02em; padding-inline: calc(var(--gap) / 3); }
 /* Keep Career full width and Continue / Daily beneath it at every fit tier.
    Short phones recover vertical space by packing the play doors below them. */
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="7"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

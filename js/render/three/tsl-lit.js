@@ -71,6 +71,8 @@
     const MAX_LIGHTS = (ctx && ctx.maxLights > 0) ? (ctx.maxLights | 0) : LightBudget.MAX;
     // frame.wetnessSegs length (WeatherArc.WET_SEGS; tests/unit/tlx-sector-wetness.test.mjs pins the match).
     const WET_SEGS = 24;
+    // The drying line's knot count and shape (WeatherArc GROOVE_N / DRYLINE_K / DRYLINE_W; the same test pins them).
+    const GROOVE_N = 12, DRYLINE_K = 0.6, DRYLINE_W = 2.2;
     const {
       Fn, If, Loop, Break, uniform, uniformArray, renderGroup, attribute, varying, texture, cubeTexture,
       textureLoad, ivec2,
@@ -344,6 +346,13 @@
     U.wetSegs = uniformArray(wetSegs4);
     U.wetLap = uniform(0.0);
     U.wetMax = uniform(0.0);
+    // THE DRYING LINE (#7743): the groove's 12 knot offsets (WeatherArc.grooveX at j / 12, packed vec4[3]) and
+    // frame.wetnessGroove (0..1) — the lateral term of WeatherArc.wetnessAt, drawn on the road so the groove the
+    // grip reads is the groove you see. grooveK 0 = no line (static weather, tuner pin, no knots).
+    const grooveKn4 = Array.from({ length: GROOVE_N / 4 }, () => new THREE.Vector4());
+    U.grooveKn = uniformArray(grooveKn4);
+    U.grooveK = uniform(0.0);
+    let grooveFilled = false;
     if (ctx.brakeSpill) U.brakeSpillCount = uniform(0.0);
     if (envCubeNode && ctx.garageProbeRequested) {
       U.garageBoxOn = uniform(0.0);
@@ -416,6 +425,12 @@
         U.wetLap.value = lap;
       } else U.wetLap.value = 0;
       U.wetMax.value = mx;
+      // Knot j is WeatherArc.grooveX(j / GROOVE_N) exactly (its smoothstep is 0 on a knot): filled once, fixed.
+      const gk = frame.wetnessGroove, WA = typeof WeatherArc !== "undefined" ? WeatherArc : null;
+      if (gk > 0 && U.wetLap.value > 0 && WA && WA.grooveX) {
+        if (!grooveFilled) { for (let i = 0; i < GROOVE_N; i++) grooveKn4[i >> 2].setComponent(i & 3, WA.grooveX(i / GROOVE_N)); grooveFilled = true; }
+        U.grooveK.value = gk < 1 ? gk : 1;
+      } else U.grooveK.value = 0;
     }
     function updateFrame(frame, mirror) {
       updateFrameShared(frame);
@@ -1709,6 +1724,11 @@
       const row = i.div(int(4)), r = U.wetSegs.element(row), c = i.sub(row.mul(int(4)));
       return select(c.equal(int(0)), r.x, select(c.equal(int(1)), r.y, select(c.equal(int(2)), r.z, r.w)));
     };
+    /** One packed groove knot of U.grooveKn (vec4[3]): knot i = row i/4, lane i%4. */
+    const grooveSlot = (i) => {
+      const row = i.div(int(4)), r = U.grooveKn.element(row), c = i.sub(row.mul(int(4)));
+      return select(c.equal(int(0)), r.x, select(c.equal(int(1)), r.y, select(c.equal(int(2)), r.z, r.w)));
+    };
     /** The road's wetness at this fragment (#6909 phase 2): on a mesh with track
      *  coords (trk = s, x, hw; road, kerbs and verges) the per-sector slots,
      *  interpolated between segment centres (i + 0.5) / WET_SEGS and wrapping at
@@ -1724,6 +1744,18 @@
         const i0 = int(mod(fl.add(float(WET_SEGS)), float(WET_SEGS))).toVar();
         const i1 = int(mod(fl.add(float(WET_SEGS + 1)), float(WET_SEGS))).toVar();
         wL.assign(mix(wetSlot(i0), wetSlot(i1), t));
+        // THE DRYING LINE (#7743) — WeatherArc.wetnessAt's lateral term, constant for constant, on the road
+        // surface (hw > 0.5): w·(1 − k·K·exp(−d²)·√(1 − w)), d = (x − grooveX(s/lap)) / W, grooveX the
+        // smoothstepped knots. Weather state only; no curvature, no racing line (docs/PHYSICS.md SURFACE).
+        If(U.grooveK.greaterThan(0.001).and(trkA.z.greaterThan(0.5)), () => {
+          const q = fract(trkA.x.div(U.wetLap)).mul(float(GROOVE_N));
+          const qf = floor(q).toVar(), u = q.sub(qf);
+          const g0 = int(mod(qf, float(GROOVE_N))).toVar();
+          const g1 = int(mod(qf.add(1.0), float(GROOVE_N))).toVar();
+          const gx = mix(grooveSlot(g0), grooveSlot(g1), u.mul(u).mul(u.mul(-2.0).add(3.0)));
+          const d = trkA.y.sub(gx).div(DRYLINE_W);
+          wL.mulAssign(float(1.0).sub(U.grooveK.mul(DRYLINE_K).mul(exp(d.mul(d).negate())).mul(sqrt(max(wL.oneMinus(), 0.0)))));
+        });
       });
       return wL;
     }
@@ -2320,8 +2352,11 @@
         // NoL GATE — js/render/glx/shaders/glsl-lit.js: sampleShadow + cloudShadow are
         // thrown away on back-faces (litNoL *= NoL) except clearcoat, which
         // shades on Ngeo. Skip the taps when the result cannot contribute.
+        // keySpecNoL: the sun spec reads the FINAL N (rain ripples tilt pooled water
+        // after NoL was cached; diffuse keeps NoL) — glsl-lit.js keySpecNoL, gate included.
+        const keySpecNoL = max(dot(N, L), 0.0).toVar();
         const shadow = float(1.0).toVar();
-        If(NoL.greaterThan(0.0).or(clearcoat.greaterThan(0.001)), () => {
+        If(NoL.greaterThan(0.0).or(keySpecNoL.greaterThan(0.0)).or(clearcoat.greaterThan(0.001)), () => {
           if (!sampleShadow) { shadow.assign(cloudShadow(wp).mul(U.cloudShadowDim).oneMinus()); return; }
           // S1 exact-zero gate: sunSh (>= 0) == 0 makes the product 0 whatever the cloud FBM returns.
           shadow.assign(sampleShadow(wp, Nvary));
@@ -2593,13 +2628,16 @@
         color.assign(max(color, vec3(0.0)));
 
         // sun Cook-Torrance specular, soft-clipped (js/render/glx/shaders/glsl-lit.js)
-        If(NoL.greaterThan(0.0), () => {
-          const D = D_GGX(NoH, a);
-          const Vis = V_SmithGGX(NoV, NoL, a, smithViewRoot(NoV, a));
+        // Read the final normal, like the lamp lobe (GLX keySpecNoH / keySpecNoV).
+        If(keySpecNoL.greaterThan(0.0), () => {
+          const keySpecNoH = max(dot(N, H), 0.0);
+          const keySpecNoV = max(dot(N, V), 1e-4);
+          const D = D_GGX(keySpecNoH, a);
+          const Vis = V_SmithGGX(keySpecNoV, keySpecNoL, a, smithViewRoot(keySpecNoV, a));
           const F = F_Schlick(VoH, f0, clamp(rough.oneMinus(), 0.0, 1.0));
           // carSurf: the anisotropic carbon lobe (tsl-carsurf.js anisoSun); off, the same D*Vis node as ever
-          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV, NoL, a }) : D.mul(Vis);
-          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(litNoL).toVar();
+          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV: keySpecNoV, NoL: keySpecNoL, a }) : D.mul(Vis);
+          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(keySpecNoL.mul(shadow).mul(U.keyMul)).toVar();
           // soft knee, asymptote U.specKnee (def 4): sun glints can reach bloom (GLX)
           specCol.assign(specCol.div(specCol.div(U.specKnee).add(1.0)));
           color.addAssign(specCol);

@@ -191,7 +191,7 @@ var RaceFacts = (function () {
           s.cp++;
           if (s.cp >= 0) { const k = s.cp % RING; s.times[k] = t; s.idx[k] = s.cp; }
         }
-        if (c.retired && !s.retired) ev.push({ type: "retire", car: c, why: c.dnf || c.dnfWhy || "mechanical", pos: order.indexOf(c) + 1 });
+        if (c.retired && !s.retired) ev.push({ type: "retire", car: c, why: c.dnf || c.dnfWhy || "mechanical", pos: order.indexOf(c) + 1, ppos: order.indexOf(p) + 1 });   // both places from the PRE-rank order: ahead-ness is a same-order comparison
         s.retired = !!c.retired;
         // AI mistake rising edge (c.errCount): radio only — never announce from
         // the physics roll site. Skip the player (humans have no mistake model).

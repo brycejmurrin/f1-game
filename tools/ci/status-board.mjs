@@ -1,0 +1,429 @@
+#!/usr/bin/env node
+/**
+ * @doc Orchestrator status page: one HTML board of open PRs, changes to try, live sessions and what to launch now.
+ * @section runner
+ * @skill dispatcher
+ *
+ * Why (Bryce, 2026-11-30 ~10:40-10:50Z: "Yes, hourly"; "a section that breaks down what recent things have merged
+ * that I should try"; "more session breakdown also when should we launch workers vs hunters vs gardeners"): the
+ * orchestrator's overnight board lived only in its scratch/, so a successor or a dead container lost it. This is that
+ * builder, committed. Skill `dispatcher` references/orchestrator-brief.md §Status page is the one home of when it is
+ * rebuilt and published; this header says only how to run it.
+ *
+ *   node tools/ci/pr-board.mjs --json > scratch/orch/pr-board.json
+ *   node tools/ci/status-board.mjs [--dir scratch/orch] [--out <file>]   # writes <dir>/status/board.html
+ *
+ * Then publish the file with the Artifact tool (same file path, so the same URL; a successor passes `url`).
+ *
+ * Inputs in --dir (default scratch/orch): state.json (the orchestrator's: needs[], screens, orchestrator, rotation,
+ * handoff, routines[], notes[]; required), sessions.json (list_sessions rows with optional doing/ctx/model; the
+ * sessions list only arrives through the claude-code-remote MCP, so the orchestrator saves it), pr-board.json
+ * (`pr-board.mjs --json`), try-cache.json (read and rewritten: per merged PR its merge sha, files, changelog entries
+ * and whether the deployed sha contains it). Read-only on GitHub: `gh api` GETs only (Pages runs, merged PRs, batch
+ * issues, changelog fragments, compare). The page is a view; GitHub is the record.
+ *
+ * Exits: 0 written; 2 bad usage or no state.json.
+ */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO = "brycejmurrin/f1-game";
+const BRANCH = "claude/f1-game-project-26h3ng";
+
+/** HTML-escape any value (titles, notes and session names are untrusted text). */
+export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** An href only for https URLs; anything else (javascript:, data:, relative) becomes "#". */
+export const safeUrl = (u) => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
+const pt = (iso) => { if (!iso) return ""; try { return new Date(iso).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch { return iso; } };
+const ago = (iso, now) => { const m = Math.round((now - Date.parse(iso)) / 60000); return !isFinite(m) ? "" : m < 60 ? `${m} min ago` : `${Math.round(m / 6) / 10} h ago`; };
+const pr = (n) => `<a href="https://github.com/${REPO}/pull/${Number(n)}">#${Number(n)}</a>`;
+const iss = (n) => `<a href="https://github.com/${REPO}/issues/${Number(n)}">#${Number(n)}</a>`;
+
+/** `New|Improved|Fixed|Removed: text` lines of a docs/changelog.d fragment → [{kind, text}]. */
+export function parseChangelog(text) {
+  const entries = [];
+  for (const line of String(text || "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const m = line.match(/^(New|Improved|Fixed|Removed):\s*(.+)$/);
+    if (m) entries.push({ kind: m[1], text: m[2] });
+  }
+  return entries;
+}
+
+const nice = (id) => id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+/** Where in the game a player tries a merge, from the files it touched (at most two hints). */
+export function whereOf(files) {
+  const w = []; const has = (re) => files.some((f) => re.test(f));
+  const circ = [...new Set(files.map((f) => (f.match(/^js\/circuits\/(?:scenery\/)?([a-z0-9_]+)\.js$/) || [])[1]).filter(Boolean))];
+  if (circ.length) w.push(circ.length > 4 ? `${circ.length} circuits (e.g. ${circ.slice(0, 3).map(nice).join(", ")})` : `Race at ${circ.map(nice).join(", ")}`);
+  if (has(/^js\/(physics|car)\//)) w.push("Any race, assists off, to feel the handling");
+  if (has(/^js\/race\//)) w.push("A full race weekend (pit stops, tyres, flags)");
+  if (has(/^js\/(render|lighting|fx)\//) || has(/^assets\//)) w.push("On track: look at the scene, day and night");
+  if (has(/^js\/camera\//)) w.push("Cycle the cameras, and watch a replay");
+  if (has(/^js\/(ui|overlay)\//) || has(/^css\//) || has(/^index\.html$/)) w.push("Menus and the race HUD on the phone");
+  if (has(/^js\/input\//)) w.push("Controls: touch, buttons and tilt steering");
+  if (has(/^js\/audio\//)) w.push("With sound on");
+  if (has(/^js\/career\//)) w.push("Career mode");
+  if (has(/^js\/garage\//)) w.push("Garage and car studio");
+  if (has(/^js\/net\//)) w.push("VS FRIEND (two devices)");
+  if (has(/^js\/data\//)) w.push("Data Hub");
+  if (has(/^js\/(editor|track)\//) && !circ.length) w.push("Any circuit; the track designer");
+  if (has(/^js\/(perf|core)\//) || has(/^js\/game\.js$/)) w.push("A few races back to back on the phone (speed, recovery)");
+  return w.length ? w.slice(0, 2).join(" · ") : "Anywhere in the game";
+}
+
+const KIND_ORDER = ["New", "Improved", "Fixed", "Removed"];
+const isTrain = (t) => /^merge train/i.test(t.title);
+/**
+ * One card per distinct changelog entry. A merge train re-carries its members' fragments, so the member PR (not the
+ * train) is credited: non-train merges are read first and the first claim of an entry's text wins. Sorted New,
+ * Improved, Fixed, Removed, newest first within a kind. `tries`: [{n, title, at, entries, live, where}].
+ */
+export function dedupeTries(tries) {
+  const seen = new Map();
+  for (const t of tries.slice().sort((a, b) => isTrain(a) - isTrain(b))) for (const e of t.entries) if (!seen.has(e.text)) seen.set(e.text, { ...e, t });
+  return [...seen.values()].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || String(b.t.at).localeCompare(String(a.t.at)));
+}
+
+/** A session's role from its `apex:*` tags and title (the brief.mjs launch tags). */
+export function roleOf(x) {
+  const t = (x.tags || []).join(" "); const tt = t + " " + (x.title || "");
+  if (/task-pr-sentinel/.test(t)) return "Sentinel";
+  if (/task-ui-survey/.test(t)) return "Surveyor";
+  if (/task-hunt|hunter/.test(tt)) return "Hunter";
+  if (/task-plan|planner/.test(tt)) return "Planner";
+  if (/task-arch|architect/.test(tt)) return "Architect";
+  if (/gardener|task-garden/.test(tt)) return "Gardener";
+  if (/apex:pr-/.test(t) || /^CONTINUE PR/.test(x.title || "")) return "PR owner";
+  if (/apex:issue-/.test(t)) return "Worker";
+  if (/apex:deploy-red/.test(t)) return "Fixer";
+  return "Task";
+}
+export const bucketOf = (x) => String(x.status_bucket || "").replace("SESSION_STATUS_BUCKET_", "").toLowerCase().replace(/_/g, " ") || "unknown";
+export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || (r.failing || []).length > 0;
+
+/** The deploy tip's state from the newest pages.yml run: unknown | running | <conclusion>. */
+export const tipStateOf = (tipRun) => !tipRun ? "unknown" : tipRun.status !== "completed" ? "running" : tipRun.conclusion;
+
+/**
+ * What to launch now, as [["go"|"wait"|"stop", text]] — the §Launch precedence of the orchestrator brief applied to
+ * this build's numbers: a non-green tip stops everything but its fixer; then a CONTINUE PR per red PR with no live
+ * owner; then workers (fewer than 10 in flight, at most 5 a cycle, only for unclaimed batches); then hunters (under
+ * 20 open batches), a gardener (under 20 and no red); 30+ open batches is the intake pause.
+ */
+export function launchVerdict({ tipState, board = [], batches = [], live = [] }) {
+  const verdict = [];
+  if (tipState !== "success") {
+    verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"] : ["stop", "Deploy tip red: launch ONE fixer, nothing else"]);
+    return verdict;
+  }
+  const liveIds = new Set(live.map((x) => x.id));
+  const ownerless = (r) => !String(r.owner || "").split(/[\s:]/).some((w) => liveIds.has(w));
+  const reds = board.filter(isRed);
+  const drafts = board.filter((r) => r.draft);
+  const landing = board.filter((r) => !r.draft && r.land && !isRed(r));
+  for (const r of reds.filter(ownerless)) verdict.push(["go", `CONTINUE PR worker for #${r.number} (red, no live owner)`]);
+  const unclaimed = batches.filter((b) => !b.claimed).length;
+  const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
+  const nW = Math.max(0, Math.min(5, 10 - inFlight, unclaimed));
+  if (landing.length > 6 && drafts.length >= 8) verdict.push(["wait", `No new workers: ${landing.length} PRs already waiting to land`]);
+  else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
+  else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of 10)` : "No unclaimed batches for workers"]);
+  if (batches.length >= 30) verdict.push(["stop", "Intake pause: 30+ batches open, no hunters, gardeners or planners"]);
+  else if (batches.length < 20) verdict.push(["go", "Up to 2 hunters on uncovered slices"]);
+  else verdict.push(["wait", `No hunters: ${batches.length} batches open, workers drain to under 20 first`]);
+  if (batches.length < 20 && !reds.length) verdict.push(["go", "One gardener survey if none ran tonight"]);
+  return verdict;
+}
+
+/** Adds data-l column labels to each `<table class="stack">` cell for the phone stack layout. */
+export function labelStackTables(html) {
+  return html.replace(/<table class="stack"><thead><tr>(.*?)<\/tr><\/thead><tbody>(.*?)<\/tbody>/gs, (m, head, body) => {
+    const labels = [...head.matchAll(/<th>(.*?)<\/th>/g)].map((x) => x[1]);
+    const b = body.replace(/<tr([^>]*)>(.*?)<\/tr>/gs, (mm, attrs, cells) => { let i = 0; return `<tr${attrs}>` + cells.replace(/<td([^>]*)>/g, (t, a) => `<td${a} data-l="${labels[i++] || ""}">`) + "</tr>"; });
+    return `<table class="stack"><thead><tr>${head}</tr></thead><tbody>${b}</tbody>`;
+  });
+}
+
+/**
+ * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
+ * tries, quietMerges, tipRun, deployedSha, since, now}.
+ */
+export function renderBoard({ state = {}, board = [], sessions = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now() }) {
+  const tipState = tipStateOf(tipRun);
+  const tipOk = tipState === "success";
+  const cards = dedupeTries(tries);
+  const seen = { size: cards.length };
+  const tryCards = cards.map(({ kind, text, t }) => `<article class="try k-${esc(kind.toLowerCase())}"><div class="try-h"><span class="kind">${esc(kind)}</span><span class="${t.live ? "live" : "soon"}">${t.live ? "Live now" : "Deploying"}</span></div><p>${esc(text)}</p><p class="where"><b>Try it:</b> ${esc(t.where)}</p><p class="meta">${pr(t.n)} · merged ${esc(pt(t.at))}</p></article>`).join("");
+  const liveCards = cards.filter((x) => x.t.live).length;
+
+  const lane = (r) => r.draft ? "draft" : r.land ? "land" : "ready";
+  const reds = board.filter(isRed);
+  const landing = board.filter((r) => !r.draft && r.land && !isRed(r));
+  const drafts = board.filter((r) => r.draft);
+  const readyOnly = board.filter((r) => !r.draft && !r.land && !isRed(r));
+  const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
+  const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Fixer", "Task"];
+  const verdict = launchVerdict({ tipState, board, batches, live });
+  const needs = state.needs || [];
+  const claimedN = batches.filter((b) => b.claimed).length;
+
+  const headline = !tipRun ? "Deploy tip state unknown"
+    : !tipOk ? (tipState === "running" ? "Deploy tip is building; landings wait for it" : "Deploy tip is red: landings paused, a fixer owns it")
+    : reds.length ? `Tip green, ${landing.length} PR${landing.length === 1 ? "" : "s"} landing, ${reds.length} red with an owner`
+    : `Tip green, ${landing.length} PR${landing.length === 1 ? "" : "s"} in the landing queue`;
+
+  const figs = [
+    ["Landing", landing.length, "ready + land, gate green"],
+    ["Red", reds.length, "PRs with a failing head"],
+    ["Drafts", drafts.length, "target 8–14"],
+    ["Merged 24 h", merged.length, "since " + pt(since)],
+    ["Open batches", batches.length, `${claimedN} claimed, cap 30`],
+    ["Live sessions", live.length, `${live.filter((x) => x.bucket === "working").length} working`],
+  ];
+
+  const chip = (r) => `<a class="chip ${isRed(r) ? "red" : ""}" href="${safeUrl(r.url)}" title="${esc(r.title)}"><b>#${esc(r.number)}</b><span>${esc(String(r.title || "").slice(0, 46))}</span></a>`;
+  const col = (name, rows, note) => `<div class="col"><h3>${name} <span class="n">${rows.length}</span></h3><p class="note">${note}</p>${rows.map(chip).join("") || '<p class="empty">none</p>'}</div>`;
+  const mergedChips = merged.slice(0, 8).map((m) => `<a class="chip done" href="https://github.com/${REPO}/pull/${Number(m.n)}" title="${esc(m.title)}"><b>#${Number(m.n)}</b><span>${esc(String(m.title || "").slice(0, 46))}</span></a>`).join("");
+
+  const prRows = board.map((r) => `<tr class="${isRed(r) ? "is-red" : ""}"><td>${pr(r.number)}</td><td class="t">${esc(r.title)}</td><td>${esc(lane(r))}</td><td>${esc(r.ci)}</td><td>${esc(r.gate)}</td><td class="t">${esc(r.why || "")}</td></tr>`).join("");
+  const batchCells = batches.map((b) => `<a class="cell ${b.claimed ? "on" : ""}" href="https://github.com/${REPO}/issues/${Number(b.n)}" title="#${Number(b.n)} ${esc(b.title)}"></a>`).join("") + Array.from({ length: Math.max(0, 30 - batches.length) }, () => '<span class="cell free"></span>').join("");
+  const batchRows = batches.map((b) => `<tr><td>${iss(b.n)}</td><td class="t">${esc(b.title)}</td><td>${esc(String(b.area || "").replace("area:", ""))}</td><td>${b.claimed ? "claimed" : "open"}</td></tr>`).join("");
+  const quiet = (x) => x.bucket === "working" && now - Date.parse(x.updated_at) > 45 * 60000;
+  const cls = (b) => esc(b.replace(/ /g, "-"));
+  const liveRows = live.slice().sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role)).map((x) => `<tr class="${quiet(x) || x.bucket === "failed" ? "is-red" : ""}"><td>${esc(x.role)}</td><td class="t">${esc(x.title)}</td><td><span class="dot b-${cls(x.bucket)}"></span>${esc(x.bucket)}</td><td class="t">${esc(x.doing || "")}</td><td>${esc(ago(x.created_at, now))}</td><td>${esc(ago(x.updated_at, now))}${quiet(x) ? " (quiet)" : ""}</td><td>${x.ctx ? Math.round(x.ctx / 1000) + "k" : "–"}</td><td>${esc(x.model || "")}</td></tr>`).join("");
+  const roleCounts = ROLES.map((r) => [r, live.filter((x) => x.role === r)]).filter(([, l]) => l.length);
+  const sessStrip = roleCounts.map(([r, l]) => `<div class="rc"><b>${l.length}</b><span>${esc(r)}${l.length === 1 ? "" : "s"}</span><div class="bar">${l.map((x) => `<i class="b-${cls(x.bucket)}" title="${esc(x.title)}"></i>`).join("")}</div></div>`).join("");
+  const verdictRows = verdict.map(([k, t]) => `<li class="v-${k}"><b>${k === "go" ? "Launch" : k === "wait" ? "Wait" : "Stop"}</b>${esc(t)}</li>`).join("");
+  const needRows = needs.map((x) => `<li><a href="${safeUrl(x.link)}">${esc(x.what)}</a><code>${esc(x.decision)}</code></li>`).join("");
+  const scr = state.screens;
+  const upd = esc(pt(new Date(now).toISOString()));
+  const tipLine = tipRun ? `<a href="${safeUrl(tipRun.html_url)}">${esc(String(tipRun.head_sha).slice(0, 9))}</a> ${esc(tipState)}, ${esc(ago(tipRun.updated_at, now))}` : "unknown";
+
+  const html = `<title>Apex Overnight Board</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an ops board read on a phone at night and in the morning
+   IDEA the pit wall timing board: every PR is a car moving draft → ready → land → merged
+   PICTURE the four-column pit lane of PR chips, reds in orange, merged at the end
+   COLOUR sky #4fb3e8 band, white, ink #10223a, orange #ff7a1a for reds; night #0b1726
+   TYPE Outfit 600 display + Inter text
+   LAYOUT band with finding and six figures, pit lane full width, then needs, tables; phone stacks columns */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8f0f8);--mute:light-dark(#4a5d75,#9fb3c8);--sky:light-dark(#4fb3e8,#1d5f8a);--skyink:light-dark(#0b1f33,#f2f8fd);--line:light-dark(#d6e2ee,#24384f);--card:light-dark(#f2f8fd,#12233a);--hot:#ff7a1a;--ok:light-dark(#1d7a46,#5fd18f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+a{color:inherit}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--sky);color:var(--skyink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 32px)}
+h1{font:600 clamp(30px,4.6vw,48px)/1.05 Outfit,Inter,sans-serif;letter-spacing:-.02em;margin:0 0 6px;max-width:22ch}
+.sub{margin:0;font-size:15px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:2px;margin-top:22px;background:color-mix(in srgb,var(--skyink) 18%,transparent)}
+.fig{background:var(--sky);padding:10px 12px 12px}
+.fig b{display:block;font:600 clamp(30px,4vw,40px)/1 Outfit,Inter,sans-serif;font-variant-numeric:tabular-nums}
+.fig span{display:block;font-size:14px;font-weight:600;margin-top:4px}
+.fig small{display:block;font-size:13px;opacity:.85}
+h2{font:600 26px/1.15 Outfit,Inter,sans-serif;letter-spacing:-.01em;margin:0 0 14px}
+.pit{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.col h3{font:600 17px/1.2 Outfit,Inter,sans-serif;margin:0;display:flex;justify-content:space-between}
+.n{font-variant-numeric:tabular-nums}
+.note{font-size:13px;color:var(--mute);margin:2px 0 10px}
+.chip{display:flex;gap:8px;align-items:baseline;text-decoration:none;background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--sky);border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:14px}
+.chip b{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute)}
+.chip.red{border-left-color:var(--hot)}
+.chip.done{border-left-color:var(--ok)}
+.empty{font-size:14px;color:var(--mute);margin:0}
+.needs{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.needs li{border-left:4px solid var(--hot);padding:8px 12px;background:var(--card);border-radius:0 6px 6px 0}
+.needs code{display:block;margin-top:4px;font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mute);border-bottom:1px solid var(--ink);padding:6px 8px 6px 0}
+td{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;vertical-align:top;white-space:nowrap}
+td.t{white-space:normal}
+tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
+.mono{font-family:ui-monospace,monospace;font-size:13px}
+.cells{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:0 0 14px;max-width:520px}
+.cell{aspect-ratio:1;border-radius:3px;background:var(--sky);display:block}
+.cell.on{background:var(--ink)}
+.cell.free{background:transparent;border:1px dashed var(--line)}
+.legend{font-size:13px;color:var(--mute);margin:0 0 12px}
+.meta{font-size:14px;color:var(--mute)}
+.meta li{margin-bottom:4px}
+.shots{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{display:inline-block;background:var(--ink);color:var(--bg);text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600}
+.rcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px;margin-bottom:16px}
+.rc{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.rc b{font:600 28px/1 Outfit,Inter,sans-serif;display:block}
+.rc span{font-size:14px;font-weight:600}
+.bar{display:flex;gap:3px;margin-top:8px;flex-wrap:wrap}
+.bar i{width:14px;height:8px;border-radius:2px;display:block}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.b-working{background:var(--sky)}.b-review-ready{background:var(--ok)}.b-blocked,.b-failed{background:var(--hot)}.b-completed,.b-unknown{background:var(--line)}
+.legend2{font-size:13px;color:var(--mute);margin:-6px 0 14px;display:flex;gap:14px;flex-wrap:wrap}
+.verdict{list-style:none;padding:0;margin:0 0 18px;display:grid;gap:8px}
+.verdict li{padding:10px 12px;border-radius:6px;background:var(--card);border-left:4px solid var(--line);font-size:15px}
+.verdict li b{display:inline-block;min-width:4.6em;font-weight:600}
+.v-go{border-left-color:var(--ok)!important}.v-wait{border-left-color:var(--sky)!important}.v-stop{border-left-color:var(--hot)!important}
+.policy td:first-child{font-weight:600}
+.tries{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.try{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--sky);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column}
+.try p{margin:6px 0 0;font-size:15px}
+.try .where{font-size:14px}
+.try .meta{margin-top:auto;padding-top:8px;font-size:13px;color:var(--mute)}
+.try-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kind{font:600 14px/1 Outfit,Inter,sans-serif}
+.live,.soon{font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.live{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.soon{background:color-mix(in srgb,var(--sky) 22%,transparent)}
+.k-new{border-top-color:var(--hot)}.k-improved{border-top-color:var(--sky)}.k-fixed{border-top-color:var(--ok)}.k-removed{border-top-color:var(--line)}
+@media(max-width:1000px){.pit{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.pit{grid-template-columns:minmax(0,1fr)}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;white-space:normal}.stack td::before{content:attr(data-l);color:var(--mute)}}
+</style>
+
+<header class="band top"><div class="wrap">
+<h1>${esc(headline)}</h1>
+<p class="sub">Updated ${upd} Pacific · deploy tip ${tipLine} · GitHub is the record; this page is a view of it.</p>
+<div class="figs">${figs.map(([l, v, s]) => `<div class="fig"><b>${v}</b><span>${esc(l)}</span><small>${esc(s)}</small></div>`).join("")}</div>
+</div></header>
+
+<section class="band" id="pit"><div class="wrap">
+<h2>Pit lane: where every open PR is</h2>
+<div class="pit">
+${col("Draft", drafts, "worker still building")}
+${col("Ready", readyOnly, "flipped, no land label")}
+${col("Red", reds, "failing head, owner fixing")}
+${col("Landing", landing, "land.yml merges these")}
+<div class="col"><h3>Merged <span class="n">${merged.length}</span></h3><p class="note">last 24 hours</p>${mergedChips || '<p class="empty">none yet</p>'}</div>
+</div>
+</div></section>
+
+<section class="band" id="try" style="padding-top:0"><div class="wrap">
+<h2>Try these: ${seen.size ? `${seen.size} player-facing changes from the last 24 h` : "nothing player-facing merged in the last 24 h"}</h2>
+<p class="meta" style="margin:-8px 0 14px">${liveCards} of ${seen.size} are live on the site${deployedSha ? ` (deployed ${esc(String(deployedSha).slice(0, 9))})` : ""}; reload the app, twice if it is installed, to pick them up. ${quietMerges} other merges were tooling, tests or docs with nothing to try.</p>
+<div class="tries">${tryCards}</div>
+</div></section>
+
+<section class="band" id="needs" style="padding-top:0"><div class="wrap two">
+<div><h2>Needs Bryce (${needs.length})</h2><p class="meta" style="margin:-6px 0 12px">On your phone, in the GitHub app: a <b>config-ok</b> is the PR → Labels → tick config-ok (only on the head the item names; a later push voids it). A <b>decision</b> is a comment on the issue starting with <code>decision:</code>. Agents can't do either for you.</p>${needs.length ? `<ul class="needs">${needRows}</ul>` : '<p class="empty">Nothing waiting on you.</p>'}</div>
+<div id="batches"><h2>Batches: ${batches.length} of 30 open</h2>
+<div class="cells">${batchCells}</div>
+<p class="legend">Dark: claimed by a worker. Blue: open. Dashed: free slot under the intake cap.</p>
+</div>
+</div></section>
+
+<section class="band" id="prs" style="padding-top:0"><div class="wrap">
+<h2>Open PRs</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>PR</th><th>Title</th><th>Lane</th><th>CI</th><th>Gate</th><th>Next</th></tr></thead><tbody>${prRows}</tbody></table></div>
+</div></section>
+
+<section class="band" id="sessions" style="padding-top:0"><div class="wrap">
+<h2>Sessions: ${live.length} live</h2>
+<div class="rcs">${sessStrip}</div>
+<p class="legend2"><span><span class="dot b-working"></span>working</span><span><span class="dot b-review-ready"></span>waiting on CI or a merge</span><span><span class="dot b-blocked"></span>blocked, failed or quiet 45+ min</span></p>
+<div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>On</th><th>Status</th><th>Doing now</th><th>Started</th><th>Last activity</th><th>Context</th><th>Model</th></tr></thead><tbody>${liveRows}</tbody></table></div>
+</div></section>
+
+<section class="band" id="launch" style="padding-top:0"><div class="wrap two">
+<div><h2>What to launch now</h2><ul class="verdict">${verdictRows}</ul>
+<p class="meta">Worked out from this page's numbers at build time. The :19 cycle launches; the :49 check only fixes reds.</p></div>
+<div><h2>Launch rules</h2><div class="scroll"><table class="stack policy"><thead><tr><th>Session</th><th>Launch when</th><th>Limit</th></tr></thead><tbody>
+<tr><td>Fixer</td><td class="t">The deploy tip is red. Everything else waits.</td><td>1</td></tr>
+<tr><td>PR owner</td><td class="t">A PR is red or conflicting and its owner is archived.</td><td>1 per PR</td></tr>
+<tr><td>Worker</td><td class="t">Tip green, an unclaimed batch whose merge-order deps have landed, and fewer than 10 in flight (drafts plus workers still building).</td><td>5 a cycle</td></tr>
+<tr><td>Hunter</td><td class="t">Fewer than 20 batches open, on a slice no recent hunt covered.</td><td>2 a cycle</td></tr>
+<tr><td>Gardener</td><td class="t">Fewer than 20 batches and nothing red: one structure survey. A carve only on Bryce's ready or decision.</td><td>1 a night</td></tr>
+<tr><td>Architect</td><td class="t">A systemic problem shows up in more than one bug (tonight: cold start, landing speed). Read-only design review, ending in batch rows.</td><td>On request</td></tr>
+<tr><td>Planner</td><td class="t">Hunt staging issues are piling up un-batched, or fewer than 10 batches are left.</td><td>1</td></tr>
+<tr><td>Surveyor</td><td class="t">A UI PR merged since the last screenshot gallery.</td><td>1</td></tr>
+<tr><td>Nothing new</td><td class="t">30+ batches open (intake pause), or 7+ PRs already waiting to land.</td><td>–</td></tr>
+</tbody></table></div></div>
+</div></section>
+
+<section class="band" id="batchlist" style="padding-top:0"><div class="wrap">
+<details><summary><h2 style="display:inline">Open batch issues (${batches.length})</h2></summary>
+<div class="scroll"><table class="stack"><thead><tr><th>Issue</th><th>Batch</th><th>Area</th><th>State</th></tr></thead><tbody>${batchRows}</tbody></table></div>
+</details>
+</div></section>
+
+<section class="band" id="shots" style="padding-top:0"><div class="wrap">
+<h2>Menus and HUD on the tip</h2>
+${scr && scr.url ? `<div class="shots"><a class="btn" href="${safeUrl(scr.url)}">Open the screenshot gallery</a><span class="meta">${esc(scr.note || "")}</span></div>` : '<p class="empty">The survey worker is taking iPhone-size (852×393) shots of the tip; its gallery link appears here when it reports.</p>'}
+</div></section>
+
+<footer class="band" id="handoff" style="padding-top:0"><div class="wrap">
+<h2>Orchestration</h2>
+<ul class="meta">
+<li>Orchestrator <span class="mono">${esc(state.orchestrator)}</span> · <a href="${safeUrl(state.rotation)}">rotation block</a> · <a href="${safeUrl(state.handoff)}">hand-off and playbook</a></li>
+${(state.routines || []).map((r) => `<li>${esc(r.what)} ${esc(r.when)} · <span class="mono">${esc(r.id)}</span></li>`).join("")}
+${(state.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
+</ul>
+</div></footer>
+`;
+  return labelStackTables(html);
+}
+
+const ghGet = (p) => { try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 })); } catch { return null; } };
+const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
+
+/** Everything the page shows, from --dir and GitHub GETs (`gh` is injectable). Rewrites try-cache.json. */
+export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
+  const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
+  const sessions = readJson(path.join(dir, "sessions.json"), []);
+  const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
+  const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
+  const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=50`)?.items || [])
+    .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const batches = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
+    .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
+
+  const cachePath = path.join(dir, "try-cache.json");
+  const cache = readJson(cachePath, {});
+  const deployedSha = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&status=success&per_page=1`)?.workflow_runs?.[0]?.head_sha || null;
+  const tries = [];
+  let quietMerges = 0;
+  for (const m of merged) {
+    let c = cache[m.n];
+    if (!c) {
+      const prj = gh(`repos/${REPO}/pulls/${m.n}`);
+      const files = (gh(`repos/${REPO}/pulls/${m.n}/files?per_page=100`) || []).filter((f) => f.status !== "removed").map((f) => f.filename);
+      const entries = [];
+      for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
+        const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
+        entries.push(...parseChangelog(raw?.content ? Buffer.from(raw.content, "base64").toString("utf8") : ""));
+      }
+      c = cache[m.n] = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false };
+    }
+    if (!c.live && c.mergeSha && deployedSha) {
+      const cmp = gh(`repos/${REPO}/compare/${c.mergeSha}...${deployedSha}`);
+      c.live = !!cmp && (cmp.status === "ahead" || cmp.status === "identical");
+    }
+    if (c.entries.length) tries.push({ ...m, ...c, where: whereOf(c.files) }); else quietMerges++;
+  }
+  try { fs.writeFileSync(cachePath, JSON.stringify(cache)); } catch {}
+  return { state, board, sessions, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now };
+}
+
+export function main(argv) {
+  const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  if (argv.includes("--help") || argv.includes("-h")) { console.log("usage: node tools/ci/status-board.mjs [--dir scratch/orch] [--out <dir>/status/board.html]"); return 0; }
+  const dir = flag("--dir") || path.join("scratch", "orch");
+  const out = flag("--out") || path.join(dir, "status", "board.html");
+  if (!fs.existsSync(path.join(dir, "state.json"))) { console.error(`status-board: no ${path.join(dir, "state.json")} (the orchestrator's state file)`); return 2; }
+  const model = collect(dir);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, renderBoard(model));
+  console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
+  return 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

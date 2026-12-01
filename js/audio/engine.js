@@ -3082,6 +3082,7 @@ var GameAudio = (function () {
     // A race that started with SFX off wanted rain but built no nodes
     // (startRain returns on !sfxOk()); turning SFX on must start it.
     if (sfxEnabled && rainWanted && !rainSrc) startRain();
+    else if (!sfxEnabled && rainSrc) stopRain(true);
     if (sfxEnabled && engineWanted && !engineOn) {
       startEngineGraph();
       // The teardown below cleared fieldArmed; a race that was armed stays armed (setRivals's gate).

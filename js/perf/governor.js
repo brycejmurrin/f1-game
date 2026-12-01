@@ -160,10 +160,8 @@ function _gpuMs() {
   } catch (_) { return -1; }
 }
 // A 60 FPS target on a 144 Hz display permits 16.7 ms of draw work.
-function _drawBudgetMs() {
-  const target = typeof RenderRate !== "undefined" && RenderRate.targetBudgetMs ? RenderRate.targetBudgetMs() : 0;
-  return Math.max(_floorMs, target);
-}
+function _targetMs() { return typeof RenderRate !== "undefined" && RenderRate.targetBudgetMs ? +RenderRate.targetBudgetMs() || 0 : 0; }
+function _drawBudgetMs() { return Math.max(_floorMs, _targetMs()); }
 // One upper-ladder move: a shed (GPU-bound: timer >= 0.75 x EMA, or no timer) or a restore (GPU room: <= 0.7 x floor).
 function _xMove(ev, up) {
   const q = _xq();
@@ -199,6 +197,13 @@ function _chaseFloor() {
 function _chaseGiveUp() {
   _chaseFutile = true; _chaseMiss = 0; _scaleCap = Infinity; _armCapProbe();
   _floorMs = Math.max(_floorMs, LADDER_60); _floorShadowMs = Math.max(_floorShadowMs, LADDER_60);
+}
+
+// #7500 row 2 (decision b): on a phone with RESOLUTION pinned, a floor well above the refresh is the device at its
+// limit (heat), not headroom; restoring features there buys the full stack back at half frame rate. Refresh: the
+// 60 fps budget or a slower gated cadence (RenderRate.targetBudgetMs).
+function _floorHold() {
+  return !_autoRes && !!_gfx && !!_gfx.isMobile && _floorMs > Math.max(LADDER_60, _targetMs()) + DEGRADE_OVER;
 }
 
 // The restore climb's top: _resCeil, or the backend's supersampling ceiling above 1 (§gov-42).
@@ -645,7 +650,7 @@ function tick(dtMs, drawn) {
     // Features come back only at full res under the same sustained headroom,
     // one per ~4 s. tier() retains both floors even when a measured post cut
     // taken AT the user's floor is released; the crash floor is never lifted.
-    if (!stepped && !_tierHold && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
+    if (!stepped && !_tierHold && !_floorHold() && (!_phoneSlowLatch || (!_tierClimbTried && _perfTier > _floorTier())) && (_perfTier > _floorTier() || (_autoShed > 0 && _perfTier > _perfTierFloor))) {
       stepped = true; _tierClimbTried = true;
       _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, up: true };
       // LOW starts at its preset floor: its measured post/lamp cut still
