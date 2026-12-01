@@ -5565,9 +5565,8 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // Suppress auto-throttle while wallT > 0 (just bounced off a wall) so the car
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
-  const onThrottle = c.human
-    ? (inp ? !!inp.throttle : ((autoThrottle() && !wallPinned) || Input.throttle()))
-    : true;
+  const onThrottle = !c.human || (inp ? !!inp.throttle
+    : (autoThrottle() && !wallPinned) || Input.throttle());
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
   // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)
