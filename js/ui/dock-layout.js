@@ -99,11 +99,8 @@ const DockLayout = (function () {
 
   // Screen fractions use the layout viewport minus safe insets, independently of pinch zoom.
   function usablePad(root) {
-    const cs = root ? getComputedStyle(root) : null;
-    const sal = parseFloat(cs && cs.getPropertyValue("--sal")) || 0;
-    const sar = parseFloat(cs && cs.getPropertyValue("--sar")) || 0;
-    const sat = parseFloat(cs && cs.getPropertyValue("--sat")) || 0;
-    const sab = parseFloat(cs && cs.getPropertyValue("--sab")) || 0;
+    const sa = root ? Dom.safeInsets(root) : { l: 0, r: 0, t: 0, b: 0 };
+    const sal = sa.l, sar = sa.r, sat = sa.t, sab = sa.b;
     const de = (typeof document !== "undefined" && document.documentElement) || null;
     const vw = (de && de.clientWidth > 0) ? de.clientWidth : (typeof window !== "undefined" ? window.innerWidth : 390);
     const vh = (de && de.clientHeight > 0) ? de.clientHeight : (typeof window !== "undefined" ? window.innerHeight : 844);

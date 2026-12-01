@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { read, boot, fakePad, plain, bootUi, menuRig, rawPad, setBtn, releaseWheelPedal } from "../helpers/key-binds-rig.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 test("confirming Resume cannot become gas until that button is released", () => {
   const h = menuRig();
@@ -44,6 +45,7 @@ test("a paired DualSense moves menu focus and shows the controller ring after to
     querySelectorAll: () => options, querySelector: () => options[0] };
   h.sb.UiLayers.top = () => layer;
   h.sb.UiLayers.shown = () => true;
+  loadDom(h.sb.__ctx || h.sb);
   vm.runInContext(read("js/ui/menu-nav.js"), h.sb, { filename: absSrc("js/ui/menu-nav.js") });
   const pad = fakePad(h.sb, h.fire, "DualSense Wireless Controller (Vendor: 054c Product: 0ce6)");
   doc.activeElement = options[0];

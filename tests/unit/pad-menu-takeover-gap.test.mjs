@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { menuRig, rawPad, setBtn, read } from "../helpers/key-binds-rig.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 function ringRig() {
   const h = menuRig();
@@ -232,6 +233,7 @@ test("#6275 Learn marks its lesson frame as a pad scope", () => {
 // #7368 B1 — InputPadMenu.isDestructive, the phone SELECT guard: DESTRUCTIVE_RE is /i, so a camelCase id
 // glued the keyword to a letter and never matched.
 const dctx = vm.createContext({});
+loadDom(dctx);
 vm.runInContext(read("js/input/pad-menu.js"), dctx, { filename: absSrc("js/input/pad-menu.js") });
 const { isDestructive } = vm.runInContext("InputPadMenu", dctx);
 const el = (o) => ({ tagName: "BUTTON", getAttribute: () => null, ...o });

@@ -19,6 +19,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC_PATH = path.join(ROOT, "js/ui/menu-nav.js");
@@ -48,6 +49,7 @@ function loadMenuNav({ document, layer, zoom, photoFocus } = {}) {
   if (photoFocus) ctx.Photomode = { sceneOwnsFocus: photoFocus };
   if (zoom) ctx.window.CssZoom = { of: () => zoom, toLocalDelta: (_el, px) => px / zoom };
   ctx.window.addEventListener = () => {};
+  loadDom(ctx);
   vm.runInNewContext(SRC, ctx, { filename: path.resolve(SRC_PATH) });
   return ctx.window.MenuNav;
 }

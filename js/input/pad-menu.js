@@ -62,7 +62,8 @@ const InputPadMenu = (function () {
        the parent only reached its Back button (#6275). While one is showing in
        the active layer, directions and confirm walk the frame's own controls in
        document order; B still goes to the layer, whose Back leaves the lesson. */
-    const FRAME_FOCUSABLE = "button, input:not([type=hidden]), select, textarea, summary, a[href], [tabindex]:not([tabindex='-1'])";
+    // The frame's controls: the one focusable selector (Dom.FOCUSABLE, #7899), then the same
+    // drop of disabled, boxless (a hidden input has no box), inert and aria-hidden controls.
     function padFrameScope() {
       const layer = window.MenuNav?.activeLayer();
       const frame = layer?.querySelector?.("iframe[data-pad-scope]:not([hidden])");
@@ -74,7 +75,7 @@ const InputPadMenu = (function () {
       return list.length ? { frame, doc, list } : null;
     }
     function frameControls(doc) {
-      return Array.from(doc.querySelectorAll(FRAME_FOCUSABLE)).filter((el) => !el.disabled &&
+      return Array.from(doc.querySelectorAll(Dom.FOCUSABLE)).filter((el) => !el.disabled &&
         el.getClientRects().length > 0 && !el.closest?.("[inert], [aria-hidden='true']"));
     }
     function frameFocused(scope) {

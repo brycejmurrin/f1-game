@@ -6,6 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -177,7 +178,7 @@ test("topmodal onFocusIn pulls stray focus back into the top layer without calli
     };
     context.globalThis = context;
     vm.createContext(context);
-    vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+    loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
     let prevented = 0;
     const e = { type: "focusin", cancelable: false, target: tagName === "DIALOG" ? body : stray, relatedTarget: null,
       preventDefault() { prevented++; } };
@@ -227,7 +228,7 @@ function escHarness(modalIds) {
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   const ev = (extra = {}) => {
     const e = { key: "Escape", defaultPrevented: false, stopped: false,
       preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; }, ...extra };
@@ -282,7 +283,7 @@ test("Escape with a disabled data-esc-close door still consumes the key", () => 
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   const e = { key: "Escape", defaultPrevented: false, stopped: false,
     preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } };
   context.window.TopModal.onEscape(e);
@@ -314,7 +315,7 @@ test("a close event arriving after the screen reopened does not press its door",
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   context.window.TopModal.wire(dlg);
   assert.ok(listeners.close, "the close listener is wired");
   // Reopened: visible and open when the old close event finally arrives.
@@ -412,7 +413,7 @@ function isolationHarness(layerIsDialog) {
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   return { doc, overlay, opener, inner, layer, TopModal: context.window.TopModal, fire: () => mo() };
 }
 
@@ -501,7 +502,7 @@ test("TopModal.onFocusIn does not trap Tab into a LAYER_SKIP layer", () => {
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   stray.focus();
   assert.equal(doc.activeElement, stray);
   context.window.TopModal.onFocusIn({ target: stray });
@@ -538,7 +539,7 @@ test("#6261: the rotation blocker contains Tab and pulls stray focus off the cov
   };
   context.globalThis = context;
   vm.createContext(context);
-  vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
+  loadDom(context); vm.runInContext(read("js/ui/modal.js"), context, { filename: absSrc("js/ui/modal.js") });
   pause.focus();
   context.window.TopModal.onFocusIn({ target: pause });
   assert.equal(doc.activeElement, race, "focus on the covered Pause is pulled back onto the blocker");
