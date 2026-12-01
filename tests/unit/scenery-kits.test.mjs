@@ -1395,3 +1395,19 @@ test("facade detail boxes carry the material register they were called under (H2
   }
   assert.ok(details.some((d) => d.reg > 0), "at least one detail is textured (rails take the wall material)");
 });
+
+test("kit placement() samples the ground on the stand's own side (#7493 row 7)", () => {
+  // groundHeight(k, dist, side): without side a left-hand kit read the
+  // right-hand verge, so a cut or bank put it metres off its own ground.
+  for (const side of [-1, 1]) {
+    const seen = [];
+    const { calls, kit } = circuitHarness({
+      groundHeight: (k, dist, s) => { seen.push([k, dist, s]); return s === -1 ? 5 : 2; },
+    });
+    assert.equal(kit.marshalShelter(circuitSpec("side-ground", { side, size: [5, 3.2, 5] })), true);
+    assert.ok(seen.length > 0 && seen.every(([k, , s]) => k === 40 && s === side), JSON.stringify(seen));
+    const want = side === -1 ? 5 : 2;
+    const low = Math.min(...calls.boxes.map((b) => b.center[1] - b.size[1] / 2));
+    assert.ok(Math.abs(low - want) < 1e-6, `side ${side}: footing ${low} on ground ${want}`);
+  }
+});
