@@ -231,15 +231,16 @@ if (store.subscribe) store.subscribe((change) => {
   armRevision();
 });
 
-function load(options) {
-  // An import already wrote migrated slots. Refresh its live view without
-  // rewriting other slots that may still await the player's confirmation.
-  const persist = !(options && options.persist === false);
-  if (persist) migrateSlots();
+// Reading a save never writes (#7338 C): a menu hint, an import refresh or a
+// restored batch may call load() at any time and storage stays byte-identical.
+// The boot's persistMigrations() is the one place the climbed shapes reach disk.
+let pendingPointer = null;   // the slot load() fell back FROM, for persistMigrations to repoint
+function load() {
   const live = String(store.get("careerSlot", "driver:0")).split(":");
   slotFlavour = flavourIn(live[0]);
   slotIdx = slotIn(live[1]);
   pointerHeld = false;
+  pendingPointer = null;
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
@@ -247,19 +248,28 @@ function load(options) {
     outer: for (const f of FLAVOURS)
       for (let i = 0; i < SLOTS; i++) {
         const c = readSlot(f, i);
-        if (c) { slotFlavour = f; slotIdx = i; career = c; keepPointer || holdPointer(wanted) || setLive({ migration: true }); break outer; }
+        if (c) { slotFlavour = f; slotIdx = i; career = c; if (!keepPointer) pendingPointer = wanted; break outer; }
       }
   calendarProtection = null;
   adoptCalendar(career);
   adoptTeamIdentity();
   armRevision();
-  // migrateCareer() is pure (it must not write, or reading a slot would rewrite
-  // the key it was migrated FROM), so persisting the climbed shape is this
-  // function's job — otherwise a v0 save would migrate in memory on every boot
-  // and never on disk, and the next build's ladder would start from v0 again.
   applyRegs();
-  if (persist) save({ migration: true });
   identityChanged();
+  return career;
+}
+// Boot, once: move legacy keys into slots, load, repoint a fallen-back pointer and
+// persist the migrated shape. migrateCareer() is pure (it must not write, or
+// reading a slot would rewrite the key it was migrated FROM), so without this a
+// v0 save would migrate in memory on every boot and never on disk, and the next
+// build's ladder would start from v0 again.
+function persistMigrations() {
+  migrateSlots();
+  load();
+  const wanted = pendingPointer;
+  pendingPointer = null;
+  if (wanted) holdPointer(wanted) || setLive({ migration: true });
+  save({ migration: true });
   return career;
 }
 function setLive(options) { pointerHeld = false; store.set("careerSlot", `${slotFlavour}:${slotIdx}`, options); }
@@ -2073,7 +2083,7 @@ return {
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
   SLOTS, FLAVOURS, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
-  data, active, inCareer, conflicted, engage, load, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
+  data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
