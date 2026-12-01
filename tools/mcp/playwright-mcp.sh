@@ -66,21 +66,7 @@ resolve_run_chrome() {
       echo "$candidate"; return 0
     fi
   done
-  if [[ -x /opt/google/chrome/chrome ]]; then
-    echo /opt/google/chrome/chrome; return 0
-  fi
-  if [[ -x /usr/bin/google-chrome-stable ]]; then
-    echo /usr/bin/google-chrome-stable; return 0
-  fi
-  candidate="$(node "$ROOT/tools/lib/chromium-path.mjs" --path 2>/dev/null || true)"
-  if [[ -n "$candidate" && -x "$candidate" ]]; then
-    if head -c 2 "$candidate" 2>/dev/null | grep -q '#!'; then
-      echo "playwright-mcp: skipping PATH chrome wrapper $candidate (shebang); need a real binary" >&2
-      return 1
-    fi
-    echo "$candidate"; return 0
-  fi
-  return 1
+  node "$ROOT/tools/lib/chromium-path.mjs" --path --native
 }
 
 pin_in_npx_cache() {

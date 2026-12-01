@@ -140,7 +140,8 @@ LAUNCH: (create_session metadata; not part of the sent text)
   Five workers each archived the same aged note while #6406 fixed it (2026-11-25). After a shared cure lands, each PR syncs once [4, 5].
 - What needs Bryce goes in ONE list, first line first, each entry a link and the exact `decision:` line or label
   [8, 10]. Worker status does not go to Bryce.
-- Never tell a worker to cancel, re-run or dispatch a run [17]; your own CI acts follow skill `steward` §CI (logged).
+- Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run [17]; run
+  acts for every host and your own (logged): skill `steward` §CI.
 - A refusal by a hook or the classifier is reported as facts and routed to Bryce with the session link; nobody, the
   orchestrator included, redoes the refused effect by another tool [10].
 - A goal the session cannot finish alone (it waits on Bryce, CI or another session) is answered once with the list
@@ -227,7 +228,8 @@ Bryce, 2026-11-30 ~10:35Z, about a session that subscribes to PRs and messages t
 ahead, launch the sentinel". A PR's events reach one subscribed session only, so an ownerless PR (owner archived, a
 train, a retired predecessor's) is subscribed by the sentinel and never by the orchestrator's own busy context.
 
-- **Ownerless PRs only.** Never one with a live owner: subscribing takes its events away from the owner.
+- **Ownerless PRs and PRs on a `codex:`/`grok:`/`cursor:` lease** (those hosts never subscribe here). Never one with a
+  live Claude owner: subscribing takes its events away from the owner.
 - **Read-only:** `gh api` GETs, no GitHub write, no commit, no launch, no re-run. It routes; the orchestrator acts.
 - **Protocol:** one line per actionable event, `SENTINEL #<n> <head7>: <what> — <run id or comment url>`; silence for
   a green check, a queued or running run, or a `land.yml` label. A merge or close: unsubscribe, then
@@ -247,9 +249,9 @@ TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orch
 
 ROLE: pr-sentinel (read-only watcher)
 ASK (Bryce's words, 2026-11-30 ~10:35Z, about a session that subscribes to PRs and messages the orchestrator and workers): "go ahead, launch the sentinel"
-TASK: Watch ownerless open PRs and route each actionable event to the orchestrator. Never act on a PR yourself.
+TASK: Watch ownerless and non-Claude-leased open PRs and route each actionable event to the orchestrator. Never act on a PR yourself.
 EVIDENCE: <how ownerless was established: get_session on each owner, trains, a retired predecessor's PRs>
-SCOPE: Ownerless PRs only: <#n list>, the newest ```orchestrator block's `watch:` list (the predecessor's subscriptions: <#n list>), plus PRs the orchestrator adds by message. NEVER subscribe to a PR with a live owner (now <#n list>): that would take its events away from the owner.
+SCOPE: Ownerless PRs and PRs on a codex:/grok:/cursor: lease: <#n list>, the newest ```orchestrator block's `watch:` list (the predecessor's subscriptions: <#n list>), plus PRs the orchestrator adds by message. NEVER subscribe to a PR with a live Claude owner (now <#n list>): that would take its events away from the owner.
 OWNED: none
 FORBIDDEN: every file, every GitHub write; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: none predicted

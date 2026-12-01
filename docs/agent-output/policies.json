@@ -726,6 +726,11 @@
       "presentation": "native",
       "preserve": "Library: resolveRole / findEnvLiterals / parseOrchestratorBlocks problems / reapActs disable lines for brief.mjs role and reap; no CLI output"
     },
+    "tools/ci/lib/draft-node-slices.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "ci.yml plan filter: GITHUB_OUTPUT key=value lines (slices, any_node) for a draft's vm rows; no human output"
+    },
     "tools/ci/lib/tip-gate.mjs": {
       "action": "keep-native",
       "presentation": "native",
