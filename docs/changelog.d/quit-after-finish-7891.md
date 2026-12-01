@@ -1,0 +1,1 @@
+Fixed: Quitting to the menu after you finish (while the rest of the field is still running) now settles your result silently, with no finish jingle or results commentary playing over the title screen (#7891).
