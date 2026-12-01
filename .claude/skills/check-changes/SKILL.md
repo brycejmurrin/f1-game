@@ -47,7 +47,9 @@ may run ONE named spec on his explicit grant, recorded in the PR body, as a back
 node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); explicit paths override the diff: --plan js/circuits/monza.js .claude/skills/x/SKILL.md
 ```
 
-Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). Waiting:
+Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). The floor:
+never pgrep or tail a task .output: append `--bg` to the AGENTS.md rule 3 command, arm the printed waiter, then
+`tooling-fast --last` (verdict and FAIL blocks; exit 0/1, 2 no log, 3 running). Other waits:
 `node tools/ci/wait-for.mjs --background --log-matches <log> '^= '` as the task (without `--background` its 30-min
 default exceeds the 590 s foreground cap and it refuses); a `Monitor` (5 min default, 30 max) is early
 warning only (`tail -f <log> | grep --line-buffered -E '^= |Error:'`). The verdict is the log's closing `= …` line

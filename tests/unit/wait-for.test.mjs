@@ -208,3 +208,14 @@ test("--merged <sha>: parsed, polled no faster than 30 s, judged through the dep
   on = true;
   assert.equal(check(a.conds, deps).ok, true);
 });
+
+test("waiterCommand prints the ONE background waiter line, repo-relative, regex single-quoted (#8052 R1)", async () => {
+  const { waiterCommand } = await import("../../tools/ci/wait-for.mjs");
+  const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
+  assert.equal(line, "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
+  assert.equal(waiterCommand("a.log", "it's"), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches a.log 'it'\\''s'");
+  assert.equal(waiterCommand("my logs/x.log", "^= "), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches 'my logs/x.log' '^= '");
+  // The printed line parses: it is a command wait-for itself accepts.
+  const p = parseArgs(["--background", "--timeout", "45", "--log-matches", "artifacts/logs/floor-x.log", "^= "]);
+  assert.deepEqual([p.background, p.conds[0].kind], [true, "log"]);
+});
