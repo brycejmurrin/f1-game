@@ -59,6 +59,8 @@ function _chargeCut() {
 // Why: docs/GOVERNOR-RATIONALE.md §gov-7.
 const DEGRADE_CONFIRM = 2;
 let _degradeArm = 0;
+// Evaluations in a row over the degrade line (#7885: a shed after fewer is unconfirmed).
+let _overRun = 0;
 // Scale changes the governor has spent since race start — the first is prompt.
 let _scaleMoves = 0;
 // Why: docs/GOVERNOR-RATIONALE.md §gov-8.
@@ -75,7 +77,7 @@ let _tierFutile = false;
 // PHONE SLOW LATCH (BrowserStack iPhone 15 deep profile 2026-10-22): JS was
 // only 3.8–6.4 ms of 17–28 ms frames (GPU/fill-bound), yet the governor still
 // restored to autoTier 0 once EMA looked calm at the shed quality — and the
-// full look-post stack came back. A verified feature shed on a phone therefore
+// full look-post stack came back. A confirmed feature shed on a phone therefore
 // latches for the rest of the RACE: the restore branch must not promote
 // effects back. Cleared by clearStrikes / safeMode(false), when the player
 // RAISES GRAPHICS (setUserTier to a lower rung) to opt back in, and at race
@@ -368,7 +370,7 @@ function sentinelArm(on) {
             // equally invalid against the new race's reset averages.
             _govT = 0; _govCool = 0; _govCoolMs = 0; _pendingVerify = null; _evEMA = 16.7; _stallsTrimmed = 0;
             _sinceUp = -1; _scaleCap = Infinity; _capProbeMs = CLIMB_SURVIVE_MS;
-            _scaleMoves = 0; _degradeArm = 0;
+            _scaleMoves = 0; _degradeArm = 0; _overRun = 0;
             // A futile ladder measured in a DRY race must not block the next (wet) race's shed.
             _tierFutile = false; _scaleFutile = false; _xFutile = false; _chaseFutile = false; _chaseMiss = 0;
             _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
@@ -563,10 +565,10 @@ function tick(dtMs, drawn) {
       if (v.up && v.kind === "tier" && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
       return;
     }
-    // Verified feature shed on a phone: latch so headroom cannot restore full
-    // effects (tile-GPU fill cost comes back with autoTier 0). A futile probe
-    // that rolls every rung back never reaches here.
-    if (v.kind === "tier" && !v.up && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
+    // Confirmed shed on a phone: latch so headroom cannot restore full effects
+    // (tile-GPU fill comes back with autoTier 0). A one-evaluation shed passes
+    // its verify when a short spell ends (#7885): its proof is a refused climb.
+    if (v.kind === "tier" && !v.up && v.confirmed && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
     if (v.kind === "tier" && v.up) _phoneSlowLatch = false;
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
@@ -589,6 +591,7 @@ function tick(dtMs, drawn) {
   const boundOver = _computeBound ? DEGRADE_OVER : 0;
   const chaseAt = chase && cur > chaseFloor + 1e-9 ? chase + DEGRADE_OVER : Infinity;
   // Why: docs/GOVERNOR-RATIONALE.md §gov-28.
+  _overRun = ev > degradeAt + boundOver ? _overRun + 1 : 0;
   if (ev <= Math.min(degradeAt, chaseAt)) _degradeArm = 0;
   else if (_scaleMoves > 0 && ++_degradeArm < DEGRADE_CONFIRM) return;
   if (ev > degradeAt + boundOver) {                 // meaningfully slower than THIS device's own floor: degrade PROMPTLY
@@ -605,7 +608,7 @@ function tick(dtMs, drawn) {
       _govCool = 30; _downHold = _chargeCut(); _scaleMoves++; _degradeArm = 0;
     } else if (!_tierHold && _perfTier < 4 && _perfTierFloor < 4 && !_tierFutile) {   // scale lever exhausted — shed a feature (a crash floor of 4 has already shed everything this ladder can)
       // Why: docs/GOVERNOR-RATIONALE.md §gov-30.
-      _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev };
+      _pendingVerify = { kind: "tier", prev: _perfTier, shed: _autoShed, ema: ev, confirmed: _overRun >= DEGRADE_CONFIRM };
       _perfTier = Math.min(4, Math.max(_perfTier, _floorTier()) + 1); _autoShed++; _govCool = 90; _downHold = _chargeCut();
       // A shed rung changes what the frame is bound BY, so let the scale lever
       // prove itself again from the new baseline rather than staying latched
