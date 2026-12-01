@@ -99,12 +99,12 @@ test("2: HI crank base plate drops with the post's extra", () => {
   const post = rec.instances.find((i) => i.key.startsWith("fence-post"));
   assert.ok(plate && post, "HI fence emitted a post and a base plate");
   const drop = post.place.o[1];
-  assert.ok(plate.place.o[1] <= 0 && Math.abs(plate.place.o[1] - (drop + 0.4)) < 1e-6, "plate sits `extra` below the anchor");
+  assert.ok(plate.place.o[1] < -1 && Math.abs(plate.place.o[1] - drop) < 1e-6, "plate sits on the ground where the lowered post foot is");
 });
 
 test("2: source pin — plate is placed with extra, not at the shared crank origin", () => {
   const s = src("js/track/scenery/structures.js");
-  assert.match(s, /plateKey, \{ o: vadd\(p\.c, p\.u, -extra\)/);
+  assert.match(s, /plateKey, \{ o: vadd\(p\.c, p\.u, extra > 0 \? -0\.4 - extra : 0\)/);
   assert.doesNotMatch(s, /-h \+ 0\.02/);
 });
 

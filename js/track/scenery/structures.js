@@ -288,9 +288,9 @@ const SceneryStructures = (function () {
             rec.box([d * 0.42, 0.62, 0], [0.24, 0.08, 0.09], postCol);
           },
           { kind: "fence", k, side });
-        // Base plate + anchor bolts: their own instance, dropped by `extra` with the post
+        // Base plate + anchor bolts: their own instance, on the ground the post foot reaches (-0.4 - extra when it was lowered)
         // (the crank model is shared across posts, so the per-post drop cannot live in it).
-        if (hiF) ctx.instance(plateKey, { o: vadd(p.c, p.u, -extra), r: p.r, u: p.u, t: p.t },
+        if (hiF) ctx.instance(plateKey, { o: vadd(p.c, p.u, extra > 0 ? -0.4 - extra : 0), r: p.r, u: p.u, t: p.t },
           (rec) => {
             rec.box([0, 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
             for (const [bx, bz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])
