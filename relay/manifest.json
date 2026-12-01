@@ -571,5 +571,236 @@
   "act": "comment",
   "issue": 6563,
   "body": "relay/comment-6563.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "tlx-glx-tidy",
+  "title": "batch: TLX/GLX tidy — ratchet rows, one isWebGPU, TSL leaves, shadow-math/softblit/post-discard carves, XR state owner, GLX carves, indexWidth (#7670)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-tlx-glx-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "track-engine-tidy",
+  "title": "batch: track engine, camera, lighting tidy — tracks.js carves, wrap helpers, scenery guards and helpers, flyby shot table, editor door (#7668)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track-engine-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "input-net",
+  "title": "batch: input and pairing — precedence pin, Input.sample, host deadline re-offer, sus releases controls, nostr connecting sockets, state digest, ROAD_FOLLOW guard, input tidies (#7509, #7400)",
+  "labels": [
+   "batch",
+   "area:input",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-input-net.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "net-tidy",
+  "title": "batch: js/net tidy — seat allocation to LobbyRoster, RULES loop, netplay EV handlers, NetBytes.ERR, strategy wire rows, SDP helpers (#7395)",
+  "labels": [
+   "batch",
+   "area:net",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-net-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "race-control",
+  "title": "batch: race control architecture — pin tests, SessionKind, one penalty writer, classifiedT, flag vocabulary, AiPitWall, retire() (#7506)",
+  "labels": [
+   "batch",
+   "area:race",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-race-control.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "sim-core",
+  "title": "batch: simulation core — sim-state census, SimState.clear reset, sectorValid part, curvature gates, one pose schema, green step + engine stamp on tape, step driver (#7397, #6860)",
+  "labels": [
+   "batch",
+   "area:race",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-sim-core.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "data-hub-tidy",
+  "title": "batch: js/data tidy — DataTabUtils helpers, session-select, bracket search, saveBlob, OpenF1 base, DPR helper, tidies (#7396)",
+  "labels": [
+   "batch",
+   "area:net",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-data-hub-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "save-file",
+  "title": "batch: save file model — SaveMigrate.run, SaveFile read/apply, one LOAD FILE, apex26-save writer, retire legacy writers (#6602 phases 4-10)",
+  "labels": [
+   "batch",
+   "area:career",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-save-file.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "audio-tidy",
+  "title": "batch: audio tidy — canSpeak, volRadio default, one voice ladder, cues.js carve, AudioHost, tidies (#7407)",
+  "labels": [
+   "batch",
+   "area:audio",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-audio-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "new-batch",
+  "slug": "tools-tidy",
+  "title": "batch: tools tidy — CI readers, shared libs, git-run, generators, shot/track helpers, MCP surface fixes (#7408, #6552, #7432)",
+  "labels": [
+   "batch",
+   "area:tooling",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-tools-tidy.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7670,
+  "reason": "completed",
+  "body": "relay/close-7670.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7668,
+  "reason": "completed",
+  "body": "relay/close-7668.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7420,
+  "reason": "completed",
+  "body": "relay/close-7420.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7509,
+  "reason": "completed",
+  "body": "relay/close-7509.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7400,
+  "reason": "completed",
+  "body": "relay/close-7400.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7395,
+  "reason": "completed",
+  "body": "relay/close-7395.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7506,
+  "reason": "completed",
+  "body": "relay/close-7506.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7397,
+  "reason": "completed",
+  "body": "relay/close-7397.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 6860,
+  "reason": "completed",
+  "body": "relay/close-6860.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7396,
+  "reason": "completed",
+  "body": "relay/close-7396.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 6602,
+  "reason": "completed",
+  "body": "relay/close-6602.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7407,
+  "reason": "completed",
+  "body": "relay/close-7407.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7408,
+  "reason": "completed",
+  "body": "relay/close-7408.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 6552,
+  "reason": "completed",
+  "body": "relay/close-6552.md"
+ },
+ {
+  "wave": 5,
+  "act": "close",
+  "issue": 7432,
+  "reason": "completed",
+  "body": "relay/close-7432.md"
+ },
+ {
+  "wave": 5,
+  "act": "comment",
+  "issue": 7149,
+  "body": "relay/comment-7149.md"
  }
 ]
