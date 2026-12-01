@@ -50,9 +50,9 @@ never re-owned on silence alone (its liveness cannot be read): a lapsed lease go
 `needs-orchestrator` and waits for an explicit release (#7854 Codex review). AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
-- **Subagents.** The built-in `explorer` and `worker` agents (no `.codex/agents/` cards exist yet), spawned in prose.
-  To use one of ours, tell it to read `.claude/agents/<name>.md` and follow it. Our hooks see no subagent id, so
-  the no-browser and no-guard-edit rules for subagents (AGENTS.md rule 10) hold only if the prompt states them.
+- **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
+  [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
+  State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
 - **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
   (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in

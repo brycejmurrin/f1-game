@@ -26,9 +26,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 // across 31-32 % of its left third. These run the report itself, as a child,
 // so the numbers pinned are the report's own.
 
-function frameReport(id) {
+function frameReport(id, aspect) {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [path.join(ROOT, "tools/shot/frame-report.mjs"), "--track", id, "--json", "--thumb", "0"],
+    execFile(process.execPath, [path.join(ROOT, "tools/shot/frame-report.mjs"), "--track", id, "--json", "--thumb", "0", ...(aspect ? ["--aspect", aspect] : [])],
       { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 240000 }, (err, out) => {
         if (err) return reject(err);
         const byShot = {};
@@ -41,7 +41,9 @@ const minScore = (fs) => Math.min(...fs.map((f) => f.score));
 const flagged = (fs, re) => fs.flatMap((f) => f.flags).filter((s) => re.test(s));
 
 test("frame report: the subject landmark stays in the scene (Spa's stands framed, not 0 %); Spa's wide shots see more lap", async () => {
-  const spa = await frameReport("spa");
+  // Judged at the aspect the planner judges at (FlybySight.camera(): the owner's 852x393
+  // Home Screen window, #7680), not the report's 16:9 default.
+  const spa = await frameReport("spa", "852/393");
   for (const id of ["landmark1", "landmark2"]) {
     assert.deepEqual(flagged(spa[id], /SUBJECT_SMALL/), [], `spa ${id}: the grandstand is in frame (was SUBJECT_SMALL 0.0 %)`);
     assert.ok(spa[id].every((f) => f.subject.coverPct > 20), `spa ${id}: ${spa[id].map((f) => f.subject.coverPct)} % of the frame is the stand`);
@@ -56,7 +58,13 @@ test("frame report: the subject landmark stays in the scene (Spa's stands framed
     assert.deepEqual(flagged(spa[id], /SUBJECT_OCCLUDED|SUBJECT_SMALL|EMPTY_GROUND|STEEP_DOWN/), [], `spa ${id}: the lap is not hidden by the pines, nor traded for lawn or a thread`);
     assert.ok(spa[id].every((f) => f.subject.inFramePct >= 40), `spa ${id}: ${spa[id].map((f) => f.subject.inFramePct)} % of the lap in frame (a raised eye must not frame it out)`);
   }
-  assert.ok(spa.wide.every((f) => f.subject.visiblePct >= 56), `spa wide: ${spa.wide.map((f) => f.subject.visiblePct)} % of the lap visible (was 45-48)`);
+  // The share of the WHOLE lap that is in frame and visible (inFramePct x visiblePct),
+  // not of its in-frame part: at 852x393 the planner frames 72 % of the lap against
+  // base's 51-53 %, and the extra stretch is the one behind the pines, so the in-frame
+  // share fell (59 -> 53 %) while the whole-lap share rose (~30 -> 38 %). Bryce's
+  // decision A, 2026-12-01 (#7952): "A: whole-lap visibility".
+  const lapSeen = (f) => f.subject.inFramePct * f.subject.visiblePct / 100;
+  assert.ok(spa.wide.every((f) => lapSeen(f) >= 33), `spa wide: ${spa.wide.map((f) => lapSeen(f).toFixed(1))} % of the whole lap seen (base ~30)`);
 });
 
 test("frame report: Monza's wide shots tilt the horizon down out of the lawn; Monaco's grid walk steps off its barrier", async () => {
