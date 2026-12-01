@@ -209,7 +209,7 @@ const ExtraRigs = (function () {
       const sgn = Math.abs(kA) > 0.001 ? (kA > 0 ? 1 : -1) : 1;
       const flipping = _droneSideSign !== 0 && _droneSideSign !== sgn;
       _droneSideSign = sgn;
-      const dtF = (extra && extra.dt) || 0;
+      const dtF = (extra && extra.dt) || 1 / 60;   // no dt: still decay
       if (flipping) _droneFlipHold = DRONE_FLIP_HOLD_S;
       else if (_droneFlipHold > 0) _droneFlipHold = Math.max(0, _droneFlipHold - dtF);
       const lam = _droneFlipHold > 0 ? 6.2 : 2.4;
@@ -266,7 +266,7 @@ const ExtraRigs = (function () {
   }
 
   function reset(mode) {
-    if (!mode || mode === "drone") _droneLive = false;
+    if (!mode || mode === "drone") { _droneLive = false; _droneSideSign = 0; _droneFlipHold = 0; }
   }
 
   /** A new session: drop the pit auto-cut bookkeeping (quitting mid auto-cut left it armed). */

@@ -394,3 +394,20 @@ test("rig speed normalisation scales with pace (_vScale)", () => {
   };
   assert.equal(run(0.5), run(1), "same relative speed frames the same at any PACE");
 });
+
+test("drone: the flip hold decays without a dt and reset() clears it", () => {
+  const { ExtraRigs, ctx } = loadExtraRigs();
+  const lams = [];
+  let k = 0.01;
+  ctx.Tracks.curvature = () => k;
+  ctx.CamFeel = { follow(_n, v, lam) { lams.push(lam); return v; } };
+  const track = { total: 1000 }, eye = [0, 0, 0], tgt = [0, 0, 0];
+  const frame = () => ExtraRigs.solve("drone", track, 100, 0, 40, 0, {}, eye, tgt);
+  frame(); k = -0.01;
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(lams[lams.length - 1], 2.4);
+  frame(); k = 0.01; frame();      // flip again
+  ExtraRigs.reset("drone");
+  lams.length = 0; frame();
+  assert.equal(lams[0], 2.4, "reset drops the hold");
+});
