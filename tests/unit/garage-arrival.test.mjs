@@ -645,6 +645,15 @@ async function settleIntroMicrotasks() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
+// THE CURTAIN (#7908): render() writes #game/#game-soft visibility only through
+// LoadingScreen.curtain. Extract the real one into a harness context, bound to its fakes.
+function realCurtain(c) {
+  const src = readFileSync(new URL('../../js/ui/loading-screen.js', import.meta.url), 'utf8');
+  const a = src.indexOf('  const curtain = (function () {'), b = src.indexOf('\n  return { create,', a);
+  assert.ok(a > 0 && b > a, 'production curtain extraction');
+  vm.runInContext(src.slice(a, b) + '\ncurtain.bind({ canvas: () => canvas, soft: () => _softEl });', c, { filename: absSrc('js/ui/loading-screen.js') });
+}
+
 function garageEntryRegressionHarness() {
   let now = 100, phase = '', warmQueued = true, warmUntil = 0;
   let successfulGaragePresents = 0;
@@ -696,7 +705,7 @@ function garageEntryRegressionHarness() {
     G: { store: { get: () => ({ enabled: true, speed: 2 }) } },
     reducedMotion: () => false,
   };
-  vm.createContext(c);
+  vm.createContext(c); realCurtain(c);
   withM4(c); vm.runInContext(readFileSync(new URL('../../js/garage/crew-draw.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/crew-draw.js') });
   vm.runInContext(introArrivalSource, c);
   vm.runInContext(readFileSync(new URL('../../js/data/garage-departure-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/data/garage-departure-motion.js') });
@@ -1181,7 +1190,7 @@ function arrivalTickHarness({ paused = false, preview = false, garage = true, ra
     previewFrames: [], worldFrames: [],
   };
   c.G = { get setupPreviewOn() { return c.setupPreviewOn; }, set setupPreviewOn(v) { c.setupPreviewOn = v; }, store: { get: () => null } };
-  vm.createContext(c);
+  vm.createContext(c); realCurtain(c);
   vm.runInContext(readFileSync(new URL('../../js/perf/render-rate.js', import.meta.url), 'utf8'), c);
   vm.runInContext(`RenderRate.init({ isMobile: true }); RenderRate.setMode(${JSON.stringify(rate)});`, c);
   const previewStart = camera.indexOf('// THE ARRIVAL PREVIEW'), previewEnd = camera.indexOf('const arrivalCar', previewStart);
