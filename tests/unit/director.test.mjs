@@ -584,7 +584,7 @@ test("manual TV handoff snaps to the player's camera once, including paused and 
 test("WATCH cuts and held frames use subject framing and clear it when normal driving resumes", () => {
   const game = gameSource(), render = symbolSource("function render(dt)");
   const start = render.indexOf("_vantExtra.bankDy = bankDy;");
-  const end = render.indexOf("const vant = camVantage", start);
+  const end = render.indexOf("const vant = ", start);
   assert.ok(start > 0 && end > start);
   const pooled = game.slice(game.indexOf("const _vantExtra ="), game.indexOf("const _camAP ="));
   let watching = false, extra;

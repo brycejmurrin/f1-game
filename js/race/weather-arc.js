@@ -601,10 +601,9 @@ const WeatherArc = (function () {
     function syncWetness(dt, snap) {
       const frame = G.frame;
       if (!frame) return;
-      syncSegs(frame, dt, snap);
-      const knobs = (typeof LightKnobs !== "undefined" && LightKnobs) ? LightKnobs.LT : null;
-      if (knobs && typeof knobs.wetness === "number" && knobs.wetness >= 0) {
-        frame.wetness = knobs.wetness;
+      const pin = syncSegs(frame, dt, snap);   // the tuner pin, read once (syncSegs)
+      if (pin != null) {
+        frame.wetness = pin;
         return;
       }
       // The VIEW's road: the lap mean (trackWetness) unless a local shower makes it position-dependent.
@@ -631,17 +630,24 @@ const WeatherArc = (function () {
      *  paused render(0) frame, #6881 R6) — so a settle or a chip cut eases per
      *  segment exactly as the global value does. A fresh array seeds snapped.
      *  frame.wetnessLap is the lap length the segments span (s / it = lap
-     *  fraction; the TLX road reads both, #6909 phase 2), 0 with no track. */
+     *  fraction; the TLX road reads both, #6909 phase 2), 0 with no track.
+     *  @returns the tuner pin's wetness, else null. */
     function syncSegs(frame, dt, snap) {
       let out = frame.wetnessSegs;
       if (!(out instanceof Float32Array) || out.length !== WET_SEGS) { out = frame.wetnessSegs = new Float32Array(WET_SEGS); snap = true; }
       frame.wetnessLap = G.track && G.track.total > 0 ? G.track.total : 0;
       const lt = typeof LightKnobs !== "undefined" && LightKnobs ? LightKnobs.LT : null;
-      if (lt && typeof lt.wetness === "number" && lt.wetness >= 0) { out.fill(lt.wetness); return; }
+      const pin = lt && typeof lt.wetness === "number" && lt.wetness >= 0 ? lt.wetness : null;
+      // THE DRYING LINE for the road (#7743): wetnessAt's k — 1 under an arc, the settle fade, else 0; 0 under the
+      // tuner pin (one even wetness). The renderer draws the lateral term per road fragment from grooveX and
+      // DRYLINE_K / DRYLINE_W (js/render/three/tsl-lit.js). Weather state only; the slots stay along-lap.
+      frame.wetnessGroove = pin != null ? 0 : arc ? 1 : grooveFade();
+      if (pin != null) { out.fill(pin); return pin; }
       const step = snap ? 1 : dt > 0 ? Math.min(1, dt * 0.8) : 0;
-      if (step === 0) return;
+      if (step === 0) return null;
       const tgt = sectorWetness(_segT);
       for (let i = 0; i < WET_SEGS; i++) out[i] += (tgt[i] - out[i]) * step;
+      return null;
     }
     /** Target wetness per arc segment into `out` (length WET_SEGS), unlagged.
      *  A local shower resamples the rain-cell grid; otherwise the lap value. */

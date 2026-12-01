@@ -284,6 +284,31 @@ test("--wait: a hold between oks resets the 2 min clock", async () => {
   assert.equal(w.trend.inFlight.length, 8, "the early oks did not count once the hold interrupted them");
 });
 
+test("--wait: unknown and incomplete polls interrupt a quiet window", async () => {
+  const idle = gauge(5, 0);
+  for (const sample of [{ error: "HTTP 502" }, { ...idle, truncated: true }, { ...idle, estimated: true }]) {
+    const c = clock(), readings = [idle, idle, sample, idle, idle, idle, idle, idle];
+    const lines = [];
+    const result = await waitForOk({ minutes: 4, intervalS: 30, measureFn: () => readings.shift(), ...c, report: (line) => lines.push(line) });
+    assert.equal(result.code, 0);
+    assert.equal(c.now(), 210_000);
+    assert.equal(lines[2].split(" — ")[0], "= queue unknown");
+    assert.equal(lines[3].split(" — ")[0], "= queue settling (ok for 0s of 120s)");
+    assert.equal(lines.at(-1).split(" — ").at(-1).split("; ")[0], "ok held 120s");
+  }
+});
+
+test("--wait: a low sampled count never settles the gauge by itself", async () => {
+  const idle = gauge(5, 0);
+  for (const sample of [{ ...idle, truncated: true }, { ...idle, estimated: true }]) {
+    const lines = [];
+    const result = await waitForOk({ minutes: 2, intervalS: 30, measureFn: () => sample, ...clock(), report: (line) => lines.push(line) });
+    assert.equal(result.code, 124);
+    assert.equal(lines.at(-1).split("; ")[0], "= queue timeout — still unknown after 2 min");
+    assert.ok(lines.every((line) => !line.startsWith("= queue ok")));
+  }
+});
+
 test("--wait: 124 on timeout with the last trend; an API error retries, three in a row exit 3", async () => {
   const c = clock();
   const lines = [];

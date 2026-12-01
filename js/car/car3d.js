@@ -544,8 +544,8 @@ const Car3D = (function () {
     if (!ckpt) {
       const engT = tier("engine");
       // ≤ 1.9 (grid max 1.85): arched x a 1.40 PU gave 3.36, hoop base over its 0.968 top (#3111 F5).
-      const inScale = Math.min(teamStyle.fitBodyDetails ? 1.78 : 1.9, (engStyle ? engStyle.in : (engT === 0 ? 0.52 : engT === 2 ? 1.65 : 1.0)) * teamStyle.airbox);
-      const engSnork = engStyle ? !!engStyle.snork : engT === 2;
+      const inScale = Math.min(teamStyle.fitBodyDetails ? 1.78 : 1.9, engStyle.in * teamStyle.airbox);
+      const engSnork = !!engStyle.snork;
       // Roll hoop / snorkel / intake lips: airboxMeshColour (wrap sun wins).
       const airboxC = (typeof LiveryTex !== "undefined" && LiveryTex.airboxMeshColour)
         ? (_ckAcc(LiveryTex.airboxMeshColour(teamId, liv, coverC)) || coverC)
@@ -773,7 +773,7 @@ const Car3D = (function () {
       // FUEL: per-option filler cap colour. Rooted on the cover skin the same
       // way the tank breather is — literals at y 0.795/0.828/0.85 left the
       // collar floating ~13 cm over a short cover and buried under a tall one.
-      const fuelColor = fuelStyle ? fuelStyle.cap : (tier("fuel") === 2 ? [0.95, 0.28, 1.5] : [0.55, 0.52, 0.60]);
+      const fuelColor = fuelStyle.cap;
       const fuelDisplay = fuelColor.map((value) => Math.min(value, 1));
       const fuelX = 0.12, fuelZ = -0.50;
       // Not under the tub rim (CHASSIS.cockpit top 0.675): lowline's low cover buried it 33-55 mm (B·H13 D7).
@@ -876,8 +876,8 @@ const Car3D = (function () {
     // ERS: a color-coded ENERGY-CELL strip on the coke-bottle shoulder, plus a
     // recipe-gated 2026 hybrid tell: pack blister and/or HV conduit run.
     // Runs ABOVE the sponsor band (titleA y 0.19–0.45) so it never washes the wordmark.
-    const ersLed = ersStyle ? ersStyle.led : (tier("ers") === 2 ? ersC2 : null);
-    const ersPack = ersStyle ? ersStyle.pack : 1.0;
+    const ersLed = ersStyle.led;
+    const ersPack = ersStyle.pack;
     const ersGlow = ersLed
       ? ersLed.map((value) => Math.min(value, 1))
       : [1.00, 0.42, 0.08];
