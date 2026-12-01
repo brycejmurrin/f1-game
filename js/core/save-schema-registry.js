@@ -305,7 +305,7 @@ const SaveSchemaRegistry = (function () {
   function resolve(k) {
     k = shortKey(k);
     if (_settingsMap && _settingsMap.has(k)) return _settingsMap.get(k);
-    if (EXACT[k]) return EXACT[k];
+    if (Object.hasOwn(EXACT, k)) return EXACT[k];
     for (const p of PREFIX) if (p.re.test(k)) return p;
     return null;
   }

@@ -299,9 +299,12 @@ const WheelState = (function () {
       const A = ASSIST[_level];
       const lf = c._absF || (c._absF = { on: 0, t: 0 });
       const lr = c._tcR || (c._tcR = { on: 0, t: 0 });
-      // ABS: front brake demand while rolling forwards; TC: rear drive demand.
+      const lb = c._absR || (c._absR = { on: 0, t: 0 });
+      // ABS: both axles' brake demand while rolling forwards (#7741); TC: rear drive demand.
       if (aReqF < 0 && vx > KAPPA_VMIN) aReqF = clampDemand(lf, c.kappaF, c.kappaF < 0, aReqF, A.abs, A.cut, dt, +opts.muLongF || 0);
       else lf.on = 0;
+      if (aReqR < 0 && vx > KAPPA_VMIN) aReqR = clampDemand(lb, c.kappaR, c.kappaR < 0, aReqR, A.abs, A.cut, dt, +opts.muLongR || 0);
+      else lb.on = 0;
       if (aReqR > 0) aReqR = clampDemand(lr, c.kappaR, c.kappaR > 0, aReqR, A.tc, A.cut, dt, +opts.muLongR || 0);
       else lr.on = 0;
     }

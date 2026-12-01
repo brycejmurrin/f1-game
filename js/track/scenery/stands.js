@@ -272,7 +272,7 @@ const SceneryStands = (function () {
       ctx.indexSolid(s0, s1, side, gap, depth);
       along(s0, s1, step, (k, spacing) => {
         const a = anchor(k, side, gap);
-        const nb = Math.max(1, Math.round(step / ds));
+        const nb = Math.max(1, Math.round(spacing / ds)); // = along()'s node step (#7639)
         const kn = [(k + nb) % n, (k - nb + n) % n].map((kk) => anchor(kk, side, gap));
         const mid = curveTier(a, kn, side * depth / 2, setback / 2, 0.98, spacing, side, gap, k);
         const seg = mid.seg, b = mid.b;
@@ -350,7 +350,7 @@ const SceneryStands = (function () {
       let bay = 0;
       along(s0, s1, step, (k, spacing) => {
         const a = anchor(k, side, gap);
-        const nb = Math.max(1, Math.round(step / ds));
+        const nb = Math.max(1, Math.round(spacing / ds)); // = along()'s node step (#7639)
         const kn = [(k + nb) % n, (k - nb + n) % n].map((kk) => anchor(kk, side, gap));
         const mid = curveTier(a, kn, side * depth / 2, setback / 2, 0.98, spacing, side, gap, k);
         const seg = mid.seg, b = mid.b;
@@ -411,7 +411,7 @@ const SceneryStands = (function () {
       along(s0, s1, step, (k, spacing) => {
         const a = anchor(k, side, gap);
         // #2204: size + aim each row at the neighbour chord (lengthen outside, shorten inside).
-        const nb = Math.max(1, Math.round(step / ds));
+        const nb = Math.max(1, Math.round(spacing / ds)); // = along()'s node step (#7639)
         const kn = [(k + nb) % n, (k - nb + n) % n].map((kk) => anchor(kk, side, gap));
         const rowAt = (back) => {
           const ct = curveTier(a, kn, back, dep / 2, 0.98, spacing, side, gap, k);
@@ -482,7 +482,7 @@ const SceneryStands = (function () {
       ctx.noteSpan("tieredBowl", s0, s1, side, gap, { h: topH, tiers });
       ctx.indexSolid(s0, s1, side, gap, tiers * tierDepth + 2);
       along(s0, s1, step, (k, spacing) => {
-        const nb = Math.max(1, Math.round(step / ds));
+        const nb = Math.max(1, Math.round(spacing / ds)); // = along()'s node step (#7639)
         let seg = 0;
         for (let t = 0; t < tiers; t++) {
           const a = anchor(k, side, gap + t * tierDepth);

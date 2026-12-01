@@ -29,6 +29,27 @@ test("rainFill holds no Math.hypot (V8 allocates on the 3-argument form, #7478)"
   assert.doesNotMatch(rainFillBody(PARTICLES), /Math\.hypot/);
 });
 
+// Arguments of each Math.hypot call, split on top-level commas only.
+function hypotArgCounts(src) {
+  const out = [];
+  for (let i = src.indexOf("Math.hypot("); i >= 0; i = src.indexOf("Math.hypot(", i + 1)) {
+    let depth = 0, n = 1;
+    for (let k = i + "Math.hypot(".length; k < src.length; k++) {
+      const ch = src[k];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") { if (depth === 0) break; depth--; }
+      else if (ch === "," && depth === 0) n++;
+    }
+    out.push(n);
+  }
+  return out;
+}
+
+test("particles.js holds no 3-argument Math.hypot anywhere (#7716 row 3 widens the #7478 pin)", () => {
+  assert.deepEqual(hypotArgCounts("Math.hypot(a[0], f(b, c), d)"), [3], "the arg counter splits top-level commas only");
+  assert.ok(hypotArgCounts(PARTICLES).every((n) => n < 3), "use len3(x, y, z), not Math.hypot(x, y, z)");
+});
+
 // The base form: the same source with each len3 (sqrt of the sum of squares) in rainFill put back as Math.hypot.
 function hypotForm(src) {
   const body = rainFillBody(src);
