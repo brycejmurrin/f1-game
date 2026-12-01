@@ -492,8 +492,11 @@
           }, { required: true });
         }
       }
-      // Tyre barriers at the Senna S chicane — blue/white for Turn 1, yellow for T2
-      tyreWall(0.04, 0.07,  1, 5, [0.92, 0.92, 0.92]);
+      // Senna S. T1's outside wall (the hardest stop on the lap, braking from
+      // ~330 km/h) is TecPro blocks, not a bare tyre stack: Interlagos is on the
+      // TecPro F1 reference list (TecPro F1 booklet, epartrade.com). Same gap,
+      // so tyreWall's recordBarrier keeps the driving limit where it was.
+      tyreWall(0.04, 0.07,  1, 5, [0.16, 0.34, 0.70], { style: "tecpro" });
       tyreWall(0.06, 0.09, -1, 5, [0.30, 0.55, 0.85]);
       marshalPost(K(0.05),   1, 8);
       marshalPost(K(0.085), -1, 8);
