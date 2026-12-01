@@ -579,6 +579,30 @@ const TrackMesh = (function () {
     return 0;
   }
 
+  // Off the road, ease into and out of the grass beside a painted kerb's
+  // ends. Keep the full lateral ramp beside the kerb itself. The shoulder
+  // taper uses only the adjacent node on the same side of the road.
+  function kerbGrassDepth(track, s, x, roadEdge) {
+    const edge = kerbEdge(track, s, x);
+    const ax = Math.abs(x);
+    if (edge || !track.kerbR) return ax - (edge || roadEdge);
+
+    const n = track.n, L = track.total, ds = L / n;
+    const fi = (((s % L) + L) % L) / L * n;
+    const k = Math.floor(fi) % n, along = (fi - Math.floor(fi)) * ds;
+    const taper = Math.min(2, ds);
+    const kerbs = x > 0 ? track.kerbR : track.kerbL;
+    const before = (k + n - 1) % n, after = (k + 1) % n;
+    let anchor = roadEdge;
+    if (along < taper && kerbs[before]) {
+      anchor = Math.max(anchor, lerp(track.hw[before] + KERB_RIDE, roadEdge, M4.smoothEdge(0, taper, along)));
+    }
+    if (ds - along < taper && kerbs[after]) {
+      anchor = Math.max(anchor, lerp(track.hw[after] + KERB_RIDE, roadEdge, M4.smoothEdge(0, taper, ds - along)));
+    }
+    return ax - anchor;
+  }
+
   // The road's ROLL at arc s (radians, signed as banking().roll: + = the
   // right edge raised). It once read the per-control-point tilt `track.bank[]`,
   // which no circuit sets (realPoints writes 0), so it was 0 everywhere — and
@@ -1668,7 +1692,7 @@ const TrackMesh = (function () {
   // The garages are js/track/scenery/pits.js's, built into the props mesh from
   // the same row the boxes are painted from.
   // buildKerbSteps stays private — it is only ever appended to buildRoad's buffers.
-  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, kerbDims, KERB_RIDE, bankAngle, banking,
+  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, kerbGrassDepth, kerbDims, KERB_RIDE, bankAngle, banking,
            nodeGrid, buildRoad, buildRoadSteps, buildTerrain, buildTerrainSteps, buildFloor, gridSlot, buildGridBoxes,
            buildPitLane, buildPitLaneSteps, buildPitMarks, buildPitBoxes, pitHatch, buildPitHatch, GRID_SLOTS };
 })();

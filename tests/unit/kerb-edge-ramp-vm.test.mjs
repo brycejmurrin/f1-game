@@ -189,3 +189,52 @@ for (const id of ["monza", "mexico"]) {
     } finally { h.close(); }
   });
 }
+
+// A car beside the kerb can already be on grass when it passes the kerb's
+// longitudinal end. The lateral exit pins above do not exercise that seam.
+test("Spa: grass drag ramps past the longitudinal end of the right kerb", async () => {
+  const h = await createGame({
+    search: "?seed=42",
+    storage: { drivingHelp: 1, gripSteer: 1, racingLine: 1, tyreWear: "off" },
+    carMeshes: false,
+  });
+  try {
+    const A = h.apex, G = h.G;
+    A.seed(42);
+    await h.race("spa"); A.headless(true); A.go();
+    G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
+    assert.equal(G.ROAD_FOLLOW, 0);
+    assert.equal(G.raceLineAssist, 0);
+    const T = G.track, p = G.player, k = 231, s = k * T.total / T.n, hw = T.hw[k];
+    assert.equal(T.kerbR[k - 1], 1);
+    assert.equal(T.kerbR[k], 0);
+
+    const x = hw + 1.15, coast = { steer: 0, throttle: false, brake: false };
+    function place(arc, lateral) {
+      A.jump(arc / T.total, 30, lateral);
+      p.kerbGripSm = 1;
+      p.offT = 0;
+      p.offCut = false;
+    }
+    function tick() {
+      const s0 = p.s, speed = p.speed;
+      A.act(coast, DT, 1);
+      assert.ok(p.offroad && !p.onKerb && !p.wallT && !p.rescueT, "both sides stay on grass without a wall or rescue");
+      return { s0, decel: (speed - p.speed) / DT };
+    }
+    function sample(arc) {
+      place(arc, x);
+      return tick().decel;
+    }
+    const before = sample(s - 0.02), after = sample(s + 0.02);
+    assert.ok(Math.abs(after - before) < DECEL_STEP_MAX, `kerb-end decel step ${(after - before).toFixed(2)} m/s²`);
+    assert.ok(sample(s + 1.6) - after > 8, "kerb-end taper still reaches full drag for this grass depth");
+
+    place(s - 2, x);
+    const trace = Array.from({ length: 9 }, tick);
+    const crossing = trace.findIndex(({ s0 }) => s0 >= s);
+    assert.ok(crossing > 0, "the coast crosses the end of the kerb");
+    const step = trace[crossing].decel - trace[crossing - 1].decel;
+    assert.ok(Math.abs(step) < DECEL_STEP_MAX, `coasting kerb-end decel step ${step.toFixed(2)} m/s²`);
+  } finally { h.close(); }
+});

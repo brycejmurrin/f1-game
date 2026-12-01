@@ -5546,7 +5546,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
-  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - (Tracks.kerbEdge(track, c.s, c.x) || hw)) / 1.5, 0, 1)) : 1;   // the ramp starts at a laid kerb's outer edge (Tracks.kerbEdge: painted hw+1.1, banked strip hw+1.9, a def's lateral band), not under it: no one-tick μ/drag step (#7642, #7643, #7703)
+  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
   const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
