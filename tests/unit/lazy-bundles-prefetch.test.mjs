@@ -576,7 +576,7 @@ test("ensureLightPresets: a throwing tune hook never rejects (no unhandled rejec
       },
     });
     assert.equal(await w.lb.ensureLightPresets(), false, "the failed fetch");
-    await w.lb.ensureCircuit(0);   // re-asks for the presets, fire-and-forget
+    w.lb.ensureLightPresets();   // the re-ask, fire-and-forget (#7889: a resident circuit pick no longer re-asks)
     await tick(); await tick();
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(w.ctx.LightPresets, "the retry landed");

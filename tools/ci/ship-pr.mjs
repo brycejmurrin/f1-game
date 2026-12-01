@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { MAX_AGE_MIN } from "../lib/gate-receipt.mjs";
 import { checkPr } from "./closing-refs.mjs";
-import { api } from "./github-api.mjs";
+import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
 import { getAll } from "./lib/gh-rows.mjs";
 import { adoptedUnleased } from "./lib/lease.mjs";
@@ -83,6 +83,9 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   const i = argv.indexOf("--pr"), pr = i >= 0 ? argv[i + 1] : "";
   if (!/^\d{1,7}$/.test(pr || "")) { log(USAGE); return 1; }
   const j = argv.indexOf("--repo");
+  // The gate (ready-gate, closing-refs) reads REPO from the protected github-api.mjs: a foreign --repo would only change
+  // the printed calls while every check ran against this repository (#7505 R11), so refuse it.
+  if (j >= 0 && argv[j + 1] !== REPO) { log(`ship refused: --repo ${argv[j + 1] ?? "(missing)"} — the gate judges ${REPO} only (REPO is fixed in github-api.mjs); drop --repo`); return 1; }
   const c = closing(Number(pr));
   if (c.error) { log(`closing-refs could not judge #${pr} (${c.error}): re-run ship-pr`); return 3; }
   if (!c.ok) { c.lines.forEach((l) => log(l)); log(`ship refused #${pr}: reword the closing keyword(s) above in the PR body (update_pull_request), then re-run ship-pr`); return 1; }
