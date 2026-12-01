@@ -1071,7 +1071,7 @@ const _covCr = { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
 // #4974: the size/zoom stamp is compared as scalars in two reused arrays (the scene.js roomStamp
 // idiom), not joined into a ~60-char key string every turntable frame.
 const _covNow = [], _covWas = [];
-let _covX = 0, _covY = 0, _covPanel = null, _covCanvas = null, _covCam = null;
+let _covX = 0, _covY = 0, _covPane = null, _covPanel = null, _covCanvas = null, _covCam = null;
 function _stampRect(out, r) {
   out.left = r.left; out.top = r.top; out.width = r.width; out.height = r.height;
   out.right = r.right; out.bottom = r.bottom;
@@ -1234,8 +1234,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
         : canvasEl.clientHeight;
       const cover = panelCover(pr, cr, canvasEl.clientWidth, canvasEl.clientHeight, camTop, !home.active && window.ScreenPlacement?.garagePanelMoved);
       _covX = cover.x; _covY = cover.y;
+      _covPane = home.active ? GarageExperience.freePane(_covPr, _covCr) : null;
     }
-    if (home.active) homePane = GarageExperience.freePane(_covPr, _covCr);
+    if (home.active) homePane = _covPane;
     panelFrac = _covX; panelFracY = _covY;
   }
   // FIT THE VISIBLE REGION, NOT THE WHOLE CANVAS. SP_DIST_DEF clears the full
