@@ -22,8 +22,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
+import { spawnSync } from "node:child_process";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
@@ -332,4 +333,21 @@ test("startline-probe --frac takes only <id>=<frac in [0,1)>, and --calibrate ca
   const r2 = run("startline-snap.cjs", ["--json", "monzza"]);
   assert.equal(r2.status, 2, r2.stderr); assert.equal(r2.stdout, "", "no JSON for a circuit nobody checked");
   assert.match(r2.stderr, /no located start line for monzza/);
+});
+
+test("startline-snap: Brands Hatch and Donington snap onto their committed startFrac (#7920)", () => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "track", "startline-snap.cjs"), "--json", "brands_hatch", "donington"], { encoding: "utf8", timeout: 20000 });
+  assert.equal(r.status, 0, r.stderr);
+  const rows = JSON.parse(r.stdout);
+  assert.deepEqual(rows.map((x) => [x.id, x.error, x.startFrac, x.current]), [
+    ["brands_hatch", undefined, 0.2736, 0.2736],
+    ["donington", undefined, 0.2551, 0.2551],
+  ]);
+  for (const x of rows) assert.ok(x.snapM < 5, `${x.id} lands ${x.snapM} m off the trace`);
+});
+
+test("circuit headers carry no 'curated FIA-aligned' wording (#7920)", () => {
+  const dir = path.join(ROOT, "js", "circuits");
+  const hits = readdirSync(dir).filter((f) => f.endsWith(".js") && /curated FIA-aligned/.test(readFileSync(path.join(dir, f), "utf8")));
+  assert.deepEqual(hits, []);
 });
