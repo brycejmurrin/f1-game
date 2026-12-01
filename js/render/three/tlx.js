@@ -4824,6 +4824,9 @@ const TLX = (function () {
         _carShReg.length = w;
       }
 
+      const _ledger = globalThis.TLXShaders?.memLedger || null;
+      function _ledgerDrop(ev) { const g = ev && ev.target; if (!g) return; _ledger.drop(g); g.removeEventListener("dispose", _ledgerDrop); }
+      if (_ledger) _createUndo.push(_ledger.bind({ geometry: disposeGeometry }));
       function _regGeo(g, kind) {
         try {
           g.__tlxKind = kind;   // always: createMesh upgrades after buildGeometry
@@ -4834,6 +4837,8 @@ const TLX = (function () {
           }
           _geoReg.push(new WeakRef(g));
           g.__tlxScope = g.__tlxScope || (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");   // lifetime scope for tlxMem
+          // The scope registry (#7875): owned here, dropped by three's dispose event, where every release helper ends.
+          if (_ledger) { _ledger.own("geometry", g, g.__tlxScope); g.addEventListener("dispose", _ledgerDrop); }
         } catch (_) { /* no WeakRef: census degrades, nothing leaks */ }
         return g;
       }
@@ -7329,6 +7334,8 @@ const TLX = (function () {
   // objects beats a lost context. The WebGPU backend has no loseContext.
   function disposeKeepingContext(r) {
     if (!r || typeof r.dispose !== "function") return;
+    // r.dispose() frees three's GPU side of every owned object: the registry forgets them (#7875).
+    try { globalThis.TLXShaders?.memLedger?.release(null, { forget: true }); } catch (_) { /* census only */ }
     const be = r.backend;
     if (be && !be.isWebGPUBackend) {
       const ext = be.extensions;
