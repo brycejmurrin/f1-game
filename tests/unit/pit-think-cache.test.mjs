@@ -96,7 +96,7 @@ test("early exits preserve lazy reads and cannot seed another AI's memo", () => 
 });
 
 test("bracketed and live paths produce identical real strategy decisions and car writes", () => {
-  let cases = 0;
+  let cases = 0, weatherPays = 0, weatherRefused = 0;
   const desiredTreads = new Set(), treadPairs = new Set();
   // Both sides and exact values of the real tyre thresholds, plus intermediate
   // and standing water. A dry-named race must still use its actual road state.
@@ -118,8 +118,13 @@ test("bracketed and live paths produce identical real strategy decisions and car
         assert.equal(JSON.stringify(cached), JSON.stringify(live), row + ": car writes");
         if (level === 4) assert.equal(actual, "", row + ": red never boxes");
         else if (desired !== tread) {
-          assert.equal(actual, "weather", row);
-          assert.equal(cached.pitNext.tread, desired, row + ": selected tread");
+          // #7671: the wrong-tread stop must pay back in the laps left (AiStrategy.treadPays).
+          const gain = 1 / Math.sqrt(s.T.weatherGrip(tread, wetness)) - 1 / Math.sqrt(s.T.weatherGrip(desired, wetness));
+          if (gain > 0 && (s.G.lapsTarget - lap + 1) * gain >= 0.2) {
+            assert.equal(actual, "weather", row);
+            assert.equal(cached.pitNext.tread, desired, row + ": selected tread");
+            weatherPays++;
+          } else { assert.notEqual(actual, "weather", row + ": a stop that cannot pay"); weatherRefused++; }
         } else if (desired === 0 && lap === 12 && level === 0) assert.equal(actual, "plan", row);
         treadPairs.add(`${desired}:${tread}`);
         cases++;
@@ -128,5 +133,6 @@ test("bracketed and live paths produce identical real strategy decisions and car
   }
   assert.deepEqual([...desiredTreads].sort(), [0, 1, 2]);
   assert.equal(treadPairs.size, 9, "every desired/fitted tread match and mismatch pair");
+  assert.ok(weatherPays > 0 && weatherRefused > 0, `both payback branches covered: ${weatherPays} paid, ${weatherRefused} refused`);
   assert.equal(cases, 288);
 });

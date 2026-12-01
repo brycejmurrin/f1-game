@@ -550,3 +550,19 @@ test("twoCompound: a re-cut counts the compounds already run, and a pinned NO ST
                               start: "hard", used: ["medium"] });
   assert.equal(reCut.stops, 0, "a re-cut that has already run two compounds keeps NO STOP");
 });
+
+test("#7671 a wrong-tread weather stop must pay back in the laps left, as a worn one does", () => {
+  // #7495 row 1: inters on a drying road, two laps to the flag, boxed on the
+  // mismatch alone. Gain 0.02 laps/lap × 2 laps does not cover a 0.2-lap stop.
+  assert.equal(now({ wrongTread: true, lapsLeft: 2, treadGain: 0.02, pitLossLaps: 0.2 }), "");
+  assert.equal(now({ wrongTread: true, stopsLeft: 0, lapsLeft: 2, treadGain: 0.02, pitLossLaps: 0.2 }), "");
+  // …with laps enough (or slicks in a downpour) it still outranks everything.
+  assert.equal(now({ wrongTread: true, lapsLeft: 12, treadGain: 0.02, pitLossLaps: 0.2 }), "weather");
+  assert.equal(now({ wrongTread: true, lapsLeft: 2, treadGain: 0.15, pitLossLaps: 0.2 }), "weather");
+  // A tread that grips no better today never pays.
+  assert.equal(now({ wrongTread: true, lapsLeft: 40, treadGain: -0.01, pitLossLaps: 0.2 }), "");
+  // Not paying is not a veto on the plan's own stop (which then fits the right tread).
+  assert.equal(now({ wrongTread: true, lapsLeft: 2, treadGain: 0.02, pitLossLaps: 0.2, lapsToStop: 0 }), "plan");
+  // No gain given (an older caller): as before.
+  assert.equal(now({ wrongTread: true, lapsLeft: 2 }), "weather");
+});

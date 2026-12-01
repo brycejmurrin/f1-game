@@ -535,3 +535,19 @@ test("#6835 LT held to page a pane is not brake after the menu closes, until it 
   pad.press(6); h.tick();
   assert.equal(h.Input.brakeLevel(), 1, "a fresh LT press brakes");
 });
+
+// #7708 member 1 (#7660 row 2): pad Start opens the pause menu inside pollGamepad. The
+// drive branch read menuOpen before that edge, so RT kept throttling under the new menu.
+test("#7708: the poll whose pad Start opens pause does not drive (RT held, button 9 rising)", () => {
+  let paused = 0;
+  const r = boot({ onPause: () => { paused++; r.anyOpen.on = true; } });
+  const { Input, sb, fire } = r;
+  const { press } = fakePad(sb, fire);
+  Input.poll();                     // seed: nothing held
+  press(7, 1); press(9);            // full RT and Start on the same frame
+  Input.poll();
+  assert.equal(paused, 1, "Start rising ran onPause once");
+  assert.equal(Input.throttleLevel(), 0, "the pause frame leaves no pad throttle under the menu");
+  assert.equal(Input.throttle(), false);
+  assert.equal(Input.debugState().pad.steer, 0);
+});

@@ -94,3 +94,11 @@ test("sample() and score() are read-only on the car (#6559 §1e rule 1)", () => 
   assert.equal(r.clean, false, "a store not run to empty is not clean");
   assert.ok(r.metrics.length >= 2 && r.metrics.length <= 6);
 });
+
+test("a failed run scores value 0, whatever the store bought (#7713)", () => {
+  const T = vm.runInContext("TaperDrill", run.g.ctx);
+  const G = { player: {}, raceT: 1, vTop: () => 72, dashKph: v => v * 3.6 };
+  const r = T.score(G, { clean: true, reason: "", seconds: 9.9 }, { pushS: 12, depS: 2, taperS: 2, emptied: true, fail: "braked before the gate" });
+  assert.equal(r.clean, false);
+  assert.equal(r.value, 0);
+});

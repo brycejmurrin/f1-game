@@ -202,6 +202,10 @@ on:
 env:
   DEPLOY_BRANCH: claude/f1-game-project-26h3ng
   RETRY_MAX: 3
+  # TRAIN FIRST (#7047, #6913 phase 2): a passing non-train PR arms alone only after no train has been open for this
+  # many minutes while it was green and told to wait (post `train_idle`: since its first "no train open" status on
+  # its head); merge-train.mjs TRAIN_IDLE_MIN (a test pins the two equal).
+  TRAIN_IDLE_MIN: 20
   # STALE GATE: at most 4 re-gate dispatches per sweep run; the per-head budget is RETRY_MAX (see `sweep`).
   STALE_MAX: 4
 
@@ -616,6 +620,7 @@ jobs:
     outputs:
       arm: ${{ steps.post.outputs.arm }}
       retry: ${{ steps.post.outputs.retry }}
+      kick: ${{ steps.post.outputs.kick }}
     steps:
       # Start one shared post-phase clock before download. Runner setup is outside this
       # clock, but remains covered by the combined 13-minute job cap.
@@ -770,6 +775,47 @@ jobs:
               WAIT_ON=$t
             fi
           }
+          # TRAIN FIRST (#7047; #6913 phase 2, Bryce's "A" 2026-11-26): with NO train in flight a passing non-train PR
+          # is not armed either. It posts pending "no train open" and boards the next train, which that verdict starts
+          # at once (KICK, phase 3: the `retry` job dispatches the stale sweep, whose train-screen + train build it from
+          # the green cars). Fallback: once no train has been open for TRAIN_IDLE_MIN while the PR was green and told to
+          # wait (since the latest of its CI success, the newest train close and its FIRST `gate` "no train open" status
+          # on this head; none yet = now, so this post writes it and waits: a backlog green for hours boards the train
+          # instead of arming alone one by one, train-idle-clock 2026-12-01), it arms alone as before, so a car no train
+          # takes still lands. The fixer and a train PR are exempt (as above). Any unreadable read arms (as before). The
+          # sweep re-gates the pending after 15 min (it is not "in flight").
+          # train_idle <ci sha> <head>: 0 = arm; 1 = wait IDLE_LEFT min.
+          IDLE_LEFT=0
+          KICK=false
+          train_idle() {
+            local green trains waited page rows since now
+            IDLE_LEFT=0
+            [[ "${TRAIN_IDLE_MIN:-}" =~ ^[0-9]+$ ]] || return 0
+            green=$(gh api "repos/$R/commits/$1/check-runs?check_name=CI&per_page=100" 2>/dev/null | jq -r '
+              [.check_runs[]? | select(.app.slug == "github-actions" and .conclusion == "success") | .completed_at // empty
+               | fromdateiso8601] | max // empty' 2>/dev/null) || green=""
+            [[ "$green" =~ ^[0-9]+$ ]] || return 0
+            # A train counts by its `train/` ref, `train` + `land`, this repository: a speculative stacked PR (no
+            # `land`) closed unpromoted never ran as a train.
+            trains=$(gh api --method GET "repos/$R/pulls" -f state=closed -f base="$DEPLOY_BRANCH" -f sort=updated -f direction=desc -F per_page=100 2>/dev/null \
+              | jq -r --arg repo "$R" '[.[]? | select((.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
+                  and ([.labels[]?.name] | index("train") != null and index("land") != null)) | .closed_at // empty | fromdateiso8601] | max // 0' 2>/dev/null) || trains=""
+            [[ "$trains" =~ ^[0-9]+$ ]] || return 0
+            # The oldest `gate` "no train open" status on this head (statuses are newest first: read every page).
+            now=$(date -u +%s); waited=$now
+            for page in 1 2 3 4 5 6 7 8 9 10; do
+              rows=$(gh api "repos/$R/commits/$2/statuses?per_page=100&page=$page" 2>/dev/null | jq -r '
+                "\(length) \([.[]? | select(.context == "gate" and (.description // "" | startswith("= merge-gate waiting — no train open")))
+                  | .created_at | fromdateiso8601 | floor] | min // "")"' 2>/dev/null) || return 0
+              [[ "$rows" =~ ^([0-9]+)\ ([0-9]*)$ ]] || return 0
+              [ -z "${BASH_REMATCH[2]}" ] || [ "${BASH_REMATCH[2]}" -ge "$waited" ] || waited=${BASH_REMATCH[2]}
+              [ "${BASH_REMATCH[1]}" -ge 100 ] || break
+            done
+            since=$(( green > trains ? green : trains )); since=$(( waited > since ? waited : since ))
+            IDLE_LEFT=$(( (since + TRAIN_IDLE_MIN * 60 - now + 59) / 60 ))
+            [ "$IDLE_LEFT" -gt 0 ] || { IDLE_LEFT=0; return 0; }
+            return 1
+          }
           gate_errors=$(mktemp)
           trap 'rm -f "$gate_errors"' EXIT
           retry='[]'
@@ -904,6 +950,11 @@ jobs:
                       && train_in_flight && [ -n "$WAIT_ON" ]; then
                    # No arm and no retry: the train's merge (Pages, push) or its close (sweep) re-gates this PR.
                    write_gate "$head" in_progress "" "= merge-gate waiting — $WAIT_ON in flight; this PR boards the next train" "$line"$'\n\n'"$out" || ok=false
+                 elif ! jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null && [ "$(jq -r '.fixer // false' <<<"$t")" != true ] \
+                      && ! train_idle "$cisha" "$head"; then
+                   # TRAIN FIRST: no arm and no retry; KICK builds the train now, the sweep re-gates for the fallback.
+                   write_gate "$head" in_progress "" "= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${IDLE_LEFT} min)" "$line"$'\n\n'"$out" || ok=false
+                   KICK=true
                  elif write_gate "$head" completed success "$line" "$out"; then
                    # ONE arm per run, in resolve's order: the first pass wins; the merge it makes moves the tip.
                    [ -n "$arm" ] || [ "$WROTE" != success ] || arm=$(jq -c -n --argjson n "$n" --arg h "$head" --arg t "$tip" '{number: $n, head: $h, tip: $t}')
@@ -937,8 +988,8 @@ jobs:
             arm=""
           fi
           if [ "$backoff" = true ]; then retry='[]'; fi
-          { echo "arm=$arm"; echo "retry=$retry"; } >> "$GITHUB_OUTPUT"
-          echo "arm=${arm:-none} retry=$retry"
+          { echo "arm=$arm"; echo "retry=$retry"; echo "kick=$KICK"; } >> "$GITHUB_OUTPUT"
+          echo "arm=${arm:-none} retry=$retry kick=$KICK"
           [ "$post_failed" = false ]
           LAND_POST
 
@@ -1266,7 +1317,7 @@ jobs:
     if: >-
       !cancelled() && needs.resolve.result == 'success'
       && needs.arm.outputs.backoff != 'true'
-      && ((needs.post.outputs.retry != '' && needs.post.outputs.retry != '[]') || needs.arm.outputs.retry != '')
+      && ((needs.post.outputs.retry != '' && needs.post.outputs.retry != '[]') || needs.arm.outputs.retry != '' || needs.post.outputs.kick == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -1280,11 +1331,24 @@ jobs:
           ATTEMPT: ${{ needs.resolve.outputs.attempt }}
           POST_RETRY: ${{ needs.post.outputs.retry }}
           ARM_RETRY: ${{ needs.arm.outputs.retry }}
+          KICK: ${{ needs.post.outputs.kick }}
         run: |
           set -euo pipefail
           a=0; [[ "${ATTEMPT:-}" =~ ^[0-9]{1,3}$ ]] && a=$ATTEMPT
           list=$(jq -c -n --arg p "${POST_RETRY:-}" --arg a "${ARM_RETRY:-}" \
             '((if $p == "" then [] else ($p | fromjson) end) + (if $a == "" then [] else [$a | fromjson] end)) | unique_by(.number)')
+          # TRAIN FIRST (#7047, #6913 phase 3): post parked a green PR because no train is open, so build one now instead
+          # of waiting for the :17/:47 cron or the next Pages run. The stale sweep's dispatch runs train-screen + train
+          # (and the sweep); its `land-stale-sweep` group keeps one pending run, so a burst of kicks collapses into one.
+          # Its title "Land stale sweep" spends no PR's retry budget.
+          if [ "${KICK:-}" = true ]; then
+            if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
+              echo "no train open: merge train build dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::could not dispatch the merge train build; the :17/:47 cron builds it"
+            fi
+          fi
+          [ "$list" != "[]" ] || exit 0
           # P1 (#6379, the land-trigger churn note: 33 of 105 land-gate runs were this chain). Only one PR can
           # merge per tip, so re-gate only the HEAD of the land queue, in resolve's order: train, then priority, then
           # oldest. The queue is the ready, unarmed `land` PRs without `hold` whose `gate` is a success or a "tip moved"

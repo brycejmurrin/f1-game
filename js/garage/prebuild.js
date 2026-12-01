@@ -306,9 +306,10 @@ const GaragePrebuild = (function () {
       if (surface() !== "title" || sheetOpenNow()) noisy();
       if (running || sheetOpenNow()) return;
       // Phones: never start a title prebuild, and free one already held so the
-      // idle menu does not keep ~11 MB (PERF item 13). Race settings still runs.
+      // idle menu does not keep ~11 MB (PERF item 13). Race settings still runs,
+      // and keeps its build: freeing it there made RACE! pay the cold build (#7720).
       if (env("title").phoneHold) {
-        if (prepped || gate.garageReady || gate.garageKey) release();
+        if (surface() !== "settings" && (prepped || gate.garageReady || gate.garageKey)) release();
         return;
       }
       if (ready("title")) return;
@@ -351,6 +352,9 @@ const GaragePrebuild = (function () {
     // garage is on screen (the drive-out studio, a pit visit).
     function release() {
       if (!cam.release || !cam.release()) return false;
+      // Off the menu (race start, quit) the pit-stop rigs go too; never after a mid-race
+      // pit-garage visit, or the next stop builds its rig on the box frame (#5051, #7720).
+      if (G.state === "menu" && typeof PitCrewAnim !== "undefined" && PitCrewAnim.free) PitCrewAnim.free(G.gfx);
       prepped = null;
       gate.garageReady = false; gate.garageKey = ""; gate.garageWarm = 0;
       Log.info("game", "garage released for the race");

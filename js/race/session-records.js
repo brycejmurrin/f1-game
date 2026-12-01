@@ -12,7 +12,6 @@ var SessionRecords = (function () {
       if (!dailyRestore) dailyRestore = Object.fromEntries([...PHYS, "teamIdx", "driverIdx", "difficulty"].map(k => [k, G[k]]));
       for (const [k, v] of Object.entries(STANDARD)) G[k] = v;
       G.teamIdx = Math.max(0, Teams.LIST.findIndex(t => t.id === "mclaren")); G.driverIdx = 0; G.difficulty = "normal";
-      Input.setSteerSpeedRef(G.STEER_SPEED_REF);
       // GRIP STEER and WheelState are OFF in a standard daily too (#5024); session-only, never persisted.
       if (!assistRestore) assistRestore = { grip: typeof GripSteer !== "undefined" ? GripSteer.level() : 1, wheel: typeof WheelState !== "undefined" && WheelState.enabled() };
       if (typeof GripSteer !== "undefined") GripSteer.setLevel(1);
@@ -27,7 +26,6 @@ var SessionRecords = (function () {
       if (!dailyRestore) return;
       for (const [k, v] of Object.entries(dailyRestore)) G[k] = v;
       dailyRestore = null;
-      Input.setSteerSpeedRef(G.STEER_SPEED_REF);
     }
     function config() {
       const c = G.player, t = G.track;
