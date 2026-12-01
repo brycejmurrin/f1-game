@@ -199,7 +199,6 @@ const Director = (function () {
       const ws = _wantSt;
       ws.net = net; ws.modeId = modeId(); ws.autoSpectate = autoSpectate; ws.finished = finished; ws.retired = retired;
       if (!wantOn(ws)) {
-        if (forcedTv && modeId() === "tv") { /* left on tv by us; still off if wantOn false only via net */ }
         clearDbg(!net && modeId() !== "tv");
         return;
       }
