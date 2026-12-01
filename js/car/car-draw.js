@@ -592,13 +592,18 @@ const CarDraw = (function () {
       checkedAtlasTeam = team.id; checkedAtlasLivery = fitted;
       const keep = team.id + ":" + fitted + ":";
       const teamColon = team.id + ":";
-      const draftPrefix = teamColon + DRAFT_TAG;
+      const draftPrefix = teamColon + DRAFT_TAG, factoryPrefix = teamColon + FACTORY_TAG + ":";
       const keys = Object.keys(_decalTexCache);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
         if (key.indexOf(teamColon) !== 0) continue;
         if (key.indexOf(draftPrefix) === 0 || key.indexOf(teamColon + PEER_TAG) === 0) continue;   // a draft, or a friend's paint (#5037)
         if (key.indexOf(keep) === 0) continue;
+        // A factory-paint stand-in's half-tier atlas (a VS FRIEND teammate, paintTeam) and a photo-mode
+        // preview (planPhotoAtlases owns those) are not the player's superseded fit: dropping them re-minted
+        // one every frame (#7719). The player's own old factory ":P" still goes (#3609).
+        if (key.indexOf(factoryPrefix) === 0 && !key.endsWith(":P")) continue;
+        if (_photoKeys.has(key)) continue;
         dropDecalTexture(key);
       }
     }
@@ -863,7 +868,9 @@ const CarDraw = (function () {
       // must not reuse a cached AI-resolution atlas (and vice versa).
       // A SAVE & FIT that minted a new id: free the previous fitted atlas before
       // this miss schedules another ~26.7 MB upload (#3609).
-      if (isPlayer) dropSupersededFittedAtlases(team);
+      // Never for a paintTeam stand-in (a photo-mode rival asks with isPlayer): its key is not the store's fit,
+      // so every draw dropped it and the mint re-armed the check — an atlas build per frame (#7719).
+      if (isPlayer && !team.peerTag) dropSupersededFittedAtlases(team);
       const key = decalKeyFor(team, num, isPlayer);
       const wantHi = !!isPlayer && allowHiRes !== false;
       if (key in _decalTexCache) {
@@ -1837,6 +1844,7 @@ const CarDraw = (function () {
       if (!m) return;
       if (G.gfx.freeMesh) for (const k of ["F", "R", "FFixed", "RFixed"]) if (m[k]) G.gfx.freeMesh(m[k]);
     }
+    let _pwKey = "", _pwTyre = null, _pwBrake = null, _pwWheel = null, _pwTint = null, _pwDetail = null, _pwWear = -1;
     function getPlayerWheelMeshes(car) {
       const team = car.team;
       const showWear = typeof GfxQuality !== "undefined" && GfxQuality.feature("tyreWearVisual");
@@ -1844,11 +1852,17 @@ const CarDraw = (function () {
       const rearWear = showWear && (car.tyreWearR ?? car.tyreWear) >= .5 ? 1 : 0;
       // livery wheel tints (rimTint / caliperTint) join the key: "" when unset, so today's key is unchanged
       const wt = CarWheels.tints(team && deps.resolveLivery(team));
-      const pd = carDetail().player, key = playerTyreId + ":" + playerBrakeId + ":" + playerWheelId + wt.key + (pd ? ":d" + pd : "") + (frontWear || rearWear ? ":w" + (frontWear + 4 * rearWear) : "");
+      const pd = carDetail().player, wear = frontWear + 4 * rearWear;
+      // Memoised on its inputs as cockpitKey is: a hit concatenates nothing (#7719).
+      if (playerTyreId !== _pwTyre || playerBrakeId !== _pwBrake || playerWheelId !== _pwWheel || wt.key !== _pwTint || pd !== _pwDetail || wear !== _pwWear) {
+        _pwKey = playerTyreId + ":" + playerBrakeId + ":" + playerWheelId + wt.key + (pd ? ":d" + pd : "") + (wear ? ":w" + wear : "");
+        _pwTyre = playerTyreId; _pwBrake = playerBrakeId; _pwWheel = playerWheelId; _pwTint = wt.key; _pwDetail = pd; _pwWear = wear;
+      }
+      const key = _pwKey;
       return putBoundedMesh(wheelMeshCache, wheelMeshOrder, key, () => {
         const band = playerTyreVisual && playerTyreVisual.band || Car3D.TYRE_BAND[playerTyreTier];
         const caliper = wt.cal || (playerBrakeVisual ? playerBrakeVisual.cal : Car3D.BRAKE_CALIPER[playerBrakesTier]);
-        const rim = wt.rim || (playerBrakeVisual && playerBrakeVisual.rim);
+        const rim = wt.rim || (playerWheelVisual && playerWheelVisual.rim) || (playerBrakeVisual && playerBrakeVisual.rim);   // the garage's order (CarWheels, Car3D): tint, WHEELS rim, brake rim (#7719)
         const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false,
           playerTyreVisual, playerBrakeVisual, playerWheelVisual, wt.ink, wt.surf, pd, frontWear);
         const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false,
@@ -1914,7 +1928,7 @@ const CarDraw = (function () {
         const band = (tyre && tyre.band) || Car3D.TYRE_BAND[vt.tyres] || Car3D.TYRE_BAND[1];
         const wt = _fwTints;
         const caliper = wt.cal || (brake ? brake.cal : Car3D.BRAKE_CALIPER[vt.brakes]);
-        const rim = wt.rim || (brake && brake.rim);
+        const rim = wt.rim || (wheel && wheel.rim) || (brake && brake.rim);   // the garage's order (#7719)
         const rd = carDetail().rival;   // meshHi rival wheels (the level joins fwKey above)
         const front = Car3D.buildWheelLayers(0.32, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);
         const rear = Car3D.buildWheelLayers(0.38, band, caliper, rim, false, tyre, brake, wheel, wt.ink, wt.surf, rd);

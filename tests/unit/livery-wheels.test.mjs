@@ -99,7 +99,7 @@ test("wheel mesh caches key on the tints (source pins)", () => {
   assert.match(draw, /playerWheelId \+ wt\.key/, "player wheel key lacks the tint key");
   assert.match(draw, /st\.fwKeyFull = base \+ wt\.key/,"field wheel key lacks the tint key");
   assert.match(draw, /wt\.cal \|\| \(playerBrakeVisual/);
-  assert.match(draw, /wt\.rim \|\| \(brake && brake\.rim\)/);
+  assert.match(draw, /wt\.rim \|\| \(wheel && wheel\.rim\) \|\| \(brake && brake\.rim\)/, "field rim: tint, WHEELS rim, brake rim (#7719)");
   assert.match(read("js/camera/cockpit-preview.js"), /CarWheels\.tints\(s\.livery\)/);
 });
 
@@ -150,4 +150,52 @@ test("player wheels reuse wear stages across frames, pit changes and feature tog
   Object.assign(car, { tyreWearF: 0, tyreWearR: 0, flatSpot: 0 });
   draw();
   assert.deepEqual(calls, [0, 0, 3, 0, 3, 1]);
+});
+
+// #7719: the race wheels on the REAL CarDraw take the garage's rim order (tint, then the WHEELS part's
+// rim, then the brake's) for the player and a rival — Starburst and Full Disc used to race on the brake
+// rim or grey — and the player's wheel key is memoised on its inputs (as cockpitKey).
+const STARBURST = [0.86, 0.70, 0.24];   // js/car/parts.js style_wheels_starburst rim
+const BRAKE_RIM = [0.2, 0.2, 0.2];
+const rimMat = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+
+async function rimRig() {
+  const { carDrawVm } = await import("../helpers/car-draw-vm.mjs");
+  const v = carDrawVm({});
+  const rims = [];
+  v.ctx.Car3D.buildWheelLayers = (_r, _band, _cal, rim) => { rims.push(rim); return { rotating: { kind: "wheel" }, fixed: { kind: "wheelFixed" } }; };
+  return { ...v, rims };
+}
+const starburstParts = (tyres = "medium") => ({ tyres: 1, brakes: 1, _ids: { tyres, brakes: "standard", wheels: "style_wheels_starburst" },
+  _visual: { wheels: { rim: STARBURST }, brakes: { rim: BRAKE_RIM, cal: [1, 0, 0] } } });
+const drawRimWheels = (v, c) => v.carDraw.drawPlayerWheels(c, rimMat, 0, {}, false, 0, 1, true);
+
+test("the player's race wheels carry the fitted WHEELS rim over the brake rim", async () => {
+  const v = await rimRig();
+  v.carDraw.setPlayerParts(starburstParts(), "starburst");
+  drawRimWheels(v, { team: v.teams[0], num: 1, isPlayer: true, speed: 0 });
+  assert.ok(v.rims.length > 0, "a wheel pair was built");
+  for (const rim of v.rims) assert.deepEqual(Array.from(rim), STARBURST);
+});
+
+test("a rival's race wheels carry its fitted WHEELS rim over the brake rim", async () => {
+  const v = await rimRig();
+  v.ctx.Parts.getVisualTiers = () => starburstParts();
+  drawRimWheels(v, { team: v.teams[1], num: 2, isPlayer: false, speed: 0 });
+  assert.ok(v.rims.length > 0, "a wheel pair was built");
+  for (const rim of v.rims) assert.deepEqual(Array.from(rim), STARBURST);
+});
+
+test("two unchanged player wheel calls build the key once", async () => {
+  const v = await rimRig();
+  let concat = 0;
+  const tyreId = { toString: () => { concat++; return "medium"; } };   // counts each key concatenation
+  v.carDraw.setPlayerParts(starburstParts(tyreId), "memo");
+  const car = { team: v.teams[0], num: 1, isPlayer: true, speed: 0 };
+  drawRimWheels(v, car);
+  drawRimWheels(v, car);
+  assert.equal(concat, 1, "the second call reuses the memoised key");
+  v.carDraw.setPlayerParts(starburstParts("soft"), "memo");
+  drawRimWheels(v, car);
+  assert.equal(v.rims.length, 4, "a changed input still keys a new pair (2 builds per pair)");
 });

@@ -651,6 +651,19 @@ test("the import UI stays open and reports a refused storage reset", async () =>
   assert.equal(b.reloads(), 0);
 });
 
+test("#7748: preferences that landed beside a refused leaderboard say they apply on reload, and keep that receipt", async () => {
+  const b = bootImportUI();
+  Object.assign(b.sb.GameStore, { ttBoard: () => [], ttBoardAddResult: () => ({ ok: true, durable: false }) });
+  b.choose(Promise.resolve(JSON.stringify({ format: "apex26-settings-v1", settings: { audio: { volMusic: 0.3 } },
+    ttlb: { monza: [{ t: 80, teamId: "mclaren", code: "NOR", name: "Test" }] } })));
+  await Promise.resolve();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.3", "the preference landed");
+  assert.equal(b.button.textContent, "LOAD SETTINGS FILE — STORAGE FULL — 1 NOT SAVED; PREFERENCES SAVED, RELOAD TO APPLY");
+  assert.ok(/preferences \(1 applied\).*leaderboards \(1 failed\).*apply after a reload/.test(b.dom.byId("pm-restore-result").textContent));
+  b.flushReloads();
+  assert.equal(b.reloads(), 0, "no reload while the rest can still be retried (the mixed-backup retry test)");
+});
+
 // Values a player might have anywhere in the namespace — including the ones
 // the file must never carry.
 const POISON = {
@@ -1874,6 +1887,27 @@ test("the career file carries the six slots and the live pointer, and nothing el
   // SETTINGS and GARAGE still refuse career keys.
   assert.ok(!/"career\.driver/.test(JSON.stringify(collect("all")).replace(/"excluded":"[^"]*"/, "")));
   assert.ok(!/"career\.driver/.test(JSON.stringify(garage()).replace(/"excluded":"[^"]*"/, "")));
+});
+
+test("#7748: an oversized career extra is dropped from the file, and what remains still validates with its slots", async () => {
+  const records = { big: "x".repeat(300 * 1024) };
+  const b = boot({ career: true, disk: {
+    "apex26.career.driver.0": JSON.stringify({ flavour: "driver", money: 250, driver: { name: "Ada", code: "ADA", num: 7 }, team: "mercedes" }),
+    "apex26.records": JSON.stringify(records),
+    "apex26.badges": JSON.stringify({ first: 1 }),
+  } });
+  const f = b.career();
+  assert.equal(f.records, undefined, "the 300 KB records extra is not exported");
+  assert.deepEqual(f.dropped, ["records-too-large"]);
+  assert.ok(f.badges, "a valid extra still travels");
+  // The extras the file carries are the ones CareerBackup.validate keeps, beside the slots.
+  const backup = vm.runInContext("CareerBackup", b.sb);
+  const envelope = { format: backup.FORMAT, slots: [{ flavour: "driver", i: 0, data: f.careers["career.driver.0"] }], badges: f.badges };
+  const v = backup.validate(envelope);
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(v.envelope.slots.length, 1);
+  const r = await b.loadCareer(f);
+  assert.equal(r.ok, true, r.reason);
 });
 
 test("an empty store still produces a valid career file", () => {

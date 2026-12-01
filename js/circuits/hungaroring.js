@@ -60,7 +60,10 @@
     // (racing ~0.81). T2/T14 have several curvature peaks but each is ONE corner.
     turns: [0.0898, 0.1989, 0.2502, 0.3602, 0.4225, 0.4922, 0.4995, 0.5408, 0.5710, 0.6159, 0.6627, 0.7544, 0.8240, 0.8818],
     furniture: { tree: "broad", fol: [0.44, 0.44, 0.19], lamp: "none", sparse: true, treeCrown: "columnar" },  // dry straw-olive, dusty bowl
-    kit: { marshal: "hut",       rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "hut",       rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel",
+           runoff: [{ turn: 1, stack: "scenery" }] },
+    // kit.runoff (#7769): T1's wide paved run-off; its tyre wall is scenery/hungaroring.js's (gap 6),
+    // so the engine's 2.2 m corner box stays off it.
     standSet: ["concrete", "sandstone", "steel"],  // poured 1986 terracing; alu reads as steel at distance
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.
