@@ -555,7 +555,7 @@
     // keeps FXAA: AA stays null and nothing below changes.
     if (ctx.traa && webgpu && window.TLXAA && TLXAA.taa) {
       try {
-        const aaCtx = { waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
+        const aaCtx = { chunks: ctx.chunks, waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
         // Per-object velocity first; a throw keeps the camera-only TRAA, a second throw FXAA.
         if (velTex) { try { AA = TLXAA.taa(THREE, TSL, Object.assign({ velTex }, aaCtx)); } catch (_) { AA = null; } }
         if (!AA) AA = TLXAA.taa(THREE, TSL, aaCtx);

@@ -1034,7 +1034,7 @@ const CareerBackup = (function () {
 
     // Recovery restores storage for later deliberate slot selection; load()
     // would auto-adopt the first imported slot on a fresh install.
-    if (!o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load({ persist: false });
+    if (!o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load();
     // The write above bumped the season key's revision under SeasonCal's armed one,
     // so its next save() read as a conflict and the title kept showing the old
     // championship until something re-entered SEASON. Re-arm it from the store.

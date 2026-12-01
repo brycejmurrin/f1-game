@@ -75,6 +75,7 @@ outputTargetState
 pcss
 postHealth
 present
+refillTexture
 resize
 setMaterialMaps
 setOutputTarget

@@ -206,6 +206,13 @@ test("stale-row policy: strict locally, scoped to the diff on a PR, advisory on 
   assert.equal(staleStrictIds(pr, () => null), null, "an unreadable diff fails safe");
   for (const ev of ["push", "schedule", "workflow_dispatch", "workflow_call"])
     assert.equal(staleStrictIds({ GITHUB_EVENT_NAME: ev }).size, 0, ev);
+  // A merge train is a pull_request run on a train/* head: advisory, even when a car touches the circuit or the
+  // baseline (trains #8038/#8064 went red on another PR's miami improvement).
+  const train = { ...pr, GITHUB_HEAD_REF: "train/20261201T1932-8037-7983-7987" };
+  for (const files of [["js/circuits/miami.js"], ["tools/track/clip-baseline.json"]])
+    assert.equal(staleStrictIds(train, () => ({ ref: "HEAD", files })).size, 0, `train: ${files}`);
+  assert.deepEqual([...staleStrictIds({ ...pr, GITHUB_HEAD_REF: "claude/x" }, () => ({ ref: "HEAD", files: ["js/circuits/monza.js"] }))],
+    ["monza"], "a non-train PR head stays strict for its own circuits");
 });
 
 test("clip-audit --lower ratchets one row down and is idempotent", () => {

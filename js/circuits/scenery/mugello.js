@@ -155,7 +155,8 @@
       // engine's deferred foliage off the yard, and since tree()/pine() only
       // space trees from trees, this file's own loops check it themselves.
       indexSolid(0.500 - 30 / track.total, 0.500 + 30 / track.total, 1, 127, 46);
-      indexSolid(0.005 - 40 / track.total, 0.005 + 40 / track.total, -1, 8, 28);
+      // Grid stand: keep the placement reservation outside the 9 m run-off.
+      indexSolid(0.005 - 40 / track.total, 0.005 + 40 / track.total, -1, 9, 27);
       indexSolid(0.218 - 20 / track.total, 0.218 + 20 / track.total, 1, 10, 24);
       indexSolid(0.238 - 18 / track.total, 0.238 + 18 / track.total, 1, 12, 22);
       const casale = anchor(K(0.500), 1, 150).c;

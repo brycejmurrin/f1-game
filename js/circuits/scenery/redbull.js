@@ -164,9 +164,9 @@
       ];
       const rbSpan = (s, len) => { const h = (len / 2) / (ds * n); return [s - h, s + h]; };
 
-      // Marshal posts spaced around the lap (orange-roofed huts + flag poles).
+      // Marshal posts spaced around the lap: white towers with an orange roof (#7760 B6).
       for (const [s, side] of [[0.05, -1], [0.15, 1], [0.27, -1], [0.40, 1], [0.52, -1], [0.66, 1], [0.80, -1], [0.92, 1]]) {
-        marshalPost(Math.round(n * s) % n, side, 5.5);
+        marshalPost(Math.round(n * s) % n, side, 5.5, { style: "watchtower" });
       }
 
       // Trackside advertising hoardings around the lap.

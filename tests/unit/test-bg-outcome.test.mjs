@@ -361,3 +361,16 @@ test("production waiter returns 124 when its deadline expires with an owned runn
     assert.deepEqual(live, [{ group: "fixture-live-run" }], "the runner remains live and untouched");
   } finally { process.exitCode = oldExit; }
 });
+
+test("spawnSpec prints the ONE wait-for line for its log's `= bg exit` trailer (#8052 R1)", (t) => {
+  const dir = logFixture(t);
+  const said = [];
+  const orig = console.log;
+  console.log = (...a) => said.push(a.join(" "));
+  let run;
+  try { run = spawnSpec("tests/specs/active-aero.spec.js", { logDir: dir, spawnChild: () => ({ pid: 4243, unref() {} }) }); }
+  finally { console.log = orig; }
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  assert.equal(said.find((l) => l.startsWith("[test-bg] wait: ")),
+    `[test-bg] wait: node tools/ci/wait-for.mjs --background --timeout 45 --log-matches ${path.relative(root, run.log)} '^= bg exit '`);
+});

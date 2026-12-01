@@ -888,7 +888,7 @@ test("#2890 --changed CLI prints WIDENED first and the long-run hint when estima
   assert.match(src, /\(est\.criticalPathMs \|\| 0\) >= LONG_RUN_MS\) console\.log\(LONG_RUN_HINT\)/);
   assert.ok(LONG_RUN_MS >= 120_000);
   // AGENTS.md rules 3-4: the floor's own flags, one background task, no nohup/& (#5712).
-  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet > artifacts\/logs\//);
+  assert.match(LONG_RUN_HINT, /tooling-fast\.mjs --changed --jobs=3 --quiet --bg /);
   assert.doesNotMatch(LONG_RUN_HINT, /nohup|&\s*\(/);
 });
 
@@ -976,4 +976,68 @@ test("closingLine: the verdict is the LAST output line of a CLI run, red or gree
     assert.equal(r.status, 1);
     assert.equal(r.stdout.trimEnd().split("\n").pop(), "= tooling-fast failed (1 files, 1 failed)");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── #8052 R1: --bg detaches the floor into one branch log and prints the waiter; --last reads it back ──────────
+// Exact-equality asserts throughout: the strongest check, and no source-pin growth (assertPins ratchet).
+test("--bg / --last are accepted flags, listed in --help", () => {
+  const p = parseToolingFastArgv(["--changed", "--jobs=3", "--quiet", "--bg"]);
+  assert.deepEqual([p.bg, p.changed, p.files], [true, true, null], "--bg is a flag, never a file");
+  assert.equal(parseToolingFastArgv(["--last"]).last, true);
+  const words = TOOLING_FAST_USAGE.split(/[\s[\]]+/);
+  assert.deepEqual(["--bg", "--last"].filter((f) => !words.includes(f)), []);
+  assert.throws(() => parseToolingFastArgv(["--lastt"]), /unknown flag/);
+});
+
+test("--bg returns at once with a pid and a wait-for line whose regex matches the log's verdict line (fake run)", async () => {
+  const { startBg, floorLogPath, FLOOR_VERDICT_RE, closingLine: close } = await import("../../tools/ci/tooling-fast.mjs");
+  const dir = tmp();
+  let seen = null;
+  const r = startBg(["--changed", "--jobs=3", "--quiet", "--bg"], { branch: "claude/x-1", logDir: dir,
+    spawnChild: (cmd, args, opts) => {
+      seen = { cmd, args, opts };
+      // The fake run writes what the real one ends with: the closing line, then the shell trailer.
+      fs.writeSync(opts.stdio[1], `[tooling-fast] FAIL  1/2 tests/unit/wait-for.test.mjs duration=1s exit=1\n${close(false, 2, 1)}\n= bg exit 1\n`);
+      return { pid: 4242, unref() {} };
+    } });
+  assert.equal(r.pid, 4242);
+  assert.equal(r.log, path.join(dir, "floor-claude-x-1.log"));
+  assert.equal(floorLogPath("claude/x-1", dir), r.log);
+  assert.equal(seen.opts.detached, true);
+  assert.deepEqual(seen.args.slice(4), ["--changed", "--jobs=3", "--quiet"], "the child is never told --bg again (no recursion)");
+  assert.equal(r.waiter, `node tools/ci/wait-for.mjs --background --timeout 45 --log-matches ${path.relative(ROOT, r.log)} '^= '`);
+  const re = new RegExp(FLOOR_VERDICT_RE, "m");
+  const text = fs.readFileSync(r.log, "utf8");
+  assert.equal(text.match(re)?.index, text.indexOf("= tooling-fast failed"), "the waiter fires on the closing verdict line");
+  assert.equal(re.test("[tooling-fast] = run passed (1 passed, 0 failed)"), false, "the prefixed per-run line does not fire it early");
+  assert.equal(re.test("= bg exit 1"), true, "a run that died before its verdict still releases the waiter");
+});
+
+test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with a hint when no log exists", async () => {
+  const { lastReport } = await import("../../tools/ci/tooling-fast.mjs");
+  const log = [
+    "[tooling-fast] --bg start at=2026-12-01T19:00:00Z argv=--changed --quiet --bg",
+    "[tooling-fast] --changed reason=diff changed=3 files=2 because= shards=none",
+    "[tooling-fast] START 1/2 tests/unit/wait-for.test.mjs",
+    "[tooling-fast] FAIL  1/2 tests/unit/wait-for.test.mjs duration=1.0s exit=1",
+    "[tooling-fast]   | not ok 1 - adds",
+    "[tooling-fast] PASS  2/2 tests/unit/ci-watch.test.mjs duration=1.0s exit=0",
+    "[tooling-fast] failing files: tests/unit/wait-for.test.mjs",
+    "[tooling-fast] = run failed (1 passed, 1 failed)",
+    "= tooling-fast failed (2 files, 1 failed)",
+    "= bg exit 1",
+  ];
+  const r = lastReport(log.join("\n"), "artifacts/logs/floor-x.log");
+  assert.equal(r.code, 1);
+  // START and PASS lines drop out: --last is the verdict and its FAIL blocks, not the whole log.
+  assert.deepEqual(r.lines, ["[tooling-fast] --last artifacts/logs/floor-x.log", log[0], log[1], log[3], log[4], log[6], log[7], log[8], log[9]]);
+  assert.equal(lastReport(log.join("\n").replace("failed (2 files, 1 failed)", "passed (2 files, 0 failed)")).code, 0);
+  assert.deepEqual(lastReport(null, "artifacts/logs/floor-x.log"), { code: 2, lines: [
+    "[tooling-fast] --last: no floor log at artifacts/logs/floor-x.log; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg"] });
+  const running = lastReport("[tooling-fast] --bg start at=x\n[tooling-fast] START 1/2 a", "artifacts/logs/floor-x.log", 77);
+  assert.equal(running.code, 3);
+  assert.equal(running.lines.at(-1), "[tooling-fast] --last: no verdict yet (still running, pid 77); arm: " +
+    "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
+  assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");
+  assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 0").code, 1, "a clean exit with no verdict line is not green, and not 'running' forever");
 });

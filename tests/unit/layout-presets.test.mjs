@@ -75,7 +75,7 @@ function boot({ stored = {}, studio = true, dropScreen = null, phone = false } =
   sb.window = sb;
   const ctx = vm.createContext(sb);
   const run = (f) => (loadUiShape(ctx), vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) }));
-  for (const f of ["js/ui/setting-row.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
+  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
   if (dropScreen) vm.runInContext(`ScreenLooks = Object.assign({}, ScreenLooks, { SCREENS: ScreenLooks.SCREENS.filter((s) => s.id !== ${JSON.stringify(dropScreen)}) });`, ctx, { filename: "layout-presets.test:drop-screen" });
   run("js/ui/layout-presets.js");
   const g = (n) => vm.runInContext(n, ctx, { filename: "layout-presets.test:eval" });

@@ -145,7 +145,7 @@ const RaceInsights = (function () {
         if (mode === "backmarkers") {
           // Any slower car up the road, not just the one in our lane — traffic
           // is traffic wherever it sits.
-          const slower = (G.cars || []).filter(o => o !== c && !o.retired && !o.finished
+          const slower = (G.cars || []).filter(o => o !== c && !RaceControl.isOut(o)
             && (gapTo(o, c) || 0) > 0 && isBackmarker(o, c));
           if (!slower.length) { return refuse("NO SLOWER TRAFFIC AHEAD TO PASS"); }
           rival = slower[0];
@@ -248,7 +248,7 @@ const RaceInsights = (function () {
       if (!c || !Array.isArray(cars)) return null;
       let best = null, bestGap = Infinity;
       for (const o of cars) {
-        if (o === c || o.retired || o.finished) continue;
+        if (o === c || RaceControl.isOut(o)) continue;
         if (Math.abs((o.x || 0) - (c.x || 0)) > LANE_M) continue;
         const g = gapTo(o, c);
         if (g == null || Math.sign(g) !== sign || Math.abs(g) >= bestGap) continue;
@@ -471,7 +471,7 @@ const RaceInsights = (function () {
       // failing the whole drill because that arbitrary car retired ended a run
       // the player was still completing. Every other rival mode does score
       // against exactly this car, so the guard stays for them.
-      if (mode !== "backmarkers" && (r.retired || r.finished)) {
+      if (mode !== "backmarkers" && RaceControl.isOut(r)) {
         failDrill("the rival dropped out"); finishDrill(current, c); return;
       }
       if (G.cautionInfo && G.cautionInfo().level > 0) { failDrill("a caution neutralised the fight"); finishDrill(current, c); return; }
@@ -527,7 +527,7 @@ const RaceInsights = (function () {
         // twice. `clearedIds` keeps a re-lapped opponent from banking mastery
         // three times for one car.
         for (const o of (G.cars || [])) {
-          if (o === c || o.retired || o.finished) continue;
+          if (o === c || RaceControl.isOut(o)) continue;
           const g = gapTo(o, c);
           if (g == null) continue;
           if (g > SIDE_M) {

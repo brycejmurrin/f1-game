@@ -18,6 +18,7 @@ const NetNostr = (function () {
   const LISTEN_TIMEOUT_MS = 300000;
   const REPLY_TIMEOUT_MS = 20000;   // guest: offer found -> answer published (build + ICE gather)
   const RELAY_CHECK_MS = 6000;
+  const NO_RELAY_MAX_MS = 15000;   // < REPLY_TIMEOUT_MS
   const REPOST_MS = 5000;
   const MAX_HANDSHAKE_CHARS = 512 * 1024;
   const MAX_CONTENT_CHARS = Math.ceil((MAX_HANDSHAKE_CHARS + 28) / 3) * 4;
@@ -599,14 +600,20 @@ const NetNostr = (function () {
         }).catch((e) => { Log.warn("net", "nostr offer mint failed, room has nothing to publish:", e && e.message); });
       }
 
-      later(() => {
+      // A CONNECTING socket (readyState 0) is pending: no_relay waits for all closed, or NO_RELAY_MAX_MS.
+      const checkNoRelay = () => {
         if (done) return;
-        if (!sockets.some((w) => w.readyState === 1)) {
-          finish(NetBytes.ERR(NetBytes.CODE.NO_RELAY,
-            "Could not reach any room service — this network may be blocking it."
-                   + " Use the invite link or QR instead."));
+        if (sockets.some((w) => w.readyState === 1)) return;
+        const elapsed = Date.now() - startedAt;
+        if (sockets.some((w) => w.readyState === 0) && elapsed < NO_RELAY_MAX_MS) {
+          later(checkNoRelay, Math.min(RELAY_CHECK_MS, NO_RELAY_MAX_MS - elapsed));
+          return;
         }
-      }, RELAY_CHECK_MS);
+        finish(NetBytes.ERR(NetBytes.CODE.NO_RELAY,
+          "Could not reach any room service — this network may be blocking it."
+                 + " Use the invite link or QR instead."));
+      };
+      later(checkNoRelay, RELAY_CHECK_MS);
 
       if (onJoiner && !settled) {
         settled = true;

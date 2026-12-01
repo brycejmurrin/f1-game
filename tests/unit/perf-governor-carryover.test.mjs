@@ -171,3 +171,43 @@ for (const [budget, held] of [[1000 / 30, false], [FRAME, true]]) {
     } finally { delete globalThis.RenderRate; }
   });
 }
+
+// #7885 member 1: after the race's one climb is spent, a shed taken on ONE evaluation used to latch whenever its verify
+// passed because a short slow spell ended by itself, so two 1.5 s spells cost two tiers for the rest of every race.
+test("#7885: short mid-race slow spells on a pinned phone do not latch a tier for the race", () => {
+  const { PerfGov } = makeGov({ autoRes: false });
+  const spell = (s) => (s > 30 && s < 31.5) || (s > 90 && s < 91.5);
+  const ends = [];
+  for (let r = 0; r < 4; r++) ends.push(race(PerfGov, 120, (s) => (spell(s) ? 70 : FRAME)));
+  assert.deepEqual(ends.map((e) => e.tier), [0, 0, 0, 0], `every race ends at full quality (end tiers ${ends.map((e) => e.tier)})`);
+  assert.ok(ends.every((e) => !e.latch), "no race ends latched");
+});
+
+test("#7885: a shed confirmed over two evaluations still latches before any climb", () => {
+  // Scale at its floor: tier 1 verifies (30 -> 24 ms) but still misses, so the tier-2 shed follows a second over-budget
+  // evaluation and latches on its own verify. No climb is refused first.
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  const PerfGov = eval(SRC + ";PerfGov");
+  PerfGov.init({ isMobile: true, getRenderScale: () => 0.5000000000000001, setRenderScale: () => false });
+  PerfGov.setAutoRes(false);
+  const tiers = [];
+  for (let i = 0; i < 600; i++) { PerfGov.tick([30, 24, 18, 18, 18][PerfGov.autoTier()] + [0, 1, -1, 0][i % 4]); tiers.push(PerfGov.autoTier()); }
+  assert.equal(PerfGov.autoTier(), 2, "the second shed held");
+  assert.ok(tiers.every((k, i) => !i || k >= tiers[i - 1]), "no climb was tried");
+  assert.equal(PerfGov.phoneSlowLatch(), true, "the confirmed shed latched");
+});
+
+test("#7885: a one-evaluation shed whose verify is still over the line latches (pr-reviewer F1)", () => {
+  // Tier 1 buys 30 -> 24 ms and still misses: the verify passes AND is over the line, so the slowdown is not a spell
+  // that ended. The latch engages at that verify, the evaluation that also takes the next shed, with no climb tried.
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  const PerfGov = eval(SRC + ";PerfGov");
+  PerfGov.init({ isMobile: true, getRenderScale: () => 0.5000000000000001, setRenderScale: () => false });
+  PerfGov.setAutoRes(false);
+  let i = 0;
+  for (; i < 400 && PerfGov.autoTier() < 2; i++) PerfGov.tick([30, 24, 24, 24, 24][PerfGov.autoTier()] + [0, 1, -1, 0][i % 4]);
+  assert.equal(PerfGov.autoTier(), 2, "the second shed was taken");
+  assert.equal(PerfGov.phoneSlowLatch(), true, "the first shed's still-over verify latched");
+});
