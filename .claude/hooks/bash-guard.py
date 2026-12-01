@@ -596,7 +596,7 @@ def set_written(cmds, i):
 
 # Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
 # interpreter …) or any other output redirect in the call means the heredoc is not the last word on F, so none is read.
-QUIET = {"gh", "cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
+QUIET = {"cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
 
 
 def heredoc_writes(cmds, upto):
@@ -609,7 +609,10 @@ def heredoc_writes(cmds, upto):
         outs = [t for op, t in c.redirs if op not in ("<", "<<", "<<-", "<<<") and t not in ("/dev/null", "&1", "&2")
                 and not re.fullmatch(r"&?\d", t or "")]
         is_cat = c.prog == "cat" and c.argv == ["cat"] and len(c.heredocs) == 1 and len(outs) == 1
-        if c.prog not in QUIET or (outs and not is_cat):
+        # gh counts only as `gh api` with no --output: `gh release download -O F`, `gh run download` write files
+        gh_quiet = c.prog == "gh" and (gh_split(c.argv) or [""])[0] == "api" and \
+            not any(x in ("-o", "--output") or x.startswith("--output=") for x in c.argv)
+        if (c.prog not in QUIET and not gh_quiet) or (outs and not is_cat):
             return {}
     for c in cmds[:upto]:
         if c.prog != "cat" or c.argv != ["cat"] or c.pipe == me.pipe or len(c.heredocs) != 1:

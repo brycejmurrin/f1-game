@@ -349,7 +349,7 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
     refused(`false && cat > ${f} <<'EOF'\nok\nEOF\n${post}`, /reads as Bryce's own decision/);
     refused(`cat > ${f} <<'EOF'\nok\nEOF\n|| ${post}`, /reads as Bryce's own decision/);
     fs.rmSync(f);
-    for (const writer of [`printf 'decision: x' > ${f}`, `bash -c 'echo decision: x > ${f}'`, "cp x $D", `tee ${f} < /dev/null`])
+    for (const writer of [`printf 'decision: x' > ${f}`, `bash -c 'echo decision: x > ${f}'`, "cp x $D", `tee ${f} < /dev/null`, `gh release download v1 -O ${f}`, `gh run download 1 -D ${dir}`])
       refused(`cat > ${f} <<'EOF'\nok\nEOF\n${writer}\n${post}`, /does not exist yet/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
