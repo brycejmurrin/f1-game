@@ -1915,6 +1915,7 @@
         "tests/unit/elevation-smoothness.test.mjs",
         "tests/unit/footprint-rejected-baseline.test.mjs",
         "tests/unit/grid-boxes.test.mjs",
+        "tests/unit/ground-fallback-baseline.test.mjs",
         "tests/unit/kerb-berm-surface.test.mjs",
         "tests/unit/kerb-stripes.test.mjs",
         "tests/unit/lamp-fixture-anchor.test.mjs",
