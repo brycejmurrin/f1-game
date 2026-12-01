@@ -13,7 +13,7 @@ issue comment, the state is the PR's Plan and Hand-off block, and the signals ar
 |---|---|
 | `create_session` launches a worker | **Bryce launches.** No agent starts another agent through his login (`docs/AGENT-SURFACE.md` §Per vendor). Post the brief as an issue comment (a Cursor orchestrator cannot: it hands the text to Bryce, DAD or a Claude lane to post), and he opens a Codex cloud task, a Cursor agent or a Claude session on it. |
 | `send_message` steers a running worker | Codex: a PR comment that starts `orchestrator:` and names the change; the worker reads it when it wakes or at its next checkpoint. Cursor's PR tools work (`CreatePullRequest`, `ManagePullRequest`, `EditPullRequestLabels`), so it can label PRs (e.g. `land`), but it has no issue-write tool and cannot comment on, create or label issues ([`vendors.md`](../../steward/references/vendors.md)). A Cursor orchestrator writes the change for a worker into its own PR's `next:` line or a PR label; issue claims go through Bryce, DAD or a Claude lane. |
-| `list_sessions` / `child-health.mjs` | `node tools/ci/pr-board.mjs --brief`: the LEASE column (`live`, `parked`, `lapsed`) and `churn:` replace the session list. A lapsed lease means the worker is gone: put the PR in the step 3 list for Bryce, who starts a `CONTINUE PR <n>` session (steward §Lane 3). |
+| `list_sessions` / `child-health.mjs` | `node tools/ci/pr-board.mjs --brief`: the LEASE column (`live`, `parked`, `lapsed`) and `churn:` help triage. Treat a lapsed lease as a prompt to check ownership with the orchestrator. Follow steward §Lane 3 for evidence of release or owner liveness. |
 | `subscribe_pr_activity` | steward [`references/host-watch.md`](../../steward/references/host-watch.md) §Codex and Cursor. |
 | Subagent reviewers (`.claude/agents/`) | Per host: steward [`references/vendors.md`](../../steward/references/vendors.md) (Codex: built-ins only, point them at the card; Cursor loads the cards). No hook enforces the subagent rules there, so the prompt states them. |
 | `config-ok` / `ratchet-raise` added by the orchestrator | Not on Codex or Cursor. Their writes come from another GitHub App (`chatgpt-codex-connector` on Codex), which the gate does not count as an agent's. Put the request in the PR's `next:` line for Bryce or a later Claude orchestrator. |
@@ -41,8 +41,8 @@ STOP AT: start+<N>k (the form `context-cap.py` reads); at the cap push, refresh 
 ## The loop, per checkpoint
 
 1. `node tools/ci/pr-board.mjs --brief`, then read every PR whose head or labels changed since the last checkpoint.
-2. A red on a live owner's head belongs to the owner. A lapsed lease gets one adoption comment, and Bryce or a Claude
-   session takes it.
+2. A red on a live owner's head belongs to the owner. Send expired leases with unknown liveness to the orchestrator
+   and wait for a release or the takeover evidence required by steward §Lane 3 before posting an adoption comment.
 3. What needs Bryce goes in ONE list in his chat, first item first, each with its link and the exact `decision:` line.
 4. Arm the next wake (the `subscribe_pr_activity` row of the table), then end the turn. No sleep or shell-poll loops
    (AGENTS.md rule 13).

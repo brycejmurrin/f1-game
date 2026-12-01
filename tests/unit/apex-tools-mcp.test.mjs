@@ -1,7 +1,7 @@
 // apex-tools-mcp.test.mjs — apex-tools MCP (local CLI wrap): transport, host configs and the published catalog.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
-import { nativeMcpConfig } from "../helpers/agent-output-launch.mjs";
+import { nativeMcpConfig, cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -95,7 +95,7 @@ test(".cursor/mcp.json locksteps the root catalog (Cloud/Claude load .mcp.json)"
   const cursorCfg = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/mcp.json"), "utf8"));
   const rootCfg = JSON.parse(fs.readFileSync(MCP_JSON, "utf8"));
   assert.deepEqual(Object.keys(cursorCfg.mcpServers).sort(), Object.keys(rootCfg.mcpServers).sort());
-  assert.deepEqual(cursorCfg.mcpServers["apex-tools"], rootCfg.mcpServers["apex-tools"]);
+  assert.deepEqual(cursorAsRoot(cursorCfg).mcpServers["apex-tools"], rootCfg.mcpServers["apex-tools"]);
   assert.equal(rootCfg.mcpServers["apex-tools"].type, "stdio");
 });
 

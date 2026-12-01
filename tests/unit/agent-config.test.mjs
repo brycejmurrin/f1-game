@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { parse as parseYAML } from "yaml";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -128,7 +129,7 @@ test("AGENTS.md emphasises at most one line and CLAUDE.md imports it", () => {
 test("the three MCP catalogs name the same servers with the same launch lines", () => {
   const claude = JSON.parse(read(".mcp.json")).mcpServers;
   const cursor = JSON.parse(read(".cursor/mcp.json")).mcpServers;
-  assert.deepEqual(cursor, claude, ".cursor/mcp.json must lockstep .mcp.json");
+  assert.deepEqual(cursorAsRoot({ mcpServers: cursor }).mcpServers, claude, ".cursor/mcp.json must lockstep .mcp.json (after its ${workspaceFolder}/ anchor)");
   // Codex: [mcp_servers.<name>] tables with command/args. A minimal TOML read
   // — the file is ours and stays flat.
   const toml = read(".codex/config.toml");
