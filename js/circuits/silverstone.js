@@ -39,6 +39,13 @@
       },
     },
     lengthKm: 5.9,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/silverstone.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    kerbStrips: [   // bankedKerbStrip: Copse, Maggotts–Becketts (default band)
+      [0.025, 0.055,  1], [0.028, 0.052, -1], [0.095, 0.145,  1], [0.100, 0.155, -1],
+    ],
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap

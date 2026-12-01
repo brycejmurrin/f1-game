@@ -351,6 +351,9 @@ var RadioVoice = (function () {
   }
 
   function create(G) {
+    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
+    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
+    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const api = !!(synth && typeof Utter === "function");
@@ -690,7 +693,7 @@ var RadioVoice = (function () {
     function ensureVoices() {
       // G.soundOn is the stored SOUND setting (game.js `sound`), not the AudioContext's unlock state: with it off no
       // line can play (plan() answers master-off), so the packs (4-9 MB a race) are not fetched until it is back on.
-      if (!pack || !G.soundOn) return;
+      if (!pack || !audioOn()) return;
       const [lap1, rest] = packsInUse();
       if (pack.ensureStaged) pack.ensureStaged([lap1, rest]);
       else for (const id of lap1.concat(rest)) pack.ensure(id);
@@ -740,7 +743,7 @@ var RadioVoice = (function () {
       // dropped as "too-long" with no retry.
       const hold = pack ? pack.remaining("spotter") : 0;
       if (hold > 0) lead = Math.max(+lead || 0, Number.isFinite(hold) ? hold + 0.08 : SPOTTER_DECODE_LEAD_S);
-      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: !!G.soundOn, state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
+      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: audioOn(), state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
       last = { text: p.text, reason: p.reason || "spoke", rate: p.rate, budgetMs: p.budgetMs, leadMs: p.leadMs, secs: p.secs || 0 };
       // A card that will not be spoken still REPLACES the one on screen: its
       // words stop with it (and its deadline, which would later cut this card's
@@ -831,7 +834,7 @@ var RadioVoice = (function () {
       current = u;
       u.onstart = () => {
         started++;
-        if (u === current && p.squelchEpoch === squelchEpoch && enabled && G.soundOn && volume > 0 && u.volume > 0
+        if (u === current && p.squelchEpoch === squelchEpoch && enabled && audioOn() && volume > 0 && u.volume > 0
             && (!GameAudio.ctxGen || GameAudio.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };

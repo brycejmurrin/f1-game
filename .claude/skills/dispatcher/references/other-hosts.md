@@ -7,6 +7,9 @@ issue comment, the state is the PR's Plan and Hand-off block, and the signals ar
 [`references/vendors.md`](../../steward/references/vendors.md). Everything else is the same as
 [`orchestrator-brief.md`](orchestrator-brief.md).
 
+**Reaching the Claude orchestrator** from any other host: the `needs-orchestrator` label plus ONE comment, answered
+with `orchestrator-ack:` at its next :19/:49 cycle (steward [`vendors.md`](../../steward/references/vendors.md) §Every non-Claude host).
+
 ## What changes from the Claude flow
 
 | Claude orchestrator | Codex or Cursor orchestrator |

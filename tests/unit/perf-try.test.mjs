@@ -402,7 +402,7 @@ test("sun GGX and clearcoat skip backfaces on all three backends", () => {
   assert.match(chunks, /if\s*\(\s*NoL\s*>\s*0\.0\s*\)\s*\{\s*let\s+Dg\s*=\s*D_GGX/);
   assert.match(chunks, /NoLg\s*=\s*max\(\s*dot\(\s*Ngeo\s*,\s*L\s*\)\s*,\s*0\.0\s*\);[\s\S]{0,300}?if\s*\(\s*NoLg\s*>\s*0\.0\s*\)/);
   const tsl = shader("js/render/three/tsl-lit.js");
-  assert.match(tsl, /If\(\s*NoL\.greaterThan\(\s*0\.0\s*\)\s*,/);
+  assert.match(tsl, /If\(\s*keySpecNoL\.greaterThan\(\s*0\.0\s*\)\s*,/);   // the sun spec gate reads the final N (#7672), as GLX
   assert.match(tsl, /If\(\s*NoLg\.greaterThan\(\s*0\.0\s*\)\s*,/);
 });
 
