@@ -473,7 +473,10 @@ test("Cursor shell-guard allows gh api issue comments and one label, and denies 
   const configOk = verdict("gh api -X POST repos/brycejmurrin/f1-game/issues/1/labels -f 'labels[]=config-ok'");
   assert.equal(configOk.status, 2);
   assert.equal(configOk.permission, "deny");
-  assert.equal(configOk.message, "BLOCKED: gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: adding config-ok with the gh token reads as Bryce's own click; only he adds it.");
+  // This branch still has the short refusal. CI merges the deploy tip, where #7845 lengthened it.
+  const configOkShort = "BLOCKED: gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: adding config-ok with the gh token reads as Bryce's own click; only he adds it.";
+  const configOkRouted = "BLOCKED: gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: adding config-ok with the gh token reads as Bryce's own click; only he adds it (the orchestrator may add config-ok where the PR holds no PROTECTED path).";
+  assert.equal(configOk.message === configOkShort || configOk.message === configOkRouted, true, configOk.message);
   const merge = verdict("gh api -X PUT repos/brycejmurrin/f1-game/pulls/1/merge");
   assert.equal(merge.status, 2);
   assert.equal(merge.permission, "deny");
