@@ -19,6 +19,7 @@ const GameStore = (function () {
   // for store.writeFailed(), and the value itself so retryFailed() can write it
   // again once storage has room (a name alone could only be reported, never healed).
   const _writeFails = new Map();
+  const errName = (e) => (e && e.name) || "Error";
   const _rawOverrides = new Map();   // failed raw sets, or null tombstones, usable this session
   // Keys whose raw getItem threw (private mode / blocked storage). Same contract as
   // get()'s remembered miss: XROpts.xrInput and PerfGov read the raw lane every
@@ -139,12 +140,13 @@ const GameStore = (function () {
       // of a result. A value that cannot be serialised is refused whole: no
       // cache, no rev, no mirror op (a null mirror json is read as a DELETE, so
       // queueing it would tombstone a key that still holds its old value).
+      // Nor is it queued for SAVE RETRY (#7889): the same value fails the same
+      // way on every retry, so the banner could never clear.
       let json;
       try { json = v === undefined ? undefined : JSON.stringify(v); }
       catch (e) {
         noteBroken(e, "write " + k);
-        if (!requireDurable) _writeFails.set(key, { name: (e && e.name) || "Error", k, lane: "json", v });
-        return { ok: false, durable: false, reason: this.broken || (e && e.name) || "Error" };
+        return { ok: false, durable: false, reason: this.broken || errName(e) };
       }
       // JSON.stringify returns undefined for a top-level function or Symbol.
       // That is different from an explicit undefined, whose public contract is
@@ -153,7 +155,6 @@ const GameStore = (function () {
       if (v !== undefined && json === undefined) {
         const e = new TypeError("value is not JSON-serializable");
         noteBroken(e, "write " + k);
-        if (!requireDurable) _writeFails.set(key, { name: e.name, k, lane: "json", v });
         return { ok: false, durable: false, reason: this.broken || e.name };
       }
       let durable = true;
@@ -174,9 +175,9 @@ const GameStore = (function () {
         _writeFails.delete(key);
       } catch (e) {
         noteBroken(e, "write " + k);
-        if (requireDurable) return { ok: false, durable: false, reason: this.broken || (e && e.name) || "Error" };
+        if (requireDurable) return { ok: false, durable: false, reason: this.broken || errName(e) };
         durable = false;
-        _writeFails.set(key, { name: (e && e.name) || "Error", k, lane: "json", v });
+        _writeFails.set(key, { name: errName(e), k, lane: "json", v });
       }
       _rawOverrides.delete(key);
       this._cache.set(key, v);
@@ -250,7 +251,7 @@ const GameStore = (function () {
       v = String(v);
       this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
       try { setRoomy(key, v); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
-      catch (e) { noteBroken(e, "write " + k); _rawOverrides.set(key, v); _writeFails.set(key, { name: (e && e.name) || "Error", k, lane: "raw", op: "set", v }); this._notifyRawFail(k, e); return false; }
+      catch (e) { noteBroken(e, "write " + k); _rawOverrides.set(key, v); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "set", v }); this._notifyRawFail(k, e); return false; }
     },
     rawDel(k) {
       if (!careerWriteStatus(k).ok) return false;
@@ -259,7 +260,7 @@ const GameStore = (function () {
       this.rawRev++;
       this._keyRev.set(key, (this._keyRev.get(key) || 0) + 1);
       try { localStorage.removeItem(key); _writeFails.delete(key); _rawOverrides.delete(key); _rawReadFail.delete(key); return true; }
-      catch (e) { noteBroken(e, "remove " + k); _rawOverrides.set(key, null); _writeFails.set(key, { name: (e && e.name) || "Error", k, lane: "raw", op: "delete" }); this._notifyRawFail(k, e); return false; }
+      catch (e) { noteBroken(e, "remove " + k); _rawOverrides.set(key, null); _writeFails.set(key, { name: errName(e), k, lane: "raw", op: "delete" }); this._notifyRawFail(k, e); return false; }
     },
     subscribe(fn) {
       if (typeof fn !== "function") return () => {};
@@ -269,7 +270,7 @@ const GameStore = (function () {
     _notifyRawFail(k, e) {   // stop re-entry loops
       if (this._rawFailing) return;
       this._rawFailing = true;
-      try { this._notify({ key: k, durable: false, reason: this.broken || (e && e.name) || "Error", local: true, raw: true }); }
+      try { this._notify({ key: k, durable: false, reason: this.broken || errName(e), local: true, raw: true }); }
       finally { this._rawFailing = false; }
     },
     _notify(change) {
@@ -310,6 +311,10 @@ const GameStore = (function () {
         return true;
       }
       if (typeof e.key !== "string" || e.key.indexOf("apex26.") !== 0) return false;
+      // Another tab's write replaces a value this document could not save: the
+      // refused value is gone for good, so say so rather than drop it silently.
+      const lost = _writeFails.has(e.key) || undefined;
+      if (lost) Log.warn("game", "unsaved " + e.key + " lost to another tab");
       _rawOverrides.delete(e.key);
       _rawReadFail.delete(e.key);
       _writeFails.delete(e.key);
@@ -319,7 +324,7 @@ const GameStore = (function () {
       this._keyRev.set(e.key, (this._keyRev.get(e.key) || 0) + 1);
       this.rev++;
       this.foreign++;
-      this._notify({ key: e.key.slice("apex26.".length), fullKey: e.key, foreign: true, clear: false });
+      this._notify({ key: shortKey(e.key), fullKey: e.key, foreign: true, clear: false, lost });
       return true;
     },
     foreign: 0,          // applied foreign writes — surfaced by __apex.persistState()
@@ -604,6 +609,8 @@ const GameStore = (function () {
     mirror.pending = 0;
     if (!batch.size) return Promise.resolve(false);
     mirror.inFlight = batch.size;
+    // The .catch: an executor throw (objectStore/getAll on an ended
+    // transaction) rejected `work` past the re-queue and lost the batch (#7889).
     const work = mirrorOpen().then((db) => new Promise((res) => {
       if (!db) { res(false); return; }
       let t;
@@ -678,7 +685,7 @@ const GameStore = (function () {
         mirror.flushed += committed.size; res(true);
       };
       t.onerror = t.onabort = (ev) => { mirrorTransactionFailed(db, t.error || (ev && ev.target && ev.target.error)); res(false); };
-    })).then((ok) => {
+    }).catch((e) => { mirrorTransactionFailed(db, e); return false; })).then((ok) => {
       if (!ok && batch.size) {
         mirror.failed += batch.size;
         // The batch stopped being pending before the transaction opened. Put it
@@ -724,7 +731,7 @@ const GameStore = (function () {
     })).then((rows) => {
       if (!rows) return 0;
       const restored = [];
-      let authoredTotal = 0, authoredCount = 0;
+      let authoredTotal = 0, authoredCount = 0, cut = false;
       for (const row of rows) {
         if (!row || typeof row.k !== "string" || !mirrorKey(row.k) || !careerWriteStatus(row.k).ok) continue;
         if (epoch !== _foreignEpoch) { if (!_mirrorPending.has(row.k)) mirrorQueue(row.k, null, true); continue; }
@@ -745,7 +752,13 @@ const GameStore = (function () {
         const p = _mirrorPending.get(row.k);
         if (p && p.user) continue;
         let present = null;
-        try { present = localStorage.getItem(row.k); } catch (e) { return 0; }   // storage unreadable: nothing to restore into
+        // Storage unreadable: nothing more to restore into. `break`, not
+        // `return 0` (#7889): rows already written above must still reach the
+        // cache and the observers below, or the session runs on stale values.
+        try { present = localStorage.getItem(row.k); } catch (e) { cut = true; break; }
+        // A tombstone for a key the disk already lacks is a no-op: restoring
+        // it re-announced the same deletion on every boot (#7889).
+        if (tombstone && present === null) continue;
         // A failed write may replace only the primary bytes it
         // originally failed against. A newer primary can outlive its writer
         // before the debounced mirror catches up. Epochs cannot survive reboot.
@@ -771,7 +784,8 @@ const GameStore = (function () {
         store._keyRev.set(row.k, (store._keyRev.get(row.k) || 0) + 1);
         restored.push(row.k);
       }
-      mirror.inventoryKnown = true;
+      // A cut-short scan does not know the full inventory.
+      mirror.inventoryKnown = !cut;
       mirror.authoredBytes = authoredTotal; mirror.authoredKeys = authoredCount;
       // Re-seed keys with no row: after a lost database only rewritten keys came back.
       if (epoch === _foreignEpoch) {
@@ -789,7 +803,7 @@ const GameStore = (function () {
         store.rev++;
         mirror.restored += restored.length;
         Log.info("game", "durable mirror restored " + restored.length + " key(s): " + restored.join(", "));
-        const restoredKeys = restored.map((k) => k.slice("apex26.".length));
+        const restoredKeys = restored.map(shortKey);
         for (let i = 0; i < restored.length; i++) store._notify({
           key: restoredKeys[i], fullKey: restored[i], foreign: true, clear: false, restored: true,
         });
@@ -838,12 +852,12 @@ const GameStore = (function () {
   function dropCorrupt(key, k, raw, e) {
     let removed = true;
     try { if (careerWriteStatus(key).ok) localStorage.removeItem(key); else removed = false; } catch (err) { removed = false; noteBroken(err, "remove " + k); }
-    Log.warn("game", `${key} was unreadable (${(e && e.name) || "Error"}: ${(e && e.message) || e}; ${String(raw).length} chars)` +
+    Log.warn("game", `${key} was unreadable (${errName(e)}: ${(e && e.message) || e}; ${String(raw).length} chars)` +
       (removed ? " — removed, using the default" : " — using the default"));
   }
 
   function noteBroken(e, what) {
-    const name = (e && e.name) || "Error";
+    const name = errName(e);
     const first = !store.broken;
     if (first) store.broken = name;
     const msg = `localStorage ${what} failed (${name}) — settings and saves will NOT survive a reload` +

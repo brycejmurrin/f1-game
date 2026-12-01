@@ -1085,9 +1085,11 @@ test("a value JSON cannot serialise is refused whole: cache, rev and mirror are 
   await store.mirrorFlush();
   assert.equal(store.mirror.flushed, flushed, "nothing was flushed");
   assert.equal(JSON.parse(idb.rows.get("apex26.career.driver.0")).money, 1, "the mirror row survives");
-  assert.equal(store.writeFailed() !== null, true, "the failure is on record for the save banner");
+  // #7889: no SAVE RETRY record — the same value would fail the same way on
+  // every retry, so the banner could never clear. The caller holds { ok:false }.
+  assert.equal(store.writeFailed(), null, "an unserialisable value is not queued for retry");
+  assert.equal(store.retryFailed().retried, 0);
   assert.equal(store.write("career.driver.0", { money: 3 }).ok, true, "a good write after it works");
-  assert.equal(store.writeFailed(), null, "and clears the record");
 });
 
 test("onversionchange drops the memoised IndexedDB handle, so the next flush reopens instead of using a closed db", async () => {
