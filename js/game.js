@@ -2344,16 +2344,15 @@ function isFloodActiveSession() {
 // `paint` truthy renders one frame AND clears headless mode (UA-9: snapCam(true) re-enables rendering).
 function snapGameCam(paint) {
   if (!player || !track) return;
-  const bankCam = Tracks.banking(track, player.s, player.x, _bankScratch, true);  // smooth lift: match render()
+  const cp = camPoseOf(player), bankCam = Tracks.banking(track, cp.s, cp.x, _bankScratch, true);  // the DRAWN pose render() frames, not the raw step (a paused tuner snap sat 0.7 m off the car, #7680); smooth lift: match render()
   const mode = CAM_MODES[camMode].id;
   if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode, snap: true, track });   // a snap is a CUT: no hang, speed-FOV kick, glance or latched look-back carries over
-  const v = camVantage(mode, player.s, player.x, player.speed || 0, 0, {
+  const v = camVantage(mode, cp.s, cp.x, player.speed || 0, 0, {
     bankDy: bankCam ? bankCam.dy : 0, deploy: player.deploying, slipLat: player.vLat || 0, att: player,
     // Same car pose the live rig uses. Without it snapCam() silently fell back to
     // the road-frame framing, so the snapped view disagreed with the live one —
     // which the comment above says they must not do.
-    carPos: player.px != null ? [player.px, player.pz] : null,
-    carHead: player.head || 0,
+    carPos: cp.carPos && cp.carPos.slice(), carHead: cp.carHead,
     rival: (typeof ExtraRigs !== "undefined") ? ExtraRigs.pickRival(cars, player) : null,
     playerProg: player.prog || 0,
     snap: true, reduceMotion: camComfort(), frameSubject: realRace.isWatch(),

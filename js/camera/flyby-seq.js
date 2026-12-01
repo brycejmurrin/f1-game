@@ -1692,7 +1692,7 @@ const FlybySeq = (function () {
     let g = 0;
     for (const e of [0, 1]) {
       const fov = frameAt(track, shot, eye, look, prof, onRoad, e, fovK);
-      g = Math.max(g, FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov, 16 / 9)).ground);
+      g = Math.max(g, FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov)).ground);
       yield;
     }
     return g;
