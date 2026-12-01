@@ -87,7 +87,10 @@ const PhotoKit = (function () {
   function applyDof(cam, focus, blur, overlay) {
     const f = clamp(fin(+focus) ? +focus : 0.35, 0, 1);
     const b = clamp(fin(+blur) ? +blur : 0, 0, 1);
-    if (cam) cam.dof = { focus: f, blur: b };
+    if (cam) {   // pooled on the cam (#7678): the photo dbgCam is reused, and this runs every paused frame
+      const d = cam._dofPool || (cam._dofPool = { focus: 0, blur: 0 });
+      d.focus = f; d.blur = b; cam.dof = d;
+    }
     if (overlay && overlay.style) {
       overlay.style.setProperty("--fc-dof-blur", (b * DOF_BLUR_MAX).toFixed(2) + "px");
       // Clear disc radius: larger focus = larger sharp centre.

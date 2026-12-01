@@ -173,6 +173,7 @@
     "tests/unit/cam-motion.test.mjs",
     "// Round-2 camera: corridor-clamped hang, wall clamp on street circuits, look-free director/PiP, NaN hold, bend hysteresis, frame-rate-free drone; 30/60/144 Hz sweep.",
     "tests/unit/cam-round2.test.mjs",
+    "tests/unit/camera-alloc-7678.test.mjs",
     "tests/unit/camera-defaults.test.mjs",
     "tests/unit/camera-feel.test.mjs",
     "tests/unit/camera-ride.test.mjs",
