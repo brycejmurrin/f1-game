@@ -18,6 +18,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
@@ -130,6 +131,7 @@ test("#7319 R4: a one-off GP's MIXED weather does not carry into the next season
 
 function RaceSettingsPure() {
   const ctx = vm.createContext({});
+  vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
   return ctx.RaceSettings;
 }
@@ -141,6 +143,7 @@ function RaceSettingsPure() {
 function sheet(o = {}) {
   const dom = makeDom();
   const ctx = vm.createContext({ document: dom.document, Log: { info() {}, warn() {} }, queueMicrotask });
+  vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
   const disk = new Map();
   const store = { get: (k, d) => (disk.has(k) ? JSON.parse(disk.get(k)) : d), set: (k, v) => { disk.set(k, JSON.stringify(v)); return true; } };
