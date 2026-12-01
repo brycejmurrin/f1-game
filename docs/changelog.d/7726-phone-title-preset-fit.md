@@ -1,0 +1,1 @@
+Fixed: On a landscape phone, the ENDURANCE preset name in Settings > Appearance is no longer clipped (preset tiles are four across), and the bottom row of the title menu has a little more room (#7726).

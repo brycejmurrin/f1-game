@@ -1183,3 +1183,8 @@ test("the dot parks at a fix, not NaN, past the last car sample (#7315)", () => 
   const q = T._locAt(view, tel, 85);
   assert.ok(q && Number.isFinite(q.x) && Number.isFinite(q.y), `locAt(85) = ${JSON.stringify(q)}`);
 });
+
+test("#7712: a rejecting lane.contextPromise is handled in telemetry-replay", () => {
+  const src = readFileSync(new URL("../../js/data/telemetry-replay.js", import.meta.url), "utf8");
+  assert.match(src, /lane\.contextPromise\?\.then\([^\n]*\}, \(\) => \{\}\)/, "the then() carries a rejection handler");
+});
