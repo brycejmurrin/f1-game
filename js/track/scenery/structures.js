@@ -707,13 +707,13 @@ const SceneryStructures = (function () {
           // Roof top 3.16 stays under the signal panel's 3.3 m foot, so the
           // panel behind the cabin still shows over it (#7760 B6).
           const white = [0.93, 0.94, 0.95];
+          // Legs carry the cabin floor directly: no deck or ladder boxes, which
+          // cost +0.56 % instanced tris on zandvoort's phone census (#7995).
           for (const [dr, dt] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])
-            rec.cyl([dr * 0.85, -0.35, dt * 0.85], 0.08, 1.75, white, 4);   // top 1.40
-          rec.box([0, 1.35, 0], [2.1, 0.2, 2.1], [0.62, 0.63, 0.66]);       // deck 1.25..1.45
+            rec.cyl([dr * 0.85, -0.35, dt * 0.85], 0.08, 1.85, white, 4);   // top 1.50, into the cabin
           rec.box([0, 2.2, 0], [2.0, 1.7, 2.0], white);                     // cabin 1.35..3.05
           rec.box([-side * 1.02, 2.45, 0], [0.06, 0.6, 1.6], [0.20, 0.27, 0.34]); // trackward window band
           rec.box([0, 3.08, 0], [2.4, 0.16, 2.4], roof);                     // flat roof 3.00..3.16
-          rec.box([0, 0.70, 1.08], [0.5, 1.9, 0.06], [0.62, 0.63, 0.66]);   // ladder up the end face, -0.25..1.65 past the deck
         } else {                                       // hut (default): pitched roof + door + window
           rec.box([0, 1.1, 0], [2.2, 3.0, 2.2], [0.85, 0.86, 0.88]);   // wall block, base sunk 0.4, top at 2.6
           // Seat the prism ≥ 15 cm into the wall so banked world AABBs still
@@ -847,10 +847,11 @@ const SceneryStructures = (function () {
       const byLum = pal.slice().sort((a, b) => lum(a) - lum(b));
       const stripeOf = (col) => Array.isArray(opts.stripe) ? opts.stripe
         : lum(col) > 0.6 ? byLum[0] : (lum(byLum[byLum.length - 1]) > 0.6 ? byLum[byLum.length - 1] : [0.94, 0.93, 0.90]);
-      // One band over the face: deeper than the board so it reads on both faces,
-      // shorter than the panel so no end face is coplanar with the board's.
+      // One band over the face: 3 cm proud of each face (TrackGeom MIN_SEP; 1.5 cm
+      // z-fought from 275 m, coplanar-audit on zandvoort, #7995) so it reads on
+      // both faces, and shorter than the panel so no end face is coplanar.
       const band = (b, bc, depth, bh, len, col) =>
-        addBox(out, vadd(bc, b[1], bh * 0.06), [depth + 0.03, bh * 0.32, len * 0.97], stripeOf(col), b);
+        addBox(out, vadd(bc, b[1], bh * 0.06), [depth + 0.06, bh * 0.32, len * 0.97], stripeOf(col), b);
       let idx = 0;
       along(s0, s1, step, (k, spacing) => {
         const p = anchor(k, side, gap), b = [p.r, p.u, p.t];

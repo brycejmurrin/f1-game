@@ -105,7 +105,8 @@ test("watchtower keeps its cabin and roof under the signal panel's 3.3 m foot", 
   const pole = ops.find((o) => o.op === "cyl" && Math.abs(Math.abs(o.c[0]) - 1.12) < 1e-9);
   const top = Math.max(...ops.filter((o) => o !== pole).map((o) => ySpan(o)[1]));
   assert.ok(top < 3.3, `watchtower top ${top.toFixed(2)} must stay under the panel foot 3.30 or the panel is hidden`);
-  const ladder = ops.find((o) => o.op === "box" && o.sz[0] === 0.5);
-  const deck = ops.find((o) => o.op === "box" && o.sz[1] === 0.2 && o.sz[0] > 2);
-  assert.ok(ySpan(ladder)[1] >= ySpan(deck)[1], "ladder reaches the deck");
+  const cabin = ops.find((o) => o.op === "box" && o.sz[0] === 2.0 && o.sz[2] === 2.0);
+  const legs = ops.filter((o) => o.op === "cyl" && o !== pole && Math.abs(o.c[0]) < 1);
+  assert.equal(legs.length, 4, "four legs");
+  for (const leg of legs) assert.ok(ySpan(leg)[1] > ySpan(cabin)[0], "each leg reaches into the cabin floor");
 });

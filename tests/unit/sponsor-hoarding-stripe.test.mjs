@@ -54,7 +54,7 @@ for (const style of ["panel", "barrierTop", "banner", "double"]) {
     for (const band of bands) {
       const board = faces.find((f) => Math.abs(f.c[2] - band.c[2]) < 1e-6);
       assert.ok(board, `${style}: band sits on a board`);
-      assert.ok(band.sz[0] > board.sz[0], `${style}: band deeper than the board (both faces)`);
+      assert.ok(band.sz[0] - board.sz[0] >= 0.06 - 1e-9, `${style}: band ≥ 3 cm proud of each face (coplanar-audit MIN_SEP)`);
       assert.ok(band.sz[2] < board.sz[2], `${style}: band shorter than the panel (no coplanar end)`);
       assert.ok(band.sz[1] < board.sz[1] * 0.5, `${style}: a band, not a second board`);
       assert.ok(Math.abs(lum(band.col) - lum(board.col)) > 0.3, `${style}: band contrasts with its board`);
