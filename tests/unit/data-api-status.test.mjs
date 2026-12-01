@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 
@@ -1066,6 +1067,7 @@ test("export Download: the ZIP holds the JSON then one map per circuit, with CRC
       })),
     },
   });
+  seedDom(context);   // export.js saves through Dom.saveBlob
   vm.runInContext(exportSrc + ";globalThis.DataExport=DataExport", context);
   const wrap = await context.DataExport.create({ el: (t, c, x) => new El(t, c, x), clear() {}, isOpen: () => true }).loadExport();
   const [gather, download] = wrap.children.find((c) => c.className === "dh-export-row").children;

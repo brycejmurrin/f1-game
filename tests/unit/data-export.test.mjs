@@ -19,6 +19,7 @@ import vm from "node:vm";
 import { crc32 } from "node:zlib";
 import { openF1Fixture } from "../helpers/f1-api-mock.js";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 const sources = (await Promise.all(
   ["api-transport.js", "api.js", "export.js"].map((name) =>
@@ -141,6 +142,7 @@ function boot(fetchImpl, nativeDownload) {
     },
   });
   seedLog(context);
+  seedDom(context);   // export.js saves through Dom.saveBlob
   vm.runInContext(sources + "\nglobalThis.DataExport=DataExport;\nglobalThis.F1API=F1API;", context, {
     filename: "data-export-harness",
   });

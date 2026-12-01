@@ -1517,6 +1517,11 @@ F1API.sessionResult(sessionKey)  -> [{pos, num, laps, points, dnf, dns, dsq, dur
 
 ## js/data/ — the hub and its tabs
 
+`js/data/` holds two unrelated things: the Data Hub feature (the hub shell, its tabs, `api*`, `telemetry-*`) and static
+game tables and defaults no hub tab reads (`teams`, `legends`, `driver-ratings`, `circuit-lore`, `settings-defaults`,
+`garage-defaults`, two `garage-*-motion` files). They stay together on purpose (#7396 D1): a move would edit the
+`tools/manifest.cjs` load-order paths, `tools/carview.html` and every test path for a naming gain only.
+
 WATCH position downloads bypass the raw HTTP cache. Their IndexedDB and
 in-memory caches match the session, lights-out timestamp, requested time window,
 driver roster and timing-completion state. Only completed timing is persisted;

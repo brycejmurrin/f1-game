@@ -71,6 +71,15 @@ const Dom = (function () {
     return !!(b && b.classList && b.classList.contains("desktop"));
   }
 
-  return { el, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop };
+  // Save a Blob: NativeDownload when viable, else an <a download> click; revoke after 4 s (#7932).
+  async function saveBlob(blob, name) {
+    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return void await NativeDownload.saveBlob(blob, name);
+    const url = URL.createObjectURL(blob), a = el("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  return { el, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, saveBlob };
 })();
 Object.freeze(Dom);
