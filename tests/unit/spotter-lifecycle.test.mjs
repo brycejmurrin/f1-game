@@ -163,3 +163,13 @@ test("CAPTIONS ON still captions a spotter call with SOUND off or voice volume 0
     assert.deepEqual(f.captions.map(c => c.text), ["Car left.", "Clear."]);
   }
 });
+
+test("speak is built once in create(), not per update() call (#7746)", () => {
+  const src = fs.readFileSync(new URL("../../js/race/spotter.js", import.meta.url), "utf8");
+  const u = src.indexOf("function update(dt, quiet)"), end = src.indexOf("// side(): the raw occupancy bits");
+  assert.ok(u > 0 && end > u);
+  assert.equal(/const speak\s*=/.test(src.slice(u, end)), false, "update() must not create the speak closure");
+  assert.equal((src.match(/const speak\s*=/g) || []).length, 1);
+  // and it still speaks with the tick's pack/voice/player
+  const f = fixture(); f.tick(); assert.equal(f.requests[0].text, "Car left.");
+});

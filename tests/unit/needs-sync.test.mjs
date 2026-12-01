@@ -270,6 +270,19 @@ test("needsSync (c): retest FAIL, the window counts no tip merge, but the head i
   assert.deepEqual(v.retest, { refused: true, evidence: REFUSED, tipMerges: 0, commits: [] });
   assert.equal(exitCode(v), 0);
 });
+test("needsSync (d, #7837 F4): retest FAIL on a train car (ready, land, no hold, unarmed) = no; held or draft keeps retest-refused", () => {
+  const withPr = (pr) => { const api = greenApi("2000-01-01T00:00:00Z", () => [gate(REFUSED)]); return (p) => (p.startsWith("pulls?head=") ? { json: pr ? [pr] : [] } : api(p)); };
+  const car = { number: 9, draft: false, auto_merge: null, base: { ref: "claude/f1-game-project-26h3ng" }, labels: [{ name: "land" }] };
+  const run = (pr) => needsSync("pr", { fetch: false, readGit: alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"])), request: withPr(pr) });
+  const v = run(car);
+  assert.equal(v.verdict, "no");
+  assert.equal(v.why, "the gate's retest row refused this head, but it is a train car (ready, land, no hold, unarmed): the next train re-tests it on the fold; sync only for a conflict, a stale red or a real red");
+  assert.equal(exitCode(v), 1);
+  assert.equal(run({ ...car, labels: [{ name: "land" }, { name: "hold" }] }).verdict, "retest-refused");
+  assert.equal(run({ ...car, draft: true }).verdict, "retest-refused");
+  assert.equal(run(null).verdict, "retest-refused", "no open PR: the old cure");
+  assert.equal(decideSync({ behind: true, conflict: false, ci: "success", retest: { refused: true, tipMerges: 1 }, boardable: true }).verdict, "no");
+});
 test("needsSync: an unreadable gate status is a note, never a sync; a head that is not green reads no status", () => {
   const rg = () => alias(repo(["a.txt", "a\n"], ["b.txt", "b\n"]));
   const api = greenApi("2000-01-01T00:00:00Z", () => [gate(REFUSED)]);

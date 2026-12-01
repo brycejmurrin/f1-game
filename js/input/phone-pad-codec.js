@@ -54,7 +54,6 @@ const PhonePadCodec = (function () {
   // sample pads its steer slot with null). The host neutralises a sample whose
   // echo predates the first drive dash it sent after Resume.
   function encodeSample(s) {
-    encodeSample.lastInput = s;
     if (s.camera) {
       cameraFields[1] = s.seq | 0;
       for (let i = 0; i < CAMERA_AXES.length; i++) cameraFields[i + 2] = round2(num(s.camera[CAMERA_AXES[i]], -1, 1));
@@ -76,30 +75,45 @@ const PhonePadCodec = (function () {
     driveFields.length = len;
     return JSON.stringify(driveFields);
   }
-  function decodeSample(text) {
+  // `out` (optional): the object to fill, so the host's 66 Hz STATE handler
+  // allocates no result per sample (#7709). Every field this decoder can write
+  // is rewritten — an absent optional one to undefined — and any other field
+  // the caller keeps on it (link()'s `source`) is left alone. A camera sample's
+  // `camera` is a fresh object each time: Input.remoteSample keeps it.
+  function decodeSample(text, out) {
     let a;
     try { a = JSON.parse(typeof text === "string" ? text : ""); } catch (e) { return null; }
     if (!Array.isArray(a)) return null;
     if (a[0] === CAMERA_SAMPLE) {
-      if (a.length !== 7 || !a.slice(2).every(Number.isFinite)) return null;
-      const camera = Object.fromEntries(CAMERA_AXES.map((key, i) => [key, num(a[i + 2], -1, 1)]));
-      return { seq: a[1] | 0, roll: null, thr: 0, brk: 0, held: 0, camera };
+      if (a.length !== 7) return null;
+      for (let i = 2; i < 7; i++) if (!Number.isFinite(a[i])) return null;
+      const camera = {};
+      for (let i = 0; i < CAMERA_AXES.length; i++) camera[CAMERA_AXES[i]] = num(a[i + 2], -1, 1);
+      const o = out || {};
+      o.seq = a[1] | 0; o.roll = null; o.thr = 0; o.brk = 0; o.held = 0; o.camera = camera;
+      if (out) o.calibratedPedals = o.steer = o.driveEcho = undefined;
+      return o;
     }
-    const a8 = a.length === 8 && [a.pop()];
-    if (a8 && !(Number.isSafeInteger(a8[0]) && a8[0] >= -1)) return null;
-    if (a8 && a[0] === PROTO && a[6] === null) a.pop();
-    const touch = Number.isFinite(a[6]), calibrated = a[0] === 3;
+    // The RESUME FENCE echo is an 8th field; a v1 sample pads its steer slot with null.
+    let len = a.length;
+    const echo = len === 8 ? a[7] : undefined;
+    if (len === 8) {
+      if (!(Number.isSafeInteger(echo) && echo >= -1)) return null;
+      len = a[0] === PROTO && a[6] === null ? 6 : 7;
+    }
+    const touch = len === 7 && Number.isFinite(a[6]), calibrated = a[0] === 3;
     const validSteering = touch ? a[2] === null : a[6] === null;
-    if (!((a.length === 6 && a[0] === PROTO) || (a.length === 7 &&
+    if (!((len === 6 && a[0] === PROTO) || (len === 7 &&
         ((a[0] === 2 && touch) || (calibrated && validSteering))))) return null;
-    return {
-      ...(calibrated ? { calibratedPedals: true } : {}),
-      ...(touch ? { steer: num(a[6], -1, 1) } : {}),
-      seq: a[1] | 0,
-      roll: (typeof a[2] === "number" && isFinite(a[2])) ? num(a[2], -180, 180) : null,
-      thr: num(a[3], 0, 1), brk: num(a[4], 0, 1), held: a[5] | 0,
-      ...(a8 && { driveEcho: a8[0] }),
-    };
+    const o = out || {};
+    if (calibrated) o.calibratedPedals = true; else if (out) o.calibratedPedals = undefined;
+    if (touch) o.steer = num(a[6], -1, 1); else if (out) o.steer = undefined;
+    o.seq = a[1] | 0;
+    o.roll = (typeof a[2] === "number" && isFinite(a[2])) ? num(a[2], -180, 180) : null;
+    o.thr = num(a[3], 0, 1); o.brk = num(a[4], 0, 1); o.held = a[5] | 0;
+    if (echo !== undefined) o.driveEcho = echo; else if (out) o.driveEcho = undefined;
+    if (out) o.camera = undefined;
+    return o;
   }
   // STATE channel, desktop → phone: the dash, ["H", gear, kmh, rpmFrac, lap,
   // laps, pos, cars, ers, flags, caution, lastLapMs, state, teamHex].
@@ -146,19 +160,29 @@ const PhonePadCodec = (function () {
   // The parsed half (the STATE handler parses each packet once): the acked seq, or null.
   function ackOf(a) { return Array.isArray(a) && a[0] === "A" && Number.isInteger(a[1]) ? a[1] : null; }
   const PEER_ID_RE = /^[0-9a-f]{16,64}$/;
-  function encodeEvent(k) { return JSON.stringify({ t: "ev", k }); }
+  // STALE EDGES (#7709). An edge carries `at`, the phone's own clock (ms) when it
+  // was pressed, and the pad's hello carries `at` too. The clocks are not shared:
+  // the host compares arrival minus `at` against the smallest such gap it has
+  // seen (the link's base delay), so a burst a Wi-Fi stall held back on the
+  // reliable channel arrives OLD and is dropped, like the phone's own queue
+  // drops an edge that waited too long (padSession flush). A peer without
+  // `at` is never aged.
+  const EDGE_MAX_AGE_MS = 1200, NAV_MAX_AGE_MS = 250;
+  const stamp = (at) => (typeof at === "number" && isFinite(at) ? { at: Math.round(at) } : null);
+  function encodeEvent(k, at) { return JSON.stringify({ t: "ev", k, ...stamp(at) }); }
   // SUSPEND: the phone page is going away (pagehide: navigate, switch-away, Safari
   // unloading it), not unpairing. The next close is a wire loss the game re-hosts for.
   function encodeSuspend() { return JSON.stringify({ t: "sus" }); }
   function encodeHaptic(ms) { return JSON.stringify({ t: "hap", ms: Math.max(0, Math.min(1000, ms | 0)) }); }
-  function encodeHello(side, haptics, extended, id, camera, hudOrder, driveFence) {
+  function encodeHello(side, haptics, extended, id, camera, hudOrder, driveFence, at) {
     return JSON.stringify({ t: "hi", side, p: PROTO, haptics: haptics === true, ...(extended ? { steer: true, ack: true } : {}),
       ...(camera ? { camera: CAMERA_SAMPLE } : {}),
       ...(hudOrder ? { hudOrder: true } : {}),
       ...(driveFence && { driveFence }),
       ...(extended && side === "pad" ? { grip: true } : {}),
       ...(extended && side === "host" ? { calibratedPedals: true } : {}),
-      ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}) });
+      ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}),
+      ...stamp(at) });
   }
   // A fresh peer id: 128 random bits as hex (crypto where the page has it).
   function makePeerId() {
@@ -172,7 +196,8 @@ const PhonePadCodec = (function () {
     let o;
     try { o = JSON.parse(typeof text === "string" ? text : ""); } catch (e) { return null; }
     if (!o || typeof o !== "object") return null;
-    if (o.t === "ev") return EVENTS.includes(o.k) ? { t: "ev", k: o.k } : null;
+    const at = Number.isSafeInteger(o.at) ? o.at : undefined;
+    if (o.t === "ev") return EVENTS.includes(o.k) ? (at === undefined ? { t: "ev", k: o.k } : { t: "ev", k: o.k, at }) : null;
     if (o.t === "sus") return { t: "sus" };
     if (o.t === "hap") return { t: "hap", ms: Math.max(0, Math.min(1000, o.ms | 0)) };
     if (o.t === "hi") return { t: "hi", side: String(o.side || ""), p: o.p | 0, haptics: o.haptics === true, ...(o.steer === true ? { steer: true } : {}), ...(o.ack === true ? { ack: true } : {}),
@@ -181,7 +206,8 @@ const PhonePadCodec = (function () {
       ...(o.driveFence === true && { driveFence: true }),
       ...(o.grip === true ? { grip: true } : {}),
       ...(o.calibratedPedals === true ? { calibratedPedals: true } : {}),
-      ...(typeof o.id === "string" && PEER_ID_RE.test(o.id) ? { id: o.id } : {}) };
+      ...(typeof o.id === "string" && PEER_ID_RE.test(o.id) ? { id: o.id } : {}),
+      ...(at !== undefined && { at }) };
     return null;
   }
   // A TeamDef colour (three 0..1 floats) as the CSS hex the phone's LCD tints with.
@@ -236,6 +262,7 @@ const PhonePadCodec = (function () {
   return {
     PROTO, EVENTS, NAV_REPEAT, HELD, DASH, num, round2, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
+    EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
     teamHex, fmtLap, padUrl, codeFromUrl, pairingFromUrl,
   };
 })();

@@ -3865,14 +3865,110 @@ test("#7320 row 7: padSession send reuses one scratch sample object", () => {
   const clock = { t: 0 };
   const transport = { status: "open", onMessage() {}, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
   const src = { roll: () => 0, thr: () => 1, brk: () => 0, held: () => 0 };
-  const session = PhonePad.padSession(transport, src, { now: () => clock.t, heartbeat: false });
+  // A test-side wrapper, not a hook in the codec (#7709): phone-pad.js destructures
+  // the codec at load, so a copy of it is loaded against a wrapped encodeSample.
+  const inputs = [];
+  const realCodec = globalThis.PhonePadCodec;
+  globalThis.PhonePadCodec = { ...realCodec, encodeSample: (s) => { inputs.push(s); return realCodec.encodeSample(s); } };
+  let Pad;
+  try { Pad = load("js/input/phone-pad.js", "PhonePad"); } finally { globalThis.PhonePadCodec = realCodec; }
+  const session = Pad.padSession(transport, src, { now: () => clock.t, heartbeat: false });
   try {
     assert.ok(session.sample(true));
-    const first = PhonePadCodec.encodeSample.lastInput;
     clock.t = 20;
     assert.ok(session.sample(true));
-    assert.equal(PhonePadCodec.encodeSample.lastInput, first, "send() mutates one scratch object");
+    assert.equal(inputs.length, 2);
+    assert.equal(inputs[1], inputs[0], "send() mutates one scratch object");
   } finally { session.close(); }
+});
+
+test("#7709: the codec keeps no test hook on a production send", () => {
+  PhonePadCodec.encodeSample({ seq: 1, roll: 0, thr: 0, brk: 0, held: 0 });
+  assert.equal(PhonePadCodec.encodeSample.lastInput, undefined, "encodeSample stores nothing about its last input");
+});
+
+test("#7709: decoding twice into one target reuses it and clears the previous sample's fields", () => {
+  const out = { source: "phone" };
+  const touch = PhonePadCodec.encodeSample({ seq: 5, roll: 3, steer: 0.5, thr: 1, brk: 0, held: 0, calibratedPedals: true, driveEcho: 4 });
+  const plain = PhonePadCodec.encodeSample({ seq: 6, roll: -2, thr: 0.25, brk: 0.5, held: 1 });
+  assert.equal(PhonePadCodec.decodeSample(touch, out), out, "the caller's object is the result");
+  assert.equal(out.steer, 0.5); assert.equal(out.calibratedPedals, true); assert.equal(out.driveEcho, 4);
+  assert.equal(PhonePadCodec.decodeSample(plain, out), out, "the second decode reuses the same object");
+  assert.deepEqual({ seq: out.seq, roll: out.roll, thr: out.thr, brk: out.brk, held: out.held }, { seq: 6, roll: -2, thr: 0.25, brk: 0.5, held: 1 });
+  for (const k of ["steer", "calibratedPedals", "driveEcho", "camera"]) assert.equal(out[k], undefined, k + " does not leak from the earlier sample");
+  assert.equal(out.source, "phone", "a field the caller owns is left alone");
+  const cam = PhonePadCodec.encodeSample({ seq: 7, camera: { moveX: 0.5, moveY: 0, lookX: 0, lookY: 0, lift: 0 } });
+  const c1 = PhonePadCodec.decodeSample(cam, out).camera, c2 = PhonePadCodec.decodeSample(cam, out).camera;
+  assert.notEqual(c1, c2, "a camera sample's axes are fresh each time: Input keeps them");
+  assert.equal(PhonePadCodec.decodeSample("junk", out), null);
+});
+
+test("#7709: a Wi-Fi stall holding the EVENT channel past EDGE_MAX_AGE_MS replays no burst of stale edges", () => {
+  const desk = bootInput();
+  const { clock } = desk;
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 5, rnd: NetTransport.seededRnd(7) });
+  padEnd.pump(0); hostEnd.pump(0);
+  // The stall: reliable EVENT sends sit in the phone's socket buffer, already
+  // handed to the transport (so the phone's own queue cannot expire them).
+  let stalled = false;
+  const held = [];
+  const send = padEnd.send;
+  padEnd.send = (channel, data) => (stalled && channel === NetTransport.EVENT ? (held.push(data), true) : send(channel, data));
+  const session = PhonePad.padSession(padEnd, { roll: () => null, thr: () => 0, brk: () => 0, held: () => 0 }, { now: () => clock.t, heartbeat: false });
+  const reached = [];
+  const input = { ...desk.Input, remoteEvent: (k, o) => { reached.push(k); return desk.Input.remoteEvent(k, o); } };
+  const link = PhonePad.link(hostEnd, { input, pump: false, now: () => clock.t, doc: null });
+  const frame = () => { clock.t += STEP; session.sample(); session.pump(); link.pump(); };
+  try {
+    for (let i = 0; i < 30; i++) frame();
+    assert.ok(link.stats().samples > 0, "the link is live before the stall");
+    stalled = true;
+    for (let i = 0; i < 10; i++) { session.event("navDown"); frame(); frame(); }   // 10 presses, released between
+    while (clock.t < 2000 + 30 * STEP) frame();
+    assert.equal(held.length, 10, "all ten presses were sent into the stall");
+    stalled = false;
+    for (const d of held) send(NetTransport.EVENT, d);
+    for (let i = 0; i < 10; i++) frame();
+    assert.ok(reached.length <= 1, `at most one stale navDown reaches Input.remoteEvent (got ${reached.length})`);
+    assert.ok(link.stats().expired >= 9, "the host counts what it dropped");
+    reached.length = 0;
+    session.event("navDown");
+    for (let i = 0; i < 5; i++) frame();
+    assert.deepEqual(reached, ["navDown"], "a fresh press after the stall still lands");
+  } finally { session.close(); }
+});
+
+test("#7709: a re-hello with a restarted phone clock re-seeds the base delay; nav tolerates jitter", () => {
+  const delivered = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const clock = { t: 1000 };
+  const input = { remoteSample() { return true; }, remoteEvent(k) { delivered.push(k); }, remoteLost() {}, setRemoteHaptics() {} };
+  PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null });
+  const hello = (at) => receive(NetTransport.EVENT, PhonePadCodec.encodeHello("pad", false, true, undefined, true, true, undefined, at));
+  hello(50000);
+  clock.t = 1400;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("navDown", 50000 + 395));   // 5 ms base, arrives 400 ms late
+  assert.deepEqual(delivered, ["navDown"], "one jittery menu move inside the host's allowance lands");
+  clock.t = 2000;
+  hello(100);                                   // the page reloaded: its clock starts again
+  clock.t = 2025;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("navDown", 120));
+  assert.deepEqual(delivered, ["navDown", "navDown"], "an edge after the re-hello is measured against the new clock");
+});
+
+test("#7709: an edge from a phone that stamps no time is never aged", () => {
+  const delivered = [];
+  let receive;
+  const transport = { status: "open", onMessage(f) { receive = f; }, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
+  const clock = { t: 0 };
+  const input = { remoteSample() { return true; }, remoteEvent(k) { delivered.push(k); }, remoteLost() {}, setRemoteHaptics() {} };
+  PhonePad.link(transport, { input, pump: false, now: () => clock.t, doc: null });
+  receive(NetTransport.EVENT, JSON.stringify({ t: "ev", k: "shiftUp", at: 0 }));
+  clock.t = 5000;
+  receive(NetTransport.EVENT, PhonePadCodec.encodeEvent("shiftUp"));
+  receive(NetTransport.EVENT, JSON.stringify({ t: "ev", k: "shiftUp", at: 100 }));
+  assert.deepEqual(delivered, ["shiftUp", "shiftUp"], "the unstamped edge lands; the stamped one 4.9 s behind does not");
 });
 
 test("#7320 N2: camera→drive must not ship stale tilt from the camera surface", async () => {

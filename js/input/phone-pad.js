@@ -24,8 +24,8 @@
 const PhonePad = (function () {
   const {
     PROTO, EVENTS, NAV_REPEAT, hudOf, encodeAck, ackOf,
-    encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent,
-    teamHex, fmtLap, padUrl, codeFromUrl,
+    encodeSample, decodeSample, encodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent,
+    teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
   } = PhonePadCodec;
   const { HELD, DASH, paintHud, pad } = PhonePadPage;
   const HEARTBEAT_MS = 100;        // a sample at least this often, moving or not
@@ -34,6 +34,10 @@ const PhonePad = (function () {
   const FRESH_PAIR_MS = 5 * 60000; // a code this screen minted admits its first phone without ALLOW this long
   const ASK_MS = 20000;            // an unanswered ALLOW card is a REJECT after this long (#6621)
   const RELINK_STRIKES = 3;        // REJECTs a re-link absorbs before the code is given up (#6621)
+  // The host ages a menu move against one-way delay, which Wi-Fi power save jitters
+  // by a few hundred ms: double the phone's own queue limit, so a single press is not lost.
+  const HOST_NAV_MAX_AGE_MS = 2 * NAV_MAX_AGE_MS;
+  const CLOCK_DRIFT = 2e-4;        // the base delay creeps up this much per ms: 10x a phone crystal's drift
 
   // ── desktop: the focus ring the phone moves ──────────────────────────────
   // The D-pad reaches MenuNav as SYNTHETIC arrow keys, and whether the browser
@@ -100,8 +104,21 @@ const PhonePad = (function () {
     // Armed by the first dash that names a surface: no dash, no Resume to fence.
     let fenceSeq, fenceGen, fenced = 0;   // fenceSeq: undefined = unarmed, null = no drive dash yet
     const hostHello = encodeHello("host", false, true, undefined, true, false, true);
-    let samples = 0, events = 0, stale = 0, junk = 0, huds = 0;
+    let samples = 0, events = 0, stale = 0, junk = 0, huds = 0, expired = 0;
     let closed = false;
+    // One sample object per link, refilled by decodeSample (#7709): Input.remoteSample
+    // reads it and keeps none of it but a camera sample's fresh `camera`.
+    const sampleIn = { source: "phone", driveFenced: false };
+    // STALE EDGES (#7709): the smallest arrival-minus-`at` seen is the base delay;
+    // an edge's age is how far it arrived behind that (PhonePadCodec EDGE_MAX_AGE_MS).
+    let baseDelay = Infinity, baseAt = 0;
+    function edgeAge(at) {
+      const t = now(), gap = t - at;
+      if (baseDelay !== Infinity) baseDelay += (t - baseAt) * CLOCK_DRIFT;
+      baseAt = t;
+      if (gap < baseDelay) baseDelay = gap;
+      return gap - baseDelay;
+    }
     let raf = 0;
     let hudAt = -1e9;
     const ring = ringer(opts.doc !== undefined ? opts.doc : (typeof document !== "undefined" ? document : null));
@@ -141,8 +158,9 @@ const PhonePad = (function () {
     transport.onMessage((channel, data) => {
       if (closed) return;
       if (channel === T.STATE) {
-        const s = decodeSample(data);
+        const s = decodeSample(data, sampleIn);
         if (!s || (s.camera && !peerCamera)) { junk++; return; }
+        s.driveFenced = false;
         if (!admitted) { gated++; return; }
         // Unordered channel: an older sample after a newer one is thrown away,
         // never applied — it would steer the car back where the phone was.
@@ -151,12 +169,15 @@ const PhonePad = (function () {
         samples++;
         if (fenceSeq !== undefined && !s.camera && s.driveEcho !== undefined &&
             (fenceSeq === null || fenceGen !== input.remoteDriveGeneration?.() || s.driveEcho < fenceSeq)) { s.driveFenced = true; fenced++; }
-        const accepted = input.remoteSample(Object.assign({ source: "phone" }, s));
+        const accepted = input.remoteSample(s);
         if (accepted !== false && peerAck && now() - ackAt >= HEARTBEAT_MS) { ackAt = now(); transport.send(T.STATE, encodeAck(s.seq)); }
         return;
       }
       const ev = decodeEvent(data);
       if (!ev) { junk++; return; }
+      // A stamped hello seeds the base delay before any edge, and RE-seeds it: a page
+      // that reloaded restarts its clock, and the old base would age every edge.
+      if (ev.at !== undefined && ev.t === "hi") { baseDelay = Infinity; edgeAge(ev.at); }
       if (ev.t === "hi" && ev.side === "pad" && ev.p === PROTO) {
         peerAck = !!ev.ack; peerGrip = !!ev.grip; peerCamera = !!ev.camera;
         peerHudOrder = !!ev.hudOrder;
@@ -169,6 +190,7 @@ const PhonePad = (function () {
       if (ev.t === "sus") { suspended = true; return; }   // the page is going away: its close is not a goodbye
       if (ev.t === "ev" && !admitted) { gated++; return; }
       if (ev.t === "ev") {
+        if (ev.at !== undefined && edgeAge(ev.at) > (NAV_REPEAT[ev.k] ? HOST_NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { expired++; return; }
         events++;
         const nav = ev.k.startsWith("nav") && ring;
         if (nav) ring.arm();
@@ -234,7 +256,7 @@ const PhonePad = (function () {
     return {
       pump,
       close() { try { transport.close(); } catch (e) { /* already closed */ } onClose(); },
-      stats: () => ({ samples, events, stale, junk, huds, lastSeq, gated, admitted, fenced, open: !closed && transport.status === "open" }),
+      stats: () => ({ samples, events, stale, junk, huds, lastSeq, gated, admitted, fenced, expired, open: !closed && transport.status === "open" }),
     };
   }
 
@@ -587,16 +609,16 @@ const PhonePad = (function () {
     let lastHudSeq = -1;
     let dirty = false;   // a coalesced move awaiting the 15 ms gap
     const pending = [], sentTimes = new Map();
-    const EDGE_MAX_AGE_MS = 1200, NAV_MAX_AGE_MS = 250, EDGE_CAP = 24;
+    const EDGE_CAP = 24;
     let expired = 0, rejected = 0, healthState = "unavailable";
     const canVibrate = () => typeof opts.vibrate === "function" || (typeof navigator !== "undefined" && typeof navigator.vibrate === "function" && navigator.maxTouchPoints > 0);
     function flush() {
       if (closed || transport.status !== "open") return;
-      if (helloPending) helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true));
+      if (helloPending) helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true, undefined, now()));
       while (pending.length) {
         const edge = pending[0];
         if (now() - edge.at > (NAV_REPEAT[edge.k] ? NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { pending.shift(); expired++; continue; }
-        if (!transport.send(T.EVENT, encodeEvent(edge.k))) break;
+        if (!transport.send(T.EVENT, encodeEvent(edge.k, edge.at))) break;
         pending.shift();
       }
     }

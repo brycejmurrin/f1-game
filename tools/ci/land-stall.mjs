@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+/**
+ * @doc Land stall watchdog: a land PR unmoved > 60 min, an idle train with >= 2 cars, a land.yml job queued > 10 min.
+ * @section runner
+ * @skill steward
+ *
+ * Retro #7837 (F3): on 2026-12-01 ~24 green `land` PRs sat 1–6 h while every view read "fine". Three stalls had no
+ * alarm: a merge gate that stopped moving (refused, or waiting on a tip that had moved), a train livelock (each screen
+ * discarded with only a `= merge-train idle` log line, merge-train.mjs, while single PRs moved the tip), and land.yml's
+ * short control jobs (post, arm, screen) queued behind saturated CI runners. This prints ONE line per stall, read by
+ * the orchestrator's LIGHT routine onto the status page. GET requests only; it never writes.
+ *
+ *   LAND-STALL #<n> unmoved <age>: …    an open, ready `land` PR (no `hold`) whose newest `gate` commit status is older
+ *                                       than UNMOVED_MIN (no gate at all: its updated_at). land.yml posts a new
+ *                                       status on every re-gate, so an old one means nothing is measuring it.
+ *   TRAIN-IDLE <age>: …                 no train is open, >= MIN_CARS PRs a train could board (lib/merge-status.mjs
+ *                                       trainBoardable, merge-train carCandidates), and the newest `train/` PR was
+ *                                       opened more than TRAIN_IDLE_MIN ago (or none in the recent page).
+ *   CLEAN-UNARMED #<n> <age>: …         a `land` PR whose gate passed, mergeable_state `clean`, unarmed, the pass older
+ *                                       than 30 min or measured on a moved tip (lib/merge-status.mjs): nothing will
+ *                                       arm it (#7803 #7808, 2026-12-01). It replaces that PR's LAND-STALL line.
+ *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
+ *
+ *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
+ *   node tools/ci/land-stall.mjs --json    # { stalls, requests }
+ *
+ * Exit: 0 none, 1 at least one stall, 2 bad args, 3 no token / API error.
+ */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { DEPLOY } from "./github-api.mjs";
+import { createSnapshot } from "../lib/pr-snapshot.mjs";
+import { exitIfHelp } from "../lib/cli-args.mjs";
+import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord } from "./lib/merge-status.mjs";
+
+export const UNMOVED_MIN = 60;
+export const TRAIN_IDLE_MIN = 45;
+export const MIN_CARS = 2;
+export const QUEUE_MIN = 10;
+const TRAIN = "train/";
+
+const names = (pr) => (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
+const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
+
+/**
+ * The stalls from collected facts. Pure.
+ * @param {{ open: object[], statuses?: Record<number, object[]>, mergeable?: Record<number, string>, deployTip?: string|null, recentTrains?: object[], landJobs?: Array<{ runId: number, job: object }>, now?: number }} f
+ *   open = the open pulls into the deploy branch (list rows); statuses = head statuses page per PR number;
+ *   mergeable = mergeable_state per PR number (read for passed, unarmed gates); deployTip = the deploy branch's sha;
+ *   recentTrains = recent pulls of any state (train/ heads are picked out); landJobs = jobs of live land.yml runs.
+ * @returns {Array<{ kind: "land" | "train" | "queue", line: string }>}
+ */
+export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], now = Date.now() }) {
+  const out = [];
+  for (const pr of [...open].sort((a, b) => a.number - b.number)) {
+    const l = names(pr);
+    if (pr.draft || !l.includes("land") || l.includes("hold")) continue;
+    const ms = mergeStatus(statuses[pr.number]);
+    const clean = mergeFlags(ms, { deployTip, armed: !!pr.auto_merge, land: true, mergeableState: mergeable[pr.number] || null, now })
+      .find((f) => f.startsWith("CLEAN-UNARMED"));
+    if (clean) {
+      out.push({ kind: "clean", line: `CLEAN-UNARMED #${pr.number} ${clean.slice(14)}: merge gate ${mergeLabel(ms, now)}, mergeable clean, not armed — ${String(pr.title || "").slice(0, 50)}` });
+      continue;
+    }
+    const at = ms.at || pr.updated_at;
+    const m = minsSince(at, now);
+    if (!(m > UNMOVED_MIN)) continue;
+    const gate = ms.state === "none" ? "no merge gate posted" : `merge gate ${mergeLabel(ms, now)}${ms.rows.length ? ` (${ms.rows.map((r) => `${r}=FAIL`).join(" ")})` : ""}`;
+    out.push({ kind: "land", line: `LAND-STALL #${pr.number} unmoved ${ageWord(m)}: ${gate}${pr.auto_merge ? "; armed" : ""} — ${String(pr.title || "").slice(0, 50)}` });
+  }
+  const isTrain = (p) => String(p?.head?.ref || "").startsWith(TRAIN);
+  const trainOpen = open.some(isTrain);
+  const cars = open.filter((p) => trainBoardable({ draft: p.draft, land: names(p).includes("land"), hold: names(p).includes("hold"), armed: !!p.auto_merge, branch: p.head?.ref }));
+  if (!trainOpen && cars.length >= MIN_CARS) {
+    const newest = [...recentTrains, ...open].filter(isTrain).map((p) => p.created_at).filter(Boolean).sort().at(-1) || null;
+    const m = newest ? minsSince(newest, now) : Infinity;
+    if (m > TRAIN_IDLE_MIN) {
+      const shown = cars.map((p) => `#${p.number}`).slice(0, 8).join(" ") + (cars.length > 8 ? ` +${cars.length - 8}` : "");
+      out.push({ kind: "train", line: `TRAIN-IDLE ${newest ? ageWord(m) : `> ${TRAIN_IDLE_MIN}m`}: no train opened since ${newest || "the recent page"} with ${cars.length} boardable car(s) (${shown}); read land.yml train-screen logs for \`= merge-train idle\`` });
+    }
+  }
+  for (const { runId, job } of landJobs) {
+    if (job?.status !== "queued") continue;
+    const m = minsSince(job.created_at, now);
+    if (m > QUEUE_MIN) out.push({ kind: "queue", line: `LAND-QUEUE run ${runId} "${job.name}" queued ${ageWord(m)}: land.yml control job waiting for a runner` });
+  }
+  return out;
+}
+
+/** The footer. Pure. */
+export function footer(list) {
+  if (!list.length) return "= land-stall none";
+  const n = (k) => list.filter((s) => s.kind === k).length;
+  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("train") ? "train idle" : "trains ok"}, ${n("queue")} queued)`;
+}
+
+/** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
+export function measure(opts = {}) {
+  const snap = opts.snapshot || createSnapshot({ request: opts.request, run: opts.run, env: opts.env, gh: opts.gh });
+  const list = snap.openPrs();
+  if (list.error) return { ok: false, error: list.error };
+  const open = list.json || [];
+  const landing = open.filter((p) => names(p).includes("land") && !p.draft);
+  const statusPath = (sha) => `commits/${sha}/statuses?per_page=100`;
+  // https://docs.github.com/en/rest/pulls/pulls#list-pull-requests (newest first: the latest train/ PR).
+  const recentPath = `pulls?state=all&base=${encodeURIComponent(DEPLOY)}&sort=created&direction=desc&per_page=50`;
+  // https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow
+  const runPaths = ["queued", "in_progress"].map((s) => `actions/workflows/land.yml/runs?status=${s}&per_page=30`);
+  snap.prefetch([recentPath, ...runPaths, ...landing.map((p) => statusPath(p.head?.sha))]);
+  const statuses = {};
+  for (const p of landing) {
+    const r = snap.get(statusPath(p.head?.sha));
+    if (r.error) return { ok: false, error: `PR #${p.number} statuses: ${r.error}` };
+    statuses[p.number] = r.json;
+  }
+  // mergeable_state is only on pulls/{n}: read it for passed, unarmed gates (the CLEAN-UNARMED candidates).
+  const mergeable = {};
+  const passed = landing.filter((p) => !p.auto_merge && mergeStatus(statuses[p.number]).state === "passed");
+  snap.prefetch([`branches/${encodeURIComponent(DEPLOY)}`, ...passed.map((p) => `pulls/${p.number}`)]);
+  for (const p of passed) {
+    const d = snap.pr(p.number);
+    if (!d.error) mergeable[p.number] = d.json?.mergeable_state || null;
+  }
+  const tipR = snap.get(`branches/${encodeURIComponent(DEPLOY)}`);
+  const deployTip = tipR.error ? null : tipR.json?.commit?.sha || null;
+  const recent = snap.get(recentPath);
+  if (recent.error) return { ok: false, error: `recent pulls: ${recent.error}` };
+  const runs = [];
+  for (const rp of runPaths) {
+    const r = snap.get(rp);
+    if (r.error) return { ok: false, error: `land.yml runs: ${r.error}` };
+    runs.push(...(r.json?.workflow_runs || []));
+  }
+  const landJobs = [];
+  for (const run of runs.slice(0, 30)) {
+    const j = snap.jobs(run.id);
+    if (j.error) return { ok: false, error: `land.yml run ${run.id} jobs: ${j.error}` };
+    for (const job of j.json || []) landJobs.push({ runId: run.id, job });
+  }
+  snap.save();
+  return { ok: true, stalls: stalls({ open, statuses, mergeable, deployTip, recentTrains: recent.json || [], landJobs, now: opts.now ?? Date.now() }), requests: snap.stats() };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  exitIfHelp(argv, `usage: node tools/ci/land-stall.mjs [--json]
+
+One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\`:
+  LAND-STALL #<n>   an open, ready \`land\` PR whose newest \`gate\` status is older than ${UNMOVED_MIN} min
+  TRAIN-IDLE        no train open, >= ${MIN_CARS} boardable cars, no train/ PR opened in ${TRAIN_IDLE_MIN} min
+  CLEAN-UNARMED #<n>  gate passed, mergeable clean, unarmed > 30 min or on a moved tip
+  LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
+Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
+  const bad = argv.find((a) => a !== "--json");
+  if (bad) { console.error(`land-stall: unknown arg: ${bad}`); process.exit(2); }
+  const v = measure();
+  if (!v.ok) { console.error(`land-stall: ${v.error}`); process.exit(3); }
+  if (argv.includes("--json")) console.log(JSON.stringify({ stalls: v.stalls, requests: v.requests }, null, 2));
+  else console.log([...v.stalls.map((s) => s.line), footer(v.stalls)].join("\n"));
+  process.exit(v.stalls.length ? 1 : 0);
+}

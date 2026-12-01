@@ -402,6 +402,17 @@ export const FAT_UI_SEC_PER_TEST = 45;
 // wrap-up margin. Let the existing2x-work + timeout + setup formula grant
 // headroom, bounded at50min; retries and max-failures stay unchanged.
 export const FAT_UI_SELECTED_JOB_MIN = 50;
+// A RETRY LEG'S CEILING (2026-12-01). A quarantined spec's leg runs --retries=1,
+// so its kill timer must hold two of the spec's own timeouts plus setup and
+// wrap-up, or the quarantine is inert: PR #7824 run 46569872916 (attempts 1-2)
+// oversize-perf-boost-press-pipelines-gl declares 900 s per test, was clamped to
+// MAX_SELECTED_JOB_MIN = 18, and was `cancelled` at 18.3 min with no junit for the
+// quarantine reader. 40 holds 2 x 15 min + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN.
+// Only legs with retries > 0 get it; a leg whose retry still cannot fit plans
+// --retries=0 (retryFits) so its one timeout writes a junit the quarantine reads.
+export const RETRY_SELECTED_JOB_MIN = 40;
+export const retryFits = (perTestSec, retries, maxMin) =>
+  Math.ceil(Math.max(0, perTestSec) / 60) * (1 + retries) + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN <= maxMin;
 // A fat UI spec always runs as at least this many native --shard pieces of ONE
 // worker each (2026-10-15; it was one leg of two workers): two workers on a
 // 2-vCPU llvmpipe runner starve each other's boots (Pages 38695272346,
@@ -1034,9 +1045,13 @@ export function shards(r, db = timings(), quarantine = loadQuarantine(), base = 
     const perTest = Math.max(...b.items.map((x) => x.perTest));
     const sec = Math.round(b.sec);
     const workers = Math.max(1, ...b.items.map((x) => x.workers || 1));
-    const maxCapMin = Math.max(MAX_SELECTED_JOB_MIN, ...b.items.map((x) => x.maxCapMin || MAX_SELECTED_JOB_MIN));
-    // ci.yml passes it as --retries: 1 only on a quarantined spec's own leg.
-    const retries = Math.max(0, ...b.items.map((x) => x.retries || 0));
+    const planned = Math.max(0, ...b.items.map((x) => x.retries || 0));
+    // A retry leg's ceiling holds every attempt's timeout (RETRY_SELECTED_JOB_MIN); a leg with no retry keeps its own.
+    const maxCapMin = Math.max(MAX_SELECTED_JOB_MIN, planned > 0 ? RETRY_SELECTED_JOB_MIN : 0,
+      ...b.items.map((x) => x.maxCapMin || MAX_SELECTED_JOB_MIN));
+    // ci.yml passes it as --retries: 1 only on a quarantined spec's own leg, and
+    // only when the retry fits that leg's cap; else 0, so a timeout leaves a junit.
+    const retries = planned > 0 && retryFits(perTest, planned, maxCapMin) ? planned : 0;
     return { name, specs: files.join(" "), shard: b.solo ? b.shard : "",
       tests: b.items.reduce((n, x) => n + x.tests, 0), sec, perTest, workers, retries,
       timeout: shardCapMin(sec, perTest, maxCapMin, retries),

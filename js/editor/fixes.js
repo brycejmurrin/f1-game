@@ -88,16 +88,34 @@ const TrackFixes = (function () {
     out.forEach((p, j) => { if (idx.has(p)) pairs.push([idx.get(p), j]); });
     return pairs.length && pairs[0][0] === 0 && pairs[0][1] === 0 ? pairs : null;
   }
+  /** Fill each NaN in H (parallel to the closed loop pts) by arc length between
+   *  the nearest known heights either side; no known height at all → 0. */
+  function blendGaps(pts, H) {
+    const N = pts.length, known = [];
+    for (let i = 0; i < N; i++) if (Number.isFinite(H[i])) known.push(i);
+    if (!known.length) return H.map(() => 0);
+    const c = cum(pts), L = c[N], arc = (a, b) => ((c[b] - c[a]) % L + L) % L;
+    return H.map((h, j) => {
+      if (Number.isFinite(h)) return h;
+      let k = 0;
+      while (k < known.length && known[k] < j) k++;
+      const a = known[(k + known.length - 1) % known.length], b = known[k % known.length];
+      const span = arc(a, b);
+      return span > 0 ? H[a] + (H[b] - H[a]) * (arc(a, j) / span) : H[a];
+    });
+  }
   /** The new design: a clone with `pts` (on the lattice) and zones + heights remapped by `pairs` (null: fractions stand). */
   function rebuilt(d, oldPts, newPts, pairs) {
     const out = clone(d);
     out.pts = lattice(newPts);
     // Heights are parallel to pts BY INDEX: a merged or thinned point would
-    // otherwise slide every later height one point down the road. Every new
-    // point is a survivor (enforceSpacing / rdp only drop), so each has a pair.
+    // otherwise slide every later height one point down the road. A survivor
+    // keeps its height; a point evened() inserted has no pair, so it takes the
+    // arc-length blend of its kept neighbours (a 0 there is a grade wall, #7714).
     if (pairs && Array.isArray(d.heights) && d.heights.length === oldPts.length) {
-      out.heights = out.pts.map(() => 0);
-      for (const [o, n] of pairs) if (Number.isFinite(+d.heights[o])) out.heights[n] = +d.heights[o];
+      const H = out.pts.map(() => NaN);
+      for (const [o, n] of pairs) if (Number.isFinite(+d.heights[o])) H[n] = +d.heights[o];
+      out.heights = blendGaps(out.pts, H);
     }
     return pairs ? remap(out, oldPts, out.pts, pairs) : out;
   }

@@ -100,8 +100,9 @@ var PitGeom = (function () {
   // the header). Four conditions do it, and each is there for a specific way of
   // being wrong:
   //
-  //   COMMIT_M     only at the ENTRY, not anywhere in the window. Past this you
-  //                have gone by the entry road and are racing the straight.
+  //   COMMIT_M     not read here: committing() commits anywhere up to the
+  //                player's own box. It bounds the box-slot search and the
+  //                cue's PIT ENTRY phase (both in pit-lane.js).
   //   COMMIT_FRAC  a long way over, not a drift. Deliberate, not a wobble.
   //   COMMIT_S     HELD. A run-wide is transient; a pit entry is sustained, and
   //                a dwell is what separates a gesture from a mistake.

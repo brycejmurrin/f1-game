@@ -27,9 +27,11 @@
  * (retro 2026-11-25).
  *
  * The owner lease (lib/lease.mjs) reads both new words: `owner: released …` is no owner (skipped: the session handed
- * it back), `owner: landing …` or a `land` label is the NONE row.
+ * it back), `owner: landing …` or a `land` label inside its until-time is the NONE row. A `land` PR whose until-time has
+ * passed reads `lapsed` (#7837 F2): with its owner dead it is re-owned like any PR (8 land PRs sat with archived owners on
+ * 2026-12-01; the orchestrator's decision on #7837). A live owner past its until-time is nudged, never replaced.
  * ACT per PR whose owner is dead, first match wins:
- *   NONE       the lease is `landing` (steward §After land: a land PR is never re-owned)
+ *   NONE       the lease is `landing` (steward §After land: a land PR inside its lease is never re-owned)
  *   RELAUNCH   it already carries `needs-owner` → launch `CONTINUE PR <n>` (quota: on another model, or after the reset)
  *   PARK       otherwise → add `needs-owner`, then RELAUNCH
  *
