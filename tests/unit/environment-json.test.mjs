@@ -1,4 +1,5 @@
 // environment-json.test.mjs — repo Cloud Agent bootstrap contract.
+import "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,6 +53,14 @@ esac
 `, true);
   put("bin/sleep", "#!/bin/sh\nexit 0\n", true);
   put("bin/dpkg", "#!/bin/sh\nexit 0\n", true);
+  // The install logs out stored gh users when GH_TOKEN is set. This stub is
+  // the only gh on PATH, so the fixture never touches the host's hosts.yml.
+  put("bin/gh", `#!/bin/sh
+if [ "$1" = auth ] && [ "$2" = status ]; then
+  printf '%s\\n' '{"hosts":{"github.com":[{"login":"brycejmurrin","active":true,"tokenSource":"GH_TOKEN"}]}}'
+fi
+exit 0
+`, true);
   const calls = path.join(dir, "calls");
   const env = { ...process.env, PATH: path.join(dir, "bin") + path.delimiter + process.env.PATH,
     // Snapshots must include dev tooling even on hosts configured for production.
@@ -325,4 +334,187 @@ test(".cursor/environment.json plugin allowlist admits browser-use debugging MCP
     assert.ok(row.name.length > 0);
     assert.match(row.command, /\*/, `${row.name} plugin pattern uses wildcards`);
   }
+});
+
+// GH_TOKEN stays the only gh identity. The sentinel is a fake value; the
+// assertion is the whole log, so a leak fails by mismatch and the real token
+// is never placed in the child.
+test("cloud-agent-install logs out stored gh host logins when GH_TOKEN is set", (t) => {
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, "gh-identity-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, "gh.log");
+  const sentinel = "sentinel-token-value-zz";
+  const script = path.join(ROOT, "tools/env/cloud-agent-install.sh");
+  const writeGh = (body) => {
+    fs.writeFileSync(path.join(dir, "gh"), body, { mode: 0o755 });
+  };
+  writeGh(`#!/bin/sh
+printf '%s\\n' "$*" >> ${JSON.stringify(log)}
+if [ "$1" = auth ] && [ "$2" = status ]; then
+  printf '%s\\n' "$GH_STATUS_JSON"
+  exit 0
+fi
+if [ "$1" = auth ] && [ "$2" = logout ]; then
+  if [ -n "\${GH_TOKEN:-}" ] || [ -n "\${GITHUB_TOKEN:-}" ]; then
+    printf '%s\\n' env-token-visible >> ${JSON.stringify(log)}
+  else
+    printf '%s\\n' env-token-hidden >> ${JSON.stringify(log)}
+  fi
+  exit "\${GH_LOGOUT_RC:-0}"
+fi
+exit 3
+`);
+  const run = (statusJson, extra = {}) => {
+    fs.rmSync(log, { force: true });
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_STATUS_JSON: statusJson, ...extra };
+    if (!Object.hasOwn(extra, "GH_TOKEN")) env.GH_TOKEN = sentinel;
+    env.GITHUB_TOKEN = extra.GITHUB_TOKEN === undefined ? sentinel : extra.GITHUB_TOKEN;
+    return spawnSync("bash", [script, "--check-gh-identity"], { encoding: "utf8", env, timeout: 15000 });
+  };
+  const readLog = () => fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "";
+  const both = '{"hosts":{"github.com":[{"login":"brycejmurrin","active":true,"tokenSource":"GH_TOKEN"},{"login":"cursor","active":false,"tokenSource":"/tmp/hosts.yml"},{"login":"other","active":false,"tokenSource":"keyring"}],"ghe.example":[{"login":"cursor","active":false,"tokenSource":"keyring"}]}}';
+  const loggedOut = run(both);
+  assert.equal(loggedOut.status, 0, loggedOut.stdout + loggedOut.stderr);
+  assert.equal(loggedOut.stdout, [
+    "logged out stored gh host login cursor@github.com; GH_TOKEN stays the active identity",
+    "logged out stored gh host login other@github.com; GH_TOKEN stays the active identity",
+    "logged out stored gh host login cursor@ghe.example; GH_TOKEN stays the active identity",
+    "",
+  ].join("\n"));
+  assert.equal(loggedOut.stderr, "");
+  assert.equal(readLog(), [
+    "auth status --json hosts",
+    "auth logout --hostname github.com --user cursor",
+    "env-token-hidden",
+    "auth logout --hostname github.com --user other",
+    "env-token-hidden",
+    "auth logout --hostname ghe.example --user cursor",
+    "env-token-hidden",
+    "",
+  ].join("\n"));
+  const onlyToken = run('{"hosts":{"github.com":[{"login":"brycejmurrin","active":true,"tokenSource":"GH_TOKEN"}]}}');
+  assert.equal(onlyToken.status, 0, onlyToken.stdout + onlyToken.stderr);
+  assert.equal(onlyToken.stdout, "");
+  assert.equal(onlyToken.stderr, "");
+  assert.equal(readLog(), "auth status --json hosts\n");
+  const unset = run("{}", { GH_TOKEN: "", GITHUB_TOKEN: "" });
+  assert.equal(unset.status, 0, unset.stdout + unset.stderr);
+  assert.equal(unset.stdout, "");
+  assert.equal(readLog(), "");
+  const failed = run(both, { GH_LOGOUT_RC: "1" });
+  assert.equal(failed.status, 0, failed.stdout + failed.stderr);
+  assert.equal(failed.stdout, "");
+  assert.equal(failed.stderr, [
+    "WARN: could not log out stored gh host login cursor@github.com",
+    "WARN: could not log out stored gh host login other@github.com",
+    "WARN: could not log out stored gh host login cursor@ghe.example",
+    "",
+  ].join("\n"));
+});
+
+const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+
+// A local origin, so the fetch is the real `git fetch origin <deploy>` with no network.
+// Each case gets its own repo: work is on the deploy branch at an older commit, origin is at the tip.
+function setupDeployRepo(t) {
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, "deploy-tip-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bare = path.join(dir, "origin.git");
+  const work = path.join(dir, "work");
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Tip Test", GIT_AUTHOR_EMAIL: "tip@example.com",
+    GIT_COMMITTER_NAME: "Tip Test", GIT_COMMITTER_EMAIL: "tip@example.com",
+  };
+  const git = (args, cwd = work) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8", env });
+    assert.equal(r.status, 0, `git ${args.join(" ")}\n${r.stdout}\n${r.stderr}`);
+    return r.stdout.trim();
+  };
+  git(["init", "--bare", "-b", DEPLOY_BRANCH, bare], dir);
+  git(["init", "-b", DEPLOY_BRANCH, work], dir);
+  fs.writeFileSync(path.join(work, "marker"), "old\n");
+  git(["add", "marker"]);
+  git(["commit", "-m", "old"]);
+  const old = git(["rev-parse", "HEAD"]);
+  git(["remote", "add", "origin", bare]);
+  git(["push", "-u", "origin", DEPLOY_BRANCH]);
+  fs.writeFileSync(path.join(work, "marker"), "new\n");
+  git(["commit", "-am", "new"]);
+  const tip = git(["rev-parse", "HEAD"]);
+  git(["push", "origin", DEPLOY_BRANCH]);
+  git(["reset", "--hard", old]);
+  fs.mkdirSync(path.join(work, "tools/env"), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "tools/env/cloud-agent-install.sh"), path.join(work, "tools/env/cloud-agent-install.sh"));
+  const run = (scriptDir = work) => spawnSync("bash", [path.join(scriptDir, "tools/env/cloud-agent-install.sh"), "--check-deploy-tip"],
+    { cwd: scriptDir, encoding: "utf8", env, timeout: 15000 });
+  return { work, old, tip, git, run, head: () => git(["rev-parse", "HEAD"]) };
+}
+
+test("cloud-agent-install fast-forwards a stale deploy checkout and leaves every other HEAD", (t) => {
+  const onBranch = setupDeployRepo(t);
+  const forwarded = onBranch.run();
+  assert.equal(forwarded.status, 0, forwarded.stdout + forwarded.stderr);
+  assert.equal(forwarded.stdout, `fast-forwarded deploy checkout to ${onBranch.tip}\n`);
+  assert.equal(onBranch.head(), onBranch.tip);
+  assert.equal(fs.readFileSync(path.join(onBranch.work, "marker"), "utf8"), "new\n");
+
+  const detached = setupDeployRepo(t);
+  detached.git(["checkout", "--detach", detached.old]);
+  const moved = detached.run();
+  assert.equal(moved.status, 0, moved.stdout + moved.stderr);
+  assert.equal(moved.stdout, `fast-forwarded deploy checkout to ${detached.tip}\n`);
+  assert.equal(detached.head(), detached.tip);
+  assert.equal(spawnSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: detached.work, encoding: "utf8" }).status, 1);
+
+  const topic = setupDeployRepo(t);
+  topic.git(["checkout", "-b", "cursor/topic", topic.old]);
+  const left = topic.run();
+  assert.equal(left.status, 0, left.stdout + left.stderr);
+  assert.equal(left.stdout, "deploy tip fetched; leaving topic branch cursor/topic in place\n");
+  assert.equal(topic.head(), topic.old);
+
+  const local = setupDeployRepo(t);
+  fs.writeFileSync(path.join(local.work, "local"), "keep\n");
+  local.git(["add", "local"]);
+  local.git(["commit", "-m", "local only"]);
+  const localSha = local.head();
+  const kept = local.run();
+  assert.equal(kept.status, 0, kept.stdout + kept.stderr);
+  assert.equal(kept.stdout, "");
+  assert.equal(kept.stderr.trim().split("\n").pop(), `WARN: deploy checkout could not fast-forward (local commits kept); still at ${localSha}`);
+  assert.equal(local.head(), localSha);
+  assert.equal(fs.readFileSync(path.join(local.work, "local"), "utf8"), "keep\n");
+
+  const side = setupDeployRepo(t);
+  fs.writeFileSync(path.join(side.work, "side"), "x\n");
+  side.git(["add", "side"]);
+  side.git(["commit", "-m", "side"]);
+  const sideSha = side.head();
+  side.git(["checkout", "--detach", sideSha]);
+  const stayed = side.run();
+  assert.equal(stayed.status, 0, stayed.stdout + stayed.stderr);
+  assert.equal(stayed.stdout, "detached HEAD is not an older deploy commit; not moving it\n");
+  assert.equal(side.head(), sideSha);
+
+  const current = setupDeployRepo(t);
+  current.git(["merge", "--ff-only", current.tip]);
+  const same = current.run();
+  assert.equal(same.status, 0, same.stdout + same.stderr);
+  assert.equal(same.stdout, `deploy checkout already at ${current.tip}\n`);
+  assert.equal(current.head(), current.tip);
+
+  const nestedRepo = setupDeployRepo(t);
+  const nested = path.join(nestedRepo.work, "nested");
+  fs.mkdirSync(path.join(nested, "tools/env"), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "tools/env/cloud-agent-install.sh"), path.join(nested, "tools/env/cloud-agent-install.sh"));
+  const before = nestedRepo.head();
+  const skipped = nestedRepo.run(nested);
+  assert.equal(skipped.status, 0, skipped.stdout + skipped.stderr);
+  assert.equal(skipped.stderr, `WARN: ${nested} is not a git checkout; deploy tip not updated\n`);
+  assert.equal(nestedRepo.head(), before);
 });
