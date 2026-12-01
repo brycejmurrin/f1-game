@@ -137,7 +137,10 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
   // measuring room against 48 there meant the tail-lights appended below never
   // reached the shader at all.
   const SLOTS = tierShed(Math.min(mobileTier ? LightBudget.MOBILE : LightBudget.MAX + _hiExtra(), LightBudget.slots()));
-  const dynamic = (emit ? nT : 0) + (spill ? 2 : 0);
+  // Paint mode evicts nothing: spill uses lampCap's reserve, else no slot (#7684).
+  let spillOn = spill;
+  if (spill && !emit && SLOTS - L.length / 15 < 2) spillOn = 0;
+  const dynamic = emit ? nT + (spillOn ? 2 : 0) : 0;
   if (dynamic) L.length = Math.min(L.length, Math.max(0, SLOTS - dynamic) * 15);
   frame.tailStart = L.length / 15;
   // TAIL-LIGHT FADE: ease the glow out over the last `tailFade` m before the range
@@ -168,7 +171,7 @@ function appendCarTailLights(frame, track, cars, player, mobileTier, groundPose,
     frame.tailCount = nT;
     frame.tailStart = ((L.length / 15) | 0) - nT;
   }
-  if (spill) appendBrakeSpill(frame, player, groundPose, wheels, spill);
+  if (spillOn) appendBrakeSpill(frame, player, groundPose, wheels, spillOn);
 }
 
 // Cull the track light set to the nearest CAP lamps (shader max 48; traffic uses
@@ -317,7 +320,7 @@ function resetRankStats() { _rankRebuilds = _rankReuses = _viewRebuilds = _viewR
 // instead sees 8 free slots on the mobile tier (CAP 24) that do not exist,
 // evicts nothing, and runs 29 lights through the per-fragment loop the 24 was
 // chosen to protect.
-function lampCap(carCount, mobileTier) {
+function lampCap(carCount, mobileTier, spill) {
   // With traffic, CAP defaults to lampCull (40) so ~8 of the 48 shader slots stay
   // free for tail-lights; solo runs use the full 48. Mobile tier clamps both
   // paths to 24: the per-fragment lamp loop (GGX + clearcoat per lamp) is the
@@ -338,7 +341,11 @@ function lampCap(carCount, mobileTier) {
     LightBudget.slots());
   // Shed the nearest-lamp budget under PerfGov load before the fragment loop
   // pays for distant slots (tier 1 drops env probe; tier 2 drops lamp shadow).
-  return tierShed(cap);
+  cap = tierShed(cap);
+  // BRAKE SPILL reserve (#7684, Q2=A): while the feature is on, keep its two
+  // slots free whether the discs are hot or not, so a brake never pops a lamp.
+  if (spill && !mobileTier) cap = Math.min(cap, tierShed(Math.min(LightBudget.MAX + hi, LightBudget.slots())) - 2);
+  return cap;
 }
 // The PerfGov half of the budget, alone. lampCap's OTHER term (lampCull with
 // traffic) is a TAIL-LIGHT RESERVE and must never reach the slot budget below —
@@ -621,8 +628,12 @@ function _rankSet(S, src, count, CAP, eye, fwd, sr, sg, sb, fl, tNow, out) {
   // boundary, and a steady lamp converges to exactly the geometric value, so no
   // camera-direction dependence is added.
   const _nSrc = (src.length / 15) | 0;
+  // Same lamp count = a value-only rebuild (a LAMPS knob): keep the levels (#7684).
   if (S.entrySrc !== src || S.entryLvl.length < _nSrc) {
-    S.entrySrc = src; S.entryLvl = new Float32Array(_nSrc); S.entryStamp = new Uint32Array(_nSrc); S.entryFrame = 1;
+    if (S.entrySrc === null || S.entryN !== _nSrc || S.entryLvl.length < _nSrc) {
+      S.entryLvl = new Float32Array(_nSrc); S.entryStamp = new Uint32Array(_nSrc); S.entryFrame = 1;
+    }
+    S.entrySrc = src; S.entryN = _nSrc;
   }
   const _eStep = Math.min(1, Math.max(0, tNow - S.entryT) / _ENTRY_S);
   S.entryT = tNow;
@@ -657,7 +668,7 @@ function _rankState() {
     rankEyeX: NaN, rankEyeY: NaN, rankEyeZ: NaN, rankFwdX: NaN, rankFwdZ: NaN,
     rankGRef: 1, rankDEdge: 1, rankTrunc: false, rankReach: NaN, rankBias: NaN,
     rankT: -1e9,
-    entrySrc: null, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0 };
+    entrySrc: null, entryN: 0, entryLvl: new Float32Array(0), entryStamp: new Uint32Array(0), entryFrame: 1, entryT: 0 };
 }
 const _S_MAIN = _rankState(), _S_VIEW = _rankState();
 // The last forward cull's inputs, so a SECOND viewpoint can re-rank the same
@@ -672,10 +683,10 @@ const _viewOut = { lights: null, tailStart: 0, tailCount: 0 };
 // x 15 numbers) and its entry ramps reachable until the next lit world. The
 // track itself is already only weakly held (_lampTrackRef).
 // _held: anything to drop. The empty-set return calls release() per frame (#7350).
-let _held = true;
+let _held = true, _spillRes = false;
 function release() {
   if (!_held) return;
-  _held = false;
+  _held = false; _spillRes = false;
   _last.src = null; _last.fl = null; _last.ranked = false;
   _lsSrc = null; _lsLen = -1;
   _alSrc = null; _alLen = -1; _alFl = null;
@@ -734,7 +745,10 @@ function setFrameLights(frame, track, cars, eye, scale, fwd, mobileTier, srcSet)
   frame.lampLum = _S_MAIN.lum;
   // Reserve slots for car tail lights: appendCarTailLights fills AFTER this
   // cull, against the same budget (see lampCap).
-  const CAP = lampCap(cars.length, mobileTier);
+  // Latched until release(): brakeSpillEnabled drops to 0 on a PerfGov autoTier
+  // step, and moving the cap by 2 cut a lamp by 0.69 in one frame (#7729 review).
+  if (frame.brakeSpillEnabled > 0) _spillRes = true;
+  const CAP = lampCap(cars.length, mobileTier, _spillRes);
   frame.chunkLampCap = _hb() ? GfxHi.chunkCap(_lim) : 0;   // lightsHi cell cap; 0 = tsl-lit keeps its own
   // scale may be a scalar (uniform dim) or a [r,g,b] vector (time-of-day brightness
   // + warmth: dim & warm at twilight, full & neutral at deep night).

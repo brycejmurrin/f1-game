@@ -608,7 +608,7 @@ const Particles = (function () {
     const cz = Math.floor(eye[2] / RAIN_CELL_M);
     // Cam-speed buckets keep streak rake/stretch fresh when the eye stays in
     // cell but velocity changes (parked→pullaway); 4 m/s ≈ one gear of slant.
-    const spdQ = (Math.hypot(_camVel[0], _camVel[1], _camVel[2]) / 4) | 0;
+    const spdQ = (len3(_camVel[0], _camVel[1], _camVel[2]) / 4) | 0;
     const LT = _lt();
     const tone = Math.round(_rainTone * 100);
     const shown = _rainShown();
