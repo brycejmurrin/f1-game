@@ -2445,6 +2445,7 @@
         "tests/unit/front-wing-decal.test.mjs",
         "tests/unit/garage-error-paths.test.mjs",
         "tests/unit/garage-followups.test.mjs",
+        "tests/unit/garage-frame-allocs.test.mjs",
         "tests/unit/garage-mesh.test.mjs",
         "tests/unit/garage-panel-side.test.mjs",
         "tests/unit/garage-sign-occlusion.test.mjs",
