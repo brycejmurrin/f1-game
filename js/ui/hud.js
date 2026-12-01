@@ -361,7 +361,7 @@ function fitWatch() {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (!settling && _fitSize.has(e.target) && _fitSize.get(e.target) !== s) _fitObsDirty = true;
+      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
       _fitSize.set(e.target, s);
     }
   });
