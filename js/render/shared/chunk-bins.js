@@ -24,6 +24,8 @@ const ChunkBins = (function () {
   function cellSize(c) { return c > 0 ? c : CELL; }
   /** Biased cell coordinate of a world X or Z. */
   function cellOf(v, cell) { return Math.floor(v / cell) + BIAS; }
+  /** Bytes per index (2 = Uint16, 4 = Uint32) for a mesh of `vCount` vertices: Uint16 holds ids up to 65535. */
+  function indexWidth(vCount) { return vCount > 65535 ? 4 : 2; }
   function key(gx, gz) { return gx * STRIDE + gz; }
   function gxOf(k) { return (k / STRIDE) | 0; }
   function gzOf(k) { return k - ((k / STRIDE) | 0) * STRIDE; }
@@ -71,9 +73,9 @@ const ChunkBins = (function () {
       }
       of[t] = id; cnt[id] += 3;
       const o = id * 6;
-      if (ax<box[o])box[o]=ax; if (ax>box[o+3])box[o+3]=ax; if (ay<box[o+1])box[o+1]=ay; if (ay>box[o+4])box[o+4]=ay; if (az<box[o+2])box[o+2]=az; if (az>box[o+5])box[o+5]=az;
-      if (bx<box[o])box[o]=bx; if (bx>box[o+3])box[o+3]=bx; if (by<box[o+1])box[o+1]=by; if (by>box[o+4])box[o+4]=by; if (bz<box[o+2])box[o+2]=bz; if (bz>box[o+5])box[o+5]=bz;
-      if (cx<box[o])box[o]=cx; if (cx>box[o+3])box[o+3]=cx; if (cy<box[o+1])box[o+1]=cy; if (cy>box[o+4])box[o+4]=cy; if (cz<box[o+2])box[o+2]=cz; if (cz>box[o+5])box[o+5]=cz;
+      box[o] = Math.min(box[o], ax, bx, cx); box[o+3] = Math.max(box[o+3], ax, bx, cx);
+      box[o+1] = Math.min(box[o+1], ay, by, cy); box[o+4] = Math.max(box[o+4], ay, by, cy);
+      box[o+2] = Math.min(box[o+2], az, bz, cz); box[o+5] = Math.max(box[o+5], az, bz, cz);
     }
     const out = new Array(nb), fill = new Int32Array(nb);
     for (let i = 0; i < nb; i++) { if ((i & 2047) === 0) yield; out[i] = new Int32Array(cnt[i]); }
@@ -92,6 +94,6 @@ const ChunkBins = (function () {
     return buckets;
   }
 
-  return { CELL, BIAS, STRIDE, cellSize, cellOf, key, gxOf, gzOf, bin, binSteps };
+  return { CELL, BIAS, STRIDE, cellSize, cellOf, indexWidth, key, gxOf, gzOf, bin, binSteps };
 })();
 Object.freeze(ChunkBins);

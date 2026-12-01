@@ -5623,7 +5623,7 @@ const TLX = (function () {
           // three picks the GL index type from the array. A decal is well under
           // 65535 verts, so Uint16 halves the index buffer; past that, Uint32.
           const vCount = data.pos.length / 3;
-          const IndexArray = vCount > 65535 ? Uint32Array : Uint16Array;
+          const IndexArray = ChunkBins.indexWidth(vCount) === 4 ? Uint32Array : Uint16Array;
           g.setIndex(new THREE.BufferAttribute(new IndexArray(data.idx), 1));
           if (g.index.array instanceof Uint16Array) g.index.__apexUint16Index = true; // owned final triangle indices
           return { __tlx: true, geo: _regGeo(g, "tex"), tex: true, count: data.idx.length };
