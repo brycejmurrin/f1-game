@@ -2671,6 +2671,11 @@
       "presentation": "native",
       "preserve": "Coordinates, winding, upstream identity, exact JS/JSON export and mutation intent."
     },
+    "tools/track/kerb-inventory.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Every kerb-looking row with its circuit, source call, side, span, lateral band, onKerb and blocked shares; the mismatch count line."
+    },
     "tools/track/line-audit.mjs": {
       "action": "keep-native",
       "presentation": "native",

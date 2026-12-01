@@ -83,6 +83,14 @@ test("#3409 role-colour compounds keep official white/yellow/red/green/blue word
   assert.ok(/Full Wet/i.test(sprint.desc), sprint.desc);
 });
 
+// #7721: a dry slick's band is never blue (blue is Full Wet only); signature compounds are team-coloured.
+test("no catalogue dry slick has a blue band", () => {
+  const blue = cat("tyres").options.filter((o) => !o.wetTread && !o.teams && o.visual && o.visual.band)
+    .filter((o) => o.visual.band[2] > o.visual.band[0] + 0.3).map((o) => o.id);
+  assert.equal(blue.length, 0, `blue dry slicks: ${blue.join()}`);
+  assert.ok(opt("tyres", "sprint_soft").visual.band[0] > 0.8);
+});
+
 // #6516: tyre options use fictional maker names; stored part ids stay stable.
 const TYRE_REAL = /pirelli|cinturato|p zero|bridgestone|michelin|goodyear|dunlop/i;
 test("old saves: legacy tyre part ids still resolve", () => {

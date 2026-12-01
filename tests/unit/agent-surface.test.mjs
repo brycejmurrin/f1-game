@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DOC = path.join(ROOT, "docs/AGENT-SURFACE.md");
@@ -90,7 +91,7 @@ test("server table names the attached servers and the four that left", () => {
     "playwright-official",
   ]);
   const cursor = JSON.parse(read(".cursor/mcp.json"));
-  assert.deepEqual(cursor, cfg, ".cursor/mcp.json must lockstep .mcp.json");
+  assert.deepEqual(cursorAsRoot(cursor), cfg, ".cursor/mcp.json must lockstep .mcp.json (after its ${workspaceFolder}/ anchor)");
 });
 
 test("never-wrap table names the load-bearing refuses", () => {

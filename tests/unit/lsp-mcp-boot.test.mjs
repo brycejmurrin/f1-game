@@ -141,11 +141,11 @@ test("environment.json install runs the shim after cloud-agent-install", () => {
   assert.notEqual(b, -1);
 });
 
-test(".cursor/mcp.json apex-lsp still uses relative tools/mcp hops (shim-dependent)", () => {
+test(".cursor/mcp.json apex-lsp anchors the gateway at ${workspaceFolder} (cwd-safe; the inner hop stays relative after its cd)", () => {
   const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/mcp.json"), "utf8"));
   const s = cfg.mcpServers["apex-lsp"];
   assert.equal(s.command, "bash");
-  assert.equal(s.args[0], "tools/mcp/output-level-mcp.sh");
+  assert.equal(s.args[0], "${workspaceFolder}/tools/mcp/output-level-mcp.sh");
   assert.equal(s.args[5], "tools/mcp/lsp-mcp.sh");
   assert.equal(s.args[6], "serve");
 });

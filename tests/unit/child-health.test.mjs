@@ -99,6 +99,25 @@ test("deadOwnedPrs: PARK, RELAUNCH, NONE for land, and live or foreign owners sk
   ]);
 });
 
+test("deadOwnedPrs keeps parked leases through grace and reports expired leases as actionable", () => {
+  const child = classifyChild(row("session_failedBBBB", "FAILED"));
+  const now = Date.now();
+  const owner = (hoursAgo) => `cloud:${child.id} until ${new Date(now - hoursAgo * 3600e3).toISOString()}`;
+  const out = deadOwnedPrs([child], [
+    pr(11, owner(-1), ["blocked"]),
+    pr(12, owner(1), ["needs-decision", "needs-owner"]),
+    pr(13, owner(25), ["blocked"]),
+    pr(14, owner(25), ["needs-decision", "needs-owner"]),
+  ]);
+  assert.deepEqual(out.map(({ pr, lease, act }) => [pr, lease, act]), [
+    [11, "parked", "NONE"],
+    [12, "parked", "NONE"],
+    [13, "lapsed", "PARK"],
+    [14, "lapsed", "RELAUNCH"],
+  ]);
+  assert.equal(out[1].next, "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)");
+});
+
 test("CLI: offline run with saved pages exits 1 and prints JSON", () => {
   const dir = path.resolve("artifacts/tmp/child-health-test");
   fs.mkdirSync(dir, { recursive: true });
@@ -112,6 +131,11 @@ test("CLI: offline run with saved pages exits 1 and prints JSON", () => {
   const j = JSON.parse(r.stdout);
   assert.equal(j.prs[0].act, "PARK");
   assert.equal(j.children.filter((c) => c.dead).length, 3);
+  const until = new Date(Date.now() + 3600e3).toISOString();
+  fs.writeFileSync(path.join(dir, "prs.json"), JSON.stringify([pr(5786, `claude:session_quotaAAAA until ${until}`, ["blocked"])]));
+  const parked = run(["--json"]);
+  assert.equal(parked.status, 1, parked.stderr || "a parked PR still reports the dead owner");
+  assert.equal(JSON.parse(parked.stdout).prs[0].act, "NONE");
   assert.equal(spawnSync(process.execPath, ["tools/ci/child-health.mjs"], { encoding: "utf8" }).status, 2);
   assert.equal(run(["--bogus"]).status, 2);
 });

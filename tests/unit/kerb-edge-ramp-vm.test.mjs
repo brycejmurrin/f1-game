@@ -158,3 +158,34 @@ test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its out
     for (const [j, st, lo, hi] of saved) { St[j] = st; B[4 * j + 2] = lo; B[4 * j + 3] = hi; }
   }
 });
+
+// #7703: real lateral bands past 1.9 (def.kerbStrips lo/hi). Monza's raised chicane blocks sit at hw+3.7..4.7, Mexico's
+// run-off kerb paint at hw+1.75..4.9: stepping off a band's outer edge must not step the decel (Tracks.kerbEdge).
+for (const id of ["monza", "mexico"]) {
+  test(`${id}: no decel step at a lateral kerb band's outer edge`, async () => {
+    const h = await createGame({ track: id });
+    try {
+      await h.race(id); h.apex.headless(true); h.apex.go();
+      h.G.cars.forEach((c, i) => { if (!c.isPlayer) h.apex.retire(i, "bench"); });
+      const T = h.G.track, n = T.n, p = h.G.player, B = T.kerbStripBand;
+      let hit = null;
+      for (let i = 0; i < n && !hit; i++) for (const sd of [1, -1]) {
+        const st = sd > 0 ? T.kerbStripR : T.kerbStripL, o = 4 * i + (sd > 0 ? 2 : 0), j = (i + 1) % n;
+        const bar = sd > 0 ? (T.barR ? T.barR[i] : Infinity) : (T.barL ? T.barL[i] : Infinity);
+        if (st[i] && st[j] && B[o + 1] > 1.95 && B[4 * j + (sd > 0 ? 3 : 1)] === B[o + 1] && T.hw[j] === T.hw[i] &&
+            bar > T.hw[i] + B[o + 1] + 1.6) { hit = { i, sd, hi: B[o + 1] }; break; }
+      }
+      assert.ok(hit, `${id} has a reachable lateral band past hw+1.9`);
+      const s = (hit.i + 0.5) / n * T.total, e = T.hw[hit.i] + hit.hi;
+      const dec = (x) => {
+        h.apex.jump(s / T.total, 30, x); p.kerbGripSm = 1;
+        const v0 = p.speed; h.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+        return { d: (v0 - p.speed) / DT, onKerb: p.onKerb, off: p.offroad };
+      };
+      const on = dec(hit.sd * (e - 0.02)), off = dec(hit.sd * (e + 0.02)), deep = dec(hit.sd * (e + 1.55));
+      assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, `the trial straddles the band's outer edge ${JSON.stringify({ on, off, hit })}`);
+      assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `${id} node ${hit.i}: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
+      assert.ok(deep.d > off.d + 5, `the ramp still reaches grass drag past the band (${deep.d.toFixed(2)} vs ${off.d.toFixed(2)} m/s²)`);
+    } finally { h.close(); }
+  });
+}
