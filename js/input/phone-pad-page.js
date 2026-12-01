@@ -109,7 +109,7 @@ const PhonePadPage = (function () {
       swap: (o) => NetRendezvous.swap(o),
       normalise: (c) => NetRendezvous.normalise(c),
       valid: (c) => NetRendezvous.valid(c),
-      privateRelay: () => typeof NetRendezvous !== "undefined" && NetRendezvous.usingPrivateRelay && NetRendezvous.usingPrivateRelay(),
+      privateRelay: () => typeof NetRendezvous !== "undefined" && NetRendezvous.usingPrivateRelay(),
       setSessionUrl: (url) => typeof NetRendezvous !== "undefined" && NetRendezvous.setSessionUrl ? NetRendezvous.setSessionUrl(url) : url === null,
     }, opts.deps || {});
     let pairing = PhonePadCodec.pairingFromUrl(opts.href);

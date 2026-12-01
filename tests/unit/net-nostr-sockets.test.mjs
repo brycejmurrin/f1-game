@@ -22,7 +22,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
-function boot({ joinMs, listenMs, stableMs, throwUrls } = {}) {
+function boot({ joinMs, listenMs, stableMs, throwUrls, checkMs, noRelayMs } = {}) {
   const sockets = [];
   const throws = new Set(throwUrls || []);
   const throwCount = new Map();
@@ -74,6 +74,8 @@ function boot({ joinMs, listenMs, stableMs, throwUrls } = {}) {
   // A shortened guest find-window, so the reply-deadline case runs in seconds.
   if (joinMs) patched = patched.replace("const JOIN_TIMEOUT_MS = 12000", "const JOIN_TIMEOUT_MS = " + joinMs);
   if (listenMs) patched = patched.replace("const LISTEN_TIMEOUT_MS = 300000", "const LISTEN_TIMEOUT_MS = " + listenMs);
+  if (checkMs) patched = patched.replace("const RELAY_CHECK_MS = 6000", "const RELAY_CHECK_MS = " + checkMs);
+  if (noRelayMs) patched = patched.replace("const NO_RELAY_MAX_MS = 15000", "const NO_RELAY_MAX_MS = " + noRelayMs);
   if (stableMs) patched = patched.replace("Date.now() - openAt >= 5000", "Date.now() - openAt >= " + stableMs);
   vm.runInContext(patched, ctx, { filename: absSrc("js/net/nostr.js") });
   const NetNostr = vm.runInContext("NetNostr", ctx);
@@ -541,4 +543,35 @@ test("#7711 row 3: a relay re-added under the same key keeps an exact count whil
   pending[2]();
   await new Promise((r) => setImmediate(r));
   assert.equal(inbox.stats().active, 0);
+});
+
+test("#7928: sockets still connecting at the relay check do not fail the room; all closed does; the cap does", async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // (a) every socket still readyState 0 at the check: pending, not dead.
+  let h = boot({ checkMs: 150, noRelayMs: 600 });
+  let failed = [];
+  let p = h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER", onJoiner: () => {}, onFail: (r) => failed.push(r) });
+  p.then((x) => { if (x && x.ok === false) failed.push(x); });
+  await h.untilSockets(2);
+  await wait(250);
+  assert.equal(h.sockets.every((s) => s.readyState === 0), true, "precondition: still connecting");
+  assert.equal(failed.length, 0, "no no_relay while a socket is connecting");
+  h.sockets[0].open();   // the slow handshake finishes: the room stays up
+  await wait(500);
+  assert.equal(failed.length, 0, "an open relay keeps the room");
+  (await p).stop();
+  // (b) every socket closed at the check: fail now, not at the cap.
+  h = boot({ checkMs: 150, noRelayMs: 5000 });
+  const r = h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER" });
+  await h.untilSockets(2);
+  h.sockets.slice().forEach((s) => s.drop());
+  const res = await Promise.race([r, wait(1000).then(() => "late")]);
+  assert.ok(res && res.ok === false && res.error === "no_relay", "all closed -> no_relay at the check");
+  // (c) connecting forever: no_relay at the cap.
+  h = boot({ checkMs: 100, noRelayMs: 400 });
+  const t0 = Date.now();
+  const r2 = h.NetNostr.directExchange({ code: "ABCDEF", send: "OFFER" });
+  const res2 = await Promise.race([r2, wait(2000).then(() => "late")]);
+  assert.ok(res2 && res2.error === "no_relay", "the cap ends a socket that never connects");
+  assert.ok(Date.now() - t0 >= 350, "not before the cap");
 });

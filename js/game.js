@@ -3146,7 +3146,7 @@ const G = {
   // change — otherwise the FOV/shake speed feel would stay pinned to pace 5.
   get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.PACE = v; GameCams.init({ vmax: vTop() }); },
   get PLAYER_GRIP() { return driveTune.PLAYER_GRIP; }, set PLAYER_GRIP(v) { driveTune.PLAYER_GRIP = v; },
-  get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { driveTune.ROAD_FOLLOW = v; },
+  get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { if (Number.isFinite(v) && v >= 0) driveTune.ROAD_FOLLOW = v; },
   get STEER_EXPO() { return driveTune.STEER_EXPO; }, set STEER_EXPO(v) { driveTune.STEER_EXPO = v; },
   get STEER_MAX_SLIP() { return driveTune.STEER_MAX_SLIP; }, set STEER_MAX_SLIP(v) { driveTune.STEER_MAX_SLIP = v; },
   get STEER_SPEED_REF() { return driveTune.STEER_SPEED_REF; }, set STEER_SPEED_REF(v) { driveTune.STEER_SPEED_REF = v; },
@@ -9566,7 +9566,7 @@ trackIdx = idxOr(trackIdx, Tracks.LIST.length, 0);
 if (Tracks.LIST[trackIdx]) {
   store.set("trackId", Tracks.LIST[trackIdx].id); store.set("track", trackIdx);
 }
-const loadBootCareer = () => { Career.load(); clampDriverIdx(); refreshCareerButton(); };
+const loadBootCareer = () => { Career.persistMigrations(); clampDriverIdx(); refreshCareerButton(); };
 if (store.careerWriter && store.careerWriter.ready) store.careerWriter.ready.then(loadBootCareer);
 else loadBootCareer();
 platformSession.initInput({ steerMode, throttleLatchOpt });

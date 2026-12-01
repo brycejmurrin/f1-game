@@ -5944,6 +5944,7 @@ const WGX = (function () {
       // __apex.texCensus() report supported:false instead of a measured zero.
       // Implementing it here is follow-up work, not a silencer to remove.
       texCensus: undefined,
+      refillTexture: undefined,   // GLX/TLX only (#7550 decision A); WGX creates per trace tick
 
       begin,
       present,

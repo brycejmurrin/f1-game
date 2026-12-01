@@ -360,6 +360,7 @@ test("createTexMesh uses Uint16 indices at or under 65535 verts and Uint32 above
   const _meshMade = { tex: 0 };
   const noopMesh = () => ({ noop: true });
   const _regGeo = (g) => g;
+  const ChunkBins = { indexWidth: (n) => (n > 65535 ? 4 : 2) };   // chunk-bins.js is its own unit (chunk-bins-index-width-7926)
   const createTexMesh = eval("(function(data){" + body + "})");
   const mesh = (vCount) => createTexMesh({
     pos: new Float32Array(vCount * 3),
