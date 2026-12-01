@@ -1,5 +1,5 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
-   (el / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). Pure functions over `document` — no game state,
+   (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). Pure functions over `document` — no game state,
    no G. Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. */
 const Dom = (function () {
@@ -13,6 +13,47 @@ const Dom = (function () {
     if (cls) e.className = cls;
     if (text != null) e.textContent = String(text);
     return e;
+  }
+
+  // A props-and-children builder: `props` are element properties, except `attrs`,
+  // whose entries go through setAttribute; `kids` are appended in order. The one
+  // home of the fold builders screen-looks.js and title-layout.js each copied (#7923).
+  function h(tag, props, kids) {
+    const e = document.createElement(tag);
+    for (const k in props || {}) {
+      if (k === "attrs") { for (const a in props.attrs) e.setAttribute(a, props.attrs[a]); } else e[k] = props[k];
+    }
+    for (const c of kids || []) e.appendChild(c);
+    return e;
+  }
+
+  // THE RACE HUD'S WRITE-CACHED SETTERS (#7923 member 1, carved out of js/ui/hud.js): the panel ticks ~10 Hz
+  // but most fields hold steady, so each setter remembers what it last wrote per element and skips an equal
+  // rewrite. writer() is one set with its own caches; GameHud builds one per instance and hands it to
+  // HudReadouts.sectors and HudRadioLane as `write`. Housed here, not in its own file: the boot script budget
+  // (boot-load-budget, eagerScripts) has no room for one more eager script.
+  function writer() {
+    const txt = new WeakMap();   // el -> last textContent
+    const sty = new WeakMap();   // el -> { prop: lastVal }; remove through hUnstyle, or an equal rewrite is skipped
+    const cls = new WeakMap();   // el -> last className
+    const tog = new WeakMap();   // el -> { cls: lastBool }
+    // .data, not a node swap: no :empty / root :has() re-run (docs/notes/PERF-P2-HTEXT-2026-10-18.md)
+    function hText(el, v) { if (!el) return; if (txt.get(el) !== v) { txt.set(el, v); const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && typeof v === "string" && v !== "") t.data = v; else el.textContent = v; } }
+    function hStyle(el, prop, v) { if (!el) return; let m = sty.get(el); if (!m) { m = {}; sty.set(el, m); }
+      if (m[prop] !== v) { m[prop] = v; if (prop.charCodeAt(0) === 45) el.style.setProperty(prop, v); else el.style[prop] = v; } }
+    function hUnstyle(el, prop) { if (!el) return; const m = sty.get(el); if (m) delete m[prop]; if (el.style && el.style.removeProperty) el.style.removeProperty(prop); }
+    function hClass(el, v) { if (!el) return; if (cls.get(el) !== v) { cls.set(el, v); el.className = v; } }
+    function hToggle(el, c, on) { if (!el) return; let m = tog.get(el); if (!m) { m = {}; tog.set(el, m); } if (m[c] !== on) { m[c] = on; el.classList.toggle(c, on); } }
+    function hAttr(el, name, value) { if (!el) return; const v = String(value); if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+    // Compare the actual DOM so an external edit is repaired on the next tick.
+    // Avoid repeated attribute mutations; hidden writes feed the visibility observer.
+    function hHidden(el, on) { if (el && el.hidden !== !!on) el.hidden = !!on; }
+    function hData(el, name, value) {
+      if (!el || !el.dataset) return;
+      if (value === null) { if (name in el.dataset) delete el.dataset[name]; }
+      else { const v = String(value); if (el.dataset[name] !== v) el.dataset[name] = v; }
+    }
+    return { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData };
   }
 
   // A closed fold's summary line: `bits` is [[key, label], …]; each pair becomes
@@ -71,6 +112,6 @@ const Dom = (function () {
     return !!(b && b.classList && b.classList.contains("desktop"));
   }
 
-  return { el, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop };
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop };
 })();
 Object.freeze(Dom);

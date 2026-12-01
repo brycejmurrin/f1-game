@@ -54,7 +54,7 @@
       .map((rise, i) => ({ s: i / 48, halfM: 220, rise })),
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
-    // sectors/turns: curated FIA-aligned sector splits + turn apexes as RACING-LAP
+    // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     sectors: [0.32, 0.658],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.32, 0.68])

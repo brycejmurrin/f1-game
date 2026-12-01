@@ -81,17 +81,20 @@ Bryce's explicit ask overrides the list for that wave; name his words and time i
 
 Generate it, do not hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
 prints the template below. Spec fields: `kind` (`ISSUE` | `CONTINUE PR` | `DEPLOY-RED` | `TASK`), `number` (the issue,
-PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `orchestrator`, `role`, `ask` + `askAt`, `task`, `evidence`, `state`,
+PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `role`, `ask` + `askAt`, `task`, `evidence`, `state`,
 `profile`, `stopAndTell`, `scope`, `owned` (`[]` only with `readOnly: true`, printed `OWNED: none`), `forbidden`,
 `humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role) and `permissionMode`. It
 predicts the `config-ok` / `ratchet-raise` human steps from the owned paths and refuses a duplicate launch (an open PR
 closing the issue, or a live session tagged `apex:issue-<n>` / `apex:pr-<n>` / `apex:deploy-red-<id>` /
 `apex:task-<slug>`; PR #6349 was launched twice). Send the text above the `LAUNCH:` block; that block is the
 `create_session` env, permission mode and tags, not part of the brief. A hand-edited brief: `brief.mjs lint <file>`
-before sending (missing STOP AT or tip state refuses). Exits: the tool's header.
+before sending (missing STOP AT or tip state refuses). A brief never carries the orchestrator's session id: it
+rotates, and every rotation re-pointed 14–17 workers by hand (#8019). Workers resolve it with `node tools/ci/brief.mjs
+orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a literal `session_…` on the address or
+MESSAGE ME line. Exits: the tool's header.
 
 ```text
-<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for orchestrator <session id>. AGENTS.md and skill `steward` bind; this brief adds only task facts.
+<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
 
 ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
@@ -106,7 +109,7 @@ FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) w
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
 STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
-MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message session_id <session id>) [8]
+MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
 LAUNCH: (create_session metadata; not part of the sent text)
@@ -116,7 +119,10 @@ LAUNCH: (create_session metadata; not part of the sent text)
 ## While workers run
 
 - Each cycle, and on every child-session event, run the quota watchdog `tools/ci/child-health.mjs` (#5844; usage in
-  its header): save `list_sessions {children:true}` and each failed child's `list_events kinds:["result"]` page, then
+  its header): save `list_sessions {mine:true}` and pass `--blocks` with #1780's comments saved from
+  `gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>'` (every page), so it reads every live session
+  under ANY orchestrator in the block chain (`node tools/ci/brief.mjs lineage` lists them; `children:true` loses a
+  predecessor's workers at each rotation, 16 on 2026-12-01, #8019), and each failed child's `list_events kinds:["result"]` page, then
   act on every PARK / RELAUNCH row it prints (`needs-owner`, a `CONTINUE PR <n>` brief on another model or after the
   reset) and every WAITING row (a child in need_input: answer it, or park and relaunch its PR). Six PRs sat ownerless 7.8–9.1 h on 2026-11-18 because nothing read the children between waves.
 - Big reads stay out of your context: session transcripts (`list_events`), `actions_list` and job logs go through a
@@ -152,7 +158,7 @@ Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` task
   ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `scratch/`; act reversibly and
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
-  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463; one Claude Link window per wave; the task list; rotate at ~400k.
+  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463; one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
   `pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n` line → `WATCH #n`
@@ -178,7 +184,8 @@ sessions etc."; "A section that breaks down what recent things have merged that 
   (player-facing `docs/changelog.d` entries of the last 24 h, each credited to its member PR, not the train, with
   where to try it and whether the deployed sha holds it); Needs Bryce (from `state.json` `needs`); batches against the
   intake cap; open PRs; sessions by role with status, quiet 45+ min flagged; what to launch now (§Launch precedence)
-  and its rules table; the screenshot gallery link; the orchestrator, rotation block and routines.
+  and its rules table; the screenshot gallery link; the orchestrator with its lineage depth and context (`state.json`
+  `lineage` from the newest block, `ctx`; flagged at depth 6 and at 400k, #8019), rotation block and routines.
 - **A view, never a store:** GitHub is the record. Nothing reads the page back; an item for Bryce still goes through
   AskUserQuestion or a `needs-decision` comment, and `scratch/orch/state.json` is rebuilt from GitHub by a successor.
 
@@ -229,23 +236,26 @@ train, a retired predecessor's) is subscribed by the sentinel and never by the o
 - **Its watch list grows from three feeds:** a LIGHT routine's `OWNER-GONE #n` lines, a worker's `UNOWNED #n`
   (steward §Land 4), and, at a rotation, the predecessor's own subscriptions (sent as `WATCH` before it unsubscribes).
   Send `UNWATCH #n` before launching a `CONTINUE PR` on it: the new owner subscribes itself.
+- **At an orchestrator rotation** the predecessor sends `WATCH #<n>` for each of its own subscriptions before it
+  unsubscribes, and lists them as its block's `watch:` (skill `handoff`, Orchestrator ending); a successor sentinel's
+  SCOPE includes that list (#8019: 3–14 subscriptions dropped at each of five rotations).
 - Launch it as a TASK (`apex:task-pr-sentinel`, the tag the status page reads as Sentinel) with this brief, the PR
   lists and tip filled in:
 
 ```text
-TASK pr-sentinel for orchestrator <session id>. AGENTS.md and skill `steward` bind; this brief adds only task facts.
+TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
 
 ROLE: pr-sentinel (read-only watcher)
 ASK (Bryce's words, 2026-11-30 ~10:35Z, about a session that subscribes to PRs and messages the orchestrator and workers): "go ahead, launch the sentinel"
 TASK: Watch ownerless open PRs and route each actionable event to the orchestrator. Never act on a PR yourself.
 EVIDENCE: <how ownerless was established: get_session on each owner, trains, a retired predecessor's PRs>
-SCOPE: Ownerless PRs only: <#n list>, plus PRs the orchestrator adds by message. NEVER subscribe to a PR with a live owner (now <#n list>): that would take its events away from the owner.
+SCOPE: Ownerless PRs only: <#n list>, the newest ```orchestrator block's `watch:` list (the predecessor's subscriptions: <#n list>), plus PRs the orchestrator adds by message. NEVER subscribe to a PR with a live owner (now <#n list>): that would take its events away from the owner.
 OWNED: none
 FORBIDDEN: every file, every GitHub write; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: none predicted
 TIP: <green at sha | red — …>
 STOP AT: start+300k
-MESSAGE ME ONLY WHEN: red or cancelled run on a PR head, merge conflict, merged or closed, review comment or question, a gate pending >45 min with no Land run, you near STOP AT (send_message session_id <session id>)
+MESSAGE ME ONLY WHEN: red or cancelled run on a PR head, merge conflict, merged or closed, review comment or question, a gate pending >45 min with no Land run, you near STOP AT (send_message to the session `node tools/ci/brief.mjs orchestrator` prints)
 
 HOW:
 1. Call subscribe_pr_activity (owner brycejmurrin, repo f1-game) for each PR in SCOPE, then end your turn. Events wake you. Never poll, sleep or schedule check-ins.

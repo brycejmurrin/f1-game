@@ -59,12 +59,13 @@ const SaveSchemaRegistry = (function () {
     { re: /^livery\./, section: "garage", mirrorRe: new RegExp("^livery\\.(?:custom\\.)?" + AUTHORED_ID), owner: "js/car/custom-liveries.js", lane: "json", v: 1, validate: validators.json },
     { re: /^setup\./, section: "garage", mirrorRe: new RegExp("^setup\\." + AUTHORED_ID), owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
     // A career's own sheet (#5036): careerSetup.<flavour>.<slot>.<team>, the tune plus the career seed.
-    { re: /^careerSetup\.(driver|myteam)\.[0-2]\.[A-Za-z0-9_-]{1,64}$/, section: "garage", fam: { health: "Career saves", mirror: "career", writerLock: true }, owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
+    // It belongs to its slot, so it is a career row (#7338 D): the section defaults are its family.
+    { re: /^careerSetup\.(driver|myteam)\.[0-2]\.[A-Za-z0-9_-]{1,64}$/, section: "career", owner: "js/garage/setup-tune.js", lane: "json", v: 1, validate: validators.json },
     // Named garage sheets (js/garage/setup-presets.js). Must precede any looser
     // setup.* consumer; the write-site scan used to skip *presets.js entirely.
     { re: /^setupPresets\./, section: "garage", mirrorRe: new RegExp("^setupPresets\\." + AUTHORED_ID), owner: "js/garage/setup-presets.js", lane: "json", v: 1, validate: validators.json },
     { re: /^ttlb\./, section: "progress", owner: "js/core/store.js", lane: "json", v: 2, validate: validators.ttlb },
-    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 1, validate: validators.career },
+    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 2, validate: validators.career },
     { re: /^api\./, section: "cache", owner: "js/data/api-transport.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^realrace\./, section: "cache", owner: "js/data/real-race-fetch.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
@@ -82,7 +83,7 @@ const SaveSchemaRegistry = (function () {
     "carWarmSlice": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag)", "raw", 1, "rawScalar"),
     "crewLook": entry("js/garage/scene-crew.js", "raw", 1, "rawScalar"),
     "crewVisit": entry("js/garage/arrival.js", "raw", 1, "rawScalar"),
-    "career": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag)", "json", 1, "json"),
+    "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 2, "career"),
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
     "circuitMastery": entry("js/race/race-insights.js", "json", 1, "json"),

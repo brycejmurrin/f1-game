@@ -18,7 +18,8 @@ const GOLD = JSON.parse(readFileSync(join(ROOT, "tests/data/brake-target-golden.
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, Float64Array });
   seedLog(ctx);
-  for (const f of ["js/core/mat4.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
+  ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval (#7896)
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return vm.runInContext("AiDrive", ctx);

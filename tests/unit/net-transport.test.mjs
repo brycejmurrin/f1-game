@@ -740,6 +740,7 @@ test("an unknown build is refused, not treated as a match", () => {
 });
 
 test("SDP survives the round trip verbatim, CRLF-terminated", () => {
+  const NetSdp = load("js/net/sdp.js", "NetSdp");
   // The regression this exists for. An earlier version stripped "regenerable"
   // attributes and rejoined with \n, which dropped the trailing terminator —
   // so the last line arrived unterminated and Chrome refused the whole
@@ -757,14 +758,14 @@ test("SDP survives the round trip verbatim, CRLF-terminated", () => {
     "a=max-message-size:262144",          // the line that was being orphaned
   ].join("\r\n") + "\r\n";
 
-  const out = NetHandshake.normaliseSdp(sdp);
+  const out = NetSdp.normaliseSdp(sdp);
   assert.equal(out, sdp, "the SDP must survive untouched");
   assert.ok(out.endsWith("\r\n"), "the final line MUST be terminated");
   assert.ok(out.includes("a=max-message-size:262144"));
   assert.ok(!out.includes("\n\n"), "no blank lines");
 
   // Bare-LF input (some stacks) is normalised up to CRLF rather than passed on.
-  const lf = NetHandshake.normaliseSdp("v=0\na=ice-ufrag:x\na=max-message-size:262144");
+  const lf = NetSdp.normaliseSdp("v=0\na=ice-ufrag:x\na=max-message-size:262144");
   assert.equal(lf, "v=0\r\na=ice-ufrag:x\r\na=max-message-size:262144\r\n");
 });
 

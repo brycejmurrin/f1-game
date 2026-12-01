@@ -16,15 +16,15 @@ const DockLayout = (function () {
   ]);
   const ZERO = Object.freeze({ x: 0, y: 0 });
 
-  function clamp01(n, lo, hi) {
+  function clampNum(n, lo, hi) {
     const v = +n;
     if (!isFinite(v)) return 0;
     return v < lo ? lo : v > hi ? hi : v;
   }
   function clampXY(xy) {
     return {
-      x: clamp01(xy && xy.x, -MAX, MAX),
-      y: clamp01(xy && xy.y, -MAX, MAX),
+      x: clampNum(xy && xy.x, -MAX, MAX),
+      y: clampNum(xy && xy.y, -MAX, MAX),
     };
   }
   function emptyScheme() { return { L: { x: 0, y: 0 }, R: { x: 0, y: 0 } }; }
@@ -57,19 +57,19 @@ const DockLayout = (function () {
       const src = raw && raw[s];
       out[s] = emptyScheme();
       if (!src || typeof src !== "object") continue;
-      if (Number.isFinite(src.gap)) out[s].gap = clamp01(src.gap, 0, 80);
+      if (Number.isFinite(src.gap)) out[s].gap = clampNum(src.gap, 0, 80);
       if (src.layout && DRIVE_LAYOUTS.some(([id]) => id === src.layout)) out[s].layout = src.layout;
       for (const id of CONTROL_IDS) {
         const values = src.controls?.[id];
         if (!values || typeof values !== "object") continue;
         const control = {};
         for (const key of ["size", "width", "height"]) {
-          if (Number.isFinite(values[key]) && values[key] !== 100) control[key] = clamp01(values[key], 50, 175);
+          if (Number.isFinite(values[key]) && values[key] !== 100) control[key] = clampNum(values[key], 50, 175);
         }
         const shape = shapeOf(values.shape);
         if (shape !== "auto") control.shape = shape;
         for (const axis of ["x", "y"]) {
-          if (Number.isFinite(values[axis]) && values[axis]) control[axis] = clamp01(values[axis], -MAX, MAX);
+          if (Number.isFinite(values[axis]) && values[axis]) control[axis] = clampNum(values[axis], -MAX, MAX);
         }
         if (Object.keys(control).length) (out[s].controls || (out[s].controls = {}))[id] = control;
       }
@@ -169,8 +169,8 @@ const DockLayout = (function () {
     const sx = inboard(side) * pad.w, sy = -pad.h;
     const gx = group.x * sx, gy = group.y * sy;
     return {
-      x: clamp01(p.x * sx + gx, range.left, range.right) / sx - group.x,
-      y: clamp01(p.y * sy + gy, range.top, range.bottom) / sy - group.y,
+      x: clampNum(p.x * sx + gx, range.left, range.right) / sx - group.x,
+      y: clampNum(p.y * sy + gy, range.top, range.bottom) / sy - group.y,
     };
   }
   function boundedXY(value, side, pad) {

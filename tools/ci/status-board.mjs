@@ -16,7 +16,8 @@
  * Then publish the file with the Artifact tool (same file path, so the same URL; a successor passes `url`).
  *
  * Inputs in --dir (default scratch/orch): state.json (the orchestrator's: needs[], screens, orchestrator, rotation,
- * handoff, routines[], notes[]; required), sessions.json (list_sessions rows with optional doing/ctx/model; the
+ * handoff, routines[], notes[]; required; optional `lineage` "<n>/8" from the newest ```orchestrator block and `ctx`,
+ * the orchestrator's context in tokens, else its sessions.json row's ctx — #8019 B1/B2 print both), sessions.json (list_sessions rows with optional doing/ctx/model; the
  * sessions list only arrives through the claude-code-remote MCP, so the orchestrator saves it), pr-board.json
  * (`pr-board.mjs --json`), try-cache.json (read and rewritten: per merged PR its merge sha, files, changelog entries
  * and whether the deployed sha contains it). Read-only on GitHub: `gh api` GETs only (Pages runs, merged PRs, batch
@@ -33,6 +34,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { FRESH_ROOT_AT } from "./lib/roles.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = "claude/f1-game-project-26h3ng";
@@ -260,6 +262,7 @@ table{border-collapse:collapse;width:100%;font-size:14px}
 th{text-align:left;font-weight:600;color:var(--mute);border-bottom:1px solid var(--ink);padding:6px 8px 6px 0}
 td{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;vertical-align:top;white-space:nowrap}
 td.t{white-space:normal}
+span.is-red{color:var(--hot);font-weight:600}
 tr.is-red td:first-child{box-shadow:inset 4px 0 var(--hot);padding-left:8px}
 .mono{font-family:ui-monospace,monospace;font-size:13px}
 .cells{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin:0 0 14px;max-width:520px}
@@ -374,7 +377,7 @@ ${scr && scr.url ? `<div class="shots"><a class="btn" href="${safeUrl(scr.url)}"
 <footer class="band" id="handoff" style="padding-top:0"><div class="wrap">
 <h2>Orchestration</h2>
 <ul class="meta">
-<li>Orchestrator <span class="mono">${esc(state.orchestrator)}</span> · <a href="${safeUrl(state.rotation)}">rotation block</a> · <a href="${safeUrl(state.handoff)}">hand-off and playbook</a></li>
+<li>Orchestrator <span class="mono">${esc(state.orchestrator)}</span> · ${orchHealth(state, sessions)} · <a href="${safeUrl(state.rotation)}">rotation block</a> · <a href="${safeUrl(state.handoff)}">hand-off and playbook</a></li>
 ${(state.routines || []).map((r) => `<li>${esc(r.what)} ${esc(r.when)} · <span class="mono">${esc(r.id)}</span></li>`).join("")}
 ${(state.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
 ${playbookWarning(state.playbook) ? `<li class="warn"><b>${esc(playbookWarning(state.playbook))}</b></li>` : ""}
@@ -383,6 +386,19 @@ ${playbookWarning(state.playbook) ? `<li class="warn"><b>${esc(playbookWarning(s
 `;
   return labelStackTables(html);
 }
+
+/** The orchestrator's lineage depth and context, flagged at the rotation thresholds (#8019 B1, B2). HTML-escaped. Pure. */
+export function orchHealth(state, sessions = []) {
+  const lin = /^(\d+)\s*\/\s*(\d+)$/.exec(String(state?.lineage || ""));
+  const row = (sessions || []).find((x) => x && x.id === state?.orchestrator);
+  const ctx = Number(state?.ctx ?? row?.ctx) || 0;
+  const parts = [lin ? `lineage ${lin[1]}/${lin[2]}${Number(lin[1]) >= FRESH_ROOT_AT ? " (fresh root due)" : ""}` : "lineage ?",
+    ctx ? `context ${Math.round(ctx / 1000)}k${ctx >= ROTATE_AT ? " (rotate: over 400k)" : ""}` : "context ?"];
+  const hot = (lin && Number(lin[1]) >= FRESH_ROOT_AT) || ctx >= ROTATE_AT;
+  return `<span${hot ? ' class="is-red"' : ""}>${esc(parts.join(" · "))}</span>`;
+}
+/** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
+export const ROTATE_AT = 400000;
 
 const ghGet = (p) => { try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 })); } catch { return null; } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };

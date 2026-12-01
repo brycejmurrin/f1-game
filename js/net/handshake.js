@@ -62,11 +62,6 @@ const NetHandshake = (function () {
   // Deflate already does the size work, so there is nothing to buy back here.
   // All this does now is normalise line endings to the CRLF the format
   // requires, and guarantee the terminator.
-  function normaliseSdp(sdp) {
-    const lines = String(sdp || "").split(/\r\n|\n|\r/).filter((l) => l.length);
-    return lines.length ? lines.join("\r\n") + "\r\n" : "";
-  }
-
   async function encodeCode(payload) {
     if (canCompress()) {
       try {
@@ -255,7 +250,7 @@ const NetHandshake = (function () {
     const payload = {
       b: await localBuild(), k: kind,
       p: profile || null,
-      s: normaliseSdp(pc.localDescription.sdp),
+      s: NetSdp.normaliseSdp(pc.localDescription.sdp),
     };
     if (offer) payload.o = offer;
     return encodeCode(payload);
@@ -271,7 +266,7 @@ const NetHandshake = (function () {
   // of the code (`o`), which every decoder already ignores when unknown, so an
   // answer without it still decodes and is judged as before.
   function offerId(sdp) {
-    const id = NetSdp.identity ? NetSdp.identity(sdp) : null;
+    const id = NetSdp.identity(sdp);
     if (!id || typeof Hash32 === "undefined") return null;
     return Hash32.fnv1a(id.ufrag + "|" + id.fp).toString(16).padStart(8, "0");
   }
@@ -391,7 +386,7 @@ const NetHandshake = (function () {
   // INVISIBLE stays module-local (peekCode only).
   return {
     MAGIC,
-    encodeCode, decodeCode, peekCode, normaliseSdp,
+    encodeCode, decodeCode, peekCode,
     localBuild, metaBuild, checkBuild, waitForIce, offerId,
     createInvite, acceptInvite, acceptAnswer,
     inviteUrl, inviteFromUrl, withoutInviteUrl, consumeInviteUrl,

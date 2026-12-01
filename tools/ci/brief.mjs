@@ -7,6 +7,8 @@
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs role <role>          (the environment id to pass to create_session; tests/data/fleet-roles.json)
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
+//   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
+//   node tools/ci/brief.mjs lineage --sessions <list_sessions mine:true> [--blocks <comments.json|txt>] [--json]
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -23,13 +25,20 @@
 // `env` is a ROLE from tests/data/fleet-roles.json (or its display name); the brief prints the resolved name, never
 // the id. A literal `env_…` id anywhere in a spec or a brief is refused (#7049): `role` prints the id for the launch.
 // `reap` is the FULL routine's step 0 (lib/roles.mjs reapActs): one `disable trig_…` line per stale routine trigger.
+// `orchestrator` (#8019 A1) prints the newest ```orchestrator block's session on the Board issue (#1780), then its
+// lineage line: workers message THAT session, never an id copied into their brief (every rotation re-pointed 14-17
+// workers by hand). A brief therefore names no orchestrator session: `render` prints none and `lint` refuses a
+// literal `session_…` on the address or MESSAGE ME line. `lineage` (#8019 A2) lists every live session whose parent
+// is ANY orchestrator in the block chain (lib/roles.mjs lineageSessions), the view `children:true` loses at each
+// rotation. Without --blocks both read #1780's comments over the GitHub API.
 // HUMAN STEPS are predicted from `owned`: a CONFIG_PATH (merge-gate.mjs) needs `config-ok` (routine: the orchestrator
 // adds it after reading the diff; PROTECTED: Bryce's own tap, so propose instead), a ratchet file needs `ratchet-raise`.
 // The prediction is added to `humanSteps`, never replaces it.
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. The shell cannot call MCP: save the `list_sessions {children:true}` result to a file and pass it.
+// sees this launch. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
+// (`children:true` misses a rotated predecessor's workers, #8019).
 //
 // `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
 // tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
@@ -40,13 +49,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
-import { api } from "./github-api.mjs";
+import { api as ghApi } from "./github-api.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+/** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
+export const ORCH_ISSUE = 1780;
+/** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
+export const ORCH_ADDRESS = "the session `node tools/ci/brief.mjs orchestrator` prints";
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK"]);
 export const SLUG_RE = /^[a-z0-9-]+$/;
 /** The default MESSAGE ME ONLY WHEN moments. A worker ends at `land` and never sees the merge (#7409, #7472). */
@@ -93,7 +106,7 @@ export function specProblems(s, roles = loadRoles()) {
   if (s.kind === "TASK") { if (!SLUG_RE.test(String(specId(s) ?? ""))) p.push("a TASK needs a slug ([a-z0-9-]+) in slug or number"); }
   else if (s.kind === "DEPLOY-RED") { if (!/^\d{1,12}$/.test(String(s.number ?? ""))) p.push("number must be the red run's id"); }
   else if (!/^\d{1,7}$/.test(String(s.number ?? ""))) p.push("number must be the issue or PR number");
-  for (const k of ["orchestrator", "role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
+  for (const k of ["role", "task", "scope"]) if (!String(s[k] || "").trim()) p.push(`${k} is required`);
   if (!/^(start\+\d+k|\d+k)$/.test(String(s.stopAt || ""))) p.push('stopAt must read "start+<N>k" (or "<N>k")');
   if (!TIP_STATES.includes(s.tip?.state)) p.push(`tip.state must be one of ${TIP_STATES.join(" | ")}`);
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
@@ -111,7 +124,7 @@ export function renderBrief(s, roles = loadRoles()) {
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
-    `${address(s.kind, specId(s))} for orchestrator ${s.orchestrator}. AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`,
     "",
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
@@ -126,7 +139,7 @@ export function renderBrief(s, roles = loadRoles()) {
     `HUMAN STEPS: ${steps.length ? steps.join(" | ") : "none predicted"}`,
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
-    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message session_id ${s.orchestrator})`,
+    `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${ORCH_ADDRESS})`,
     ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`] : []),
     "",
     "LAUNCH: (create_session metadata; not part of the sent text)",
@@ -148,6 +161,11 @@ export function lintBrief(text) {
   const tip = TIP_RE.exec(t);
   const ids = findEnvLiterals(t);
   if (ids.length) missing.push(`no literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
+  for (const re of [/^MESSAGE ME ONLY WHEN:.*$/m, REQUIRED[0][1]]) {
+    const m = re.exec(t), line = m ? t.slice(t.lastIndexOf("\n", m.index) + 1).split("\n")[0] : "";
+    const hit = /\bsession_[A-Za-z0-9]{6,}\b/.exec(line);
+    if (hit) missing.push(`no literal orchestrator session (${hit[0]}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`);
+  }
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
 }
@@ -200,8 +218,29 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
 
 /** A saved list_sessions result: an array, or { data | sessions: [...] }. */
 export function readSessions(file) {
-  const j = JSON.parse(fs.readFileSync(file, "utf8"));
+  return readSessionsText(fs.readFileSync(file, "utf8"));
+}
+/** The same from its text. Pure. */
+export function readSessionsText(text) {
+  const j = JSON.parse(text);
   return Array.isArray(j) ? j : j.data || j.sessions || [];
+}
+
+/** #1780's comment bodies, oldest first, over the API. `newestOnly`: walk back from the last page and stop at the
+ *  first page holding a block (enough for `orchestrator`). @returns {{ texts: string[] } | { error: string }} */
+export function fetchBoardTexts({ api = ghApi, newestOnly = false } = {}) {
+  const issue = api(`issues/${ORCH_ISSUE}`);
+  if (issue.error) return { error: issue.error };
+  const pages = Math.max(1, Math.ceil((issue.json?.comments || 0) / 100));
+  const byPage = [];
+  for (let p = pages; p >= 1; p--) {
+    const r = api(`issues/${ORCH_ISSUE}/comments?per_page=100&page=${p}`);
+    if (r.error) return { error: r.error };
+    const bodies = (r.json || []).map((c) => c.body || "");
+    byPage.unshift(bodies);
+    if (newestOnly && parseOrchestratorBlocks(bodies).blocks.length) break;
+  }
+  return { texts: byPage.flat() };
 }
 
 const flag = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -210,7 +249,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   let sessions = [];
   if (sessionsFile) {
     try { sessions = readSessions(sessionsFile); } catch (e) { log(`= brief cannot-judge — ${sessionsFile}: ${e.message}`); return 3; }
-  } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {children:true} and pass it)`);
+  } else log(`warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)`);
   const l = listOpen();
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
@@ -219,7 +258,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   return 0;
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -265,10 +304,7 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     try {
       const tj = JSON.parse(read(tf));
       triggers = Array.isArray(tj) ? tj : tj.triggers || tj.data || [];
-      const braw = read(bf);
-      let bj = null;
-      try { bj = JSON.parse(braw); } catch { /* a plain text file of comment bodies */ }
-      texts = bj == null ? [braw] : (Array.isArray(bj) ? bj : bj.comments || bj.data || []).map((c) => (typeof c === "string" ? c : c.body || ""));
+      texts = blockTexts(read(bf));
       if (sf) { const sj = JSON.parse(read(sf)); sessions = Array.isArray(sj) ? sj : sj.data || sj.sessions || []; }
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     let roles = null;
@@ -279,7 +315,38 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
     const acts = reapActs({ blocks, triggers, sessions });
     acts.forEach((a) => log(a.line));
+    if (blocks.length) log(lineageLine(newestBlock(blocks)));
     log(`= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
+    return 0;
+  }
+  if (cmd === "orchestrator" || cmd === "lineage") {
+    const bf = flag(rest, "--blocks"), sf = flag(rest, "--sessions");
+    if (cmd === "lineage" && !sf) { log(USAGE); return 2; }
+    let texts, sessions = [];
+    try {
+      if (bf) texts = blockTexts(read(bf));
+      if (sf) sessions = readSessionsText(read(sf));
+    } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    if (!texts) {
+      const r = fetchBoardTexts({ api, newestOnly: cmd === "orchestrator" });
+      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
+      texts = r.texts;
+    }
+    const { blocks } = parseOrchestratorBlocks(texts);
+    const newest = newestBlock(blocks);
+    if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); return 1; }
+    if (cmd === "orchestrator") {
+      log(newest.session);
+      log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);
+      const need = freshRootNeed(newest);
+      if (need) log(`needs: ${need}`);
+      return 0;
+    }
+    const rows = lineageSessions({ blocks, sessions });
+    if (rest.includes("--json")) { log(JSON.stringify({ orchestrator: newest.session, rows }, null, 1)); return 0; }
+    for (const r of rows) log(`${r.current ? "CHILD " : "ORPHAN"} ${r.id} ${r.bucket} parent ${r.parent} — ${r.title.replace(/\s+/g, " ").slice(0, 70)}`);
+    const orphans = rows.filter((r) => !r.current).length;
+    log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})`);
     return 0;
   }
   if (cmd === "render") {
