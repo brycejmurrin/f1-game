@@ -1,0 +1,1 @@
+Fixed: Data Hub: the race-story WATCH button keeps working after a distance-pill repaint, a failed telemetry context load no longer trips the error overlay, and the Schedule tab rebuilds at New Year instead of up to 6 h later.

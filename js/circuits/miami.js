@@ -21,6 +21,11 @@
     night: false,
     theme: "modern",
     lengthKm: 5.4,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/miami.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    kerbStrips: [[0.897, 0.923, 1], [0.899, 0.921, -1]],   // bankedKerbStrip (default band)
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap

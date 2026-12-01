@@ -147,17 +147,76 @@ test("trainDisposition: stale when a car moved, red on CI or gate failure, else 
     { close: true, outcome: "stale", outside: true, why: "car #5 merged outside the train: the rest ride the next fold onto the tip" });
   // PR #5809 (train #5814, run 44429435124): a cancelled CI run and no completed CI check-run closes the train
   const run = (status, conclusion) => ({ status, conclusion });
-  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("completed", "cancelled") }),
-    { close: true, outcome: "stale", why: "the CI run on the train head was cancelled before its CI check completed" });
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("completed", "cancelled"), cancellation: { jobs: [] } }),
+    { close: true, outcome: "stale", why: "the CI run on the train head was cancelled with no failed jobs" });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("completed", "timed_out") }),
     { close: true, outcome: "red", why: "the CI run on the train head ended timed_out before its CI check completed" });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("in_progress", "") }), { close: false });
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: run("completed", "success") }), { close: false }, "a green run waits for its gate");
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "", ciRun: null }), { close: false }, "an unreadable run keeps waiting");
   assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "failure", gate: "", ciRun: run("completed", "cancelled") }), { close: true, outcome: "red", why: "CI failure on the train head" }, "a completed CI check wins");
-  assert.deepEqual(newestRun({ workflow_runs: [{ id: 9, status: "completed", conclusion: "cancelled" }, { id: 12, status: "queued", conclusion: null }] }), { status: "queued", conclusion: "" });
+  assert.deepEqual(newestRun({ workflow_runs: [{ id: 9, status: "completed", conclusion: "cancelled" }, { id: 12, status: "queued", conclusion: null }] }), { id: 12, attempt: null, status: "queued", conclusion: "" });
   assert.equal(newestRun({ workflow_runs: [] }), null);
   assert.equal(newestRun(null), null);
+});
+
+test("main --build: cancelled train CI uses the exact attempt's complete job evidence", async () => {
+  const head = sha("e");
+  const manifest = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const train = pull(90, { head: { sha: head, ref: "train/x-5" }, labels: ["land", "train"], body: renderManifest(manifest) });
+  const car = pull(5, { head: { sha: sha("b"), ref: "claude/x" } });
+  const cancelled = { name: "Smoke", status: "completed", conclusion: "cancelled" };
+  const failed = { name: "Unit", status: "completed", conclusion: "failure" };
+  const jobPath = "actions/runs/41/attempts/2/jobs?per_page=100&page=";
+  const run = async (check, pages, attempt = 2) => {
+    const jobReads = [], logs = [];
+    let result;
+    const request = (p, o) => {
+      if (o?.method === "PATCH" && p === "pulls/90") {
+        result = trainResult(o.body.body);
+        return { error: "fixture stops at proposed close" };
+      }
+      assert.equal(o?.method, undefined, p);
+      if (p.startsWith("pulls?state=open")) return { json: [train, car] };
+      if (p === "pulls/5") return { json: car };
+      if (p.startsWith("git/matching-refs/heads/train/")) return { json: [{ ref: "refs/heads/train/x-5" }] };
+      if (p.startsWith("git/matching-refs/")) return { json: [] };
+      if (p === `commits/${head}/check-runs?check_name=CI&per_page=20`) {
+        return { json: { check_runs: check ? [{ app: { slug: "github-actions" }, status: "completed", conclusion: check }] : [] } };
+      }
+      if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${head}`)) {
+        return { json: { workflow_runs: [{ id: 41, run_attempt: attempt, status: "completed", conclusion: "cancelled" }] } };
+      }
+      if (p.startsWith(jobPath)) {
+        jobReads.push(p);
+        return pages[jobReads.length - 1];
+      }
+      if (p.includes("/statuses")) return { json: [] };
+      return { error: `fixture does not serve ${p}` };
+    };
+    await main(["--build"], { request, log: (line) => logs.push(line) });
+    return { result, jobReads, logs };
+  };
+  const red = await run("", [
+    { json: { jobs: Array(100).fill(cancelled), total_count: 101 } },
+    { json: { jobs: [failed], total_count: 101 } },
+  ]);
+  assert.deepEqual(red.jobReads, [jobPath + "1", jobPath + "2"]);
+  assert.deepEqual(red.result, { outcome: "red", why: "cancelled CI run 41 attempt 2 has a failed job: Unit (failure)" });
+  const stale = await run("cancelled", [{ json: { jobs: [cancelled], total_count: 1 } }]);
+  assert.equal(stale.result?.outcome, "stale");
+  for (const page of [{ error: "HTTP 502" }, { json: { jobs: [cancelled], total_count: 2 } }]) {
+    const waiting = await run("", [page]);
+    assert.equal(waiting.result, undefined);
+    assert.ok(waiting.logs.some((line) => line.includes("jobs for cancelled CI run 41 attempt 2 unreadable")));
+  }
+  const noAttempt = await run("", [], null);
+  assert.equal(noAttempt.result, undefined);
+  assert.deepEqual(noAttempt.jobReads, []);
+  assert.ok(noAttempt.logs.some((line) => line.includes("workflow response has no valid attempt number")));
+  const aggregate = await run("failure", []);
+  assert.equal(aggregate.result?.outcome, "red");
+  assert.deepEqual(aggregate.jobReads, []);
 });
 
 test("#6667: a gate refusing ONLY its retest row for breadth closes the train stale; any other refusal stays red", () => {

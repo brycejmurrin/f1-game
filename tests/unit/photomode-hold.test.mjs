@@ -460,3 +460,19 @@ test("Physical and paired camera samples are bounded, independent and cleared on
   assert.deepEqual(G.photoCam.pos, [0, 0, 0]);
   assert.equal(G.photoCam.yaw, 0);
 });
+
+test("updatePhotoCam reuses one pooled dbgCam and resets decorate()'s optional fields (#7678)", () => {
+  const { G, api } = boot();
+  Object.assign(G, { photoAlt: 0, photoVertT: 0 });
+  Object.assign(G.photoMove, { x: 0, y: 0 }); Object.assign(G.photoLook, { x: 0, y: 0 }); Object.assign(G.photoMouse, { dx: 0, dy: 0 });
+  api.updatePhotoCam(0.05);
+  const cam = G.dbgCam;
+  assert.ok(cam && cam.eye.length === 3);
+  cam.onboard = "cockpit"; cam.cine = true; cam.dof = { focus: 1, blur: 1 }; cam.roll = 0.3;
+  G.photoCam.pos[0] = 7;
+  api.updatePhotoCam(0.05);
+  assert.equal(G.dbgCam, cam, "same object every paused frame");
+  assert.equal(cam.eye[0], 7, "refilled in place");
+  assert.equal(cam.onboard, undefined); assert.equal(cam.cine, undefined);
+  assert.equal(cam.dof, null); assert.equal(cam.roll, 0);
+});

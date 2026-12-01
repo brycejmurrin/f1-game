@@ -131,7 +131,7 @@ test("Escape and BACK are one door, and closing puts the title, HUD and dock bac
 });
 
 // #7406: a run cut short by a frame gap (the app backgrounded) scored only the samples before it and saved a false best.
-function runHarness() {
+function runHarness(ctx2d) {
   const dom = makeDom(), store = new Map(), frames = [], clock = { now: 1000 };
   let timeouts = [];
   const sb = { Math, Object, Array, Map, Set, JSON, Promise, String, Number, document: dom.document, devicePixelRatio: 1, innerWidth: 852, innerHeight: 393,
@@ -144,7 +144,8 @@ function runHarness() {
   vm.runInNewContext(src("js/ui/thumb-trainer.js"), sb, { filename: absSrc("js/ui/thumb-trainer.js") });
   const TT = vm.runInNewContext("ThumbTrainer", sb);
   const proto = Object.getPrototypeOf(dom.document.createElement("canvas"));
-  if (!proto.getContext) proto.getContext = () => null;
+  if (ctx2d) proto.getContext = () => ctx2d;
+  else if (!proto.getContext) proto.getContext = () => null;
   const s = TT.open({ getSteerMode: () => "buttons" }, { corner: "T6" });
   frames.length = 0;
   const go = () => { dom.byId("tt-go").click(); while (timeouts.length) { const t = timeouts; timeouts = []; t.forEach((fn) => fn()); } };
@@ -177,4 +178,19 @@ test("hiding the page mid-run drops the run unscored (#7406)", () => {
   assert.equal(h.s.state().running, false);
   assert.equal(h.TT.readBest().T6, undefined);
   h.s.close();
+});
+
+// #7687: the sketch's integration (400 steps of C.v) is static per corner; every redraw reused to rebuild it.
+test("the sketch geometry is integrated once per corner, however often it redraws (#7687)", () => {
+  const ctx2d = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ width: 1 })), set: (t, k, v) => { t[k] = v; return true; } });
+  const h = runHarness(ctx2d);
+  let steps = 0;
+  const big = h.TT.SHAPES.big, v0 = big.v;
+  big.v = (t) => { steps++; return v0(t); };
+  const sketch = h.dom.byId("tt-sketch");
+  sketch._rect = { left: 0, top: 0, right: 300, bottom: 150, width: 300, height: 150 };
+  h.go();
+  for (let i = 0; i < 20 && h.s.state().running; i++) h.frame(16);
+  assert.ok(steps > 0, "the sketch drew");
+  assert.equal(steps, 400, "20 redraws, one 400-step integration");
 });

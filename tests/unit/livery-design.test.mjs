@@ -467,7 +467,7 @@ test("car-area tabs: every control in exactly one area, advanced rows reachable,
 test("optional colour inheritance and palette selection stay accessible through clear, drag and restore", () => {
   const dom = makeDom(), draft = { nose: "#ff0000" };
   const ctx = vm.createContext({ document: dom.document, d: draft, LIV_ROW_HINT: {},
-    palRows: [], surfaceControls: null, flushLivPreview() {} });
+    palRows: [], deps: [{ ctl: [1] }], surfaceControls: null, flushLivPreview() {} });
   const sheet = source("js/garage/setup-sheet.js");
   vm.runInContext('let paletteKey = null; const paletteColours = () => ["#ff0000", "#00ff00"];'
     + fnSource(sheet, "function attrIf(") + ";\n" + fnSource(sheet, "function propIf(") + ";\n"
@@ -478,6 +478,7 @@ test("optional colour inheritance and palette selection stay accessible through 
   const input = row.querySelector("input"), none = row.querySelector("button");
   const chips = () => row.querySelectorAll("button").filter((b) => b.dataset.csColour);
   vm.runInContext("refreshPalettes(false)", ctx);
+  assert.equal(ctx.deps[0].ctl, null, "rebuilt chips drop the cached dep controls (#7756)");
   assert.equal(none.getAttribute("aria-pressed"), "false");
   assert.equal(chips().find((b) => b.dataset.csColour === "#ff0000").getAttribute("aria-pressed"), "true");
   none.onclick();
