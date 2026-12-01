@@ -224,7 +224,12 @@ var GameAudioSoundtrack = (function () {
       const off = (musicResumeBuf === url && Number.isFinite(musicResumeOff)) ? musicResumeOff : 0;
       musicResumeBuf = url; musicResumeAt = NaN; musicResumeOff = off;
       el.onloadedmetadata = () => { if (token === musicToken && off > 0 && off < (el.duration || 0)) try { el.currentTime = off; } catch (e) { /* unseekable: from the top */ } };
-      el.onplaying = () => { if (token === musicToken) { streamUnlockPending = null; musicStreaming = true; _musicFails = 0; listFailed = false; trackHealth("playing"); } };
+      el.onplaying = () => {
+        if (token !== musicToken) return;
+        streamUnlockPending = null; musicStreaming = true; _musicFails = 0; listFailed = false;
+        if (preBadUrl === url) preBadUrl = null;
+        trackHealth("playing");
+      };
       // A PAUSE THE GAME DID NOT ASK FOR (#5584): the platform paused the element while the page stayed visible.
       // Our own pause nulls this handler first (stopStream); a stale queued event from it finds the element playing
       // again, and a track's natural end is `ended`'s. Keep the position and arm the replay: the next gesture
