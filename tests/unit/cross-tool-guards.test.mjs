@@ -126,7 +126,7 @@ test("the shell adapter blocks what bash-guard blocks, from Cursor's and Codex's
   assert.equal(guard({ command: "gh pr merge 1", cwd: ROOT }).status, 2, "gh pr merge");
   assert.equal(guard({ command: "gh api -X POST repos/a/b/issues/1/labels -f 'labels[]=config-ok'", cwd: ROOT }).status, 2, "Cursor shape: an owner-only label write");
   assert.equal(guard({ tool_name: "Bash", tool_input: { command: "gh pr comment 1 -b x" } }).status, 2, "Codex shape: a gh comment");
-  assert.equal(guard({ command: "gh pr view 1 --json headRefOid", cwd: ROOT }).status, 0, "a gh read passes");
+  assert.equal(guard({ command: "gh api repos/a/b/pulls/1 --jq .head.sha", cwd: ROOT }).status, 0, "a gh REST read passes");
   assert.equal(guard({ command: "ls -la", cwd: ROOT }).status, 0, "an ordinary command passes");
   assert.equal(guard("not json").status, 2, "an unreadable payload is a deny");
 });

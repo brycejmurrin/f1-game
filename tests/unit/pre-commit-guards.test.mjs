@@ -785,3 +785,25 @@ test("guards-report lists EVERY failing guard with a fix command, not just the f
   assert.equal(/npm run gen/.test(text), true, "text ~ " + /npm run gen/);
   assert.equal(guardsReport("ok 1 - fine\n"), "");
 });
+
+test("#8056 P6: a retry on the same refused staged tree prints that refusal's cure FIRST; a green commit clears it", (t) => {
+  const repo = nativeHookRepo(t);
+  fs.writeFileSync(path.join(repo.dir, "code.js"), "bad\n");
+  repo.g("add", "code.js");
+  const first = repo.commit();
+  assert.equal(first.status, 1, first.stderr);
+  const said = (r) => r.stderr.split("\n").filter((l) => l.startsWith("pre-commit:"));
+  assert.equal(said(first)[0].startsWith("pre-commit: same staged tree"), false, "nothing was refused before");
+  const record = fs.readFileSync(path.join(repo.dir, "artifacts/pre-commit-refused.txt"), "utf8").split("\n");
+  assert.equal(record[0], repo.g("write-tree"));
+  assert.equal(record[1], "test:guards was red: node tools/ci/guards-report.mjs artifacts/pre-commit-guards.log lists each failing guard and its fix");
+  const again = repo.commit();
+  assert.equal(again.status, 1, "the checks still run and still refuse");
+  assert.equal(said(again)[0], `pre-commit: same staged tree refused before: ${record[1]}`);
+  fs.writeFileSync(path.join(repo.dir, "code.js"), "good \n");
+  repo.g("add", "code.js");
+  const fixed = repo.commit();
+  assert.equal(fixed.status, 0, fixed.stderr);
+  assert.equal(said(fixed).some((l) => l.startsWith("pre-commit: same staged tree")), false, "a new tree is judged fresh");
+  assert.equal(fs.existsSync(path.join(repo.dir, "artifacts/pre-commit-refused.txt")), false, "a green commit deletes the record");
+});

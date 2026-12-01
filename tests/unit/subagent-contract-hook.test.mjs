@@ -242,3 +242,18 @@ test("session-reader: SESSION rows (≤40), then pages: and not read:", () => {
   blocks(stop("session-reader", srRow(1) + "\nnot read: none"), /pages:/, "no pages line");
   blocks(stop("session-reader", srRow(1) + "\npages: x"), /not read:/, "no not-read line");
 });
+
+test("#8056 P3: session-reader and finding-verifier may lead with PARTIAL <reason> and rows none; a bad row quotes the card", () => {
+  passes(stop("finding-verifier", "PARTIAL budget\nCLAIM none"), "PARTIAL budget + CLAIM none");
+  passes(stop("finding-verifier", `PARTIAL quota hit after 2 of 5\n${claim(1)}\n${claim(2)}`), "PARTIAL with the rows it read");
+  passes(stop("session-reader", "PARTIAL budget\nSESSION none"), "session-reader PARTIAL");
+  blocks(stop("finding-verifier", "PARTIAL budget"), /PARTIAL report still lists its rows, or the line `CLAIM none`/, "PARTIAL with no row");
+  blocks(stop("finding-verifier", "PARTIAL budget\nCLAIM 1 | WRONG | x"), /does not match the shape/, "PARTIAL rows are still shape-checked");
+  blocks(stop("code-hunter", "PARTIAL budget\nFINDING none"), /missing the required line/, "only the two readers take PARTIAL");
+  blocks(stop("finding-verifier", "intro PARTIAL budget\nCLAIM none"), /missing the required line/, "PARTIAL must LEAD the report");
+  const card = fs.readFileSync(path.join(ROOT, ".claude/agents/finding-verifier.md"), "utf8").split("\n")
+    .map((l) => l.trim().replace(/^`+|`+$/g, "").trim()).find((l) => l.startsWith("CLAIM "));
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  blocks(stop("finding-verifier", "CLAIM 1 | WRONG | x\nrefuted: 0/1 stale: 0/1\ntools used: lsp 0 · grep 0 · read 1"),
+    new RegExp(esc(`The card's example row, verbatim: ${card}.`)), "the refusal quotes the card's own example row");
+});
