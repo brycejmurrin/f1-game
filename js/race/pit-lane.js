@@ -1364,7 +1364,7 @@ var PitLane = (function () {
       const lapsToStop = next - lap;
       const caution = G.cautionInfo ? G.cautionInfo() : null;
       let est = null;
-      if (caution && caution.level >= 2 && caution.level < 4) {
+      if (caution && AiStrategy.cautionWindow(caution.level)) {
         // Optional synchronous HUD-tick reads; null is a computed result.
         if (readouts && readouts.player === c) {
           if (readouts.estimate === undefined) readouts.estimate = estimate(c);
@@ -1692,8 +1692,8 @@ var PitLane = (function () {
       const wear = G.tyres.spent(c);
       // The cars around it, only when a rival rule could fire (a stop near, a
       // used set): the scan is a pass over the field, per AI per tick.
-      const near = stopsLeft > 0 && lapsToStop <= AiStrategy.STRAT.UNDERCUT_REACH && wear >= AiStrategy.STRAT.UNDERCUT_MIN_WEAR
-        ? rivalsOf(c) : null;
+      // (AiStrategy.rivalReach: pitNow's own rival gate, one copy.)
+      const near = AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c) : null;
       const temper = near ? AiStrategy.strategyTemper(c) : null;
       // STUCK for a lap, not a corner: latched on the progress it started at.
       if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
@@ -1706,7 +1706,7 @@ var PitLane = (function () {
       // 12 laps, SC on lap 2: 19 of 21 one-stop plans ran two stops, 2 ran three.
       const caution = cautionNow();
       let fits = true;
-      if (near || (caution >= 2 && caution < 4 && stopsLeft > 0 && lapsToStop <= AiStrategy.STRAT.CAUTION_REACH)) {
+      if (near || AiStrategy.cautionReach(caution, stopsLeft, lapsToStop)) {
         // (On a wet run the next set is the wet class, run to the flag.)
         const nextCls = wetRun ? TyreModel.classForTread(wantTread) : plan.seq[(c.pitStops || 0) + 1];
         const nextStop = wetRun ? null : plan.lapsAt[(c.pitStops || 0) + 1];

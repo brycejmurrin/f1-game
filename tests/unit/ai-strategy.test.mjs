@@ -590,3 +590,23 @@ test("the planner's tyre numbers ARE TyreModel's: one source, no hand copy (#789
   assert.ok(edges.some(([a, b]) => a === "js/physics/tyre-model.js" && b === "js/physics/ai-strategy.js"),
     "manifest HARD_EDGES orders tyre-model.js before ai-strategy.js");
 });
+
+test("one reach rule each: pitNow fires caution/cover/undercut exactly where cautionReach/rivalReach say (#7896)", () => {
+  const { A } = load();
+  let fired = { caution: 0, cover: 0, undercut: 0 };
+  for (const stopsLeft of [0, 1, 2]) for (const lapsToStop of [-1, 0, 1, 2, 3, 6, 7]) for (const wear of [0, 0.39, 0.4, 0.9])
+    for (const cautionLevel of [0, 1, 2, 3, 4]) for (const rival of ["behind", "stuck", null]) {
+      const q = { stopsLeft, lapsToStop, wear, cautionLevel, fits: true, rivalUsed: false, wrongTread: false, scripted: false,
+        rivalBehindBoxed: rival === "behind", stuckBehind: rival === "stuck", react: 1, attack: 1, lapsLeft: 20, pitLossLaps: 0.2 };
+      const why = A.pitNow(q), cR = A.cautionReach(cautionLevel, stopsLeft, lapsToStop), rR = A.rivalReach(stopsLeft, lapsToStop, wear);
+      const at = JSON.stringify(q) + " -> " + why;
+      if (why === "caution") { fired.caution++; assert.equal(cR, true, at); }
+      if (why === "cover" || why === "undercut") { fired[why]++; assert.equal(rR, true, at); }
+      // …and where the gate opens and nothing earlier wins, the rule fires.
+      if (cR) assert.equal(why, "caution", at);
+      else if (rR && rival === "behind") assert.equal(why, "cover", at);
+    }
+  assert.ok(fired.caution > 0 && fired.cover > 0 && fired.undercut > 0, "the grid reaches every rule: " + JSON.stringify(fired));
+  assert.equal(A.cautionWindow(2) && A.cautionWindow(3), true, "VSC and SC are the free stop");
+  assert.equal(A.cautionWindow(1) || A.cautionWindow(4), false, "a yellow is not, nor a red flag");
+});

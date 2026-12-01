@@ -240,7 +240,12 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   ] }] };
   // The AI's planner, for think(): the plan fires on its lap and not before.
   ctx.AiStrategy = { pitNow: (x) => (x.wrongTread ? "weather" : x.wear >= 1 ? "worn" : x.lapsToStop <= 0 && x.stopsLeft > 0 ? "plan" : ""),
-                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays };
+                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays,
+                  // The reach gates are the REAL ones: pitNow's own rule, which think() asks first (#7896).
+                  cautionWindow: (l) => realStrategy().cautionWindow(l),
+                  cautionReach: (l, n, k) => realStrategy().cautionReach(l, n, k),
+                  rivalReach: (n, k, w) => realStrategy().rivalReach(n, k, w),
+                  strategyTemper: (c) => realStrategy().strategyTemper(c) };
   // The garage row order. Real Teams.LIST is 12 entries; the count is what sets
   // how wide the row is, so the stub carries the same number rather than a
   // convenient few — a row that fits at 4 teams and not at 12 is the bug.
@@ -1313,14 +1318,15 @@ function realTyreNums() {
   }
   return realTyreNums.v;
 }
-function realWornPays(q) {
-  if (!realWornPays.fn) {
+function realStrategy() {
+  if (!realStrategy.v) {
     const c = realTyreContext();
     vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
-    realWornPays.fn = c.AiStrategy.wornPays;
+    realStrategy.v = c.AiStrategy;
   }
-  return realWornPays.fn(q);
+  return realStrategy.v;
 }
+function realWornPays(q) { return realStrategy().wornPays(q); }
 // A session with the REAL planner (AiStrategy.stintPlan) and the REAL rule
 // (SportingRegs), because every bug below lived in the seam between them and
 // this module — a stubbed planner would agree with anything.
