@@ -1265,7 +1265,7 @@ function drawAeroFlaps(team, aLvl, blend, modelMat, mat, style, only, still, vie
 // in-race player/cockpit meshes instead read the cached playerVisualKey
 // (refreshed in recomputePlayerMods) below.
 function partsVisualKey(teamId) {
-  const team = teamById(teamId);
+  const team = Teams.byId(teamId);
   const vt = Parts.getVisualTiers(getTeamParts(teamId), team);
   // Key on the resolved OPTION id per category — the option fully determines the
   // visual (engine airbox, aero package, brake ducts/caliper, tyre compound all
@@ -3040,7 +3040,7 @@ const G = {
   // HUD/LCD span the same range at every OVERALL SPEED setting. Debug hooks
   // deliberately keep reporting raw m/s; see vTop/vStd.
   dashKph: (v) => dashKph(v),
-  ttBoard, teamById: (id) => teamById(id), cssCol: (c) => cssCol(c),
+  ttBoard, teamById: Teams.byId, cssCol: (c) => cssCol(c),
   get state() { return state; },
   get track() { return track; },
   get cars() { return cars; },
@@ -4226,7 +4226,6 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 // init() runs at the boot-restore position near the end of this file.
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
-function teamById(id) { return Teams.LIST.find((t) => t.id === id); }
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
 // Convert between an <input type=color> hex string and a [r,g,b] 0..1 array.
 function hexToArr(h) { const n = parseInt(String(h).slice(1), 16) || 0; return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
