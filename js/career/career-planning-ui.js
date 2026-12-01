@@ -67,7 +67,8 @@ const CareerPlanningUI = (function () {
       const committed = p.stake(Career.round()) > 0;
       const bonus = Career.OBJ_BONUS;
       const stakeAmt = CareerPlanning.STAKE;
-      const committedPay = bonus + stakeAmt * 2;
+      // UNLIMITED funds take no stake, so nothing comes back on success (#7366, #7750).
+      const committedPay = bonus + stakeAmt * (Career.freeMoney() ? 1 : 2);
       note(objective, `Standard: +${bonus} cr when met. Committed: lock ${stakeAmt} game credits at weekend start; success pays ${committedPay} cr, failure loses only that ${stakeAmt}. Reputation and race prizes follow the usual rules.`);
       // A stake the balance cannot cover is refused by chooseStake(): say so on the button, never a dead tap.
       const short = p.stakeShort();

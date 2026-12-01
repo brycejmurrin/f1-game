@@ -26,6 +26,7 @@ const DR = {
     for (const k of Object.keys(base)) base[k] = Math.min(100, base[k] + ((d && d[k]) || 0));
     return base;
   },
+  style01: (v) => Math.max(-1, Math.min(1, (v != null ? v : 0) / 3)),
   skill: (r, roll) => (r.pace + r.craft) / 200 + roll * 0,
 };
 
@@ -189,4 +190,10 @@ test("every legend's duel car carries his period setup and his own paint", () =>
     assert.equal(t.drivers.length, 1, `${l.id}: a rival is already cast — one seat, not twelve`);
     assert.equal(t.drivers[0].code, l.code);
   }
+});
+
+test("asLegend starts the legend from neutral style traits, not the replaced driver's", () => {
+  const rival = Object.assign(car(), { aggression: 0.8, optimism: -0.6, composure: 0.5, tyreCare: -0.9, ersBias: 0.7 });
+  const c = Duel.asLegend(rival, { id: "fangio", name: "Juan Manuel Fangio", code: "FAN", ratings: Legends.ratings("fangio") }, DR);
+  for (const k of ["aggression", "optimism", "composure", "tyreCare", "ersBias"]) assert.equal(c[k], DR.style01(0), k);
 });

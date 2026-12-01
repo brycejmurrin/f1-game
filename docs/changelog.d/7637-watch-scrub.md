@@ -1,1 +1,0 @@
-Fixed: Dragging the WATCH or HIGHLIGHTS timeline no longer flickers between camera angles on every step of the drag: the shot holds while you scrub inside one highlight and cuts once when you reach the next (#7637); each scrub step also draws one frame instead of two.

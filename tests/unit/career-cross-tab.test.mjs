@@ -772,7 +772,7 @@ test("calendar adoption carries current paid escrow and weekend lock to the rema
 
 // Execute the actual planning UI with a small DOM; source-text references alone
 // cannot prove that recovery actions download the right snapshot or require consent.
-function planningUiFixture({ protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false } = {}) {
+function planningUiFixture({ protectedSave = false, conflict = false, locked = false, emptyCatalog = false, short = false, free = false } = {}) {
   class Node {
     constructor(tag, cls = "", text = "") { this.tag = tag; this.className = cls; this.textContent = text; this.children = []; this.attrs = {}; }
     appendChild(n) { n.parentNode = this; this.children.push(n); return n; }
@@ -802,7 +802,7 @@ function planningUiFixture({ protectedSave = false, conflict = false, locked = f
   };
   const Career = { planning: () => p, conflicted: () => conflict, load: (opts) => calls.reload.push(opts),
     sponsor: () => ({ possible: false, start: 0 }), objectiveLocked: () => locked, round: () => 0, facilityCost: () => 3000,
-    OBJ_BONUS: 150 };
+    freeMoney: () => free, OBJ_BONUS: 150 };
   const CareerPlanning = { STAKE: 50 };
   const ctx = vm.createContext({ Career, CareerPlanning, Dom: { el }, Blob,
     document: { body: new Node("body"), createElement: (tag) => new Node(tag) },
@@ -869,6 +869,14 @@ test("actual planning cards explain lost sponsors, lock style/stake controls, an
   assert.deepEqual(open.calls.cash.at(-1), [75, 38]);
   assert.match(open.text(open.factory), /925 cr after purchase · 38 cr \/ round wages/);
   assert.match(open.text(open.left), /Premium → Stock · free to fit/);
+});
+
+// UNLIMITED funds take and return no stake, so a met committed brief pays bonus + one stake (#7750).
+test("committed brief copy pays bonus plus one stake under UNLIMITED funds, two otherwise", () => {
+  const std = planningUiFixture();
+  assert.match(std.text(std.objective), /success pays 250 cr/);
+  const free = planningUiFixture({ free: true });
+  assert.match(free.text(free.objective), /success pays 200 cr/);
 });
 
 test("real CareerScreen creates and opens hub and slots with planning helper present and no leaked locals", () => {
