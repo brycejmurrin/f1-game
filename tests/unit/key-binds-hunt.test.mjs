@@ -658,3 +658,38 @@ test("phone ownership, parked diagnostics and controls refresher preserve drivin
   g.raceAeroMode = "manual"; coach.tick(1);
   assert.match(lines[1], /ACTIVE AERO — G/, "physical keyboard switches subsequent hints");
 });
+
+// #7710 member 1: a recalibrated pad must move to the newest slot, or the 16-pad cap evicts it.
+test("#7710: recalibrating pad 0 at the 16-pad cap keeps it when pad 16 is calibrated", () => {
+  const { Input, sb, fire } = boot();
+  const cal = (i, axis) => {
+    const pad = rawPad({ id: `Pad ${i}`, index: 0, axes: [axis, 0, 0, 0] });
+    sb.navigator.getGamepads = () => [pad];
+    fire("gamepadconnected", { gamepad: pad });
+    Input.poll();
+    assert.equal(Input.calibratePad(), true, `pad ${i}`);
+  };
+  for (let i = 0; i < 16; i++) cal(i, 0.05 + i * 0.001);
+  cal(0, 0.2);
+  cal(16, 0.1);
+  const saved = plain(Input.padRestStore());
+  assert.equal(Object.keys(saved).length, 16);
+  assert.ok("Pad 0" in saved, "the recalibrated pad survives the cap");
+  assert.ok(!("Pad 1" in saved), "the oldest untouched pad is the one evicted");
+});
+
+// #7710 member 2: with a steer-tune source wired, the local setters are dead; only input.js may name them in js/.
+test("#7710: no js/ file outside input.js calls setSteerExpo or setSteerSpeedRef", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { ROOT } = await import("../helpers/root.mjs");
+  const path = await import("node:path");
+  const hits = [];
+  (function walk(d) {
+    for (const n of readdirSync(d)) {
+      const f = path.join(d, n);
+      if (statSync(f).isDirectory()) walk(f);
+      else if (f.endsWith(".js") && path.relative(ROOT, f) !== "js/input/input.js" && /\bsetSteer(?:Expo|SpeedRef)\b/.test(readFileSync(f, "utf8"))) hits.push(path.relative(ROOT, f));
+    }
+  })(path.join(ROOT, "js"));
+  assert.deepEqual(hits, []);
+});

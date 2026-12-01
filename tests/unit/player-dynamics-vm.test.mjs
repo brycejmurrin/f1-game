@@ -510,6 +510,24 @@ test("wheel state ON: over the circle the front locks and the stop gets longer",
   assert.ok(d.on.kF < -0.5 && d.on.lock > 0.5, `locked: ${JSON.stringify(d.on)}`);
   assert.ok(d.on.d > d.off.d + 0.5, `a sliding tyre stops longer: ${d.off.d} → ${d.on.d}`);
 });
+test("#7733 wheel state ON: the flat spot integrates the FINAL lock (κ), not the heuristic one", async () => {
+  const { w, set } = await wheelGame("storm");
+  const neutral = neutralMods(w);
+  set(true);
+  const b = bench(w, 0), P = b.P;
+  b.reset(27.78); P.tread = 0; P.brakeBias = 0.75; P.mods = Object.assign({}, neutral); P.flatSpot = 0.5;
+  let ticks = 0, locked = 0, bad = null;
+  while (P.speed > 0.3 && ticks < 600) {
+    const f0 = P.flatSpot;
+    b.step({ steer: 0, brake: true }); ticks++;
+    const want = Math.min(1, Math.max(0, f0 + (P.wheelLock || 0) * DT_ * 0.4 - DT_ / 90));
+    if (P.wheelLock > 0) locked++;
+    if (!bad && Math.abs(P.flatSpot - want) > 1e-9) bad = { tick: ticks, f0, flat: P.flatSpot, want, lock: P.wheelLock };
+  }
+  set(false); w.close();
+  assert.ok(locked > 5, `setup: the κ lock engages (${locked} ticks)`);
+  assert.equal(bad, null, `flatSpot follows the final wheelLock: ${JSON.stringify(bad)}`);
+});
 test("wheel state mirror (#1628): setPhysics is session-only, tuning() reports it, reset() clears the rims", () => {
   const w = dry.w, P = w.G.player, store = () => vm.runInContext('localStorage.getItem("apex26.wheelState")', w.ctx);
   dry.set(false);
