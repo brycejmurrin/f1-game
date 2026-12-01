@@ -102,3 +102,31 @@ test("monaco: the circuit's own Armco is 1.1 m and wrapped", () => {
   const wrapped = walls.filter((nd) => bt.wraps.some((c) => nd.model.startsWith(`wall|0.22|1.1|${c.join(",")}|`)));
   assert.ok(wrapped.length > walls.length * 0.5, `${wrapped.length}/${walls.length} slabs in a sponsor wrap`);
 });
+
+// The Fairmont hairpin (Bryce, 2026-11-30, the flyby turn-mid frame; tip red
+// after #7768): barrier.fenceGaps drops the fence and barrier.wallHeights lays
+// the Armco at 0.8 m on engine side -1 around turn 6. The split must keep the
+// run's slab lattice: one slab every `st` nodes straight through both seams
+// (two heights overlapping in one plane would z-fight in that very frame).
+test("monaco: the Fairmont hairpin's -1 side has no fence and 0.8 m Armco on the run's own lattice", () => {
+  const t = build("monaco"), n = t.n, ds = t.total / n, bt = t.def.barrier;
+  const gap = bt.fenceGaps[0], low = bt.wallHeights[0];
+  assert.equal(gap.side, -1); assert.equal(low.side, -1); assert.equal(low.h, 0.8);
+  const tk = Math.round(t.def.turns[low.turn - 1] * n) % n;
+  const rel = (k) => ((k - tk + n + n / 2) % n) - n / 2;           // signed nodes from the apex
+  const fence = t.graph.nodes.filter((nd) => nd.meta && nd.meta.kind === "fence" && nd.meta.side === -1 &&
+    Math.abs(rel(nd.meta.k)) * ds < Math.min(gap.before, gap.after) - 2 * ds);
+  assert.equal(fence.length, 0, `fence instances at the hairpin: ${fence.map((nd) => rel(nd.meta.k)).join(",")}`);
+  const armco = t.graph.nodes.filter((nd) => nd.meta && nd.meta.kind === "wall" && nd.meta.side === -1 && /^wall\|0\.22\|(0\.8|1\.1)\|/.test(nd.model))
+    .map((nd) => ({ r: rel(nd.meta.k), h: +/^wall\|0\.22\|([\d.]+)\|/.exec(nd.model)[1] }))
+    .filter((w) => w.r * ds > -low.before - 40 && w.r * ds < low.after + 40)
+    .sort((a, b) => a.r - b.r);
+  const lows = armco.filter((w) => w.h === 0.8);
+  assert.ok(lows.length >= 4, `${lows.length} 0.8 m slabs at the hairpin (its apex is refused on-road either way)`);
+  assert.ok(lows.every((w) => w.r * ds > -low.before - 8 && w.r * ds < low.after + 8), `0.8 m slabs outside the stretch: ${lows.map((w) => w.r)}`);
+  assert.ok(armco.some((w) => w.h === 1.1 && w.r < lows[0].r) && armco.some((w) => w.h === 1.1 && w.r > lows[lows.length - 1].r), "1.1 m on both sides of it");
+  // The stride is the wall's own (6 m on the node scale); a gap the on-road guard
+  // leaves is a whole number of strides, an overlap at a seam is not.
+  const st = Math.max(1, Math.round(6 / ds)), steps = armco.slice(1).map((w, i) => w.r - armco[i].r);
+  assert.ok(steps.every((d) => d > 0 && d % st === 0), `slab steps ${steps.join(",")} (stride ${st}): a seam overlaps`);
+});
