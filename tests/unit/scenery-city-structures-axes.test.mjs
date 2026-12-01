@@ -67,7 +67,7 @@ test("1a: fin tower fins spread along d and stand off the face at w / 2", () => 
   const w = 10, d = 40, h = 30;
   const { C, rec } = city();
   C.building(10, 1, 20, w, h, d, { kind: "fin" });
-  const fins = rec.boxes.filter((b) => b.sz[0] === 0.5 && b.sz[2] === 0.5);
+  const fins = rec.boxes.filter((b) => b.sz[0] === 0.7 && b.sz[2] === 0.5);
   assert.ok(fins.length >= 3, "fins emitted");
   const zs = fins.map((f) => f.c[2]), xs = fins.map((f) => f.c[0]);
   assert.ok(Math.max(...zs) - Math.min(...zs) > w, "fins span the d-long face along z, not the narrower w");

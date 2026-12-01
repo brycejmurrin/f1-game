@@ -600,10 +600,14 @@ const SceneryCity = (function () {
           // slab, and where d > w it is clear of the body, so nothing held it.
           // On a slope the fin's own ground can fall below the anchor, so its
           // foot reaches down to the terrain under IT (0.3 m embed, as anchor).
-          const fc = vadd(vadd(vadd(a.c, a.u, h * 0.47), b[2], fx), b[0], -side * (w / 2 + 0.2));
+          // Off the face: inner face 0.08 m inside the body, outer 0.62 m out, both
+          // clear of every curtain-wall plane (SceneryFacade: panes 0.05-0.13,
+          // mullions 0.14-0.44, rails 0.19-0.49, neon 0.24-0.57). At 0.5 m deep the
+          // outer face sat 1 cm off the mullions' (#7873 coplanar sweep).
+          const fc = vadd(vadd(vadd(a.c, a.u, h * 0.47), b[2], fx), b[0], -side * (w / 2 + 0.27));
           const fg = terrainYAt(fc[0], fc[2]);
           const drop = fg != null ? Math.max(0, a.c[1] - (fg - 0.3)) : 0;
-          addBox(out, vadd(fc, a.u, -drop / 2), [0.5, h * 0.94 + drop, 0.5], lit ? neon : cap, b);
+          addBox(out, vadd(fc, a.u, -drop / 2), [0.7, h * 0.94 + drop, 0.5], lit ? neon : cap, b);
         }
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.92, 1.0, d * 0.92], cap, b);
       } else if (kind === "antenna") {                           // flat-top tower + mast cluster + beacons
