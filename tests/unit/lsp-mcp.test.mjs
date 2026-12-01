@@ -14,7 +14,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString } from "../../tools/mcp/lsp-mcp.mjs";
+import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol } from "../../tools/mcp/lsp-mcp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -393,4 +393,11 @@ test("advertised argument constraints and JSON-RPC envelopes fail before startin
   assert.equal((await handleRpc(never, { jsonrpc: "2.0", id: null, method: "ping" })).id, null);
   assert.equal((await handleRpc(never, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: {} } })).error.code, -32602);
   assert.equal((await handleRpc(never, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "unsupported" } })).result.protocolVersion, "2025-06-18");
+});
+
+test("fileScopedSymbol: a declaration beats a bare call above it; method shorthand beats a call (#8079 review F5)", () => {
+  const at = (src) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") }, { symbol: "go", file: "package.json" });
+  assert.deepEqual(at("go(1);\nfunction go(x) { return x; }"), { file: "package.json", line: 2, column: 10 });
+  assert.deepEqual(at("go(1);\nconst o = {\n  go(x) { return x; },\n};"), { file: "package.json", line: 3, column: 3 });
+  assert.deepEqual(at("go(1);\nif (go === 2) go(3);"), { file: "package.json", line: 1, column: 1 }, "no declaration: the first use");
 });

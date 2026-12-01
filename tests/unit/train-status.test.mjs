@@ -44,7 +44,7 @@ test("the open train: cars, CI tally, gate and the screen result line (Done-when
     "cars (2): #11@11111111 #12@22222222",
     "CI on head: 4 check run(s) — 1 success, 1 failed, 1 skipped, 1 running",
     "gate: pending — = merge-gate waiting — ci=WAIT",
-    "screen: land.yml run 1 (push, 2026-12-01T19:30:00Z) r1",
+    "newest screen run (not tied to this train): land.yml run 1 (push, 2026-12-01T19:30:00Z) r1",
     "  merge train screen: success",
     "    = merge-train screen — 2 of 2 car(s) green on the fold onto bbbbbbbbbbbb; cars=#11,#12",
     "  merge train: success",

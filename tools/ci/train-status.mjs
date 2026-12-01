@@ -26,7 +26,8 @@ const USAGE = "usage: node tools/ci/train-status.mjs [--last | --pr <n>] [--json
   "  (none)     the open train/ PR, else the newest closed one\n" +
   "  --last     the newest closed train (merged or closed unmerged), even while one is open\n" +
   "  --pr <n>   that train PR\n" +
-  "  --json     json keys: { train, ci, gate, screen } (train: number, state, outcome, why, ref, head, base, cars, closedAt, url)\n" +
+  "  --json     json keys: { train, ci, gate, screen } (train: number, state, outcome, why, ref, head, base, cars, closedAt, url;\n" +
+  "             screen: the newest land.yml screen run, not tied to the picked train)\n" +
   "exit: 0 ok (or no train found), 2 usage, 3 cannot judge";
 export const SCREEN_JOB = "merge train screen", BUILD_JOB = "merge train";
 const RUNNING = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
@@ -136,9 +137,9 @@ export function render(d) {
     out.push(`CI on head: ${c.total} check run(s) — ${c.success} success, ${c.failure} failed, ${c.skipped} skipped, ${c.running} running${c.other ? `, ${c.other} other` : ""}`);
     out.push(`gate: ${d.gate.state}${d.gate.description ? ` — ${d.gate.description}` : ""}`);
   }
-  if (!d.screen) out.push("screen: no land.yml run with the screen job among the newest schedule/push runs");
+  if (!d.screen) out.push("newest screen run: none among the newest schedule/push land.yml runs");
   else {
-    out.push(`screen: land.yml run ${d.screen.run} (${d.screen.event}, ${d.screen.at}) ${d.screen.url}`);
+    out.push(`newest screen run (not tied to this train): land.yml run ${d.screen.run} (${d.screen.event}, ${d.screen.at}) ${d.screen.url}`);
     for (const j of d.screen.jobs) {
       out.push(`  ${j.name}: ${RUNNING.has(j.status) ? j.status : j.conclusion}`);
       for (const l of j.lines) out.push(`    ${l}`);

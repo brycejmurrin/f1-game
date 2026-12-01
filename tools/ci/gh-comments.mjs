@@ -28,7 +28,7 @@ const USAGE = "usage: node tools/ci/gh-comments.mjs --issue <n> [--last K] [--li
   "  --issue <n>    an issue or PR: title, state, labels, body, the last K comments (default 10) and linked PRs\n" +
   "  --last K       the K newest comments (pages to the end; 0 = none)    --lines N  first N lines of each comment (default 4)\n" +
   "  --full         whole comment bodies    --no-body  skip the issue body\n" +
-  "  --since T      every comment updated at/after T, repo-wide (with --issue: that issue only), oldest first\n" +
+  "  --since T      every comment updated at/after T, repo-wide (with --issue: that issue only), oldest first; --last is ignored\n" +
   "  --author <a>   only that login's comments    --decision  only bodies starting `decision:` by " + OWNER + "\n" +
   "  --json         json keys: issue mode { issue, comments, total, linkedPrs }; since mode { since, comments }\n" +
   "exit: 0 ok, 2 usage, 3 cannot judge";

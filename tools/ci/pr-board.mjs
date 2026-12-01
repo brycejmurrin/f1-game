@@ -71,6 +71,7 @@ import { DEPLOY } from "./github-api.mjs";
 import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
@@ -393,6 +394,8 @@ export function measure(opts = {}) {
   // `readError` and suggests WAIT (decide). Only the LIST read above fails the board (#7824, 2026-12-01).
   const listed = new Map((list.json || []).map((p) => [p.number, p]));
   const items = [];
+  // A comma list (--pr a,b) skips a closed/merged number (the CLI notes it on stderr); a single --pr refuses it.
+  const skipped = [];
   for (const n of nums) {
     const one = snap.pr(n);
     const errs = [];
@@ -405,6 +408,7 @@ export function measure(opts = {}) {
       errs.push(`detail: ${one.error}`);
     }
     if (opts.only != null && (pr.state !== "open" || pr.base?.ref !== DEPLOY)) {
+      if (Array.isArray(opts.only)) { skipped.push(n); continue; }
       return { ok: false, badArgs: true, error: `PR #${n} is not open into ${DEPLOY}`, rows: [] };
     }
     const sha = pr.head?.sha;
@@ -433,7 +437,7 @@ export function measure(opts = {}) {
   }
   snap.save();
   const result = evaluate(items, { deployTip });
-  return { ok: true, ...result, requests: snap.stats() };
+  return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
 /** The head's commit statuses, newest first (the merge gate is context `gate`).
@@ -463,27 +467,23 @@ export function alarmLines(rows, opts = {}) {
   ];
 }
 
-/** `30m` / `3h` / `2d` / an ISO time → ISO string, else null. Pure (`now` injectable). */
-export function parseSince(s, now = Date.now()) {
-  const m = /^(\d+)([mhd])$/.exec(String(s ?? ""));
-  if (m) return new Date(now - Number(m[1]) * { m: 60e3, h: 3600e3, d: 86400e3 }[m[2]]).toISOString();
-  const t = Date.parse(String(s ?? ""));
-  return s && Number.isFinite(t) ? new Date(t).toISOString() : null;
-}
+// parseSince has one home, gh-comments.mjs (#8079 review F9); re-exported for callers of pr-board.
+export { parseSince };
 
 /** PRs merged into the deploy branch at/after `since` (#8055 S2): closed PRs newest-updated first, paged until a
  *  page ends before `since` (a merge also updates the PR, so nothing merged since T sorts after it). → { prs } | { error } */
 export function mergedSince(since, { request, maxPages = 10 } = {}) {
   const t = Date.parse(since), prs = [];
+  let capped = true;
   for (let page = 1; page <= maxPages; page++) {
     const r = request(`pulls?state=closed&base=${encodeURIComponent(DEPLOY)}&sort=updated&direction=desc&per_page=100&page=${page}`);
     if (r.error) return { error: `closed PR list: ${r.error}` };
     const rows = Array.isArray(r.json) ? r.json : [];
     for (const p of rows) if (p.merged_at && Date.parse(p.merged_at) >= t)
       prs.push({ number: p.number, title: p.title || "", mergedAt: p.merged_at, head: p.head?.ref || "", url: p.html_url || "" });
-    if (rows.length < 100 || Date.parse(rows.at(-1)?.updated_at) < t) break;
+    if (rows.length < 100 || Date.parse(rows.at(-1)?.updated_at) < t) { capped = false; break; }
   }
-  return { prs: prs.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)) };
+  return { prs: prs.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)), ...(capped ? { capped: maxPages } : {}) };
 }
 export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p.mergedAt}  ${p.title}`), `= merged since ${since}: ${prs.length}`];
 
@@ -513,7 +513,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] | --merged-since <T> [--json]
 
 --pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
-merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`); json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
+merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
+It reads at most 10 pages of 100 closed PRs; when that cap stops it, stderr says so (the list may be short). A comma --pr skips a
+closed or merged number with a stderr note; a single --pr that is not open exits 2.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
@@ -539,6 +541,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   if (args.mergedSince) {
     const m = mergedSince(args.mergedSince, { request: snapshot.get });
     if (m.error) { console.error(`pr-board: ${m.error}`); process.exit(3); }
+    if (m.capped) console.error(`pr-board: --merged-since stopped at the ${m.capped}-page cap; older merges since T may be missing`);
     console.log(args.json ? JSON.stringify({ since: args.mergedSince, prs: m.prs }, null, 2) : mergedLines(args.mergedSince, m.prs).join("\n"));
     process.exit(0);
   }
@@ -547,6 +550,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     console.error(`pr-board: ${v.error}`);
     process.exit(v.badArgs ? 2 : 3);
   }
+  for (const n of v.skipped || []) console.error(`pr-board: skipped #${n} (not open into ${DEPLOY})`);
   const bad = degraded(v);
   for (const r of bad) console.error(`pr-board: degraded #${r.number} (${r.readError})`);
   const okExit = bad.length ? 4 : 0;

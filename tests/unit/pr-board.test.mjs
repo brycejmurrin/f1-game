@@ -613,6 +613,22 @@ test("measure --pr a,b reads only those PRs and brief prints one line each (#805
   assert.equal(lines.at(-1).split(" (")[0], "= pr-board: 2 open");
 });
 
+test("measure --pr a,b skips a closed or merged number instead of failing the board (#8079 review F1)", () => {
+  const prs = [prObj(1), prObj(2, { state: "closed" }), prObj(3)];
+  const { request } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(3)]: guard() } });
+  const v = measure({ request, only: [1, 2, 3] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.rows.map((r) => r.number), [1, 3]);
+  assert.deepEqual(v.skipped, [2]);
+});
+
+test("mergedSince reports the page cap when it stops paging there (#8079 review F2)", () => {
+  const T = "2026-12-01T18:00:00.000Z";
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, merged_at: "2026-12-01T19:00:00Z", updated_at: "2026-12-01T19:00:00Z" }));
+  assert.equal(mergedSince(T, { request: () => ({ json: full }), maxPages: 2 }).capped, 2);
+  assert.equal(mergedSince(T, { request: () => ({ json: full.slice(0, 5) }) }).capped, undefined);
+});
+
 test("mergedSince: merged at/after T only, oldest first; stops paging once a page ends before T (#8055 S2)", () => {
   const T = "2026-12-01T18:00:00.000Z";
   const row = (n, merged, updated = merged) => ({ number: n, title: `t${n}`, merged_at: merged, updated_at: updated, head: { ref: `b${n}` }, html_url: `u${n}` });

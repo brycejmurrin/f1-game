@@ -1867,10 +1867,13 @@ export function fileScopedSymbol(lsp, a) {
   const leaf = a.symbol.split(".").at(-1), esc = leaf.replace(/[$]/g, "\\$");
   if (!fs.existsSync(path.join(lsp.root, a.file))) throw Error(`no file ${a.file} in the workspace`);
   const lines = lsp.textLines(a.file);
-  const decl = new RegExp(`(?:\\b(?:function\\*?|class|const|let|var)\\s+|^\\s*(?:async\\s+)?|[{,]\\s*)(${esc})\\b(?=\\s*(?:[=:(]|$|[,;]))`, "g");
+  // Strong first (function/class/const/let/var), then weak (method shorthand `name(…) {`, key `name:`, `name =`), then a
+  // use: a bare call `name(x);` at a line start is not a declaration (#8079 review F5).
+  const strong = new RegExp(`\\b(?:function\\*?|class|const|let|var)\\s+(${esc})\\b`, "g");
+  const weak = new RegExp(`(?:^\\s*(?:async\\s+)?|[{,]\\s*)(${esc})\\b(?=\\s*(?:\\([^)]*\\)\\s*\\{|=(?!=)|:|$|[,;]))`, "g");
   const use = new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, "g");
   const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
-  for (const re of [decl, use]) for (const i of rows) {
+  for (const re of [strong, weak, use]) for (const i of rows) {
     const ln = lines[i] || "";
     // A use inside a comment or string is not code (`// Alpha.ping in a comment`): take the first one that is.
     const m = [...ln.matchAll(re)].find((x) => !inCommentOrString(ln, x.index + x[0].lastIndexOf(leaf)));
