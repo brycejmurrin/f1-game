@@ -347,10 +347,11 @@ var RaceRadio = (function () {
         }
         case "retire": {
           if (e.car === p) { offer({ id: "result", ch: "eng", tier: 5, chat: 1, once: "result", key: "eng.out", vars: {}, ttl: 10 }); break; }
-          // AHEAD only. `pos` is already the new place (the retired car left the
-          // order this tick), and the place is TOLD here, so the playerPos event
-          // that lands a second later nets to zero instead of reading as a pass.
-          if (!(e.pos > 0) || e.pos > pos) break;
+          // AHEAD only: the retired car's place against the player's, both from the
+          // order before this tick's rank() (a same-tick pass cannot flip it). The place
+          // TOLD is the player's new one, so the playerPos event that lands a second later
+          // nets to zero instead of reading as a pass.
+          if (!(e.pos > 0) || !(e.ppos > 0) || e.pos >= e.ppos) break;
           m.toldPos = pos;
           offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10 });
           break;
