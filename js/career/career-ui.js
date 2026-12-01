@@ -3,7 +3,7 @@ const CareerScreen = (function () {
   "use strict";
 
 const STARTER_TIER_MIN = 3;
-const teamById = (id) => Teams.LIST.find((t) => t.id === id);
+const teamById = (id) => Teams.byId(id);
 
 function create(G) {
   Log.info("ui", "CareerScreen.create");

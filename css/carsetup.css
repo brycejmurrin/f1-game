@@ -2114,4 +2114,21 @@ body[data-ga-bars]::after { bottom: 0; }
   }
 }
 
+
+/* COLD COVER (#7700): the bay until its first presented frame (js/garage/prebuild.js). Under the sheet,
+   over the canvas; no fade-in, since a warm garage drops it in the tap's own task. */
+#cs-cold {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none; color: var(--dim);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--gap);
+  padding-inline-end: calc(var(--cs-sheet-w) * var(--ui-scale));   /* the status sits on the car's side */
+  background: radial-gradient(ellipse 70% 55% at 35% 62%, color-mix(in srgb, var(--red) 14%, transparent), transparent 70%), var(--bg);
+}
+#cs-cold[hidden] { display: none; }
+#cs-cold > :first-child { font-weight: 700; letter-spacing: .16em; font-size: var(--label); }
+#cs-cold > :last-child { width: min(160px, 30vw); height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--red), transparent) no-repeat -60% 0 / 40% 100%, color-mix(in srgb, var(--text) 12%, transparent); animation: cs-cold-run 1.1s ease-in-out infinite; }
+@keyframes cs-cold-run { to { background-position: 160% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { #cs-cold > :last-child { animation: none; background-position: 50% 0, 0 0; } }
+:root[data-look-garage-side="left"] #cs-cold { padding-inline: calc(var(--cs-sheet-w) * var(--ui-scale)) 0; }
+@media (orientation: portrait) { #cs-cold, :root[data-look-garage-side="left"] #cs-cold { padding-inline: 0; } }
+
 } /* @layer components */

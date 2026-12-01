@@ -131,11 +131,11 @@ const DockLayout = (function () {
     a.left = Math.max(a.left, b.left); a.right = Math.min(a.right, b.right);
     a.top = Math.max(a.top, b.top); a.bottom = Math.min(a.bottom, b.bottom);
   }
-  // Keep the whole button on the display and a 44px target inside the safe
-  // area on each axis. A smaller button must remain fully inside that area.
+  // Keep the WHOLE button inside the safe area on each axis (#7726: a 44px
+  // target left a placed button reaching 21px into a 59px inset).
   function limits(pad, r, dx, dy) {
     const left = r.left - dx, right = r.right - dx, top = r.top - dy, bottom = r.bottom - dy;
-    const w = Math.min(44, r.width), h = Math.min(44, r.height);
+    const w = r.width, h = r.height;
     return {
       left: Math.max(-left, pad.sal + w - right), right: Math.min(pad.vw - right, pad.vw - pad.sar - w - left),
       top: Math.max(-top, pad.sat + h - bottom), bottom: Math.min(pad.vh - bottom, pad.vh - pad.sab - h - top),

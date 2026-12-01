@@ -1,11 +1,22 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "f1-dev-tools",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Inspect, profile, debug and validate Apex 26 UI, memory, rendering, garage parts, cameras and replay using the game checkout\u2019s developer tools.",
   "author": {
     "name": "F1 Game"
   },
+  "homepage": "https://github.com/brycejmurrin/f1-game/tree/claude/f1-game-project-26h3ng/plugins/f1-dev-tools",
+  "repository": "https://github.com/brycejmurrin/f1-game",
+  "keywords": [
+    "apex",
+    "f1-game",
+    "three.js",
+    "webgpu",
+    "profiling",
+    "debugging",
+    "mcp"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {

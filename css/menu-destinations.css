@@ -101,6 +101,8 @@ body #overlay #menu-buttons :is(#mb-career, #menu-retention, #menu-explore, #men
 body #overlay #menu-buttons { margin-bottom: 0; padding-bottom: var(--gap); scroll-padding-bottom: var(--gap); }
 body:has(> #install-chip:not([hidden])) #overlay #menu-buttons,
 body:has(> :where(#overlay) > #home-motion:not([hidden])) #overlay #menu-buttons { margin-bottom: calc(var(--tap) + var(--gap) * .5); }
+/* Both chips up: reserve two (#7497 row 10). */
+body:has(> #install-chip:not([hidden])):has(> :where(#overlay) > #home-motion:not([hidden])) #overlay #menu-buttons { margin-bottom: calc((var(--tap) + var(--gap) * .5) * 2); }
 body #overlay #menu-buttons #menu-create > .bigbtn { font-size: clamp(var(--fs-micro), calc(3.4 * var(--vwz) * var(--arrange-text-size, 1)), calc(var(--fs-4) * .88)); padding-inline: calc(var(--gap) * .2); }
 body #overlay #menu-buttons #mb-career { min-height: calc(var(--hrow) * 1.2); }
 /* Scrolling is the fallback (small phone, UI SIZE 200%): the utility row stays pinned so SETTINGS is never below the fold. */
@@ -209,10 +211,8 @@ html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overla
 @container title-menu (max-width: 20rem) {
   #overlay #menu-buttons #menu-create .btn-ico { display: none; }
 }
-/* Tall Home (tablet, laptop, desktop): the play doors say what they do.
-   Short landscape (the 390px phone) keeps one-line tiles. A half-width
-   tile cannot hold "YOU AGAINST THE CLOCK" on one line, so the subtitle
-   wraps on spaces instead of ending in an ellipsis. */
+/* Tall Home (tablet, laptop, desktop): play doors carry subtitles that wrap
+   on spaces, not an ellipsis. Short landscape keeps one-line tiles. */
 @media (min-width: 700px) and (min-height: 720px) {
   body #overlay #menu-buttons :is(#menu-primary, #mb-garage) .mb-sub {
     display: block;
@@ -384,11 +384,8 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
    WIDTH moves the column split from 46 / 54 to 20 / 80 and SIZE zooms each cluster. */
 @media (max-height: 519px) and (min-aspect-ratio: 1/1) {
 body[data-shape="wide"]:not([hidden]) #overlay {
-  /* WIDTH moves the SPLIT, so the doors never cover the brand (#5150 rule 3;
-     the first cut grew the cluster over the brand's column and every WIDTH
-     40+ cell of tests/specs/title-fit.spec.js overlapped it): 46 / 54 at 20,
-     20 / 80 at 100. The wordmark is sized in cqi, so the brand shrinks with
-     its track. */
+  /* WIDTH moves the SPLIT so the doors never cover the brand (#5150 rule 3):
+     46 / 54 at 20, 20 / 80 at 100; the cqi wordmark shrinks with its track. */
   --home-t: clamp(0, calc((var(--tl-btns-w, 20) - 20) / 80), 1);
   grid-template-columns: minmax(0, calc(46% - 26% * var(--home-t))) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); column-gap: 0; align-items: center;
 }
@@ -468,6 +465,8 @@ body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) .big
 }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-create .bigbtn { font-size: max(calc(var(--home-fs) * .74 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-floor="off"]) #menu-secondary .bigbtn { font-size: max(calc(var(--home-fs) * .64 * var(--ui-compact-text, 1)), calc(var(--home-fs) * .86 / var(--home-b))); }
+/* Bottom row at 852 px: tighter tracking and side padding keep SAVES & DATA off its button edges and the USE AS CONTROLLER wrap balanced (#7726). */
+body[data-shape="wide"] #overlay #menu-buttons #menu-secondary > .bigbtn { letter-spacing: -.02em; padding-inline: calc(var(--gap) / 3); }
 /* Keep Career full width and Continue / Daily beneath it at every fit tier.
    Short phones recover vertical space by packing the play doors below them. */
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="7"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

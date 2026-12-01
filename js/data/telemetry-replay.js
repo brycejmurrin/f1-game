@@ -331,7 +331,7 @@ const DataTelemetryReplay = (function () {
     view.laps.forEach((lane) => {
       lane._replayRedraw = () => draw(true);
       if (lane.context) draw(true);
-      else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); });
+      else lane.contextPromise?.then((ctx) => { lane.context = ctx; draw(true); }, () => {});
     });
     return { element: box, draw, resize, dispose() { disposed = true; clearPointers(); abort.abort(); clearTimeout(timeout); observer?.disconnect(); if (dialog) { dialog.close(); restore(); } } };
   }

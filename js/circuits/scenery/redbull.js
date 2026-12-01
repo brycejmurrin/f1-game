@@ -177,7 +177,7 @@
 
       // Paddock on the PIT side (+1, as at the real ring): the engine's complex
       // reaches hw + 14 m (garage line) + 12.8 m bays, so The Wing's inner face
-      // (38 - 7.25) and the motorhomes (gap 48) stand clear behind the garages.
+      // (38 - 7.25) and the motorhomes (gap 48; three more at 66-68, K(0.975/0.02/0.055)) stand clear behind the garages.
       // The pit-straight grandstands face them from -1 (below).
       {
         const a = anchor(K(0), 1, 38);
@@ -681,11 +681,11 @@
         });
       }
 
-      motorhome(K(0.975), -1, 43, 15, 7, 18,
+      motorhome(K(0.975), 1, 66, 15, 7, 18,
         { wall: [0.78, 0.80, 0.84], window: [0.16, 0.24, 0.34] });
-      motorhome(K(0.02), -1, 46, 18, 8, 20,
+      motorhome(K(0.02), 1, 68, 18, 8, 20,
         { wall: [0.90, 0.90, 0.92], window: [0.18, 0.28, 0.40] });
-      motorhome(K(0.055), -1, 44, 14, 7, 17,
+      motorhome(K(0.055), 1, 66, 14, 7, 17,
         { wall: [0.74, 0.76, 0.80], window: [0.20, 0.28, 0.38] });
 
       {
