@@ -11,6 +11,7 @@
  */
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { createRequire } from "node:module";
 import { scanGameCtx, scanDts } from "../../tools/check/check-gctx.mjs";
 import { fakeG, netStubG, nonMembers } from "../helpers/fake-g.mjs";
@@ -38,8 +39,9 @@ test("no NEW `_`-prefixed member on G (shrink-only baseline)", () => {
 
 test("the private baseline only shrinks: a gone member leaves the list", () => {
   const live = new Set(privates(scanGameCtx().members));
+  assert.ok(PRIVATE_BASELINE.length > 0 || live.size === 0, "a non-empty baseline or no private member at all");
   const stale = PRIVATE_BASELINE.filter((n) => !live.has(n));
-  assert.deepEqual(stale, [], "delete these from PRIVATE_BASELINE — the member is gone, so the ceiling drops");
+  assertNoStale(stale, "delete these from PRIVATE_BASELINE — the member is gone, so the ceiling drops");
 });
 
 test("the baseline check refuses a new `_` member (positive control)", () => {

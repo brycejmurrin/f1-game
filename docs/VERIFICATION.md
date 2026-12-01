@@ -232,6 +232,11 @@ after Pages succeeds. For failure triage: `node tools/ci/ci-watch.mjs --sha <hea
 and agent `ci-red-triage`; never infer a verdict from a running job with zero
 failures or from a cancelled superseded run.
 
+A stale shrink-only baseline row (a cap or list above today's count, "lower it") fails on a PR and locally, and
+only warns on a merge-train head (`train/*`): each car's own PR run already held it, and no car can lower a row
+from inside a train (#8080). `tools/lib/stale-rows.mjs` owns the rule (`staleStrictIds` for circuit rows,
+`assertNoStale` for the rest). Growth over a cap fails everywhere.
+
 ## 7. Routine status reporting
 
 `node tools/ci/session-status.mjs --summary` returns a bounded snapshot: branch,
