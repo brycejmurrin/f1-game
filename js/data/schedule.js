@@ -259,14 +259,7 @@ const DataSchedule = (function () {
       const text = DataIcs.build(races, { alarmMin, name: whole ? "F1 " + new Date().getFullYear() + " · Apex 26" : (races[0].name || "Grand Prix") });
       const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
       const name = DataIcs.fileName(races, whole);
-      if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return NativeDownload.saveBlob(blob, name);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      return DataTabUtils.saveBlob(blob, name);
     }
 
     function icsBar(items, next) {

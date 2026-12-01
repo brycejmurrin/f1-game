@@ -758,3 +758,80 @@ test("#7505 R9: triggerFloor reads past 10 full pages to the NEWEST event", () =
   const endless = ciWatch.triggerFloor({ number: 5 }, () => ({ json: filler() }));
   assert.match(endless.error, /more than 100 pages/);
 });
+
+// ── #8052 R2/R3: --pr resolves the head itself; --tests names the failing tests and tails the job log ──────────
+// Exact-equality asserts throughout: the strongest check, and no source-pin growth (assertPins ratchet).
+const PULL = { number: 8100, state: "open", draft: true, merged_at: null, mergeable_state: "clean", title: "T1 readers",
+  head: { sha: SHA }, labels: [{ name: "lane:claude" }, { name: "claimed" }] };
+const prFixture = (runs, jobs, pull = PULL) => (endpoint) => {
+  if (endpoint === `pulls/${pull.number}`) return { json: pull };
+  if (endpoint.startsWith(`commits/${SHA}/pulls`)) return { json: [pull] };
+  if (endpoint.startsWith(`issues/${pull.number}/events`)) return { json: [] };
+  if (endpoint === `commits/${SHA}`) return { json: { sha: SHA } };
+  return fixture(runs, jobs)(endpoint);
+};
+
+test("--pr N --once prints the PR line and the same `= ci` line --sha <head> prints (fixture API)", async () => {
+  const { resolveTarget, prLine } = await import("../../tools/ci/ci-watch.mjs");
+  const jobs = { 60: [job(1, "guards", "completed", "success"), job(2, "lint", "completed", "skipped")] };
+  const request = prFixture([PR_RUN], jobs);
+  const revParse = () => "";   // the fixture head is not in this clone: GitHub resolves it, as for a fresh PR
+  const byPr = resolveTarget({ pr: "8100", request, revParse });
+  const bySha = resolveTarget({ ref: SHA, request, revParse });
+  assert.equal(byPr.error, undefined);
+  assert.deepEqual(byPr.lines, [`PR #8100 head=${SHA.slice(0, 8)} draft mergeable=clean labels=lane:claude,claimed — T1 readers`]);
+  assert.deepEqual({ sha: byPr.sha, since: byPr.since, tier: byPr.tier }, { sha: bySha.sha, since: bySha.since, tier: bySha.tier });
+  const a = await watch(request, { tier: byPr.tier, since: byPr.since });
+  const b = await watch(request, { tier: bySha.tier, since: bySha.since });
+  assert.equal(a.code, 0);
+  assert.equal(a.lines.at(-1), b.lines.at(-1));
+  assert.equal(a.lines.at(-1), `= ci passed (2 jobs, 0 failed, 1 skipped) sha=${SHA} run=#60 pull_request draft/fast tier`);
+  assert.equal(prLine({ ...PULL, state: "closed", merged_at: "2026-12-01T00:00:00Z", labels: [] }), `PR #8100 head=${SHA.slice(0, 8)} merged mergeable=clean labels=- — T1 readers`);
+  assert.equal(prLine({ ...PULL, draft: false, labels: [] }), `PR #8100 head=${SHA.slice(0, 8)} ready mergeable=clean labels=- — T1 readers`);
+  assert.equal(resolveTarget({ pr: "abc", request }).error, 'invalid --pr "abc" (a PR number)');
+  assert.equal(resolveTarget({ pr: "9", request: () => ({ error: "HTTP 404" }) }).error, "PR #9 lookup: HTTP 404");
+  assert.deepEqual(["--pr <n>", "--tests", "--tail <n>"].filter((f) => !USAGE.includes(f)), [], "--help lists the new flags");
+  assert.deepEqual(["--pr", "--tests", "--tail"].filter((f) => !ciWatch.KNOWN_FLAGS.includes(f)), []);
+});
+
+// A red job log as GitHub serves it: timestamps, a tooling-fast shard's prefixed TAP, then the runner's error.
+const RED_LOG = [
+  "2026-12-01T18:38:18.0547531Z [tooling-fast] FAIL  47/257 tests/unit/f1-dev-tools.test.mjs duration=17.4s exit=1",
+  "2026-12-01T18:38:18.0600492Z [tooling-fast]   | not ok 1 - real game API: capture/restore",
+  "2026-12-01T18:38:18.0600493Z [tooling-fast]   |   ---",
+  "2026-12-01T18:38:18.0600494Z [tooling-fast]   |   error: |-",
+  "2026-12-01T18:38:18.0600495Z [tooling-fast]   |     The input did not match /Invalid scene/.",
+  ...Array.from({ length: 30 }, (_, i) => `2026-12-01T18:38:19.0000000Z filler ${i}`),
+  "2026-12-01T18:38:26.0000000Z = tooling-fast failed (257 files, 1 failed)",
+  "2026-12-01T18:38:26.0000001Z ##[error]Process completed with exit code 1.",
+  "2026-12-01T18:38:27.0000000Z Post job cleanup.",
+  "2026-12-01T18:38:27.0000001Z Cleaning up orphan processes",
+].join("\n");
+
+test("--tests on a fixture red job log prints the failing test titles and a --tail 20 block", async () => {
+  const { testLines } = await import("../../tools/ci/ci-watch.mjs");
+  // Timestamps stripped; the tail ends at the failing step's error, not the post-job cleanup.
+  assert.deepEqual(testLines(RED_LOG, { tail: 20 }), [
+    "    file: tests/unit/f1-dev-tools.test.mjs",
+    "    test: real game API: capture/restore — The input did not match /Invalid scene/.",
+    "    --- log tail (20 lines) ---",
+    ...Array.from({ length: 18 }, (_, i) => `    | filler ${i + 12}`),
+    "    | = tooling-fast failed (257 files, 1 failed)",
+    "    | ##[error]Process completed with exit code 1.",
+  ]);
+  // The reporters tip-alarm's failingTests already reads come through unchanged (its fixture shapes).
+  assert.equal(testLines("✖ decide refuses (1.2ms)\n  AssertionError [ERR_ASSERTION]: x", { tail: 5 })[0], "    test: decide refuses — AssertionError [ERR_ASSERTION]: x");
+  assert.deepEqual(testLines(null), ["    tests: job log unavailable (expired or unreadable); read the job page"]);
+  assert.equal(testLines("plain\nlog", { tail: 5 })[0], "    tests: none recognised in the log (not a test step, or an unknown reporter)");
+});
+
+test("--tests runs inside the watch: a red job's annotations are followed by its tests and tail", async () => {
+  const jobs = { 60: [job(2, "guards A", "completed", "failure", [{ name: "Tooling-fast shard 1/4", conclusion: "failure" }])] };
+  const fetched = [];
+  const r = await watch(fixture([{ ...PR_RUN, conclusion: "failure" }], jobs), { failuresOnly: true, tests: true, tail: 3, fetchLog: (id) => (fetched.push(id), RED_LOG) });
+  assert.deepEqual(fetched, [2]);
+  assert.deepEqual(r.lines.slice(1, 5), ["    file: tests/unit/f1-dev-tools.test.mjs",
+    "    test: real game API: capture/restore — The input did not match /Invalid scene/.", "    --- log tail (3 lines) ---", "    | filler 29"]);
+  const quiet = await watch(fixture([{ ...PR_RUN, conclusion: "failure" }], jobs), { failuresOnly: true, fetchLog: () => { throw new Error("no --tests, no log fetch"); } });
+  assert.equal(quiet.code, 1);
+});

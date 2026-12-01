@@ -1,0 +1,1 @@
+Fixed: A HUD box that resized during the 400 ms settle window after a fit is now re-checked once when the window ends, and the race sound-test buttons no longer rewrite `disabled` on every settings write (#7924).

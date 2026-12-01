@@ -196,7 +196,7 @@
       dot, cross, mix, clamp, max, min, abs, normalize, length, select, sin, cos, sqrt, acos, sign, fract, smoothstep,
       dFdx, dFdy, exp,
     } = TSL;
-    const { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise } = bag;
+    const { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise, luma601 } = bag;
     const own = () => {
       const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
       t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -356,7 +356,7 @@
             });
           }
           acc.divAssign(RAYS);
-          acc.assign(acc.div(dot(acc, vec3(0.299, 0.587, 0.114)).add(1.0)));   // firefly soft-clip
+          acc.assign(acc.div(luma601(acc).add(1.0)));   // firefly soft-clip
         });
         return vec4(acc, 1.0);
       })(), key);

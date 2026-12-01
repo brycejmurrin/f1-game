@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @doc Full structural floor or `--changed` diff-aware edit-loop runner; timing, buffered output, `--jobs=N`; exports the list.
+// @doc Structural floor or `--changed` edit loop, `--jobs=N`; `--bg` detaches, prints a waiter; `--last` re-reads; exports it.
 // @section runner
 /**
  * tooling-fast.mjs — run the structural unit suites with per-file progress.
@@ -27,6 +27,8 @@
  *   node tools/ci/tooling-fast.mjs --changed        # vs origin/<deploy> (else local <deploy>; neither: exit 4), untracked files included: affected files only
  *   node tools/ci/tooling-fast.mjs --changed --no-sync-shortcut  # a HEAD that is a pure deploy-tip merge selects gen:check + docs only; this selects the branch diff (preflip-probe)
  *   node tools/ci/tooling-fast.mjs --jobs=3         # …three at a time
+ *   node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg  # detached: pid + the ONE wait-for line to arm; log artifacts/logs/floor-<branch>.log (#8052)
+ *   node tools/ci/tooling-fast.mjs --last           # that log's verdict and FAIL blocks again (never pgrep, never tail a task .output)
  *   node tools/ci/tooling-fast.mjs --stop           # stop the registered run's whole process tree (artifacts/run/tooling-fast.json); never pkill -f / a PID kill
  *   node tools/ci/tooling-fast.mjs --print-scope    # CI guards shards: mode=full|changed (see guardsScope)
  *   node tools/ci/tooling-fast.mjs --bail           # stop STARTING files after the first failure (CI guard shards)
@@ -71,6 +73,7 @@ import { TRACKED, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 // module reads ALWAYS_ON_TOPICAL only inside topicalPool().
 import { ALWAYS_ON_TOPICAL } from "./node-plan.mjs";
 import { DOCS_FAST_TEST_FILES } from "./docs-fast-tests.mjs";
+import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const LOGDIR = path.join(ROOT, "artifacts/logs");
@@ -910,7 +913,7 @@ export function selectSyncMerge(paths, opts = {}) {
 /** Wall-time estimate above which --changed prints the background-with-log hint. */
 export const LONG_RUN_MS = 120_000;
 export const LONG_RUN_HINT =
-  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet > artifacts/logs/tooling-fast.log 2>&1 (tool cap is 600 s)";
+  "Long run: run it as ONE background task logging to artifacts/logs/ (AGENTS.md rule 4), e.g. node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg (prints the waiter to arm; then --last) (tool cap is 600 s)";
 
 /** Content lines of a unified diff (added/removed only; ignores ---/+++ headers). */
 export function unifiedDiffContentLines(diffText) {
@@ -1276,10 +1279,12 @@ export const EMPTY_DIFF_MESSAGE = `[tooling-fast] --changed: EMPTY diff against 
 /** Flags the CLI accepts. Anything else (incl. `--help` typo forms) must ERROR —
  *  never silently start the suite: `--help` used to launch all 300+ files. */
 const TOOLING_FAST_FLAGS = Object.freeze([
-  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--help", "-h",
+  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--bg", "--last", "--help", "-h",
 ]);
 
 export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
+       node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # detached; logs to artifacts/logs/floor-<branch>.log, prints the pid and ONE wait-for line to arm
+       node tools/ci/tooling-fast.mjs --last          # re-print the last --bg run's verdict and FAIL blocks (exit 0 pass, 1 fail, 2 no log, 3 still running)
        node tools/ci/tooling-fast.mjs --print-scope   # CI guards: mode=full|changed for this event and diff
        node tools/ci/tooling-fast.mjs --help`;
 
@@ -1351,6 +1356,8 @@ export function parseToolingFastArgv(argv) {
     quiet: argv.includes("--quiet"),
     noSyncShortcut: argv.includes("--no-sync-shortcut"),
     stop: argv.includes("--stop"),
+    bg: argv.includes("--bg"),
+    last: argv.includes("--last"),
     printScope: argv.includes("--print-scope"),
     jobs: val("jobs") ? Number(val("jobs")) : DEFAULT_JOBS,
     jobsExplicit: val("jobs") !== undefined,
@@ -1360,6 +1367,60 @@ export function parseToolingFastArgv(argv) {
     testTimeoutMs: val("test-timeout") ? Number(val("test-timeout")) * 1000 : undefined,
     fileTimeoutMs: val("file-timeout") ? Number(val("file-timeout")) * 1000 : undefined,
   };
+}
+
+/* --bg / --last (#8052 R1). Workers spent 113 calls in 12 sessions on `pgrep -f tooling-fast`, `tail` of a task's
+ * .output file, sleep loops and broken Monitor calls just to learn whether the floor ended and what failed. --bg runs
+ * the same selection detached into ONE log per branch and prints the waiter to arm; --last reads that log back. */
+const SELF = fileURLToPath(import.meta.url);
+/** The waiter regex: the closing `= tooling-fast …` line, or the `= bg exit N` trailer of a run that died before it. */
+export const FLOOR_VERDICT_RE = "^= ";
+
+/** artifacts/logs/floor-<branch>.log, the branch made path-safe; `branch` defaults to the checked-out one. */
+export function floorLogPath(branch = currentBranch(), logDir = LOGDIR) {
+  return path.join(logDir, `floor-${String(branch || "HEAD").replace(/[^A-Za-z0-9._-]+/g, "-")}.log`);
+}
+function currentBranch() {
+  const g = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT, encoding: "utf8" });
+  return (g.status === 0 && g.stdout.trim()) || "HEAD";
+}
+
+/** The pid of a live registered tooling-fast run, else null (the run-pid record `--stop` reads). */
+export function liveFloorPid(file = path.join(ROOT, "artifacts/run/tooling-fast.json"), alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } }) {
+  try { const { pid } = JSON.parse(fs.readFileSync(file, "utf8")); return Number.isInteger(pid) && alive(pid) ? pid : null; } catch { return null; }
+}
+
+/** Start `tooling-fast <argv minus --bg>` detached, stdout+stderr into the branch's floor log, a `= bg exit N`
+ *  trailer after it. Returns { pid, log, waiter }; never waits. `spawnChild` is injectable for tests. */
+export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = {}) {
+  const log = floorLogPath(branch, logDir);
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const fd = fs.openSync(log, "w");   // truncate now, before the waiter is printed: an old verdict can never satisfy it
+  let child;
+  try {
+    fs.writeSync(fd, `[tooling-fast] --bg start at=${new Date().toISOString()} argv=${argv.join(" ")}\n`);
+    // "$0" is node and "$@" the script + flags: no argument is ever re-quoted through the shell.
+    child = spawnChild("sh", ["-c", '"$0" "$@"; ec=$?; echo "= bg exit $ec"', process.execPath, SELF, ...argv.filter((a) => a !== "--bg")],
+      { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd] });
+    child.unref?.();
+  } finally { fs.closeSync(fd); }
+  return { pid: child.pid, log, waiter: waiterCommand(log, FLOOR_VERDICT_RE) };
+}
+
+/** --last: the verdict-bearing lines of a floor log. → { code, lines }: 0 passed, 1 failed (or the run died),
+ *  2 no log, 3 no verdict yet. Pure over the log text (null = no log). */
+export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null) {
+  if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
+  const all = String(text).split("\n");
+  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |  \| |failing files:|log:|gen:check FAILED|= run )/.test(l)
+    || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
+  const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
+  // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
+  const died = all.find((l) => /^= bg exit \d+/.test(l));
+  const lines = [`[tooling-fast] --last ${log}`, ...keep];
+  if (closing) return { code: /passed/.test(closing) ? 0 : 1, lines };
+  if (died) return { code: 1, lines: [...lines, "[tooling-fast] --last: the run exited before its verdict line (see the log)"] };
+  return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
@@ -1382,6 +1443,24 @@ if (isMain) {
     try { r = guardsScope(changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME); }
     catch (e) { if (e.code !== "NO_DEPLOY_BASE") throw e; r = { mode: "full", reason: "no deploy base (shallow or unfetched clone)" }; }
     console.log(`mode=${r.mode}\nreason=${r.reason}`);
+    process.exit(0);
+  }
+  if (parsed.last) {
+    const log = floorLogPath();
+    let text = null;
+    try { text = fs.readFileSync(log, "utf8"); } catch { /* no log: exit 2 with the hint */ }
+    const r = lastReport(text, path.relative(ROOT, log), liveFloorPid());
+    for (const l of r.lines) console.log(l);
+    process.exit(r.code);
+  }
+  if (parsed.bg) {
+    // One floor at a time (AGENTS.md rule 4): a second detached run would only race the first for the box.
+    const live = liveFloorPid();
+    if (live) { console.error(`[tooling-fast] --bg: a run is live (pid ${live}); wait for it (--last) or stop it (--stop)`); process.exit(2); }
+    const r = startBg(process.argv.slice(2));
+    console.log(`[tooling-fast] --bg pid=${r.pid} log=${path.relative(ROOT, r.log)}`);
+    console.log(`wait: ${r.waiter}`);
+    console.log("then: node tools/ci/tooling-fast.mjs --last   # the verdict and FAIL blocks; never pgrep, never tail a task .output");
     process.exit(0);
   }
   if (parsed.stop) {

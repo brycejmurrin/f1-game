@@ -270,13 +270,16 @@ test("fail closed on a payload or a command it cannot read; an empty command pas
     assert.ok(!src.includes(gone), `bash-guard still names ${gone}`);
 });
 
-test("4/5. only the orchestrator re-runs or dispatches through gh api; nobody cancels from a shell (owner requests 2026-11-18, 2026-11-30)", () => {
+test("4/5. only the orchestrator re-runs, dispatches or cancels through gh api REST; nobody force-cancels or uses gh run cancel (owner requests 2026-11-18, 2026-11-30, 2026-12-01)", () => {
   const ORCH = { APEX_ROLE: "orchestrator", CLAUDE_CODE_CHILD_SESSION: "" }, WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
-  const never = ["gh run cancel 123", "gh api -X POST repos/a/b/actions/runs/1/cancel", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
+  const never = ["gh run cancel 123", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
+    "gh api -X POST repos/a/b/actions/runs/1/force-cancel", "gh api repos/a/b/actions/runs/1/cancel", "gh api -X GET repos/a/b/actions/runs/1/cancel",
     "gh run rerun 123 --failed", "gh workflow run ci.yml --ref x",
-    "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches", "APEX_ROLE=orchestrator gh run cancel 1"];
+    "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches", "APEX_ROLE=orchestrator gh run cancel 1",
+    "gh api graphql -f query='mutation { cancelWorkflowRun(input:{}) { clientMutationId } }'"];
   const orchOnly = ["gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", "gh api -X POST repos/a/b/actions/workflows/ci.yml/dispatches -f ref=x",
-    "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'"];
+    "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'",
+    "gh api -X POST repos/a/b/actions/runs/46606192519/cancel", "gh api --method POST repos/a/b/actions/runs/1/cancel"];
   const got = [], want = [];
   for (const [who, env] of [["orchestrator", ORCH], ["worker", WORKER]]) {
     for (const cmd of never) { got.push(`${who} ${cmd} → ${run(cmd, {}, env).status}`); want.push(`${who} ${cmd} → 2`); }

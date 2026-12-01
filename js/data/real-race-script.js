@@ -13,13 +13,18 @@ const DataRealRaceScript = (function () {
 
   // ── The script builder (pure; tests/unit/real-race-script.test.mjs) ──────
 
+  /** A gmt_offset string ("-03:30:00", "05:30:00") as signed hours; missing means 0. */
+  function offsetHours(gmt) {
+    const off = String(gmt || "00:00:00").split(":");
+    const sign = off[0].trim().startsWith("-") ? -1 : 1;
+    return sign * (Math.abs(+off[0]) + (+off[1] || 0) / 60);
+  }
+
   /** The session's LOCAL calendar day (date_start + gmt_offset) as YYYY-MM-DD, or null. */
   function localDay(session) {
     const t = Date.parse(session.date_start || session.dateStart || "");
     if (!isFinite(t)) return null;
-    const off = String(session.gmt_offset || "00:00:00").split(":");
-    const sign = off[0].trim().startsWith("-") ? -1 : 1;
-    return new Date(t + sign * (Math.abs(+off[0]) + (+off[1] || 0) / 60) * 3600000).toISOString().slice(0, 10);
+    return new Date(t + offsetHours(session.gmt_offset) * 3600000).toISOString().slice(0, 10);
   }
 
   /** Game circuit for an OpenF1 session: the circuit's own name first, then the
@@ -59,9 +64,7 @@ const DataRealRaceScript = (function () {
     const iso = session.date_start || session.dateStart;
     const t = Date.parse(iso || "");
     if (!isFinite(t)) return "default";
-    const off = String(session.gmt_offset || "00:00:00").split(":");
-    const sign = off[0].trim().startsWith("-") ? -1 : 1;
-    const h = (new Date(t).getUTCHours() + new Date(t).getUTCMinutes() / 60 + sign * (Math.abs(+off[0]) + (+off[1] || 0) / 60) + 24) % 24;
+    const h = (new Date(t).getUTCHours() + new Date(t).getUTCMinutes() / 60 + offsetHours(session.gmt_offset) + 24) % 24;
     if (h < 7) return "dawn";
     if (h < 17) return "day";
     if (h < 19.5) return "dusk";
@@ -446,6 +449,6 @@ const DataRealRaceScript = (function () {
     return out;
   }
 
-  return { build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor, gridFor, lapBoard, raceBook, fmtLap, fmtGap, pitDuel, traceDetails, SCRIPT_V };
+  return { build, trackIdFor, todFor, weatherFor, rainByLap, cautionsFor, gridFor, lapBoard, raceBook, fmtLap, fmtGap, pitDuel, traceDetails, offsetHours, SCRIPT_V };
 })();
 Object.freeze(DataRealRaceScript);

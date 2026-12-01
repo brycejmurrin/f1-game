@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { changedPaths } from "./changed-files.mjs";
-import { circuitsTouched } from "../ci/select-specs.mjs";
+import { circuitsTouched, trainHead } from "../ci/select-specs.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -29,6 +29,11 @@ export function prChangedFiles(env = process.env) {
 export function staleStrictIds(baselinePath, env = process.env, changed = () => prChangedFiles(env)) {
   if (!env.GITHUB_EVENT_NAME) return null;
   if (env.GITHUB_EVENT_NAME !== "pull_request") return new Set();
+  // A merge train is an ordinary pull_request run on a `train/*` head (select-specs trainHead), so without this the
+  // train judged its cars' circuits strictly: a car touching miami.js turned someone else's earlier miami improvement
+  // into a red train (trains #8038 and #8064, 2026-12-01, `miami flatCoplanar: baseline 8 but measured 7`). Each car's
+  // own PR run already held its circuits strictly; the train is advisory, as the header says.
+  if (trainHead(env)) return new Set();
   const diff = changed();
   if (!diff) return null;                 // cannot read the diff: fail safe, strict
   if (diff.files.includes(baselinePath)) return null;
