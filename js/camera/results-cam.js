@@ -122,7 +122,7 @@ const ResultsCam = (function () {
       // Pooled (#7678): publish runs every live frame; G.dbgCam identity is only compared.
       const c = _cam;
       for (let i = 0; i < 3; i++) { c.eye[i] = pose.eye[i]; c.target[i] = pose.target[i]; }
-      c.fov = pose.fov || 55;
+      c.fov = pose.fov || 55; c.roll = 0; c.onboard = undefined; c.cine = undefined; c.dof = null;   // FreeCam decorate() may write these
       G.dbgCam = c;
     }
     function subject() {

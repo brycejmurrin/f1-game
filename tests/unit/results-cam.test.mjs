@@ -751,7 +751,9 @@ test("publish reuses one pooled dbgCam across live frames (#7678)", () => {
   const cam = G.dbgCam;
   assert.ok(cam && cam._resultsCam);
   const before = cam.eye.slice();
+  cam.roll = 0.3; cam.onboard = "cockpit"; cam.cine = true; cam.dof = { focus: 1, blur: 1 };   // what FreeCam decorate() can leave
   for (let i = 0; i < 120; i++) api.tick(1 / 30);
+  assert.equal(cam.roll, 0); assert.equal(cam.onboard, undefined); assert.equal(cam.cine, undefined); assert.equal(cam.dof, null);
   assert.equal(api.status().phase, "orbit");
   assert.equal(G.dbgCam, cam, "same object, refilled in place");
   assert.notDeepEqual(cam.eye, before, "the orbit moved the pooled eye");
