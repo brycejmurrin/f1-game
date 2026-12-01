@@ -601,7 +601,11 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   image had arrived since #6060): issues filed after that have none, so a worker asks Bryce for the numbers instead.
 - `node tools/ui/phone-shot-diff.mjs --shot <image> [--eval "<js>"]` boots the preset, reaches the screen and reports
   which elements are a different SIZE in the screenshot (screen-wide factor, per-element outliers, score per row; ~2 min).
-- `node tools/ci/pr-board.mjs --brief` is one line per open PR (state, ci, gate, suggestion, owner, the Plan's `now:`).
+- `node tools/ci/pr-board.mjs --brief` is one line per open PR (state, ci, `ready=` the Structural guards check,
+  `merge=` the merge-gate `gate` status with age and measured tip, suggestion, owner, the flags `STALE` /
+  `REFUSED <rows>` / `ARM-RACE`, the Plan's `now:`; #7837).
+- `node tools/ci/land-stall.mjs` is the land stall watchdog: one line per `land` PR unmoved > 60 min, an idle train
+  (none opened > 45 min with >= 2 boardable cars) or a land.yml job queued > 10 min; exit 1 on any (#7837 F3).
 - `sync-pr.mjs` and a local `tooling-fast --changed` verify a sync merge for the paths the MERGE decided
   (`syncMergeScope`), not the branch's whole diff again; CI's selection is unchanged.
 

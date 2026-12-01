@@ -29,7 +29,8 @@ restated rules drifted into three wordings and one contradicted the skill [14].
   (`## Members`, `## Merge order`; `tools/ci/lib/gh-rows.mjs` `batchMembers`), one worker, one PR, about 400 changed lines at most
   (Bryce's `decision: B1`, PR #6377); unrelated issues stay one PR each.
 - Adopt only a lapsed or handed-back lease, never a parked one (skill `steward` §Lane 3). `pr-board.mjs --brief`
-  prints `lease …` and `churn: adopted Nx`; a churn PR (3+ adopters) gets one worker that stays until `land`.
+  prints `lease …` and `churn: adopted Nx`; a `land` PR whose until-time passed reads `lease lapsed` (#7837 F2): check
+  its owner with `list_sessions` (archived → adopt or `CONTINUE PR`); a churn PR (3+ adopters) gets one worker that stays until `land`.
 - Re-verify on the deploy tip first; a worker closes an already-fixed issue with evidence and opens no PR.
 - A hunt, survey or plan issue is a STAGING issue: close it once every row is handed off, not when built; parked rows go to the rolling decisions and device-checks issues (D-059).
 - Filed issues: one type, `area:*`, `source:*`; a hunt or Gardener reports as a `tracking` issue (steward labels.md).
@@ -150,7 +151,10 @@ Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` task
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
   AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463; one Claude Link window per wave; the task list; rotate at ~400k.
-- **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports);
+- **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
+  `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
+  and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,
+  not "land.yml has it" (#7837 F1); at most 3 orchestrator-requested syncs at once while the CI queue is deep (F4);
   red or conflict → the owner, else one `CONTINUE PR`; green draft 30+ min, idle owner → nudge to land; fixable gate
   row or voided `config-ok` → the owner (Bryce-only: AskUserQuestion); a merge → one line, archive the worker.
 

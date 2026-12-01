@@ -1356,3 +1356,20 @@ test("#6605 r4: a parked AI seat's finishes count for its own team, not a phanto
   };
   assert.ok(S.rankTeams(season, "haas", "ferrari") < 0, "haas's parked win beats ferrari's second");
 });
+
+test("rounds/canRace read the season's own calendar, not the setup cfg (#7752)", () => {
+  const { S } = load({ seasonCfg: { trackIds: ["monza", "monaco", "imola", "suzuka", "bahrain"] } });
+  const ids = Array.from({ length: 24 }, (_, i) => ["monza", "monaco", "imola", "suzuka"][i % 4]);
+  const season = { round: 8, config: { trackIds: ids } };
+  assert.equal(S.rounds(season), 24);
+  assert.equal(S.canRace(season), true);
+  assert.equal(S.rounds(), 5, "no season: the setup calendar");
+  assert.equal(S.canRace({ round: 24, config: { trackIds: ids } }), false, "finished is still finished");
+});
+
+test("rounds(season) ignores a season config in career flow (#7752)", () => {
+  const { S } = load({});
+  S.engage("career");
+  const season = { round: 0, config: { trackIds: ["monza", "monaco"] } };
+  assert.equal(S.rounds(season), S.rounds());
+});
