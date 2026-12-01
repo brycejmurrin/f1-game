@@ -128,7 +128,7 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
    gap 8). An agent-made flip or label never skips it.
 2. `node tools/ci/ship-pr.mjs --pr <n>` (wraps `ready-gate.mjs`; an already-ready PR is refused as `not-draft` and
    only needs the label). On a pass it prints the two calls and flips nothing itself:
-3. GitHub MCP `update_pull_request` with `draft: false`, then add `land` (the one-label recipe in
+3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
 4. Refresh the Hand-off block (`owner: landing <host>:<session>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
    cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
@@ -149,16 +149,17 @@ the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new se
 The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
 `dispatcher` [`references/orchestrator-brief.md`](../dispatcher/references/orchestrator-brief.md)); every other session,
 a launched worker or a subagent, is a worker and never cancels, re-runs or dispatches. Owner request 2026-11-18: the
-orchestrator acts on Actions runs for Bryce, ONLY through the GitHub MCP `actions_run_trigger` (a `gh` write from a
-shell is recorded as Bryce's own click; `bash-guard.sh` refuses it for every session):
-- **Cancel** (`cancel_workflow_run`; `force_cancel_workflow_run` for a run that ignores it) a run on a superseded head,
-  a run stuck past its job's `timeout-minutes`, or a queue jam that keeps runners from the deploy tip. Never the
-  running Pages train on the deploy tip; a run on a live owner's head: message the owner first.
-- **Re-run failed jobs** (`rerun_failed_jobs`, never a whole run) only for an INFRA failure (runner lost, checkout,
-  set-up) to get a verdict. Never to turn a test failure green: a pass on the re-run is still a red named in the PR
-  (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt had a red job ([`references/land.md`](references/land.md)).
-- **Dispatch** (`run_workflow`): `ci.yml` (a group run) on any branch, `pages.yml` on the deploy branch only, by file
-  name, never a numeric id.
+orchestrator acts on Actions runs for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30;
+`bash-guard.sh` refuses every cancel from a shell, and a re-run or dispatch from any session but the orchestrator):
+- **Cancel**: no route (the hook refuses `…/actions/runs/<id>/cancel` for every session). A superseded head's run is
+  replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
+  deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
+- **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only
+  for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
+  the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt
+  had a red job ([`references/land.md`](references/land.md)).
+- **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
+  (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
 - **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
 
 How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce
