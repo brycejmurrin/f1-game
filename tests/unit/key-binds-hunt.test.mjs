@@ -215,6 +215,31 @@ test("Hunt #7320 A2: poll asks anyOpen once; pollGamepad asks navOpen once with 
   assert.equal(navOpenN, 1, "navOpen is read once per pollGamepad()");
 });
 
+// #7708: the one frame where pad Start opens pause reads each layer gate once more, after the
+// edge; every other frame keeps the single read above.
+test("Hunt #7320 A2 / #7708: only the pad-pause frame reads anyOpen and navOpen a second time", () => {
+  let r;
+  r = boot({ onPause: () => { r.anyOpen.on = true; } });
+  const { Input, sb, fire } = r;
+  const pad = rawPad();
+  sb.navigator.getGamepads = () => [pad];
+  fire("gamepadconnected", { gamepad: pad });
+  Input.poll();
+  let anyOpenN = 0, navOpenN = 0;
+  const baseAny = sb.UiLayers.anyOpen.bind(sb.UiLayers), baseNav = sb.UiLayers.navOpen.bind(sb.UiLayers);
+  sb.UiLayers.anyOpen = () => { anyOpenN++; return baseAny(); };
+  sb.UiLayers.navOpen = () => { navOpenN++; return baseNav(); };
+  Input.poll();
+  assert.deepEqual([anyOpenN, navOpenN], [1, 1], "a driving frame: one read each");
+  anyOpenN = navOpenN = 0;
+  setBtn(pad, 9, true);
+  Input.poll();
+  assert.deepEqual([anyOpenN, navOpenN], [2, 2], "the pause frame re-reads both after the Start edge");
+  anyOpenN = navOpenN = 0;
+  Input.poll();
+  assert.deepEqual([anyOpenN, navOpenN], [1, 1], "the next frame (menu open, Start held) is back to one each");
+});
+
 test("I-05: a set-up wheel is linear with no dead zone by default; the DEAD ZONE row still overrides", () => {
   const { Input, sb, fire } = boot();
   Input.setSteerExpo(2.4);
