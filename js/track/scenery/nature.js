@@ -1085,7 +1085,9 @@ const SceneryNature = (function () {
       // Neighbouring sections whose seats agree within SHELL_MERGE are one box
       // (seated on the lower): a flat verge keeps the single shell and its
       // triangle count, and only a real slope pays for the steps.
-      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25;
+      // INSET: 3 SEP. 2 SEP put fuji 0.200's inset front face exactly on a
+      // terrace crowd band's SEP_SLOTS-nudged face (84.095 m both, #7887).
+      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25, INSET = 3 * SEP;
       const shellSection = (a, b, capU) => {
         if (b - a < 0.3) return null;
         const mid = (a + b) / 2, o = side * (hw[k] + gap + mid);
@@ -1115,6 +1117,8 @@ const SceneryNature = (function () {
           gy = Math.max(gy, g0 - SHELL_SINK);
           seat0.push(gy - t[1] * along);
         }
+        // Where the old single box sat (the centre sample), the zero of the slide below.
+        const seatRef = groundYAt(k, gap + mid, side) - 0.8;
         let top = Infinity;
         const runs = [];
         for (let i = 0; i < nSec;) {
@@ -1127,20 +1131,26 @@ const SceneryNature = (function () {
           const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
           const base = [bx, lo + t[1] * along - 0.8, bz];
           i = j;
-          // Every other run stands 2 SEP inside its neighbours' front, back and
+          // Every other run stands INSET inside its neighbours' front, back and
           // top planes: the stand basis is not exactly orthogonal, so two
           // abutting runs' faces skew into each other and z-fight (#7887).
-          // 2 SEP, not 1: the rear fascia's front face is at shellFront + SEP.
+          // Over 1 SEP: the rear fascia's front face is at shellFront + SEP.
           // The phase flips per stand (standSeq, as `gap` above): stands laid
           // end to end or overlapping (interlagos 0.826/0.8375) start opposite.
           // A single-run shell never insets.
-          const inset = nSec > 1 ? ((runs.length + standPhase) & 1) * 2 * SEP : 0;
+          const inset = nSec > 1 ? ((runs.length + standPhase) & 1) * INSET : 0;
           let h = shellH - inset;
           if (capU != null) {
             h = Math.min(shellH, capU - dotU(base)) - inset;
             if (h < 1) continue;
           }
-          const c = capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2);
+          // The seat moves the run in WORLD y, and t climbs the grade: a run
+          // sunk Δ under the centre sample slid its end faces t[1]·Δ along the
+          // stand (interlagos 0.826: 14 m deep on a 5.5 % grade put its end
+          // face 6 mm off its own end wall, #7887). Slide it back along t so
+          // its ends stay at the stand's footprint, however deep it sits.
+          const c = vadd(capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2),
+                         t, -t[1] * (base[1] - (seatRef + t[1] * along)));
           addBox(out, c, [b - a - 2 * inset, h, runLen], shellCol, [r, u, t]);
           top = Math.min(top, c[1] + h / 2);
           runs.push({ along, len: runLen, top: c[1] + h / 2 });
@@ -1293,7 +1303,7 @@ const SceneryNature = (function () {
           : [{ along: 0, len, top: groundYAt(k, gap + fm) - 0.8 }];
         pieces.forEach((pc, pi) => {
           if (roofUnder <= pc.top - 0.1) return;
-          const inset = pieces.length > 1 ? ((pi + standPhase) & 1) * 2 * SEP : 0;   // as the shell runs
+          const inset = pieces.length > 1 ? ((pi + standPhase) & 1) * INSET : 0;   // as the shell runs
           addBox(out, [px[k] + r[0] * oF + t[0] * pc.along, (pc.top + roofUnder - inset) / 2, pz[k] + r[2] * oF + t[2] * pc.along],
                  [f1 - f0 - 2 * inset, roofUnder - pc.top + 0.2 - inset, pc.len], fasciaCol, [r, u, t]);
         });
