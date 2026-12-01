@@ -1285,3 +1285,18 @@ test("Career.load() and SeasonCal.load() leave storage byte-identical; the boot 
   assert.equal(live.money, 300);
   assert.equal(live.v, SaveMigrate.CAREER_V, "and persists the climbed shape");
 });
+
+test("deleting the live slot repoints careerSlot to the slot load() lands on (#7338 C review)", () => {
+  const disk = new Map([
+    ["apex26.career.driver.0", JSON.stringify(save(1, 100))],
+    ["apex26.career.myteam.1", JSON.stringify({ ...save(2, 222), flavour: "myteam" })],
+    ["apex26.careerSlot", JSON.stringify("driver:0")],
+  ]);
+  const { Career } = load({ disk });
+  Career.load();
+  assert.equal(Career.deleteSlot("driver", 0).durable, true);
+  assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "myteam:1", "the delete repoints; load() never writes");
+  const before = disk.get("apex26.careerSlot");
+  assert.equal(Career.load().money, 222);
+  assert.equal(disk.get("apex26.careerSlot"), before);
+});

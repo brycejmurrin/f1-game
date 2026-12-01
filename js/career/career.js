@@ -235,6 +235,11 @@ if (store.subscribe) store.subscribe((change) => {
 // restored batch may call load() at any time and storage stays byte-identical.
 // The boot's persistMigrations() is the one place the climbed shapes reach disk.
 let pendingPointer = null;   // the slot load() fell back FROM, for persistMigrations to repoint
+// The first readable slot in FLAVOURS order: where load() lands when the pointed slot is empty.
+function firstSaved() {
+  for (const f of FLAVOURS) for (let i = 0; i < SLOTS; i++) { const c = readSlot(f, i); if (c) return [f, i, c]; }
+  return null;
+}
 function load() {
   const live = String(store.get("careerSlot", "driver:0")).split(":");
   slotFlavour = flavourIn(live[0]);
@@ -244,12 +249,8 @@ function load() {
   const wanted = [slotFlavour, slotIdx];
   career = readSlot(slotFlavour, slotIdx);
   const keepPointer = !career && unsupportedSlot(slotFlavour, slotIdx);
-  if (!career)
-    outer: for (const f of FLAVOURS)
-      for (let i = 0; i < SLOTS; i++) {
-        const c = readSlot(f, i);
-        if (c) { slotFlavour = f; slotIdx = i; career = c; if (!keepPointer) pendingPointer = wanted; break outer; }
-      }
+  const first = !career && firstSaved();
+  if (first) { [slotFlavour, slotIdx, career] = first; if (!keepPointer) pendingPointer = wanted; }
   calendarProtection = null;
   adoptCalendar(career);
   adoptTeamIdentity();
@@ -450,7 +451,13 @@ function deleteSlot(flavour, i, expectedRevision, options) {
     const prefix = `careerSetup.${f}.${n}.`;
     for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
   }
-  if (f === slotFlavour && n === slotIdx) { career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged(); }
+  if (f === slotFlavour && n === slotIdx) {
+    career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged();
+    // load() is pure (#7338 C), so the delete owns the repoint: the pointer names the slot
+    // the next load() lands on, never the deleted one (other tabs and exports read it).
+    const first = lastSave.durable && firstSaved();
+    if (first) store.set("careerSlot", `${first[0]}:${first[1]}`);
+  }
   return Object.assign({}, lastSave);
 }
 function slotRevision(flavour, i) { return store.keyRevision?.(slotKey(flavourIn(flavour), slotIn(i))) ?? null; }
