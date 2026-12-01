@@ -63,7 +63,8 @@ export function capForeground(timeoutMin, background) {
  *  task instead of hand-rolling pgrep / tail / sleep loops (#8052 R1). `log` is repo-relative or absolute. Pure. */
 export function waiterCommand(log, re, { timeoutMin = 45 } = {}) {
   const rel = path.isAbsolute(log) ? path.relative(ROOT, log) || log : log;
-  return `node tools/ci/wait-for.mjs --background --timeout ${timeoutMin} --log-matches ${rel} '${String(re).replace(/'/g, `'\\''`)}'`;
+  const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
+  return `node tools/ci/wait-for.mjs --background --timeout ${timeoutMin} --log-matches ${/^[\w./-]+$/.test(rel) ? rel : q(rel)} ${q(re)}`;
 }
 
 export class UsageError extends Error {}

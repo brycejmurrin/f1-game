@@ -297,7 +297,8 @@ export function fetchPr(n, request = api) {
 
 const LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/;
 /** `--tests` (#8052 R3): a red job's failing test titles (tip-alarm's failingTests) and the last `tail` log lines up to
- *  its last `##[error]` (the failing step's end; the whole log's end when there is none). Pure over the log text. */
+ *  the job log's LAST `##[error]` (the runner's "Process completed with exit code N" of the last failing step; with
+ *  several failed steps that is the last one, and the whole log's end when there is none). Pure over the log text. */
 export function testLines(logText, { tail = 20, max = 10 } = {}) {
   if (logText == null) return ["    tests: job log unavailable (expired or unreadable); read the job page"];
   const out = [];

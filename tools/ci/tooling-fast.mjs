@@ -1415,7 +1415,8 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
   const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |  \| |failing files:|log:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
   const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
-  const died = all.find((l) => /^= bg exit [1-9]/.test(l));
+  // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
+  const died = all.find((l) => /^= bg exit \d+/.test(l));
   const lines = [`[tooling-fast] --last ${log}`, ...keep];
   if (closing) return { code: /passed/.test(closing) ? 0 : 1, lines };
   if (died) return { code: 1, lines: [...lines, "[tooling-fast] --last: the run exited before its verdict line (see the log)"] };

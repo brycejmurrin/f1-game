@@ -1039,4 +1039,5 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
   assert.equal(running.lines.at(-1), "[tooling-fast] --last: no verdict yet (still running, pid 77); arm: " +
     "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");
+  assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 0").code, 1, "a clean exit with no verdict line is not green, and not 'running' forever");
 });
