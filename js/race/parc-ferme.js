@@ -153,6 +153,7 @@ var ParcFerme = (function () {
       host.setAttribute("data-ceremony-phase", "parcFerme");
       host.setAttribute("role", "region");
       host.setAttribute("aria-label", CAPTION);
+      host.setAttribute("data-esc-close", "ceremony-parc-skip");
       host.style.cssText = [
         "position:fixed", "inset:auto 0 0 0", "z-index:40",
         "display:flex", "flex-direction:column", "align-items:center", "gap:0.6rem",

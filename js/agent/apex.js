@@ -1133,7 +1133,7 @@ const api = {
     // G.endRace at CALL time, not the boot capture: RealRace wraps G.endRace (a script DSQ must survive).
     return RaceCeremony.finishThrough(G, (o) => G.endRace(o), raceOrder, opts);
   },
-  // RaceCeremony status / seek / skip (Esc = SKIP once the host UI wires it).
+  // RaceCeremony status / seek / skip (Escape presses the visible beat's door).
   ceremony(arg) { return RaceCeremony.apexCall(arg); },
 
   freeze(v) {

@@ -1,8 +1,8 @@
 /* Apex 26 — RaceCeremony: post-flag ceremony state machine (cooldown → parc
  * fermé → podium → results). Classifies/awards stay in endRace; this module
  * only gates sheet visibility, phase, and harness seeks. Slice 1 of
- * docs/plans/2026-10-27-cooldown-podium.md (#4067 / #1584). Esc = SKIP once
- * a host UI wires it; __apex.ceremony("…") / .skip() are the harness path. */
+ * docs/plans/2026-10-27-cooldown-podium.md (#4067 / #1584). Escape presses
+ * the visible beat's door; __apex.ceremony("…") is the harness path. */
 "use strict";
 var RaceCeremony = (function () {
   const PHASES = Object.freeze(["classified", "cooldown", "parcFerme", "podium", "results"]);
@@ -147,6 +147,9 @@ var RaceCeremony = (function () {
       h = document.createElement("div");
       h.id = "ceremony-cooldown";
       h.hidden = true;
+      h.setAttribute("role", "region");
+      h.setAttribute("aria-label", "Cooldown lap");
+      h.setAttribute("data-esc-close", "ceremony-cooldown-skip");
       h.style.cssText = "position:fixed;inset:auto 0 0 0;z-index:40;display:flex;justify-content:center;padding:calc(var(--gap, 8px) * 1.5);padding-bottom:max(calc(var(--gap, 8px) * 1.5), env(safe-area-inset-bottom, 0px));pointer-events:none";
       (document.body || document.documentElement).appendChild(h);
       return h;

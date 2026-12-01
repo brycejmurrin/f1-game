@@ -20,6 +20,8 @@ window.UiLayers = (function () {
     { id: "dock-edit-bar", transient: true },
     // LEARN's thumb trainer (js/ui/thumb-trainer.js): over the previewed race dock, whose buttons it reads.
     { id: "thumb-trainer", transient: true },
+    { id: "ceremony-cooldown", transient: true, gate: false }, // the driver still has the car
+    { id: "ceremony-parc", transient: true },
     { id: "ceremony-podium", transient: true },
     { id: "screen-arranger", transient: true },
     /* The rotate blocker: an opaque z-9000 fixed div shown MID-RACE (unique
@@ -322,11 +324,7 @@ window.UiLayers = (function () {
 
   function navOpenNow() {
     if (anyOpen()) return true;
-    // Only these two layers are gate:false, so once anyOpen() is false the old
-    // top() lookup could name nothing else. It is a 33-selector querySelectorAll
-    // and Input.pollGamepad() reaches here every frame of a race for a pad
-    // player, so ask the two elements directly instead.
-    // rotate-device joins overlay here: both are gate:false layers whose
+    // Input.pollGamepad() reaches here every frame. Check the two gate:false layers whose
     // buttons the pad must still reach. Without it, a pad-only player in
     // portrait mid-race had d-pad/A spent on boost/shift behind the opaque
     // blocker and NO reachable way to press OPEN CONTROLS or EXIT RACE.
