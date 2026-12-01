@@ -154,6 +154,25 @@ test("session-start.sh dry mode: names the bounded install and an open hatch, an
   } finally { r.rm(); }
 });
 
+test("session-start.sh prints apex-lsp up only when tsc answers and the server entry exists, else down with why (#7070 P1b)", () => {
+  const r = hookRepo("session-lsp-");
+  try {
+    r.put("package.json", "{}\n"); r.put("package-lock.json", "{}\n");
+    const line = () => {
+      const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/session-start.sh")], { encoding: "utf8", timeout: 60000,
+        env: { ...process.env, CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "" } });
+      assert.equal(out.status, 0, out.stderr);
+      return (out.stdout.match(/lsp: ([^;]*);/) || [])[1];
+    };
+    assert.equal(line(), "apex-lsp down (no node_modules/.bin/tsc — npm install)", "no tsc");
+    r.put("node_modules/.bin/tsc", "#!/bin/sh\necho 'Version 7.0.2'\n");
+    fs.chmodSync(path.join(r.dir, "node_modules/.bin/tsc"), 0o755);
+    assert.equal(line(), "apex-lsp down (no tools/mcp/lsp-mcp.mjs, tsc 7.0.2)", "tsc but no server entry");
+    r.put("tools/mcp/lsp-mcp.mjs", "// entry\n");
+    assert.equal(line(), "apex-lsp up (tsc 7.0.2)", "both present");
+  } finally { r.rm(); }
+});
+
 test("session-start.sh prints orchestrator: yes|no with github-mcp-guard's predicate, no when unknown (#6458 item 2)", () => {
   const r = hookRepo("session-orch-");
   try {
