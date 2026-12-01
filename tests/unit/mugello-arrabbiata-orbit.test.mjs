@@ -171,3 +171,32 @@ test("mugello grid stand reserves ground outside the driving limit (#7655)", () 
     env.release(track);
   }
 });
+
+test("mugello's left floodlight nearest the start line leaves the full runoff", () => {
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "mugello");
+  const track = env.Tracks.build(def, {});
+  try {
+    const nodesFromLine = (k) => Math.min(k, track.n - k);
+    const [mast] = track.lampPosts
+      .filter((lamp) => lamp.side === -1 && lamp.kind === "flood_bank" && Number.isFinite(lamp.dist))
+      .sort((a, b) => nodesFromLine(a.k) - nodesFromLine(b.k));
+    assert.ok(mast, "a left-side start-line floodlight mast ships");
+
+    const s = mast.k / track.n * track.total;
+    const halfRoadWidth = track.hw[mast.k];
+    const wallGap = env.Tracks.wallAt(track, s, -1) - halfRoadWidth;
+    // Read from the road side, as the driving boundary does for an approaching car.
+    const postGap = env.Tracks.postLimits(track, s, 0, {}).l - halfRoadWidth;
+    const drivingGap = Math.min(wallGap, postGap);
+    assert.equal(drivingGap, wallGap, "a collision post must not pinch the runoff at the mast");
+
+    const stemRadius = 0.26;
+    const carClearance = 1.1; // TrackSpline's car-half-width allowance for posts.
+    const stemGap = mast.dist - stemRadius;
+    assert.ok(stemGap >= wallGap + carClearance,
+      `floodlight stem at ${stemGap} m must clear the ${wallGap} m driving limit and the car body`);
+  } finally {
+    env.release(track);
+  }
+});
