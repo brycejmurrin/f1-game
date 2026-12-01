@@ -16,8 +16,8 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 
 **PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
 flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
-(used on #6114, #6127, #6130). `cursor-github` is read-only for agents, and, until #7854 P4 lands, the shell guard refuses `gh` writes
-(`gh pr edit`, `gh issue comment`, `gh api`; #7854 Grok/DAD §4). Call them directly; never search
+(used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
+`priority` or `ratchet-raise` by `gh api` (it reads as Bryce's own click; #7854 G1). Call them directly; never search
 `GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
 issues). Put issue claims in the Hand-off `next:` line; DAD or a Claude lane posts them. Never use `gh api`,
 a token read, or a browser to write issues.

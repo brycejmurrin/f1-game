@@ -203,6 +203,41 @@ test("5b. config-ok: the orchestrator adds it on a routine-only PR; protected, u
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// 5c. Host parity G1 (#7854): `priority` and `ratchet-raise` read as Bryce's own click on the gh token too; only the
+// orchestrator ADDS them (its own logged act). A worker, a Cursor/Codex agent (their shell adapters run this guard) and
+// a subagent are refused; `land` stays open for a worker on its own PR (AGENTS.md worker grant), and removing either label passes.
+test("5c. priority / ratchet-raise: only the orchestrator adds them through gh api; land and removals stay open", () => {
+  const ORCH = { APEX_ROLE: "orchestrator", CLAUDE_CODE_CHILD_SESSION: "", APEX_ORCH_ENV: "" };
+  const WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
+  const adds = ["gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=priority'", "gh api repos/a/b/issues/7/labels -f labels[]=ratchet-raise",
+    "gh api --method POST repos/a/b/issues/7/labels -f 'labels[]=lane:cursor' -f 'labels[]=priority'"];
+  const got = [], want = [];
+  for (const cmd of adds) {
+    for (const [who, env, extra, code] of [["orchestrator", ORCH, {}, 0], ["worker", WORKER, {}, 2], ["orch-subagent", ORCH, SUB, 2],
+      ["child-no-env", { ...ORCH, CLAUDE_CODE_CHILD_SESSION: "1" }, {}, 2]]) {
+      got.push(`${who} ${cmd} → ${run(cmd, extra, env).status}`); want.push(`${who} ${cmd} → ${code}`);
+    }
+  }
+  for (const cmd of ["gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=land'", "gh api -X DELETE repos/a/b/issues/7/labels/priority",
+    "gh api -X DELETE repos/a/b/issues/7/labels/ratchet-raise"]) {
+    got.push(`worker ${cmd} → ${run(cmd, {}, WORKER).status}`); want.push(`worker ${cmd} → 0`);
+  }
+  for (const [who, env, code] of [["orchestrator", ORCH, 0], ["worker", WORKER, 2]]) {
+    const cmd = "gh api repos/a/b/issues -f title=t -f 'labels[]=priority'";
+    got.push(`${who} ${cmd} → ${run(cmd, {}, env).status}`); want.push(`${who} ${cmd} → ${code}`);
+  }
+  for (const cmd of ["gh api repos/a/b/issues -f title=t -f 'labels[]=config-ok'", "gh api repos/a/b/issues -f title=t -f 'labels[]=hold'"]) {
+    got.push(`orchestrator ${cmd} → ${run(cmd, {}, ORCH).status}`); want.push(`orchestrator ${cmd} → 2`);
+  }
+  got.push(`worker create bug → ${run("gh api repos/a/b/issues -f title=t -f 'labels[]=bug'", {}, WORKER).status}`); want.push("worker create bug → 0");
+  assert.deepEqual(got, want);
+  assert.match(run(adds[0], {}, WORKER).stderr, /only he or the orchestrator adds it/);
+  // Cursor's beforeShellExecution adapter pipes into this same guard: its flat payload is refused too.
+  const r = spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], { input: JSON.stringify({ command: adds[1], cwd: ROOT }),
+    encoding: "utf8", env: { ...process.env, ...WORKER, CLAUDE_PROJECT_DIR: ROOT } });
+  assert.equal(JSON.parse(r.stdout).permission, "deny", r.stdout + r.stderr);
+});
+
 // 5. Owner decision 2026-11-30 ("you have my permission to allow guard"; the GitHub MCP is retired): gh api REST
 // writes pass, but a gh write reads as Bryce's own act, so the writes that would impersonate him (config-ok / hold,
 // a whole label list, a `decision:` body), merge / arm, refs, contents and settings stay refused; porcelain writes,
