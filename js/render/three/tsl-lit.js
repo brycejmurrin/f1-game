@@ -2320,8 +2320,11 @@
         // NoL GATE — js/render/glx/shaders/glsl-lit.js: sampleShadow + cloudShadow are
         // thrown away on back-faces (litNoL *= NoL) except clearcoat, which
         // shades on Ngeo. Skip the taps when the result cannot contribute.
+        // keySpecNoL: the sun spec reads the FINAL N (rain ripples tilt pooled water
+        // after NoL was cached; diffuse keeps NoL) — glsl-lit.js keySpecNoL, gate included.
+        const keySpecNoL = max(dot(N, L), 0.0).toVar();
         const shadow = float(1.0).toVar();
-        If(NoL.greaterThan(0.0).or(clearcoat.greaterThan(0.001)), () => {
+        If(NoL.greaterThan(0.0).or(keySpecNoL.greaterThan(0.0)).or(clearcoat.greaterThan(0.001)), () => {
           if (!sampleShadow) { shadow.assign(cloudShadow(wp).mul(U.cloudShadowDim).oneMinus()); return; }
           // S1 exact-zero gate: sunSh (>= 0) == 0 makes the product 0 whatever the cloud FBM returns.
           shadow.assign(sampleShadow(wp, Nvary));
@@ -2593,13 +2596,16 @@
         color.assign(max(color, vec3(0.0)));
 
         // sun Cook-Torrance specular, soft-clipped (js/render/glx/shaders/glsl-lit.js)
-        If(NoL.greaterThan(0.0), () => {
-          const D = D_GGX(NoH, a);
-          const Vis = V_SmithGGX(NoV, NoL, a, smithViewRoot(NoV, a));
+        // Read the final normal, like the lamp lobe (GLX keySpecNoH / keySpecNoV).
+        If(keySpecNoL.greaterThan(0.0), () => {
+          const keySpecNoH = max(dot(N, H), 0.0);
+          const keySpecNoV = max(dot(N, V), 1e-4);
+          const D = D_GGX(keySpecNoH, a);
+          const Vis = V_SmithGGX(keySpecNoV, keySpecNoL, a, smithViewRoot(keySpecNoV, a));
           const F = F_Schlick(VoH, f0, clamp(rough.oneMinus(), 0.0, 1.0));
           // carSurf: the anisotropic carbon lobe (tsl-carsurf.js anisoSun); off, the same D*Vis node as ever
-          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV, NoL, a }) : D.mul(Vis);
-          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(litNoL).toVar();
+          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV: keySpecNoV, NoL: keySpecNoL, a }) : D.mul(Vis);
+          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(keySpecNoL.mul(shadow).mul(U.keyMul)).toVar();
           // soft knee, asymptote U.specKnee (def 4): sun glints can reach bloom (GLX)
           specCol.assign(specCol.div(specCol.div(U.specKnee).add(1.0)));
           color.addAssign(specCol);
