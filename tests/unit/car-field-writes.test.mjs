@@ -6,6 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { scan, readTree, report } from "../../tools/check/car-field-writes.mjs";
@@ -41,10 +42,12 @@ test("a declared or unwritten baseline entry is stale", async () => {
   const decl = await declared();
   const { undeclared } = scan(readTree(), { declared: decl, skip: META.skip });
   const written = new Set(undeclared.map((w) => w.name));
+  const stale = [];
   for (const name of BASE) {
-    assert.ok(!decl.has(name), `baseline "${name}" is now declared: delete it from tests/data/car-field-writes-baseline.json (shrink-only)`);
-    assert.ok(written.has(name), `baseline "${name}" is no longer written under js/game.js, js/physics, js/race: delete it from the baseline`);
+    if (decl.has(name)) stale.push(`baseline "${name}" is now declared: delete it from tests/data/car-field-writes-baseline.json (shrink-only)`);
+    else if (!written.has(name)) stale.push(`baseline "${name}" is no longer written under js/game.js, js/physics, js/race: delete it from the baseline`);
   }
+  assertNoStale(stale, "stale car-field-writes baseline entries");
   for (const [file, fns] of Object.entries(META.skip)) for (const fn of fns) {
     const hit = scan(readTree().filter((f) => f.file === file), { declared: [] }).writes.some((w) => w.fn === fn);
     assert.ok(hit, `skip entry ${file} :: ${fn} no longer writes c.<name>: delete it`);

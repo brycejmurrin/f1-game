@@ -22,6 +22,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -137,7 +138,7 @@ test("baseline has no stale entries — a cap far above the measured count is a 
     assert.notEqual(now, undefined, `baseline names unknown circuit "${id}"`);
     if (now < cap * STALE) slack.push(`${id}: baseline ${cap} but measured ${now} — lower it`);
   }
-  assert.deepEqual(slack, [], `stale baseline entries:\n  ${slack.join("\n  ")}`);
+  assertNoStale(slack, "stale baseline entries");
 });
 
 test("vertex compaction keeps every triangle identical and drops only unreferenced vertices", () => {

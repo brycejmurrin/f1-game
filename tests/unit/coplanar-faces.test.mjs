@@ -24,6 +24,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -88,7 +89,7 @@ test("baseline has no stale entries — a cap above the measured count is a lie"
     assert.notEqual(now, undefined, `BASELINE names unknown circuit "${id}"`);
     if (now < cap) slack.push(`${id}: baseline ${cap} but measured ${now} — lower it`);
   }
-  assert.deepEqual(slack, [], `stale baseline entries:\n  ${slack.join("\n  ")}`);
+  assertNoStale(slack, "stale baseline entries");
 });
 
 // --- overhead undersides and tops (2026-09-24) ------------------------------

@@ -3,6 +3,7 @@
  * SHRINK-ONLY census of those numeric compares, per file (key = repo path without `.js`): `<level expression> <cmp> <0-4>`.
  *   - a file above its baseline fails (name the level in race-control.js instead: #7506 phase 5, LEVEL + predicates);
  *   - a file below its baseline fails too, until the baseline is lowered here in the same PR (shrink-only, no slack).
+ *     On a merge-train head that stale row only warns (assertNoStale, tools/lib/stale-rows.mjs; train #8080).
  * What counts as a level expression, and only in files that talk to race control (RaceControl, raceCtl, cautionLevel,
  * cautionInfo, caution event): `cautionLevel()`, `raceCtl.level`, `ctl.level`, `rc.level`, `info.level`, `.cautionLevel`,
  * `lvl`, `level`, `prevLevel`, `lv`, `.caution`, a caution event's `e.prev`. Text shape, not a parse: a mis-counted site is
@@ -10,6 +11,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -66,9 +68,10 @@ test("no file spells more numeric flag-level compares than its baseline", () => 
 
 test("a baseline row above today's count is stale: lower it", () => {
   const now = census();
+  assert.ok(Object.keys(now).length > 0, "the census sees the flag-level readers (not a vacuous pass)");
   const stale = Object.entries(BASELINE).filter(([f, n]) => (now[f] || 0) < n)
     .map(([f, n]) => `${f}: baseline ${n}, now ${now[f] || 0}`);
-  assert.deepEqual(stale, [], "shrink-only: lower these rows in tests/unit/flag-level-census.test.mjs");
+  assertNoStale(stale, "shrink-only: lower these rows in tests/unit/flag-level-census.test.mjs");
 });
 
 test("the census sees a planted compare and ignores one in a comment", () => {

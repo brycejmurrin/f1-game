@@ -22,6 +22,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -188,7 +189,7 @@ test("the coerced-verdict ceiling has not been left far above the real count", (
     const n = lines.filter((l) => COERCED_VERDICT.test(l)).length;
     if (n < allowed) slack.push(`${rel}: ${n} left but ${allowed} tolerated — lower it to ${n}`);
   }
-  assert.deepEqual(slack, [], "a tolerated count drifted above its file — lower it");
+  assertNoStale(slack, "a tolerated count drifted above its file — lower it");
 });
 
 test("every shell tool parses (bash -n)", () => {

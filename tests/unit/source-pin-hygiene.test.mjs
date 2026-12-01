@@ -15,6 +15,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +44,7 @@ test("raw js/game.js source reads under tests/ never grow (read through tests/he
   assert.ok(v.ok,
     `${v.value} raw game.js reads (ceiling ${v.ceiling}${v.base ? `; base ${v.base.value}/${v.base.ceiling}` : ""}) — read game.js through ` +
     `gameSource()/symbolSource() (tests/helpers/game-source.mjs) so the pin survives the next carve. Biggest: ${biggest}`);
-  assert.ok(v.looseOk,
+  assertNoStale(v.looseOk ? [] : [`rawGameReads ${v.value} < ceiling ${v.ceiling}`],
     `${v.value} raw reads is far under the ceiling ${v.ceiling}: node tools/check/ratchets.mjs --update --lower-only so the ratchet keeps its grip`);
 });
 

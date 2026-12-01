@@ -16,6 +16,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -152,7 +153,7 @@ test("shared *|… stamps: every knob at >=90 % of range or at its minimum is on
   assert.deepEqual(unlisted, [],
     "a shared stamp (it reaches every circuit) parks a knob at a slider extreme — pull it in, " +
     "or, if it is the intended look, say why in the PR and list it");
-  assert.deepEqual(stale, [],
+  assertNoStale(stale,
     "STAMP_ALLOWLIST names an extreme that is no longer shipped — delete the entry (the list only shrinks)");
 });
 
