@@ -5697,7 +5697,7 @@ const TLX = (function () {
         // Re-fill a live handle's GPU texture from a repainted source of the SAME size and kind: the pool's
         // reuse (three re-uploads into the existing GPU texture when .version moves), without the create.
         // The garage's 1.5 s trace tick created one per tick: a fresh texture whenever its pool entry was gone.
-        // false = the caller creates instead. Feature-detected: GLX and WGX have none.
+        // false = the caller creates instead. Feature-detected: GLX has one too (#7550); WGX has none.
         refillTexture(h, src) {
           const t = h && h.tex;
           if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
