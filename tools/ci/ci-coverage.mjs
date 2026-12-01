@@ -141,7 +141,8 @@ const selectAt = ci.indexOf("\n  select:\n");
 const selectJob = planJobBody + "\n" + (jobs.find((j) => j.name === "select")?.body || "") + "\n" + (jobs.find((j) => j.name === "selected")?.body || "");
 const selectIf = (jobs.find((j) => j.name === "select")?.body || planJobBody).match(/^    if:\s*(.+)$/m)?.[1] || "";
 const selectStep = /ci-select-specs-step\.sh/.test(selectJob)
-  ? fs.readFileSync(path.join(ROOT, "tools/ci/ci-select-specs-step.sh"), "utf8") : "";
+  ? fs.readFileSync(path.join(ROOT, "tools/ci/ci-select-specs-step.sh"), "utf8") + "\n"
+    + fs.readFileSync(path.join(ROOT, "tools/ci/ci-resolve-before.sh"), "utf8") : "";   // the base checks live in the resolver
 const selectAll = selectJob + "\n" + selectStep;
 const selectionGate = {
   present: Boolean(selectJob) && ci.includes("\n  selected:\n"),
