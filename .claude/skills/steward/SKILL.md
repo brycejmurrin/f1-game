@@ -195,6 +195,5 @@ in one without it. `settings.json` still asks on `actions_run_trigger`.
 - [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md) — `cancelled` twice, `needs-sync`, `sync-pr` modes.
 - [`references/ci-verdicts.md`](references/ci-verdicts.md) — every `= ci …` verdict, the `gate` status, "live".
 - [`references/host-watch.md`](references/host-watch.md) — watching without a PR subscription.
-- [`references/denials.md`](references/denials.md) — a hook- or classifier-denied act → who does it instead.
 - [`../check-changes/references/sync-pr.md`](../check-changes/references/sync-pr.md) — a hand-written conflict `sync-pr` hands back.
 - [`../check-changes/references/triage.md`](../check-changes/references/triage.md) — after a `sync-pr` cure, before `npm run gen`.
