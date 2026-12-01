@@ -334,5 +334,10 @@
   "act": "comment",
   "issue": 7149,
   "body": "relay/c-7149.md"
+ },
+ {
+  "act": "comment",
+  "issue": 7464,
+  "body": "relay/c-7464.md"
  }
 ]
