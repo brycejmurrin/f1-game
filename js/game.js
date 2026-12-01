@@ -9566,7 +9566,7 @@ trackIdx = idxOr(trackIdx, Tracks.LIST.length, 0);
 if (Tracks.LIST[trackIdx]) {
   store.set("trackId", Tracks.LIST[trackIdx].id); store.set("track", trackIdx);
 }
-const loadBootCareer = () => { Career.load(); clampDriverIdx(); refreshCareerButton(); };
+const loadBootCareer = () => { Career.persistMigrations(); clampDriverIdx(); refreshCareerButton(); };
 if (store.careerWriter && store.careerWriter.ready) store.careerWriter.ready.then(loadBootCareer);
 else loadBootCareer();
 platformSession.initInput({ steerMode, throttleLatchOpt });
