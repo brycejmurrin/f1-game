@@ -95,7 +95,7 @@ body[data-spectator] #bc-tower button:focus-visible { outline: 2px solid var(--f
   text-align: right; overflow-wrap: anywhere;
 }
 #bc-viewer > :first-child { letter-spacing: .08em; color: var(--dim); }
-#bc-viewer > strong { font-size: var(--fs-body); line-height: 1.05; }
+#bc-viewer > strong { font-size: var(--fs-3); line-height: 1.05; }
 body[data-spectator] #tvg [data-bc-battle] { top: calc(var(--sat) + var(--gap)); }
 body[data-spectator] #tvg-lower {
   left: 50%; translate: -50% 0; bottom: calc(var(--sab) + var(--spectator-foot, 0px) + 4 * var(--gap));

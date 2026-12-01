@@ -12,7 +12,7 @@
 //      Triangles are attributed to the outermost api call that emitted them (bankedKerbStrip, place, addBox,
 //      groundPatch …) and clustered per (call, side) into runs of nodes. An element counts as KERB-LOOKING when
 //      it is striped (red AND white triangles) or is a bankedKerbStrip, and its run carries no blue paint
-//      (red / white / blue bands are painted run-off or a sponsor logo: scenery:runoff).
+//      (red / white / blue bands, or any draped groundPatch paint, are run-off or a sponsor logo: scenery:runoff).
 // For each element, every node it covers is sampled at the element's lateral centre:
 //   onKerb   share of samples where Tracks.onKerb says kerb (kerb grip, ride, audio)
 //   blocked  share of samples behind the driving limit (barL/barR, the lateral wall the car stops at)
@@ -197,11 +197,12 @@ function inventory(id) {
         const nRed = tris.filter((q) => q.red).length, nWhite = tris.length - nRed;
         const lats = tris.map((q) => q.lat).sort((p, q) => p - q);
         const lo = lats[Math.floor(lats.length * 0.05)], hi = lats[Math.floor(lats.length * 0.95)];
-        const looking = gr.name === "bankedKerbStrip" || (nRed > 0 && nWhite > 0 && !nBlue);
+        const runoff = nBlue > 0 || gr.name === "groundPatch";   // draped paint on the run-off (Monza T1, COTA T1/T12), not a kerb
+        const looking = gr.name === "bankedKerbStrip" || (nRed > 0 && nWhite > 0 && !runoff);
         // Every kerb-coloured triangle is one sample at its own arc position: the gaps between pads are
         // not sampled, and a box end weighs what its triangles weigh.
         const t = tally(tris.map((q) => sample(track, ctx, q.s, gr.side, lo, hi)));
-        rows.push({ id, kind: looking ? "scenery:kerb" : nBlue ? "scenery:runoff" : (nRed ? "scenery:red" : "scenery:white"), source: gr.name, side: gr.side,
+        rows.push({ id, kind: looking ? "scenery:kerb" : runoff ? "scenery:runoff" : (nRed ? "scenery:red" : "scenery:white"), source: gr.name, side: gr.side,
           s0: frac(r[0], n), s1: frac(r[r.length - 1] + 1, n), nodes: r.length,
           lat: `hw+${lo.toFixed(2)}..${hi.toFixed(2)}`, top: +medTop.toFixed(2),
           red: nRed, white: nWhite, kerbLooking: looking, maxTop: +tops[tops.length - 1].toFixed(2),

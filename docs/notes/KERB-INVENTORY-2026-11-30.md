@@ -33,7 +33,7 @@ Nothing kerb-looking had to stay non-drivable, so no paint changed. Not counted 
 - **WALLED, never reachable**: low striped `sponsorHoarding` at Singapore (5; its 2 blue-logo runs and Baku's 4 now read `scenery:runoff`), and Montreal's 0.896 hairpin pads (2) behind the tyre wall.
 - **Solid single-colour markers** (not red and white): Silverstone, Imola, Jeddah, Hungaroring and Singapore. `--all` lists them as `scenery:red` / `scenery:white`.
 - **Buried, never drawn**: Interlagos's 0.6265 and 0.7414 pads are 0.18 m boxes that `place()` buries whole.
-- **Painted run-off, not kerb** (a third paint colour, blue, in the run): COTA's red / white / blue T1 and T12 escape-road bands (#7774) and blue-logo hoardings. Real COTA paves and paints that run-off; it is asphalt, not a kerb, so `--all` lists it as `scenery:runoff`. The driving limit there is the barrier record.
+- **Painted run-off, not kerb** (a third paint colour, blue, in the run, or any draped `groundPatch` paint): Monza's red / white T1 run-off bands (#7784), COTA's red / white / blue T1 and T12 escape-road bands (#7774) and blue-logo hoardings. Real COTA paves and paints that run-off; it is asphalt, not a kerb, so `--all` lists it as `scenery:runoff`. The driving limit there is the barrier record.
 
 ## After (this branch, merged onto deploy tip 518b4142)
 
