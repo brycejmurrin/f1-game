@@ -16,7 +16,9 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 ## Lane — a launched session
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
-(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief.
+(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. The tool names in this
+skill (`issue_write`, `create_pull_request`, `subscribe_pr_activity`) are the Claude route; a Cursor, Codex or Grok
+lane follows [`references/vendors.md`](references/vendors.md) for its own write route, with the same owner format.
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
    stand down. Labels ONLY through MCP `issue_write`: the live list plus or minus ONE name ([`references/labels.md`](references/labels.md);
@@ -24,10 +26,11 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 3) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner` and post `adopts PR #<n>`
    yourself (the launching orchestrator may have done both). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
-   wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease:** the Hand-off line
-   reads `owner: <host>:<session> until <ISO UTC>`, at most 4 h ahead, renewed at every push and Hand-off refresh.
-   Adopt only when the lease has lapsed AND `get_session` on the owner does not read `working`, or the owner handed
-   back (`owner: released <host>:<session>`, comment `releases PR #<n>`); a split is a release, then an adopt. A PR with no until-time is
+   wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease**, one format for every host: the
+   Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
+   `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the
+   owner stopped: read the head and the newest comments first. Adopt only when the lease has lapsed AND `get_session` on the owner does not read `working`, or the owner handed
+   back (`owner: released <host>:<id>`, comment `releases PR #<n>`); a split is a release, then an adopt. A PR with no until-time is
    judged as before: a commit or comment under 2 h old means the owner is alive. Name the head sha you adopt in the
    comment, write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
@@ -130,7 +133,7 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
    only needs the label). On a pass it prints the two calls and flips nothing itself:
 3. GitHub MCP `update_pull_request` with `draft: false`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<session>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
+4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
    cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by
