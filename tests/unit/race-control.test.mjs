@@ -35,6 +35,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8");
@@ -43,10 +44,10 @@ const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8"
 // LEXICAL scope rather than on the global object — so it is read back by
 // evaluating its name. Same shape as tests/unit/agentview-api-contract.test.mjs.
 function load(debris, globals = {}) {
-  const ctx = vm.createContext({
+  const ctx = withM4(vm.createContext({
     Math, JSON, Object, Array, String, Number, isNaN, isFinite, console,
     DebrisWorld: debris, ...globals,
-  });
+  }));   // lapPlace calls M4.wrapMod (#7882)
   seedLog(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), ctx,
     { filename: absSrc("js/race/race-control.js") });

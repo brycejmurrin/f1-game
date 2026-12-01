@@ -247,8 +247,9 @@ const CarFields = (function () {
     // A standing start in 2nd+ has gearLo > 0, so manual drive is zero until a downshift. An episode also settles
     // the shift timer and the smoothed inputs: left alone, every later reset inherits the last run's gear and
     // steering (~1 m of divergence over a 4 s rollout at one seed). vertLoad is a CarFields key: undefined, never delete.
+    // A rescue's gear is the CALLER's: in a manual gearbox rescuePlayer sets naturalGear of its 16 m/s (#7732).
     ["drivetrain and smoothed-input state a standing start and an episode begin from", "episode", [
-      ["gear", NO, NO, 1, 1], ["rpm", NO, NO, IDLE_RPM, IDLE_RPM], ["shiftT", NO, NO, NO, 0], ["steerSm", NO, NO, NO, 0],
+      ["gear", NO, CALLER, 1, 1], ["rpm", NO, NO, IDLE_RPM, IDLE_RPM], ["shiftT", NO, NO, NO, 0], ["steerSm", NO, NO, NO, 0],
       ["brakeHeat", NO, NO, NO, 0], ["slipDeg", NO, NO, NO, 0], ["wasOnThrottle", NO, NO, NO, false],
       ["vertLoad", NO, NO, NO, U]]],
     // The old EPISODE_TRANSIENTS list: fields a running episode CREATES, so a cold car reads undefined. Measured, not

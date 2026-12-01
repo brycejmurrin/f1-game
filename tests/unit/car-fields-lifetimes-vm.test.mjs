@@ -345,3 +345,27 @@ test("SimState reads its car-state lists from CarFields.SNAPSHOT, not a second c
     assert.deepEqual([...SS.RUNTIME], [...S.RUNTIME]);
   } finally { g.close(); }
 });
+
+// ── #7732 member 1: a manual-gearbox rescue lands in the gear of its speed ────────────────────────────────────────
+// rescuePlayer drops the car to 16 m/s (pace-scaled). The gear row's rescue column is CALLER: in a manual gearbox
+// the rescue writes naturalGear(speed), so the car is not left in 6th with gearMult 0 until the player downshifts.
+test("a manual-gearbox rescue sets the gear of its speed, and the car drives away under throttle", async () => {
+  const g = await createGame({ storage: { manual: true, steerMode: "keys" } });
+  try {
+    await g.race("monza");
+    const G = g.G, p = G.player, PC = g.ctx.PhysicsConsts;
+    assert.equal(G.recordControls().gearsManual, true, "the VM drives a manual gearbox");
+    assert.equal(CF.RESETS.find((r) => r.key === "gear").ops.rescue, CF.CALLER, "the gear row's rescue column is CALLER");
+    g.apex.jump(0.3, 70, 0);
+    p.gear = 6; p.x = 9;
+    G.rescuePlayer(p);
+    let want = PC.GEARS;
+    for (let k = 1; k <= PC.GEARS; k++) if (p.speed <= G.vTop() * PC.GEAR_TOP[k - 1] + 0.01) { want = k; break; }
+    assert.ok(want < 6, `16 m/s sits below 6th (natural gear ${want})`);
+    assert.equal(p.gear, want, "gear === naturalGear(speed) after the rescue (base: 6)");
+    const v0 = p.speed;
+    g.apex.setInput({ steer: 0, throttle: true });
+    g.apex.step(1 / 60, 30);
+    assert.ok(p.speed > v0 + 1, `thrust after the rescue: ${v0.toFixed(2)} → ${p.speed.toFixed(2)} m/s`);
+  } finally { g.apex.clearInput(); g.close(); }
+});

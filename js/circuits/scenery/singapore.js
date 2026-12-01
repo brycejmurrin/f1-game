@@ -8,10 +8,10 @@
   function (api) {
       const { K, out, MAT, def, n, place, groundUnder, terrainYAt,
               building, billboard, anchor, every, onTrack, addBox, addCyl, addCone,
-              addPrism, addFrustum, addPyramid, grandstand, grandstandEx, sponsorHoarding,
+              addPrism, addFrustum, addPyramid, grandstandEx, sponsorHoarding,
               gantry, marshalPost, palm, bush, ds, recordBarrier, seat,
               fence, tyreWall, vadd, hash, cityFront, tower, modelGroup,
-              overheadSpan, waterSurface, waterBand, floodMastRing, circuitKit, pyMin,
+              overheadSpan, waterBand, floodMastRing, circuitKit, pyMin,
               bakedModel } = api;
       // Landing a raw anchor() on a circuitKit structure (the pit-race-control
       // beacon below). `anchor` is NOT raw here: transformSceneryApi wraps every
