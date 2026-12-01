@@ -10,7 +10,7 @@ var RetiredCard = (function () {
   function wanted(v) {
     if (!v || v.state !== "race" || v.session !== "race" || v.net || v.watch || v.timeTrial) return false;
     const p = v.player;
-    return !!(p && (p.finished || p.retired) && !v.pending);
+    return !!(p && RaceControl.isOut(p) && !v.pending);
   }
 
   // Built on first show, not shipped in index.html: the shell-node ratchet
