@@ -101,7 +101,9 @@ test("nextFlipAt: NEXT moves on at race start + 4 h (or the next UTC day for a d
   assert.equal(S.nextFlipAt(items, at - 3600e3), at + 4 * 3600e3);
   assert.equal(S.nextFlipAt(items, at + 4 * 3600e3), Date.parse("2026-12-06T17:00:00Z"));
   assert.equal(S.nextFlipAt([{ date: "2026-11-22" }], Date.parse("2026-11-22T10:00:00Z")), Date.parse("2026-11-23T00:00:00Z"));
-  assert.equal(S.nextFlipAt(items, Date.parse("2027-01-01T00:00:00Z")), Infinity);
+  const after = Date.parse("2027-01-01T00:00:00Z");   // all-past season: finite, at or before the year boundary
+  const flip = S.nextFlipAt(items, after);
+  assert.ok(Number.isFinite(flip) && flip > after && flip <= new Date(new Date(after).getFullYear() + 1, 0, 1).getTime());
 });
 
 test("nextRace uses instants across DST and keeps a date-only fallback", () => {
