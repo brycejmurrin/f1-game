@@ -125,5 +125,158 @@
   "issue": 7505,
   "reason": "completed",
   "body": "relay/close-7505.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "race",
+  "title": "batch: race and AI \u2014 ai-pace catch-up band paceTrim, brake-target doc, M4.wrapMod, race test-only exports (#7495 rows 4, 14; #7347 R1; #7319 R10)",
+  "labels": [
+   "batch",
+   "area:race",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-race.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "race-carve",
+  "title": "batch: race carves \u2014 isOut, watch predicate, weather ids, diffRow, mastery-store, pit-lane split (#7347 R2, R4-R10)",
+  "labels": [
+   "batch",
+   "area:race",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-race-carve.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "ui",
+  "title": "batch: CSS tokens and shell \u2014 --fold-gap unit, forced-colors ring layer, CSS static scans, sw version.json race, GAS-under-BRAKE help line (#7497 rows 12, 14, 15, T; #6795 row 2)",
+  "labels": [
+   "batch",
+   "area:ui",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ui.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "perf",
+  "title": "batch: perf leftovers \u2014 governor one-eval latch, RGB normal strips, TLX pack copy, one model fetch, lazy occluder index (#7500 row 1, #7387 rows 3, 13-15)",
+  "labels": [
+   "batch",
+   "area:perf",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-perf.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "tooling",
+  "title": "batch: tooling \u2014 gen-locales writes only on change, ci-verdict sparse checkout after config-ok (#7387 T1, T2)",
+  "labels": [
+   "batch",
+   "area:tooling",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-tooling.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "scenery-ground",
+  "title": "batch: scenery grounding \u2014 grandstands seated per 30 m section, kit placement passes side (#7493 rows 1, 7)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-scenery-ground.md"
+ },
+ {
+  "wave": 2,
+  "act": "new-batch",
+  "slug": "render-shared",
+  "title": "batch: render/shared dedupe \u2014 ChunkBins in WGX, dprBase, storedInt, layer classifier, second-pass guard (#7341 items 1-4, 7, 6)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-render-shared.md"
+ },
+ {
+  "wave": 2,
+  "act": "comment",
+  "issue": 7148,
+  "body": "relay/comment-7148-w2.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 6795,
+  "reason": "completed",
+  "body": "relay/close-6795.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7500,
+  "reason": "completed",
+  "body": "relay/close-7500.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7319,
+  "reason": "completed",
+  "body": "relay/close-7319.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7495,
+  "reason": "completed",
+  "body": "relay/close-7495.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7497,
+  "reason": "completed",
+  "body": "relay/close-7497.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7387,
+  "reason": "completed",
+  "body": "relay/close-7387.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7493,
+  "reason": "completed",
+  "body": "relay/close-7493.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7341,
+  "reason": "completed",
+  "body": "relay/close-7341.md"
+ },
+ {
+  "wave": 2,
+  "act": "close",
+  "issue": 7347,
+  "reason": "completed",
+  "body": "relay/close-7347.md"
  }
 ]
