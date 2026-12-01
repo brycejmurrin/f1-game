@@ -2894,7 +2894,7 @@ function netOrder(order) {
   return sorted;
 }
 
-function endRace(forcedOrder) { if (state !== "race" && state !== "count") return;   // one settlement per session
+function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "count") return;   // one settlement per session; quitting (#7891): settled silently, no jingle, sheet or wrap-up
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
@@ -2930,7 +2930,7 @@ function endRace(forcedOrder) { if (state !== "race" && state !== "count") retur
   // drawing into every frame behind the results sheet (audio alone stopped).
   // Particles.rainActive() is the seed gate, not the audio flag.
   Particles.rainShow(false);
-  if (soundOn) GameAudio.finish();
+  if (soundOn && !quitting) GameAudio.finish();
   // Qualifying ends in its own sheet: the player's flying lap is measured
   // against the simulated field and becomes the grid. Mirrors the TT return
   // below — first branch out, before any race classification is built.
@@ -3018,9 +3018,9 @@ function endRace(forcedOrder) { if (state !== "race" && state !== "count") retur
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: scored() is stale after a season save conflict
-  if (!RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
+  if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
-  announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
+  if (!quitting) announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
 }
 
 let /** @type {ReturnType<typeof LightStore.create> | null} */ ltStore = null;   // LightStore.create(G), assigned once G exists (below)
@@ -3691,7 +3691,7 @@ function sheetRelease(hide) {
   _introSheet = null;
   if (typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.setProgressSink) RaceEntryProfile.setProgressSink(null);
   h.btn.disabled = false; if (h.back) h.back.disabled = false;
-  if (h.btn.textContent === "PREPARING…" || String(h.btn.textContent).startsWith("PREPARING…")) h.btn.textContent = h.label;   // unless the sheet relabelled it meanwhile
+  if (String(h.btn.textContent).startsWith("PREPARING…")) h.btn.textContent = h.label;   // unless the sheet relabelled it meanwhile
   if (hide) h.sheet.hidden = true;
 }
 /** Cold preparation's cover: prep scrim (card hidden), unless race settings already covers it. */
@@ -4396,7 +4396,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults()) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (skipToResults(true)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); paused = false; releaseFieldScratch(true); Scopes.exit("race", { why: "quit" }); wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -9354,7 +9354,7 @@ els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
 function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
 function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults() { if (!postFinishWait()) return false; resultT = 0; G.endRace(); return true; }   // G.endRace: RealRace's wrap
+function skipToResults(quitting) { if (!postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
 $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
