@@ -209,6 +209,20 @@ test("eval-time reads resolve in load order (manifest FULL is a topological sort
     "that is a ReferenceError at load; reorder the manifest (and index.html) or defer the read");
 });
 
+test("each lazy bundle resolves its eval-time reads on its own (FULL, or earlier in the same bundle)", () => {
+  // Pre-existing cross-bundle reads, by "file reads Name". None today; it may only shrink.
+  const KNOWN_CROSS_BUNDLE = [];
+  const cross = report.toposort.filter((r) => scan.lazy.includes(r.file))
+    .map((r) => `${r.file} reads ${r.name}`).filter((k) => !KNOWN_CROSS_BUNDLE.includes(k));
+  assert.deepEqual(cross, [], "a lazy file eval-reads a global provided only by ANOTHER lazy bundle");
+  // bites: a fixture where the provider sits in an earlier-listed OTHER bundle fails, same bundle passes
+  const rec = (assigns, evalReads) => ({ assigns: new Set(assigns), assignsCall: new Set(), evalReads: new Set(evalReads), callReads: new Set(), typeofReads: new Set() });
+  const files = new Map([["a.js", rec(["Foo"], [])], ["b.js", rec([], ["Foo"])]]);
+  const mk = (lazyBundles) => checkGraph({ full: [], deferred: {}, lazy: ["a.js", "b.js"], lazyBundles, files, assignedBy: new Map([["Foo", ["a.js"]]]) }).toposort;
+  assert.equal(mk({ ONE: ["a.js"], TWO: ["b.js"] }).length, 1);
+  assert.equal(mk({ ONE: ["a.js", "b.js"] }).length, 0);
+});
+
 test("deferred-backend globals are never eval-read by tagged files", () => {
   // A FULL file eval-reading a DEFERRED-only global (TLX/WGX/…) would crash
   // every boot that does not opt into that backend. The scanner separates
