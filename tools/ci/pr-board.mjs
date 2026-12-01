@@ -50,6 +50,7 @@
  * sessions in the PR's `adopts PR #<n> — <host>:<session>` comments (lib/gh-rows.mjs ADOPT_RE); CHURN_ADOPTIONS or more
  * flags the row `churn` (#5303, #5296, #5491: PRs that change owners do not land), and `unleased` when the newest
  * adoption's session is not on the owner line yet (adopted-unleased, #6887 phase 4: ship-pr refuses its push).
+ * Incomplete comment history leaves those ownership results unknown on the affected row.
  *
  *   node tools/ci/pr-board.mjs              # the table
  *   node tools/ci/pr-board.mjs --json       # rows, for the skill
@@ -67,7 +68,7 @@ import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
-import { ADOPT_RE } from "./lib/gh-rows.mjs";
+import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable } from "./lib/merge-status.mjs";
 
@@ -154,6 +155,7 @@ export function decide(row) {
   if (row.armed && method !== MERGE_METHOD) {
     return { action: "FOREIGN-ARM", why: `auto-merge armed with ${method || "an unknown method"}; only MERGE is allowed` };
   }
+  if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
@@ -201,7 +203,7 @@ export function fullTierPassed(jobs = []) {
 
 /**
  * Rows from collected facts. Pure: inject what the API returned.
- * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[] }>} items
+ * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
  */
@@ -212,6 +214,9 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
     const ci = ciState(it.runs);
     const gate = guardsVerdict(it.checkRuns || []);
     const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
+    const handoff = handoffLease(pr.body);
+    const ownershipReadError = it.comments?.error;
+    const adopted = ownershipReadError ? null : adopters(it.comments, pr.number).length;
     const row = {
       number: pr.number,
       lane: laneOf(pr),
@@ -234,14 +239,15 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
       hold: labelNames(pr).includes("hold"),
       mergeHold: hasMergeHold(pr.body),
       land: labelNames(pr).includes("land"),
-      owner: handoffOwner(pr.body),
-      leaseUntil: handoffLease(pr.body).until,
-      lease: leaseState({ ...handoffLease(pr.body), labels: labelNames(pr), comments: it.comments, number: pr.number }, now),
-      adopted: adopters(it.comments, pr.number).length,
-      adoptedUnleased: adoptedUnleased(pr.body, it.comments, pr.number)?.session || null,
+      owner: handoff.owner,
+      leaseUntil: handoff.until,
+      lease: ownershipReadError ? "unknown" : leaseState({ ...handoff, labels: labelNames(pr), comments: it.comments, number: pr.number }, now),
+      adopted,
+      adoptedUnleased: ownershipReadError ? null : adoptedUnleased(pr.body, it.comments, pr.number)?.session || null,
+      ...(ownershipReadError ? { ownershipReadError } : {}),
       url: pr.html_url || "",
     };
-    row.churn = row.adopted >= CHURN_ADOPTIONS;
+    row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;
     row.boardable = trainBoardable(row);
     row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
     const d = decide(row);
@@ -254,7 +260,7 @@ const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** `live 1h`, `parked`, `lapsed 3h`, `open`, `-`: the lease state, with the time left or past its until-time. */
 export function leaseLabel(r, now = Date.now()) {
   if (!r.lease || r.lease === "none") return "-";
-  if (!r.leaseUntil || ["open", "parked", "landing", "released"].includes(r.lease)) return r.lease;
+  if (!r.leaseUntil || ["open", "parked", "landing", "released", "unknown"].includes(r.lease)) return r.lease;
   const ms = Math.abs(Date.parse(r.leaseUntil) - now); // time left (live) or past the until-time (lapsed)
   return `${r.lease} ${ageLabel(new Date(now - ms).toISOString(), now)}`;
 }
@@ -265,7 +271,7 @@ export function render(result, { now = Date.now() } = {}) {
   const head = ["PR", "LANE", "OWNER", "LEASE", "ADOPTED", "TITLE", "STATE", "HEAD", "MERGEABLE", "AUTO-MERGE", "CI", "FAILING JOBS", "READY", "MERGE", "PLAN", "SUGGEST"];
   const plan = (p) => (!p || p.state === "none" ? "-" : `${p.items - p.open.length}/${p.items}`);
   const body = rows.map((r) => [
-    `#${r.number}`, r.lane || "-", clip(r.owner || "-", 18), leaseLabel(r, now), `${r.adopted ?? 0}${r.churn ? " churn" : ""}${r.adoptedUnleased ? " unleased" : ""}`, clip(r.title, 40), `${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""}`, r.sha || "-",
+    `#${r.number}`, r.lane || "-", clip(r.owner || "-", 18), leaseLabel(r, now), r.ownershipReadError ? "unknown" : `${r.adopted ?? 0}${r.churn ? " churn" : ""}${r.adoptedUnleased ? " unleased" : ""}`, clip(r.title, 40), `${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""}`, r.sha || "-",
     r.mergeableState || "-", r.armed ? (r.mergeMethod || "armed") : "-", r.ci,
     clip(r.failing.join(", "), 36) || "-", r.ready, `${mergeLabel(r.merge, now)}${r.mergeFlags?.length ? ` ${r.mergeFlags.map((f) => f.split(" ")[0]).join(",")}` : ""}`, plan(r.plan),
     `${r.suggest}${r.hold ? " (HOLD)" : ""}${r.mergeHold ? " (MERGE-HOLD: legacy)" : ""}`,
@@ -304,6 +310,33 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}`);
   return lines.join("\n");
+}
+
+const COMMENT_PAGE_SIZE = 100;
+const MAX_COMMENT_PAGES = 10;
+
+/** Read all ownership events or mark the history incomplete. The PR's count catches short pages.
+ * https://docs.github.com/en/rest/issues/comments#list-issue-comments */
+function ownershipComments(snap, pr) {
+  const total = pr.comments ?? 0;
+  if (!Number.isSafeInteger(total) || total < 0) return { error: "comments: invalid comment count" };
+  const pages = Math.ceil(total / COMMENT_PAGE_SIZE);
+  if (pages > MAX_COMMENT_PAGES) return { error: `comments: ${pages} pages exceed the ${MAX_COMMENT_PAGES}-page limit` };
+  const comments = [];
+  for (let page = 1; page <= pages; page++) {
+    const r = snap.comments(pr.number, page * COMMENT_PAGE_SIZE);
+    if (r?.error) return { error: `comments page ${page}: ${r.error}` };
+    const batch = r?.json;
+    if (!Array.isArray(batch) || batch.some((c) => typeof c?.body !== "string"
+        || ((ADOPT_RE.test(c.body) || RELEASE_RE.test(c.body)) && !Number.isFinite(Date.parse(c.created_at))))) {
+      return { error: `comments page ${page}: malformed comment data` };
+    }
+    if (batch.length < Math.min(COMMENT_PAGE_SIZE, total - (page - 1) * COMMENT_PAGE_SIZE)) {
+      return { error: `comments page ${page}: short page for ${total} comments` };
+    }
+    comments.push(...batch);
+  }
+  return comments;
 }
 
 /**
@@ -369,14 +402,7 @@ export function measure(opts = {}) {
       if (j.error) return fail(`PR #${n} jobs: ${j.error}`);
       jobs = j.json;
     }
-    // Every issue-comment page (ETag-cached) for the ADOPTED count; advisory, so a failed
-    // page only undercounts.
-    // https://docs.github.com/en/rest/issues/comments#list-issue-comments
-    let comments = [];
-    for (let page = 1; page <= Math.ceil((pr.comments || 0) / 100); page++) {
-      const c = snap.comments(n, page * 100);
-      if (!c.error && Array.isArray(c.json)) comments.push(...c.json);
-    }
+    const comments = ownershipComments(snap, pr);
     // The merge gate (land.yml's `gate` commit status); advisory: an unreadable page reads as no gate posted.
     const st = snap.get(statusPath(sha));
     items.push({ pr, runs, jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments, statuses: st.error ? [] : st.json });

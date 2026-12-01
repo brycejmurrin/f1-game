@@ -32,6 +32,7 @@
  * 2026-12-01; the orchestrator's decision on #7837). A live owner past its until-time is nudged, never replaced.
  * ACT per PR whose owner is dead, first match wins:
  *   NONE       the lease is `landing` (steward §After land: a land PR inside its lease is never re-owned)
+ *   NONE       the lease is `parked` (steward §Lane 3: wait for the blocker to clear or the grace period to expire)
  *   RELAUNCH   it already carries `needs-owner` → launch `CONTINUE PR <n>` (quota: on another model, or after the reset)
  *   PARK       otherwise → add `needs-owner`, then RELAUNCH
  *
@@ -44,6 +45,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState } from "./lib/lease.mjs";
+import { normalizeSessionBucket } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -80,7 +82,7 @@ export function lastResult(text) {
 
 /** One child's health from its list_sessions row and (optional) newest result body. Pure. */
 export function classifyChild(row, result = null) {
-  const bucket = String(row.status_bucket || "").replace(/^SESSION_STATUS_BUCKET_/, "").toLowerCase();
+  const bucket = normalizeSessionBucket(row.status_bucket);
   const resultText = result ? oneLine([result.result, ...(result.errors || []), result.subtype, result.terminal_reason].filter(Boolean).join(" · ")) : "";
   const rowText = oneLine([row.task_summary, row.post_turn_summary?.recent_action, row.post_turn_summary?.needs_action].filter(Boolean).join(" · "));
   const resultErr = !!result && (result.is_error === true || /error/i.test(result.subtype || ""));
@@ -127,6 +129,7 @@ export function deadOwnedPrs(children, prs) {
     const relaunch = `launch CONTINUE PR ${pr.number}${child.cause === "quota" ? ` on another model${child.resets ? ` (or after ${child.resets})` : ""}` : ""}`;
     let act, next;
     if (state === "landing") { act = "NONE"; next = "land PR: never re-owned (steward §After land)"; }
+    else if (state === "parked") { act = "NONE"; next = "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)"; }
     else if (labels.includes("needs-owner")) { act = "RELAUNCH"; next = relaunch; }
     else { act = "PARK"; next = `add needs-owner, then ${relaunch}`; }
     out.push({ pr: pr.number, title: oneLine(pr.title), owner, lease: state, session: sid, cause: child.cause, resets: child.resets, act, next, labels });
@@ -134,7 +137,7 @@ export function deadOwnedPrs(children, prs) {
   return out.sort((a, b) => a.pr - b.pr);
 }
 
-/** The brief text: one line per dead child, one per PR to act on. Pure. */
+/** The brief text: one line per dead child and one per reported PR. Pure. */
 export function render(children, rows) {
   const dead = children.filter((c) => c.dead);
   const lines = [`= child-health: ${children.length} children, ${dead.length} dead, ${rows.length} PR${rows.length === 1 ? "" : "s"} with a dead owner`];

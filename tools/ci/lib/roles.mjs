@@ -84,6 +84,9 @@ export function newestBlock(blocks) {
   return best;
 }
 
+/** Normalize a provider status bucket or its short form. Pure. */
+export const normalizeSessionBucket = (bucket) => String(bucket || "").replace(/^SESSION_STATUS_BUCKET_/i, "").toLowerCase();
+
 /** Does a session row (list_sessions / get_session) read as archived? Pure. */
 export const isArchived = (s) => !!s && (s.archived === true || /archived/i.test(String(s.status || "")) || /archived/i.test(String(s.status_bucket || "")));
 

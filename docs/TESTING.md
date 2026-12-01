@@ -44,9 +44,10 @@ he attends may run ONE spec by his explicit grant, detached, under the one-run
 lock and loadavg gate in `tools/ci/test-bg.mjs`. Never an agent's own route:
 
 ```sh
-node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # one spec, log artifacts/logs/spec-<name>.log
+node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # one spec, prints the log path for this attempt
+node tools/ci/test-bg.mjs --tail spec-<name>                  # print the tail command for the latest attempt
 node tools/ci/test-bg.mjs --status                            # running / how it ended
-node tools/ci/test-bg.mjs --wait --timeout 45                 # the waiter (a background task): exit 1 red, 124 still running
+node tools/ci/test-bg.mjs --wait --timeout 45                 # exit 1 for red or unverified, 124 while running
 node tools/ci/test-bg.mjs --stop                              # end it (never a PID kill: that orphans the browsers)
 ```
 

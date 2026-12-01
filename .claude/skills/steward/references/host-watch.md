@@ -1,5 +1,15 @@
 # Watching without a subscription
 
+## Dependency merge wakes
+
+Keep the subscription on the PR you own. Record the dependency PR and its wake route in your Hand-off.
+For a dependency with a live owner, use a merge receipt relayed by that owner or the orchestrator.
+Ask the orchestrator to add a confirmed ownerless dependency to the
+[PR sentinel](../../dispatcher/references/orchestrator-brief.md#pr-sentinel).
+If ownership is unknown or a relay is unavailable, use a read-only checkpoint to confirm the merge.
+
+## When the host has no subscription
+
 Use when the host lists no PR-subscription tool, no `Monitor`, or no timer.
 
 1. Run the watcher as ONE owned background command with a log under `artifacts/logs/`:
