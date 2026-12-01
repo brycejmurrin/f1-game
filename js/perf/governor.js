@@ -507,6 +507,7 @@ function tick(dtMs, drawn) {
   const ev = _evEMA; _stallsTrimmed = 0;   // see STALL_TRIM
 
   // Verify the last step before taking a new one.
+  let latchV = null;   // a passed phone shed: latched once this evaluation's _overRun is known (#7885)
   if (_pendingVerify) {
     const v = _pendingVerify; _pendingVerify = null;
     // Why: docs/GOVERNOR-RATIONALE.md §gov-26.
@@ -567,8 +568,9 @@ function tick(dtMs, drawn) {
     }
     // Confirmed shed on a phone: latch so headroom cannot restore full effects
     // (tile-GPU fill comes back with autoTier 0). A one-evaluation shed passes
-    // its verify when a short spell ends (#7885): its proof is a refused climb.
-    if (v.kind === "tier" && !v.up && v.confirmed && _gfx && _gfx.isMobile) _phoneSlowLatch = true;
+    // its verify when a short spell ends (#7885): unless its verify is still
+    // over the line, its proof is a refused climb.
+    if (v.kind === "tier" && !v.up && _gfx && _gfx.isMobile) latchV = v;
     if (v.kind === "tier" && v.up) _phoneSlowLatch = false;
     // §2au, the success half: a DOWN step the EMA felt is the compute-bound
     // proof; an UP step it accepted means the headroom was real and the
@@ -592,6 +594,7 @@ function tick(dtMs, drawn) {
   const chaseAt = chase && cur > chaseFloor + 1e-9 ? chase + DEGRADE_OVER : Infinity;
   // Why: docs/GOVERNOR-RATIONALE.md §gov-28.
   _overRun = ev > degradeAt + boundOver ? _overRun + 1 : 0;
+  if (latchV && (latchV.confirmed || _overRun > 0)) _phoneSlowLatch = true;
   if (ev <= Math.min(degradeAt, chaseAt)) _degradeArm = 0;
   else if (_scaleMoves > 0 && ++_degradeArm < DEGRADE_CONFIRM) return;
   if (ev > degradeAt + boundOver) {                 // meaningfully slower than THIS device's own floor: degrade PROMPTLY
@@ -721,7 +724,7 @@ function setUserTier(n) {
     if (_perfTier > _floorTier()) { _perfTier = _floorTier(); _autoShed = 0; }
   }
   // Why: docs/GOVERNOR-RATIONALE.md §gov-37.
-  _pendingVerify = null;
+  _pendingVerify = null; _overRun = 0;
   if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);   // see _live: never before the first race tick
 }
 
@@ -732,7 +735,7 @@ function clearStrikes() {
   // after __apex.safeMode(false) until a reload. Drop to the new floor so the device
   // can prove itself again (governor may re-shed if frames still miss).
   _setCrashFloor();
-  _phoneSlowLatch = false;   // safeMode(false) / clearStrikes: prove the device again
+  _phoneSlowLatch = false; _overRun = 0;   // safeMode(false) / clearStrikes: prove the device again
   GameStore.store.rawSet(SENT_STRIKES, "0"); GameStore.store.rawDel(SENT_ACTIVE);
   GameStore.store.rawDel(SENT_TICKED);
 }

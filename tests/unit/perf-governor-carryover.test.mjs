@@ -197,3 +197,17 @@ test("#7885: a shed confirmed over two evaluations still latches before any clim
   assert.ok(tiers.every((k, i) => !i || k >= tiers[i - 1]), "no climb was tried");
   assert.equal(PerfGov.phoneSlowLatch(), true, "the confirmed shed latched");
 });
+
+test("#7885: a one-evaluation shed whose verify is still over the line latches (pr-reviewer F1)", () => {
+  // Tier 1 buys 30 -> 24 ms and still misses: the verify passes AND is over the line, so the slowdown is not a spell
+  // that ended. The latch engages at that verify, the evaluation that also takes the next shed, with no climb tried.
+  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+  globalThis.window = { __APEX_BUILD: 1 };
+  const PerfGov = eval(SRC + ";PerfGov");
+  PerfGov.init({ isMobile: true, getRenderScale: () => 0.5000000000000001, setRenderScale: () => false });
+  PerfGov.setAutoRes(false);
+  let i = 0;
+  for (; i < 400 && PerfGov.autoTier() < 2; i++) PerfGov.tick([30, 24, 24, 24, 24][PerfGov.autoTier()] + [0, 1, -1, 0][i % 4]);
+  assert.equal(PerfGov.autoTier(), 2, "the second shed was taken");
+  assert.equal(PerfGov.phoneSlowLatch(), true, "the first shed's still-over verify latched");
+});
