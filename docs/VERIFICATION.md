@@ -52,6 +52,10 @@ node tools/ci/verify-change.mjs --plan --json               # the same selection
 node tools/ci/verify-change.mjs --fast --json
 ```
 
+Named unit files: `node tools/ci/tooling-fast.mjs <file…> --quiet` (console: FAIL lines, their detail and the
+`= tooling-fast` verdict), never a `for f in …; do node --test $f | grep …; done` loop; a `| tail` or `| grep` after
+`node --test` masks its exit code, so a `not ok` goes unnoticed.
+
 A green `--changed` run is evidence for the changed slice, not that the deploy
 gate will pass (§4). Make ALL source edits first, then verify once: the tests
 serve `js/` and `css/` from the working tree.

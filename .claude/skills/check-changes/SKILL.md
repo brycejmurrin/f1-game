@@ -47,6 +47,8 @@ may run ONE named spec on his explicit grant, recorded in the PR body, as a back
 node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); explicit paths override the diff: --plan js/circuits/monza.js .claude/skills/x/SKILL.md
 ```
 
+A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
+
 Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). Waiting:
 `node tools/ci/wait-for.mjs --background --log-matches <log> '^= '` as the task (without `--background` its 30-min
 default exceeds the 590 s foreground cap and it refuses); a `Monitor` (5 min default, 30 max) is early

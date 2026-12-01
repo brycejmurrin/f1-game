@@ -63,3 +63,13 @@ ask, one per thread (`main` and each subagent type), copied from `--tally agents
 
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
 Run one simple command per Bash call (no `&&`, `|`, `;`, `$()`) so an allowlist can approve it. If a call is denied, mark only that session UNREAD and continue; if every route is denied, return your contract block marked UNREAD. Never route around a denial.
+
+## Hand-back — copy, fill, send as your final message
+
+Replace every `<…>` (row numbers are digits: 1, 2, …), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
+
+```
+SESSION <session id> | <status_bucket> | updated <ISO> | <what it is doing or how it ended>
+pages: <session id> → <pages read, saved or inline>
+not read: <what you skipped and why, or none>
+```
