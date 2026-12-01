@@ -59,8 +59,8 @@ const BrakeCue = (function () {
     const latTarget = grip * bounded(player && player._cueCornering);
     const brakeTarget = grip * bounded(player && player._cueBraking);
     const alpha = 1 - Math.exp(-clamp(dt || 0, 0, 0.1) / 0.6);
-    state.lat = (state.lat == null ? 1 : state.lat) + (latTarget - (state.lat == null ? 1 : state.lat)) * alpha;
-    state.brake = (state.brake == null ? 1 : state.brake) + (brakeTarget - (state.brake == null ? 1 : state.brake)) * alpha;
+    state.lat ??= 1; state.brake ??= 1;
+    state.lat += (latTarget - state.lat) * alpha; state.brake += (brakeTarget - state.brake) * alpha;
     // One result object per state, refilled each tick: the cue runs every frame (#7676).
     const o = state.o || (state.o = {});
     o.lat = (pc.LAT_MAX || 22) * state.lat; o.brake = (pc.BRAKE || 22) * state.brake; o.df = clamp(pc.DOWNFORCE || 0, 0, 1);

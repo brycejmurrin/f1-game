@@ -83,3 +83,17 @@ test("#7676 4: a turn pair whose span starts inside a run that wraps past `total
   assert.ok(wrapped && near(wrapped.len, 76), `T11 -> T12 is the wrapped tail [20, 96): ${JSON.stringify(zones)}`);
   assert.ok(zones.some((z) => near(z.start, 400) && near(z.len, 200)), JSON.stringify(zones));
 });
+
+test("#7676 4: a run that both overlaps [a, b] and wraps back past a keeps both pieces (pr-reviewer on #7836)", () => {
+  const total = 1000;
+  // One corner on [600, 700); the rest is one straight run, sampled as [696, 1600).
+  const ctx = { window: {}, M4: { clamp }, Tracks: { curvature: (_t, s) => { const u = ((s % total) + total) % total; return u >= 600 && u < 700 ? 0.01 : 0; } } };
+  vm.runInNewContext(read("js/physics/aero-zones.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/physics/aero-zones.js") });
+  const turns = new Array(20).fill(0.5);
+  turns[10] = 0.1; turns[11] = 0.8;     // T11 -> T12: [100, 800] — the run at [696, 800) AND its wrapped tail [100, 600)
+  turns[19] = 0.72; turns[0] = 0.78;    // T20 -> T1:  [720, 780]
+  const zones = ctx.AeroZones.zonesFor({ total, def: { id: "cota", turns } });
+  const near = (v, w) => Math.abs(v - w) < 1e-6;
+  assert.ok(zones.some((z) => near(z.start, 100) && near(z.len, 700)), `merged span [100, 800): ${JSON.stringify(zones)}`);
+  assert.ok(zones.some((z) => near(z.start, 720) && near(z.len, 60)), JSON.stringify(zones));
+});
