@@ -60,7 +60,7 @@ function ySpan(op) {
 }
 
 test("marshalPost styles seat the roof on the wall and chain the pole to the hut", () => {
-  const styles = ["hut", "cabin", "kiosk", "tent", "tower", "bunker", "container"];
+  const styles = ["hut", "cabin", "kiosk", "tent", "tower", "watchtower", "bunker", "container"];
   const models = recordStyles(styles);
   assert.equal(models.size, styles.length, "one model per style");
   for (const style of styles) {

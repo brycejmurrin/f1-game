@@ -1269,6 +1269,7 @@
     "tests/unit/speed-coupling.test.mjs",
     "// Round-2 track engine: surfaceFolds / centreline diagnostics, running-surface fold clamp, opt-in splineAlpha (unset = byte-identical path).",
     "tests/unit/spline-fold-diagnostics.test.mjs",
+    "tests/unit/sponsor-hoarding-stripe.test.mjs",
     "tests/unit/sporting-regs.test.mjs",
     "tests/unit/spotify-native.test.mjs",
     "// The deploy-only minify (#3110): ~20 s, it minifies every js/ file twice",
