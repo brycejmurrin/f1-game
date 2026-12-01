@@ -22,6 +22,11 @@ const WatchTransport = (function () {
       const v = pendingSeek; pendingSeek = null;
       replay.seek(v);
     }
+    function cancelScrub() {
+      // The next frame can still service any new input that follows the jump.
+      pendingSeek = null;
+      scrubbing = false;
+    }
     function node(tag, key, text) {
       const n = document.createElement(tag);
       if (key) { n.dataset.wt = key; refs[key] = n; }
@@ -116,8 +121,7 @@ const WatchTransport = (function () {
       function seekChapter(v) {
         if (v === "") return;
         const e = events[+v]; if (!e) return;
-        // A pending drag must not overwrite this deliberate chapter jump.
-        pendingSeek = null; scrubbing = false;
+        cancelScrub();
         replay.seekEvent(desc.events.indexOf(e));
       }
       select(chapters, "chapter", "RACE EVENT", [["", "Choose a race event"], ...events.map((e, i) =>
@@ -234,7 +238,7 @@ const WatchTransport = (function () {
       }
     }
     function tick(dt) { tickAt -= dt; if (tickAt <= 0) { tickAt = 0.1; paint(); } }
-    return { start, stop, paint, tick };
+    return { start, stop, paint, tick, cancelScrub };
   }
   return { create, clock };
 })();
