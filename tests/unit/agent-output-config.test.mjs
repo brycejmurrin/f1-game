@@ -4,14 +4,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { nativeMcpConfig } from "../helpers/agent-output-launch.mjs";
+import { nativeMcpConfig, cursorAsRoot, WORKSPACE_PREFIX } from "../helpers/agent-output-launch.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const read = (p) => fs.readFileSync(ROOT + p, "utf8");
 
 test("every configured MCP server uses the common output gateway and retains its native pinned launcher", () => {
   const cfg = JSON.parse(read(".mcp.json"));
-  assert.deepEqual(JSON.parse(read(".cursor/mcp.json")), cfg);
+  const cursor = JSON.parse(read(".cursor/mcp.json"));
+  assert.deepEqual(cursorAsRoot(cursor), cfg);
+  for (const [name, row] of Object.entries(cursor.mcpServers))
+    assert.ok(row.args[0].startsWith(WORKSPACE_PREFIX), `${name}: .cursor/mcp.json anchors the gateway at ${WORKSPACE_PREFIX}`);
   const native = nativeMcpConfig(cfg);
   const expected = {
     "apex-tools": ["tools/mcp/apex-tools-mcp.sh", "serve"],
