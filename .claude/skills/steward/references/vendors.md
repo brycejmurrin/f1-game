@@ -45,8 +45,9 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 ## Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 
 Write the Hand-off block at the first push and add `lane:codex`; the same `land` label lands you. Owner line
-`owner: codex:<session id> until <ISO UTC>`, and the orchestrator route: §Every non-Claude host below. A draft silent for
-6 h is re-owned without asking. AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
+`owner: codex:<session id> until <ISO UTC>`, and the orchestrator route: §Every non-Claude host below. A Codex draft is
+never re-owned on silence alone (its liveness cannot be read): a lapsed lease goes to the orchestrator through
+`needs-orchestrator` and waits for an explicit release (#7854 Codex review). AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **Subagents.** The built-in `explorer` and `worker` agents (no `.codex/agents/` cards exist yet), spawned in prose.
