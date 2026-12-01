@@ -824,15 +824,16 @@ function seatTag(team, seat) { return (seat && seat.num) + (team.legends && seat
 // raw-input stamp gates it (perf hunt 9): the team (its engine picks the
 // supplier-locked fallbacks; legends what seatTag adds), every fitted part id, the
 // legality era, the livery id, the seat (num + code, what seatTag reads), the
-// career save, the store revision and the live paint draft. spMeshBust clears it.
+// career save (and its fitted-parts object), the store revision and the live paint draft. spMeshBust clears it.
+// The fitted parts themselves are NOT re-read per frame (getTeamParts returns a fresh spread): every write
+// goes through saveTeamParts (a store.set bumping store.rev, or a new c.fitted + Career.save), so the stamp
+// misses and the parts are read only on a miss (via partsVisualKey).
 function previewKey() {
   const team = Teams.LIST[G.teamIdx], seat = garageSeat(), st = _pk.now;
   st.length = 0;
   st.push(team, team.id, team.engine, team.legends, G.getLiveryId(team.id), seat && seat.num, seat && seat.code,
     Parts.legalityKey ? Parts.legalityKey() : "", typeof GameStore !== "undefined" && GameStore.store ? GameStore.store.rev : 0,
-    Career.inCareer() ? Career.data() : null, G.livDraftOverride);
-  const parts = getTeamParts(team.id) || {};
-  for (const k in parts) st.push(k, parts[k]);
+    Career.inCareer() ? Career.data() : null, Career.inCareer() && Career.data() ? Career.data().fitted : null, G.livDraftOverride);
   if (_pk.val !== null && st.length === _pk.was.length) {
     let same = true;
     for (let i = 0; i < st.length; i++) if (st[i] !== _pk.was[i]) { same = false; break; }
@@ -927,8 +928,8 @@ const EXTERIOR_WAIT_MS = 12000;
 let exteriorWait = { pick: null, at: 0 }, exteriorWaitSeen = -Infinity;
 // Only a held show hurries the build: a sliced prewarm starved the setup garage (garage-pick-cost).
 function exteriorSliceMs() { return performance.now() - exteriorWaitSeen < 250 ? 6 : 0; }
-function exteriorSettled() {
-  const ctx = deps.prepareExterior ? garageCtx() : null;
+function exteriorSettled(built) {
+  const ctx = deps.prepareExterior ? built || garageCtx() : null;   // `built`: the frame's own ctx, so an arrival frame builds it once
   if (!ctx || ctx.studio) return true;
   const pick = exteriorHeld || exteriorPick(ctx), st = exterior ? exterior.state() : null;
   const dead = st ? st.trackId === pick.trackId && (st.status === "unsupported" || st.status === "failed")
@@ -1140,15 +1141,16 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   else pinGarageRes();
   gfx.resize();
   // An arrival waits on its first pose for the circuit outside (#5660); `typeof`: the tick harness runs this dispatch alone.
-  const arrivalHeld = () => typeof exteriorSettled === "function" && !!(arrival.state && arrival.state.active) && !exteriorSettled();
+  let heldCtx = null;   // the ctx an arrival frame's hold check built: reused below, one garageCtx (one moodCtx) per frame
+  const arrivalHeld = () => !!(arrival.state && arrival.state.active) && !exteriorSettled(heldCtx = garageCtx());
   const arriving = home.active ? null : driveOut ? stepDriveOut(holdDriveOut) : preview ? stepPreview(dt) : arrival.step(dt, arrivalHeld());
   if (handoff && !driveOut && !preview && !home.active && !(arriving && arriving.active)) fireHandoff();   // the show ended or was skipped
-  const context = garageCtx();
+  const context = heldCtx || garageCtx();
   const photoSample = typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling;
   if (photoSample) context.sceneNow = photoSample.garageTime ??= context.sceneNow;
   const sceneTime = context.sceneNow;
   context.showLaneBays = !!(arriving && arriving.active);
-  context.realExterior = typeof prepareExterior === "function" && prepareExterior(context, arriving);
+  context.realExterior = prepareExterior(context, arriving);
   if (context.realExterior && arriving && typeof GarageExterior.fitPose === "function") {
     GarageExterior.fitPose(arriving, exteriorAnchor, !!driveOut && driveOut.cfg.angle === "cut");
     if (arriving.exteriorUnsupported) context.realExterior = false;
@@ -1653,7 +1655,7 @@ return {
   get effDist() { return _spEffDist; },
   get effFit() { return _spEffFit; },
   get effPanel() { return _spEffPanel; },
-  prewarmExterior() { if (typeof prepareExterior === "function" && !driveOut && !(arrival.state && arrival.state.active) && driveOutPlays()) prepareExterior(garageCtx(true), null, true); },   // never re-picks a playing sequence
+  prewarmExterior() { if (!driveOut && !(arrival.state && arrival.state.active) && driveOutPlays()) prepareExterior(garageCtx(true), null, true); },   // never re-picks a playing sequence
   exteriorState: () => exterior ? Object.assign(exterior.state(), { visible: exteriorDrawn }) : { status: exteriorBoot ? "loading" : "idle", visible: false },
   // GaragePrebuild (js/garage/prebuild.js): the setup garage's car and room,
   // built ahead of the GARAGE tap — keyed exactly as the first garage frame keys them.
