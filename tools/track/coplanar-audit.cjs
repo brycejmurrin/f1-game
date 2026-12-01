@@ -51,9 +51,27 @@
 
 "use strict";
 
+// Every flag main() reads; --help prints them all and an unknown one is a usage error (exit 2, #8055 S5).
+const KNOWN_FLAGS = ["--all", "--json", "--gate", "--why", "--raw", "--site", "--both", "--gap", "--area", "--fight", "--maxdim",
+  "--horizontal", "--flat", "--overhead"];
+const USAGE = `Usage: node tools/track/coplanar-audit.cjs <trackId>… | --all  [flags]
+Z-fighting detector — same-facing coplanar faces (\`dot ≥ 0.999\`); \`--gate\` ratchets against \`coplanar-baseline.json\`.
+  --all            every circuit (APEX_CIRCUITS narrows it)
+  --json           one JSON document on stdout; json keys: [{ id, pairs, spots, stats }] one row per circuit
+  --gate           exit 1 when a circuit's spots exceed tools/track/coplanar-baseline.json
+  --why            second pass naming the emitting call sites (text only, not with --json)
+  --raw            with --why: the top 3 raw stacks by area; --site <substr> narrows them to one call site
+  --both           with --json: default and --overhead sweeps from one build; json keys: { default, overhead } (rows as above)
+  --gap <m> --area <m2> --fight <m> --maxdim <m>   thresholds (positive numbers)
+  --horizontal     also horizontal faces   --flat  horizontal faces only   --overhead  overhead structures' horizontal faces only
+--help prints this and exits 0.`;
 if (require.main === module && process.argv.slice(2).some((a) => a === "--help" || a === "-h" || a === "help")) {
-  console.log("Usage: node tools/track/coplanar-audit.cjs [options]\nZ-fighting detector — same-facing coplanar faces (`dot ≥ 0.999`); `--gate` ratchets against `coplanar-baseline.json`.\n--help prints this and exits 0.");
+  console.log(USAGE);
   process.exit(0);
+}
+if (require.main === module) {
+  const bad = process.argv.slice(2).filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a.replace(/=.*/, "")));
+  if (bad.length) { console.error(`coplanar-audit: unknown flag(s) ${bad.join(" ")}\n\n${USAGE}`); process.exit(2); }
 }
 const fs = require("fs");
 const path = require("path");

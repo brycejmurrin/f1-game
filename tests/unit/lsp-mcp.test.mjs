@@ -377,7 +377,7 @@ test("advertised argument constraints and JSON-RPC envelopes fail before startin
     ["lsp_symbols", { query: 123 }], ["lsp_definition", { symbol: "Beta.[" }],
     ["lsp_definition", { file: "src/a.js", line: 0 }], ["lsp_definition", { symbol: "Beta", body: "true" }],
     ["lsp_references", { symbol: "Beta", format: "json" }], ["lsp_hover", { line: 1 }],
-    ["lsp_definition", { symbol: "Beta", file: "src/a.js", line: 1 }], ["lsp_symbols", null],
+    ["lsp_outline", { symbol: "Beta", file: "src/a.js" }], ["lsp_symbols", null],
     ["lsp_symbols", []], ["lsp_symbols", JSON.parse('{"query":"Beta","__proto__":{}}')], ["lsp_references", { symbol: "Beta", includeDeclaration: 0 }],
   ]) {
     const r = await callTool(never, name, args);

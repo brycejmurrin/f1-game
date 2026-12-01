@@ -55,7 +55,8 @@
  *   node tools/ci/pr-board.mjs              # the table
  *   node tools/ci/pr-board.mjs --json       # rows, for the skill
  *   node tools/ci/pr-board.mjs --brief      # one line per PR: what an orchestrator acts on
- *   node tools/ci/pr-board.mjs --pr 1234    # one PR
+ *   node tools/ci/pr-board.mjs --pr 1234    # one PR (a list: --pr 7949,7958 --brief, #8055 S2)
+ *   node tools/ci/pr-board.mjs --merged-since 3h [--json]   # PRs merged into the deploy branch since T (ISO or 30m/3h/2d)
  *   node tools/ci/pr-board.mjs --alarm      # only the stall alarm: READY > 12 h, green, no hold, no push
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
@@ -371,7 +372,7 @@ export function measure(opts = {}) {
   // --pr limits the detail/CI reads to one PR. https://docs.github.com/en/rest/pulls/pulls#list-pull-requests
   const list = snap.openPrs();
   if (list.error) return fail(list.error);
-  const nums = opts.only != null ? [opts.only] : list.json.map((pr) => pr.number);
+  const nums = opts.only != null ? [].concat(opts.only) : list.json.map((pr) => pr.number);
   // One page of the newest ci.yml runs answers most heads (advisory: a failed
   // or empty page only means every head is read on its own). A single --pr
   // read skips it: one per-head call is cheaper than a 100-run page.
@@ -462,6 +463,30 @@ export function alarmLines(rows, opts = {}) {
   ];
 }
 
+/** `30m` / `3h` / `2d` / an ISO time → ISO string, else null. Pure (`now` injectable). */
+export function parseSince(s, now = Date.now()) {
+  const m = /^(\d+)([mhd])$/.exec(String(s ?? ""));
+  if (m) return new Date(now - Number(m[1]) * { m: 60e3, h: 3600e3, d: 86400e3 }[m[2]]).toISOString();
+  const t = Date.parse(String(s ?? ""));
+  return s && Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+/** PRs merged into the deploy branch at/after `since` (#8055 S2): closed PRs newest-updated first, paged until a
+ *  page ends before `since` (a merge also updates the PR, so nothing merged since T sorts after it). → { prs } | { error } */
+export function mergedSince(since, { request, maxPages = 10 } = {}) {
+  const t = Date.parse(since), prs = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const r = request(`pulls?state=closed&base=${encodeURIComponent(DEPLOY)}&sort=updated&direction=desc&per_page=100&page=${page}`);
+    if (r.error) return { error: `closed PR list: ${r.error}` };
+    const rows = Array.isArray(r.json) ? r.json : [];
+    for (const p of rows) if (p.merged_at && Date.parse(p.merged_at) >= t)
+      prs.push({ number: p.number, title: p.title || "", mergedAt: p.merged_at, head: p.head?.ref || "", url: p.html_url || "" });
+    if (rows.length < 100 || Date.parse(rows.at(-1)?.updated_at) < t) break;
+  }
+  return { prs: prs.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)) };
+}
+export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p.mergedAt}  ${p.title}`), `= merged since ${since}: ${prs.length}`];
+
 function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false };
   for (let i = 0; i < argv.length; i++) {
@@ -470,18 +495,25 @@ function parseArgs(argv) {
     else if (a === "--alarm") out.alarm = true;
     else if (a === "--brief") out.brief = true;
     else if (a === "--pr") {
-      const n = Number(argv[++i]);
-      if (!Number.isInteger(n) || n < 1) return { error: `--pr needs a positive integer (got ${argv[i]})` };
-      out.only = n;
+      const ns = String(argv[++i] ?? "").split(",").map(Number);
+      if (!ns.every((n) => Number.isInteger(n) && n > 0)) return { error: `--pr needs a positive integer or a comma list (got ${argv[i]})` };
+      out.only = ns.length === 1 ? ns[0] : [...new Set(ns)];
+    } else if (a === "--merged-since") {
+      out.mergedSince = parseSince(argv[++i]);
+      if (!out.mergedSince) return { error: `--merged-since needs an ISO time or 30m / 3h / 2d (got ${argv[i]})` };
     } else return { error: `unknown arg: ${a}` };
   }
+  if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   return out;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>] [--alarm]
+  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] | --merged-since <T> [--json]
+
+--pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
+merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`); json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
@@ -504,6 +536,12 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     process.exit(2);
   }
   const snapshot = createSnapshot();
+  if (args.mergedSince) {
+    const m = mergedSince(args.mergedSince, { request: snapshot.get });
+    if (m.error) { console.error(`pr-board: ${m.error}`); process.exit(3); }
+    console.log(args.json ? JSON.stringify({ since: args.mergedSince, prs: m.prs }, null, 2) : mergedLines(args.mergedSince, m.prs).join("\n"));
+    process.exit(0);
+  }
   const v = measure({ only: args.only, snapshot });
   if (!v.ok) {
     console.error(`pr-board: ${v.error}`);

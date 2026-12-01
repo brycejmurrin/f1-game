@@ -29,6 +29,16 @@ test("fixture workspace: freshness, ambiguity, window globals, honest misses", {
 
     r = await text("lsp_definition", { symbol: "wrap" });
     assert.match(r.t, /2 separate top-level declarations named wrap|^2 definitions/);
+    // #8055 S7: symbol + file is a file-scoped lookup (it threw "pass symbol or file+line, not both"); a use in a
+    // comment (`// Alpha.ping in a comment` in the fixture) is skipped for the code use after it.
+    r = await text("lsp_definition", { symbol: "wrap", file: "src/b.js" });
+    assert.ok(!r.err, r.t);
+    assert.equal(r.t, "1 definition (at the declaration)\nsrc/b.js:4:10  [def] function wrap(s) { return s * 2; }", "the wrap declared in the named file");
+    r = await text("lsp_definition", { symbol: "Alpha.ping", file: "src/b.js" });
+    assert.equal(r.t.split("\n")[0], "1 definition (+1 export/alias row) (query at src/b.js:5:17)");
+    assert.equal(r.t.split("\n")[1], "src/a.js:3:12  [def] function ping(x) { return x + 1; }", "a use in the named file resolves to its declaration");
+    r = await text("lsp_definition", { symbol: "nothere", file: "src/b.js" });
+    assert.deepEqual([r.err, r.t], [true, "nothere does not appear in src/b.js; pass symbol alone or file+line"]);
     r = await text("lsp_definition", { symbol: "Alpha.wrap" });
     assert.match(r.t, /src\/a\.js:4:\d+ {2}\[def\] function wrap/, "the wrap in Alpha's file, never b.js's");
     assert.doesNotMatch(r.t, /src\/b\.js/);

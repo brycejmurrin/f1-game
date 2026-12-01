@@ -89,7 +89,7 @@ export function loadWaitMinutes(value = null) {
 export function syncRefusal(v, { forceCleanBehind = false, ontoRedTip = false } = {}) {
   if (!v?.ok) return null;
   if (v.verdict === "tip-red" && !ontoRedTip) return { code: 5, why: "the deploy tip is red on code; wait for the fix to land (the fixer's own branch: --onto-red-tip) (exit 5)" };
-  if (v.verdict === "no" && !forceCleanBehind) return { code: 4, why: "no sync needed; --force-clean-behind overrides (exit 4)" };
+  if (v.verdict === "no" && !forceCleanBehind) return { code: 4, why: "no sync needed: push as is (needs-sync verdict `no`) (exit 4)" };
   return null;
 }
 
