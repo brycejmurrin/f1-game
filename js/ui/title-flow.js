@@ -162,7 +162,7 @@ $("mb-season").onclick = () => {
   // last raced circuit instead of crashing loadTrack.
   let ti = SeasonCal.trackIndex(G.season.round);
   if (ti < 0) {
-    const last = SeasonCal.rounds() - 1;
+    const last = SeasonCal.rounds(G.season) - 1;
     ti = last >= 0 ? SeasonCal.trackIndex(last) : 0;
   }
   G.trackIdx = ti;
