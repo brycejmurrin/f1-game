@@ -1045,6 +1045,7 @@ const SceneryNature = (function () {
       // other stand is where it was. Measured 2026-09-24 against the 4-slot
       // TrackGeom.SEP_SLOTS nudge: fleet coplanar spots 259 vs 263 (a 3.5-16.5
       // cm shift lands shells on city facades — mexico +10 pairs).
+      const standPhase = standSeq & 1;
       gap += (standSeq++ & 1) * TrackGeom.MIN_SEP;
       // Back shell + upper tiers. The crowd bank below runs from gap+1.5 back
       // 4.2 m (+ half a 1.3 m riser): its last row's back edge is at gap+5.93,
@@ -1081,12 +1082,17 @@ const SceneryNature = (function () {
       // shell's ends metres off a sloped verge (#7493 row 1). Sections abut
       // exactly (their shared end faces point apart); `top` is the LOWEST
       // section top, so the rear fascia over the full length reaches every one.
-      const SHELL_SEG = 30, SHELL_SINK = 14;
+      // Neighbouring sections whose seats agree within SHELL_MERGE are one box
+      // (seated on the lower): a flat verge keeps the single shell and its
+      // triangle count, and only a real slope pays for the steps.
+      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25;
       const shellSection = (a, b, capU) => {
         if (b - a < 0.3) return null;
         const mid = (a + b) / 2, o = side * (hw[k] + gap + mid);
         const nSec = Math.max(1, Math.ceil(len / SHELL_SEG - 1e-6)), segLen = len / nSec;
-        let top = Infinity;
+        // Each section's seat, as the height its tilted bottom plane would have
+        // at the stand's centre (along = 0), so seats along one run compare.
+        const seat0 = [];
         for (let i = 0; i < nSec; i++) {
           const along = nSec === 1 ? 0 : (i + 0.5) * segLen - len / 2;
           const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
@@ -1107,17 +1113,39 @@ const SceneryNature = (function () {
             gy = Math.min(gy, ground(cx, cz, dl) - r[1] * dr - t[1] * dt);
           }
           gy = Math.max(gy, g0 - SHELL_SINK);
-          const base = [bx, gy - 0.8, bz];
-          let h = shellH;
+          seat0.push(gy - t[1] * along);
+        }
+        let top = Infinity;
+        const runs = [];
+        for (let i = 0; i < nSec;) {
+          let j = i + 1, lo = seat0[i], hi = seat0[i];
+          while (j < nSec && Math.max(hi, seat0[j]) - Math.min(lo, seat0[j]) <= SHELL_MERGE) {
+            lo = Math.min(lo, seat0[j]); hi = Math.max(hi, seat0[j]); j++;
+          }
+          const runLen = (j - i) * segLen;
+          const along = nSec === 1 ? 0 : (i + j) / 2 * segLen - len / 2;
+          const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
+          const base = [bx, lo + t[1] * along - 0.8, bz];
+          i = j;
+          // Every other run stands 2 SEP inside its neighbours' front, back and
+          // top planes: the stand basis is not exactly orthogonal, so two
+          // abutting runs' faces skew into each other and z-fight (#7887).
+          // 2 SEP, not 1: the rear fascia's front face is at shellFront + SEP.
+          // The phase flips per stand (standSeq, as `gap` above): stands laid
+          // end to end or overlapping (interlagos 0.826/0.8375) start opposite.
+          // A single-run shell never insets.
+          const inset = nSec > 1 ? ((runs.length + standPhase) & 1) * 2 * SEP : 0;
+          let h = shellH - inset;
           if (capU != null) {
-            h = Math.min(shellH, capU - dotU(base));
+            h = Math.min(shellH, capU - dotU(base)) - inset;
             if (h < 1) continue;
           }
           const c = capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2);
-          addBox(out, c, [b - a, h, segLen], shellCol, [r, u, t]);
+          addBox(out, c, [b - a - 2 * inset, h, runLen], shellCol, [r, u, t]);
           top = Math.min(top, c[1] + h / 2);
+          runs.push({ along, len: runLen, top: c[1] + h / 2 });
         }
-        return top === Infinity ? null : { top };
+        return top === Infinity ? null : { top, runs };
       };
       const riserTint = crowd ? [crowd[0] * 0.4, crowd[1] * 0.4, crowd[2] * 0.4] : null;
       // Seat first. A shell/roof with no rows is a hollow box that reads as a
@@ -1257,12 +1285,18 @@ const SceneryNature = (function () {
       // back face (three tiers) it stands on the ground.
       if (roofKind !== "none") {
         const fm = (f0 + f1) / 2, oF = side * (hw[k] + gap + fm);
-        const shellTop = fullShell && f1 <= SHELL_OUT ? fullShell.top : groundYAt(k, gap + fm) - 0.8;
         const roofUnder = roofC[1] - 0.4;
-        if (roofUnder > shellTop - 0.1) {
-          addBox(out, [px[k] + r[0] * oF, (shellTop + roofUnder) / 2, pz[k] + r[2] * oF],
-                 [f1 - f0, roofUnder - shellTop + 0.2, len], fasciaCol, [r, u, t]);
-        }
+        // One piece per shell run, each closing ITS run's top: a full-length
+        // piece down to the lowest run grew into the taller runs and the end
+        // walls (coplanar faces, #7887). One run is the old single fascia.
+        const pieces = fullShell && f1 <= SHELL_OUT ? fullShell.runs
+          : [{ along: 0, len, top: groundYAt(k, gap + fm) - 0.8 }];
+        pieces.forEach((pc, pi) => {
+          if (roofUnder <= pc.top - 0.1) return;
+          const inset = pieces.length > 1 ? ((pi + standPhase) & 1) * 2 * SEP : 0;   // as the shell runs
+          addBox(out, [px[k] + r[0] * oF + t[0] * pc.along, (pc.top + roofUnder - inset) / 2, pz[k] + r[2] * oF + t[2] * pc.along],
+                 [f1 - f0 - 2 * inset, roofUnder - pc.top + 0.2 - inset, pc.len], fasciaCol, [r, u, t]);
+        });
       }
       if (NIGHT && roofKind !== "none")
         addBox(out, vadd(a.c, a.u, roofY - 0.65), [8.5, 0.28, len - 1], [1.30, 1.12, 0.74], [a.r, a.u, a.t]);
