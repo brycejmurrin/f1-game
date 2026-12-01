@@ -1609,7 +1609,7 @@ var PitLane = (function () {
     // stepBegin/stepEnd; nothing inside that loop finishes or retires a car
     // (finishes settle in settleLineStep after it), so every think() in it reads
     // the same answer. Outside the bracket (tests, dev hooks) it scans live.
-    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0;
+    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0, _wetLast = NaN;
     function stepBegin() { _flagStep = true; _flagMemo = null; _pitReads = 0; }
     function stepEnd() { _flagStep = false; _flagMemo = null; _pitReads = 0; }
     function flagNow() {
@@ -1628,7 +1628,7 @@ var PitLane = (function () {
     }
     function treadNow() {
       if (_flagStep && (_pitReads & 2)) return _treadMemo;
-      const out = TyreModel.treadFor(G.raceWeather, G.trackWetness && G.trackWetness());
+      const out = TyreModel.treadFor(G.raceWeather, _wetLast = G.trackWetness && G.trackWetness());
       if (_flagStep) { _treadMemo = out; _pitReads |= 2; }
       return out;
     }
@@ -1645,6 +1645,12 @@ var PitLane = (function () {
       const entry = arc.t + toEntry(c) / trackM * lapS;
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
+    }
+    // Laps/lap gained from tread `from` to `to` at treadNow's wetness (lap time ∝ 1/√grip, as showerStopPays).
+    function treadGainPerLap(from, to) {
+      const w = _wetLast;
+      if (!Number.isFinite(w) || !TyreModel.weatherGrip) return null;
+      return 1 / Math.sqrt(TyreModel.weatherGrip(from, w)) - 1 / Math.sqrt(TyreModel.weatherGrip(to, w));
     }
     function think(c) {
       const plan = c && c.pitPlan;
@@ -1718,6 +1724,7 @@ var PitLane = (function () {
       q.cautionLevel = caution;   // per AI per tick: the allocation-free read
       q.wear = wear;
       q.wrongTread = wrongTread;
+      q.treadGain = wrongTread ? treadGainPerLap(c.tyre.tread || 0, wantTread) : null;
       // …so the worn rule can ask whether the stop has laps left to pay for
       // itself (AiStrategy.wornPays).
       q.lapsLeft = lapsToFlag(c);
