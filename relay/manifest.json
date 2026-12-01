@@ -1,0 +1,129 @@
+[
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "track",
+  "title": "batch: grounding fleet \u2014 raw terrainYAt to groundAt, loud null fallback, prop families, missing-id baselines (#7332 rows 2-5)",
+  "labels": [
+   "batch",
+   "area:track",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-track.md"
+ },
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "render",
+  "title": "batch: TLX resource scopes, tlx.js carve, facade surface id (#7335 P2-P4, #6515)",
+  "labels": [
+   "batch",
+   "area:render",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-render.md"
+ },
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "career-save",
+  "title": "batch: career save \u2014 pure read paths, careerSetup in Career, registry v pin, custom-team dead exports (#7338 C-E, #7310 R9)",
+  "labels": [
+   "batch",
+   "area:career",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-career-save.md"
+ },
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "career-dedupe",
+  "title": "batch: career dedupe \u2014 one scored predicate, slot helpers, Teams.byId, one isPlainObj (#7351 C1-C4)",
+  "labels": [
+   "batch",
+   "area:career",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-career-dedupe.md"
+ },
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "career-carve",
+  "title": "batch: career carves \u2014 career-backup split, CareerMarket, career-ui sub-factories (#7351 C5-C7, C9)",
+  "labels": [
+   "batch",
+   "area:career",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-career-carve.md"
+ },
+ {
+  "wave": 1,
+  "act": "new-batch",
+  "slug": "ci",
+  "title": "batch: CI tooling \u2014 pagination, skipped-only runs, GH-N refs, --repo, ensure-built root; merge-train fairness after config-ok (#7505 R6-R13, P1-P2)",
+  "labels": [
+   "batch",
+   "area:ci",
+   "source:orchestrator"
+  ],
+  "body": "relay/new-ci.md"
+ },
+ {
+  "wave": 1,
+  "act": "comment",
+  "issue": 7148,
+  "body": "relay/comment-7148.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7332,
+  "reason": "completed",
+  "body": "relay/close-7332.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7335,
+  "reason": "completed",
+  "body": "relay/close-7335.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7338,
+  "reason": "completed",
+  "body": "relay/close-7338.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 6515,
+  "reason": "completed",
+  "body": "relay/close-6515.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7310,
+  "reason": "completed",
+  "body": "relay/close-7310.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7351,
+  "reason": "completed",
+  "body": "relay/close-7351.md"
+ },
+ {
+  "wave": 1,
+  "act": "close",
+  "issue": 7505,
+  "reason": "completed",
+  "body": "relay/close-7505.md"
+ }
+]
