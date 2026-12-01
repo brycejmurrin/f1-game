@@ -38,7 +38,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { scanRepo, buildGraph, checkGraph } from "../../tools/check/scan-globals.mjs";
+import { scanRepo, buildGraph, checkGraph, LAZY_BUNDLES } from "../../tools/check/scan-globals.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -221,6 +221,18 @@ test("each lazy bundle resolves its eval-time reads on its own (FULL, or earlier
   const mk = (lazyBundles) => checkGraph({ full: [], deferred: {}, lazy: ["a.js", "b.js"], lazyBundles, files, assignedBy: new Map([["Foo", ["a.js"]]]) }).toposort;
   assert.equal(mk({ ONE: ["a.js"], TWO: ["b.js"] }).length, 1);
   assert.equal(mk({ ONE: ["a.js", "b.js"] }).length, 0);
+});
+
+test("LAZY_BUNDLES names every manifest lazy roster except the two named omissions", () => {
+  const OMITTED = ["LAZY_DEV", "LAZY_WORKER"]; // dev flag surface / worker build: never joined into the scan
+  const rosters = Object.keys(MANIFEST).filter((k) => /^LAZY_/.test(k) && !/_EDGES$/.test(k) && Array.isArray(MANIFEST[k]));
+  assert.deepEqual(rosters.filter((k) => !LAZY_BUNDLES.includes(k) && !OMITTED.includes(k)), [],
+    "a new LAZY_* roster is not covered by the per-bundle check: add it to LAZY_BUNDLES in scan-globals.mjs");
+});
+
+test("OVERLAY_PAGE files are all tags of OVERLAY_ROSTER", () => {
+  const roster = MANIFEST.OVERLAY_ROSTER.map((t) => t.file);
+  assert.deepEqual(MANIFEST.OVERLAY_PAGE.filter((f) => !roster.includes(f)), []);
 });
 
 test("deferred-backend globals are never eval-read by tagged files", () => {
