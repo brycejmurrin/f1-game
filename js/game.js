@@ -9290,7 +9290,7 @@ els.resNext.onclick = () => {
     return;
   }
   if (isChampionship()) {
-    if (season.round >= SeasonCal.rounds()) {
+    if (season.round >= SeasonCal.rounds(season)) {
       // Older builders lack the marker, so keep their literal-only contract.
       if (!(els.results.dataset.resultsView === "champion" || (els.results.dataset.resultsView === undefined && els.resNext.textContent === "MAIN MENU"))) { buildChampion(); return; }
       // Second click: go to menu, reset season
@@ -9356,7 +9356,7 @@ function setPaused(p, why) {
     closeSettings();
   }
   els.pausemenu.hidden = !p; $("pm-skip-results").hidden = !(p && postFinishWait());
-  if (els.pmStandings) els.pmStandings.hidden = !(isChampionship() && SeasonCal.hasProgress(season) && season.round < SeasonCal.rounds());
+  if (els.pmStandings) els.pmStandings.hidden = !(isChampionship() && SeasonCal.hasProgress(season) && season.round < SeasonCal.rounds(season));
   if (!p) closeRaceSheets();   // never leave an overlay up after resume
   if (p) { GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt(); $("pm-restart").disabled = !!(netPlay.active() || qualiNet.hasArmed()); }   // rotate-block / photo hide the card in this task, so the #pausemenu observer never sees it (#988's garage was the same miss)
   // Music + rain too, as startRaceBody does: SOUND turned ON under the pause card defers
