@@ -154,7 +154,7 @@ The orchestrator is the session Bryce steers in his own chat that launches worke
 a launched worker or a subagent, is a worker and never cancels, re-runs or dispatches. Owner request 2026-11-18: the
 orchestrator acts on Actions runs for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30;
 `bash-guard.sh` refuses every cancel from a shell, and a re-run or dispatch from any session but the orchestrator):
-- **Cancel**: no route (the hook refuses `…/actions/runs/<id>/cancel` for every session). A superseded head's run is
+- **Cancel**: no shell route until #7958 lands (then `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`). A superseded head's run is
   replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
   deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
 - **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only

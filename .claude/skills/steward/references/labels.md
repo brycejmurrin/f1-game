@@ -13,10 +13,10 @@ label per call:
    `gh api repos/{o}/{r}/issues/<n> --jq '[.labels[].name]'`.
 2. Never send a whole list (`PUT …/labels`, or `-f labels[]=` on the issue PATCH): `bash-guard.sh` refuses replacing or
    clearing a label list. Two labels are two calls.
-3. Never yours: `config-ok` and `hold`, added or removed (`bash-guard.sh` refuses both names for every session: a gh
-   write reads as Bryce's own click, so only he sets them). A worker never approves its own PR: the orchestrator adds
-   `ratchet-raise` (D-042), one comment per add naming the metrics and why. The orchestrator's `config-ok` on a
-   ROUTINE path has no write route while the MCP is retired; #7845 (open) gives it one, and until it lands it asks Bryce.
+3. Never yours: `hold`, added or removed, and `config-ok` removed (`bash-guard.sh` refuses them for every session: a
+   gh write reads as Bryce's own click). A worker never approves its own PR: the orchestrator alone adds `config-ok`
+   on a PR that holds no PROTECTED path (D-042) and `ratchet-raise`, one comment per add naming the files or metrics
+   and why; a PROTECTED path is Bryce's own tap.
 
 | label | on | meaning |
 |---|---|---|
