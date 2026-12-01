@@ -48,3 +48,30 @@ test("no flyby judge call site passes a literal 16/9", () => {
     assert.deepStrictEqual(hits, [], f + " judges at 16:9 again");
   }
 });
+
+// A SKETCH THAT PASSES IS NOT A PLAN THAT PASSES (#7952). The framing screen
+// ends at the first tier whose coarse middle-frame sketch passes; at the wider
+// judge aspect a tier-1 sketch of Baku's turn-mid passed, none of its planned
+// moves did, and the authored eye (cost 30, a fence across its left third:
+// NEAR_OBSTRUCTION_LEFT, report score 94 -> 70) was kept where a later tier
+// passes at cost 7. The screen must resume at the next tier until a plan passes.
+test("a shot whose screened tier plans no passing move searches the next tier (Baku turn-mid)", async () => {
+  const { createRequire } = await import("node:module");
+  const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+  const g = await createGame({ track: "baku" });
+  try {
+    const sb = g.sandbox, T = g.G.track, FS = sb.FlybySeq, list = FS.DEFAULT;
+    const total = list.reduce((a, s) => a + (s.dur || 0), 0);
+    FS.reset();
+    const bound = FS.bindCorners(T, list);
+    let acc = 0, plan = null;
+    for (let i = 0; i < list.length; i++) {
+      const d = list[i].dur / total;
+      if (list[i].id === "turn-mid") { FS.solve(T, acc + d / 2); plan = T._fbPlan.get(bound[i]); }
+      acc += d;
+    }
+    assert.ok(plan && plan.tried.length, "turn-mid was planned and judged");
+    assert.ok(plan.tried.some((j) => j.ok), "a passing framing exists and was found: " + plan.tried.map((j) => j.cost.toFixed(1)).join(","));
+    assert.ok(plan.tried[0].ok || plan.framing !== 0, "the failing authored eye is not kept");
+  } finally { if (g.close) g.close(); }
+});
