@@ -1,4 +1,4 @@
-// #7932 PR A: the shared helpers the data tabs now call (Dom.saveBlob, DataTabUtils, offsetHours).
+// #7932 PR A: the shared helpers the data tabs now call (DataTabUtils.saveBlob, driver helpers, offsetHours).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,16 +22,16 @@ function host(extra = {}) {
   return { ctx, clicks, revoked, timers };
 }
 
-test("Dom.saveBlob: anchor click and one revoke without NativeDownload", async () => {
+test("DataTabUtils.saveBlob: anchor click and one revoke without NativeDownload", async () => {
   const h = host();
-  await vm.runInContext("Dom", h.ctx).saveBlob({}, "f.json");
+  await vm.runInContext("DataTabUtils", h.ctx).saveBlob({}, "f.json");
   assert.deepEqual(h.clicks, ["f.json"]); assert.deepEqual(h.revoked, ["blob:x"]); assert.deepEqual(h.timers, [4000]);
 });
 
-test("Dom.saveBlob: native path saves once and clicks nothing", async () => {
+test("DataTabUtils.saveBlob: native path saves once and clicks nothing", async () => {
   const saved = [];
   const h = host({ NativeDownload: { viable: () => true, saveBlob: async (b, n) => { saved.push(n); } } });
-  await vm.runInContext("Dom", h.ctx).saveBlob({}, "g.ics");
+  await vm.runInContext("DataTabUtils", h.ctx).saveBlob({}, "g.ics");
   assert.deepEqual(saved, ["g.ics"]); assert.equal(h.clicks.length, 0); assert.equal(h.revoked.length, 0);
 });
 

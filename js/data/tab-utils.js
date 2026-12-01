@@ -37,6 +37,15 @@ const DataTabUtils = (function () {
     return [circuit, country].filter(Boolean).join(sep || ", ");
   }
 
+  // Save a Blob: NativeDownload when viable, else an <a download> click; revoke after 4 s (#7932).
+  async function saveBlob(blob, name) {
+    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return void await NativeDownload.saveBlob(blob, name);
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
   // num -> driver for one tab's roster; rows without a number are skipped.
   function driverIndex(drivers) {
     const byNum = {};
@@ -82,6 +91,6 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
-  return { driverColor, teamShade, countsByDriver, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
+  return { driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
 })();
 Object.freeze(DataTabUtils);

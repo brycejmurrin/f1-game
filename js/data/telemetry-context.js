@@ -120,7 +120,7 @@ const DataTelemetryContext = (function () {
         try {
           const blob = new Blob([JSON.stringify({ lap: tel.lap, car: tel.nativeCar || tel.car, location: tel.nativeLoc || tel.loc, context }, null, 2)], { type: "application/json" });
           const name = "apex-telemetry-" + tel.sessionKey + "-" + tel.d.num + ".json";
-          await Dom.saveBlob(blob, name);
+          await DataTabUtils.saveBlob(blob, name);
         } catch (error) { line("Download failed. Try again."); Log.warn("data", "telemetry context download failed", error); }
         finally { save.disabled = false; }
       });

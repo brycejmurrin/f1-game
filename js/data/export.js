@@ -342,7 +342,7 @@ const DataExport = (function () {
         });
         chain.then(async function () {
           const zip = makeZip(files);
-          await Dom.saveBlob(zip, "apex-startlines-" + result.year + ".zip");
+          await DataTabUtils.saveBlob(zip, "apex-startlines-" + result.year + ".zip");
           log("Downloaded apex-startlines-" + result.year + ".zip — " + files.length +
               " file(s), " + Math.round(zip.size / 1024) + " KB");
         }).catch(function (e) {
