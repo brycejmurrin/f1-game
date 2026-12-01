@@ -1224,3 +1224,10 @@ body[data-spectator="live"] #retired-card b { font-size: var(--fs-micro); }
 body[data-spectator="live"] #retired-card span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body[data-spectator="live"] #retired-card button { white-space: nowrap; }
 } /* @layer overlays */
+
+body[data-hud-arrange] [data-hl-arr][data-hl-arr-locked] {
+  cursor: default;
+  outline-style: solid;
+}
+
+body[data-hud-expanded-preview] #announce-text { white-space: pre-line; }

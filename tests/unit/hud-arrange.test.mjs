@@ -46,6 +46,16 @@ function load() {
 // vm-realm objects fail deepStrictEqual on prototype identity: compare plain copies.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
+test("fitBox aligns to the edge, clears obstacles and leaves impossible slots alone", () => {
+  const { fitBox } = load();
+  const zone = { l: 100, t: 20, r: 300, b: 130 };
+  const controls = [{ l: 250, t: 60, r: 300, b: 130 }, { l: 246, t: 20, r: 300, b: 60 }];
+  assert.deepEqual(plain(fitBox(60, 28, zone, controls, true)), { l: 184, t: 66, r: 244, b: 94 });
+  const map = [{ l: 100, t: 20, r: 230, b: 52 }];
+  assert.deepEqual(plain(fitBox(120, 30, zone, map, false)), { l: 100, t: 58, r: 220, b: 88 });
+  assert.equal(fitBox(201, 15, zone, [], true), null);
+});
+
 test("dragTo: screen offsets remain unbounded and invalid gestures retain prior positions", () => {
   const A = load();
   assert.deepEqual(plain(A.dragTo({ x: 0, y: 0 }, 84.4, -39, 844, 390)), { x: 10, y: -10 });
@@ -319,6 +329,44 @@ test('editor: lifting either pinch finger rebases the remaining drag without a p
     e.fire('pointermove', { pointerId: remaining, clientX: x + 10 }); e.tick();
     assert.equal(e.writes.at(-1).v.x, 1);
   }
+});
+
+test("a session lock protects geometry and can be undone", () => {
+  const e = editor();
+  e.api.setEditing(true);
+  const lock = e.ids.get("hud-arrange-lock"), right = e.ids.get("hud-arrange-right");
+  lock.onclick();
+  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  assert.equal(right.disabled, true);
+  assert.equal(e.ids.get("piece").hasAttribute("data-hl-arr-locked"), true);
+  right.onclick();
+  e.fire("pointerdown");
+  e.fire("pointermove", { clientX: 150 });
+  e.tick();
+  assert.equal(e.writes.length, 0);
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.equal(lock.getAttribute("aria-pressed"), "false");
+  right.onclick();
+  assert.equal(e.writes.at(-1).v.x, 1);
+});
+
+test("expanded preview restores paint after a toggle and when leaving Arrange", () => {
+  const e = editor();
+  const lap = e.doc.createElement("div");
+  lap.id = "hud-lap"; lap.textContent = "2/5";
+  e.doc.body.appendChild(lap);
+  e.api.setEditing(true);
+  const button = e.ids.get("hud-arrange-expanded-preview");
+  button.onclick();
+  assert.equal(lap.textContent, "78/78");
+  assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), true);
+  button.onclick();
+  assert.equal(lap.textContent, "2/5");
+  button.onclick();
+  e.api.setEditing(false, true, false);
+  assert.equal(lap.textContent, "2/5");
+  assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
+  assert.equal(e.stats.saves, 0);
 });
 
 test('editor: keyboard entry selects a readout, focuses the selector and moves with arrows', () => {
