@@ -151,11 +151,10 @@ PR (a live owner past its until-time is nudged, not replaced). "Live" is an ance
 
 The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
 `dispatcher` [`references/orchestrator-brief.md`](../dispatcher/references/orchestrator-brief.md)); every other session,
-a launched worker or a subagent, is a worker. **Run acts, one home for every host:** an owner on any host may re-run a
-run cancelled with zero failed jobs once, only through `node tools/ci/ci-rerun.mjs <id>`, never a connector or UI
-button; every other run act is the orchestrator's. Owner request 2026-11-18: the orchestrator acts on Actions runs
-for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30; `bash-guard.sh` refuses `gh run cancel`,
-a force-cancel, and a cancel, re-run or dispatch from any session but the orchestrator):
+a launched worker or a subagent, is a worker. **Run acts, every host:** an owner may re-run a run cancelled with zero
+failed jobs once, only via `node tools/ci/ci-rerun.mjs <id>` (never a connector or UI button); every other run act is
+the orchestrator's, ONLY with `gh api` REST (Bryce 2026-11-18; MCP retired 2026-11-30; `bash-guard.sh` refuses
+`gh run cancel`, a force-cancel, and any other session's cancel, re-run or dispatch):
 - **Cancel** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`, #7958, Bryce 2026-12-01). A superseded head's run is
   replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
   deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
