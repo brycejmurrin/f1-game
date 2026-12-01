@@ -568,13 +568,18 @@ export function retestBudget({ base, cwd = ROOT, git = gitIn(cwd), bound, limitM
 
 // ---- live state (--plan / --build) ----------------------------------------------------------------------
 
-function listPulls(request, state) {
+/** Open PRs: every page (up to 10). Closed PRs (newest update first): page on while the page's oldest row was updated
+ *  at or after `since` (ms), so the HISTORY_H window behind trainHistory never falls off page 1 on a busy day (#7047
+ *  member 3: 4–6 merges an hour close a car PR each; a red 1-car train past row 100 boarded its car again). */
+export function listPulls(request, state, { since = Infinity } = {}) {
   const rows = [];
   for (let page = 1; page <= 10; page++) {
     const r = request(`pulls?state=${state}&base=${encodeURIComponent(DEPLOY)}&per_page=100&page=${page}${state === "closed" ? "&sort=updated&direction=desc" : ""}`);
     if (r.error) return { error: r.error };
-    rows.push(...(r.json || []));
-    if ((r.json || []).length < 100 || state === "closed") break;
+    const got = r.json || [];
+    rows.push(...got);
+    if (got.length < 100) break;
+    if (state === "closed" && !(Date.parse(got.at(-1)?.updated_at || "") >= since)) break;
   }
   return { rows };
 }
@@ -608,7 +613,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   const open = listPulls(request, "open");
   if (open.error) return { error: `open PRs: ${open.error}` };
   const running = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
-  const closed = listPulls(request, "closed");
+  const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
   if (closed.error) return { error: `closed PRs: ${closed.error}` };
   // A speculative stacked PR closed unpromoted never ran as a train: it neither ends nor feeds a bisect.
   const past = closed.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p)).map((p) => {
@@ -719,6 +724,9 @@ export function broadRetest(desc) {
 
 /** Minutes a train's `gate` success may stay unarmed before the builder closes it (about two train cycles). */
 export const STUCK_GREEN_MIN = 15;
+/** land.yml's TRAIN_IDLE_MIN (#7047, #6913 phase 2): a passing non-train PR arms alone only once no train has been
+ *  open for this long while it was green; until then it boards the next train (a test pins the two equal). */
+export const TRAIN_IDLE_MIN = 20;
 /** land.yml's RETRY_MAX: immediate re-gates per head (a test pins the two equal). */
 export const RETRY_MAX = 3;
 const RETRY_TITLE = /^Land retry pr=(\d+) head=([0-9a-f]{40}|-) attempt=(\d{1,3})$/;
