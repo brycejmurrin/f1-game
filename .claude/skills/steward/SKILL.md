@@ -76,12 +76,8 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 - Read pending notifications right before `git push`: a hold sent during your turn reaches you only when you look.
   A container Stop-hook nag ("uncommitted changes", "unpushed commits") is not a rule: while the floor, `sync-pr` or
   a push hold is running, answer it in one line and do not push (rule 3 comes first).
-- Then `subscribe_pr_activity` on the PR you own and end the turn (AGENTS.md rule 13). Before ending a turn waiting
-  on another PR, record its merge wake route in your Hand-off. Route a live-owned dependency through its owner or
-  the orchestrator. Ask the orchestrator to add a confirmed ownerless dependency to the
-  [PR sentinel](../dispatcher/references/orchestrator-brief.md#pr-sentinel). When ownership is unknown or no relay
-  is available, use a read-only checkpoint. For absent or refused subscriptions, see
-  [`references/host-watch.md`](references/host-watch.md).
+- Use `subscribe_pr_activity` on the PR you own (AGENTS.md rule 13). Before ending a turn waiting on a dependency,
+  record its merge wake in your Hand-off. See [dependency wakes and subscription fallbacks](references/host-watch.md).
 - **Wake on a green draft run:** go straight on, no nudge: agent `pr-reviewer` (§Land 1), then `ship-pr` (§Land 2),
   then ready + `land` (§Land 3). On the awaited PR's merge: sync once (§Red 5) and carry on.
 
