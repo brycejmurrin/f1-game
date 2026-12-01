@@ -2250,6 +2250,11 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
     // The CI step's fail-closed on an empty code plan: selected-gate-verdict.test.mjs runs the step's report.
   });
 
+  test("#8013 m3: sw.js routes the cache-hit, stall-reload and offline-precache specs", () => {
+    const got = new Set(planned(sel(["sw.js"])));
+    for (const s of ["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"]) assert.ok(got.has(`tests/specs/${s}.spec.js`), s);
+  });
+
   test("W31 row 2: vendor/ and the standalone pages route to real groups; some-unmatched is partial + floor", () => {
     const all = sel(["vendor/three-0.187.0/three.core.min.js", "overlay.html", "controller.html", "bench.html"]);
     assert.equal(all.reason, "matched");

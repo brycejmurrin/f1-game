@@ -1423,7 +1423,9 @@ export const SOURCE_AFFECTED = [
   [/^js\/fx\//, "tests/specs/tlx-probes.spec.js"],
   // sw.js is TRACKED (reason `infra`) and its pick-tests rule names a node group only, so a sw.js-only diff had an
   // EMPTY browser plan: the spec that boots the real worker and checks its precache did not run on #5187 / #5188.
-  [/^sw\.js$/, "tests/specs/perf-sw-cache-hit.spec.js"],
+  // #7473 G4 (#8013 m3): the cache-hit spec alone never boots a stalled install or an offline reload, so sw.js also
+  // routes the two specs that do: the stall-reload repair and the offline precache walk.
+  ...["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"].map((s) => [/^sw\.js$/, `tests/specs/${s}.spec.js`]),
   // THE SAVE ROUND TRIP (#7505 R1, #7507): persistence-dom (group `hooks`) waits on `__apex.career()?.obj`, but these
   // sources route only modes / state-unit / ui, so #7485 turned the tip red with the one spec that reads them unrun.
   [/^js\/(career\/(career|save-migrate|career-planning)|ui\/(save-health|select-screen))\.js$/, "tests/specs/persistence-dom.spec.js"],
