@@ -1,1 +1,0 @@
-Fixed: The start-lights camera no longer frames a stranger as YOUR CAR on a random grid or a real race, or an empty grid box in a duel, and it no longer stalls to re-plan its shots as each light comes on (#7641).

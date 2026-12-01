@@ -250,7 +250,7 @@ test("source guards: game.js emits carFx beside the other emitters, before the c
   const cockpit = game.indexOf("if (c.isPlayer && cockpitRigOnly) {");
   assert.ok(emit > 0 && cockpit > 0 && emit < cockpit, "carFx.emit must run before the cockpit view's continue");
   assert.equal(game.split("carFx.emit(").length - 1, 1, "one emit site");
-  const marks = game.indexOf("carFx.marks(c, _groundMat, dt, state);");
+  const marks = game.indexOf("carFx.marks(c, _groundMat, fxDt, state);");
   const cull = game.indexOf("if (!c.isPlayer && _carCullPlanes) {");
   assert.equal(game.split("carFx.marks(").length - 1, 1, "one marks site");
   assert.ok(marks > 0 && cull > 0 && marks < cull, "AI lock-up marks are laid above the side-frustum cull (#4669)");

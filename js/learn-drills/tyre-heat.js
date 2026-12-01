@@ -29,7 +29,7 @@ const TyreHeatDrill = (function () {
 
   /** The window for this set: {opt, lo, hi, blister} in °C (TyreModel's own optTemp, T_WINDOW and BLIST_OVER). */
   function windowOf(c) {
-    const opt = TyreModel.optTemp(c && c.tyre ? c.tyre.life : null), w = TyreModel.T_WINDOW;
+    const opt = TyreModel.optTemp(c && c.tyre ? c.tyre.life : null, c && c.tyre && c.tyre.tread), w = TyreModel.T_WINDOW;
     return { opt, lo: opt - w, hi: opt + w, blister: opt + w + TyreModel.BLIST_OVER };
   }
 

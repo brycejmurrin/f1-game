@@ -2786,7 +2786,8 @@ test("WGX post parity: SSAO normal, haze plume space, bloom order, mirror tone c
   // 4. The mirror takes the frame's white point + five ACES knobs (GLX
   //    MIRROR_FS, TLX mirror) AND, when the post chain graded the frame, its
   //    colour grade + dither (params.w); the fallback blit + smoke tests the stand-in.
-  assert.match(glsl, /acesTonemap\(c \* uExposure \/ uWhitePoint\)/, "the GLX reference");
+  assert.match(glsl, /c \*= uExposure;\s*if \(uHdrGradeOn > 0\.5\) c = applyHdrGrade\(c\);\s*c = ditherLSB\(colourGrade\(acesTonemap\(c \/ uWhitePoint\)\)\);/,
+    "the GLX reference (exposure, HDR grade, curve; #7673)");
   assert.match(CHUNKS_SOURCE, /struct BlitU \{ params : vec4<f32>, aces : vec4<f32>, tone : vec4<f32>,\s*grade : vec4<f32>, shadowStr : vec4<f32>, hiLift : vec4<f32> \};/);
   assert.match(CHUNKS_SOURCE, /acesTonemap\(hdr \/ max\(B\.tone\.y, 1e-3\), B\.aces\.x, B\.aces\.y, B\.aces\.z, B\.aces\.w, B\.tone\.x\)/);
   assert.doesNotMatch(CHUNKS_SOURCE, /acesTonemap\(hdr, 2\.51/, "hard-coded coefficients");
