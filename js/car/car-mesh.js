@@ -969,7 +969,7 @@ const _axM = new Float32Array(16);
 const _AX_FX = { emissive: 1.0, roughness: 0.9, specular: 0, noAlphaWrite: true };
 // Compact monochrome telemetry for the 2000s wheel, using cached digits.
 const _RETRO_FX={emissive:1,roughness:.9,specular:0,noAlphaWrite:true,alpha:1};
-const _retroDigits={}, _retroT=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]), _retroM=new Float32Array(16);
+const _retroDigits={}, _retroVals=new Int8Array(4), _retroT=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]), _retroM=new Float32Array(16);
 // Same pair as car-draw.js / game.js motionReduced: OS prefers-reduced-motion OR
 // SETTINGS › ACCESSIBILITY MOTION: REDUCED (html[data-motion]=reduce).
 const _retroRmq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -990,9 +990,10 @@ function primeRetroDigits(m) { for (let n = 0; n <= 9; n++) for (let k = 0; k < 
 function drawRetroTelemetry(mat,c,kph,t) {
   // Same integer as #hud-speed-n / modern LCD (HudReadouts.spdDigits).
   const speed=(typeof HudReadouts!=='undefined'&&HudReadouts.spdDigits)?HudReadouts.spdDigits(kph):Math.max(0,Math.min(999,typeof AppearanceOpts!=='undefined'?AppearanceOpts.speed(kph):Math.round(kph)));
-  const values=[...String(speed).padStart(3,'0'),String(Math.max(0,Math.min(9,c.gear||1)))];
+  const kv=Math.max(0,Math.min(999,Math.round(speed)||0));
+  _retroVals[0]=kv/100|0;_retroVals[1]=(kv/10|0)%10;_retroVals[2]=kv%10;_retroVals[3]=Math.max(0,Math.min(9,c.gear||1))|0;
   for(let i=0;i<4;i++) {
-    const n=+values[i];
+    const n=_retroVals[i];
     _retroT[0]=_retroT[5]=_retroT[10]=1;
     _retroT[12]=i===3?.025:-.029+i*.010;_retroT[13]=.042;_retroT[14]=-.018;
     M4.mulTo(_retroM,mat,_retroT);_gfx.draw(_retroDigit(n),_retroM,_AX_FX);

@@ -319,10 +319,60 @@ const GaragePrebuild = (function () {
     function stop() { clearTimeout(timer); timer = 0; try { unwatch(); } catch (_) { /* once */ } unwatch = () => {}; }
     // THE MEASURE: tap (markOpen, in openGarage) to the first garage frame that
     // DREW, plus the time spent inside the frame calls on the way.
-    function markOpen(from) { open = { from, visit: ++visits, at: now(), work: 0, calls: 0, prebuilt: ready() }; }
+    function markOpen(from) { open = { from, visit: ++visits, at: now(), work: 0, calls: 0, prebuilt: ready() }; if (from !== "pit") coverUp(); }
+    // COLD COVER (#7700). Until the garage's first frame is ON SCREEN, render() hides the
+    // canvas while TLX compiles (garageWarmVeil) and a soft-present backend shows black until
+    // its first blit lands: on a cold start that was seconds of plain black. #cs-cold sits
+    // under the sheet over the whole bay from the tap and drops on the first presented frame:
+    // a native present in the same task (a warm garage never shows it), a soft one once its
+    // blit is shown. No added wait, and no fade-in (a fade starting under the tap's long task
+    // presented its opacity-0 start for seconds).
+    // A pit stop keeps the race on the canvas until the drive-in, so it opens uncovered.
+    let cover = null;   // { el, gen, seen }: gen = soft blit generation the first frame submitted (-1: none yet)
+    function coverUp() {
+      const host = $("carsetup");
+      if (!host || typeof document === "undefined") return;
+      let el = document.getElementById("cs-cold");
+      if (!el) {
+        el = document.createElement("div"); el.id = "cs-cold";
+        el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+        const label = document.createElement("span"); label.textContent = "PREPARING GARAGE";
+        const bar = document.createElement("span"); bar.setAttribute("aria-hidden", "true");   // the running bar (css: #cs-cold > :last-child)
+        el.append(label, bar); host.prepend(el);
+      }
+      el.hidden = false;
+      const first = !cover;
+      cover = { el, gen: -1, seen: false };
+      if (first) requestAnimationFrame(coverTick);
+    }
+    function coverDown() { if (cover) cover.el.hidden = true; cover = null; }
+    // "On screen": the first frame drew (timed() recorded it), the canvas is not veiled, and a
+    // soft-present backend has SHOWN the blit that frame submitted. A garage closed first drops it too.
+    function coverTick() {
+      if (!cover) return;
+      const host = $("carsetup");
+      if (host && !host.hidden) cover.seen = true;
+      if (!host || (cover.seen && host.hidden) || G.headlessMode) { coverDown(); return; }   // headless draws nothing to wait for
+      if (cover.gen >= 0) {
+        const canvas = document.getElementById("game");
+        const soft = blitState();
+        if ((!soft || soft.shownGen >= cover.gen) && !(canvas && canvas.style.visibility === "hidden")) { coverDown(); return; }
+      }
+      requestAnimationFrame(coverTick);
+    }
+    // Only a blit that reports what it has SHOWN (TLX's async readback) is waited for. GLX's soft
+    // canvas sits at opacity 0 over the live #game until it captures on demand, so it is native here.
+    const blitState = () => { const s = G.gfx && G.gfx.softPresentState ? G.gfx.softPresentState() : null; return s && s.on && typeof s.shownGen === "number" ? s : null; };
+    function coverFrame() {
+      if (!cover || cover.gen >= 0) return;   // the FIRST drawn frame's blit; a later one must not move the bar
+      const soft = blitState();
+      if (!soft) { coverDown(); return; }   // a native present shows THIS frame: drop in the same task, so a warm garage never flashes the cover
+      cover.gen = Math.max(1, soft.submittedGen);
+    }
     function timed(fn) {
       return function (dt, hold) {
         const t = now(), ok = fn(dt, hold);
+        if (ok && G.setupPreviewOn) coverFrame();
         if (open && G.setupPreviewOn) {
           open.work += now() - t; open.calls++;
           if (ok) {
@@ -338,7 +388,8 @@ const GaragePrebuild = (function () {
       const dbg = typeof GarageScene !== "undefined" && GarageScene.debug ? GarageScene.debug() : null;
       return { enabled, ready: ready(), garageReady: !!gate.garageReady, prepped: !!prepped, garageWarm: gate.garageWarm, key: gate.garageKey || "",
         running, kind: kind(), blockers: blockers(env("title")), programsWarm: warmed, room: !!cam.roomReady(),
-        previewMeshes: dbg ? dbg.previewMeshes : null, exterior: cam.exteriorState ? cam.exteriorState() : null, last, firstFrame };
+        previewMeshes: dbg ? dbg.previewMeshes : null, exterior: cam.exteriorState ? cam.exteriorState() : null, last, firstFrame,
+        cover: !cover ? "down" : cover.gen >= 0 ? "drawn" : "up" };
     }
     // true also RE-ARMS: readiness and the last run are forgotten, so the next idle
     // title runs a fresh cycle (a spec on a shared page never reads a stale one).

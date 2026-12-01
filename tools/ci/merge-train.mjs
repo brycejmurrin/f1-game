@@ -727,7 +727,7 @@ export const STUCK_GREEN_MIN = 15;
 /** land.yml's TRAIN_IDLE_MIN (#7047, #6913 phase 2): a passing non-train PR arms alone only once no train has been
  *  open for this long while it was green and told to wait (its first `gate` "no train open" status on its head);
  *  until then it boards the next train (a test pins the two equal). */
-export const TRAIN_IDLE_MIN = 20;
+export const TRAIN_IDLE_MIN = 60;
 /** land.yml's RETRY_MAX: immediate re-gates per head (a test pins the two equal). */
 export const RETRY_MAX = 3;
 const RETRY_TITLE = /^Land retry pr=(\d+) head=([0-9a-f]{40}|-) attempt=(\d{1,3})$/;
