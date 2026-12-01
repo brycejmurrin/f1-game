@@ -20,6 +20,7 @@ function load(extra = {}) {
   const ctx = { console, Float32Array, ...extra };
   vm.createContext(ctx); withI18n(ctx);
   loadDom(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + ";this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // levelY's clamp01 (#7923)
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/hud-inputs.js") });   // a filename, so V8 coverage attributes the run to the file
   vm.runInContext("this.HudInputs = HudInputs;", ctx);
   return ctx.HudInputs;
@@ -74,6 +75,8 @@ test("levelY / steerY map into the box and clamp", () => {
   assert.equal(I.levelY(0, 50, 2), 48);
   assert.equal(I.levelY(1, 50, 2), 2);
   assert.equal(I.levelY(7, 50, 2), 2, "clamped");
+  // NaN pin (#7923 member 10): a NaN pedal level draws at the floor, as the old local clamp did.
+  for (const v of [NaN, undefined, "x"]) assert.equal(I.levelY(v, 50, 2), 48, `levelY(${v}) sits at the floor`);
   assert.equal(I.steerY(0, 50, 2), 25, "centred");
   assert.equal(I.steerY(1, 50, 2), 2, "right is up");
   assert.equal(I.steerY(-1, 50, 2), 48);

@@ -273,7 +273,7 @@ var RaceEngineer = (function () {
     }
     function senseInto(c, out, dt) {
       const tyres = G.tyres;
-      if (!tyres || !tyres.on() || !c || !c.tyre || c.retired || c.finished) return null;
+      if (!tyres || !tyres.on() || !c || !c.tyre || RaceControl.isOut(c)) return null;
       // One façade read each: this runs every physics step and G is a dictionary-mode object (PERF-HUNT-2 S7).
       const cars = G.cars, lapsTarget = G.lapsTarget, pits = G.pits;
       const b = bag(c);
@@ -358,7 +358,7 @@ var RaceEngineer = (function () {
       const threatOn = lapsToStop != null && lapsToStop >= 1 && lapsToStop <= THREAT_REACH && wear >= 0.4 && pit && pit.lossS != null;
       for (const o of (cars || [])) {
         if (o === c) continue;
-        if (!o.retired && !o.finished && !(o.pitState && o.pitState !== "none")) {
+        if (!RaceControl.isOut(o) && !(o.pitState && o.pitState !== "none")) {
           const gap = ((c.prog || 0) - (o.prog || 0)) / vg;
           if (gap < 0 && -gap < PUSH_GAP_S && -gap < aheadGap) { ahead = o.code || "THE CAR"; aheadGap = -gap; }
           if (threatOn && gap > 0 && gap < pit.lossS + 2 && gap < threatGap && pits && pits.windowOf) {
@@ -487,7 +487,7 @@ var RaceEngineer = (function () {
     // The `still` of a line that was true when it was accepted but may wait
     // behind the card on screen (announce() queues inside its 3 s floor).
     function stopOpen(c) {
-      return !c.pitArmed && (!c.pitState || c.pitState === "none") && !c.finished && !c.retired;
+      return !c.pitArmed && (!c.pitState || c.pitState === "none") && !RaceControl.isOut(c);
     }
 
     /** One tick for ONE car — the local player only; nobody else has a banner. */

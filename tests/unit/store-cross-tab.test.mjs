@@ -1000,8 +1000,8 @@ test("legacy slot migration cannot displace a newer current-layout mirror save",
   for (const legacy of ["apex26.career", "apex26.career.2"]) {
     const disk = new Map([[legacy, savedCareer(100)]]);
     const h = loadCareerMirrored({ disk, seed: [[careerKey, savedCareer(200), false]] });
-    h.Career.load();
-    assert.equal(h.Career.data().money, 100, "the synchronous load first migrates the legacy layout");
+    h.Career.persistMigrations();   // the boot step (#7338 C)
+    assert.equal(h.Career.data().money, 100, "the synchronous boot step first migrates the legacy layout");
     assert.equal(JSON.parse(disk.get(legacy)), null, "the old key is retired after the copy succeeds");
     await h.store.mirror.ready;
     await h.store.mirrorFlush();
@@ -1009,7 +1009,7 @@ test("legacy slot migration cannot displace a newer current-layout mirror save",
     assert.equal(JSON.parse(disk.get(careerKey)).money, 200);
     assert.equal(JSON.parse(h.idb.rows.get(careerKey)).money, 200);
     const next = loadCareerMirrored({ disk, idb: h.idb });
-    next.Career.load(); await next.store.mirror.ready; await next.store.mirrorFlush();
+    next.Career.persistMigrations(); await next.store.mirror.ready; await next.store.mirrorFlush();
     assert.equal(next.Career.data().money, 200, "another boot keeps the recovered save");
   }
 });

@@ -51,6 +51,25 @@ without_local_git_context() (
 )
 STAGED=$(git diff --cached --name-only --no-renames)
 [ -z "$STAGED" ] && exit 0
+# #8056 P6: a refused commit retried on the SAME staged tree gets the same verdict, so say that refusal's cure FIRST
+# (the checks still run: this only reorders the message). The record is the tree and one cure line, kept in
+# artifacts/ (gitignored); a green commit deletes it.
+REFUSED=artifacts/pre-commit-refused.txt
+STAGED_TREE=$(git write-tree 2>/dev/null || true)
+if [ -n "$STAGED_TREE" ] && [ -f "$REFUSED" ] && [ "$(head -n 1 "$REFUSED")" = "$STAGED_TREE" ]; then
+  echo "pre-commit: same staged tree refused before: $(sed -n 2p "$REFUSED")" >&2
+  echo "pre-commit: an unchanged tree gets the same verdict: apply that cure and re-stage before you retry (checking again now)." >&2
+fi
+CURE="read the BLOCKED line(s) above"
+record_refusal() {
+  local rc=$?
+  if [ "$rc" != 0 ] && [ -n "$STAGED_TREE" ]; then
+    mkdir -p artifacts && printf '%s\n%s\n' "$STAGED_TREE" "$CURE" > "$REFUSED"
+  elif [ "$rc" = 0 ]; then
+    rm -f "$REFUSED"
+  fi
+}
+trap record_refusal EXIT
 # A TREE WITH NO tools/ (a track-survey-assets image branch) cannot run the
 # guards (#2428, moved from bash-guard.sh): skip with a note when nothing staged
 # is code or a generated shell file.
@@ -83,6 +102,7 @@ require_index_worktree_match() {
   local rc=$?
   [ "$rc" = 0 ] && return 0
   echo "pre-commit: BLOCKED — guards read the working tree, which does not match the commit index. Stage or stash unstaged tracked changes, then retry." >&2
+  CURE="stage or stash the unstaged tracked changes (the guards read the working tree)"
   [ "$rc" = 1 ] && git diff --name-only -- . ':(exclude).claude/memory/**' >&2
   return 1
 }
@@ -104,6 +124,7 @@ if [ "$DOCS_ONLY" = 1 ]; then
   # shellcheck disable=SC2086  # the list is space-separated repo paths
   if ! without_local_git_context env -u NODE_TEST_CONTEXT node --test $DOCS_TESTS >"$LOG" 2>&1; then
     echo "pre-commit: BLOCKED — the docs-only test set is red ($LOG):" >&2
+    CURE="the docs-only test set was red: fix the 'not ok' tests in $LOG"
     grep -E 'not ok|expected|actual' "$LOG" | tail -15 >&2
     exit 1
   fi
@@ -165,6 +186,7 @@ else
   # Do NOT stop here: run the guard suite too, so every red surfaces in ONE pass
   # (efficiency review 2026-10-30, finding 4). The verdict cache is skipped below.
   RATCHET_RED=1
+  CURE="ratchet: shrink the growing count, or node tools/check/ratchets.mjs --update --fragment --reason=\"<why>\" (node tools/check/ratchets.mjs --failing lists the moved rows)"
   echo "pre-commit: ratchet check or auto-staging failed (artifacts/pre-commit-ratchets.log); running the guards too so every failure shows at once:" >&2
   tail -15 artifacts/pre-commit-ratchets.log >&2
   echo "pre-commit: ratchet fix: shrink the growing count, or \`node tools/check/ratchets.mjs --update --fragment --reason=\"<why>\"\` (a count that fell, or generated drift: \`npm run precommit:fix\`); a raise past the absorb also needs the docs/notes/CEILING-HISTORY.md entry that run prints, in the same push." >&2
@@ -183,6 +205,7 @@ require_index_worktree_match || exit 1
 # Every failing guard with its fix command, not the last 20 grep lines (finding 4).
 guards_red() {
   echo "pre-commit: BLOCKED — npm run test:guards is red (AGENTS.md §Verification 3). Log: $LOG" >&2
+  [ "${RATCHET_RED:-}" = 1 ] && CURE="$CURE; and test:guards was red too" || CURE="test:guards was red: node tools/ci/guards-report.mjs $LOG lists each failing guard and its fix"
   node tools/ci/guards-report.mjs "$LOG"
   [ $? = 1 ] || grep -E 'not ok|Error|expected|actual' "$LOG" | tail -20 >&2   # rc 1 = it listed them
 }
@@ -204,6 +227,7 @@ if [ -n "${BUDGET:-}" ]; then
   RC=$?
   if [ "$RC" != 0 ]; then
     if [ "$RC" = 124 ] || [ "$RC" = 137 ]; then
+      CURE="test:guards hit its ${BUDGET}s budget: retry on an idle box, or raise git config apex.guardTimeout"
       echo "pre-commit: BLOCKED — npm run test:guards did not finish within ${BUDGET}s (apex.guardTimeout / APEX_GUARD_TIMEOUT). Retry on an idle box or raise the budget with \`git config apex.guardTimeout <sec>\`. Log: $LOG" >&2
       exit 1
     fi

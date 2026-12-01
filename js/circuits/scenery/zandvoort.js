@@ -11,7 +11,7 @@
               along, bowlSeatWall,
               modelGroup, waterField, groundPatch, peak, bush, terrainYAt, hedge, grandstandEx, tower,
               pine, forestEdge,
-              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier } = api;
+              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding } = api;
 
       const sand      = [0.81, 0.75, 0.58];
       const sandDk    = [0.71, 0.65, 0.48];
@@ -765,13 +765,17 @@
           billboard(k, side, 24, 12, 4, adCols[(adI++) % adCols.length]);
         }
       });
+      // Two-tone boards behind Tarzan's tyre wall (gap 8): flat colour with a
+      // light band across each face, no logos or names (#7760 B6).
+      sponsorHoarding(0.074, 0.102, -1, 10, { h: 1.2, step: 9, stripe: true,
+        palette: [[0.96, 0.42, 0.02], [0.10, 0.30, 0.62], [0.86, 0.16, 0.14], [0.12, 0.14, 0.22]] });
 
       // Marshal posts
       for (const s of [0.05, 0.16, 0.29, 0.42, 0.55, 0.66, 0.79, 0.93]) {
         const side = hash(K(s) * 31) < 0.5 ? -1 : 1;
         // Not on a corner's run-off (RUNOFF above): the post would stand in it.
         if (RUNOFF.some(([, c, sd, , len]) => sd === side && Math.abs(s - c) * n * api.ds <= len / 2 + 6)) continue;
-        marshalPost(K(s), side, 6.5);
+        marshalPost(K(s), side, 6.5, { style: "watchtower" });   // white tower, orange roof (#7760 B6)
       }
 
       // Start / finish and scoring gantries

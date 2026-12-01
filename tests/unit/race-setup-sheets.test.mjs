@@ -30,6 +30,7 @@ const seasonUi = () => fs.readFileSync(path.join(ROOT, "js/career/season-ui.js")
 
 function RaceSettings() {
   const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/weather-arc.js"), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(
     fs.readFileSync(path.join(ROOT, "js/race/race-settings.js"), "utf8")
       .replace(/^const RaceSettings\b/m, "var RaceSettings"),
@@ -47,6 +48,7 @@ function sheet(o = {}) {
     Log: { info() {}, warn() {} },
     queueMicrotask,
   });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/weather-arc.js"), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(
     fs.readFileSync(path.join(ROOT, "js/race/race-settings.js"), "utf8")
       .replace(/^const RaceSettings\b/m, "var RaceSettings"),

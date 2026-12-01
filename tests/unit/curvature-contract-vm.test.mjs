@@ -32,6 +32,7 @@ const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 const CIRCUITS = ["monza", "monaco", "suzuka"];
 const DT = 1 / 60, STEPS = 40;
+const GRIP_LEVELS = [1, 5, 10];   // GRIP STEER: OFF, mid, full (#7928 member 6: the contract holds at every level)
 const INPUTS = [{ steer: 0.3, throttle: true, brake: false }, { steer: -0.6, throttle: false, brake: true }];
 let g = null;
 before(async () => { g = await createGame({ storage: { trackId: CIRCUITS[0] } }); });
@@ -52,6 +53,7 @@ async function setup(id) {
   A.headless(true); A.go();
   G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
   assert.equal(G.ROAD_FOLLOW, 0, "ROAD_FOLLOW ships at 0");
+  for (const bad of [-1, NaN, Infinity, "1", null]) { G.ROAD_FOLLOW = bad; assert.equal(G.ROAD_FOLLOW, 0, "the setter rejects " + String(bad)); }
   assert.equal(G.raceLineAssist, 0, "raceLineAssist ships at 0");
   const p = G.player, tr = G.track;
   const snap = () => { const o = {}; for (const k of Object.keys(p)) o[k] = copy(p[k]); return { o, raceT: G.raceT }; };
@@ -96,6 +98,11 @@ for (const id of CIRCUITS) {
   test(`${id}: with assists off, swapping the arc and the racing line changes nothing the player does`, async () => {
     const r = await setup(id);
     assert.deepEqual(["curv", "line"].filter((t) => !r.TABLES.includes(t)), [], `tables missing from the track (has ${r.TABLES})`);
+    const GS = g.sandbox.GripSteer;
+    assert.ok(GS && GS.setLevel, "GripSteer is loaded");
+    try {
+    for (const level of GRIP_LEVELS) {
+    GS.setLevel(level);
     for (const pl of r.places) {
       for (const input of INPUTS) {
         for (const speed of [20, 55]) {
@@ -106,13 +113,15 @@ for (const id of CIRCUITS) {
           const unswap = r.swap();
           let alt;
           try { alt = r.trial(input); } finally { unswap(); }
-          const where = `${id} ${pl.name} s=${pl.s} |k|=${pl.k.toFixed(4)} v=${speed} steer=${input.steer}`;
+          const where = `${id} grip=${level} ${pl.name} s=${pl.s} |k|=${pl.k.toFixed(4)} v=${speed} steer=${input.steer}`;
           assert.equal(alt.dHead, real.dHead, `${where}: heading change moved with the arc`);
           assert.equal(alt.dist, real.dist, `${where}: distance moved with the arc`);
           assert.deepEqual(alt.yaw, real.yaw, `${where}: yaw rate moved with the arc`);
         }
       }
     }
+    }
+    } finally { GS.setLevel(1); }
   });
 }
 

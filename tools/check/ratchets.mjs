@@ -1,5 +1,5 @@
 // ratchets.mjs — ONE ratchet mechanism for the numbers that only ever grow.
-// @doc Size ratchets: ratchets.json + per-branch ratchets.d/ deltas. `--check`, `--update`, `--fold`, `--json`, `--base <ref>`.
+// @doc Size ratchets: ratchets.json + ratchets.d/ deltas. `--check`, `--update`, `--fold`, `--json`, `--base`, `--failing`.
 // Full description: Size ratchets from `tests/data/ratchets.json` plus the per-branch delta fragments in `tests/data/ratchets.d/`: `--check` (default), `--update` snaps ceilings down, `--fold` sums the fragments in, `--json`, `--base <ref>` names raises.
 //
 //   node tools/check/ratchets.mjs            # check: every metric <= its ceiling, no ceiling far above its value
@@ -10,6 +10,7 @@
 //                                      #   tests/data/ratchets.d/<branch>.json (a delta), never ratchets.json
 //   node tools/check/ratchets.mjs --update --fragment --reason="<why>"   # a deliberate tree-metric raise as this branch's delta
 //   node tools/check/ratchets.mjs --json     # {ok, rows:[{file, metric, value, ceiling, over, slack}]}
+//   node tools/check/ratchets.mjs --failing [--only <re>]   # triage: only OVER/LOOSE rows (--only: "file metric" matches <re>), each with its cure command
 //   node tools/check/ratchets.mjs --base <ref> [--max-raise=40] [--advisory]   # --advisory: a raise past the absorb
 //                                      #   annotates instead of failing — for PUSH runs, where no PR body can carry the reason
 //                                      # every ceiling that moved since <ref> (git show); raises are
@@ -723,6 +724,22 @@ export function verdict(rows, { looseAdvisory: advisory = false } = {}) {
   return { ok: over.length === 0 && (advisory || loose.length === 0), over, loose, looseAdvisory: advisory, rows };
 }
 
+/** `--only <re>` / `--failing` triage (#8056 P5): the rows whose "file metric" matches `only` (all when null), and
+ *  with `failing` only the OVER and LOOSE ones; each moved row carries the exact cure command. PURE. */
+export const RAISE_CURE = 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"';
+export function triage(v, { only = null, failing = false } = {}) {
+  const re = only == null ? null : new RegExp(only);
+  const pick = (r) => !re || re.test(`${r.file} ${r.metric}`);
+  const bad = new Set([...v.over, ...v.loose]);
+  const rows = (failing ? [...bad] : v.rows).filter(pick);
+  const lines = rows.map((r) => v.over.includes(r)
+    ? `OVER   ${r.file} ${r.metric}: ${r.value} > ceiling ${r.ceiling} (+${r.over}) — extract, or raise it: ${RAISE_CURE}`
+    : v.loose.includes(r) ? `LOOSE  ${looseLine(r)} — ${r.slackMax === 0 ? EXACT_CURE : "node tools/check/ratchets.mjs --update --lower-only"}`
+      : `OK     ${r.file} ${r.metric}: ${r.value} / ceiling ${r.ceiling}`);
+  const ok = !rows.some((r) => v.over.includes(r) || (!v.looseAdvisory && v.loose.includes(r)));
+  return { ok, rows, lines: lines.length ? lines : [`ratchets: no ${failing ? "failing " : ""}row${only == null ? "" : ` matches /${only}/`}`] };
+}
+
 export function updateReceipt(rows, { lowerOnly = false } = {}) {
   const changes = rows.filter((r) => !r.missing && r.value !== r.ceiling);
   return { changes: changes.filter((r) => !lowerOnly || r.value < r.ceiling),
@@ -1105,7 +1122,7 @@ async function main() {
   const argv = process.argv.slice(2);
   // --help answers from the header without measuring the tree (audit4 cli-help: it took 10 s).
   if (argv.includes("--help") || argv.includes("-h")) {
-    const head = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(4, 21);
+    const head = fs.readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(4, 22);
     console.log(["usage:", ...head.map((l) => l.replace(/^\/\/ ?/, ""))].join("\n"));
     return;
   }
@@ -1186,6 +1203,16 @@ async function main() {
   let v;
   try { v = verdict(await relativize(await measure()), { looseAdvisory: looseAdvisory() }); }
   catch (e) { console.error(`ratchets: ${e.message}`); process.exitCode = 2; return; }
+  const onlyAt = argv.indexOf("--only");
+  if (onlyAt >= 0 || argv.includes("--failing")) {
+    const only = onlyAt >= 0 ? argv[onlyAt + 1] : null;
+    if (onlyAt >= 0 && (!only || only.startsWith("--"))) { console.error("ratchets: --only needs a regex over \"file metric\""); process.exitCode = 2; return; }
+    let t;
+    try { t = triage(v, { only, failing: argv.includes("--failing") }); } catch (e) { console.error(`ratchets: --only: ${e.message}`); process.exitCode = 2; return; }
+    console.log(argv.includes("--json") ? JSON.stringify({ ok: t.ok, rows: t.rows }, null, 2) : t.lines.join("\n"));
+    process.exitCode = t.ok ? 0 : 1;
+    return;
+  }
   if (argv.includes("--json")) { console.log(JSON.stringify(v, null, 2)); process.exitCode = v.ok ? 0 : 1; return; }
   // A tree metric's number says something drifted; --offenders says WHERE, which
   // is the half a bare count cannot carry.

@@ -5,6 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -137,4 +138,23 @@ test("missing stage inputs leave a previous stage intact", () => {
     assert.equal(fs.readFileSync(path.join(dest, "index.html"), "utf8"), "previous complete site");
     assert.equal(fs.readdirSync(dest).length, 2);
   } finally { fs.rmSync(fixture, { recursive: true, force: true }); }
+});
+
+test("a rejected stamp leaves a previous desktop stage intact", (t) => {
+  const dest = mkTmpDir("stage-stamp-refused-");
+  t.after(() => fs.rmSync(dest, { recursive: true, force: true }));
+  const sha = "a".repeat(40);
+  const previous = {
+    "index.html": `<meta name="apex-sha" content="${sha}">`,
+    "version.json": '{"build":4242}',
+  };
+  for (const [name, bytes] of Object.entries(previous)) fs.writeFileSync(path.join(dest, name), bytes);
+
+  const result = spawnSync(process.execPath, ["tools/desktop/stage.mjs", "--out", dest, "--no-minify",
+    "--stamp", "--at", "0", "--sha", sha], { cwd: ROOT, encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /refuse to stamp with non-positive build 0/);
+  for (const [name, bytes] of Object.entries(previous)) {
+    assert.ok(fs.readFileSync(path.join(dest, name), "utf8") === bytes, `${name} was replaced`);
+  }
 });

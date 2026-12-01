@@ -72,6 +72,7 @@ const FEATURE = {
   magny_cours: "fr-1960", estoril: "pt-1972", kyalami: "za-1961",
   watkins_glen: "us-1956", indianapolis: "us-1909", buenos_aires: "ar-1952",
   jacarepagua: "br-1977",
+  donington: "donington", brands_hatch: "brands_hatch",
 };
 
 // Real start/finish coordinates, cross-checked across OpenStreetMap
@@ -116,6 +117,11 @@ const START = {
   qatar:       { lat: 25.48904, lon:  51.44970, conf: "med-low" },
   hungaroring: { lat: 47.57904, lon:  19.24813, conf: "low-med", note: "sources disagree by 250 m" },
   shanghai:    { lat: 31.33800, lon: 121.22413, conf: "low-med", note: "sources disagree by 175 m" },
+  // driver61 circuit guides' "Start / Finish Line" GPS rows (docs/tracks/START-LINES.md, #5316).
+  // Brands lands 0.9 m from node 29/106 (startFrac 0.2736); Donington lands mid-segment 24->25 at the
+  // hand-added pts[25] (startFrac 0.2551).
+  brands_hatch: { lat: 51.360306, lon: 0.260333, conf: "medium" },
+  donington:   { lat: 52.829806, lon: -1.379556, conf: "medium", handAdded: [25] },
 };
 
 /* ---------- projection: identical to tools/track/import-circuit-path.mjs ---------- */
@@ -216,6 +222,9 @@ function snap(ids) {
 
     const proj = projector(feature.geometry.coordinates);
     const made = proj.pts;
+    // `handAdded`: indices of collinear points a circuit file added to the upstream
+    // ring (donington pts[25]). Re-insert them so both traces index the same nodes.
+    for (const e of s.handAdded || []) if (have[e]) made.splice(e, 0, have[e]);
     if (made.length !== have.length) { rows.push({ id, error: `length ${made.length} vs ${have.length}` }); continue; }
 
     const align = alignment(made, have);

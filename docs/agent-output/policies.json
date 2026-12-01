@@ -2241,6 +2241,11 @@
       "presentation": "native",
       "preserve": "The two markdown tables (bytes per manifest group, the P0–P4 load ladder), the final `= load-census` summary line and the --json census."
     },
+    "tools/perf/p0-census.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The `= p0-census` summary line, the --json definitionOnly list and the shrink-only --write data file."
+    },
     "tools/perf/lod-census.mjs": {
       "action": "keep-native",
       "presentation": "native",

@@ -12,11 +12,17 @@
  * orchestrator saves the pages and this joins them with each open PR's Hand-off `owner:` line. Read-only: it
  * never writes a label, a comment or a session; it prints the act for the orchestrator to take.
  *
- *   list_sessions {children:true, limit:100}             → save the result text as e.g. artifacts/tmp/kids.txt
+ *   list_sessions {mine:true, limit:100}                 → save the result text as e.g. artifacts/tmp/kids.txt
+ *   gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>' → artifacts/tmp/blocks.json (every page; --blocks)
  *   list_events {session_id, kinds:["result"], limit:100} → per suspect child, save as artifacts/tmp/<id>.txt
  *   node tools/ci/child-health.mjs --sessions artifacts/tmp/kids.txt [--results <id>=<file> ...]
  *   node tools/ci/child-health.mjs ... --prs <saved pulls JSON>   # offline: a saved `pulls?state=open` array
  *   node tools/ci/child-health.mjs ... --json                     # { children, prs } rows
+ *   node tools/ci/child-health.mjs --sessions <list_sessions {mine:true}> --blocks <#1780 comments>   # the lineage
+ *
+ * With --blocks (#8019 A2) the children are every live session under ANY orchestrator in the ```orchestrator block
+ * chain (lib/roles.mjs lineageSessions; the same rows as `brief.mjs lineage`), not only this session's own: save
+ * `list_sessions {mine:true}` instead of `children:true`, since a rotation or a fresh root breaks the parent chain.
  *
  * A child is DEAD when its row reads status_bucket failed or connection_status disconnected, or when its newest
  * result is an error. The cause is `quota` when that result (or the row's summaries) names a usage or rate limit
@@ -45,7 +51,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState } from "./lib/lease.mjs";
-import { normalizeSessionBucket } from "./lib/roles.mjs";
+import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -158,12 +164,19 @@ function openPrs() {
   return { prs };
 }
 
-const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--json]
+/** Keep only the rows under the block chain (#8019 A2). Pure. */
+export function lineageRows(rows, blockText) {
+  const { blocks } = parseOrchestratorBlocks(blockTexts(blockText));
+  const ids = new Set(lineageSessions({ blocks, sessions: rows }).map((r) => r.id));
+  return rows.filter((r) => ids.has(r.id));
+}
+
+const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--json]
 Which open PRs name a child session that died as owner. Exit: 0 none dead, 1 some dead, 2 bad args, 3 no token / API error.`;
 
 function main(argv) {
   exitIfHelp(argv, USAGE);
-  const known = ["--sessions", "--results", "--prs", "--json"];
+  const known = ["--sessions", "--blocks", "--results", "--prs", "--json"];
   let f;
   try { f = makeFlags(argv, known); } catch (e) { console.error(e.message); return 2; }
   const sessionFiles = argv.flatMap((a, i) => (a === "--sessions" ? [argv[i + 1]] : a.startsWith("--sessions=") ? [a.slice(11)] : [])).filter(Boolean);
@@ -172,6 +185,7 @@ function main(argv) {
   let rows, results;
   try {
     rows = sessionFiles.flatMap((p) => sessionsFrom(fs.readFileSync(p, "utf8")));
+    if (f.flag("--blocks")) rows = lineageRows(rows, fs.readFileSync(f.flag("--blocks"), "utf8"));
     results = new Map(resultArgs.map((a) => {
       const eq = a.indexOf("=");
       if (eq < 1) throw new Error(`--results wants <session id>=<file>, got ${a}`);

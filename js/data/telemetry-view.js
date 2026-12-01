@@ -535,7 +535,7 @@ const DataTelemetryView = (function () {
       return c;
     }
     function viewRatio(cv) {
-      return Math.min(3, Math.max(1, ((cv && cv.currentCSSZoom) || 1) * (window.devicePixelRatio || 1)));
+      return DataTabUtils.canvasRatio(cv && cv.currentCSSZoom, 3, 1);
     }
     function sizeCanvas(cv, w, h, r) {
       cv.width = Math.max(1, Math.round(w * r));

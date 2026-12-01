@@ -863,7 +863,37 @@ const LoadingScreen = (function () {
     });
   }
 
-  return { create, slowNotice, failed, FAIL_TEXT, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
+  /* THE CURTAIN (#7706 phase 1, #7908). The ONE writer of #game / #game-soft
+   * `style.visibility` (tests/unit/curtain-vm.test.mjs guards the source). Every
+   * entry path used to hide and reveal the canvas itself (12 writes across
+   * game.js and experience.js), and each one that forgot left a black window
+   * (#6390, #7700). A path now asks: hold(owner, why) veils the canvas,
+   * shown(owner, key) reveals it once that owner's scene has DRAWN, set() is the
+   * per-frame form for render()'s computed gate. state() (__apex.curtain())
+   * reports who holds it, why, for how long, and which DOM cover is up.
+   * bind() lets game.js supply its own element lookups (#game-soft exists only
+   * on a soft-presenting backend, which only gfx knows). DOM only: no GPU work. */
+  const curtain = (function () {
+    const byId = (id) => globalThis.document?.getElementById?.(id), clock = () => performance.now();
+    let els = { canvas: () => byId("game"), soft: () => byId("game-soft") }, hidden = false, owner = "", why = "", since = 0;
+    function set(visible, o, reason) {
+      if (!visible && (!hidden || owner !== o)) since = clock();
+      hidden = !visible; owner = o; why = reason;
+      const v = visible ? "" : "hidden";
+      for (const e of [els.canvas(), els.soft()]) if (e?.style && e.style.visibility !== v) e.style.visibility = v;
+    }
+    return {
+      set, hold: (o, why) => set(false, o, why), shown: (o, key) => set(true, o, key),
+      bind(next) { els = { ...els, ...next }; },
+      /** cover: the DOM cover over a held canvas (the loading card, the garage's cold plate) or null. */
+      state() {
+        const ld = byId("loading"), cold = byId("cs-cold");
+        const cover = !hidden ? null : ld && !ld.hidden ? "loading:" + (ld.dataset?.phase || "") : cold && !cold.hidden ? "garage-cold" : null;
+        return { visible: !hidden, owner, why, heldMs: hidden ? Math.round(clock() - since) : 0, cover };
+      },
+    };
+  })();
+  return { create, slowNotice, failed, FAIL_TEXT, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
     packSettled, warmPresentReady,
     gridLayout, gridField, gridColour, gridInk, isGridShot, GRID_ROW_MIN };
 })();

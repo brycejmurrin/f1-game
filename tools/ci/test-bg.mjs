@@ -38,6 +38,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
+import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const LOGDIR = path.join(ROOT, "artifacts/logs");
@@ -393,6 +394,8 @@ export function spawnSpec(spec, { logDir = LOGDIR, spawnChild = spawn } = {}) {
     fs.closeSync(fd);
   }
   say(`START ${group.padEnd(14)} pid=${child.pid} at=${started} ${loadavgLine()} log=${path.relative(ROOT, log)}`);
+  // #8052 R1: the ONE waiter to arm as a run_in_background task (never pgrep, never tail a task .output).
+  say(`wait: ${waiterCommand(log, "^= bg exit ")}`);
   // `browser: true` is what apex-tools-mcp reads to keep its browser tools off this run.
   return { ...run, pid: child.pid, starttime: procStart(child.pid), bootId: BOOT_ID };
 }

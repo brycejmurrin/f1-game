@@ -610,7 +610,14 @@ const WGX = (function () {
     // device: tear them down before every post-soft _fail so #game is free
     // for webgl2 and the orphaned offscreen node is gone.
     let /** @type {ReturnType<typeof CanvasCssSize.create> | null} */ _cssSizeCache = null, _pageListenersOff = null;
+    let _bootAbandoned = false, _reloadOnVisible = null;
     function _bootFail(reason) {
+      _bootAbandoned = true;
+      // A hidden loss can already have queued a reload for this failed boot.
+      if (_reloadOnVisible) {
+        try { document.removeEventListener("visibilitychange", _reloadOnVisible); } catch (_) { /* no document events */ }
+        _reloadOnVisible = null;
+      }
       try { if (_pageListenersOff) _pageListenersOff(); } catch (_) { /* no document events */ }   // TLX _createUndo parity
       try { if (_cssSizeCache) _cssSizeCache.dispose(); } catch (_) { /* observer already gone */ }
       try {
@@ -789,7 +796,7 @@ const WGX = (function () {
     } catch (_) { /* no document events (harness) */ }
     device.lost.then(function (info) {
       if (info && info.reason === "destroyed") return;
-      if (!initActive()) return;
+      if (_bootAbandoned || !initActive()) return;
       // Crash latches, mirroring GLX webglcontextlost / TLX onDeviceLost: a
       // real loss while visible disarms the expensive opt-ins so the next boot
       // does not repeat the configuration that killed the device. Same
@@ -836,9 +843,12 @@ const WGX = (function () {
         const onVisible = function () {
           if (document.hidden) return;
           document.removeEventListener("visibilitychange", onVisible);
+          _reloadOnVisible = null;
+          if (_bootAbandoned || !initActive()) return;
           try { location.reload(); } catch (_) { /* harness */ }
         };
         document.addEventListener("visibilitychange", onVisible);
+        _reloadOnVisible = onVisible;
       } catch (_) { /* no document: nothing to wait for */ }
     });
 
@@ -5944,6 +5954,7 @@ const WGX = (function () {
       // __apex.texCensus() report supported:false instead of a measured zero.
       // Implementing it here is follow-up work, not a silencer to remove.
       texCensus: undefined,
+      refillTexture: undefined,   // GLX/TLX only (#7550 decision A); WGX creates per trace tick
 
       begin,
       present,

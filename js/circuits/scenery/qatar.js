@@ -675,6 +675,21 @@
         }
       });
       {
+        // Per-corner gravel traps at the heavy-braking and exit corners (FIA map:
+        // T1 R, T3 R, T6 L, T12 R): the outside is -1 for a right,
+        // +1 for a left. Keyed by racing apex through sl(); bounded visual
+        // estimates (widths and lengths are not surveyed). T10 and T16 are left
+        // to the sand bays below: a trap there buried them (flatCoplanar 0 -> 2).
+        const TRAP_COL = [0.74, 0.66, 0.48];
+        // [turn, side, length m, depth m]
+        for (const [t, side, len, depth] of [
+          [1, -1, 70, 14], [3, -1, 50, 10], [6, 1, 50, 10], [12, -1, 50, 10],
+        ]) {
+          groundPatch(K(sl(api.def.turns[t - 1])), side, GREEN_GAP + GREEN_W + 0.4, [depth, 0.2, len], TRAP_COL,
+            { id: `qatar-t${t}-gravel`, samples: 4 });
+        }
+      }
+      {
         // Discrete sand bay spans (not a full-lap every()): at 7 m out, a
         // continuous chord ring flat-coplanars itself on every inside curve.
         // Hero runoff windows keep the green→sand sandwich where the camera

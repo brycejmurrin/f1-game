@@ -70,9 +70,10 @@ test('stale primary slot revision prevents signing or repainting before any care
 test('legacy team identity is adopted once, independently per slot', () => {
   const { C, store } = careerHarness(); C.start({ flavour: 'myteam', seed: 3 });
   const old = copy(C.data()); delete old.myTeamIdentity; store.set('career.myteam.0', old);
-  store.set('customTeam', { id: 'custom', name: 'LEGACY', drivers: [{ name: 'You', code: 'YOU', num: 1 }] }); C.load(); C.engage(true);
+  // A reload is the boot step: it persists the adoption (#7338 C), so the GP edit below cannot leak in.
+  store.set('customTeam', { id: 'custom', name: 'LEGACY', drivers: [{ name: 'You', code: 'YOU', num: 1 }] }); C.persistMigrations(); C.engage(true);
   assert.equal(C.identityValue('customTeam', null).name, 'LEGACY');
-  store.set('customTeam', { id: 'custom', name: 'GP CHANGED', drivers: [{ name: 'You', code: 'YOU', num: 1 }] }); C.load(); C.engage(true);
+  store.set('customTeam', { id: 'custom', name: 'GP CHANGED', drivers: [{ name: 'You', code: 'YOU', num: 1 }] }); C.persistMigrations(); C.engage(true);
   assert.equal(C.identityValue('customTeam', null).name, 'LEGACY');
 });
 test('contract preview preserves authored works research across era bans without changing the live legality predicate', () => {

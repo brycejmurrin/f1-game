@@ -83,11 +83,7 @@
       abs, max, min, normalize, length, reflect, select, sin, cos,
       dFdx, dFdy, fwidth,
     } = TSL;
-    // DESCENDING smoothstep (edge0 > edge1 reads 1 below `hi`, 0 above `lo`) written as the ascending builtin
-    // flipped: GLSL ES 3.00 leaves smoothstep undefined for edge0 >= edge1 (#5699 row 8). Same value wherever
-    // the descending form was defined. tests/unit/tlx-hunt3.test.mjs refuses a literal descending call.
-    const smoothstepDown = (hi, lo, x) => smoothstep(lo, hi, x).oneMinus();
-    const { hash21, vnoise, vnoiseGrad, ignoise } = ctx.chunks;
+    const { hash21, vnoise, vnoiseGrad, ignoise, smoothstepDown, luma601 } = ctx.chunks;
     // EXTREME CAR SURFACE (GfxQuality feature carSurf; js/render/three/tsl-carsurf.js), read ONCE per factory. Null
     // (the feature off, the file absent, or a builder that throws) builds no node: today's program exactly.
     const CSN = (() => {
@@ -2134,7 +2130,7 @@
           });
         });
         If(candySurface, () => {
-          const cdL = dot(albedo, vec3(0.299, 0.587, 0.114));
+          const cdL = luma601(albedo);
           albedo.assign(max(mix(vec3(cdL), albedo, 1.35), vec3(0.0)).mul(0.62));
         });
         // FORGED (38) resin + chips, GUNMETAL (39) dark anodised livery hue, GOLD PLATE (40) fixed gold (glsl-lit.js).
@@ -2841,7 +2837,7 @@
             .mul(metalness.mul(rough.mul(0.7).oneMinus()).mul(ccTrans)).toVar();
           // Dark metals (halo titanium, exhaust) — CarMaterialShade.METAL.darkEnvBoost.
           If(metalSurface.or(gunSurface), () => {   // GUNMETAL shares the dark-metal boost
-            const metLum = dot(albedo, vec3(0.299, 0.587, 0.114));
+            const metLum = luma601(albedo);
             metAdd.mulAssign(clamp(metLum.mul(4.0), 0.0, 1.0).oneMinus().mul(0.32).add(1.0));
           });
           color.addAssign(metAdd.div(max(max(metAdd.r, metAdd.g), metAdd.b).add(1.0)));
@@ -2895,8 +2891,8 @@
           const pvHue = albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)).toVar();
           const pvG = clamp(dot(Ngeo, V), 0.0, 1.0).oneMinus().toVar();
           const pvG2 = pvG.mul(pvG).toVar();
-          const pvL = dot(color, vec3(0.299, 0.587, 0.114)).toVar();
-          const pvA = max(dot(albedo, vec3(0.299, 0.587, 0.114)), 0.05).toVar();
+          const pvL = luma601(color).toVar();
+          const pvA = max(luma601(albedo), 0.05).toVar();
           const pvLit = pvL.div(pvA).toVar();
           const pvSun = max(dot(Ngeo, U.sunDir), 0.0).toVar();
           const pvNH = max(dot(Ngeo, normalize(U.sunDir.add(V))), 0.0).toVar();
@@ -3015,7 +3011,7 @@
             const lit = pvLit;
             If(finishId.equal(71.0), () => {   // truematte
               const tmAlb = (mix(vec3(pvA), albedo, 0.55)).toVar();
-              color.assign(tmAlb.mul(pow(min(pvLit, 0.85), 0.55)).mul(0.82).add(dot(vec3(U.ambSky), vec3(0.299, 0.587, 0.114)).mul(0.10).add(0.03))
+              color.assign(tmAlb.mul(pow(min(pvLit, 0.85), 0.55)).mul(0.82).add(luma601(vec3(U.ambSky)).mul(0.10).add(0.03))
                 .add(mix(vec3(0.62), albedo, 0.35).mul(smoothstep(0.25, 0.95, pvG).mul(0.55).mul(pvEdge))));
             }).ElseIf(finishId.equal(72.0), () => {
               const pwT = (mix(vec3(1.0, 0.92, 0.80), vec3(0.70, 0.82, 1.05), smoothstep(0.10, 0.70, pvG))).toVar();

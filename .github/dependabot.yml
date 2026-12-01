@@ -45,6 +45,11 @@ updates:
     target-branch: claude/f1-game-project-26h3ng
     schedule:
       interval: weekly
+    # ONE PR for every @capacitor/* bump (2026-12-01): mobile-config.test.mjs asserts core == android
+    # and the notices must be regenerated, so single-package PRs (#8006, #8007) arrived red.
+    groups:
+      capacitor:
+        patterns: ["@capacitor/*"]
     labels: ["area:tooling"]
 
   # GRADLE WRAPPER: MINOR AND PATCH ONLY (2026-11-24, Bryce `decision: b` on #6349). No workflow

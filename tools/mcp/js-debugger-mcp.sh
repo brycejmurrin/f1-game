@@ -11,9 +11,11 @@ cd "$ROOT"
 # CONNECTION_CLOSED at session start without this wait + exit line.
 . "$ROOT/tools/mcp/mcp-preflight.sh"
 mcp_preflight
-# Not `exec`: when the node entry fails to load (missing dependency, syntax
-# error) node has already printed the loader error on stderr; name the cause
-# and the fix there too instead of leaving a bare CONNECTION_CLOSED.
+# The daemon owns attached targets and must receive the caller's shutdown signal.
+if [[ "${1:-}" == serve-http ]]; then
+  exec node "$ROOT/tools/mcp/js-debugger-cli.mjs" "$@"
+fi
+# Keep the loader error hint for stdio clients that observe CONNECTION_CLOSED.
 rc=0
 node "$ROOT/tools/mcp/js-debugger-cli.mjs" "$@" || rc=$?
 if (( rc != 0 )); then

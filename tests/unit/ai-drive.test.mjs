@@ -16,8 +16,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
   seedLog(ctx);
-  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
-  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-strategy.js") });
+  ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval
+  // AiStrategy reads its tyre numbers from TyreModel at eval (#7896; manifest HARD_EDGES).
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8"), ctx,
     { filename: absSrc("js/physics/ai-drive.js") });
