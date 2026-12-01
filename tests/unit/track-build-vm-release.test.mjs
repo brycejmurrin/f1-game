@@ -244,9 +244,10 @@ const STRIP = {
   //   (detail 2 keeps the 5 m lattice): 287220 / 268739.
   // → no debris fence on the Fairmont hairpin's -1 side (barrier.fenceGaps, turn 6 ±32 m;
   //   Bryce 2026-11-30, the flyby turn-mid frame): 286926 / 268453.
+  // → #7682 palm fronds run radial, clear the terrain and seed on dist, crank plate its own instance: 286248 / 267852.
   // → #7887 (#7493 row 1): grandstand back shells over 30 m split into ~30 m sections, each
-  //   seated on its own footprint's terrain samples: 286950 / 268493.
-  monaco: { before: 286950, after: 268493 },
+  //   seated on its own footprint's terrain samples: 286272 / 267892.
+  monaco: { before: 286272, after: 267892 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)

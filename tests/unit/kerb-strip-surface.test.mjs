@@ -86,6 +86,32 @@ test("the strip mask leaves the painted-kerb band and the road edge exactly as b
   assert.equal(b.track.kerbStripR.reduce((m, v) => m + v, 0), 0, "no def.kerbStrips → an empty mask");
 });
 
+test("kerb KW / KH0 have one home: TrackMesh.kerbDims, read by scenery/detail.js (#7611 A4)", async () => {
+  const { ctx } = buildCapturing("monza");
+  const TM = ctx.TrackMesh;
+  assert.equal(typeof TM.kerbDims, "function", "TrackMesh exports kerbDims");
+  assert.deepEqual({ ...TM.kerbDims(undefined) }, { KW: 0.9, KH0: 0.06 });
+  assert.deepEqual({ ...TM.kerbDims("rumble") }, { KW: 0.9, KH0: 0.07 });
+  assert.deepEqual({ ...TM.kerbDims("sausage") }, { KW: 1.05, KH0: 0.09 });
+  // onKerb's painted-kerb bound derives from the widest KW (0.05 gap + 1.05 = the historic 1.1 m).
+  assert.ok(Math.abs(TM.KERB_RIDE - (0.05 + TM.kerbDims("sausage").KW)) < 1e-12, "KERB_RIDE derives from KW");
+  const fs = await import("node:fs");
+  const detail = fs.readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8");
+  assert.match(detail, /TrackMesh\.kerbDims\(/, "detail.js reads the exported kerb size");
+  assert.doesNotMatch(detail, /KW:\s*style/, "detail.js no longer mirrors KW by hand");
+});
+
+test("onKerb's painted-kerb band ends at hw + KERB_RIDE", () => {
+  const { track, ctx } = buildCapturing("monza");
+  const R = ctx.TrackMesh.KERB_RIDE, n = track.n, L = track.total;
+  let k = -1;
+  for (let i = 0; i < n && k < 0; i++) if (track.kerbR[i] && !(track.kerbStripR && track.kerbStripR[i])) k = i;
+  assert.ok(k >= 0, "monza has a plain right kerb node");
+  const s = (k + 0.5) * L / n, hw = track.hw[k];
+  assert.equal(ctx.TrackMesh.onKerb(track, s, hw + R - 1e-3), 1);
+  assert.equal(ctx.TrackMesh.onKerb(track, s, hw + R + 1e-3), 0);
+});
+
 // #7703: "looks like a kerb ⇒ drives like a kerb" on every circuit. tools/track/kerb-inventory.cjs finds
 // each red/white kerb-height element the scenery draws near the road edge and reads Tracks.onKerb where
 // a car centre can reach it. On base 21 drove as grass: silverstone 4 and miami 2 bankedKerbStrip runs,

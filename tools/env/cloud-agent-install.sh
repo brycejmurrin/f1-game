@@ -102,9 +102,118 @@ ensure_npm_prefix() {
   echo "npm prefix ok: $prefix (node=$(command -v node))"
 }
 
+# GH_TOKEN is the only GitHub identity for this install. A stored host login
+# (the Cursor "cursor" account in hosts.yml) stays beside it and `gh auth logout`
+# refuses to remove it while GH_TOKEN is set. Drop every stored login, with the
+# token unset only in that child, so `gh auth status` shows the token user
+# active. Never print or write the token.
+ensure_gh_token_identity() {
+  if [[ -z "${GH_TOKEN:-}" ]]; then
+    return 0
+  fi
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "WARN: gh is not installed; stored GitHub host logins were left in place" >&2
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "WARN: python3 missing; stored GitHub host logins were left in place" >&2
+    return 0
+  fi
+  local status rows host user
+  status="$(gh auth status --json hosts 2>/dev/null || true)"
+  if [[ -z "$status" ]]; then
+    echo "WARN: gh auth status returned no host list; stored logins left in place" >&2
+    return 0
+  fi
+  if ! rows="$(printf '%s' "$status" | python3 -c '
+import json, re, sys
+try:
+    data = json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(2)
+hosts = data.get("hosts") if isinstance(data, dict) else None
+if not isinstance(hosts, dict):
+    sys.exit(2)
+keep = {"GH_TOKEN", "GITHUB_TOKEN"}
+user_re = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+host_re = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253})")
+seen = set()
+for host, accounts in hosts.items():
+    if not isinstance(host, str) or host_re.fullmatch(host) is None or not isinstance(accounts, list):
+        continue
+    for account in accounts:
+        if not isinstance(account, dict):
+            continue
+        login = account.get("login")
+        source = account.get("tokenSource")
+        if not isinstance(login, str) or user_re.fullmatch(login) is None:
+            continue
+        if isinstance(source, str) and source in keep:
+            continue
+        key = (host, login)
+        if key in seen:
+            continue
+        seen.add(key)
+        sys.stdout.write("%s\t%s\n" % (host, login))
+')"; then
+    echo "WARN: could not read gh auth status; stored logins left in place" >&2
+    return 0
+  fi
+  while IFS=$'\t' read -r host user; do
+    [[ -n "${user:-}" ]] || continue
+    if env -u GH_TOKEN -u GITHUB_TOKEN gh auth logout --hostname "$host" --user "$user" >/dev/null 2>&1; then
+      echo "logged out stored gh host login ${user}@${host}; GH_TOKEN stays the active identity"
+    else
+      echo "WARN: could not log out stored gh host login ${user}@${host}" >&2
+    fi
+  done <<< "$rows"
+}
+
+# Agents boot from a snapshot that can be behind the deploy tip. Fetch that
+# tip first. Fast-forward only a checkout that is the deploy branch, or a
+# detached HEAD sitting on an older deploy commit. A topic branch is left
+# where it is. Fast-forward only: a local commit that is not on the tip stays.
+DEPLOY_BRANCH="claude/f1-game-project-26h3ng"
+sync_deploy_tip() {
+  local top branch head tip
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [[ "$top" != "$ROOT" ]]; then
+    echo "WARN: ${ROOT} is not a git checkout; deploy tip not updated" >&2
+    return 0
+  fi
+  if ! git -C "$ROOT" fetch origin "$DEPLOY_BRANCH"; then
+    echo "WARN: git fetch origin ${DEPLOY_BRANCH} failed; deploy tip not updated" >&2
+    return 0
+  fi
+  tip="$(git -C "$ROOT" rev-parse "origin/${DEPLOY_BRANCH}" 2>/dev/null || true)"
+  if [[ -z "$tip" ]]; then
+    echo "WARN: origin/${DEPLOY_BRANCH} is missing after fetch; deploy tip not updated" >&2
+    return 0
+  fi
+  branch="$(git -C "$ROOT" symbolic-ref -q --short HEAD || true)"
+  if [[ -n "$branch" && "$branch" != "$DEPLOY_BRANCH" ]]; then
+    echo "deploy tip fetched; leaving topic branch ${branch} in place"
+    return 0
+  fi
+  if [[ -z "$branch" ]] && ! git -C "$ROOT" merge-base --is-ancestor HEAD "origin/${DEPLOY_BRANCH}"; then
+    echo "detached HEAD is not an older deploy commit; not moving it"
+    return 0
+  fi
+  head="$(git -C "$ROOT" rev-parse HEAD)"
+  if [[ "$head" == "$tip" ]]; then
+    echo "deploy checkout already at ${tip}"
+    return 0
+  fi
+  if git -C "$ROOT" merge --ff-only "origin/${DEPLOY_BRANCH}" >/dev/null 2>&1; then
+    echo "fast-forwarded deploy checkout to ${tip}"
+  else
+    echo "WARN: deploy checkout could not fast-forward (local commits kept); still at ${head}" >&2
+  fi
+}
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'EOF'
-usage: bash tools/env/cloud-agent-install.sh [--help|--check-npm-prefix]
+usage: bash tools/env/cloud-agent-install.sh [--help|--check-npm-prefix|--check-gh-identity|--check-deploy-tip]
 
 Cursor Cloud dashboard install: best-effort mesa/vulkan/xvfb, then
 install-browsers.sh, then the chrome-devtools MCP clone.
@@ -112,6 +221,12 @@ Idempotent. Exit 0 when the snapshot already has usable deps.
 
   --check-npm-prefix  only run the npm prefix=/ cure (nvm PATH + cargo
                       bin node link + npmrc strip) and exit.
+  --check-gh-identity  when GH_TOKEN is set, log out every stored gh host
+                      login so the token user is the active account, then exit.
+                      Never prints the token.
+  --check-deploy-tip  fetch origin claude/f1-game-project-26h3ng and
+                      fast-forward a deploy-branch or detached older deploy
+                      checkout, then exit. Never resets a topic branch.
 EOF
   exit 0
 fi
@@ -120,6 +235,22 @@ if [[ "${1:-}" == "--check-npm-prefix" ]]; then
   ensure_npm_prefix
   exit 0
 fi
+
+if [[ "${1:-}" == "--check-gh-identity" ]]; then
+  ensure_gh_token_identity
+  exit 0
+fi
+
+if [[ "${1:-}" == "--check-deploy-tip" ]]; then
+  sync_deploy_tip
+  exit 0
+fi
+
+# Fetch the deploy tip before anything else. A topic branch is not moved.
+sync_deploy_tip
+
+# Stored gh logins (a "cursor" account) must not stay beside GH_TOKEN.
+ensure_gh_token_identity
 
 # Always cure before any npm use (install-browsers.sh, MCP clones).
 ensure_npm_prefix

@@ -438,7 +438,7 @@ const LampBake = (function () {
     if (!lights || !lights.length) return null;
     const budget = maxTexels > 0 ? maxTexels : MAX_TEXELS;
     const cur = _src === lights && _clamp === nearClamp && _budget === budget;
-    if (cur) { _job = null; return _bake; }
+    if (cur) { _job = null; _pendSrc = null; return _bake; }
     // sync === false NEVER blocks: with no bake of this track in hand (daytime
     // floods switched on, the bake knob turned up mid-race) the FIRST bake is
     // sliced too and nothing draws baked until it lands — the live loop lights

@@ -653,3 +653,16 @@ test("repeat bakes are atlas-identical and keep no module-scope scratch", () => 
   assert.equal("scratchAcc" in LB, false, "bake scratch lives in bakeSteps, not the module");
 });
 
+
+test("a forTrack cache hit clears the pending rebake state (#7890)", () => {
+  const LB = load({ Tracks: { terrainY: () => 0 } });
+  const trk = {};
+  const lights = [];
+  for (let i = 0; i < 20; i++) lights.push(...LAMP_A.map((v, k) => k === 0 ? i * 9 : v));
+  const a = LB.forTrack(trk, lights, 4.0);
+  assert.equal(LB.forTrack(trk, lights, 6.0, 1000), a, "a new clamp arms the settle window at t=1000");
+  assert.equal(LB.forTrack(trk, lights, 4.0, 1100), a, "back on the installed clamp: a cache hit");
+  // A stale pending record would let this call skip the re-arm and count the settle from t=1000.
+  assert.equal(LB.forTrack(trk, lights, 6.0, 1350), a, "the window restarts: 250 ms after the re-arm is not settled");
+  
+});

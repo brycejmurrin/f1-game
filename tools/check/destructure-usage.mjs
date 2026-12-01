@@ -16,6 +16,9 @@
  * `Object.assign(Name, …)`, no object-literal return) is skipped, a `Name.key = …` expando
  * anywhere counts as a provider of `key`, and a destructure with a default (`{ a = 1 }`) is
  * allowed to miss. The façade `G` is check-gctx.mjs's job.
+ *
+ * Kept as a LIBRARY: tests/unit/destructure-usage.test.mjs imports `check, rosteredFiles` (the guard); the CLI is a
+ * convenience, no doc or hook calls it (#7744).
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/destructure-usage.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/destructure-usage.mjs [options]\nFails when a file destructures a name its script-global provider does not export (a dropped name after a rebase).\n--help prints this and exits 0.");

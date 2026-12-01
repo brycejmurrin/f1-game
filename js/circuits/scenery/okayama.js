@@ -68,7 +68,7 @@
         tree: rawTree, bush, hedge, forestEdge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower, billboard,
         sponsorHoarding, place, ridge, groundPatch,
-        modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addBox, addCyl,
+        modelGroup, vadd, MAT, seat, indexSolid, overheadSpan, addCyl,
         bakedModel } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised, as this copy was)

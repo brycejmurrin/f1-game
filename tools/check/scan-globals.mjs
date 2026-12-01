@@ -307,31 +307,34 @@ export function scanSource(src, file) {
 // ---------------------------------------------------------------------------
 // Repo scan.
 
+/** Every lazy roster the scan covers, one name per bundle: a bundle is loaded
+ *  on its own (ensureX), so provider-before-reader is checked bundle by bundle. */
+export const LAZY_BUNDLES = ["LAZY_AGENT", "LAZY_RACE", "LAZY_RACE_SESSION", "LAZY_TRACK_BUILD", "LAZY_GARAGE_EXTERIOR",
+  "LAZY_CIRCUIT", "LAZY_SCENERY", "LAZY_DATA", "LAZY_NET", "LAZY_AUDIO", "LAZY_EDITOR", "LAZY_XR", "LAZY_CAM_EDITOR",
+  "LAZY_CAREER_UI", "LAZY_CAREER", "LAZY_UI_PRESETS", "LAZY_SAVES_DATA", "LAZY_RESULTS_SHEET", "LAZY_GFX_HI",
+  "LAZY_PERF", "LAZY_REAL_RACE", "LAZY_LEARN", "LAZY_DRILL_FORK"];
+
 export function listFiles() {
   // LAZY_AGENT (dev/test surface) + LAZY_RACE (race payload). Both are tagless
   // and injected at runtime, and both ASSIGN globals other files read at call
   // time — light-presets.js assigns window.LightPresets, which light-store.js
   // and game.js read. Leaving a lazy roster out of the scan does not make the
   // read safe, it makes it invisible.
-  const lazy = [...(manifest.LAZY_AGENT || []), ...(manifest.LAZY_RACE || []),
-    ...(manifest.LAZY_RACE_SESSION || []),
-    ...(manifest.LAZY_TRACK_BUILD || []), ...(manifest.LAZY_GARAGE_EXTERIOR || []),
-    ...(manifest.LAZY_CIRCUIT || []), ...(manifest.LAZY_SCENERY || []), ...(manifest.LAZY_DATA || []),
-    ...(manifest.LAZY_NET || []), ...(manifest.LAZY_AUDIO || []), ...(manifest.LAZY_EDITOR || []),
-    ...(manifest.LAZY_XR || []), ...(manifest.LAZY_CAM_EDITOR || []),
-    ...(manifest.LAZY_CAREER_UI || []), ...(manifest.LAZY_CAREER || []), ...(manifest.LAZY_UI_PRESETS || []), ...(manifest.LAZY_SAVES_DATA || []), ...(manifest.LAZY_RESULTS_SHEET || []), ...(manifest.LAZY_GFX_HI || []),
-    ...(manifest.LAZY_PERF || []), ...(manifest.LAZY_REAL_RACE || []), ...(manifest.LAZY_LEARN || []), ...(manifest.LAZY_DRILL_FORK || [])];
+  const lazyBundles = {};
+  for (const name of LAZY_BUNDLES) lazyBundles[name] = (manifest[name] || []).slice();
+  const lazy = Object.values(lazyBundles).flat();
   return {
     full: manifest.FULL.slice(),
     deferred: Object.fromEntries(Object.entries(manifest.DEFERRED).map(([k, v]) => [k, v.slice()])),
     lazy,
+    lazyBundles,
     all: [...manifest.FULL, ...Object.values(manifest.DEFERRED).flat(), ...lazy],
   };
 }
 
 /** Scan every FULL + DEFERRED + LAZY_AGENT file. Returns { files, order, assignedBy, graph }. */
 export function scanRepo(root = ROOT) {
-  const { full, deferred, lazy, all } = listFiles();
+  const { full, deferred, lazy, lazyBundles, all } = listFiles();
   const files = new Map();
   const errors = [];
   for (const rel of all) {
@@ -352,7 +355,7 @@ export function scanRepo(root = ROOT) {
       assignedBy.get(nm).push(rec.file);
     }
 
-  return { full, deferred, lazy, all, files, assignedBy, errors };
+  return { full, deferred, lazy, lazyBundles, all, files, assignedBy, errors };
 }
 
 /** Serializable graph: reads filtered to module globals; the rest kept as
@@ -398,7 +401,7 @@ export function buildGraph(scan) {
 // --check: toposort + manifest-edge coverage.
 
 export function checkGraph(scan) {
-  const { full, deferred, lazy = [], files, assignedBy } = scan;
+  const { full, deferred, lazy = [], lazyBundles = null, files, assignedBy } = scan;
   const index = new Map(full.map((f, i) => [f, i]));
   const deferredSet = new Set(Object.values(deferred).flat());
   const report = { toposort: [], deferredProvided: [], hardEdges: [], deferredEdges: [], lazyEdges: [] };
@@ -434,11 +437,13 @@ export function checkGraph(scan) {
     for (const rel of group)
       check(rel, (f) => (index.has(f) ? -1 : gi.has(f) ? gi.get(f) : null));
   }
-  if (lazy.length) {
-    const gi = new Map(lazy.map((f, i) => [f, i]));
-    // a lazy file may read anything in FULL (always evaluated first) or
-    // anything earlier in LAZY_AGENT.
-    for (const rel of lazy)
+  // Each lazy bundle is its own load: a file may read anything in FULL (always
+  // evaluated first) or anything earlier in ITS OWN bundle. A provider that sits
+  // in another bundle does not count, however early that bundle is listed. (A
+  // caller that passes only the flat `lazy` list gets the old one-bundle check.)
+  for (const group of lazyBundles ? Object.values(lazyBundles) : (lazy.length ? [lazy] : [])) {
+    const gi = new Map(group.map((f, i) => [f, i]));
+    for (const rel of group)
       check(rel, (f) => (index.has(f) ? -1 : gi.has(f) ? gi.get(f) : null));
   }
 

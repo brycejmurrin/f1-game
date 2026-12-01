@@ -656,11 +656,6 @@
       "presentation": "shared-levels",
       "preserve": "Download/parse notes; issue errors even in JSON; no failures inferred from absence"
     },
-    "tools/ci/fleet-cost.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "The `= fleet-cost` line ($/merged PR, sessions with pages, hand-back %, re-adoptions), one row per merged PR and the no-page sessions; read-only"
-    },
     "tools/ci/geometry-paths.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -865,11 +860,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "STALE/DRIFTED rows with their cites; the ready over|within cap row; = ready-sweep verdict; exit 3 unreadable GitHub"
-    },
-    "tools/ci/release-provenance.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Local/deploy/live distinct; dirty/unknown; strict mismatch exit"
     },
     "tools/ci/remote-group.mjs": {
       "action": "job-status",

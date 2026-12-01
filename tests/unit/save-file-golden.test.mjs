@@ -19,6 +19,7 @@
 // KNOWN_DIVERGENT (today ≠ P4) must shrink with it.
 //
 // Run: node --test tests/unit/save-file-golden.test.mjs
+import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -57,7 +58,7 @@ async function boot({ desktop = false } = {}) {
   const disk = new Map();
   const saved = [];
   const sb = {
-    Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise, isNaN, isFinite, parseInt, parseFloat,
+    Career: careerSlots, Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise, isNaN, isFinite, parseInt, parseFloat,
     RegExp, Error, TypeError, RangeError, Symbol, WeakMap, queueMicrotask,
     setTimeout: () => 0, clearTimeout() {},
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },

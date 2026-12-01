@@ -903,7 +903,7 @@ test("the SHIPPED default turns the pit feature on", () => {
 // file's own claim is that the player's path and the AI's are held to the same
 // figure — "which is what keeps a strategy fight fair". They were not: aiLoad's
 // constants read ~1.03 for a mid driver counting the base and style terms
-// alone, while the longitudinal term adds on every lap and fuelLoadMul then
+// alone, while the longitudinal term adds on every lap and update() then
 // multiplies by ~1.11 over a race. LOAD_REF absorbs that for the player;
 // nothing did for the AI, so the field wore a fifth fast (measured 1.216 monza
 // / 1.231 bahrain / 1.248 monaco, scratch/tyre-load-check.cjs).
