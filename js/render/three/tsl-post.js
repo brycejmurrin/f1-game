@@ -41,7 +41,7 @@
       log2, sqrt, abs, max, min, normalize, length, reflect, select, sin, cos,
       dFdx, dFdy,
     } = TSL;
-    const { vnoise, ignoise } = ctx.chunks;
+    const { vnoise, ignoise, luma601, luma709 } = ctx.chunks;
     const SHD = ctx.shadow || null;   // tlx-shadow.js subsystem (godray needs it)
     // Fixed-target viewport mapping (tsl-viewport.js, #2655). Without ctx.vp (or
     // with the flag off) every helper is the identity: the graph below is the
@@ -672,7 +672,7 @@
         c.assign(lift.add(gain.sub(lift).mul(pow(max(c, vec3(0.0)), invGamma))));
       });
       // five overlapping exposure masks in log2 stops around 18% grey
-      const y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+      const y = max(luma709(max(c, vec3(0.0))), 1e-6).toVar();
       const z = log2(y.div(0.18)).toVar();
       const w0x = smoothstep(-4.0, -0.75, z).oneMinus().toVar();
       const w0y = smoothstep(-4.0, -1.5, z).mul(smoothstep(-1.0, 0.75, z).oneMinus()).toVar();
@@ -689,7 +689,7 @@
       c.assign(max(c, vec3(0.0)));
       // toe/shoulder: monotonic power pivoted at middle grey (applyToeShoulder)
       If(C.tone1.y.notEqual(0.0).or(C.tone1.z.notEqual(0.0)), () => {
-        const oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+        const oldY = max(luma709(c), 1e-6).toVar();
         const exponent = select(oldY.lessThan(0.18),
           exp2(clamp(C.tone1.y, -1.0, 1.0)),
           exp2(clamp(C.tone1.z.negate(), -1.0, 1.0)));
@@ -721,14 +721,14 @@
       // pow(0, n) NaNs on mobile GPUs and is -inf through WGSL exp2/log2;
       // the 1e-6 floor keeps black black (glsl-post.js).
       c.assign(pow(max(c, vec3(1e-6)), vec3(C.contrast)));
-      const luma = dot(c, vec3(0.299, 0.587, 0.114)).toVar();
+      const luma = luma601(c).toVar();
       const mx = max(max(c.r, c.g), c.b), mn = min(min(c.r, c.g), c.b);
       const sat = mx.sub(mn);
       c.assign(mix(vec3(luma), c,
         clamp(sat.mul(1.5), 0.0, 1.0).oneMinus().mul(C.vibrance).add(1.0)));
-      c.assign(mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, C.saturation));
+      c.assign(mix(vec3(luma601(c)), c, C.saturation));
       c.mulAssign(vec3(C.tint.mul(0.07).add(1.0), 1.0, C.tint.mul(-0.07).add(1.0)));
-      const gl2 = dot(c, vec3(0.299, 0.587, 0.114));
+      const gl2 = luma601(c);
       const toneTint = mix(C.gradeShadow, C.gradeHi, smoothstep(0.0, 0.85, gl2));
       c.assign(mix(c, c.mul(toneTint), C.gradeStr));
       c.assign(max(c, vec3(C.blackLift, C.blackLift.mul(0.8), C.blackLift.mul(0.6))));
@@ -1025,7 +1025,7 @@
                   const rW = float(1.0).toVar();
                   for (const [k, g] of [[-2, 0.35], [-1, 0.7], [1, 0.7], [2, 0.35]]) {
                     const tap = vec3(sceneT.sample(TL(hitUV.add(vec2(sx.mul(k), 0.0)))).rgb).toVar();
-                    const w = float(g).div(dot(tap, vec3(0.299, 0.587, 0.114)).add(1.0)).toVar();
+                    const w = float(g).div(luma601(tap).add(1.0)).toVar();
                     rAcc.addAssign(tap.mul(w));
                     rW.addAssign(w);
                   }
@@ -1172,7 +1172,7 @@
         If(C.grain.greaterThan(0.001), () => {
           const gUV = vUV.add(vec2(fract(C.grainTime.mul(1.37)), fract(C.grainTime.mul(0.61))).mul(3.17));
           const gn = fract(sin(dot(gUV, vec2(93.9898, 47.233))).mul(61237.312)).sub(0.5);
-          const gLuma = dot(c, vec3(0.299, 0.587, 0.114));
+          const gLuma = luma601(c);
           c.addAssign(vec3(gn.mul(C.grain).mul(abs(gLuma.sub(0.5)).mul(1.4).oneMinus())));
         });
         return vec4(c, 1.0);
@@ -1225,7 +1225,7 @@
     });
     const waterUV = (input, surfaceUV = input) => waterSample(input, surfaceUV);
     const fxaaU = { lightBlend: uniform(0), bend: uniform(new THREE.Vector2()), texel: uniform(new THREE.Vector2()), mir: uniform(0) };
-    const fxLuma = (cc) => dot(cc, vec3(0.299, 0.587, 0.114));
+    const fxLuma = (cc) => luma601(cc);
     const FXAA_STEP = [1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 12.0];
     const FXAA_SUBPIX = labFxaaSubpix();
     const fxaa = {
@@ -1475,7 +1475,7 @@
     const buildGi = (plan) => GIM.build(THREE, TSL, {
       // GL bottom-left uv of the pass's own fragment (phys targets never build these, so VP is the identity here).
       passUV: () => { const suv = vec2(VP.uv(VP.view())).toVar(); return vec2(suv.x, suv.y.oneMinus()).toVar(); },
-      passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise,
+      passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise, luma601,
       ownTexture: ctx.ownTexture,
       // tlx-post.js: the scene's velocity attachment (null without it) and the SSGI temporal set (native WebGPU).
       velTex: ctx.velTex || null, giTemporal: !!ctx.giTemporal,

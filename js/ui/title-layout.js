@@ -411,15 +411,7 @@ const TitleLayout = (function () {
     if (!panel) return;
     if (document.getElementById("pm-titlelayout")) { if (ui) ui.paintAll(); return; }
     Log.info("ui", "TitleLayout.build");
-    const d = document;
-    const el = (tag, props, kids) => {
-      const e = d.createElement(tag);
-      for (const k in props || {}) {
-        if (k === "attrs") { for (const a in props.attrs) e.setAttribute(a, props.attrs[a]); } else e[k] = props[k];
-      }
-      for (const c of kids || []) e.appendChild(c);
-      return e;
-    };
+    const el = Dom.h;   // js/ui/dom.js: the shared props-and-children builder (#7923)
     const sum = el("summary", { id: "pm-titlelayout-sum", className: "adv-more-btn" });
     const body = el("div", { id: "pm-titlelayout-body", attrs: { role: "group", "aria-label": "Title screen layout" } });
     const fold = el("details", { className: "pm-renderer-sub" }, [sum, body]);
@@ -550,7 +542,7 @@ const TitleLayout = (function () {
   const uiScale = () => {
     try { return parseFloat(getComputedStyle(root).getPropertyValue("--ui-scale")) || 1; } catch (_) { return 1; }
   };
-  const shortLandscape = (() => { try { return win().matchMedia("(max-height: 519px) and (min-aspect-ratio: 1/1)"); } catch (_) { return null; } })();
+  const shortLandscape = (() => { try { return UiShape.shortLandscapeMedia; } catch (_) { return null; } })();   // js/ui/ui-shape.js
   const phoneWide = () => !!(shortLandscape && shortLandscape.matches);
   if (shortLandscape && shortLandscape.addEventListener) shortLandscape.addEventListener("change", () => { for (const fn of onShape) fn(); });
   /** The fit is holding this piece under its requested SIZE (#5150): the box is full. */

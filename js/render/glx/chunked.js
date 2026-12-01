@@ -307,7 +307,7 @@ const GLXChunked = (function () {
       if (core.ctxGone && core.ctxGone()) return null;
       const cell = ChunkBins.cellSize(cellSize);
       let pos = toF32(data.pos), nrm = toF32(data.nrm), col = toF32(data.col);
-      const srcIdx = data.idx, vCount = pos.length / 3, big = vCount > 65535;
+      const srcIdx = data.idx, vCount = pos.length / 3, big = ChunkBins.indexWidth(vCount) === 4;
       const triCount = (srcIdx.length / 3) | 0;
       if (triCount < 2000) {
         const m = createMesh(data);

@@ -32,7 +32,7 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const get = (n) => vm.runInContext(n, ctx);
@@ -1105,7 +1105,7 @@ test("a WATCH has no spotter: no 'car left' round a puppet, and a live race stil
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb);
@@ -1144,7 +1144,7 @@ test("trafficSide: the spotter's left/right occupancy reaches the HUD with the s
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb), Sp = vm.runInContext("Spotter", sb);
@@ -1442,7 +1442,7 @@ function loadEngineer() {
   seedLog(ectx);
   ectx.window = ectx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/engineer.js"]) {
+    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ectx, { filename: absSrc(f) });
   }
   return vm.runInContext("RaceEngineer", ectx);

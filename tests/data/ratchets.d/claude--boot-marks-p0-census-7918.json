@@ -1,0 +1,15 @@
+{
+  "files": {
+    "js/agent/apex.js": {
+      "codeLines": 5,
+      "lines": 7
+    },
+    "js/game.js": {
+      "codeLines": 4,
+      "lines": 5
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 339
+  }
+}

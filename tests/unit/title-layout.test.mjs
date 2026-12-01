@@ -70,7 +70,7 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
   sb.window = sb;
   const ctx = vm.createContext(sb);
   loadUiShape(ctx);
-  for (const f of ["js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   const M = vm.runInContext("TitleLayout", ctx);
   /** Flip body[data-shape] the way sheet-shape.js does, and run the observer. */
   const rotate = (to) => {

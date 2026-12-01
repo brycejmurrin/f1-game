@@ -12,7 +12,12 @@
 // standing-routine trigger ids. `parseOrchestratorBlocks` reads every such block from comment bodies; `reapActs`
 // is the FULL routine's step 0: one `disable trig_…` act per enabled trigger the newest block does not own.
 //
-// Readers: tools/ci/brief.mjs (role, reap), tests/unit/brief.test.mjs. Every function is pure except
+// Lineage (#8019). A rotation breaks the parent chain `list_sessions {children:true}` follows: `lineageSessions` lists
+// the live sessions under ANY orchestrator the blocks name, and `lineage: n/8` records the create_session depth so the
+// hand-off asks for a fresh root before the platform cap (`freshRootNeed`).
+//
+// Readers: tools/ci/brief.mjs (role, reap, orchestrator, lineage), tools/ci/child-health.mjs (--blocks),
+// tests/unit/brief.test.mjs. Every function is pure except
 // loadRoles, which reads the data file.
 import fs from "node:fs";
 import path from "node:path";
@@ -46,12 +51,21 @@ export function resolveRole(nameOrRole, roles = loadRoles()) {
 
 const FENCE_RE = /^[ \t]*```orchestrator[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/gm;
 const KEYS = Object.freeze(["session", "account", "env-role", "triggers", "at"]);
+/** The platform's lineage cap: a session at depth 8 cannot create_session, create_trigger or send_later (#8019
+ *  drop 5, measured 2026-12-01 16:22Z). At FRESH_ROOT_AT the hand-off asks Bryce for a fresh root instead. */
+export const LINEAGE_CAP = 8;
+export const FRESH_ROOT_AT = 6;
+const LINEAGE_RE = /^(\d+)\s*\/\s*(\d+)$/;
+const SESSION_TOKEN_RE = /\bsession_[A-Za-z0-9]+\b/;
 
 /** Every ```orchestrator block in one or more texts (comment bodies, oldest first). A block reads
  *      session: session_…        account: <tag>        env-role: orchestrator
  *      triggers: trig_…, trig_…  at: <ISO UTC>
- *  Returns { blocks: [{ session, account, envRole, triggers, at, index }], problems: [string] }; a block with a
- *  problem is still listed (its problem names its index). Pure. */
+ *  and optionally `lineage: <n>/8` (the session's depth in its create_session chain), `watch: #n, #m` (the PRs the
+ *  predecessor was subscribed to and handed to the sentinel) and `predecessor: session_…`. A parenthesised note after
+ *  a trigger id and words after the env role are ignored (the blocks of 2026-12-01 carry both).
+ *  Returns { blocks: [{ session, account, envRole, triggers, at, lineage, watch, predecessor, index }], problems }; a
+ *  block with a problem is still listed (its problem names its index). Pure. */
 export function parseOrchestratorBlocks(texts, roles = null) {
   const blocks = [], problems = [];
   for (const t of [].concat(texts || [])) {
@@ -62,8 +76,12 @@ export function parseOrchestratorBlocks(texts, roles = null) {
         if (mm) kv[mm[1]] = mm[2];
       }
       const index = blocks.length;
-      const b = { session: kv.session || "", account: kv.account || "", envRole: kv["env-role"] || "",
-        triggers: (kv.triggers || "").split(/[,\s]+/).filter(Boolean), at: kv.at || "", index };
+      const lin = LINEAGE_RE.exec(kv.lineage || "");
+      const b = { session: kv.session || "", account: kv.account || "", envRole: (kv["env-role"] || "").split(/\s/)[0],
+        triggers: /^none\b/i.test(kv.triggers || "") ? [] : (kv.triggers || "").replace(/\([^)]*\)/g, " ").split(/[,\s]+/).filter(Boolean), at: kv.at || "",
+        lineage: lin ? { depth: Number(lin[1]), cap: Number(lin[2]) } : null,
+        watch: [...String(kv.watch || "").matchAll(/#(\d+)/g)].map((x) => Number(x[1])),
+        predecessor: (SESSION_TOKEN_RE.exec(kv.predecessor || "") || [""])[0], index };
       const bad = (why) => problems.push(`block ${index}: ${why}`);
       for (const k of KEYS) if (!(k in kv)) bad(`missing ${k}:`);
       if (b.session && !SESSION_RE.test(b.session)) bad(`session "${b.session}" is not a session_… id`);
@@ -71,10 +89,19 @@ export function parseOrchestratorBlocks(texts, roles = null) {
       else if (b.envRole && roles && !roles[b.envRole]) bad(`env-role "${b.envRole}" is not a role in tests/data/fleet-roles.json`);
       for (const tr of b.triggers) if (!TRIGGER_RE.test(tr)) bad(`trigger "${tr}" is not a trig_… id`);
       if (b.at && Number.isNaN(Date.parse(b.at))) bad(`at "${b.at}" is not a timestamp`);
+      if ("lineage" in kv && !lin) bad(`lineage "${kv.lineage}" is not <n>/${LINEAGE_CAP}`);
+      if ("watch" in kv && !b.watch.length && !/^none\b/i.test(kv.watch)) bad(`watch "${kv.watch}" lists no #n (write \`watch: none\` when empty)`);
       blocks.push(b);
     }
   }
   return { blocks, problems };
+}
+
+/** Comment bodies from a saved file: a JSON array of comments or strings ({comments|data:[…]} too), else plain text. Pure. */
+export function blockTexts(raw) {
+  let j = null;
+  try { j = JSON.parse(raw); } catch { /* a plain text file of comment bodies */ }
+  return j == null ? [String(raw)] : (Array.isArray(j) ? j : j.comments || j.data || []).map((c) => (typeof c === "string" ? c : c.body || ""));
 }
 
 /** The newest block: the latest `at`, ties to the later one in the texts. Pure. */
@@ -84,11 +111,35 @@ export function newestBlock(blocks) {
   return best;
 }
 
+/** The Needs line a hand-off posts instead of a create_session at depth >= FRESH_ROOT_AT, else null (#8019 B1).
+ *  A block with no `lineage:` is judged unknown: null. Pure. */
+export function freshRootNeed(block) {
+  const d = block?.lineage?.depth;
+  if (d == null || d < FRESH_ROOT_AT) return null;
+  return `start a fresh orchestrator from claude.ai: lineage ${d}/${block.lineage.cap || LINEAGE_CAP} (at ${LINEAGE_CAP} the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780`;
+}
+
+/** One line on the lineage's depth for a status page or the reaper, e.g. "lineage 6/8 — fresh root due". Pure. */
+export function lineageLine(block) {
+  if (!block) return "lineage unknown (no ```orchestrator block)";
+  if (!block.lineage) return "lineage unknown (the newest block has no lineage: line)";
+  const { depth, cap } = block.lineage;
+  return `lineage ${depth}/${cap}${depth >= FRESH_ROOT_AT ? " — fresh root due (skill handoff, Orchestrator ending)" : ""}`;
+}
+
+/** Every orchestrator session the block chain names: each block's session and predecessor. Pure. */
+export function lineageOrchestrators(blocks) {
+  const ids = new Set();
+  for (const b of blocks || []) for (const id of [b.session, b.predecessor]) if (id && SESSION_RE.test(id)) ids.add(id);
+  return ids;
+}
+
 /** Normalize a provider status bucket or its short form. Pure. */
 export const normalizeSessionBucket = (bucket) => String(bucket || "").replace(/^SESSION_STATUS_BUCKET_/i, "").toLowerCase();
 
-/** Does a session row (list_sessions / get_session) read as archived? Pure. */
-export const isArchived = (s) => !!s && (s.archived === true || /archived/i.test(String(s.status || "")) || /archived/i.test(String(s.status_bucket || "")));
+/** Does a session row (list_sessions / get_session) read as archived? A live list_sessions row says so in
+ *  `session_status: "SESSION_STATUS_ARCHIVED"` while its status_bucket reads COMPLETED (measured 2026-12-01, #8019). Pure. */
+export const isArchived = (s) => !!s && (s.archived === true || [s.status, s.session_status, s.status_bucket].some((v) => /archived/i.test(String(v || ""))));
 
 /** FULL routine step 0. One act per ENABLED trigger to disable:
  *   - bound to an archived session (any trigger: nothing can resume there), or
@@ -110,4 +161,26 @@ export function reapActs({ blocks = [], triggers = [], sessions = [] }) {
     if (why) acts.push({ trigger: t.id, session: sid, why, line: `disable ${t.id} (${t.name || "unnamed"}) — ${why}` });
   }
   return acts;
+}
+
+/** A session row's parent id (list_sessions `parent_session_id`; get_session may nest it). Pure. */
+export const parentOf = (s) => String(s?.parent_session_id || s?.session_context?.parent_session_id || "");
+
+/** #8019 A2: every NON-archived session whose parent is ANY orchestrator in the block chain, not only the current
+ *  one. `list_sessions {children:true}` sees a session's own children; a rotation (or a fresh root Bryce starts)
+ *  breaks that chain, and 16 live workers under archived orchestrators were invisible on 2026-12-01. The block chain's
+ *  own orchestrators are left out (each is a child of its predecessor). `sessions`: list_sessions {mine:true} rows.
+ *  @returns {{ id, title, parent, bucket, current: boolean, updated_at }[]}  current = its parent is the newest block's session. Pure. */
+export function lineageSessions({ blocks = [], sessions = [] }) {
+  const orch = lineageOrchestrators(blocks);
+  const newest = newestBlock(blocks)?.session || "";
+  const out = [];
+  for (const s of sessions || []) {
+    if (!s || isArchived(s) || orch.has(s.id)) continue;
+    const parent = parentOf(s);
+    if (!orch.has(parent)) continue;
+    out.push({ id: s.id, title: String(s.title || ""), parent, bucket: normalizeSessionBucket(s.status_bucket) || String(s.status || "-"),
+      current: parent === newest, updated_at: s.updated_at || "" });
+  }
+  return out;
 }

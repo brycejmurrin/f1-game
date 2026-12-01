@@ -13,14 +13,14 @@ function session({ level = 0, weather = "dry", wetness = 0, fallback = false } =
   ctx.window = ctx;
   for (const path of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
     "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js",
-    "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/race/pit-geom.js", "js/race/pit-lane.js"]) {
-    vm.runInContext(readFileSync(new URL("../../" + path, import.meta.url), "utf8"), ctx,
+    "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/race/pit-geom.js", "js/race/race-control.js", "js/race/pit-lane.js"]) {
+    vm.runInContext(readFileSync(new URL("../../" + path, import.meta.url), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx,
       { filename: absSrc(path) });
   }
   const T = vm.runInContext("TyreModel", ctx);
   const counts = { caution: 0, wetness: 0, flag: 0 };
   const state = { level, wetness, flagged: false };
-  ctx.RaceControl = { flagOut: () => { counts.flag++; return state.flagged; } };
+  ctx.RaceControl = { ...ctx.RaceControl, flagOut: () => { counts.flag++; return state.flagged; } };   // the real isOut (#7883 R2)
   const G = {
     track: { total: 5386, n: 1346, def: {} }, vTop: () => 60, lapsTarget: 25,
     raceWeather: weather, cars: [], ranked: [],

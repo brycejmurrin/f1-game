@@ -44,9 +44,9 @@ test("bloat scan reports missing explicit scopes alongside successfully scanned 
 test("a bare bloat scan lists oversized unratcheted files", () => {
   const result = cli("tools/check/bloat-scan.mjs", ["--json"]);
   assert.equal(result.status, 0, result.stderr);
-  const row = JSON.parse(result.stdout).files.find((f) => f.path === "js/render/three/tlx.js");
+  const row = JSON.parse(result.stdout).files.find((f) => f.path === "js/render/webgpu/wgx.js");
   assert.equal(row.kind, "unratcheted");
-  assert.equal(row.lines, fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8").split("\n").length);
+  assert.equal(row.lines, fs.readFileSync(path.join(ROOT, "js/render/webgpu/wgx.js"), "utf8").split("\n").length);
 });
 
 test("ratchet preview is read-only, lower-only receipt exposes skipped raises", async () => {

@@ -3318,8 +3318,9 @@ test("GLX soft-presents under HeadlessChrome so CDP sees the car", async () => {
 });
 
 test("menuBlank hides #game-soft with #game", () => {
-  const src = code("js/game.js");
-  assert.match(src, /getElementById\("game-soft"\)/,
+  // The curtain (loading-screen.js, #7908) writes both; tests/unit/curtain-vm.test.mjs drives the lockstep.
+  const src = code("js/ui/loading-screen.js");
+  assert.match(src, /soft: \(\) => byId\("game-soft"\)/,
     "soft-present overlay must follow menuBlank visibility with #game");
 });
 
@@ -5027,7 +5028,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
   const resultsFreeze = /if \(state === "results" && !resultsCam\.live\(\) && !ceremony\?\.needsWorldFrame\(\) && !setupPreviewOn\) return;/;   // an open garage over results still draws (#6390)
   // endRace's OWN call: over all of game.js the match began at startRaceBody's
   // rainShow(false), so deleting endRace's still passed (audit 2026-09-29).
-  assert.match(fnSource(game, "function endRace(forcedOrder)"), /Particles\.rainShow\(false\);\s*if \(soundOn\) GameAudio\.finish\(\);/,
+  assert.match(fnSource(game, "function endRace(forcedOrder, quitting)"), /Particles\.rainShow\(false\);\s*if \(soundOn && !quitting\) GameAudio\.finish\(\);/,
     "endRace clears the 2D rain overlay the way quitToMenu already did");
   // ResultsCam.live() + heldWarm: order pins below use the full render body.
   const renderBody = fnSource(game, "function render(dt)");

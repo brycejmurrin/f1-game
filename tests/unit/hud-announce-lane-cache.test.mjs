@@ -310,7 +310,7 @@ test("placed radio skips auto-lane inputs and remeasures immediately when restor
   let keyReads = 0;
   const lane = h.sb.HudRadioLane.create({ els: h.els }, {
     vpW: () => 844, vpH: () => 390, fitKey: () => { keyReads++; return "same"; },
-    top: () => tower, docks: () => [], hStyle() {}, hUnstyle() {}, hToggle() {},
+    top: () => tower, docks: () => [], write: { hStyle() {}, hUnstyle() {}, hToggle() {} },
   });
   lane.announceLaneTick(root, false);
   assert.equal(keyReads, 1);

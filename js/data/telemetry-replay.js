@@ -156,7 +156,7 @@ const DataTelemetryReplay = (function () {
       drawable = width > 0 && height > 0;
       if (!drawable) return;
       w = width; h = height;
-      ratio = Math.min(2, (window.devicePixelRatio || 1) * (typeof CssZoom !== "undefined" ? CssZoom.of(canvas) : 1));
+      ratio = DataTabUtils.canvasRatio(typeof CssZoom !== "undefined" ? CssZoom.of(canvas) : 1, 2);
       theme = getComputedStyle(box);
       canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); draw(true);
     }

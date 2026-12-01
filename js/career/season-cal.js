@@ -342,8 +342,8 @@ function load() {
   const copy = raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : raw;
   const season = resume(copy);
   armRevision(season);
-  // Existing saves were rewritten at boot by migrateSeasonPoints(). Keep that
-  // migration contract while adding the config snapshot and the stricter maps —
+  // Reading never writes (#7338 C): boot's migrate-and-save (game.js, after
+  // migrateSeasonPoints) persists the config snapshot and the stricter maps once —
   // but NOT for a season this build could not read whole: a circuit id it does
   // not know (a stale cached shell, a renamed circuit) shrank the calendar, and
   // writing that back erased the circuit for good, or blanked a finished season.
@@ -356,7 +356,6 @@ function load() {
   // calendar and erase the unknown circuit for good. A build that knows every id
   // reads the save whole again; restart()/applyConfig() hand out a new object.
   if (lossy) lossySeasons.add(season);
-  if (raw && !lossy) save(season, { migration: true });
   return season;
 }
 function refuseLossyWrite() {

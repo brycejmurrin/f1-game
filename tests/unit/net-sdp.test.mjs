@@ -359,3 +359,11 @@ test("unpack drops loopback, link-local v6 and port-0 candidates a hostile code 
   assert.deepEqual(lines.map((l) => l.split(" ").slice(4, 6).join(":")), ["8.8.4.4:5000"]);
   assert.equal(NetSdp.unpack(hand(bad)), null, "nothing usable left is refused");
 });
+
+test("normaliseSdp and candidateLines (moved from NetHandshake / lobby, #7929)", () => {
+  assert.equal(NetSdp.normaliseSdp("v=0\na=x\r\n\n"), "v=0\r\na=x\r\n");
+  assert.equal(NetSdp.normaliseSdp(null), "");
+  const c = NetSdp.candidateLines("v=0\r\na=candidate:1 1 udp 1 1.2.3.4 5 typ host\r\na=sctp-port:5000\r\n");
+  assert.deepEqual(c, ["a=candidate:1 1 udp 1 1.2.3.4 5 typ host"]);
+  assert.deepEqual(NetSdp.candidateLines(undefined), []);
+});

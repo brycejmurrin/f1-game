@@ -75,7 +75,7 @@ const CircuitKit = (function () {
         frame = deps.frameAt(spec.frac);
         if (!validFrame(frame)) return null;
         if (frame.k === undefined) return null;
-        ground = deps.groundHeight(frame.k, spec.gap + size[0] / 2);
+        ground = deps.groundHeight(frame.k, spec.gap + size[0] / 2, spec.side);
       } catch (_error) {
         return null;
       }
