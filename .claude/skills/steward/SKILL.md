@@ -142,7 +142,9 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 Before `land`, the subscribed owner fixes a red on its own head (§Red); after it, the owner is gone (§Land 4). The
 orchestrator session (skill `dispatcher`; the dispatch Action retired 2026-11-25, #6536) re-owns only a silent owner:
 a PR idle past its window gets `needs-owner` and one `CONTINUE PR #<n>` launch; a green `released` PR that needs only
-the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned. "Live" is an ancestry test against the live `apex-sha`
+the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned while its lease holds; once its
+until-time has passed (`lease lapsed`, #7837 F2) and its owner session is archived or dead, it is re-owned like any
+PR (a live owner past its until-time is nudged, not replaced). "Live" is an ancestry test against the live `apex-sha`
 (agent `deploy-research`; skill `check`), never a green PR.
 
 ## CI — the orchestrator only

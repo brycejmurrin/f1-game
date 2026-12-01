@@ -83,8 +83,11 @@ test("child-health reads both words: a released owner is skipped, a landing one 
     { number: 1, title: "a", body: handoff("released claude:session_deadDDDD"), labels: [] },
     { number: 2, title: "b", body: handoff("landing claude:session_deadDDDD"), labels: [] },
     { number: 3, title: "c", body: handoff("claude:session_deadDDDD until 2026-11-26T01:00Z"), labels: [] },
+    // #7837 F2 (orchestrator decision): a land PR past its until-time with a dead owner is re-owned; inside it, NONE.
+    { number: 4, title: "d", body: handoff("claude:session_deadDDDD until 2026-11-26T01:00Z"), labels: [{ name: "land" }] },
+    { number: 5, title: "e", body: handoff("claude:session_deadDDDD until 2999-01-01T00:00Z"), labels: [{ name: "land" }] },
   ];
-  assert.deepEqual(deadOwnedPrs([dead], prs).map((r) => [r.pr, r.act, r.lease]), [[2, "NONE", "landing"], [3, "PARK", "lapsed"]]);
+  assert.deepEqual(deadOwnedPrs([dead], prs).map((r) => [r.pr, r.act, r.lease]), [[2, "NONE", "landing"], [3, "PARK", "lapsed"], [4, "PARK", "lapsed"], [5, "NONE", "landing"]]);
 });
 
 test("#7507 member 3: CRLF bodies, trailing notes after the until-time, and whole-token session ids", () => {
