@@ -15,6 +15,15 @@
     night: false,
     theme: "green",
     lengthKm: 5.8,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/monza.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    kerbStrips: [
+      // Raised red/white chicane blocks (anchor 4.2, 0.95 wide): Rettifilo, Roggia, Ascari.
+      [0.084, 0.114,  1, 3.7, 4.7], [0.087, 0.111, -1, 3.7, 4.7], [0.285, 0.320, -1, 3.7, 4.7],
+      [0.290, 0.315,  1, 3.7, 4.7], [0.618, 0.658, -1, 3.7, 4.7], [0.623, 0.653,  1, 3.7, 4.7],
+    ],
     tyreSeverity: 0.55,  // Pirelli: degradation 'rather limited', one-stop default — below Australia 0.61
     sceneryCoordinates: "racing",
     // Keep the royal-park terrain under the deep forest ranks and hero models.

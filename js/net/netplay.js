@@ -268,6 +268,9 @@ const NetPlay = (function () {
       const f = onStop; onStop = null;
       if (f) { try { f(); } catch (e) { Log.warn("net", "play onStop threw: " + (e && e.message)); } }
     }
+    // A race that started with nobody left (the lobby's host-left-during-build
+    // branch) never reaches start(): its local stop still owes the hook.
+    function setOnStop(fn) { onStop = typeof fn === "function" ? fn : null; }
     let lastSlotFallback = null;
     // Lap/sector times rivals reported. A DEBUG CHANNEL, not gameplay: the only
     // reader is __apex.netPeerLaps(). Entries are NetWire.lapRecord() copies (the LAP row) of what reportLap's
@@ -533,7 +536,15 @@ const NetPlay = (function () {
       if (typeof s.onSnapshot === "function") s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
       else s.onState((bytes, at) => onState(NetSnapshot.decodeSnapshot(bytes), s, id, at));
       // A clock step re-times every packet: buffered poses carry the OLD offset.
+      // A host keeps one session per guest, each with its own clock: only the
+      // stepping guest's car is stale (#7711 row 2). A guest's one session
+      // carries every rival, so it clears them all.
       if (typeof s.onClockStep === "function") s.onClockStep(() => {
+        if (role === "host") {
+          const wid = remoteFor(id), r = wid != null ? remotes.get(wid) : null;
+          if (r) r.interp.clear();
+          return;
+        }
         for (const r of remotes.values()) r.interp.clear();
         for (const r of aiRemotes.values()) r.interp.clear();
       });
@@ -1376,7 +1387,7 @@ const NetPlay = (function () {
     function ownsClassification() { return !active || role === "host"; }
 
     return {
-      start, stop, tick,
+      start, stop, tick, setOnStop,
       ownsRaceControl, ownsClassification,
       hostStart, reportLap, reportResult, reportCaution, awaitingResult, reportQuali, reportQualiLive,
       awaitingStart: () =>

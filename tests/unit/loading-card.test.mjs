@@ -335,10 +335,10 @@ test("a harness-driven launch (navigator.webdriver) keeps the 700 ms card and ha
   assert.equal(player.els.loading.dataset.phase, "run", "a player under REDUCED still gets the flyby (#1290)");
 });
 
-test("a skip of the GARAGE leave (offered once ready) goes straight to the start, so it counts as a flyby skip", () => {
+test("a skip of the GARAGE leave (offered once ready) ends the drive-out only, so it is no flyby skip (#7696)", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/ui/loading-screen.js"), "utf8");
   const note = src.slice(src.indexOf("function noteFlyby("), src.indexOf("const MAP_W"));
-  assert.match(note, /if \(phase !== "run" && !\(skipped && phase === "garage"\)\) return;/, "a flyby, or a garage skip that skips the flyby too");
+  assert.match(note, /if \(phase !== "run"\) return;/, "only a flyby counts: a garage skip leaves the flyby to play");
   const run = src.slice(src.indexOf("function run(info, go)"), src.indexOf("function stop()"));
   assert.ok(!/prefers-reduced-motion/.test(run) && !/dataset\.motion/.test(run), "run() reads no motion flag: the flyby and the announcer always follow the garage leave");
 });
@@ -1122,7 +1122,7 @@ test("the card over the scene: black bars and a light hint in every theme, an un
   assert.match(ruleDecls(css, "#ld-wordmark").get("font-size"), /^clamp\(.*\b2\.8vw\b/, "#loading is not zoomed: --vwz shrank the wordmark as UI SIZE grew");
 });
 
-test("the garage phase (the drive-out before the flyby): no card, no timer, and once ready a tap skips to the start, counted as a flyby skip", () => {
+test("the garage phase (the drive-out before the flyby): no card, no timer, and once ready a tap ends the drive-out, not counted as a flyby skip", () => {
   const h = gridHarness({ radioOn: false });
   const info = { track: { id: "monza", name: "MONZA", country: "Italy" }, laps: 5, hasWorld: true };
   let skips = 0;
@@ -1138,7 +1138,7 @@ test("the garage phase (the drive-out before the flyby): no card, no timer, and 
   assert.equal(skips, 0, "a key auto-repeat is not a press");
   h.skip(); h.skip();
   assert.equal(skips, 1, "one skip, once");
-  assert.equal(h.saved.get("flySkips"), 1, "it skips the flyby too (Bryce 2026-11-25): the streak counts it");
+  assert.equal(h.saved.get("flySkips") || 0, 0, "the flyby still plays after it (#7696): the streak does not count it");
   h.tick(60000);
   assert.equal(h.screen.phase(), "garage", "no timer: game.js ends the phase");
   // The card then comes up for the rest of a build (building) or with the flyby (run); both disarm the garage's skip.
@@ -1152,7 +1152,7 @@ test("the garage phase (the drive-out before the flyby): no card, no timer, and 
   h.skip(); assert.equal(late, 0, "the preparation skip retains the double-click grace");
   h.tick(LS.SKIP_GRACE_MS + 10); h.skip(); h.skip();
   assert.equal(late, 1, "a preparation skip marks the cinematic once, without lowering its card");
-  assert.equal(h.saved.get("flySkips"), 1, "a preparation skip adds nothing to the streak (the 1 is the garage skip above)");
+  assert.equal(h.saved.get("flySkips") || 0, 0, "a preparation skip adds nothing to the streak");
   assert.equal(h.screen.phase(), "build", "preparation continues safely after the skip");
   h.screen.stop();
   assert.equal((h.listeners.keydown || new Set()).size, 0, "cancellation removes preparation skip listeners");

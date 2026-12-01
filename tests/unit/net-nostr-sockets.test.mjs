@@ -498,3 +498,47 @@ test("a burst of 39 valid events from one relay keeps it connected and the offer
   token.cancelled = true;
   await p;
 });
+
+test("#7711 row 3: dropping a relay with decrypts in flight never drives the active count below zero", async () => {
+  const { NetNostr } = boot();
+  const pending = [];
+  const inbox = NetNostr.createBoundedInbox((content) => new Promise((r) => pending.push(r)), null);
+  const now = Math.floor(Date.now() / 1000);
+  const A = {};
+  assert.equal(inbox.accept("m1", now, A), true);
+  assert.equal(inbox.accept("m2", now, A), true);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(pending.length, 2, "precondition: both decrypts are in flight");
+  assert.equal(inbox.stats().active, 2);
+  inbox.dropSource(A);
+  for (const r of pending) r();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 0, "one decrement per decrypt");
+  const B = {};
+  let accepted = 0;
+  for (let i = 0; i < NetNostr.MAX_HEARD_ACTIVE + 2; i++) {
+    if (inbox.accept("x" + i, now, i < 2 ? B : {}) === true) accepted++;
+  }
+  assert.ok(accepted <= NetNostr.MAX_HEARD_ACTIVE, "the decrypt cap still holds, accepted " + accepted);
+});
+
+test("#7711 row 3: a relay re-added under the same key keeps an exact count while its old decrypts finish", async () => {
+  const { NetNostr } = boot();
+  const pending = [];
+  const inbox = NetNostr.createBoundedInbox(() => new Promise((r) => pending.push(r)), null);
+  const now = Math.floor(Date.now() / 1000);
+  const A = {};
+  inbox.accept("o1", now, A); inbox.accept("o2", now, A);
+  await new Promise((r) => setImmediate(r));
+  inbox.dropSource(A);
+  assert.equal(inbox.stats().active, 0, "the dropped relay's slots come back at once");
+  inbox.accept("n1", now, A);                     // the same socket key, a fresh budget
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 1);
+  pending[0](); pending[1]();                     // the OLD decrypts finish
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 1, "old completions do not count down the new entry");
+  pending[2]();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(inbox.stats().active, 0);
+});

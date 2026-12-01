@@ -7,7 +7,8 @@
 //   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment
 //   owner: none                                 nobody holds it
 // A PR body written before the two new words still reads right: a `releases PR #<n>` comment newer than every
-// `adopts PR #<n>` comment is `released`; else a PR carrying `land` is `landing` (11-26 fixture, #7050).
+// `adopts PR #<n>` comment is `released`; else a PR carrying `land` is `landing` (11-26 fixture, #7050), `lapsed`
+// once its owner line's until-time has passed (#7837 F2).
 // ADOPTED-UNLEASED (#6887 phase 4): the newest `adopts PR #<n>` comment names a session the owner line does not, and
 // no `releases PR #<n>` came after it: the adopter has not written its lease, so its push is refused (ship-pr).
 import { ADOPT_RE, RELEASE_RE } from "./gh-rows.mjs";
@@ -52,14 +53,16 @@ export function ownerEvents(comments, number) {
 
 /** The lease state for an owner line, the PR's labels and (optional) its comments. Pure. First match wins:
  *  the `landing`/`released` word → it; no owner → none (or released when the newest owner act is a release);
- *  newest owner act a release → released; `land` label → landing; no until-time → open; a park label → parked
+ *  newest owner act a release → released; `land` label → landing (lapsed past its until-time); no until-time → open; a park label → parked
  *  (up to PARK_GRACE_HOURS past the until-time) or lapsed; else live until the until-time, then lapsed. */
 export function leaseState({ owner, until, labels = [], comments = null, number = null }, now = Date.now()) {
   const w = leaseWord(owner);
   if (w) return w;
   const evs = comments && number != null ? ownerEvents(comments, number) : [];
   if (evs.length && evs[evs.length - 1].kind === "release") return "released";
-  if (labels.includes("land")) return "landing";
+  // #7837 F2: a `land` label does not keep a lease whose until-time has passed (#7780 read `landing` 5 h after its
+  // owner's lease expired, its session archived): it reads `lapsed`, so the board shows nobody is watching.
+  if (labels.includes("land")) return until && now >= Date.parse(until) ? "lapsed" : "landing";
   if (!owner || owner === "-" || /^none\b/i.test(owner)) return "none";
   if (!until) return "open";
   const end = Date.parse(until);

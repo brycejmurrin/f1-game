@@ -229,7 +229,7 @@
   #appearance-studio { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); }
   #appearance-studio [data-as="preview-side"] { order: 0; position: sticky; top: 0; padding: var(--pad); }
   #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 auto; }
-  #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #appearance-studio [data-as="preset-list"] button { min-height: var(--tap-paint); min-width: var(--tap-paint); }
 }
 /* UI Fit r6: Settings APPEARANCE studio — phone / high-scale reflow.

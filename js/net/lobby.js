@@ -1416,7 +1416,14 @@ const NetLobby = (function () {
         // startRaceBody also resolves `false` (save conflict, build failed, context lost, state changed): the
         // same exit, or netPlay.start/hostStart would run over the menu and strand a netStart.
         if (outcome === false || (outcome && outcome.kind === "canceled")) { cancel(); return; }
-        if (!sessions.size) { friendQualifying = false; clearInterval(pumpTimer); pumpTimer = null; close(); return; }
+        // Everyone left during the build: the race runs solo with no NetPlay.start, so arm the guest's
+        // own-rules restore on NetPlay's local stop (the quit that ends this race) and drop the room (#7711).
+        if (!sessions.size) {
+          friendQualifying = false; clearInterval(pumpTimer); pumpTimer = null;
+          teardown(); role = null;
+          if (G.netPlay && G.netPlay.setOnStop) G.netPlay.setOnStop(restoreOwnRules);
+          close(); return;
+        }
         if (role === "host") broadcast(QGO, null);   // guests that backed out of quali are waiting for this
       } catch (e) {
         if (!current()) return;

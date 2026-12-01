@@ -29,6 +29,6 @@ export async function doctorWithCatalog(root, args) {
     out.checks = out.checks.filter(c => c.status !== 'pass' || c.id === 'session.catalog');
   }
   return {ok: out.ok, exit: out.ok ? 0 : 1, out,
-    catalogSource: 'caller-supplied-host-tool-names', catalogCapturedAt: new Date().toISOString(),
+    catalogSource: 'caller-supplied-host-tool-names', catalogInspectedAt: new Date().toISOString(),
     checkout: root};
 }

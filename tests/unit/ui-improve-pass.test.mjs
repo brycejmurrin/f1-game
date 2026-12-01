@@ -1893,7 +1893,7 @@ test("title settings, pause standings, and career modes stay reachable", () => {
     "SELECT NEXT opens race settings, not the garage");
   assert.match(raceSettings, /\$\(\s*"sel-car"\s*\)\.onclick\s*=\s*\(\)\s*=>\s*openGarage\(\s*"select"\s*\)/,
     "SELECT YOUR CAR is the garage door");
-  assert.match(game, /pmStandings\.hidden\s*=\s*!\(\s*isChampionship\(\s*\)\s*&&\s*SeasonCal\.hasProgress\(\s*season\s*\)\s*&&\s*season\.round\s*<\s*SeasonCal\.rounds\(\s*\)\s*\)/,
+  assert.match(game, /pmStandings\.hidden\s*=\s*!\(\s*isChampionship\(\s*\)\s*&&\s*SeasonCal\.hasProgress\(\s*season\s*\)\s*&&\s*season\.round\s*<\s*SeasonCal\.rounds\(\s*season\s*\)\s*\)/,
     "pause STANDINGS matches the title: hide once the season is finished");
   assert.match(game, /\$\(\s*"pm-restart"\s*\)\.disabled\s*=\s*!!\s*\(\s*netPlay\.active\(\s*\)\s*\|\|\s*qualiNet\.hasArmed\(\s*\)\s*\)/,
     "RESTART looks dead in net / quali-net, same gate as its click handler");

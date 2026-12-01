@@ -8,8 +8,9 @@
 // of the prose. So the rules are asserted here, against the real CLIs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,6 +51,31 @@ test("verify-change routes a circuit edit to verify-track and graph.js to graph-
   assert.equal(plan.fast.graphParity, true);
   assert.equal(plan.fast.cacheCheck, true);
   assert.equal(plan.sweepsBeforeDeployPush, true, "track+circuit changes must carry the union-sweeps reminder");
+});
+
+test("verify-change drains piped plan and verdict JSON before exiting", async (t) => {
+  // Explicit paths model a large diff. Unclaimed paths give the run a large
+  // receipt without launching the test suite or contacting GitHub.
+  const files = Array.from({ length: 1200 }, (_, i) => `icons/${"asset-".repeat(18)}${i}.png`);
+  const env = driverEnv(t, { stubFastGate: true });
+  for (const [flag, expectedStatus] of [["--plan", 0], ["--json", 2]]) {
+    const child = spawn(process.execPath, ["tools/ci/verify-change.mjs", flag, ...files],
+      { cwd: ROOT, env, stdio: ["ignore", "pipe", "inherit"] });
+    let text = "";
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => { text += chunk; });
+    child.stdout.once("data", () => {
+      child.stdout.pause();
+      setTimeout(() => child.stdout.resume(), 500).unref();
+    });
+    child.once("exit", () => child.stdout.resume());
+    const [status] = await once(child, "close");
+
+    assert.equal(status, expectedStatus, flag);
+    const result = JSON.parse(text);
+    assert.deepEqual(result.unclaimed, files, flag);
+    assert.deepEqual(result.receipts.map((receipt) => receipt.file), files, flag);
+  }
 });
 
 test("verify-change hands graph-parity an explicit BASE (never the bare HEAD default)", (t) => {
