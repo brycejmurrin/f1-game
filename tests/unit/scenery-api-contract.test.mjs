@@ -87,6 +87,21 @@ test("buildProps sceneryApi surface matches the frozen contract", () => {
   assert.deepEqual(keys, CONTRACT);
 });
 
+test("every name a circuit scenery file destructures from api is in CONTRACT", () => {
+  const dir = path.resolve("js/circuits/scenery");
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js"))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of src.matchAll(/const\s*\{([^}]*)\}\s*=\s*api\b/g)) {
+      for (const part of m[1].split(",")) {
+        const name = part.replace(/\/\/.*$/gm, "").split(":")[0].split("=")[0].trim();
+        if (name && !CONTRACT.includes(name)) bad.push(`${f}: ${name}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], "destructured names missing from the frozen scenery(api) contract");
+});
+
 test("reversed/source-coordinate defs get the same surface (wrapped)", () => {
   const Tracks = buildContext();
   const lazy = new Set(MANIFEST.LAZY_SCENERY.map((f) => f.split("/").pop().replace(/\.js$/, "")));
