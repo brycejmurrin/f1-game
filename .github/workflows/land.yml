@@ -204,8 +204,9 @@ env:
   RETRY_MAX: 3
   # TRAIN FIRST (#7047, #6913 phase 2): a passing non-train PR arms alone only after no train has been open for this
   # many minutes while it was green and told to wait (post `train_idle`: since its first "no train open" status on
-  # its head); merge-train.mjs TRAIN_IDLE_MIN (a test pins the two equal).
-  TRAIN_IDLE_MIN: 20
+  # its head); merge-train.mjs TRAIN_IDLE_MIN (a test pins the two equal). 60, not 20
+  # (Bryce 2026-12-01 ~04:36Z): a train screen plus runner queueing takes 16-30 min, so 20 voided every screen.
+  TRAIN_IDLE_MIN: 60
   # STALE GATE: at most 4 re-gate dispatches per sweep run; the per-head budget is RETRY_MAX (see `sweep`).
   STALE_MAX: 4
 
