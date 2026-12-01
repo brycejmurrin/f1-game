@@ -32,6 +32,8 @@ const M4 = (function () {
   }
   // Round, then wrap into [0, n): n-0.5 -> 0.
   function wrapIndex(x, n) { return ((Math.round(x) % n) + n) % n; }
+  // Floor-mod into [0, n) for a real v (lap distance): -1 -> n-1, n -> 0. No rounding (wrapIndex rounds).
+  function wrapMod(v, n) { return ((v % n) + n) % n; }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function wrapDelta(d, period) {
     const half = period * 0.5;
@@ -142,7 +144,7 @@ const M4 = (function () {
     return out;
   }
   return { ident, mulTo, perspectiveTo, lookAtTo, orthoTo, invertTo,
-           clamp, lerp, wrapDelta, wrapIndex, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet };
+           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet };
 })();
 
 const V3 = (function () {

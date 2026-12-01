@@ -224,8 +224,14 @@ test("previewKey resolves the setup once across unchanged frames; a store write 
   store.rev++;   // a GameStore write (store.set) bumps the revision
   cam.previewKey();
   assert.equal(resolves, 2, "a store write recomputes");
+  let reads = 0;
+  const counted = make({ LIST: [team] }, G, () => team.drivers[0], (t, seat) => String(seat && seat.num), partsVisualKey, Parts,
+    { store }, { inCareer: () => false, data: () => null }, () => { reads++; return parts; }, { dropPreviewMeshes() {} }, { now: () => 0 });
+  for (let i = 0; i < 60; i++) counted.previewKey();
+  assert.equal(reads, 0, "held frames never re-read the team parts (getTeamParts returns a fresh spread)");
   parts = { ...parts, aero: "high" };
-  assert.equal(cam.previewKey(), "haas:high|stock|L:default:20", "a new part id recomputes even without a store write");
+  store.rev++;   // every parts write is a store.set (or a new career c.fitted + save): the stamp misses
+  assert.equal(cam.previewKey(), "haas:high|stock|L:default:20", "a parts write recomputes");
   const n = resolves;
   cam.spMeshBust(); cam.previewKey();
   assert.equal(resolves, n + 1, "spMeshBust clears the memo");

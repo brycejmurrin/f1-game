@@ -302,33 +302,27 @@
       }
 
       {
-        const stripNeon = (s0, s1, step, gap) => {
+        // One neon strip run: sideOf / poolOf pick the side and NEON entry per
+        // step (the three runs below kept different formulas; output unchanged).
+        const stripNeon = (s0, s1, step, gap, sideOf, poolOf) => {
           let j = 0;
           for (let s = s0; s <= s1; s += step, j++) {
-            const side = (j % 2) ? 1 : -1;
+            const side = sideOf(s, j);
             const a = anchor(K(sl(s)), side, gap);
-            const poolNeon = NEON[(j * 3 + (side > 0 ? 1 : 0)) % NEON.length];
+            const poolNeon = NEON[poolOf(s, j, side)];
             const dimN = [poolNeon[0] * 0.55, poolNeon[1] * 0.55, poolNeon[2] * 0.55];
             // Narrow lateral footprint (3.2 m) kept well past the edge; long along-track
             addBox(out, vadd(a.c, a.u, 0.12), [3.2, 0.18, 14], dimN, [a.r, a.u, a.t]);
           }
         };
-        stripNeon(0.97, 1.04, 0.028, 3.2);   // pit/paddock verge (racing fracs via sl, like the plaza)
+        // pit/paddock verge (racing fracs via sl, like the plaza)
+        stripNeon(0.97, 1.04, 0.028, 3.2, (s, j) => (j % 2) ? 1 : -1,
+          (s, j, side) => (j * 3 + (side > 0 ? 1 : 0)) % NEON.length);
         // Strip + Harmon verges: racing fracs via sl() so neon follows the Blvd.
-        for (let s = 0.485; s <= 0.815; s += 0.022) {
-          const side = (Math.round(s * 50) % 2) ? 1 : -1;
-          const a = anchor(K(sl(s)), side, 3.0);
-          const poolNeon = NEON[Math.round(s * 40) % NEON.length];
-          const dimN = [poolNeon[0] * 0.55, poolNeon[1] * 0.55, poolNeon[2] * 0.55];
-          addBox(out, vadd(a.c, a.u, 0.12), [3.2, 0.18, 14], dimN, [a.r, a.u, a.t]);
-        }
-        for (let s = 0.83; s <= 0.96; s += 0.028) {
-          const side = (Math.round(s * 40) % 2) ? 1 : -1;
-          const a = anchor(K(sl(s)), side, 3.2);
-          const poolNeon = NEON[Math.round(s * 37) % NEON.length];
-          const dimN = [poolNeon[0] * 0.55, poolNeon[1] * 0.55, poolNeon[2] * 0.55];
-          addBox(out, vadd(a.c, a.u, 0.12), [3.2, 0.18, 14], dimN, [a.r, a.u, a.t]);
-        }
+        stripNeon(0.485, 0.815, 0.022, 3.0, (s) => (Math.round(s * 50) % 2) ? 1 : -1,
+          (s) => Math.round(s * 40) % NEON.length);
+        stripNeon(0.83, 0.96, 0.028, 3.2, (s) => (Math.round(s * 40) % 2) ? 1 : -1,
+          (s) => Math.round(s * 37) % NEON.length);
       }
 
       const grandPrixPlaza = (k, side, gap) => {

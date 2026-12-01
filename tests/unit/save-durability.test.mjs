@@ -1,3 +1,4 @@
+import { careerSlots } from "../helpers/career-slots.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -564,6 +565,7 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   viewer.store.onForeignWrite({ key: "apex26.career.driver.0", storageArea: viewer.storage });
   assert.equal(await viewer.store.mirrorFlush(), false, "storage events cannot mirror stale career bytes from a viewer");
   assert.equal((await points(viewer).capture("driver", 0, save(2), { reason: "round" })).reason, "writer-busy");
+  viewer.c.Career = careerSlots;
   vm.runInContext(src("js/career/career-backup.js") + ";globalThis.backup=CareerBackup", viewer.c, { filename: absSrc("js/career/career-backup.js") });
   assert.equal(viewer.c.backup.writeSlot("driver", 0, save(2)).reason, "writer-busy");
   assert.equal(viewer.c.backup.wipeAllSlots, undefined, "no test-only slot wipe export");

@@ -551,6 +551,22 @@ test("gravel debris contact follows the modelled gravel verge and excludes paved
   assert.equal(pit.gravelAt(0, -11), true);
 });
 
+test("the gravel edge comes from the base seeds: pit rails never move it (#7611 A1)", () => {
+  const Surface = loadGlobal(P.TRACK_SURFACE, "TrackSurface");
+  const track = { n: 2, total: 100, py: [0, 0], hw: [7, 8] };
+  const base = Surface.profile({}, track);
+  assert.equal(base.gravelEdge, 14, "the inner 22% of the base rails ends at the 14 m seed");
+  // A pit complex 3 or 8 m out adds its ease rails INSIDE the band; counted by index they pulled the edge to 7 / 8.3 m.
+  for (const outer of [3, 8, 18, 40]) {
+    track.pit = { side: 1, off: { outer }, bay: { depth: 6 }, w: [1, 0] };
+    const pit = Surface.profile({}, track);
+    assert.equal(pit.gravelEdge, base.gravelEdge, `pit at ${outer} m moved the gravel edge`);
+    assert.equal(pit.rails[pit.gravelRails - 1], base.gravelEdge, `pit at ${outer} m: the mesh's gravel rails end at the edge`);
+    assert.equal(pit.gravelAt(0, -(7 + 12)), true, `pit at ${outer} m: 12 m past the road is still gravel`);
+  }
+  delete track.pit;
+});
+
 const mk = (total) => ({
   n: 4, total, hw: [7, 7, 7, 7], barR: [10, 11, 12, 13], barL: [10, 11, 12, 13],
   curv: [0.1, 0.2, 0.3, 0.4],

@@ -10,27 +10,8 @@ fail() { echo "::error::SELECTED GATE FAILED CLOSED: $1"; exit 1; }
 # MODIFIED path in the very diff select-specs reads. Every PR then listed it as a changed infra path
 # (reason=infra on 20 of 20 sampled runs, 2026-11-09), which made the "unmatched" fail-closed branch
 # below unreachable and hid the CSS-only narrowing (docs/notes/TEST-TRUTH-HUNT-2026-11-09.md G2).
-if [ -f tools/ci/ci-resolve-before.sh ]; then
-  BEFORE="$(EVENT="${EVENT:-}" PUSH_BEFORE="${PUSH_BEFORE:-}" PR_BASE="${PR_BASE:-}" CALLED="${CALLED:-false}" bash tools/ci/ci-resolve-before.sh)" \
-    || fail "could not resolve comparison base"
-else
-  case "${EVENT:-}" in
-    push) BEFORE="${PUSH_BEFORE:-}" ;;
-    pull_request) BEFORE="${PR_BASE:-}" ;;
-    *) fail "unsupported event '${EVENT:-}'" ;;
-  esac
-  case "${BEFORE:-}" in
-    ""|0000000000000000000000000000000000000000)
-      if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-        BEFORE="$(git rev-parse HEAD~1)"
-        echo "::warning::no event comparison base; falling back to HEAD~1 ($BEFORE)"
-      else
-        fail "no valid comparison base for ${EVENT:-}"
-      fi
-      ;;
-  esac
-  git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || fail "comparison base $BEFORE is unreachable"
-fi
+BEFORE="$(EVENT="${EVENT:-}" PUSH_BEFORE="${PUSH_BEFORE:-}" PR_BASE="${PR_BASE:-}" CALLED="${CALLED:-false}" bash tools/ci/ci-resolve-before.sh)" \
+  || fail "could not resolve comparison base"
 # THE FRESHEST TIMING RECORD (2026-09-29). spec-timings.yml accumulates every
 # deploy-branch run on bot/spec-timings and the committed file is refreshed
 # only by a hand merge; select-budget.mjs unions this copy in via

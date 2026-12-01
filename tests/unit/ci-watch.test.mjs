@@ -561,7 +561,7 @@ test("#2259: an older completed run plus a trigger at T and no run after T is ne
   assert.match(triggerFloor(draft, () => ({ error: "HTTP 502" })).error, /HTTP 502/);
   assert.equal(triggerFloor(draft, pages([ev("reopened", "invalid")])).error, `PR #${draft.number} reopened event has no valid timestamp`);
   assert.equal(triggerFloor(draft, () => ({ json: Array(100).fill(ev("labeled", "2026-10-15T17:00:00Z")) })).error,
-    `PR #${draft.number} event lookup exceeded 10 pages`);
+    `PR #${draft.number} events: more than 100 pages; newest unread`);
 });
 
 // ── #2384: the CI-verdict friction fixes ────────────────────────────────────
@@ -734,4 +734,27 @@ test("runsForSha pages the head_sha list past one page of 50", () => {
   assert.equal(urls[0], "actions/runs?head_sha=abc&per_page=50", "page 1 keeps the historical URL");
   assert.equal(urls.length, 3);
   assert.deepEqual(runsForSha(() => ({ error: "HTTP 500" }), "abc"), { error: "HTTP 500" });
+});
+
+test("#7505 R8: a lone skipped or neutral run is not `passed`", () => {
+  const skipped = verdict([run(1, "CI", "completed", "skipped", "t")], { 1: [job(1, "a", "completed", "skipped")] });
+  assert.notEqual(skipped.state, "passed");
+  assert.equal(skipped.done, true);
+  assert.notEqual(verdict([run(1, "CI", "completed", "neutral", "t")], { 1: [] }).state, "passed");
+  assert.equal(verdict([run(1, "CI", "completed", "success", "t"), run(2, "Pages", "completed", "skipped", "t")], { 1: [], 2: [] }).state, "passed",
+    "one success beside a skipped run still passes");
+});
+
+test("#7505 R9: triggerFloor reads past 10 full pages to the NEWEST event", () => {
+  const ev = (event, at) => ({ event, created_at: at });
+  const filler = (n) => Array.from({ length: 100 }, () => ev("labeled", "2026-10-01T00:00:00Z"));
+  const pages = { 1: [ev("ready_for_review", "2026-10-01T01:00:00Z"), ...filler().slice(1)] };
+  for (let p = 2; p <= 11; p++) pages[p] = filler();
+  pages[12] = [ev("ready_for_review", "2026-10-20T01:00:00Z")];
+  const asked = [];
+  const request = (e) => { const p = Number(/&page=(\d+)/.exec(e)[1]); asked.push(p); return { json: pages[p] || [] }; };
+  assert.equal(ciWatch.triggerFloor({ number: 5 }, request).floor, Date.parse("2026-10-20T01:00:00Z"), "the page-12 flip, not the page-1 one");
+  assert.equal(asked.at(-1), 12);
+  const endless = ciWatch.triggerFloor({ number: 5 }, () => ({ json: filler() }));
+  assert.match(endless.error, /more than 100 pages/);
 });

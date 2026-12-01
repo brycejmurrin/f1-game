@@ -20,6 +20,7 @@
  * Run: node --test tests/unit/career-backup.test.mjs
  *      (npm run test:tooling-fast / test:state-unit)
  */
+import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import assert from "node:assert/strict";
@@ -90,7 +91,7 @@ function loadHarness(options = {}) {
     Log: { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false },
     Teams: {
       POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
-      LIST: [team],
+      LIST: [team], byId: (id) => (id === team.id ? team : undefined),
       isReal: realIsReal,
     },
     // SEASON needs enough rounds that a restored season.round (SEC2-1 / C8 use
@@ -1034,6 +1035,7 @@ function bootBackupUi(options = {}) {
     ScrollFade: { refresh() {} },
     Career, CareerBackup,
     Teams: {
+      byId(id) { return this.LIST.find((t) => t.id === id); },
       LIST: [{ id: "haas", name: "Haas", short: "HAA", tier: 4, engine: "Ferrari",
         color: [1, 1, 1], color2: [0, 0, 0],
         stats: { speed: 78, accel: 80, cornering: 79, braking: 81 },
@@ -2504,4 +2506,23 @@ test("#cr-go does not open race settings while a hire is pending (#7751)", () =>
   h.G.openRaceSettings = () => { opened++; };
   h.G.$("cr-go").onclick();
   assert.equal(opened, 0);
+});
+
+test("Career.scored truth table; the slot helpers the harnesses inject match the real Career", () => {
+  const { Career } = loadHarness({ settingsExport: false });
+  assert.equal(Career.scored({ classified: true }), true);
+  assert.equal(Career.scored({ classified: false, retired: false }), false, "an unclassified finisher does not score");
+  assert.equal(Career.scored({ classified: 1, retired: true }), true, "a classified DNF scores");
+  assert.equal(Career.scored({ retired: true }), false);
+  assert.equal(Career.scored({ retired: false }), true);
+  assert.equal(Career.scored({}), true);
+  assert.deepEqual([...Career.FLAVOURS], [...careerSlots.FLAVOURS]);
+  assert.equal(Career.SLOTS, careerSlots.SLOTS);
+  for (const f of ["driver", "myteam", "x", undefined]) {
+    assert.equal(Career.flavourIn(f), careerSlots.flavourIn(f));
+    for (const i of [-4, 0, 1, 2, 3, 9, 1.7, "2"]) {
+      assert.equal(Career.slotKey(f, i), careerSlots.slotKey(f, i));
+      assert.equal(Career.slotIn(i), careerSlots.slotIn(i));
+    }
+  }
 });

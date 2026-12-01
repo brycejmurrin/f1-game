@@ -141,7 +141,8 @@ export function verdict(runs, jobsByRun) {
   if (failed.length) return { done: !live.length, state: "failed", line: `failed ${tail}`, failed };
   if (live.length) return { done: false, state: "running", line: `running ${tail}` };
   if (runs.some((r) => r.conclusion === "cancelled")) return { done: true, state: "cancelled", line: `cancelled ${tail} — a timeout until proven otherwise (AGENTS.md rule 8)` };
-  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion))) return { done: true, state: "passed", line: `passed ${tail}` };
+  // A lone skipped/neutral run proves nothing ran: at least one run must have succeeded (#7505 R8).
+  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion)) && runs.some((r) => r.conclusion === "success")) return { done: true, state: "passed", line: `passed ${tail}` };
   return { done: true, state: "failed", line: `failed ${tail} — run conclusion ${runs.map((r) => r.conclusion).join(",")}` };
 }
 
@@ -388,6 +389,8 @@ export function openPrFor(sha, request = api) {
   } catch (error) { return unknown(`associated PR lookup: ${error.message || error}`); }
 }
 
+/** Hard cap on issue-event pages read for the trigger floor (100 per page). */
+const TRIGGER_EVENT_PAGES = 100;
 /**
  * The PR's newest event that starts a ci.yml run on the SAME head:
  * `ready_for_review` or `reopened` (a label starts nothing since 2026-11-03;
@@ -395,13 +398,15 @@ export function openPrFor(sha, request = api) {
  * https://docs.github.com/en/rest/issues/events#list-issue-events (oldest first, per_page max 100)
  */
 export function triggerFloor(pr, request = api) {
+  // The endpoint lists oldest first with no direction flag, so the newest event is on the LAST page: read to the
+  // short page (an old cap of 10 pages returned the oldest 1000 events, #7505 R9) and refuse past the hard cap.
   const events = [];
-  for (let page = 1; page <= 10; page++) {
+  for (let page = 1; ; page++) {
+    if (page > TRIGGER_EVENT_PAGES) return { floor: null, error: `PR #${pr.number} events: more than ${TRIGGER_EVENT_PAGES} pages; newest unread` };
     const r = request(`issues/${pr.number}/events?per_page=100&page=${page}`);
     if (r?.error || !Array.isArray(r?.json)) return { floor: null, error: `PR #${pr.number} events: ${r?.error || "no event array"}` };
     events.push(...r.json);
     if (r.json.length < 100) break;
-    if (page === 10) return { floor: null, error: `PR #${pr.number} event lookup exceeded 10 pages` };
   }
   for (const e of events.slice().reverse()) {
     if (e?.event !== "ready_for_review" && e?.event !== "reopened") continue;
