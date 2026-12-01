@@ -371,6 +371,17 @@ const AiStrategy = (function () {
     const loss = ctx.pitLossLaps > 0 ? ctx.pitLossLaps : PIT_LOSS_FALLBACK;
     return ctx.treadGain > 0 && ctx.lapsLeft * ctx.treadGain >= loss;
   }
+  // THE REACH RULES, ONE COPY EACH (#7896 member 3). pitNow fires a caution or a
+  // rival stop; js/race/pit-lane.js asks the SAME question first, to decide
+  // whether to scan the field (rivalsOf) and price the next set (fits) — so the
+  // gate and the rule cannot drift apart. A red flag (4) is not a pit window.
+  function cautionWindow(level) { return level >= 2 && level < 4; }
+  function cautionReach(level, stopsLeft, lapsToStop) {
+    return cautionWindow(level) && stopsLeft > 0 && lapsToStop <= CAUTION_REACH;
+  }
+  function rivalReach(stopsLeft, lapsToStop, wear) {
+    return stopsLeft > 0 && lapsToStop <= UNDERCUT_REACH && (wear || 0) >= UNDERCUT_MIN_WEAR;
+  }
   function pitNow(ctx) {
     if (!ctx) return "";
     // TWO RULES IGNORE THE PLAN'S STOP BUDGET, because both are about a tyre
@@ -389,8 +400,8 @@ const AiStrategy = (function () {
     // …and only onto a set that can carry the stint it lengthens (ctx.fits,
     // as for the rival calls): an early SC pulled a one-stop's stop six laps
     // forward onto a set that could not reach the flag — a second stop.
-    if (ctx.cautionLevel >= 2 && ctx.cautionLevel < 4 && ctx.fits !== false && ctx.lapsToStop <= CAUTION_REACH) return "caution";
-    if (!ctx.rivalUsed && ctx.fits !== false && ctx.lapsToStop <= UNDERCUT_REACH && (ctx.wear || 0) >= UNDERCUT_MIN_WEAR) {
+    if (ctx.fits !== false && cautionReach(ctx.cautionLevel, ctx.stopsLeft, ctx.lapsToStop)) return "caution";
+    if (!ctx.rivalUsed && ctx.fits !== false && rivalReach(ctx.stopsLeft, ctx.lapsToStop, ctx.wear)) {
       if (ctx.rivalBehindBoxed && (ctx.react || 0) >= TEMPER.REACT_MIN) return "cover";
       if (ctx.stuckBehind && ctx.lapsToStop <= UNDERCUT_LAPS && (ctx.attack || 0) >= TEMPER.ATTACK_MIN) return "undercut";
     }
@@ -400,6 +411,7 @@ const AiStrategy = (function () {
   return {
     bindTraits,
     tyreClass, tyrePace, degCost, splitStints, stintPlan, compoundFor, strategyTemper, tasteRoll, wornPays, treadPays, pitNow,
+    cautionWindow, cautionReach, rivalReach,
     STRAT: { MAX_STOPS, CLASSES, CAUTION_REACH, UNDERCUT_REACH, UNDERCUT_LAPS, UNDERCUT_MIN_WEAR, STUCK_GAP_S, STUCK_LAPS, COVER_GAP_S, REPLAN_GAP, TEMPER, DEG_LIN, DEG_CLIFF, GRIP_TO_LAP, FUEL_WEAR, PIT_LOSS_FALLBACK, TASTE_BIAS, TASTE_SOFTEN, MIN_STINT, ONE_SET_LAPS },
   };
 })();
