@@ -146,7 +146,7 @@ function simCareerRound() {
 // not quote that text (quoting it moves the slice and invents a hook called
 // `for`).
 // READ-ONLY hooks never force it (#6488: menuPrep pollers in a picker tap's settle froze 0.5-1 s, replacing the stepped build). Every hook documented read-only belongs here (#7147).
-const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle", "curtain"]);
+const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "bootMarks", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle", "curtain"]);
 function lazyTrackEnsure(o) {
   for (const k of Object.keys(o)) {
     const fn = o[k];
@@ -2039,6 +2039,13 @@ const api = {
   openf1(path) { return apiHook("https://api.openf1.org/v1", path, 'await __apex.openf1("/sessions?circuit_short_name=Monaco&year=2024")'); },
 
   jolpica(path) { return apiHook("https://api.jolpi.ca/ergast/f1", path, 'await __apex.jolpica("/circuits/monaco.json")'); },
+
+  // bootMarks() — the boot performance marks (title:shown, backend:bound, menuWarm:done) as { name: ms since navigation | null }.
+  bootMarks() {
+    const out = { "title:shown": null, "backend:bound": null, "menuWarm:done": null };
+    try { for (const m of performance.getEntriesByType("mark")) if (m.name in out && out[m.name] === null) out[m.name] = Math.round(m.startTime); } catch (_) { /* no Performance API */ }
+    return out;
+  },
 
   logs(filter) {
     if (typeof Log === "undefined") return [];

@@ -49,6 +49,9 @@ const els = {
 // renderer, or when the lazy __apex surface loads (localhost / tests /
 // ?apex=1). `gfx` is the handle every later renderer call goes through.
 let gfx = null;
+// Boot marks (#6609 step 2): performance marks `title:shown`, `backend:bound`, `menuWarm:done`, read by __apex.bootMarks().
+const _bootMarked = new Set();
+function bootMark(name) { if (_bootMarked.has(name)) return; _bootMarked.add(name); try { performance.mark(name); } catch (_) { /* marks are optional */ } }
 let _backendProved = false;   // boot-canary latch — see PROVE_FRAMES below
 // One presented frame is not proof a backend works: disarming on the first
 // world present missed a backend that bound, drew one frame, then died (the
@@ -111,6 +114,7 @@ const backendBoot = await rendererBoot.start();
 if (!backendBoot) return;
 gfx = backendBoot.gfx;
 _backendBound = backendBoot.bound;
+bootMark("backend:bound");
 // Baked asset pack (js/render/shared/assets.js). Bind the resolved backend, then kick
 // the material-array load WITHOUT awaiting it: a pack is optional, the load is
 // feature-detected per backend, and every failure path inside leaves the game
@@ -2205,7 +2209,7 @@ async function menuFinish(current, key) {
   if (!yielded && current() && _menuGate.warm > 0) await menuSlice();
   if (current()) _menuFly = fly;
   if (lit && await menuIdle(current)) { warmPrograms("|lit"); FlybySeq.reset(); _menuGate.warm = 2; }   // only a baked (dark) world changed the shaders
-  if (current()) _menuGate.done = key;
+  if (current()) { _menuGate.done = key; if (typeof bootMark === "function") bootMark("menuWarm:done"); }
 }
 // THE MENU'S RACE PREP, read-only (__apex.menuPrep; the GPU census's menu entry waits on it before RACE!):
 // the selection's world built, menuFinish run to its end (car assets, program warm, lamp bake), the
@@ -9624,6 +9628,7 @@ if (typeof window !== "undefined") {
 // real wire() the moment it does. Kept as a call so the boot sequence still
 // reads the same and re-eagering the lobby needs no edit here.
 netLobby.wire();
+requestAnimationFrame(() => requestAnimationFrame(() => { if (!els.overlay.hidden) bootMark("title:shown"); }));   // the boot's last statement: the first title frame has painted
 // A #vs= invite link is the one way into multiplayer that is NOT a button
 // press, so it has to pull the bundle itself — the stub's wire() cannot see it.
 if (typeof location !== "undefined" && /[#&]vs=/.test(location.hash)) ensureNet();

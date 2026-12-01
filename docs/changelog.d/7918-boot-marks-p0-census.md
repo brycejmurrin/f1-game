@@ -1,0 +1,1 @@
+New: __apex.bootMarks() reports the title:shown, backend:bound and menuWarm:done boot marks, and a shrink-only P0 census (tests/data/p0-census.json) lists the eager files the title never runs (#7918).
