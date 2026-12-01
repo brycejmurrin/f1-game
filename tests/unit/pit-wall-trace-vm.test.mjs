@@ -1,0 +1,82 @@
+/* pit-wall-trace-vm.test.mjs — PIN (#7930 member 1, #7506 phases 1 and 8): what the AI pit wall does with a seeded
+ * 22-car field, in four scenarios, in the Node VM (tools/lib/game-vm.cjs). Nothing here reads a rule number: it records
+ * the DECISIONS the field makes (compound fitted, stop count, lap of each stop, plan on the grid) and pins them, so
+ * #7506 phases 9 and 10 (AiPitWall carved out of pit-lane.js, `pitPlan` in CarFields.RESETS) must leave the trace
+ * byte-identical unless the PR names the diff. Scenarios: dry, wet, a safety car, a red flag. The player car is handed to the AI
+ * (a still human retires and ends the run); the trace is all 22 cars at fixed sim-time checkpoints on a high-wear
+ * circuit (redbull), where the plan's first stop falls at lap 5.
+ * Not a behaviour claim: a changed digest is a prompt to read the diff, never a reason to widen anything.
+ * Re-bless: PIT_TRACE_PRINT=1 node --test tests/unit/pit-wall-trace-vm.test.mjs prints the new GOLDEN digests.
+ * Run: node --test tests/unit/pit-wall-trace-vm.test.mjs   (~2 min, four boots)
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { createGame } = require("../../tools/lib/game-vm.cjs");
+
+const LAPS = 10;
+const CHECKPOINTS = [120, 240, 360, 480];   // sim seconds after the lights
+
+function snap(G) {
+  return G.cars.map((c) => ({
+    code: c.code,
+    plan: c.pitPlan ? { seq: c.pitPlan.seq, stops: c.pitPlan.stops } : null,
+    fitted: (c.tyreLog || []).map((e) => e && e.code),
+    stops: c.pitStops | 0,
+    state: c.pitState || "none",
+    next: c.pitNext == null ? null : c.pitNext,
+    lap: c.lap,
+    retired: !!c.retired,
+  }));
+}
+
+/** One scenario -> the trace: a snapshot at each checkpoint. `act(g, t)` runs once per checkpoint BEFORE stepping on. */
+async function trace(weather, act) {
+  const g = await createGame({ track: "redbull", carMeshes: false, storage: { tyreWear: "real" }, search: "?seed=1" });
+  try {
+    await g.race("redbull", "day", weather, { laps: LAPS });
+    const { apex: a, G } = g;
+    a.headless(true); G.player.human = false; a.caution(true); a.go();   // the player car is handed to the AI: a still human retires and ends the run
+    const out = []; let t = 0;
+    for (const cp of CHECKPOINTS) {
+      if (act) act(g, cp);
+      if (G.state === "count") a.go();   // a red-flag restart re-arms the lights
+      g.step((cp - t) * 60); t = cp;
+      out.push({ t: cp, level: G.cautionLevel ? G.cautionLevel() : null, cars: snap(G) });
+    }
+    return out;
+  } finally { g.close(); }
+}
+
+const SCENARIOS = {
+  dry: { weather: "dry", act: null },
+  wet: { weather: "wet", act: null },
+  "safety car": { weather: "dry", act: (g, cp) => { if (cp === 240) g.apex.caution({ force: 3, cause: "pin" }); if (cp === 360) g.apex.caution({ force: 0 }); } },
+  "red flag": { weather: "dry", act: (g, cp) => { if (cp === 240) g.apex.redFlag(); } },
+};
+
+const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).digest("hex").slice(0, 16);
+
+// Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
+const GOLDEN = {
+  dry: "671344a79e11740d",
+  wet: "f57cab077cfcb06c",
+  "safety car": "e3da12696bd23c86",
+  "red flag": "0b7d0d5f3bb67db7",
+};
+
+for (const [name, sc] of Object.entries(SCENARIOS)) {
+  test(`pit wall trace, ${name}: seeded field is reproducible and matches the pin`, async () => {
+    const a = await trace(sc.weather, sc.act);
+    const b = await trace(sc.weather, sc.act);
+    assert.equal(digest(a), digest(b), `${name}: the same seed must replay byte-identically`);
+    const last = a[a.length - 1];
+    assert.ok(last.cars.length >= 20, "anti-vacuity: the whole field is in the trace");
+    assert.ok(a.some((p) => p.cars.some((c) => c.plan && c.plan.stops > 0)), "anti-vacuity: the field planned stops");
+    if (process.env.PIT_TRACE_PRINT) console.log(`PIT_TRACE ${JSON.stringify(name)}: ${JSON.stringify(digest(a))}`, JSON.stringify(last.cars.map((c) => c.fitted.join("") + "/" + c.stops)));
+    assert.equal(digest(a), GOLDEN[name], `${name}: AI pit-wall trace changed — read the diff (re-bless with PIT_TRACE_PRINT=1)`);
+  });
+}
