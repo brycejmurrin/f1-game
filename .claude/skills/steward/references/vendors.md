@@ -10,15 +10,15 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = Grok 7 (confirm its exact Cursor slug at launch, never invent one); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
 
 **Owner format and the orchestrator route:** §Every non-Claude host below.
 
-**PR tools (direct, built-in):** `CreatePullRequest`, `ManagePullRequest` (create, update, `post_comment` on a PR,
-draft flip to ready, close; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
-(used on #6114, #6127, #6130). `cursor-github` is read-only for agents, and the shell guard refuses `gh` writes
+**PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
+flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
+(used on #6114, #6127, #6130). `cursor-github` is read-only for agents, and, until #7854 P4 lands, the shell guard refuses `gh` writes
 (`gh pr edit`, `gh issue comment`, `gh api`; #7854 Grok/DAD §4). Call them directly; never search
-`get_mcp_tools` for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
+`GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
 issues). Put issue claims in the Hand-off `next:` line; DAD or a Claude lane posts them. Never use `gh api`,
 a token read, or a browser to write issues.
 
@@ -68,7 +68,8 @@ DAD launches Cursor agents and writes only through Bryce's connected GitHub acco
 a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` right after launch) and `land` once
 `ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
 pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
-`owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:<id>`. Before a launch it checks open PRs for the
+`owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
+reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
 issue and for OWNED-path overlap and prefers replying to the live owner over a second launch.
 
 ## Every non-Claude host
