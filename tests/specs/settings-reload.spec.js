@@ -137,6 +137,9 @@ test("every live Settings row left off its value comes back after a reload (pers
     }
     return out;
   }, { skip: [...NAVIGATES], initial: before });
+  // Choosing TILT arms enableTilt's 1.5 s no-reading fallback, which stores BUTTONS on a device with no sensor (right
+  // for a player, a flake here under load: #7815). A live stream through the check keeps the stored TILT; the reload ends it.
+  await page.evaluate(() => { setInterval(() => window.dispatchEvent(Object.assign(new Event("deviceorientation"), { beta: 40, gamma: 5, alpha: 0 })), 100); });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const set = await snapRows(page);
   const offDefault = Object.keys(set).filter((id) => set[id] !== before[id]);
