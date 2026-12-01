@@ -107,6 +107,7 @@ const FLAVOURS = ["driver", "myteam"];
 const flavourIn = (f) => (f === "myteam" ? "myteam" : "driver");
 const slotKey = (f, i) => `career.${flavourIn(f)}.${i | 0}`;
 const slotIn = (i) => clamp(i | 0, 0, SLOTS - 1);
+const scored = (c) => (c.classified != null ? !!c.classified : !c.retired);
 let slotIdx = 0;
 let slotFlavour = "driver";
 let careerRevision = null;
@@ -1282,7 +1283,6 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   if (career.results.some((row) => row.r === raced)) return null;
   const pos = order.indexOf(player) + 1;
   const team = teamOf(career.team);
-  const scored = (c) => (c.classified != null ? !!c.classified : !c.retired);   // a DNF past 90 % distance is classified (endRace)
   // Prize and points need a classified, non-DSQ car.
   const paid = (c) => scored(c) && !c.dsq;
   const pts = paid(player) ? (table[pos - 1] || 0) : 0;
@@ -2072,7 +2072,7 @@ return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
-  SLOTS, FLAVOURS, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
+  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,
