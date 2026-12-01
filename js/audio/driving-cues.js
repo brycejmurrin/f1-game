@@ -105,9 +105,9 @@ var DrivingCues = (function () {
   }
 
   function create(G) {
-    // The audible gate: GameAudio.enabled() is what the mixer obeys (G.soundOn is only the stored setting). A host
-    // without enabled() (a stub, a test double) falls back to the stored setting.
-    const audioOn = () => { const ga = globalThis.GameAudio; return ga && ga.enabled ? !!ga.enabled() : !!G.soundOn; };
+    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
+    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
+    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
     Log.info("audio", "DrivingCues.create");
     // THE SAVED LEVEL, not OFF. steer-tuning.js restores it at boot, but under
     // LAZY_AUDIO that restore lands on the stub's noop setLevel, and this

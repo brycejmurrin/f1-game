@@ -351,9 +351,9 @@ var RadioVoice = (function () {
   }
 
   function create(G) {
-    // The audible gate: GameAudio.enabled() is what the mixer obeys (G.soundOn is only the stored setting). A host
-    // without enabled() (a stub, a test double) falls back to the stored setting.
-    const audioOn = () => { const ga = globalThis.GameAudio; return ga && ga.enabled ? !!ga.enabled() : !!G.soundOn; };
+    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
+    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
+    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const api = !!(synth && typeof Utter === "function");
@@ -743,7 +743,7 @@ var RadioVoice = (function () {
       // dropped as "too-long" with no retry.
       const hold = pack ? pack.remaining("spotter") : 0;
       if (hold > 0) lead = Math.max(+lead || 0, Number.isFinite(hold) ? hold + 0.08 : SPOTTER_DECODE_LEAD_S);
-      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: !!G.soundOn, state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
+      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: audioOn(), state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
       last = { text: p.text, reason: p.reason || "spoke", rate: p.rate, budgetMs: p.budgetMs, leadMs: p.leadMs, secs: p.secs || 0 };
       // A card that will not be spoken still REPLACES the one on screen: its
       // words stop with it (and its deadline, which would later cut this card's
