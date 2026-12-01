@@ -85,9 +85,9 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
 
 ## Red
 
-1. On a wake re-read the CURRENT tip, not the notification commit: `gh api repos/<o>/<r>/pulls/<n> -q .head.sha`,
-   then `node tools/ci/ci-watch.mjs --sha <that sha> --once` (two calls), then `node tools/ci/needs-sync.mjs
-   <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
+1. On a wake re-read the CURRENT tip, not the notification commit: `node tools/ci/ci-watch.mjs --pr <n> --once`
+   (one call: the PR line, then the `= ci` line; add `--failures-only --tests` for a red's failing tests and log
+   tail), then `node tools/ci/needs-sync.mjs <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
    at its `timeout-minutes` cap with zero failures is a real red. Verdict table: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose it is.
 3. **A red you did not cause is someone else's first.** `node tools/ci/pr-board.mjs --json` (open PRs: heads, state,
