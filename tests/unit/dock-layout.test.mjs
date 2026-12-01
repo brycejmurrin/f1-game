@@ -191,6 +191,32 @@ test("switching scheme applies that scheme's offsets only", () => {
   assert.equal(left.style.transform, "", "tilt default clears the buttons offset");
 });
 
+test("notch layouts normalize separately and paint only for their resolved side", () => {
+  const store = memStore({ dockLayout: {
+    buttons: { L: { x: 0.2 } },
+    byIsland: {
+      left: { buttons: { L: { x: 0.4 }, controls: { "btn-throttle": { width: 200, bogus: true } } } },
+      right: { tilt: { R: { x: 0.6 } } },
+      safe: { buttons: { L: { x: 0.8 } } },
+    },
+  } });
+  const bag = DL.load(store);
+  assert.equal(bag.byIsland.left.buttons.controls["btn-throttle"].width, 175);
+  assert.equal(bag.byIsland.left.buttons.controls["btn-throttle"].bogus, undefined);
+  assert.equal(bag.byIsland.right.buttons, undefined);
+  assert.equal(bag.byIsland.safe, undefined);
+  DL.save(store, bag);
+  const loaded = DL.load(store), docks = { L: dockEl(), R: dockEl() };
+  DL.apply("buttons", loaded, docks, null, "left");
+  assert.equal(docks.L.style.transform, "translate(160.0px, 0.0px)");
+  DL.apply("buttons", loaded, docks, null, "right");
+  assert.equal(docks.L.style.transform, "translate(80.0px, 0.0px)", "the missing right buttons scheme uses shared offsets");
+  DL.apply("buttons", loaded, docks, null, "safe");
+  assert.equal(docks.L.style.transform, "translate(80.0px, 0.0px)");
+  DL.apply("tilt", loaded, docks, null, "right");
+  assert.equal(docks.R.style.transform, "translate(-240.0px, 0.0px)");
+});
+
 // Layout geometry, including a change to the effective zoom between paints.
 // Homes and sizes are screen coordinates; CSS translations scale with zoom.
 function dockWithButton(id, left, top, width, height, existingDock) {
@@ -314,7 +340,8 @@ function bootCreate(opts = {}) {
     window: { innerWidth: 400, innerHeight: 800, addEventListener(t, fn) { winL[t] = fn; } },
     document: {
       documentElement: {},
-      body: { setAttribute(k, v) { bodyAttrs[k] = v; }, removeAttribute(k) { delete bodyAttrs[k]; }, appendChild(n) { made.push(n); } },
+      body: { getAttribute(k) { return bodyAttrs[k] ?? null; }, setAttribute(k, v) { bodyAttrs[k] = v; },
+        removeAttribute(k) { delete bodyAttrs[k]; }, appendChild(n) { made.push(n); } },
       // The REPOSITION toolbar is a div of buttons found by [data-k=…].
       createElement(tag) {
         const kids = [], attrs = new Map();
@@ -429,6 +456,87 @@ test("dock tools open compact and keep Done available in both states", () => {
   control("done").onclick();
   api.setEditing(true);
   assert.equal(control("shape").hidden, true);
+});
+
+test("notch preset flips keep independent drafts and save only on Done", () => {
+  const { api, made, sets } = bootCreate({ saved: {
+    buttons: { controls: { "btn-throttle": { width: 105 } } },
+  } });
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "left");
+  assert.equal(field("notch").getAttribute("data-notch-guide"), "left");
+  assert.equal(api.bag().byIsland, undefined, "flipping alone makes no override");
+  choose("target", "btn-throttle"); choose("width", "125");
+  choose("notch", "right"); choose("width", "75");
+  choose("notch", "left");
+  assert.equal(field("width").value, "125");
+  assert.equal(sets.length, 0);
+  field("done").onclick();
+  assert.equal(sets.length, 1);
+  const saved = sets[0][1];
+  assert.equal(saved.buttons.controls["btn-throttle"].width, 105);
+  assert.equal(saved.byIsland.left.buttons.controls["btn-throttle"].width, 125);
+  assert.equal(saved.byIsland.right.buttons.controls["btn-throttle"].width, 75);
+
+  api.setEditing(true);
+  field("tools").onclick();
+  choose("notch", "right");
+  field("resetPreset").onclick();
+  assert.equal(api.bag().byIsland.right, undefined);
+  field("undo").onclick();
+  assert.equal(api.bag().byIsland.right.buttons.controls["btn-throttle"].width, 75);
+  field("resetPreset").onclick();
+  field("cancel").onclick();
+  assert.equal(sets.length, 1);
+  assert.equal(api.bag().byIsland.right.buttons.controls["btn-throttle"].width, 75);
+});
+
+test("HUD Arrange previews the same touch preset without storing it", () => {
+  const { ctx, observers, els, sets } = bootCreate({ saved: {
+    buttons: { L: { x: 0.2 } },
+    byIsland: { left: { buttons: { L: { x: 0.4 } } } },
+  } });
+  const body = ctx.document.body, dock = els["dock-left"];
+  body.setAttribute("data-hud-edit-island", "left");
+  observers.get(body)();
+  assert.equal(dock.style.transform, "translate(160.0px, 0.0px)");
+  body.removeAttribute("data-hud-edit-island");
+  observers.get(body)();
+  assert.equal(dock.style.transform, "translate(80.0px, 0.0px)");
+  assert.equal(sets.length, 0);
+});
+
+test("match size and align a button against a reference within the active notch draft", () => {
+  const { api, els, made, bodyAttrs, sets } = bootCreate();
+  function button(id, left, top, width, height) {
+    return { id, setAttribute() {}, removeAttribute() {},
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) };
+  }
+  els["btn-throttle"] = button("btn-throttle", 220, 440, 80, 40);
+  els["btn-brake"] = button("btn-brake", 220, 400, 120, 50);
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "right");
+  assert.equal(bodyAttrs["data-hud-edit-island"], "right", "HUD uses the same preview side");
+  choose("target", "btn-throttle");
+  choose("reference", "btn-brake");
+  choose("alignTool", "size");
+  const buttonPrefs = () => api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"];
+  assert.deepEqual({ ...buttonPrefs() }, { width: 150, height: 125 });
+  field("undo").onclick();
+  assert.equal(buttonPrefs(), undefined, "match size is one reversible edit");
+  choose("alignTool", "top");
+  assert.equal(buttonPrefs().y, 0.05);
+  assert.equal(sets.length, 0);
+  field("done").onclick();
+  assert.equal(bodyAttrs["data-hud-edit-island"], undefined);
+  assert.equal(sets[0][1].byIsland.right.buttons.controls["btn-throttle"].y, 0.05);
 });
 
 test("independent Gas and Brake edits retain the other settings when a button is reset", () => {

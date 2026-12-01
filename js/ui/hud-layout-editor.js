@@ -393,7 +393,7 @@ const HudLayoutEditor = (() => {
     };
     body.appendChild(phoneHelp);
     body.appendChild(phoneApply);
-    body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the aligned panels in Standard Helmet HUD and the Button steering layout. Uses square touch buttons." }));
+    body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);
     const setPick = stepper("pm-hl-set", "LAYOUT FOR", [["cockpit", "COCKPIT CAM"], ["helmet", "HELMET CAM"], ["other", "OTHER CAMS"]], () => editing, (v) => {
       editing = v; if (fold.open) setPreview(v, editingProf); apply(); paintAll(); peek(true, 900);

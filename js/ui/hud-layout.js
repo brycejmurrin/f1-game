@@ -223,10 +223,22 @@ const HudLayout = (function () {
   // ARRANGE's in-gesture layout (#5031): painted by apply(), saved once by commit() when the finger lifts.
   // A write by anyone else (a settings import) since the draft began wins over it.
   let draft = null, draftBase = null;
-  function stored() {
+  function rawLayout() {
     const raw = store ? store.get(KEY, null) : null;
     if (draft && raw !== draftBase) draft = null;
-    return reseed(migrate(draft || (raw?.v === 4 ? raw : { v: 4, standard: phoneStandard() })));
+    return draft || (raw?.v === 4 ? raw : { v: 4, standard: phoneStandard() });
+  }
+  function islandSlot() {
+    const side = doc?.body?.getAttribute?.("data-hud-edit-island") ?? doc?.documentElement?.getAttribute?.("data-hud-island");
+    return side === "left" || side === "right" ? side : "";
+  }
+  function stored() {
+    const raw = rawLayout(), st = migrate(raw), bank = raw.byIsland?.[islandSlot()];
+    for (const pn of PROFILES) for (const sn of SETS) {
+      const own = bank?.[pn]?.[sn];
+      if (own && typeof own === "object" && !Array.isArray(own)) st[pn][sn] = normSet(own, sn, pn);
+    }
+    return reseed(st);
   }
   function reseed(st) {
     const ps = phoneStandard();
@@ -249,23 +261,31 @@ const HudLayout = (function () {
     const p = isProf(pn) ? pn : shownProf(), st = stored();
     return Object.fromEntries(SETS.map((sn) => [sn, effective(st, sn, p)]));
   }
-  function save(st, live) {
-    const out = { v: 4 };
-    for (const pn of PROFILES) {
-      const p = normProf(st[pn], pn);
-      if (!emptyProf(p)) out[pn] = p;
+  function persist(out) {
+    const st = migrate(out);
+    const atFactory = !out.byIsland && PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
+    store?.set(KEY, atFactory ? null : out);
+  }
+  function save(st, live, sn, pn) {
+    const raw = rawLayout(), side = islandSlot(), out = { v: 4, ...raw };
+    if (side) {
+      const bank = raw.byIsland?.[side];
+      out.byIsland = { ...raw.byIsland, [side]: { ...bank, [pn]: { ...bank?.[pn], [sn]: normSet(st[pn][sn], sn, pn) } } };
+    } else for (const profile of PROFILES) {
+      const p = normProf(st[profile], profile);
+      if (emptyProf(p)) delete out[profile];
+      else out[profile] = p;
     }
     draft = live ? out : null;
     if (live) draftBase = store ? store.get(KEY, null) : null;
-    if (store && !live) {
-      const atFactory = PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
-      store.set(KEY, atFactory ? null : out);
-    }
+    else persist(out);
   }
   /** Save the live edits set(…, live) painted; false when there were none. */
   function commit() {
+    rawLayout();  // Drop a draft superseded by a settings import.
     if (!draft) return false;
-    save(stored());
+    const out = draft;
+    draft = null; persist(out);
     return true;
   }
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
@@ -1115,7 +1135,7 @@ const HudLayout = (function () {
     if (typeof v.edge !== "boolean" && !carriesGeometry) return previous;
     const e = normEl(Object.assign({}, previous, v), previous, cardSizing(id));
     st[p][sn][id] = e;
-    save(st, live);
+    save(st, live, sn, p);
     apply(!!(live && paintOnly && bodyAttr("data-hud-arrange")));
     // A place on MIRROR (data-hl-user) cures the soft hide — same contract as
     // the touch-cockpit chips / SPEED wheel-LCD rule.
@@ -1131,27 +1151,27 @@ const HudLayout = (function () {
     const entry = factorySet(p, sn)[id];
     if (entry) st[p][sn][id] = normEl(entry);
     else delete st[p][sn][id];
-    save(st, live); apply();
+    save(st, live, sn, p); apply();
     return entry ? normEl(entry) : shippedEl(id, sn, p);
   }
   function resetSet(setName, pn, live) {
     const st = stored();
     const p = profArg(pn), sn = setArg(setName);
     st[p][sn] = normSet(factorySet(p, sn), sn, p);
-    save(st, live); apply();
+    save(st, live, sn, p); apply();
   }
 
   // Sparse snapshots preserve automatic placement, including on a different handset.
   function arrangeSnapshot(setName, pn) { return stored()[profArg(pn)][setArg(setName)]; }
   function restoreSnapshot(setName, pn, snapshot) {
-    const st = stored();
-    st[profArg(pn)][setArg(setName)] = snapshot;
-    save(st, true);
+    const st = stored(), sn = setArg(setName), p = profArg(pn);
+    st[p][sn] = snapshot;
+    save(st, true, sn, p);
     apply();
   }
-  function endArrangeDraft(accept, setName, pn, original) {
+  function endArrangeDraft(accept, setName, pn, original, otherEdits) {
     const snapshot = arrangeSnapshot(setName, pn);
-    if (accept && draft && JSON.stringify(original) !== JSON.stringify(snapshot)) {
+    if (accept && draft && (otherEdits || JSON.stringify(original) !== JSON.stringify(snapshot))) {
       commit();
       if (snapshot.mirror && !sameEl(snapshot.mirror, original.mirror || DEF)) revealMirror();
     } else {
@@ -1182,7 +1202,7 @@ const HudLayout = (function () {
     if (!lay) return false;
     const st = stored();
     st[p][sn] = Object.fromEntries(IDS.filter((id) => factorySet(p, sn)[id] || !sameEl(lay[id], shippedEl(id, sn, p))).map((id) => [id, lay[id]]));
-    save(st); apply();
+    save(st, false, sn, p); apply();
     return true;
   }
   /** The preset id set `setName` of style `pn` matches now, or "custom". */

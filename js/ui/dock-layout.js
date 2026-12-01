@@ -51,10 +51,11 @@ const DockLayout = (function () {
     const next = dir > 0 ? Math.floor(n / 10 + 1e-9) * 10 + 10 : Math.ceil(n / 10 - 1e-9) * 10 - 10;
     return Math.max(lo, Math.min(hi, next));
   }
-  function normalize(raw) {
+  function normalize(raw, partial = false) {
     const out = {};
     for (const s of SCHEMES) {
       const src = raw && raw[s];
+      if (partial && (!src || typeof src !== "object" || Array.isArray(src))) continue;
       out[s] = emptyScheme();
       if (!src || typeof src !== "object") continue;
       if (Number.isFinite(src.gap)) out[s].gap = clamp01(src.gap, 0, 80);
@@ -76,6 +77,10 @@ const DockLayout = (function () {
       for (const side of SIDES) {
         if (src[side] && typeof src[side] === "object") out[s][side] = clampXY(src[side]);
       }
+    }
+    if (!partial) for (const side of ["left", "right"]) {
+      const slot = normalize(raw?.byIsland?.[side], true);
+      if (Object.keys(slot).length) (out.byIsland ||= {})[side] = slot;
     }
     return out;
   }
@@ -278,8 +283,8 @@ const DockLayout = (function () {
   }
   // A gesture passes geometry measured at touchdown. Repaint without further
   // layout reads; normal paints re-evaluate bounds after a rotation or refit.
-  function apply(schemeName, bag, docks, opts) {
-    const scheme = bag?.[schemeName] || emptyScheme();
+  function apply(schemeName, bag, docks, opts, presetSide) {
+    const scheme = bag?.byIsland?.[presetSide]?.[schemeName] || bag?.[schemeName] || emptyScheme();
     if (!opts?.pad) applyControls(scheme, docks);
     const pad = opts?.pad || (!isIdentity(scheme) ? measurePad(docks) : null);
     for (const side of SIDES) {
@@ -324,7 +329,7 @@ const DockLayout = (function () {
     const { $, store } = G;
     let toolbar = null, pending = null;
     let bag = load(store);
-    let editing = false;
+    let editing = false, editSide = "";
 
     function schemeOf() {
       const m = (G.getSteerMode && G.getSteerMode()) || "buttons";
@@ -333,7 +338,8 @@ const DockLayout = (function () {
     function docks() {
       return { L: $("dock-left"), R: $("dock-right") };
     }
-    function paint(options) {
+    const editPreview = () => document.body?.getAttribute?.("data-hud-edit-island");
+    function paint(options, updateHud) {
       const root = document.documentElement;
       const side = islandSide(window, document, store?.get(ISLAND_KEY, "off"));
       const changed = (root.getAttribute?.("data-hud-island") || "") !== side;
@@ -341,8 +347,8 @@ const DockLayout = (function () {
         if (side) root.setAttribute("data-hud-island", side);
         else root.removeAttribute("data-hud-island");
       }
-      apply(schemeOf(), bag, docks(), options);
-      if (changed && typeof HudLayout !== "undefined") HudLayout.fit();
+      apply(schemeOf(), bag, docks(), options, editPreview() ?? (editing ? editSide : side));
+      if ((changed || updateHud) && typeof HudLayout !== "undefined") HudLayout.apply();
     }
     let shape = applyShape(store && store.get ? store.get(SHAPE_KEY, null) : null);
     function setShape(v) {
@@ -354,9 +360,20 @@ const DockLayout = (function () {
       return shape;
     }
     function record(id, name = schemeOf()) {
-      const scheme = bag[name];
+      const scheme = getScheme(true, name);
       scheme.controls ||= {};
       return scheme.controls[id] ||= {};
+    }
+    function getScheme(write, name = schemeOf()) {
+      if (!editSide) return bag[name];
+      const own = bag.byIsland?.[editSide]?.[name];
+      if (own || !write) return own || bag[name];
+      return ((bag.byIsland ||= {})[editSide] ||= {})[name] = normalize(bag, true)[name];
+    }
+    function setEditSide(side) {
+      editSide = side === "left" || side === "right" ? side : "";
+      document.body.setAttribute("data-hud-edit-island", side);
+      paint(null, true);
     }
     function commitLayout() {
       if (editing) toolbar.remember();
@@ -379,7 +396,8 @@ const DockLayout = (function () {
     function setEditing(on, restore, accept = restore !== false) {
       if (on && !toolbar) {
         if (typeof DockToolbar !== "undefined") {
-          toolbar = DockToolbar.create(G, { previewControls, schemeOf, getScheme: () => bag[schemeOf()], commitLayout,
+          toolbar = DockToolbar.create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide,
+            resetEditSide: () => { delete bag.byIsland?.[editSide]?.[schemeOf()]; commitLayout(); },
             docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock: paint, getShape: () => shape, setShape, record,
             refreshScale: () => { uiScale?.applyHudScale(); uiScale?.applyBtnScale(); },
             readLayout: () => normalize(bag), restoreLayout: value => { bag = normalize(value); paint(); },
@@ -412,12 +430,14 @@ const DockLayout = (function () {
         } else toolbar.cancel();
       }
       editing = !!on;
+      if (!editing) editSide = "";
       if (typeof document !== "undefined") {
         if (editing) document.body.setAttribute("data-dock-edit", "1");
         else document.body.removeAttribute("data-dock-edit");
+        if (was && !editing) document.body.removeAttribute("data-hud-edit-island");
       }
       if (editing !== was) toolbar?.show(editing, restore);
-      paint();
+      paint(null, was && !editing);
     }
 
     // Inject CONTROLS chrome (keeps shellNodes at the ceiling).
@@ -503,11 +523,11 @@ const DockLayout = (function () {
     }
     // LEFT-HANDED flips a body class with no resize: repaint or a moved group sits off screen.
     if (typeof MutationObserver !== "undefined" && typeof document !== "undefined" && document.body) {
-      let mirrored = inboard("L") < 0;
+      let mirrored = inboard("L") < 0, preview = editPreview();
       new MutationObserver(() => {
-        const m = inboard("L") < 0;
-        if (m !== mirrored) { mirrored = m; viewportChanged(); }
-      }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        const m = inboard("L") < 0, p = editPreview();
+        if (m !== mirrored || p !== preview) { mirrored = m; preview = p; viewportChanged(); }
+      }).observe(document.body, { attributes: true, attributeFilter: ["class", "data-hud-edit-island"] });
     }
     // The offset divides by the dock's zoom, which changes at race start with no resize.
     if (typeof ResizeObserver !== "undefined") {

@@ -835,7 +835,7 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
     getAttribute: (k) => (k === "data-hud-hide" ? hide : (k in bodyAttrs ? bodyAttrs[k] : null)),
     hasAttribute: (k) => (k === "data-hud-hide" ? !!hide : Object.prototype.hasOwnProperty.call(bodyAttrs, k)),
   };
-  const root = { hasAttribute: (k) => k in rootAttrs };
+  const root = { hasAttribute: (k) => k in rootAttrs, getAttribute: (k) => rootAttrs[k] ?? null };
   const doc = {
     readyState: "complete", body, documentElement: root,
     getElementById: (id) => {
@@ -875,6 +875,41 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
   return { H: ctx.HudLayout, CG: ctx.CamGroups, written, els, cls, hud, rootAttrs, bodyAttrs, byId };
 }
+
+test("notch layout drafts stay separate, cancel together and follow runtime orientation after save", () => {
+  const rootAttrs = {"data-hud-island": "right"}, bodyAttrs = {};
+  const original = {v:4, standard:{helmet:{map:{x:7,y:0,s:100}}}};
+  const {H, written} = load3({stored:{hudLayout:original}, rootAttrs, bodyAttrs});
+  const choose = side => { bodyAttrs["data-hud-edit-island"] = side; };
+  const x = () => H.get("map", "helmet", "standard").x;
+  choose("left");
+  const initial = H.arrangeSnapshot("helmet", "standard");
+  H.set("map", {x:11}, "helmet", "standard", true);
+  choose("right");
+  assert.equal(x(), 7, "an unset side inherits Shared");
+  H.set("map", {x:18}, "helmet", "standard", true);
+  choose("left");
+  assert.equal(x(), 11, "switching does not discard the other draft");
+  assert.equal(written.hudLayout, original, "preview and editing do not write preferences");
+  H.endArrangeDraft(false, "helmet", "standard", initial);
+  assert.equal(x(), 7);
+  assert.equal(written.hudLayout, original);
+  H.set("map", {x:11}, "helmet", "standard", true);
+  choose("right");
+  H.set("map", {x:18}, "helmet", "standard", true);
+  choose("off");
+  const shared = H.arrangeSnapshot("helmet", "standard");
+  H.endArrangeDraft(true, "helmet", "standard", shared, true);
+  assert.equal(written.hudLayout.standard.helmet.map.x, 7);
+  assert.equal(written.hudLayout.byIsland.left.standard.helmet.map.x, 11);
+  assert.equal(written.hudLayout.byIsland.right.standard.helmet.map.x, 18);
+  delete bodyAttrs["data-hud-edit-island"];
+  assert.equal(x(), 18);
+  rootAttrs["data-hud-island"] = "left";
+  assert.equal(x(), 11);
+  rootAttrs["data-hud-island"] = "safe";
+  assert.equal(x(), 7);
+});
 
 test("queued style visibility preserves arrange ghosts and resumes after exit", () => {
   const microtasks = [], bodyAttrs = {};

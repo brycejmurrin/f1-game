@@ -125,6 +125,8 @@ function editor(pieceId = "piece", options = {}) {
     closest(sel) { return sel === "#" + pieceId && this.id === pieceId ? this : null; }
     getBoundingClientRect() {
       if (this.id === pieceId) stats.rects++;
+      const reference = options.references?.[this.id];
+      if (reference) return { ...reference, right: reference.left + reference.width, bottom: reference.top + reference.height };
       if (this.id === 'hud-arrange-bar') {
         const left = parseFloat(this.style.left) || 0, top = parseFloat(this.style.top) || 0;
         return { left, top, right: left + this.offsetWidth, bottom: top + this.offsetHeight, width: this.offsetWidth, height: this.offsetHeight };
@@ -162,12 +164,12 @@ function editor(pieceId = "piece", options = {}) {
     documentElement: { clientWidth: options.layoutWidth || 0, clientHeight: options.layoutHeight || 0 },
     getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)), querySelectorAll: () => [],
     addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
-  for (const id of [pieceId, 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
+  for (const id of [pieceId, ...Object.keys(options.references || {}), 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
   ids.get('rotate-device').setAttribute('aria-hidden', 'true');
   const values = new Map();
   const key = (sn = set, pn = profile) => sn + ':' + pn;
   const get = (id, sn, pn) => ({ x: 0, y: 0, s: 100, ...values.get(key(sn, pn)) });
-  const layout = { ELEMENTS: [[pieceId, 'Piece', '#' + pieceId]], shown: () => set, profile: () => profile, get,
+  const layout = { ELEMENTS: [[pieceId, 'Piece', '#' + pieceId], ...Object.keys(options.references || {}).map(id => [id, id, '#' + id])], shown: () => set, profile: () => profile, get,
     set(id, v, sn, pn, live, paintOnly) {
       writes.push({ id, v: { ...v }, sn, pn, live: !!live, paintOnly: !!paintOnly });
       if (live) dirty = true; else { stats.saves++; dirty = false; }
@@ -235,6 +237,37 @@ test("a drag spends the pointer delta as a share of the layout viewport (#7403)"
   e.tick();
   const x = e.writes.at(-1).v.x;
   assert.ok(Math.abs(x - dx / layoutW * 100) < 0.05, "offset " + x + " is " + dx + "px of layout " + layoutW + ", not inner " + innerW);
+});
+
+test("reference tools align one axis, match painted size and undo each edit independently", () => {
+  const e = editor("piece", {
+    layoutWidth: 800, layoutHeight: 400,
+    rect: { left: 20, top: 40, width: 40, height: 20 },
+    references: {
+      timing: { left: 180, top: 100, width: 80, height: 30 },
+      hidden: { left: 200, top: 100, width: 20, height: 20 },
+    },
+  });
+  e.ids.get("hidden").hidden = true;
+  e.api.setEditing(true);
+  const reference = e.ids.get("hud-arrange-reference");
+  const action = e.ids.get("hud-arrange-reference-action");
+  e.ids.get("hud-arrange-move").onclick();
+  e.ids.get("hud-arrange-reference-tools").onclick();
+  assert.deepEqual(reference.children.map(option => option.value), ["", "timing"]);
+  reference.value = "timing";
+  reference.onchange();
+  const choose = value => { action.value = value; action.onchange(); };
+  choose("right");
+  assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
+  choose("width");
+  assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 200 });
+  assert.equal(e.ids.get("piece").getBoundingClientRect().height, 40);
+  assert.equal(e.stats.saves, 0);
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
+  e.ids.get("hud-arrange-done").onclick();
+  assert.equal(e.stats.saves, 1);
 });
 
 test('editor: exit flushes the final drag once into its original camera/style and clears its frame', () => {
@@ -522,24 +555,34 @@ test('toolbar: one fixed-size strip, never scaled by HUD SIZE, BUTTON SIZE or TE
     assert.deepEqual([d['min-height'], d['max-height']], ['44px', '44px'], id + ': a 44 px touch target that never grows the strip');
   }
   assert.ok(!e.ids.get('hud-arrange-vis').parentNode._text, 'no visible VISIBILITY caption widens the strip');
-  assert.equal(decl(e.ids.get('hud-arrange-hint'))['max-height'], '2.4em', 'the hint is clamped to two lines');
+  assert.equal(decl(e.ids.get('hud-arrange-hint'))['overflow-wrap'], 'anywhere', 'long feedback wraps within the panel');
   assert.doesNotMatch(e.ids.get('hud-arrange-hint').style.cssText, /display:/, '[hidden] must still hide the hint');
 });
 
-test('only the widget picker, tools, cancel and apply occupy the initial HUD strip', () => {
+test('HUD tools keep a compact header and show one tool section at a time', () => {
   const e = editor('map', { on: true });
   e.api.setEditing(true);
-  const bar = e.ids.get('hud-arrange-bar'), toggle = e.ids.get('hud-arrange-move');
-  const compact = ['hud-arrange-element', 'hud-arrange-move', 'hud-arrange-cancel', 'hud-arrange-done'];
-  const visible = () => bar.children.filter(el => !el.hidden).map(el => el.id);
-  assert.deepEqual(visible(), compact);
+  const header = e.ids.get('hud-arrange-header'), toggle = e.ids.get('hud-arrange-move');
+  const tools = e.ids.get('hud-arrange-tools');
+  assert.deepEqual(header.children.map(el => el.id), [
+    'hud-arrange-element', 'hud-arrange-notch-guide', 'hud-arrange-move', 'hud-arrange-cancel', 'hud-arrange-done',
+  ]);
+  assert.equal(tools.hidden, true);
   toggle.onclick();
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
-  for (const name of ['left', 'right', 'up', 'down', 'larger', 'smaller', 'undo', 'reset-screen', 'color-reset']) {
-    assert.ok(visible().includes('hud-arrange-' + name));
+  assert.equal(tools.hidden, false);
+  for (const active of ['place', 'reference', 'look']) {
+    const button = e.ids.get('hud-arrange-' + active + '-tools');
+    button.onclick();
+    for (const key of ['place', 'reference', 'look']) {
+      const section = e.ids.get('hud-arrange-' + key + '-tools');
+      assert.equal(section.getAttribute('aria-pressed'), String(key === active));
+      assert.equal(e.ids.get(section.getAttribute('aria-controls')).hidden, key !== active);
+    }
   }
+  assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');
   toggle.onclick();
-  assert.deepEqual(visible(), compact);
+  assert.equal(tools.hidden, true);
 });
 
 test('editor: toolbar stays inside asymmetric safe areas on a narrow, short screen', () => {
@@ -684,7 +727,7 @@ test('editor: Bring Into View moves an offscreen widget inside safe bounds witho
   e.api.setEditing(true);
   assert.equal(e.writes.length, 0, 'merely opening the editor never recovers a placement');
   const action = e.ids.get('hud-arrange-recover');
-  assert.equal(action.textContent, 'BRING INTO VIEW');
+  assert.equal(action.textContent, 'Bring into view');
   assert.match(action.getAttribute('aria-label'), /without changing its size/);
   assert.equal(action.getAttribute('aria-describedby'), 'hud-arrange-hint');
   action.onclick();
@@ -802,7 +845,7 @@ test("movement controls share keyboard offsets, restore a cancelled drag and res
   const e = editor();
   e.api.setEditing(true);
   const button = name => e.ids.get("hud-arrange-" + name);
-  assert.equal(button("left").hidden, true);
+  assert.equal(button("tools").hidden, true);
   button("move").onclick();
   assert.equal(button("move").getAttribute("aria-expanded"), "true");
   button("left").onclick();
@@ -847,7 +890,7 @@ test("HUD panel metric selection changes only the chosen dimension and keeps too
   e.api.setEditing(true);
   const button = name => e.ids.get("hud-arrange-" + name);
   const metric = button("metric");
-  assert.equal(metric.hidden, true);
+  assert.equal(button("tools").hidden, true);
   button("move").onclick();
   assert.equal(metric.hidden, false);
   for (const [key, result] of [["width", 21], ["minHeight", 11], ["textSize", 105]]) {
@@ -858,7 +901,7 @@ test("HUD panel metric selection changes only the chosen dimension and keeps too
   }
   assert.deepEqual(e.get("rel"), {x:0, y:0, s:100, width:21, minHeight:11, textSize:105});
   button("move").onclick();
-  assert.equal(metric.hidden, true);
+  assert.equal(button("tools").hidden, true);
 });
 
 test("selecting an automatic map by tap preserves responsive placement and Undo history", () => {

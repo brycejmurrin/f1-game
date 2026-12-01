@@ -955,6 +955,7 @@ async function checkHudVisibilityEditors(page, testInfo) {
   await page.locator("#pm-hud-arrange").click();
   await expect(page.locator("#hud-arrange-bar")).toBeVisible();
   await page.locator("#hud-arrange-move").click();
+  await page.locator("#hud-arrange-look-tools").click();
   for (const id of ["map", "gaps", "mirror"]) {
     await page.locator("#hud-arrange-element").selectOption(id);
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("off");
@@ -1220,6 +1221,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await page.locator("#pm-hud-arrange").click();
     await page.waitForFunction(() => document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
     await page.locator("#hud-arrange-move").click();
+    await page.locator("#hud-arrange-look-tools").click();
     const vis = page.locator("#hud-arrange-vis");
     // Keyboard access starts with the first visible piece selected.
     await expect(page.locator("#hud-arrange-element")).toHaveValue("tower");
@@ -1299,6 +1301,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     expect(Math.abs(shifted.y - after.y - LANDSCAPE.height / 20)).toBeLessThan(2);
     await picker.selectOption("inputs");
     await page.locator("#hud-arrange-move").click();
+    await page.locator("#hud-arrange-look-tools").click();
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("off");
     await page.locator("#hud-arrange-vis").selectOption("on");
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("on");

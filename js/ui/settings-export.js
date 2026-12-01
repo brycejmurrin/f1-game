@@ -236,7 +236,7 @@ const SPEC = [
       if (v === null) return null;
       if (typeof DockLayout === "undefined" || !isObj(v) || Object.hasOwn(v, "v") || !DockLayout.SCHEMES.some(k => isObj(v[k]))) return undefined;
       const clean = DockLayout.normalize(v);
-      return DockLayout.SCHEMES.every(k => DockLayout.isIdentity(clean[k])) ? null : clean;
+      return !clean.byIsland && DockLayout.SCHEMES.every(k => DockLayout.isIdentity(clean[k])) ? null : clean;
     } },
   // PER-DEVICE STEERING (js/input/steer-tuning.js). Each defaults to the notch
   // that reproduces exactly what shipped, so an absent key is a no-op.
