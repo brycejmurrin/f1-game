@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dedupeTries, esc, launchVerdict, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+import { dedupeTries, esc, launchVerdict, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -99,4 +99,12 @@ test("hostile titles and links are escaped in the rendered page", () => {
   assert.equal(count("javascript:"), 0, "no javascript: href");
   assert.equal(count('data-l="PR"'), 1, "the open-PR row is labelled for the phone stack layout");
   assert.equal(count("Live now"), 1, "the one try card is live");
+});
+
+test("the orchestrator line prints lineage depth and context, flagged at depth 6 and at 400k (#8019 B1, B2)", () => {
+  assert.equal(orchHealth({ orchestrator: "session_o", lineage: "3/8", ctx: 250000 }), "<span>lineage 3/8 · context 250k</span>");
+  assert.equal(orchHealth({ orchestrator: "session_o", lineage: "6/8" }, [{ id: "session_o", ctx: 557000 }]),
+    '<span class="is-red">lineage 6/8 (fresh root due) · context 557k (rotate: over 400k)</span>');
+  assert.equal(orchHealth({}), "<span>lineage ? · context ?</span>");
+  assert.equal(renderBoard({ state: { orchestrator: "session_o", lineage: "2/8", ctx: 120000 } }).split("<span>lineage 2/8 · context 120k</span>").length, 2, "the footer carries it once");
 });
