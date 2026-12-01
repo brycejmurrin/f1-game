@@ -388,8 +388,9 @@ const TyreModel = (function () {
   // 15-20 C wide. Softer compounds work cooler, so the optimum is derived from
   // `life` — the same number the whole model is keyed on — rather than authored
   // twice. Soft (0.48) lands ~91 C, medium (0.88) 105 C, hard (1.05) ~111 C.
+  // Treaded tyres work cold: own optimum by `tread` (1 inter, 2 wet), not the slick line (#7741).
   const T_OPT_MID = 105, T_OPT_SPAN = 35, T_WINDOW = 18;
-  function optTemp(life) { return T_OPT_MID + T_OPT_SPAN * ((life == null ? LIFE_MID : life) - LIFE_MID); }
+  function optTemp(life, tread) { return [, 75, 60][tread] || T_OPT_MID + T_OPT_SPAN * ((life == null ? LIFE_MID : life) - LIFE_MID); }
 
   // Heating is slip power: how hard the tyre is working times how fast the car
   // is going. Cooling is airflow toward ambient AND conduction toward the
@@ -434,33 +435,35 @@ const TyreModel = (function () {
   // together), which is exactly the "softs switch on in a lap, hards in three"
   // the research describes.
   //
+  // "Near": the solve omits tempInto's EXCH drain, so a dry slick settles 2-5 C UNDER it, inside T_WINDOW (unit-pinned).
+  //
   // The reference SINK is fixed at dry air+track on purpose: solving against
   // the live weather would put every compound on its optimum in every weather,
   // and a cold track is supposed to give you a cold tyre. Reference assumes a
   // clean lap (slide ≈ 0) so HEAT_ROLL alone sets the equilibrium; HEAT_SLIP
-  // only fires when the car is actually sliding.
+  // only fires when the car is actually sliding. Inter/wet solve against wet/rain, so they run hot in the dry.
   const T_REF_LOAD = 1.10, T_REF_V = 0.95;
   function sinkOf(amb, track) {
     const tr = track != null && isFinite(track) ? track : amb;
     return (1 - SINK_TRACK) * amb + SINK_TRACK * tr;
   }
-  function coolFor(life) {
-    const refAmb = T_AMBIENT.dry;
-    const refSink = sinkOf(refAmb, refAmb + T_TRACK_DELTA.dry);
-    const rise = Math.max(20, optTemp(life) - refSink);
+  function coolFor(life, tread) {
+    const wx = [, "wet", "rain"][tread] || "dry", refAmb = T_AMBIENT[wx];
+    const refSink = sinkOf(refAmb, refAmb + T_TRACK_DELTA[wx]);
+    const rise = Math.max(20, optTemp(life, tread) - refSink);
     return HEAT_K * warmRate(life) * HEAT_ROLL * T_REF_LOAD * T_REF_V / ((1 + COOL_V * T_REF_V) * rise);
   }
 
   /** One tick of the two-state thermal model. Returns [surface, bulk] in C.
-   *  `slide` is body-slip intensity 0..1 (human only); `track` is asphalt °C. */
-  function stepTemp(ts, tb, { load, vFrac, amb, track, life, slide, dt }) {
-    return tempInto([0, 0], ts, tb, load, vFrac, amb, track, life, slide, dt);
+   *  `slide` is body-slip intensity 0..1 (human only); `track` is asphalt °C; `tread` 1 inter, 2 wet. */
+  function stepTemp(ts, tb, { load, vFrac, amb, track, life, slide, dt, tread }) {
+    return tempInto([0, 0], ts, tb, load, vFrac, amb, track, life, slide, dt, tread);
   }
   // stepTemp's body, writing [surface, bulk] into `out` (update() passes one
   // scratch pair per instance: 22 cars x 60 Hz of fresh arrays otherwise).
   // Both are computed from the OLD ts/tb before either is written, so passing
   // the car's own state in and assigning out[] after cannot alias.
-  function tempInto(out, ts, tb, load, vFrac, amb, track, life, slide, dt) {
+  function tempInto(out, ts, tb, load, vFrac, amb, track, life, slide, dt, tread) {
     const w = warmRate(life);
     const v = clamp(vFrac, 0, 1);
     const ld = Math.max(0, load);
@@ -468,7 +471,7 @@ const TyreModel = (function () {
     // Q_gen ≈ rolling (load·v) + slip_force·slip_speed (slide·load·v).
     const heat = HEAT_K * w * (HEAT_ROLL * ld * v + HEAT_SLIP * sl * ld * v);
     const sink = sinkOf(amb, track);
-    const cool = coolFor(life) * (1 + COOL_V * v) * (ts - sink);
+    const cool = coolFor(life, tread) * (1 + COOL_V * v) * (ts - sink);
     const ns = ts + (heat - cool - EXCH * (ts - tb)) * dt;
     const nb = tb + (EXCH * (ts - tb) - COOL_B * (tb - amb)) * dt;
     // Finite guard: M4.clamp passes NaN through (comparisons are false), so a
@@ -483,9 +486,9 @@ const TyreModel = (function () {
   // and the extremes are not; TEMP_FLOOR stops a stone-cold set from being
   // undriveable rather than merely slow.
   const COLD_PEN = 0.12, HOT_PEN = 0.12, TEMP_SPAN = 40, TEMP_FLOOR = 0.80;
-  function tempGrip(ts, life) {
+  function tempGrip(ts, life, tread) {
     if (ts == null) return 1;
-    const opt = optTemp(life);
+    const opt = optTemp(life, tread);
     const cold = Math.max(0, (opt - T_WINDOW) - ts) / TEMP_SPAN;
     const hot = Math.max(0, ts - (opt + T_WINDOW)) / TEMP_SPAN;
     return clamp(1 - COLD_PEN * cold * cold - HOT_PEN * hot * hot, TEMP_FLOOR, 1);
@@ -498,16 +501,16 @@ const TyreModel = (function () {
   const GRAIN_RATE = 0.055, GRAIN_HEAL = 0.02, GRAIN_GRIP = 0.05;
   const BLIST_OVER = 35, BLIST_RATE = 0.0012, BLIST_GRIP = 0.14;
   // Destructuring fronts over positional bodies: update() calls the bodies, no literal per car per step.
-  function stepGrain(grain, { ts, life, slide, dt }) { return grainStep(grain, ts, life, slide, dt); }
-  function stepBlister(blister, { tb, life, dt }) { return blisterStep(blister, tb, life, dt); }
-  function grainStep(grain, ts, life, slide, dt) {
-    const opt = optTemp(life);
+  function stepGrain(grain, { ts, life, slide, dt, tread }) { return grainStep(grain, ts, life, slide, dt, tread); }
+  function stepBlister(blister, { tb, life, dt, tread }) { return blisterStep(blister, tb, life, dt, tread); }
+  function grainStep(grain, ts, life, slide, dt, tread) {
+    const opt = optTemp(life, tread);
     const cold = clamp(((opt - T_WINDOW) - ts) / TEMP_SPAN, 0, 1);
     const g = (grain || 0) + (cold > 0 ? GRAIN_RATE * cold * clamp(slide, 0, 1) : -GRAIN_HEAL) * dt;
     return clamp(g, 0, 1);
   }
-  function blisterStep(blister, tb, life, dt) {
-    const over = tb - (optTemp(life) + T_WINDOW + BLIST_OVER);
+  function blisterStep(blister, tb, life, dt, tread) {
+    const over = tb - (optTemp(life, tread) + T_WINDOW + BLIST_OVER);
     return clamp((blister || 0) + (over > 0 ? BLIST_RATE * over * dt : 0), 0, 1);
   }
   /** The two surface defects, as one grip multiplier. */
@@ -803,7 +806,7 @@ const TyreModel = (function () {
       // ~0.4-0.6 s less, which is the counterweight that stops an undercut from
       // being free and therefore always correct.
       c.tyreTs = T_BLANKET; c.tyreTb = T_BLANKET;
-      if (quali()) { c.tyreTs = optTemp(c.tyre.life); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap
+      if (quali()) { c.tyreTs = optTemp(c.tyre.life, c.tyre.tread); c.tyreTb = c.tyreTs; }   // …except a qualifying set: warmed on the out-lap
       c.tyreGrain = 0; c.tyreBlister = 0; c.flatSpot = 0;
       c.tyreLap0 = c.lap || 0;
       const physical = physicalLaps(c);
@@ -944,10 +947,10 @@ const TyreModel = (function () {
       // blisters; it just never grains, and the field is scored on one curve
       // either way because blistering is the bulk-temperature failure.
       const slide = c.human ? (c.skidIntensity || 0) : 0;
-      const t = tempInto(_tT, c.tyreTs, c.tyreTb, load, vFrac, amb, trk, c.tyre.life, slide, dt);
+      const tread = c.tyre.tread, t = tempInto(_tT, c.tyreTs, c.tyreTb, load, vFrac, amb, trk, c.tyre.life, slide, dt, tread);
       c.tyreTs = t[0]; c.tyreTb = t[1];
-      c.tyreGrain = grainStep(c.tyreGrain, c.tyreTs, c.tyre.life, slide, dt);
-      c.tyreBlister = blisterStep(c.tyreBlister, c.tyreTb, c.tyre.life, dt);
+      c.tyreGrain = grainStep(c.tyreGrain, c.tyreTs, c.tyre.life, slide, dt, tread);
+      c.tyreBlister = blisterStep(c.tyreBlister, c.tyreTb, c.tyre.life, dt, tread);
       // WEAR is distance, so it stops when the car does. Slip-speed factor is
       // 1 when rolling (slide 0) and rises with body slip.
       const lapFrac = Math.abs(fin(c.speed, 0)) * dt / track.total;
@@ -971,8 +974,8 @@ const TyreModel = (function () {
     // it is from its window, and what the surface and core have done to it.
     function gripMul(c) {
       if (!on() || !c) return 1;
-      const life = c.tyre ? c.tyre.life : null;
-      return gripFor(c.tyreWear) * tempGrip(c.tyreTs, life) * defectGrip(c.tyreGrain, c.tyreBlister);
+      const t = c.tyre || {};
+      return gripFor(c.tyreWear) * tempGrip(c.tyreTs, t.life, t.tread) * defectGrip(c.tyreGrain, c.tyreBlister);
     }
     // Traction and braking take a fixed SHARE (LONG_SHARE) of the whole grip
     // drop — a cold set is down on traction too, not only on cornering.
@@ -1053,7 +1056,7 @@ const TyreModel = (function () {
     // Keep info()'s tenth-degree rounding: raw temperatures move call thresholds.
     function belowWindow(c) {
       if (!c || !c.tyre || c.tyreTs == null) return 0;
-      const tempS = +c.tyreTs.toFixed(1), tempOpt = +optTemp(c.tyre.life).toFixed(1);
+      const tempS = +c.tyreTs.toFixed(1), tempOpt = +optTemp(c.tyre.life, c.tyre.tread).toFixed(1);
       return Math.max(0, (tempOpt - T_WINDOW) - tempS);
     }
 
@@ -1061,7 +1064,7 @@ const TyreModel = (function () {
     function temperatureInfo(c, out = {}) {
       if (!c) return null;
       out.tempS = c.tyreTs != null ? +c.tyreTs.toFixed(1) : null;
-      out.tempOpt = c.tyre ? +optTemp(c.tyre.life).toFixed(1) : null;
+      out.tempOpt = c.tyre ? +optTemp(c.tyre.life, c.tyre.tread).toFixed(1) : null;
       out.tempWindow = T_WINDOW;
       return out;
     }
@@ -1088,7 +1091,7 @@ const TyreModel = (function () {
         trackTemp: +trackTemp().toFixed(1),
         grain: +(c.tyreGrain || 0).toFixed(4),
         blister: +(c.tyreBlister || 0).toFixed(4),
-        tempGrip: +tempGrip(c.tyreTs, t ? t.life : null).toFixed(4),
+        tempGrip: +tempGrip(c.tyreTs, t && t.life, t && t.tread).toFixed(4),
         defectGrip: +defectGrip(c.tyreGrain, c.tyreBlister).toFixed(4),
         grip: +gripMul(c).toFixed(4),
         traction: +tractionMul(c).toFixed(4),

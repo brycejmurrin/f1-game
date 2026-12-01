@@ -702,6 +702,28 @@ test("safe-area clamp: the shift pulls a region back inside the insets and leave
   assert.deepEqual(plain(model.safeShift({ left: 59.3, right: 793.4, top: 0, bottom: 373 }, landscape)), { dx: 0, dy: 0 }, "sub-pixel slack is inside");
 });
 
+test("garage dock clamp: a dragged dock stays clear of the setup sheet, a default one does not move (#7725)", () => {
+  const { model } = bootPlacement();
+  const landscape = { left: 59, top: 0, right: 793, bottom: 373 };
+  // Bryce's export (tests/data/settings-live-export-2026-11-26.json: carsetup.landscape.camera.x 3.275vw = 27.9 px) at
+  // 852x393, UI SIZE 115: the sheet paints 321 → 793, the dock lands 95 → 341 and covered it by 20 px.
+  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
+  assert.equal(JSON.stringify(settings).includes('"camera":{"x":3.275'), true, "the export still carries the dock offset");
+  const sheet = { left: 321, right: 793, top: 7, bottom: 380, width: 472, height: 373 };
+  const dock = { left: 95, right: 341, top: 279, bottom: 373 };
+  const box = model.dockBox(dock, landscape, sheet, 8);
+  assert.deepEqual(plain(model.safeShift(dock, box)), { dx: -28, dy: 0 });
+  // The same dock before his nudge (right edge at sheet.left - gap) is left alone, at every scale.
+  assert.deepEqual(plain(model.safeShift({ left: 67, right: 313.5, top: 279, bottom: 373 }, box)), { dx: 0, dy: 0 });
+  // A dock on the other side of the sheet (side:left) keeps off its right edge.
+  const fullBox = { left: 0, right: 852, top: 0, bottom: 393 }, leftSheet = { left: 59, right: 531, top: 7, bottom: 380, width: 472, height: 373 };
+  assert.deepEqual(plain(model.safeShift({ left: 500, right: 700, top: 279, bottom: 373 }, model.dockBox({ left: 500, right: 700 }, fullBox, leftSheet, 8))), { dx: 39, dy: 0 });
+  // Portrait / narrow landscape: the dock is a full-width row under the sheet, so the box stays the safe box.
+  assert.deepEqual(plain(model.dockBox({ left: 20, right: 373, top: 600, bottom: 640 }, { left: 0, top: 59, right: 393, bottom: 818 }, { left: 20, right: 373, top: 80, bottom: 590, width: 353, height: 510 }, 8)), { left: 0, top: 59, right: 393, bottom: 818 });
+  // No sheet measured (hidden, 0x0): the safe box is unchanged.
+  assert.deepEqual(plain(model.dockBox(dock, landscape, { left: 0, right: 0, width: 0, height: 0 }, 8)), landscape);
+});
+
 test("safe-area clamp: an applied region measures, shifts through its own node and keeps the stored value (#6596)", () => {
   const sheets = new Set();
   const store = { value: undefined, get: () => store.value, set: (key, v) => { store.value = v; store.notify({ key }); return true; },

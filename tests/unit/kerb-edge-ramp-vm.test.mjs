@@ -124,3 +124,37 @@ for (const id of ["albert_park"]) {   // one strip circuit: node-plan routes a c
     } finally { h.close(); }
   });
 }
+
+// Tracks.kerbEdge (#7703 prerequisite): with no def lateral band it is the 1.9 / 1.1 / hw probe chain this file pinned
+// above, anchor for anchor; a band reaching past 1.9 (run-off kerb paint, def.kerbStrips lo/hi) anchors at its own hi.
+test("kerbEdge equals the probe chain on a track with no lateral band (Suzuka, every node, both sides)", () => {
+  const Tr = g.ctx.Tracks, n = t.n;
+  let checked = 0;
+  for (let i = 0; i < n; i++) for (const sd of [1, -1]) for (const off of [0.3, 1.0, 1.5, 2.2, 4.0]) {
+    const s = (i + 0.5) / n * t.total, kh = t.hw[i], x = sd * (kh + off);
+    const old = Tr.onKerb(t, s, sd * (kh + 1.9)) ? kh + 1.9 : Tr.onKerb(t, s, sd * (kh + 1.1)) ? kh + 1.1 : 0;
+    assert.equal(Tr.kerbEdge(t, s, x), old, `node ${i} side ${sd} off ${off}`);
+    checked++;
+  }
+  assert.ok(checked > 1000);
+});
+
+test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its outer edge, and the gap inside it is grass", () => {
+  const Tr = g.ctx.Tracks, n = t.n, B = t.kerbStripBand, St = t.kerbStripR;
+  const bare = Array.from({ length: n }, (_, i) => i).find((i) => i > n / 4 &&
+    [-2, -1, 0, 1, 2].every((d) => { const j = (i + d + n) % n; return !t.kerbR[j] && !St[j] && t.hw[j] === t.hw[i]; }));
+  assert.ok(bare != null, "a bare stretch for the synthetic band");
+  const saved = [-2, -1, 0, 1, 2].map((d) => { const j = (bare + d + n) % n; return [j, St[j], B[4 * j + 2], B[4 * j + 3]]; });
+  try {
+    for (const [j] of saved) { St[j] = 1; B[4 * j + 2] = 3.7; B[4 * j + 3] = 4.7; }
+    const s = (bare + 0.5) / n * t.total, hw = t.hw[bare], e = hw + 4.7;
+    assert.equal(Tr.kerbEdge(t, s, e + 0.5), e);
+    assert.equal(Tr.kerbEdge(t, s, hw + 1.0), 0, "inside the band's inner gap the ramp starts at hw");
+    const on = decel(s, e - 0.02), off = decel(s, e + 0.02), gap = decel(s, hw + 2.0), road = decel(s, hw - 0.3);
+    assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, `the trial straddles the band's outer edge ${JSON.stringify({ on, off })}`);
+    assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `band edge: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
+    assert.ok(gap.off && gap.d > road.d + 5, `the gap inside the band drags as grass (${gap.d.toFixed(2)} vs road ${road.d.toFixed(2)} m/s²)`);
+  } finally {
+    for (const [j, st, lo, hi] of saved) { St[j] = st; B[4 * j + 2] = lo; B[4 * j + 3] = hi; }
+  }
+});

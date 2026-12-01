@@ -1041,7 +1041,8 @@ var GameAudio = (function () {
   // The oscillator fallback's own curve, Hz: the gearless values it always used
   // when no gear was passed, now for every gear (shipped voice: ~81 Hz idle,
   // ~854 Hz limiter).
-  const SYNTH_IDLE_HZ = 95, SYNTH_SPAN_HZ = 700;
+  // 95 Hz idle + 700 Hz span, under the IDLE / REV RANGE trims; player and rivals share it.
+  const synthHz = (r) => 95 * tune.idle + r * 700 * tune.revRange;
   // ONE rate curve for the player and for a rival (before PITCH, boost and the
   // maker's trim). Rivals had their own (0.25 + 0.45*rev), the pre-RATE_IDLE
   // numbers: an identical car idled 6-9 semitones above your own.
@@ -1305,10 +1306,8 @@ var GameAudio = (function () {
           v.start = () => { a.start(); b.start(); };
           v.stop = (t) => { a.stop(t); b.stop(t); };
           v.setPitch = (t, rev01, mul) => {
-            // There is no gear to read for someone else's car, so the module's
-            // own unknown-gear defaults stand in (95 Hz idle, 700 Hz span) —
-            // which is exactly what they are there for.
-            const f = (95 + rev01 * 700) * mul;
+            // The player's synth curve and trims, as the sample branch does.
+            const f = synthHz(Math.pow(rev01, tune.curve)) * tune.pitch * mul;
             if (Math.abs((a.frequency._apexHz ?? -1) - f) > 0.5) {
               a.frequency.setTargetAtTime(f, t, 0.06);
               b.frequency.setTargetAtTime(f, t, 0.06);
@@ -1778,7 +1777,7 @@ var GameAudio = (function () {
         // Mirror lastRate so a later sample upgrade seeds the BufferSource at
         // the note the synth was already singing, not at 1.0.
         lastRate = rate;
-        const base = (SYNTH_IDLE_HZ * tune.idle + revC * SYNTH_SPAN_HZ * tune.revRange) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch;
+        const base = synthHz(revC) * (1 + 0.12 * b * tune.boostPitch) * voice.rateTrim * tune.pitch * (1 + 0.05 * revFlare);
         if (gearChanged) {
           snapParam(engA.frequency, base * 0.994, t);
           snapParam(engB.frequency, base * (1 + (voice.synthSpread - 1) * tune.detune), t);
@@ -1855,8 +1854,10 @@ var GameAudio = (function () {
     // decoration. limOsc feeds engGain.gain through limDepth on the audio
     // thread, so the gate costs no per-frame scheduling: base drops to
     // lvl·0.55 and the square wave swings it 0.10–1.00 × lvl.
-    const limOn = layers.limiter && rev > 0.985 && s > 0.05;
+    // AUTO below top gear: rev > 0.985 is only the instant before an upshift,
+    // a buzz not a cue (#7717). Only an explicit manual:false gates it.
     const topGear = gear >= ((typeof PhysicsConsts !== "undefined" && PhysicsConsts.GEARS) || 8);
+    const limOn = layers.limiter && rev > 0.985 && s > 0.05 && (ph.manual !== false || topGear);
     if (limOn && topGear) { if (limSince == null) limSince = t; } else limSince = null;
     const limFade = limSince == null ? 1 : clamp01(1 - (t - limSince - LIM_HOLD) / LIM_FADE);
     // CAPPED AT HALF THE LEVEL. engGain's base is (lvl - limDepth) and the

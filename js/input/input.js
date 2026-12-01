@@ -909,8 +909,8 @@ const Input = (function () {
     padAxisMap = Object.assign({}, PAD_AXIS_DEF);
     if (saved && typeof saved === "object") {
       for (const k of ["steer", "throttle", "brake"]) {
-        const v = saved[k];
-        if (v === null || (Number.isInteger(v) && v >= 0 && v < 32)) padAxisMap[k] = v;
+        const v = saved[k] === null ? null : InputBindings.padIndex(saved[k]);
+        if (saved[k] === null || v !== null) padAxisMap[k] = v;
       }
       for (const k of ["steerInvert", "pedalInvert"]) {
         if (saved[k] === -1 || saved[k] === 1) padAxisMap[k] = saved[k];
