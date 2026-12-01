@@ -1471,13 +1471,15 @@ const FlybySeq = (function () {
     return shot.sway * Math.sin(Math.max(0, Math.min(1, t)) * Math.PI * 2);
   }
   let _dipTimer = 0;
-  let _loadingEl = null;
+  let _loadingEl = null, _sectorsMilli = NaN;
   function syncPresentation(p, cut) {
     if (typeof document === "undefined" || !document.getElementById) return;
-    if (!_loadingEl || _loadingEl.isConnected === false) _loadingEl = document.getElementById("loading");
+    if (!_loadingEl || _loadingEl.isConnected === false) { _loadingEl = document.getElementById("loading"); _sectorsMilli = NaN; }
     const el = _loadingEl;
-    if (!el || !el.dataset || el.dataset.phase !== "run") return;
-    el.dataset.sectors = p.sectors > 0 ? p.sectors.toFixed(3) : "";
+    if (!el || !el.dataset || el.dataset.phase !== "run") { _sectorsMilli = NaN; return; }
+    // A DOM write only when the shown value moves (#7678): this runs every flyby frame.
+    const milli = p.sectors > 0 ? Math.round(p.sectors * 1000) : -1;
+    if (milli !== _sectorsMilli) { _sectorsMilli = milli; el.dataset.sectors = milli >= 0 ? p.sectors.toFixed(3) : ""; }
     if (!cut) return;
     el.dataset.dip = "";
     if (el.animate) el.animate([{ opacity: 1 }, { opacity: 0.78 }, { opacity: 1 }], { duration: p.dipMs, easing: "ease-in-out" });
