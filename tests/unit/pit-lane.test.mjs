@@ -240,7 +240,12 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   ] }] };
   // The AI's planner, for think(): the plan fires on its lap and not before.
   ctx.AiStrategy = { pitNow: (x) => (x.wrongTread ? "weather" : x.wear >= 1 ? "worn" : x.lapsToStop <= 0 && x.stopsLeft > 0 ? "plan" : ""),
-                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays };
+                  compoundFor: () => "medium", STRAT: { CAUTION_REACH: 6, FUEL_WEAR: 0.22 }, wornPays: realWornPays,
+                  // The reach gates are the REAL ones: pitNow's own rule, which think() asks first (#7896).
+                  cautionWindow: (l) => realStrategy().cautionWindow(l),
+                  cautionReach: (l, n, k) => realStrategy().cautionReach(l, n, k),
+                  rivalReach: (n, k, w) => realStrategy().rivalReach(n, k, w),
+                  strategyTemper: (c) => realStrategy().strategyTemper(c) };
   // The garage row order. Real Teams.LIST is 12 entries; the count is what sets
   // how wide the row is, so the stub carries the same number rather than a
   // convenient few — a row that fits at 4 teams and not at 12 is the bug.
@@ -1296,21 +1301,39 @@ test("windowOf names a rival's window for the gap chips: P<lap> within three lap
 // The REAL worn-tyre payback (wetLapsToStop prices a short wet set with it, #5783 F2), from its
 // own context: strategySession loads ai-strategy.js into the session context, and a second
 // top-level `const AiStrategy` there would not parse.
-function realWornPays(q) {
-  if (!realWornPays.fn) {
-    const c = vm.createContext({});
-    vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), c, { filename: absSrc("js/core/mat4.js") });
-    vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
-    realWornPays.fn = c.AiStrategy.wornPays;
+// The real TyreModel, alone in a context: AiStrategy reads its tyre numbers from it at eval (#7896).
+function realTyreContext() {
+  const c = vm.createContext({});
+  c.window = c;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), c, { filename: absSrc(f) });
   }
-  return realWornPays.fn(q);
+  return c;
 }
+// …and the four numbers a stubbed TyreModel must carry for the real planner to load beside it.
+function realTyreNums() {
+  if (!realTyreNums.v) {
+    const T = vm.runInContext("TyreModel", realTyreContext());
+    realTyreNums.v = { FUEL_LOAD: T.FUEL_LOAD, DROP_LIN: T.DROP_LIN, DROP_CLIFF: T.DROP_CLIFF, MIN_LIFE_LAPS: T.MIN_LIFE_LAPS };
+  }
+  return realTyreNums.v;
+}
+function realStrategy() {
+  if (!realStrategy.v) {
+    const c = realTyreContext();
+    vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
+    realStrategy.v = c.AiStrategy;
+  }
+  return realStrategy.v;
+}
+function realWornPays(q) { return realStrategy().wornPays(q); }
 // A session with the REAL planner (AiStrategy.stintPlan) and the REAL rule
 // (SportingRegs), because every bug below lived in the seam between them and
 // this module — a stubbed planner would agree with anything.
 function strategySession(laps) {
   const s = commitSession();
   const { ctx, G } = s;
+  Object.assign(ctx.TyreModel, realTyreNums());   // the planner's tyre numbers, read at eval (#7896)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", ctx, { filename: absSrc("js/physics/ai-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8") + "\n;globalThis.AiDrive = AiDrive;", ctx, { filename: absSrc("js/physics/ai-drive.js") });
