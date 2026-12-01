@@ -147,3 +147,12 @@ test("a malformed or oversize challenge link is refused with no throw and stages
     assert.equal(p.GhostShare.guest(), null, name + ": guest cleared");
   }
 });
+
+test("DeepLink.openChallenge restores flow, session and track when the door throws (#7749)", async () => {
+  const shared = await profile().GhostShare.encode(lap, { track: "monza", cond: COND });
+  const p = profile();
+  p.hooks.open = () => { throw new Error("door broke"); };
+  const res = await p.DeepLink.openChallenge(shared.url, p.G, p.hooks);
+  assert.equal(res.ok, false);
+  assert.deepEqual([p.G.flow, p.G.session, p.G.trackIdx], ["title", "none", 0]);
+});
