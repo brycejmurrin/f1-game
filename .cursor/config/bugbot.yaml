@@ -1,6 +1,6 @@
 version: 1
 triggers:
-  drafts: true
+  drafts: false
   frequency: everyPush
 review:
   effort: default
