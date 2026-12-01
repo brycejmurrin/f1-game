@@ -80,7 +80,7 @@ var RetiredCard = (function () {
   const view = { state: "", session: "", timeTrial: false, net: false, watch: false, player: null };
   function tickG(G) {
     view.state = G.state; view.session = G.session; view.timeTrial = !!G.timeTrial;
-    view.net = !!(G.netPlay && G.netPlay.active()); view.watch = !!(G.realRace && G.realRace.isWatch()); view.player = G.player;
+    view.net = !!(G.netPlay && G.netPlay.active()); view.watch = RealRace.watching(G); view.player = G.player;
     view.pending = !!(G.player && (G.player.finished || G.player.retired) && G.cars && RaceControl.finishPending(G.cars, G.raceT, G.lapsTarget, G.realRace.raceT0()));
     tick(view);
   }

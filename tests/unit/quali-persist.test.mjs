@@ -70,7 +70,7 @@ function loadQuali(opts = {}) {
     Float64Array,
     Quali: undefined,
     Teams: { LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
-    PhysicsConsts: { DIFF: { normal: { ai: 1 } } },
+    PhysicsConsts: { DIFF: { normal: { ai: 1 } }, diffRow: () => ({ ai: 1 }) },
     DriverRatings: opts.ratings || { get: () => ({ consistency: 90 }) },
     Career: {
       inCareer: () => !!opts.inCareer,
