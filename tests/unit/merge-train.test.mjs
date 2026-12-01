@@ -1642,3 +1642,17 @@ test("train-shrink: a halved cap bounds only the red train's cars; the rest of t
     assert.deepEqual(s.cars.map((c) => c.pr).sort(), [1, 2, 3, 4, 5], "the screen measures every car; the build applies the cap");
   } finally { f.rm(); }
 });
+
+test("train-shrink: a red whose only failed step is set-up (checkout, no test ran) halves nothing (#8084)", async () => {
+  const { infraOnly, pastTrains } = await import("../../tools/ci/merge-train.mjs");
+  const job = (name, step, conclusion = "failure") => ({ name, conclusion, steps: [{ name: "Set up job", conclusion: "success" }, { name: step, conclusion }] });
+  assert.equal(infraOnly([job("tooling A", "Run actions/checkout@v4"), { name: "lint", conclusion: "success", steps: [] }]), true, "#8084: checkout dropped");
+  assert.equal(infraOnly([job("tooling A", "Run actions/checkout@v4"), job("tooling B", "Run node tools/ci/tooling-fast.mjs --shard=2/4")]), false, "a test step failed too");
+  assert.equal(infraOnly([job("e2e", "Run tests", "timed_out")]), false, "a test that timed out is no set-up failure");
+  assert.equal(infraOnly([]), false);
+  const d = redOnRedTip({ close: true, outcome: "red", why: "CI failure on the train head" }, null, { cause: "infra", sig: [], why: "no test ran" });
+  const body = `${renderManifest({ base: sha("a"), cars: [1, 2, 3, 4].map((pr) => ({ pr, head: sha(String(pr)) })) })}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, cause: d.cause, sig: d.sig })} -->`;
+  const past = pastTrains([{ head: { ref: "train/t-8084" }, closed_at: "2026-12-01T22:09:00Z", merged_at: null, body }]);
+  assert.deepEqual([past[0].outcome, past[0].cause], ["stale", "infra"]);
+  assert.equal(trainHistory(past, { now: Date.parse("2026-12-01T22:30:00Z") }).cap, TRAIN_MAX);
+});

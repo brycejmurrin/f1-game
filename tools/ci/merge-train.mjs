@@ -1027,9 +1027,17 @@ export function redOnRedTip(d, tip, cause = null) {
  * no car caused: a unit test that fails on the deploy tip too, and a stale-baseline row ("baseline 4, now 2": a count
  * fell, the fix is to lower it). The builder reads the red run's failed jobs (tooling-fast `FAIL` blocks) and, when
  * every failure is one of those, closes the train `stale` with a `cause` (redOnRedTip), so trainHistory halves nothing.
+ * So does a red whose every failed job failed in a set-up step (infraOnly: checkout, set up job, cache; no test ran).
  * A spec failure, a job with no tooling block, or a failure it cannot read keeps the red. The same stale-baseline
  * signature twice in a row counts as the cars' red (a car that keeps tripping its own row is bisected as before). */
-export const RED_CAUSES = new Set(["tip", "stale-baseline"]);
+export const RED_CAUSES = new Set(["tip", "stale-baseline", "infra"]);
+/** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
+export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
+/** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
+export function infraOnly(jobs) {
+  const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
+  return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
+}
 const SIG_MAX = 20;
 /** A failure signature from untrusted text: unit-test paths only, unique, sorted, capped. Pure. */
 export const cleanSig = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter((f) => /^tests\/unit\/[\w./-]+\.test\.mjs$/.test(f) && !f.includes("..")))].sort().slice(0, SIG_MAX);
@@ -1487,7 +1495,9 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
     if (!run?.id) return null;
     const j = request(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
     const bad = (j.json?.jobs || []).filter((x) => ["failure", "timed_out"].includes(x?.conclusion));
-    if (j.error || !bad.length || bad.length > 6) return null;
+    if (j.error || !bad.length) return null;
+    if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
+    if (bad.length > 6) return null;
     const fails = new Map();
     for (const b of bad) {
       const f = toolingFails(jobLog(b.id));
