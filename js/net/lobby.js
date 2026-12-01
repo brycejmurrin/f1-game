@@ -538,7 +538,7 @@ const NetLobby = (function () {
     // one the evicted player still has). Guests already seated stay connected.
     function rotateRoomAfterEvict() {
       if (role !== "host" || typeof NetRendezvous === "undefined") return;
-      if (NetRendezvous.usingPrivateRelay && NetRendezvous.usingPrivateRelay()) return;
+      if (NetRendezvous.usingPrivateRelay()) return;
       stopCodeWait();
       dropPending();
       codeReopen = null; codeParked = null; codeRotateDue = false;
@@ -2357,7 +2357,7 @@ const NetLobby = (function () {
         const t = transport || [...transports.values()][0];
         const pc = t && t.pc;
         if (!pc) return null;
-        const types = (s) => (String(s || "").match(/^a=candidate:.*$/gmi) || [])
+        const types = (s) => NetSdp.candidateLines(s)
           .map((l) => l.split(" ").slice(4, 8).join(" "));
         const local = pc.localDescription && pc.localDescription.sdp;
         const remote = pc.remoteDescription && pc.remoteDescription.sdp;

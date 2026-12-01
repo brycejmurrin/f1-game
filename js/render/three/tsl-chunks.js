@@ -5,7 +5,7 @@
 
 (function () {
   function chunks(THREE, TSL) {
-    const { Fn, float, vec2, vec3, fract, floor, dot, mix } = TSL;
+    const { Fn, float, vec2, vec3, fract, floor, dot, mix, smoothstep } = TSL;
 
     // LAYOUTS ARE LOAD-BEARING, NOT STYLE. An unlayouted TSL Fn is inlined at
     // every call: the lit graph calls vnoise ~50 times, so three declared 1,597
@@ -54,7 +54,18 @@
       return fract(float(52.9829189).mul(fract(dot(p, vec2(0.06711056, 0.00583715)))));
     }).setLayout({ name: "apexIgnoise", type: "float", inputs: [{ name: "p", type: "vec2" }] });
 
-    return { hash21, vnoise, vnoiseGrad, ignoise };
+    // DESCENDING smoothstep (edge0 > edge1 reads 1 below `hi`, 0 above `lo`) written as the ascending builtin
+    // flipped: GLSL ES 3.00 leaves smoothstep undefined for edge0 >= edge1 (#5699 row 8). Same value wherever
+    // the descending form was defined. tests/unit/tlx-hunt3.test.mjs refuses a literal descending call.
+    // The ONE declaration (#7926): tsl-fx, tsl-lit and tsl-sky read it from here.
+    const smoothstepDown = (hi, lo, x) => smoothstep(lo, hi, x).oneMinus();
+
+    // Luma weights, spelled once (#7926): Rec.601 (0.299/0.587/0.114, the post chain and lit) and Rec.709
+    // (0.2126/0.7152/0.0722, tone-map luminance). Plain builders, not Fns: each call site inlines one dot.
+    const luma601 = (c) => dot(c, vec3(0.299, 0.587, 0.114));
+    const luma709 = (c) => dot(c, vec3(0.2126, 0.7152, 0.0722));
+
+    return { hash21, vnoise, vnoiseGrad, ignoise, smoothstepDown, luma601, luma709 };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { chunks });
