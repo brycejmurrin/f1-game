@@ -2496,7 +2496,7 @@ body.desktop #hud-inputs:not([data-hl-user]) {
   --hud-z: var(--hl-z-seed, var(--hud-scale)) !important;
   --vwzh: calc(1vw / var(--hud-z)) !important;
   zoom: var(--hud-z) !important;
-  max-width: none !important; max-height: none !important;
+  max-width: var(--hl-max-width, none) !important; max-height: none !important;
 }
 /* The factory phone seed (data-hl-seed, PHONE_STANDARD) keeps its band's
    screen-fit cap (Bryce 2026-11-20); only a player's own placement paints the

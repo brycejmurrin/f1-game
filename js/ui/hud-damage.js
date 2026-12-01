@@ -22,11 +22,10 @@ const HudDamage = (function () {
   }
 
   /** Text fallback: the worst part in a few characters, + SUSP for a knock. */
-  function text(r, best) {
+  function text(r, best = r ? worstPart(r) : -1, separator = " ") {
     if (!r) return "";
-    if (best === undefined) best = worstPart(r);
     const t = best >= 0 ? PARTS[best][1] + " " + Math.round(r[PARTS[best][0]] * 10) * 10 + "%" : "";
-    return r.knock ? (t ? t + " SUSP" : "SUSP") : t;
+    return r.knock ? (t ? t + separator + "SUSP" : "SUSP") : t;
   }
   /** Screen-reader label: every damaged part in words. */
   function label(r) {
@@ -64,7 +63,7 @@ const HudDamage = (function () {
     const k = el.querySelector('[data-part="knock"]');
     if (k) k.setAttribute("data-lvl", r.knock ? "3" : "0");
     const t = el.querySelector("[data-dmg-text]");
-    if (t) t.textContent = text(r, best);
+    if (t) t.textContent = text(r, best, "\n");
     el.setAttribute("aria-label", label(r));
     return true;
   }
