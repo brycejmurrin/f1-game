@@ -44,6 +44,19 @@
     if (ArrayBuffer.isView(src)) dst.set(src.length === len ? src : src.subarray(0, len));
     else for (let i = 0; i < len; i++) dst[i] = src[i];
   }
+  // ── #7804: THE LIT PROGRAM'S FRAGMENT TEXTURE BUDGET. Every extra shadow map is one more sampled texture in the
+  // lit fragment stage, and WebGPU's DEFAULT maxSampledTexturesPerShaderStage is 16. The garage lit program binds
+  // 13 without the extras (measured, desktop-class adapter, 2026-12-01) and 17 with both: the bind-group layout is
+  // invalid, every lit pipeline fails, and only the decal / unlit draws survive (black car and room). tlx.js asks
+  // the adapter for more (requiredLimits); this decides, from the limit the device REALLY has, which extras fit.
+  // The far cascades go in first (they cover the whole view), the extra lamp maps only if they fit after them.
+  const LIT_TEX = Object.freeze({ base: 13, csm: 2, lampShadows: 2 });
+  function extrasTexFit(limit) {
+    const L = +limit > 0 ? +limit : 16;   // unknown: the WebGPU default
+    const csm = LIT_TEX.base + LIT_TEX.csm <= L;
+    const lampShadows = LIT_TEX.base + (csm ? LIT_TEX.csm : 0) + LIT_TEX.lampShadows <= L;
+    return { csm, lampShadows };
+  }
   function sunMapSize(ctx) {
     if (ctx.sunSize > 0) return ctx.sunSize | 0;
     return ctx.isMobile ? 1024 : (ctx.softwareGL ? 512 : 2048);   // the pre-B8 rule, exactly
@@ -549,7 +562,8 @@
     // ctx.extras (desktop ULTRA+, not the lite lab) AND GfxQuality turns the feature on; any failure here leaves
     // both lists empty, i.e. today's three maps exactly.
     const _xFeat = (name) => {
-      try { return !!ctx.extras && !isMobile && !softwareGL && typeof GfxQuality !== "undefined" && !!GfxQuality.feature(name); } catch (_) { return false; }
+      // ctx.extras: true, or extrasTexFit()'s { csm, lampShadows } (#7804: a feature it says does not fit stays off).
+      try { return !!ctx.extras && !(typeof ctx.extras === "object" && ctx.extras[name] !== true) && !isMobile && !softwareGL && typeof GfxQuality !== "undefined" && !!GfxQuality.feature(name); } catch (_) { return false; }
     };
     const csmRT = [], lampXRT = [], csmStaticRT = [], lampXStaticRT = [];
     // The copy-backed caches (the cascade car layer, the extra lamps' static props) need the copy L1 needs:
@@ -1725,5 +1739,5 @@
     };
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, csmMath });
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, csmMath, extrasTexFit, LIT_TEX });
 })();

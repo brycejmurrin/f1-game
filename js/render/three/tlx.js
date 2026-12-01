@@ -292,6 +292,7 @@ const TLX = (function () {
       const _phoneHw = isMobile && (/iPhone|iPad|iPod|Android/i.test(ua)
         || ((navigator.maxTouchPoints || 0) > 1 && /Mac/.test(ua)));
       let _softAdapter = false;
+      let _adapterTexMax = 0;   // #7804: the sniffed adapter's maxSampledTexturesPerShaderStage (0 = unknown)
       // GPU error tally — see the onuncapturederror hook below.
       let _gpuErrors = 0, _gpuFirstError = null;
       const _gpuRecentErrors = [];
@@ -365,6 +366,7 @@ const TLX = (function () {
             // maxTextureDimension2D 8192 / maxBufferSize 1 GiB; the Apple
             // adapter reports 16384 / 2 GiB.
             const lim = ad.limits || null;
+            _adapterTexMax = (lim && lim.maxSampledTexturesPerShaderStage) | 0;
             const smallLimits = !!(lim && (lim.maxTextureDimension2D <= 8192
               || lim.maxBufferSize <= 1073741824));
             // `soft(ware|pipe)`, NOT bare `soft` — that substring matches any
@@ -539,7 +541,7 @@ const TLX = (function () {
       const _mirHi = !isMobile && _gfxx("mirrorHi");
       const _mirCapW = _mirHi ? 2048 : 1024, _mirCapH = _mirHi ? 1024 : 512;
       let ownGL = null;
-      async function bootRenderer(forceWebGL) {
+      async function bootRenderer(forceWebGL, texAsk) {
         let glCtx = null;
         // hdrOut: ask three for an rgba16float canvas with toneMapping "extended" (WebGPUBackend configure); whether
         // the browser and display honour it is checked after init. Never on WebKit (#269582), a phone or software.
@@ -592,6 +594,9 @@ const TLX = (function () {
             : {}),
           ...(hdrAsk ? { outputType: THREE.HalfFloatType } : {}),   // hdrOut (above); !_liteGpu excludes the branch above
           forceWebGL,
+          // #7804: the lit program's sampled-texture count passes WebGPU's default 16 with the EXTREME shadow extras;
+          // a desktop-class adapter that offers more is asked for it (tlx-shadow.js extrasTexFit reads the result).
+          ...(!forceWebGL && texAsk > 16 ? { requiredLimits: { maxSampledTexturesPerShaderStage: texAsk } } : {}),
           // Phase 0 XR uses XRWebGLLayer + manual per-eye present — not three's
           // multiview ArrayCamera path. Keep multiview off: three #32538
           // (right-eye projection) and #32151 (Quest flicker) are still open,
@@ -604,7 +609,8 @@ const TLX = (function () {
         // disarms it: the failure throws into that retry, which binds #game with the opaque context (#game is still
         // untouched — WebGPUBackend.init() never calls getContext). A WebGPU pin keeps three's swap; the post-init
         // check below catches it (and any other swap) and corrects the flags.
-        if (!forceWebGL && _glPin !== "0" && "_getFallback" in renderer) renderer._getFallback = null;
+        // #7804: a limits ask disarms it under a pin too, so a refused ask reaches the default-limits retry (still WebGPU).
+        if (!forceWebGL && (_glPin !== "0" || texAsk > 16) && "_getFallback" in renderer) renderer._getFallback = null;
         renderer.setPixelRatio(1);            // we manage DPR/renderScale ourselves
         renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
         renderer.toneMapping = THREE.NoToneMapping;   // tone map lives in the post chain (M8)
@@ -707,8 +713,19 @@ const TLX = (function () {
         return { renderer: renderer, ownGL: glCtx };
       }
       let renderer;
+      // #7804: desktop-class WebGPU only (not a phone, WebKit or a software adapter): the adapter's own figure.
+      let _texAsk = !forceWebGL && !_liteGpu && _adapterTexMax > 16 ? _adapterTexMax : 0;
       try {
-        const boot = await bootRenderer(forceWebGL);
+        let boot;
+        try { boot = await bootRenderer(forceWebGL, _texAsk); } catch (e0) {
+          if (!_texAsk) throw e0;
+          // three requests its OWN adapter (compatibility level, xrCompatible): one that refuses the ask must not
+          // cost WebGPU. Retry at the defaults; extrasTexFit then keeps the shadow extras inside 16.
+          checkInit();
+          try { Log.warn("gfx", "[TLX] requestDevice refused maxSampledTexturesPerShaderStage " + _texAsk + " — default limits", e0); } catch (_) { /* Log optional */ }
+          _texAsk = 0;
+          boot = await bootRenderer(forceWebGL, 0);
+        }
         renderer = boot.renderer;
         ownGL = boot.ownGL;
       } catch (e) {
@@ -1403,6 +1420,16 @@ const TLX = (function () {
       const LIT_VIZ = ["mat", "normal", "lamp"];
 
       let shadowSys = null;
+      // #7804: the sampled-texture slots a fragment stage really has on the bound device (WebGPU: its limits, which
+      // are 16 unless _texAsk was granted; three's WebGL2 backend: MAX_TEXTURE_IMAGE_UNITS). 0 = unknown.
+      function _fragTexLimit() {
+        try {
+          const b = renderer.backend || {};
+          if (b.isWebGPUBackend && b.device && b.device.limits) return b.device.limits.maxSampledTexturesPerShaderStage | 0;
+          if (b.gl) return b.gl.getParameter(b.gl.MAX_TEXTURE_IMAGE_UNITS) | 0;
+        } catch (_) { /* unknown */ }
+        return 0;
+      }
       // apex26.tlxShadowOff=1 drops the shadow pass — a MEMORY lever, sibling of
       // envProbeOff/perChunkOff. Worth 40.4 MB on the iPhone profile
       // (149.0 -> 108.6 MB in race, montreal; PERF-FINDINGS 2q), which is the
@@ -1426,7 +1453,7 @@ const TLX = (function () {
           shadowSys = TLXShaders.shadowSys(THREE, TSL, {
             renderer, mobileTier, isMobile, softwareGL: softContent("shadow"), sunSize: _lite ? _lite.sunSize : (_detailOpt("sunMap") && !softContent("shadow") ? 4096 : 0), carSize: _detailOpt("carMap") ? 2048 : 0,
             isWarming: () => !!_warmPending && !_ownershipFreeDepth,   // releaseGeometry queues its park while a compile holds the casters
-            extras: !isMobile && !_lite,   // EXTREME csm / lampShadows may build (tlx-shadow.js asks GfxQuality.feature)
+            extras: !isMobile && !_lite && (TLXShaders.extrasTexFit ? TLXShaders.extrasTexFit(_fragTexLimit()) : true),   // EXTREME csm / lampShadows may build (tlx-shadow.js asks GfxQuality.feature)
           });
         }
       } catch (e) {
@@ -5400,7 +5427,7 @@ const TLX = (function () {
       _envFailMsg: { get: () => _envFailMsg }, _envFailN: { get: () => _envFailN }, _envFailStack: { get: () => _envFailStack },
       _envGaveUp: { get: () => _envGaveUp }, _envMipErr: { get: () => _envMipErr }, _envMipFn: { get: () => _envMipFn },
       _envMipRan: { get: () => _envMipRan }, _envMipWhere: { get: () => _envMipWhere }, _forceBatches: { get: () => _forceBatches },
-      _forceHw: { get: () => _forceHw }, _fxFrame: { get: () => _fxFrame }, _fxLast: { get: () => _fxLast }, _geoReg: { get: () => _geoReg },
+      _forceHw: { get: () => _forceHw }, _texAsk: { get: () => _texAsk }, _fragTexLimit: { get: () => _fragTexLimit() }, _fxFrame: { get: () => _fxFrame }, _fxLast: { get: () => _fxLast }, _geoReg: { get: () => _geoReg },
       _glPin: { get: () => _glPin }, _gpuAdapterOk: { get: () => _gpuAdapterOk }, _gpuCanvasOk: { get: () => _gpuCanvasOk },
       _gpuErrFrames: { get: () => _gpuErrFrames }, _gpuErrors: { get: () => _gpuErrors }, _gpuFirstError: { get: () => _gpuFirstError },
       _gpuRecentErrors: { get: () => _gpuRecentErrors }, _hasGpu: { get: () => _hasGpu }, _headless: { get: () => _headless },
