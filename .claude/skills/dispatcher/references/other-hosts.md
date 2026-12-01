@@ -1,8 +1,8 @@
 # Orchestrating from Codex or Cursor (no session messaging)
 
 Read when the orchestrator is a Codex thread or a Cursor agent, for example because the Claude tokens ran out. Those
-hosts cannot call `create_session`, `send_message` or `list_sessions`, so **GitHub is the whole bus**: the brief is an
-issue comment, the state is the PR's Plan and Hand-off block, and the signals are labels. Facts and sources:
+hosts coordinate independent sessions through GitHub. The issue comment carries the brief, the PR Plan and Hand-off
+block track the work, and labels signal state. Codex can also have native subagents within the current task. Facts and sources:
 `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`. Per-host lane rules: skill `steward`
 [`references/vendors.md`](../../steward/references/vendors.md). Everything else is the same as
 [`orchestrator-brief.md`](orchestrator-brief.md).
@@ -18,8 +18,20 @@ with `orchestrator-ack:` at its next :19/:49 cycle (steward [`vendors.md`](../..
 | `send_message` steers a running worker | Codex: a PR comment that starts `orchestrator:` and names the change; the worker reads it when it wakes or at its next checkpoint. Cursor's PR tools work (`CreatePullRequest`, `ManagePullRequest`, `EditPullRequestLabels`), so it can label PRs (e.g. `land`), but it has no issue-write tool and cannot comment on, create or label issues ([`vendors.md`](../../steward/references/vendors.md)). A Cursor orchestrator writes the change for a worker into its own PR's `next:` line or a PR label; issue claims go through Bryce, DAD or a Claude lane. |
 | `list_sessions` / `child-health.mjs` | `node tools/ci/pr-board.mjs --brief`: the LEASE column (`live`, `parked`, `lapsed`) and `churn:` help triage. Treat a lapsed lease as a prompt to check ownership with the orchestrator. Follow steward §Lane 3 for evidence of release or owner liveness. |
 | `subscribe_pr_activity` | steward [`references/host-watch.md`](../../steward/references/host-watch.md) §Codex and Cursor. |
-| Subagent reviewers (`.claude/agents/`) | Per host: steward [`references/vendors.md`](../../steward/references/vendors.md) (Codex: built-ins only, point them at the card; Cursor loads the cards). No hook enforces the subagent rules there, so the prompt states them. |
+| Subagent reviewers (`.claude/agents/`) | Codex: use the host’s native collaboration controls when delegated work is requested. Cursor loads the repository cards. See [Native Codex delegation](#native-codex-delegation) and [vendor rules](../../steward/references/vendors.md). |
 | `config-ok` / `ratchet-raise` added by the orchestrator | Not on Codex or Cursor. Their writes come from another GitHub App (`chatgpt-codex-connector` on Codex), which the gate does not count as an agent's. Put the request in the PR's `next:` line for Bryce or a later Claude orchestrator. |
+
+## Native Codex delegation
+
+- Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
+  `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
+- Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,
+  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child. For read-only work,
+  give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
+- Use native messages for children in this task. For independent sessions, use the issue or PR and its current lease.
+  Keep the native child ID separate from the PR owner and the provider session ID.
+- Check overlap, leases, gates, and label provenance before taking a cross-session action. Report observations and proposed
+  actions in the current chat when write access or authorization is missing. GitHub Actions owns landing and the release train.
 
 ## The brief, as an issue comment
 
@@ -47,8 +59,8 @@ STOP AT: start+<N>k (the form `context-cap.py` reads); at the cap push, refresh 
 2. A red on a live owner's head belongs to the owner. Send expired leases with unknown liveness to the orchestrator
    and wait for a release or the takeover evidence required by steward §Lane 3 before posting an adoption comment.
 3. What needs Bryce goes in ONE list in his chat, first item first, each with its link and the exact `decision:` line.
-4. Arm the next wake (the `subscribe_pr_activity` row of the table), then end the turn. No sleep or shell-poll loops
-   (AGENTS.md rule 13).
+4. Use the host watch route above when authorized and available. Record any missing wake in the Hand-off block.
+   Keep one checkpoint per state change (AGENTS.md rule 13).
 
 When Claude tokens return, a Claude orchestrator takes over from GitHub alone. It needs no hand-over message, because
 every brief, lease and decision is already on the issues and PRs.
