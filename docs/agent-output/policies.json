@@ -696,6 +696,11 @@
       "presentation": "native",
       "preserve": "Library: labelsOf / getAll / closingIssues / batchMembers / ADOPT_RE over GitHub REST rows; no CLI output"
     },
+    "tools/ci/lib/merge-status.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: mergeStatus / mergeFlags / mergeLabel / trainBoardable over a statuses page; no CLI output"
+    },
     "tools/ci/lib/lease.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -720,6 +725,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: runTipGate / tipView verdicts (state, tip sha, failed test names, evidence) for merge-gate's base row; no CLI output"
+    },
+    "tools/ci/land-stall.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE line each, then = land-stall; exit 1 on a stall, 3 API"
     },
     "tools/ci/live-run-check.mjs": {
       "action": "keep-native",

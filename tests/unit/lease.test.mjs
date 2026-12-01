@@ -15,7 +15,7 @@ const FX = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/pr-board/l
 const handoff = (owner) => `## Plan\n- [ ] land: x\n\n\`\`\`handoff\nhead: abc\nowner: ${owner}\nnext: y\n\`\`\``;
 const at = (iso, body) => ({ created_at: iso, body });
 
-test("11-26 fixture: every PR that ended at land reads landing; released only where the newest owner act is `releases PR #n`", () => {
+test("11-26 fixture: every PR that ended at land reads landing (lapsed once its until-time passed, #7837 F2); released only where the newest owner act is `releases PR #n`", () => {
   const now = Date.parse(FX.now);
   for (const f of FX.prs) {
     const labels = f.labels;
