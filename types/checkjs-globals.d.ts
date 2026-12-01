@@ -16,3 +16,7 @@ declare const Log: {
 
 /** js/data/teams.js — the team table; AiPace.pre reads TIER_V (the tier pace ladder) for base()'s trim (#7882). */
 declare const Teams: { TIER_V: number[]; LIST: any[] };
+
+/** js/physics/consts.js — inside `include`, but it assigns `window.PhysicsConsts = {…}`, which binds no global
+ * name for the checker; WallEndFace reads FIXED_DT from it (one home, #8027). Only the fields an opted-in file reads. */
+declare const PhysicsConsts: { FIXED_DT: number; [k: string]: any };
