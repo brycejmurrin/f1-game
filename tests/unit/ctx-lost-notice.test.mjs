@@ -149,7 +149,7 @@ test("lights-out and goRolling clear apex26.ctxLostReloads", async () => {
 
 test("endRace still clears apex26.ctxLostReloads (radio-voice pin)", () => {
   const game = read("js/game.js");
-  const i = game.indexOf("function endRace(forcedOrder)");
+  const i = game.indexOf("function endRace(forcedOrder, quitting)");
   assert.ok(i >= 0);
   assert.ok(game.slice(i, i + 400).includes('GfxEscalation.resetReloadBudget()'));
 });
