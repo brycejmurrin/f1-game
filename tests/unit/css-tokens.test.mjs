@@ -70,8 +70,15 @@ test("every token defined in css/tokens.css is read somewhere", () => {
     !new RegExp("var\\(" + t + "\\b").test(haystack) &&
     !new RegExp("setProperty\\([\"']" + t + "\\b").test(haystack)).sort();
 
+  // Also in this sheet: --fold-gap stays length-typed; the forced-colors selected cue sits in @layer base below the ring.
+  const raw = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
+  const gap = (n) => (raw.match(new RegExp(`${n}:\\s*([^;]+);`)) || [])[1] || "";
+  const sel = raw.indexOf('[aria-pressed="true"], [aria-selected="true"], .active {\n    outline: 2px solid Highlight');
+  if (/max\(0,|, 0\)/.test(gap("--fold-gap") + gap("--fold-gap-y"))) unused.push("--fold-gap mixes a bare 0");
+  if (!(sel > raw.indexOf("@layer base {") && raw.indexOf("\n:focus-visible {") > sel)) unused.push("forced-colors cue misplaced");
+
   assert.deepEqual(unused, [],
-    "a token in css/tokens.css has no consumer. Delete it — an unread token is an invitation to " +
+    "a token in css/tokens.css has no consumer (or a tokens.css check above failed). Delete it — an unread token is an invitation to " +
     "use a value nobody has been maintaining. If it is genuinely a public hook, say so here.");
 });
 
@@ -233,13 +240,4 @@ test("a [data-dep-reason] line paints at least 12 px and keeps its 0.8em where t
     assert.ok(own * scale >= 11.995, `UI SIZE ${scale * 100}%: paints ${(own * scale).toFixed(2)} px`);
     if (0.8 * 16 * scale >= 12) assert.equal(own, 0.8 * 16, `UI SIZE ${scale * 100}%: the floor must not enlarge a line that already clears 12 px`);
   }
-});
-
-test("--fold-gap is length-typed and the forced-colors selected cue sits below the ring in @layer base", () => {
-  const css = fs.readFileSync(new URL("../../css/tokens.css", import.meta.url), "utf8");
-  const gap = (n) => (css.match(new RegExp(`${n}:\\s*([^;]+);`)) || [])[1] || "";
-  const sel = css.indexOf('[aria-pressed="true"], [aria-selected="true"], .active {\n    outline: 2px solid Highlight');
-  const ok = !/max\(0,|, 0\)/.test(gap("--fold-gap") + gap("--fold-gap-y"))
-    && sel > css.indexOf("@layer base {") && css.indexOf("\n:focus-visible {") > sel;
-  assert.equal(ok, true);
 });
