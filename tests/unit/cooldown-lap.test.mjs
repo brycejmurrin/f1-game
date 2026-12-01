@@ -21,7 +21,7 @@ function boot() {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  vm.runInContext(src("js/race/cooldown-lap.js"), ctx, { filename: absSrc("js/race/cooldown-lap.js") });
+  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   return vm.runInContext("CooldownLap", ctx);
 }
 
@@ -174,7 +174,7 @@ test("mountSkip paints TAP_MIN_CSS_PX and skipTargetOk reads the box", () => {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  vm.runInContext(src("js/race/cooldown-lap.js"), ctx, { filename: absSrc("js/race/cooldown-lap.js") });
+  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   const CD = vm.runInContext("CooldownLap", ctx);
   const api = CD.create(raceG());
   api.start({ force: true });
