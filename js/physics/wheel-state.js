@@ -70,6 +70,11 @@ const WheelState = (function () {
 
   let _enabled = false;
   let _resolved = false;
+  // Bumped on every OFF→ON: a car whose rims were last stepped under an older
+  // generation re-syncs, so a κ history from before the OFF spell never returns
+  // (#7733). Held off the car record (no new car field): car → generation.
+  let _gen = 0;
+  const _carGen = new WeakMap();
 
   // BRAKE THERMAL (#1577, default OFF, needs wheel state): disc heat from brake power, airflow cooling, pad fade past T_FADE0.
   const T_AMB = 100, T_FADE0 = 650, T_FADE1 = 950, FADE_MAX = 0.35, HEAT_K = 0.07, COOL_0 = 0.03, COOL_V = 0.0012;
@@ -116,6 +121,7 @@ const WheelState = (function () {
 
   /** `persist` false = this session only (__apex.setPhysics({wheelState})); default persists. */
   function setEnabled(v, persist = true) {
+    if (!!v && !(_resolved && _enabled)) _gen++;
     _resolved = true;
     _enabled = !!v;
     if (!persist) return;
@@ -136,7 +142,7 @@ const WheelState = (function () {
   /** ensure() plus a re-sync when c.speed jumped since the last step (placement). */
   function sync(c, dt) {
     const u = Number.isFinite(c.speed) ? c.speed : 0;
-    if (Number.isFinite(c._wsV) && Math.abs(u - c._wsV) > RESYNC_A * Math.max(dt, 1 / 240)) {
+    if (Number.isFinite(c._wsV) && (_carGen.get(c) !== _gen || Math.abs(u - c._wsV) > RESYNC_A * Math.max(dt, 1 / 240))) {
       c.vwF = c.vwR = u; c.kappaF = c.kappaR = 0;
     }
     ensure(c);
@@ -326,6 +332,7 @@ const WheelState = (function () {
     c.kappaF = _fOut.kappa;
     c.kappaR = _rOut.kappa;
     c._wsV = vx;
+    if (_carGen.get(c) !== _gen) _carGen.set(c, _gen);
     c.wheelLock = opts.braking ? Math.max(_fOut.locked, _rOut.locked * 0.85) : 0;
     c.wheelSpin = (!opts.braking && opts.thrOn) ? _rOut.spinning : 0;
     // Keep axFrac* meaningful for coach / debris: |κn| capped at 1.
