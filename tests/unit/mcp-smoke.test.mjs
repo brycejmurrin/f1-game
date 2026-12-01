@@ -129,7 +129,7 @@ test("help names the never-wrap and the write path", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Never wraps test-bg/);
   assert.match(r.stdout, /mcp-smoke\.json/);
-  assert.match(r.stdout, /playwright status only/);
+  assert.match(r.stdout, /tools\/list does not launch a browser/);
 });
 
 test("cloud-agent-install clones chrome-devtools and embeds no key", () => {
@@ -250,7 +250,23 @@ test("judgeSmoke fails on ANY failed step, not only apex-tools", async () => {
   assert.deepEqual(gw.failures, ["launch js-debugger: exited 1 before tools/list answered"]);
   const npm = judgeSmoke({ steps: [okStep], launch: [{ server: "browserstack", pass: false, why: "timeout", backend: "npm-package", note: "x" }], apexTools: true });
   assert.deepEqual(npm.failures, ["launch browserstack: timeout [x; a cold npx cache needs the registry]"]);
+  const missing = { server: "browserstack", pass: false, blocked: "missing_credentials" };
+  assert.equal(judgeSmoke({ steps: [okStep], launch: [okLaunch, missing], apexTools: true }).ok, true);
   assert.equal(judgeSmoke({ steps: [{ server: "apex-tools", status: null }], launch: [], apexTools: false }).failures.length, 2);
+});
+
+test("BrowserStack without bindings is blocked without launching the configured server", (t) => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-browserstack-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, "mcp.json");
+  fs.writeFileSync(config, JSON.stringify({ mcpServers: {
+    browserstack: { command: process.execPath, args: ["-e", "process.exit(4)"] },
+  } }));
+  const r = run(["--json", `--mcp-json=${config}`], { BROWSERSTACK_USERNAME: "", BROWSERSTACK_ACCESS_KEY: "" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const report = JSON.parse(r.stdout);
+  assert.equal(report.launch[0].pass, false);
+  assert.equal(report.launch[0].blocked, "missing_credentials");
 });
 
 test("mcp-smoke exits 1 on a broken CLI step or a broken launch line, and passes the launch lines that work", () => {
