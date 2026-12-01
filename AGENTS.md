@@ -102,6 +102,8 @@ reports after (tick a Plan line, re-request a gate, close a duplicate, archive a
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
 failed jobs or dispatches through the GitHub MCP, each act logged (skill `steward` §CI).
 Dispatch: the orchestrator session launches workers (skill `dispatcher`); a launched session loads skill `steward` §Lane (labels).
+Worker grant (Bryce, decision: Grok Bot chat 2026-11-30 9:16 PM PT): a launched worker may, by GitHub MCP, claim its issue (`claimed` + one comment) and
+on its own PR set `lane:*`, `run-ci`, `needs-owner`, `needs-decision`, and `land` once ready-gate exits 0; nothing Bryce set.
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
