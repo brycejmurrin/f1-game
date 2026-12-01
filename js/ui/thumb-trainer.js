@@ -321,11 +321,20 @@ const ThumbTrainer = (function () {
       return { dAt, pt, total: dist };
     }
     function font(px, weight = 700) { return weight + " " + Math.round(px * (colors.fs || 1)) + "px " + colors.font; }
+    // The integrated geometry and the 121-point outline are static per script: built once per corner name.
+    let shapeFor = null, shapeMemo = null;
+    function sketchShape() {
+      if (shapeFor !== name) {
+        const C = script(name), g = geometry(C), pts = [];
+        for (let i = 0; i <= 120; i++) pts.push(g.pt(g.total * i / 120));
+        shapeMemo = { C, g, pts }; shapeFor = name;
+      }
+      return shapeMemo;
+    }
     function drawSketch(tNow) {
-      const C = script(name), g = geometry(C), W = sketch.clientWidth, H = sketch.clientHeight;
+      const W = sketch.clientWidth, H = sketch.clientHeight;
       if (!W || !H) return;
-      const pts = [];
-      for (let i = 0; i <= 120; i++) pts.push(g.pt(g.total * i / 120));
+      const { C, g, pts } = sketchShape();
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
       const pad = 22, padX = Math.min(72, W * 0.27), k = Math.min((W - 2 * padX) / Math.max(1e-6, maxX - minX), (H - 2 * pad) / Math.max(1e-6, maxY - minY));

@@ -1847,6 +1847,11 @@ const _vantCarPos = [0, 0];
 const _vantExtra = { bankDy: 0, deploy: false, slipLat: 0, att: null, carPos: null, carHead: 0, reduceMotion: false,
   rival: null, playerProg: 0, snap: false, frameSubject: false };
 const _camAP = [0, 0, 0], _camAN = [0, 0, 0];
+// TV with the director's dbgCam: applyFreeCam overwrites the rig, so hold the drawn pose, no discarded solve (#7678).
+const _tvHold = { eye: [0, 0, 0], tgt: [0, 0, 0], fov: 0, fovBoost: 0, cut: false }, _povExtra = { att: null, noLook: true, reduceMotion: true, dt: 0, bankDy: 0, carPos: null, carHead: 0 }, _povCarPos = [0, 0];
+function tvHold() { for (let i = 0; i < 3; i++) { _tvHold.eye[i] = camEye[i]; _tvHold.tgt[i] = camTgt[i]; } _tvHold.fov = camFov; _tvHold.fovBoost = camFovBoost; return _tvHold; }
+// The ghost draws at the time the car body is drawn (renderAlpha), not the raw per-tick lapTime that stepped it (#7678).
+function ghostDrawTime(c) { return Math.max(0, c.lapTime - (1 - renderAlpha) * PHYS_DT); }
 
 function cameraBankScale(mode) {
   if (mode === "rear" || mode === "reverse") return -1;   // screen right reverses when the rig looks back
@@ -6278,8 +6283,8 @@ function updateCarAdvance(c, dt, ranked, S) {
   const teleportM = 20;
   if (Math.abs(ds) > teleportM) {
     const trackedMove = c.human && Math.abs(M4.wrapDelta(S.bicycleStartS - oldS - (c._pushD || 0), L)) < 1e-6;
-    if (!trackedMove) {
-      ds = c.speed * dt;
+    if (!trackedMove) {   // speed·dt never held the shove: nothing to take back out of prog (#7676)
+      ds = c.speed * dt; c._pushD = 0;
       oldS = wrapS(c.s - ds);
     }
   }
@@ -7435,7 +7440,7 @@ function render(dt) {
       _vantExtra.playerProg = player.prog || 0;
       _vantExtra.snap = false;
     }
-    const vant = camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
+    const vant = mode === "tv" && dbgCam ? tvHold() : camVantage(mode, pS, px, player.speed, performance.now(), _vantExtra);
     eyeT = vant.eye; tgtT = vant.tgt; fovT = vant.fov; fovBoostT = vant.fovBoost || 0; if (vant.cut) camSnapNext = true;
     if (feel.shake > 0) {
       feel.shake = Math.max(0, feel.shake - dt * 1.6);
@@ -7563,8 +7568,9 @@ function render(dt) {
   if (cine) farPlane = FlybySeq.FAR;   // flat, not scaled by RENDER DISTANCE: the editor previews ONE number
   if (dbgCam && dbgCam.onboard && player) {   // Photo Studio POV seat (FreeCam {pov}): the race rig's own eye, att-seated like the rig below; the photo lens stays
     const pa = playerAnchor(player), rp = renderPosOf(player), bk = Tracks.banking(track, pa.cS, pa.cX, _bankScratchCam, true);
-    const v = camVantage(dbgCam.onboard, pa.cS, pa.cX, 0, performance.now(), { att: player, noLook: true, reduceMotion: true, dt: 0, bankDy: bk ? bk.dy : 0, carPos: rp.world ? [rp.x, rp.z] : null, carHead: headInterp(player) });
-    dbgCam.eye = v.eye.slice(); dbgCam.target = v.tgt.slice();
+    _povExtra.att = player; _povExtra.bankDy = bk ? bk.dy : 0; _povExtra.carPos = rp.world ? (_povCarPos[0] = rp.x, _povCarPos[1] = rp.z, _povCarPos) : null; _povExtra.carHead = headInterp(player);
+    const v = camVantage(dbgCam.onboard, pa.cS, pa.cX, 0, performance.now(), _povExtra);
+    for (let i = 0; i < 3; i++) { dbgCam.eye[i] = v.eye[i]; dbgCam.target[i] = v.tgt[i]; }   // in place: the photo cam is pooled
   }
   if (dbgCam) {
     GameCams.applyFreeCam(dbgCam, camEye, camTgt);
@@ -8241,7 +8247,7 @@ function render(dt) {
   // The lesson guide uses the existing transparent ghost draw and never joins the field.
   if ((isTimeTrial() || drillMarkings) && player && (state === "race" || state === "count")) {
     const replayGhost = GhostShare.hasGuest() ? GhostShare : Ghost;
-    const g = drillMarkings ? drills.guide().car() : (player.lap | 0) >= 1 ? replayGhost.at(player.lapTime) : null;
+    const g = drillMarkings ? drills.guide().car() : (player.lap | 0) >= 1 ? replayGhost.at(ghostDrawTime(player)) : null;
     // Skip the ghost while it overlaps the player — at the lap start it sits on
     // your exact grid position, and in the cockpit/onboard cams its bodywork
     // fills the camera as a black box until you pull away ("starts dark, clears

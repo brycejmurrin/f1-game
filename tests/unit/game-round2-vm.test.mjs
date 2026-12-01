@@ -98,7 +98,7 @@ test("S4: the TT ghost car waits for the first line crossing (lap 0 is the run-u
   // here: every frame faults at game.js _carCullPlanes), so this pins the gate in the source, next
   // to the HUD's own (hud.js: `(player.lap | 0) >= 1 ? ghost.timeAt(...)`).
   const src = gameSource();
-  const line = src.split("\n").find((l) => /replayGhost\.at\(player\.lapTime\)/.test(l));
+  const line = src.split("\n").find((l) => /replayGhost\.at\((?:player\.lapTime|ghostDrawTime\(player\))\)/.test(l));
   assert.ok(line, "the ghost car lookup exists");
   assert.match(line, /\(player\.lap \| 0\) >= 1 \?/, "and runs only once the line has been crossed");
 });

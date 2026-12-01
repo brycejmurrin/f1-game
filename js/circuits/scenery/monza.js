@@ -742,18 +742,6 @@
         }
       }
 
-      // 8c. Red/white Italian kerb stripes on start straight (pit-wall side, s=0.0–0.07).
-      {
-        const kerbR = [0.88, 0.16, 0.12], kerbW = [0.94, 0.94, 0.92];
-        for (let i = 0; i < 18; i++) {
-          const sFrac = i * (0.07 / 18);
-          const k = K(sFrac);
-          const a = anchor(k, -1, 4.5);
-          const col = (i % 2 === 0) ? kerbR : kerbW;
-          addBox(out, vadd(a.c, a.u, 0.25), [0.9, 0.5, 3.2], col, [a.r, a.u, a.t]);
-        }
-      }
-
       // 8d. (tifosi banner boards removed — coplanared with facing grandstand
       // crowd banks and left unsupported panels before the plinth rewrite.)
 

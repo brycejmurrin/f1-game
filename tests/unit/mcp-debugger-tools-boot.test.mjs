@@ -169,8 +169,8 @@ test("repo-root relative launch (mcp.json short form) still boots both servers",
 
 test("relative tools/mcp path from a parent-of-repo cwd fails the way Cloud does today (needs mcp.json hop)", () => {
   // Evidence pin for the host attach gap: exec-daemon cwd=/agent while
-  // .cursor/mcp.json args stay repo-relative (`tools/mcp/...`). OWNED wrappers
-  // cannot fix finding the script; lsp lane owns .cursor/mcp.json.
+  // a repo-relative launch (`tools/mcp/...`, as in .mcp.json). .cursor/mcp.json now
+  // anchors the gateway at ${workspaceFolder}; this pins why that anchor exists.
   const parent = path.dirname(ROOT);
   const r = spawnSync("bash", ["tools/mcp/js-debugger-mcp.sh", "serve"], {
     cwd: parent,
