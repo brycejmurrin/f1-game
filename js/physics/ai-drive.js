@@ -1456,8 +1456,9 @@ const AiDrive = (function () {
   // MID-TRAIN TOO (2026-10-01): a car with a car ahead never defended at all,
   // so every car in a train was a free pass. It defends when the attack
   // behind is nearer than the car ahead (blockerGap) — the threat that matters.
+  // ctx.lapped: the chaser is a lap or more down, no threat (#7671).
   function defendPull(ctx) {
-    if (!ctx.chaser || (ctx.blocker && (ctx.street || !(ctx.chaserGap < ctx.blockerGap)))) return 0;
+    if (!ctx.chaser || ctx.lapped || (ctx.blocker && (ctx.street || !(ctx.chaserGap < ctx.blockerGap)))) return 0;
     const gT = (ctx.chaserGap == null ? 99 : ctx.chaserGap) / Math.max(ctx.speed || 0, 10);
     const winT = defendWindowT(ctx.traits);
     if (gT >= winT) return 0;

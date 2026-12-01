@@ -474,6 +474,14 @@ test("adaptLane nudges toward the freer side under density", () => {
   assert.ok(Math.abs(lane) < 0.5, `lane crept too far: ${lane}`);
 });
 
+test("#7671 defendPull does not cover a chaser a lap or more down", () => {
+  // #7495 row 2: the chaser scan wraps progress, so a backmarker close behind
+  // spent the one defendOnce cover; ctx.lapped (game.js) now skips it.
+  const cover = { traits: ace, speed: 50, chaser: true, chaserGap: 6, chaserSpeed: 54, kA: 0.01, roomL: 3.0, roomR: 1.0, street: false };
+  assert.ok(A.defendPull(cover) < 0, "precondition: a lead-lap chaser is covered");
+  assert.equal(A.defendPull({ ...cover, lapped: true }), 0);
+});
+
 test("isBoxed: a street follow-train is not a wedge", () => {
   // Permanent: in-lane car within 6 m still counts as boxed (old rule).
   assert.equal(A.isBoxed({

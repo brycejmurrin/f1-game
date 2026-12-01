@@ -34,7 +34,7 @@ function load(extra = {}, files = FILES) {
   get("GarageCrew").init(gfx);
   // CLIPS: the lazy key tables (js/garage/garage-data.js) when loaded, the eager index's entries otherwise.
   const Data = get("typeof GarageData !== 'undefined' ? GarageData : null");
-  return { Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), gfx, draws, meshes };
+  return { Choreo: get("GarageCrewChoreo"), Data, CLIPS: Data ? Data.CLIPS : {}, Crew: get("GarageCrew"), Arrival: get("GarageArrival"), Pit: get("PitCrewAnim"), Prims: get("GaragePrims"), gfx, draws, meshes };
 }
 
 test("runtime key tables match the current Blender authoring source", () => {
@@ -315,6 +315,37 @@ test("PitCrewAnim frees the evicted rigs' meshes when a third team colour arrive
   Pit.draw(G, colour([0.1, 0.1, 0.8]), base, {});
   assert.equal(made, perRig * 3, "three rigs built");
   assert.equal(freed, perRig * 2, "the third colour frees both evicted rigs' meshes");
+});
+
+test("PitCrewAnim frees the low-detail rig when hi-prims land, and free() empties the cache (#7720)", () => {
+  const { Pit, Prims, gfx, meshes } = load();
+  const freed = [];
+  gfx.freeMesh = (m) => { freed.push(m); };
+  const base = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 0, 4, 1]);
+  const { c, G } = raceCtx(Pit, 0.5); G.gfx = gfx;
+  assert.equal(Pit.warm(G, c), true);
+  const lo = meshes.slice();
+  assert.ok(lo.length > 0, "the warm built the low-detail rig");
+  Prims.crewHi = true;   // GarageHiPrims landed
+  assert.equal(Pit.draw(G, c, base, {}), true);
+  for (const m of lo) assert.ok(freed.includes(m), "every mesh of the low-detail rig is freed, not orphaned");
+  const hi = meshes.slice(lo.length);
+  assert.ok(hi.length > 0, "the hi rig was built");
+  assert.equal(Pit.free(gfx), 1, "free() drops the one live rig");
+  for (const m of hi) assert.ok(freed.includes(m), "…and frees its meshes");
+  assert.equal(Pit.free(gfx), 0, "a second free frees nothing");
+  Prims.crewHi = false;
+});
+
+test("PitCrewAnim.free on another backend forgets the rigs without freeing them through it (#7720)", () => {
+  const { Pit, gfx } = load();
+  const freed = [];
+  gfx.freeMesh = (m) => { freed.push(m); };
+  const { c, G } = raceCtx(Pit, 0.5); G.gfx = gfx;
+  assert.equal(Pit.warm(G, c), true);
+  assert.equal(Pit.free({ freeMesh() { throw new Error("wrong backend"); } }), 1);
+  assert.deepEqual(freed, [], "the old backend's meshes are not freed through a new one");
+  assert.equal(Pit.free(gfx), 0, "the cache is empty");
 });
 
 test("without the garage modules the stop falls back to the static crew", () => {

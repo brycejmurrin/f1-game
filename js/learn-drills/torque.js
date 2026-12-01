@@ -35,9 +35,9 @@ const TorqueDrill = (function () {
   /** The result: seconds gained on the unboosted run, one verdict. last is RaceInsights' lastDrill. */
   function score(G, last, acc, base = NO_BOOST_S) {
     const seconds = +(last.seconds || 0);
-    const value = base > 0 ? +Math.max(0, base - seconds).toFixed(2) : 0;
     const reason = acc.fail || last.reason;
     const clean = !!last.clean && !acc.fail;
+    const value = clean && base > 0 ? +Math.max(0, base - seconds).toFixed(2) : 0;   // a run that fails earns no medal and saves no best
     const verdict = !(acc.depS > 0) ? "No BOOST: Apex has no turbo lag, so the electric push is the whole fill. Press BOOST as you pick up the throttle."
       : !clean ? "The run ended: " + reason + ". Stay flat out until the taper begins."
       : "BOOST took " + value.toFixed(2) + " s off the exit: below the taper the push is full, the engine alone is at its weakest.";
