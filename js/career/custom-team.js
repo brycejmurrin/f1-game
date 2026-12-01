@@ -428,19 +428,8 @@ const CustomTeam = (function () {
       wireLiveryTexMarkChange();
     }
 
-    return {
-      init,
-      loadCustomTeam,
-      syncCustomTeam,
-      syncLegendsTeam,
-      legendsTeamIndex,
-      openCustomize,
-      czLivFromDialog,
-      refreshCustomLogoUi,
-      loadCustomLogo,
-      applyCustomLogo,
-      CZ_LIV_FIELDS,
-    };
+    // The four game.js calls (#7310 R9); every other helper stays internal.
+    return { init, syncCustomTeam, syncLegendsTeam, openCustomize };
   }
 
   return { create };

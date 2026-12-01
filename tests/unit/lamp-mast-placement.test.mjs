@@ -50,8 +50,8 @@ function foot(t, p) {
   return [t.px[p.k] + t.rx[p.k] * o, t.pz[p.k] + t.rz[p.k] * o];
 }
 
-test("no generic mast stands inside the driving limit (silverstone, interlagos)", () => {
-  for (const id of ["silverstone", "interlagos"]) {
+test("no generic mast stands inside the driving limit (buddh, jacarepagua)", () => {
+  for (const id of ["buddh", "jacarepagua"]) {
     const t = built(id);
     const ms = masts(t);
     assert.ok(ms.length > 20, `${id}: the pass placed masts (${ms.length})`);
@@ -67,6 +67,17 @@ test("no generic mast stands inside the driving limit (silverstone, interlagos)"
     });
     assert.equal(inside.length, 0,
       `${id}: ${inside.length}/${ms.length} masts inside the driving limit, e.g. k=${inside.slice(0, 5).map((p) => p.k).join(",")}`);
+  }
+});
+
+// #7910: silverstone, interlagos, catalunya and shanghai are lamp "none", so the generic pass
+// places nothing; only the pit flood banks (a different record shape) stay.
+test("lamp none circuits place zero generic masts (silverstone, interlagos, catalunya, shanghai)", () => {
+  for (const id of ["silverstone", "interlagos", "catalunya", "shanghai"]) {
+    const t = built(id);
+    const stray = masts(t).filter((p) => p.kind !== "flood_bank");
+    assert.equal(stray.length, 0, `${id}: ${stray.length} generic masts placed beyond the flood banks`);
+    assert.ok(masts(t).some((p) => p.kind === "flood_bank"), `${id}: the pit flood banks stay`);
   }
 });
 
@@ -95,8 +106,8 @@ test("no generic mast stands inside a placed block (baku, miami, monaco)", () =>
   }
 });
 
-test("mast side parity holds across the start line (interlagos)", () => {
-  const t = built("interlagos");
+test("mast side parity holds across the start line (jacarepagua)", () => {
+  const t = built("jacarepagua");
   const n = t.hw.length;
   const ms = masts(t).sort((a, b) => a.k - b.k);
   const gaps = [];

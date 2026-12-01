@@ -1474,3 +1474,28 @@ test("treaded tyres have their own optimum, cooler than any slick; tread 0 is th
   const dryWet = settle("wet", "dry");
   assert.ok(dryWet.ts > dryWet.opt, `a full wet on a dry track runs over its optimum (${dryWet.ts.toFixed(1)} vs ${dryWet.opt})`);
 });
+
+// ── The env contract (#7896): the stateful half reads ONLY the narrow env ─────
+test("create(env) reads only the TyreEnv list game.js builds — no G façade member beyond it", () => {
+  const dts = readFileSync(join(ROOT, "types/game-ctx.d.ts"), "utf8");
+  const pick = dts.slice(dts.indexOf("type TyreEnv = Pick<GameCtx,"), dts.indexOf(">;", dts.indexOf("type TyreEnv")));
+  const allowed = new Set([...pick.matchAll(/"(\w+)"/g)].map((m) => m[1]));
+  assert.equal(allowed.size, 10, "TyreEnv names ten members: " + [...allowed]);
+  const base = {
+    raceTyreWear: "real", lapsTarget: 10, session: "race", track: { total: 5386, def: {} }, LAT_MAX: 22,
+    aTop: () => 7, vTop: () => 60, raceWeather: "dry", weatherArc: null, trackWetness: () => 0,
+  };
+  const read = new Set();
+  const env = new Proxy(base, { get(t, k) { if (typeof k === "string") read.add(k); return t[k]; } });
+  const s = T.create(env);
+  const ai = freshCar(s, 0.74), me = freshCar(s, 0.74, { human: true, utilLat: 0.8, utilLong: 0.3 });
+  run(s, ai, 3); run(s, me, 3);
+  for (const c of [ai, me]) {
+    s.gripMul(c); s.tractionMul(c); s.fuelAccelMul(c); s.fuelVmaxMul(c);
+    s.lapsLeft(c); s.lapsOn(c); s.spent(c); s.info(c); s.temperatureInfo(c); s.belowWindow(c); s.axleSplit(c);
+  }
+  s.severity(); s.ambient(); s.trackTemp(); s.planLaps(0.74, 10);
+  const stray = [...read].filter((k) => !allowed.has(k));
+  assert.deepEqual(stray, [], "TyreModel read env members outside TyreEnv: " + stray);
+  for (const k of ["raceTyreWear", "track", "lapsTarget", "aTop", "vTop", "LAT_MAX", "session"]) assert.ok(read.has(k), "the exercise reached " + k);
+});

@@ -20,6 +20,11 @@ test("introBuild: a rejected joined menu build still reaches the stepped rebuild
   const calls = { quit: 0, load: 0, announce: [] };
   let fail;
   const step = new Promise((_ok, no) => { fail = no; });   // the menu's stepped build, rejected once introBuild awaits it
+  // Reject only once introBuild has attached its `.catch` (#8043: a fixed number of setImmediate turns can beat the
+  // real setTimeout(0) hop before it, and the rejection then escapes unhandled on a busy runner).
+  let joined; const awaited = new Promise((r) => { joined = r; });
+  const stepCatch = step.catch.bind(step);
+  step.catch = (f) => { joined(); return stepCatch(f); };
   const ctx = vm.createContext({
     Promise, performance, setTimeout, requestAnimationFrame: (f) => setImmediate(f),
     trackIdx: 3, _introRun: 0, state: "menu", flybyBuildTimer: 0, _menuFly: null,
@@ -33,7 +38,11 @@ test("introBuild: a rejected joined menu build still reaches the stepped rebuild
   });
   vm.runInContext(symbolSource("function introBuild(go) {") + "\nthis.run = introBuild;", ctx, GAME);
   assert.equal(ctx.run(() => {}), true);
-  await settle(); fail(new Error("menu build failed")); await settle();
+  const reached = await Promise.race([awaited.then(() => true), new Promise((r) => setTimeout(() => r(false), 2000))]);
+  assert.ok(reached, "introBuild awaits the joined menu build");
+  fail(new Error("menu build failed"));
+  for (let i = 0; i < 100 && !calls.load; i++) await new Promise((r) => setTimeout(r, 1));   // the stepped rebuild after it
+  await settle();
   assert.equal(calls.quit, 0, "the failed menu build did not quit to the menu");
   assert.deepEqual(calls.announce, []);
   assert.equal(calls.load, 1, "the stepped build was attempted");

@@ -13,7 +13,7 @@ const corners = source.match(/const _glowCorners = (\[[^;]+\]);/)[1];
 function fixture() {
   const disposed=[], records=[], glowStream={geo:null,ib:null,cap:0};
   const context={THREE, Float32Array, Math, glowStream, _instUsage:THREE.StaticDrawUsage,
-    _glowCorners:JSON.parse(corners), frameEye:[0,0,0], _fxFrame:{}, fx:makeFx(THREE,THREE.TSL,{}),
+    _glowCorners:JSON.parse(corners), frameEye:[0,0,0], _fxFrame:{}, fx:makeFx(THREE,THREE.TSL,{chunks:{smoothstepDown:(h,l,x)=>THREE.TSL.smoothstep(l,h,x).oneMinus()}}),
     disposeGeometry(g){disposed.push(g);g.dispose();}, pushRec(...args){records.push(args);}};
   const methods=['function ensureGlowStream(instances, slot = glowStream) {','function uploadStream(slot, floats) {','function setRange0(attr, count) {'].map(d=>fnSource(source,d)).join('\n');
   const api=vm.runInNewContext(`${methods};({drawGlow:${fnSource(source,'drawGlow(lights, str) {').replace(/^drawGlow/,'function')},ensureGlowStream})`,context,{filename:absSrc('js/render/three/tlx.js')});

@@ -301,23 +301,36 @@
       // Gravel + tyre walls at the heavy-braking corners.
       // Elf is a right-hander: run-off, tyres and catch fence on its outside (-1).
       groundPatch(K(0.145), -1, 6, [40, 0.18, 54], GRAVEL,
-        { id: "catalunya-t1-gravel", samples: 8 });
+        { id: "catalunya-t1-gravel", samples: 3 });
       tyreWall(0.130, 0.165, -1, 5, [0.86, 0.20, 0.18]);
       marshalPost(K(0.150), 1, 10);
 
       groundPatch(K(0.450), -1, 5, [24, 0.18, 32], GRAVEL,
-        { id: "catalunya-chicane-gravel", samples: 6 });
+        { id: "catalunya-chicane-gravel", samples: 3 });
       tyreWall(0.436, 0.466, -1, 4, [0.20, 0.40, 0.85]);
       marshalPost(K(0.453), 1, 9);
 
       groundPatch(K(0.685), 1, 5, [28, 0.18, 36], GRAVEL,
-        { id: "catalunya-lacaixa-gravel", samples: 6 });
+        { id: "catalunya-lacaixa-gravel", samples: 3 });
       tyreWall(0.668, 0.700, 1, 4, [0.85, 0.78, 0.20]);
       marshalPost(K(0.678), -1, 9);
 
       groundPatch(K(0.930), -1, 5, [26, 0.18, 34], GRAVEL,
-        { id: "catalunya-final-gravel", samples: 6 });
+        { id: "catalunya-final-gravel", samples: 3 });
       marshalPost(K(0.925), 1, 9);
+
+      // The remaining outside-of-corner gravel (FIA T3 Renault, T4 Repsol, T9
+      // Campsa; T10 La Caixa already has catalunya-lacaixa-gravel), keyed off def.turns (racing frame == authored,
+      // startFrac 0). Rights (T3, T4, T9) are outside -1. One 24 m cell each and
+      // 3-sample patches: the props-triangle ratchet (0.5 %) leaves room for only these.
+      // Bounded visual estimates: widths and lengths are not surveyed.
+      // [turn, side, length m, gap, depth]
+      for (const [t, side, len, gap, depth] of [
+        [3, -1, 24, 5, 18], [4, -1, 24, 5, 18], [9, -1, 24, 5, 20],
+      ]) {
+        groundPatch(K(api.def.turns[t - 1]), side, gap, [depth, 0.18, len], GRAVEL,
+          { id: `catalunya-t${t}-gravel`, samples: 2 });
+      }
 
       for (const [s0, s1] of [[0.17, 0.43], [0.47, 0.66], [0.72, 0.89]]) {
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);

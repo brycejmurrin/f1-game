@@ -5,10 +5,12 @@
 const RaceSettings = (function () {
   "use strict";
 
-  const RS_WEATHER = [["dry", "☀ DRY"], ["wet", "💧 WET"], ["rain", "🌧 RAIN"], ["storm", "⛈ STORM"], ["overcast", "☁ CLOUDY"], ["fog", "🌫 FOG"]];
+  // Ids: WeatherArc.IDS (#7883 R5); labels only here.
+  const WX_LABEL = { dry: "☀ DRY", wet: "💧 WET", rain: "🌧 RAIN", storm: "⛈ STORM", overcast: "☁ CLOUDY", fog: "🌫 FOG" };
+  let RS_WEATHER = null;
   // STORM is offered everywhere: js/net/lobby.js lists it in WEATHER, so a room accepts it for SETTINGS
   // and for a MIXED plan's wxArc.to.
-  const weatherOpts = () => RS_WEATHER;
+  const weatherOpts = () => RS_WEATHER || (RS_WEATHER = WeatherArc.IDS.map((id) => [id, WX_LABEL[id]]));
   const RS_CONDITIONS = [["stable", "STABLE"], ["mixed", "MIXED"]];
   const RS_TIME = [["default", "DEFAULT"], ["dawn", "DAWN"], ["day", "DAY"], ["dusk", "DUSK"], ["night", "NIGHT"]];
   const RS_DIFF = [["easy", "EASY"], ["normal", "NORMAL"], ["hard", "HARD"]];
@@ -220,7 +222,7 @@ const RaceSettings = (function () {
     const out = {};
     if (d.laps === "FULL") out.laps = full;
     else if (DRAFT_LAPS.includes(d.laps)) out.laps = +d.laps < full ? +d.laps : full;
-    if (RS_WEATHER.some(([id]) => id === d.weather)) out.weather = d.weather;
+    if (WeatherArc.IDS.includes(d.weather)) out.weather = d.weather;
     if (RS_TIME.some(([id]) => id === d.tod)) out.tod = d.tod;
     if (typeof d.mixed === "boolean") out.mixed = d.mixed;
     return Object.keys(out).length ? out : null;

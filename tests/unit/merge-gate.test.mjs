@@ -38,6 +38,8 @@ test("openVerdict: only an open, non-draft PR passes", () => {
   assert.equal(openVerdict({ state: "open", draft: true }).ok, false);
   assert.equal(openVerdict({ state: "closed", merged: true }).ok, false);
   assert.equal(openVerdict(null).ok, false);
+  assert.equal(openVerdict({ state: "open", draft: true, number: 9 }).evidence,
+    "draft: flip ready first — ready-gate, then gh api -X POST repos/{o}/{r}/pulls/9/ccr/ready_for_review, then land", "the REST flip, not the retired MCP (#8056 P4)");
 });
 
 test("#6055: evaluate refuses a car boarded on an open train (cannot arm or merge alone)", () => {

@@ -105,3 +105,14 @@ test("no player-facing tyre label or description names a real brand", () => {
   const bad = cat("tyres").options.filter((o) => TYRE_REAL.test(o.label) || TYRE_REAL.test(o.desc || "")).map((o) => o.id);
   assert.equal(bad.length, 0, bad.join(","));
 });
+
+// #7922: ERS copy states the real stat change; the car has no MGU-H, so no heat-recovery claim.
+test("Regen+ and Thermal Max desc match their multipliers and claim no MGU-H heat recovery", () => {
+  const regen = opt("ers", "regen_plus");
+  const thermal = opt("ers", "thermal_max");
+  assert.ok(/\+5% accel/.test(regen.desc) && /\+5% braking/.test(regen.desc), regen.desc);
+  assert.ok(regen.accel === 1.05 && regen.braking === 1.05);
+  assert.ok(/\+4% top speed/.test(thermal.desc) && /\+3% braking/.test(thermal.desc), thermal.desc);
+  assert.ok(thermal.speed === 1.04 && thermal.braking === 1.03);
+  assert.ok(!/\bheat\b|thermal|MGU-H/i.test(thermal.desc), thermal.desc);
+});

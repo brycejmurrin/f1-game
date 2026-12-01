@@ -76,12 +76,12 @@ var DrillFork = (function () {
       // Read off the FORK's world, not whatever is live now: restore it first (the caller restores it again anyway).
       restore(F.world);
       const L = G.track.total, cars = G.cars;
-      const running = cars.filter((c) => !c.retired && !c.finished);
+      const running = cars.filter((c) => !RaceControl.isOut(c));
       const vMean = Math.max(CULL_MIN_V, running.reduce((a, c) => a + Math.max(0, c.speed || 0), 0) / Math.max(1, running.length));
       const reach = windowS * vMean;
       const set = new Set();
       cars.forEach((c, i) => {
-        if (keep.has(i) || c.retired || c.finished) return;
+        if (keep.has(i) || RaceControl.isOut(c)) return;
         let near = false;
         for (const k of keep) {
           const d = Math.abs((((cars[k].s - c.s) % L) + L) % L);

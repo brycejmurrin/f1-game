@@ -41,5 +41,8 @@ window.UiShape = (function () {
   const orientation = () => orientationMedia && orientationMedia.matches ? "portrait" : "landscape";
   /** body[data-shape] with hysteresis: was = current value; ratio = own height / own width; on/off = latch ratios (SheetShape). */
   const sheetShape = (was, ratio, on, off) => was === "tall" ? (ratio <= off ? "wide" : "tall") : (ratio >= on ? "tall" : "wide");
-  return { shortSide, phone, phoneUi, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape };
+  /** A short landscape screen, height <= 519 px and at least square (TitleLayout's phone-wide menu column, #7923):
+   *  the one MediaQueryList, captured at load, so a caller can listen for its change. */
+  const shortLandscapeMedia = media("(max-height: 519px) and (min-aspect-ratio: 1/1)") || null;
+  return { shortSide, phone, phoneUi, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape, shortLandscapeMedia };
 })();

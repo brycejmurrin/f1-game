@@ -31,6 +31,17 @@ function buildRow({ pos, color, name, pts, cls = "", podium = 0, swatchHidden = 
   return el;
 }
 
+// A label/value pair row (time-trial headline, ghost delta, medal): the sibling of buildRow for rows with no
+// position or swatch. Returns { row, label, value }.
+function pairRow(label, value) {
+  const row = document.createElement("div");
+  row.className = "res-row";
+  const l = document.createElement("span"); l.className = "res-name"; l.textContent = label;
+  const v = document.createElement("span"); v.className = "res-pts"; v.style.width = "auto"; v.textContent = value;
+  row.append(l, v);
+  return { row, label: l, value: v };
+}
+
 // Race classification timing is deliberately derived from the same fields as
 // RaceControl.finishOrder (game.js): completed laps, then finishT + penalty.
 // Missing fields mean the source cannot support an official elapsed/gap, so the
@@ -671,14 +682,10 @@ function buildTTResults() {
   const best = G.player.best;
 
   // headline: your best lap this session (green if it set a new track record)
-  const head = document.createElement("div");
+  const { row: head } = pairRow(G.ttNewRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.yourBest", null, "YOUR BEST"),
+    isFinite(best) ? lapClock(G, best) : "-");
   head.className = "res-row you";
   head.style.fontSize = "var(--fs-5)";   // follows TEXT SIZE; a px here did not (UI contract gap 23)
-  const hl = document.createElement("span"); hl.className = "res-name";
-  hl.textContent = G.ttNewRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.yourBest", null, "YOUR BEST");
-  const hv = document.createElement("span"); hv.className = "res-pts"; hv.style.width = "auto";
-  hv.textContent = isFinite(best) ? lapClock(G, best) : "-";
-  head.append(hl, hv);
   els.resultsTable.appendChild(head);
 
   // A shared guest is the active rival on its circuit; otherwise keep the
@@ -697,15 +704,10 @@ function buildTTResults() {
     const prevBest = pm && typeof pm.prevBest === "number" && isFinite(pm.prevBest) && Math.abs(ghostBest - best) < 0.0006 ? pm.prevBest : null;
     if (isFinite(ghostBest)) {
       const delta = best - (prevBest != null ? prevBest : ghostBest);
-      const gr = document.createElement("div");
-      gr.className = "res-row";
-      const gl = document.createElement("span"); gl.className = "res-name";
-      gl.textContent = guestGhost ? tr("results.rivalGhost", null, "RIVAL GHOST") : tr("results.yourPB", null, "YOUR PB");
-      const gv = document.createElement("span"); gv.className = "res-pts"; gv.style.width = "auto";
-      gv.style.color = delta <= 0 ? "var(--faster)" : "var(--slower-ink)";
       const shown = +delta.toFixed(3);   // sign from the rounded value: -0.0003 reads +0.000, not -0.000
-      gv.textContent = `${shown >= 0 ? "+" : ""}${shown.toFixed(3)}s`;
-      gr.append(gl, gv);
+      const { row: gr, value: gv } = pairRow(guestGhost ? tr("results.rivalGhost", null, "RIVAL GHOST") : tr("results.yourPB", null, "YOUR PB"),
+        `${shown >= 0 ? "+" : ""}${shown.toFixed(3)}s`);
+      gv.style.color = delta <= 0 ? "var(--faster)" : "var(--slower-ink)";
       els.resultsTable.appendChild(gr);
     }
   }
@@ -717,15 +719,10 @@ function buildTTResults() {
   const pole = G.referencePole ? G.referencePole("medal") : 0;
   if (pole > 0) {
     const held = Ghost.medal();
-    const mr = document.createElement("div");
-    mr.className = "res-row";
-    const ml = document.createElement("span"); ml.className = "res-name";
-    ml.textContent = tr("results.medal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "MEDAL — {medal}");
-    if (held) ml.style.color = `var(--${held})`;
-    const mv = document.createElement("span"); mv.className = "res-pts"; mv.style.width = "auto";
     const next = Quali.MEDALS.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
-    mv.textContent = next ? tr("results.nextMedal", { medal: medalName(next[0]), time: lapClock(G, pole * next[1]) }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: lapClock(G, pole) }, "POLE {time}");
-    mr.append(ml, mv);
+    const { row: mr, label: ml } = pairRow(tr("results.medal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "MEDAL — {medal}"),
+      next ? tr("results.nextMedal", { medal: medalName(next[0]), time: lapClock(G, pole * next[1]) }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: lapClock(G, pole) }, "POLE {time}"));
+    if (held) ml.style.color = `var(--${held})`;
     els.resultsTable.appendChild(mr);
   }
 

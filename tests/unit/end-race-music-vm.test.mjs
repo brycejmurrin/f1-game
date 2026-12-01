@@ -86,7 +86,7 @@ test("source: endRace stops music; buildChampion does not re-finish", () => {
   const sheet = readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8");
   assert.match(game, /GameAudio\.stopEngine\(\); GameAudio\.setSkid\(0\); GameAudio\.stopRain\(\);\s*GameAudio\.stopMusic\(\)/,
     "endRace stops the race loop with the other race SFX");
-  assert.match(game, /Particles\.rainShow\(false\);\s*if \(soundOn\) GameAudio\.finish\(\);/,
+  assert.match(game, /Particles\.rainShow\(false\);\s*if \(soundOn && !quitting\) GameAudio\.finish\(\);/,
     "endRace still owns the single finish fanfare");
   assert.doesNotMatch(sheet, /function buildChampion\(\)[\s\S]*GameAudio\.finish\(\)/,
     "champion sheet must not stack a second fanfare");
