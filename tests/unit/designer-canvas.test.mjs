@@ -405,6 +405,56 @@ test("span group move: drag a member translates every point on the selected span
   assert.deepEqual(nudged[1], before[1]);
 });
 
+test("an arrow nudge mid-drag folds into the drag: one onChange on release, and it carries the nudge (#7714)", () => {
+  const h = boot();
+  const before = plain(h.pts);
+  const a = h.scr(h.pts[4]);
+  h.fire("pointerdown", a, 1, { pointerType: "mouse" });
+  h.fire("pointermove", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  h.dom.dispatch(h.canvas, { type: "keydown", key: "ArrowRight", shiftKey: true, preventDefault() {} });
+  assert.equal(h.ev.changes.length, 0, "no commit while the pointer is down");
+  h.fire("pointermove", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  h.fire("pointerup", h.off(a, 40, 0), 1, { pointerType: "mouse" });
+  assert.equal(h.ev.changes.length, 1, "onChange fires once");
+  assert.equal(h.ev.changes[0].kind, "move");
+  const after = plain(h.ev.changes[0].pts);
+  // The same drag without the key, for the delta the pointer alone gives.
+  const g = boot();
+  const b = g.scr(g.pts[4]);
+  g.fire("pointerdown", b, 1, { pointerType: "mouse" });
+  g.fire("pointermove", g.off(b, 40, 0), 1, { pointerType: "mouse" });
+  g.fire("pointerup", g.off(b, 40, 0), 1, { pointerType: "mouse" });
+  const plainDrag = plain(g.ev.changes[0].pts);
+  assert.deepEqual(after[4], [plainDrag[4][0] + 10, plainDrag[4][1]], "the release includes the +10 m nudge");
+  assert.deepEqual(after[3], before[3], "the neighbours stay put");
+});
+
+test("an arrow nudge during an insert drag folds into the new point; a nudge mid-press with nothing selected stays un-prevented (#7714)", () => {
+  const run = (key) => {
+    const h = boot({}, [[0, 0], [400, 0], [400, 400], [200, 500], [0, 400]]);   // sparse: the mid-segment clears both handles
+    const m = [(h.pts[2][0] + h.pts[3][0]) / 2, (h.pts[2][1] + h.pts[3][1]) / 2];
+    h.fire("pointerdown", h.scr(m), 1, { pointerType: "mouse" });
+    let prevented = false;
+    if (key) h.dom.dispatch(h.canvas, { type: "keydown", key: "ArrowRight", shiftKey: true, preventDefault() { prevented = true; } });
+    h.fire("pointerup", h.scr(m), 1, { pointerType: "mouse" });
+    assert.equal(h.ev.changes.length, 1, "one onChange");
+    assert.equal(h.ev.changes[0].kind, "insert");
+    if (key) assert.ok(prevented, "the folded nudge is prevented");
+    return plain(h.ev.changes[0].pts)[3];
+  };
+  const bare = run(false), nudged = run(true);
+  assert.deepEqual(nudged, [bare[0] + 10, bare[1]], "the inserted point carries the +10 m nudge");
+  // Mid-draw with nothing selected: the arrow is not ours (MenuNav walks focus off the canvas).
+  const h = boot();
+  h.cv.setSelection(-1);
+  h.cv.setTool("draw");
+  h.fire("pointerdown", { clientX: 320, clientY: 200 }, 1, { pointerType: "touch" });
+  let prevented = false;
+  h.dom.dispatch(h.canvas, { type: "keydown", key: "ArrowRight", preventDefault() { prevented = true; } });
+  assert.equal(prevented, false, "MenuNav keeps the arrow");
+  assert.equal(h.ev.changes.length, 0);
+});
+
 test("shift-click a second handle keeps the anchor and reports the pick with shiftKey", () => {
   const h = boot();
   h.cv.setSelection(2, -1);
