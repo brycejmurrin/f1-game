@@ -1,6 +1,7 @@
 {
   "permissions": {
     "allow": [
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "mcp__github",
       "mcp__apex-tools",
       "mcp__playwright-official",
