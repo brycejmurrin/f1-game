@@ -69,7 +69,7 @@ test("ship-pr runs closing-refs BEFORE ready-gate: an offending body never reach
   const rc = ship(["--pr", "9"], { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: false, lines: ["#9 line 1: \"fix #8\" would CLOSE open PR #8"] }) });
   assert.equal(rc, 1);
   assert.deepEqual(ran, [], "ready-gate not run");
-  assert.deepEqual(out, ['#9 line 1: "fix #8" would CLOSE open PR #8', "ship refused #9: reword the closing keyword(s) above in the PR body (update_pull_request), then re-run ship-pr"]);
+  assert.deepEqual(out, ['#9 line 1: "fix #8" would CLOSE open PR #8', "ship refused #9: reword the closing keyword(s) above in the PR body (gh api -X PATCH repos/brycejmurrin/f1-game/pulls/9 -F body=@<file>), then re-run ship-pr"]);
   assert.equal(ship(["--pr", "9"], { run: () => 0, log: () => {}, closing: () => ({ error: "HTTP 500" }) }), 3);
 });
 
