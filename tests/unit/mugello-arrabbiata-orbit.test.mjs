@@ -133,3 +133,41 @@ test("mugello Arrabbiata keeps cypress ranks + casale cue (#3375)", () => {
     `Arrabbiata needs tall foliage ranks past 55 m lat (cypress identity); got ${tallFar}`);
   env.release(track);
 });
+
+test("mugello grid stand reserves ground outside the driving limit (#7655)", () => {
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "mugello");
+  const scenery = env.sandbox.TrackScenery.mugello;
+  const gridFrac = 0.005;
+  const reservations = [];
+  env.sandbox.TrackScenery.mugello = (api) => {
+    const indexSolid = api.indexSolid;
+    api.indexSolid = (s0, s1, side, gap, width) => {
+      if (side === -1 && s0 <= gridFrac && gridFrac <= s1) {
+        reservations.push({ s0, s1, gap, width });
+      }
+      return indexSolid(s0, s1, side, gap, width);
+    };
+    return scenery(api);
+  };
+
+  const track = env.Tracks.build(def, {});
+  try {
+    assert.equal(reservations.length, 1, "one left-side grid stand reservation");
+    const [{ s0, s1, gap, width }] = reservations;
+    const range = env.sandbox.TrackSpace.sceneryRange(def, s0, s1);
+    const first = Math.round(range.s0 * track.n) % track.n;
+    const last = Math.round(range.s1 * track.n) % track.n;
+    const span = (last - first + track.n) % track.n;
+    const wall = def.reverse ? track.barR : track.barL;
+    let limit = -Infinity;
+    for (let step = 0; step <= span; step++) {
+      const k = (first + step) % track.n;
+      limit = Math.max(limit, wall[k] - track.hw[k]);
+    }
+    assert.ok(gap >= limit, `grid stand reserves ground at ${gap} m, inside the ${limit} m driving limit`);
+    assert.equal(gap + width, 36, "the outboard edge of the reservation stays put");
+  } finally {
+    env.release(track);
+  }
+});
