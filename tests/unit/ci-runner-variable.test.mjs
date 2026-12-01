@@ -15,11 +15,14 @@ const workflows = fs.readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
   .map((f) => ({ file: f, doc: parseYAML(fs.readFileSync(path.join(WF_DIR, f), "utf8")) }));
 
 // The ONLY jobs whose runner may come from a repo variable, and the variable each reads. Land, the gate, Pages, the
-// deploy and the structural guards are not here: they stay literal `ubuntu-latest`.
+// deploy, the guards roll-up and the lints are not here: they stay literal `ubuntu-latest`.
 const ALLOWED = {
   "browser-group.yml:group": "APEX_BROWSER_RUNNER",
   "ci.yml:node-suites": "APEX_CI_NODE_RUNNER",
   "ci.yml:selected": "APEX_CI_BROWSER_RUNNER",
+  // The structural guard shards share node-suites' runner and rollback variable (2026-12-01, "Retry Ubicloud for tooling").
+  "ci.yml:guards-a": "APEX_CI_NODE_RUNNER", "ci.yml:guards-b": "APEX_CI_NODE_RUNNER",
+  "ci.yml:guards-c": "APEX_CI_NODE_RUNNER", "ci.yml:guards-d": "APEX_CI_NODE_RUNNER",
 };
 
 const EXPR = {
@@ -27,6 +30,9 @@ const EXPR = {
   "browser-group.yml:group": "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}",
   "ci.yml:selected": "${{ inputs.concurrency_key == '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && vars.APEX_CI_BROWSER_RUNNER || 'ubuntu-latest' }}",
 };
+
+// The guard shards read node-suites' exact expression, so its own test below covers their events and fallbacks.
+for (const id of ["guards-a", "guards-b", "guards-c", "guards-d"]) EXPR[`ci.yml:${id}`] = EXPR["ci.yml:node-suites"];
 
 function jobs() {
   const out = [];
@@ -63,8 +69,9 @@ test("only the configured browser and Node jobs read their runner variables", ()
   }
 });
 
-test("land, gate, Pages, deploy and the structural guards stay on literal ubuntu-latest", () => {
-  const must = ["ci.yml:guards", "ci.yml:guards-a", "ci.yml:guards-b", "ci.yml:guards-c", "ci.yml:guards-d", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select"];
+test("land, gate, Pages, deploy, the guards roll-up and the lints stay on literal ubuntu-latest", () => {
+  // lints installs apt packages (glslang, shellcheck), go and cargo binaries: it stays GitHub-hosted.
+  const must = ["ci.yml:guards", "ci.yml:lints", "ci.yml:ci-verdict", "ci.yml:selected-verdict", "ci.yml:select"];
   // (No other job reads a variable at all: the first test's reader map is exact.)
   for (const f of ["land.yml", "pages.yml"]) {
     const wf = workflows.find((w) => w.file === f);
