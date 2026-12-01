@@ -1,0 +1,76 @@
+{
+  "acts": [
+    {
+      "act": "edit-batch",
+      "issue": 7744,
+      "reason": "refresh moved CHANGELOG line; all rows CONFIRMED",
+      "body": "relay/7744.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7715,
+      "reason": "refresh lines; dep #7714 closed",
+      "body": "relay/7715.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7405,
+      "reason": "strike member 1 (fixed by #7421); refresh member 2 lines",
+      "body": "relay/7405.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7755,
+      "reason": "refresh member 1 lines",
+      "body": "relay/7755.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7686,
+      "reason": "refresh moved lines; name B11 = #7681/#7869",
+      "body": "relay/7686.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7679,
+      "reason": "refresh director.js line; no overlap with #7833",
+      "body": "relay/7679.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7874,
+      "reason": "strike member 4 (already the behaviour)",
+      "body": "relay/7874.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7876,
+      "reason": "refresh member 3 (partly fixed) and name member 4 exports",
+      "body": "relay/7876.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7877,
+      "reason": "strike R13 (refuted); narrow R12; note #7866 on R9",
+      "body": "relay/7877.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7878,
+      "reason": "correct copy counts and lines",
+      "body": "relay/7878.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7090,
+      "reason": "fold verified comment member 2; correct protected-path line",
+      "body": "relay/7090.md"
+    },
+    {
+      "act": "edit-batch",
+      "issue": 7070,
+      "reason": "strike rows 2a and 6 (fixed by #7206); P1b in flight #7838",
+      "body": "relay/7070.md"
+    }
+  ]
+}
