@@ -1081,8 +1081,8 @@ const SceneryNature = (function () {
           // cliff foot) must not drag the section down to it. redbull's
           // hillside stands need ~13 m (fleet probe 2026-12-01, #7887).
           const kk = nSec === 1 ? k : M4.wrapIndex(k + Math.round(along / ds), n);
-          const ground = (x, z, dl) => { const ty = terrainYAt(x, z); return ty != null ? ty : groundYAt(kk, gap + dl); };
-          const g0 = nSec === 1 ? groundYAt(k, gap + mid) : ground(bx, bz, mid);
+          const ground = (x, z, dl) => { const ty = terrainYAt(x, z); return ty != null ? ty : groundYAt(kk, gap + dl, side); };
+          const g0 = nSec === 1 ? groundYAt(k, gap + mid, side) : ground(bx, bz, mid);
           let gy = g0;
           for (const dl of [a, b]) for (const dt of [-segLen / 2, segLen / 2]) {
             const dr = side * (dl - mid);
