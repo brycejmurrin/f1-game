@@ -238,7 +238,13 @@ const STRIP = {
   //   stripped: strip-after 255754 → 255749.
   // → #7636 floodlight masts stand past the driving limit / clear of solids (2026-11-30):
   //   same emission; the moved poles leave 4 more faces unstripped: strip-after 255749 → 255753.
-  monaco: { before: 274734, after: 255753 },
+  // → #7704 street-edge wraps + 3.5 m debris fence (lap-long Armco at 1.1 m, two partial
+  //   fences dropped), measured on the tip with #7636: 312549 / 293917.
+  // → #7768 the phone-tier fence walks a 5/10/15 m curvature stride with 3-facet posts
+  //   (detail 2 keeps the 5 m lattice): 287220 / 268739.
+  // → no debris fence on the Fairmont hairpin's -1 side (barrier.fenceGaps, turn 6 ±32 m;
+  //   Bryce 2026-11-30, the flyby turn-mid frame): 286926 / 268453.
+  monaco: { before: 286926, after: 268453 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -302,7 +308,9 @@ const STRIP = {
   // Surveyed Lesmo–Ascari descent and re-seated paddock and verge scenery.
   // #5652: props drape on the reshaped banks, remeasured on the same layout.
   // #7639: bleacher bays and outside hill treads at full pitch (2026-11-30). Emission 313448 → 313436, strip-after 284701 → 284693.
-  monza: { before: 313436, after: 284693 },
+  // Trackside pass: corner run-off and walls on the outside, verge shrubs and near
+  // pines cleared from the barrier line (trackside-monza.test.mjs).
+  monza: { before: 316071, after: 287154 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {

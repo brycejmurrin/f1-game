@@ -257,7 +257,7 @@ const CarFields = (function () {
     // one tick stale (_vmaxNow is the blocker's pace AiDrive.otWant decides passes on, towing its slipstream, rank its
     // position), and accSm, kCur, _vmaxNow, passBest and kerbHapT drift on EVERY episode, so no warm-up settles them.
     ["per-step physics, tyre-force and control-demand caches a cold car has not built", "episode", EPI(
-      "rank kCur wasArmed _vmaxNow onKerb brakeTF brakeTR brakeFade _absF _tcR exhaustPop _pushD offroad " +
+      "rank kCur wasArmed _vmaxNow onKerb brakeTF brakeTR brakeFade _absF _absR _tcR exhaustPop _pushD offroad " +
       "axFrac axFracF axFracR _dirtyAirMul _coachAssisted uslipDwell slipFactor _aeroGrip _bandNow " +
       "_cueConditionGrip _cueCornering _cueBraking stallT _tyreLoad brakeDemand throttleDemand steerCommand " +
       "steerAngle gripFront gripRear forceFront forceRear frontUtil rearUtil slipFront slipRear " +

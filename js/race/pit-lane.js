@@ -71,6 +71,14 @@ var PitLane = (function () {
     Log.info("game", "PitLane.create");
     let zone = null, zoneFor = null;
 
+    /** The plan's class for the stop this car is on or heading to. In the box
+     *  before the fit, pitStops already counts THIS stop (slot = pitStops);
+     *  otherwise the next one is pitStops + 1. The decrement at red-flag reset
+     *  undoes the box increment. Caller guarantees plan && plan.seq. */
+    function nextSlot(c, plan) {
+      return plan.seq[(c.pitStops || 0) + (c.pitState === "box" && !c.pitFitted ? 0 : 1)];
+    }
+
     // Cached per built track: zoneOf is pure but this runs per car per tick.
     function z() {
       const t = G.track;
@@ -1088,7 +1096,7 @@ var PitLane = (function () {
       const list = ownedRecords(tyres), log = c.tyreLog;
       const rule = want === 0 && twoCompoundApplies() && typeof SportingRegs !== "undefined";
       // pitStops already counts this box; until fitting, it is THIS stint.
-      const plan = c.pitPlan, cls = plan && plan.seq ? plan.seq[(c.pitStops || 0) + (c.pitState === "box" && !c.pitFitted ? 0 : 1)] : null;
+      const plan = c.pitPlan, cls = plan && plan.seq ? nextSlot(c, plan) : null;
       const lapsLeft = Math.max(1, lapsToFlag(c));
       let mask = 0;   // which sets reach the flag: the only way planLaps (level, circuit, lapsTarget) enters
       for (let i = 0; i < list.length && i < 30; i++) if (tyres.planLaps(list[i].life, G.lapsTarget) >= lapsLeft) mask |= 1 << i;
@@ -1182,7 +1190,7 @@ var PitLane = (function () {
       const lifeLaps = (cls) => G.tyres.planLaps(TyreModel.AI_CLASS[cls].life, G.lapsTarget);
       const lapsLeft = Math.max(1, lapsToFlag(c));
       // In the box before the fit pitStops already counts THIS stop (pickFor / nextCode's own slot).
-      const plan = c.pitPlan, planned = plan && plan.seq ? plan.seq[(c.pitStops || 0) + (c.pitState === "box" && !c.pitFitted ? 0 : 1)] : null;
+      const plan = c.pitPlan, planned = plan && plan.seq ? nextSlot(c, plan) : null;
       // …and in a wet race EVERY stop fits the wet tread: the plan's classes are
       // dry, so a planned stop on inters bolted on a slick, which was then the
       // wrong tread, and the car pitted again a lap later.
@@ -1382,7 +1390,7 @@ var PitLane = (function () {
     function nextCode(c) {
       const plan = c && c.pitPlan;
       if (c && c.local) { const r = nextFor(c); if (r && r.code) return r.code; }
-      const cls = plan && plan.seq ? plan.seq[(c.pitStops || 0) + (c.pitState === "box" && !c.pitFitted ? 0 : 1)] : null;
+      const cls = plan && plan.seq ? nextSlot(c, plan) : null;
       return cls && TyreModel.AI_CLASS[cls] ? TyreModel.AI_CLASS[cls].code : "";
     }
     /** A rival's window, for the gap chips: "IN" while it is stopping, "P<lap>"
@@ -1609,7 +1617,7 @@ var PitLane = (function () {
     // stepBegin/stepEnd; nothing inside that loop finishes or retires a car
     // (finishes settle in settleLineStep after it), so every think() in it reads
     // the same answer. Outside the bracket (tests, dev hooks) it scans live.
-    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0;
+    let _flagStep = false, _flagMemo = null, _pitReads = 0, _cautionMemo = 0, _treadMemo = 0, _wetLast = NaN;
     function stepBegin() { _flagStep = true; _flagMemo = null; _pitReads = 0; }
     function stepEnd() { _flagStep = false; _flagMemo = null; _pitReads = 0; }
     function flagNow() {
@@ -1628,7 +1636,7 @@ var PitLane = (function () {
     }
     function treadNow() {
       if (_flagStep && (_pitReads & 2)) return _treadMemo;
-      const out = TyreModel.treadFor(G.raceWeather, G.trackWetness && G.trackWetness());
+      const out = TyreModel.treadFor(G.raceWeather, _wetLast = G.trackWetness && G.trackWetness());
       if (_flagStep) { _treadMemo = out; _pitReads |= 2; }
       return out;
     }
@@ -1645,6 +1653,12 @@ var PitLane = (function () {
       const entry = arc.t + toEntry(c) / trackM * lapS;
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
+    }
+    // Laps/lap gained from tread `from` to `to` at treadNow's wetness (lap time ∝ 1/√grip, as showerStopPays).
+    function treadGainPerLap(from, to) {
+      const w = _wetLast;
+      if (!Number.isFinite(w) || !TyreModel.weatherGrip) return null;
+      return 1 / Math.sqrt(TyreModel.weatherGrip(from, w)) - 1 / Math.sqrt(TyreModel.weatherGrip(to, w));
     }
     function think(c) {
       const plan = c && c.pitPlan;
@@ -1718,6 +1732,7 @@ var PitLane = (function () {
       q.cautionLevel = caution;   // per AI per tick: the allocation-free read
       q.wear = wear;
       q.wrongTread = wrongTread;
+      q.treadGain = wrongTread ? treadGainPerLap(c.tyre.tread || 0, wantTread) : null;
       // …so the worn rule can ask whether the stop has laps left to pay for
       // itself (AiStrategy.wornPays).
       q.lapsLeft = lapsToFlag(c);

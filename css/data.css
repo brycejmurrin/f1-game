@@ -212,6 +212,9 @@ body[data-width="wide"][data-density="normal"] .dh-card {
 }
 .sheet-head > .dh-developer-tools > summary::-webkit-details-marker { display: none; }
 .sheet-head > .dh-developer-tools > button { position: absolute; right: 0; top: 100%; z-index: 2; white-space: nowrap; }
+/* Open: reserve the button's row so it does not overdraw the intro paragraph (#7694 row 1). */
+.sheet-head > .dh-developer-tools[open] { padding-bottom: var(--tap-paint); }
+.sheet-head > .dh-developer-tools[open] > button { top: calc(100% - var(--tap-paint)); }
 /* Narrow: destinations take their own row under the title (the tall grid below still lays them out). */
 body[data-width="narrow"] .dh-card > .sheet-head > .dh-tabs { flex-basis: 100%; order: 3; }
 /* UI SIZE can turn a physically short screen into a very short LOCAL card.
@@ -1083,7 +1086,7 @@ body[data-width="narrow"] .dh-td-pts { width: 28px; }
 
 body[data-density="compact"] .dh-row { padding: 4px 4px; font-size: var(--fs-2); }
 body[data-density="compact"] .dh-pts { min-width: 36px; }
-body[data-density="compact"] .dh-gap { min-width: 30px; }
+body[data-density="compact"] .dh-gap { min-width: 30px; margin-right: calc(var(--gap) / 2); }
 
 /* A 320px window (iPad Slide Over / Split View) leaves ~264 own px of row —
    the 150+100px LIVE floors and the 200px constructors floor clip behind
@@ -1206,7 +1209,10 @@ body[data-density="compact"][data-width="wide"] {
     padding-bottom: 8px;
     gap: calc(var(--gap) * 0.5) 8px;
   }
-  .dh-split-L .dh-pick-years { gap: calc(var(--gap) * 0.25); }
+  .dh-split-L .dh-pick-years { gap: calc(var(--gap) * 0.25); flex-wrap: wrap; overflow-x: hidden; }
+  /* #7724: end padding clears the clipped edge; one-row selects outside the sidebar. */
+  .dh-split-L { padding-right: calc(var(--gap) * 1.5); }
+  .dh-pick-fields:not(.dh-split-L .dh-pick-fields) { flex-direction: row; }
   .dh-split-L .dh-pill { padding: calc(var(--gap) * 0.25) 7px; font-size: var(--fs-micro); }
   .dh-split-L .dh-pick-fields { flex-direction: column; gap: 5px; }
   .dh-split-L .dh-pick-label { font-size: var(--fs-micro); }

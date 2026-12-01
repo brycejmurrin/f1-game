@@ -6,6 +6,9 @@
  *   loop raised (js/race/race-control.js rehold()); only a flag the hold owns
  *   steps down with it.
  *
+ * #7745: a refused grid cue is re-offered; a queued quiet card drains quietly
+ *   (js/race/announce-banner.js).
+ *
  * Run: node --test tests/unit/race-rules-practice-hold.test.mjs
  */
 import { test } from "node:test";
@@ -62,6 +65,32 @@ test("#6612: the same start in a scored race is still fined, with the cue", () =
   const b = bootJump(false);
   b.jsp.tickReaction(b.car);
   assert.equal(b.car.penalty, 5, "launch inside the reaction window: +5 s");
+});
+
+test("#7745: a refused grid cue is re-offered on the next tick, then not again", () => {
+  // Re-boot with a stubbed announce: false, then true.
+  const boot = (seq) => {
+    const calls = [];
+    const ctx = vm.createContext({ Math, Number, Object, Input: { throttleLevel: () => 1 }, GameAudio: { penalty() {} } });
+    seedLog(ctx);
+    runFile(ctx, "js/race/sporting-regs.js");
+    runFile(ctx, "js/race/jump-start-penalty.js");
+    const G = { session: "race", practice: false, track: {}, raceT: 0.05, resultT: 1, vTop: () => 90,
+      announce: (m) => { calls.push(m); return seq(calls.length); } };
+    const jsp = vm.runInContext("JumpStartPenalty", ctx).create(G, {
+      autoThrottle: () => false, inputOf: () => null, launchT0: () => 0, soundOn: () => false,
+      isQuali: () => false, isTimeTrial: () => false,
+    });
+    return { jsp, calls, car: { human: true, isPlayer: true, code: "PLY", penalty: 0, speed: 0 } };
+  };
+  const a = boot((n) => n >= 2);
+  a.jsp.tickGrid(a.car);
+  a.jsp.tickGrid(a.car);
+  assert.equal(a.calls.length, 2, "the refused offer is made again");
+  assert.equal(a.jsp.cueUp(), true, "the accepted cue is reported shown");
+  const b = boot(() => true);
+  for (let i = 0; i < 3; i++) b.jsp.tickGrid(b.car);
+  assert.equal(b.calls.length, 1, "an accepted cue is offered once per hold");
 });
 
 // ── #6628 ────────────────────────────────────────────────────────────────────
@@ -131,4 +160,43 @@ test("#6628: a flag the hold itself raised still steps straight down on release"
   assert.equal(rc.level, 2, "the script's VSC, nothing on the road");
   rc.hold(0);
   assert.equal(rc.level, 0, "hold-owned flag drops on release (hold()'s rule)");
+});
+
+// ── #7745 ────────────────────────────────────────────────────────────────────
+const BANNER = "js/race/announce-banner.js";
+
+function bootBanner() {
+  const spoken = [];
+  const mkEl = () => ({ textContent: "", className: "", hidden: true, dataset: {} });
+  const els = { announce: mkEl(), announceText: mkEl(), announceWho: mkEl(), announceNum: mkEl(), announceLive: mkEl() };
+  const ctx = vm.createContext({
+    Math, Number, Object, Array, String,
+    RadioVoice: { SPEAKERS: {} },
+    GameAudio: { radioLeadS: () => 0, radioSting() {} },
+  });
+  seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, BANNER), "utf8"), ctx, { filename: absSrc(BANNER) });
+  const ab = vm.runInContext("AnnounceBanner", ctx).create({
+    els: () => els, player: () => ({ code: "PLY" }), history: () => null, state: () => "race",
+    radioVoice: () => ({ say: (m) => spoken.push(m) }), hudProfile: () => "broadcast",
+    camModes: () => [{ id: "chase" }], camMode: () => 0,
+  });
+  return { ab, spoken };
+}
+
+test("#7745: a quiet card queued behind a busy one drains without voice", () => {
+  const { ab, spoken } = bootBanner();
+  assert.equal(ab.announce("FIRST", 1, "race"), true);
+  assert.equal(ab.announce("QUIET ONE", 1, "race", null, true), true, "queued");
+  assert.deepEqual(spoken, ["FIRST"]);
+  ab.tick(10);   // first card ends, queue drains
+  assert.deepEqual(spoken, ["FIRST"], "the queued quiet card was not spoken");
+});
+
+test("#7745: a queued loud card still drains with voice", () => {
+  const { ab, spoken } = bootBanner();
+  ab.announce("FIRST", 1, "race");
+  ab.announce("LOUD", 1, "race");
+  ab.tick(10);
+  assert.deepEqual(spoken, ["FIRST", "LOUD"]);
 });

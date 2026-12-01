@@ -125,3 +125,107 @@ test("hungaroring-pit-complex still emits; dressPit stays pale (#3317)", () => {
   assert.equal(/\[0\.78,\s*0\.84,\s*0\.90\]/.test(dress), true,
     "dressPit must keep pale glazing on the track face");
 });
+
+// ── Trackside pin (trackside accuracy pass, 2026-11-30, PR #7766) ──
+// Pirelli: gravel at T3/T8/T9 replaced by asphalt run-off; T4 exit gravel with
+// asphalt beyond; T11 astroturf; FIA 2025: concrete blocks + fence at T14 left.
+// Sources in the block header of js/circuits/scenery/hungaroring.js. Built in
+// the VM: every run-off drapeRun must EMIT boxes, all on the corner's outside
+// (turn direction read from the built centreline, not the source), and the
+// T14 wall must stand without moving the driving limit (barL/barR) anywhere.
+const HU_ASPHALT = "0.33,0.33,0.34";
+function buildHu({ armcoAtT14 = false } = {}) {
+  const env = buildContext();
+  const def = env.Tracks.LIST.find((d) => d.id === "hungaroring");
+  const runs = [];
+  const orig = env.sandbox.TrackScenery.hungaroring;
+  env.sandbox.TrackScenery.hungaroring = function (api) {
+    const realRun = api.drapeRun, realWall = api.wall;
+    api.drapeRun = function (s, side, gap, sz, col, ...rest) {
+      const from = env.mark();
+      const r = realRun.call(this, s, side, gap, sz, col, ...rest);
+      runs.push({ s, racing: (((s + api.def._sceneryShift) % 1) + 1) % 1, side, gap, col: col.join(","), prims: env.prims.slice(from) });
+      return r;
+    };
+    // armcoAtT14: the base geometry — armco where the T14 concrete now stands.
+    api.wall = function (s0, s1, side, gap, h, ...rest) {
+      const t14 = (((api.def.turns[13] - api.def._sceneryShift) % 1) + 1) % 1;
+      if (side === -1 && Math.abs(s0 - t14) < 1e-3) {
+        runs.t14Wall = { s0, s1, gap };
+        if (armcoAtT14) return api.guardrail(s0, s1, side, gap, [0.62, 0.64, 0.66]);
+      }
+      return realWall.call(this, s0, s1, side, gap, h, ...rest);
+    };
+    runs.turns = api.def.turns;
+    return orig(api);
+  };
+  const track = env.Tracks.build(def, {});
+  return { env, track, runs };
+}
+// Outside of turn t: -1 (left) when the centreline bends toward +r (right).
+function outsideOf(track, k) {
+  const n = track.n, a = (k - 8 + n) % n, b = (k + 8) % n;
+  const bend = (track.tx[b] - track.tx[a]) * track.rx[k] + (track.tz[b] - track.tz[a]) * track.rz[k];
+  return bend > 0 ? -1 : 1;
+}
+function lateralOf(track, pr) {
+  const cx = (pr.minX + pr.maxX) / 2, cz = (pr.minZ + pr.maxZ) / 2;
+  const { k } = nearestRacing(track, cx, cz);
+  return { lat: (cx - track.px[k]) * track.rx[k] + (cz - track.pz[k]) * track.rz[k], hw: track.hw[k] };
+}
+
+test("hungaroring: T3/T8/T9 asphalt run-off is emitted on each corner's outside", () => {
+  const { env, track, runs } = buildHu();
+  // track.* arrays and def.turns are racing-frame; drapeRun's s is authored.
+  const n = track.n;
+  for (const t of [3, 8, 9]) {
+    const apexK = Math.round(runs.turns[t - 1] * n) % n;
+    const out = outsideOf(track, apexK);
+    const dk = (r) => { const d = (Math.round(r.racing * n) - apexK + n) % n; return Math.min(d, n - d); };
+    const run = runs.filter((r) => r.col === HU_ASPHALT && r.gap === 2.2 && dk(r) < 0.02 * n)
+      .sort((a, b) => dk(a) - dk(b))[0];
+    assert.ok(run, `T${t}: an asphalt drapeRun near the apex`);
+    assert.equal(run.side, out, `T${t}: run-off on the outside (${out})`);
+    assert.ok(run.prims.length >= 3, `T${t}: run-off emits boxes, got ${run.prims.length}`);
+    for (const pr of run.prims) {
+      const { lat, hw } = lateralOf(track, pr);
+      assert.ok(Math.sign(lat) === out && Math.abs(lat) > hw,
+        `T${t}: box at lateral ${lat.toFixed(1)} m (hw ${hw.toFixed(1)}) must sit off the road on side ${out}`);
+    }
+  }
+  env.release(track);
+});
+
+test("hungaroring: T14 concrete replaces the armco on the left without moving the driving limit", () => {
+  const withWall = buildHu();
+  assert.ok(withWall.runs.t14Wall, "the T14 wall is authored at the T14 apex");
+  const t14 = withWall.runs.turns[13];
+  const spans = withWall.track.props.spans;
+  const near = () => JSON.stringify(spans.filter((r) => r.side === -1 && Math.abs(r.s0 - t14) < 0.05));
+  const wall = spans.find((r) => r.kind === "wall" && r.side === -1 && r.gap === 8 && Math.abs(r.s0 - t14) < 0.01);
+  assert.ok(wall, `T14 wall span at turn frac ${t14}: ${near()}`);
+  const spanM = (((wall.s1 - wall.s0) % 1) + 1) % 1 * withWall.track.total;
+  assert.ok(spanM > 90 && spanM < 130, `T14 wall runs ~110 m, got ${spanM.toFixed(0)}`);
+  // Racing-frame span membership, wrap-aware.
+  const covers = (r, s) => ((s - r.s0 + 1) % 1) < ((r.s1 - r.s0 + 1) % 1);
+  const mid = (wall.s0 + (((wall.s1 - wall.s0) % 1) + 1) % 1 / 2) % 1;
+  for (const s of [wall.s0 + 0.002, mid, wall.s1 - 0.002]) {
+    const armco = spans.filter((r) => r.kind === "guardrail" && r.side === -1 && covers(r, s % 1));
+    assert.equal(armco.length, 0, `no armco under the T14 concrete at ${s.toFixed(3)}: ${JSON.stringify(armco)}`);
+    assert.ok(spans.some((r) => r.kind === "fence" && r.side === -1 && r.gap === 10 && covers(r, s % 1)),
+      `the gap-10 catch fence stays continuous behind the concrete at ${s.toFixed(3)}`);
+  }
+  assert.ok(spans.some((r) => r.kind === "guardrail" && r.side === -1 && r.gap === 8 && covers(r, (wall.s1 + 0.01) % 1)),
+    "armco resumes after the concrete");
+  const armco = buildHu({ armcoAtT14: true });
+  assert.ok(armco.runs.t14Wall, "the armco build swapped the T14 wall");
+  const moved = [];
+  for (let k = 0; k < withWall.track.n; k++) {
+    for (const arr of ["barL", "barR"]) {
+      if (withWall.track[arr][k] !== armco.track[arr][k]) moved.push(`${arr}[${k}] ${armco.track[arr][k]}→${withWall.track[arr][k]}`);
+    }
+  }
+  assert.deepEqual(moved, [], "concrete at the armco's gap: the driving limit must not move");
+  withWall.env.release(withWall.track);
+  armco.env.release(armco.track);
+});

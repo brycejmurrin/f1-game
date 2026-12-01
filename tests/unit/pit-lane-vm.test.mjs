@@ -772,6 +772,28 @@ test("an AI in its box before the fit re-picks THIS stop's planned class when th
   c.pitState = "none"; c.pitStops = 0; c.pitNext = null;
 });
 
+test("#7671 an AI on inters as the road dries does not box two laps from the flag when the stop cannot pay", async () => {
+  // #7495 row 1: recommendedTread said slicks, think() set wrongTread and
+  // pitNow returned "weather" ahead of any payback test (~20 s on a set that would finish).
+  await g.race(ID, "day", "dry", { laps: 10 });
+  const a = g.apex; a.tyres({ level: "real" }); a.go(); a.rivals([]);
+  const G = g.G, c = G.cars.find((x) => !x.human && !x.retired);
+  const wet0 = G.trackWetness;
+  try {
+    G.trackWetness = () => 0.05;                       // all but dry: slicks wanted
+    c.tyre = G.tyres.classRecord("inter");
+    c.pitArmed = false; c.pitState = "none"; c.pitNext = null;
+    c.pitStops = c.pitPlan.stops;                      // the dry plan is spent: only the weather rule can call it
+    c.lap = G.lapsTarget - 1;                          // two laps to the flag
+    assert.equal(G.pits.think(c), "", "late: the slick gain cannot pay for the stop");
+    assert.equal(c.pitArmed, false);
+    c.lap = 1;                                         // the whole race to run
+    assert.equal(G.pits.think(c), "weather", "early: it pays, and the car boxes for slicks");
+  } finally {
+    G.trackWetness = wet0; c.pitStops = 0; c.pitArmed = false; c.pitNext = null; c.pitState = "none";
+  }
+});
+
 // ---- batch #6764 (#6611 RW3 + RW8 + RW10): pit-lane arm, loss and reset state
 async function withMonza(fn) {
   const g = await createGame({ track: "monza" });

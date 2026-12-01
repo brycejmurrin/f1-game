@@ -20,7 +20,7 @@ import {
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
-import { RETEST_BROAD, broadRetest } from "../../tools/ci/merge-train.mjs";
+import { RETEST_BROAD, broadRetest, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 
@@ -1196,6 +1196,7 @@ function runStep(script, env, files = {}) {
     `      [ -z "\${GH_MERGE_STDERR:-}" ] || printf '%s\\n' "$GH_MERGE_STDERR" >&2; return "\${GH_MERGE_RC:-0}" ;;`,
     `    *"/commits/"*"/pulls "*) [ "\${GH_DISCOVERY_FAILURE:-}" != commit ] || return 31; data=\${FAKE_COMMIT_PULLS:-[]} ;;`,
     `    *" pr list "*) [ "\${GH_DISCOVERY_FAILURE:-}" != queue ] || return 31; data=\${FAKE_LANDS:-[]} ;;`,
+    `    *"/pulls -f state=closed "*) data=\${FAKE_CLOSED_TRAINS:-[]} ;;`,
     `    *"/pulls "*) data=\${FAKE_ARM_BOARD:-[]};`,
     `      if [ -n "\${FAKE_ARM_BOARD_AFTER+x}" ] && [ "$(grep -c '/pulls ' "$GH_LOG")" -gt 1 ]; then data=$FAKE_ARM_BOARD_AFTER; fi;`,
     `      if [[ " \${args[*]} " == *" --paginate "* ]] && [ -n "\${FAKE_ARM_BOARD_PAGE2:-}" ]; then echo "$data"; data=$FAKE_ARM_BOARD_PAGE2; fi;`,
@@ -1278,7 +1279,7 @@ test("land.yml arm (finding 3): its own job, serialized across PRs in one queue;
   assert.ok(j.steps.findIndex(s => s.id === "post_budget") < j.steps.findIndex(s => /download-artifact/.test(s.uses || "")));
   assert.equal(post.env.POST_DEADLINE, "${{ steps.post_budget.outputs.deadline }}");
   assert.deepEqual(j.steps.map(s => s.id || "download"), ["post_budget", "download", "post"]);
-  assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}" });
+  assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}", kick: "${{ steps.post.outputs.kick }}" });
   assert.equal(j.env, undefined, "LAND_TOKEN is never job-scoped");
   assert.equal(runsRepoCode(j), false);
   // The ruleset does not require a PR to be up to date (strict_required_status_checks_policy false, read
@@ -3627,7 +3628,7 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   armed(go({ FAKE_STACKS: stack, FAKE_ARM_BOARD: JSON.stringify([spec({ head: { sha: SS, ref: "train/x", repo: { full_name: "fork/r" } } })]) }), "a fork's train/ PR backs nothing");
   armed(go({ FAKE_STACKS: JSON.stringify([{ ref: "refs/heads/train-next/abc-6531-6532", object: { sha: "0".repeat(40) } }]), FAKE_ARM_BOARD: JSON.stringify([spec()]) }), "an unparsable ref with an unknown sha backs nothing");
   // Exemptions and non-trains: each arms exactly as before.
-  armed(go({ FAKE_ARM_BOARD: "[]" }), "no train open: today's lane (a lone orphan still lands alone)");
+  armed(go({ FAKE_ARM_BOARD: "[]" }), "no train open and no readable CI completion time: arms, as before (#7047 pins the train-first lane)");
   armed(go({ FAKE_ARM_BOARD: "not json" }), "an unreadable train list waits nothing; arm re-checks the queue");
   armed(go({ FAKE_ARM_BOARD: JSON.stringify([trainPR(), { ...trainPR({ number: 7 }) }]), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }) }), "the train PR itself");
   const fixer = { ...env, TRUSTED: JSON.stringify([{ ...JSON.parse(env.TRUSTED)[0], fixer: true }]) };
@@ -3635,6 +3636,91 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   for (const [why, t] of [["held train", trainPR({ labels: [{ name: "land" }, { name: "train" }, { name: "hold" }] })], ["draft train", trainPR({ draft: true })],
     ["train without `land`", trainPR({ labels: [{ name: "train" }] })], ["a fork's train/ ref", trainPR({ head: { sha: TIP_B, ref: "train/x", repo: { full_name: "fork/r" } } })],
     ["a train/ ref without the `train` label", trainPR({ labels: [{ name: "land" }] })]]) armed(go({ FAKE_ARM_BOARD: JSON.stringify([t]) }), why);
+});
+
+// #7047 (#6913 phase 2, TRAIN FIRST): the three arm cases. The first commit of #7047 pinned the tip: the fixer armed and a
+// PR waited for a train in flight (#6686), but with no train open a pass armed at once. Now it boards the next train and
+// kicks its build; it arms alone only after TRAIN_IDLE_MIN with no train open while green, or as the red-tip fixer.
+test("#7047 arm cases: the fixer arms; no train open boards the next train and kicks its build; the idle fallback arms", () => {
+  const { env, files } = postFixture();
+  const post = LAND.jobs.post.steps.find(s => s.id === "post");
+  const iso = (minAgo) => new Date(Date.now() - minAgo * 60_000).toISOString().replace(/\.\d+Z$/, "Z");
+  const checks = (minAgo) => JSON.stringify({ check_runs: [{ id: 1, app: { slug: "github-actions" }, check_suite: { id: 1 }, conclusion: "success", completed_at: iso(minAgo) }] });
+  const closedTrain = (minAgo, o = {}) => ({ number: 6671, state: "closed", draft: false, closed_at: iso(minAgo), head: { sha: TIP_B, ref: "train/20261125-1734", repo: { full_name: "o/r" } },
+    labels: [{ name: "land" }, { name: "train" }], ...o });
+  // The head's `gate` statuses, newest first; waited(m) is a "no train open" post m minutes ago (this run's own URL,
+  // so write_gate posts over it).
+  const gateSt = (minAgo, description) => ({ context: "gate", state: "pending", description, created_at: iso(minAgo),
+    creator: { login: "github-actions[bot]" }, target_url: "https://github.com/o/r/actions/runs/1" });
+  const waited = (minAgo) => gateSt(minAgo, "= merge-gate waiting — no train open; this PR boards the next train (arms alone in 20 min)");
+  const statuses = (...rows) => ({ FAKE_STATUSES: JSON.stringify(rows) });
+  const go = (extra = {}, e = env) => runStep(post.run, { ...e, TRAIN_IDLE_MIN: String(LAND.env.TRAIN_IDLE_MIN), FAKE_ARM_BOARD: "[]", ...extra }, files);
+  const posted = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
+  const verdict = (r) => { assert.equal(r.status, 0, r.stderr); return [posted(r)[0]?.state, Boolean(r.out.arm), r.out.kick]; };
+  const waiting = (n) => `= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${n} min)`;
+  assert.equal(Number(LAND.env.TRAIN_IDLE_MIN), TRAIN_IDLE_MIN, "land.yml and merge-train.mjs agree");
+  assert.equal(TRAIN_IDLE_MIN, 20, "Bryce's 20 min (#6913 \"A\")");
+  // 1. boards: green 5 min, no train ever closed, never told to wait: the clock starts now.
+  let r = go({ FAKE_CHECKS: checks(5) });
+  assert.deepEqual(verdict(r), ["pending", false, "true"], "no train open: boards the next train, no arm, kicks the build");
+  assert.equal(posted(r)[0].description, waiting(20));
+  assert.equal(r.out.retry, "[]", "no immediate re-gate: the sweep re-gates the pending for the fallback");
+  assert.ok(r.calls.some((c) => c.includes("pulls -f state=closed")), "the newest train close is read");
+  assert.ok(r.calls.some((c) => c.includes(`commits/${HEAD7}/statuses?per_page=100&page=1`)), "the head's statuses are read for the first wait");
+  // train-idle-clock (2026-12-01, a backlog armed alone one by one and voided the train screen): the clock starts at
+  // the FIRST "no train open" status on this head, not at CI green. (a) green 3 h, last train 2 h, never told: waits 20.
+  r = go({ FAKE_CHECKS: checks(180), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(120)]) });
+  assert.deepEqual(verdict(r), ["pending", false, "true"], "(a) a backlog car green for hours, never told to wait: boards the train");
+  assert.equal(posted(r)[0].description, waiting(20), "(a) IDLE_LEFT = TRAIN_IDLE_MIN");
+  // (b) its first "no train open" status 21 min old: arms alone (the oldest such status counts; others are ignored).
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(180), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(120)]),
+    ...statuses(waited(6), gateSt(8, "= merge-gate waiting — train #6671 in flight; this PR boards the next train"), waited(21), { ...waited(30), context: "ci" }) })),
+  ["success", true, "false"], "(b) first told to wait 21 min ago: arms alone");
+  r = go({ FAKE_CHECKS: checks(180), ...statuses(waited(6), gateSt(30, "= merge-gate waiting — train #6671 in flight; this PR boards the next train")) });
+  assert.equal(posted(r)[0].description, waiting(14), "only a `gate` \"no train open\" status starts the clock");
+  // 2. idle fallback: told to wait 25 min ago and no train closed within 20 min — (c) a train closed since restarts it.
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)) })), ["success", true, "false"], "green and waiting 25 min, no train ever: arms alone");
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(40)]) })), ["success", true, "false"], "the last train closed 40 min ago: idle");
+  r = go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([closedTrain(40), closedTrain(10, { number: 6680 })]) });
+  assert.deepEqual(verdict(r), ["pending", false, "true"], "(c) a train closed 10 min ago, after the first wait: not idle yet");
+  assert.equal(posted(r)[0].description, waiting(10));
+  r = go({ FAKE_CHECKS: checks(5), ...statuses(waited(25)) });
+  assert.equal(posted(r)[0].description, waiting(15), "CI green after the first wait (a re-run on this head): the clock runs from green");
+  for (const [why, t] of [["a speculative stacked PR (no `land`)", closedTrain(10, { labels: [{ name: "train" }] })], ["a fork's train/ ref", closedTrain(10, { head: { sha: TIP_B, ref: "train/x", repo: { full_name: "fork/r" } } })],
+    ["a non-train PR", closedTrain(10, { head: { sha: TIP_B, ref: "claude/x", repo: { full_name: "o/r" } } })]]) {
+    assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(25), ...statuses(waited(25)), FAKE_CLOSED_TRAINS: JSON.stringify([t]) })), ["success", true, "false"], `${why} is no train: idle`);
+  }
+  // Unreadable reads arm, as before (no veto is added on a read failure).
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_CLOSED_TRAINS: "not json" })), ["success", true, "false"], "unreadable train list");
+  assert.deepEqual(verdict(go()), ["success", true, "false"], "no CI completion time");
+  // 3. the fixer and a train PR never wait.
+  const fixer = { ...env, TRUSTED: JSON.stringify([{ ...JSON.parse(env.TRUSTED)[0], fixer: true }]) };
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5) }, fixer)), ["success", true, "false"], "fixer: arms alone");
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_PR: pr7({ head: { sha: HEAD7, ref: "train/20261125-1800" } }) })), ["success", true, "false"], "a train PR itself");
+  // A train in flight still wins (#6686): the PR waits for that train and kicks nothing.
+  assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_ARM_BOARD: JSON.stringify([trainPR()]) })), ["pending", false, "false"], "train in flight: boards it, no kick");
+});
+
+test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (stale sweep: train-screen + train); no kick, no build", () => {
+  const run = LAND.jobs.retry.steps[0].run;
+  const needs = (o) => ({ needs: { resolve: { result: "success" }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });
+  assert.equal(ghExpr(LAND.jobs.retry.if, needs({ kick: "true" })), true, "a kick alone starts the retry job");
+  assert.equal(ghExpr(LAND.jobs.retry.if, needs({})), false);
+  const go = (kick, asked = []) => runStep(run, { ATTEMPT: "0", POST_RETRY: JSON.stringify(asked), ARM_RETRY: "", KICK: kick, FAKE_WRAPPER_CHECKS: "null" });
+  const posts = (r) => r.calls.filter((c) => c.includes("--method POST"));
+  let r = go("true");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(posts(r), [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY_BRANCH} -f inputs[stale]=true`]);
+  assert.equal(r.calls.some((c) => c.includes("graphql")), false, "nothing to re-gate: the land queue is not read");
+  assert.equal(ghExpr(LAND["run-name"], { event_name: "workflow_dispatch", event: { inputs: { stale: "true" } } }), "Land stale sweep", "the title the sweep's retry budget skips");
+  for (const job of ["train-screen", "train"]) {
+    assert.equal(!!ghExpr(LAND.jobs[job].if, { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true" } } }), true, `${job} runs on the kick`);
+  }
+  assert.equal(ghExpr(LAND.concurrency.group, { event_name: "workflow_dispatch", event: { inputs: { stale: "true" } } }), "land-stale-sweep", "kicks share one pending slot with the cron and push sweeps");
+  r = go("false");
+  assert.deepEqual(posts(r), [], "no kick, nothing asked: no dispatch");
+  r = go("true", [{ number: 7, head: HEAD7 }]);
+  assert.equal(posts(r).length, 2, "a kick and a re-gate both go out");
 });
 
 test("land.yml trusted-rows (trains as default): `fixer` is true only when the base row passed as the red-tip fixer", () => {

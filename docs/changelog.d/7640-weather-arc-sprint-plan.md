@@ -1,1 +1,0 @@
-Fixed: A MIXED (changeable) weather sprint started from the menu now sizes its forecast for the sprint, not the Grand Prix, so the shower no longer lands after the flag and a restart of the same race replays the same weather (#7640).

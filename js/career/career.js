@@ -436,6 +436,10 @@ function deleteSlot(flavour, i, expectedRevision, options) {
   lastSave = writeResult(key, null, options);
   if (!lastSave.ok) return Object.assign({}, lastSave);
   protectedRaw.delete(key);
+  if (lastSave.durable && typeof store.knownKeys === "function") {
+    const prefix = `careerSetup.${f}.${n}.`;
+    for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
+  }
   if (f === slotFlavour && n === slotIdx) { career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged(); }
   return Object.assign({}, lastSave);
 }
@@ -1730,9 +1734,12 @@ function rollover() {
   }
   const original = JSON.parse(JSON.stringify(career));
   const seasonRef = career.season;
-  const result = rolloverApply();
-  if (lastSave && lastSave.ok && lastSave.durable) return result;
-  const reason = (lastSave && lastSave.reason) || "conflict";
+  // A throw mid-winter (year bumped, results not reset) restores like a refused
+  // save, so the next hub save cannot persist a half-rolled career (#7750).
+  let result = null, threw = false;
+  try { result = rolloverApply(); } catch (e) { threw = true; Log.warn("game", "Career.rollover threw; restored", e); }
+  if (!threw && lastSave && lastSave.ok && lastSave.durable) return result;
+  const reason = threw ? "error" : (lastSave && lastSave.reason) || "conflict";
   const replace = (target, source) => {
     for (const key of Object.keys(target)) if (!Object.prototype.hasOwnProperty.call(source, key)) delete target[key];
     Object.assign(target, source);
@@ -2068,7 +2075,7 @@ return {
   SLOTS, FLAVOURS, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
-  sponsor, sponsorAt, sponsorSlot, sponsorLabel, settleSponsor,
+  sponsor, sponsorAt, sponsorSlot, sponsorLabel,
   FACILITY_MAX, FACILITY_DISCOUNT_MAX, facility, facilityCost, facilityDiscount,
   upgradeFacility, SPONSOR_KINDS,
   renewHire, hireDriver, hirePending, HIRE_MIN,
