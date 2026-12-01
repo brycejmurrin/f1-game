@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-world.js"), "utf8");
@@ -46,7 +47,7 @@ function lateRapier({ enabled = true } = {}) {
   const arm = () => { imported = new Promise((resolve, reject) => { finish = resolve; fail = reject; }); };
   arm();
   const G = { track: {}, cars: [{ s: 0, x: 0 }] };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/js/game.js" },
     GameStore: { store: { raw: () => enabled ? "1" : "0" } },
     localStorage: { getItem: () => null }, requestIdleCallback() {},
@@ -179,7 +180,7 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
     vTop: () => 72, smp: {}, store: { rev: 0 }, rescuePlayer() {},
     trackFrom: (px, pz) => ({ s: px, x: -pz }),
     worldFromTrack: (s, x) => ({ x: s, z: -x }) };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/js/game.js" },
     GameStore: { store: { raw: () => "1" } }, localStorage: { getItem: () => null },
     requestIdleCallback() {}, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
@@ -235,7 +236,7 @@ test("settled marble grip applies only on the car's road deck", () => {
   for (const marble of marbles) marble.body = {
     isSleeping: () => marble.sleeping, translation: () => marble.position,
   };
-  const ctx = vm.createContext({ G, _marbles: marbles, world: {}, _marbleGripOn: true,
+  const ctx = vm.createContext({ PhysicsConsts, G, _marbles: marbles, world: {}, _marbleGripOn: true,
     _smp: {}, _bankScratch: {}, Tracks: {
       sample(track, s, out) { out.p = [0, track.height, 0]; out.r = [1, 0, 0]; },
       banking(track, s, x, out) {
@@ -277,7 +278,7 @@ test("settled marble grip applies only on the car's road deck", () => {
 // sleeps, and is never "far" from a player standing above it. It held a pool slot
 // for good and kept the asleep-skip off. The cull now has a kill plane.
 test("_ageAndCullPool retires a body that fell below the floor, keeps one resting on it", () => {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({ PhysicsConsts });
   vm.runInContext(`let _floorY = -30; ${extractFn(SRC, "_ageAndCullPool")}; globalThis.cull = _ageAndCullPool;`, ctx);
   const mk = (y, asleep) => ({ live: true, restT: 0, body: {
     isSleeping: () => asleep, translation: () => ({ x: 0, y, z: 0 }), enabled: true,
@@ -326,7 +327,7 @@ test("the cone wake gate's sorted lookup answers exactly as the cones × cars sc
 });
 
 function debrisDrawHarness(instancing = true) {
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({ PhysicsConsts });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/debris-draw.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-draw.js") });
   const drawPool = vm.runInContext("DebrisDraw.drawPool", ctx);
   const calls = { translations: 0, rotations: 0, uploads: [], draws: 0, freed: 0, last: null };
@@ -435,7 +436,7 @@ const constOf = (name) => {
 const COUNTERS = [...SRC.matchAll(/^let (_\w+) = 0;/gm)].map((m) => "let " + m[1] + " = 0;").join("\n");
 
 function harness() {
-  const ctx = vm.createContext({ Math, spawned: 0 });
+  const ctx = vm.createContext({ PhysicsConsts, Math, spawned: 0 });
   vm.runInContext([
     extractFn(MAT4, "rng32"),
     constOf("MARBLE_MIN_SPEED"), constOf("MARBLE_LOCK_GATE"), constOf("MARBLE_SLIP_GATE"),

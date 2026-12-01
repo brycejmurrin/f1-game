@@ -20,12 +20,13 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILE = "js/ui/post-fx-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
 const DEFAULTS = (() => {   // the REAL shipped SettingsDefaults, not a stub that answers "0" for everything
-  const ctx = vm.createContext({});
+  const ctx = vm.createContext({ PhysicsConsts });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/settings-defaults.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/data/settings-defaults.js") });
   return vm.runInContext("SettingsDefaults", ctx);
 })();
@@ -141,7 +142,7 @@ test("a Rapier build that throws degrades debris off instead of rejecting race e
   } };
   const warns = [];
   const G = { track: {}, cars: [{ s: 0, x: 0 }] };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/js/game.js" },
     GameStore: { store: { raw: () => "1" } }, localStorage: { getItem: () => null },
     requestIdleCallback() {}, Log: { warn: (...a) => warns.push(a), info() {} }, setTimeout, clearTimeout,

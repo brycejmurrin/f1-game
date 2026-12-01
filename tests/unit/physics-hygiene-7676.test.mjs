@@ -12,6 +12,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -52,7 +53,7 @@ test("#7676 1: a tracked move still nets the banked shove out of the measured ar
 });
 
 test("#7676 3: conditionCapacity reuses one result object per state", () => {
-  const ctx = { window: {}, M4: { clamp }, performance: { now: () => 0 } };
+  const ctx = { window: {}, PhysicsConsts, M4: { clamp }, performance: { now: () => 0 } };
   vm.runInNewContext(read("js/physics/brake-cue.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/physics/brake-cue.js") });
   const pc = { LAT_MAX: 22, BRAKE: 22, DOWNFORCE: 0.65 }, state = {};
   const p = { _cueConditionGrip: 0.5, _cueCornering: 1, _cueBraking: 1 };

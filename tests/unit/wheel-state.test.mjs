@@ -304,6 +304,41 @@ test("settings row (#3983): mode off|on|medium|full round-trips and persists, de
   assert.equal(mem["apex26.wheelAssist"], "off", "plain WHEELS clears the ABS/TC level");
 });
 
+// #7895 m2: the three persisted flags go through ONE reader / writer. Save in one
+// VM, reload a FRESH module over the same storage: each flag reads back; junk
+// keeps the default; a throwing storage keeps the default and never throws.
+test("persisted flags round-trip through a save: wheelState, wheelAssist, brakeThermal (#7895)", () => {
+  const boot = (storage) => {
+    const ctx = vm.createContext({ Math, JSON, Object, Array, Number, isNaN, isFinite, console, localStorage: storage });
+    ctx.window = ctx; seedLog(ctx);
+    for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/wheel-state.js"]) {
+      vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+    }
+    return vm.runInContext("WheelState", ctx);
+  };
+  const mem = {};
+  const disk = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem() {} };
+  const a = boot(disk);
+  a.setEnabled(true); a.setAssistLevel("medium"); a.setThermal(true);
+  assert.deepEqual([mem["apex26.wheelState"], mem["apex26.wheelAssist"], mem["apex26.brakeThermal"]], ["1", "medium", "1"]);
+  const b = boot(disk);
+  assert.deepEqual([b.enabled(), b.assistLevel(), b.thermalEnabled()], [true, "medium", true], "a fresh module reads every saved flag");
+  b.setEnabled(false); b.setAssistLevel("off"); b.setThermal(false);
+  const c = boot(disk);
+  assert.deepEqual([c.enabled(), c.assistLevel(), c.thermalEnabled()], [false, "off", false]);
+  for (const [raw, want] of [["on", true], ["true", true], ["off", false], ["false", false], ["junk", false]]) {
+    mem["apex26.wheelState"] = raw;
+    assert.equal(boot(disk).enabled(), want, `wheelState "${raw}"`);
+  }
+  mem["apex26.wheelAssist"] = "bogus";
+  assert.equal(boot(disk).assistLevel(), "off");
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() {} };
+  const d = boot(blocked);
+  assert.deepEqual([d.enabled(), d.assistLevel(), d.thermalEnabled()], [false, "off", false], "blocked storage keeps the defaults");
+  d.setEnabled(true); d.setAssistLevel("full"); d.setThermal(true);
+  assert.deepEqual([d.enabled(), d.assistLevel(), d.thermalEnabled()], [true, "full", true], "a blocked write still sets the session value");
+});
+
 // W26 6a: each axle reads its OWN lateralCurve, with ρ = 1 at that axle's
 // peak — the front's hold-less branch peaks at CURVE_PEAK_X_F, the rear (floor,
 // fall and hold passed, as PlayerForces' Fyr) at CURVE_PEAK_X and holds to

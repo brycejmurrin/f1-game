@@ -2,9 +2,8 @@
 const DebrisWorld = (function () {
   "use strict";
 
-  // The loop's fixed step (js/physics/consts.js FIXED_DT); the literal is the
-  // fallback for a bare test VM that loads this file without PhysicsConsts.
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
+  const FIXED_DT = PhysicsConsts.FIXED_DT;
 
 const RAPIER_URL = (() => {
   const src = (document.currentScript && document.currentScript.src) || location.href;

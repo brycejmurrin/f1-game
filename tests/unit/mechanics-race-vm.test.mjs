@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 let g;
 before(async()=>{g=await createGame({track:"monza"});});
@@ -252,7 +253,7 @@ test("a flipped human car handed back from a takeover is demoted once and is not
   const flipped = { x: 0, z: 0, qx: 1, qy: 0, qz: 0, qw: 0, vx: 0, vz: 0, sleeping: true };   // up.y = -1: on its roof, at rest
   const DebrisWorld = { active: () => true, rapierReady: () => true, worldGen: () => 1, promoteCarDynamic: () => true,
     demoteCarKinematic: (i) => { demoted.push(i); }, carBodyPose: () => flipped };
-  const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array, isNaN, isFinite, console, DebrisWorld,
+  const ctx = vm.createContext({ PhysicsConsts, Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array, isNaN, isFinite, console, DebrisWorld,
     Tracks: { sample: () => {}, wallAt: () => 8 } });
   seedLog(ctx);
   for (const f of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js",

@@ -6,10 +6,11 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const root = new URL("../../", import.meta.url);
 function setup() {
-  const ctx = vm.createContext({ Math, Number, Object, WeakMap,
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
     Log: { info() {}, enabled() { return false; } },
     IncidentSim: { owns: () => false, notifyCar: () => {} },
     DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });

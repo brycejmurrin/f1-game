@@ -19,6 +19,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+// The DriveTune bag PlayerForces.step reads as ctx.tune (#7894): DriveTune.create()'s grip/yaw defaults.
+const TUNE = { PLAYER_GRIP: 1.15, FRONT_GRIP: 0.94, DRIFT: 0, YAW_INERTIA: 0.58, YAW_DAMP: 1.0, STEER_EXPO: 2.4 };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DT = 1 / 60;
@@ -120,7 +122,7 @@ test("step writes axle/force/yaw fields without NaN (wear off)", () => {
     modsCornering: 1, loadF: FRONT_WEIGHT, loadR: 1 - FRONT_WEIGHT,
     vertLoad: 0, af, ar, sp: 1, steer: 0.2,
     weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0,
-    vTopNow: 72, tyres,
+    vTopNow: 72, tyres, tune: TUNE,
   });
   for (const k of ["axFrac", "axFracF", "axFracR", "gripFront", "gripRear",
     "forceFront", "forceRear", "slipFront", "slipRear", "lateralAccel",
@@ -163,7 +165,7 @@ test("brake-to-reverse does not snap front slip by ~2·steer (dirS blend)", () =
       modsCornering: 1, loadF: FRONT_WEIGHT + 0.1, loadR: 1 - FRONT_WEIGHT - 0.1,
       vertLoad: 0, af, ar, sp: Math.min(1, Math.abs(speed) / 3), steer: 1,
       weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0,
-      vTopNow: 72, tyres,
+      vTopNow: 72, tyres, tune: TUNE,
     });
     return c.slipFront;
   }
@@ -203,7 +205,7 @@ test("NaN driverDelta or non-finite dt must not poison car state", () => {
     modsCornering: 1, loadF: FRONT_WEIGHT, loadR: 1 - FRONT_WEIGHT,
     vertLoad: 0, af, ar, sp: 1, steer: 0.2,
     weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0,
-    vTopNow: 72, tyres,
+    vTopNow: 72, tyres, tune: TUNE,
   };
   function car() {
     return {
@@ -234,7 +236,7 @@ test('coach telemetry records the applied wake loss and assistance without chang
     gearMult: 1, deploy: 0, braking: false, surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1,
     loadF: P.FRONT_WEIGHT, loadR: 1 - P.FRONT_WEIGHT, vertLoad: 0, af: (1 - P.FRONT_WEIGHT) * 3.2,
     ar: P.FRONT_WEIGHT * 3.2, sp: 1, steer: .2, weatherGrip: 1, aeroDf: 1, dirtyMul: .9,
-    coastCut: 0, vTopNow: 72, tyres };
+    coastCut: 0, vTopNow: 72, tyres, tune: TUNE };
   const car = { human: true, isPlayer: false, speed: 40, axEstSm: 0, aeroX: 0, wake: .8,
     vLat: 0, yawRateCur: 0, head: 0, brakeStab: 1, rearUtil: 0, brakeBias: null, rollBalance: .5,
     lateralAccel: 0, offroad: false, tread: 0, flatSpot: 0 };
@@ -256,7 +258,7 @@ test("rear cue compares each axle to its own edge without changing any force int
       dt: DT, driverDelta, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0, braking: false,
       surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, modsBraking, loadF: pc.FRONT_WEIGHT, loadR: 1 - pc.FRONT_WEIGHT,
       vertLoad: 0, af: 3.2 * (1 - pc.FRONT_WEIGHT), ar: 3.2 * pc.FRONT_WEIGHT, sp: 1, steer: .5,
-      weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres: { gripMul: () => 1, axleSplit: () => ({ f: 1, r: 1 }) },
+      weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tune: TUNE, tyres: { gripMul: () => 1, axleSplit: () => ({ f: 1, r: 1 }) },
     });
     return { events: events.filter((e) => e[2] === "throttle"), force: [car.forceFront, car.forceRear, car.yawRateCur, car.vLat, car.head], car };
   }
@@ -298,7 +300,7 @@ test("frontUtil is normalised by CURVE_PEAK_X_F, not π/2 (M42)", () => {
     onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0, braking: false,
     surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1,
     loadF: FRONT_WEIGHT, loadR: 1 - FRONT_WEIGHT, vertLoad: 0, af, ar, sp: 1, steer: 1,
-    weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres,
+    weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres, tune: TUNE,
   });
   const sat = Math.abs(PhysicsConsts.CS_FRONT * c.slipFront) / Math.max(c.gripFront, 1e-3);
   const byPeak = sat / TyreModel.CURVE_PEAK_X_F;
@@ -330,7 +332,7 @@ test("WheelState front-slip grip loss reaches yaw below the substep boundary", (
     onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0, braking: false,
     surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1,
     loadF, loadR: 1 - loadF, vertLoad: 0, af, ar, sp: 1, steer: 1,
-    weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres,
+    weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tyres, tune: TUNE,
   };
   function step(speed, locked) {
     const c = {
@@ -389,7 +391,7 @@ test("step stays finite at vTopNow 0 and weatherGrip 0 (floored divisors)", () =
       onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0, braking: true,
       surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, loadF: FW, loadR: 1 - FW,
       vertLoad: 0, af, ar, sp: 1, steer: 0.2, weatherGrip, aeroDf: 1, dirtyMul: 1, coastCut: 0,
-      vTopNow, tyres,
+      vTopNow, tyres, tune: TUNE,
     });
     for (const k of ["axFrac", "axFracF", "axFracR", "gripFront", "gripRear", "forceFront",
       "forceRear", "lateralAccel", "yawRateCur", "vLat", "head"]) {

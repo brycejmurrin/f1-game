@@ -11,7 +11,9 @@ function load(files, extra = {}) {
     Log: { info() {}, warn() {}, enabled() { return false; } },
     GameStore: { store: { get: (k,d) => values.has(k) ? values.get(k) : d, set: (k,v) => values.set(k,v) } }, ...extra });
   ctx.window = ctx;
-  for (const f of ["js/core/mat4.js", ...files]) vm.runInContext(readFileSync(new URL(f, root), "utf8"),ctx,{filename:absSrc(f)});
+  // collide.js reads PhysicsConsts.FIXED_DT at eval (its one home, #7894).
+  const pre = files.includes("js/physics/collide.js") ? ["js/physics/consts.js"] : [];
+  for (const f of ["js/core/mat4.js", ...pre, ...files]) vm.runInContext(readFileSync(new URL(f, root), "utf8"),ctx,{filename:absSrc(f)});
   return { get: name => vm.runInContext(name,ctx), values, ctx };
 }
 

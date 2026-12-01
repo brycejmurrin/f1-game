@@ -32,12 +32,27 @@ const WheelState = (function () {
     medium: Object.freeze({ abs: 0.20, tc: 0.22, cut: 0.55 }),
     full: Object.freeze({ abs: 0.12, tc: 0.14, cut: 0.45 }),
   });
+  // The ONE persisted-flag reader / writer for this module's three stored
+  // settings (apex26.wheelAssist / brakeThermal / wheelState). `parse` maps the
+  // raw string to a value, or undefined to keep `keep`; blocked or private
+  // storage keeps `keep` and drops the write.
+  function readFlag(key, parse, keep) {
+    try { const v = parse(localStorage.getItem(key)); return v === undefined ? keep : v; } catch (_) { return keep; }
+  }
+  function writeFlag(key, raw) {
+    try { localStorage.setItem(key, raw); } catch (_) { /* private mode / blocked storage */ }
+  }
+  const parseLevel = (r) => (r === "medium" || r === "full" ? r : undefined);
+  const parseThermal = (r) => r === "1";
+  const parseEnabled = (r) => (r === "1" || r === "on" || r === "true") ? true
+    : (r === "0" || r === "off" || r === "false") ? false : undefined;
+
   let _level = "off", _levelResolved = false;
   /** "off" | "medium" | "full"; anything else reads as off. Stored as apex26.wheelAssist. */
   function assistLevel() {
     if (!_levelResolved) {
       _levelResolved = true;
-      try { const r = localStorage.getItem("apex26.wheelAssist"); if (r === "medium" || r === "full") _level = r; } catch (_) { /* blocked storage */ }
+      _level = readFlag("apex26.wheelAssist", parseLevel, _level);
     }
     return _level;
   }
@@ -45,7 +60,7 @@ const WheelState = (function () {
   function setAssistLevel(v, persist = true) {
     _levelResolved = true;
     _level = (v === "medium" || v === "full") ? v : "off";
-    if (persist) { try { localStorage.setItem("apex26.wheelAssist", _level); } catch (_) { /* blocked storage */ } }
+    if (persist) writeFlag("apex26.wheelAssist", _level);
     return _level;
   }
   /** The settings row's one value: "off" (classic model) | "on" (wheel state) | "medium" | "full" (wheel state + ABS/TC). */
@@ -82,16 +97,18 @@ const WheelState = (function () {
   function thermalEnabled() {
     if (!_thermalResolved) {
       _thermalResolved = true;
-      try { _thermal = localStorage.getItem("apex26.brakeThermal") === "1"; } catch (_) { /* blocked storage */ }
+      _thermal = readFlag("apex26.brakeThermal", parseThermal, _thermal);
     }
     return _thermal;
   }
   function setThermal(v, persist = true) {
     _thermalResolved = true;
     _thermal = !!v;
-    if (persist) { try { localStorage.setItem("apex26.brakeThermal", _thermal ? "1" : "0"); } catch (_) { /* blocked storage */ } }
+    if (persist) writeFlag("apex26.brakeThermal", _thermal ? "1" : "0");
     return _thermal;
   }
+  // Not M4.smoothEdge: FADE_MAX·x·x·(3−2x) associates left to right, and
+  // 1 − FADE_MAX·smoothEdge(…) drifts by an ulp on ~9% of temperatures (#7895).
   function fadeOf(T) {
     const x = clamp((T - T_FADE0) / (T_FADE1 - T_FADE0), 0, 1);
     return 1 - FADE_MAX * x * x * (3 - 2 * x);
@@ -108,11 +125,7 @@ const WheelState = (function () {
   function resolveEnabled() {
     if (_resolved) return _enabled;
     _resolved = true;
-    try {
-      const raw = localStorage.getItem("apex26.wheelState");
-      if (raw === "1" || raw === "on" || raw === "true") _enabled = true;
-      else if (raw === "0" || raw === "off" || raw === "false") _enabled = false;
-    } catch (_) { /* private mode: stay at default OFF */ }
+    _enabled = readFlag("apex26.wheelState", parseEnabled, _enabled);   // unset / blocked: default OFF
     return _enabled;
   }
 
@@ -124,8 +137,7 @@ const WheelState = (function () {
     if (!!v && !(_resolved && _enabled)) _gen++;
     _resolved = true;
     _enabled = !!v;
-    if (!persist) return;
-    try { localStorage.setItem("apex26.wheelState", _enabled ? "1" : "0"); } catch (_) { /* private mode / blocked storage */ }
+    if (persist) writeFlag("apex26.wheelState", _enabled ? "1" : "0");
   }
 
   /** Sync rim speeds to body speed when missing or non-finite (jump/reset stand-in). */
@@ -161,10 +173,10 @@ const WheelState = (function () {
     if (typeof TyreModel === "undefined" || !TyreModel.lateralCurve) return Math.min(1, rho);
     const TM = TyreModel;
     if (rear) {
-      return Math.abs(TM.lateralCurve(rho * (TM.CURVE_PEAK_X || Math.PI / 2),
+      return Math.abs(TM.lateralCurve(rho * PhysicsConsts.tyrePeakX(true),
         TM.CURVE_FLOOR_R, TM.CURVE_FALL_W_R, TM.CURVE_HOLD_R));
     }
-    return Math.abs(TM.lateralCurve(rho * (TM.CURVE_PEAK_X_F || Math.PI / 2)));
+    return Math.abs(TM.lateralCurve(rho * PhysicsConsts.tyrePeakX(false)));
   }
   // F(x)/x, with its slope at 0 below 1e-3: the lateral share's ratio term. A named
   // function, not two closures per axleStep (no-alloc rule; #7399 row 16).
@@ -315,8 +327,8 @@ const WheelState = (function () {
     const csR = Math.max(+opts.csRear || 160, 1);
     const muLatF = Math.max(+opts.muLatF || 1, 0.5);
     const muLatR = Math.max(+opts.muLatR || 1, 0.5);
-    const peakXF = (typeof TyreModel !== "undefined" && TyreModel.CURVE_PEAK_X_F) || (Math.PI / 2);
-    const peakXR = (typeof TyreModel !== "undefined" && TyreModel.CURVE_PEAK_X) || (Math.PI / 2);
+    const peakXF = PhysicsConsts.tyrePeakX(false);
+    const peakXR = PhysicsConsts.tyrePeakX(true);
     const alphaNF = (opts.slipF || 0) * csF / muLatF / peakXF;
     const alphaNR = (opts.slipR || 0) * csR / muLatR / peakXR;
 

@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/physics/incident-sim.js"), "utf8");
@@ -41,7 +42,7 @@ function load(over = {}) {
     carBodyPose: () => pose,
   };
   const wall = over.wallAt != null ? over.wallAt : 8;
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array,
     isNaN, isFinite, console, DebrisWorld,
     TrackPit: { EXIT_WALL_W: 0.35 },
@@ -362,7 +363,7 @@ test("handback reads a world drift toward the car's right as +vLat", () => {
 // back at -20 m/s and reversed down the track into the pack.
 test("an AI car spun round but still sliding forwards is handed back driving forwards", () => {
   let pose = null;
-  const ctx = { console, Math, Number, Map, Set, Array, Object, JSON };
+  const ctx = { console, Math, Number, Map, Set, Array, Object, JSON, PhysicsConsts };
   ctx.globalThis = ctx;
   ctx.Log = { info() {}, debug() {}, warn() {} };
   ctx.localStorage = { getItem() { return null; } };

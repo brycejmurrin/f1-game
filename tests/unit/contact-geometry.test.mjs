@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import {readFileSync} from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 const root = new URL("../../", import.meta.url);
 function setup(options = {}) {
-  const ctx = vm.createContext({Math:options.math || Math,Number,Object,WeakMap,
+  const ctx = vm.createContext({ PhysicsConsts,Math:options.math || Math,Number,Object,WeakMap,
     Log:{info(){},enabled(){return false;}},
     IncidentSim:{owns:c=>!!c.owned,notifyCar:options.onIncident || (()=>{})},
     DebrisWorld:{active:()=>false}, Tracks:{wallAt:()=>100}});
@@ -328,7 +329,7 @@ test("unyawed pairContact matches the trig extents Object.is for a grid of poses
   }
 });
 test("AI aim stays a pad inside the pit / exit wall line the contact clamp uses (#5997)",()=>{
-  const ctx=vm.createContext({Math,Number,Object,WeakMap,TrackPit:{EXIT_WALL_W:.75},
+  const ctx=vm.createContext({ PhysicsConsts,Math,Number,Object,WeakMap,TrackPit:{EXIT_WALL_W:.75},
     Tracks:{wallAt:()=>100,postLimits(){}}});
   vm.runInContext(readFileSync(new URL("js/physics/contact-geometry.js",root),"utf8"),ctx,{filename:absSrc("js/physics/contact-geometry.js")});
   const CG=vm.runInContext("ContactGeometry",ctx);

@@ -14,24 +14,25 @@ const GripSteer = (function () {
   const CR = 0.3;               // countersteer room scale
   const TAU = 0.04;             // low-pass on the cap (s)
   const V_LO = 2, V_HI = 6;     // m/s: off below, full by
-  // Match PlayerForces' |vx| floor so the assist's β matches the slip model
-  // (player-forces.js floors at 4). Assist blend is already 0 below V_LO.
-  const VX_FLOOR = 4;
+  // PlayerForces' |vx| floor (PhysicsConsts.SLIP_VX_FLOOR, its one home) so the
+  // assist's β matches the slip model. Assist blend is already 0 below V_LO.
+  const VX_FLOOR = PhysicsConsts.SLIP_VX_FLOOR;
   const clamp = M4.clamp;
   const lerp = M4.lerp;
+  const smoothEdge = M4.smoothEdge;
 
   let level = 1;                // slider notch; 1 = OFF
   let k = 0;                    // assistK(level)
 
-  // Scratch for forPlayer — one apply state + one return bag, reused every tick.
+  // The one scratch: forPlayer's apply state AND apply()'s return bag
+  // ({ delta, capSm }), overwritten each call. apply() reads every state field
+  // before res() writes delta / capSm, so sharing the bag is safe, and
+  // forPlayer refills each state field before every call.
   const _st = {
     vLat: 0, yawRate: 0, speed: 0, muF: 0, csFront: 0, af: 0, ar: 0,
-    braking: false, shaped: 0, capSm: 0, dt: 0,
+    braking: false, shaped: 0, capSm: 0, dt: 0, delta: 0,
   };
-  const _out = { delta: 0, capSm: 0 };
-  // apply()'s shared return bag: overwritten each call.
-  const _res = { delta: 0, capSm: 0 };
-  function res(delta, capSm) { _res.delta = delta; _res.capSm = capSm; return _res; }
+  function res(delta, capSm) { _st.delta = delta; _st.capSm = capSm; return _st; }
 
   // Notch 1 = OFF (k = 0); notch 10 = full (k = 1).
   function assistK(n) {
@@ -47,18 +48,9 @@ const GripSteer = (function () {
   }
   function labelOf(v) { return v <= 1 ? "OFF" : "GRIP " + v; }
 
-  // Where the FRONT tyre curve peaks (x = cs·α/mu). The front is rescaled to
-  // peak earlier than the nominal π/2 (TyreModel.CURVE_PEAK_X_F), and the cap
-  // aims at ITS peak slip — read at call time so load order never matters; a
-  // bare VM without TyreModel keeps the nominal π/2.
-  function frontPeakX() {
-    return (typeof TyreModel !== "undefined" && TyreModel.CURVE_PEAK_X_F) || Math.PI / 2;
-  }
-
-  function smoothstep(edge0, edge1, x) {
-    const t = clamp((x - edge0) / Math.max(edge1 - edge0, 1e-9), 0, 1);
-    return t * t * (3 - 2 * t);
-  }
+  // The cap aims at the FRONT tyre curve's peak slip (x = cs·α/mu), which is
+  // rescaled earlier than the nominal π/2: PhysicsConsts.tyrePeakX reads it at
+  // call time (π/2 in a bare VM without TyreModel).
 
   /**
    * Cap the driver's road-wheel demand so it cannot push the front past its
@@ -68,7 +60,7 @@ const GripSteer = (function () {
    * @param {number} driverDelta  shaped lock before ROAD_FOLLOW / line assist
    * @param {object} state  { vLat, yawRate, speed, muF, csFront, af, ar, braking, shaped, capSm, dt }
    * @param {number} [kk]   assist strength; defaults to the live slider level
-   * @returns {{ delta: number, capSm: number }}  shared bag, overwritten by the next call
+   * @returns {{ delta: number, capSm: number }}  the module's one scratch, overwritten by the next call
    */
   function apply(driverDelta, state, kk) {
     // Every disengaged exit returns capSm 0 (unset), so the next engaged frame
@@ -79,7 +71,7 @@ const GripSteer = (function () {
     const speed = +state.speed || 0;
     if (!(speed > 0)) return res(driverDelta, 0);   // rest + reverse
 
-    const blend = strength * smoothstep(V_LO, V_HI, speed);
+    const blend = strength * smoothEdge(V_LO, V_HI, speed);
     if (!(blend > 0)) return res(driverDelta, 0);
 
     const vx = Math.max(Math.abs(speed), VX_FLOOR);
@@ -93,14 +85,14 @@ const GripSteer = (function () {
     const betaF = Math.atan2(vLat + af * r, vx);
     const betaR = Math.atan2(vLat - ar * r, vx);
     const s = Math.sign(driverDelta) || Math.sign(state.shaped) || 1;
-    const alphaPk = frontPeakX() * muF / cs * TARGET;
+    const alphaPk = PhysicsConsts.tyrePeakX(false) * muF / cs * TARGET;
 
     let capIn = alphaPk + Math.max(s * betaF, -0.5 * alphaPk);
     if (state.braking) capIn *= 0.9;
     // Same-sign s·βr = steering into the rear slide → open the countersteer
     // room. Opposite signs (normal cornering: βr opp. steer) stay on capIn.
     const capCtr = (0.1 + 0.6 * CR) * alphaPk + s * betaR;
-    const w = smoothstep(0, 0.05, s * betaR);
+    const w = smoothEdge(0, 0.05, s * betaR);
     let cap = lerp(capIn, capCtr, w);
     if (cap < 0.25 * alphaPk) cap = 0.25 * alphaPk;
 
@@ -140,12 +132,10 @@ const GripSteer = (function () {
     _st.dt = opts.dt;
     const out = apply(driverDelta, _st);
     c.gripSteerCapSm = out.capSm;
-    _out.delta = out.delta;
-    _out.capSm = out.capSm;
-    return _out.delta;
+    return out.delta;
   }
 
-  // CR / TAU / V_LO / V_HI / frontPeakX stay file-local (apply + forPlayer only).
+  // CR / TAU / V_LO / V_HI stay file-local (apply + forPlayer only).
   return Object.freeze({
     assistK, setLevel, labelOf, apply, forPlayer,
     level: () => level, k: () => k,

@@ -4,9 +4,10 @@
  * saturated js/game.js. The Frenet world writeback (px/pz → s,x) stays in
  * game.js — this module never invents a physics state struct.
  *
- * create(G) reads only tunables already on the façade (PLAYER_GRIP, FRONT_GRIP,
- * DRIFT, YAW_*). Per-tick locals arrive as an explicit ctx bag — no new G
- * members. Behavior-identical to the pre-extract inline block.
+ * The driving-feel tunables (PLAYER_GRIP, FRONT_GRIP, DRIFT, YAW_*, STEER_EXPO)
+ * arrive with the per-tick locals in the explicit ctx bag, as ctx.tune: the
+ * live DriveTune object sliders write (js/physics/drive-tune.js). No G reads.
+ * Behavior-identical to the pre-extract inline block.
  *
  * Plan: carve-headroom Slice A (docs/plans/, 2026-09-30).
  */
@@ -15,6 +16,7 @@ const PlayerForces = (function () {
 
   const clamp = M4.clamp;
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};
+  const SLIP_VX_FLOOR = PC.SLIP_VX_FLOOR;
 
   // Soft-saturating lateral tyre force (accel units). Hoisted so the human
   // path does not allocate a closure every physics step (~60/s).
@@ -25,10 +27,7 @@ const PlayerForces = (function () {
   // Pooled scratch for DebrisWorld.tyreMarble (read-only inside that hook).
   const _marbleArg = { lock: 0, slip: 0, speed: 0 };
 
-  let G = null;
-
-  function create(g) {
-    G = g;
+  function create(_g) {   // the ctx (unused since #7894: tunables arrive as step ctx.tune)
     Log.info("game", "PlayerForces.create");
     return { step, tyreSat, recoverBlocked, assistYawEase };
   }
@@ -52,7 +51,8 @@ const PlayerForces = (function () {
   // ctx (all required unless noted):
   //   dt, driverDelta, assistDelta, lineDelta, onThrottle, throttleLvl, gearMult, deploy, braking,
   //   surfaceMu, kerbGrip, bankMu, modsCornering, loadF, loadR, vertLoad,
-  //   af, ar, sp, steer, weatherGrip, aeroDf, dirtyMul, coastCut, vTopNow, tyres
+  //   af, ar, sp, steer, weatherGrip, aeroDf, dirtyMul, coastCut, vTopNow, tyres,
+  //   tune (the live DriveTune bag: PLAYER_GRIP, FRONT_GRIP, DRIFT, YAW_*, STEER_EXPO)
   //   damage (optional: js/race/damage-handling.js factors, null = no effect)
   // delta is derived after muF via GripSteer.forPlayer (identity at OFF).
   function step(c, ctx) {
@@ -84,6 +84,7 @@ const PlayerForces = (function () {
     const coastCut = ctx.coastCut;
     const vTopNow = ctx.vTopNow;
     const tyres = ctx.tyres;
+    const tune = ctx.tune;
 
     const LONG_GRIP = PC.LONG_GRIP;
     const THR_VK = PC.THR_VK, THR_FLOOR = PC.THR_FLOOR, THR_CAP = PC.THR_CAP;
@@ -94,11 +95,11 @@ const PlayerForces = (function () {
     const FRONT_WEIGHT = PC.FRONT_WEIGHT;
     const CS_FRONT = PC.CS_FRONT, CS_REAR = PC.CS_REAR;
     const BRAKE = PC.BRAKE;
-    const PLAYER_GRIP = G.PLAYER_GRIP;
-    const FRONT_GRIP = G.FRONT_GRIP;
-    const DRIFT = G.DRIFT;
-    const YAW_INERTIA = G.YAW_INERTIA;
-    const YAW_DAMP = G.YAW_DAMP;
+    const PLAYER_GRIP = tune.PLAYER_GRIP;
+    const FRONT_GRIP = tune.FRONT_GRIP;
+    const DRIFT = tune.DRIFT;
+    const YAW_INERTIA = tune.YAW_INERTIA;
+    const YAW_DAMP = tune.YAW_DAMP;
 
     // --- combined slip (traction circle), PER AXLE: grip already spent
     // braking or accelerating is unavailable for cornering, and each axle pays
@@ -115,7 +116,7 @@ const PlayerForces = (function () {
     // speed-limited (THR_* in js/physics/consts.js). Weather thins the
     // longitudinal budget too, so braking bites grip in the wet. Weight
     // transfer still uses faded axEstSm (no fake unload at vmax).
-    // vStd via G.vTop: pace-scaled threshold for the THR_VK / |v| term.
+    // vStd via ctx.vTopNow: pace-scaled threshold for the THR_VK / |v| term.
     const vAbs = Math.abs(c.speed);
     // One floored divisor for every vTopNow ratio below (#7399 row 13): a no-op on
     // every reachable value (vTop() floors PACE at 0.05), a finite answer at 0.
@@ -238,7 +239,7 @@ const PlayerForces = (function () {
     // Grip steer: own-state driverDelta cap (js/physics/grip-steer.js). Identity at OFF.
     const og = Vehicle.grip;
     og.muF = muF; og.csFront = CS_FRONT; og.af = af; og.ar = ar;
-    og.braking = braking; og.shaped = Math.sign(steer) * Math.pow(Math.abs(steer), G.STEER_EXPO); og.dt = dt;   // the SHAPED lock (game.js shaped), GripSteer's contract
+    og.braking = braking; og.shaped = Math.sign(steer) * Math.pow(Math.abs(steer), tune.STEER_EXPO); og.dt = dt;   // the SHAPED lock (game.js shaped), GripSteer's contract
     const gripped = (typeof GripSteer !== "undefined" && GripSteer.forPlayer)
       ? GripSteer.forPlayer(driverDelta, c, og)
       : driverDelta;
@@ -248,7 +249,7 @@ const PlayerForces = (function () {
     // --- slip angles: each axle's lateral travel (body frame) vs its forward
     // travel, minus the steer it's pointed at. vx is floored so the atan stays
     // well-conditioned at low speed.
-    // |speed| floored at 4 so the atan stays well-conditioned at low speed. A
+    // |speed| floored at SLIP_VX_FLOOR (4) so the atan stays well-conditioned at low speed. A
     // tyre's lateral force opposes its lateral velocity in REVERSE too, so slip
     // is measured against |vx|: atan2(vLat, -4) parked both axles on the tanh
     // plateau with a sign that flipped on vLat ≈ 0 (a steady slide on a straight
@@ -258,7 +259,7 @@ const PlayerForces = (function () {
     // +0.491 when speed 0 → −0.083 at full lock — 38.6°, exactly 2·δ). Full
     // reverse authority is unchanged above DIR_BLEND; the |vx| floor stays.
     const DIR_BLEND = 1;   // m/s — ~12 reverse-accel ticks; REVERSE_ACCEL·dt ≈ 0.083
-    const vx = Math.max(vAbs, 4), dirS = clamp(c.speed / DIR_BLEND, -1, 1);
+    const vx = Math.max(vAbs, SLIP_VX_FLOOR), dirS = clamp(c.speed / DIR_BLEND, -1, 1);
     const slipF = Math.atan2((c.vLat || 0) + af * (c.yawRateCur || 0), vx) - dirS * delta;
     const slipR = Math.atan2((c.vLat || 0) - ar * (c.yawRateCur || 0), vx);
     // WHEEL STATE (opt-in, default OFF — tip path skips this block entirely).

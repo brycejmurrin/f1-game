@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DT = 1 / 60;
@@ -24,7 +25,7 @@ const DT = 1 / 60;
 function solver() {
   const calls = { carImpact: {}, notifyCar: {} };   // per pair key "ab"
   const bump = (m, a, b) => { const k = a.id + b.id; m[k] = (m[k] || 0) + 1; };
-  const ctx = vm.createContext({ Math, Number, Object, WeakMap,
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
     IncidentSim: { owns: () => false, notifyCar(a, b) { bump(calls.notifyCar, a, b); } },
     DebrisWorld: { active: () => true, carImpact(a, b) { bump(calls.carImpact, a, b); } } });
@@ -91,7 +92,7 @@ test("P8: a pass that only depenetrates does not spend the hooks' slot: a later 
 
 // ── P7 ──────────────────────────────────────────────────────────────────────
 function debris(PACE) {
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     URL, document: {}, location: { href: "http://localhost/index.html" },
     GameStore: { store: { raw: () => "0" } }, localStorage: { getItem: () => null }, requestIdleCallback() {},
     setTimeout: () => 0, clearTimeout() {}, Log: { warn() {}, info() {} },

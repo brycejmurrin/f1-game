@@ -279,6 +279,16 @@ window.PhysicsConsts = {
 // `1 / 60` in seven places, which would have drifted apart the day a
 // higher-rate mode changed the loop's step.
 window.PhysicsConsts.FIXED_DT = 1 / 60;
+// The |vx| floor (m/s) under every slip angle: PlayerForces' atan2(vLat, vx)
+// and GripSteer's β read this ONE number so the assist's slip matches the model.
+window.PhysicsConsts.SLIP_VX_FLOOR = 4;
+// Where the lateral tyre curve peaks (x = cs·α/μ): the rear's CURVE_PEAK_X or
+// the front's earlier CURVE_PEAK_X_F. Read at CALL time, so load order never
+// matters; the one typeof guard for a bare VM without TyreModel (nominal π/2).
+window.PhysicsConsts.tyrePeakX = function tyrePeakX(rear) {
+  if (typeof TyreModel === "undefined") return Math.PI / 2;
+  return (rear ? TyreModel.CURVE_PEAK_X : TyreModel.CURVE_PEAK_X_F) || Math.PI / 2;
+};
 // The top of that ladder: the fastest pace scale ANY level reaches with its
 // rubber band fully wound on. Derived rather than written down so it tracks the
 // table above; game.js's band block caps a banded AI here so the difficulty dial

@@ -12,12 +12,13 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rd = (p) => readFileSync(join(ROOT, p), "utf8");
 
 function loadIncident() {
-  const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array, isNaN, isFinite, console,
+  const ctx = vm.createContext({ PhysicsConsts, Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array, isNaN, isFinite, console,
     DebrisWorld: {}, TrackPit: { EXIT_WALL_W: 0.35 }, Tracks: {} });
   seedLog(ctx);
   for (const p of ["js/core/mat4.js", "js/race/race-control.js", "js/physics/contact-geometry.js", "js/physics/incident-sim.js"])
@@ -44,7 +45,7 @@ test("P3: yawOf(quatFromYaw(θ)) ≈ θ over a sweep (heading = atan2(tx, tz))",
 function cooldownAt(pace) {
   const body = symbolSource("function cooldownDrive(c, dt)");
   const VMAX = 72;
-  const ctx = vm.createContext({ Math, VMAX,
+  const ctx = vm.createContext({ PhysicsConsts, Math, VMAX,
     inputOf: () => ({ throttle: true, brake: false, steer: 1 }),
     Input: {}, clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     vTop: () => VMAX * pace, vStd: (v) => v / pace,

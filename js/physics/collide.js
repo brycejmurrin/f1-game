@@ -12,9 +12,8 @@
 const Collide = (() => {
   const clamp = M4.clamp;   // js/core/mat4.js (eval-time: HARD_EDGES mat4 -> collide)
   const wrapDelta = M4.wrapDelta, TWO_PI = 2 * Math.PI;
-  // The loop's fixed step (js/physics/consts.js FIXED_DT); the literal is the
-  // fallback for a bare test VM that loads this file without PhysicsConsts.
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
+  const FIXED_DT = PhysicsConsts.FIXED_DT;
   const LCAR = 4.8, WCAR = 2.0;
   // Per-car half extents; LCAR/WCAR above are the COMBINED pair extents.
   const HL = LCAR / 2, WL = WCAR / 2;          // 2.4 long, 1.0 wide
