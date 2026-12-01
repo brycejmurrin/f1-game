@@ -1423,7 +1423,9 @@ export const SOURCE_AFFECTED = [
   [/^js\/fx\//, "tests/specs/tlx-probes.spec.js"],
   // sw.js is TRACKED (reason `infra`) and its pick-tests rule names a node group only, so a sw.js-only diff had an
   // EMPTY browser plan: the spec that boots the real worker and checks its precache did not run on #5187 / #5188.
-  [/^sw\.js$/, "tests/specs/perf-sw-cache-hit.spec.js"],
+  // #7473 G4 (#8013 m3): the cache-hit spec alone never boots a stalled install or an offline reload, so sw.js also
+  // routes the two specs that do: the stall-reload repair and the offline precache walk.
+  ...["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"].map((s) => [/^sw\.js$/, `tests/specs/${s}.spec.js`]),
   // THE SAVE ROUND TRIP (#7505 R1, #7507): persistence-dom (group `hooks`) waits on `__apex.career()?.obj`, but these
   // sources route only modes / state-unit / ui, so #7485 turned the tip red with the one spec that reads them unrun.
   [/^js\/(career\/(career|save-migrate|career-planning)|ui\/(save-health|select-screen))\.js$/, "tests/specs/persistence-dom.spec.js"],
@@ -1792,7 +1794,11 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   const scoped = ids.length > 0 && routes.every((r) => r.circ.scoped || r.kind === "docs" || r.kind === "empty");
   const failed = (opts.failed || []).filter((f) => fs.existsSync(path.join(ROOT, f)));
   const { inScope: failedInScope, dropped: failedDropped } = scopeCarryForward(failed, union((r) => r.routed));
-  let candidates = union((r) => r.candidates);
+  // FAILED SPECS RIDE ON (#7916 m4): a train PR's manifest names the specs the red trains before it failed. Unlike
+  // --failed-from (fail-fast ORDER only, scoped to what this diff routes) these run whether or not the half of the
+  // cars aboard routes them: that is the point of carrying them (a bisect half that skips X proves nothing about X).
+  const mustRun = [...new Set(opts.mustRun || [])].filter((f) => /^tests\/specs\/.+\.spec\.js$/.test(f) && fs.existsSync(path.join(ROOT, f)));
+  let candidates = [...new Set([...union((r) => r.candidates), ...mustRun])];
   const browserExempt = opts.readyPr && readyBrowserExempt(changed);
   const lightDiff = opts.readyPr ? browserExempt : changeKind(changed) === "docs";
   const reason = !changed.length ? "none"
@@ -1802,7 +1808,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
     : unmatched.length === changed.length ? "unmatched"
     : unmatched.length ? "partial"
     : "matched";
-  const rank = (f) => changedSpecs.includes(f) ? 0 : failedInScope.includes(f) ? 1
+  const rank = (f) => changedSpecs.includes(f) ? 0 : failedInScope.includes(f) || mustRun.includes(f) ? 1
     : (standalone.includes(f) || imported.includes(f) || ownFoundations.includes(f) || sourceAffected.includes(f) || impactAffected.includes(f)) ? 2 : 3;
   // The plan's APEX_CIRCUITS (circuits, below): a registry spec is billed for the cases it will register.
   const fitOpts = { rank, overflowShards: opts.overflowShards ?? MAX_OVERFLOW_SHARDS,
@@ -1835,7 +1841,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   // also touches the engine must leave it empty (the whole fleet runs).
   const r = { reason, changed: changed.length, tracked, unmatched, floored, runner, runnerUnrepresented, groups: browserGroups,
               circuits: scoped ? ids : [], circuitsTouched: ids,
-              changedSpecs, imported, racing, failed: failedInScope, failedDropped, ...cut,
+              changedSpecs, imported, racing, failed: failedInScope, failedDropped, mustRun, ...cut,
               selected: prioritise(cut.selected, { changedSpecs, failed: failedInScope, imported }) };
   r.shards = shards(r);
   if (trainHead()) for (const j of r.shards) j.lane = NO_LANE; // a merge train never queues in the PR lanes (PR #5809)
@@ -1851,7 +1857,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const si = argv.indexOf("--since");
-  const usage = "usage: node tools/ci/select-specs.mjs (--since <ref> | --files <path,path>) [--pages-history] [--budget-min N] [--overflow-shards N] [--over-budget-shards N] [--failed-from file] [--stale-first] [--ready-pr] [--json]";
+  const usage = "usage: node tools/ci/select-specs.mjs (--since <ref> | --files <path,path>) [--pages-history] [--budget-min N] [--overflow-shards N] [--over-budget-shards N] [--failed-from file] [--must-run-from file] [--stale-first] [--ready-pr] [--json]";
   if (argv.includes("--help") || argv.includes("-h")) { console.log(usage); process.exit(0); }
   const fl = argv.indexOf("--files");
   const files = fl >= 0 && argv[fl + 1] ? argv[fl + 1].split(",").map((f) => f.trim()).filter(Boolean) : undefined;
@@ -1863,6 +1869,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // Previously-failing specs, one path per line — CI carries this across runs
   // (actions/cache) so the best single failure predictor survives the runner.
   const fi = argv.indexOf("--failed-from");
+  // A train's carried failures (#7916 m4): run even when this diff does not route them (select opts.mustRun).
+  const mi = argv.indexOf("--must-run-from");
+  let mustRun = [];
+  if (mi >= 0 && argv[mi + 1]) {
+    try { mustRun = fs.readFileSync(argv[mi + 1], "utf8").split("\n").map((x) => x.trim()).filter(Boolean); } catch { /* none */ }
+  }
   let failed = [];
   if (fi >= 0 && argv[fi + 1]) {
     try { failed = fs.readFileSync(argv[fi + 1], "utf8").split("\n").map((s) => s.trim()).filter(Boolean); }
@@ -1891,7 +1903,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const r = select(before, bi >= 0 ? Number(argv[bi + 1]) : DEFAULT_BUDGET_MIN,
-    { failed, overflowShards, overBudgetShards, staleFirst: argv.includes("--stale-first"), readyPr: argv.includes("--ready-pr"), files, history });
+    { failed, mustRun, overflowShards, overBudgetShards, staleFirst: argv.includes("--stale-first"), readyPr: argv.includes("--ready-pr"), files, history });
   if (argv.includes("--json")) { console.log(JSON.stringify(r, null, 2)); process.exit(0); }
   console.error(r.floor ? `FLOOR SPEC (rule 3): ${r.floor}` : `NO FLOOR SPEC: ${r.floorReason}`);
   console.error(`${r.changed} changed file(s) [${r.reason}] -> groups: ${r.groups.join(", ") || "(none)"}`);

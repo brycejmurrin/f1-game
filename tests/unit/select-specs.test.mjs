@@ -2250,6 +2250,11 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
     // The CI step's fail-closed on an empty code plan: selected-gate-verdict.test.mjs runs the step's report.
   });
 
+  test("#8013 m3: sw.js routes the cache-hit, stall-reload and offline-precache specs", () => {
+    const got = new Set(planned(sel(["sw.js"])));
+    for (const s of ["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"]) assert.ok(got.has(`tests/specs/${s}.spec.js`), s);
+  });
+
   test("W31 row 2: vendor/ and the standalone pages route to real groups; some-unmatched is partial + floor", () => {
     const all = sel(["vendor/three-0.187.0/three.core.min.js", "overlay.html", "controller.html", "bench.html"]);
     assert.equal(all.reason, "matched");
@@ -2744,4 +2749,15 @@ test("a quarantined spec's retry leg holds BOTH attempts' timeouts, or plans no 
   assert.equal(retryFits(1500, 1, RETRY_SELECTED_JOB_MIN), false);
   assert.equal(h.retries, 0, "an unfittable retry is planned away");
   assert.ok(h.timeout >= 25 + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN, "the single attempt still fits its cap");
+});
+
+test("#7916 m4: a train's carried failed specs run even when its diff does not route them; --failed-from only reorders", async () => {
+  const W31 = await import("../../tools/ci/select-specs.mjs");
+  const planned = (r) => [r.selected, r.oversize, r.overflow, r.spill, r.overBudgetRun].flatMap((b) => (b || []).map((x) => x.file));
+  const X = "tests/specs/offline-precache.spec.js";
+  const plain = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], failed: [X] });
+  assert.ok(!planned(plain).includes(X), "a carried failure this diff does not route is dropped (fail-fast order only)");
+  const train = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], mustRun: [X, ["tests/specs", "no-such.spec.js"].join("/"), "../x.spec.js"] });
+  assert.ok(planned(train).includes(X), "the train's must-run spec is planned");
+  assert.deepEqual(train.mustRun, [X], "only existing spec files ride");
 });
