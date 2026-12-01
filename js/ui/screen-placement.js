@@ -263,6 +263,8 @@ window.ScreenPlacement = (function () {
         if (region === "window" && config.tuner) {
           rules.push('body:has(> ' + config.root + ':not([hidden])){--dock-w:' + width + ' !important}');
         }
+        // The LOOK pad and altitude column are placed from --ps-dock-px; a chosen panel width must move it too, or they sit under the panel (#7727).
+        if (id === "photo-studio" && region === "panel") rules.push('@media (min-width:641px){body:has(' + config.root + ':not([hidden])){--ps-dock-px:calc((' + width + ') * var(--ui-scale) + var(--safe-r)) !important}}');
         // The adjacent camera controls consume the sheet's own width token.
         if (id === "carsetup" && region === "panel") rules.push('#carsetup{--cs-sheet-w:' + width + ' !important}');
         if (id === "career" && (region === "navigation" || region === "calendar")) {

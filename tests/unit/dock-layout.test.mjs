@@ -186,27 +186,41 @@ function dockWithButton(id, left, top, width, height) {
   return { dock, el, reads: () => reads };
 }
 
-test("intentional moves use the side gutters and stop at the reachable part of the safe area", () => {
+test("intentional moves stop with the WHOLE button inside the safe area (#7726)", () => {
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "21px" });
   D.__doc.documentElement.clientWidth = 852; D.__doc.documentElement.clientHeight = 393;
   const { dock, el } = dockWithButton("btn-steer-left", 71, 245, 92, 92);
   const bag = D.normalize({ buttons: { L: { x: -1, y: -1 } } });
   D.apply("buttons", bag, { L: dock });
   let r = el.getBoundingClientRect();
-  assert.equal(r.left, 11, "an intentional outward move reclaims 60px past the automatic anchor");
-  assert.equal(r.right, 103, "44px of steering target remain inside the 59px inset");
-  assert.equal(r.bottom, 393, "the whole target remains physically on the display");
+  assert.equal(r.left, 59, "an outward move stops at the 59px inset, not inside it");
+  assert.equal(r.right, 151, "the whole 92px target stays clear of the inset");
+  assert.equal(r.bottom, 372, "the whole target stays above the 21px bottom inset");
   dock.currentCSSZoom = 2;
   D.apply("buttons", bag, { L: dock });
   r = el.getBoundingClientRect();
-  assert.equal(r.left, 11, "the old translation is unwound at the new zoom");
+  assert.equal(r.left, 59, "the old translation is unwound at the new zoom");
   bag.buttons.L.x = 1;
   D.apply("buttons", bag, { L: dock });
-  assert.equal(el.getBoundingClientRect().right, 841, "the opposite safe-area edge is reachable");
+  assert.equal(el.getBoundingClientRect().right, 793, "the opposite safe-area edge is reachable");
   const small = dockWithButton("btn-boost", 71, 285, 32, 32);
   bag.buttons.L.x = -1;
   D.apply("buttons", bag, { L: small.dock });
   assert.equal(small.el.getBoundingClientRect().left, 59, "an undersized target stays wholly within the safe inset");
+});
+
+test("Bryce's saved dock offsets leave no button under the 59/20 insets at 852x393 (#7726)", () => {
+  const exp = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  D.__doc.documentElement.clientWidth = 852; D.__doc.documentElement.clientHeight = 393;
+  const bag = D.normalize(exp.settings.driving.dockLayout);
+  const left = dockWithButton("btn-steer-left", 71, 272, 112, 103);
+  const right = dockWithButton("btn-throttle", 701, 261, 97, 122);
+  D.apply("buttons", bag, { L: left.dock, R: right.dock });
+  for (const { el } of [left, right]) {
+    const r = el.getBoundingClientRect();
+    assert.ok(r.left >= 59 - 0.5 && r.right <= 793 + 0.5 && r.bottom <= 373 + 0.5, JSON.stringify(r));
+  }
 });
 
 test("a saved pedal pair keeps its spacing when the bottom pedal reaches the viewport edge", () => {
