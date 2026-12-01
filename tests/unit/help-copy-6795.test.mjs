@@ -17,3 +17,7 @@ test("CAR WEIGHT help says a touch screen starts at 10", () => {
   assert.match(p, /5 is the standard car/);
   assert.match(p, /touch screen starts at 10 until you move the slider/);
 });
+
+test("TILT help says partial GAS under BRAKE skips coast drag", () => {
+  assert.equal(para(/<p><b>TILT:<\/b>[\s\S]*?<\/p>/).includes("partial GAS under BRAKE skips coast drag"), true);
+});

@@ -234,3 +234,12 @@ test("a [data-dep-reason] line paints at least 12 px and keeps its 0.8em where t
     if (0.8 * 16 * scale >= 12) assert.equal(own, 0.8 * 16, `UI SIZE ${scale * 100}%: the floor must not enlarge a line that already clears 12 px`);
   }
 });
+
+test("--fold-gap is length-typed and the forced-colors selected cue sits below the ring in @layer base", () => {
+  const css = fs.readFileSync(new URL("../../css/tokens.css", import.meta.url), "utf8");
+  const gap = (n) => (css.match(new RegExp(`${n}:\\s*([^;]+);`)) || [])[1] || "";
+  const sel = css.indexOf('[aria-pressed="true"], [aria-selected="true"], .active {\n    outline: 2px solid Highlight');
+  const ok = !/max\(0,|, 0\)/.test(gap("--fold-gap") + gap("--fold-gap-y"))
+    && sel > css.indexOf("@layer base {") && css.indexOf("\n:focus-visible {") > sel;
+  assert.equal(ok, true);
+});
