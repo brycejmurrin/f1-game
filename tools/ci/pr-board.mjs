@@ -54,7 +54,10 @@
  *   node tools/ci/pr-board.mjs --alarm      # only the stall alarm: READY > 12 h, green, no hold, no push
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
- * into the deploy branch), 3 no token / API error.
+ * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
+ * is DEGRADED: one PR's own read (detail, runs, check-runs, jobs) failed (a GitHub 5xx on one run's jobs, #7824
+ * 2026-12-01), so that row carries `readError`, ci/gate `unknown` where unread, suggests WAIT and never counts as
+ * stalled or green; stderr names each (`pr-board: degraded #n (<read>: <error>)`). --alarm: 1 beats 4.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,6 +148,8 @@ const planOpen = (row) => !!(row.plan && row.plan.state === "open");
  * @returns {{ action: string, why: string }}
  */
 export function decide(row) {
+  // A row whose own read failed is never green: what was not read cannot vote for LAND/READY (#7824, 2026-12-01).
+  if (row.readError) return { action: "WAIT", why: `read failed (${row.readError}): CI state unknown, re-run the board` };
   const method = String(row.mergeMethod || "").toLowerCase();
   if (row.armed && method !== MERGE_METHOD) {
     return { action: "FOREIGN-ARM", why: `auto-merge armed with ${method || "an unknown method"}; only MERGE is allowed` };
@@ -193,8 +198,9 @@ export function evaluate(items, { now = Date.now() } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
-    const ci = ciState(it.runs);
-    const gate = guardsVerdict(it.checkRuns || []);
+    const unread = it.unread || {};
+    const ci = unread.runs ? { state: "unknown", runId: null } : ciState(it.runs);
+    const gate = unread.checks ? { state: "unknown", evidence: "check-runs unread" } : guardsVerdict(it.checkRuns || []);
     const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const row = {
       number: pr.number,
@@ -223,6 +229,7 @@ export function evaluate(items, { now = Date.now() } = {}) {
       adopted: adopters(it.comments, pr.number).length,
       adoptedUnleased: adoptedUnleased(pr.body, it.comments, pr.number)?.session || null,
       url: pr.html_url || "",
+      ...(it.readError ? { readError: it.readError } : {}),
     };
     row.churn = row.adopted >= CHURN_ADOPTIONS;
     const d = decide(row);
@@ -230,6 +237,9 @@ export function evaluate(items, { now = Date.now() } = {}) {
   }
   return { rows };
 }
+
+/** Rows whose own GitHub read failed (exit 4). Pure. */
+export const degraded = (result) => (result?.rows || []).filter((r) => r.readError);
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** `live 1h`, `parked`, `lapsed 3h`, `open`, `-`: the lease state, with the time left or past its until-time. */
@@ -249,13 +259,14 @@ export function render(result, { now = Date.now() } = {}) {
     `#${r.number}`, r.lane || "-", clip(r.owner || "-", 18), leaseLabel(r, now), `${r.adopted ?? 0}${r.churn ? " churn" : ""}${r.adoptedUnleased ? " unleased" : ""}`, clip(r.title, 40), `${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""}`, r.sha || "-",
     r.mergeableState || "-", r.armed ? (r.mergeMethod || "armed") : "-", r.ci,
     clip(r.failing.join(", "), 36) || "-", r.gate, plan(r.plan),
-    `${r.suggest}${r.hold ? " (HOLD)" : ""}${r.mergeHold ? " (MERGE-HOLD: legacy)" : ""}`,
+    `${r.suggest}${r.readError ? " (READ-ERROR)" : ""}${r.hold ? " (HOLD)" : ""}${r.mergeHold ? " (MERGE-HOLD: legacy)" : ""}`,
   ]);
   const all = [head, ...body];
   const w = head.map((_, i) => Math.max(...all.map((row) => row[i].length)));
   const fmt = (row) => row.map((c, i) => c.padEnd(w[i])).join("  ").trimEnd();
   const out = rows.length ? all.map(fmt) : ["no open PRs into " + DEPLOY];
-  out.push(`pr-board: ${rows.length} open PR(s)`);
+  const bad = degraded(result);
+  out.push(`pr-board: ${rows.length} open PR(s)${bad.length ? `, ${bad.length} degraded (${bad.map((r) => `#${r.number}`).join(", ")}: a read failed)` : ""}`);
   return out.join("\n");
 }
 
@@ -269,7 +280,7 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
     const plan = !r.plan || r.plan.state === "none" ? "-" : `${r.plan.items - r.plan.open.length}/${r.plan.items}`;
     const nowItem = (r.plan?.open || []).find((t) => /^\*\*now:\*\*/.test(t));
     const sv = sync[r.number];
-    const flags = [r.hold && "HOLD", r.mergeHold && "MERGE-HOLD", r.armed && "armed", r.mergeableState === "dirty" && "conflict", r.failing?.length && `red: ${clip(r.failing.join(", "), 60)}`,
+    const flags = [r.readError && `read error: ${r.readError}`, r.hold && "HOLD", r.mergeHold && "MERGE-HOLD", r.armed && "armed", r.mergeableState === "dirty" && "conflict", r.failing?.length && `red: ${clip(r.failing.join(", "), 60)}`,
       sv && (sv.ok ? `sync ${sv.verdict}` : "sync unknown"), r.lease && r.lease !== "none" && `lease ${leaseLabel(r, now)}`,
       r.churn && `churn: adopted ${r.adopted}x`, r.adoptedUnleased && `adopted-unleased: ${r.adoptedUnleased}`].filter(Boolean);
     return [`#${r.number} ${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""} ci=${r.ci} gate=${r.gate} → ${r.suggest}`,
@@ -279,7 +290,8 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   });
   const count = (k) => result.rows.filter((r) => r.suggest === k).length;
   const tally = SUGGESTIONS.filter((k) => count(k)).map((k) => `${count(k)} ${k}`).join(", ");
-  lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}`);
+  const bad = degraded(result).length;
+  lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
 
@@ -317,31 +329,41 @@ export function measure(opts = {}) {
     const sha = snap.pr(n).json?.head?.sha;
     return !sha ? [] : byHead.get(sha) ? [paths.checkRuns(sha)] : [paths.checkRuns(sha), paths.ciRuns(sha)];
   }));
+  // One PR's failed read (detail, runs, check-runs, jobs) degrades THAT row only: it keeps what was read, carries
+  // `readError` and suggests WAIT (decide). Only the LIST read above fails the board (#7824, 2026-12-01).
+  const listed = new Map((list.json || []).map((p) => [p.number, p]));
   const items = [];
   for (const n of nums) {
     const one = snap.pr(n);
-    if (one.error) return fail(`PR #${n}: ${one.error}`);
-    const pr = one.json || {};
+    const errs = [];
+    const unread = {};
+    let pr = one.json || {};
+    if (one.error) {
+      // The list entry has every field but mergeable_state; with no list entry (a --pr off the list) there is no row.
+      if (!listed.has(n)) return fail(`PR #${n}: ${one.error}`);
+      pr = listed.get(n);
+      errs.push(`detail: ${one.error}`);
+    }
     if (opts.only != null && (pr.state !== "open" || pr.base?.ref !== DEPLOY)) {
       return { ok: false, badArgs: true, error: `PR #${n} is not open into ${DEPLOY}`, rows: [] };
     }
     const sha = pr.head?.sha;
-    if (!sha) return fail(`PR #${n}: no head sha`);
-    let runs = byHead.get(sha);
-    if (!runs) {
+    let runs = sha ? byHead.get(sha) : null;
+    if (!sha) { errs.push("no head sha"); unread.runs = unread.checks = true; }
+    if (sha && !runs) {
       const runsR = snap.ciRuns(sha);
-      if (runsR.error) return fail(`PR #${n} runs: ${runsR.error}`);
+      if (runsR.error) { errs.push(`runs: ${runsR.error}`); unread.runs = true; }
       runs = runsR.json?.workflow_runs || [];
     }
-    const checks = snap.checkRuns(sha);
-    if (checks.error) return fail(`PR #${n} check-runs: ${checks.error}`);
+    const checks = sha ? snap.checkRuns(sha) : { json: null };
+    if (checks.error) { errs.push(`check-runs: ${checks.error}`); unread.checks = true; }
     let jobs = [];
-    const ci = ciState(runs);
+    const ci = unread.runs ? { state: "unknown", runId: null } : ciState(runs);
     if (ci.runId && (ci.state === "failure" || ci.state === "cancelled"
         || (ci.state === "success" && !pr.draft && !pr.auto_merge))) {
       const j = snap.jobs(ci.runId);
-      if (j.error) return fail(`PR #${n} jobs: ${j.error}`);
-      jobs = j.json;
+      if (j.error) errs.push(`jobs: ${j.error}`);
+      else jobs = j.json;
     }
     // Every issue-comment page (ETag-cached) for the ADOPTED count; advisory, so a failed
     // page only undercounts.
@@ -351,7 +373,8 @@ export function measure(opts = {}) {
       const c = snap.comments(n, page * 100);
       if (!c.error && Array.isArray(c.json)) comments.push(...c.json);
     }
-    items.push({ pr, runs, jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments });
+    items.push({ pr, runs: runs || [], jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments,
+      ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
   snap.save();
   const result = evaluate(items);
@@ -368,7 +391,7 @@ export const ALARM_HOURS = 12;
  * "nothing has happened for 12 h"). Pure.
  */
 export function stalled(rows, { now = Date.now(), hours = ALARM_HOURS } = {}) {
-  return (rows || []).filter((r) => !r.draft && r.ci === "success" && r.gate === "passed" && !r.hold
+  return (rows || []).filter((r) => !r.readError && !r.draft && r.ci === "success" && r.gate === "passed" && !r.hold
     && r.ciAt && now - Date.parse(r.ciAt) >= hours * 3600e3);
 }
 export function alarmLines(rows, opts = {}) {
@@ -412,7 +435,8 @@ the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and 
 Each SYNC/FIX row also prints needs-sync.mjs's verdict (= sync needed: conflict|union-conflict|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no; git fetch, no writes; no local merge, so tip-crossed needs needs-sync.mjs itself).
 --alarm prints only the stall alarm: PRs ready > ${ALARM_HOURS} h, green, no hold label, no push
 (\`= alarm none|<n> stalled\`; exit 1 when any). Requests go through tools/lib/pr-snapshot.mjs (ETag cache).
-Exit 0 printed, 1 --alarm hit, 2 bad args, 3 API/token.`);
+Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read failed, 4 printed but a row is degraded
+(one PR's own read failed: that row says READ-ERROR, suggests WAIT, and stderr names it).`);
   const args = parseArgs(argv);
   if (args.error) {
     console.error(`pr-board: ${args.error}`);
@@ -424,11 +448,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 API/token.`);
     console.error(`pr-board: ${v.error}`);
     process.exit(v.badArgs ? 2 : 3);
   }
+  const bad = degraded(v);
+  for (const r of bad) console.error(`pr-board: degraded #${r.number} (${r.readError})`);
+  const okExit = bad.length ? 4 : 0;
   if (args.alarm) {
     const lines = alarmLines(v.rows);
     if (args.json) console.log(JSON.stringify({ stalled: stalled(v.rows), requests: v.requests }, null, 2));
     else console.log(lines.join("\n"));
-    process.exit(stalled(v.rows).length ? 1 : 0);
+    process.exit(stalled(v.rows).length ? 1 : okExit);
   }
   // needs-sync.mjs runs FIRST for every row the board would send to SYNC or FIX
   // (a red may be stale, a "dirty" may be generated-file-only): one verdict line each.
@@ -442,4 +469,5 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 API/token.`);
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
   }
+  process.exitCode = okExit;
 }
