@@ -11,7 +11,7 @@
     while (!steps.next().done) { /* synchronous scenery callers */ }
 
     function* buildSteps() {
-      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, bakedModel, seat, motorhome } = api;
+      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, groundAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, bakedModel, seat, motorhome } = api;
       // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
       // Ask the same question first, so a hill that overlaps a parallel stretch
       // is skipped instead of staged and dropped (15 per build here,
@@ -291,7 +291,7 @@
         const dist = 36;   // dist clears the 44-wide mass off the track (inner face ~14m back)
         const oo = -1 * (hw[k] + dist);
         const cxw = px[k] + rr[0] * oo, czw = pz[k] + rr[2] * oo;
-        const gy = terrainYAt(cxw, czw);
+        const gy = terrainYAt(cxw, czw);   // raw on purpose: street-level fallback for a hero landmark; groundAt would count it (#7874)
         const a = { c: [cxw, (gy == null ? py[k] : gy) - 0.3, czw], r: rr, u: uu, t: tt };
         if (!onTrack(a.c[0], a.c[2], 26)) {
           const b = [a.r, a.u, a.t];
@@ -494,7 +494,7 @@
           // the square is at the +40 m crest; a road-height basin hung 0.39 m
           // over the plaza (ground-audit). Embed the basin and stack the
           // column/bowl so they chain to it.
-          const g = terrainYAt(a.c[0], a.c[2]);
+          const g = groundAt(a.c[0], a.c[2]);
           const base = g == null ? -0.6 : (g - a.c[1] - 0.08);
           addCyl(out, vadd(a.c, a.u, base), 3.0, 1.0, [0.70, 0.72, 0.76], 10, b);
           addCyl(out, vadd(a.c, a.u, base + 0.75), 0.5, 2.2, [0.78, 0.80, 0.84], 8, b);
@@ -809,7 +809,7 @@
         const rr = [track.rx[k], track.ry[k], track.rz[k]];
         const uu = upOf(track, k);
         const cxw = px[k] - rr[0] * gap, czw = pz[k] - rr[2] * gap;
-        const gy = terrainYAt(cxw, czw);
+        const gy = terrainYAt(cxw, czw);   // raw on purpose: hero landmark, street-level fallback (#7874)
         const a = { c: [cxw, Math.min(gy == null ? py[k] : gy, py[k]) - 2, czw],
                     r: rr, u: uu, t: [track.tx[k], track.ty[k], track.tz[k]] };
         if (!onTrack(a.c[0], a.c[2], 30)) {
@@ -850,6 +850,7 @@
       // and stern stays under its deck line.
       const afloat = (c, t, r, halfL, halfW, deckY) => {
         for (const f of [-1, -0.5, 0, 0.5, 1]) for (const e of [-1, 0, 1]) {
+          // Raw: a water/land probe, not a foot; a miss is open sea (#7874).
           const g = terrainYAt(c[0] + t[0] * f * halfL + r[0] * e * halfW,
                                c[2] + t[2] * f * halfL + r[2] * e * halfW);
           if (g != null && g > deckY) return false;
@@ -1018,7 +1019,7 @@
         const rr = [track.rx[k], track.ry[k], track.rz[k]];
         const uu = upOf(track, k);
         const cxw = px[k] - rr[0] * gap, czw = pz[k] - rr[2] * gap;
-        const gy = terrainYAt(cxw, czw);
+        const gy = groundAt(cxw, czw);
         const a = { c: [cxw, (gy == null ? py[k] : gy) - 0.3, czw],
                     r: rr, u: uu, t: [track.tx[k], track.ty[k], track.tz[k]] };
         // EVERY corner of the 24x23 deck footprint, not just the centre. The
@@ -1120,7 +1121,7 @@
         const dist = 34;
         const oo = -1 * (hw[k] + dist);
         const cxw = px[k] + rr[0] * oo, czw = pz[k] + rr[2] * oo;
-        const gy = terrainYAt(cxw, czw);
+        const gy = terrainYAt(cxw, czw);   // raw on purpose: hero landmark, street-level fallback (#7874)
         const a = { c: [cxw, (gy == null ? py[k] : gy) - 0.3, czw], r: rr, u: uu, t: tt };
         if (!onTrack(a.c[0], a.c[2], 28)) {
           const b = [a.r, a.u, a.t];
@@ -1316,7 +1317,7 @@
         for (const [sf, side, gap, w, h, d, wall, accent] of MH) {
           const k = K(sf), a = anchor(k, side, gap + w / 2);
           if (onTrack(a.c[0], a.c[2], 8)) continue;
-          const g = terrainYAt(a.c[0], a.c[2]);
+          const g = terrainYAt(a.c[0], a.c[2]);   // raw: a probe, not a foot (#7874)
           if (g != null && g > py[k] + 2.0) continue;
           motorhome(k, side, gap, w, h, d, { wall, accent, window: WINLIT, lit: true });
         }
@@ -1325,7 +1326,7 @@
           const k = K(0.630 + i * 0.015);
           const a = anchor(k, 1, 26);
           if (onTrack(a.c[0], a.c[2], 4)) continue;
-          const g = terrainYAt(a.c[0], a.c[2]);
+          const g = groundAt(a.c[0], a.c[2]);
           if (g != null && g > py[k] + 2.0) continue;
           place(k, 1, 26 + (i % 2) * 2, [1.4, 1.2, 1.4], [0.55, 0.55, 0.52]);
           place(k, 1, 27.5, [2.2, 0.9, 1.6], [0.20, 0.22, 0.24]);
@@ -1572,7 +1573,7 @@
             // A floor the hillside covers has no balcony to show (ground-audit
             // buried: slabs and rails up to 6 m under the slope).
             const under = (q, top) => {
-              const g = terrainYAt(q[0], q[2]);
+              const g = terrainYAt(q[0], q[2]);   // raw: a probe, not a foot (#7874)
               return g != null && g > top;
             };
             if ([-11.5, 0, 11.5].every((x) => under(vadd(fc, a.r, x), fc[1] + 0.16))) continue;
@@ -1689,7 +1690,7 @@
             // The terrain ribbon sloping off the seawall is land: a cell any
             // corner of which it covers stays dry (ground-audit buried).
             let sea = inPoly(SEA_POLY, x, z) && !onTrack(x, z, C * 0.75 + 6);
-            for (let q = 0; sea && q < 5; q++) {
+            for (let q = 0; sea && q < 5; q++) {   // raw: a sea probe, not a foot (#7874)
               const g = terrainYAt(x + (q === 4 ? 0 : (q & 1 ? 0.5 : -0.5) * C), z + (q === 4 ? 0 : (q & 2 ? 0.5 : -0.5) * C));
               if (g != null && Number.isFinite(g) && g > ytop - 0.05) sea = false;
             }
@@ -1720,7 +1721,7 @@
           const w = 16 + h2 * 10, d = 16 + hash(ix * 3.3 + iz * 5.7) * 10;
           const tall = h1 < 0.05;
           const h = tall ? 48 + h2 * 40 : 12 + hash(ix * 5.1 + iz * 2.3) * 22;
-          let g = terrainYAt(x, z);
+          let g = terrainYAt(x, z);   // raw: a probe with its own FLOOR, not a foot (#7874)
           if (g == null || !Number.isFinite(g)) g = FLOOR;
           const base = g - 1;
           out._mat = MAT.CONCRETE;

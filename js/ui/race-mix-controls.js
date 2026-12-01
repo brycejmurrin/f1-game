@@ -8,10 +8,12 @@ const RaceMixControls = (function () {
     const start = document.createElement("button"); start.type = "button"; start.className = "sel-chip"; start.id = "as-mix-test"; start.textContent = "TEST RACE MIX";
     const stop = document.createElement("button"); stop.type = "button"; stop.className = "sel-chip"; stop.id = "as-mix-stop"; stop.textContent = "STOP TEST";
     const note = document.createElement("p"); note.className = "adv-help"; note.setAttribute("role", "status");
-    const hidden = () => !!host.closest("[hidden]") || !!document.hidden;
+    const hidden = () => !!(host.closest("[hidden]") || document.hidden);
+    const fail = () => { stopNow(), note.textContent = "Could not start the sound test. Check that audio is available."; };
     const refresh = () => {
       const playing = RaceMixAudition.active();
-      stop.disabled = !playing; start.disabled = !G.soundOn || playing;
+      stop.disabled === playing && (stop.disabled = !playing);   // only on change: a store write fires this per key
+      start.disabled = !G.soundOn || playing;
       note.textContent = playing ? "Testing the current race mix. STOP ends it immediately." : !G.soundOn ? "Sound is muted. Enable sound to test the mix." : "A short engine, tyre and radio sample at your current levels. Muted voices and effects stay muted.";
     };
     const stopNow = () => { RaceMixAudition.stop(); refresh(); };
@@ -19,12 +21,12 @@ const RaceMixControls = (function () {
       if (hidden() || !G.soundOn) return;
       let result;
       try { result = RaceMixAudition.start({ audio: typeof GameAudio !== "undefined" ? GameAudio : null, radio: G.radio, store: G.store, soundOn: () => G.soundOn }); }
-      catch (_) { stopNow(); note.textContent = "Could not start the sound test. Check that audio is available."; return; }
+      catch { return fail() }
       refresh();
       Promise.resolve(result).then((started) => {
         refresh();
         if (started === false) note.textContent = "Sound test unavailable while the race engine is active or audio has not loaded. Your current settings stay unchanged.";
-      }, () => { stopNow(); note.textContent = "Could not start the sound test. Check that audio is available."; });
+      }, fail);
     };
     stop.onclick = stopNow; row.append(start, stop); box.append(row, note); host.appendChild(box);
     const check = () => { if (hidden() || !G.soundOn) stopNow(); else refresh(); };

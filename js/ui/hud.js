@@ -72,29 +72,12 @@ let _leds = null, _tachOn, _gearShown = "", _popOdd = false;   // shift-light <i
 // far enough out that a player still has a lap or two to act on it.
 const TYRE_WARN = 0.70;
 
-const _hudTxt = new WeakMap();   // el -> last textContent
-const _hudSty = new WeakMap();   // el -> { prop: lastVal }; remove through hUnstyle, or an equal rewrite is skipped
-const _hudCls = new WeakMap();   // el -> last className
-const _hudTog = new WeakMap();   // el -> { cls: lastBool }
-function hText(el, v) { if (!el) return; if (_hudTxt.get(el) !== v) { _hudTxt.set(el, v); const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && typeof v === "string" && v !== "") t.data = v; else el.textContent = v; } }   // .data, not a node swap: no :empty / root :has() re-run (docs/notes/PERF-P2-HTEXT-2026-10-18.md)
-function hStyle(el, prop, v) { if (!el) return; let m = _hudSty.get(el); if (!m) { m = {}; _hudSty.set(el, m); }
-  if (m[prop] !== v) { m[prop] = v; if (prop.charCodeAt(0) === 45) el.style.setProperty(prop, v); else el.style[prop] = v; } }
-function hUnstyle(el, prop) { if (!el) return; const m = _hudSty.get(el); if (m) delete m[prop]; if (el.style && el.style.removeProperty) el.style.removeProperty(prop); }
-function hClass(el, v) { if (!el) return; if (_hudCls.get(el) !== v) { _hudCls.set(el, v); el.className = v; } }
-function hToggle(el, cls, on) { if (!el) return; let m = _hudTog.get(el); if (!m) { m = {}; _hudTog.set(el, m); } if (m[cls] !== on) { m[cls] = on; el.classList.toggle(cls, on); } }
-function hAttr(el, name, value) { if (!el) return; const v = String(value); if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+// Write-cached setters (Dom.writer, js/ui/dom.js, #7923): one set per GameHud, shared with sectors and the radio lane.
+const _w = Dom.writer(), { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData } = _w;
 /** Aria/prose through I18n when present; without it, fill {name} holes in the English default. */
 function hT(key, vars, def) {
   if (typeof I18n !== "undefined") return I18n.t(key, vars, def);
   return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m));
-}
-// Compare the actual DOM so an external edit is repaired on the next tick.
-// Avoid repeated attribute mutations; hidden writes feed the visibility observer.
-function hHidden(el, on) { if (el && el.hidden !== !!on) el.hidden = !!on; }
-function hData(el, name, value) {
-  if (!el || !el.dataset) return;
-  if (value === null) { if (name in el.dataset) delete el.dataset[name]; }
-  else { const v = String(value); if (el.dataset[name] !== v) el.dataset[name] = v; }
 }
 function replayGhost() { return GhostShare.hasGuest() ? GhostShare : Ghost; }
 let _lastRank = 0, _posFlashT = 0;   // POS box flash state, ms left (see the tick)
@@ -129,7 +112,7 @@ const _rx = _doc ? { delta: _doc.getElementById("hud-delta"), deltaN: _doc.getEl
   energyBox: _doc.getElementById("hud-energy"), energyN: _doc.getElementById("hud-energy-n"),
   bb: _doc.getElementById("hud-bb") } : {};
 // The S1-S3 rows and the DELTA chip (HudReadouts.sectors, #6500); null in a harness without hud-readouts.js.
-const _sec = _ro ? _ro.sectors(G, els, { hText, hStyle, hData, hHidden, hToggle, rx: _rx, trace: _trace,
+const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
 const signedFixed = _ro ? _ro.signedFixed : (v) => v.toFixed(3);   // the bare fallback is the harness's only
 let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0;
@@ -361,7 +344,7 @@ function fitWatch() {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (!settling && _fitSize.has(e.target) && _fitSize.get(e.target) !== s) _fitObsDirty = true;
+      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
       _fitSize.set(e.target, s);
     }
   });
@@ -507,7 +490,7 @@ function layoutRect(el) {
 // top / docks / fitKey are getters: pickDocks and the fit move what they return.
 const { invalidateLaneRects, dropLaneRects, announceLane, announceLaneTick, radioTopSlot, radioPaintedCollapse, radioPaintedKey,
   radioPaintedCollapseTick, laneRectMisses, resetLaneRectMisses } = HudRadioLane.create(G, {
-  vpW, vpH, hStyle, hUnstyle, hToggle, fitKey: () => _fitKey, top: () => _hudTop, docks: () => [_dockL, _dockR],
+  vpW, vpH, write: _w, fitKey: () => _fitKey, top: () => _hudTop, docks: () => [_dockL, _dockR],
 });
 // THE MIRROR AS PAINTED, for the centre column under it. The flag and the
 // radio card clear the mirror through --mir-bot (css/hud.css), which is built

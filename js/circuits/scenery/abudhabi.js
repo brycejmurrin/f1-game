@@ -797,6 +797,24 @@
       recordBarrier(0.30, 0.48, -1, 4.5);
       // Pit-wall (solid concrete) along the start/finish straight, pit side
       wall(sl(0.985), sl(0.07), 1, 3.0, 1.1, [0.80, 0.82, 0.86], 0.6);
+      // Yas Marina's run-off is asphalt painted in red / white bands. Per-corner
+      // aprons at T1 (L), T5 (L), T9 (L) and T12 (R); the outside is +1 for a left,
+      // -1 for a right. Each band is its own draped patch laid end to end with 1 m
+      // overlap (the COTA recipe). Paint only: the driving limit is the barrier.
+      // Bounded visual estimates: widths and lengths are not surveyed.
+      {
+        const dsA = api.ds, nA = api.n;
+        const bands = [[0.72, 0.14, 0.14], [0.90, 0.90, 0.92]];
+        const bl = Math.max(1, Math.round(10 / dsA)) * dsA;
+        // [turn, side, depth m, bands]; T9 is 2.8 m deep: the recorded barrier and
+        // fence stand at 4.5 m there (recordBarrier 0.50-0.86, side +1).
+        for (const [t, side, depth, nb] of [[1, 1, 12, 8], [5, 1, 10, 8], [9, 1, 2.8, 6], [12, -1, 10, 6]]) {
+          const c = sl(api.def.turns[t - 1]);
+          for (let i = 0; i < nb; i++)
+            groundPatch(K(c + (-bl * nb / 2 + bl * (i + 0.5)) / (dsA * nA)), side, 1.5, [depth, 0.16, bl + 1],
+              bands[i % 2], { id: `abudhabi-t${t}-runoff-${i}`, samples: 4 });
+        }
+      }
       // Armco guardrails on the open runoff edges
       guardrail(0.05, 0.18, -1, 6, [0.75, 0.77, 0.80]);
       guardrail(0.32, 0.42, 1, 6, [0.75, 0.77, 0.80]);

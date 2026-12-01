@@ -48,7 +48,7 @@
   function (api) {
       const { n, hash, every, anchor, onTrack, out, MAT, vadd, modelGroup, seat,
         pine, tree, bush, building, grandstandEx, spectatorHill,
-        guardrail, fence, tyreWall, marshalPost, cameraTower, billboard, groundPatch, ridge, mountain, terrainYAt, addBox,
+        guardrail, fence, tyreWall, marshalPost, cameraTower, billboard, groundPatch, ridge, mountain, terrainYAt, groundAt, addBox,
         indexSolid, waterBand, overheadSpan } = api;
 
       // ---------------------------------------------------------------- 1.
@@ -136,6 +136,8 @@
           // Past the terrain grid terrainYAt is null; the road's own height at
           // k is a far better floor than absolute zero on a lap that climbs
           // and drops as hard as this one.
+          // Raw on purpose: horizon ridges sit past the terrain grid, so the miss is
+          // the design, not a foot off the ribbon; groundAt would count 64 (#7874).
           const y = terrainYAt(a[0], a[2]);
           const y0 = y === null ? anchor(k, side, 0).c[1] : y;
           ridge(a[0], a[2], y0 + (dy === undefined ? -6 : dy),
@@ -151,7 +153,7 @@
           const d = dist + t * 220;
           const a = anchor(k, side, d).c;
           if (minEdge(a[0], a[2]) < w * 0.36) continue;
-          const y = terrainYAt(a[0], a[2]);
+          const y = terrainYAt(a[0], a[2]);   // raw on purpose: past the grid, as ridgeAt (#7874)
           mountain(a[0], a[2], (y === null ? anchor(k, side, 0).c[1] : y) + dy, w, h, {});
           return true;
         }
@@ -379,8 +381,8 @@
           const s = ES0 + ((i + 0.5) / 7) * (ES1 - ES0);
           const k = K(s);
           const a = anchor(k, side, 26);
-          const gy = terrainYAt(a.c[0], a.c[2]);   // null off the ribbon (#7292)
-          ridge(a.c[0], a.c[2], (gy == null ? a.c[1] : gy) - 1.4,
+          // Off the ribbon the anchor's height is the floor (#7292).
+          ridge(a.c[0], a.c[2], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) - 1.4,
                 heading(k, side, 26), 34, 14, 4.2 + hash(i * 71) * 1.8, DIRT);
         }
         // The cut is through Laurentian granite: blasted rock steps out of the
@@ -391,7 +393,7 @@
           const k = K(s);
           const h = hash(i * 173 + (side + 2) * 29);
           const a = anchor(k, side, 7.5 + h * 3.2);
-          const y = terrainYAt(a.c[0], a.c[2]);
+          const y = groundAt(a.c[0], a.c[2]);
           if (y === null) continue;
           // Low, wide slabs sunk into the bank (the tall 2.4-5 m boxes read as
           // loose primitives on the dirt, survey #04), in the bank's own tones.
@@ -453,6 +455,7 @@
       // foothills STEPPED in front of it so the eye reads the distance.
       // terrainYAt is null this far out; the bare call put these bases at
       // 0 - 30 instead of the ground under them (#7292). Same floor as ridgeAt.
+      // Raw on purpose (#7874): a backdrop past the grid, not a foot; see ridgeAt.
       const groundOr = (p, k) => { const y = terrainYAt(p[0], p[2]); return y === null ? anchor(k, 1, 0).c[1] : y; };
       const mk = K(0.150);
       const mfar = anchor(mk, 1, 1450).c;
@@ -515,7 +518,7 @@
       // Hand-seated vans on terrainY (motorhome() sank 0.4–0.5 m into the grade).
       const seatVan = (sf, gap, w, h, d, wall) => {
         const a0 = anchor(K(sf), 1, gap);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
+        const gy = groundAt(a0.c[0], a0.c[2]);
         if (gy == null || onTrack(a0.c[0], a0.c[2], 4)) return;
         const a = { c: [a0.c[0], gy, a0.c[2]], r: a0.r, u: a0.u, t: a0.t };
         const b = [a.r, a.u, a.t];
@@ -533,9 +536,8 @@
         // (clip-audit: modelGroup × tree at frac 0.063).
         indexSolid(sl(0.000), sl(0.030), 1, 48, 40);
         const a0 = anchor(K(sl(0.012)), 1, 64);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] }), a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];
@@ -728,9 +730,8 @@
       marshalPost(K(0.347), -1, 24);
       {
         const a0 = anchor(K(0.323), -1, 28);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] }), a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];
@@ -800,7 +801,7 @@
             for (let i = 0; i < 2; i++) {
               const k = (BR + j * (4 + i * 4) + n) % n;
               const a = anchor(k, side, 8.0 + i * 1.6);
-              const y = terrainYAt(a.c[0], a.c[2]);
+              const y = groundAt(a.c[0], a.c[2]);
               if (y === null) continue;
               addBox(out, [a.c[0], y + 1.5 - i * 0.5, a.c[2]],
                      [2.2, 3.4 - i * 1.2, 7.0],
@@ -809,9 +810,8 @@
           }
         }
         const a0 = anchor(BR, -1, 16);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] }), a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];
@@ -852,9 +852,8 @@
       fence(0.601, 0.631, -1, 8.5, 2.2, [0.62, 0.64, 0.66]);  // below the bank
       {
         const a0 = anchor(K(0.615), -1, 18);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] }), a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];
@@ -867,7 +866,7 @@
           let d = 0;
           for (const sx of [-0.5, 0, 0.5]) for (const sz of [-0.5, 0, 0.5]) {
             const p = vadd(vadd(a.c, a.r, dx + sx * w), a.t, sz * len);
-            const y = terrainYAt(p[0], p[2]);
+            const y = groundAt(p[0], p[2]);
             if (y != null && p[1] - y > d) d = p[1] - y;
           }
           const h = top + d + 0.3;
@@ -894,7 +893,7 @@
             for (const dz of [-5.4, -1.8, 1.8, 5.4]) {
               let d = 0;
               const p = vadd(vadd(a.c, a.r, -1 * 5.2), a.t, dz);
-              const y = terrainYAt(p[0], p[2]);
+              const y = groundAt(p[0], p[2]);
               if (y != null && p[1] - y > d) d = p[1] - y;
               const h = 2.4 + d + 0.4;
               addBox(stage, vadd(p, a.u, 2.4 - h / 2), [0.2, h, 0.2],
@@ -945,9 +944,8 @@
         { livery: "concrete", roof: "cantilever", endWalls: true });
       {
         const a0 = anchor(K(0.658), 1, 18);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] }), a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];

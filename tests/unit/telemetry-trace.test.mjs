@@ -28,6 +28,7 @@ for (const file of [
   vm.runInContext(readFileSync(file, "utf8"), ctx, { filename: absSrc(file) });
 }
 const T = vm.runInContext("DataTelemetry", ctx);
+const M = vm.runInContext("DataTelemetryModel", ctx);   // the model owns dropStrays / locBounds / gapLimitMs / isGap / locAt / cumDist
 
 test("the map can locate a sampled start line without extending a partial trace", () => {
   const { clipLocations, locationAtDate } = vm.runInContext("DataTelemetryModel", ctx);
@@ -265,7 +266,7 @@ function lap(n = 400, dtMs = 270) {
   }
   return out;
 }
-const bounds = (l) => T._locBounds(T._dropStrays(l));
+const bounds = (l) => M.locBounds(M.dropStrays(l));
 
 test("a stray sample does not move the fitted bounds", () => {
   const clean = bounds(lap());
@@ -278,10 +279,10 @@ test("a stray sample does not move the fitted bounds", () => {
 
 test("the lap's own extremities survive — only outliers go", () => {
   const l = lap();
-  const kept = T._dropStrays(l);
+  const kept = M.dropStrays(l);
   assert.equal(kept.length, l.length);
   // the four cardinal extremes of the oval are all still there
-  const b = T._locBounds(kept);
+  const b = M.locBounds(kept);
   assert.ok(Math.abs(b.spanx - 3600) < 1 && Math.abs(b.spany - 3000) < 1);
 });
 
@@ -290,34 +291,34 @@ test("a real excursion is kept rather than truncated", () => {
   // stray — dropping that much would draw a lap the driver never did.
   const l = lap();
   for (let i = 0; i < 100; i++) l[i].y += 4000;
-  assert.equal(T._dropStrays(l).length, l.length);
+  assert.equal(M.dropStrays(l).length, l.length);
 });
 
 test("too few samples to judge a distribution are passed through", () => {
   const short = lap(10);
-  assert.equal(T._dropStrays(short).length, 10);
+  assert.equal(M.dropStrays(short).length, 10);
   // (length, not deepEqual: these arrays are built inside the vm realm, so they
   // are not reference-equal to a test-realm [] however identical they look)
-  assert.equal(T._dropStrays([]).length, 0);
-  assert.equal(T._dropStrays(null).length, 0);
+  assert.equal(M.dropStrays([]).length, 0);
+  assert.equal(M.dropStrays(null).length, 0);
 });
 
 test("coverage gaps are detected, ordinary cadence is not", () => {
   const l = lap();
-  const limit = T._gapLimitMs(l);
+  const limit = M.gapLimitMs(l);
   assert.ok(limit >= 1500, "limit floors at 1.5 s");
-  for (let i = 1; i < l.length; i++) assert.equal(T._isGap(l, i, limit), false);
+  for (let i = 1; i < l.length; i++) assert.equal(M.isGap(l, i, limit), false);
 
   // drop 5 s of positioning mid-lap: the samples either side are a corner apart
   const holed = lap();
   for (let i = 200; i < holed.length; i++) holed[i].date += 5000;
-  assert.equal(T._isGap(holed, 200, T._gapLimitMs(holed)), true);
-  assert.equal(T._isGap(holed, 201, T._gapLimitMs(holed)), false);
+  assert.equal(M.isGap(holed, 200, M.gapLimitMs(holed)), true);
+  assert.equal(M.isGap(holed, 201, M.gapLimitMs(holed)), false);
 });
 
 test("locBounds never returns a degenerate transform", () => {
   for (const l of [[], [{ x: 5, y: 5, date: 1 }]]) {
-    const b = T._locBounds(l);
+    const b = M.locBounds(l);
     assert.ok(isFinite(b.minx) && isFinite(b.miny));
     assert.ok(b.spanx > 0 && b.spany > 0, "a zero span would divide by zero in the fit");
   }
@@ -378,9 +379,9 @@ const angleOf = (p) => Math.atan2(p.y - 4000, p.x - 3000);
 // total signed angle swept by the dot over the playback, and the largest single
 // step — one full forward lap is +2π with no big jumps
 function sweep(view, tel, tEnd, steps = 600) {
-  let prev = angleOf(T._locAt(view, tel, 0)), total = 0, maxStep = 0;
+  let prev = angleOf(M.locAt(view, tel, 0)), total = 0, maxStep = 0;
   for (let i = 1; i <= steps; i++) {
-    const p = T._locAt(view, tel, (i / steps) * tEnd);
+    const p = M.locAt(view, tel, (i / steps) * tEnd);
     let d = angleOf(p) - prev;
     while (d > Math.PI) d -= 2 * Math.PI;
     while (d < -Math.PI) d += 2 * Math.PI;
@@ -394,9 +395,9 @@ test("GPS dots keep measured fixes and disappear inside a map coverage gap", () 
   const p = driver(80);
   p.loc = p.loc.filter((_, i) => i <= 20 || i >= 40);
   const view = { primary: p, tMax: 80 };
-  assert.equal(T._locAt(view, p, 8), null);
-  assert.equal(T._locAt(view, p, 5.4).x, p.loc[20].x);
-  assert.equal(T._locAt(view, p, 10.8).x, p.loc[21].x);
+  assert.equal(M.locAt(view, p, 8), null);
+  assert.equal(M.locAt(view, p, 5.4).x, p.loc[20].x);
+  assert.equal(M.locAt(view, p, 10.8).x, p.loc[21].x);
 });
 
 test("the onboard map falls back to the full map while the cursor sits in a GPS gap", () => {
@@ -436,7 +437,7 @@ test("the dot tracks the lap clock in real time, not just at the ends", () => {
   const view = { primary: p, tMax: 80, compare: null };
   // at a constant 200 km/h the dot must be a quarter of the way round at t/4
   for (const f of [0.25, 0.5, 0.75]) {
-    const a = angleOf(T._locAt(view, p, 80 * f));
+    const a = angleOf(M.locAt(view, p, 80 * f));
     const want = f * 2 * Math.PI;
     const err = Math.abs(((a + 2 * Math.PI) % (2 * Math.PI)) - want);
     assert.ok(err < 0.06, `at ${f * 100}% of the lap the dot was ${err.toFixed(3)} rad out`);
@@ -1177,10 +1178,10 @@ test("a mapped lap finishes the popup before the first chart paint", async () =>
 test("the dot parks at a fix, not NaN, past the last car sample (#7315)", () => {
   const p = driver(90);
   p.car = p.car.filter((s) => s.t <= 80);                 // car data ends at 80 s, GPS runs to 90 s
-  const tel = { loc: p.loc, car: p.car, cum: T._cumDist(p.car, 90) };   // as buildTelemetryView: lapDuration 90
+  const tel = { loc: p.loc, car: p.car, cum: M.cumDist(p.car, 90) };   // as buildTelemetryView: lapDuration 90
   assert.equal(tel.cum.endCovered, false);
   const view = { primary: tel, tMax: 90, compare: null };
-  const q = T._locAt(view, tel, 85);
+  const q = M.locAt(view, tel, 85);
   assert.ok(q && Number.isFinite(q.x) && Number.isFinite(q.y), `locAt(85) = ${JSON.stringify(q)}`);
 });
 
