@@ -204,6 +204,24 @@ function driveOutLeft() {
 // Stepped on the WALL clock, not the render dt the menu loop caps at 1/20 s: under
 // 20 fps that cap played the car in slow motion. A gap over 0.1 s (a synchronous
 // build) still only advances it 0.1 s, so a stall delays the car, never skips it.
+// CUT pose from the plain GarageDepartureMotion table: the fallback when GarageDepartureWheels.samplePose is
+// absent. ONE copy for the drive-out and the preview (they had drifted: only one guarded `rolling`).
+function cutFallbackPose(pose, t, cfg, prev) {
+  if (typeof GarageDepartureMotion === "undefined") return prev;
+  const T = GarageArrival.timeline(cfg, "out"), delay = GarageArrival.duration(cfg, "out") - T.base;
+  const go = T.door + T.hold + delay, rolling = Math.max(1e-9, T.settle - T.door - T.hold);
+  const u = Math.max(0, Math.min(1, (t - go) / rolling));
+  const motion = GarageDepartureMotion.sample(u, pose.side, prev);
+  pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw; pose.distance = motion.distance;
+  if (reducedMotion()) {
+    motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
+    motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
+    pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
+  } else {
+    pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + cfg.fov - 54;
+  }
+  return motion;
+}
 function stepDriveOut(held = false) {
   const now = performance.now(), gap = driveOut.last ? (now - driveOut.last) / 1000 : 0;
   driveOut.last = now;
@@ -214,22 +232,7 @@ function stepDriveOut(held = false) {
   if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.samplePose) {
     const motion = GarageDepartureWheels.samplePose(pose, driveOut.t, driveOut.cfg, driveOut.motion, { calm: reducedMotion() });
     if (motion) driveOut.motion = motion;
-  } else if (typeof GarageDepartureMotion !== "undefined" && driveOut.cfg.angle === "cut") {
-    const T = GarageArrival.timeline(driveOut.cfg, "out"), delay = GarageArrival.duration(driveOut.cfg, "out") - T.base;
-    const go = T.door + T.hold + delay, rolling = T.settle - T.door - T.hold;
-    const u = Math.max(0, Math.min(1, (driveOut.t - go) / rolling));
-    const motion = GarageDepartureMotion.sample(u, pose.side, driveOut.motion);
-    pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw;
-    pose.distance = motion.distance;
-    if (reducedMotion()) {
-      motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
-      motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
-      pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
-    } else {
-      pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + driveOut.cfg.fov - 54;
-    }
-    driveOut.motion = motion;
-  }
+  } else if (driveOut.cfg.angle === "cut") driveOut.motion = cutFallbackPose(pose, driveOut.t, driveOut.cfg, driveOut.motion);
   driveOutSound(pose, gap);
   return pose;
 }
@@ -303,21 +306,7 @@ function previewPose(p) {
     if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.samplePose) {
       const motion = GarageDepartureWheels.samplePose(pose, t, p.cfg, p.motion || (p.motion = { eye: [0, 0, 0], aim: [0, 0, 0] }), { calm: reducedMotion() });
       if (motion) p.motion = motion;
-    } else if (typeof GarageDepartureMotion !== "undefined" && p.cfg.angle === "cut") {
-      const T = GarageArrival.timeline(p.cfg, "out"), delay = GarageArrival.duration(p.cfg, "out") - T.base;
-      const go = T.door + T.hold + delay, rolling = Math.max(1e-9, T.settle - T.door - T.hold);
-      const u = Math.max(0, Math.min(1, (t - go) / rolling));
-      const motion = GarageDepartureMotion.sample(u, pose.side, p.motion || (p.motion = { eye: [0, 0, 0], aim: [0, 0, 0] }));
-      pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw; pose.distance = motion.distance;
-      if (reducedMotion()) {
-        motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
-        motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
-        pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
-      } else {
-        pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + p.cfg.fov - 54;
-      }
-      p.motion = motion;
-    }
+    } else if (p.cfg.angle === "cut") p.motion = cutFallbackPose(pose, t, p.cfg, p.motion || { eye: [0, 0, 0], aim: [0, 0, 0] });
   }
   return pose;
 }
@@ -759,7 +748,7 @@ function applyHeldSetupCam(dt) {
   if (!spHeld) return;
   if (spHeld.az) { setupPreviewAz += spHeld.az * dt; setSetupSpin(false); }
   if (spHeld.el) {
-    setupPreviewEl = clamp(setupPreviewEl + spHeld.el * dt, SP_EL_MIN, SP_EL_MAX);
+    setupPreviewEl = clamp(setupPreviewEl + spHeld.el * dt, spElMin(), SP_EL_MAX);
     setSetupSpin(false);
   }
   if (spHeld.zoom) setupZoom(Math.pow(spHeld.zoom, dt));
@@ -1590,7 +1579,7 @@ $("cs-aero").onclick = () => { setSetupAero(!setupPreviewXOn); if (G.soundOn) Ga
       // so the same swipe travels the same arc on a phone and on a desktop.
       const span = Math.max(1, canvas.clientWidth);
       setupPreviewAz -= dx * (Math.PI * 1.6) / span;
-      setupPreviewEl = clamp(setupPreviewEl + dy * (Math.PI * 0.9) / span, SP_EL_MIN, SP_EL_MAX);
+      setupPreviewEl = clamp(setupPreviewEl + dy * (Math.PI * 0.9) / span, spElMin(), SP_EL_MAX);
     });
     const release = (e) => {
       spPtr.delete(e.pointerId);
