@@ -5088,7 +5088,7 @@ function updateCar(c, dt, ranked) {
   if (ersHeld !== _ersHeld.has(c)) { if (ersHeld) { _ersHeld.add(c); c.boostOn = false; } else _ersHeld.delete(c); }   // the hold's START drops the toggle (#6546 P4: it resumed, and drained, after the stop or caution with no new press); a press made DURING the hold stays ON (the HUD's data-held, #5783 K3)
   // paceVmax(c) in two slots (#3109): its inputs (aeroX, _vmaxNow) move only at the flap/vmax stamp below, so
   // S.pvA serves every read before it (this step sees last step's flap) and S.pvB, taken in updateCarLateral, every read after.
-  S.pvA = paceVmax(c);
+  S.pvA = c.human ? 0 : paceVmax(c);   // every reader is AI-only (#7732 m2)
   if (!c.human && c.energy > 0.02 && !ersHeld) {
     _aiBoost.traits = aiT; _aiBoost.energy = c.energy; _aiBoost.otActive = c.otT > 0;
     _aiBoost.kAhead60 = Tracks.curvature(track, wrapS(c.s + 60));
@@ -5738,7 +5738,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
 function updateCarLateral(c, dt, ranked, S) {
   const hw = S.hw; const k = S.k; const dd = S.dd; const vT = S.vT; const inp = S.inp; const vmax = S.vmax; const roomL = S.roomL; const roomR = S.roomR; const blocker = S.blocker; const blockerGap = S.blockerGap; const unstuckActive = S.unstuckActive; const letPass = S.letPass; const aiFreeSpeed = S.aiFreeSpeed; const squeezed = S.squeezed; const roadL = S.roadL; const roadR = S.roadR; const alongO = S.alongO; const alongDx = S.alongDx; const alongDprog = S.alongDprog; const chaser = S.chaser; const chaserGap = S.chaserGap; const nearbyN = S.nearbyN; let sep = S.sep; const aiT = S.aiT; const braking = S.braking;
   let steer, gripScale;
-  S.pvB = paceVmax(c);
+  S.pvB = c.human ? 0 : paceVmax(c);
   if (c.human) {
     steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt);   // a scripted/network steer is clamped at the read (W26 row 8)
     if (S.recordInput) S.recordInput.steer = steer;   // dt: ramps advance per physics step
@@ -6581,6 +6581,7 @@ function rescuePlayer(c) {
   c.head = Math.atan2(smp.t[0], smp.t[2]);   // aligned with the track ahead
   if (typeof CarFields !== "undefined") CarFields.resetFor(c, "rescue");   // slip, aero mode, boost, incident timers: js/race/car-fields.js RESETS (op rescue)
   c.speed = Math.min(vTop(), 16 * pace.k);   // CALLER row: pace-scaled, never the car's own (#5876)
+  if (gearsManual()) c.gear = naturalGear(c.speed);   // CALLER row: gear 6 at 16 m/s gave no thrust till a downshift (#7732 m1)
   const rw = worldFromTrack(c.s, c.x, smp); c.px = rw.x; c.pz = rw.z;   // x = 0: the centre line exactly
   c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head;   // re-seed the render anchors (as retireCar does) or the car smears from the wall for a frame
   c.rescueLastT = raceT;
