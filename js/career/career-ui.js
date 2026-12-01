@@ -1833,6 +1833,7 @@ function create(G) {
   $("cr-garage").onclick = () => { if (writerRefused()) return; close(); G.openGarage("career"); };
   $("cr-go").onclick = () => {
     if (writerRefused()) return;
+    if (Career.hirePending()) { build(); return; }   // the boot stub calls onclick() past `disabled`
     if (G.soundOn) GameAudio.uiSelect();
     // The picker comes first: a career is normally LOADED while it is open (you
     // are choosing another one), so the "no career yet" branch below would never

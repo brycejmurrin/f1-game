@@ -1005,7 +1005,7 @@ function bootBackupUi(options = {}) {
     slotRevision: (f, i) => `${f}:${i}:1`,
     deleteSlot: () => ({ ok: true, durable: true, reason: null }),
     active: () => true, data: () => ({ flavour: "driver" }), load: () => null,
-    conflicted: () => false, seasonDone: () => false,
+    conflicted: () => false, seasonDone: () => false, hirePending: () => options.hire || null,
   };
   const exports = [];
   const CareerBackup = options.CareerBackup || {
@@ -2496,4 +2496,12 @@ test("#7309 a seat-less older backup still yields to local qualifying or a finis
     assert.equal(w.h.CareerBackup.apply(w.envelope).applied.includes("season"), false);
     assert.equal(w.h.store.keyRevision("season"), revision);
   }
+});
+
+test("#cr-go does not open race settings while a hire is pending (#7751)", () => {
+  let opened = 0;
+  const h = bootBackupUi({ hire: { code: "DVL" } });
+  h.G.openRaceSettings = () => { opened++; };
+  h.G.$("cr-go").onclick();
+  assert.equal(opened, 0);
 });
