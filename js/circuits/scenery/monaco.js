@@ -11,7 +11,7 @@
     while (!steps.next().done) { /* synchronous scenery callers */ }
 
     function* buildSteps() {
-      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, fence, guardrail, wall, bakedModel, seat, motorhome } = api;
+      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, bakedModel, seat, motorhome } = api;
       // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
       // Ask the same question first, so a hill that overlaps a parallel stretch
       // is skipped instead of staged and dropped (15 per build here,
@@ -190,10 +190,12 @@
       // it: at 1.2 m it survives the keep-out's placeable band and stood on
       // the lane (measured 19 slabs). The complex's own pit wall owns that
       // stretch — docs/research/STREET-PIT-LANES-PLAN-2026-09.md §4.
-      wall(0.0, 0.1526, -1, 1.2, 0.8, ARMCO, 0.22);
-      wall(0.2570, FULL_LAP, -1, 1.2, 0.8, ARMCO, 0.22);
+      // 1.1 m galvanised Armco in the def's sponsor wraps (#7704; was a 0.8 m
+      // grey slab): the driving limit is unchanged, only height and livery.
+      wall(0.0, 0.1526, -1, 1.2, 1.1, def.barrier.base, 0.22, 0, def.barrier);
+      wall(0.2570, FULL_LAP, -1, 1.2, 1.1, def.barrier.base, 0.22, 0, def.barrier);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      wall(0.0, FULL_LAP, 1, 1.2, 0.8, ARMCO, 0.22);
+      wall(0.0, FULL_LAP, 1, 1.2, 1.1, def.barrier.base, 0.22, 0, def.barrier);
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
       guardrail(0.02, 0.07, -1, 0.5, ARMCO);
 
@@ -1330,8 +1332,8 @@
         }
       }
 
-      fence(0.66, 0.71, -1, 2.0, 3.2, [0.78, 0.80, 0.82]);
-      fence(0.82, 0.87, -1, 2.0, 3.2, [0.78, 0.80, 0.82]);
+      // (The two 3.2 m fences at 0.66-0.71 / 0.82-0.87 stood on the panel
+      // line; the engine's debris fence, def.barrier.fence, runs the lap now.)
 
       for (const [s, sd] of [[0.04, 1], [0.13, -1], [0.30, 1], [0.42, -1], [0.50, 1], [0.62, -1], [0.79, -1], [0.91, -1]]) {   // 0.79 on side -1 (behind the pool armco): its authored side maps to the 1-2 m sliver between the hairpin exit and its entry leg (racing node 329), where NO gap clears the onTrack(c, 3) guard
         marshalPost(K(s), sd, 3.5);   // gap is to the hut CENTRE and the guard is onTrack(c, 3): 1.8 never built

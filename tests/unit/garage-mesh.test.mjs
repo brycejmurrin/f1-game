@@ -1455,3 +1455,39 @@ test("garage probe keys stable inspection and gantry lighting without following 
     assert.equal(probe.night, false);
   }
 });
+
+test("trophyCabinet: every trophy stands on a shelf inside the case and no helmet overlaps one (wins 0..8)", () => {
+  const { ctx } = harness(), kit = vm.runInContext("GarageEquipment", ctx);
+  const CASE_TOP = 1.70, SHELF_TOPS = [1.252, 1.487];
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const hc = LIV.c1.map(c => c * 1.1);
+  for (let wins = 0; wins <= 8; wins++) {
+    const g = { back: { pos: [], nrm: [], col: [], idx: [], mat: [] } }, m = g.back;
+    kit.trophyCabinet(g, LIV.c1, wins);
+    const gold = new Map(), helmets = new Map();   // per x: base y / top y (trophies); per x: min y (helmets)
+    let cupTop = 0;
+    for (let v = 0; v < m.pos.length / 3; v++) {
+      const [x, y] = [m.pos[v * 3], m.pos[v * 3 + 1]], c = [m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]];
+      if (near(c[0], 0.85) && near(c[1], 0.70)) gold.set(x.toFixed(3) + "@" + y.toFixed(3), [x, y]);   // a trophy's base disc
+      if (c[0] >= 0.92 - 1e-6 && near(c[2], 0.32) || near(c[0], 0.95)) cupTop = Math.max(cupTop, y);
+      if ([0, 1, 2].every(k => near(c[k], hc[k])) && m.nrm[v * 3 + 1] === 0) helmets.set(x.toFixed(3), [x, y]);
+    }
+    const bases = [...gold.values()].filter(([x]) => x > 4);
+    const trophyBases = bases.reduce((mp, [x, y]) => {   // lowest gold vertex per trophy column = its base
+      const k = Math.round((x - 4.05) / 0.33) + "@" + (y > 1.4 ? "u" : "l");
+      return mp.set(k, Math.min(y, mp.get(k) ?? 9));
+    }, new Map());
+    assert.equal(trophyBases.size, wins, `wins ${wins}: one trophy per win`);
+    for (const y of trophyBases.values()) assert.ok(SHELF_TOPS.some(t => Math.abs(t - y) < 0.006), `wins ${wins}: base y ${y} stands on a shelf`);
+    assert.ok(cupTop <= CASE_TOP + 1e-6, `wins ${wins}: cups (${cupTop}) stay under the case top`);
+    const helmetXs = [...helmets.values()].map(([x]) => x);
+    const hy = [...helmets.values()].map(([, y]) => y);
+    const hMin = Math.min(...hy), hMax = Math.max(...hy);
+    for (const [bx, by] of [...gold.values()]) {
+      for (const hx of [Math.min(...helmetXs) + 0.11, Math.max(...helmetXs) - 0.11]) {
+        const sameY = by < hMax && by + 0.21 > hMin;
+        assert.ok(!(sameY && Math.abs(bx - hx) < 0.16), `wins ${wins}: helmet x ${hx} overlaps trophy x ${bx}`);
+      }
+    }
+  }
+});
