@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brief, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure,
+  brief, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded,
 } from "../../tools/ci/pr-board.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -261,16 +261,46 @@ test("measure --pr on a PR that is closed or targets another base is a bad-args 
   }
 });
 
-test("measure: any API error fails the whole board with the error text", () => {
-  const prs = [prObj(1)];
-  for (const where of ["pulls?", "pulls/1", "head_sha=", "check-runs"]) {
-    const v = measure({ request: fakeApi({ prs, fail: where }).request });
-    assert.equal(v.ok, false, where);
-    assert.match(v.error, /HTTP 500/);
-    assert.deepEqual(v.rows, []);
+test("measure: a failed open-PR LIST read still fails the whole board", () => {
+  const v = measure({ request: fakeApi({ prs: [prObj(1)], fail: "pulls?" }).request });
+  assert.equal(v.ok, false);
+  assert.match(v.error, /HTTP 500/);
+  assert.deepEqual(v.rows, []);
+});
+
+test("measure: one PR's failed read degrades that row only (#7824: jobs HTTP 502 blanked the board)", () => {
+  const green = (id) => [{ id, status: "completed", conclusion: "success" }];
+  const prs = [prObj(1), prObj(2), prObj(3, { draft: true })];
+  const opts = {
+    prs, runsBySha: { [SHA(1)]: green(91), [SHA(2)]: green(92), [SHA(3)]: green(93) },
+    jobsByRun: { 91: fullJobs(), 92: fullJobs() }, checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard(), [SHA(3)]: guard() },
+  };
+  for (const [where, read] of [["pulls/1", "detail"], [`head_sha=${SHA(1)}`, "runs"], [`commits/${SHA(1)}/check-runs`, "check-runs"], ["runs/91/jobs", "jobs"]]) {
+    const v = measure({ request: fakeApi({ ...opts, fail: where }).request });
+    assert.equal(v.ok, true, where);
+    assert.deepEqual(v.rows.map((r) => r.number), [1, 2, 3], `${where}: every row survives`);
+    const r1 = v.rows[0];
+    assert.match(r1.readError, new RegExp(`^${read}: HTTP 500`), where);
+    assert.equal(r1.suggest, "WAIT", `${where}: an unread row is never LAND/READY`);
+    assert.match(r1.why, /read failed/);
+    if (read === "runs") assert.equal(r1.ci, "unknown");
+    if (read === "check-runs") assert.equal(r1.ready, "unknown");
+    assert.deepEqual(v.rows.slice(1).map((r) => [r.suggest, r.readError]), [["LAND", undefined], ["READY", undefined]], where);
+    assert.deepEqual(degraded(v).map((r) => r.number), [1]);
+    assert.match(brief(v), /, 1 degraded \(a read failed\)$/);
+    assert.match(brief(v), /read error: /);
+    assert.match(render(v), /WAIT \(READ-ERROR\)/);
+    assert.match(render(v).split("\n").at(-1), /degraded \(#1/);
   }
-  const jobsFail = fakeApi({ prs, runsBySha: { [SHA(1)]: [{ id: 9, status: "completed", conclusion: "failure" }] }, fail: "/jobs" });
-  assert.match(measure({ request: jobsFail.request }).error, /jobs: HTTP 500/);
+});
+
+test("--alarm never counts a degraded row as stalled, and decide puts readError first", () => {
+  const row = { number: 1, draft: false, ci: "success", ready: "passed", hold: false, ciAt: "2026-01-01T00:00:00Z" };
+  assert.equal(stalled([row]).length, 1);
+  assert.equal(stalled([{ ...row, readError: "jobs: HTTP 502" }]).length, 0);
+  assert.equal(decide({ ...base, readError: "jobs: HTTP 502" }).action, "WAIT");
+  assert.equal(decide({ ...base, draft: true, readError: "runs: HTTP 504" }).action, "WAIT");
+  assert.equal(degraded(evaluate([{ pr: prObj(1) }])).length, 0);
 });
 
 test("measure without a token reports the hint (no request leaves the box)", () => {
