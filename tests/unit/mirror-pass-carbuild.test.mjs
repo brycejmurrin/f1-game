@@ -197,7 +197,7 @@ test("spin blur follows the angle each axle travels, including partial and full 
 test("solo photo redraws hold wheel phase and blur while online and replay views keep moving", () => {
   // Exercise the render frame's actual clock and its two wheel consumers.
   const render = symbolSource("function render(dt)");
-  const step = render.match(/const wheelDt = [^;]+;\s*carDraw\.advanceWheelPhases\([^;]+;/)[0];
+  const step = render.match(/const fxDt = [^;]+;\s*carDraw\.advanceWheelPhases\([^;]+;/)[0];
   const mainDraw = render.match(/drawPlayerWheels\(c, _groundMat,[^;]+;/)[0];
   const cockpitDraw = render.match(/drawCockpitRig\(c, _cockMat,[^;]+;/)[0];
   const drawView = new Function("dt", "paused", "setupPreviewOn", "netPlay", "replayBuf", "carDraw",
