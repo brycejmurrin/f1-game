@@ -18,6 +18,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
 (`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
+Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
    stand down. Labels one name at a time (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, `-X DELETE …/labels/<name>`), never a whole-list replace ([`references/labels.md`](references/labels.md)).

@@ -322,17 +322,6 @@ const DataExport = (function () {
         }).then(function () { running = false; gatherBtn.textContent = "Gather"; });
       });
 
-      async function triggerDownload(blob, name) {
-        if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-          await NativeDownload.saveBlob(blob, name);
-          return;
-        }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url; a.download = name;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      }
 
       dlBtn.addEventListener("click", function () {
         if (!result || running) return;
@@ -353,7 +342,7 @@ const DataExport = (function () {
         });
         chain.then(async function () {
           const zip = makeZip(files);
-          await triggerDownload(zip, "apex-startlines-" + result.year + ".zip");
+          await DataTabUtils.saveBlob(zip, "apex-startlines-" + result.year + ".zip");
           log("Downloaded apex-startlines-" + result.year + ".zip — " + files.length +
               " file(s), " + Math.round(zip.size / 1024) + " KB");
         }).catch(function (e) {

@@ -31,10 +31,45 @@ const DataTabUtils = (function () {
     return counts;
   }
 
-  // Same join as F1API.placeLabel: an omitted separator is ", ".
+  // F1API owns the venue-country rule; this only guards hand-made test stubs that have no F1API.
   function placeLabel(circuit, country, sep) {
     if (typeof F1API !== "undefined" && F1API.placeLabel) return F1API.placeLabel(circuit, country, sep);
     return [circuit, country].filter(Boolean).join(sep || ", ");
+  }
+
+  // Save a Blob: NativeDownload when viable, else an <a download> click; revoke after 4 s (#7932).
+  async function saveBlob(blob, name) {
+    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return void await NativeDownload.saveBlob(blob, name);
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  // num -> driver for one tab's roster; rows without a number are skipped.
+  function driverIndex(drivers) {
+    const byNum = {};
+    (drivers || []).forEach(function (d) { if (d && d.num != null) byNum[d.num] = d; });
+    return byNum;
+  }
+
+  // The code chip text: code, else "#num", else a dash. A null or undefined number both mean "none"
+  // (live.js tested `!= null`, results.js `!== null`; rows carry null, so one rule serves both).
+  function driverLabel(d, num) {
+    return (d && d.code) || (num != null ? "#" + num : "—");
+  }
+
+  // Canvas backing-store ratio: zoom x devicePixelRatio, capped (replay 2, telemetry view 3) and floored.
+  function canvasRatio(zoom, cap, floor) {
+    return Math.min(cap, Math.max(floor || 0, (zoom || 1) * (window.devicePixelRatio || 1)));
+  }
+
+  // Stale-copy tracking: mark before a load, since() after it names the oldest stale copy used (or null).
+  // Absent F1API or hand-made stubs without staleMark/staleSince track nothing.
+  function staleTracker() {
+    const api = typeof F1API !== "undefined" && F1API && typeof F1API.staleMark === "function" && typeof F1API.staleSince === "function" ? F1API : null;
+    const mark = api ? api.staleMark() : 0;
+    return { since: function () { return api ? api.staleSince(mark) : null; } };
   }
 
   // A second lane with the same car number shows its session; one lane does not.
@@ -56,6 +91,6 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
-  return { driverColor, teamShade, countsByDriver, placeLabel, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
+  return { driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
 })();
 Object.freeze(DataTabUtils);

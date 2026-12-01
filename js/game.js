@@ -49,6 +49,9 @@ const els = {
 // renderer, or when the lazy __apex surface loads (localhost / tests /
 // ?apex=1). `gfx` is the handle every later renderer call goes through.
 let gfx = null;
+// Boot marks (#6609 step 2): performance marks `title:shown`, `backend:bound`, `menuWarm:done`, read by __apex.bootMarks().
+const _bootMarked = new Set();
+function bootMark(name) { if (_bootMarked.has(name)) return; _bootMarked.add(name); try { performance.mark(name); } catch (_) { /* marks are optional */ } }
 let _backendProved = false;   // boot-canary latch — see PROVE_FRAMES below
 // One presented frame is not proof a backend works: disarming on the first
 // world present missed a backend that bound, drew one frame, then died (the
@@ -111,6 +114,7 @@ const backendBoot = await rendererBoot.start();
 if (!backendBoot) return;
 gfx = backendBoot.gfx;
 _backendBound = backendBoot.bound;
+bootMark("backend:bound");
 // Baked asset pack (js/render/shared/assets.js). Bind the resolved backend, then kick
 // the material-array load WITHOUT awaiting it: a pack is optional, the load is
 // feature-detected per backend, and every failure path inside leaves the game
@@ -336,7 +340,7 @@ const { VMAX, ACCEL, BRAKE, REVERSE_MAX, REVERSE_ACCEL, COAST_DRAG,
         X_MIN_SPEED, OT_MIN_SPEED, OFF_GRIP, ASSIST_KUS, LINE_PURSUIT,
         LONG_GRIP, GRASS_V, KERB_SHAKE, KERB_CUE_HOLD,
         DEPLOY_A,
-        OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, DIFF, BAND_CEIL,
+        OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, diffRow, BAND_CEIL,
         TOW_RANGE, TOW_FADE, TOW_HALF_W } = PhysicsConsts;
 // X_VMAX_GAIN_*/X_DF_LOSS_*/X_COAST_CUT_*/DRAIN_*/REGEN_LO|HI/OT_TIME_* now
 // live behind PaceMath (js/race/pace-math.js) — it reads PhysicsConsts itself.
@@ -701,7 +705,7 @@ let launchT0 = 0;
 let /** @type {ReturnType<typeof RaceControl.create> | null} */ raceCtl = null;   // RaceControl.create(G), assigned once G exists (below)
 let /** @type {ReturnType<typeof WeatherArc.create> | null} */ wxArc = null;     // WeatherArc.create(G, deps), same deferral — live weather
                       // and the dynamic arc (js/race/weather-arc.js)
-let /** @type {ReturnType<typeof TyreModel.create> | null} */ tyres = null;     // TyreModel.create(G), same deferral
+let /** @type {ReturnType<typeof TyreModel.create> | null} */ tyres = null;     // TyreModel.create(env), same deferral
 let /** @type {ReturnType<typeof PitLane.create> | null} */ pits = null;      // PitLane.create(G), same deferral
 let _pitCrewDrawn = () => 0;   // filled after CarDraw.create — __apex.pit() drains it
 // NO PASSING UNDER THE SC / VSC, for the player (the AI holds station by
@@ -2205,7 +2209,7 @@ async function menuFinish(current, key) {
   if (!yielded && current() && _menuGate.warm > 0) await menuSlice();
   if (current()) _menuFly = fly;
   if (lit && await menuIdle(current)) { warmPrograms("|lit"); FlybySeq.reset(); _menuGate.warm = 2; }   // only a baked (dark) world changed the shaders
-  if (current()) _menuGate.done = key;
+  if (current()) { _menuGate.done = key; if (typeof bootMark === "function") bootMark("menuWarm:done"); }
 }
 // THE MENU'S RACE PREP, read-only (__apex.menuPrep; the GPU census's menu entry waits on it before RACE!):
 // the selection's world built, menuFinish run to its end (car assets, program warm, lamp bake), the
@@ -2894,7 +2898,7 @@ function netOrder(order) {
   return sorted;
 }
 
-function endRace(forcedOrder) { if (state !== "race" && state !== "count") return;   // one settlement per session
+function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "count") return;   // one settlement per session; quitting (#7891): settled silently, no jingle, sheet or wrap-up
   Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (replayBuf.isScrubbing()) return; // scrub: no career settle / results
   GfxEscalation.resetReloadBudget();   // off-race: write a pending lap-record ghost now (js/car/ghost.js)
@@ -2930,7 +2934,7 @@ function endRace(forcedOrder) { if (state !== "race" && state !== "count") retur
   // drawing into every frame behind the results sheet (audio alone stopped).
   // Particles.rainActive() is the seed gate, not the audio flag.
   Particles.rainShow(false);
-  if (soundOn) GameAudio.finish();
+  if (soundOn && !quitting) GameAudio.finish();
   // Qualifying ends in its own sheet: the player's flying lap is measured
   // against the simulated field and becomes the grid. Mirrors the TT return
   // below — first branch out, before any race classification is built.
@@ -3018,9 +3022,9 @@ function endRace(forcedOrder) { if (state !== "race" && state !== "count") retur
   // quali's qualiTrack + qualiMode stamps refuse it on another circuit or mode.
   dbgCam = null;
   buildResults(order, { sprint: wasSprint, duel: duelOn() });   // endRace's own read: scored() is stale after a season save conflict
-  if (!RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
+  if (!quitting && !RaceCeremony.afterClassify(G, order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() })) resultsCam.onFlag();
   setupCam.noteResult(order, { sprint: wasSprint, duel: duelOn(), watch: realRace.isWatch() });   // AFTER THE RACE: the next garage visit brings the car home
-  announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
+  if (!quitting) announcer.wrapUp(order, Object.assign(loadingInfo(), { sprint: wasSprint }));   // js/audio/announcer.js — the broadcaster's read over the results
 }
 
 let /** @type {ReturnType<typeof LightStore.create> | null} */ ltStore = null;   // LightStore.create(G), assigned once G exists (below)
@@ -3441,7 +3445,12 @@ raceCtl = RaceControl.create(G);
 wxArc = WeatherArc.create(G, { isTimeTrial, isQuali });
 // Tyre wear, the grip it costs and the fuel that argues with it
 // (js/physics/tyre-model.js). Created before the first gridUp fits a compound.
-tyres = TyreModel.create(G);
+// Its env is the narrow list it reads, live as getters — not the G façade (#7896).
+tyres = TyreModel.create({
+  get raceTyreWear() { return raceTyreWear; }, get track() { return track; }, get session() { return session; },
+  get lapsTarget() { return lapsTarget; }, get raceWeather() { return raceWeather; }, get weatherArc() { return wxArc.arc; },
+  trackWetness, aTop: () => aTop(), vTop: () => vTop(), LAT_MAX,
+});
 // AUTO SOAK + BENCHMARK + PHONE TEST are LAZY_PERF: idle-loaded, or at once to resume a BENCHMARK run; bound on landing.
 lazyBundles.bootPerfRig(() => { SoakRun.create(G); BenchRun.create(G); });
 const playerForces = PlayerForces.create(G);
@@ -3691,7 +3700,7 @@ function sheetRelease(hide) {
   _introSheet = null;
   if (typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.setProgressSink) RaceEntryProfile.setProgressSink(null);
   h.btn.disabled = false; if (h.back) h.back.disabled = false;
-  if (h.btn.textContent === "PREPARING…" || String(h.btn.textContent).startsWith("PREPARING…")) h.btn.textContent = h.label;   // unless the sheet relabelled it meanwhile
+  if (String(h.btn.textContent).startsWith("PREPARING…")) h.btn.textContent = h.label;   // unless the sheet relabelled it meanwhile
   if (hide) h.sheet.hidden = true;
 }
 /** Cold preparation's cover: prep scrim (card hidden), unless race settings already covers it. */
@@ -4396,7 +4405,7 @@ function quitToMenu() {
   // left the flyby active() for the session — capture listeners attached, and
   // menuBlank and the per-car draw break both gate on !active(). Idempotent.
   loadingScreen.stop();
-  if (skipToResults()) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
+  if (skipToResults(true)) { resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release(); announcer.stop && announcer.stop(); }   // a finished player's result is settled before the session is dropped
   setState("menu", "quit"); paused = false; releaseFieldScratch(true); Scopes.exit("race", { why: "quit" }); wxArc.endSession(); daily.stop(); flyingStart.stop();   // no SC/VSC (or a half-run weather arc) left flying for the next race
   drills?.end("quit");
   // A netplay lights-out instant is consumed by the countdown (the
@@ -4915,7 +4924,7 @@ function updateCar(c, dt, ranked) {
   S.bankMu = bankMu;
   const k = Tracks.curvature(track, c.s);
   c.kCur = k;   // cache for the render loop's body-lean (avoids a 2nd curvature calc/car/frame)
-  const dd = DIFF[difficulty] || DIFF.normal;   // an imported settings file can carry any string; quali-model.js falls back the same way
+  const dd = diffRow(difficulty);
   // This car's own performance multipliers. Every site below reads this, never
   // the module-level `playerMods` — see modsFor. AI cars
   // never reach the branches that use it; the neutral fallback only guards a
@@ -9354,7 +9363,7 @@ els.pausebtn.onclick = () => setPaused(true);
 // SKIP TO RESULTS: the player is home and the solo field is still finishing (RaceControl.finishDelay waits for it).
 function soloPlayerDone() { return state === "race" && session === "race" && !netPlay.active() && !realRace.isWatch() && player && (player.finished || player.retired); }
 function postFinishWait() { return soloPlayerDone() && !RaceControl.finishPending(cars, raceT, lapsTarget, realRace.raceT0()); }
-function skipToResults() { if (!postFinishWait()) return false; resultT = 0; G.endRace(); return true; }   // G.endRace: RealRace's wrap
+function skipToResults(quitting) { if (!postFinishWait()) return false; resultT = 0; G.endRace(undefined, quitting); return true; }   // G.endRace: RealRace's wrap
 $("pm-skip-results").onclick = () => skipToResults();
 addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.repeat && !paused && postFinishWait() && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test((e.target && e.target.tagName) || "")) skipToResults(); });
 // Finish the run after the pit drive-in and keep the garage open until the driver asks for the lap sheet.
@@ -9624,6 +9633,7 @@ if (typeof window !== "undefined") {
 // real wire() the moment it does. Kept as a call so the boot sequence still
 // reads the same and re-eagering the lobby needs no edit here.
 netLobby.wire();
+requestAnimationFrame(() => requestAnimationFrame(() => { if (!els.overlay.hidden) bootMark("title:shown"); }));   // the boot's last statement: the first title frame has painted
 // A #vs= invite link is the one way into multiplayer that is NOT a button
 // press, so it has to pull the bundle itself — the stub's wire() cannot see it.
 if (typeof location !== "undefined" && /[#&]vs=/.test(location.hash)) ensureNet();

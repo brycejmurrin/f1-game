@@ -46,7 +46,7 @@ const R = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h, w
  *  columns. Top-band pieces are painted at `z`; `cssZoom: false` models a browser
  *  without Element.currentCSSZoom (iOS Safari before 26.4), which still paints
  *  CSS zoom into getBoundingClientRect. */
-function boot({ W = 844, H = 390, scale = 1, cssZoom = true, camInRow = true, clock = null, ro = null } = {}) {
+function boot({ W = 844, H = 390, scale = 1, cssZoom = true, camInRow = true, clock = null, ro = null, timers = null } = {}) {
   const INTRINSIC = { map: 110, top: 300, sectors: 140, gaps: 84 };
   const dom = makeDom();
   const rawCreate = dom.document.createElement;
@@ -65,7 +65,7 @@ function boot({ W = 844, H = 390, scale = 1, cssZoom = true, camInRow = true, cl
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
     GhostShare: { hasGuest: () => false, timeAt: () => null, at: () => null },
     TrackMaps: { drsZones: () => [], sectorColors: () => ["#ffd700", "#c0c0c0", "#cd9b5a"], drawStartFinish() {}, drawCarMarker() {} },
-    setTimeout: () => 1, clearTimeout: () => {},
+    setTimeout: timers ? (fn) => (timers.push(fn), 1) : () => 1, clearTimeout: () => {},
     performance: { now: () => (clock ? clock.t : 1000) },
     matchMedia: () => ({ matches: false, addListener() {}, removeListener() {} }),
     getComputedStyle: () => ({
@@ -234,6 +234,35 @@ test("pin: the 3 s same-key backstop re-fits only after a fitted box resized (BÂ
   fits = 0;
   ticks(30 * 11);
   assert.equal(fits, 1, "and every tenth backstop re-fits regardless (~30 s)");
+});
+
+test("pin: a size change swallowed inside the 400 ms settle window is re-checked once when it ends (#7403 row 3)", () => {
+  const obs = [];
+  class RO { constructor(cb) { this.cb = cb; this.els = []; obs.push(this); } observe(el) { this.els.push(el); } }
+  const deliver = (size, pick = () => true) => { for (const o of obs) o.cb(o.els.filter(pick).map((el) => ({ target: el, contentRect: { width: size(el), height: 10 } }))); };
+  const clock = { t: 1000 }, timers = [];
+  const h = boot({ clock, ro: RO, timers });
+  const doc = h.dom.document, qsa = doc.querySelectorAll.bind(doc);
+  const boxes = [h.gaps, h.strat, h.announce, h.els.minimap, h.els.hudSectors];
+  let fits = 0;
+  doc.querySelectorAll = (sel) => { if (sel === "[data-hl]") fits++; return /#hud > \*/.test(sel) ? boxes : qsa(sel); };
+  h.refit(); fits = 0;
+  clock.t += 1000;
+  deliver(() => 50);                                   // baseline
+  const ticks = (n) => { for (let i = 0; i < n; i++) { clock.t += 100; h.hud.updateHud(false, 100); } };
+  ticks(35);
+  assert.equal(fits, 0, "precondition: settled, no re-fit");
+  h.refit(); fits = 0;                                 // a full fit opens the settle window
+  clock.t += 50;
+  deliver(() => 50);                                   // post-fit baseline inside the window
+  clock.t += 50;
+  deliver(() => 60, (el) => el === obs[0].els[0]);     // a real resize INSIDE the window: swallowed by the window itself
+  clock.t += 400; for (const f of timers.splice(0)) f();   // the window ends: the one re-check fires
+  ticks(35);
+  assert.equal(fits, 1, "the swallowed change re-fits once after the window ends");
+  fits = 0;
+  ticks(35);
+  assert.equal(fits, 0, "and only once");
 });
 
 test("pin: a HIDDEN readout never bounds the radio lane (visible-element-only obstacles)", () => {

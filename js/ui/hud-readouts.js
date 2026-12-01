@@ -305,10 +305,10 @@ const HudReadouts = (function () {
   // best it was chasing for SPLIT_DELTA_MS, then the absolute time again.
   const SPLIT_DELTA_MS = 3000;
   /** GameHud's S1-S3 rows (#hud-sectors) and the race DELTA chip, moved from js/ui/hud.js (#6500).
-   *  `io` hands in hud.js's write-cached setters (hText/hStyle/hData/hHidden/hToggle), its static
+   *  `io` hands in GameHud's Dom.writer() set as `write` (hText/hStyle/hData/hHidden/hToggle), its static
    *  chip nodes `rx`, the best-lap `trace` and `invalidateFit()` (a no-op until the fit exists). */
   function sectors(G, els, io) {
-    const { hText, hStyle, hData, hHidden, hToggle, rx } = io;
+    const { rx } = io, { hText, hStyle, hData, hHidden, hToggle } = io.write;
     let rows = null, deltaShown = false;   // deltaShown: DELTA has painted a number since it last went pending
     const flash = [0, 0, 0], log = { last: -1, raceT: null, calls: 0, painted: 0 };
     // prevBest is sectorBests as the last tick saw it — game.js writes the new

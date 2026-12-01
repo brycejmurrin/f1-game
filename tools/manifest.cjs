@@ -916,6 +916,7 @@ const HARD_EDGES = [
   ["js/ui/onboard.js", "js/game.js"],    // game.js calls Onboard.create(G) at eval time
   // reliability → LAZY_RACE_SESSION (Career/Parts are FULL; call-time reads OK after ensure)
   ["js/core/mat4.js", "js/physics/ai-strategy.js"],     // AiStrategy binds M4.clamp at eval
+  ["js/physics/tyre-model.js", "js/physics/ai-strategy.js"], // AiStrategy reads FUEL_LOAD/DROP_LIN/DROP_CLIFF/MIN_LIFE_LAPS at eval (#7896)
   ["js/physics/ai-strategy.js", "js/physics/ai-drive.js"], // AiDrive binds AiStrategy.bindTraits(traits) at eval; callers use AiStrategy.* directly
   ["js/core/mat4.js", "js/physics/ai-drive.js"],         // AiDrive binds M4.clamp/lerp at eval
   ["js/core/mat4.js", "js/physics/ai-start.js"],         // AiStart binds M4.clamp/lerp at eval

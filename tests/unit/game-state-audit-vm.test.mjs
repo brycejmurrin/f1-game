@@ -233,3 +233,54 @@ test("#6631 a practice / drill car parked 120 s is never retired; the same car i
   const hi = watch(p, 300);
   assert.ok(p.retired && p.dnf === "stationary", `control: a race still retires a parked car (max stallT ${hi}, dnf ${p.dnf})`);
 });
+
+// #7891 member 1 (#7515 row 1, decision A: settle silently). QUIT once the player is home settles the
+// result through skipToResults() → G.endRace, with no finish jingle, sheet or wrap-up over the title it
+// returns to. SKIP TO RESULTS (the same settle, not quitting) still plays it: the control.
+// A solo race whose player has retired: postFinishWait() is true, so both SKIP and QUIT settle.
+async function homeAndWaiting() {
+  g.G.driverIdx = 0; g.G.teamIdx = 0;
+  await g.race("monza");
+  g.apex.headless(true); g.apex.go(); g.apex.jump(0.3, 0, 0);
+  const p = g.G.player;
+  g.apex.retire(g.G.cars.indexOf(p), "test");
+  g.step(2);
+  g.G.els.results.hidden = true;   // a race never shows the sheet (the previous test's sheet is not this race's)
+  assert.equal(g.G.state, "race", "the field is still running (the scenario needs postFinishWait())");
+  return p;
+}
+
+// Spies on the finish cue and the endRace façade for one action; returns what they saw.
+function watch(action) {
+  const G = g.G, GA = g.sandbox.GameAudio;
+  const origFinish = GA.finish, origEnd = G.endRace;
+  const seen = { finish: 0, ended: 0, stateAtEnd: null };
+  GA.finish = function () { seen.finish++; return origFinish && origFinish.apply(this, arguments); };
+  G["endRace"] = function () { seen.ended++; const r = origEnd.apply(this, arguments); seen.stateAtEnd = G.state; return r; };
+  G.soundOn = true;
+  try { action(); } finally { GA.finish = origFinish; G["endRace"] = origEnd; G.soundOn = false; }
+  return seen;
+}
+
+test("control: SKIP TO RESULTS settles and plays the finish jingle", async () => {
+  await homeAndWaiting();
+  const seen = watch(() => g.sandbox.document.getElementById("pm-skip-results").onclick());
+  assert.equal(seen.ended, 1, "SKIP settles through G.endRace");
+  assert.equal(g.G.state, "results");
+  assert.equal(seen.finish, 1, "SKIP plays GameAudio.finish (the spy discriminates)");
+  g.G.quitToMenu();
+});
+
+test("QUIT after the finish settles the classification silently: no GameAudio.finish, no sheet", async () => {
+  const p = await homeAndWaiting();
+  for (const c of g.G.cars) c.finPos = 0;
+  const seen = watch(() => g.sandbox.document.getElementById("pm-quit").onclick());
+  assert.equal(seen.ended, 1, "QUIT settles the finished race through G.endRace (RealRace's wrap)");
+  assert.equal(seen.stateAtEnd, "results", "the race was classified before the session was dropped");
+  assert.equal(seen.finish, 0, "the finish jingle played over the title after QUIT");
+  assert.equal(g.G.state, "menu", "QUIT lands on the menu");
+  const pos = g.G.cars.map((c) => c.finPos).sort((a, b) => a - b);
+  assert.deepEqual(pos, g.G.cars.map((_, i) => i + 1), "every car holds a classified position");
+  assert.ok(p.finPos >= 1, "the player's result is settled");
+  assert.equal(g.G.els.results.hidden, true, "the results sheet stays down behind the title");
+});

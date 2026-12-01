@@ -1066,6 +1066,8 @@ test("export Download: the ZIP holds the JSON then one map per circuit, with CRC
       })),
     },
   });
+  // export.js saves through DataTabUtils.saveBlob (js/data/tab-utils.js)
+  vm.runInContext(await readFile(new URL("../../js/data/tab-utils.js", import.meta.url), "utf8") + ";globalThis.DataTabUtils=DataTabUtils", context, { filename: absSrc("js/data/tab-utils.js") });
   vm.runInContext(exportSrc + ";globalThis.DataExport=DataExport", context);
   const wrap = await context.DataExport.create({ el: (t, c, x) => new El(t, c, x), clear() {}, isOpen: () => true }).loadExport();
   const [gather, download] = wrap.children.find((c) => c.className === "dh-export-row").children;
