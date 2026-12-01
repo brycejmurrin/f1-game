@@ -671,11 +671,11 @@ const SceneryNature = (function () {
         const base = joint(3), top = vadd(base, a.u, -0.35);
         parts.push({ type: "box", c: top, size: [1.7, 1.2, 1.7], b, col: frDark });
         for (let i = 0; i < 9; i++) {
-          const ang = (i / 9 + hash(k + i * 1.7) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
+          const ang = (i / 9 + hash(k + i * 1.7 + dist * 0.37) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
           const fr = [dir[0] * a.r[0] + dir[2] * a.t[0], 0, dir[0] * a.r[2] + dir[2] * a.t[2]];
-          const droop = 0.45 + hash(k * 2.1 + i) * 0.5;
+          const droop = 0.45 + hash(k * 2.1 + i + dist * 0.53) * 0.5;
           const fu = [fr[0] * droop + a.u[0] * (1 - droop), a.u[1] * (1 - droop * 0.7), fr[2] * droop + a.u[2] * (1 - droop)];
-          let len = 5.0 + hash(k + i * 3.3) * 2.0;
+          let len = 5.0 + hash(k + i * 3.3 + dist * 0.29) * 2.0;
           // The prism's long axis is its basis[2] (f): the frond runs along its own radial
           // direction fr, so f must follow fu (the drooped axis) and the width axis is the
           // tangential one (it was swapped: the 1.9 x len frond lay across its radial).
