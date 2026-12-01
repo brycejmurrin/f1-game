@@ -323,7 +323,11 @@ jobs:
 
   guards-a:
     name: Structural guards (tooling A)
-    runs-on: ubuntu-latest
+    # RUNNER (2026-12-01, Bryce "Retry Ubicloud for tooling"): the node-suites expression and its rollback
+    # variable APEX_CI_NODE_RUNNER; only this repo's own pull_request, never the train, nightly or a fork. A merge-train
+    # head (train/*, train-next/*) stays hosted too (Bryce 2026-12-01 "Trains on GitHub runners": train #8084 lost
+    # node-suites to a Ubicloud checkout network drop, job 143026943286).
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -499,7 +503,7 @@ jobs:
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling A; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
     if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -614,7 +618,7 @@ jobs:
 
   guards-c:
     name: Structural guards (tooling C)
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
     permissions:
@@ -725,7 +729,7 @@ jobs:
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling C; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
     if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -826,6 +830,8 @@ jobs:
 
   lints:
     name: Workflow and shader lints
+    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a Ubicloud
+    # apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -868,7 +874,7 @@ jobs:
     # (#454 a9a805839: the expected check never appeared).
     name: Pure-node unit suites (${{ matrix.slice }})
     needs: [select]
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
