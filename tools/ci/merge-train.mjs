@@ -725,7 +725,8 @@ export function broadRetest(desc) {
 /** Minutes a train's `gate` success may stay unarmed before the builder closes it (about two train cycles). */
 export const STUCK_GREEN_MIN = 15;
 /** land.yml's TRAIN_IDLE_MIN (#7047, #6913 phase 2): a passing non-train PR arms alone only once no train has been
- *  open for this long while it was green; until then it boards the next train (a test pins the two equal). */
+ *  open for this long while it was green and told to wait (its first `gate` "no train open" status on its head);
+ *  until then it boards the next train (a test pins the two equal). */
 export const TRAIN_IDLE_MIN = 20;
 /** land.yml's RETRY_MAX: immediate re-gates per head (a test pins the two equal). */
 export const RETRY_MAX = 3;
