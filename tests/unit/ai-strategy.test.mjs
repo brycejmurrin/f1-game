@@ -29,10 +29,12 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const require = createRequire(import.meta.url);
 
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
@@ -565,4 +567,26 @@ test("#7671 a wrong-tread weather stop must pay back in the laps left, as a worn
   assert.equal(now({ wrongTread: true, lapsLeft: 2, treadGain: 0.02, pitLossLaps: 0.2, lapsToStop: 0 }), "plan");
   // No gain given (an older caller): as before.
   assert.equal(now({ wrongTread: true, lapsLeft: 2 }), "weather");
+});
+
+test("the planner's tyre numbers ARE TyreModel's: one source, no hand copy (#7896)", () => {
+  const { A, T } = load();
+  const pairs = { FUEL_WEAR: "FUEL_LOAD", DEG_LIN: "DROP_LIN", DEG_CLIFF: "DROP_CLIFF", ONE_SET_LAPS: "MIN_LIFE_LAPS" };
+  for (const [mine, theirs] of Object.entries(pairs)) {
+    assert.equal(typeof T[theirs], "number", "TyreModel." + theirs);
+    assert.equal(A.STRAT[mine], T[theirs], `STRAT.${mine} is TyreModel.${theirs}`);
+  }
+  // Equal values could still be a hand copy: load the planner beside a TyreModel whose
+  // numbers differ from the shipped ones, and it must follow them.
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite, JSON });
+  seedLog(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  const odd = { FUEL_LOAD: 0.31, DROP_LIN: 0.07, DROP_CLIFF: 0.6, MIN_LIFE_LAPS: 4 };
+  ctx.TyreModel = odd;
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-strategy.js") });
+  const S2 = vm.runInContext("AiStrategy", ctx).STRAT;
+  for (const [mine, theirs] of Object.entries(pairs)) assert.equal(S2[mine], odd[theirs], `STRAT.${mine} follows TyreModel.${theirs}`);
+  const edges = require("../../tools/manifest.cjs").HARD_EDGES;
+  assert.ok(edges.some(([a, b]) => a === "js/physics/tyre-model.js" && b === "js/physics/ai-strategy.js"),
+    "manifest HARD_EDGES orders tyre-model.js before ai-strategy.js");
 });

@@ -242,8 +242,8 @@ const TyreModel = (function () {
   // has to be divided into that scale, the AI's is simply written in it.
   // A FULL TANK EATS TYRES. A heavier car works its rubber harder, which is
   // both true and the thing that makes a strategy MIX — harder rubber early,
-  // softer late (AiStrategy.stintPlan carries the same constant and would believe
-  // it whether or not the sim did, which is the inconsistency this removes).
+  // softer late (AiStrategy.stintPlan reads this constant as its FUEL_WEAR, so
+  // the plan believes exactly what the sim does, #7896).
   // Applied to both load scales, so the player and the field pay it alike.
   const FUEL_LOAD = 0.22;
 

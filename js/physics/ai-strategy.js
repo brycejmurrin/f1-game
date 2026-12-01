@@ -72,15 +72,18 @@ const AiStrategy = (function () {
   // see. A heavy car works its tyres harder, so a stint's effective life falls
   // with the fuel still aboard, and the planner reaches for harder rubber early
   // and softer late. That is the real pattern, arrived at from the real cause.
-  const FUEL_WEAR = 0.22;    // life lost at a full tank, as a fraction
+  // ONE SOURCE (#7896): the four tyre numbers the planner prices are read from
+  // TyreModel, which the sim wears by — so the plan cannot believe a tank or a
+  // cliff the tyres do not have. tools/manifest.cjs HARD_EDGES loads it first.
+  const FUEL_WEAR = TyreModel.FUEL_LOAD;   // life lost at a full tank, as a fraction
   /* WHAT A STOP COSTS, when the caller has not measured it — ONE number, shared
      by stintPlan and wornPays() so "is it worth stopping" and "when should I
      stop" cannot answer the same question differently. js/race/pit-lane.js derives the real
      value (loss / lapRefS, clamped) and passes it; this is only for a caller
      that has none yet, and 0.18 is the planner's own long-standing figure. */
   const PIT_LOSS_FALLBACK = 0.18;
-  const DEG_LIN = 0.05;      // lateral grip lost across a full stint (TyreModel.DROP_LIN)
-  const DEG_CLIFF = 0.50;    // ...and per unit of wear past it (TyreModel.DROP_CLIFF)
+  const DEG_LIN = TyreModel.DROP_LIN;       // lateral grip lost across a full stint
+  const DEG_CLIFF = TyreModel.DROP_CLIFF;   // ...and per unit of wear past it
   const GRIP_TO_LAP = 0.55;  // a fraction of grip is worth this much of a lap — sub-linear
   // THE STRATEGY TASTE (stintPlan): how far one driver's roll moves the plan.
   // At 0.66 / 0.006 a race split into two plans; the field needs a spread.
@@ -90,7 +93,7 @@ const AiStrategy = (function () {
   // strategy), and a race of ONE_SET_LAPS or fewer is run on one set: the
   // tyre model's MIN_LIFE_LAPS floor exists so that it can be.
   const MIN_STINT = 2;
-  const ONE_SET_LAPS = 5;
+  const ONE_SET_LAPS = TyreModel.MIN_LIFE_LAPS;
   function degCost(n, life) {
       // NaN life/n: Math.max(0.5, NaN) is NaN and poisons stintPlan's cost
       // (hunt-physics; fixed inputs in unit test).
