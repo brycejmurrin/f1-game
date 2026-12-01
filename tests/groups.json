@@ -1277,6 +1277,7 @@
     "tests/unit/start-lights.test.mjs",
     "tests/unit/start-race-dock-fit.test.mjs",
     "tests/unit/start-race-latch.test.mjs",
+    "tests/unit/status-board.test.mjs",
     "tests/unit/steel-role.test.mjs",
     "// Mid-corner lift-off snap cap (COAST_YAW_* in consts + player-forces): yaw",
     "// must still rise >1.05× (player-dynamics shape) but stay ≤1.25× in 0.75 s",

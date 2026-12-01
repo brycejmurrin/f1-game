@@ -1,0 +1,102 @@
+// status-board — the orchestrator's status-page builder (tools/ci/status-board.mjs). Pure parts only: role from
+// launch tags, the launch verdict, train dedupe of changelog entries, and HTML escaping of hostile titles. No network:
+// renderBoard takes a hand-built model.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dedupeTries, esc, launchVerdict, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+
+test("roleOf maps launch tags and titles to roles", () => {
+  const cases = [
+    [{ tags: ["apex:task-pr-sentinel"] }, "Sentinel"],
+    [{ tags: ["apex:task-ui-survey"] }, "Surveyor"],
+    [{ tags: ["apex:task-hunt-physics"] }, "Hunter"],
+    [{ tags: [], title: "planner: batch the hunts" }, "Planner"],
+    [{ tags: ["apex:task-arch-cold-start"] }, "Architect"],
+    [{ tags: ["apex:task-garden-render"] }, "Gardener"],
+    [{ tags: ["apex:pr-7650"] }, "PR owner"],
+    [{ tags: [], title: "CONTINUE PR 7651" }, "PR owner"],
+    [{ tags: ["apex:issue-7600"] }, "Worker"],
+    [{ tags: ["apex:deploy-red-123"] }, "Fixer"],
+    [{ tags: ["apex:task-orch-status-board"] }, "Task"],
+    [{}, "Task"],
+  ];
+  for (const [x, want] of cases) assert.equal(roleOf(x), want, JSON.stringify(x));
+});
+
+const batch = (n, claimed = false) => ({ n, title: `b${n}`, claimed, area: "area:ui" });
+const many = (k, claimed = false) => Array.from({ length: k }, (_, i) => batch(i + 1, claimed));
+
+test("launchVerdict: a non-green tip stops or holds everything", () => {
+  assert.deepEqual(launchVerdict({ tipState: "failure", batches: many(3) }), [["stop", "Deploy tip red: launch ONE fixer, nothing else"]]);
+  assert.deepEqual(launchVerdict({ tipState: "running" }).map((v) => v[0]), ["wait"]);
+  assert.deepEqual(launchVerdict({ tipState: "unknown" }).map((v) => v[0]), ["stop"]);
+});
+
+test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters under 20", () => {
+  const live = [{ id: "session_live", role: "Worker" }];
+  const board = [
+    { number: 1, ci: "failure", owner: "claude:session_dead until 2026-11-30T12:00Z" },
+    { number: 2, ci: "failure", owner: "claude:session_live until 2026-11-30T12:00Z" },
+    { number: 3, draft: true, ci: "success" },
+  ];
+  const v = launchVerdict({ tipState: "success", board, batches: many(12), live });
+  assert.deepEqual(v[0], ["go", "CONTINUE PR worker for #1 (red, no live owner)"]);
+  assert.ok(!v.some(([, t]) => t.includes("#2")), "a red with a live owner gets no launch");
+  assert.ok(v.some(([k, t]) => k === "go" && /^Launch 5 batch workers/.test(t)), "at most 5 a cycle");
+  assert.ok(v.some(([k, t]) => k === "go" && /hunters/.test(t)));
+  assert.ok(!v.some(([, t]) => /gardener/.test(t)), "no gardener while a PR is red");
+
+  const nine = Array.from({ length: 9 }, (_, i) => ({ number: 10 + i, draft: true }));
+  const v2 = launchVerdict({ tipState: "success", board: nine, batches: many(5) });
+  assert.ok(v2.some(([, t]) => /^Launch 1 batch worker \(9 in flight/.test(t)), "fills only to 10 in flight");
+  assert.ok(v2.some(([k, t]) => k === "go" && /gardener/.test(t)));
+});
+
+test("launchVerdict: 20+ batches waits on hunters, 30+ is the intake pause, a full landing queue waits", () => {
+  assert.ok(launchVerdict({ tipState: "success", batches: many(22) }).some(([k, t]) => k === "wait" && /No hunters/.test(t)));
+  const v = launchVerdict({ tipState: "success", batches: many(31, true) });
+  assert.ok(v.some(([k, t]) => k === "stop" && /Intake pause/.test(t)));
+  assert.ok(v.some(([k, t]) => k === "wait" && /No unclaimed batches/.test(t)));
+  const board = [...Array.from({ length: 7 }, (_, i) => ({ number: i + 1, land: true })), ...Array.from({ length: 8 }, (_, i) => ({ number: 20 + i, draft: true }))];
+  assert.ok(launchVerdict({ tipState: "success", board, batches: many(5) }).some(([k, t]) => k === "wait" && /7 PRs already waiting to land/.test(t)));
+});
+
+test("dedupeTries credits the member PR, not the merge train that re-carries its fragment", () => {
+  const entries = [{ kind: "Fixed", text: "Pit lane speed limiter holds" }];
+  const train = { n: 7695, title: "Merge train 20261130T1048: #7647 #7658", at: "2026-11-30T10:50:00Z", entries: [...entries, { kind: "New", text: "Night lights at Suzuka" }], live: true, where: "x" };
+  const member = { n: 7647, title: "Pit limiter fix", at: "2026-11-30T09:00:00Z", entries, live: false, where: "y" };
+  const cards = dedupeTries([train, member]);
+  assert.equal(cards.length, 2);
+  assert.deepEqual(cards.map((c) => [c.kind, c.t.n]), [["New", 7695], ["Fixed", 7647]], "New sorts first; the member PR keeps its entry");
+});
+
+test("parseChangelog keeps only the four kinds", () => {
+  assert.deepEqual(parseChangelog("New: a\n  Fixed:   b \nnoise\nChanged: c\n"), [{ kind: "New", text: "a" }, { kind: "Fixed", text: "b" }]);
+});
+
+test("whereOf names circuits and areas, two hints at most", () => {
+  assert.equal(whereOf(["js/circuits/scenery/albert_park.js", "js/race/pit-lane.js"]), "Race at Albert Park · A full race weekend (pit stops, tyres, flags)");
+  assert.equal(whereOf(["tools/ci/pr-board.mjs"]), "Anywhere in the game");
+});
+
+test("hostile titles and links are escaped in the rendered page", () => {
+  const evil = `<img src=x onerror="alert(1)">'&`;
+  assert.equal(esc(evil), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&#39;&amp;");
+  assert.equal(safeUrl("javascript:alert(1)"), "#");
+  assert.equal(safeUrl("https://github.com/a?b=1&c=2"), "https://github.com/a?b=1&amp;c=2");
+  const html = renderBoard({
+    now: Date.parse("2026-11-30T11:00:00Z"),
+    state: { orchestrator: evil, needs: [{ what: evil, link: "javascript:alert(1)", decision: evil }], notes: [evil] },
+    board: [{ number: 5, title: evil, url: "javascript:x", ci: "failure", gate: evil, why: evil }],
+    sessions: [{ id: "s", title: evil, tags: ["apex:issue-1"], status_bucket: "SESSION_STATUS_BUCKET_WORKING", doing: evil, created_at: "2026-11-30T10:00:00Z", updated_at: "2026-11-30T10:59:00Z" }],
+    merged: [{ n: 9, title: evil, at: "2026-11-30T10:00:00Z" }],
+    batches: [{ n: 8, title: evil, claimed: false, area: "area:ui" }],
+    tries: [{ n: 9, title: evil, at: "2026-11-30T10:00:00Z", entries: [{ kind: "New", text: evil }], live: true, where: evil }],
+    tipRun: { status: "completed", conclusion: "success", head_sha: "abc", html_url: "https://github.com/x", updated_at: "2026-11-30T10:30:00Z" },
+  });
+  const count = (needle) => html.split(needle).length - 1;
+  assert.equal(count("<img"), 0, "no raw tag from a title survives");
+  assert.equal(count("javascript:"), 0, "no javascript: href");
+  assert.equal(count('data-l="PR"'), 1, "the open-PR row is labelled for the phone stack layout");
+  assert.equal(count("Live now"), 1, "the one try card is live");
+});
