@@ -452,3 +452,33 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
   for (const gone of ["merge_policy", "receipt", "ready-gate", "APEX_RUN_CANCEL_OK", "APEX_MERGE_DESK"]) assert.ok(!src.includes(gone), `github-mcp-guard.sh still names ${gone}`);
   assert.ok(src.split("\n").length <= 110, `github-mcp-guard.sh is ${src.split("\n").length} lines (a table plus its header, cap 110)`);
 });
+
+test("Cursor shell-guard allows gh api issue comments and one label, and denies config-ok and a merge", () => {
+  const guard = (command) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], {
+    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+  const verdict = (command) => {
+    const r = guard(command);
+    let body = {};
+    try { body = JSON.parse(r.stdout); } catch { /* the assertion below names the raw stdout */ }
+    return { status: r.status, permission: body.permission, message: body.agent_message || "", stdout: r.stdout, stderr: r.stderr };
+  };
+  for (const command of [
+    "gh api -X POST repos/brycejmurrin/f1-game/issues/1/comments",
+    "gh api -X POST repos/brycejmurrin/f1-game/issues/1/labels -f 'labels[]=lane:cursor'",
+  ]) {
+    const got = verdict(command);
+    assert.equal(got.status, 0, `${command}\n${got.stdout}\n${got.stderr}`);
+    assert.equal(got.permission, "allow", command);
+  }
+  const configOk = verdict("gh api -X POST repos/brycejmurrin/f1-game/issues/1/labels -f 'labels[]=config-ok'");
+  assert.equal(configOk.status, 2);
+  assert.equal(configOk.permission, "deny");
+  // This branch still has the short refusal. CI merges the deploy tip, where #7845 lengthened it.
+  const configOkShort = "BLOCKED: gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: adding config-ok with the gh token reads as Bryce's own click; only he adds it.";
+  const configOkRouted = "BLOCKED: gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: adding config-ok with the gh token reads as Bryce's own click; only he adds it (the orchestrator may add config-ok where the PR holds no PROTECTED path).";
+  assert.equal(configOk.message === configOkShort || configOk.message === configOkRouted, true, configOk.message);
+  const merge = verdict("gh api -X PUT repos/brycejmurrin/f1-game/pulls/1/merge");
+  assert.equal(merge.status, 2);
+  assert.equal(merge.permission, "deny");
+  assert.equal(merge.message, "BLOCKED: no session merges (AGENTS.md §Coordination): the REST merge is the same act as gh pr merge; add the 'land' label.");
+});

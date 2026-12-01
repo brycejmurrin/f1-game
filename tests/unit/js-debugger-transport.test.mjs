@@ -1,6 +1,6 @@
 // js-debugger transports: CDP timeouts, JSON-RPC, stdio, wrapper shell and HTTP. No browser.
 // Split from js-debugger-mcp.test.mjs (T3-16); fixtures live in tests/helpers/js-debugger-rig.mjs.
-import { nativeMcpConfig } from "../helpers/agent-output-launch.mjs";
+import { nativeMcpConfig, cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -50,7 +50,7 @@ test("real stdio subprocess discovery and malformed JSON recovery, no browser la
 test("project catalogs launch the separate debugger wrapper and discover its tools", async () => {
   const read = path => JSON.parse(readFileSync(new URL("../../" + path, import.meta.url), "utf8"));
   const cfg = read(".mcp.json");
-  assert.deepEqual(cfg, read(".cursor/mcp.json"));
+  assert.deepEqual(cfg, cursorAsRoot(read(".cursor/mcp.json")));
   const server = nativeMcpConfig(cfg).mcpServers["js-debugger"];
   assert.deepEqual(server, read("tools/mcp/js-debugger-mcp.json").mcpServers["js-debugger"]);
   const child = spawn(server.command, server.args, { cwd: new URL("../..", import.meta.url), stdio: ["pipe", "pipe", "pipe"] });

@@ -301,7 +301,7 @@ const TitleMenu = (function () {
 
       // STANDINGS follows the in-memory standalone season, on every title paint: a BACK chain from the
       // Season quali sheet reaches the title without quitToMenu, so a door painted only there stayed hidden (F2).
-      setHidden($("mb-standings"), !(SeasonCal.hasProgress(G.season) && G.season.round < SeasonCal.rounds()));
+      setHidden($("mb-standings"), !(SeasonCal.hasProgress(G.season) && G.season.round < SeasonCal.rounds(G.season)));
     }
 
     // IndexedDB restoration finishes after the synchronous boot refresh.

@@ -2084,7 +2084,7 @@ jobs:
   #
   # A PR's event.before is not its comparison base, so the selector uses
   # pull_request.base.sha; pushes (direct or via the Pages call, whose github
-  # context is the caller's push) use event.before, with HEAD~1 as the fallback.
+  # context is the caller's push) use event.before; ci-resolve-before.sh owns the HEAD~1 fallback (branch push or PR only).
   select:
     name: Select specs for this change
     runs-on: ubuntu-latest

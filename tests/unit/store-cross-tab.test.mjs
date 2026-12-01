@@ -1000,8 +1000,8 @@ test("legacy slot migration cannot displace a newer current-layout mirror save",
   for (const legacy of ["apex26.career", "apex26.career.2"]) {
     const disk = new Map([[legacy, savedCareer(100)]]);
     const h = loadCareerMirrored({ disk, seed: [[careerKey, savedCareer(200), false]] });
-    h.Career.load();
-    assert.equal(h.Career.data().money, 100, "the synchronous load first migrates the legacy layout");
+    h.Career.persistMigrations();   // the boot step (#7338 C)
+    assert.equal(h.Career.data().money, 100, "the synchronous boot step first migrates the legacy layout");
     assert.equal(JSON.parse(disk.get(legacy)), null, "the old key is retired after the copy succeeds");
     await h.store.mirror.ready;
     await h.store.mirrorFlush();
@@ -1009,7 +1009,7 @@ test("legacy slot migration cannot displace a newer current-layout mirror save",
     assert.equal(JSON.parse(disk.get(careerKey)).money, 200);
     assert.equal(JSON.parse(h.idb.rows.get(careerKey)).money, 200);
     const next = loadCareerMirrored({ disk, idb: h.idb });
-    next.Career.load(); await next.store.mirror.ready; await next.store.mirrorFlush();
+    next.Career.persistMigrations(); await next.store.mirror.ready; await next.store.mirrorFlush();
     assert.equal(next.Career.data().money, 200, "another boot keeps the recovered save");
   }
 });
@@ -1085,9 +1085,11 @@ test("a value JSON cannot serialise is refused whole: cache, rev and mirror are 
   await store.mirrorFlush();
   assert.equal(store.mirror.flushed, flushed, "nothing was flushed");
   assert.equal(JSON.parse(idb.rows.get("apex26.career.driver.0")).money, 1, "the mirror row survives");
-  assert.equal(store.writeFailed() !== null, true, "the failure is on record for the save banner");
+  // #7889: no SAVE RETRY record — the same value would fail the same way on
+  // every retry, so the banner could never clear. The caller holds { ok:false }.
+  assert.equal(store.writeFailed(), null, "an unserialisable value is not queued for retry");
+  assert.equal(store.retryFailed().retried, 0);
   assert.equal(store.write("career.driver.0", { money: 3 }).ok, true, "a good write after it works");
-  assert.equal(store.writeFailed(), null, "and clears the record");
 });
 
 test("onversionchange drops the memoised IndexedDB handle, so the next flush reopens instead of using a closed db", async () => {

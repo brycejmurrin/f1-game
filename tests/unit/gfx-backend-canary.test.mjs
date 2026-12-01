@@ -3318,8 +3318,9 @@ test("GLX soft-presents under HeadlessChrome so CDP sees the car", async () => {
 });
 
 test("menuBlank hides #game-soft with #game", () => {
-  const src = code("js/game.js");
-  assert.match(src, /getElementById\("game-soft"\)/,
+  // The curtain (loading-screen.js, #7908) writes both; tests/unit/curtain-vm.test.mjs drives the lockstep.
+  const src = code("js/ui/loading-screen.js");
+  assert.match(src, /soft: \(\) => byId\("game-soft"\)/,
     "soft-present overlay must follow menuBlank visibility with #game");
 });
 

@@ -16,11 +16,20 @@ const GarageDepartureWheels = (function () {
    * keep poseOut's eye/aim/fov (Night Shift "high", left/right, …). Returns the
    * motion buffer, or null when the table is not loaded.
    */
+  const _outT = new WeakMap();
+  function outTimeline(cfg) {
+    let m = _outT.get(cfg);
+    if (!m || m.door !== cfg.door || m.hold !== cfg.hold || m.carSpeed !== cfg.carSpeed || m.endBeat !== cfg.endBeat) {
+      m = { door: cfg.door, hold: cfg.hold, carSpeed: cfg.carSpeed, endBeat: cfg.endBeat, T: GarageArrival.timeline(cfg, "out") };
+      _outT.set(cfg, m);
+    }
+    return m.T;
+  }
   function samplePose(pose, t, cfg, buf, options) {
     if (!pose || !cfg) return null;
     if (typeof GarageDepartureMotion === "undefined" || typeof GarageArrival === "undefined") return null;
     const opt = options || {};
-    const T = GarageArrival.timeline(cfg, "out");
+    const T = outTimeline(cfg);
     const delay = GarageArrival.duration(cfg, "out") - T.base;
     const go = T.door + T.hold + delay;
     const rolling = Math.max(1e-9, T.settle - T.door - T.hold);

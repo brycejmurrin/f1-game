@@ -102,7 +102,7 @@ function load(options = {}) {
     Log: { warn() {}, info() {} },
     // the real isReal from js/data/teams.js; a beatRival goal walks the grid through it.
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], LIST: [team],
-             isReal: realIsReal },
+             byId: (id) => (id === team.id ? team : undefined), isReal: realIsReal },
     Tracks: options.tracks || { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 },
     Parts: { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0 },
   });
@@ -243,7 +243,10 @@ for (const source of ["apex26.career", "apex26.career.2"]) {
       if (v === undefined) delete old.v; else old.v = v;
       const disk = new Map([[source, JSON.stringify(old)]]);
       const { Career } = load({ disk });
-      const c = Career.load();
+      const before = new Map(disk);
+      Career.load();
+      assert.deepEqual(disk, before, `v=${v}: a plain load() reads the legacy key and writes nothing (#7338 C)`);
+      const c = Career.persistMigrations();   // the boot step moves it
       assert.equal(disk.get(source) ?? null, "null", `v=${v}: the legacy key is cleared after the move`);
       assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).money, 500, `v=${v}: moved to the slot`);
       assert.equal(c && c.money, 500, `v=${v}: and it opens`);
@@ -541,7 +544,7 @@ function fireSeasonRestore(open) {
     document: dom.document, Log: { info() {} },
     Career: { data: () => null, inCareer: () => false },
     SeasonCal: { load: () => { loads++; return restored; } },
-    Tracks: { SEASON: [] }, Teams: { LIST: [] },
+    Tracks: { SEASON: [] }, Teams: { LIST: [], byId: () => undefined },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/ui/title-menu.js"), "utf8"), ctx, { filename: absSrc("js/ui/title-menu.js") });
   const subs = [];
@@ -955,7 +958,7 @@ test("a fallback with nothing to restore persists the fallback pointer once the 
   disk.set("apex26.careerSlot", JSON.stringify("driver:0"));
   disk.set("apex26.career.driver.1", JSON.stringify(save(2, 202)));
   const { Career, store } = load({ disk, mirrorRows: [] });
-  assert.equal(Career.load().money, 202);
+  assert.equal(Career.persistMigrations().money, 202);   // the boot step owns the pointer write (#7338 C)
   await store.mirror.ready;
   await new Promise((r) => setImmediate(r));
   assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "driver:1", "no restore came: the fallback becomes the pointer");
@@ -1088,7 +1091,7 @@ test("writer acquisition discards pre-lock reads and owner quota failures preser
     if (blocked) throw Object.assign(Error("full"), { name: "QuotaExceededError" });
     disk.set(k, v);
   } });
-  h.Career.load();
+  h.Career.persistMigrations();   // the boot step (#7338 C)
   assert.equal(h.Career.saveStatus().reason, "writer-pending");
   h.disk.set("apex26.career.driver.0", JSON.stringify(save(5, 999)));
   await h.store.mirror.ready;
@@ -1107,7 +1110,7 @@ test("writer acquisition discards pre-lock reads and owner quota failures preser
 
 test("missing or denied browser locks fail closed while leaving career reads and other settings available", async () => {
   for (const navigator of [{}, { locks: { request: () => Promise.reject(Error("denied")) } }]) {
-    const h = load({ navigator }); await h.store.mirror.ready; h.Career.load();
+    const h = load({ navigator }); await h.store.mirror.ready; h.Career.persistMigrations();
     const original = h.disk.get("apex26.career.driver.0");
     assert.equal(h.Career.data().money, 100);
     assert.equal(h.Career.saveStatus().reason, "writer-unavailable");
@@ -1257,4 +1260,43 @@ test("deleteSlot removes the slot's careerSetup sheets and no other slot's (#775
   assert.equal(Career.deleteSlot("driver", 0).durable, true);
   assert.equal(disk.has("apex26.careerSetup.driver.0.haas"), false);
   assert.equal(disk.has("apex26.careerSetup.driver.1.haas"), true);
+});
+
+test("Career.load() and SeasonCal.load() leave storage byte-identical; the boot step writes once (#7338 C)", () => {
+  const legacy = save(3, 300); delete legacy.v;
+  const old = save(2, 202); old.v = 1;
+  const disk = new Map([
+    ["apex26.career", JSON.stringify(legacy)],                  // a pre-slot save migrateSlots moves
+    ["apex26.careerSlot", JSON.stringify("driver:2")],          // points at an empty slot: load falls back
+    ["apex26.career.driver.1", JSON.stringify(old)],            // a v1 save that climbs in memory
+    ["apex26.season", JSON.stringify({ round: 1, pts: { d0: 10 }, teamPts: {}, driverCodes: {} })],   // no config snapshot yet
+  ]);
+  const { Career, SeasonCal, SaveMigrate } = load({ disk });
+  const before = JSON.stringify([...disk]);
+  for (let n = 0; n < 2; n++) {   // a menu hint, an import refresh: any number of reads
+    assert.equal(Career.load().money, 202);
+    assert.ok(SeasonCal.load());
+  }
+  assert.equal(JSON.stringify([...disk]), before, "a read writes nothing: not the legacy move, the pointer, the climbed shape or the season");
+  Career.persistMigrations();
+  assert.equal(disk.get("apex26.career"), "null", "the boot step moves the legacy save");
+  assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "driver:0", "and repoints the fallen-back pointer (to the moved save)");
+  const live = JSON.parse(disk.get("apex26.career.driver.0"));
+  assert.equal(live.money, 300);
+  assert.equal(live.v, SaveMigrate.CAREER_V, "and persists the climbed shape");
+});
+
+test("deleting the live slot repoints careerSlot to the slot load() lands on (#7338 C review)", () => {
+  const disk = new Map([
+    ["apex26.career.driver.0", JSON.stringify(save(1, 100))],
+    ["apex26.career.myteam.1", JSON.stringify({ ...save(2, 222), flavour: "myteam" })],
+    ["apex26.careerSlot", JSON.stringify("driver:0")],
+  ]);
+  const { Career } = load({ disk });
+  Career.load();
+  assert.equal(Career.deleteSlot("driver", 0).durable, true);
+  assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "myteam:1", "the delete repoints; load() never writes");
+  const before = disk.get("apex26.careerSlot");
+  assert.equal(Career.load().money, 222);
+  assert.equal(disk.get("apex26.careerSlot"), before);
 });

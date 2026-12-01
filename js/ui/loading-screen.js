@@ -89,7 +89,8 @@ const LoadingScreen = (function () {
      * the flyby are the cover for the race's build; `skipOk` is true once that build, its warm and introPrepare
      * are done (game.js studioReady → ready()), and only then does the garage take a skip, with #ld-skip shown.
      * NO SKIP BEFORE READY: a press then is ignored rather than latched, so every visible SKIP works on the
-     * frame it is pressed. The flyby ("run") is always after ready. A skip from either goes straight to the start. */
+     * frame it is pressed. The flyby ("run") is always after ready. #7696 (Bryce 2026-11-30): a garage skip ends the
+     * drive-out ONLY, so the flyby plays next; a second skip, in the flyby, starts the race. */
     let skipOk = false, skipBtn = null;
     // This run's flyby: `cur` is its info (shot list, field), `view` what the
     // map slot shows ("map" | "grid"), `mapBox` the map's CSS box, `markN`
@@ -103,10 +104,11 @@ const LoadingScreen = (function () {
       try { return store && store.get ? store.get("flySkips", 0) : 0; } catch (_) { return 0; }
     }
     /** Record how the flyby ended. Only a FLYBY counts — the no-world card is
-     *  700 ms and nobody is choosing anything by letting it run. A garage skip
-     *  goes straight to the start (the flyby with it), so it counts as a skip. */
+     *  700 ms and nobody is choosing anything by letting it run, and a garage
+     *  skip ends the drive-out only (the flyby still plays), so it is no verdict
+     *  on the flyby and must not shorten the next one (#7696). */
     function noteFlyby(skipped) {
-      if (phase !== "run" && !(skipped && phase === "garage")) return;   // a garage skip skips the flyby too: it counts
+      if (phase !== "run") return;
       try { if (store && store.set) store.set("flySkips", nextSkips(readSkips(), skipped)); }
       catch (_) { /* storage refused: the streak just does not build */ }
     }
@@ -150,7 +152,8 @@ const LoadingScreen = (function () {
     }
 
     function root() { return el || (el = $("loading")); }
-    /** #ld-skip, built here (the shell's node count is ratcheted), shown while a skip goes straight to the start. */
+    /** #ld-skip, built here (the shell's node count is ratcheted): in the garage (once ready) it skips to the
+     *  flyby and reads SKIP; in the flyby it starts the session and names it. */
     function showSkip() {
       const r = root(), on = phase === "run" || (phase === "garage" && skipOk && !!skipCb);
       if (!skipBtn && on && r && typeof document !== "undefined" && document.createElement) {
@@ -160,7 +163,7 @@ const LoadingScreen = (function () {
       }
       if (!skipBtn) return;
       const ses = cur && cur.session;   // as the garage's own SKIP TO TIME TRIAL (#6390)
-      const label = ses === "tt" ? "SKIP TO TIME TRIAL" : ses === "quali" ? "SKIP TO QUALIFYING" : cur && cur.practice ? "SKIP TO PRACTICE" : "SKIP TO RACE";
+      const label = phase === "garage" ? "SKIP" : ses === "tt" ? "SKIP TO TIME TRIAL" : ses === "quali" ? "SKIP TO QUALIFYING" : cur && cur.practice ? "SKIP TO PRACTICE" : "SKIP TO RACE";
       if (skipBtn.textContent !== label) skipBtn.textContent = label;   // inside role=status: no re-announce per phase
       skipBtn.hidden = !on;
     }
@@ -489,8 +492,8 @@ const LoadingScreen = (function () {
       if (go) go();
     }
 
-    /** A skip goes straight to the race. There is no second half to advance to
-     *  any more, and the build behind it is already warm. */
+    /** A skip in the flyby goes straight to the race (the build behind it is
+     *  already warm); a skip in the garage goes on to the flyby (#7696). */
     // A keydown AUTO-REPEAT is not a new press: holding Enter a beat long on
     // RACE! must not skip the flyby on the first repeat.
     // Once per run: the listeners stay up until startRace lowers the screen, and a
@@ -509,7 +512,6 @@ const LoadingScreen = (function () {
         if (!skipCb || (phase === "garage" && !skipOk) || Date.now() - flyT0 < SKIP_GRACE_MS) return;
         if (e) { if (e.cancelable && e.preventDefault) e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); }
         const cb = skipCb; skipCb = null;
-        if (phase === "garage") noteFlyby(true);
         showSkip();
         cb();
         return;
@@ -684,7 +686,7 @@ const LoadingScreen = (function () {
      * car's alone: no card, no scrim, no letterbox — the card arrives with the
      * flyby and the announcer. Up only to own the screen while game.js draws
      * the garage; no timer, and not active().
-     * A tap, key or pad press calls `onSkip` (the card and the flyby are next).
+     * Once ready, a tap, key or pad press calls `onSkip`: it ends the drive-out only (the card and the flyby are next).
      * Painted now, so building() or run() only has to fade it in. */
     function garage(info, onSkipCb, ready) {
       stop();
@@ -861,7 +863,37 @@ const LoadingScreen = (function () {
     });
   }
 
-  return { create, slowNotice, failed, FAIL_TEXT, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
+  /* THE CURTAIN (#7706 phase 1, #7908). The ONE writer of #game / #game-soft
+   * `style.visibility` (tests/unit/curtain-vm.test.mjs guards the source). Every
+   * entry path used to hide and reveal the canvas itself (12 writes across
+   * game.js and experience.js), and each one that forgot left a black window
+   * (#6390, #7700). A path now asks: hold(owner, why) veils the canvas,
+   * shown(owner, key) reveals it once that owner's scene has DRAWN, set() is the
+   * per-frame form for render()'s computed gate. state() (__apex.curtain())
+   * reports who holds it, why, for how long, and which DOM cover is up.
+   * bind() lets game.js supply its own element lookups (#game-soft exists only
+   * on a soft-presenting backend, which only gfx knows). DOM only: no GPU work. */
+  const curtain = (function () {
+    const byId = (id) => globalThis.document?.getElementById?.(id), clock = () => performance.now();
+    let els = { canvas: () => byId("game"), soft: () => byId("game-soft") }, hidden = false, owner = "", why = "", since = 0;
+    function set(visible, o, reason) {
+      if (!visible && (!hidden || owner !== o)) since = clock();
+      hidden = !visible; owner = o; why = reason;
+      const v = visible ? "" : "hidden";
+      for (const e of [els.canvas(), els.soft()]) if (e?.style && e.style.visibility !== v) e.style.visibility = v;
+    }
+    return {
+      set, hold: (o, why) => set(false, o, why), shown: (o, key) => set(true, o, key),
+      bind(next) { els = { ...els, ...next }; },
+      /** cover: the DOM cover over a held canvas (the loading card, the garage's cold plate) or null. */
+      state() {
+        const ld = byId("loading"), cold = byId("cs-cold");
+        const cover = !hidden ? null : ld && !ld.hidden ? "loading:" + (ld.dataset?.phase || "") : cold && !cold.hidden ? "garage-cold" : null;
+        return { visible: !hidden, owner, why, heldMs: hidden ? Math.round(clock() - since) : 0, cover };
+      },
+    };
+  })();
+  return { create, slowNotice, failed, FAIL_TEXT, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
     packSettled, warmPresentReady,
     gridLayout, gridField, gridColour, gridInk, isGridShot, GRID_ROW_MIN };
 })();

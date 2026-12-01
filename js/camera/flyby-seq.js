@@ -1471,13 +1471,15 @@ const FlybySeq = (function () {
     return shot.sway * Math.sin(Math.max(0, Math.min(1, t)) * Math.PI * 2);
   }
   let _dipTimer = 0;
-  let _loadingEl = null;
+  let _loadingEl = null, _sectorsMilli = NaN;
   function syncPresentation(p, cut) {
     if (typeof document === "undefined" || !document.getElementById) return;
-    if (!_loadingEl || _loadingEl.isConnected === false) _loadingEl = document.getElementById("loading");
+    if (!_loadingEl || _loadingEl.isConnected === false) { _loadingEl = document.getElementById("loading"); _sectorsMilli = NaN; }
     const el = _loadingEl;
-    if (!el || !el.dataset || el.dataset.phase !== "run") return;
-    el.dataset.sectors = p.sectors > 0 ? p.sectors.toFixed(3) : "";
+    if (!el || !el.dataset || el.dataset.phase !== "run") { _sectorsMilli = NaN; return; }
+    // A DOM write only when the shown value moves (#7678): this runs every flyby frame.
+    const milli = p.sectors > 0 ? Math.round(p.sectors * 1000) : -1;
+    if (milli !== _sectorsMilli) { _sectorsMilli = milli; el.dataset.sectors = milli >= 0 ? p.sectors.toFixed(3) : ""; }
     if (!cut) return;
     el.dataset.dip = "";
     if (el.animate) el.animate([{ opacity: 1 }, { opacity: 0.78 }, { opacity: 1 }], { duration: p.dipMs, easing: "ease-in-out" });
@@ -1486,6 +1488,7 @@ const FlybySeq = (function () {
   }
   function squeeze(track, pair, k) {
     const a = pair[0], b = pair[1];
+    if (k === 1) return pair;
     if (trackAnchored(a) && trackAnchored(b)) {
       const d = arcDelta(track, a, b) * (1 - k) / 2;
       if (!d) return pair;
@@ -1692,7 +1695,7 @@ const FlybySeq = (function () {
     let g = 0;
     for (const e of [0, 1]) {
       const fov = frameAt(track, shot, eye, look, prof, onRoad, e, fovK);
-      g = Math.max(g, FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov, 16 / 9)).ground);
+      g = Math.max(g, FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov)).ground);
       yield;
     }
     return g;
@@ -1880,7 +1883,7 @@ const FlybySeq = (function () {
     const onRoad = onRoadPose(shot.eye[0]) && onRoadPose(shot.eye[1]);
     const noLift = new Float32Array(LIFT_N + 1);
     const at = function* (src, k) {
-      const ey = k === 1 ? src.eye : squeeze(track, src.eye, k), lk = k === 1 ? src.look : squeeze(track, src.look, k);
+      const ey = squeeze(track, src.eye, k), lk = squeeze(track, src.look, k);
       const pe = onRoad ? { eye: ey, prof: noLift } : planEye(track, ey);
       const rate = panRate(track, shot, frac, pe.eye, lk, pe.prof);
       yield;
@@ -1926,7 +1929,7 @@ const FlybySeq = (function () {
         // per-frame safety net only — an eye in a canopy screens as inside),
         // then PLAN the few best and judge them as they will play.
         const k = fin.k, n0 = Math.round(Math.log(k) / Math.log(PAN_K)), cands = framings(track, shot);
-        const lk0 = k === 1 ? shot.look : squeeze(track, shot.look, k);
+        const lk0 = squeeze(track, shot.look, k);
         // Tier by tier (a corner's outside, then its inside, then a slide along
         // the road): a tier with a passing framing ends the screen.
         // A SKETCH first (the middle frame, coarse), then both ends of the
@@ -1945,37 +1948,42 @@ const FlybySeq = (function () {
             bestCost += jr.cost - best.cost;
             ref = lapRef = jr;
           }
-          const sketched = [], screened = [];
-          for (let i = 1, pass = false; i < cands.length; i++) {
-            if (!cands[i].aim !== !round) continue;
-            if (pass && cands[i].tier !== cands[i - 1].tier) break;
-            const ey = k === 1 ? cands[i] : squeeze(track, cands[i], k);
-            const lk = aimed(track, ey, planLook(track, ey, lk0), cands[i].aim);
-            // On the road the sketch sees the whole move: a grid walk clears a
-            // barrier mid-shot and meets it at the start (Monaco's, 31 %), and
-            // a passing middle frame (on a coarse raster) ended the search a tier too soon.
-            const j = yield* judgeMoveG(track, shot, ey, lk, null, onRoad, subj, onRoad ? FRAME_AT : SKETCH_AT, !onRoad, cands[i].fovK, false, round === 1);
-            sketched.push({ i, ey, lk, cost: j.cost + i * FRAME_TIE * 0.2 + lapLoss(ref, j, cands[i]) });
-            if (j.ok && !subj.lap) pass = true;
-          }
-          sketched.sort((a, b) => a.cost - b.cost);
-          for (let m = 0; m < Math.min(FRAME_SCREEN, sketched.length); m++) {
-            const c = sketched[m], j = yield* judgeMoveG(track, shot, c.ey, c.lk, null, onRoad, subj, SCREEN_AT, false, cands[c.i].fovK, false, round === 1);
-            screened.push({ i: c.i, cost: Math.max(j.cost + lapLoss(ref, j, cands[c.i]), c.cost) + c.i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) });
-          }
-          screened.sort((a, b) => a.cost - b.cost);
-          // A move still too fast at the ladder's last rung is a whip pan however
-          // well framed: it pays like a missed framing.
-          for (let m = 0; m < Math.min(FRAME_PLANS, screened.length); m++) {
-            const i = screened[m].i, src = { eye: cands[i], look: aimed(track, cands[i], planLook(track, cands[i], shot.look), cands[i].aim) };
-            let n = n0, c = yield* at(src, k);
-            while (c.fast && n < PAN_RUNGS && canSqueeze(src)) c = yield* at(src, Math.pow(PAN_K, ++n));
-            const f = finish(c);
-            const j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
-            tried.push(j);
-            const cost = j.cost + i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) + (f.fast ? FRAME_FAST : 0) + lapLoss(ref, j, cands[i]);
-            if (cost < bestCost) { bestCost = cost; fin = f; framing = i; fovK = cands[i].fovK; best = j; picked = cands[i]; }
-            if (j.ok && !subj.lap) break;
+          // A tier whose SKETCH passed ends the screen, but a coarse middle frame
+          // can pass where the planned move fails: then the screen resumes at the
+          // next tier (Baku's turn-mid, judged at 852x393, kept a failing authored
+          // eye at cost 30 where tier 8 passes at 7; #7952).
+          for (let i = 1; i < cands.length;) {
+            const sketched = [], screened = [];
+            for (let pass = false; i < cands.length; i++) {
+              if (!cands[i].aim !== !round) continue;
+              if (pass && cands[i].tier !== cands[i - 1].tier) break;
+              const ey = squeeze(track, cands[i], k), lk = aimed(track, ey, planLook(track, ey, lk0), cands[i].aim);
+              // On the road the sketch sees the whole move: a grid walk clears a
+              // barrier mid-shot and meets it at the start (Monaco's, 31 %), and
+              // a passing middle frame (on a coarse raster) ended the search a tier too soon.
+              const j = yield* judgeMoveG(track, shot, ey, lk, null, onRoad, subj, onRoad ? FRAME_AT : SKETCH_AT, !onRoad, cands[i].fovK, false, round === 1);
+              sketched.push({ i, ey, lk, cost: j.cost + i * FRAME_TIE * 0.2 + lapLoss(ref, j, cands[i]) });
+              if (j.ok && !subj.lap) pass = true;
+            }
+            sketched.sort((a, b) => a.cost - b.cost);
+            for (let m = 0; m < Math.min(FRAME_SCREEN, sketched.length); m++) {
+              const c = sketched[m], j = yield* judgeMoveG(track, shot, c.ey, c.lk, null, onRoad, subj, SCREEN_AT, false, cands[c.i].fovK, false, round === 1);
+              screened.push({ i: c.i, cost: Math.max(j.cost + lapLoss(ref, j, cands[c.i]), c.cost) + c.i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) });
+            }
+            screened.sort((a, b) => a.cost - b.cost);
+            // A move still too fast at the ladder's last rung is a whip pan however
+            // well framed: it pays like a missed framing.
+            for (let m = 0; m < Math.min(FRAME_PLANS, screened.length); m++) {
+              const i = screened[m].i, src = { eye: cands[i], look: aimed(track, cands[i], planLook(track, cands[i], shot.look), cands[i].aim) };
+              let n = n0, c = yield* at(src, k);
+              while (c.fast && n < PAN_RUNGS && canSqueeze(src)) c = yield* at(src, Math.pow(PAN_K, ++n));
+              const f = finish(c), j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
+              tried.push(j);
+              const cost = j.cost + i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) + (f.fast ? FRAME_FAST : 0) + lapLoss(ref, j, cands[i]);
+              if (cost < bestCost) { bestCost = cost; fin = f; framing = i; fovK = cands[i].fovK; best = j; picked = cands[i]; }
+              if (j.ok && !subj.lap) break;
+            }
+            if (best.ok) break;
           }
         }
       }

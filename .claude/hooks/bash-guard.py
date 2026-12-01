@@ -15,12 +15,14 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
-     forms through `gh api`, for every session.
+     forms through `gh api`, for every session; one exception: the orchestrator cancels a run with
+     `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` (Bryce 2026-12-01). Never force-cancel.
   5. GitHub writes from a shell go through `gh api` REST only (owner decision 2026-11-30, the GitHub MCP is retired;
      it replaces the 2026-11-11 MCP-only rule). A gh write carries no app marker, so the gate reads it as Bryce's
-     own act; refused therefore: adding or removing `config-ok` / `hold`, replacing a whole label list, a comment or
+     own act; refused therefore: adding or removing `config-ok` / `hold` (one exception: the orchestrator ADDS
+     `config-ok` on a PR whose files hold no PROTECTED config path, D-042, Bryce 2026-12-01), replacing a whole label list, a comment or
      body starting `decision:`, merge / auto-merge, refs, contents and repo settings, and every /actions/ write but
-     the orchestrator's rerun-failed-jobs / workflow dispatch. Also refused: every gh porcelain subcommand that is
+     the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
 
@@ -34,6 +36,7 @@ carries the subagent marker as updatedInput (no permissionDecision, so the norma
 import json
 import os
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -333,11 +336,19 @@ def rule_commit(cmds):
 
 # --- 4. no cancel, merge or ready flip from a shell -----------------------------------------------------------
 # Owner request 2026-11-18: only the ORCHESTRATOR (skill steward §CI) acts on runs. Since the GitHub MCP retired
-# (2026-11-30) it re-runs failed jobs and dispatches through `gh api` REST (rest_write below); a cancel stays refused
-# from a shell for every session.
-ORCH_CI = ("Only the orchestrator acts on runs: `gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs` or "
+# (2026-11-30) it re-runs failed jobs and dispatches through `gh api` REST (rest_write below). Bryce 2026-12-01 ~08:45Z
+# ("Edit the guard to cancel"): the orchestrator also cancels a run through that REST form, `-X POST …/cancel` only;
+# `gh run cancel`, force-cancel, the GraphQL mutation and curl stay refused for every session, and workers never cancel.
+ORCH_CI = ("Only the orchestrator acts on runs: `gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, "
+           "`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` or "
            "`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`, each act logged in "
-           "one comment (skill `steward` §CI); workers never, and no session cancels from a shell.")
+           "one comment (skill `steward` §CI); workers never, and nobody force-cancels or uses `gh run cancel`.")
+
+
+def orch_cancel(paths, method):
+    """The one cancel a shell may send: the orchestrator's explicit REST `-X POST …/actions/runs/<id>/cancel`."""
+    return method == "POST" and is_orchestrator() and \
+        any(re.fullmatch(r"/?repos/[^/]+/[^/]+/actions/runs/\d+/cancel", p) for p in paths)
 
 
 def rule_gh(cmds):
@@ -366,8 +377,9 @@ def rule_gh(cmds):
                         method = x[9:].upper()
                     elif x.startswith("-X") and len(x) > 2:
                         method = x[2:].upper()
-                if any(re.search(r"actions/runs/[^/]+/(force-)?cancel\b", p) for p in paths):
-                    refuse("cancelling an Actions run through the API (…/actions/runs/<id>/cancel) from a shell: never. " + ORCH_CI)
+                if any(re.search(r"actions/runs/[^/]+/(force-)?cancel\b", p) for p in paths) and not orch_cancel(paths, method):
+                    refuse("cancelling an Actions run through the API (…/actions/runs/<id>/cancel) from a shell: the "
+                           "orchestrator's explicit `-X POST` only, never force-cancel. " + ORCH_CI)
                 if method == "PUT" and any(re.search(r"pulls/\d+/merge\b", p) for p in paths):
                     refuse("no session merges (AGENTS.md §Coordination): the REST merge is the same act as gh pr merge; add the 'land' label.")
                 if "graphql" in paths[:1]:
@@ -498,6 +510,30 @@ def is_orchestrator():
         re.fullmatch(r"env_[A-Za-z0-9]{6,}", os.environ.get("APEX_ORCH_ENV") or "") is not None
 
 
+def protected_files_of(path):
+    """D-042 for the gh route (Bryce 2026-12-01 "Routine paths only"): the PR's files (and renamed-from names) that
+    merge-gate's isProtectedConfigPath matches, read live. None when they cannot be read (the caller fails closed)."""
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels", path)
+    if not m:
+        return None
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    try:
+        files = subprocess.run(["gh", "api", "--paginate", "repos/%s/pulls/%s/files?per_page=100" % (m.group(1), m.group(2)),
+                                "--jq", ".[] | .filename, (.previous_filename // empty)"],
+                               capture_output=True, text=True, timeout=20, check=True).stdout
+        if not files.strip():
+            return None
+        prot = subprocess.run(["node", "--input-type=module", "-e",
+                               # argv[1] is a placeholder: merge-gate.mjs runs its CLI when argv[1] is its own path
+                               "const {isProtectedConfigPath:f}=await import(process.argv[2]);let s='';"
+                               "process.stdin.on('data',d=>s+=d).on('end',()=>console.log(s.split('\\n').filter(x=>x&&f(x)).join('\\n')))",
+                               "gate", os.path.join(root, "tools/ci/merge-gate.mjs")],
+                              input=files, capture_output=True, text=True, timeout=20, check=True).stdout
+    except Exception:
+        return None
+    return [x for x in prot.splitlines() if x.strip()]
+
+
 def field_values(fields, inp, key):
     """The values of `key` (and `key[]`) among -f/-F fields and an --input JSON body; None when one cannot be read."""
     out = []
@@ -529,7 +565,7 @@ def rest_write(path, method, fields, inp):
     if re.search(r"/actions/", p):
         if not is_orchestrator():
             gh_refuse("gh api %s %s" % (method, p), "run")
-        if re.search(r"/actions/runs/\d+/rerun-failed-jobs$", p):
+        if re.search(r"/actions/runs/\d+/(rerun-failed-jobs|cancel)$", p):
             return
         wf = re.search(r"/actions/workflows/([^/]+)/dispatches$", p)
         refs = field_values(fields, inp, "ref") or []
@@ -537,7 +573,7 @@ def rest_write(path, method, fields, inp):
         # the same dispatch rule as github-mcp-guard.sh: ci.yml on any ref, any named workflow on the deploy branch
         if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"):
             return
-        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, or dispatches ci.yml (any ref) or a named workflow on "
+        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, cancels a run, or dispatches ci.yml (any ref) or a named workflow on "
                "the deploy branch, through the API (%s %s)." % (method, p))
     if re.search(r"/pulls/\d+/ccr/auto_merge\b", p) or re.search(r"/pulls/\d+/merge\b", p):
         refuse(REST_HOW + "no session merges or arms (AGENTS.md §Coordination): add the 'land' label; land.yml arms auto-merge.")
@@ -555,8 +591,18 @@ def rest_write(path, method, fields, inp):
         if names is None:
             refuse(REST_HOW + "a label write whose labels this guard cannot read (a missing file or stdin) is refused (fail closed).")
         bad = sorted(set(names) & OWNER_ONLY_LABELS)
+        if bad == ["config-ok"] and method in (None, "POST") and not name and is_orchestrator():
+            # D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the orchestrator adds config-ok where the
+            # PR's files hold no PROTECTED config path; a protected or unreadable file list stays his tap (fail closed).
+            prot = protected_files_of(p)
+            if prot is None:
+                refuse(REST_HOW + "config-ok: the PR's files could not be read, so a PROTECTED path cannot be ruled out (fail closed).")
+            if prot:
+                refuse(REST_HOW + "config-ok on a PROTECTED config path is Bryce's own tap (D-034): %s." % ", ".join(prot[:4]))
+            return
         if bad:
-            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it." % ", ".join(bad))
+            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it "
+                   "(the orchestrator may add config-ok where the PR holds no PROTECTED path)." % ", ".join(bad))
         return
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
         if field_values(fields, inp, "labels"):

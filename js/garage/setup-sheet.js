@@ -805,6 +805,10 @@ function buildSetup() {
   // price: `slice()` first, and ties keep authoring order.
   const shownOpts = activeCat.options.slice()
     .sort((a, b) => (a.cost || 0) - (b.cost || 0));
+  // Independent of the option: computed once, and only if a locked row needs a shortfall.
+  let fitCost = -1;
+  const fitCostNow = () => fitCost >= 0 ? fitCost
+    : (fitCost = Parts.getCost(getTeamParts(team.id), team) - (curOpt ? curOpt.cost || 0 : 0));
   for (const opt of shownOpts) {
     if (!Parts.isOptionAvailable(opt, team)) continue;
     const locked = !Parts.isOptionAvailable(opt, team, owned);
@@ -864,9 +868,8 @@ function buildSetup() {
     cost.textContent = locked ? "RESEARCH · " + Career.researchCost(opt).toLocaleString() + " cr"
                      : opt.cost > 0 ? opt.cost + " cr" : "FREE";
     row.appendChild(cost);
-    const fitted = getTeamParts(team.id), replacing = resolveOpt(activeCat);
-    const shortfall = unlimited ? 0 : Math.max(0, Parts.getCost(fitted, team) - (replacing ? replacing.cost || 0 : 0) + (opt.cost || 0) - cap);
-    if (locked && shortfall > 0) {
+    const shortfall = locked && !unlimited ? Math.max(0, fitCostNow() + (opt.cost || 0) - cap) : 0;
+    if (shortfall > 0) {
       const why = document.createElement("div"); why.className = "cs-opt-desc";
       why.textContent = "Research only — cannot fit within current cap (" + shortfall.toLocaleString() + " cr short).";
       main.appendChild(why);
@@ -1299,7 +1302,7 @@ function buildLiveryCreator(container, team) {
       if (dep.pill) { propIf(dep.pill, "disabled", off); propIf(dep.pill, "title", off ? dep.why : ""); continue; }
       attrIf(dep.row, "aria-disabled", String(off));
       propIf(dep.row, "title", off ? dep.why : "");
-      const ctl = dep.row.querySelectorAll("button, input");
+      const ctl = dep.ctl || (dep.ctl = dep.row.querySelectorAll("button, input"));
       for (let i = 0; i < ctl.length; i++) propIf(ctl[i], "disabled", off);
     }
   };
@@ -1382,6 +1385,7 @@ function buildLiveryCreator(container, team) {
       }
     }
     paletteKey = key;
+    for (const dep of deps) dep.ctl = null;
     return replacement;
   };
 

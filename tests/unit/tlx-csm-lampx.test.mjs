@@ -684,7 +684,7 @@ test("lit shader: extras off compiles the seam-less program; on adds exactly the
   // the car decals take the cascades too (tsl-lit.js decalShadow -> csmFar): +2 depth maps, none with extras off
   const decalFrag = (shadow) => {
     const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, shadow });
-    const fx = globalThis.TLXShaders.fx(THREE, THREE.TSL, { lit });
+    const fx = globalThis.TLXShaders.fx(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), lit });
     const g = new THREE.BufferGeometry();
     for (const [n, k] of [["position", 3], ["normal", 3], ["uv", 2]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
     const b = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, fx.decalMaterialFor(new THREE.DataTexture(new Uint8Array(4), 1, 1), 0)), renderer);
@@ -693,4 +693,43 @@ test("lit shader: extras off compiles the seam-less program; on adds exactly the
   };
   assert.deepEqual(lines(decalFrag(off)), lines(decalFrag(noSeam)), "a null seam changes no decal line");
   assert.equal(depth(decalFrag(on)) - depth(decalFrag(off)), 2, "decals: the 2 cascades");
+});
+
+// ── #7804: the lit fragment stage's sampled-texture budget. At EXTREME on a desktop-class WebGPU adapter the garage
+// lit program bound 17 textures against WebGPU's default limit of 16: an invalid bind-group layout, every lit
+// pipeline gone, only the decals drawn. extrasTexFit decides from the device's REAL limit which extras fit.
+test("extrasTexFit: 16 keeps the cascades only, 17+ both, under 15 neither; unknown reads as the default 16", () => {
+  const fit = MC.TLXShaders.extrasTexFit, T = MC.TLXShaders.LIT_TEX;
+  assert.equal(T.base + T.csm + T.lampShadows, 17, "the measured garage program with both extras (#7804)");
+  const both = { csm: true, lampShadows: true }, csm = { csm: true, lampShadows: false }, none = { csm: false, lampShadows: false };
+  assert.deepEqual({ ...fit(16) }, csm, "WebGPU's default: the far cascades fit, the extra lamp maps do not");
+  assert.deepEqual({ ...fit(17) }, both);
+  assert.deepEqual({ ...fit(48) }, both);
+  assert.deepEqual({ ...fit(15) }, csm);
+  assert.deepEqual({ ...fit(14) }, none);
+  for (const u of [0, undefined, NaN, -1]) assert.deepEqual({ ...fit(u) }, csm, `unknown (${u}) = the WebGPU default`);
+  for (let L = 1; L <= 64; L++) {
+    const f = fit(L), n = T.base + (f.csm ? T.csm : 0) + (f.lampShadows ? T.lampShadows : 0);
+    assert.ok(n <= Math.max(L, T.base), `limit ${L}: the program never asks for more than the device has (${n})`);
+  }
+});
+
+test("shadowSys + lit: a 16-slot budget builds the cascades and no extra lamp maps (2 more depth maps, not 4)", async (t) => {
+  const renderer = await rig(t);
+  const base = { renderer, isMobile: false, softwareGL: false, isWarming: () => false };
+  const fit16 = globalThis.TLXShaders.extrasTexFit(16), T = globalThis.TLXShaders.LIT_TEX;
+  const sys = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: fit16 }, base)));
+  assert.ok(sys.x && sys.x.csmOn && !sys.x.lampOn, "cascades on, extra lamps off");
+  assert.equal(sys.x.csmTex.length, 2);
+  assert.equal(sys.x.lampTex.length, 0);
+  const none = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: globalThis.TLXShaders.extrasTexFit(14) }, base)));
+  assert.equal(none.x, null, "neither fits: no seam, today's program");
+  const off = globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base));
+  const depth = (s) => (s.match(/texture_depth_2d/g) || []).length;
+  const tex = (s) => (s.match(/:\s*texture_[a-z0-9_]+(<[^>]*>)?\s*;/g) || []).length;
+  const fOff = await fragFor(renderer, off), f16 = await fragFor(renderer, sys);
+  assert.equal(depth(f16) - depth(fOff), T.csm, "LIT_TEX.csm is what the cascades cost the lit program");
+  assert.equal(tex(f16) - tex(fOff), T.csm, "and nothing else");
+  const both = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base)));
+  assert.equal(tex(await fragFor(renderer, both)) - tex(fOff), T.csm + T.lampShadows, "LIT_TEX matches the shader's real cost");
 });

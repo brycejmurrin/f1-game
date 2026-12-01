@@ -16,24 +16,25 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 ## Lane — a launched session
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
-(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief.
+(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
+REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
-   stand down. Labels ONLY through MCP `issue_write`: the live list plus or minus ONE name ([`references/labels.md`](references/labels.md);
-   `github-mcp-guard.sh` refuses any other list); never `gh`.
+   stand down. Labels one name at a time (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, `-X DELETE …/labels/<name>`), never a whole-list replace ([`references/labels.md`](references/labels.md)).
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 3) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner` and post `adopts PR #<n>`
    yourself (the launching orchestrator may have done both). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
-   wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease:** the Hand-off line
-   reads `owner: <host>:<session> until <ISO UTC>`, at most 4 h ahead, renewed at every push and Hand-off refresh.
-   Adopt only when the lease has lapsed AND `get_session` on the owner does not read `working`, or the owner handed
-   back (`owner: released <host>:<session>`, comment `releases PR #<n>`); a split is a release, then an adopt. A PR with no until-time is
+   wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease**, one format for every host: the
+   Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
+   `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the
+   owner stopped: read the head and the newest comments first. Adopt only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a release, then an adopt)
+   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854). A PR with no until-time is
    judged as before: a commit or comment under 2 h old means the owner is alive. Name the head sha you adopt in the
    comment, write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
-   Hand-off (`next:` names the wait) and may end its turn, subscribed to both PRs (§Push): the lease holds while the label stays, up to 24 h past its
-   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`). Sync a PR only as its live owner, as the last
+   Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays, up to 24 h past its
+   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR past its until-time reads `lapsed`, #7837 F2). Sync a PR only as its live owner, as the last
    step before `land`; sweeps skip parked PRs.
 4. **Already fixed** on the deploy tip: comment the evidence (sha and the repro you ran), close the issue as completed.
    No PR, no question.
@@ -54,12 +55,13 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 1. Work on the branch you were assigned (`claude/*` in a cloud session), else branch `cursor/<topic>-<hash>` from the
    deploy tip (AGENTS.md §Git branch); commit in two calls (AGENTS.md rule 12); `git push -u origin
    <branch>` alone.
-2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` (GitHub MCP `create_pull_request`, `draft: true`) from
+2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` (`gh api repos/brycejmurrin/f1-game/pulls -F draft=true
+   -F body=@scratch/<file>` plus `title`, `head`, `base`; `bash-guard.sh` must read that file before the call, so write it first) from
    `.github/pull_request_template.md`: Goal, Plan (exactly one `**now:**`; the LAST item is the gate-exempt
    `- [ ] land: …` line), Verified / Not run, the Hand-off fence (`head:`, `owner:`, `next:`). Never `deploy.mjs
    --pr`: it opens a READY PR without the template body.
 3. Add the lane label: `lane:claude` for Claude Code, `lane:cursor` for Cursor, `lane:codex` for Codex (the one-label
-   recipe in [`references/labels.md`](references/labels.md); never `gh`). Every draft push gets the fast tier on CI.
+   recipe in [`references/labels.md`](references/labels.md)). Every draft push gets the fast tier on CI.
    Selected browser jobs start when the PR is ready and its diff needs them.
 
 ## Push
@@ -76,10 +78,8 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 - Read pending notifications right before `git push`: a hold sent during your turn reaches you only when you look.
   A container Stop-hook nag ("uncommitted changes", "unpushed commits") is not a rule: while the floor, `sync-pr` or
   a push hold is running, answer it in one line and do not push (rule 3 comes first).
-- Then `subscribe_pr_activity` on the PR and end the turn (AGENTS.md rule 13). Every push, and every turn you end
-  waiting on CI or on another PR's merge, subscribes first; waiting on another PR, subscribe to that one too (its
-  merge is your wake). Never end on "waiting on CI" unsubscribed. If the host has no subscription, or the call is
-  refused: [`references/host-watch.md`](references/host-watch.md).
+- Use `subscribe_pr_activity` on the PR you own (AGENTS.md rule 13). Before ending a turn waiting on a dependency,
+  record its merge wake in your Hand-off. See [dependency wakes and subscription fallbacks](references/host-watch.md).
 - **Wake on a green draft run:** go straight on, no nudge: agent `pr-reviewer` (§Land 1), then `ship-pr` (§Land 2),
   then ready + `land` (§Land 3). On the awaited PR's merge: sync once (§Red 5) and carry on.
 
@@ -108,7 +108,8 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
    and only when `needs-sync` says so (`conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
    never to "refresh" a cancelled run and never for clean-behind. `retest-refused` is the gate's `retest` row
-   refusing this head: the sync is that row's cure, no force flag. Red AND conflicting: a `stale-red` syncs first, any other red
+   refusing this head: the sync is that row's cure, no force flag. A train car (ready, `land`, no `hold`, unarmed)
+   is never synced for `retest` alone: the next train re-tests it on the fold, and `needs-sync` reads `no` (#7837 F4). Red AND conflicting: a `stale-red` syncs first, any other red
    is fixed first, then sync once and ONE push. A PR whose Plan waits on an unmerged PR does not sync on each
    conflict; it syncs once, after that PR merges. Modes and conflict cures: [`references/cancelled-and-sync.md`](references/cancelled-and-sync.md).
 
@@ -128,9 +129,9 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
    gap 8). An agent-made flip or label never skips it.
 2. `node tools/ci/ship-pr.mjs --pr <n>` (wraps `ready-gate.mjs`; an already-ready PR is refused as `not-draft` and
    only needs the label). On a pass it prints the two calls and flips nothing itself:
-3. GitHub MCP `update_pull_request` with `draft: false`, then add `land` (the one-label recipe in
+3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<session>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
+4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
    cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by
@@ -141,7 +142,9 @@ A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. I
 Before `land`, the subscribed owner fixes a red on its own head (§Red); after it, the owner is gone (§Land 4). The
 orchestrator session (skill `dispatcher`; the dispatch Action retired 2026-11-25, #6536) re-owns only a silent owner:
 a PR idle past its window gets `needs-owner` and one `CONTINUE PR #<n>` launch; a green `released` PR that needs only
-the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned. "Live" is an ancestry test against the live `apex-sha`
+the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned while its lease holds; once its
+until-time has passed (`lease lapsed`, #7837 F2) and its owner session is archived or dead, it is re-owned like any
+PR (a live owner past its until-time is nudged, not replaced). "Live" is an ancestry test against the live `apex-sha`
 (agent `deploy-research`; skill `check`), never a green PR.
 
 ## CI — the orchestrator only
@@ -149,16 +152,17 @@ the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new se
 The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
 `dispatcher` [`references/orchestrator-brief.md`](../dispatcher/references/orchestrator-brief.md)); every other session,
 a launched worker or a subagent, is a worker and never cancels, re-runs or dispatches. Owner request 2026-11-18: the
-orchestrator acts on Actions runs for Bryce, ONLY through the GitHub MCP `actions_run_trigger` (a `gh` write from a
-shell is recorded as Bryce's own click; `bash-guard.sh` refuses it for every session):
-- **Cancel** (`cancel_workflow_run`; `force_cancel_workflow_run` for a run that ignores it) a run on a superseded head,
-  a run stuck past its job's `timeout-minutes`, or a queue jam that keeps runners from the deploy tip. Never the
-  running Pages train on the deploy tip; a run on a live owner's head: message the owner first.
-- **Re-run failed jobs** (`rerun_failed_jobs`, never a whole run) only for an INFRA failure (runner lost, checkout,
-  set-up) to get a verdict. Never to turn a test failure green: a pass on the re-run is still a red named in the PR
-  (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt had a red job ([`references/land.md`](references/land.md)).
-- **Dispatch** (`run_workflow`): `ci.yml` (a group run) on any branch, `pages.yml` on the deploy branch only, by file
-  name, never a numeric id.
+orchestrator acts on Actions runs for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30;
+`bash-guard.sh` refuses every cancel from a shell, and a re-run or dispatch from any session but the orchestrator):
+- **Cancel**: no shell route until #7958 lands (then `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`). A superseded head's run is
+  replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
+  deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
+- **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only
+  for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
+  the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt
+  had a red job ([`references/land.md`](references/land.md)).
+- **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
+  (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
 - **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
 
 How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce

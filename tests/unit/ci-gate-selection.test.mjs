@@ -103,8 +103,11 @@ test("selection resolves the event-specific base and fails closed when it cannot
   // Base resolution is delegated to ci-select-specs-step.sh -> ci-resolve-before.sh (HEAD~1 fallback).
   assert.match(selectJob, /ci-select-specs-step\.sh/);
   assert.match(selectStep, /ci-resolve-before\.sh/);
-  assert.match(selectStep, /no valid comparison base/);
-  assert.match(selectStep, /comparison base .* is unreachable/);
+  // #7505 R12: the step has no inline HEAD~1 fallback (the helper is committed); the checks live in the resolver.
+  assert.doesNotMatch(selectStep, /rev-parse --verify HEAD~1|if \[ -f tools\/ci\/ci-resolve-before\.sh \]/);
+  const resolver = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../tools/ci/ci-resolve-before.sh"), "utf8");
+  assert.match(resolver, /no valid comparison base/);
+  assert.match(resolver, /comparison base .* is unreachable/);
   assert.match(selectStep, /r\.reason === "unmatched"/);
   assert.doesNotMatch(selectStep, /skip\(\).*exit 0/);
   // The plan is what the runner reads: a JSON matrix plus a run/skip flag.

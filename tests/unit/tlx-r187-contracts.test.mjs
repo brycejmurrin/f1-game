@@ -54,7 +54,7 @@ function sharedGeos(n) {
 // WebGPURenderer. Node has no navigator.gpu, so WebGPUBackend.init() throws exactly as it does on a device whose
 // adapter or device request fails.
 const BOOT = (() => {
-  const a = TLX.indexOf("      let ownGL = null;\n      async function bootRenderer(forceWebGL) {");
+  const a = TLX.indexOf("      let ownGL = null;\n      async function bootRenderer(forceWebGL, texAsk) {");
   const b = TLX.indexOf("      _abortRenderer = renderer;", a);
   assert.ok(a > 0 && b > a, "the bootRenderer block moved: re-pin this slice");
   return TLX.slice(a, b);
@@ -68,7 +68,7 @@ async function boot(pin) {
   const AsyncFunction = (async () => {}).constructor;
   const run = new AsyncFunction("THREE", "canvas", "_glPin", "forceWebGL0", "_latchWebKitGL", "Log", `"use strict";
     let forceWebGL = forceWebGL0;
-    const checkInit = () => {}, _liteGpu = false, isMobile = false, isWebKit = false, pumpAnimation = () => null;
+    const checkInit = () => {}, _liteGpu = false, isMobile = false, isWebKit = false, pumpAnimation = () => null, _adapterTexMax = 0;   // #7804: no limits ask
     const disposeKeepingContext = (r) => { try { const p = r && r.dispose(); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
     ${BOOT}
     return { renderer, forceWebGL, ownGL, initSwapGL: _initSwapGL };`);
@@ -123,7 +123,7 @@ test("TLX's software-adapter sniff reads GPUAdapterInfo.isFallbackAdapter first 
   const pcCtx = vm.createContext(withTlxUtil({ console, Log: { warn() {} } }));
   for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), pcCtx, { filename: absSrc(f) });
   const PostCommon = vm.runInContext("PostCommon", pcCtx);
-  const soft = (ad, phone = false) => new Function("ad", "_phoneHw", "PostCommon", `"use strict"; let _softAdapter = false; ${TLX.slice(a, b)} return _softAdapter;`)(ad, phone, PostCommon);
+  const soft = (ad, phone = false) => new Function("ad", "_phoneHw", "PostCommon", `"use strict"; let _softAdapter = false, _adapterTexMax = 0; ${TLX.slice(a, b)} return _softAdapter;`)(ad, phone, PostCommon);
   const hw = { vendor: "apple", architecture: "metal-3", device: "", description: "" }, big = { maxTextureDimension2D: 16384, maxBufferSize: 4294967296 };
   assert.equal(soft({ info: { ...hw, isFallbackAdapter: true }, limits: big }), true, "Chrome 140 shape: the flag on GPUAdapterInfo");
   assert.equal(soft({ info: hw, isFallbackAdapter: true, limits: big }), true, "pre-140 shape still counts");

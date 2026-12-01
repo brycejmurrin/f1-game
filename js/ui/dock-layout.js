@@ -183,11 +183,12 @@ const DockLayout = (function () {
     a.left = Math.max(a.left, b.left); a.right = Math.min(a.right, b.right);
     a.top = Math.max(a.top, b.top); a.bottom = Math.min(a.bottom, b.bottom);
   }
-  // Keep the whole button on the display and a 44px target inside the safe
-  // area on each axis. A smaller button must remain fully inside that area.
+  // Use the whole button inside browser insets (#7726). The measured iPhone
+  // profile supplies its own outer bounds and keeps a 44px target in the inset.
   function limits(pad, r, dx, dy) {
     const left = r.left - dx, right = r.right - dx, top = r.top - dy, bottom = r.bottom - dy;
-    const w = Math.min(44, r.width), h = Math.min(44, r.height);
+    const target = pad.island?.leftCutout == null ? Infinity : 44;
+    const w = Math.min(target, r.width), h = Math.min(target, r.height);
     return {
       left: Math.max((pad.island?.left ?? 0) - left, pad.sal + w - right),
       right: Math.min((pad.island?.right ?? pad.vw) - right, pad.vw - pad.sar - w - left),

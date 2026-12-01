@@ -538,7 +538,7 @@ const NetLobby = (function () {
     // one the evicted player still has). Guests already seated stay connected.
     function rotateRoomAfterEvict() {
       if (role !== "host" || typeof NetRendezvous === "undefined") return;
-      if (NetRendezvous.usingPrivateRelay && NetRendezvous.usingPrivateRelay()) return;
+      if (NetRendezvous.usingPrivateRelay()) return;
       stopCodeWait();
       dropPending();
       codeReopen = null; codeParked = null; codeRotateDue = false;
@@ -1416,7 +1416,14 @@ const NetLobby = (function () {
         // startRaceBody also resolves `false` (save conflict, build failed, context lost, state changed): the
         // same exit, or netPlay.start/hostStart would run over the menu and strand a netStart.
         if (outcome === false || (outcome && outcome.kind === "canceled")) { cancel(); return; }
-        if (!sessions.size) { friendQualifying = false; clearInterval(pumpTimer); pumpTimer = null; close(); return; }
+        // Everyone left during the build: the race runs solo with no NetPlay.start, so arm the guest's
+        // own-rules restore on NetPlay's local stop (the quit that ends this race) and drop the room (#7711).
+        if (!sessions.size) {
+          friendQualifying = false; clearInterval(pumpTimer); pumpTimer = null;
+          teardown(); role = null;
+          if (G.netPlay && G.netPlay.setOnStop) G.netPlay.setOnStop(restoreOwnRules);
+          close(); return;
+        }
         if (role === "host") broadcast(QGO, null);   // guests that backed out of quali are waiting for this
       } catch (e) {
         if (!current()) return;
@@ -2350,7 +2357,7 @@ const NetLobby = (function () {
         const t = transport || [...transports.values()][0];
         const pc = t && t.pc;
         if (!pc) return null;
-        const types = (s) => (String(s || "").match(/^a=candidate:.*$/gmi) || [])
+        const types = (s) => NetSdp.candidateLines(s)
           .map((l) => l.split(" ").slice(4, 8).join(" "));
         const local = pc.localDescription && pc.localDescription.sdp;
         const remote = pc.remoteDescription && pc.remoteDescription.sdp;

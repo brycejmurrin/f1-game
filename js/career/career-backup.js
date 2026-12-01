@@ -9,8 +9,6 @@ const CareerBackup = (function () {
 
   const FORMAT = "apex26-career-backup-v1";
   const MAX_BYTES = 5 * 1024 * 1024;
-  const FLAVOURS = Object.freeze(["driver", "myteam"]);
-  const SLOTS = 3;
 
   function store() {
     return (typeof GameStore !== "undefined" && GameStore.store) ? GameStore.store : null;
@@ -19,12 +17,6 @@ const CareerBackup = (function () {
     if (typeof SaveMigrate !== "undefined" && SaveMigrate.migrateCareer) return SaveMigrate.migrateCareer(c);
     if (typeof GameStore !== "undefined" && GameStore.migrateCareer) return GameStore.migrateCareer(c);
     return null;
-  }
-  function slotKey(f, i) { return "career." + f + "." + (i | 0); }
-  function flavourIn(f) { return f === "myteam" ? "myteam" : "driver"; }
-  function slotIn(i) {
-    const n = i | 0;
-    return n < 0 ? 0 : n > SLOTS - 1 ? SLOTS - 1 : n;
   }
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function log(level, msg) {
@@ -53,7 +45,7 @@ const CareerBackup = (function () {
     const version = versionOf(data);
     if (version === null) return { ok: false, reason: "invalid-version" };
     if (version > SaveMigrate.CAREER_V) return { ok: false, reason: "newer-version" };
-    if (data.flavour != null && flavourIn(data.flavour) !== flavourIn(rowFlavour)) {
+    if (data.flavour != null && Career.flavourIn(data.flavour) !== Career.flavourIn(rowFlavour)) {
       return { ok: false, reason: "flavour-mismatch" };
     }
     if (Object.prototype.hasOwnProperty.call(data, "money")) {
@@ -111,7 +103,7 @@ const CareerBackup = (function () {
   function readSlotRaw(f, i) {
     const s = store();
     if (!s) return null;
-    const v = s.get(slotKey(f, i), null);
+    const v = s.get(Career.slotKey(f, i), null);
     return v == null ? null : v;
   }
 
@@ -120,11 +112,11 @@ const CareerBackup = (function () {
   // or allowed to throw and block every other slot's export (#6587).
   function collectSlots(skipped) {
     const out = [];
-    for (const f of FLAVOURS) {
-      for (let i = 0; i < SLOTS; i++) {
+    for (const f of Career.FLAVOURS) {
+      for (let i = 0; i < Career.SLOTS; i++) {
         let raw = readSlotRaw(f, i);
         if (raw != null && !isObj(raw)) {
-          log("warn", "career backup: " + slotKey(f, i) + " is not a career object; left out of the export");
+          log("warn", "career backup: " + Career.slotKey(f, i) + " is not a career object; left out of the export");
           if (skipped) skipped.push({ slot: f + ":" + i, reason: "slot-not-object" });
           raw = null;
         }
@@ -252,9 +244,9 @@ const CareerBackup = (function () {
       const row = raw.slots[i];
       const reject = (reason) => rejected.push({ row: i, slot: isObj(row) ? slotIdOf(row) : null, reason });
       if (!isObj(row)) { reject("slot-row-not-object"); continue; }
-      const f = flavourIn(row.flavour);
+      const f = Career.flavourIn(row.flavour);
       if (row.flavour != null && row.flavour !== "driver" && row.flavour !== "myteam") { reject("bad-flavour"); continue; }
-      if (!Number.isInteger(row.i) || row.i < 0 || row.i >= SLOTS) { reject("bad-index"); continue; }
+      if (!Number.isInteger(row.i) || row.i < 0 || row.i >= Career.SLOTS) { reject("bad-index"); continue; }
       const idx = row.i;
       const chk = slotPayloadOk(row.data, row.flavour);
       if (!chk.ok) { reject(chk.reason); continue; }
@@ -287,7 +279,7 @@ const CareerBackup = (function () {
   // A rejected row's slot, only when the row names a real one ("driver:1").
   function slotIdOf(row) {
     const f = row.flavour == null ? "driver" : row.flavour;
-    return FLAVOURS.includes(f) && Number.isInteger(row.i) && row.i >= 0 && row.i < SLOTS ? f + ":" + row.i : null;
+    return Career.FLAVOURS.includes(f) && Number.isInteger(row.i) && row.i >= 0 && row.i < Career.SLOTS ? f + ":" + row.i : null;
   }
   function rejectedRows(checked) { return new Set((checked.rejected || []).map((r) => r.row)); }
   // Report a rejected row once, with the pass whose flavours own its slot (a
@@ -299,7 +291,7 @@ const CareerBackup = (function () {
   // Recovery exports contain one active snapshot, not six named slots. The
   // destination is explicit and this adapter only reviews; apply owns writes.
   function recoveryEnvelope(raw, target, rawText) {
-    if (!target || !FLAVOURS.includes(target.flavour) || !Number.isInteger(target.i) || target.i < 0 || target.i >= SLOTS) return { ok: false, reason: "bad-slot" };
+    if (!target || !Career.FLAVOURS.includes(target.flavour) || !Number.isInteger(target.i) || target.i < 0 || target.i >= Career.SLOTS) return { ok: false, reason: "bad-slot" };
     let clone, text;
     try {
       text = typeof raw === "string" ? raw : JSON.stringify(raw);
@@ -312,7 +304,7 @@ const CareerBackup = (function () {
     if (clone.career != null) {
       const data = clone.career;
       if (!isObj(data)) return { ok: false, reason: "slot-not-object" };
-      if (data.flavour != null && !FLAVOURS.includes(data.flavour)) return { ok: false, reason: "flavour-mismatch" };
+      if (data.flavour != null && !Career.FLAVOURS.includes(data.flavour)) return { ok: false, reason: "flavour-mismatch" };
       if ((data.flavour || "driver") !== target.flavour) return { ok: false, reason: "flavour-mismatch" };
       if (typeof SaveMigrate === "undefined" || !Number.isSafeInteger(SaveMigrate.CAREER_V)
         || (data.v != null && (SaveMigrate.careerVersion(data.v) === null || SaveMigrate.careerVersion(data.v) > SaveMigrate.CAREER_V))) return { ok: false, reason: "unsupported-version" };
@@ -569,7 +561,7 @@ const CareerBackup = (function () {
   function revisionOf(f, i) {
     const s = store();
     if (!s || !s.keyRevision) return null;
-    return s.keyRevision(slotKey(f, i));
+    return s.keyRevision(Career.slotKey(f, i));
   }
 
   function liveConflict(f, i) {
@@ -589,12 +581,12 @@ const CareerBackup = (function () {
   }
 
   function otherFlavourPending(envelope, focusFlavour, bad) {
-    const focus = flavourIn(focusFlavour);
+    const focus = Career.flavourIn(focusFlavour);
     const other = focus === "myteam" ? "driver" : "myteam";
     for (let i = 0; i < (envelope.slots || []).length; i++) {
       const row = envelope.slots[i];
       if (!row || row.data == null || (bad && bad.has(i))) continue;
-      if (flavourIn(row.flavour) === other) return true;
+      if (Career.flavourIn(row.flavour) === other) return true;
     }
     return false;
   }
@@ -615,7 +607,7 @@ const CareerBackup = (function () {
     const s = store();
     if (!s) return { ok: false, durable: false, reason: "no-store" };
     if (s.careerWriteStatus && !s.careerWriteStatus().ok) return s.careerWriteStatus();
-    const key = slotKey(f, i);
+    const key = Career.slotKey(f, i);
     const versionIssue = destinationVersionIssue(s.get(key, null));
     if (versionIssue) return { ok: false, durable: false, reason: versionIssue };
     if (expectedRevision != null && s.keyRevision && expectedRevision !== s.keyRevision(key)) {
@@ -806,13 +798,13 @@ const CareerBackup = (function () {
   function preview(envelope, opts) {
     const o = opts || {}, checked = validate(envelope);
     if (!checked.ok) return checked;
-    const focus = o.focusFlavour != null ? flavourIn(o.focusFlavour) : null;
-    const allowed = o.flavours ? o.flavours.map(flavourIn)
-      : (focus && !o.otherFlavourConfirmed ? [focus] : FLAVOURS);
+    const focus = o.focusFlavour != null ? Career.flavourIn(o.focusFlavour) : null;
+    const allowed = o.flavours ? o.flavours.map(Career.flavourIn)
+      : (focus && !o.otherFlavourConfirmed ? [focus] : Career.FLAVOURS);
     const bad = rejectedRows(checked);
-    const slots = envelope.slots.filter((r, n) => !bad.has(n) && r.data != null && allowed.includes(flavourIn(r.flavour)))
-      .map(r => ({ flavour: flavourIn(r.flavour), i: slotIn(r.i),
-        current: readSlotRaw(flavourIn(r.flavour), slotIn(r.i)), incoming: r.data }));
+    const slots = envelope.slots.filter((r, n) => !bad.has(n) && r.data != null && allowed.includes(Career.flavourIn(r.flavour)))
+      .map(r => ({ flavour: Career.flavourIn(r.flavour), i: Career.slotIn(r.i),
+        current: readSlotRaw(Career.flavourIn(r.flavour), Career.slotIn(r.i)), incoming: r.data }));
     const extras = [], s = store();
     if (o.includeExtras !== false && o.includeProgressExtras !== false) {
       if (envelope.season != null) extras.push(seasonAhead(s && s.get("season", null), envelope.season)
@@ -840,7 +832,7 @@ const CareerBackup = (function () {
   // itself. A foreign write (which an idle Career reloads and re-arms to) or
   // any other change still refuses.
   function ownLiveSave(step, pinned, foreign) {
-    if (foreign.all || foreign.keys.has(slotKey(step.f, step.i))) return false;
+    if (foreign.all || foreign.keys.has(Career.slotKey(step.f, step.i))) return false;
     if (typeof Career === "undefined" || !Career || !Career.slot || !Career.armedRevision) return false;
     const live = Career.slot();
     if (!live || live.flavour !== step.f || live.i !== step.i || (Career.conflicted && Career.conflicted())) return false;
@@ -872,7 +864,7 @@ const CareerBackup = (function () {
     }) : null;
     try {
       const captured = [];
-      const previousOf = (step) => s && typeof CareerRestorePoints !== "undefined" ? s.get(slotKey(step.f, step.i), null) : null;
+      const previousOf = (step) => s && typeof CareerRestorePoints !== "undefined" ? s.get(Career.slotKey(step.f, step.i), null) : null;
       // Round 0 captures every saved destination; later rounds only a live
       // slot the career itself saved meanwhile (ownLiveSave), re-pinned.
       for (let round = 0; round < 4; round++) {
@@ -901,13 +893,13 @@ const CareerBackup = (function () {
     const checked = o._checked || validate(envelope, o.rawText);
     if (!checked.ok) return checked;
 
-    const focus = o.focusFlavour != null ? flavourIn(o.focusFlavour) : null;
+    const focus = o.focusFlavour != null ? Career.flavourIn(o.focusFlavour) : null;
     // Same-flavour slots restore without a confirm; the OTHER mode's slots
     // wait on otherFlavourConfirmed so a driver-card import cannot silently
     // overwrite a MY TEAM save (and the reverse).
     const allowed = o.flavours
-      ? o.flavours.map(flavourIn)
-      : (focus && !o.otherFlavourConfirmed ? [focus] : FLAVOURS.slice());
+      ? o.flavours.map(Career.flavourIn)
+      : (focus && !o.otherFlavourConfirmed ? [focus] : Career.FLAVOURS.slice());
     const pendingOther = !!(focus && !o.otherFlavourConfirmed && otherFlavourPending(envelope, focus, rejectedRows(checked)));
 
     const s = store();
@@ -940,8 +932,8 @@ const CareerBackup = (function () {
     for (let i = 0; i < envelope.slots.length; i++) {
       const row = envelope.slots[i];
       if (!row || bad.has(i)) continue;
-      const f = flavourIn(row.flavour);
-      const idx = slotIn(row.i);
+      const f = Career.flavourIn(row.flavour);
+      const idx = Career.slotIn(row.i);
       if (allowed.indexOf(f) === -1) { skipped.push(f + ":" + idx); continue; }
       const id = f + ":" + idx;
       const chk = slotPayloadOk(row.data, row.flavour);
@@ -949,14 +941,14 @@ const CareerBackup = (function () {
       // An empty row is "nothing to restore", never "delete": build() exports
       // all six slots, so writing its nulls wiped saves the backup never had.
       if (row.data == null) { skipped.push(id); continue; }
-      const versionIssue = s && destinationVersionIssue(s.get(slotKey(f, idx), null));
+      const versionIssue = s && destinationVersionIssue(s.get(Career.slotKey(f, idx), null));
       if (versionIssue) return { ok: false, reason: versionIssue, slot: id };
       if (Object.prototype.hasOwnProperty.call(expected, id)) {
         const now = revisionOf(f, idx);
         if (expected[id] !== now) return { ok: false, reason: "conflict", slot: id };
       }
       if (liveConflict(f, idx)) return { ok: false, reason: "conflict", slot: id };
-      if (mode === 0 && s && undoRequired(s, slotKey(f, idx))) return { ok: false, durable: false, reason: "undo-required", slot: id };
+      if (mode === 0 && s && undoRequired(s, Career.slotKey(f, idx))) return { ok: false, durable: false, reason: "undo-required", slot: id };
       // Migration is part of preflight: a malformed later row must not throw
       // after earlier destination slots have already been replaced.
       let data;
@@ -1000,7 +992,7 @@ const CareerBackup = (function () {
       if (!result.ok || result.reason === "conflict") {
         return { ok: false, reason: result.reason || "write-failed", slot: id, written: written };
       }
-      recordWrite(slotKey(step.f, step.i), result);
+      recordWrite(Career.slotKey(step.f, step.i), result);
       written.push(id);
     }
 
@@ -1042,7 +1034,7 @@ const CareerBackup = (function () {
 
     // Recovery restores storage for later deliberate slot selection; load()
     // would auto-adopt the first imported slot on a fresh install.
-    if (!o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load({ persist: false });
+    if (!o.recovery && typeof Career !== "undefined" && Career && Career.load) Career.load();
     // The write above bumped the season key's revision under SeasonCal's armed one,
     // so its next save() read as a conflict and the title kept showing the old
     // championship until something re-entered SEASON. Re-arm it from the store.
@@ -1066,7 +1058,7 @@ const CareerBackup = (function () {
     };
   }
 
-  // slotKey and otherFlavourPending stay internal (applyCore owns them).
+  // Career.slotKey and otherFlavourPending stay internal (applyCore owns them).
   return {
     FORMAT: FORMAT,
     MAX_BYTES: MAX_BYTES,

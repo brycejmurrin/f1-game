@@ -787,7 +787,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    idle readout only; the player's own TYRE toggle still hides it outright. */
 body.hud-met-timing #hud-tyre,
 body.hud-met-compact #hud-tyre { display: none; }
-body:is(.hud-met-timing, .hud-met-compact):not([data-hud-hide~="tyre"]) #hud-tyre[data-pit]:not([hidden]) { display: flex !important; }
+body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~="tyre"]) #hud-tyre[data-pit]:not([hidden]) { display: flex !important; }
 /* LAPS LEFT on the set (js/ui/hud.js sets data-laps from the tyre model):
    over the bar, in the code chip's ink, so it reads on fill and plate alike. */
 #hud-tyre-bar::after {

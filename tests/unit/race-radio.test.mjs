@@ -472,6 +472,19 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
   assert.match(after[0].msg, /BBB.*P3/);
 });
 
+test("a retirement behind in the tick the player is passed never reads as a rival out ahead (#7746)", () => {
+  const A = car("AAA", 1300, 60), P = car("PLY", 1000, 60, { isPlayer: true, local: true }),
+    D = car("DDD", 900, 60), E = car("EEE", 800, 60);
+  const r = race({ cars: [A, P, D, E] });
+  r.step(0.05, 300);
+  const before = r.said.length;
+  E.prog = P.prog + 40;            // passes the player in one step...
+  D.retired = true; D.dnf = "engine";   // ...as the car behind the player retires
+  r.step(0.05, 400);
+  const after = r.said.slice(before);
+  assert.equal(after.filter((s) => /DDD/.test(s.msg)).length, 0, JSON.stringify(after));
+});
+
 test("a nearby AI mistake triggers engineer + commentary radio lines", () => {
   // Ahead car within ~1 s: eng.rivalErr + tv.mistake. commentary:"on" so TV
   // speaks on a chase cam (default store is "tv", which needs a broadcast cam).

@@ -112,6 +112,7 @@ function spanForTurnPair(runs, turns, total, entry) {
   for (const r of runs) {
     let s = r.start, e = r.end;
     while (e <= a) { s += total; e += total; }
+    if (e - total > a) { s0 = a; s1 = Math.max(s1, Math.min(e - total, b)); }   // its tail wraps past a (#7676)
     s = Math.max(s, a); e = Math.min(e, b);       // clip: an apex inside a run bounds it
     if (e - s > 1e-6) { if (s < s0) s0 = s; if (e > s1) s1 = e; }
   }

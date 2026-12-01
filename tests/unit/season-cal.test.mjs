@@ -171,8 +171,8 @@ test("an active season keeps its saved rules when seasonCfg changes elsewhere", 
   assert.equal(S.sprintOn(), true);
 });
 
-test("load migrates a legacy season by snapshotting and persisting its current config", () => {
-  const { S, stored } = load({
+test("load migrates a legacy season by snapshotting its current config; the boot step persists it", () => {
+  const { S, stored, writes } = load({
     seasonCfg: { trackIds: ["monza", "monaco"], points: "classic", drop: 2 },
     season: { round: 1, pts: { d0: 10 }, teamPts: {}, driverCodes: {} },
   });
@@ -181,6 +181,9 @@ test("load migrates a legacy season by snapshotting and persisting its current c
   assert.deepEqual(Array.from(season.config.trackIds), ["monza", "monaco"]);
   assert.equal(season.config.points, "classic");
   assert.equal(season.config.drop, 2);
+  assert.equal(writes("season"), 0, "a read never writes (#7338 C)");
+  // game.js boot: migrate-and-save once, unless the read was lossy.
+  if (!S.lastLoadLossy()) S.save(season, { migration: true });
   assert.equal(stored.get("season").config, season.config,
     "the one-time migration is durable, not repeated on every reload");
 });
@@ -949,7 +952,7 @@ test("a tab that left the championship cannot write its stale season over anothe
   assert.equal(S.load().round, 1, "re-entering the championship reads the newer season");
 });
 
-test("load() never persists a season this build could not read whole (an unknown circuit id)", () => {
+test("load() never writes, and flags a season this build could not read whole (an unknown circuit id)", () => {
   // A stale cached shell or a renamed circuit: normalize drops the id, the
   // calendar shrinks, and writing that back erased the circuit for good — or
   // blanked a finished season whose round now exceeded the shorter calendar.
@@ -969,8 +972,8 @@ test("load() never persists a season this build could not read whole (an unknown
   const whole = load({ season: { round: 1, pts: { d0: 25 }, teamPts: {}, driverCodes: {} } });
   whole.S.engage("season");
   whole.S.load();
-  assert.equal(whole.writes("season"), 1, "a season read whole is still migrated and persisted");
-  assert.equal(whole.S.lastLoadLossy(), false);
+  assert.equal(whole.writes("season"), 0, "load() itself never writes (#7338 C)");
+  assert.equal(whole.S.lastLoadLossy(), false, "so boot's migrate-and-save persists a season read whole");
 });
 
 test("a season with an unknown circuit races the stored round's circuit and is never saved shrunk", () => {
@@ -1355,4 +1358,21 @@ test("#6605 r4: a parked AI seat's finishes count for its own team, not a phanto
     finishes: { "haas:1:parked": [1], "ferrari:0": [0, 1] },
   };
   assert.ok(S.rankTeams(season, "haas", "ferrari") < 0, "haas's parked win beats ferrari's second");
+});
+
+test("rounds/canRace read the season's own calendar, not the setup cfg (#7752)", () => {
+  const { S } = load({ seasonCfg: { trackIds: ["monza", "monaco", "imola", "suzuka", "bahrain"] } });
+  const ids = Array.from({ length: 24 }, (_, i) => ["monza", "monaco", "imola", "suzuka"][i % 4]);
+  const season = { round: 8, config: { trackIds: ids } };
+  assert.equal(S.rounds(season), 24);
+  assert.equal(S.canRace(season), true);
+  assert.equal(S.rounds(), 5, "no season: the setup calendar");
+  assert.equal(S.canRace({ round: 24, config: { trackIds: ids } }), false, "finished is still finished");
+});
+
+test("rounds(season) ignores a season config in career flow (#7752)", () => {
+  const { S } = load({});
+  S.engage("career");
+  const season = { round: 0, config: { trackIds: ["monza", "monaco"] } };
+  assert.equal(S.rounds(season), S.rounds());
 });

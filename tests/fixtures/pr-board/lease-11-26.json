@@ -87,7 +87,7 @@
     }
    ],
    "expect": {
-    "lease": "landing"
+    "lease": "lapsed"
    }
   },
   {
@@ -135,7 +135,7 @@
     }
    ],
    "expect": {
-    "lease": "landing"
+    "lease": "lapsed"
    }
   }
  ]

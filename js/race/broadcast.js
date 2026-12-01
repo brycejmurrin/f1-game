@@ -13,6 +13,7 @@ const Broadcast = (function () {
   // Pooled fight rows: Director + ExtraRigs + WATCH PiP call battles() every
   // cut/tick; a fresh array + objects each time was steady-state GC in a race.
   const _fights = [];
+  const byScoreAsc = (x, y) => x.score - y.score;
   /** The closest battle among running cars ordered by progress: [{chaser, gapS}] best first — tighter and
    *  further up the order is better. cars: [{key, prog, speed, pos}] sorted by prog descending.
    *  Returns a module-owned pooled array (mutated on the next call). vScale: vTop()/VMAX when the speeds are the
@@ -32,7 +33,7 @@ const Broadcast = (function () {
       n++;
     }
     _fights.length = n;
-    _fights.sort((x, y) => x.score - y.score);
+    _fights.sort(byScoreAsc);
     return _fights;
   }
 

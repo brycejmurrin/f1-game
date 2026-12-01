@@ -18,6 +18,7 @@ const NetNostr = (function () {
   const LISTEN_TIMEOUT_MS = 300000;
   const REPLY_TIMEOUT_MS = 20000;   // guest: offer found -> answer published (build + ICE gather)
   const RELAY_CHECK_MS = 6000;
+  const NO_RELAY_MAX_MS = 15000;   // < REPLY_TIMEOUT_MS
   const REPOST_MS = 5000;
   const MAX_HANDSHAKE_CHARS = 512 * 1024;
   const MAX_CONTENT_CHARS = Math.ceil((MAX_HANDSHAKE_CHARS + 28) / 3) * 4;
@@ -230,9 +231,13 @@ const NetNostr = (function () {
       Promise.resolve().then(() => consume(content, createdAt)).catch((e) => {
         // First failure per inbox only: a relay replaying history can repeat it per message.
         if (failed++ === 0) Log.warn("net", "nostr relay message handler failed:", e && e.message);
-      }).finally(() => { active--; st.active--; });
+      }).finally(() => { if (sources.get(src) === st) { active--; st.active--; } });
       return true;
     };
+    // A closed relay hands its decrypt slots back at once, so a flood that got
+    // it closed cannot starve the next relay's offer. Its in-flight .finally
+    // then finds a different (or no) entry and skips the decrement: it already
+    // happened here, and a second one drove `active` negative (#7711 row 3).
     const dropSource = (src) => {
       const st = sources.get(src);
       if (!st) return;
@@ -595,14 +600,20 @@ const NetNostr = (function () {
         }).catch((e) => { Log.warn("net", "nostr offer mint failed, room has nothing to publish:", e && e.message); });
       }
 
-      later(() => {
+      // A CONNECTING socket (readyState 0) is pending: no_relay waits for all closed, or NO_RELAY_MAX_MS.
+      const checkNoRelay = () => {
         if (done) return;
-        if (!sockets.some((w) => w.readyState === 1)) {
-          finish(NetBytes.ERR(NetBytes.CODE.NO_RELAY,
-            "Could not reach any room service — this network may be blocking it."
-                   + " Use the invite link or QR instead."));
+        if (sockets.some((w) => w.readyState === 1)) return;
+        const elapsed = Date.now() - startedAt;
+        if (sockets.some((w) => w.readyState === 0) && elapsed < NO_RELAY_MAX_MS) {
+          later(checkNoRelay, Math.min(RELAY_CHECK_MS, NO_RELAY_MAX_MS - elapsed));
+          return;
         }
-      }, RELAY_CHECK_MS);
+        finish(NetBytes.ERR(NetBytes.CODE.NO_RELAY,
+          "Could not reach any room service — this network may be blocking it."
+                 + " Use the invite link or QR instead."));
+      };
+      later(checkNoRelay, RELAY_CHECK_MS);
 
       if (onJoiner && !settled) {
         settled = true;

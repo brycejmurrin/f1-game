@@ -656,11 +656,6 @@
       "presentation": "shared-levels",
       "preserve": "Download/parse notes; issue errors even in JSON; no failures inferred from absence"
     },
-    "tools/ci/fleet-cost.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "The `= fleet-cost` line ($/merged PR, sessions with pages, hand-back %, re-adoptions), one row per merged PR and the no-page sessions; read-only"
-    },
     "tools/ci/geometry-paths.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -701,6 +696,11 @@
       "presentation": "native",
       "preserve": "Library: labelsOf / getAll / closingIssues / batchMembers / ADOPT_RE over GitHub REST rows; no CLI output"
     },
+    "tools/ci/lib/merge-status.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: mergeStatus / mergeFlags / mergeLabel / trainBoardable over a statuses page; no CLI output"
+    },
     "tools/ci/lib/lease.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -725,6 +725,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Library: runTipGate / tipView verdicts (state, tip sha, failed test names, evidence) for merge-gate's base row; no CLI output"
+    },
+    "tools/ci/land-stall.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE line each, then = land-stall; exit 1 on a stall, 3 API"
     },
     "tools/ci/live-run-check.mjs": {
       "action": "keep-native",
@@ -855,11 +860,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "STALE/DRIFTED rows with their cites; the ready over|within cap row; = ready-sweep verdict; exit 3 unreadable GitHub"
-    },
-    "tools/ci/release-provenance.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Local/deploy/live distinct; dirty/unknown; strict mismatch exit"
     },
     "tools/ci/remote-group.mjs": {
       "action": "job-status",
@@ -2660,6 +2660,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Coordinates, winding, upstream identity, exact JS/JSON export and mutation intent."
+    },
+    "tools/track/kerb-inventory.cjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Every kerb-looking row with its circuit, source call, side, span, lateral band, onKerb and blocked shares; the mismatch count line."
     },
     "tools/track/line-audit.mjs": {
       "action": "keep-native",

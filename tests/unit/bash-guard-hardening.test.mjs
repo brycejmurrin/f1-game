@@ -166,6 +166,43 @@ test("4. gh run cancel, pr merge, pr ready and their REST / GraphQL forms are re
   assert.equal(run("gh run cancel 1", {}, { APEX_RUN_CANCEL_OK: "1" }).status, 2, "no env hatch for a cancel");
 });
 
+// 5b. D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the ORCHESTRATOR (not a worker, not a subagent)
+// may ADD config-ok when the PR's files, read live, hold no PROTECTED config path; a protected or unreadable list stays
+// Bryce's tap. A stub `gh` first on PATH serves the file list, so no network is used.
+test("5b. config-ok: the orchestrator adds it on a routine-only PR; protected, unreadable, worker and subagent stay refused", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "gh-stub-"));
+  try {
+    fs.writeFileSync(path.join(dir, "gh"), "#!/bin/sh\n[ -n \"$STUB_FAIL\" ] && exit 1\nprintf '%s\\n' $STUB_FILES\n");
+    fs.chmodSync(path.join(dir, "gh"), 0o755);
+    const ORCH = { APEX_ROLE: "orchestrator", CLAUDE_CODE_CHILD_SESSION: "", APEX_ORCH_ENV: "", PATH: `${dir}:${process.env.PATH}` };
+    const add = "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=config-ok'";
+    const go = (cmd, env, extra = {}) => run(cmd, extra, { ...ORCH, ...env });
+    let r = go(add, { STUB_FILES: "tools/ci/pr-board.mjs tools/ci/lib/lease.mjs" });
+    assert.equal(r.status, 0, `routine-only PR: the orchestrator adds config-ok\n${r.stderr}`);
+    r = go("gh api repos/a/b/issues/7/labels -f labels[]=config-ok", { STUB_FILES: "README.md" });
+    assert.equal(r.status, 0, `the implicit-POST spelling passes too\n${r.stderr}`);
+    r = go(add, { STUB_FILES: "tools/ci/pr-board.mjs .github/workflows/land.yml" });
+    assert.equal(r.status, 2); assert.match(r.stderr, /PROTECTED.*land\.yml/);
+    r = go(add, { STUB_FILES: ".claude/hooks/bash-guard.py" });
+    assert.equal(r.status, 2); assert.match(r.stderr, /PROTECTED/);
+    r = go(add, { STUB_FAIL: "1" });
+    assert.equal(r.status, 2); assert.match(r.stderr, /could not be read/);
+    r = go(add, { STUB_FILES: "" });
+    assert.equal(r.status, 2, "an empty file list is unreadable (fail closed)");
+    r = go(add, { STUB_FILES: "README.md" }, SUB);
+    assert.equal(r.status, 2, "a subagent is never the orchestrator");
+    r = go(add, { APEX_ROLE: "", STUB_FILES: "README.md" });
+    assert.equal(r.status, 2); assert.match(r.stderr, /only he adds it/);
+    r = go(add, { CLAUDE_CODE_CHILD_SESSION: "1", STUB_FILES: "README.md" });
+    assert.equal(r.status, 2, "a child session without APEX_ORCH_ENV is not the orchestrator");
+    for (const cmd of ["gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=config-ok' -f 'labels[]=hold'",
+      "gh api -X DELETE repos/a/b/issues/7/labels/config-ok", "gh api -X PUT repos/a/b/issues/7/labels -f 'labels[]=config-ok'"]) {
+      r = go(cmd, { STUB_FILES: "README.md" });
+      assert.equal(r.status, 2, `still refused for the orchestrator: ${cmd}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // 5. Owner decision 2026-11-30 ("you have my permission to allow guard"; the GitHub MCP is retired): gh api REST
 // writes pass, but a gh write reads as Bryce's own act, so the writes that would impersonate him (config-ok / hold,
 // a whole label list, a `decision:` body), merge / arm, refs, contents and settings stay refused; porcelain writes,
@@ -233,13 +270,16 @@ test("fail closed on a payload or a command it cannot read; an empty command pas
     assert.ok(!src.includes(gone), `bash-guard still names ${gone}`);
 });
 
-test("4/5. only the orchestrator re-runs or dispatches through gh api; nobody cancels from a shell (owner requests 2026-11-18, 2026-11-30)", () => {
+test("4/5. only the orchestrator re-runs, dispatches or cancels through gh api REST; nobody force-cancels or uses gh run cancel (owner requests 2026-11-18, 2026-11-30, 2026-12-01)", () => {
   const ORCH = { APEX_ROLE: "orchestrator", CLAUDE_CODE_CHILD_SESSION: "" }, WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
-  const never = ["gh run cancel 123", "gh api -X POST repos/a/b/actions/runs/1/cancel", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
+  const never = ["gh run cancel 123", "curl -X POST https://api.github.com/repos/a/b/actions/runs/1/cancel",
+    "gh api -X POST repos/a/b/actions/runs/1/force-cancel", "gh api repos/a/b/actions/runs/1/cancel", "gh api -X GET repos/a/b/actions/runs/1/cancel",
     "gh run rerun 123 --failed", "gh workflow run ci.yml --ref x",
-    "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches", "APEX_ROLE=orchestrator gh run cancel 1"];
+    "curl -X POST -d '{}' https://api.github.com/repos/a/b/actions/workflows/ci.yml/dispatches", "APEX_ROLE=orchestrator gh run cancel 1",
+    "gh api graphql -f query='mutation { cancelWorkflowRun(input:{}) { clientMutationId } }'"];
   const orchOnly = ["gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", "gh api -X POST repos/a/b/actions/workflows/ci.yml/dispatches -f ref=x",
-    "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'"];
+    "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'",
+    "gh api -X POST repos/a/b/actions/runs/46606192519/cancel", "gh api --method POST repos/a/b/actions/runs/1/cancel"];
   const got = [], want = [];
   for (const [who, env] of [["orchestrator", ORCH], ["worker", WORKER]]) {
     for (const cmd of never) { got.push(`${who} ${cmd} → ${run(cmd, {}, env).status}`); want.push(`${who} ${cmd} → 2`); }
@@ -265,7 +305,11 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   for (const rule of ["Bash(gh api * -X DELETE *)", "Bash(gh api * --method DELETE *)", "Bash(gh workflow run *)", "mcp__github__actions_run_trigger"])
     assert.ok(s.permissions.ask.includes(rule), `ask must hold ${rule}`);
   assert.ok(s.permissions.allow.includes("Bash"), "bare Bash stays allowed");
-  assert.equal(s.permissions.allow.filter((p) => p.startsWith("Bash(")).length, 0, "no Bash(...) allow entries: bare Bash makes them dead");
+  // Bare Bash makes a Bash(...) allow dead in the default mode, but auto mode drops broad allows (bare Bash) and keeps
+  // narrow ones, so ONE narrow entry lives: the REST ready flip the auto-mode classifier refused (Bryce 2026-12-01
+  // "Add the allow rule"). bash-guard and the ready-gate still judge the flip.
+  assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
+    ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)"], "the one narrow Bash(...) allow: the ready flip");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });

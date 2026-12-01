@@ -115,7 +115,7 @@ function loadCareerUi(state = hubState()) {
   };
   const sb = sandbox(dom, {
     Career,
-    Teams: { LIST: TEAMS, POINTS: [25, 18, 15], isReal: (t) => !!t && !t.custom && !t.legends },
+    Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15], isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70, craft: 60 }), AXES: ["pace"] },
     Parts: { CATALOG: [], getCost: () => 0 },
     Tracks: { SEASON: [{ name: "Bahrain", country: "BHR" }, { name: "Jeddah", country: "KSA" },

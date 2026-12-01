@@ -148,7 +148,7 @@ not tabled: they move with every edit and nothing reads them.
 | `input-` | `hud.css` | — | pause input review and its static chart |
 | `ld-` | `loading.css` | — |  |
 | `limits-` | `hud.css` | `helmet-visor.css` |  |
-| `lt-` | `tuner.css` | `components.css`, `hud.css` |  |
+| `lt-` | `tuner.css` | `components.css`, `hud.css`, `touch-controls.css` |  |
 | `mb-` | `menu-destinations.css` | `experience.css`, `menus.css` |  |
 | `menu-` | `menu-destinations.css` | — | title destination headings and groups |
 | `mirror-` | `touch-controls.css` | `hud.css`, `overlays.css` |  |
@@ -159,7 +159,7 @@ not tabled: they move with every edit and nothing reads them.
 | `pad-` | `responsive.css` | — | `.pad-ring`, the phone controller focus ring (below) |
 | `pair-` | `overlays.css` | `race-setup.css` | `.pane-pair` slots (`.pair-side`, `.pair-main`, `.pair-foot-full`) |
 | `pane-` | `overlays.css` | — | `.pane-pair` and its foot variants |
-| `pc-` | `hud.css` | `helmet-visor.css`, `photo-studio.css`, `tuner.css` |  |
+| `pc-` | `hud.css` | `helmet-visor.css`, `photo-studio.css`, `touch-controls.css`, `tuner.css` |  |
 | `photo-` | `photo-studio.css` | `experience.css`, `overlays.css`, `tuner.css`, `watch-transport.css` |  |
 | `player-` | `player-tools.css` | — |  |
 | `pm-` | `settings-controls.css` | `components.css`, `hud.css`, `player-tools.css`, `settings.css`, `tokens.css` |  |
@@ -240,7 +240,7 @@ missing class, a file that left, or a file that joined.
 
 **Deliberate sharing — one component, re-tuned elsewhere:**
 
-- `.screen` — `carsetup` + `components` + `dialog-platform` + `dialogs` + `experience` + `hud` + `overlays` + `responsive` + `watch-transport`. The full-viewport overlay primitive.
+- `.screen` — `carsetup` + `components` + `dialog-platform` + `dialogs` + `experience` + `hud` + `overlays` + `responsive` + `touch-controls` + `watch-transport`. The full-viewport overlay primitive.
 - `.sheet` — `career` + `career-experience` + `cockpit-preview` + `components` + `dialog-platform` + `dialogs` + `menus` + `overlays` + `race-setup` + `select` + `settings` + `settings-controls` + `tokens`
 - `.sheet-head` — `career` + `carsetup` + `components` + `data` + `dialogs` + `editor` + `overlays` + `photo-studio` + `race-setup` + `screen-arranger` + `select` + `settings`
 - `.sheet-foot` — `appearance-studio` + `career` + `carsetup` + `components` + `dialogs` + `overlays` + `photo-studio` + `race-setup` + `select` + `settings` + `tuner`. The most-shared component class in the project.
@@ -271,7 +271,7 @@ missing class, a file that left, or a file that joined.
 - `.bc-head` — `hud` + `watch-transport`. Timing header button semantics.
 - `.watch-controls-on` — `helmet-visor` + `hud`. Body class for the WATCH transport strip. The HUD stylesheet hides driving instruments and the helmet frame, and the visor stylesheet disables refraction.
 - `.pc-stickwrap` / `.pc-move-wrap` / `.pc-look-wrap` / `.pc-altcol` / `.pc-btn` — `hud` + `photo-studio`. Photo Studio borrows the camera controls, then fits their zoom and anchors around its side or bottom dock while it is open.
-- `.pc-uihidden` — `helmet-visor` + `hud`. Photo-mode HIDE HUD: `hud` clears the driving chrome for an unobstructed frame; `helmet-visor` drops the refraction filter with it.
+- `.pc-uihidden` — `helmet-visor` + `hud` + `touch-controls`. Photo-mode HIDE HUD: `hud` clears the driving chrome for an unobstructed frame; `helmet-visor` drops the refraction filter with it.
 - `.pc-nopanel` — `hud` + `tuner`
 - `.photo-mode` — `photo-studio` + `tuner` + `watch-transport`. Hides playback chrome during composition.
 - `.photo-studio-open` — `experience` + `overlays` + `photo-studio`. Scene-only composition.
@@ -302,6 +302,7 @@ missing class, a file that left, or a file that joined.
 - `.team-tile` — `components` + `select`
 - `.track-row` / `.season-upcoming-row` — `components` + `race-setup` + `select`
 - `.cz-liv-none` — `components` + `race-setup`
+- `.lt-open` — `hud` + `touch-controls`. Lighting tuner open: `hud` clears the race chrome; `touch-controls` restates the `#campicker` hide after that panel's `display:flex` (same layer), as for `.pc-uihidden`.
 - `.lt-tab` — `components` + `tuner`
 - `.adv-sec` — `components` + `photo-studio` + `settings-controls` + `tuner`
 - `.adv-help` — `carsetup` + `components` + `overlays` + `race-setup` + `settings-controls` + `tuner`

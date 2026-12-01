@@ -492,12 +492,12 @@ const GLTF = (function () {
   // vertices this call's primitive wrote into the shared nrmOut buffer.
   function computeVertexNormals(posOut, indices, vertBase, vertCount, nrmOut) {
     for (let t = 0; t + 2 < indices.length; t += 3) {
-      const ia = vertBase + indices[t];
-      const ib = vertBase + indices[t + 1];
-      const ic = vertBase + indices[t + 2];
-      const ax = posOut[ia * 3], ay = posOut[ia * 3 + 1], az = posOut[ia * 3 + 2];
-      const bx = posOut[ib * 3], by = posOut[ib * 3 + 1], bz = posOut[ib * 3 + 2];
-      const cx = posOut[ic * 3], cy = posOut[ic * 3 + 1], cz = posOut[ic * 3 + 2];
+      const ia = (vertBase + indices[t]) * 3;
+      const ib = (vertBase + indices[t + 1]) * 3;
+      const ic = (vertBase + indices[t + 2]) * 3;
+      const ax = posOut[ia], ay = posOut[ia + 1], az = posOut[ia + 2];
+      const bx = posOut[ib], by = posOut[ib + 1], bz = posOut[ib + 2];
+      const cx = posOut[ic], cy = posOut[ic + 1], cz = posOut[ic + 2];
       const ux = bx - ax, uy = by - ay, uz = bz - az;
       const vx = cx - ax, vy = cy - ay, vz = cz - az;
       let nx = uy * vz - uz * vy;
@@ -506,11 +506,9 @@ const GLTF = (function () {
       const l = Math.hypot(nx, ny, nz) || 1;
       nx /= l; ny /= l; nz /= l;
       // accumulate the face normal onto each of the triangle's three vertices
-      for (const vi of [ia, ib, ic]) {
-        nrmOut[vi * 3] += nx;
-        nrmOut[vi * 3 + 1] += ny;
-        nrmOut[vi * 3 + 2] += nz;
-      }
+      nrmOut[ia] += nx; nrmOut[ia + 1] += ny; nrmOut[ia + 2] += nz;
+      nrmOut[ib] += nx; nrmOut[ib + 1] += ny; nrmOut[ib + 2] += nz;
+      nrmOut[ic] += nx; nrmOut[ic + 1] += ny; nrmOut[ic + 2] += nz;
     }
     // normalize the accumulated sum per vertex, scoped to this primitive
     for (let vi = vertBase; vi < vertBase + vertCount; vi++) {

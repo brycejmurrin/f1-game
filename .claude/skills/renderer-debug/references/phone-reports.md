@@ -25,7 +25,7 @@ The owner's device path is TLX on WebGPU (Metal), `THREE PATH: WEBGPU`
 ## Dispatching the census
 
 On your pushed branch:
-the GitHub MCP `actions_run_trigger` on `gpu-census.yml` (ref `<branch>`, inputs `track`, `tod`, …);
+`gh api repos/{o}/{r}/actions/workflows/gpu-census.yml/dispatches -f ref=<branch> -f 'inputs[track]=…'` (inputs `track`, `tod`, …);
 never `gh workflow run`: a gh write is recorded as Bryce's own act and `bash-guard.sh` refuses it.
 
 Only a request-only leg (`leg`, `lf_*`, `lrm_*` in

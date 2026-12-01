@@ -170,7 +170,14 @@ function list() {
   }
   return resolved;
 }
-function rounds() { return list().length; }
+// Given a season that carries its own config, ITS calendar length wins: the
+// setup cfg can be rewritten by another tab (nulling cfg) while the saved
+// season still runs its original trackIds.
+function rounds(season) {
+  // A career races the calendar it stamped (list()), never a season config.
+  const ids = flow !== "career" && season && season.config && season.config.trackIds;
+  return Array.isArray(ids) && ids.length ? ids.length : list().length;
+}
 function track(round) { return list()[round] || null; }
 /** The round's Grand Prix name. A circuit carries its classic name (Sepang is
  *  the "Malaysian GP"); the 2026 REAL calendar, raced as published, renames two
@@ -335,8 +342,8 @@ function load() {
   const copy = raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : raw;
   const season = resume(copy);
   armRevision(season);
-  // Existing saves were rewritten at boot by migrateSeasonPoints(). Keep that
-  // migration contract while adding the config snapshot and the stricter maps —
+  // Reading never writes (#7338 C): boot's migrate-and-save (game.js, after
+  // migrateSeasonPoints) persists the config snapshot and the stricter maps once —
   // but NOT for a season this build could not read whole: a circuit id it does
   // not know (a stale cached shell, a renamed circuit) shrank the calendar, and
   // writing that back erased the circuit for good, or blanked a finished season.
@@ -349,7 +356,6 @@ function load() {
   // calendar and erase the unknown circuit for good. A build that knows every id
   // reads the save whole again; restart()/applyConfig() hand out a new object.
   if (lossy) lossySeasons.add(season);
-  if (raw && !lossy) save(season, { migration: true });
   return season;
 }
 function refuseLossyWrite() {
@@ -402,7 +408,7 @@ function clear() {
 function conflicted() { return seasonConflict; }
 function saveStatus() { return Object.assign({}, lastSave); }
 function canRace(season) {
-  return !!(season && Number.isInteger(season.round) && season.round >= 0 && season.round < rounds());
+  return !!(season && Number.isInteger(season.round) && season.round >= 0 && season.round < rounds(season));
 }
 function hasProgress(season) {
   return !!(season && (season.round > 0 || season.stage === "race"));

@@ -639,6 +639,10 @@ test("ChunkBins key: gx * 4096 + gz over 72 m cells biased by 1024, and it round
   }
 });
 
+test("ChunkBins.indexWidth: 65535 verts is Uint16 (2 bytes), 65536 is Uint32 (4) (#7926)", () => {
+  assert.deepEqual([0, 65535, 65536, 1e6].map(ChunkBins.indexWidth), [2, 2, 4, 4]);
+});
+
 test("ChunkBins.bin: centroid cells, vertex AABBs, emission order, absolute indices", () => {
   // Three triangles: two in the origin cell, one whose centroid sits in the
   // +x neighbour but whose vertex reaches back across the boundary.

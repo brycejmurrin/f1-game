@@ -3,7 +3,7 @@ const CareerScreen = (function () {
   "use strict";
 
 const STARTER_TIER_MIN = 3;
-const teamById = (id) => Teams.LIST.find((t) => t.id === id);
+const teamById = (id) => Teams.byId(id);
 
 function create(G) {
   Log.info("ui", "CareerScreen.create");
@@ -1827,7 +1827,7 @@ function create(G) {
     // the raw key handed the menu an unsanitised save.
     G.season = SeasonCal.load();
     G.refreshCareerButton();
-    { const mb = $("mb-standings"); if (mb) mb.hidden = !(SeasonCal.hasProgress(G.season) && G.season && G.season.round < SeasonCal.rounds()); }
+    { const mb = $("mb-standings"); if (mb) mb.hidden = !(SeasonCal.hasProgress(G.season) && G.season && G.season.round < SeasonCal.rounds(G.season)); }
     if (G.soundOn) GameAudio.uiSelect();
   };
   $("cr-garage").onclick = () => { if (writerRefused()) return; close(); G.openGarage("career"); };

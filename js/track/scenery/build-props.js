@@ -10,7 +10,7 @@ const TrackBuildProps = (function () {
   const { upOf, hash, findCorners, bankOffsetAt, nodeGrid } = TrackMesh;
   const lerp = M4.lerp, __M = Math, __isFinite = Number.isFinite;
 
-  const RAW = { addBox, addCyl, addCone, addFrustum, addPrism, addPyramid, addMountain };
+  const RAW = { addBox, addCyl, addCone, addFrustum, addPrism, addPyramid, addMountain, roundNormals: TrackGeom.roundNormals };
 
   // Feather steep clearance cliffs on barL/barR so wallAt / the clamp do not
   // teleport a car ~7–9 m sideways at run-off termini (DEFECT-LEDGER 2026-09-26).
@@ -348,7 +348,7 @@ const TrackBuildProps = (function () {
     // replay reuses the dry run's guard verdicts — mechanism in graph.instance.
     const addBox = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("box", c, sz); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !finiteVec(sz, 3, true)) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("box", c, sz); }
         if (rejBox(c, sz, basis)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -360,7 +360,7 @@ const TrackBuildProps = (function () {
     };
     const addCyl = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("cylinder", c, [rad, h]); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !__isFinite(rad) || rad <= 0 || !__isFinite(h) || h <= 0) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("cylinder", c, [rad, h]); }
         if (rejRad(c, rad, h, basis)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -372,7 +372,7 @@ const TrackBuildProps = (function () {
     };
     const addCone = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("cone", c, [rad, h]); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !__isFinite(rad) || rad <= 0 || !__isFinite(h) || h <= 0) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("cone", c, [rad, h]); }
         if (rejRad(c, rad, h, basis, true)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -384,7 +384,7 @@ const TrackBuildProps = (function () {
     };
     const addFrustum = (o, c, rB, rT, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("frustum", c, [rB, rT, h]); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !__isFinite(rB) || rB <= 0 || !__isFinite(rT) || rT <= 0 || !__isFinite(h) || h <= 0) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("frustum", c, [rB, rT, h]); }
         if (rejRad(c, __M.max(rB, rT), h, basis, true)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -397,7 +397,7 @@ const TrackBuildProps = (function () {
     };
     const addPrism = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("prism", c, sz); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !finiteVec(sz, 3, true)) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("prism", c, sz); }
         if (rejBox(c, sz, basis)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -409,7 +409,7 @@ const TrackBuildProps = (function () {
     };
     const addPyramid = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
-      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : badPrimitive("pyramid", c, sz); }
+      if (tv) { const v = tv[o._vIdx++]; if (v !== 1) return v === 0 ? (_culled++, false) : false; }   // 2: the dry run already logged it
       else {
         if (!finiteVec(c, 3, false) || !finiteVec(sz, 3, true)) { if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 2; return badPrimitive("pyramid", c, sz); }
         if (rejBox(c, sz, basis)) { o._pitRejected = guards.pitRejected(); if (o._recVerdicts) o._recVerdicts[o._vIdx++] = 0; if (!o._dryRun) _culled++; return false; }
@@ -1844,8 +1844,17 @@ const TrackBuildProps = (function () {
         // jitter is ≤ 9 cm apart) — 22 same-facing coplanar pairs across seven
         // street circuits (2026-09-22, coplanar-audit --why --raw). 0.3 m in
         // from either panel face clears that jitter by 20 cm.
+        // YIELD TO A TOWER already standing here: the seated panel (5.2-8.6 m) reaches a
+        // tower body the ground-level 3.4 m one cleared (singapore 0.280, 1.2 m severe).
+        // Same massBlocked verdict as the retail block below; the post goes with it (a
+        // bare post is a stray) and both spend their place() slots so later props stay put.
+        const pa = anchor(k, side, 6.6);
+        if (massBlocked(pa.c, 1.2, 5, [pa.r, pa.u, pa.t], 0.82)) { noteSuppressed("place", `billboard accent SUPPRESSED at k=${k} side=${side}: a tower stands in the seated panel`); blockAt(k, side, 6.6 - 0.6, 2.5); placeSeq += 2; return; }
         prop(k, side, 6.3, [0.6, 6, 0.6], [0.10, 0.10, 0.12]);
-        prop(k, side, 6, [1.2, 3.4, 5], NIGHT ? neon : [neon[0] * 0.5 + 0.25, neon[1] * 0.5 + 0.25, neon[2] * 0.5 + 0.25]);
+        // The panel is SEATED on the post top (6 m − the 0.8 m sink = 5.2 m): place()'s
+        // 6 m post and a ground-standing 3.4 m panel stood side by side. sz[1] 9.4 puts
+        // the panel top at 8.6 m, `deeper` −6 lifts its foot to the post top (3.4 m drawn).
+        place(k, side, 6 + 0.6, [1.2, 9.4, 5], NIGHT ? neon : [neon[0] * 0.5 + 0.25, neon[1] * 0.5 + 0.25, neon[2] * 0.5 + 0.25], -6);
       });
     }
 
@@ -2300,9 +2309,9 @@ const TrackBuildProps = (function () {
       //   2. in the wall's clearance, just past the limit, as a post(): `lim`
       //      bounds the car's centre, so its body still reaches the pole;
       //   3. the old 6 m spot, registered as a post() so the car stops at it —
-      //      a solid can sit inside the limit (Mugello's grid grandstand starts
-      //      at 8 m, the limit is 9 m), and the start-line flood banks light
-      //      the grid (lamp-fixture-anchor's unlit-stretch guard);
+      //      a scenery reservation can extend inside the driving limit, and
+      //      the start-line flood banks light the grid (lamp-fixture-anchor's
+      //      unlit-stretch guard);
       // and drops the mast when none is clear.
       const MAST_R = 0.26, MAST_CLEAR = 0.6;
       let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands

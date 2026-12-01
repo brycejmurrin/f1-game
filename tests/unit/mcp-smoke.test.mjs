@@ -31,6 +31,38 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
   }
 });
 
+test("preflight reports both npm markers consistently before and after the wait", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-preflight-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const incomplete = "mcp-preflight: node_modules still incomplete after 1s; continuing (run: npm install)";
+  for (const [name, lock, sharp, finishing, expected] of [
+    ["missing", false, false, false, incomplete],
+    ["lock-only", true, false, false, incomplete],
+    ["sharp-only", false, true, false, incomplete],
+    ["ready", true, true, false, ""],
+    ["finish-at-deadline", false, true, true, "mcp-preflight: node_modules ready after 1s"],
+  ]) {
+    const root = path.join(fixture, name);
+    const deps = path.join(root, "node_modules");
+    fs.mkdirSync(deps, { recursive: true });
+    if (lock) fs.writeFileSync(path.join(deps, ".package-lock.json"), "");
+    if (sharp) fs.mkdirSync(path.join(deps, "sharp"));
+    const r = spawnSync("bash", ["-c", [
+      '. "$1"',
+      'finishing="$2"',
+      'sleep() { if [[ "$finishing" == true ]]; then : > "$ROOT/node_modules/.package-lock.json"; fi; }',
+      'mcp_preflight',
+    ].join("\n"), "preflight-test", path.join(ROOT, "tools/mcp/mcp-preflight.sh"), String(finishing)], {
+      env: { ...process.env, ROOT: root, APEX_MCP_PREFLIGHT_SECS: "1" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(r.status, 0, name + ": " + r.stderr);
+    assert.equal(r.stdout, "", name);
+    assert.equal(r.stderr.trimEnd().split("\n").at(-1), expected, name);
+  }
+});
+
 function run(args, extraEnv = {}) {
   return spawnSync(process.execPath, [SMOKE, ...args], {
     encoding: "utf8",
