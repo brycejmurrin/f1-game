@@ -1085,8 +1085,11 @@ const GLXPost = (function () {
       // 2x radius rather than blowing the pass across the whole frame.
       const _shaftMul = PostCommon.knob(opts && opts.tune, "sunShaftMul");
       uf1(compU.uShaftSpread, "shaftSpread", Math.sqrt(Math.max(0.05, _shaftMul)));
-      uf1(compU.uFlareStreak, "flareStreak", PostCommon.knob(CT, "flareStreak") * swFlareK);
-      uf1(compU.uFlareStreak2, "flareStreak2", PostCommon.knob(CT, "flareStreak2") * swFlareK);
+      // No swFlareK here (#7673): flareStr already carries the tier-4 shed, and the flare block is skipped at 0.
+      // uFlareStreak is the streak's horizontal TIGHTNESS (exp(-|dx| * k)), so x0.42 made the shed flare WIDER,
+      // and streak2 (a gain inside the flareStr-scaled sum) was shed twice (0.42^2).
+      uf1(compU.uFlareStreak, "flareStreak", PostCommon.knob(CT, "flareStreak"));
+      uf1(compU.uFlareStreak2, "flareStreak2", PostCommon.knob(CT, "flareStreak2"));
       // EXHAUST HEAT HAZE: screen-anchored shimmer plume (opts.haze = {u, v, str}
       // computed by the caller from the player tailpipe projection; absent = off).
       const hz = opts && opts.haze;
@@ -1303,7 +1306,8 @@ const GLXPost = (function () {
         mirProg = link(POST_VS, MIRROR_FS);
         if (!mirProg) { mirDead = true; Log.warn("gfx", "GLX mirror program failed — mirror off"); return; }
         mirU = locs(mirProg, ["uTex", "uHdr", "uExposure", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uFlip",
-          "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uBlackLift", "uGrainTime"]);
+          "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uBlackLift", "uGrainTime",
+          "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn"]);
       }
       // The DEFAULT FRAMEBUFFER's own size — the present size under SGSR, the
       // render size otherwise. Not getPresentSize(): that reports the present
@@ -1343,6 +1347,14 @@ const GLXPost = (function () {
       gl.uniform1f(mirU.uGradeStr, grade && grade.str !== undefined ? grade.str : 0);
       for (const k of _MIR_GRADE_KNOBS) gl.uniform1f(mirU[k[0]], PostCommon.knob(CT, k[1]));
       gl.uniform1f(mirU.uGrainTime, F.time);
+      // The composite's HDR grade inputs (HDR_GRADE, #7673): the same knobs and the same off-neutral gate.
+      const kn = (n) => PostCommon.knob(CT, n);
+      gl.uniform4f(mirU.uTone0, kn("blacks"), kn("shadows"), kn("midtones"), kn("highlights"));
+      gl.uniform4f(mirU.uTone1, kn("whites"), kn("toe"), kn("shoulder"), 0);
+      gl.uniform3f(mirU.uLift, kn("liftR"), kn("liftG"), kn("liftB"));
+      gl.uniform3f(mirU.uGamma, kn("gammaR"), kn("gammaG"), kn("gammaB"));
+      gl.uniform3f(mirU.uGain, kn("gainR"), kn("gainG"), kn("gainB"));
+      gl.uniform1f(mirU.uHdrGradeOn, PostCommon.hdrGradeOn(CT) ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       bindVAO(null);
       gl.enable(gl.DEPTH_TEST);
