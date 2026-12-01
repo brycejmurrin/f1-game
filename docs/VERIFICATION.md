@@ -182,7 +182,10 @@ Playwright retries default to **1 under `CI`** when unset (`playwright.config.js
 the change-aware `selected` gate sets `--retries=0` so a flake is news, not a
 doubled bill — except a QUARANTINED spec, which `select-specs.mjs` schedules
 alone in its own leg with `--retries=1` (2026-10-10, R3-CI-HEALTH-4), so one
-quarantined flake cannot red an otherwise green leg. Under `APEX_FAIL_ON_FLAKY=1`
+quarantined flake cannot red an otherwise green leg. That leg's kill timer holds
+both attempts' own timeouts plus setup (`RETRY_SELECTED_JOB_MIN`, 40 min, retry
+legs only; 2026-12-01, PR #7824's 900 s spec was cancelled at 18 min with no
+junit); a retry that still cannot fit is planned as `--retries=0`. Under `APEX_FAIL_ON_FLAKY=1`
 (every browser job in `ci.yml`) a pass-on-retry is a red unless its exact full
 test title matches an unexpired policy in `tests/data/flaky-quarantine.json`;
 the ledger names an accountable owner, evidence, expiry and review criteria.
