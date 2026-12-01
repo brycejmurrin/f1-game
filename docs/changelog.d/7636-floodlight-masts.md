@@ -1,0 +1,1 @@
+Fixed: Trackside floodlight masts no longer stand where cars drive straight through them (#7636): each pole now stands past the run-off limit (on the few verges with no clear ground, at its old spot as a solid the car stops at), never pokes through a street circuit's shop roof, and Interlagos no longer stands two flood banks side by side at the start line.

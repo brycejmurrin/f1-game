@@ -340,29 +340,37 @@ function extractorFan(g) {
     tube(g.back, [FAN[0] - dx, FAN[1] - dy, Z_BACK + 0.27], [FAN[0] + dx, FAN[1] + dy, Z_BACK + 0.27], 0.012, STEEL, 5, MAT.METAL);
   }
 }
-// Trophy cabinet, counter height under the +X pit board: a glass case the
-// career fills (up to 8). With fewer than 5 wins the upper shelf holds the
-// drivers' helmets; above that the trophies take it and the helmets go below.
+// Trophy cabinet, counter height under the +X pit board: a glass case (inside
+// y 1.10..1.70) the career fills (up to 8). Two shelves, always drawn: trophies
+// 0-3 stand on the lower one, 4-7 on the upper (cup tops 1.46 / 1.695). With
+// fewer than 5 wins the upper shelf holds the drivers' helmets; from 5 the
+// trophies take it and the helmets move to a counter beside the case.
 function trophyCabinet(g, c1, wins) {
   const cx = 4.55;
   const cz = Z_BACK + 0.32;
+  const SHELF = [1.24, 1.475];   // shelf centres; half-thickness 0.012, the trophy base stands on the top
   block(g.back, cx, 0.55, cz, 0.62, 0.55, 0.30, scale(c1, 0.45));               // plinth
   block(g.back, cx, 1.40, cz, 0.64, 0.30, 0.32, DARK);                           // case back
   block(g.back, cx, 1.40, cz + 0.30, 0.64, 0.30, 0.008, [0.22, 0.26, 0.32]);     // glass (dark, reflective look)
-  block(g.back, cx, 1.24, cz, 0.60, 0.012, 0.28, scale(STEEL, 0.9));             // shelf
+  for (const sy of SHELF) block(g.back, cx, sy, cz, 0.60, 0.012, 0.28, scale(STEEL, 0.9));
   for (let i = 0; i < wins; i++) {
     const tx = cx - 0.50 + (i % 4) * 0.33;
-    const ty = i < 4 ? 1.25 : 1.55;
+    const ty = SHELF[i < 4 ? 0 : 1] + 0.012;
     cyl(g.back, tx, ty, cz, 0.05, 0.03, [0.85, 0.70, 0.25], 8, MAT.METAL);
     cyl(g.back, tx, ty + 0.03, cz, 0.018, 0.10, [0.92, 0.78, 0.30], 6, MAT.METAL);
     cyl(g.back, tx, ty + 0.13, cz, 0.045, 0.08, [0.95, 0.82, 0.32], 8, MAT.METAL);
   }
-  if (wins < 5) block(g.back, cx, 1.55, cz, 0.60, 0.012, 0.28, scale(STEEL, 0.9));   // upper shelf
-  const helmetY = wins < 5 ? 1.565 : 1.25;
-  for (const hx of [-0.42, 0.42]) {
-    cyl(g.back, cx + hx, helmetY, cz, 0.11, 0.16, scale(c1, 1.1), 10);
-    cyl(g.back, cx + hx, helmetY + 0.16, cz, 0.09, 0.05, scale(c1, 1.1), 10);
-    block(g.back, cx + hx, helmetY + 0.10, cz + 0.10, 0.07, 0.03, 0.02, [0.06, 0.06, 0.07]);   // visor
+  // Helmets: upper shelf below 5 wins; else a counter left of the case (the bay wall is at x 5.4).
+  let helmetY = SHELF[1] + 0.012, hxs = [cx - 0.42, cx + 0.42];
+  if (wins >= 5) {
+    block(g.back, cx - 1.0, 0.55, cz, 0.30, 0.55, 0.30, scale(c1, 0.45));
+    helmetY = 1.10;
+    hxs = [cx - 1.14, cx - 0.86];
+  }
+  for (const hx of hxs) {
+    cyl(g.back, hx, helmetY, cz, 0.11, 0.16, scale(c1, 1.1), 10);
+    cyl(g.back, hx, helmetY + 0.16, cz, 0.09, 0.05, scale(c1, 1.1), 10);
+    block(g.back, hx, helmetY + 0.10, cz + 0.10, 0.07, 0.03, 0.02, [0.06, 0.06, 0.07]);   // visor
   }
 }
 // Timing-screen housing over the door end, hung from the truss and facing the
@@ -392,6 +400,6 @@ function buildEquipment(g, liv, ctx) {
 
 
   // COMPOUND, starterCart, tyreTrolley and rearJack are exported for the garage-mesh tests.
-  return { RUBBER, FAN, SCREEN, COMPOUND, noseTrolley, wheelGunDock, radioRack, starterCart, tyreTrolley, toolChest, rearJack, wheelGun, hoseReel, wingRack, extinguisher, rollingStool, floorFan, serviceRig, monitorGantry, wheelDolly, build: buildEquipment };
+  return { RUBBER, FAN, SCREEN, COMPOUND, trophyCabinet, noseTrolley, wheelGunDock, radioRack, starterCart, tyreTrolley, toolChest, rearJack, wheelGun, hoseReel, wingRack, extinguisher, rollingStool, floorFan, serviceRig, monitorGantry, wheelDolly, build: buildEquipment };
 })();
 if (typeof window !== "undefined") window.GarageEquipment = GarageEquipment;

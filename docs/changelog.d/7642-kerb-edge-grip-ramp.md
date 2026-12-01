@@ -1,0 +1,1 @@
+Fixed: Running off a kerb onto the grass no longer grabs the car in a single frame: grip and grass drag now fade in from the kerb's outer edge instead of switching on at full strength the moment the tyres leave it (#7642). Applies to you and the AI cars.

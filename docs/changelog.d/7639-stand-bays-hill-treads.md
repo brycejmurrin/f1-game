@@ -1,0 +1,1 @@
+Fixed: Bleachers and scaffold stands on a bend no longer come out as half-length bays with gaps between them, and spectator-hill terraces on the outside of a bend now run their full length instead of being cut short (#7639).

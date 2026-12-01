@@ -1457,7 +1457,10 @@ const TrackBuildProps = (function () {
           // The last panel closes on node 0 (odd n: a single-node span), never wraps past it onto node 1.
           const kn = k + STEP >= n ? 0 : k + STEP, km = (k + 1) % n;
           if (pitOwned(k, side) || pitOwned(kn, side)) continue;
-          const col = NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
+          // barrier.wraps (#7704): sponsor blocks, dimmed at night; else stripes.
+          const wrap = TrackSceneryData.wrapColour(bt, k * ds);
+          const col = wrap ? (NIGHT ? wrap.map((c) => Math.round(c * 45) / 100) : wrap)
+            : NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
           // Every panel is the same 0.4 x 1.1 m cross-section; only its length
           // and livery colour vary. One model per colour (three by day, one at
           // night) covers a whole street lap, with length on the node scale.
@@ -1487,6 +1490,62 @@ const TrackBuildProps = (function () {
       }
       const off = def.barrierGap != null ? def.barrierGap : 0.35;
       for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, off);
+      // barrier.fence (#7704): a mesh debris fence behind the panels wherever
+      // they stand; visual only, the driving limit stays the panel's.
+      const fenceH = bt.fence > 0 ? bt.fence : 0;
+      if (fenceH) {
+        const fGap = barrierOffset + WT / 2 + 0.3;
+        const fCol = bt.fenceCol || [0.55, 0.58, 0.62];
+        const fenceAt = (k, side) => [px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)];
+        const fenceRise = (k, side) => {
+          const a = fenceAt(k, side);
+          let lo = Infinity, hi = -Infinity;
+          for (const j of [(k + n - 1) % n, k, (k + 1) % n]) {
+            const b = fenceAt(j, side);
+            const g = terrainYAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+            if (Number.isFinite(g)) { lo = Math.min(lo, g); hi = Math.max(hi, g); }
+          }
+          return hi > py[k] + 1 || hi - lo > 1;
+        };
+        // Detail 0 (every phone): a post every 15 m on a straight, 10 m in a
+        // sweep, 5 m in a corner. The heading turned over +/-stride keeps a
+        // straight span within ~0.1 m of the curve (dev ~ L*theta/16).
+        // Monaco phone d0 at a flat 5 m: 7167 instances, 4261 without the fence.
+        // Detail 2 keeps the 5 m lattice and its cranked tops.
+        const turn = (k, m) => {
+          const a = (k - m + n) % n, b = (k + m) % n;
+          const d = track.tx[a] * track.tx[b] + track.tz[a] * track.tz[b];
+          const c = Math.hypot(track.tx[a], track.tz[a]) * Math.hypot(track.tx[b], track.tz[b]);
+          return Math.acos(Math.max(-1, Math.min(1, c > 0 ? d / c : 1)));
+        };
+        const strideAt = (k) => {
+          for (const L of [15, 10]) if (turn(k, Math.max(1, Math.round(L / ds))) < 0.12) return L;
+          return 5;
+        };
+        const fOpts = streetHi ? { style: "mesh" } : { style: "mesh", strideAt };
+        // barrier.fenceGaps: [{ turn, before, after, side }] (metres either side
+        // of a def.turns apex, racing frame like the runoff rows): no fence there.
+        const gapRows = def.turns ? (bt.fenceGaps || []).filter((g) => g.turn >= 1 && g.turn <= def.turns.length)
+          .map((g) => ({ k: Math.round(def.turns[g.turn - 1] * n) % n, b: Math.round((g.before || 0) / ds), a: Math.round((g.after || 0) / ds), side: g.side })) : [];
+        const gapped = (k, side) => gapRows.some((g) => g.side === side && ((k - g.k + n) % n <= g.a || (g.k - k + n) % n <= g.b));
+        for (const side of [-1, 1]) {
+          let k0 = -1;
+          for (let k = 0; k <= n; k++) {
+            // Not where the ground at the fence line rises over the road (a rock
+            // wall or hillside stands there): ground-audit buried the mesh 6.5 m.
+            // Nor where it steps more than 1 m across a span (a sea wall: the post
+            // finds the low ground and the span runs into the high side). The
+            // spans run between nodes, so the half-node points count too:
+            // Monaco k=325 left, road 12.5 m, ground 10.8 / 0.9 / -3.4 m.
+            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side) && !gapped(k, side);
+            if (free && k0 < 0) k0 = k;
+            if (!free && k0 >= 0) {
+              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, fOpts);
+              k0 = -1;
+            }
+          }
+        }
+      }
     }
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     if (!def.street) {
@@ -1498,6 +1557,15 @@ const TrackBuildProps = (function () {
       // face coplanar, same normal, zero gap, so they flicker at ANY distance.
       // Qatar carried 24 such pairs. Claim each (node, side) once.
       const stacked = new Set();
+      // def.kit.runoff (#7769; kit is copied whole, so the eager def.js stays as it
+      // is): [{ turn, depthM } | { turn, stack: "scenery" }]. A named corner with real run-off gets no 2.2 m
+      // box and no 2.2 m limit. `depthM` stands a def.kit.tyre stack at the back
+      // of the run-off (tyreWall records the limit there); `stack: "scenery"`
+      // leaves the stack, and so the limit, to the circuit's own scenery.
+      // Rows key on def.turns (racing frame, as laneCorners below); a peak is
+      // that corner when the apex node lies inside the peak's span.
+      // (A row naming no turn maps to NaN and never matches.)
+      const runoffs = def.turns ? ((def.kit || {}).runoff || []).map((r) => [r, Math.round(def.turns[r.turn - 1] * n) % n]) : [];
       for (const c of findCorners(track, 0.014)) {
         if (region) yield;
         // +curv = LEFT turn (mesh.js banking comment; measured in agentview's
@@ -1507,6 +1575,14 @@ const TrackBuildProps = (function () {
         const outside = c.sign > 0 ? 1 : -1;
         const lo = Math.max(1, Math.round(c.lo * 0.35));
         const hi = Math.max(1, Math.round(c.hi * 0.35));
+        const s0 = (((c.k - lo) % n + n) % n) / n, s1 = (((c.k + hi) % n + n) % n) / n;
+        const runoff = runoffs.find(([, rk]) => { const d = ((rk - c.k) % n + n) % n; return d <= c.hi || n - d <= c.lo; });
+        if (runoff) {
+          const r = runoff[0];
+          if (r.depthM > 0 && r.stack !== "scenery")
+            tyreWall(s0, s1, outside, r.depthM, def.barrier && bt.tyre);
+          continue;
+        }
         const step = Math.max(2, Math.round(3.5 / ds));
         for (let i = -lo; i <= hi; i += step) {
           const k = ((c.k + i) + n) % n;
@@ -1552,7 +1628,7 @@ const TrackBuildProps = (function () {
           // record the tyre barrier along its span so the car stops just short of it
           for (let d = 0; d < step; d++) markBarrier((k + d) % n, outside, 2.2);
         }
-        indexBarrier((((c.k - lo) % n + n) % n) / n, (((c.k + hi) % n + n) % n) / n, outside, 2.2);
+        indexBarrier(s0, s1, outside, 2.2);
       }
     }
 
@@ -2213,13 +2289,57 @@ const TrackBuildProps = (function () {
       // so nothing here can put a circuit in the dark.
       const noMasts = fz.lamp === "none";
       track.lampPosts = [];
+      // A POLE IS A SOLID, so it stands where the car cannot reach and where
+      // nothing else already stands (#7636). At a flat 6 m it sat 3 m inside
+      // the default hw + RUNOFF_DEFAULT driving limit with no physics reader
+      // (Silverstone 183 of 254 masts), and through the roof of the 4.5-13.5 m
+      // retail block on street circuits (Baku 7). The pass runs after every
+      // barrier, block and mass, so it asks them, in order of preference:
+      //   1. behind the limit (`lim + WALL_CLEAR` is the barrier face when a
+      //      barrier set it), walking out like clearTreeDist;
+      //   2. in the wall's clearance, just past the limit, as a post(): `lim`
+      //      bounds the car's centre, so its body still reaches the pole;
+      //   3. the old 6 m spot, registered as a post() so the car stops at it —
+      //      a solid can sit inside the limit (Mugello's grid grandstand starts
+      //      at 8 m, the limit is 9 m), and the start-line flood banks light
+      //      the grid (lamp-fixture-anchor's unlit-stretch guard);
+      // and drops the mast when none is clear.
+      const MAST_R = 0.26, MAST_CLEAR = 0.6;
+      let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
+      const mastClear = (k, side, d, r) => {
+        const o = side * (hw[k] + d);
+        const c = [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o];
+        const b = [[track.rx[k], 0, track.rz[k]], 0, [track.tx[k], 0, track.tz[k]]];
+        return barrierClear(c[0], c[2], r) && !onTrack(c[0], c[2], 1.2) && !massBlocked(c, 2 * r, 2 * r, b);
+      };
+      const mastDist = (k, side) => {
+        const lim = (side > 0 ? track.barR : track.barL)[k] - hw[k];
+        const d0 = Math.max(6, lim + WALL_CLEAR + MAST_R + 0.5);
+        for (let extra = 0; extra <= 12; extra += 1.5)
+          if (mastClear(k, side, d0 + extra, MAST_CLEAR)) return { d: d0 + extra, post: false };
+        const dw = lim + MAST_R + 0.3;
+        if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: true };
+        if (mastClear(k, side, 6, MAST_R)) return { d: 6, post: 6 - MAST_R < lim };
+        return null;
+      };
       for (let k = 0; k < n; k += mstride, mi++) {
         const side = (mi % 2 === 0) ? 1 : -1;
+        // Parity wraps at the line: a last station closer than half a stride
+        // to mast 0 and on its side stood beside it (Interlagos: two flood
+        // banks 4 m apart).
+        if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
+        // The pit window on the pit side becomes pit lane (openBoundary runs
+        // after props, as post() knows); the pit complex lights its own lane.
+        if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
         if (dressingExcluded("lamps", k, side)) continue;
-        const a = anchor(k, side, 6);
-        if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
         const kind = pickKind(k, hash(mi * 13.7 + 3.1));
         if (noMasts && kind !== "flood_bank") continue;
+        const spot = mastDist(k, side);
+        if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
+        const dist = spot.d;
+        const a = anchor(k, side, dist);
+        if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
+        if (spot.post) post(k, side, dist, MAST_R, MAST_R);
         const lensCol = lensAlbedo(kind);
         const b = [a.r, a.u, a.t];
         addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
@@ -2241,7 +2361,8 @@ const TrackBuildProps = (function () {
           lens = vadd(top, a.r, -side * 0.7);
           addBox(out, lens, [2.2, 0.8, 0.4], lensCol, b);
         }
-        track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind });
+        track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
+        if (k === 0) mast0 = true;
       }
     }
     const keptLamps = selectCustomLamps();
