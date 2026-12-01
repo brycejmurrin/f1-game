@@ -1242,7 +1242,12 @@ gated on the TYRE WEAR race setting (`off` / `light` / `real`), which **ships
   adds slide·load·v on top. Cooling is toward a blend of **ambient** and
   **track temperature** (`SINK_TRACK` · asphalt + air; `T_TRACK_DELTA` by
   weather — dry asphalt runs ~18 °C above air; rain closes the gap). Peak grip
-  is still `tempGrip(ts, life)` (quadratic either side of the window).
+  is still `tempGrip(ts, life, tread)` (quadratic either side of the window).
+  Treaded tyres are off the slick line (#7741): the inter's optimum is 75 °C and
+  the full wet's 60 °C, and each solves its cooling against its own weather
+  (wet, rain), so in rain they sit on their window and out-grip a slick, and on
+  a dry track they run hot. Slicks settle 2-5 °C under their optimum because the
+  cooling solve omits the surface-to-carcass drain (`EXCH`).
 - **A fresh set comes out of blankets at 70 °C, below its window.** That is the
   out-lap, and it is the counterweight the undercut needs — without it a stop is
   free and therefore always correct, which is a worse game than the one with the

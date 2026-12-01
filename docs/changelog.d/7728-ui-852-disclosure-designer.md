@@ -1,0 +1,1 @@
+Fixed: Settings folds ("Button profiles", "Review backup contents") no longer show two arrows, and on a phone in landscape the Track Designer PREV / POINT # / NEXT row sits fully inside the panel instead of being cut by its bottom rule (#7728).
