@@ -306,7 +306,7 @@ test("#5304: groups the runner fan-out could not represent are named on the verd
 
 test("#5403: on a green matrix every PLANNED spec needs a junit testcase in some shard", () => {
   const plan = JSON.stringify([
-    { name: "selected-1", specs: "tests/specs/boot-guard.spec.js tests/specs/camera.spec.js", circuits: "" },
+    { name: "selected-1", specs: "tests/specs/boot-guard.spec.js tests/specs/camera.spec.js", circuits: "monza" },
     { name: "oversize-c-1of2", specs: "tests/specs/quali.spec.js", shard: "1/2", circuits: "" },
     { name: "oversize-c-2of2", specs: "tests/specs/quali.spec.js", shard: "2/2", circuits: "" },
   ]);
@@ -328,8 +328,6 @@ test("#5403: on a green matrix every PLANNED spec needs a junit testcase in some
     assert.equal(v.ok, false, bad);
     assert.equal(v.reason.split(" — ")[1], "cannot check each planned spec ran; failing closed", bad);
   }
-  // The circuit lane: a per-circuit loop spec may collect zero tests for the scoped circuit, so its row is left out.
-  assert.deepEqual(plannedSpecs(JSON.stringify([{ name: "selected-1", specs: "tests/specs/tracks-walls-a.spec.js tests/specs/tracks-walls-b.spec.js", circuits: "monza" }])), { specs: [] });
   // A red matrix is untouched: it is judged by the failure rules, never cleared by a full plan.
   const red = selectedGateVerdict({ ...base, selected: "failure", evidence: { ...ev, ran: ["tests/specs/boot-guard.spec.js", "tests/specs/camera.spec.js", "tests/specs/quali.spec.js"] } });
   assert.equal(red.ok, false);
