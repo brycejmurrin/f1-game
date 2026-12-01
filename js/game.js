@@ -6285,8 +6285,8 @@ function updateCarAdvance(c, dt, ranked, S) {
   const teleportM = 20;
   if (Math.abs(ds) > teleportM) {
     const trackedMove = c.human && Math.abs(M4.wrapDelta(S.bicycleStartS - oldS - (c._pushD || 0), L)) < 1e-6;
-    if (!trackedMove) {
-      ds = c.speed * dt;
+    if (!trackedMove) {   // speed·dt never held the shove: nothing to take back out of prog (#7676)
+      ds = c.speed * dt; c._pushD = 0;
       oldS = wrapS(c.s - ds);
     }
   }

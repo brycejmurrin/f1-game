@@ -58,7 +58,7 @@ test("condition estimate is conservative, smoothly monotone, and sensory-only", 
     assert.ok(c.lat <= previous.lat && c.brake <= previous.brake);
     assert.ok(previous.lat - c.lat < .6 && previous.brake - c.brake < .6, "bounded smoothing per fixed tick");
     const u = BrakeCue.urgencyOf(40, .02, 75, 0, c.lat, c.brake);
-    assert.ok(u >= urgency); urgency = u; previous = c;
+    assert.ok(u >= urgency); urgency = u; previous = { lat: c.lat, brake: c.brake };   // the result object is reused per state
   }
   assert.equal(JSON.stringify(player), before, "estimate never writes player state");
   const dry = BrakeCue.conditionCapacity({ _cueConditionGrip: 2, _cueCornering: 2, _cueBraking: 2 }, pc, {}, 1);
