@@ -295,7 +295,7 @@ const Parts = (function () {
       // `race_mode` byte-identical. Costs and stats untouched.
       options: [
         { id: "standard",       label: "Standard",      cost:   0, desc: "Balanced energy recovery and deployment",                                    visual: { led: [0.15, 0.55, 1.6], pack: 1.0, cells: 3 }, visualTier: 1 },
-        { id: "regen_plus",     label: "Regen+",        cost:  90, desc: "Stronger kinetic recovery: +5% accel, +5% braking",                              accel: 1.05, braking: 1.05, visual: {led: [0.12, 1.5, 0.55], pack: 1.05, blister: 1, cells: 4}, visualTier: 1 },
+        { id: "regen_plus",     label: "Regen+",        cost:  90, desc: "Braking-biased: +5% accel, +5% braking",                                        accel: 1.05, braking: 1.05, visual: {led: [0.12, 1.5, 0.55], pack: 1.05, blister: 1, cells: 4}, visualTier: 1 },
         { id: "harvest",        label: "Harvest",       cost:  30, desc: "Aggressive recovery: +2% top speed, −5% accel",                             speed: 1.02, accel: 0.95, braking: 1.04, visual: {led: [0.18, 1.35, 0.95], pack: 0.95, conduit: 1, coolerIntake: 1, cells: 2, blister: 0}, visualTier: 0 },
         { id: "split_deploy",   label: "Split Deploy",  cost:  90, desc: "Per-axle deployment control — improved cornering traction and accel",        accel: 1.06, cornering: 1.05, visual: {led: [0.85, 0.55, 1.7], pack: 1.1, blister: 2, cells: 5}, visualTier: 1 },
         { id: "mgu_k_max",      label: "MGU-K Max",     cost:  80, desc: "Dedicated kinetic unit — strong deployment burst on straights",              speed: 0.98, accel: 1.09, visual: {led: [1.7, 0.95, 0.15], pack: 1.15, coolerIntake: 1, cells: 5}, visualTier: 2 },
