@@ -27,9 +27,11 @@ Endings by audience (steps 1–2 are shared):
   write the handoff as a comment on the orchestration tracking issue or PR (open PRs, live sessions, decisions
   pending, Bryce's grants quoted with their times, held items, the full task list, the status-page URL the successor
   republishes to, and the PR sentinel's session with its watch list; dispatcher `references/orchestrator-brief.md`
-  §Status page, §PR sentinel), launch a fresh orchestrator with
+  §Status page, §PR sentinel); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and naming
+  scratch/ paths only a tracked tool writes (`node tools/ci/brief.mjs lint --routine <file>` on it and on each routine
+  prompt; dispatcher §Durable state). Launch a fresh orchestrator with
   `create_session` into the `orchestrator` role's environment (`node tools/ci/brief.mjs role orchestrator` prints
-  its id; permission_mode `auto`) whose prompt links that comment, then stop. No chat prompt; the successor reads the
+  its id; permission_mode `auto`) whose prompt links that comment, then stop working (ending: below). No chat prompt; the successor reads the
   comment, rebuilds the task list before acting, re-creates the two standing routines, disables the predecessor's
   (dispatcher `references/orchestrator-brief.md` §Standing routines) and posts the rotation record: ONE fenced block
   on the same issue, the role and never an id, which the FULL routine's reaper reads (`tools/ci/lib/roles.mjs`):
@@ -41,6 +43,12 @@ Endings by audience (steps 1–2 are shared):
   triggers: trig_01ExampleFull, trig_01ExampleLight
   at: 2026-11-27T07:00:00Z
   ```
+
+  The successor's first act is `node tools/ci/orch-restore.mjs` (its scratch/orch/ from GitHub), never a hand rebuild.
+  **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
+  stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window (the successor, not it,
+  disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
+  archived by the successor, its unread messages forwarded first.
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; six workers died on one at 2026-11-18
   22:32–23:37Z and two lost uncommitted work, #5844): do step 1 and refresh the Hand-off block NOW, before the
   next call, then end without arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.

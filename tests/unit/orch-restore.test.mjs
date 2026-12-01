@@ -1,0 +1,121 @@
+// orch-restore + brief lint --routine + status-board's playbook warning: the orchestrator's durable state (#8019 D1, D2).
+// Fixture comments are hand-built in the shapes measured on #1780 / #7148 on 2026-12-01; the CLI runs --offline into a
+// scratch/ dir, so there is no network.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, main,
+} from "../../tools/ci/orch-restore.mjs";
+import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
+import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const url = (id) => `https://github.com/brycejmurrin/f1-game/issues/1780#issuecomment-${id}`;
+const c = (id, at, body) => ({ id, html_url: url(id), created_at: at, updated_at: at, body });
+const block = (session, at, triggers) => "```orchestrator\nsession: " + session + "\naccount: brycejmurrin\nenv-role: orchestrator\ntriggers: " + triggers + "\nat: " + at + "\n```";
+
+const BOARD = [
+  c(1, "2026-12-01T18:02:46Z", "## Living playbook (orchestrator session_017Old → successor)\n\nStatus page: https://claude.ai/artifact/K32L5ZG7pRNYhCyw5RKQSu\n## Standing state\n- 18:05Z ROTATION"),
+  c(2, "2026-12-01T16:21:00Z", "## Orchestrator hand-off: session_A → successor (2026-12-01 ~16:22Z)\nbody"),
+  c(3, "2026-12-01T16:24:03Z", block("session_017AAAAAAA", "2026-12-01T16:24:00Z", "trig_01Aaaa, trig_01Bbbb")),
+  c(4, "2026-12-01T18:02:40Z", "## Orchestrator hand-off: session_B → successor (2026-12-01 ~18:05Z)\nbody"),
+  c(5, "2026-12-01T18:04:15Z", block("session_017BBBBBBB", "2026-12-01T18:04:00Z", "trig_013buc (:19 FULL), trig_01JDW (:49 LIGHT)")),
+  c(6, "2026-12-01T17:34:55Z", "tip-red: ci.yml run 1 on 336ed60d failure"),
+];
+const NEEDS = [
+  c(10, "2026-11-30T10:00:00Z", "unrelated comment"),
+  c(11, "2026-12-01T17:40:00Z", "Needs Bryce (orchestrator session_017BBBBBBB, refreshed 2026-12-01 17:15Z).\n\n- [#7351 C8 slug twin: A or B.](https://github.com/brycejmurrin/f1-game/issues/7148) — comment `decision: 7351 C8 <A|B>` on #7148\n- [#7886 member 2 is PROTECTED.](https://github.com/brycejmurrin/f1-game/issues/7886) — config-ok on that PR\nnot a need line"),
+];
+
+test("finders pick the newest mirror, Needs and hand-off comments", () => {
+  assert.equal(findMirror(BOARD).id, 1);
+  assert.equal(findHandoff(BOARD).id, 4);
+  assert.equal(findNeeds(NEEDS).id, 11);
+  assert.equal(findMirror([]), null);
+});
+
+test("parseNeeds reads `- [what](link) — decision` lines only", () => {
+  const n = parseNeeds(NEEDS[1].body);
+  assert.equal(n.length, 2);
+  assert.deepEqual(n[0], { what: "#7351 C8 slug twin: A or B.", link: "https://github.com/brycejmurrin/f1-game/issues/7148", decision: "comment `decision: 7351 C8 <A|B>` on #7148" });
+});
+
+test("newestRotation and routinesOf read the newest block and its FULL/LIGHT notes", () => {
+  const r = newestRotation(BOARD);
+  assert.equal(r.block.session, "session_017BBBBBBB");
+  assert.equal(r.comment.id, 5);
+  assert.deepEqual(routinesOf(BOARD[4].body), [{ what: "FULL", when: ":19", id: "trig_013buc" }, { what: "LIGHT", when: ":49", id: "trig_01JDW" }]);
+  assert.deepEqual(routinesOf("triggers: trig_01Aaaa, trig_01Bbbb").map((x) => x.what), ["routine", "routine"]);
+});
+
+test("sessionRows drops archived rows and keeps status-board's fields", () => {
+  const rows = sessionRows([
+    { id: "session_live", title: "w", session_status: "SESSION_STATUS_RUNNING", status_bucket: "SESSION_STATUS_BUCKET_WORKING", task_summary: "doing x", tags: ["apex:issue-1"] },
+    { id: "session_gone", title: "old", session_status: "SESSION_STATUS_ARCHIVED" },
+    { id: "session_gone2", status: "archived" },
+  ]);
+  assert.deepEqual(rows.map((r) => r.id), ["session_live"]);
+  assert.equal(rows[0].doing, "doing x");
+});
+
+test("restoreState rebuilds state.json and keeps the orchestrator's own screens and notes", () => {
+  const prev = { screens: { url: "https://x", note: "n" }, notes: ["mine"], orchestrator: "session_stale" };
+  const { state, problems, mirrorBytes } = restoreState({ boardComments: BOARD, needsComments: NEEDS, prev, now: Date.parse("2026-12-01T18:10:00Z") });
+  assert.deepEqual(problems, []);
+  assert.equal(state.orchestrator, "session_017BBBBBBB");
+  assert.equal(state.rotation, url(5));
+  assert.equal(state.handoff, url(4));
+  assert.equal(state.needs.length, 2);
+  assert.equal(state.statusUrl, "https://claude.ai/artifact/K32L5ZG7pRNYhCyw5RKQSu");
+  assert.deepEqual(state.screens, prev.screens);
+  assert.deepEqual(state.notes, ["mine"]);
+  assert.equal(state.playbook.comment, 1);
+  assert.equal(state.playbook.bytes, mirrorBytes);
+  const empty = restoreState({ boardComments: [], needsComments: [] });
+  assert.equal(empty.problems.length, 3);
+});
+
+test("main --offline writes every file a routine prompt reads, in one command", () => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "orch-restore-test-"));
+  try {
+    fs.writeFileSync(path.join(dir, "board.json"), JSON.stringify(BOARD));
+    fs.writeFileSync(path.join(dir, "needs.json"), JSON.stringify(NEEDS));
+    const page = `<other-session nonce="x">\n${JSON.stringify({ ccr: { data: [{ id: "session_live", session_status: "SESSION_STATUS_RUNNING" }, { id: "session_gone", session_status: "SESSION_STATUS_ARCHIVED" }], has_more: false } })}\n</other-session nonce="x">`;
+    fs.writeFileSync(path.join(dir, "sessions.txt"), page);
+    fs.writeFileSync(path.join(dir, "board-rows.json"), JSON.stringify({ rows: [] }));
+    const out = path.join(dir, "orch"), logs = [], warns = [];
+    const code = main(["--dir", out, "--offline", path.join(dir, "board.json"), path.join(dir, "needs.json"), "--sessions", path.join(dir, "sessions.txt"), "--board", path.join(dir, "board-rows.json")],
+      { log: (x) => logs.push(x), warn: (x) => warns.push(x), get: () => { throw new Error("no network in --offline"); } });
+    assert.equal(code, 0, warns.join("\n"));
+    for (const p of ORCH_WRITES.slice(0, 5)) assert.ok(fs.existsSync(path.join(out, path.basename(p))), p);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "sessions.json"), "utf8")).map((r) => r.id), ["session_live"]);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(out, "state.json"), "utf8")).orchestrator, "session_017BBBBBBB");
+    assert.ok(/^= orch-restore: .*2 needs, 2 routine/.test(logs.at(-1)), logs.at(-1));
+    assert.equal(main(["--bogus"], { warn: () => {} }), 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("lint --routine refuses scratch/ helpers no tracked tool writes (gates.sh), passes ORCH_WRITES", () => {
+  assert.deepEqual(expandBraces("scratch/orch/{a.md,b.json}"), ["scratch/orch/a.md", "scratch/orch/b.json"]);
+  const prompt = "Read scratch/orch/OVERNIGHT.md, run `bash scratch/orch/gates.sh`, node scratch/orch/status/build.mjs; write scratch/orch/{state.json,sessions.json}. Files in scratch/orch/.";
+  assert.deepEqual(scratchPaths(prompt).sort(), ["scratch/orch/", "scratch/orch/OVERNIGHT.md", "scratch/orch/gates.sh", "scratch/orch/sessions.json", "scratch/orch/state.json", "scratch/orch/status/build.mjs"].sort());
+  const bad = lintRoutine(prompt);
+  assert.equal(bad.length, 2);
+  assert.ok(/^scratch\/orch\/gates\.sh: no tracked tool writes it/.test(bad[0]), bad[0]);
+  assert.ok(/^scratch\/orch\/status\/build\.mjs:/.test(bad[1]), bad[1]);
+  assert.deepEqual(lintRoutine(ORCH_WRITES.join(" ")), []);
+  const logs = [];
+  assert.equal(briefMain(["lint", "--routine", "p.txt"], { log: (x) => logs.push(x), read: () => prompt }), 1);
+  assert.ok(/lint-refused — 2 untracked/.test(logs.at(-1)), logs.at(-1));
+  assert.equal(briefMain(["lint", "--routine", "p.txt"], { log: () => {}, read: () => "node tools/ci/orch-restore.mjs; read scratch/orch/state.json" }), 0);
+});
+
+test("the playbook warning fires over 8 KB only", () => {
+  assert.equal(PLAYBOOK_MAX_BYTES, MIRROR_MAX_BYTES);
+  assert.equal(playbookWarning(null), "");
+  assert.equal(playbookWarning({ bytes: 8192 }), "");
+  assert.ok(/^Playbook mirror is 35 KB, over 8 KB/.test(playbookWarning({ bytes: 35860 })), playbookWarning({ bytes: 35860 }));
+});

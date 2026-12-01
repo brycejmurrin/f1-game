@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/**
+ * @doc Rebuild scratch/orch/ (playbook, Needs, state, sessions, PR board) from #1780, #7148 and saved MCP pages.
+ * @section runner
+ * @skill dispatcher
+ *
+ * Why (#8019 D1, drop 6): the orchestrator's working files live in gitignored scratch/orch/, so every successor and
+ * every fresh container rebuilt state.json and sessions.json by hand (2026-11-30 11:02–11:37Z, 2026-12-01 16:48Z and
+ * 17:24Z), and routine prompts named helpers no tracked tool wrote. GitHub holds the record; this is the one command
+ * that turns it back into the files the routines and `status-board.mjs` read:
+ *
+ *   OVERNIGHT.md   the living-playbook mirror on the Board issue (#1780; the comment starting `## Living playbook`)
+ *   needs-body.md  the `Needs Bryce` / `Overnight needs` comment on #7148
+ *   state.json     status-board's state: orchestrator (newest ```orchestrator block), rotation and handoff URLs,
+ *                  routines, needs[] parsed from the Needs comment, screens and statusUrl, playbook {comment, bytes}
+ *   sessions.json  non-archived rows of the saved `list_sessions` pages (the MCP list is not reachable from a shell)
+ *   pr-board.json  `node tools/ci/pr-board.mjs --json`
+ *
+ *   node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board]
+ *   node tools/ci/orch-restore.mjs --offline <board comments.json> <needs comments.json> ...   # no network: saved comment arrays
+ *   node tools/ci/orch-restore.mjs --list                                                       # the paths it writes (ORCH_WRITES)
+ *
+ * A state.json already in --dir keeps its `screens` and `notes` (they are the orchestrator's own); every other key is
+ * rebuilt. Without --sessions, sessions.json is left as it is (or written as [] when absent) and a warning says so.
+ * `brief.mjs lint --routine` refuses a routine prompt or hand-off naming a scratch/ path outside ORCH_WRITES.
+ * Read-only on GitHub (`gh api` GETs). Exit: 0 written, 2 bad args or unreadable input, 3 a GitHub read failed.
+ */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseOrchestratorBlocks, newestBlock, isArchived } from "./lib/roles.mjs";
+import { sessionsFrom } from "./child-health.mjs";
+
+const REPO = "brycejmurrin/f1-game";
+export const BOARD_ISSUE = 1780;
+export const NEEDS_ISSUE = 7148;
+/** The playbook mirror's ceiling (#8019 D2): dated state only, newest 24 h. status-board warns above it. */
+export const MIRROR_MAX_BYTES = 8192;
+/** The orchestrator's files under scratch/orch/ that a tracked tool writes: this script, `pr-board.mjs --json >`
+ *  and `status-board.mjs` (its page and try-cache). A routine prompt may name only these (brief.mjs lint --routine). */
+export const ORCH_WRITES = Object.freeze([
+  "scratch/orch/OVERNIGHT.md",
+  "scratch/orch/needs-body.md",
+  "scratch/orch/state.json",
+  "scratch/orch/sessions.json",
+  "scratch/orch/pr-board.json",
+  "scratch/orch/try-cache.json",
+  "scratch/orch/status/board.html",
+]);
+
+const MIRROR_RE = /^\s*#{1,3}\s*Living playbook\b/i;
+const NEEDS_RE = /^\s*(?:#{1,3}\s*)?(?:Needs Bryce|Overnight needs)\b/i;
+const HANDOFF_RE = /^\s*#{1,3}\s*(?:Orchestrator\s+)?hand-?off\b/i;
+const ARTIFACT_RE = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;
+const stamp = (c) => Date.parse(c?.updated_at || c?.created_at || 0) || 0;
+const newest = (list) => list.reduce((a, c) => (!a || stamp(c) >= stamp(a) ? c : a), null);
+
+/** The newest comment whose body starts with the playbook heading. Pure. */
+export const findMirror = (comments) => newest((comments || []).filter((c) => MIRROR_RE.test(String(c?.body || ""))));
+/** The newest `Needs Bryce` / `Overnight needs` comment. Pure. */
+export const findNeeds = (comments) => newest((comments || []).filter((c) => NEEDS_RE.test(String(c?.body || ""))));
+/** The newest orchestrator hand-off comment (`## Orchestrator hand-off …` / `## Hand-off for …`). Pure. */
+export const findHandoff = (comments) => newest((comments || []).filter((c) => HANDOFF_RE.test(String(c?.body || ""))));
+
+/** `- [what](link) — decision` lines of a Needs body → [{ what, link, decision }]. Pure. */
+export function parseNeeds(body) {
+  const out = [];
+  for (const line of String(body || "").split("\n")) {
+    const m = /^\s*[-*]\s+\[(.+?)\]\((https?:\/\/[^)\s]+)\)\s*(?:[—–-]\s*(.*))?$/.exec(line);
+    if (m) out.push({ what: m[1].trim(), link: m[2], decision: (m[3] || "").trim() });
+  }
+  return out;
+}
+
+/** The text of the last ```orchestrator fence in a body. Pure. */
+const newestBlockText = (body) => [...String(body || "").matchAll(/```orchestrator[ \t]*\n([\s\S]*?)```/g)].pop()?.[1] || "";
+
+/** The comment carrying the newest ```orchestrator block, and that block. Pure. */
+export function newestRotation(comments) {
+  let best = null;
+  for (const c of comments || []) {
+    const { blocks } = parseOrchestratorBlocks([String(c?.body || "")]);
+    const b = newestBlock(blocks);
+    if (b && (!best || (Date.parse(b.at) || 0) >= (Date.parse(best.block.at) || 0))) best = { comment: c, block: b };
+  }
+  return best;
+}
+
+/** The routines a block's `triggers:` line names, with the `(:19 FULL)` note a hand-written block carries:
+ *  [{ what, when, id }]. Pure. */
+export function routinesOf(body) {
+  const line = /^\s*triggers\s*:\s*(.*)$/m.exec(String(body || ""));
+  const out = [];
+  for (const m of String(line?.[1] || "").matchAll(/(trig_[A-Za-z0-9]+)(?:\s*\(([^)]*)\))?/g)) {
+    const note = String(m[2] || "");
+    out.push({ what: /\b(FULL|LIGHT)\b/i.exec(note)?.[1]?.toUpperCase() || "routine", when: /:\d{2}/.exec(note)?.[0] || "", id: m[1] });
+  }
+  return out;
+}
+
+/** list_sessions rows → sessions.json rows (status-board's shape), archived ones dropped. Pure. */
+export function sessionRows(rows) {
+  const gone = (s) => isArchived(s) || /archived/i.test(String(s.session_status || ""));
+  return (rows || []).filter((s) => s && s.id && !gone(s)).map((s) => ({
+    id: s.id, title: s.title || "", session_status: s.session_status || "", status_bucket: s.status_bucket || "",
+    created_at: s.created_at || null, updated_at: s.updated_at || null, tags: s.tags || [], model: s.model || "",
+    parent_session_id: s.parent_session_id || null,
+    doing: s.task_summary || s.post_turn_summary?.status_detail || s.post_turn_summary?.recent_action || "",
+    ...(s.ctx ? { ctx: s.ctx } : {}),
+  }));
+}
+
+/** status-board's state.json from the two issues' comments. `prev` (the old state.json) lends screens and notes. Pure. */
+export function restoreState({ boardComments = [], needsComments = [], prev = {}, now = Date.now() }) {
+  const rot = newestRotation(boardComments);
+  const handoff = findHandoff(boardComments);
+  const mirror = findMirror(boardComments);
+  const needs = findNeeds(needsComments);
+  const statusUrl = [needs?.body, mirror?.body, handoff?.body].map((b) => ARTIFACT_RE.exec(String(b || ""))?.[0]).find(Boolean) || prev.statusUrl || null;
+  const problems = [];
+  if (!rot) problems.push(`no \`\`\`orchestrator block on #${BOARD_ISSUE} in the comments read`);
+  if (!mirror) problems.push(`no \`## Living playbook\` comment on #${BOARD_ISSUE} in the comments read`);
+  if (!needs) problems.push(`no \`Needs Bryce\` comment on #${NEEDS_ISSUE} in the comments read`);
+  const mirrorBytes = mirror ? Buffer.byteLength(String(mirror.body || "")) : 0;
+  const state = {
+    orchestrator: rot?.block.session || prev.orchestrator || "",
+    rotation: rot?.comment.html_url || prev.rotation || "",
+    handoff: handoff?.html_url || prev.handoff || "",
+    routines: rot ? routinesOf(newestBlockText(rot.comment.body)) : prev.routines || [],
+    needs: needs ? parseNeeds(needs.body) : prev.needs || [],
+    screens: prev.screens || null,
+    statusUrl,
+    playbook: mirror ? { comment: mirror.id, url: mirror.html_url || "", bytes: mirrorBytes } : prev.playbook || null,
+    notes: prev.notes || [],
+    restored: { at: new Date(now).toISOString(), by: "tools/ci/orch-restore.mjs", problems },
+  };
+  return { state, mirror, needs, problems, mirrorBytes };
+}
+
+const ghGet = (p) => JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 }));
+/** Every comment on an issue updated in the last `days` days (`per_page=100&page=N`, never --paginate). */
+export function issueComments(n, { days = 7, get = ghGet, now = Date.now() } = {}) {
+  const since = new Date(now - days * 864e5).toISOString().slice(0, 19) + "Z";
+  const all = [];
+  for (let page = 1; page <= 30; page++) {
+    const rows = get(`repos/${REPO}/issues/${n}/comments?since=${since}&per_page=100&page=${page}`);
+    all.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return all;
+}
+
+const readJson = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return fallback; } };
+const USAGE = `usage: node tools/ci/orch-restore.mjs [--dir scratch/orch] [--sessions <saved list_sessions page> ...] [--board <file> | --no-board] [--offline <board comments.json> <needs comments.json>] [--list]
+Rebuilds ${ORCH_WRITES.slice(0, 5).map((p) => path.basename(p)).join(", ")} in --dir from #${BOARD_ISSUE}, #${NEEDS_ISSUE} and saved pages. Exit 0 written, 2 bad args, 3 GitHub read failed.`;
+
+export function main(argv, { log = console.log, warn = console.error, get = ghGet, runBoard = null, now = Date.now() } = {}) {
+  if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  if (argv.includes("--list")) { ORCH_WRITES.forEach((p) => log(p)); return 0; }
+  const opt = { dir: path.join("scratch", "orch"), sessions: [], board: null, noBoard: false, offline: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--dir") opt.dir = argv[++i];
+    else if (a === "--sessions") opt.sessions.push(argv[++i]);
+    else if (a === "--board") opt.board = argv[++i];
+    else if (a === "--no-board") opt.noBoard = true;
+    else if (a === "--offline") opt.offline = [argv[++i], argv[++i]];
+    else { warn(`orch-restore: unknown arg ${a}\n${USAGE}`); return 2; }
+  }
+  if (!opt.dir || opt.sessions.some((f) => !f) || (opt.offline && opt.offline.some((f) => !f))) { warn(USAGE); return 2; }
+
+  let boardComments, needsComments, sessions = null;
+  try {
+    if (opt.offline) [boardComments, needsComments] = opt.offline.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+    if (opt.sessions.length) sessions = opt.sessions.flatMap((f) => sessionsFrom(fs.readFileSync(f, "utf8")));
+  } catch (e) { warn(`orch-restore: ${e.message}`); return 2; }
+  if (!opt.offline) {
+    try {
+      boardComments = issueComments(BOARD_ISSUE, { get, now });
+      needsComments = issueComments(NEEDS_ISSUE, { get, now });
+    } catch (e) { warn(`orch-restore: GitHub read failed: ${String(e.message).split("\n")[0]}`); return 3; }
+  }
+
+  fs.mkdirSync(opt.dir, { recursive: true });
+  const at = (f) => path.join(opt.dir, f);
+  const prev = readJson(at("state.json"), {});
+  const r = restoreState({ boardComments, needsComments, prev, now });
+  const wrote = [];
+  if (r.mirror) { fs.writeFileSync(at("OVERNIGHT.md"), String(r.mirror.body)); wrote.push("OVERNIGHT.md"); }
+  if (r.needs) { fs.writeFileSync(at("needs-body.md"), String(r.needs.body)); wrote.push("needs-body.md"); }
+  fs.writeFileSync(at("state.json"), JSON.stringify(r.state, null, 2) + "\n"); wrote.push("state.json");
+  if (sessions) { fs.writeFileSync(at("sessions.json"), JSON.stringify(sessionRows(sessions), null, 1) + "\n"); wrote.push("sessions.json"); }
+  else if (!fs.existsSync(at("sessions.json"))) { fs.writeFileSync(at("sessions.json"), "[]\n"); wrote.push("sessions.json (empty)"); }
+  if (!sessions) warn("orch-restore: warning: no --sessions page: sessions.json NOT rebuilt (save every page of list_sessions {mine:true} and pass each)");
+  if (opt.board) { fs.copyFileSync(opt.board, at("pr-board.json")); wrote.push("pr-board.json (copied)"); }
+  else if (!opt.noBoard) {
+    try {
+      const out = runBoard ? runBoard() : execFileSync(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), "pr-board.mjs"), "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600000 });
+      fs.writeFileSync(at("pr-board.json"), out); wrote.push("pr-board.json");
+    } catch (e) {
+      // pr-board exits 4 with every row printed when one PR's read degraded: keep that output.
+      if (e.stdout && String(e.stdout).trim().startsWith("{")) { fs.writeFileSync(at("pr-board.json"), e.stdout); wrote.push("pr-board.json (degraded rows)"); }
+      else warn(`orch-restore: warning: pr-board.mjs --json failed: ${String(e.message).split("\n")[0]}`);
+    }
+  }
+  r.problems.forEach((p) => warn(`orch-restore: warning: ${p}`));
+  if (r.mirrorBytes > MIRROR_MAX_BYTES) warn(`orch-restore: warning: the playbook mirror is ${r.mirrorBytes} B, over ${MIRROR_MAX_BYTES} B: move stable rules to skill dispatcher references/orchestrator-brief.md and keep only dated state (#8019 D2)`);
+  log(`= orch-restore: ${opt.dir}: ${wrote.join(", ")}; orchestrator ${r.state.orchestrator || "?"}, ${r.state.needs.length} needs, ${r.state.routines.length} routine id(s)`);
+  return 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
