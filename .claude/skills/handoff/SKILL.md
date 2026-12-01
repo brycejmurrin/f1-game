@@ -25,7 +25,9 @@ Endings by audience (steps 1–2 are shared):
   block and the Plan; the orchestrator launches it once no live owner names the PR.
 - **Orchestrator at ~400k context** (retro 2026-11-25: one orchestrator held 594M of 1,901M cache-read tokens):
   write the handoff as a comment on the orchestration tracking issue or PR (open PRs, live sessions, decisions
-  pending, Bryce's grants quoted with their times, held items, the full task list), launch a fresh orchestrator with
+  pending, Bryce's grants quoted with their times, held items, the full task list, the status-page URL the successor
+  republishes to, and the PR sentinel's session with its watch list; dispatcher `references/orchestrator-brief.md`
+  §Status page, §PR sentinel), launch a fresh orchestrator with
   `create_session` into the `orchestrator` role's environment (`node tools/ci/brief.mjs role orchestrator` prints
   its id; permission_mode `auto`) whose prompt links that comment, then stop. No chat prompt; the successor reads the
   comment, rebuilds the task list before acting, re-creates the two standing routines, disables the predecessor's
