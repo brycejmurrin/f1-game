@@ -4825,7 +4825,6 @@ const TLX = (function () {
       }
 
       const _ledger = globalThis.TLXShaders?.memLedger || null;
-      function _ledgerDrop(ev) { const g = ev && ev.target; if (!g) return; _ledger.drop(g); g.removeEventListener("dispose", _ledgerDrop); }
       if (_ledger) _createUndo.push(_ledger.bind({ geometry: disposeGeometry }));
       function _regGeo(g, kind) {
         try {
@@ -4838,7 +4837,7 @@ const TLX = (function () {
           _geoReg.push(new WeakRef(g));
           g.__tlxScope = g.__tlxScope || (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");   // lifetime scope for tlxMem
           // The scope registry (#7875): owned here, dropped by three's dispose event, where every release helper ends.
-          if (_ledger) { _ledger.own("geometry", g, g.__tlxScope); g.addEventListener("dispose", _ledgerDrop); }
+          if (_ledger) { _ledger.own("geometry", g, g.__tlxScope); g.addEventListener("dispose", _ledger.onDispose); }
         } catch (_) { /* no WeakRef: census degrades, nothing leaks */ }
         return g;
       }

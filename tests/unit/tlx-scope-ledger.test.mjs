@@ -15,16 +15,15 @@ function load() {
   return ctx.TLXShaders;
 }
 
-// The tlx.js _regGeo wiring, reproduced: own under the ambient scope, drop on three's dispose event.
+// The tlx.js _regGeo wiring, reproduced: own under the ambient scope, drop on three's dispose event (memLedger.onDispose).
 function backend(T) {
   const L = T.memLedger;
-  const drop = (ev) => { L.drop(ev.target); ev.target.removeEventListener("dispose", drop); };
   return {
     geo() {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
       L.own("geometry", g, T.memScope.current());
-      g.addEventListener("dispose", drop);
+      g.addEventListener("dispose", L.onDispose);
       return g;
     },
   };

@@ -163,6 +163,8 @@
       }
       return res;
     },
+    /** three's `dispose` listener: module-level, so a geometry that outlives its backend pins no create() scope. */
+    onDispose(ev) { const o = ev && ev.target; if (!o) return; memLedger.drop(o); o.removeEventListener("dispose", memLedger.onDispose); },
     /** One live backend binds its per-kind releasers; the returned unbind is a no-op once another bound. */
     bind(map) { releasers = map || null; return () => { if (releasers === map) releasers = null; }; },
   };
