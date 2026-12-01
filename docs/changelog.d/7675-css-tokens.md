@@ -1,1 +1,0 @@
-Fixed: The podium ceremony fade, the spectator viewer name size and the custom touch-button rim colour on the high-pressure edge now render as designed (two unset style tokens and a border shorthand that overrode the colour, #7675).

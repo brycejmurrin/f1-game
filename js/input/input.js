@@ -909,8 +909,8 @@ const Input = (function () {
     padAxisMap = Object.assign({}, PAD_AXIS_DEF);
     if (saved && typeof saved === "object") {
       for (const k of ["steer", "throttle", "brake"]) {
-        const v = saved[k];
-        if (v === null || (Number.isInteger(v) && v >= 0 && v < 32)) padAxisMap[k] = v;
+        const v = saved[k] === null ? null : InputBindings.padIndex(saved[k]);
+        if (saved[k] === null || v !== null) padAxisMap[k] = v;
       }
       for (const k of ["steerInvert", "pedalInvert"]) {
         if (saved[k] === -1 || saved[k] === 1) padAxisMap[k] = saved[k];
@@ -1010,8 +1010,8 @@ const Input = (function () {
     // bake a permanent offset that steers the car on its own.
     if (Math.abs(v) > 0.5) return false;
     padRestLegacy = null;
+    padRestMap.delete(padIdOf(pad));   // re-insert at the newest slot, or the cap evicts a just-recalibrated pad
     if (v) { padRestMap.set(padIdOf(pad), v); if (padRestMap.size > 16) padRestMap.delete(padRestMap.keys().next().value); }
-    else padRestMap.delete(padIdOf(pad));
     padRestOffset = v;
     Log.info?.("input", `pad calibrated, rest offset ${v.toFixed(3)}`);
     return true;

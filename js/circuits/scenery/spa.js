@@ -392,12 +392,17 @@
       grandstandEx(0.848, 1, 12, 36, null, null,
         { livery: "concrete", tiers: 2, roof: "truss" });
 
+      // [s0, s1, side] of the corner run-offs laid further down (RUNOFF).
+      const RUNOFF_SPANS = [[0.070, 0.094, -1], [0.190, 0.214, -1], [0.362, 0.382, -1],
+        [0.560, 0.608, 1], [0.720, 0.740, -1], [0.850, 0.910, 1], [0.977, 0.996, -1]];
       every(120, (k) => {
         const side = hash(k * 33) < 0.5 ? -1 : 1;
         const f = k / n;
         // Eau Rouge valley wall (authored 0.172–0.192, gap 3.6) shares the
         // ribbon with these 4 m posts — clip-audit 1.20 m marshal×wall @ 0.130.
         if (side === -1 && f >= 0.168 && f <= 0.198) return;
+        // Nor on a corner's gravel or run-off (below): the post stands behind it.
+        if (RUNOFF_SPANS.some(([s0, s1, sd]) => sd === side && f >= s0 && f <= s1)) return;
         marshalPost(k, side, 4);
       });
       // Extra marshal posts flanking pit entry (s≈0.97).
@@ -451,12 +456,9 @@
         }, { required: true });
       }
 
-      // 3b. Stavelot runoff + barriers against the treeline (s≈0.75–0.80 R).
-      groundPatch(K(0.775), 1, 3.2, [16, 0.35, 42], [0.42, 0.42, 0.40],
-                  { id: "spa-stavelot-runoff-a", samples: 6 });
-      groundPatch(K(0.790), 1, 3.5, [14, 0.35, 36], [0.40, 0.40, 0.38],
-                  { id: "spa-stavelot-runoff-b", samples: 6 });
-      tyreWall(0.762, 0.798, 1, 5.0, [0.55, 0.55, 0.52]);
+      // 3b. Paul Frère inside (authored 0.75-0.81 R): Armco against the treeline.
+      // The run-off and tyre wall that stood here were on the INSIDE of the
+      // right-handers; Stavelot's gravel and wall are now on the outside (below).
       guardrail(0.748, 0.810, 1, 3.5, [0.84, 0.85, 0.88]);
 
       // Keep the original floor unless the uphill part of this footprint
@@ -822,9 +824,51 @@
       guardrail(0.42, 0.58, -1, 3.4, [0.84, 0.85, 0.88]);     // Pouhon sweep
       guardrail(0.80, 0.90,  1, 3.4, [0.84, 0.85, 0.88]);     // Blanchimont
       tyreWall(0.015, 0.03, STAND, 4.4, [0.78, 0.12, 0.12]);  // straight, stand side
-      tyreWall(0.155, 0.175, 1, 4.6, [0.20, 0.36, 0.62]);     // Les Combes
-      tyreWall(0.46, 0.49,  -1, 4.6, [0.55, 0.55, 0.52]);     // Pouhon
-      tyreWall(0.905, 0.925, 1, 4.4, [0.78, 0.12, 0.12]);     // Bus Stop
+      tyreWall(0.155, 0.175, 1, 4.6, [0.20, 0.36, 0.62]);     // Eau Rouge, outside of the left
+      tyreWall(0.46, 0.49,  -1, 4.6, [0.55, 0.55, 0.52]);     // Bruxelles, outside of the right
+      tyreWall(0.912, 0.925, 1, 4.4, [0.78, 0.12, 0.12]);     // Blanchimont exit
+
+      // Run-off and barriers on each corner's OUTSIDE, in the real surface.
+      // Authored apex = FIA turn frac - _sceneryShift 0.9577: La Source 0.077,
+      // Eau Rouge 0.173 / Raidillon 0.186, Les Combes 0.368, Bruxelles 0.459,
+      // Pouhon 0.565 / 0.599, Stavelot 0.728, Blanchimont 0.858 / 0.908,
+      // Bus Stop 0.986. (Old labels were a frame off: "Les Combes" stood at Eau
+      // Rouge, "Pouhon" at Bruxelles, "Bus Stop" at Blanchimont, and Stavelot's
+      // run-off on the inside.) 2022 works: gravel at La Source, Raidillon, Les
+      // Combes, Stavelot and Blanchimont (asphalt strip replaced, barrier pushed
+      // back) - motorsport.com/f1/news/spa-reveals-eau-rouge-and-raidillon-run-off-changes-in-latest-update/7087606/,
+      // motorsportmagazine.com/archive/article/march-2022/11/spas-winter-overhaul-revealed.
+      // TecPro at Les Combes, Raidillon and the Bus Stop (research gallery,
+      // claude.ai/artifact/LANhZFJSZFmA9cZzLgoinH). Depth stops at the tyre line
+      // (8 m), in front of the 10.3 m stand fences.
+      const GRAVEL = [0.62, 0.57, 0.47], TARMAC = [0.38, 0.38, 0.40];
+      const RUNOFF = [
+        // id, s, side, surface, length (m)
+        ["la-source", 0.082, -1, GRAVEL, 50], ["raidillon", 0.202, -1, GRAVEL, 70],
+        ["les-combes", 0.372, -1, GRAVEL, 56], ["pouhon-a", 0.572, 1, GRAVEL, 60],
+        ["pouhon-b", 0.600, 1, GRAVEL, 50], ["stavelot", 0.731, -1, GRAVEL, 56],
+        ["blanchimont-a", 0.862, 1, GRAVEL, 90],
+        ["blanchimont-b", 0.900, 1, GRAVEL, 80], ["bus-stop", 0.985, -1, TARMAC, 56],
+      ];
+      for (const [id, s, side, col, len] of RUNOFF)
+        groundPatch(K(s), side, 1.5, [6, 0.35, len], col, { id: `spa-runoff-${id}`, samples: 3 });
+      const TECPRO = "tecpro", step = 12 / (n * api.ds);
+      for (const [s0, s1, side, col] of [
+        [0.070, 0.092, -1, [0.78, 0.12, 0.12]],          // La Source
+        [0.193, 0.214, -1, TECPRO],                       // Raidillon top
+        [0.362, 0.382, -1, TECPRO],                       // Les Combes
+        [0.560, 0.606, 1, [0.55, 0.55, 0.52]],           // Pouhon
+        [0.720, 0.740, -1, [0.20, 0.36, 0.62]],          // Stavelot
+        [0.852, 0.906, 1, [0.78, 0.12, 0.12]],           // Blanchimont
+        [0.977, 0.992, -1, TECPRO],                       // Bus Stop (ends short of the main-straight stand)
+      ]) {
+        if (col !== TECPRO) { tyreWall(s0, s1, side, 8.0, col); continue; }
+        // Alternate ~12 m red/white runs; each ends a node short of the next
+        // (a shared end node stacks two blocks in one spot).
+        for (let s = s0, i = 0; s < s1 - 1e-6; s += step, i++)
+          tyreWall(s, Math.min(s1, s + step - 1 / n), side, 8.0,
+            i % 2 ? [0.92, 0.92, 0.92] : [0.82, 0.12, 0.12], { style: "tecpro" });
+      }
 
       {
         const a0 = anchor(K(0.170), 1, 16);
