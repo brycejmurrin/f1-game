@@ -94,3 +94,14 @@ test("#7505 R6: listOpenPulls reads every page, not the first 100", () => {
   assert.match(seen[0], /^pulls\?state=open&per_page=100&page=1$/);
   assert.match(listOpenPulls(() => ({ error: "HTTP 401" })).error, /HTTP 401/);
 });
+
+test("#7505 R11: ship-pr refuses a foreign --repo before any check runs; the home repo is accepted", () => {
+  const ran = [], out = [];
+  const opts = { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }) };
+  assert.equal(ship(["--pr", "9", "--repo", "someone/else"], opts), 1);
+  assert.equal(ship(["--pr", "9", "--repo"], opts), 1);
+  assert.deepEqual(ran, [], "the gate never ran");
+  assert.match(out[0], /ship refused: --repo someone\/else/);
+  assert.equal(ship(["--pr", "9", "--repo", "brycejmurrin/f1-game"], opts), 0);
+  assert.equal(ran.length, 1);
+});
