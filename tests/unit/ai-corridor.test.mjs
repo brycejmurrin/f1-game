@@ -125,11 +125,12 @@ test('a car without snapshots falls back to its live fields', () => {
 test('an unavailable acceleration stays neutral for the whole field step', () => {
   for (const initial of [undefined, NaN]) {
     const rival = { prog: 82.5, x: -2.8, speed: 49, corridorAccel: initial };
-    A.snapshotAcceleration(rival);
+    A.snapshotTraffic(rival);
+    assert.deepEqual([rival._snapProg, rival._snapX, rival._snapSpeed], [82.5, -2.8, 49]);
     rival.corridorAccel = -3;
     assert.equal(scenario([rival]).side, 1, 'the initial zero keeps the left lane blocked');
-    assert.equal(scenario([{ ...rival }]).side, -1, 'without a snapshot, live braking leaves the lane open');
-    A.snapshotAcceleration(rival);
+    assert.equal(scenario([{ ...rival }]).side, -1, 'without an acceleration snapshot, live braking leaves the lane open');
+    A.snapshotTraffic(rival);
     assert.equal(scenario([rival]).side, -1, 'the next snapshot sees the braking');
   }
 });

@@ -4642,8 +4642,7 @@ function update(dt) {
   for (let i = 0; i < cars.length; i++) {
     const s = cars[i];
     if (catchup && s.human && !s.retired && !s.finished && (!_leadHuman || s.prog > _leadHuman.prog)) _leadHuman = s;
-    s._snapProg = s.prog; s._snapX = s.x; s._snapSpeed = s.speed;
-    AiCorridor.snapshotAcceleration(s);
+    AiCorridor.snapshotTraffic(s);
   }
   // One wrap-aware fill for the whole field; each updateCar walks adjacent
   // buckets (plus extra for mirrorReach / OT window). Not a rank-neighbour

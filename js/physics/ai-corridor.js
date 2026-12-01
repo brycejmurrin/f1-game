@@ -27,10 +27,15 @@ const AiCorridor = (function () {
   function acceleration(value) {
     return Number.isFinite(value) ? Math.max(-40, Math.min(20, value)) : 0;
   }
-  const tickAcceleration = new WeakMap();
-  function snapshotAcceleration(car) { tickAcceleration.set(car, acceleration(car.corridorAccel)); }
-  // game.js snapshots each rival's progress, lateral position, speed and
-  // acceleration before any updateCar runs. Bare fixtures use live values.
+  const snapAccel = new WeakMap();
+  // game.js snapshots every car before any updateCar runs.
+  function snapshotTraffic(car) {
+    car._snapProg = car.prog;
+    car._snapX = car.x;
+    car._snapSpeed = car.speed;
+    snapAccel.set(car, acceleration(car.corridorAccel));
+  }
+  // Callers without a field snapshot use live values.
   function snap(o, key, live) { const v = o[key]; return Number.isFinite(v) ? v : live; }
   function candidate(ctx, car, blocker, cars, total, clear, side, out) {
     const room = side > 0 ? Math.min(ctx.roomR, ctx.roadR) : Math.min(ctx.roomL, ctx.roadL);
@@ -55,7 +60,7 @@ const AiCorridor = (function () {
       const gap = ((raw + total / 2) % total + total) % total - total / 2;
       const closing = oSpeed - car.speed;
       // Observed motion only: no privileged knowledge of another driver's input.
-      const accel = (tickAcceleration.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
+      const accel = (snapAccel.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
       const absGap = gap < 0 ? -gap : gap;
       const absA = accel < 0 ? -accel : accel;
       const travel = (closing < 0 ? -closing : closing) * seconds + 0.5 * absA * seconds * seconds;
@@ -98,6 +103,6 @@ const AiCorridor = (function () {
   function planAllows(plan, blocker) {
     return !plan || plan.of !== blocker || !!plan.side;
   }
-  return Object.freeze({ choose, planAllows, snapshotAcceleration });
+  return Object.freeze({ choose, planAllows, snapshotTraffic });
 })();
 Object.freeze(AiCorridor);
