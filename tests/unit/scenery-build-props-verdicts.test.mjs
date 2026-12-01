@@ -57,3 +57,8 @@ test("the billboard-accent panel is seated on the post top, not beside it", () =
   assert.equal(-0.8 - -6, 6 - 0.8);
   assert.ok(Math.abs(9.4 + -6 - 3.4) < 1e-9);
 });
+
+test("the seated billboard panel yields to a tower mass already standing there (singapore frac 0.280)", () => {
+  assert.match(BP, /const pa = anchor\(k, side, 6\.6\);\n\s+if \(massBlocked\(pa\.c, 1\.2, 5,[^\n]*placeSeq \+= 2; return; \}/);
+  assert.match(BP, /billboard accent SUPPRESSED/);
+});

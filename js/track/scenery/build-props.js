@@ -1844,6 +1844,12 @@ const TrackBuildProps = (function () {
         // jitter is ≤ 9 cm apart) — 22 same-facing coplanar pairs across seven
         // street circuits (2026-09-22, coplanar-audit --why --raw). 0.3 m in
         // from either panel face clears that jitter by 20 cm.
+        // YIELD TO A TOWER already standing here: the seated panel (5.2-8.6 m) reaches a
+        // tower body the ground-level 3.4 m one cleared (singapore 0.280, 1.2 m severe).
+        // Same massBlocked verdict as the retail block below; the post goes with it (a
+        // bare post is a stray) and both spend their place() slots so later props stay put.
+        const pa = anchor(k, side, 6.6);
+        if (massBlocked(pa.c, 1.2, 5, [pa.r, pa.u, pa.t], 0.82)) { noteSuppressed("place", `billboard accent SUPPRESSED at k=${k} side=${side}: a tower stands in the seated panel`); blockAt(k, side, 6.6 - 0.6, 2.5); placeSeq += 2; return; }
         prop(k, side, 6.3, [0.6, 6, 0.6], [0.10, 0.10, 0.12]);
         // The panel is SEATED on the post top (6 m − the 0.8 m sink = 5.2 m): place()'s
         // 6 m post and a ground-standing 3.4 m panel stood side by side. sz[1] 9.4 puts
