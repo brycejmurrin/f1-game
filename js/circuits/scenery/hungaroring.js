@@ -8,7 +8,7 @@
   function (api) {
       const { K, lapBounds, out, MAT, n, ds, pyMin, hash, every, backdrop, ridge, tree, bush, hedge, grandstandEx, spectatorHill,
               bleacher, broadcastCompound, cameraTower,
-              billboard, marshalPost, fence, guardrail, tyreWall,
+              billboard, marshalPost, fence, guardrail, tyreWall, wall, drapeRun,
               anchor, addBox, addCyl, addCone, addFrustum, addPrism, vadd, onTrack, foundation, cantilever, lampPost,
               forestEdge, modelGroup, overheadSpan, groundPatch, groundedSegments,
               recordBarrier, circuitKit, pal, ATM, terrainYAt } = api;
@@ -361,7 +361,15 @@
         }
       }
 
-      guardrail(0.95, 0.20, -1, 8, STEEL);  // main straight + Turn 1 (opposite the pits)
+      // Main straight + Turn 1 (opposite the pits). Over T14's 110 m from the
+      // apex the armco gives way to the 2025 concrete blocks (FIA: "concrete
+      // blocks with fences at Turn 14 on the left"), at the same gap 8, so the
+      // driving limit is the armco's; the gap-10 catch fence stays continuous
+      // behind it as the fencing. Sources: the trackside block at the end.
+      const T14_END = (T14 + 110 / (n * ds)) % 1;
+      guardrail(0.95, T14, -1, 8, STEEL);
+      wall(T14, T14_END, -1, 8, 0.9, [0.78, 0.78, 0.76], 0.6);
+      guardrail(T14_END, 0.20, -1, 8, STEEL);
       guardrail(0.30, 0.45, -1, 8, STEEL);  // mid-sector inside
       guardrail(0.52, 0.62,  1, 8, STEEL);  // twisty-sector stands
       // Catch fences in front of busy spectator zones
@@ -895,4 +903,37 @@
         groundPatch(K(authoredFrac), -1, 2.2, [3, 0.08, gravelStep + 0.6], [0.68, 0.62, 0.49],
                     { id: `hungaroring-t5-exit-gravel-${i}`, kind: "runoff", samples: 2, material: MAT.ROCK });
       }
+      // ── Trackside pass (2026-11-30): run-off surfaces and T14 barrier ──
+      // Appended LAST so the drape lift slots of every patch above stay put.
+      // Racing-frame corner apexes come from def.turns through au(); +k = LEFT,
+      // so a right-hander's outside is -1. Sources:
+      //  * Pirelli, "The Hungarian Grand Prix from a tyre point of view"
+      //    (press.pirelli.com): the gravel traps at T3, T8 and T9 were replaced
+      //    by asphalt run-off.
+      //  * Sky Sports, Anthony Davidson's lap of the Hungaroring: T4's exit was
+      //    gravel only; asphalt run-off has since been added beyond it.
+      //  * Coach Dave Academy track guide: T11 is kerb then astroturf outside.
+      //  * FIA 2025 Hungarian GP circuit changes (gpfans.com, 2025): new concrete
+      //    blocks with fences at T14, left-hand side, up to the bridge.
+      //  * T1: wide paved run-off on the outside (permanent-circuit reference
+      //    gallery aerial; the engine's tan verge band read as dirt).
+      // Bounded visual estimates: widths and lengths are not surveyed.
+      const HU_ASPHALT = [0.33, 0.33, 0.34], HU_GRAVEL = [0.68, 0.62, 0.49], HU_TURF = [0.22, 0.50, 0.22];
+      const HU_LAP = n * ds;
+      // [turn, metres past the apex to the run's centre, run length m, outside side, gap, depth, colour, res]
+      const HU_RUNOFF = [
+        [1, 40, 130, -1, 2.2, 3.4, HU_ASPHALT, 0.03],  // T1: in front of the gap-6 tyre wall
+        [3, 25, 90, -1, 2.2, 9, HU_ASPHALT, 0.03],     // T3: ex-gravel, now asphalt
+        [4, 30, 90, 1, 2.2, 3.5, HU_GRAVEL, 0.06],     // T4: exit gravel strip…
+        [4, 30, 90, 1, 5.7, 7, HU_ASPHALT, 0.03],      // …asphalt added beyond it
+        [8, 20, 70, 1, 2.2, 9, HU_ASPHALT, 0.03],      // T8: ex-gravel, now asphalt
+        [9, 20, 70, -1, 2.2, 9, HU_ASPHALT, 0.03],     // T9: ex-gravel, now asphalt
+        [11, 25, 80, -1, 2.2, 2.6, HU_TURF, 0.09],     // T11: astroturf behind the kerb
+      ];
+      for (const [t, past, len, side, gap, depth, col, res] of HU_RUNOFF) {
+        const s = (TURN(t) + past / HU_LAP) % 1;
+        drapeRun(s, side, gap, [depth, 0.18, len], col, res, len);
+      }
+      // T14: the 2025 concrete blocks replace the armco in the guardrail
+      // block above (same gap 8, same driving limit).
     };
