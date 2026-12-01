@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @doc Warn-only pre-push notice: this branch's PR is READY and a ci.yml run on the head you are replacing is still running.
+ * @doc Warn-only pre-push notice: a live ci.yml run this push cancels, a HOLD ALL on the Board, or a train car's branch.
  * @section runner
  * @skill steward
  *
@@ -18,6 +18,12 @@
  *
  * .githooks/pre-push calls it once per updated branch ref that already
  * exists on the remote, with a short timeout. APEX_PREPUSH_NOTICE=0 skips it.
+ *
+ * Two more notices (host parity diff G2, #7854): the newest Board #1780 marker
+ * comment starts `hold-all:` (no later `hold-lifted:`), the orchestrator's
+ * HOLD ALL for every host; and the pushed branch's PR is a car of an open
+ * `train/` PR (its ref `train/<stamp>-<car>-<car>…[-on<N>]`), whose fold a
+ * push to the car voids. Both are warnings too; brief.mjs reads boardHold.
  */
 import { pathToFileURL } from "node:url";
 import { api, REPO } from "./github-api.mjs";
@@ -38,16 +44,63 @@ export function liveRunNotice({ pr, runs, sha }) {
   ].join("\n");
 }
 
+/** The Board issue whose marker comments (`hold-all:` / `hold-lifted:`) pause every host. */
+export const BOARD = 1780;
+const OPTS = { timeoutS: 5, retries: [] };
+
+/** The standing HOLD ALL marker among Board comments (oldest first), or null: the newest `hold-all:` or
+ *  `hold-lifted:` comment decides. Pure. */
+export function holdOf(comments) {
+  const marks = (comments || []).filter((c) => /^\s*hold-(all|lifted)\s*:/i.test(c?.body || ""));
+  const last = marks[marks.length - 1];
+  return last && /^\s*hold-all\s*:/i.test(last.body) ? last : null;
+}
+
+/** The standing HOLD ALL comment, read from the Board's newest page; null when none stands or it cannot be read. */
+export function boardHold({ get = api } = {}) {
+  const issue = get(`issues/${BOARD}`, OPTS);
+  const n = issue.json?.comments;
+  if (!Number.isInteger(n) || n < 1) return null;
+  const page = get(`issues/${BOARD}/comments?per_page=100&page=${Math.ceil(n / 100)}`, OPTS);
+  let rows = Array.isArray(page.json) ? page.json : [];
+  if (n % 100 && n > 100 && !holdMarkIn(rows)) {   // a near-empty last page: the marker may sit one page back
+    const prev = get(`issues/${BOARD}/comments?per_page=100&page=${Math.ceil(n / 100) - 1}`, OPTS);
+    rows = [...(Array.isArray(prev.json) ? prev.json : []), ...rows];
+  }
+  return holdOf(rows);
+}
+const holdMarkIn = (rows) => rows.some((c) => /^\s*hold-(all|lifted)\s*:/i.test(c?.body || ""));
+
+/** The pre-push lines for a standing hold comment, or null. Pure. */
+export function holdNotice(hold) {
+  if (!hold) return null;
+  const head = String(hold.body).split("\n")[0].slice(0, 160);
+  return [`pre-push: NOTICE — HOLD ALL stands on the Board (#${BOARD}): ${hold.html_url || `comment ${hold.id}`}`,
+    `  ${head}`, "  Push nothing until a `hold-lifted:` marker. This is a warning; the push goes ahead."].join("\n");
+}
+
+/** The car PR numbers a `train/` ref names (`train/<stamp>-<n>-<n>…`, an `-on<N>` stack suffix is not a car). Pure. */
+export const trainCars = (ref) => (/^train\//.test(ref || "") ? ref.slice(6).split("-").slice(1).filter((x) => /^\d+$/.test(x)).map(Number) : []);
+
+/** The notice when `pr` is a car of an open train PR among `pulls`, else null. Pure. */
+export function trainNotice({ pr, pulls }) {
+  if (!pr) return null;
+  const t = (pulls || []).find((p) => trainCars(p?.head?.ref).includes(pr.number));
+  return t ? [`pre-push: NOTICE — PR #${pr.number} is a car of open train #${t.number} (${t.head.ref}):`,
+    "  a push to a car voids its fold; wait for the train to land or fail. This is a warning; the push goes ahead."].join("\n") : null;
+}
+
 /** Look the PR and its runs up; any API failure answers null (never a reason to block or print). */
 export function lookup(branch, sha, { get = api } = {}) {
-  const opts = { timeoutS: 5, retries: [] };
   const owner = REPO.split("/")[0];
-  const prs = get(`pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`, opts);
+  const prs = get(`pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`, OPTS);
   const pr = Array.isArray(prs.json) ? prs.json[0] : null;
   if (!pr || pr.draft) return null;
-  const runs = get(`actions/workflows/ci.yml/runs?head_sha=${encodeURIComponent(sha)}&per_page=20`, opts);
-  if (!runs.json || !Array.isArray(runs.json.workflow_runs)) return null;
-  return liveRunNotice({ pr, runs: runs.json.workflow_runs, sha });
+  const runs = get(`actions/workflows/ci.yml/runs?head_sha=${encodeURIComponent(sha)}&per_page=20`, OPTS);
+  const live = runs.json && Array.isArray(runs.json.workflow_runs) ? liveRunNotice({ pr, runs: runs.json.workflow_runs, sha }) : null;
+  const open = get("pulls?state=open&per_page=100", OPTS);
+  const train = Array.isArray(open.json) ? trainNotice({ pr, pulls: open.json }) : null;
+  return [live, train].filter(Boolean).join("\n") || null;
 }
 
 function main(argv) {
@@ -55,8 +108,11 @@ function main(argv) {
   const val = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const branch = val("--branch"), sha = val("--sha");
   if (!branch || !/^[0-9a-f]{40}$/.test(sha || "")) return;
-  const notice = lookup(branch, sha);
-  if (notice) console.error(notice);
+  for (const read of [() => holdNotice(boardHold()), () => lookup(branch, sha)]) {
+    let notice = null;
+    try { notice = read(); } catch { /* warn-only */ }
+    if (notice) console.error(notice);
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {

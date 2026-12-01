@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { liveRunNotice, lookup, LIVE_STATES } from "../../tools/ci/prepush-live-run.mjs";
+import { liveRunNotice, lookup, LIVE_STATES, holdOf, boardHold, holdNotice, trainCars, trainNotice } from "../../tools/ci/prepush-live-run.mjs";
 
 const SHA = "a".repeat(40), OTHER = "b".repeat(40);
 const run = (over) => ({ id: 1, head_sha: SHA, event: "pull_request", status: "in_progress", html_url: "https://x/runs/1", ...over });
@@ -29,13 +29,14 @@ test("lookup: asks for the branch's open PR, then ci.yml runs on the sha; an API
   const asked = [];
   const get = (p) => {
     asked.push(p);
-    if (p.startsWith("pulls?")) return { json: [READY] };
+    if (p.startsWith("pulls?state=open&head=")) return { json: [READY] };
+    if (p.startsWith("pulls?")) return { json: [] };
     return { json: { workflow_runs: [run()] } };
   };
   assert.notEqual(lookup("claude/x", SHA, { get }), null);
   assert.equal(asked[0].includes(encodeURIComponent("brycejmurrin:claude/x")) && asked[1].includes(`head_sha=${SHA}`), true, asked.join(" "));
   assert.equal(lookup("claude/x", SHA, { get: () => ({ error: "no token" }) }), null);
-  assert.equal(lookup("claude/x", SHA, { get: (p) => (p.startsWith("pulls?") ? { json: [READY] } : { error: "500" }) }), null);
+  assert.equal(lookup("claude/x", SHA, { get: (p) => (p.startsWith("pulls?state=open&head=") ? { json: [READY] } : { error: "500" }) }), null);
   let calls = 0;
   assert.equal(lookup("claude/x", SHA, { get: () => { calls++; return { json: [{ ...READY, draft: true }] }; } }), null);
   assert.equal(calls, 1, "a draft PR needs no runs lookup");
@@ -47,4 +48,35 @@ test("the CLI exits 0 and prints nothing when skipped or given a bad sha", () =>
     const r = spawnSync(process.execPath, [tool, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
     assert.equal(r.status === 0 && r.stdout === "" && r.stderr === "", true, `${args.join(" ")}: ${r.status} ${r.stderr}`);
   }
+});
+
+// Host parity G2 (#7854): the Board's HOLD ALL marker and a train car's branch are notices too, never blocks.
+const c = (id, body) => ({ id, body, html_url: `https://x/1780#issuecomment-${id}` });
+test("holdOf: the newest hold-all:/hold-lifted: marker decides; other comments do not", () => {
+  assert.equal(holdOf([c(1, "hold-all: stop"), c(2, "tip-red: x")]).id, 1);
+  assert.equal(holdOf([c(1, "hold-all: stop"), c(2, "hold-lifted: go"), c(3, "note")]), null);
+  assert.equal(holdOf([c(1, "hold-lifted: go"), c(2, " Hold-All: again")]).id, 2);
+  assert.equal(holdOf([c(1, "a hold-all: quoted mid-line")]), null);
+  assert.equal(holdOf([]), null);
+  assert.match(holdNotice(c(9, "hold-all: since 21:34Z\nmore")), /HOLD ALL stands on the Board \(#1780\): https:\/\/x\/1780#issuecomment-9\n  hold-all: since 21:34Z\n.*push goes ahead/);
+  assert.equal(holdNotice(null), null);
+});
+
+test("boardHold: reads the newest page (and the one before a near-empty page); an API error is null", () => {
+  const pages = { 1: Array.from({ length: 100 }, (_, i) => c(i, i === 98 ? "hold-all: x" : "n")), 2: [c(100, "n")] };
+  const asked = [];
+  const get = (p) => { asked.push(p); if (p === "issues/1780") return { json: { comments: 101 } }; return { json: pages[Number(/&page=(\d+)/.exec(p)[1])] }; };
+  assert.equal(boardHold({ get }).id, 98);
+  assert.deepEqual(asked.slice(1).map((p) => /&page=(\d+)/.exec(p)[1]), ["2", "1"]);
+  assert.equal(boardHold({ get: () => ({ error: "no token" }) }), null);
+});
+
+test("trainCars and trainNotice: a car of an open train/ PR gets the notice; the -on<N> stack base is no car", () => {
+  assert.deepEqual(trainCars("train/20261201T2237-8048-8067-on8088"), [8048, 8067]);
+  assert.deepEqual(trainCars("claude/x-8048"), []);
+  const pulls = [{ number: 8089, head: { ref: "train/20261201T2237-8048-8067-on8088" } }];
+  assert.match(trainNotice({ pr: { number: 8067 }, pulls }), /PR #8067 is a car of open train #8089/);
+  assert.equal(trainNotice({ pr: { number: 8088 }, pulls }), null);
+  const get = (p) => (p.startsWith("pulls?state=open&head=") ? { json: [{ ...READY, number: 8067 }] } : p.startsWith("pulls?") ? { json: pulls } : { json: { workflow_runs: [] } });
+  assert.match(lookup("claude/x", SHA, { get }), /car of open train #8089/);
 });

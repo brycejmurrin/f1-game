@@ -27,8 +27,8 @@ a token read, or a browser to write issues.
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
-Many PRs carry `land` at once; the train batches up to 12; never push to `train/**` or `train-next/**`. Cap
-spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
+Many PRs carry `land` at once; the train batches up to 12; never push to `train/**` or `train-next/**`, or to a car of
+an open `train/` PR. Cap spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
 `owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
