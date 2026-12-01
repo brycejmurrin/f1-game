@@ -117,7 +117,7 @@ test("carVerdict: every CAR_ROWS row must pass; base and the merge rows are the 
 test("trainHistory bisects: a red train of n caps the next at floor(n/2); a lone red car is left out", () => {
   const now = Date.parse("2026-11-18T12:00:00Z");
   const car = (pr) => ({ pr, head: sha(String(pr % 10)) });
-  assert.equal(TRAIN_MAX, 12, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane");
+  assert.equal(TRAIN_MAX, 20, "Bryce 2026-11-18 ~19:50Z: bigger trains 5→10; #6528 (2026-11-25): 10→12, trains are the default lane; 2026-12-01 ~22:22Z \"Bigger trains\": 12→20");
   assert.deepEqual(trainHistory([], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() });
   const red = (n, closed = "2026-11-18T11:00:00Z") => ({ cars: Array.from({ length: n }, (_, i) => car(i + 1)), outcome: "red", closed });
   assert.equal(trainHistory([red(12)], { now }).cap, 6, "a red train of 12 halves to 6");
@@ -435,17 +435,17 @@ test("foldCars merges clean cars in order, drops a conflicting one, and verifyTr
   } finally { r.rm(); }
 });
 
-test("foldCars takes up to TRAIN_MAX (12) clean cars by default and caps a 13th", () => {
+test("foldCars takes up to TRAIN_MAX (20) clean cars by default and caps a 21st", () => {
   const r = repo();
   try {
-    const cars = Array.from({ length: 13 }, (_, i) => {
+    const cars = Array.from({ length: TRAIN_MAX + 1 }, (_, i) => {
       const n = i + 10;
       r.g("switch", "-qc", `car${n}`, r.base); fs.writeFileSync(path.join(r.dir, `f${n}.txt`), `${n}\n`); r.g("add", "."); r.g("commit", "-qm", `car${n}`);
       return { pr: n, head: r.g("rev-parse", "HEAD"), ref: `car${n}` };
     });
     r.g("switch", "-q", "main");
     const f = foldCars({ base: r.base, cars, cwd: r.dir });
-    assert.deepEqual(f.cars.map((c) => c.pr), [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    assert.deepEqual(f.cars.map((c) => c.pr), Array.from({ length: TRAIN_MAX }, (_, i) => i + 10));
     assert.equal(verifyTrain({ base: r.base, head: f.head, cars: f.cars, tip: r.base, cwd: r.dir }).ok, true);
   } finally { r.rm(); }
 });

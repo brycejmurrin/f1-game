@@ -1627,8 +1627,8 @@ jobs:
       || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Deploy to GitHub Pages'
           && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
-    # 20 until #6528: the screen's own budget (SCREEN_BUDGET_MS) is 16 min for a 12-car train, plus npm ci and upload.
-    timeout-minutes: 25
+    # 25 until TRAIN_MAX 20 (2026-12-01): the screen's own budget (SCREEN_BUDGET_MS) is 25 min for a 20-car train, plus npm ci and upload.
+    timeout-minutes: 33
     concurrency:
       group: land-train-screen
       cancel-in-progress: false
