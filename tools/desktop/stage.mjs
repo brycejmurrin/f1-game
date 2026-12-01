@@ -185,6 +185,15 @@ export function headSha(opts = {}) {
   return sha;
 }
 
+function resolveStampInputs(opts) {
+  const at = opts.at != null ? opts.at : pagesBuild(opts);
+  const sha = opts.sha || headSha(opts);
+  if (!Number.isInteger(at) || at < 1) {
+    throw new Error(`stage: refuse to stamp with non-positive build ${at}`);
+  }
+  return { at, sha };
+}
+
 /**
  * Content-hash stamp a staged tree (same tool pages.yml runs). `at` defaults
  * to `pagesBuild()` and `sha` to `headSha()` of `root` (this checkout).
@@ -192,11 +201,7 @@ export function headSha(opts = {}) {
  * @param {{ at?: number, sha?: string, root?: string, git?: (args: string[]) => string }} [opts]
  */
 export function stampStaged(stagedRoot, opts = {}) {
-  const at = opts.at != null ? opts.at : pagesBuild(opts);
-  const sha = opts.sha || headSha(opts);
-  if (!Number.isInteger(at) || at < 1) {
-    throw new Error(`stage: refuse to stamp with non-positive build ${at}`);
-  }
+  const { at, sha } = resolveStampInputs(opts);
   const bump = path.join(ROOT, "tools/ci/bump-cache.mjs");
   const r = spawnSync(process.execPath, [bump, "--apply", "--at", String(at), "--root", stagedRoot], {
     encoding: "utf8",
@@ -259,22 +264,24 @@ async function main() {
     process.exit(2);
   }
   const outAbs = path.isAbsolute(out) ? out : path.join(ROOT, out);
-  let dest, minified = null, shell = null;
-  if (flag("--stamp-only")) {
+  const stampOnly = flag("--stamp-only");
+  if (stampOnly) {
     assertStageDest(outAbs, ROOT);
     if (!fs.existsSync(path.join(outAbs, "index.html"))) throw new Error(`stage: --stamp-only: nothing staged at ${outAbs}`);
-    dest = outAbs;
-  } else {
-    ({ dest, minified, shell } = await stageSiteMinified(outAbs, { minify: !flag("--no-minify") }));
   }
-  let build = null;
-  if (flag("--stamp") || flag("--stamp-only")) {
+  // Resolve the stamp before replacing a usable output, including git-derived defaults.
+  let stamp = null;
+  if (stampOnly || flag("--stamp")) {
     const atRaw = opt("--at");
-    build = stampStaged(dest, {
+    stamp = resolveStampInputs({
       at: atRaw != null ? Number(atRaw) : undefined,
       sha: opt("--sha") || undefined,
     });
   }
+  const { dest, minified, shell } = stampOnly
+    ? { dest: outAbs, minified: null, shell: null }
+    : await stageSiteMinified(outAbs, { minify: !flag("--no-minify") });
+  const build = stamp ? stampStaged(dest, stamp) : null;
   const ver = JSON.parse(fs.readFileSync(path.join(dest, "version.json"), "utf8"));
   console.log(JSON.stringify({
     ok: true,

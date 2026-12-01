@@ -187,6 +187,10 @@ test("Chromium PATH discovery and harness agree, ignore nonexecutables, and reta
   assert.deepEqual(resolveChromium(opts), { path: found, source: "PATH:google-chrome-stable" });
   assert.equal(pickChromium(opts), found);
   assert.equal(resolveChromium({ ...opts, env: { ...opts.env, PW_CHROMIUM: "/explicit" } }).path, "/explicit");
+  const native = put(dir, "usr/lib/chromium/chromium", "\x7fELF", true);
+  const nativeOpts = { ...opts, systemPaths: [found, native], nativeOnly: true };
+  assert.deepEqual(resolveChromium(nativeOpts), { path: native, source: "system" });
+  assert.equal(resolveChromium({ ...nativeOpts, env: { ...opts.env, PW_CHROMIUM: found } }).path, found);
 });
 
 test("browser cache selection falls back from nonwritable preferred and shared directories", () => {

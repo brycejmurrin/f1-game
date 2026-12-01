@@ -18,8 +18,9 @@ run-name: >-
 #
 # JOBS AND TRUST. Every trigger runs THIS file as it is on the deploy branch (the default branch), never a PR's copy:
 # a PR that edits land.yml or merge-gate.mjs cannot change how its own gate is posted (WP-L1, r2 landing-design).
-# resolve (read-only, seconds, no checkout) decides which PRs this event concerns. trusted-rows (read-only token,
-# checks out the deploy branch, runs no PR code: it only FETCHES the head's objects for the merge-base) evaluates the
+# resolve decides which PRs this event concerns (seconds; its one write is the "waiting — train #N in flight" `gate`
+# status, #7916 m3), then its trusted-rows steps (the former trusted-rows job, #7916 m2: checks out the deploy branch,
+# runs no PR code: they only FETCH the head's objects for the merge-base) evaluate the
 # rows GitHub state decides: open, hold, plan, ci, config (`merge-gate --trusted`). land-gate (one matrix leg per PR,
 # a fresh runner each, token READ-ONLY, no secret, no dependency cache) checks out the deploy branch and runs
 # merge-gate, which executes the merge result's own scripts (gen:check, the ratchet tests); its verdict leaves the leg
@@ -27,7 +28,7 @@ run-name: >-
 # (https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/, read 2026-10-27), so post takes
 # only gen, ratchets and retest from it and a pass needs trusted-rows to pass on the same tip. post (statuses: write, NO
 # checkout, trusted inline shell only) writes `gate`, re-reading the head, the labels and ci.yml's `CI` check
-# before it posts a pass. The next step in that same no-checkout job re-reads every veto and the deploy tip, then
+# before it posts a pass (resolve writes only the pending "waiting — train #N in flight", #7916 m3). The next step in that same no-checkout job re-reads every veto and the deploy tip, then
 # arms, without a second runner queue. Its LAND_TOKEN remains scoped to that step. No job that holds a write
 # permission or a secret checks out or runs code from the PR.
 #
@@ -255,12 +256,19 @@ jobs:
           || (github.event.workflow_run.name == 'Deploy to GitHub Pages' && github.event.workflow_run.conclusion == 'success')))
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/claude/f1-game-project-26h3ng' && github.event.inputs.stale != 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    # 10: the trusted rows (below; the former trusted-rows job's cap) after the seconds-long pick.
+    timeout-minutes: 10
+    # statuses: write (#7916 m3): the "waiting — train #N in flight" `gate` status, posted with no gate job.
     permissions:
+      contents: read
       pull-requests: read
       issues: read
-      statuses: read
+      checks: read
+      actions: read
+      statuses: write
     outputs:
+      rows: ${{ steps.rows.outputs.rows }}
+      selected: ${{ steps.rows.outputs.selected }}
       attempt: ${{ steps.pick.outputs.attempt }}
       landable: ${{ steps.pick.outputs.landable }}
       validated_tip: ${{ steps.pick.outputs.validated_tip }}
@@ -365,6 +373,22 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/commits/$1/statuses?per_page=100" \
               --jq '[.[] | select(.context == "gate")] | first | .state // ""'
           }
+          # train_wait: sets TRAIN_WAIT to "train #N" while an open, ready `train/` PR of this repository carries `train` +
+          # `land` and no `hold` (post's train_in_flight, first clause; the stacked and promote-window cases stay post's).
+          # Read once per run; an unreadable read sets "" (gate as before).
+          train_wait_seen=false
+          TRAIN_WAIT=""
+          train_wait() {
+            local pulls
+            if [ "$train_wait_seen" = false ]; then
+              train_wait_seen=true
+              pulls=$(gh api --paginate --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null | jq -cs 'add // []' 2>/dev/null) || pulls=""
+              [ -z "$pulls" ] || TRAIN_WAIT=$(jq -r --arg repo "$GITHUB_REPOSITORY" '
+                map(select(.draft == false and (.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
+                  and ([.labels[].name] | index("train") != null and index("land") != null and index("hold") == null)))
+                | sort_by(.number) | first | if . == null then "" else "train #\(.number)" end' <<<"$pulls" 2>/dev/null) || TRAIN_WAIT=""
+            fi
+          }
           fetched='[]'
           while IFS= read -r n; do
             [ -n "$n" ] || continue
@@ -442,6 +466,27 @@ jobs:
                   continue
                 fi
               fi
+              # NO GATE FOR A PR THAT CANNOT BOARD (#7916 m3): while a train is in flight, post would only write "waiting —
+              # train #N in flight" (no arm, no retry), so resolve writes that status itself and starts no gate job. Only
+              # an unarmed non-train PR on a direct event, and never a possible red-tip fixer (`deploy:red` or `priority`:
+              # its base row may pass as the fixer, which only the gate can tell). An unreadable read gates as before.
+              if [ "$train" != true ] && [ "$armed" != true ] && ! has train && ! has deploy:red && ! has priority \
+                  && train_wait && [ -n "$TRAIN_WAIT" ]; then
+                wdesc="= merge-gate waiting — $TRAIN_WAIT in flight; this PR boards the next train"
+                if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
+                      --jq '[.[] | select(.context == "gate")] | first | "\(.state // "") \(.description // "")"' 2>/dev/null)" = "pending $wdesc" ]; then
+                  echo "PR #$n: already waiting for $TRAIN_WAIT on ${head:0:12}; no gate job"
+                  continue
+                fi
+                wbody=$(jq -cn --arg t "$wdesc" \
+                  --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+                  '{state: "pending", context: "gate", description: ($t | .[0:140]), target_url: $u}')
+                if gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" --input - <<<"$wbody" >/dev/null; then
+                  echo "PR #$n: $TRAIN_WAIT in flight; gate posted waiting on ${head:0:12}, no gate job"
+                  continue
+                fi
+                echo "::warning::PR #$n: could not post the waiting status; gating as before"
+              fi
               rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" '. + [{number: $n, head: $h, prio: $p, created: $c}]' <<<"$rows")
             else
               # A direct event publishes its invalidation. A tip pass only needs to invalidate an armed PR here.
@@ -474,39 +519,33 @@ jobs:
             echo "attempt=$attempt"
           } >> "$GITHUB_OUTPUT"
           echo "landable=$landable prs=$prs notasked=$notasked disarm=$disarm paused=$paused at=$at attempt=$attempt"
-
-  # THE TRUSTED ROWS: merge-gate.mjs --trusted (open, hold, plan, ci, config) from the deploy branch's own code. It
-  # fetches each head's objects for the merge-base and never checks them out or runs them, so `post` can believe it
-  # where it cannot believe the land-gate artifact (WP-L2). Read-only token, no secret, no install, no cache.
-  trusted-rows:
-    name: trusted-rows
-    needs: resolve
-    if: needs.resolve.outputs.landable == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-      checks: read
-      actions: read
-    outputs:
-      rows: ${{ steps.rows.outputs.rows }}
-      selected: ${{ steps.rows.outputs.selected }}
-    steps:
+      # THE TRUSTED ROWS (#7916 m2, Bryce's A 2026-12-01 ~19:29Z: the former `trusted-rows` job, now steps of this one):
+      # merge-gate.mjs --trusted (open, hold, plan, ci, config) from the deploy branch's own code. It fetches each head's
+      # objects for the merge-base and never checks them out or runs them, so `post` can believe it where it cannot
+      # believe the land-gate artifact (WP-L2). No secret, no install, no cache; the job's only write is the waiting
+      # `gate` status above, posted before this checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pick.outputs.landable == 'true'
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.pick.outputs.landable == 'true'
         with:
           node-version: 22
       - name: merge-gate --trusted
         id: rows
+        if: steps.pick.outputs.landable == 'true'
+        # A failed or timed-out rows step leaves `rows` without this head: post still runs (resolve succeeded) and
+        # writes "will retry", as it did when the separate trusted-rows job failed. The step's own cap sits under the
+        # job's, so a hung merge-gate fails this step, never the job.
+        continue-on-error: true
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
-          PRS: ${{ needs.resolve.outputs.prs }}
-          VALIDATED_TIP: ${{ needs.resolve.outputs.validated_tip }}
+          PRS: ${{ steps.pick.outputs.prs }}
+          VALIDATED_TIP: ${{ steps.pick.outputs.validated_tip }}
         run: |
           set -uo pipefail
           rows='[]'
@@ -544,15 +583,15 @@ jobs:
   # would poison ci.yml and pages.yml (r2 landing-design, cache poisoning). No receipt, no bus.
   land-gate:
     name: land-gate (#${{ matrix.pr.number }})
-    needs: [resolve, trusted-rows]
-    if: needs.trusted-rows.outputs.selected != '' && needs.trusted-rows.outputs.selected != '[]'
+    needs: resolve
+    if: needs.resolve.outputs.selected != '' && needs.resolve.outputs.selected != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        pr: ${{ fromJSON(needs.trusted-rows.outputs.selected) }}
+        pr: ${{ fromJSON(needs.resolve.outputs.selected) }}
     permissions:
       contents: read
       pull-requests: read
@@ -593,15 +632,15 @@ jobs:
           retention-days: 1
           if-no-files-found: ignore
 
-  # POST: the only job that writes `gate`. No checkout and no repo code. Also turns `gate` red for a PR that no longer
+  # POST: the job that writes `gate` verdicts (resolve only parks a PR behind a train in flight). No checkout and no repo code. Also turns `gate` red for a PR that no longer
   # asks to land, disarms, and picks the ONE PR `arm` may merge. A success is written only onto the tip it measured.
   post:
     name: post
-    needs: [resolve, trusted-rows, land-gate]
+    needs: [resolve, land-gate]
     if: >-
       !cancelled() && needs.resolve.result == 'success'
       && ((needs.resolve.outputs.validated_tip == '' && needs.resolve.outputs.landable == 'true')
-        || (needs.trusted-rows.outputs.selected != '' && needs.trusted-rows.outputs.selected != '[]')
+        || (needs.resolve.outputs.selected != '' && needs.resolve.outputs.selected != '[]')
         || needs.resolve.outputs.notasked != '[]' || needs.resolve.outputs.disarm != '[]')
     runs-on: ubuntu-latest
     # The 10-minute post phase plus runner and download margin; arm is its own queued job (finding 3).
@@ -644,12 +683,12 @@ jobs:
           POST_DEADLINE: ${{ steps.post_budget.outputs.deadline }}
           GH_TOKEN: ${{ github.token }}
           DISARM_TOKEN: ${{ secrets.LAND_TOKEN || github.token }}
-          PRS: ${{ needs.resolve.outputs.validated_tip && (needs.trusted-rows.outputs.selected || '[]') || needs.resolve.outputs.prs }}
+          PRS: ${{ needs.resolve.outputs.validated_tip && (needs.resolve.outputs.selected || '[]') || needs.resolve.outputs.prs }}
           NOTASKED: ${{ needs.resolve.outputs.notasked }}
           DISARM: ${{ needs.resolve.outputs.disarm }}
           PAUSED: ${{ needs.resolve.outputs.paused }}
           AT: ${{ needs.resolve.outputs.at }}
-          TRUSTED: ${{ needs.trusted-rows.outputs.rows || '[]' }}
+          TRUSTED: ${{ needs.resolve.outputs.rows || '[]' }}
         run: |
           # Keep the original post phase's shared download+post budget. Reserve two
           # seconds for whole-second clock rounding and TERM-to-KILL cleanup.
@@ -1516,10 +1555,13 @@ jobs:
             elif [ "$newest_s" = pending ] && [ "$inflight" = true ] && [ "$train" != true ] && [[ "$newest_d" == "= merge-gate waiting — "*" in flight; this PR boards the next train" ]]; then
               echo "#$n: waits for the train in flight (boards the next one)"; continue
             elif [ "$newest_s" = pending ] && [ $((now - newest_t)) -gt 900 ]; then why="gate has been pending for $(((now - newest_t) / 60)) min with CI finished"
-            elif [ "$newest_s" = success ] && [ "$armed" != true ] && [ "$tip_t" -gt "$newest_t" ]; then
-              # Green but never armed, and the tip moved since: the pass measured an older tip, and no Pages run (a
-              # docs-only merge) re-gates it. Re-gating writes a gate newer than the tip, so this fires once per tip.
-              why="gate success is older than the deploy tip and the PR is not armed"
+            elif [ "$newest_s" = success ] && [ "$tip_t" -gt "$newest_t" ]; then
+              # Green, and the tip moved since: the pass measured an older tip, and no Pages run (a docs-only merge)
+              # re-gates it. Armed or not (#8013 m1, #7837 F7): an armed PR's held success would let auto-merge land it
+              # onto a tip it never measured; the re-gate re-measures (post disarms on a refusal). The sweep writes no
+              # status itself. Re-gating writes a gate newer than the tip, so this fires once per tip.
+              if [ "$armed" = true ]; then why="gate success is older than the deploy tip (armed)"
+              else why="gate success is older than the deploy tip and the PR is not armed"; fi
             elif [ "$newest_s" = success ] && [ "$armed" != true ] && [ $((now - newest_t)) -gt 900 ]; then
               # Publication may have succeeded before another row or the serialized arm encountered quota.
               # A normal bounded re-gate retries the handoff even when no other PR moved the tip.
@@ -1598,16 +1640,53 @@ jobs:
       actions: read
       statuses: read
     steps:
+      # ONE SCREEN PER MERGE (#7877 P2): a merge fires the deploy-branch push AND, minutes later, the Pages success; both
+      # screened the same tip (two npm ci + screens per merge). The Pages pass skips its screen when a push run of this
+      # file on the SAME tip sha already screened it (its `merge train screen` job succeeded); the train build below
+      # still runs (always()) and reads the skip verdict this step writes: idle, exit 0. A docs-only merge (no Pages run) and the cron and the
+      # KICK dispatch screen as before. Any unreadable read screens (fail open: one extra screen, never a lost one).
+      - name: Dedupe the screen by tip sha
+        id: dedupe
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          tip=$(gh api "repos/$R/branches/$DEPLOY_BRANCH" --jq .commit.sha 2>/dev/null) || tip=""
+          if ! [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || [ "$tip" != "$RUN_SHA" ]; then
+            echo "tip '${tip:0:12}' is not the published ${RUN_SHA:0:12}: screening"; exit 0
+          fi
+          runs=$(gh api "repos/$R/actions/workflows/land.yml/runs?event=push&branch=$DEPLOY_BRANCH&head_sha=$tip&per_page=20" \
+            --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"') | .id] | .[]' 2>/dev/null) || runs=""
+          for id in $runs; do
+            c=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name == "merge train screen") | .conclusion] | first // ""' 2>/dev/null) || c=""
+            if [ "$c" = success ]; then
+              # A skip verdict (readScreen `skip`), so the build reads "idle — the screen skipped" and exits 0.
+              mkdir -p screen
+              jq -cn --arg t "$tip" --arg w "push run $id already screened this tip (one screen per merge)" '{tip: $t, skip: $w}' > screen/screen.json
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice::push run $id already screened ${tip:0:12}; this Pages pass skips its screen" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "no push run screened ${tip:0:12}: screening"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.dedupe.outputs.skip != 'true'
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.dedupe.outputs.skip != 'true'
         with:
           node-version: 22
       - run: npm ci
+        if: steps.dedupe.outputs.skip != 'true'
       - name: merge-train --screen
+        if: steps.dedupe.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

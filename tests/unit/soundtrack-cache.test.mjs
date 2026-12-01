@@ -327,6 +327,42 @@ test("a failing preload is not re-requested on every timeupdate, and stop releas
   assert.equal(pre.src, "", "the spare drops its src when music stops");
 });
 
+test("a successful active stream restores preloading for the same URL", async () => {
+  StreamAudio.all = [];
+  const { A, mediaEls } = boot({ Audio: StreamAudio, mediaSource: true });
+  A.init(); await flush();
+  A.setMusicSource("builtin");
+  const play = async (song) => {
+    assert.ok(A.playTrackId("builtin:" + song));
+    await flush();
+    const active = mediaEls[0];
+    assert.equal(active.src, "assets/music/" + song + ".mp3");
+    assert.equal(active.paused, false);
+    active.onplaying();
+    return active;
+  };
+  const nearingEnd = (active) => {
+    active.duration = 200; active.currentTime = 190;
+    active.ontimeupdate();
+  };
+  const song3 = "assets/music/song3.mp3";
+  const cur = await play("song2");
+  nearingEnd(cur);
+  const pre = mediaEls[1];
+  assert.deepEqual(pre.srcSets, [song3]);
+  pre.onerror();
+  nearingEnd(cur); nearingEnd(cur);
+  assert.deepEqual(pre.srcSets, [song3], "one failed preload does not repeat on each timeupdate");
+
+  await play("song4");
+  nearingEnd(await play("song2"));
+  assert.deepEqual(pre.srcSets, [song3], "a different successful URL does not clear the failed preload");
+
+  await play("song3");
+  nearingEnd(await play("song2"));
+  assert.deepEqual(pre.srcSets, [song3, song3], "successful active playback allows the next preload");
+});
+
 test("a swapped-in preload applies a pending resume offset", async () => {
   StreamAudio.all = [];
   const { A, mediaEls } = boot({ Audio: StreamAudio, mediaSource: true });

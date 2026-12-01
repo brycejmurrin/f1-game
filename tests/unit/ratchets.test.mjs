@@ -578,3 +578,16 @@ for (const m of ["sourceSliceTests", "typeofGuards", "gWrites"]) {
     assert.ok(rows[0].over > 0, `${m} measured ${rows[0].value}`);
   });
 }
+
+test("--failing / --only triage: only the moved row, with its --update --fragment cure (#8056 P5)", async () => {
+  const { triage, verdict, RAISE_CURE } = await import("../../tools/check/ratchets.mjs");
+  const row = (file, metric, value, ceiling) => ({ file, metric, value, ceiling, over: Math.max(0, value - ceiling), slack: Math.max(0, ceiling - value), slackMax: 60 });
+  const v = verdict([row("fileA", "lines", 120, 100), row("fileB", "lines", 50, 60), row("fileC", "bytes", 10, 20)]);
+  const t = triage(v, { failing: true });
+  assert.equal(t.ok, false);
+  assert.deepEqual(t.lines, [`OVER   fileA lines: 120 > ceiling 100 (+20) — extract, or raise it: ${RAISE_CURE}`]);
+  assert.equal(RAISE_CURE, 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"');
+  assert.equal(triage(v, { failing: true, only: "bytes" }).ok, true, "the moved row is filtered out");
+  assert.deepEqual(triage(v, { only: "fileB" }).lines, ["OK     fileB lines: 50 / ceiling 60"]);
+  assert.deepEqual(triage(v, { only: "nomatch" }).lines, ["ratchets: no row matches /nomatch/"]);
+});
