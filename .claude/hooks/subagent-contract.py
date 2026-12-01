@@ -33,7 +33,9 @@
 # A report whose line LEADS with UNREAD (or `VERDICT UNREAD`: the denial contract in
 # every agent file) skips the required-line checks but not row shape or caps; a
 # per-row `| UNREAD` mark does not. A worker that is BLOCKED before any commit may
-# write `branch: <name> @ none`. Once a SubagentHandback was judged for an agent,
+# write `branch: <name> @ none`. A reader marked "partial" (session-reader, finding-verifier) may LEAD with
+# `PARTIAL <reason>` (a budget or quota stop) and rows `<PREFIX> none`: that skips the required lines like UNREAD
+# (#8056 P3). A row refusal quotes the card's own first example row, verbatim. Once a SubagentHandback was judged for an agent,
 # its SubagentStop is not judged again (the closing text is not the report).
 import json, re, sys
 
@@ -45,7 +47,7 @@ C = {
         "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
     },
     "finding-verifier": {
-        "file": "finding-verifier.md", "prefix": "CLAIM", "cap": 15,
+        "file": "finding-verifier.md", "prefix": "CLAIM", "cap": 15, "partial": True,
         "row": r"^CLAIM (none\b|\d+ \| (CONFIRMED|STALE|REFUTED|NEEDS-BROWSER|UNREAD)\b)",
         "shape": "CLAIM <n> | CONFIRMED|STALE|REFUTED|NEEDS-BROWSER | evidence: ...",
         "need": [r"^refuted: \d+/\d+ stale: \d+/\d+", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
@@ -87,7 +89,7 @@ C = {
         "need": [r"^covered:", r"^not covered:", r"^measured:", r"^tools used: lsp \d+ · grep \d+ · read \d+"],
     },
     "session-reader": {
-        "file": "session-reader.md", "prefix": "SESSION", "cap": 40,
+        "file": "session-reader.md", "prefix": "SESSION", "cap": 40, "partial": True,
         "row": r"^SESSION (none\b|\S+ \| \S+ \| updated \S+ \| .+)",
         "shape": "SESSION <id> | <status_bucket> | updated <ISO> | <one line: what it is doing or how it ended> (or SESSION none)",
         "need": [r"^pages: ", r"^not read: "],
@@ -127,6 +129,20 @@ def lines(msg):
     return out
 
 
+def card_example(c):
+    """The first line of .claude/agents/<file> that starts with the row prefix: the card's own example row."""
+    import os
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for raw in open(os.path.join(here, "..", "agents", c["file"]), encoding="utf8"):
+            s = raw.strip().strip("`").strip()
+            if s.startswith(c["prefix"] + " ") or s.startswith(c["prefix"] + "  "):
+                return s
+    except Exception:
+        pass
+    return None
+
+
 def check(name, msg):
     c = C[name]
     ls = lines(msg)
@@ -140,14 +156,20 @@ def check(name, msg):
                 len(rows), p, c["cap"], where, c["cap"])
         bad = [s for s in rows if not re.search(c["row"], s)]
         if bad:
-            return "this %s row does not match the shape in %s: %r. Each row must read: %s." % (
-                p, where, bad[0][:160], c["shape"])
+            ex = card_example(c)
+            return "this %s row does not match the shape in %s: %r. Each row must read: %s.%s" % (
+                p, where, bad[0][:160], c["shape"], " The card's example row, verbatim: %s." % ex if ex else "")
 
     f = c.get("forbid")
     if f and re.search(f[0], msg):
         return "the report breaks a rule of %s: %s." % (where, f[1])
     if any(re.match(r"(VERDICT\s+)?UNREAD\b", s) for s in ls) or (c.get("escape") and re.search(c["escape"], msg)):
         return None
+    first = next((s for s in ls if s), "")
+    if c.get("partial") and re.match(r"PARTIAL\s+\S", first):
+        if p and not rows:
+            return "a PARTIAL report still lists its rows, or the line `%s none` (%s, Return format)." % (p, where)
+        return None                          # a budget/quota stop: its rows were shape-checked above
     for need in c["need"]:
         if not any(re.search(need, s) for s in ls):
             return "the report is missing the required line matching /%s/ (%s, Return format)." % (need, where)

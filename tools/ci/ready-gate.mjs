@@ -163,11 +163,12 @@ export function draftProblem(pull) {
 export function nextAction(state, pr, repo = "brycejmurrin/f1-game") {
   const n = Number(pr);
   if (!Number.isInteger(n) || n < 1) return null;
-  // The MCP recipe, never `gh` (PR #5809): a `gh` label write is refused by bash-guard.sh or recorded as Bryce's click.
-  const land = `next: GitHub MCP issue_write  method=update  owner/repo=${repo}  issue_number=${n}  labels=<the live list from issue_read get_labels, plus "land">   (one label per call, skill steward references/labels.md)`;
+  // The gh api REST recipe (the GitHub MCP write route retired 2026-11-30, bash-guard.py): one label per call, never a
+  // whole-list replace, and the flip is the ccr ready_for_review endpoint (#8056 P4).
+  const land = `next: gh api -X POST repos/${repo}/issues/${n}/labels -f 'labels[]=land'   (one label per call, skill steward references/labels.md)`;
   if (state === "passed") {
     return [
-      `next: GitHub MCP update_pull_request  owner/repo=${repo}  pullNumber=${n}  draft:false`,
+      `next: gh api -X POST repos/${repo}/pulls/${n}/ccr/ready_for_review`,
       land,
     ];
   }
