@@ -558,7 +558,7 @@ const UiExperience = (function () {
         const drew = deps.setupCam.renderHome(elapsed);
         if (drew) {
           painted = true; overlay.dataset.homeReady = "1";
-          const c = $("game"), soft = $("game-soft"); c.style.visibility = ""; if (soft) soft.style.visibility = "";
+          deps.curtain?.shown("home", "garage");
           elapsed = 0;
           return true;
         }
@@ -679,7 +679,7 @@ const UiExperience = (function () {
     return { renderHome, stopHome, refreshPause, previewScene, photoView, photoSubject, wantsTrack: world.wantsTrack, trackActive: world.active,
       trackCamera: world.camera, didRenderTrack: () => { if (!world.didRender()) return; overlay.dataset.homeReady = "1";
         const photoButton = $("mb-photo"); if (photoButton) { photoButton.disabled = false; setDoorLabel(photoButton, "PHOTO STUDIO"); }
-        $("game").style.visibility = ""; const soft = $("game-soft"); if (soft) soft.style.visibility = ""; },
+        deps.curtain?.shown("home", "track"); },
       state: () => ({ home, painted, failure, scene: scene(), world: world.state() }) };
   }
   return { create, raceBrief, openPhoto, homeVariation, isPracticePick, leavePracticePick, resumeArm, resumeHolding };

@@ -18,19 +18,23 @@
 //     (reported as an annotation): a press window that builds while its control window stays at 0 is BOOST's.
 // This file is the TLX WebGL2 leg (tlxForceGL); perf-boost-press-pipelines.spec.js is TLX on WebGPU, Bryce's path.
 // One leg per spec file: a second TLX boot in one Chromium process stalls (tools/perf/boost-press-census.mjs).
-// RUNTIME (#6669, #6673): on CI's llvmpipe this leg drew under 1 fps and its 510 live ticks hit the 900 s budget
-// (903.7 s, 905.5 s; a 652 s pass). It now runs the game's own software-GL race path (swRaceShed: 0.5 scale + tier 4
+// RUNTIME (#6669, #6673): on CI's llvmpipe this leg drew under 1 fps; default 510 live ticks hit the 900 s budget
+// (904.9 s on deploy tip 336ed60, run 46692026873). swRaceShed plus LLVPIPE_* windows (170 ticks) target <450 s wall.
+// It runs the game's own software-GL race path (swRaceShed: 0.5 scale + tier 4
 // from race entry; Bryce's "A + small post check", 2026-11-25). Same windows, same presses, same verdict for lit-mesh
 // and fx churn: a pipeline's key never holds a target's size. The post chain is OFF here; its per-press re-mint
 // is pinned by perf-boost-press-post-gl.spec.js (two presses, post chain on).
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
-import { measureBoostPresses, boostVerdict } from "../../tools/perf/boost-press-census.mjs";
+import { measureBoostPresses, boostVerdict, LLVPIPE_PRESSES, LLVPIPE_DEPLOY_FRAMES, LLVPIPE_SPACING } from "../../tools/perf/boost-press-census.mjs";
+
+// 10 warm + 4 × (20 control + 10 deploy + 10 spacing) = 170 live ticks (#6669; was 510 at default 30/30/30 → 900 s timeout).
 
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
 
 test("TLX WebGL2: BOOST presses 2..N re-mint no BOOST pipelines and add no background ones", async ({ page }, testInfo) => {
   test.setTimeout(900000);
   const { hook, presses, render, warmMs } = await measureBoostPresses(page, { forceGL: true, bootMs: BOOT_MS * 2, swRaceShed: true,
+    presses: LLVPIPE_PRESSES, deployFrames: LLVPIPE_DEPLOY_FRAMES, spacing: LLVPIPE_SPACING,
     gas: (on) => (on ? page.keyboard.down("ArrowUp") : page.keyboard.up("ArrowUp")) });
   expect(hook, "three's backend must be reachable to count pipelines").toMatch(/^ok /);
   testInfo.annotations.push({ type: "backend", description: hook });

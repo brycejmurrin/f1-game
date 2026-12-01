@@ -43,6 +43,18 @@
     "js/render/glx/glx.js": {
       "lines": 2926
     },
+    "js/render/three/tlx-post.js": {
+      "lines": 1974
+    },
+    "js/render/three/tlx-shadow.js": {
+      "lines": 1744
+    },
+    "js/render/three/tlx.js": {
+      "lines": 7429
+    },
+    "js/render/three/tsl-lit.js": {
+      "lines": 3643
+    },
     "js/track/tracks.js": {
       "lines": 843
     },

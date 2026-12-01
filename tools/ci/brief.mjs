@@ -34,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { listOpenPulls } from "./closing-refs.mjs";
 import { api } from "./github-api.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket } from "./lib/roles.mjs";
@@ -192,7 +193,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   return 0;
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = () => api("pulls?state=open&per_page=100") } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint") {

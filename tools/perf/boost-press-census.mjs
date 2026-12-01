@@ -11,6 +11,14 @@ export const PRESSES = 4;
 export const DEPLOY_FRAMES = 30;   // BOOST on, GAS held: the ERS strip and exhaust FX draw every one of these
 export const SPACING = 30;         // BOOST off between presses: a "spaced" press, as a player taps it
 
+// llvmpipe CI budget (#6669, deploy:red 900 s): ~2–2.6 s/live tick on swRaceShed. The WebGPU leg keeps the defaults
+// above (510 live ticks). These fit perf-boost-press-pipelines-gl.spec.js under ~425 s at 2.5 s/tick; windows stay
+// matched so boostVerdict is unchanged — only shorter equal-length control and press slices.
+export const LLVPIPE_PRESSES = PRESSES;
+export const LLVPIPE_DEPLOY_FRAMES = 10;
+export const LLVPIPE_SPACING = 10;
+// warm LLVPIPE_SPACING + LLVPIPE_PRESSES × (2×deploy + 2×spacing) = 10 + 4×40 = 170 live ticks
+
 // Page side: count every pipeline three's backend builds, and our own frame counter.
 export function hookPipelines() {
   const P = window.__bpp = { count: 0, log: [], frames: 0 };

@@ -3146,7 +3146,7 @@ const G = {
   // change — otherwise the FOV/shake speed feel would stay pinned to pace 5.
   get PACE() { return driveTune.PACE; }, set PACE(v) { driveTune.PACE = v; GameCams.init({ vmax: vTop() }); },
   get PLAYER_GRIP() { return driveTune.PLAYER_GRIP; }, set PLAYER_GRIP(v) { driveTune.PLAYER_GRIP = v; },
-  get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { driveTune.ROAD_FOLLOW = v; },
+  get ROAD_FOLLOW() { return driveTune.ROAD_FOLLOW; }, set ROAD_FOLLOW(v) { if (Number.isFinite(v) && v >= 0) driveTune.ROAD_FOLLOW = v; },
   get STEER_EXPO() { return driveTune.STEER_EXPO; }, set STEER_EXPO(v) { driveTune.STEER_EXPO = v; },
   get STEER_MAX_SLIP() { return driveTune.STEER_MAX_SLIP; }, set STEER_MAX_SLIP(v) { driveTune.STEER_MAX_SLIP = v; },
   get STEER_SPEED_REF() { return driveTune.STEER_SPEED_REF; }, set STEER_SPEED_REF(v) { driveTune.STEER_SPEED_REF = v; },
@@ -4347,9 +4347,7 @@ function quitToMenuAfterCtxLost() {
     _menuGate.garageReady = false;
     _carWarm.busy = false;
     if (gfx && gfx.invalidateSoftPresent) gfx.invalidateSoftPresent();
-    if (canvas) canvas.style.visibility = "";
-    if (!_softEl && gfx && gfx.softPresent && gfx.softPresent()) _softEl = document.getElementById("game-soft");
-    if (_softEl) _softEl.style.visibility = "";
+    curtain.shown("menu", "ctx-lost");
   } catch (_) { /* harness: recovery must not throw over teardown */ }
   if (typeof restoreMenuAfterGraphicsReset === "function") restoreMenuAfterGraphicsReset();
   if (typeof showCtxLostNotice === "function") showCtxLostNotice();
@@ -7000,7 +6998,8 @@ const _gradeOut = { shadow: null, hi: null, str: 0 };
 const _presentOpts = {};
 const _roadReflectionTransition = { value: NaN, target: 1, time: 0, gfx: null };
 // ---------- render ----------
-let _softEl = null;                    // #game-soft, the soft-present overlay canvas
+// THE CURTAIN (js/ui/loading-screen.js) is the one writer of #game/#game-soft visibility (#7908).
+const curtain = LoadingScreen.curtain;
 // The lens the last frame was built with — see where it is filled, below.
 const _lens = { near: 0, far: 0, fovY: 0, fog: null, cull: 0, cine: false };
 // Extracted: tick()'s fatal catch also arms it when render() throws before
@@ -7302,11 +7301,7 @@ function render(dt) {
   // default-FB frame for tens of seconds on software GL while _warmPending held
   // present(). Re-veil each garage-preview frame; intro _studio.cardUp unchanged.
   if ((gfx.warming && gfx.warming()) || _carWarm.busy) {
-    if (setupPreviewOn && !(_studio && _studio.cardUp)) {
-      if (canvas.style.visibility !== "hidden") canvas.style.visibility = "hidden";
-      if (!_softEl && gfx.softPresent && gfx.softPresent()) _softEl = document.getElementById("game-soft");
-      if (_softEl && _softEl.style.visibility !== "hidden") _softEl.style.visibility = "hidden";
-    }
+    if (setupPreviewOn && !(_studio && _studio.cardUp)) curtain.hold("garage", "warming");
     return;
   }
   try { if (!setupPreviewOn && state !== "results" && typeof MenuTeardown !== "undefined" && MenuTeardown.quitRenderHold && MenuTeardown.quitRenderHold() && typeof PerfGov !== "undefined" && PerfGov.softwareRaster && PerfGov.softwareRaster()) return; } catch (_) { /* harness */ }
@@ -7321,11 +7316,8 @@ function render(dt) {
   const garageWarmVeil = setupPreviewOn && !(_studio && _studio.cardUp) &&
     ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
   const vis = menuBlank || (_studio && _studio.cardUp) || garageWarmVeil ? "hidden" : "";
-  if (canvas.style.visibility !== vis) canvas.style.visibility = vis;
-  // Soft-present #game-soft is a sibling overlay (GLX HeadlessChrome / TLX). Keep
-  // its visibility in lockstep with #game or a blank menu still shows the last blit.
-  if (!_softEl && gfx.softPresent && gfx.softPresent()) _softEl = document.getElementById("game-soft");   // only a soft-presenting backend creates it (at init); cached once found
-  if (_softEl && _softEl.style.visibility !== vis) _softEl.style.visibility = vis;
+  // The curtain keeps #game-soft (the soft-present sibling overlay) in lockstep with #game.
+  curtain.set(!vis, vis ? (menuBlank ? "menu" : garageWarmVeil ? "garage" : "intro") : "render", vis ? "veil" : "frame");
   // A freshly pre-built world draws its first frames HIDDEN (scheduleFlybyTrack
   // owes them): shaders, textures and shadow maps warm up under the picker, not
   // in front of the player the instant race settings opens.
@@ -7353,10 +7345,10 @@ function render(dt) {
     if (renderSetupPreview(dt, !!(_studio && _studio.cardUp))) {
       _menuGate.garageReady = true;
       if (!_studio || _studio.softReady !== false) studioShown();
-      if (!_studio || !_studio.cardUp) { canvas.style.visibility = ""; if (_softEl) _softEl.style.visibility = ""; }
+      if (!_studio || !_studio.cardUp) curtain.shown("garage", "preview");
     } else if (setupPreviewOn && !(_studio && _studio.cardUp) &&
       ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
-      canvas.style.visibility = "hidden"; if (_softEl) _softEl.style.visibility = "hidden";
+      curtain.hold("garage", "warming");
     }
     return;
   }
@@ -8934,7 +8926,7 @@ function openExperiencePhoto(source, trigger) { return UiExperience.openPhoto(G,
   trackHome: state === "menu" && uiExperience && ["track", "pitlane"].includes(uiExperience.state().scene.mode), trackReady: menuWorld(),
   photoView: () => uiExperience.photoView(), onWaiting: () => AppearanceStudio.notify("Return Home to finish loading this scene, then open Photo Studio."),
   photoSubject: (m) => uiExperience.photoSubject(m), reopen: (opener) => openExperiencePhoto("home", opener), onDone: () => uiExperience.photoSubject(null) }); }
-uiExperience = UiExperience.create(G, { setupCam, coach, openPhoto: openExperiencePhoto, openPractice: () => openTimeTrial(false),
+uiExperience = UiExperience.create(G, { setupCam, curtain, coach, openPhoto: openExperiencePhoto, openPractice: () => openTimeTrial(false),
   prepareTrack: scheduleFlybyTrack, trackReady: menuWorld, trackKey: () => menuKey(trackIdx), updateTrackPhoto: updatePhotoCam,
   captureTrackCamera: () => ({ eye: camEye.slice(), tgt: camTgt.slice(), fov: camFov }),
   restoreTrackCamera: (v) => { if (v) { camEye.splice(0, 3, ...v.eye); camTgt.splice(0, 3, ...v.tgt); camFov = v.fov; } },
@@ -9150,15 +9142,10 @@ function openGarage(from) {
   // callback but reveal only after renderSetupPreview succeeds (not while warming).
   // Snapshot pseudos are click-through (css/tokens.css), but Chrome hit-tests <html>
   // until the new frame is captured (seconds on software GL): that path skips vt.
-  const revealGarageCanvas = () => {
-    if (canvas) canvas.style.visibility = "";
-    if (!_softEl && gfx.softPresent && gfx.softPresent()) _softEl = document.getElementById("game-soft");
-    if (_softEl) _softEl.style.visibility = "";
-  };
   const enterGarage = () => {
     openSetup(); setupCam.startHome(from);   // AFTER THE RACE (never from a pit stop): its first frame is this one
     try { if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }
-    try { if (renderSetupPreview(0)) revealGarageCanvas(); } catch (_) { /* mesh/warm may still be settling */ }
+    try { if (renderSetupPreview(0)) curtain.shown("garage", "entry"); } catch (_) { /* mesh/warm may still be settling */ }
   };
   const presentIsSlow = () => { try { const s = gfx.backendState && gfx.backendState(); return !!(s && (s.softwareGL || s.softAdapter)); } catch (_) { return false; } };
   if (from === "pit") { enterGarage(); setupCam.startArrival(); }
@@ -9571,7 +9558,7 @@ trackIdx = idxOr(trackIdx, Tracks.LIST.length, 0);
 if (Tracks.LIST[trackIdx]) {
   store.set("trackId", Tracks.LIST[trackIdx].id); store.set("track", trackIdx);
 }
-const loadBootCareer = () => { Career.load(); clampDriverIdx(); refreshCareerButton(); };
+const loadBootCareer = () => { Career.persistMigrations(); clampDriverIdx(); refreshCareerButton(); };
 if (store.careerWriter && store.careerWriter.ready) store.careerWriter.ready.then(loadBootCareer);
 else loadBootCareer();
 platformSession.initInput({ steerMode, throttleLatchOpt });

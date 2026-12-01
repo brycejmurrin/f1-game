@@ -1,7 +1,7 @@
 // @doc closing-refs (#5929): closing keywords in a PR body that target an OPEN pull request are flagged with their line, and ship-pr refuses before ready-gate.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { closingRefs, offendingRefs, checkPr, main } from "../../tools/ci/closing-refs.mjs";
+import { closingRefs, offendingRefs, checkPr, main, listOpenPulls } from "../../tools/ci/closing-refs.mjs";
 import { main as ship } from "../../tools/ci/ship-pr.mjs";
 
 const REPO = "brycejmurrin/f1-game";
@@ -71,4 +71,37 @@ test("ship-pr runs closing-refs BEFORE ready-gate: an offending body never reach
   assert.deepEqual(ran, [], "ready-gate not run");
   assert.deepEqual(out, ['#9 line 1: "fix #8" would CLOSE open PR #8', "ship refused #9: reword the closing keyword(s) above in the PR body (update_pull_request), then re-run ship-pr"]);
   assert.equal(ship(["--pr", "9"], { run: () => 0, log: () => {}, closing: () => ({ error: "HTTP 500" }) }), 3);
+});
+
+test("#7505 R10: `fixes GH-123` closes like `fixes #123`", () => {
+  assert.deepEqual(closingRefs("fixes GH-123\nCloses: gh-7\nsee GH-5\nfix XGH-9").map((r) => r.number), [123, 7]);
+  const bad = offendingRefs("fixes GH-8", { lookup: (n) => ({ pr: n === 8, open: true }) }).bad;
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].number, 8);
+});
+
+test("#7505 R6: listOpenPulls reads every page, not the first 100", () => {
+  const seen = [];
+  const client = (p) => {
+    seen.push(p);
+    const page = Number(/&page=(\d+)/.exec(p)[1]);
+    const n = page === 3 ? 20 : 100;
+    return { json: Array.from({ length: n }, (_, i) => ({ number: page * 1000 + i })) };
+  };
+  const r = listOpenPulls(client);
+  assert.equal(r.json.length, 220);
+  assert.equal(seen.length, 3);
+  assert.match(seen[0], /^pulls\?state=open&per_page=100&page=1$/);
+  assert.match(listOpenPulls(() => ({ error: "HTTP 401" })).error, /HTTP 401/);
+});
+
+test("#7505 R11: ship-pr refuses a foreign --repo before any check runs; the home repo is accepted", () => {
+  const ran = [], out = [];
+  const opts = { run: (a) => (ran.push(a), 0), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: "" } }), getComments: () => ({ json: [] }) };
+  assert.equal(ship(["--pr", "9", "--repo", "someone/else"], opts), 1);
+  assert.equal(ship(["--pr", "9", "--repo"], opts), 1);
+  assert.deepEqual(ran, [], "the gate never ran");
+  assert.match(out[0], /ship refused: --repo someone\/else/);
+  assert.equal(ship(["--pr", "9", "--repo", "brycejmurrin/f1-game"], opts), 0);
+  assert.equal(ran.length, 1);
 });
