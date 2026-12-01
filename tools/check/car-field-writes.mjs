@@ -17,7 +17,7 @@
 // To declare a new car field: add it to js/race/car-fields.js (GROUPS / RESET_GROUPS) in the same change. A baseline
 // entry in tests/data/car-field-writes-baseline.json is shrink-only: delete it when its field is declared.
 //
-// No CLI: the spawn keys come from a booted game, so tests/unit/car-field-writes.test.mjs is the one caller.
+// No CLI: the spawn keys come from a booted game, so tests/unit/car-field-writes.test.mjs is the one caller (a LIBRARY, kept per #7744).
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

@@ -578,7 +578,6 @@
     "tests/unit/red-flag-fuel-vm.test.mjs": 4700,
     "tests/unit/redbull-orbit-clear.test.mjs": 6700,
     "tests/unit/reject-lint.test.mjs": 9600,
-    "tests/unit/release-provenance.test.mjs": 1400,
     "tests/unit/reliability.test.mjs": 780,
     "tests/unit/remote-group.test.mjs": 5300,
     "tests/unit/render-effective-res.test.mjs": 250,
