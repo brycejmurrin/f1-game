@@ -146,7 +146,7 @@ function simCareerRound() {
 // not quote that text (quoting it moves the slice and invents a hook called
 // `for`).
 // READ-ONLY hooks never force it (#6488: menuPrep pollers in a picker tap's settle froze 0.5-1 s, replacing the stepped build). Every hook documented read-only belongs here (#7147).
-const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle"]);
+const LAZY_READ_ONLY = new Set(["menuPrep", "info", "probe", "texCensus", "tlxMem", "agentHelp", "garagePrebuild", "garageCam", "visorScene", "scan", "sheetFit", "logs", "hudSecFlash", "tracks", "teams", "assets", "careerState", "cameraState", "camState", "inputState", "flags", "persistState", "audio", "cars", "carState", "carAt", "viewState", "lightState", "lifecycle", "curtain"]);
 function lazyTrackEnsure(o) {
   for (const k of Object.keys(o)) {
     const fn = o[k];
@@ -1346,6 +1346,8 @@ const api = {
     : ThreeInspector.set(gfx, on),
   // gpuCapture — one-line registration of ApexGpuCapture (#2964); Spector / webgl-lint, off by default.
   gpuCapture: (a) => typeof ApexGpuCapture === "undefined" ? { on: false, supported: false, reason: "apex-gpu-capture.js not loaded" } : ApexGpuCapture.api(a),
+  // curtain() — who holds #game/#game-soft visibility, why, for how long, which DOM cover is up (#7908).
+  curtain: () => LoadingScreen.curtain.state(),
   // lifecycle — resize / hidden / bfcache / context-loss read + drive (#2572, apex-lifecycle.js).
   lifecycle: (o) => typeof ApexLifecycle === "undefined" ? { error: "apex-lifecycle.js not loaded" } : ApexLifecycle.api(G, () => gfx, o),
   // lightTune(o?) — get or set the live lighting-tuner values (same registry as
