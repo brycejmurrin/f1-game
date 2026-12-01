@@ -92,6 +92,8 @@ function load(options = {}) {
     localStorage: {
       getItem: (k) => options.getItem ? options.getItem(k, disk) : disk.has(k) ? disk.get(k) : null,
       removeItem: (k) => disk.delete(k),
+      key: (i) => [...disk.keys()][i] ?? null,
+      get length() { return disk.size; },
       setItem: (k, v) => options.setItem
         ? options.setItem(k, String(v), disk)
         : disk.set(k, String(v)),
@@ -1242,4 +1244,17 @@ test("research and RAISE THE CAP refuse and roll back a non-durable write (#5575
   assert.equal(Career.upgradeBudget(), false);
   assert.equal(Career.data().money, money);
   assert.equal(Career.data().budgetLvl, lvl);
+});
+
+test("deleteSlot removes the slot's careerSetup sheets and no other slot's (#7751)", () => {
+  const disk = new Map([
+    ["apex26.career.driver.0", JSON.stringify(save(1, 100))],
+    ["apex26.careerSlot", JSON.stringify("driver:0")],
+    ["apex26.careerSetup.driver.0.haas", JSON.stringify({ seed: 1 })],
+    ["apex26.careerSetup.driver.1.haas", JSON.stringify({ seed: 1 })],
+  ]);
+  const { Career } = load({ disk });
+  assert.equal(Career.deleteSlot("driver", 0).durable, true);
+  assert.equal(disk.has("apex26.careerSetup.driver.0.haas"), false);
+  assert.equal(disk.has("apex26.careerSetup.driver.1.haas"), true);
 });
