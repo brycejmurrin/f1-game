@@ -561,7 +561,7 @@ test("#2259: an older completed run plus a trigger at T and no run after T is ne
   assert.match(triggerFloor(draft, () => ({ error: "HTTP 502" })).error, /HTTP 502/);
   assert.equal(triggerFloor(draft, pages([ev("reopened", "invalid")])).error, `PR #${draft.number} reopened event has no valid timestamp`);
   assert.equal(triggerFloor(draft, () => ({ json: Array(100).fill(ev("labeled", "2026-10-15T17:00:00Z")) })).error,
-    `PR #${draft.number} event lookup exceeded 10 pages`);
+    `PR #${draft.number} events: more than 100 pages; newest unread`);
 });
 
 // ── #2384: the CI-verdict friction fixes ────────────────────────────────────

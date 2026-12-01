@@ -407,7 +407,6 @@ export function triggerFloor(pr, request = api) {
     if (r?.error || !Array.isArray(r?.json)) return { floor: null, error: `PR #${pr.number} events: ${r?.error || "no event array"}` };
     events.push(...r.json);
     if (r.json.length < 100) break;
-    if (page === 10) return { floor: null, error: `PR #${pr.number} event lookup exceeded 10 pages` };
   }
   for (const e of events.slice().reverse()) {
     if (e?.event !== "ready_for_review" && e?.event !== "reopened") continue;
