@@ -319,6 +319,18 @@
         { id: "catalunya-final-gravel", samples: 6 });
       marshalPost(K(0.925), 1, 9);
 
+      // The remaining outside-of-corner gravel (FIA T3 Renault, T4 Repsol, T9
+      // Campsa, T10 La Caixa exit), keyed off def.turns (racing frame == authored,
+      // startFrac 0). Rights (T3, T4, T9) are outside -1, the left T10 is +1.
+      // Bounded visual estimates: widths and lengths are not surveyed.
+      // [turn, side, length m, gap, depth]
+      for (const [t, side, len, gap, depth] of [
+        [3, -1, 60, 5, 18], [4, -1, 50, 5, 18], [9, -1, 50, 5, 20], [10, 1, 44, 5, 16],
+      ]) {
+        groundPatch(K(api.def.turns[t - 1]), side, gap, [depth, 0.18, len], GRAVEL,
+          { id: `catalunya-t${t}-gravel`, samples: 6 });
+      }
+
       for (const [s0, s1] of [[0.17, 0.43], [0.47, 0.66], [0.72, 0.89]]) {
         guardrail(s0, s1, -1, 7, [0.80, 0.81, 0.83]);
         guardrail(s0, s1,  1, 7, [0.80, 0.81, 0.83]);
