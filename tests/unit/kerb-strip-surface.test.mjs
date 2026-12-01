@@ -88,8 +88,8 @@ test("the strip mask leaves the painted-kerb band and the road edge exactly as b
 
 // #7703: "looks like a kerb ⇒ drives like a kerb" on every circuit. tools/track/kerb-inventory.cjs finds
 // each red/white kerb-height element the scenery draws near the road edge and reads Tracks.onKerb where
-// a car centre can reach it. On base 28 drove as grass: silverstone 4 and miami 2 bankedKerbStrip runs,
-// monza 12 raised blocks (hw+3.7..5), mexico 7, montreal 2 and interlagos 1 run-off kerb paints.
+// a car centre can reach it. On base 21 drove as grass: silverstone 4 and miami 2 bankedKerbStrip runs,
+// monza 5 raised chicane blocks (hw+3.7..4.7), mexico 7, montreal 2 and interlagos 1 run-off kerb paints.
 const { inventory } = require(path.join(ROOT, "tools/track/kerb-inventory.cjs"));
 for (const id of ["silverstone", "miami", "monza", "mexico", "montreal", "interlagos"]) {
   test(`${id}: every kerb-looking scenery element drives as kerb (#7703)`, () => {

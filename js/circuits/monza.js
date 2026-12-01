@@ -23,9 +23,6 @@
       // Raised red/white chicane blocks (anchor 4.2, 0.95 wide): Rettifilo, Roggia, Ascari.
       [0.084, 0.114,  1, 3.7, 4.7], [0.087, 0.111, -1, 3.7, 4.7], [0.285, 0.320, -1, 3.7, 4.7],
       [0.290, 0.315,  1, 3.7, 4.7], [0.618, 0.658, -1, 3.7, 4.7], [0.623, 0.653,  1, 3.7, 4.7],
-      // Start-straight blocks: 18 × 3.2 m at anchor 4.5, 0.9 wide, pit-wall side. place()/K() seat a
-      // box on its rounded node and the mask rounds again: each span is the box ± one 4 m node.
-      ...Array.from({ length: 18 }, (_, i) => [i * 0.07 / 18 - 5.6 / 5778, i * 0.07 / 18 + 5.6 / 5778, -1, 4.05, 4.95]),
     ],
     tyreSeverity: 0.55,  // Pirelli: degradation 'rather limited', one-stop default — below Australia 0.61
     sceneryCoordinates: "racing",

@@ -159,7 +159,7 @@ test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its out
   }
 });
 
-// #7703: real lateral bands past 1.9 (def.kerbStrips lo/hi). Monza's raised blocks sit at hw+3.7..4.95, Mexico's
+// #7703: real lateral bands past 1.9 (def.kerbStrips lo/hi). Monza's raised chicane blocks sit at hw+3.7..4.7, Mexico's
 // run-off kerb paint at hw+1.75..4.9: stepping off a band's outer edge must not step the decel (Tracks.kerbEdge).
 for (const id of ["monza", "mexico"]) {
   test(`${id}: no decel step at a lateral kerb band's outer edge`, async () => {
