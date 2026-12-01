@@ -38,6 +38,10 @@ and merge-gate's own retest window still names a tip merge the head lacks. The r
 push", and `sync-pr` now runs for it without `--force-clean-behind`. It stays `no` when that status sits on an older
 head, or when a newer re-gate replaced it (a `plan` or `hold` refusal from the trusted rows hides the retest row: fix
 that row first). A head still behind the tip is a sync even when this clone's window counts no tip merge (#5832).
+Not while a merge train can board the PR (open, ready, `land`, no `hold`, unarmed): the train screen re-tests every car
+on the fold, so the verdict is `no` and a per-PR sync would only add a full CI run (#7837 F4; on 2026-12-01 a dozen
+such syncs deepened the runner starvation). A train car still syncs on every other verdict (`conflict`, `stale-red`,
+`gate-refused`, `tip-crossed`, …): only `retest` alone is waived.
 
 `gate-refused` (#5832): the head is green and its newest `gate` status (open and ci ok) failed `gen` or `ratchets`:
 the merge onto the tip does not regenerate cleanly or breaks a tree-wide ceiling. Sync, then fix what the new CI
