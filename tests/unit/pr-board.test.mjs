@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const SHA = (n) => String(n).padStart(40, "a");
 
 const base = {
-  draft: false, armed: false, mergeMethod: null, mergeableState: "clean", ci: "success", gate: "passed", fullTier: true,
+  draft: false, armed: false, mergeMethod: null, mergeableState: "clean", ci: "success", ready: "passed", fullTier: true,
 };
 const fullJobs = () => ["CI", "Selected specs (verdict)", "Per-circuit geometry sweeps", "Smoke (page boots, __apex responds)"].map((name) => ({ name, conclusion: "success" }));
 const ctx = () => ({});
@@ -37,8 +37,8 @@ test("suggest: ready PR waits for overall CI success even after guards pass", ()
 });
 
 test("suggest: LAND needs the gate; a pending or absent gate waits", () => {
-  assert.equal(suggest({ ...base, gate: "pending" }, ctx()), "WAIT");
-  assert.equal(suggest({ ...base, gate: "none" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...base, ready: "pending" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...base, ready: "none" }, ctx()), "WAIT");
 });
 
 test("suggest: READY — draft, green, gate passed; there is no ready cap (2026-10-16)", () => {
@@ -54,7 +54,7 @@ test("suggest: a draft waits while ci runs, without the gate, or when the fast t
   const d = { ...base, draft: true };
   assert.equal(suggest({ ...d, ci: "queued" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "in_progress" }, ctx()), "WAIT");
-  assert.equal(suggest({ ...d, gate: "pending" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...d, ready: "pending" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "cancelled" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "none" }, ctx()), "WAIT");
 });
@@ -68,8 +68,8 @@ test("suggest: SYNC — dirty, and it outranks FIX and LAND", () => {
 test("suggest: FIX — ci failed on the head, or Structural guards failed", () => {
   assert.equal(suggest({ ...base, ci: "failure" }, ctx()), "FIX");
   assert.equal(suggest({ ...base, ci: "failure", armed: true, mergeMethod: "merge" }, ctx()), "FIX");
-  assert.equal(suggest({ ...base, draft: true, ci: "failure", gate: "failed" }, ctx()), "FIX");
-  assert.equal(suggest({ ...base, ci: "in_progress", gate: "failed" }, ctx()), "FIX");
+  assert.equal(suggest({ ...base, draft: true, ci: "failure", ready: "failed" }, ctx()), "FIX");
+  assert.equal(suggest({ ...base, ci: "in_progress", ready: "failed" }, ctx()), "FIX");
 });
 
 test("suggest: FOREIGN-ARM — armed with squash or rebase (MERGE-COMMIT-ONLY); wins over everything", () => {
@@ -81,7 +81,7 @@ test("suggest: FOREIGN-ARM — armed with squash or rebase (MERGE-COMMIT-ONLY); 
 test("suggest: NONE — armed with MERGE and healthy; never LAND again", () => {
   const armed = { ...base, armed: true, mergeMethod: "merge" };
   assert.equal(suggest(armed, ctx()), "NONE");
-  assert.equal(suggest({ ...armed, ci: "queued", gate: "pending" }, ctx()), "NONE");
+  assert.equal(suggest({ ...armed, ci: "queued", ready: "pending" }, ctx()), "NONE");
   assert.equal(suggest({ ...armed, mergeMethod: "MERGE" }, ctx()), "NONE");
 });
 
@@ -89,7 +89,7 @@ test("suggest (M6): LAND waits on the hold LABEL; a land-labelled PR is NONE (la
   assert.equal(suggest({ ...base, hold: true }, ctx()), "WAIT");
   assert.equal(decide({ ...base, hold: true }).why, "ready and green, but it carries the hold label (the one veto)");
   assert.equal(suggest({ ...base, land: true }), "NONE");
-  assert.equal(decide({ ...base, land: true }).why, "labelled land: land.yml runs the gate and arms it");
+  assert.equal(decide({ ...base, land: true }).why, "labelled land: no merge gate posted on this head yet");
   assert.equal(suggest({ ...base, land: true, ci: "failure" }), "FIX", "a red under land is still work");
   assert.equal(suggest({ ...base, mergeHold: true }), "LAND", "a legacy MERGE-HOLD: body line vetoes nothing (merge-gate ignores it)");
   assert.equal(SUGGESTIONS.includes("ARM"), false);
@@ -150,7 +150,7 @@ test("evaluate: sorts, derives ci/gate/failing jobs, and every green draft is RE
   assert.deepEqual(r.rows.map((x) => x.number), [3, 5, 7, 9]);
   assert.deepEqual(r.rows.map((x) => x.suggest), ["READY", "FIX", "WAIT", "READY"], "every green draft is READY");
   assert.deepEqual(r.rows[1].failing, ["Smoke (2)"]);
-  assert.equal(r.rows[1].gate, "failed");
+  assert.equal(r.rows[1].ready, "failed");
   assert.equal(r.rows[1].mergeMethod, "merge");
 });
 
@@ -158,8 +158,8 @@ test("render: header, one line per PR, a footer; empty board says so", () => {
   const r = evaluate([{ pr: prObj(1, { title: "x".repeat(80) }), runs: [], checkRuns: guard() }]);
   const out = render(r);
   const lines = out.split("\n");
-  assert.match(lines[0], /^PR\s+LANE\s+OWNER\s+LEASE\s+ADOPTED\s+TITLE\s+STATE\s+HEAD\s+MERGEABLE\s+AUTO-MERGE\s+CI\s+FAILING JOBS\s+GATE\s+PLAN\s+SUGGEST$/);
-  assert.match(lines[1], /^#1\s+-\s+-\s+-\s+0\s+x{39}…\s+ready\s+a{39}1\s+clean\s+-\s+none\s+-\s+passed\s+-\s+WAIT$/);
+  assert.match(lines[0], /^PR\s+LANE\s+OWNER\s+LEASE\s+ADOPTED\s+TITLE\s+STATE\s+HEAD\s+MERGEABLE\s+AUTO-MERGE\s+CI\s+FAILING JOBS\s+READY\s+MERGE\s+PLAN\s+SUGGEST$/);
+  assert.match(lines[1], /^#1\s+-\s+-\s+-\s+0\s+x{39}…\s+ready\s+a{39}1\s+clean\s+-\s+none\s+-\s+passed\s+-\s+-\s+WAIT$/);
   assert.match(lines.at(-1), /^pr-board: 1 open PR\(s\)$/);
   const empty = render(evaluate([]));
   assert.match(empty, /no open PRs into claude\/f1-game-project-26h3ng/);
@@ -284,7 +284,7 @@ test("measure: one PR's failed read degrades that row only (#7824: jobs HTTP 502
     assert.equal(r1.suggest, "WAIT", `${where}: an unread row is never LAND/READY`);
     assert.match(r1.why, /read failed/);
     if (read === "runs") assert.equal(r1.ci, "unknown");
-    if (read === "check-runs") assert.equal(r1.gate, "unknown");
+    if (read === "check-runs") assert.equal(r1.ready, "unknown");
     assert.deepEqual(v.rows.slice(1).map((r) => [r.suggest, r.readError]), [["LAND", undefined], ["READY", undefined]], where);
     assert.deepEqual(degraded(v).map((r) => r.number), [1]);
     assert.match(brief(v), /, 1 degraded \(a read failed\)$/);
@@ -295,7 +295,7 @@ test("measure: one PR's failed read degrades that row only (#7824: jobs HTTP 502
 });
 
 test("--alarm never counts a degraded row as stalled, and decide puts readError first", () => {
-  const row = { number: 1, draft: false, ci: "success", gate: "passed", hold: false, ciAt: "2026-01-01T00:00:00Z" };
+  const row = { number: 1, draft: false, ci: "success", ready: "passed", hold: false, ciAt: "2026-01-01T00:00:00Z" };
   assert.equal(stalled([row]).length, 1);
   assert.equal(stalled([{ ...row, readError: "jobs: HTTP 502" }]).length, 0);
   assert.equal(decide({ ...base, readError: "jobs: HTTP 502" }).action, "WAIT");
@@ -480,14 +480,14 @@ test("pr-snapshot: the ETag store round-trips through artifacts/ and a 304 reuse
 
 test("--brief: one line per PR with the fields an orchestrator acts on, then a tally line", () => {
   const rows = [
-    { number: 7, draft: true, land: false, ci: "success", gate: "passed", suggest: "SYNC", sha: "1234567" + SHA(1), owner: "claude:session_01ABC", title: "garage: works sheet", mergeableState: "dirty", failing: [],
+    { number: 7, draft: true, land: false, ci: "success", ready: "passed", suggest: "SYNC", sha: "1234567" + SHA(1), owner: "claude:session_01ABC", title: "garage: works sheet", mergeableState: "dirty", failing: [],
       why: "merge conflict with the deploy branch", plan: { state: "open", items: 14, open: ["Close #1 as stale", "**now:** hold the sync push until #2 merges"] } },
-    { number: 8, draft: false, land: true, hold: true, ci: "failure", gate: "pending", suggest: "FIX", sha: "7654321" + SHA(2), owner: null, title: "t", mergeableState: "blocked", failing: ["Structural guards"], why: "", plan: { state: "none" } },
+    { number: 8, draft: false, land: true, hold: true, ci: "failure", ready: "pending", suggest: "FIX", sha: "7654321" + SHA(2), owner: null, title: "t", mergeableState: "blocked", failing: ["Structural guards"], why: "", plan: { state: "none" } },
   ];
   const out = brief({ rows }, { sync: { 7: { ok: true, verdict: "conflict" } } }).split("\n");
   assert.equal(out.length, 3);
-  assert.equal(out[0], "#7 draft ci=success gate=passed → SYNC | 1234567 | plan 12/14 | session_01ABC | garage: works sheet | conflict; sync conflict | merge conflict with the deploy branch | now: hold the sync push until #2 merges");
-  assert.equal(out[1], "#8 ready+land ci=failure gate=pending → FIX | 7654321 | plan - | - | t | HOLD; red: Structural guards");
+  assert.equal(out[0], "#7 draft ci=success ready=passed merge=- → SYNC | 1234567 | plan 12/14 | session_01ABC | garage: works sheet | conflict; sync conflict | merge conflict with the deploy branch | now: hold the sync push until #2 merges");
+  assert.equal(out[1], "#8 ready+land ci=failure ready=pending merge=- → FIX | 7654321 | plan - | - | t | HOLD; red: Structural guards");
   assert.equal(out[2], "= pr-board: 2 open (1 SYNC, 1 FIX)");
   assert.equal(brief({ rows: [] }), "= pr-board: 0 open");
   const cli = (...a) => { try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...a], { encoding: "utf8", stdio: "pipe" }); return 0; } catch (e) { return e.status; } };

@@ -230,9 +230,13 @@ const NetNostr = (function () {
       Promise.resolve().then(() => consume(content, createdAt)).catch((e) => {
         // First failure per inbox only: a relay replaying history can repeat it per message.
         if (failed++ === 0) Log.warn("net", "nostr relay message handler failed:", e && e.message);
-      }).finally(() => { active--; st.active--; });
+      }).finally(() => { if (sources.get(src) === st) { active--; st.active--; } });
       return true;
     };
+    // A closed relay hands its decrypt slots back at once, so a flood that got
+    // it closed cannot starve the next relay's offer. Its in-flight .finally
+    // then finds a different (or no) entry and skips the decrement: it already
+    // happened here, and a second one drove `active` negative (#7711 row 3).
     const dropSource = (src) => {
       const st = sources.get(src);
       if (!st) return;

@@ -6,9 +6,10 @@
  *
  * CI Watch (AGENTS.md §Coordination) needs five facts per PR before it may act:
  * draft or ready, mergeable_state, whether auto-merge is armed and with which
- * method, the newest `ci.yml` state on the head sha, and the ready-gate verdict
- * (the `Structural guards` check-run, read through ready-gate.mjs's own
- * guardsVerdict). This gathers them with GET requests only and prints one table;
+ * method, the newest `ci.yml` state on the head sha, the ready-gate verdict
+ * (READY: the `Structural guards` check-run, read through ready-gate.mjs's own
+ * guardsVerdict) and the merge-gate verdict (MERGE: the `gate` commit status land.yml posts, the check the
+ * ruleset requires; lib/merge-status.mjs, #7837 F1). This gathers them with GET requests only and prints one table;
  * the `ci-watch` skill turns each SUGGESTION into a GitHub MCP call. The tool
  * itself never writes: it has no way to issue anything but a GET.
  *
@@ -16,7 +17,10 @@
  *   FOREIGN-ARM  auto-merge armed with a method other than MERGE (squash, rebase)
  *   SYNC         mergeable_state dirty (merge conflict with the deploy branch)
  *   FIX          ci.yml failed on the head, or the Structural guards check failed
- *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges
+ *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges. NONE is not
+ *                "fine": --brief flags the MERGE gate STALE (passed/waiting > 45 min, or measured on a moved tip),
+ *                REFUSED <rows>, ARM-RACE (passed, unarmed > 5 min) or CLEAN-UNARMED (passed, clean, unarmed > 30 min or
+ *                on a moved tip) on these rows (#7837: 34 hid behind NONE)
  *   LAND         ready, Structural guards passed, ci.yml completed with success on
  *                the head plus full-tier job evidence, no `hold` label, Plan
  *                closed, no `land` label yet → add `land`
@@ -41,7 +45,7 @@
  * LEASE reads that line's `until <ISO>` (skill `steward` §Lane 3, the owner lease, #5847): `live` until then, `lapsed`
  * after, `parked` while the PR carries `needs-decision` or `blocked` (up to PARK_GRACE_HOURS past the until-time),
  * `none` with no owner or `owner: none`, `open` for an owner line with no until-time, `landing` for `owner: landing …`
- * or a `land` PR, `released` for `owner: released …` or a `releases PR #<n>` comment newer than every adoption
+ * or a `land` PR (`lapsed` once its until-time has passed, #7837 F2), `released` for `owner: released …` or a `releases PR #<n>` comment newer than every adoption
  * (lib/lease.mjs, #7050). ADOPTED counts the distinct
  * sessions in the PR's `adopts PR #<n> — <host>:<session>` comments (lib/gh-rows.mjs ADOPT_RE); CHURN_ADOPTIONS or more
  * flags the row `churn` (#5303, #5296, #5491: PRs that change owners do not land), and `unleased` when the newest
@@ -68,6 +72,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { ADOPT_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
+import { mergeStatus, mergeFlags, mergeLabel, trainBoardable } from "./lib/merge-status.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -156,26 +161,36 @@ export function decide(row) {
   }
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
-  if (row.gate === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
-  const gateOk = row.gate === "passed";
+  if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
+  const gateOk = row.ready === "passed";
   if (!row.draft) {
     if (row.armed) return { action: "NONE", why: "armed (MERGE): the ruleset merges when CI and gate are green" };
-    if (row.land) return { action: "NONE", why: "labelled land: land.yml runs the gate and arms it" };
+    if (row.land) return { action: "NONE", why: landWhy(row) };
     if (row.ci !== "success") return { action: "WAIT", why: `ready, ci ${row.ci}: the full tier is not green on the head` };
     if (row.fullTier !== true) return { action: "WAIT", why: "ready, no successful full-tier job evidence on this CI run" };
     if (row.hold) return { action: "WAIT", why: "ready and green, but it carries the hold label (the one veto)" };
     if (planOpen(row)) return { action: "WAIT", why: `ready and green, but ${row.plan.open.length} Plan item(s) are open (ready-gate exits 1: plan-open)` };
     if (gateOk) return { action: "LAND", why: "ready, Structural guards passed, ci succeeded: add the land label" };
-    return { action: "WAIT", why: `ready, Structural guards ${row.gate}` };
+    return { action: "WAIT", why: `ready, Structural guards ${row.ready}` };
   }
   if (row.ci === "queued" || row.ci === "in_progress") return { action: "WAIT", why: `draft, ci ${row.ci}` };
-  if (!gateOk) return { action: "WAIT", why: `draft, Structural guards ${row.gate}` };
+  if (!gateOk) return { action: "WAIT", why: `draft, Structural guards ${row.ready}` };
   if (row.ci !== "success") return { action: "WAIT", why: `draft, ci ${row.ci}: the fast tier is not green on the head` };
   if (row.hold) return { action: "WAIT", why: "draft is green, but it carries the hold label (the one veto)" };
   if (planOpen(row)) {
     return { action: "WAIT", why: `draft is green but ${row.plan.open.length} Plan item(s) are open (ready-gate refuses)` };
   }
   return { action: "READY", why: `draft, ci green, Structural guards passed` };
+}
+
+/** The why of a NONE `land` row: what the merge gate says, not what land.yml is assumed to do (#7837 root cause 2). */
+function landWhy(row) {
+  const m = row.merge;
+  if (!m || m.state === "none") return "labelled land: no merge gate posted on this head yet";
+  if (m.state === "refused" && m.rows.length === 1 && m.rows[0] === "retest" && row.boardable) {
+    return "labelled land: merge gate refused retest only; the next train re-tests it on the fold (not a sync reason)";
+  }
+  return `labelled land: merge gate ${m.state}${m.rows?.length ? ` ${m.rows.map((r) => `${r}=FAIL`).join(" ")}` : ""}`;
 }
 
 /** Just the verb. */
@@ -191,10 +206,11 @@ export function fullTierPassed(jobs = []) {
 
 /**
  * Rows from collected facts. Pure: inject what the API returned.
- * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[] }>} items
- *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels)
+ * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[] }>} items
+ *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
+ *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
  */
-export function evaluate(items, { now = Date.now() } = {}) {
+export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
@@ -217,8 +233,9 @@ export function evaluate(items, { now = Date.now() } = {}) {
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
       fullTier: ci.state === "success" && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
       failing,
-      gate: gate.state,
-      gateEvidence: gate.evidence,
+      ready: gate.state,
+      readyEvidence: gate.evidence,
+      merge: mergeStatus(it.statuses),
       plan: planVerdict(pr.body),
       hold: labelNames(pr).includes("hold"),
       mergeHold: hasMergeHold(pr.body),
@@ -232,6 +249,8 @@ export function evaluate(items, { now = Date.now() } = {}) {
       ...(it.readError ? { readError: it.readError } : {}),
     };
     row.churn = row.adopted >= CHURN_ADOPTIONS;
+    row.boardable = trainBoardable(row);
+    row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
     const d = decide(row);
     rows.push({ ...row, suggest: d.action, why: d.why });
   }
@@ -253,12 +272,12 @@ export function leaseLabel(r, now = Date.now()) {
 /** The table plus a one-line footer. */
 export function render(result, { now = Date.now() } = {}) {
   const { rows } = result;
-  const head = ["PR", "LANE", "OWNER", "LEASE", "ADOPTED", "TITLE", "STATE", "HEAD", "MERGEABLE", "AUTO-MERGE", "CI", "FAILING JOBS", "GATE", "PLAN", "SUGGEST"];
+  const head = ["PR", "LANE", "OWNER", "LEASE", "ADOPTED", "TITLE", "STATE", "HEAD", "MERGEABLE", "AUTO-MERGE", "CI", "FAILING JOBS", "READY", "MERGE", "PLAN", "SUGGEST"];
   const plan = (p) => (!p || p.state === "none" ? "-" : `${p.items - p.open.length}/${p.items}`);
   const body = rows.map((r) => [
     `#${r.number}`, r.lane || "-", clip(r.owner || "-", 18), leaseLabel(r, now), `${r.adopted ?? 0}${r.churn ? " churn" : ""}${r.adoptedUnleased ? " unleased" : ""}`, clip(r.title, 40), `${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""}`, r.sha || "-",
     r.mergeableState || "-", r.armed ? (r.mergeMethod || "armed") : "-", r.ci,
-    clip(r.failing.join(", "), 36) || "-", r.gate, plan(r.plan),
+    clip(r.failing.join(", "), 36) || "-", r.ready, `${mergeLabel(r.merge, now)}${r.mergeFlags?.length ? ` ${r.mergeFlags.map((f) => f.split(" ")[0]).join(",")}` : ""}`, plan(r.plan),
     `${r.suggest}${r.readError ? " (READ-ERROR)" : ""}${r.hold ? " (HOLD)" : ""}${r.mergeHold ? " (MERGE-HOLD: legacy)" : ""}`,
   ]);
   const all = [head, ...body];
@@ -272,7 +291,9 @@ export function render(result, { now = Date.now() } = {}) {
 
 /**
  * `--brief`: one line per PR, the fields an orchestrator acts on and nothing else (2026-11-10: it piped `--json`
- * through an ad-hoc `node -e` on every cycle). `#n STATE CI SUGGEST | sha7 | plan d/n | owner | why | now: …`.
+ * through an ad-hoc `node -e` on every cycle). `#n STATE ci=… ready=… merge=… → SUGGEST | sha7 | plan d/n | owner |
+ * flags | why | now: …`. ready = the Structural guards check-run (ready-gate); merge = the `gate` commit status (merge-gate,
+ * the required check) with its age and measured tip; the flags carry its STALE / REFUSED / ARM-RACE (#7837 F1).
  * `sync` is the optional { [number]: needsSync verdict } the CLI gathers for SYNC/FIX rows.
  */
 export function brief(result, { sync = {}, now = Date.now() } = {}) {
@@ -280,10 +301,10 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
     const plan = !r.plan || r.plan.state === "none" ? "-" : `${r.plan.items - r.plan.open.length}/${r.plan.items}`;
     const nowItem = (r.plan?.open || []).find((t) => /^\*\*now:\*\*/.test(t));
     const sv = sync[r.number];
-    const flags = [r.readError && `read error: ${r.readError}`, r.hold && "HOLD", r.mergeHold && "MERGE-HOLD", r.armed && "armed", r.mergeableState === "dirty" && "conflict", r.failing?.length && `red: ${clip(r.failing.join(", "), 60)}`,
+    const flags = [r.readError && `read error: ${r.readError}`, ...(r.mergeFlags || []), r.hold && "HOLD", r.mergeHold && "MERGE-HOLD", r.armed && "armed", r.mergeableState === "dirty" && "conflict", r.failing?.length && `red: ${clip(r.failing.join(", "), 60)}`,
       sv && (sv.ok ? `sync ${sv.verdict}` : "sync unknown"), r.lease && r.lease !== "none" && `lease ${leaseLabel(r, now)}`,
       r.churn && `churn: adopted ${r.adopted}x`, r.adoptedUnleased && `adopted-unleased: ${r.adoptedUnleased}`].filter(Boolean);
-    return [`#${r.number} ${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""} ci=${r.ci} gate=${r.gate} → ${r.suggest}`,
+    return [`#${r.number} ${r.draft ? "draft" : "ready"}${r.land ? "+land" : ""} ci=${r.ci} ready=${r.ready} merge=${mergeLabel(r.merge, now).replace(/ /g, "/")} → ${r.suggest}`,
       (r.sha || "").slice(0, 7) || "-", `plan ${plan}`, clip(String(r.owner || "-").replace(/^claude:/, ""), 44), clip(String(r.title || ""), 48),
       ...(flags.length ? [flags.join("; ")] : []), ...(r.why ? [clip(String(r.why), 80)] : []),
       ...(nowItem ? [clip(nowItem.replace(/^\*\*now:\*\*\s*/, "now: "), 110)] : [])].join(" | ");
@@ -291,7 +312,9 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const count = (k) => result.rows.filter((r) => r.suggest === k).length;
   const tally = SUGGESTIONS.filter((k) => count(k)).map((k) => `${count(k)} ${k}`).join(", ");
   const bad = degraded(result).length;
-  lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
+  const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
+  const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
+  lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
 
@@ -325,10 +348,13 @@ export function measure(opts = {}) {
   // head's check-runs and (when the recent page missed it) ci.yml runs. A failure is not
   // memoised, so the serial reads below ask again with their own error handling.
   snap.prefetch(nums.map(paths.pr));
-  snap.prefetch(nums.flatMap((n) => {
+  snap.prefetch([`branches/${encodeURIComponent(DEPLOY)}`, ...nums.flatMap((n) => {
     const sha = snap.pr(n).json?.head?.sha;
-    return !sha ? [] : byHead.get(sha) ? [paths.checkRuns(sha)] : [paths.checkRuns(sha), paths.ciRuns(sha)];
-  }));
+    return !sha ? [] : [paths.checkRuns(sha), statusPath(sha), ...(byHead.get(sha) ? [] : [paths.ciRuns(sha)])];
+  })]);
+  // The deploy tip, for the merge gate's measured-tip test; advisory (unreadable: STALE by age only).
+  const tipR = snap.get(`branches/${encodeURIComponent(DEPLOY)}`);
+  const deployTip = tipR.error ? null : tipR.json?.commit?.sha || null;
   // One PR's failed read (detail, runs, check-runs, jobs) degrades THAT row only: it keeps what was read, carries
   // `readError` and suggests WAIT (decide). Only the LIST read above fails the board (#7824, 2026-12-01).
   const listed = new Map((list.json || []).map((p) => [p.number, p]));
@@ -373,13 +399,19 @@ export function measure(opts = {}) {
       const c = snap.comments(n, page * 100);
       if (!c.error && Array.isArray(c.json)) comments.push(...c.json);
     }
+    // The merge gate (land.yml's `gate` commit status); advisory: an unreadable page reads as no gate posted.
+    const st = sha ? snap.get(statusPath(sha)) : { error: "no head sha" };
     items.push({ pr, runs: runs || [], jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments,
-      ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
+      statuses: st.error ? [] : st.json, ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
   snap.save();
-  const result = evaluate(items);
+  const result = evaluate(items, { deployTip });
   return { ok: true, ...result, requests: snap.stats() };
 }
+
+/** The head's commit statuses, newest first (the merge gate is context `gate`).
+ *  https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference */
+const statusPath = (sha) => `commits/${sha}/statuses?per_page=100`;
 
 /** Hours a ready, green, unheld PR may sit with no push before it is a stall (audit 2026-10-26 Top 10 #3). */
 export const ALARM_HOURS = 12;
@@ -391,7 +423,7 @@ export const ALARM_HOURS = 12;
  * "nothing has happened for 12 h"). Pure.
  */
 export function stalled(rows, { now = Date.now(), hours = ALARM_HOURS } = {}) {
-  return (rows || []).filter((r) => !r.readError && !r.draft && r.ci === "success" && r.gate === "passed" && !r.hold
+  return (rows || []).filter((r) => !r.readError && !r.draft && r.ci === "success" && r.ready === "passed" && !r.hold
     && r.ciAt && now - Date.parse(r.ciAt) >= hours * 3600e3);
 }
 export function alarmLines(rows, opts = {}) {
@@ -425,10 +457,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const argv = process.argv.slice(2);
   exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>] [--alarm]
 
---brief prints ONE line per PR (state, ci, gate, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
+--brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,
-auto-merge (method), ci.yml state on the head, failing jobs, ready-gate verdict,
+auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verdict (READY: Structural guards),
+the merge-gate verdict (MERGE: land.yml's \`gate\` commit status, the required check: state, age, measured tip; flags
+STALE > 45 min or a moved tip, REFUSED <rows>, ARM-RACE passed but unarmed > 5 min, CLEAN-UNARMED passed, clean,
+unarmed > 30 min or on a moved tip),
 the legacy fleet-status report on pre-2026-10-27 PRs, the lane:<host> label (LANE)
 and the Hand-off block's owner (OWNER), its lease (LEASE: live|parked|lapsed|open|landing|released, from \`owner: <id> until <ISO>\`),
 the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
