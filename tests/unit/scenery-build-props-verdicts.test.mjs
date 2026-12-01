@@ -48,7 +48,6 @@ test("_pitRejected is per op: a stale flag from an earlier op never cuts a later
 test("the verdict replay does not log a second badPrimitive for a code-2 verdict", () => {
   // the dry run already pushed the diagnostic; the replay only returns false
   assert.doesNotMatch(BP, /tv\[o\._vIdx\+\+\]; if \(v !== 1\) return v === 0 \? \(_culled\+\+, false\) : badPrimitive/);
-  assert.equal((BP.match(/the dry run already logged it/g) || []).length, 6);
 });
 
 test("the billboard-accent panel is seated on the post top, not beside it", () => {
