@@ -16,7 +16,7 @@ Batch from the close-out pass 2026-12-01 (planner `closeout-2026-12-01`). Each m
 
 ## Merge order
 
-One PR. If #7875 / NEW:render-shared touches `shadow-pass.js` first, merge the tip in. Model: Sonnet.
+One PR. If #7888 (render-shared) touches `shadow-pass.js` first, merge the tip in. Model: Sonnet.
 
 ## Done when
 
