@@ -33,7 +33,7 @@ named in its last column; this table only points.
 | How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `orchestrator-brief.md` §Before launching |
 | Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
 | My act was denied: who does it? | the table in skill `steward` `references/denials.md` | re-wording and retrying | skill `steward` §Lane 6 |
-| What must a reporter agent hand back? | the card's last block (§Hand-back) | a paraphrased row | `.claude/agents/<name>.md` |
+| What must a reporter agent hand back? | the reporter card's last block, §Hand-back (pr-reviewer, session-reader, finding-verifier, surface-reviewer, ci-red-triage); other cards: their Return format | a paraphrased row | `.claude/agents/<name>.md` |
 
 ## Bootstrap (auto-setup)
 
