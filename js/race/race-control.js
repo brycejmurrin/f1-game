@@ -742,7 +742,7 @@ const RaceControl = (function () {
   const RING_EPS = 1e-6;
   let ringCars = null, ringTotal = NaN, ringOk = false;
   const ring = [], ringKey = [];
-  const lapPlace = (p, total) => ((p % total) + total) % total;
+  const lapPlace = (p, total) => M4.wrapMod(p, total);
   function ringFor(cars, total) {
     if (cars !== ringCars) return false;
     if (ringTotal === total) return ringOk;
