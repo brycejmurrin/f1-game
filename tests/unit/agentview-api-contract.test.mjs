@@ -189,7 +189,9 @@ test("span lengthM: wrap, plain and full-lap spans match along()'s walk", () => 
   });
   const wm = view.render({ what: "circuit" });
   assert.notEqual(wm.ok, false, `render({what:"circuit"}) failed: ${wm.message}`);
-  assert.deepEqual(wm.spans.map((sp) => sp.lengthM), want,
+  // A host-realm copy: the listing is built inside the VM (agentview.js
+  // viewSpans), so its arrays carry the VM's Array.prototype.
+  assert.deepEqual(Array.from(wm.spans, (sp) => sp.lengthM), want,
                    "worldModel span lengths must match describe()'s");
 });
 
