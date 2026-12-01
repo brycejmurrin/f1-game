@@ -46,7 +46,7 @@ const TyreModel = (function () {
   // and it lives in js/data/settings-defaults.js, NOT at the call site:
   // store.get's _def() makes SettingsDefaults outrank the fallback argument, so
   // the `store.get("tyreWear", ...)` literal in js/game.js decides nothing.
-  // create(env) seeds `level` from env.raceTyreWear; the G setter also pushes on
+  // create(env) seeds `level` from env.raceTyreWear; game.js's G.raceTyreWear setter also pushes on
   // write. The browser fixtures still pin OFF so a physics baseline measures
   // the driving model rather than this month's default.
   // A set's life is nominal / LEVELS[level] laps — see planLaps().
