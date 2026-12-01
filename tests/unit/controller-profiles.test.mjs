@@ -380,3 +380,18 @@ test("setAnalogTrim takes only its own trims, never an inherited key (#7322 A3)"
   I.setAnalogTrim("pad", 1.5);
   assert.equal(I.debugState().analogTrim.pad, 1.5, "a real trim still applies");
 });
+
+test('a pad slot saved as the string "7" is accepted by profiles and the axis map; 32 and -1 are not', () => {
+  const { Profiles, Input } = boot();
+  const row = Profiles.clean({ devices: [{ id: "p", axes: { steer: "7", throttle: 7, brake: 32 }, buttons: { gas: ["7", 7], brake: [32, -1] } }] }).devices[0];
+  assert.deepEqual(row.buttons.gas, [7, 7]);
+  assert.deepEqual(row.buttons.brake, [null, null]);
+  const disk = new Map();
+  const state = Profiles.buttonPresets({ get: (k, d) => disk.get(k) ?? d, set(k, v) { disk.set(k, v); return true; } });
+  state.save("pad", "Old", { throttle: ["7", 7], brake: [32, -1] });
+  assert.deepEqual(plain(state.list("pad")[0].values), { throttle: [7, 7], brake: [null, null] });
+  Input.setPadAxisMap({ steer: "7", throttle: 32, brake: -1 });
+  const m = Input.getPadAxisMap();
+  assert.equal(m.steer, 7, 'string "7" is coerced');
+  assert.notEqual(m.throttle, 32); assert.notEqual(m.brake, -1);
+});

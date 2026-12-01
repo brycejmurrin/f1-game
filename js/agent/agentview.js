@@ -39,6 +39,25 @@ const AgentView = (function () {
 
   const r1 = (v) => Math.round(v * 10) / 10;
   const r2 = (v) => Math.round(v * 100) / 100;
+
+  // Spans as an agent sees them: the registry keeps one per emitter call (flyby-sight's
+  // occluders), but Monza's TecPro is one call per ~12 m block (54 spans, 9 barriers).
+  // A piece within two nodes (+3 dp rounding) of the last end, same kind/side/gap/h/rows, extends it.
+  function viewSpans(track) {
+    const reg = track.props || {}, raw = reg.spans || [], R = 0.001, tol = 2 / (track.n || 1e9) + R, out = [];
+    if (reg._viewSpans && reg._viewSpansOf === raw.length) return reg._viewSpans;
+    let last = null, lastKey = "";
+    for (const sp of raw) {
+      const key = [sp.kind, sp.side, sp.gap, sp.h, sp.rows, sp.tiers].join("|"), step = last ? sp.s0 - last.s1 : 0;
+      if (last && key === lastKey && last.s1 >= last.s0 && step >= -R && step <= tol) {
+        if (sp.s1 < sp.s0 || sp.s1 > last.s1) last.s1 = sp.s1;   // a piece past 1.0 wraps the run
+      } else { out.push(last = Object.assign({}, sp)); lastKey = key; }
+    }
+    reg._viewSpans = out; reg._viewSpansOf = raw.length;
+    return out;
+  }
+  // Laps by along()'s rule: wraps; meeting ends are a full lap only if authored 0 -> 1.
+  const spanLaps = (sp, d = ((sp.s1 - sp.s0) % 1 + 1) % 1) => (d === 0 && Math.abs(sp.s1 - sp.s0) > 0.5 ? 1 : d);
   // c.skill's real spread is ~0.965-0.972 (js/data/driver-ratings.js SKILL_BASE/
   // SKILL_SPAN — compressed from 3.19% to ~0.6% across the field in the same
   // rebalance that added that comment). r2's 2dp/0.01 resolution is coarser
@@ -1230,7 +1249,7 @@ const AgentView = (function () {
 
       if (kind === "span") {
         const idx = /^\d+$/.test(ref) ? Number(ref) : NaN;
-        const sp = (track.props && track.props.spans) || [];
+        const sp = viewSpans(track);
         if (!(idx >= 0 && idx < sp.length)) {
           return fail("NotFoundError", "no span " + ref,
                       "spans are indexed 0.." + Math.max(0, sp.length - 1)
@@ -1242,7 +1261,7 @@ const AgentView = (function () {
           apiVersion: API_VERSION, id: "span:" + idx, type: "span",
           kind: s.kind, side: sideOf(s.side),
           fromS: r1(s0M), toS: r1(s1M),
-          lengthM: r1(((((s.s1 - s.s0) % 1 + 1) % 1) || 1) * total),
+          lengthM: r1(spanLaps(s) * total),
           fromFrac: +s.s0.toFixed(4), toFrac: +s.s1.toFixed(4),
           heightM: s.h != null ? r1(s.h) : null,
           gapM: s.gap != null ? r1(s.gap) : null,
@@ -1526,7 +1545,8 @@ const AgentView = (function () {
       const byKind = {};
       for (const p of reg.list) byKind[p.kind] = (byKind[p.kind] || 0) + 1;
       const spanByKind = {};
-      for (const sp of reg.spans) spanByKind[sp.kind] = (spanByKind[sp.kind] || 0) + 1;
+      const vSpans = viewSpans(track);
+      for (const sp of vSpans) spanByKind[sp.kind] = (spanByKind[sp.kind] || 0) + 1;
 
       const out = {
         apiVersion: API_VERSION, conventions: CONVENTIONS, detail,
@@ -1545,16 +1565,16 @@ const AgentView = (function () {
             : null,
         },
         totals: {
-          objects: reg.count, spans: reg.spanCount,
+          objects: reg.count, spans: vSpans.length,
           byKind, spansByKind: spanByKind,
           lampPosts: (track.lampPosts || []).length,
           registryComplete: reg.dropped === 0, dropped: reg.dropped,
         },
         features: m.features,
-        spans: reg.spans.map((sp) => ({
+        spans: vSpans.map((sp) => ({
           kind: sp.kind, side: sp.side > 0 ? "right" : "left",
           fromFrac: sp.s0, toFrac: sp.s1,
-          lengthM: r1(((((sp.s1 - sp.s0) % 1 + 1) % 1) || 1) * total),
+          lengthM: r1(spanLaps(sp) * total),
           gapM: sp.gap, h: sp.h != null ? sp.h : undefined,
         })),
         landmarks: m.landmarks.map((L) => ({

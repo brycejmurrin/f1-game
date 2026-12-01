@@ -1523,6 +1523,11 @@ const TrackBuildProps = (function () {
           return 5;
         };
         const fOpts = streetHi ? { style: "mesh" } : { style: "mesh", strideAt };
+        // barrier.fenceGaps: [{ turn, before, after, side }] (metres either side
+        // of a def.turns apex, racing frame like the runoff rows): no fence there.
+        const gapRows = def.turns ? (bt.fenceGaps || []).filter((g) => g.turn >= 1 && g.turn <= def.turns.length)
+          .map((g) => ({ k: Math.round(def.turns[g.turn - 1] * n) % n, b: Math.round((g.before || 0) / ds), a: Math.round((g.after || 0) / ds), side: g.side })) : [];
+        const gapped = (k, side) => gapRows.some((g) => g.side === side && ((k - g.k + n) % n <= g.a || (g.k - k + n) % n <= g.b));
         for (const side of [-1, 1]) {
           let k0 = -1;
           for (let k = 0; k <= n; k++) {
@@ -1532,7 +1537,7 @@ const TrackBuildProps = (function () {
             // finds the low ground and the span runs into the high side). The
             // spans run between nodes, so the half-node points count too:
             // Monaco k=325 left, road 12.5 m, ground 10.8 / 0.9 / -3.4 m.
-            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side);
+            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side) && !gapped(k, side);
             if (free && k0 < 0) k0 = k;
             if (!free && k0 >= 0) {
               if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, fOpts);

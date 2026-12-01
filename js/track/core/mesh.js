@@ -521,14 +521,20 @@ const TrackMesh = (function () {
     }
   }
 
-  // def.kerbStrips: the scenery's bankedKerbStrip spans (identity.js; hw+0.825..1.875, past the
-  // painted band), mapped as the wrapped api maps them, read as kerb (#7643, D2 A).
+  // def.kerbStrips: scenery kerbs past the painted band, [s0, s1, side, lo?, hi?], mapped as the wrapped
+  // api maps them, read as kerb over hw+lo..hw+hi (#7643, D2 A). Default band = bankedKerbStrip's
+  // (identity.js; hw+0.825..1.875); run-off kerb paint names its own (#7703). Overlaps take the union.
   function markKerbStrips(track) {
     const n = track.n, def = track.def, L = track.kerbStripL = new Uint8Array(n), R = track.kerbStripR = new Uint8Array(n);
+    const B = track.kerbStripBand = new Float64Array(4 * n);   // per node: loL, hiL, loR, hiR (f64: the 1.9 default must compare exact)
     for (const z of def.kerbStrips || []) {
-      const r = TrackSpace.sceneryRange(def, z[0], z[1]), m = (def.reverse ? -z[2] : z[2]) > 0 ? R : L;
+      const r = TrackSpace.sceneryRange(def, z[0], z[1]), right = (def.reverse ? -z[2] : z[2]) > 0;
+      const m = right ? R : L, lo = z[3] != null ? z[3] : 0.8, hi = z[4] != null ? z[4] : 1.9;
       const k0 = M4.wrapIndex(r.s0 * n, n), span = (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
-      for (let i = 0; i <= span; i++) m[(k0 + i) % n] = 1;
+      for (let i = 0; i <= span; i++) {
+        const k = (k0 + i) % n, o = 4 * k + (right ? 2 : 0);
+        B[o] = m[k] ? Math.min(B[o], lo) : lo; B[o + 1] = m[k] ? Math.max(B[o + 1], hi) : hi; m[k] = 1;
+      }
     }
   }
 
@@ -540,7 +546,28 @@ const TrackMesh = (function () {
     if (ax < hw - 0.6) return 0;
     if (ax <= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k])) return 1;
     const strip = x > 0 ? track.kerbStripR : track.kerbStripL;
-    if (strip && strip[k] && ax >= hw + 0.8 && ax <= hw + 1.9) return 1;
+    const o = 4 * k + (x > 0 ? 2 : 0), B = track.kerbStripBand;
+    if (strip && strip[k] && ax >= hw + B[o] && ax <= hw + B[o + 1]) return 1;
+    return 0;
+  }
+
+  // The grass ramp's anchor (game.js updateCarLongitudinal, #7642): how far out (m, unsigned, node hw[k] based) the
+  // kerb a car at lateral x has just left reaches, or 0 when it left none (the ramp then starts at hw). A banked strip
+  // ends at hw+1.9 and a painted kerb at hw+1.1, both probed through onKerb itself. A def's lateral band reaching past
+  // 1.9 (def.kerbStrips lo/hi, #7703) ends at its own hi, and only once the car is past it: in the gap inside the band
+  // the car left the road, not the band.
+  function kerbEdge(track, s, x) {
+    if (!track.kerbR) return 0;
+    const n = track.n, L = track.total;
+    const k = Math.floor((((s % L) + L) % L) / L * n) % n;
+    const hw = track.hw[k], ax = Math.abs(x), sg = x > 0 ? 1 : -1;
+    const strip = x > 0 ? track.kerbStripR : track.kerbStripL, B = track.kerbStripBand;
+    if (strip && strip[k] && B && B[4 * k + (x > 0 ? 3 : 1)] > 1.95) {
+      const hi = hw + B[4 * k + (x > 0 ? 3 : 1)];
+      return ax >= hi ? hi : ax >= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k]) ? hw + 1.1 : 0;
+    }
+    if (onKerb(track, s, sg * (hw + 1.9))) return hw + 1.9;
+    if (onKerb(track, s, sg * (hw + 1.1))) return hw + 1.1;
     return 0;
   }
 
@@ -1633,7 +1660,7 @@ const TrackMesh = (function () {
   // The garages are js/track/scenery/pits.js's, built into the props mesh from
   // the same row the boxes are painted from.
   // buildKerbSteps stays private — it is only ever appended to buildRoad's buffers.
-  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, bankAngle, banking,
+  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, bankAngle, banking,
            nodeGrid, buildRoad, buildRoadSteps, buildTerrain, buildTerrainSteps, buildFloor, gridSlot, buildGridBoxes,
            buildPitLane, buildPitLaneSteps, buildPitMarks, buildPitBoxes, pitHatch, buildPitHatch, GRID_SLOTS };
 })();
