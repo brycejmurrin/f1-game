@@ -49,10 +49,17 @@ const TrackSurface = (function () {
     const pit = track && track.pit && !track.pit.painted ? track.pit : null;
     const pitRails = pit ? [pit.off.outer + 0.3, pit.off.outer + 8.3,
                             pit.off.outer + 0.3 + pit.bay.depth + 3, pit.off.outer + 8.3 + pit.bay.depth + 3] : null;
-    const rails = monotonicRails(def, outerW, street, flat, pitRails);
-    // The inner 22% of terrain rail indices carries the gravel material. The
-    // road mesh covers the first 2.2 m beside the asphalt with its own verge.
-    const gravelRails = Math.ceil(0.22 * (rails.length - 1));
+    // The gravel band ends at the rail 22% of the way out the BASE rails (the
+    // seeds without the pit's): an edge in metres, so the pit rails, which only
+    // refine the ribbon for the pit ease, never move it (#7611 A1). With pit
+    // rails the edge is a rail too, so the drawn band (terrain mesh: rail index
+    // < gravelRails) ends where gravelAt does. The road mesh covers the first
+    // 2.2 m beside the asphalt with its own verge.
+    const baseRails = monotonicRails(def, outerW, street, flat);
+    const gravelIdx = Math.ceil(0.22 * (baseRails.length - 1));
+    const gravelEdge = gravelIdx > 0 ? baseRails[gravelIdx - 1] : 0;   // one rail: no band
+    const rails = pitRails ? monotonicRails(def, outerW, street, flat, pitRails.concat(gravelIdx > 0 ? [gravelEdge] : [])) : baseRails;
+    const gravelRails = rails.filter((r) => r <= gravelEdge + 1e-6).length;
     const n = track.n;
     // pyMin must be the lowest point of the ROAD SURFACE, not of the centreline.
     // Banking pivots about the centre, so a banked node's low edge sits lift/2
@@ -100,11 +107,11 @@ const TrackSurface = (function () {
     };
 
     const p = {
-      outerW, rails, gravelRails, street, flat, pyMin, floorY, ground,
+      outerW, rails, gravelRails, gravelEdge, street, flat, pyMin, floorY, ground,
       gravelAt(k, x) {
         if (street || def.terrainMat === "CONCRETE" || (pit && Math.sign(x) === pit.side && pit.w[k] > 0.01)) return false;
         const distance = Math.abs(x) - track.hw[k];
-        return distance > 2.2 && distance <= rails[gravelRails - 1];
+        return distance > 2.2 && distance <= gravelEdge;
       },
       heightAt(k, lateralDistance, side) {
         const i = ((Math.round(k) % n) + n) % n;
