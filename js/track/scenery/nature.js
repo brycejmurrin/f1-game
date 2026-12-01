@@ -1085,9 +1085,10 @@ const SceneryNature = (function () {
       // Neighbouring sections whose seats agree within SHELL_MERGE are one box
       // (seated on the lower): a flat verge keeps the single shell and its
       // triangle count, and only a real slope pays for the steps.
-      // INSET: 3 SEP. 2 SEP put fuji 0.200's inset front face exactly on a
-      // terrace crowd band's SEP_SLOTS-nudged face (84.095 m both, #7887).
-      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25, INSET = 3 * SEP;
+      // INSET: 5 SEP. 2 SEP put fuji 0.200's inset front face exactly on a
+      // terrace crowd band's SEP_SLOTS-nudged face (84.095 m both), 3 and 4 a
+      // shell back face on an abudhabi palm frond (2 mm); 5 clears both (#7887).
+      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25, INSET = 5 * SEP;
       const shellSection = (a, b, capU) => {
         if (b - a < 0.3) return null;
         const mid = (a + b) / 2, o = side * (hw[k] + gap + mid);
@@ -1119,6 +1120,8 @@ const SceneryNature = (function () {
         }
         // Where the old single box sat (the centre sample), the zero of the slide below.
         const seatRef = groundYAt(k, gap + mid, side) - 0.8;
+        const rDotT = r[0] * t[0] + r[1] * t[1] + r[2] * t[2];
+        const tPerpR = [t[0] - r[0] * rDotT, t[1] - r[1] * rDotT, t[2] - r[2] * rDotT];
         let top = Infinity;
         const runs = [];
         for (let i = 0; i < nSec;) {
@@ -1141,7 +1144,11 @@ const SceneryNature = (function () {
           const inset = nSec > 1 ? ((runs.length + standPhase) & 1) * INSET : 0;
           let h = shellH - inset;
           if (capU != null) {
-            h = Math.min(shellH, capU - dotU(base)) - inset;
+            // A capped run's top is the rake's own u-plane, which its abutting
+            // neighbours share edge to edge (no overlap, no fight): no top
+            // inset, or the rows above hang over the gap (indianapolis 0.1 m
+            // past the support limit: 118 unsupported, #7887).
+            h = Math.min(shellH, capU - dotU(base));
             if (h < 1) continue;
           }
           // The seat moves the run in WORLD y, and t climbs the grade: a run
@@ -1149,8 +1156,11 @@ const SceneryNature = (function () {
           // stand (interlagos 0.826: 14 m deep on a 5.5 % grade put its end
           // face 6 mm off its own end wall, #7887). Slide it back along t so
           // its ends stay at the stand's footprint, however deep it sits.
+          // The slide runs along t less its r part (r, t are not exactly
+          // orthogonal): along t itself it moved the back face 2 mm onto an
+          // abudhabi palm frond.
           const c = vadd(capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2),
-                         t, -t[1] * (base[1] - (seatRef + t[1] * along)));
+                         tPerpR, -t[1] * (base[1] - (seatRef + t[1] * along)));
           addBox(out, c, [b - a - 2 * inset, h, runLen], shellCol, [r, u, t]);
           top = Math.min(top, c[1] + h / 2);
           runs.push({ along, len: runLen, top: c[1] + h / 2 });
@@ -1301,11 +1311,18 @@ const SceneryNature = (function () {
         // walls (coplanar faces, #7887). One run is the old single fascia.
         const pieces = fullShell && f1 <= SHELL_OUT ? fullShell.runs
           : [{ along: 0, len, top: groundYAt(k, gap + fm) - 0.8 }];
+        // Each piece reads the slab's underside at ITS along (the slab climbs
+        // with t): pieces sized off the centre's height left adjacent tilted
+        // tops in one plane (bahrain, 6.8 mm). Its bottom stays 0.1 under the
+        // underside and the run top, never ON the underside (imola: a sliver
+        // piece's bottom 17 mm off the slab's, #7887).
         pieces.forEach((pc, pi) => {
-          if (roofUnder <= pc.top - 0.1) return;
+          const ru = roofUnder + t[1] * pc.along;
+          if (ru <= pc.top - 0.1) return;
           const inset = pieces.length > 1 ? ((pi + standPhase) & 1) * INSET : 0;   // as the shell runs
-          addBox(out, [px[k] + r[0] * oF + t[0] * pc.along, (pc.top + roofUnder - inset) / 2, pz[k] + r[2] * oF + t[2] * pc.along],
-                 [f1 - f0 - 2 * inset, roofUnder - pc.top + 0.2 - inset, pc.len], fasciaCol, [r, u, t]);
+          const lo = Math.min(pc.top, ru) - 0.1, hi = ru + 0.1 - inset;
+          addBox(out, [px[k] + r[0] * oF + t[0] * pc.along, (lo + hi) / 2, pz[k] + r[2] * oF + t[2] * pc.along],
+                 [f1 - f0 - 2 * inset, hi - lo, pc.len], fasciaCol, [r, u, t]);
         });
       }
       if (NIGHT && roofKind !== "none")
