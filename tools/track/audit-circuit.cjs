@@ -191,5 +191,5 @@ function main(argv) {
   return ok ? 0 : 1;
 }
 
-if (require.main === module) process.exit(main(process.argv.slice(2)));
 module.exports = { main, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, FALLBACK_BASELINE };
+if (require.main === module) process.exit(main(process.argv.slice(2)));
