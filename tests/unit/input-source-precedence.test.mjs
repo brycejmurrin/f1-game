@@ -1,0 +1,105 @@
+/* input-source-precedence.test.mjs — #7928 member 1 (#7509 Ph1): the six device chains, pinned.
+ *
+ * Input has three live sources a driver can hold at once: the keyboard, a gamepad and a paired phone
+ * (remoteSample). Who wins is spread over steerNow(), throttle()/braking() and throttleLevel()/brakeLevel()
+ * in js/input/input.js. This file pins the CURRENT winner of each chain so the later single ordered list
+ * (#7509 Ph7) proves it kept the order. A failure here is a behaviour change, not a stale number.
+ *
+ *   1 steer          keyboard held > pad stick > phone
+ *   2 steer          pad stick > phone stick (keyboard released)
+ *   3 throttle()     any one source is enough
+ *   4 braking()      any one source is enough
+ *   5 throttleLevel  keyboard (full) > phone > pad
+ *   6 brakeLevel     keyboard (full) > phone > pad
+ *
+ * Run: node --test tests/unit/input-source-precedence.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const root = new URL("../../", import.meta.url);
+const read = (f) => fs.readFileSync(new URL(f, root), "utf8").replace(/^const\b/gm, "var");
+
+function boot() {
+  const listeners = {}, clock = { t: 100 }, state = { pads: [] };
+  const el = () => ({ addEventListener() {}, removeEventListener() {}, style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false });
+  const sb = { Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, Event,
+    performance: { now: () => clock.t }, navigator: { getGamepads: () => state.pads }, screen: {},
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {}, dispatchEvent() {}, setTimeout: () => 0, clearTimeout() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: { addEventListener(t, f) { (listeners[t] ||= []).push(f); }, removeEventListener() {}, getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false, body: el() } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of ["js/core/mat4.js", "js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  Input.init(el());
+  const pad = { id: "pad", index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons: Array.from({ length: 20 }, () => ({ pressed: false, value: 0 })) };
+  const step = () => { clock.t += 17; Input.poll(); };
+  const key = (code, down) => (listeners[down ? "keydown" : "keyup"] || [])
+    .forEach((f) => f({ key: code, code, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
+  const connect = () => { state.pads = [pad]; (listeners.gamepadconnected || []).forEach((fn) => fn({ gamepad: pad })); step(); };
+  const phone = (o) => { clock.t += 17; Input.remoteSample({ source: "phone", thr: 0, brk: 0, ...o }); };
+  const AX = Input.getPadAxisMap();
+  return { Input, pad, step, key, connect, phone, AX, state };
+}
+
+// Pad: a stick deflection and a trigger, through the pad's own axis map. The pad is polled between writes.
+const padStick = (h, v) => { h.pad.axes[h.AX.steer] = v; h.step(); };
+const padTrig = (h, which, v) => { h.pad.axes[h.AX[which]] = v; h.pad.buttons[which === "throttle" ? 7 : 6] = { pressed: v > 0.5, value: v }; h.step(); };
+
+test("steer 1: a held keyboard key beats a deflected pad stick and a phone stick", () => {
+  const h = boot(); h.connect();
+  padStick(h, 0.9); h.phone({ steer: -0.7 });
+  const padOnly = h.Input.steer(0.016);
+  assert.ok(padOnly > 0.3, "precondition: the pad stick steers right (" + padOnly + ")");
+  h.key("ArrowLeft", true);
+  for (let i = 0; i < 40; i++) { h.step(); h.phone({ steer: -0.7 }); }
+  assert.ok(h.Input.steer(0.016) < 0, "the held left key wins over the pad's right stick");
+  h.key("ArrowLeft", false);
+});
+
+test("steer 2: a pad stick beats a phone stick when no key is held", () => {
+  const h = boot(); h.connect();
+  h.phone({ steer: -0.8 });
+  const phoneOnly = h.Input.steer(0.016);
+  assert.ok(phoneOnly < -0.3, "precondition: the phone alone steers left (" + phoneOnly + ")");
+  padStick(h, 0.9); h.phone({ steer: -0.8 });
+  assert.ok(h.Input.steer(0.016) > 0.3, "the pad's right stick wins over the phone's left stick");
+  padStick(h, 0); h.phone({ steer: -0.8 });
+  assert.ok(h.Input.steer(0.016) < -0.3, "released, the phone steers again");
+});
+
+test("throttle 3 / brake 4: each of the three sources alone is enough", () => {
+  for (const [what, fn, go, stop] of [
+    ["throttle", "throttle", (h) => h.key("ArrowUp", true), (h) => h.key("ArrowUp", false)],
+    ["brake", "braking", (h) => h.key("ArrowDown", true), (h) => h.key("ArrowDown", false)],
+  ]) {
+    const h = boot(); h.connect();
+    assert.equal(h.Input[fn](), false, what + ": idle");
+    go(h); assert.equal(h.Input[fn](), true, what + ": keyboard"); stop(h); assert.equal(h.Input[fn](), false, what + ": key released");
+    padTrig(h, what, 1); assert.equal(h.Input[fn](), true, what + ": pad"); padTrig(h, what, 0);
+    assert.equal(h.Input[fn](), false, what + ": pad released");
+    h.phone(what === "throttle" ? { thr: 1 } : { brk: 1 }); assert.equal(h.Input[fn](), true, what + ": phone");
+  }
+});
+
+test("throttleLevel 5 / brakeLevel 6: keyboard is full travel and beats phone, phone beats pad", () => {
+  for (const [what, lvl, keyCode, phoneKey] of [["throttle", "throttleLevel", "ArrowUp", "thr"], ["brake", "brakeLevel", "ArrowDown", "brk"]]) {
+    const h = boot(); h.connect();
+    padTrig(h, what, 0.9);
+    const padOnly = h.Input[lvl]();
+    assert.ok(padOnly > 0.5 && padOnly <= 1, what + ": precondition: the pad reports travel (" + padOnly + ")");
+    h.phone({ [phoneKey]: 0.7 });
+    const withPhone = h.Input[lvl]();
+    assert.ok(withPhone > 0 && Math.abs(withPhone - padOnly) > 1e-6, what + ": the phone's own travel replaces the pad's (" + withPhone + " vs " + padOnly + ")");
+    h.key(keyCode, true);
+    assert.equal(h.Input[lvl](), 1, what + ": the keyboard is always full travel, over phone and pad");
+    h.key(keyCode, false);
+    assert.equal(h.Input[lvl](), withPhone, what + ": released, the phone is back on top");
+  }
+});
