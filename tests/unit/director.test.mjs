@@ -598,6 +598,7 @@ test("WATCH cuts and held frames use subject framing and clear it when normal dr
     camEye: [0, 0, 0], camTgt: [0, 0, 0], gfx: null,
     bankDy: 2, comfort: false, feel: { shake: 0, camRoll: 0, hitStop: 0 }, rpCam: { world: true, x: 10, z: 1000 },
     _vantCarPos: [0, 0], headInterp: (c) => c.head, dt: 1 / 60,
+    camPoseOf: (c) => ({ s: c.s, x: c.x, carPos: [c.px, c.pz], carHead: c.head }),   // snapGameCam frames the drawn pose (#7680)
   });
   vm.runInContext(pooled + "\n" + symbolSource("function snapGameCam("), ctx);
   for (const watch of [false, true, false]) {
