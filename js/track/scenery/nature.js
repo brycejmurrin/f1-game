@@ -674,8 +674,14 @@ const SceneryNature = (function () {
           const droop = 0.45 + hash(k * 2.1 + i) * 0.5;
           const fu = [fr[0] * droop + a.u[0] * (1 - droop), a.u[1] * (1 - droop * 0.7), fr[2] * droop + a.u[2] * (1 - droop)];
           const len = 5.0 + hash(k + i * 3.3) * 2.0;
-          parts.push({ type: "prism", c: vadd(vadd(top, fr, 2.4), a.u, 0.15),
-            size: [1.9, 0.5, len], b: [fr, fu, [-fr[2], 0, fr[0]]], col: i % 2 ? frCol : frDark });
+          // The prism's long axis is its basis[2] (f): the frond runs along its own radial
+          // direction fr, so f must follow fu (the drooped axis) and the width axis is the
+          // tangential one (it was swapped: the 1.9 x len frond lay across its radial).
+          const tg = [-fr[2], 0, fr[0]];
+          const fl = Math.hypot(fu[0], fu[1], fu[2]) || 1, fd = [fu[0] / fl, fu[1] / fl, fu[2] / fl];
+          const fup = [tg[1] * fd[2] - tg[2] * fd[1], tg[2] * fd[0] - tg[0] * fd[2], tg[0] * fd[1] - tg[1] * fd[0]];
+          parts.push({ type: "prism", c: vadd(vadd(top, fd, len / 2 + 0.2), a.u, 0.15),
+            size: [1.9, 0.5, len], b: [tg, fup[1] < 0 ? [-fup[0], -fup[1], -fup[2]] : fup, fd], col: i % 2 ? frCol : frDark });
         }
         for (let i = 0; i < 3; i++) {
           const ang = i / 3 * 6.2832;
