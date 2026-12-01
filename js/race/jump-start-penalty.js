@@ -78,8 +78,8 @@ var JumpStartPenalty = (function () {
     function tickGrid(c) {
       if (!heldOnGrid(c)) { cueHold = false; return; }
       if (cueHold || !c.isPlayer) return;
-      cueHold = true;
-      if (G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c))) cueShown = true;
+      cueHold = !!G.announce(GRID_CUE, 1.5, "penalty-warn", () => heldOnGrid(c));
+      cueShown = cueHold;
     }
     function cueUp() { const u = cueShown; cueShown = false; cueHold = false; return u; }
 

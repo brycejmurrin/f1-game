@@ -141,6 +141,10 @@ var Duel = (function () {
     c.craft = up(r.craft, LEGEND_BUMP.craft); c.awareness = up(r.awareness, LEGEND_BUMP.awareness);
     c.experience = up(r.experience, LEGEND_BUMP.experience); c.consistency = up(r.consistency, LEGEND_BUMP.consistency);
     c.skill = DriverRatings.skill(Object.assign({}, r, { pace: Math.min(100, r.pace + LEGEND_BUMP.pace) }), 0.5);
+    // A legend is a different driver: his style traits start neutral (raw 0),
+    // not the replaced driver's fire, optimism, composure or tyre/ERS habits.
+    const neutral = DriverRatings.style01(0);
+    c.aggression = c.optimism = c.composure = c.tyreCare = c.ersBias = neutral;
     // …and the car. tierV is baked in makeCars(), which has already run.
     if (c.tierV) c.tierV *= LEGEND_CAR;
     c.name = legend.name; c.code = legend.code;

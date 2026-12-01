@@ -364,3 +364,12 @@ test("noteWrite warns once per unregistered key, not on every write (#7606)", ()
   R.strict = true;
   assert.throws(() => R.noteWrite("apex26.noSuchKey7606"), /unregistered save key/, "strict still throws on a repeat");
 });
+
+test("Object.prototype names resolve to nothing, so family() answers null instead of throwing (#7748)", () => {
+  const R = loadRegistry();
+  for (const k of ["constructor", "toString", "hasOwnProperty", "__proto__", "valueOf"]) {
+    assert.equal(R.resolve(k), null, k);
+    assert.equal(R.family(k), null, k);
+    assert.equal(R.validateKey(k, {}), false, k);
+  }
+});

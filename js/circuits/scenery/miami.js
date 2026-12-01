@@ -12,7 +12,7 @@
         bankedKerbStrip, marshalPost, gantry, anchor, addBox, addCyl,
         addCone, addFrustum, vadd, hash, onTrack, every, along, cityFront,
         runoffApron, modelGroup, overheadSpan, waterSurface, groundPatch, recordBarrier,
-        scaffoldStand, bleacher, acacia, circuitKit, ledFacadeBands, terrainYAt, neonSign } = api;
+        scaffoldStand, bleacher, acacia, circuitKit, ledFacadeBands, terrainYAt } = api;
 
       const { cx, cz, radius: rad } = lapBounds();
 
@@ -794,10 +794,6 @@
           lit: true, windowCol: WIN_COOL, neon: 0.4,
           roof: PASTELS[Math.floor(s * 20) % PASTELS.length],
         });
-      }
-      if (typeof neonSign === "function") {
-        neonSign(K(0.52), 1, 14, 12, NEON_PINK);
-        neonSign(K(0.30), 1, 16, 10, NEON_CYAN);
       }
 
       // 0.635 sat on the 0.6333 hairpin (15 m radius) once the bogus

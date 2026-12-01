@@ -139,7 +139,7 @@ const AnnounceBanner = (function () {
         if (_annQueue.length >= cap) return false;
         let at = _annQueue.length;
         while (at > 0 && _annQueue[at - 1].pri < pri) at--;
-        _annQueue.splice(at, 0, { msg, dur, kind, pri, still, age: 0 });
+        _annQueue.splice(at, 0, { msg, dur, kind, pri, still, quiet, age: 0 });
         return true;
       }
       showAnnounce(msg, dur, kind, quiet);
@@ -161,7 +161,7 @@ const AnnounceBanner = (function () {
             const q = _annQueue.shift();
             if (q.still && !q.still()) continue;
             if (q.pri <= ANN_PRI.info && q.age * 1000 > ANN_STALE_MS) continue;
-            showAnnounce(q.msg, q.dur, q.kind); break;
+            showAnnounce(q.msg, q.dur, q.kind, q.quiet); break;
           }
         }
       }
