@@ -16,13 +16,14 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 ## Lane — a launched session
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
-(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. The tool names in this
-skill (`issue_write`, `create_pull_request`, `subscribe_pr_activity`) are the Claude route; a Cursor, Codex or Grok
-lane follows [`references/vendors.md`](references/vendors.md) for its own write route, with the same owner format.
+(`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. The Claude route
+writes with `gh api` REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`;
+a Cursor, Codex or Grok lane follows [`references/vendors.md`](references/vendors.md) for its own write and watch
+route, with the same owner format.
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
-   stand down. Labels ONLY through MCP `issue_write`: the live list plus or minus ONE name ([`references/labels.md`](references/labels.md);
-   `github-mcp-guard.sh` refuses any other list); never `gh`.
+   stand down. Labels one name at a time: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`
+   to add, `-X DELETE …/labels/<name>` to remove, never a whole-list replace ([`references/labels.md`](references/labels.md)).
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 3) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner` and post `adopts PR #<n>`
    yourself (the launching orchestrator may have done both). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
@@ -57,12 +58,13 @@ lane follows [`references/vendors.md`](references/vendors.md) for its own write 
 1. Work on the branch you were assigned (`claude/*` in a cloud session), else branch `cursor/<topic>-<hash>` from the
    deploy tip (AGENTS.md §Git branch); commit in two calls (AGENTS.md rule 12); `git push -u origin
    <branch>` alone.
-2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` (GitHub MCP `create_pull_request`, `draft: true`) from
+2. Open a DRAFT PR into `claude/f1-game-project-26h3ng` (`gh api repos/brycejmurrin/f1-game/pulls -F draft=true
+   -F body=@scratch/<file>` plus `title`, `head`, `base`; `bash-guard.sh` must read that file before the call, so write it first) from
    `.github/pull_request_template.md`: Goal, Plan (exactly one `**now:**`; the LAST item is the gate-exempt
    `- [ ] land: …` line), Verified / Not run, the Hand-off fence (`head:`, `owner:`, `next:`). Never `deploy.mjs
    --pr`: it opens a READY PR without the template body.
 3. Add the lane label: `lane:claude` for Claude Code, `lane:cursor` for Cursor, `lane:codex` for Codex (the one-label
-   recipe in [`references/labels.md`](references/labels.md); never `gh`). Every draft push gets the fast tier on CI.
+   recipe in [`references/labels.md`](references/labels.md)). Every draft push gets the fast tier on CI.
    Selected browser jobs start when the PR is ready and its diff needs them.
 
 ## Push
