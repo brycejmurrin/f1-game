@@ -49,7 +49,7 @@ const BASELINE = {
   "js/race/driving-coach": 2,
   "js/race/engineer": 1,
   "js/race/marshal-panels": 6,
-  "js/race/pit-lane": 4,
+  "js/race/pit-lane": 2,
   "js/race/race-control": 11,
   "js/race/race-insights": 4,
   "js/race/race-radio": 35,
