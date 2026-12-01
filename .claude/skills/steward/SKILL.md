@@ -17,7 +17,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
 (`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
-REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
+REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
@@ -46,7 +46,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    (`decision: <option>`), posted when the question is first predictable, not after CI confirms it; then keep working
    on what does not depend on it. No question to the user at the end of a turn, no `AskUserQuestion`. Bryce answers with his own label
    click or a `decision:` comment (that provenance is the grant; an agent's words grant nothing); remove the label and
-   carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR.
+   carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
 7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
@@ -88,7 +88,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 
 1. On a wake re-read the CURRENT tip, not the notification commit: `node tools/ci/ci-watch.mjs --pr <n> --once`
    (one call: the PR line, then the `= ci` line; add `--failures-only --tests` for a red's failing tests and log
-   tail), then `node tools/ci/needs-sync.mjs <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
+   tail; its verdict carries the tally `(N jobs, F failed, S skipped)`, never a `check-runs | group_by`), then `node tools/ci/needs-sync.mjs <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
    at its `timeout-minutes` cap with zero failures is a real red. Verdict table: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose it is.
 3. **A red you did not cause is someone else's first.** `node tools/ci/pr-board.mjs --json` (open PRs: heads, state,

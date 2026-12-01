@@ -20,7 +20,8 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 
 ## Before launching
 
-- Count first: open draft PRs and queued CI jobs (`node tools/ci/pr-board.mjs --json`, the Actions queue). Launch
+- Count first: open draft PRs and queued CI jobs (`node tools/ci/pr-board.mjs --brief`, one line per PR, never
+  `--json | node -e`; `node tools/ci/queue-depth.mjs`, queued + running jobs by OS against the slots). Launch
   only what the runner pool can serve; 25 sessions in 29 minutes produced 45 open PRs and no merge for 111 minutes
   [12]. PRs whose diff selects browser specs wait hours for runners; tooling and docs PRs do not [3].
 - One PR per worker, adoptions too: batches of 4-6 adopted PRs landed 3 of ~31 in 2 h 38 min, the one-PR worker in 11
@@ -126,6 +127,8 @@ LAUNCH: (create_session metadata; not part of the sent text)
   reset) and every WAITING row (a child in need_input: answer it, or park and relaunch its PR). Six PRs sat ownerless 7.8–9.1 h on 2026-11-18 because nothing read the children between waves.
 - Big reads stay out of your context: session transcripts (`list_events`), `actions_list` and job logs go through a
   subagent, or to a file read with `jq`, never inline. At ~400k context, rotate: skill `handoff` (Orchestrator ending).
+  A red you need explained → agent `ci-red-triage`, not job-log greps; a sha's job tally → `ci-watch --sha <sha>
+  --once` (skill `steward` §Red 1).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with
   priority "now", name its exceptions in the same message, and expect a push to cross it [12].
 - Push rules for every worker (D-046): one push per fix round, never while CI runs on that head; flip draft→ready only
@@ -150,6 +153,9 @@ LAUNCH: (create_session metadata; not part of the sent text)
 
 Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` tasks bound to your own session, initiation
 `human_request`; a successor re-creates both and disables the old ones (`update_trigger enabled:false`), never deletes.
+Before `create_trigger`, read your lineage depth with `get_session` (`lineage.depth` against its `limit`): at the limit
+the platform refuses, so print ONE paste-in prompt for Bryce instead of retrying (`docs/plans/2026-10-19-fleet-redesign.md`
+round 2).
 - **FULL `19 * * * *`:** ends by rebuilding the status page (§Status page). Step 0, the routine reaper: save `list_triggers {enabled:true}`, `list_sessions` and the
   orchestration issue's comments, run `node tools/ci/brief.mjs reap --triggers <f> --sessions <f> --blocks <f>`, and
   `update_trigger enabled:false` each `disable trig_…` line it prints (a trigger bound to an archived session, or a
@@ -158,7 +164,7 @@ Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` task
   ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `scratch/`; act reversibly and
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
-  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463; one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
+  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
   and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,
@@ -172,7 +178,8 @@ Bryce, 2026-11-30 ~10:40-10:50Z: "Yes, hourly"; "re build every half hour - or d
 sessions etc."; "A section that breaks down what recent things have merged that I should try".
 
 - **One artifact per orchestrator lineage**, the same URL across rotations: the successor publishes with the
-  predecessor's `url` (the hand-off names it, skill `handoff` §Orchestrator), never a new page.
+  predecessor's `url` (the hand-off names it, skill `handoff` §Orchestrator), never a new page. A publish to a page
+  this session has not viewed is refused: view it with the Artifact `read` action first, never a raw Read of the page.
 - **Built by `node tools/ci/status-board.mjs`** (inputs and usage: its header) after `pr-board.mjs --json >
   scratch/orch/pr-board.json` and a saved `list_sessions` page as `scratch/orch/sessions.json`; publish
   `scratch/orch/status/board.html` with the Artifact tool. Rebuilt at :19, at :49 and after any change worth a look
