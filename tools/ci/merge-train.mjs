@@ -432,6 +432,139 @@ export function resnapTree({ tree, parent, car, base, git }) {
   } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
 }
 
+// ---- must-shrink baselines regenerated on the fold (#7906 m2, #7739 R4) ---------------------------------------
+// A shrink-only fixture (a count that may only fall) that two cars both edit conflicts on the fold, and a car that
+// lowers it can leave the fold's copy stale. The registry (read from the train's BASE, the deploy branch: a car cannot
+// add an entry) names each fixture; this file holds each entry's derive (pure git reads, no PR code). On every car's
+// merge the fixture is re-derived from the fold's tree and written ONLY when every count is ≤ the larger of the two
+// parents' baselines: a call no parent's baseline allows keeps the fixture (its test stays red; a conflict drops the
+// car as before). Deterministic in its inputs, so verifyTrain re-derives it.
+
+export const SHRINK_REGISTRY = "tests/data/must-shrink-baselines.json";
+/** tests/unit/transition-direct-calls.test.mjs: the inline reset calls of the race transitions (it imports these). */
+export const TRANSITIONS = Object.freeze([
+  ["startRaceBody", "js/game.js", String.raw`async function startRaceBody\s*\([^)]*\)\s*\{`],
+  ["redFlagRestart", "js/game.js", String.raw`\bfunction redFlagRestart\s*\([^)]*\)\s*\{`],
+  ["endRace", "js/game.js", String.raw`\bfunction endRace\s*\([^)]*\)\s*\{`],
+  ["quitToMenu", "js/game.js", String.raw`\bfunction quitToMenu\s*\([^)]*\)\s*\{`],
+  ["resetEpisodeOwners", "js/game.js", String.raw`\bresetEpisodeOwners\s*\(\s*\)\s*\{`],
+  ["LapRetry.retry", "js/race/lap-retry.js", String.raw`\bfunction retry\s*\(\s*\)\s*\{`],
+]);
+export const RESET_CALL = /([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*?)\??\.(reset|clear|release|stop)\s*\(/g;
+
+/** Blank out comments, strings and template text, keeping every offset. Pure. */
+export function stripSource(src) {
+  const out = src.split("");
+  const blank = (a, b) => { for (let k = a; k < b; k++) if (out[k] !== "\n") out[k] = " "; };
+  for (let i = 0; i < src.length;) {
+    const c = src[i], d = src[i + 1];
+    if (c === "/" && d === "/") { let j = src.indexOf("\n", i); if (j < 0) j = src.length; blank(i, j); i = j; }
+    else if (c === "/" && d === "*") { let j = src.indexOf("*/", i + 2); j = j < 0 ? src.length : j + 2; blank(i, j); i = j; }
+    else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) { if (src[j] === "\\") j++; j++; }
+      blank(i + 1, j); i = j + 1;
+    } else i++;
+  }
+  return out.join("");
+}
+
+/** The braced body that opens at the end of `decl`'s match; throws when absent or unbalanced. Pure. */
+export function bodyOf(text, decl) {
+  const m = new RegExp(decl).exec(text);
+  if (!m) throw new Error("declaration not found: " + decl);
+  const open = m.index + m[0].length - 1;
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}" && --depth === 0) return text.slice(open, i + 1);
+  }
+  throw new Error("unbalanced body: " + decl);
+}
+
+/** { transition: { "receiver.method": count } } (keys sorted) from `read(path)` → text. Throws on a missing file. */
+export function transitionDirectCalls(read) {
+  const out = {};
+  for (const [name, file, decl] of TRANSITIONS) {
+    const text = read(file);
+    if (text === null || text === undefined) throw new Error(`${file} unreadable`);
+    const counts = {};
+    for (const m of bodyOf(stripSource(text), decl).matchAll(RESET_CALL)) { const k = m[1] + "." + m[2]; counts[k] = (counts[k] || 0) + 1; }
+    out[name] = Object.fromEntries(Object.entries(counts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  }
+  return out;
+}
+/** The fixture text exactly as the test's UPDATE writes it. */
+export const baselineText = (v) => JSON.stringify(v, null, 2) + "\n";
+/** Registry id → derive(read). Only ids named here are honored. */
+export const SHRINK_DERIVE = Object.freeze({ "transition-direct-calls": transitionDirectCalls });
+
+const flatCounts = (v) => { const o = new Map(); for (const [g, ks] of Object.entries(v || {})) for (const [k, n] of Object.entries(ks || {})) o.set(`${g}\t${k}`, Number(n) || 0); return o; };
+/** Shrink-only: every derived count is ≤ max(parent's, car's) baseline (a missing key allows 0). → offending keys. Pure. */
+export function shrinkOver(derived, parents) {
+  const allow = new Map();
+  for (const p of parents) for (const [k, n] of flatCounts(p)) allow.set(k, Math.max(allow.get(k) || 0, n));
+  return [...flatCounts(derived)].filter(([k, n]) => n > (allow.get(k) || 0)).map(([k, n]) => `${k.replace("\t", " ")} ${allow.get(k) || 0}→${n}`);
+}
+
+/** The registered fixture paths at `rev` (the train base). [] when absent or malformed. */
+export function shrinkEntries(rev, git) {
+  const r = git(["cat-file", "blob", `${rev}:${SHRINK_REGISTRY}`]);
+  if (r.status !== 0) return [];
+  try {
+    return (JSON.parse(r.stdout).baselines || []).filter((e) => SHRINK_DERIVE[e?.id] && typeof e.fixture === "string");
+  } catch { return []; }
+}
+
+/** Re-derive every registered fixture on `tree` (the merge of `car` onto `parent`). Writes only git objects.
+ *  → { tree, regenerated: [id], unresolved: [path] } (`unresolved` ⊆ `conflicted`: a conflicted path left as is). */
+export function shrinkTree({ tree, parent, car, base, git, conflicted = [] }) {
+  const entries = shrinkEntries(base, git);
+  const blob = (rev, p) => { const r = git(["cat-file", "blob", `${rev}:${p}`], { maxBuffer: 64 << 20 }); return r.status === 0 ? r.stdout : null; };
+  const json = (t) => { try { return t === null ? null : JSON.parse(t); } catch { return null; } };
+  const writes = [], regenerated = [];
+  for (const e of entries) {
+    let derived;
+    try { derived = SHRINK_DERIVE[e.id]((p) => blob(tree, p)); } catch { continue; }
+    const text = baselineText(derived);
+    if (blob(tree, e.fixture) === text) continue;
+    if (shrinkOver(derived, [json(blob(parent, e.fixture)), json(blob(car.head, e.fixture))]).length) continue;
+    writes.push([e.fixture, text]); regenerated.push(e.id);
+  }
+  const written = new Set(writes.map(([p]) => p));
+  const unresolved = conflicted.filter((p) => !written.has(p));
+  if (!writes.length) return { tree, regenerated, unresolved };
+  const gd = git(["rev-parse", "--absolute-git-dir"]);
+  if (gd.status !== 0) return { tree, regenerated: [], unresolved: conflicted };
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(gd.stdout.trim(), `apex-shrink-${process.pid}.index`) };
+  try {
+    if (git(["read-tree", tree], { env }).status !== 0) return { tree, regenerated: [], unresolved: conflicted };
+    for (const [p, t] of writes) {
+      const h = git(["hash-object", "-w", "--stdin"], { input: t });
+      if (h.status !== 0 || git(["update-index", "--add", "--cacheinfo", `100644,${h.stdout.trim()},${p}`], { env }).status !== 0) return { tree, regenerated: [], unresolved: conflicted };
+    }
+    const wt = git(["write-tree"], { env });
+    return wt.status === 0 ? { tree: wt.stdout.trim(), regenerated, unresolved } : { tree, regenerated: [], unresolved: conflicted };
+  } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
+}
+
+/** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, resnapTree, shrinkTree. A
+ *  conflict only in registered fixtures that shrinkTree resolves is clean. → { tree, resnapped, refused, regenerated }
+ *  or { conflict: [path], status }. */
+export function carTree({ parent, car, base, git }) {
+  const mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", parent, car.head]);
+  const lines = String(mt.stdout || "").split("\n");
+  const conflicted = mt.status === 1 ? [...new Set(lines.slice(1).filter(Boolean))] : [];
+  if (mt.status !== 0) {
+    const fixtures = new Set(shrinkEntries(base, git).map((e) => e.fixture));
+    if (mt.status !== 1 || !conflicted.length || !conflicted.every((p) => fixtures.has(p))) return { conflict: conflicted, status: mt.status, stderr: String(mt.stderr || "") };
+  }
+  const rs = resnapTree({ tree: lines[0].trim(), parent, car, base, git });
+  const sh = shrinkTree({ tree: rs.tree, parent, car, base, git, conflicted });
+  if (sh.unresolved.length) return { conflict: conflicted, status: 1, stderr: "" };
+  return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated };
+}
+
 /** Fold the car heads onto `base` in order: one clean merge commit each, a conflicting car is dropped. Writes only
  *  git objects (merge-tree + commit-tree): no worktree, no checkout, no hooks, no PR code. */
 export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN_MAX, env = {}, accept = null }) {
@@ -443,20 +576,21 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     if (kept.length >= max) break;
     if (git(["cat-file", "-e", `${c.head}^{commit}`]).status !== 0) { dropped.push({ pr: c.pr, why: `head ${c.head.slice(0, 8)} not fetched` }); continue; }
     if (git(["merge-base", "--is-ancestor", c.head, cur]).status === 0) { dropped.push({ pr: c.pr, why: "already on the tip" }); continue; }
-    const mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", cur, c.head]);
-    if (mt.status !== 0) {
-      const files = String(mt.stdout || "").split("\n").slice(1).filter(Boolean);
-      dropped.push({ pr: c.pr, why: mt.status === 1 ? `conflicts${files.length ? ` in ${files.slice(0, 4).join(", ")}` : ""} (sync-pr.mjs)` : `merge-tree failed: ${String(mt.stderr || "").trim().split("\n")[0]}` });
+    // A stale line-count fragment is re-snapped (resnapTree) and a must-shrink fixture re-derived (shrinkTree) on the
+    // fold before the screen measures it (carTree); a conflict only in such a fixture is resolved by the re-derive.
+    const rs = carTree({ parent: cur, car: c, base, git });
+    if (rs.conflict) {
+      const files = rs.conflict;
+      dropped.push({ pr: c.pr, why: rs.status === 1 ? `conflicts${files.length ? ` in ${files.slice(0, 4).join(", ")}` : ""} (sync-pr.mjs)` : `merge-tree failed: ${rs.stderr.trim().split("\n")[0]}` });
       continue;
     }
-    // A stale line-count fragment is re-snapped on the fold before the screen measures it (resnapTree).
-    const rs = resnapTree({ tree: String(mt.stdout).split("\n")[0].trim(), parent: cur, car: c, base, git });
     const tree = rs.tree;
     // The screen (screenFold on the tokenless screen job, screenAccept on the build): a car whose merge turns the fold
     // red is left out and the fold stays where it was, so the next car is measured without it.
     const a = accept ? accept({ car: c, tree, parent: cur, kept: kept.length }) : { ok: true };
     if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
-    const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "");
+    const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
+      + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "");
     const ct = git(["commit-tree", tree, "-p", cur, "-p", c.head, "-m", msg], { env: cenv });
     if (ct.status !== 0) return { error: `commit-tree for #${c.pr} failed: ${String(ct.stderr || "").trim()}` };
     cur = ct.stdout.trim();
@@ -466,7 +600,7 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
 }
 
 /** The gate's purity check: `head` is exactly the fold of `cars` onto `base` (each tree the clean merge of its parents,
- *  re-snapped by resnapTree exactly as the build does), and `base` is on `tip`. git only. */
+ *  re-snapped and re-derived by carTree exactly as the build does), and `base` is on `tip`. git only. */
 export function verifyTrain({ base, head, cars, tip, cwd = ROOT, git = gitIn(cwd) }) {
   if (!cars?.length) return { ok: false, why: "the manifest names no car" };
   for (const s of [base, head, ...cars.map((c) => c.head)]) if (git(["cat-file", "-e", `${s}^{commit}`]).status !== 0) return { ok: false, why: `${String(s).slice(0, 8)} is not in this clone` };
@@ -479,9 +613,9 @@ export function verifyTrain({ base, head, cars, tip, cwd = ROOT, git = gitIn(cwd
   for (let i = 0; i < chain.length; i++) {
     const [sha, p1, p2, extra] = chain[i];
     if (p1 !== prev || p2 !== cars[i].head || extra) return { ok: false, why: `commit ${sha.slice(0, 8)} is not the merge of #${cars[i].pr} ${cars[i].head.slice(0, 8)} onto ${prev.slice(0, 8)}` };
-    const mt = git(["merge-tree", "--write-tree", "--no-messages", p1, p2]);
+    const ct = carTree({ parent: p1, car: cars[i], base, git });
     const tree = git(["rev-parse", `${sha}^{tree}`]).stdout.trim();
-    if (mt.status !== 0 || resnapTree({ tree: mt.stdout.split("\n")[0].trim(), parent: p1, car: cars[i], base, git }).tree !== tree) return { ok: false, why: `commit ${sha.slice(0, 8)} (#${cars[i].pr}) is not the clean merge of its parents` };
+    if (ct.conflict || ct.tree !== tree) return { ok: false, why: `commit ${sha.slice(0, 8)} (#${cars[i].pr}) is not the clean merge of its parents` };
     prev = sha;
   }
   return { ok: true, why: `${head.slice(0, 8)} is the clean fold of ${cars.map((c) => `#${c.pr}`).join(" ")} onto ${base.slice(0, 8)}` };

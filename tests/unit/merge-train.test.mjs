@@ -12,6 +12,7 @@ import {
   trainHistory, foldCars, verifyTrain, trainRow, trainDisposition, carMessage, redOnRedTip, main,
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
+  baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain,
 } from "../../tools/ci/merge-train.mjs";
@@ -1491,4 +1492,76 @@ test("#7877 P1: a car named waiting in STARVE_TRAINS train bodies seats right af
   const p = [pull(1), pull(2), pull(7, { created_at: "2026-11-19T00:00:00Z" }), pull(9, { labels: [{ name: "land" }, { name: "priority" }] })];
   assert.deepEqual(cands8020(p).cars.map((c) => c.pr), [9, 1, 2, 7], "unstarved: priority, then oldest");
   assert.deepEqual(cands8020(p, { starved: starvedPrs(bodies) }).cars.map((c) => c.pr), [9, 7, 1, 2], "starved #7 seats after priority");
+});
+
+// ---- #7906 m2: must-shrink baselines re-derived on the fold ------------------------------------------------------
+
+const SHRINK_FX = "tests/unit/fixtures/transition-direct-calls.json";
+const GAME_FILE = TRANSITIONS[0][1]; // the transitions' source file, named by the scan itself
+/** A repo with the six transitions, their fixture and the registry. Cars: A drops a.reset(), B drops b.clear() (both
+ *  lower the fixture, adjacent lines: the two fixture edits conflict), C drops b.clear() AND adds e.stop() in endRace
+ *  with no raise, D adds e.stop() and touches nothing else. */
+function shrinkRepo({ registry = true } = {}) {
+  const dir = scratch("merge-train-shrink-");
+  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const write = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+  const game = ({ a = true, b = true, e = false } = {}) => [
+    "async function startRaceBody() {", a ? "  a.reset();" : "  // a gone", "  x1();", "  x2();", "  x3();", b ? "  b.clear();" : "  // b gone", "}",
+    "function redFlagRestart() {", "}",
+    "function endRace() {", e ? "  e.stop();" : "  y();", "}",
+    "function quitToMenu() {", "  c.stop();", "}",
+    "const o = {", "  resetEpisodeOwners() {", "  },", "};", ""].join("\n");
+  const fixture = (src) => baselineText(transitionDirectCalls((f) => (f === GAME_FILE ? src : "function retry() {\n}\n")));
+  g("init", "-q", "-b", "main");
+  write(GAME_FILE, game()); write("js/race/lap-retry.js", "function retry() {\n}\n"); write(SHRINK_FX, fixture(game()));
+  if (registry) write(SHRINK_REGISTRY, JSON.stringify({ baselines: [{ id: "transition-direct-calls", fixture: SHRINK_FX }] }));
+  g("add", "."); g("commit", "-qm", "base");
+  const base = g("rev-parse", "HEAD");
+  const branch = (name, opts, raise = true) => { g("switch", "-qc", name, base); write(GAME_FILE, game(opts)); if (raise) write(SHRINK_FX, fixture(game({ ...opts, e: false }))); g("add", "-A"); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+  const a = branch("a", { a: false }), b = branch("b", { b: false }), c = branch("c", { b: false, e: true }), d = branch("d", { e: true }, false);
+  g("switch", "-q", "main");
+  return { dir, g, base, a, b, c, d, fixture, game, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("#7906 m2: shrinkOver allows each count up to the larger parent baseline and names what grew", () => {
+  const p1 = { s: { "a.reset": 1, "b.clear": 1 } }, p2 = { s: { "b.clear": 2 } };
+  assert.deepEqual(shrinkOver({ s: { "b.clear": 2 } }, [p1, p2]), []);
+  assert.deepEqual(shrinkOver({ s: {} }, [p1, null]), [], "a removal is always allowed");
+  assert.deepEqual(shrinkOver({ s: { "b.clear": 3, "e.stop": 1 } }, [p1, p2]), ["s b.clear 2→3", "s e.stop 0→1"]);
+});
+
+test("#7906 m2: car A removes a call, car B touches the fixture: the fold re-derives the lowered baseline and verifyTrain proves it", () => {
+  const r = shrinkRepo();
+  try {
+    const cars = [{ pr: 1, head: r.a, ref: "a" }, { pr: 2, head: r.b, ref: "b" }];
+    // without the re-derive the two fixture edits conflict (the case this member fixes)
+    assert.equal(spawnSync("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", r.a, r.b], { cwd: r.dir, encoding: "utf8" }).status, 1);
+    const f = foldCars({ base: r.base, cars, cwd: r.dir });
+    assert.deepEqual(f.dropped, []);
+    assert.deepEqual(f.cars.map((c) => c.pr), [1, 2]);
+    const folded = r.g("show", `${f.head}:${GAME_FILE}`);
+    assert.equal(r.g("show", `${f.head}:${SHRINK_FX}`) + "\n", r.fixture(folded), "the fixture is the fold's own scan");
+    assert.deepEqual(JSON.parse(r.g("show", `${f.head}:${SHRINK_FX}`)).startRaceBody, {}, "both calls gone: the baseline is lowered");
+    assert.equal(r.g("log", "-1", "--format=%B", f.head).split("\n").at(-1), "baselines re-derived on the fold: transition-direct-calls");
+    assert.equal(verifyTrain({ base: r.base, head: f.head, cars, tip: r.base, cwd: r.dir }).ok, true, "the gate re-derives the fold");
+  } finally { r.rm(); }
+});
+
+test("#7906 m2: a car that adds a call is never re-derived (still red / dropped), and a base with no registry conflicts as before", () => {
+  const r = shrinkRepo();
+  try {
+    // C conflicts on the fixture and adds e.stop() with no raise: past every parent's baseline, the conflict stands
+    const f = foldCars({ base: r.base, cars: [{ pr: 1, head: r.a, ref: "a" }, { pr: 3, head: r.c, ref: "c" }], cwd: r.dir });
+    assert.deepEqual(f.dropped, [{ pr: 3, why: `conflicts in ${SHRINK_FX} (sync-pr.mjs)` }]);
+    // D merges clean but its call is above the baseline: the fold is the plain merge, the fixture untouched (its test stays red)
+    const git = (args, extra = {}) => spawnSync("git", args, { cwd: r.dir, encoding: "utf8", ...extra });
+    const t = carTree({ parent: r.a, car: { pr: 4, head: r.d, ref: "d" }, base: r.base, git });
+    assert.deepEqual(t.regenerated, []);
+    assert.equal(t.tree, r.g("merge-tree", "--write-tree", "--no-messages", r.a, r.d).split("\n")[0]);
+  } finally { r.rm(); }
+  const n = shrinkRepo({ registry: false });
+  try {
+    const f = foldCars({ base: n.base, cars: [{ pr: 1, head: n.a, ref: "a" }, { pr: 2, head: n.b, ref: "b" }], cwd: n.dir });
+    assert.deepEqual(f.dropped, [{ pr: 2, why: `conflicts in ${SHRINK_FX} (sync-pr.mjs)` }], "the registry is read from the base: no entry, no re-derive");
+  } finally { n.rm(); }
 });

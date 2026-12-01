@@ -2302,7 +2302,7 @@ jobs:
           set -u
           FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
           # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
-          pick() { GITHUB_OUTPUT= node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
+          pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
           # Schedule / dispatch: no meaningful diff — run every slice.
           case "$EVENT" in
             schedule|workflow_dispatch)
