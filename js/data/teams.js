@@ -395,6 +395,6 @@ const Teams = (function () {
     };
   }
 
-  return { LIST, POINTS, TIER_V, DEFAULT_CUSTOM, isReal, sanitizeCustom, liveryEnumOk };
+  return { LIST, POINTS, TIER_V, DEFAULT_CUSTOM, byId: (id) => LIST.find((t) => t.id === id), isReal, sanitizeCustom, liveryEnumOk };
 })();
 Object.freeze(Teams);

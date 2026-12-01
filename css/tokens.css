@@ -106,10 +106,6 @@
    colour outline so the sighted high-contrast user keeps the affordance the
    aria-pressed mirroring already gives assistive tech. */
 @media (forced-colors: active) {
-  [aria-pressed="true"], [aria-selected="true"], .active {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
   .sheet, .hud-box, dialog { border: 1px solid CanvasText; }
   /* Colour IS the content on a swatch: per CSS Color Adjust 1 a non-url()
      background-image computes to `none` under forced colors, so every team/
@@ -304,12 +300,12 @@
   --col-max: 660px;
   --touch-label-floor: 11px; --touch-pedal-radius: 28%; --touch-tablet-btn: 96px; --touch-tablet-steer: 108px;
   --menu-fit-sheet: 1180px; --menu-fit-sheet-wide: 1360px; --menu-fit-pause: 480px;
-  /* Foldables. Fallbacks are the whole viewport and a zero hinge. Unitless 0:
-     a px literal on a property whose name contains "gap" counts as raw spacing. */
+  /* Foldables. Fallbacks: whole viewport, zero hinge. */
+  --l0: 0px;
   --seg-w: env(viewport-segment-width 0 0, 100vw);
   --seg-h: env(viewport-segment-height 0 0, 100svh);
-  --fold-gap: max(0, calc(env(viewport-segment-left 1 0, 0) - env(viewport-segment-right 0 0, 0)));
-  --fold-gap-y: max(0, calc(env(viewport-segment-top 0 1, 0) - env(viewport-segment-bottom 0 0, 0)));
+  --fold-gap: max(var(--l0), calc(env(viewport-segment-left 1 0, var(--l0)) - env(viewport-segment-right 0 0, var(--l0))));
+  --fold-gap-y: max(var(--l0), calc(env(viewport-segment-top 0 1, var(--l0)) - env(viewport-segment-bottom 0 0, var(--l0))));
   /* Software-keyboard occlusion, LAYOUT px. env() cannot see the keyboard —
      on iOS Safari and Chromium-Android it shrinks only the VISUAL viewport,
      so svh/dvh/lvh all miss it too. js/game/sheetshape.js watches
@@ -1106,6 +1102,12 @@ button:active { background: var(--plate-press); }
 button:disabled { opacity: 0.55; cursor: default; }
 button:disabled:active { background: var(--plate); }
 
+@media (forced-colors: active) {
+  [aria-pressed="true"], [aria-selected="true"], .active {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
 /* Why: docs/notes/TOKENS-RATIONALE.md §R11. */
 :focus-visible {
   /* A FLOOR, like --tap-min: most focusables sit inside the .sheet zoom, and

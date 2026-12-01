@@ -640,6 +640,7 @@ function phoneFitStampSync(scale, force) {
     _hudBottom = document.querySelector(".hud-bottom");
   }
   pickDocks();
+  let sarPx = null;   // --sar is constant for one call: read once, not per clash pass
   const bumpDock = () => {
     const boost = _boostOnRightHalf();
     if (!boost) return false;
@@ -649,8 +650,7 @@ function phoneFitStampSync(scale, force) {
     const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
     const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : zTop;
     const z = Math.min(zTop, live) || 1;
-    let sarPx = 0;
-    try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { /* */ }
+    if (sarPx === null) try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { sarPx = 0; }
     const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
     const need = Math.min(
       Math.max(0, (vpW() - br.left) / z - 10 - sarPx / z + DOCK_AIR / z),

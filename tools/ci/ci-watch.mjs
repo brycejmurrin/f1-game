@@ -33,7 +33,8 @@
 // sha, so "newest run on the sha" can be a run from before the event. By
 // default the floor is the open PR's newest trigger event (triggerFloor): runs
 // created before it never count, and if no newer run appears within
-// FLOOR_GRACE_MIN the line is `= ci none` (exit 124), never the older verdict.
+// FLOOR_GRACE_MIN the line is `= ci none` (exit 124). An unreadable floor is
+// `= ci unknown` (exit 3); use `--since none` to inspect historical runs.
 //
 // Under Claude Code, arm it as a Monitor (every line is an event; re-arm on the
 // 30-min expiry — it resumes from the API, nothing is lost) or as ONE
@@ -140,7 +141,8 @@ export function verdict(runs, jobsByRun) {
   if (failed.length) return { done: !live.length, state: "failed", line: `failed ${tail}`, failed };
   if (live.length) return { done: false, state: "running", line: `running ${tail}` };
   if (runs.some((r) => r.conclusion === "cancelled")) return { done: true, state: "cancelled", line: `cancelled ${tail} — a timeout until proven otherwise (AGENTS.md rule 8)` };
-  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion))) return { done: true, state: "passed", line: `passed ${tail}` };
+  // A lone skipped/neutral run proves nothing ran: at least one run must have succeeded (#7505 R8).
+  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion)) && runs.some((r) => r.conclusion === "success")) return { done: true, state: "passed", line: `passed ${tail}` };
   return { done: true, state: "failed", line: `failed ${tail} — run conclusion ${runs.map((r) => r.conclusion).join(",")}` };
 }
 
@@ -175,10 +177,15 @@ export function newJobEvents(jobs, seen, wf) {
   return out;
 }
 
-/** The Pages run whose outcome is the verdict for a SHA: the NEWEST run (runs
- *  newest-first, as the API lists them) whose head contains it. */
+/** Return the newest containing Pages run, or null if none can be selected.
+ *  containsHead returns true (contains), false (excludes), or null (unresolved).
+ *  An unresolved newer candidate prevents selecting an older one. */
 export function pagesVerdictRun(runs, containsHead) {
-  for (const run of runs) if (containsHead(run.head_sha)) return run;
+  for (const run of runs) {
+    const contains = containsHead(run.head_sha);
+    if (contains === null) return null;
+    if (contains) return run;
+  }
   return null;
 }
 
@@ -382,23 +389,30 @@ export function openPrFor(sha, request = api) {
   } catch (error) { return unknown(`associated PR lookup: ${error.message || error}`); }
 }
 
+/** Hard cap on issue-event pages read for the trigger floor (100 per page). */
+const TRIGGER_EVENT_PAGES = 100;
 /**
  * The PR's newest event that starts a ci.yml run on the SAME head:
  * `ready_for_review` or `reopened` (a label starts nothing since 2026-11-03;
- * a push moves the head, so it needs no floor). → { floor: ms|null } | { error }.
+ * a push moves the head, so it needs no floor). → { floor: ms|null, error? }.
  * https://docs.github.com/en/rest/issues/events#list-issue-events (oldest first, per_page max 100)
  */
 export function triggerFloor(pr, request = api) {
+  // The endpoint lists oldest first with no direction flag, so the newest event is on the LAST page: read to the
+  // short page (an old cap of 10 pages returned the oldest 1000 events, #7505 R9) and refuse past the hard cap.
   const events = [];
-  for (let page = 1; page <= 10; page++) {
+  for (let page = 1; ; page++) {
+    if (page > TRIGGER_EVENT_PAGES) return { floor: null, error: `PR #${pr.number} events: more than ${TRIGGER_EVENT_PAGES} pages; newest unread` };
     const r = request(`issues/${pr.number}/events?per_page=100&page=${page}`);
     if (r?.error || !Array.isArray(r?.json)) return { floor: null, error: `PR #${pr.number} events: ${r?.error || "no event array"}` };
     events.push(...r.json);
     if (r.json.length < 100) break;
   }
   for (const e of events.slice().reverse()) {
-    const at = Date.parse(e?.created_at);
-    if ((e?.event === "ready_for_review" || e?.event === "reopened") && Number.isFinite(at)) return { floor: at };
+    if (e?.event !== "ready_for_review" && e?.event !== "reopened") continue;
+    const at = Date.parse(e.created_at);
+    if (!Number.isFinite(at)) return { floor: null, error: `PR #${pr.number} ${e.event} event has no valid timestamp` };
+    return { floor: at };
   }
   return { floor: null };
 }
@@ -521,21 +535,29 @@ async function watchPages(sha, { interval, deadline }) {
   const contains = new Map();   // head_sha -> does it contain `sha` (a compare per head, once)
   for (;;) {
     const r = api(`actions/workflows/${PAGES_WORKFLOW}/runs?branch=${encodeURIComponent(DEPLOY)}&per_page=10`);
-    if (r.error) { say(`= pages unknown — API: ${r.error}`); return 3; }
+    if (r.error || !Array.isArray(r.json?.workflow_runs)) {
+      say(`= pages unknown — API: ${r.error || "workflow runs lookup returned no run array"}`);
+      return 3;
+    }
     // NEWEST containing run decides (the API lists newest first). Oldest-first
     // returned on the first finished run, so a waiting train run a later tick
     // replaced (GitHub cancels a pending run in the same concurrency group) or
     // an older red read as the verdict while a newer run was about to ship the
     // SHA (2026-09-24).
-    const run = pagesVerdictRun(r.json.workflow_runs || [], (h) => {
+    let compareError;
+    const run = pagesVerdictRun(r.json.workflow_runs, (h) => {
       if (contains.has(h)) return contains.get(h);
-      // Cache only an ANSWER: a failed compare (rate limit, 5xx, timeout) read
-      // as "not contained" forever, so the run that ships the SHA was never
-      // recognised and the watch ran out its clock. Ask again next tick.
+      // Cache only definitive results. Retry an unresolved newer candidate on
+      // the next tick instead of accepting an older run's verdict.
       const c = api(`compare/${sha}...${h}`);
-      if (c.error || typeof c.json?.status !== "string") return false;
-      contains.set(h, ["ahead", "identical"].includes(c.json.status));
-      return contains.get(h);
+      const status = c.json?.status;
+      if (c.error || !["ahead", "identical", "behind", "diverged"].includes(status)) {
+        compareError = `compare ${sha.slice(0, 7)}...${String(h).slice(0, 7)}: ${c.error || "unrecognized comparison status"}`;
+        return null;
+      }
+      const included = status === "ahead" || status === "identical";
+      contains.set(h, included);
+      return included;
     });
     if (run) {
       if (announced !== run.id) { announced = run.id; say(`pages #${run.id} (${run.event}) head=${run.head_sha.slice(0, 7)} ${run.status} ${run.html_url}`); }
@@ -545,8 +567,13 @@ async function watchPages(sha, { interval, deadline }) {
       }
       // cancelled = replaced by a later tick, or killed: wait for the next containing run
     }
-    if (Date.now() > deadline) { say(`= pages timeout — no finished Pages run containing ${sha.slice(0, 7)} yet; re-arm`); return 124; }
-    await sleep(interval);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      if (compareError) { say(`= pages unknown — API: ${compareError}; re-arm`); return 3; }
+      say(`= pages timeout — no finished Pages run containing ${sha.slice(0, 7)} yet; re-arm`);
+      return 124;
+    }
+    await sleep(Math.min(interval, remaining));
   }
 }
 
@@ -574,7 +601,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const lookup = openPrFor(sha);
     if (lookup.state === "found") tier = lookup.pr.draft ? "draft/fast tier" : "ready/full tier";
     const f = lookup.state === "found" ? triggerFloor(lookup.pr) : { floor: null, error: lookup.error };
-    if (f.error) say(`trigger floor unavailable (${f.error}) — every run on the sha counts`);
+    if (f.error) { say(`= ci unknown — trigger floor unavailable (${f.error}); re-arm or use --since none for historical runs`); process.exit(3); }
     since = f.floor;
   }
   if (argv.includes("--jobs")) process.exit(waitingJobs(sha, { since }));

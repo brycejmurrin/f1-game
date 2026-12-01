@@ -246,7 +246,6 @@ const TyreModel = (function () {
   // it whether or not the sim did, which is the inconsistency this removes).
   // Applied to both load scales, so the player and the field pay it alike.
   const FUEL_LOAD = 0.22;
-  function fuelLoadMul(c, lapsTarget) { return 1 + FUEL_LOAD * fuelFrac(c, lapsTarget); }
 
   const LOAD_AI_BASE = 0.92;
   const LOAD_AI_STYLE = 0.45;   // full spread across the consistency axis
@@ -255,7 +254,7 @@ const TyreModel = (function () {
   // …AND THE AI NEEDS ITS OWN DIVISOR, for the reason the player has LOAD_REF.
   // The three constants above were authored to read ~1.03 for a mid driver, but
   // that is the base and the style term ALONE: the longitudinal term adds to
-  // every lap, and `fuelLoadMul` then multiplies the whole thing by ~1.11 over a
+  // every lap, and `update()` then multiplies the whole thing by ~1.11 over a
   // race. LOAD_REF absorbed that fuel factor for the player when the fuel term
   // landed; nothing absorbed it here, so the field quietly ran a fifth hot and
   // `lifeLaps` stopped meaning what its name says on the AI side only.

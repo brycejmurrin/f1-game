@@ -1986,6 +1986,10 @@ test("CSS-only changes run the layout specs that measure the sheet they touch", 
   assert.ok(!cssOnly.has(S("menu-keyboard")), "…and stays narrower than the routed ui group");
   assert.ok(legsOf(["css/dialogs.css"]).has(S("ui-resize")), "a pause-sheet css diff runs the phone sheet cells");
   assert.ok(legsOf(["css/hud.css", "js/ui/hud.js"]).has(S("menu-keyboard")), "a css + js diff takes the whole routed group");
+  // #7090 member 2: a css-only diff keeps the source pins. css/career.css is pinned to career-hub (SOURCE_AFFECTED);
+  // the css branch used to take cssSpecs alone, so only the smoke ran.
+  const career = legsOf(["css/career.css"]);
+  assert.ok(career.has(S("career-hub")) && career.has(S("css-player-smoke")), "css/career.css runs career-hub and the smoke");
 });
 
 test("the CI select step leaves the tree it diffs untouched (a chmod there made every PR an infra diff)", () => {

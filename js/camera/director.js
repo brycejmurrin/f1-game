@@ -107,6 +107,9 @@ const Director = (function () {
     // Pooled rows + array (as Broadcast.battles pools its fights): the list is
     // rebuilt on every cut-eligible tick and used only inside it.
     const runRows = [], runOut = [];
+    // decideCut's argument, reused: past SHOT_MIN_S it is asked every frame until a cut (#7678).
+    const _cutSt = { wall: 0, lastCut: 0, cuts: 0, onAirShot: null, subject: null, vScale: 1, running: null };
+    const _playerRow = [{ key: null, prog: 0, speed: 0 }];
     function runningList() {
       const cars = G.cars || [];
       let n = 0;
@@ -196,7 +199,6 @@ const Director = (function () {
       const ws = _wantSt;
       ws.net = net; ws.modeId = modeId(); ws.autoSpectate = autoSpectate; ws.finished = finished; ws.retired = retired;
       if (!wantOn(ws)) {
-        if (forcedTv && modeId() === "tv") { /* left on tv by us; still off if wantOn false only via net */ }
         clearDbg(!net && modeId() !== "tv");
         return;
       }
@@ -224,11 +226,12 @@ const Director = (function () {
       // Empty field (solo retire / everyone flagged): fall back to the player so
       // auto-spectate still has a subject. Finished players were already included
       // (!retired); retired players were not — TV mode forced with no dbgCam (M38).
-      const decision = decideCut({
-        wall, lastCut, cuts, onAirShot, subject,
-        vScale: G.pace ? G.pace.vScale : 1,   // sim speeds (never WATCH, above)
-        running: running.length ? running : (player ? [{ key: player, prog: player.prog || 0, speed: player.speed || 0 }] : []),
-      });
+      const cs = _cutSt;
+      cs.wall = wall; cs.lastCut = lastCut; cs.cuts = cuts; cs.onAirShot = onAirShot; cs.subject = subject;
+      cs.vScale = G.pace ? G.pace.vScale : 1;   // sim speeds (never WATCH, above)
+      if (running.length || !player) cs.running = running;
+      else { const r = _playerRow[0]; r.key = player; r.prog = player.prog || 0; r.speed = player.speed || 0; cs.running = _playerRow; }
+      const decision = decideCut(cs);
       if (decision) {
         if (typeof Broadcast !== "undefined" && Broadcast.chooseShot) {
           decision.shot = Broadcast.chooseShot(G, decision.subject, decision.kind, onAirShot, cuts, spectating ? FINISH_SHOTS : undefined, 0);

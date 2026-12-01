@@ -54,8 +54,8 @@
  * send_later → wake → re-run → narrate loop: it polls every `--interval` s (default 30, min 10),
  * prints one line per poll with the in-flight/queued TREND (`134→112→72`), and exits 0 on
  * `= queue ok`, 124 on timeout. Hysteresis: after a hold it stays "hold" until ok has held
- * for 2 min (HYSTERESIS_MS), so one quiet poll between two bursts is not a green light.
- * An API error is retried; three in a row exit 3.
+ * for 2 min (HYSTERESIS_MS). Errors, truncated counts and estimates interrupt
+ * that window. An API error is retried; three in a row exit 3.
  *
  * Exit: 0 ok or hold (the gauge never blocks; read the line), 2 bad args,
  * 3 no token / API unreachable, 124 --wait timeout.
@@ -377,24 +377,29 @@ const arrow = (xs) => xs.slice(-8).join("→");
 export async function waitForOk({ minutes, intervalS = WAIT_INTERVAL_S, hysteresisMs = HYSTERESIS_MS, measureFn = measure, now = Date.now, wait = sleep, report = () => {} }) {
   const deadline = now() + minutes * 60_000;
   const trend = { inFlight: [], queued: [] };
-  let okSince = null, errors = 0, last = null;
+  let okSince = null, errors = 0, last = null, status = "unknown";
   for (;;) {
     const v = measureFn();
     if (v.error) {
+      okSince = null;
+      status = "unknown";
       if (++errors >= 3) { report(`= queue unknown — API: ${v.error} (3 polls in a row)`); return { code: 3, trend, last }; }
+      report(`= queue unknown — API: ${v.error}; retrying`);
     } else {
       errors = 0; last = v;
       trend.inFlight.push(v.linux.inFlight); trend.queued.push(v.queued);
-      okSince = v.hold ? null : (okSince ?? now());
+      const incomplete = v.truncated || v.estimated;
+      status = incomplete ? "unknown" : v.hold ? "hold" : "settling";
+      okSince = status === "settling" ? (okSince ?? now()) : null;
       const settled = okSince !== null && now() - okSince >= hysteresisMs;
       const tail = `trend in-flight ${arrow(trend.inFlight)}, queued ${arrow(trend.queued)}`;
       if (settled) { report(`${v.line} — ok held ${Math.round((now() - okSince) / 1000)}s; ${tail}`); return { code: 0, trend, last }; }
-      report(okSince !== null
-        ? `= queue settling (ok for ${Math.round((now() - okSince) / 1000)}s of ${Math.round(hysteresisMs / 1000)}s) — ${tail}`
-        : `${v.line.replace(/ — .*/, "")} — ${v.reasons.join("; ")}; ${tail}`);
+      if (incomplete) report(`= queue unknown — ${v.truncated ? "truncated" : "estimated"} job count; ${tail}`);
+      else if (okSince !== null) report(`= queue settling (ok for ${Math.round((now() - okSince) / 1000)}s of ${Math.round(hysteresisMs / 1000)}s) — ${tail}`);
+      else report(`${v.line.replace(/ — .*/, "")} — ${v.reasons.join("; ")}; ${tail}`);
     }
     if (now() + intervalS * 1000 > deadline) {
-      report(`= queue timeout — still ${last ? (last.hold ? "hold" : "settling") : "unknown"} after ${minutes} min; ${last ? `trend in-flight ${arrow(trend.inFlight)}, queued ${arrow(trend.queued)}` : "no reading"}`);
+      report(`= queue timeout — still ${status} after ${minutes} min; ${last ? `trend in-flight ${arrow(trend.inFlight)}, queued ${arrow(trend.queued)}` : "no reading"}`);
       return { code: 124, trend, last };
     }
     await wait(intervalS * 1000);

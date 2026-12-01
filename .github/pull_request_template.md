@@ -9,7 +9,7 @@ A PR that changes `.claude/memory/` adds, under this line, `memory-change: <reas
 
 ## Plan
 <!-- The LIVING checklist — the first thing a pickup agent reads. Write it when the
-     PR opens; edit the body (GitHub MCP update_pull_request — no push needed) the
+     PR opens; edit the body (`gh api -X PATCH …/pulls/<n> -F body=@<file>` — no push needed) the
      moment an item changes, not only at a push:
        - [x] done — append the evidence: commit sha, verdict line, file
        - [ ] todo — one verifiable step each; add work you discover as you go

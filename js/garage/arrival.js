@@ -179,7 +179,7 @@ const GarageArrival = (function () {
   const PIN_CREW = Object.freeze({ __proto__: null, in: "crew:in", out: "crew:out", home: "crew:home" });
   function pinMap(config) { let m = _pinned.get(config); if (!m) { m = {}; _pinned.set(config, m); } return m; }
   function rigFor(config) {
-    if (!config || typeof config !== "object") return rigData(config.angle) ? config.angle : null;
+    if (!config || typeof config !== "object") return null;
     const m = pinMap(config);
     if (!("rig" in m)) m.rig = rigData(config.angle) ? config.angle : null;
     return m.rig;

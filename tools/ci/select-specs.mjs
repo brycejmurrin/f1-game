@@ -1760,7 +1760,10 @@ function routesFor({ files: changed, before, after }, { scripts, impactPins, rea
   const routed = [...new Set([...changedSpecs, ...imported, ...ownFoundations, ...sourceAffected, ...impactAffected,
     ...standalone, ...extras, ...runnerPlan.specs, ...specs, ...racing])]
     .filter((f) => !otherCircuit(f));
-  const candidates = lightDiff ? [] : kind === "css" ? cssSpecs(changed) : routed;
+  // A css-only diff keeps its narrow sheet->spec map AND the source/impact pins
+  // (#7090 member 2): css/career.css pins career-hub, which cssSpecs alone dropped.
+  const candidates = lightDiff ? [] : kind === "css"
+    ? [...new Set([...cssSpecs(changed), ...sourceAffected, ...impactAffected])] : routed;
   return { circ, tracked, unmatched, browserGroups, changedSpecs, imported, racing, runner, runnerPlan, candidates,
     standalone, ownFoundations, sourceAffected, impactAffected,
     kind, floorOnly: !lightDiff && changed.length > 0 && unmatched.length < changed.length && !candidates.length,

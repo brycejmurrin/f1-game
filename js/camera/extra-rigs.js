@@ -22,7 +22,11 @@ const ExtraRigs = (function () {
   const _idealEye = [0, 0, 0], _idealTgt = [0, 0, 0];
   const _droneEye = [0, 0, 0], _droneTgt = [0, 0, 0];
   let _droneLive = false;
+  const DRONE_FLIP_HOLD_S = 0.5;
+  const byProgDesc = (a, b) => b.prog - a.prog;
+  const byScoreAsc = (x, y) => x.score - y.score;
   let _droneSideSign = 0;
+  let _droneFlipHold = 0;        // seconds of fast catch-up left after a bend-side flip
   let _autoPrev = -1;            // camMode restored after a pit auto-cut (-1 = idle)
   let _autoOn = false;           // we currently hold an ephemeral pitwall cut
   let _wasInPit = false;
@@ -58,7 +62,7 @@ const ExtraRigs = (function () {
       running[n++] = r;
     }
     running.length = n;
-    running.sort((a, b) => b.prog - a.prog);
+    running.sort(byProgDesc);
     const fights = (typeof Broadcast !== "undefined" && Broadcast.battles)
       ? Broadcast.battles(running, vScale)
       : localBattles(running, vScale);
@@ -94,7 +98,7 @@ const ExtraRigs = (function () {
       n++;
     }
     _fights.length = n;
-    _fights.sort((x, y) => x.score - y.score);
+    _fights.sort(byScoreAsc);
     return _fights;
   }
 
@@ -111,7 +115,7 @@ const ExtraRigs = (function () {
 
   /** Frame the car ahead or behind in a battle — both cars stay in shot. */
   function rivalLock(track, s, x, spd, extra, eye, tgt) {
-    const spN = clamp(spd / 72, 0, 1);
+    const spN = clamp(spd / (72 * (_vScale > 0 ? _vScale : 1)), 0, 1);
     Tracks.sample(track, wrapS(track, s), _smpA);
     const p = _smpA.p, t = _smpA.t, r = _smpA.r;
     const bankDy = (extra && extra.bankDy) || 0;
@@ -154,7 +158,7 @@ const ExtraRigs = (function () {
   }
   function pitWall(track, s, x, spd, extra, eye, tgt) {
     if (_pe) return peFrame(track, s, x, extra, eye, tgt);
-    const spN = clamp(spd / 72, 0, 1);
+    const spN = clamp(spd / (72 * (_vScale > 0 ? _vScale : 1)), 0, 1);
     const side = (track.pit && track.pit.side) || (track.def && track.def.pitZone && track.def.pitZone.side) || 1;
     Tracks.sample(track, wrapS(track, s - PIT_BACK), _smpA);
     const hw = _smpA.hw || 7;
@@ -182,7 +186,7 @@ const ExtraRigs = (function () {
 
   /** Smoothed tether drone — higher than chase, calmer than heli, corner look-ahead. */
   function droneFollow(track, s, x, spd, now, extra, eye, tgt) {
-    const spN = clamp(spd / 72, 0, 1);
+    const spN = clamp(spd / (72 * (_vScale > 0 ? _vScale : 1)), 0, 1);
     const comfort = !!(extra && extra.reduceMotion);
     Tracks.sample(track, wrapS(track, s), _smpA);
     const p = _smpA.p, t = _smpA.t, r = _smpA.r;
@@ -205,7 +209,10 @@ const ExtraRigs = (function () {
       const sgn = Math.abs(kA) > 0.001 ? (kA > 0 ? 1 : -1) : 1;
       const flipping = _droneSideSign !== 0 && _droneSideSign !== sgn;
       _droneSideSign = sgn;
-      const lam = flipping ? 6.2 : 2.4;
+      const dtF = (extra && extra.dt) || 1 / 60;   // no dt: still decay
+      if (flipping) _droneFlipHold = DRONE_FLIP_HOLD_S;
+      else if (_droneFlipHold > 0) _droneFlipHold = Math.max(0, _droneFlipHold - dtF);
+      const lam = _droneFlipHold > 0 ? 6.2 : 2.4;
       side = (typeof CamFeel !== "undefined")
         ? CamFeel.follow("droneSide", sgn * mag, lam, (extra && extra.dt) || 0)
         : sgn * mag;
@@ -259,7 +266,7 @@ const ExtraRigs = (function () {
   }
 
   function reset(mode) {
-    if (!mode || mode === "drone") _droneLive = false;
+    if (!mode || mode === "drone") { _droneLive = false; _droneSideSign = 0; _droneFlipHold = 0; }
   }
 
   /** A new session: drop the pit auto-cut bookkeeping (quitting mid auto-cut left it armed). */

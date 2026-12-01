@@ -253,6 +253,7 @@ const SceneryStructures = (function () {
       const meshKey = `fence-mesh|${h}|${st}|${meshCol.join(",")}`
         + (st === "leaning" || hiF ? `|${side}` : "") + (hiF ? "|hi" : "");
       const crankKey = `fence-crank|${h}|${st}|${postCol.join(",")}|${side}`;
+      const plateKey = `fence-plate|${postCol.join(",")}`;
       // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
       // variable stride, long on straights and 5 m in corners.
       const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
@@ -285,9 +286,15 @@ const SceneryStructures = (function () {
             rec.box([d * 0.05, 0.22, 0], [0.12, 0.48, 0.12], postCol);
             rec.box([d * 0.20, 0.50, 0], [0.30, 0.10, 0.10], postCol);
             rec.box([d * 0.42, 0.62, 0], [0.24, 0.08, 0.09], postCol);
-            rec.box([0, -h + 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
+          },
+          { kind: "fence", k, side });
+        // Base plate + anchor bolts: their own instance, on the ground the post foot reaches (-0.4 - extra when it was lowered)
+        // (the crank model is shared across posts, so the per-post drop cannot live in it).
+        if (hiF) ctx.instance(plateKey, { o: vadd(p.c, p.u, extra > 0 ? -0.4 - extra : 0), r: p.r, u: p.u, t: p.t },
+          (rec) => {
+            rec.box([0, 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
             for (const [bx, bz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])
-              rec.cyl([bx * 0.16, -h + 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
+              rec.cyl([bx * 0.16, 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
         const span = Object.assign({ s: [1, 1, spacing] }, place, shift ? { o: vadd(p.c, p.t, shift) } : null);

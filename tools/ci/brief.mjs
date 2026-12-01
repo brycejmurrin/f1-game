@@ -34,8 +34,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { listOpenPulls } from "./closing-refs.mjs";
 import { api } from "./github-api.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs } from "./lib/roles.mjs";
+import { closingIssues } from "./lib/gh-rows.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 
 const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>]";
@@ -144,17 +146,22 @@ export function lintBrief(text) {
   return missing;
 }
 
-const CLOSES_RE = (n) => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+(?:[\\w.-]+\\/[\\w.-]+)?#${n}\\b`, "i");
 const LIVE_BUCKETS = new Set(["working", "blocked", "review_ready"]);
 /** Is a session (list_sessions row) live? Archived / completed / failed rows are not. Pure. */
-export const isLive = (s) => s && !s.archived && (s.status_bucket ? LIVE_BUCKETS.has(s.status_bucket) : !/archived|completed|failed/i.test(String(s.status || "")));
+export const isLive = (s) => s && !s.archived && (s.status_bucket
+  ? LIVE_BUCKETS.has(normalizeSessionBucket(s.status_bucket))
+  : !/archived|completed|failed/i.test(String(s.status || "")));
 
 /** Duplicate launches for an address. `pulls`: open PR rows (number, body, draft); `sessions`: list_sessions rows. Pure.
  *  @returns {string[]} one line per duplicate */
 export function duplicates({ kind, number, pulls = [], sessions = [], self = "" }) {
   const n = kind === "TASK" ? String(number) : Number(number);
   const out = [];
-  if (kind === "ISSUE") for (const p of pulls) if (CLOSES_RE(n).test(String(p.body || ""))) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
+  if (kind === "ISSUE") {
+    for (const p of pulls) {
+      if (closingIssues(p.body).includes(n)) out.push(`open PR #${p.number} already closes issue #${n}: launch CONTINUE PR ${p.number} (if its lease lapsed), not a second ISSUE ${n}`);
+    }
+  }
   const tag = sessionTag(kind, n), addr = address(kind, n);
   const esc = addr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(" ", "\\s+");
   const titleRe = new RegExp(`(^|\\W)${esc}${kind === "TASK" ? "(?![\\w-])" : "(\\D|$)"}`, "i");
@@ -186,7 +193,7 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   return 0;
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = () => api("pulls?state=open&per_page=100") } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint") {

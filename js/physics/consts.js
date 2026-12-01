@@ -273,16 +273,16 @@ window.PhysicsConsts = {
     hard:   { ai: 1.030, band: 0.02, corner: 1.072, err: 1.0 },  // band was 0.03 — smarter OT/ERS/brake cuts rubber-band need
   },
 };
-// The top of that ladder: the fastest pace scale ANY level reaches with its
-// rubber band fully wound on. Derived rather than written down so it tracks the
-// table above; game.js's band block caps a banded AI here so the difficulty dial
-// stays monotonic. Lives with DIFF because it is a property of DIFF.
 // The fixed physics step. game.js's accumulator (PHYS_DT) runs on it and the
 // modules that step alongside the loop (collide, incident-sim, debris-world,
 // brake-cue) fall back to it when handed no dt. ONE number: it was typed as
 // `1 / 60` in seven places, which would have drifted apart the day a
 // higher-rate mode changed the loop's step.
 window.PhysicsConsts.FIXED_DT = 1 / 60;
+// The top of that ladder: the fastest pace scale ANY level reaches with its
+// rubber band fully wound on. Derived rather than written down so it tracks the
+// table above; game.js's band block caps a banded AI here so the difficulty dial
+// stays monotonic. Lives with DIFF because it is a property of DIFF.
 window.PhysicsConsts.BAND_CEIL = (() => {
   const top = Object.values(window.PhysicsConsts.DIFF).reduce((a, d) => (d.ai > a.ai ? d : a));
   // …and never above the player's own scale: with `ai` past 1.0 the derived

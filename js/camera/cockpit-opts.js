@@ -231,11 +231,6 @@ function setVisorShape(v) { return setChoice("visorShape", v); }
 function helmetMount() { return choice("helmetMount"); }
 function helmetEye() { return choice("helmetEye"); }
 function setHelmetEye(v) { return setChoice("helmetEye", v); }
-function helmetShake() { return choice("helmetShake"); }
-function setHelmetShake(v) {
-  motionCache.helmetShake = SHAKE_SCALE[v] ?? 1;
-  return setChoice("helmetShake", v);
-}
 
 // Percentages are cached as factors for the camera. Legacy shake preset names still load from saves and shot URLs.
 const motionCache = Object.create(null);
@@ -522,7 +517,7 @@ return {
   KEY, KEY_TC, KEY_LEAD, KEY_WHEEL, LEAD_DEFAULT, BEAMS_KEY, BEAMS_DEFAULT, BEAMS_MAX, WHEELS, CHOICES, HALO_VALUES,
   PRESETS, preset, setPreset, halo, haloSize, setHalo, wheel, setWheel, body, setBody, seat, setSeat, interior, setInterior, visor, setVisor, visorColor, setVisorColor, visorIntensity, setVisorIntensity,
   visorQuality, setVisorQuality, visorRefraction, setVisorRefraction, visorReflections, setVisorReflections, visorLightStyle, setVisorLightStyle, visorBeams, setVisorBeams, visorRain, setVisorRain, visorDropSize, setVisorDropSize, visorRunoff, setVisorRunoff,
-  helmetMount, helmetEye, setHelmetEye, helmetShake, setHelmetShake, visorShape, setVisorShape,
+  helmetMount, helmetEye, setHelmetEye, visorShape, setVisorShape,
   shakeScale, helmetHeadMotion: () => motionAmount("helmetHeadMotion"),
   wheelHasScreen, onWheel, layout, turnChase, setTurnChase, turnChaseLead, setTurnChaseLead, parseLead,
 };

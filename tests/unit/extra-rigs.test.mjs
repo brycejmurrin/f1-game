@@ -367,3 +367,47 @@ test("pit-entry shot: turning PIT WALL auto on mid-shot ends the shot and releas
   assert.equal(r.calls.at(-1).owner, "pit-entry");
   assert.equal(r.calls.at(-1).release, true, "the camera was handed back");
 });
+
+test("drone: the fast flip catch-up lam holds across frames, not one", () => {
+  const { ExtraRigs, ctx } = loadExtraRigs();
+  const lams = [];
+  let k = 0.01;
+  ctx.Tracks.curvature = () => k;
+  ctx.CamFeel = { follow(_n, v, lam) { lams.push(lam); return v; } };
+  const track = { total: 1000 }, eye = [0, 0, 0], tgt = [0, 0, 0];
+  const frame = () => ExtraRigs.solve("drone", track, 100, 0, 40, 0, { dt: 0.016 }, eye, tgt);
+  frame(); frame();            // seed the side sign, steady
+  k = -0.01;
+  lams.length = 0;
+  for (let i = 0; i < 5; i++) frame();
+  assert.deepEqual(lams, [6.2, 6.2, 6.2, 6.2, 6.2], "held fast for the hold window");
+  for (let i = 0; i < 40; i++) frame();
+  assert.equal(lams[lams.length - 1], 2.4, "settles back to the calm lam");
+});
+
+test("rig speed normalisation scales with pace (_vScale)", () => {
+  const run = (vScale) => {
+    const { ExtraRigs } = loadExtraRigs();
+    ExtraRigs.tickPitAuto({ vTop: () => 72 * vScale, pace: { vScale }, player: { pitState: "none" }, camMode: 0 });
+    const eye = [0, 0, 0], tgt = [0, 0, 0];
+    return ExtraRigs.solve("pitwall", { total: 1000 }, 100, 0, 36 * vScale, 0, {}, eye, tgt);
+  };
+  assert.equal(run(0.5), run(1), "same relative speed frames the same at any PACE");
+});
+
+test("drone: the flip hold decays without a dt and reset() clears it", () => {
+  const { ExtraRigs, ctx } = loadExtraRigs();
+  const lams = [];
+  let k = 0.01;
+  ctx.Tracks.curvature = () => k;
+  ctx.CamFeel = { follow(_n, v, lam) { lams.push(lam); return v; } };
+  const track = { total: 1000 }, eye = [0, 0, 0], tgt = [0, 0, 0];
+  const frame = () => ExtraRigs.solve("drone", track, 100, 0, 40, 0, {}, eye, tgt);
+  frame(); k = -0.01;
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(lams[lams.length - 1], 2.4);
+  frame(); k = 0.01; frame();      // flip again
+  ExtraRigs.reset("drone");
+  lams.length = 0; frame();
+  assert.equal(lams[0], 2.4, "reset drops the hold");
+});

@@ -15,6 +15,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - While workers run
 - Standing routines
 - Status page
+- Cross-host requests
 - PR sentinel
 
 ## Before launching
@@ -176,6 +177,14 @@ sessions etc."; "A section that breaks down what recent things have merged that 
   and its rules table; the screenshot gallery link; the orchestrator, rotation block and routines.
 - **A view, never a store:** GitHub is the record. Nothing reads the page back; an item for Bryce still goes through
   AskUserQuestion or a `needs-decision` comment, and `scratch/orch/state.json` is rebuilt from GitHub by a successor.
+
+## Cross-host requests
+
+For a `needs-orchestrator` request, keep the comment's ID or nonce with the request. Reply with
+`orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement.
+Before clearing its own label, the requesting host checks that every outstanding request it made on the item
+has a matching acknowledgement. The Cursor relay applies the same match when DAD holds the label. See the
+[P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990) for a matched receipt.
 
 ## PR sentinel
 
