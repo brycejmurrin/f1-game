@@ -713,7 +713,7 @@ const SceneryStructures = (function () {
           rec.box([0, 2.2, 0], [2.0, 1.7, 2.0], white);                     // cabin 1.35..3.05
           rec.box([-side * 1.02, 2.45, 0], [0.06, 0.6, 1.6], [0.20, 0.27, 0.34]); // trackward window band
           rec.box([0, 3.08, 0], [2.4, 0.16, 2.4], roof);                     // flat roof 3.00..3.16
-          rec.box([0, 0.55, 1.08], [0.5, 1.6, 0.06], [0.62, 0.63, 0.66]);   // ladder up the end face
+          rec.box([0, 0.70, 1.08], [0.5, 1.9, 0.06], [0.62, 0.63, 0.66]);   // ladder up the end face, -0.25..1.65 past the deck
         } else {                                       // hut (default): pitched roof + door + window
           rec.box([0, 1.1, 0], [2.2, 3.0, 2.2], [0.85, 0.86, 0.88]);   // wall block, base sunk 0.4, top at 2.6
           // Seat the prism ≥ 15 cm into the wall so banked world AABBs still
