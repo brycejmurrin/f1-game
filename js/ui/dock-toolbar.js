@@ -272,7 +272,7 @@ const DockToolbar = (() => {
       const pad = measurePad(docks()), before = scheme[side];
       drag = {
         side, hit, buttons: buttonDrag(hit, side, pad), before, moved: false,
-        startX: e.clientX, startY: e.clientY, orig: boundedXY(before, side, pad),
+        startX: e.clientX, startY: e.clientY, orig: boundedXY(before, side, pad, scheme),
         scheme, pid: e.pointerId, pad,
       };
       try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
@@ -288,7 +288,7 @@ const DockToolbar = (() => {
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
       drag.moved = true;
       if (drag.buttons) drag.buttons.move(dx, dy);
-      else drag.scheme[drag.side] = boundedXY({ x: drag.orig.x + dx, y: drag.orig.y + dy }, drag.side, pad);
+      else drag.scheme[drag.side] = boundedXY({ x: drag.orig.x + dx, y: drag.orig.y + dy }, drag.side, pad, drag.scheme);
       paintDrag(pad);
     }
     function onPointerUp(e) {
@@ -358,15 +358,15 @@ const DockToolbar = (() => {
       if (!subset && !labels[target]) return null;
       const ids = subset && targets[target].includes(hit) ? targets[target] : [hit];
       if (ids.length === 1) pick(hit, false);
-      const scheme = getScheme(), name = schemeOf(), group = scheme[side];
+      const scheme = getScheme(), name = schemeOf();
       const members = ids.map(id => {
         const old = scheme.controls?.[id];
-        return { id, old: old && { ...old }, origin: boundedControlXY(old, side, pad, id, group, true) };
+        return { id, old: old && { ...old }, origin: boundedControlXY(old, side, pad, id, true) };
       });
       return {
         move(dx, dy) {
           for (const { id, origin } of members) {
-            const p = boundedControlXY({ x: origin.x + dx, y: origin.y + dy }, side, pad, id, group);
+            const p = boundedControlXY({ x: origin.x + dx, y: origin.y + dy }, side, pad, id);
             dx = p.x - origin.x; dy = p.y - origin.y;
           }
           for (const { id, origin } of members) Object.assign(record(id, name), { x: origin.x + dx, y: origin.y + dy });
@@ -423,11 +423,11 @@ const DockToolbar = (() => {
         pick(el.id, true);
         if (!dir) return;
         const d = docks(), side = d.L?.contains(el) ? "L" : "R";
-        const pad = measurePad(d), group = getScheme()[side], current = record(el.id);
-        const position = boundedControlXY(current, side, pad, el.id, group, true), step = e.shiftKey ? 16 : 2;
+        const pad = measurePad(d), current = record(el.id);
+        const position = boundedControlXY(current, side, pad, el.id, true), step = e.shiftKey ? 16 : 2;
         position.x += dir[0] * inboard(side) * step / pad.w;
         position.y += dir[1] * step / pad.h;
-        Object.assign(current, boundedControlXY(position, side, pad, el.id, group));
+        Object.assign(current, boundedControlXY(position, side, pad, el.id));
         commitLayout();
       }, true);
     }

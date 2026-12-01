@@ -99,7 +99,7 @@ const HudArrange = (() => {
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     const moveControls = [], sizeControls = [], history = [];
-    let initial, visibilityDraft = {}, undo;
+    let initial, visibilityDraft = {}, undo, edgeToggle;
     function visibility(id) {
       const state = HudLayout.visibility(id);
       return state && visibilityDraft[id] ? { ...state, value: visibilityDraft[id] } : state;
@@ -248,7 +248,15 @@ const HudArrange = (() => {
       bar.appendChild(recover);
       const reset = mk("RESET", "Reset this element to the shipped layout", () => { if (selected) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); after(); } }, "hud-arrange-reset");
       bar.appendChild(reset);
-      sizeControls.push(smaller, larger, recover, reset);
+      edgeToggle = mk("Edge space", "Edge space for the selected panel", () => {
+        if (!selected) return;
+        flush(); remember();
+        const edge = !current(selected).edge;
+        HudLayout.set(selected, { edge }, context.set, context.profile, true);
+        after(edge ? "Side insets allowed for this panel." : "This panel stays inside the side insets.");
+      }, "hud-arrange-edge");
+      bar.appendChild(edgeToggle);
+      sizeControls.push(smaller, larger, recover, reset, edgeToggle);
       visibilityRow = document.createElement("label");
       // No visible "VISIBILITY" caption: the select names itself (aria-label) and paints SHOW / HIDE / AUTO.
       visibilityRow.style.cssText = "display:flex;flex:none;align-items:center;";
@@ -347,6 +355,8 @@ const HudArrange = (() => {
       for (const control of moveControls) control.hidden = !expanded;
       move.setAttribute("aria-expanded", String(expanded));
       for (const el of sizeControls) el.hidden = !expanded;
+      edgeToggle.disabled = !cur;
+      edgeToggle.setAttribute("aria-pressed", String(!!cur?.edge));
       undo.hidden = visibilityRow.hidden = !expanded;
       if (!expanded) nameEl.hidden = hintEl.hidden = true;
       placeBar(rects || rectsNow());
@@ -501,8 +511,8 @@ const HudArrange = (() => {
         after(labelOf(selected) + " has no visible box in this mode. Change visibility or camera first.");
         return;
       }
-      const bounds = HudLayout.screenBounds();
       const rect = el.getBoundingClientRect();
+      const bounds = HudLayout.screenBounds(undefined, undefined, undefined, current(selected).edge ? rect : null);
       const oversized = rect.width > bounds.right - bounds.left || rect.height > bounds.bottom - bounds.top;
       const message = oversized ? "Oversized widget: leading edge in view. Size unchanged." : "Brought into view. Size unchanged.";
       // Where the race will keep it (#5678): at its widest content, inside the bounds and off the controls, so the

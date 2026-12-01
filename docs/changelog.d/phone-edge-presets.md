@@ -1,0 +1,1 @@
+New: Pick an automatic or fixed iPhone 15 island layout, use the browser safe area, or apply the aligned Helmet HUD and square touch controls from HUD settings. Steering can sit farther left beneath a left-side island.
