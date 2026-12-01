@@ -27,6 +27,17 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
   const clients=new Map(); let routes,queue=Promise.resolve(),owner=null,debugAttached=false;
   const configured=connect?null:JSON.parse(fs.readFileSync(path.join(root,'.mcp.json'),'utf8')).mcpServers;
   async function upstream(name) {
+    const cached=clients.get(name);
+    if(cached){
+      const client=await cached;
+      // A dead SDK transport cannot recover mid-request. Allow a new generation
+      // on a later call, except while this connection owns browser/debugger state.
+      const stateful=owner===name || (name==='js-debugger' && debugAttached)
+        || ['playwright-official','chrome-devtools'].includes(name);
+      if(!stateful && client instanceof Client && !client.transport && clients.get(name)===cached){
+        clients.delete(name);
+      }
+    }
     if(!clients.has(name)){
       const pending=(async()=>{
         if(connect)return connect(name);
@@ -75,11 +86,17 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
       const browser=!vmEval&&(['playwright-official','chrome-devtools'].includes(route.upstream)||(route.upstream==='apex-tools'&&/^Browser\b/i.test(route.tool.description||'')));
       if(browser&&owner&&owner!==route.upstream)return {isError:true,content:[{type:'text',text:'Another browser mode owns this session. Close/release it first.'}]};
       const previousOwner=owner;
+      const client=await upstream(route.upstream);
       if(browser)owner=route.upstream;
-      const response=await (await upstream(route.upstream)).callTool({name:route.original,arguments:request.arguments||{}},undefined,{timeout:180000});
+      const attaching=request.name==='js_debugger__debugger_attach';
+      const previouslyAttached=debugAttached;
+      // Reserve debugger state until a response establishes the outcome. A
+      // rejected transport request may have reached an already attached target.
+      if(attaching)debugAttached=true;
+      const response=await client.callTool({name:route.original,arguments:request.arguments||{}},undefined,{timeout:180000});
+      if(attaching && response.isError)debugAttached=previouslyAttached;
       if(browser&&!previousOwner&&route.upstream==='apex-tools'&&preflightRefusal(response))owner=null;
       if(!response.isError&&request.name==='playwright_official__browser_close')owner=null;
-      if(!response.isError&&request.name==='js_debugger__debugger_attach')debugAttached=true;
       if(!response.isError&&request.name==='js_debugger__debugger_detach')debugAttached=false;
       return response;
     };
