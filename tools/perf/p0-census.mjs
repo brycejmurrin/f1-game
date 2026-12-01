@@ -14,9 +14,14 @@ import path from "node:path";
 import inspector from "node:inspector";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { exitIfHelp } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
+const USAGE = `usage: node tools/perf/p0-census.mjs [--json] [--write]
+  VM boot to the title under V8 coverage; prints the eager files the title never ran a function of.
+  --json   the list as JSON
+  --write  rewrite tests/data/p0-census.json (shrink-only)`;
 export const DATA = path.join(ROOT, "tests/data/p0-census.json");
 
 function post(session, method, params) {
@@ -65,6 +70,7 @@ export async function census() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  exitIfHelp(process.argv.slice(2), USAGE);
   const { rows, definitionOnly } = await census();
   const prior = fs.existsSync(DATA) ? JSON.parse(fs.readFileSync(DATA, "utf8")) : null;
   if (process.argv.includes("--write")) {
