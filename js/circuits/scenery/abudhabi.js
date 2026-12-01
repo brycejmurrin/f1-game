@@ -806,8 +806,9 @@
         const dsA = api.ds, nA = api.n;
         const bands = [[0.72, 0.14, 0.14], [0.90, 0.90, 0.92]];
         const bl = Math.max(1, Math.round(10 / dsA)) * dsA;
-        // [turn, side, depth m, bands]
-        for (const [t, side, depth, nb] of [[1, 1, 12, 8], [5, 1, 10, 8], [9, 1, 10, 6], [12, -1, 10, 6]]) {
+        // [turn, side, depth m, bands]; T9 is 2.8 m deep: the recorded barrier and
+        // fence stand at 4.5 m there (recordBarrier 0.50-0.86, side +1).
+        for (const [t, side, depth, nb] of [[1, 1, 12, 8], [5, 1, 10, 8], [9, 1, 2.8, 6], [12, -1, 10, 6]]) {
           const c = sl(api.def.turns[t - 1]);
           for (let i = 0; i < nb; i++)
             groundPatch(K(c + (-bl * nb / 2 + bl * (i + 0.5)) / (dsA * nA)), side, 1.5, [depth, 0.16, bl + 1],
