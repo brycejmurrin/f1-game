@@ -977,8 +977,8 @@ const ApexBridge = (function () {
       { cmd: "call", args: { method: "perf" } },
     ] },
     // #7921 member 1: restart the race `cycles` times and sample perf plus the renderer's object and texture counts
-    // after each one, so a leak across restarts shows as a rising series in the one reply. Read-only methods only
-    // (race, go, perf, tlxMem, texCensus); each cycle is 7 steps, so 5 cycles stay under PLAN_STEPS_MAX.
+    // after each one, so a leak across restarts shows as a rising series in the one reply. race and go start a race
+    // (the plan is an ACTION, like raceSample); perf, tlxMem and texCensus are reads. Each cycle is 7 steps, so 5 cycles stay under PLAN_STEPS_MAX.
     soakRestarts: { args: { track: "monza", cycles: 3 }, steps: (a) => {
       const out = [];
       for (let i = 0; i < a.cycles; i++) out.push(
