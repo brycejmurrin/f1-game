@@ -156,6 +156,9 @@ const TrackDef = (function () {
       // banked corners. Absent → engine defaults (flat kerbs, no forced berms).
       ...(d.kerbStyle === "sausage" || d.kerbStyle === "rumble" || d.kerbStyle === "flat" ? { kerbStyle: d.kerbStyle } : {}),
       ...(d.berms === true || d.berms === false ? { berms: !!d.berms } : {}),
+      // Kerbs by corner (#7915): [{ turn, side: "apex" | "exit", style }] restyles one corner's painted strip,
+      // copied verbatim; TrackMesh.kerbTurnSpans skips a row with an unknown turn, side or style.
+      ...(Array.isArray(d.kerbs) && d.kerbs.length ? { kerbs: d.kerbs } : {}),
       // [s0, s1, side] bankedKerbStrip spans, scenery frame: onKerb reads them (#7643).
       ...(Array.isArray(d.kerbStrips) && d.kerbStrips.length ? { kerbStrips: d.kerbStrips } : {}),
       // Optional distance to restore grass drag after the end of a painted kerb.
