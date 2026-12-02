@@ -127,7 +127,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    `performed_via_github_app` (his click, not an app's or an agent's), do not run the reviewer; tick `- [x] review:
    skipped — Bryce's own land at <ISO>` with that event as evidence. A `ready_for_review` event never counts: GitHub
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
-   gap 8). An agent-made flip or label never skips it.
+   gap 8). An agent-made flip or label never skips it, and a `lane:cursor` PR never skips it (a gh write reads as his).
 2. `node tools/ci/ship-pr.mjs --pr <n>` (wraps `ready-gate.mjs`; an already-ready PR is refused as `not-draft` and
    only needs the label). On a pass it prints the two calls and flips nothing itself:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in

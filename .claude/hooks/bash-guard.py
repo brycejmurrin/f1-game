@@ -20,7 +20,8 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
   5. GitHub writes from a shell go through `gh api` REST only (owner decision 2026-11-30, the GitHub MCP is retired;
      it replaces the 2026-11-11 MCP-only rule). A gh write carries no app marker, so the gate reads it as Bryce's
      own act; refused therefore: adding or removing `config-ok` / `hold` (one exception: the orchestrator ADDS
-     `config-ok` on a PR whose files hold no PROTECTED config path, D-042, Bryce 2026-12-01), replacing a whole label list, a comment or
+     `config-ok` on a PR whose files hold no PROTECTED config path, D-042, Bryce 2026-12-01), adding `priority` / `ratchet-raise` from any session but the
+     orchestrator (host parity G1, #7854; `land` stays open: AGENTS.md worker grant), replacing a whole label list, a comment or
      body starting `decision:`, merge / auto-merge, refs, contents and repo settings, and every /actions/ write but
      the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
@@ -427,7 +428,8 @@ REST_FOR = {
     "pr": "a PR: `gh api repos/{o}/{r}/pulls -f title=… -f head=… -f base=… -F draft=true -F body=@<file>`, "
           "`gh api -X PATCH repos/{o}/{r}/pulls/<n> -F body=@<file>`; draft state: `pulls/<n>/ccr/ready_for_review|convert_to_draft`",
     "issue": "an issue: `gh api repos/{o}/{r}/issues -f title=… -F body=@<file>` or `-X PATCH …/issues/<n> -f state=closed`",
-    "run": "a worker never cancels, re-runs or dispatches: say so on the PR (needs-decision). " + ORCH_CI.rstrip("."),
+    "run": "a worker never cancels or dispatches, and re-runs only a run cancelled with zero failed jobs, once, through "
+           "`node tools/ci/ci-rerun.mjs <id>` (skill `steward` §CI); else say so on the PR (needs-decision). " + ORCH_CI.rstrip("."),
 }
 GH_HOW = ("Write to GitHub with `gh api` REST (the GitHub MCP is retired, owner decision 2026-11-30); gh porcelain "
           "writes and GraphQL are refused. A gh write is recorded as Bryce's own click, so the writes that would "
@@ -495,6 +497,10 @@ def graphql_text(fields, inp):
 # click) or that merge, arm, cancel, rewrite refs or change repo settings. GraphQL mutations and gh porcelain
 # writes stay refused (GraphQL is refused upstream anyway).
 OWNER_ONLY_LABELS = {"config-ok", "hold"}
+# Also read as Bryce's own click (provenance.mjs: dispatch's `priority`, merge-gate's raise row), but the orchestrator
+# adds them as its own logged act; any other session (a worker, a Cursor or Codex agent through its shell adapter) is
+# refused the ADD (host parity diff G1, #7854). `land` is not here: a worker adds it on its own PR (AGENTS.md §Coordination worker grant).
+ORCH_ADD_LABELS = {"priority", "ratchet-raise"}
 REST_HOW = ("gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: ")
 BODY_CURE = ("Cure: write the body with the Write tool FIRST (its own call), then post it with a literal absolute path, "
              "`gh api repos/{o}/{r}/issues/<n>/comments -F body=@/abs/path/body.md`, one post per call; or, in the same "
@@ -696,6 +702,10 @@ def rest_write(path, method, fields, inp):
         names = field_values(fields, inp, "labels")
         if names is None:
             refuse(REST_HOW + "a label write whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
+        orch = sorted(set(names) & ORCH_ADD_LABELS)
+        if orch and method in (None, "POST") and not is_orchestrator():
+            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he or the orchestrator adds "
+                   "it (ask: needs-decision plus one comment, or needs-orchestrator)." % ", ".join(orch))
         bad = sorted(set(names) & OWNER_ONLY_LABELS)
         if bad == ["config-ok"] and method in (None, "POST") and not name and is_orchestrator():
             # D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the orchestrator adds config-ok where the
@@ -710,6 +720,13 @@ def rest_write(path, method, fields, inp):
             refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it "
                    "(the orchestrator may add config-ok where the PR holds no PROTECTED path)." % ", ".join(bad))
         return
+    if re.search(r"/issues$|/pulls$", p) and method in (None, "POST"):
+        # a create that carries labels: the same owner-only and orchestrator-only names as an add (#7854 G1 review)
+        names = field_values(fields, inp, "labels") or []
+        bad = sorted(set(names) & (OWNER_ONLY_LABELS | (set() if is_orchestrator() else ORCH_ADD_LABELS)))
+        if bad:
+            refuse(REST_HOW + "creating an issue or PR that carries %s reads as Bryce's own click; create it without, "
+                   "then ask (needs-decision plus one comment)." % ", ".join(bad))
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
         if field_values(fields, inp, "labels"):
             refuse(REST_HOW + "setting the whole label list through an issue/PR PATCH. Add or remove one label instead.")
