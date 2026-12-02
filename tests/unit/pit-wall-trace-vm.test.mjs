@@ -62,11 +62,12 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
+  // All four re-blessed for #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176): speed-keyed downforce moves lap pace and pit timing.
   // Tick-start rival acceleration changes passing traffic and the 480 s pit timing for LEC, PIA and OCO.
-  dry: "c5dc4eff149e5bac",
-  wet: "f57cab077cfcb06c",
-  "safety car": "e3da12696bd23c86",
-  "red flag": "0b7d0d5f3bb67db7",
+  dry: "9df4f5be89fab2a2",
+  wet: "f04c7b187094318c",
+  "safety car": "debc163d14cfca89",
+  "red flag": "37494a58a8bfa080",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

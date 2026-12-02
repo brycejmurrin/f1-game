@@ -30,6 +30,16 @@
       "file": "tests/unit/ai-field-spread-vm.test.mjs",
       "line": "s.mateGapPct.mean <= 1.5",
       "reason": "Bryce's own `decision: A` on #7155 (comment 7210067221, 2026-11-27): the PACE-scaled wall and side-rub scrubs (#7147) put monza seed 1 at a 1.47 % teammate gap, so the bound moves 1.4 -> 1.5, still inside the 0.67-1.49 % band the test header measured before #6575. His call accepting the new physics, not an agent widening."
+    },
+    {
+      "file": "tests/unit/player-dynamics-vm.test.mjs",
+      "line": "m.turnIn_coast.yaw * 0.96",
+      "reason": "Bryce pick A (#8151) accepted the trail-brake rotation change at DOWNFORCE 1.3; retune tracked in #8153. Trail-brake lower bound 1.02 -> 0.96; Bryce approved this row by AskUserQuestion 2026-12-02 05:33:52Z, recorded on #8151 (issuecomment-7336209358)."
+    },
+    {
+      "file": "tests/unit/trail-brake-turnin.test.mjs",
+      "line": "mPin.turnIn_coast.yaw * 0.96",
+      "reason": "Bryce pick A (#8151) accepted the trail-brake rotation change at DOWNFORCE 1.3; retune tracked in #8153. Trail-brake lower bound 1.02 -> 0.96; Bryce approved this row by AskUserQuestion 2026-12-02 05:33:52Z, recorded on #8151 (issuecomment-7336209358)."
     }
   ]
 }

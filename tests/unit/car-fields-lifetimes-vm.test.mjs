@@ -126,7 +126,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
 // chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
 // itself and the shorter episode digest are unchanged.
-const DIGEST_REDFLAG = "e526bdbe7a17b927a832b1172a98cfd53b2a1b87154424241ef09790e78a0695";
+// DIGEST_REDFLAG re-recorded for #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176): the 90 s Monza field reaches the
+// flag in a different state; grid, rescue and episode digests are unchanged.
+const DIGEST_REDFLAG = "1f5fc83b1ab75820cb2bf5862dc729db696aee90a8ccbcd2ff7c5700518cf60d";
 const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),

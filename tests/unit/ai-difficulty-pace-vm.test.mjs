@@ -28,7 +28,7 @@ const PLAYER_CORNER = Math.sqrt(parseFloat(tune.match(/PLAYER_GRIP: ([0-9.]+)/)[
 // Measured ratio of each level's flying lap to the reference lap, per circuit (see the note). Band: +-0.4 %.
 const BANDS = {
   monza: { hard: 1.0087, normal: 1.0292, easy: 1.0714 },     // ref 116.867 s (2026-11-25; HARD was 1.0272 at corner 1.00; #6565 AI1: NORMAL was 1.0886, EASY 1.1346)
-  redbull: { hard: 1.0102, normal: 1.0308, easy: 1.0727 },   // ref 89.817 s (HARD was 1.0323; AI1: NORMAL was 1.0867, EASY 1.1297)
+  redbull: { hard: 1.0089, normal: 1.0227, easy: 1.0613 },   // ref 87.550 s (#8151 Bryce pick A DOWNFORCE 1.3, re-centred same width c7336202421: was hard 1.0102, normal 1.0308, easy 1.0727 at ref 89.817 s; HARD was 1.0323; AI1: NORMAL was 1.0867, EASY 1.1297)
 };
 const TOL = 0.004;
 
