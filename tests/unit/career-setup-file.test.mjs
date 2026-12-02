@@ -8,7 +8,12 @@
 //   (3) CareerBackup.validate bounds a row's `setups` (team id pattern, 4 KB per sheet, per-row cap).
 //   (4) LOAD CAREER FILE admits careerSetup.<f>.<0-2>.<team> keys, joins them to their slot's row, and skips the rest.
 //
-// Re-keying on import (m2), restore points (m3) and the GARAGE file (m4) are later steps.
+//   (5) m2: import writes a row's sheets at careerSetup.<f>.<dst>.<team> for its DESTINATION slot and removes
+//       that slot's other careerSetup.<f>.<dst>.* keys; other slots' sheets are untouched.
+//   (6) m2: the sheets' revisions are pinned with the slot's: a sheet changed after the dry run refuses the
+//       import as a conflict and nothing is written.
+//
+// Restore points (m3) and the GARAGE file (m4) are later steps.
 //
 // Run: node --test tests/unit/career-setup-file.test.mjs
 import { careerSlots } from "../helpers/career-slots.mjs";
@@ -116,7 +121,7 @@ test("(2) KEEP: no sheets → the same bytes as before, and the legacy fixtures 
   assert.equal(JSON.stringify(plain(b.CB.build()).slots), JSON.stringify(v1b.slots));
 });
 
-test("(2b) a file WITH sheets validates clean and its slots round-trip (writing the sheets is m2)", async () => {
+test("(2b) a file WITH sheets validates clean and its slots and sheets round-trip", async () => {
   const h = await boot(Object.assign({}, CAREERS, { "careerSetup.driver.0.haas": SHEET }));
   const env = plain(h.CB.build());
   const checked = h.CB.validate(env);
@@ -127,6 +132,7 @@ test("(2b) a file WITH sheets validates clean and its slots round-trip (writing 
   const r = plain(await b.SE.applyCareer(file));
   assert.deepEqual({ ok: r.ok, skipped: r.skipped, failed: r.failed }, { ok: true, skipped: 0, failed: 0 }, "a sheet is not a skipped key");
   assert.equal(JSON.stringify(plain(b.SE.collectCareer()).careers["career.driver.0"]), JSON.stringify(file.careers["career.driver.0"]));
+  assert.deepEqual(plain(b.store.get("careerSetup.driver.0.haas", null)), SHEET, "the sheet lands with its slot (m2)");
 });
 
 test("(3) validate bounds a row's setups: team id, 4 KB per sheet, a per-row count", async () => {
@@ -162,13 +168,82 @@ test("(4) LOAD CAREER FILE joins sheets to their slot's row and skips orphans an
     "careerSetup.driver.0.ferrari": { pad: "x".repeat(5000) }, // over 4 KB
     "careerSetup.driver.2.haas": SHEET,                       // its slot is not in this file
   } };
-  // m1 carries the joined sheets to CareerBackup as the row's `setups`; m2 writes them.
+  // m1 carries the joined sheets to CareerBackup as the row's `setups`; m2 writes them (2b, 5).
   let seen = null;
   const real = h.CB;
   h.ctx.CareerBackup = Object.assign({}, real, { applyWithUndo: (env, o) => { seen = plain(env); return real.applyWithUndo(env, o); } });
   const r = plain(await h.SE.applyCareer(file));
   assert.equal(r.ok, true, r.reason);
-  assert.equal(r.applied, 1);
+  assert.equal(r.applied, 2, "the slot and its joined sheet (written since m2)");
   assert.equal(r.skipped, 5, "the three bad keys, the oversize sheet and the orphan are each counted");
   assert.deepEqual(seen.slots.map((s) => [s.flavour, s.i, s.setups]), [["driver", 0, { haas: SHEET }]]);
+});
+
+// The slot's sheet keys in the store, as { key: value }.
+const sheetsIn = (h, prefix) => Object.fromEntries(h.store.knownKeys().filter((k) => k.startsWith(prefix))
+  .map((k) => [k, plain(h.store.get(k, null))]).filter(([, v]) => v != null).sort(([a], [b]) => a.localeCompare(b)));
+
+test("(5) import re-keys a row's sheets to its destination slot and drops that slot's leftovers", async () => {
+  // The file: driver slot 0's career and its sheets, moved to row index 2 (import into another slot).
+  const src = await boot(Object.assign({}, CAREERS, { "careerSetup.driver.0.haas": SHEET, "careerSetup.driver.0.ferrari": SHEET }));
+  const row = plain(src.CB.build()).slots.find((r) => r.flavour === "driver" && r.i === 0);
+  assert.deepEqual(row.setups, { ferrari: SHEET, haas: SHEET });
+  const env = { format: src.CB.FORMAT, slots: [Object.assign({}, row, { i: 2 })] };
+
+  const dst = await boot({
+    "careerSetup.driver.2.haas": SHEET_B,        // replaced by the file's
+    "careerSetup.driver.2.mclaren": SHEET_B,     // not in the file: removed
+    "careerSetup.driver.0.haas": SHEET_B,        // another slot: untouched
+    "careerSetup.myteam.2.haas": SHEET_B,        // the other flavour's slot 2: untouched
+    "careerSetup.driver.20.haas": SHEET_B,       // not slot 2's prefix: untouched
+  });
+  const r = plain(await dst.CB.applyWithUndo(env, { rawText: JSON.stringify(env) }));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.written, ["driver:2"]);
+  assert.deepEqual(r.applied, ["career.driver.2", "careerSetup.driver.2.ferrari", "careerSetup.driver.2.haas"],
+    "the removed leftover is not an applied key");
+  assert.deepEqual(sheetsIn(dst, "careerSetup.driver.2."), { "careerSetup.driver.2.ferrari": SHEET, "careerSetup.driver.2.haas": SHEET });
+  assert.deepEqual(plain(dst.store.get("careerSetup.driver.0.haas", null)), SHEET_B);
+  assert.deepEqual(plain(dst.store.get("careerSetup.myteam.2.haas", null)), SHEET_B);
+  assert.deepEqual(plain(dst.store.get("careerSetup.driver.20.haas", null)), SHEET_B);
+  assert.equal(dst.disk.getItem("apex26.careerSetup.driver.2.mclaren"), null, "the leftover is gone from disk too");
+  // The export of the destination now carries exactly the file's sheets for slot 2.
+  assert.deepEqual(plain(dst.CB.build()).slots.find((x) => x.flavour === "driver" && x.i === 2).setups, { ferrari: SHEET, haas: SHEET });
+
+  // A row WITHOUT sheets (an older file) still leaves the slot with no leftovers.
+  const bare = { format: src.CB.FORMAT, slots: [{ flavour: "driver", i: 2, data: row.data }] };
+  const r2 = plain(dst.CB.apply(bare, { rawText: JSON.stringify(bare) }));
+  assert.equal(r2.ok, true, r2.reason);
+  assert.deepEqual(sheetsIn(dst, "careerSetup.driver.2."), {});
+  assert.deepEqual(r2.applied, ["career.driver.2"]);
+});
+
+test("(6) a sheet changed after its revision was pinned refuses the import; nothing is written", async () => {
+  const data = CAREERS["career.driver.0"];
+  const env = { format: "apex26-career-backup-v1", slots: [{ flavour: "driver", i: 1, data, setups: { haas: SHEET } }] };
+  const mk = () => boot({ "careerSetup.driver.1.haas": SHEET_B, "careerSetup.driver.1.mclaren": SHEET_B });
+  const cases = [
+    ["a pinned sheet re-saved", (h) => h.store.write("careerSetup.driver.1.mclaren", SHEET_C)],
+    ["a pinned sheet removed", (h) => h.store.write("careerSetup.driver.1.mclaren", undefined)],
+    ["a new sheet saved", (h) => h.store.write("careerSetup.driver.1.ferrari", SHEET_C)],
+  ];
+  for (const [what, change] of cases) {
+    const h = await mk();
+    env.format = h.CB.FORMAT;
+    const pin = { "driver:1": Object.fromEntries(["careerSetup.driver.1.haas", "careerSetup.driver.1.mclaren"].map((k) => [k, h.store.keyRevision(k)])) };
+    const before = sheetsIn(h, "careerSetup.driver.1.");
+    change(h);
+    const changed = sheetsIn(h, "careerSetup.driver.1.");
+    const r = plain(h.CB.apply(env, { rawText: JSON.stringify(env), expectedSheetRevisions: pin }));
+    assert.deepEqual({ ok: r.ok, reason: r.reason, slot: r.slot }, { ok: false, reason: "conflict", slot: "driver:1" }, what);
+    assert.equal(h.store.get("career.driver.1", null), null, what + ": the slot is not written");
+    assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), changed, what + ": the sheets are as the change left them");
+    assert.notDeepEqual(changed, before);
+  }
+  // Pinned and unchanged: the import goes through.
+  const h = await mk();
+  const pin = { "driver:1": Object.fromEntries(["careerSetup.driver.1.haas", "careerSetup.driver.1.mclaren"].map((k) => [k, h.store.keyRevision(k)])) };
+  const ok = plain(h.CB.apply(Object.assign({}, env, { format: h.CB.FORMAT }), { expectedSheetRevisions: pin }));
+  assert.equal(ok.ok, true, ok.reason);
+  assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.haas": SHEET });
 });
