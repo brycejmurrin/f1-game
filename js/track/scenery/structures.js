@@ -257,7 +257,7 @@ const SceneryStructures = (function () {
       // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
       // variable stride, long on straights and 5 m in corners.
       const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
-      // opts.mountY(k) (#8104 street debris fence): the top of the wall the fence
+      // opts.mountY(k, side) (#8104 street debris fence): the top of the wall the fence
       // is MOUNTED on, world Y at node k on `side`. Posts and mesh start there, not on the
       // ground (anchor() sinks 0.3 m for grounded props): no footing, no base
       // plate. The on-road guard's margin shrinks to the wall's own line.

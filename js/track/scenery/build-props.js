@@ -1414,7 +1414,10 @@ const TrackBuildProps = (function () {
       const lay = (kA, kB, side, landed) => {
         if (landed) for (let k = kA; ; k = (k + 1) % n) { laid[side][k] = 1; if (k === kB) break; }
       };
-      const panel = (kA, kB, col, side) => {
+      const panel = (kA, kB, bandCol, side) => {
+        // Off the banded model (EXTREME's W-beam, a skirted box) a banded wall keeps
+        // its old livery: the stripe by day, bt.night at night (#8104 review).
+        const col = banded && NIGHT ? bt.night : bandCol;
         const rA = [track.rx[kA], track.ry[kA], track.rz[kA]];
         const rB = [track.rx[kB], track.ry[kB], track.rz[kB]];
         const oA = side * (hw[kA] + barrierOffset), oB = side * (hw[kB] + barrierOffset);
@@ -1457,11 +1460,11 @@ const TrackBuildProps = (function () {
         // would stretch with the skirt).
         if (banded && drop === 0) {
           const d = -side * (rr[0] * rA[0] + rr[1] * rA[1] + rr[2] * rA[2] < 0 ? -1 : 1);   // canonical x toward the road
-          lay(kA, kB, side, instance(`street-barrier-band|${col.join(",")}`,
+          lay(kA, kB, side, instance(`street-barrier-band|${bandCol.join(",")}`,
             { o: [cx, cy + WH / 2, cz], r: rr.map((v) => v * d), u: [0, 1, 0], t: f.map((v) => v * d), s: [1, 1, len] },
             (rec) => {
               rec.box([0, 0, 0], [WT, WH, 1], concrete);
-              rec.box([WT / 2 + 0.02, -WH / 2 + 0.38, 0], [0.02, 0.56, 1], col);   // band 0.10-0.66 m, 3 cm proud
+              rec.box([WT / 2 + 0.02, -WH / 2 + 0.38, 0], [0.02, 0.56, 1], bandCol);   // band 0.10-0.66 m, 3 cm proud
             },
             { kind: "streetBarrier", k: kA, side }));
           return [cx, cz];
