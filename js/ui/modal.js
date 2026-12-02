@@ -173,8 +173,10 @@ window.TopModal = (function () {
   // OWN Escape (otherwise the key falls through to pause/resume while the sheet
   // stays up); only a layer with no door at all lets it pass.
   const ownsEscape = (layer) => layer.getAttribute("data-esc") === "none" || !!layer.getAttribute("data-esc-close");
+  // A named door wins over data-esc="none" (as in wire()'s cancel handler): #results is
+  // "none" until the TT Garage route is offered, then names res-garage (#8169). No door
+  // => getElementById(null) is null => nothing is pressed, the gate still swallows Escape.
   function pressDoor(layer) {
-    if (layer.getAttribute("data-esc") === "none") return;
     const btn = document.getElementById(layer.getAttribute("data-esc-close"));
     if (btn && !btn.disabled) btn.click();    // only click when the control can run
   }
