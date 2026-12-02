@@ -8,6 +8,7 @@
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { awaitPresentedFrame, screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
 import { frameContent, screenshotPixels } from "../helpers/visual-oracle.js";
+import { armLinkDiag } from "../helpers/gl-link-diag.js";
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -22,6 +23,7 @@ test.beforeEach(async ({ page }) => {
       localStorage.setItem("apex26.gfxBootStepMs", "45000");
     } catch (_) {}
   });
+  await armLinkDiag(page);   // #7813 REPRO: link diagnostics only (tests/helpers/gl-link-diag.js)
 });
 
 /* Call headless(true) before canvas screenshots — park() freezes physics, not
