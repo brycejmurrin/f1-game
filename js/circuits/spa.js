@@ -82,6 +82,9 @@
     // peak, 0.4105, is 44 m away; tests/specs/foundation/spa.js pins the
     // station matched to the F1 map within 25 m).
     turns: [0.0351, 0.1307, 0.1434, 0.1618, 0.3258, 0.3374, 0.3598, 0.4168, 0.4502, 0.5227, 0.5567, 0.6200, 0.6505, 0.6857, 0.7150, 0.8152, 0.8653, 0.9436, 0.9516],
+    // kerbs (#7915): per-corner kerb style; the apex keeps its flat kerb (TrackMesh.kerbTurnSpans).
+    // Spa: sausage kerbs behind both exits of the Bus Stop chicane (T18, T19).
+    kerbs: [{ turn: 18, side: "exit", style: "sausage" }, { turn: 19, side: "exit", style: "sausage" }],
     // bakedPines ON (#6037): pack pine_lod0 has a real crown again (foliage ≥ wood); recovers #5782's
     // Spa instanced-batch win. The crown gate in baked-model-instancing.test.mjs keeps the flag honest.
     furniture: { tree: "fir", fol: [0.14, 0.31, 0.21], lamp: "none", bakedPines: true },  // shared authored/forest pine registry

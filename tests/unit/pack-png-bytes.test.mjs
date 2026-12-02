@@ -92,9 +92,10 @@ for (const tier of ["high", "low"]) {
   });
 }
 
-// A minimal 8-bit RGBA PNG strip (size x size*layers) with the given filter per row and optional extra chunks.
+// A minimal 8-bit PNG strip (size x size*layers) with the given filter per row and optional extra chunks:
+// RGBA, or RGB for colorType 2 (3 bytes a pixel, as the normal strips ship since #7885).
 function makePng(size, layers, { filter = (r) => r % 5, extra = [], colorType = 6 } = {}) {
-  const w = size, h = size * layers, stride = w * 4;
+  const bpp = colorType === 2 ? 3 : 4, w = size, h = size * layers, stride = w * bpp;
   const img = Buffer.alloc(h * stride);
   for (let i = 0; i < img.length; i++) img[i] = (i * 37 + (i >> 5) * 11) & 255;
   const raw = Buffer.alloc(h * (stride + 1));
@@ -102,7 +103,7 @@ function makePng(size, layers, { filter = (r) => r % 5, extra = [], colorType = 
     const ft = filter(r), o = r * stride, s = r * (stride + 1);
     raw[s] = ft;
     for (let x = 0; x < stride; x++) {
-      const a = x >= 4 ? img[o + x - 4] : 0, b = r ? img[o - stride + x] : 0, c = x >= 4 && r ? img[o - stride + x - 4] : 0;
+      const a = x >= bpp ? img[o + x - bpp] : 0, b = r ? img[o - stride + x] : 0, c = x >= bpp && r ? img[o - stride + x - bpp] : 0;
       const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
       const pred = ft === 0 ? 0 : ft === 1 ? a : ft === 2 ? b : ft === 3 ? (a + b) >> 1 : (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
       raw[s + 1 + x] = (img[o + x] - pred) & 255;
@@ -141,6 +142,29 @@ test("every PNG filter type (none/sub/up/average/paeth), split IDATs and an anci
       assert.ok(Buffer.from(calls.uploads[0].images[i]).equals(img.subarray(i * page, (i + 1) * page)), `layer ${i}`);
     }
     assert.equal(calls.uploads[0].images[2], undefined);
+  } finally { manifest.materials = saved; }
+});
+
+// #7885 m2: the normal strips ship as RGB (colour type 2). The reader widens each pixel to RGBA with alpha 255 —
+// the bytes the RGBA bake stored — through every filter type, and the layers stay one contiguous decode (packPix).
+test("an RGB strip decodes to RGBA with alpha 255 through every filter type, as one contiguous buffer", async () => {
+  const size = 8, { png, img } = makePng(size, MAT_N, { colorType: 2 }), saved = manifest.materials;
+  manifest.materials = syntheticManifest(size).materials;
+  try {
+    const { A, calls } = loader({ files: { "a.png": png } });
+    assert.equal(await A.load(), true);
+    assert.equal(calls.bitmaps, 0, "the bytes path takes RGB, no ImageBitmap decode");
+    const page = size * size * 4, imgs = calls.uploads[0].images;
+    for (const i of [1, 3]) {
+      const want = Buffer.alloc(page);
+      for (let p = 0; p < size * size; p++) {
+        img.copy(want, p * 4, (i * size * size + p) * 3, (i * size * size + p) * 3 + 3);
+        want[p * 4 + 3] = 255;
+      }
+      assert.ok(Buffer.from(imgs[i]).equals(want), `layer ${i}: RGB widened to RGBA`);
+      assert.equal(imgs[i].buffer, imgs.packPix.buffer, `layer ${i} views the contiguous decode`);
+      assert.equal(imgs[i].byteOffset, imgs.packPix.byteOffset + i * page, `layer ${i} sits at page ${i}`);
+    }
   } finally { manifest.materials = saved; }
 });
 

@@ -743,21 +743,23 @@ for (const phase of ['compatible', 'renderState']) {
   test(`TLX late XR ${phase} completion cannot overwrite or detach a replacement renderer session`, async () => {
     const pending = deferred(), entered = deferred();
     let calls = 0;
-    const source = read('js/render/three/tlx.js');
-    // Execute the shipped ownership methods, with only native GL/XR operations replaced by controlled promises.
-    const begin = source.indexOf('async attachXrSession(session) {');
-    const end = source.indexOf('/** XRWebGLLayer.fixedFoveation', begin);
-    assert.ok(begin > 0 && end > begin, 'actual TLX attach/detach methods found');
+    // Execute the shipped ownership code (tlx-xr.js, carved from tlx.js in #7875 PR B3) through tlx.js's own
+    // forwards, with only native GL/XR operations replaced by controlled promises.
+    const tlx = read('js/render/three/tlx.js');
+    const from = tlx.indexOf('        // --- WebXR (Phase 0): tlx-xr.js'), to = tlx.indexOf('        begin(frame) {', from);
     const ctx = vm.createContext({
-      ownGL: { makeXRCompatible() {
-        if (phase === 'compatible' && calls++ === 0) { entered.resolve(); return pending.promise; }
-        return Promise.resolve();
-      } },
-      renderer: {}, canvas: {}, _xrActive: false,
       XRWebGLLayer: class { constructor(session) { this.session = session; this.framebuffer = {}; } },
     });
     seedLog(ctx);
-    const gfx = vm.runInContext(`({ ${source.slice(begin, end)} })`, ctx);
+    vm.runInContext(read('js/render/three/tlx-xr.js') + '\nglobalThis.TLXXr = TLXXr;', ctx);
+    const ownGL = { makeXRCompatible() {
+      if (phase === 'compatible' && calls++ === 0) { entered.resolve(); return pending.promise; }
+      return Promise.resolve();
+    } };
+    ctx._xrActive = false;
+    ctx._xr = ctx.TLXXr.create({ renderer: {}, canvas: {}, camera: null, gl: () => ownGL, remapClipDepth() {},
+      setActive: (on) => { ctx._xrActive = on; } });
+    const gfx = vm.runInContext(`({ ${tlx.slice(from, to)} })`, ctx);
     const first = { updateRenderState() {
       if (phase === 'renderState') { entered.resolve(); return pending.promise; }
       return Promise.resolve();

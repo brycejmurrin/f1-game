@@ -1017,6 +1017,7 @@ const DEFERRED = {
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
+    "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx.js",
   ],
@@ -1194,6 +1195,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/medal-ledger.js",   // MedalLedger: pure tierFor over Quali.medalFor (#6961); unreferenced by eager code
   "js/race/pit-geom.js",
+  "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
   "js/race/pit-lane.js",
   "js/race/engineer.js",
   "js/race/radio-lines.js",

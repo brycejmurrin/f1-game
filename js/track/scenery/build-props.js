@@ -1607,6 +1607,16 @@ const TrackBuildProps = (function () {
       // that corner when the apex node lies inside the peak's span.
       // (A row naming no turn maps to NaN and never matches.)
       const runoffs = def.turns ? ((def.kit || {}).runoff || []).map((r) => [r, Math.round(def.turns[r.turn - 1] * n) % n]) : [];
+      // def.kit.tyre styles these generic stacks too (#7910 member 2): a
+      // "tecpro"/"airfence" kit paints the body in block colours (the barrier
+      // tint, else alternating red/white blocks) under a dark strap, the plain
+      // stack keeps its dark tyres under the coloured belt. Same two boxes per
+      // stack either way, so the props-tri ratchet does not move.
+      const tyreKit = ctx.kitOf("tyre", "stack");
+      const slabKit = tyreKit === "tecpro" || tyreKit === "airfence";
+      const SLAB_ALT = [[0.86, 0.16, 0.15], [0.92, 0.92, 0.94]];
+      const STRAP = [0.10, 0.10, 0.11];
+      let slabIx = 0;
       for (const c of findCorners(track, 0.014)) {
         if (region) yield;
         // +curv = LEFT turn (mesh.js banking comment; measured in agentview's
@@ -1656,8 +1666,9 @@ const TrackBuildProps = (function () {
           // shorter than the stride so neighbouring footings never overlap (the
           // stacks do, 10 %, and a full-width foot shared their planes and
           // cut through the verge's bushes and terraces).
+          const bodyCol = !slabKit ? [0.24, 0.22, 0.20] : def.barrier ? bt.tyre : SLAB_ALT[slabIx++ & 1];
           addBox(out, [px[k] + r[0] * o, wy + 0.45, pz[k] + r[2] * o],
-                 [1.0, 0.9, slen], [0.24, 0.22, 0.20], [r, u, t]);
+                 [1.0, 0.9, slen], bodyCol, [r, u, t]);
           if (drop > 0.1) {
             // Its top runs 0.1 m up inside the stack, off the verge's plane.
             const fh = __M.min(drop, 3) + 0.4;
@@ -1665,7 +1676,7 @@ const TrackBuildProps = (function () {
                    [0.36, fh, ds * step * 0.9], [0.46, 0.45, 0.43], [r, u, t]);
           }
           if (def.barrier) addBox(out, [px[k] + r[0] * o, wy + 0.94, pz[k] + r[2] * o],
-                 [1.06, 0.18, slen], bt.tyre, [r, u, t]);
+                 [1.06, 0.18, slen], slabKit ? STRAP : bt.tyre, [r, u, t]);
           // record the tyre barrier along its span so the car stops just short of it
           for (let d = 0; d < step; d++) markBarrier((k + d) % n, outside, 2.2);
         }

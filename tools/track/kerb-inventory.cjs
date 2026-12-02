@@ -149,11 +149,16 @@ function inventory(id) {
   for (const side of [-1, 1]) {
     const m = side > 0 ? track.kerbR : track.kerbL;
     if (!m) continue;
-    const ks = [];
-    for (let k = 0; k < n; k++) if (m[k]) ks.push(k);
-    for (const r of runs(ks, n, 0)) {
+    // One row per contiguous run of one style: a def.kerbs corner (#7915) is its own run (Tracks.kerbStyleAt).
+    const byStyle = new Map();
+    for (let k = 0; k < n; k++) if (m[k]) {
+      const st = ctx.Tracks.kerbStyleAt ? ctx.Tracks.kerbStyleAt(track, (k + 0.5) * track.total / n, side) : style;
+      if (!byStyle.has(st)) byStyle.set(st, []);
+      byStyle.get(st).push(k);
+    }
+    for (const [st, ks] of byStyle) for (const r of runs(ks, n, 0)) {
       const t = tally(r.map((k) => sample(track, ctx, (k + 0.5) * track.total / n, side, -0.6, 1.1)));
-      rows.push({ id, kind: `ribbon:${style}`, source: "TrackMesh.buildKerbs", side, s0: frac(r[0], n), s1: frac(r[r.length - 1] + 1, n),
+      rows.push({ id, kind: `ribbon:${st}`, source: "TrackMesh.buildKerbs", side, s0: frac(r[0], n), s1: frac(r[r.length - 1] + 1, n),
         nodes: r.length, lat: "hw+0.05..1.1", kerbLooking: true, ...t });
     }
   }
@@ -197,7 +202,8 @@ function inventory(id) {
         const nRed = tris.filter((q) => q.red).length, nWhite = tris.length - nRed;
         const lats = tris.map((q) => q.lat).sort((p, q) => p - q);
         const lo = lats[Math.floor(lats.length * 0.05)], hi = lats[Math.floor(lats.length * 0.95)];
-        const runoff = nBlue > 0 || gr.name === "groundPatch";   // draped paint on the run-off (Monza T1, COTA T1/T12), not a kerb
+        // Draped paint on the run-off (Monza T1, COTA T1/T12, the Red Bull Ring's 8 m candy bands, #7915), not a kerb.
+        const runoff = nBlue > 0 || gr.name === "groundPatch" || gr.name === "drape" || gr.name === "drapeRun";
         const looking = gr.name === "bankedKerbStrip" || (nRed > 0 && nWhite > 0 && !runoff);
         // Every kerb-coloured triangle is one sample at its own arc position: the gaps between pads are
         // not sampled, and a box end weighs what its triangles weigh.
@@ -242,7 +248,7 @@ function main() {
     for (const id of list) {
       const rr = rows.filter((r) => r.id === id && r.kind && r.kind.startsWith("ribbon"));
       if (!rr.length) continue;
-      console.log(`| ${id} | ${rr[0].kind.slice(7)} | ${rr.length} | ${rr.reduce((m, r) => m + r.nodes, 0)} | ${rr.filter((r) => r.verdict !== "ok").length} |`);
+      console.log(`| ${id} | ${[...new Set(rr.map((r) => r.kind.slice(7)))].join(" + ")} | ${rr.length} | ${rr.reduce((m, r) => m + r.nodes, 0)} | ${rr.filter((r) => r.verdict !== "ok").length} |`);
     }
   } else {
     for (const r of shown) console.log(r.error ? `${r.id}  ERROR ${r.error}` :

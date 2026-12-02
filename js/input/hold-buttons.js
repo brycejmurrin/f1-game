@@ -192,7 +192,7 @@ const InputHoldButtons = (function () {
         // apply(true), so a second finger landing on GAS cancelled the latch while
         // the first was still down. `arrived`: a slide hand-off, not a fresh tap;
         // LATCH toggles only on a tap (#6618).
-        if (!ids.size) apply(true, arrived);
+        if (!ids.size) apply(true, arrived, e.pointerId);
         ids.add(e.pointerId);
         if (e.pointerType === "touch") touchIds.add(e.pointerId);
         else touchIds.delete(e.pointerId);

@@ -1778,6 +1778,7 @@
         "tests/unit/driving-coach-lazy.test.mjs",
         "tests/unit/duel-row.test.mjs",
         "tests/unit/duel.test.mjs",
+        "tests/unit/garage-file-mirror-export.test.mjs",
         "tests/unit/help-rules-facts.test.mjs",
         "tests/unit/hud-announce-lane-cache.test.mjs",
         "tests/unit/hud-control-clearance.test.mjs",
@@ -4733,6 +4734,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/race/session-kind.js",
+      "global": "SessionKind",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/session-phys.js",
       "global": "SessionPhys",
       "roster": "tag"
@@ -4990,6 +4996,11 @@
     {
       "path": "js/render/three/tlx-util.js",
       "global": "TLXUtil",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-xr.js",
+      "global": "TLXXr",
       "roster": "DEFERRED:three"
     },
     {
