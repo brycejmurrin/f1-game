@@ -664,6 +664,7 @@ function garageEntryRegressionHarness() {
   const c = {
     _atmo: { prebakeLamps: () => null }, state: 'menu', trackIdx: 0, track: {}, setupPreviewOn: false,
     endHome() {}, uiExperience: { renderHome: () => false, trackActive: () => false },
+    garagePre: { covers: 0, holdCover() { this.covers++; } },   // #7908: a held garage raises the #cs-cold plate
     headlessMode: false, settings: 'same-entry', flybyShots: null,
     _menuFly: null, _menuGate: { warm: 0, garageWarm: 0, garageReady: false, generation: 0 },
     _warmKey: 'world', flybyBuildTimer: 0, _carWarm: { busy: false },
@@ -850,6 +851,7 @@ test('a regular garage preview stays veiled while shader warm blocks present()',
     await h.advance(100);
   }
   assert.ok(veiledWhileWarm, 'warming must not reveal #game');
+  assert.ok(h.c.garagePre.covers > 0, 'the held garage raises the PREPARING plate, never a bare black canvas (#7908, Bryce A)');
   await h.advance(16);
   assert.ok(h.presents() >= 1);
   assert.equal(h.c.canvas.style.visibility, '', 'first successful present reveals #game');

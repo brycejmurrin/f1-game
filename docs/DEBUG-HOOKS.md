@@ -2130,7 +2130,8 @@ refusal `pack`, `bay-cap`, `present`, `drive-out`, or the reveal key `frame`,
 long the canvas has been veiled. `cover` names the DOM cover over a held canvas
 (`loading:<phase>`, `garage-cold`) or `null`: a held canvas with no cover is the
 black window #7700 was. A garage visit (not a pit stop) stays held under
-`garage-cold` until its first drawn frame. Read-only.
+`garage-cold` until its first drawn frame, and any held garage (a pit visit's
+TLX warm included) raises that plate. Read-only.
 
 ### `garagePrebuild() → {enabled, ready, garageReady, garageWarm, key, running, kind, blockers, programsWarm, room, previewMeshes, last, firstFrame} | null`
 The GARAGE pre-build (js/garage/prebuild.js): the setup garage's car, room and

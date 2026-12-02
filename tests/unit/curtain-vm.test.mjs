@@ -201,9 +201,6 @@ const REFUSALS = {
 for (const from of ENTRIES) {
   test(`garage entry ${from}: no presented frame is uncovered while the bay refuses (#7908 PR B)`, () => {
     for (const [name, refusals] of Object.entries(REFUSALS)) {
-      // OPEN (#7908, sent to the orchestrator): a pit visit opens uncovered over the race frame, and a
-      // TLX warm veils it with no cover (black), as on base. What shows there is Bryce's call.
-      if (from === "pit" && name === "TLX warm") continue;
       const p = garagePage({ from, refusals: refusals.concat(["draw", "bay-cap", "draw"]) });
       p.c.curtain.shown(from === "pit" ? "render" : "home", "frame");   // the screen the tap left was showing
       p.open(); p.check(`${from}/${name} entry`);

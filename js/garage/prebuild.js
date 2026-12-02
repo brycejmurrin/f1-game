@@ -346,6 +346,9 @@ const GaragePrebuild = (function () {
       if (first) requestAnimationFrame(coverTick);
     }
     // coveredMs (#7908): tap → the cover dropped over a DRAWN frame, so a cold garage's whole covered window is on record.
+    // A garage the curtain HOLDS shows the plate, never a bare black canvas (#7908, Bryce's A, 2026-12-02): a pit visit opens uncovered over the race frame,
+    // and a TLX warm there (or any later re-veil) raises it; it drops on the next drawn frame as on a tap.
+    function holdCover() { if (!cover && G.setupPreviewOn) coverUp(); }
     function coverDown() {
       if (cover && firstFrame && firstFrame.coveredMs === null) { firstFrame.coveredMs = ms(now() - cover.at); Log.info("game", `garage cover down ${firstFrame.coveredMs} ms after the tap`); }
       if (cover) cover.el.hidden = true; cover = null;
@@ -417,7 +420,7 @@ const GaragePrebuild = (function () {
     }
     // RACE SETTINGS moved its circuit, weather or hour: key the drive-out's exterior on it now (#5660).
     const prewarmExterior = () => { if (cam.prewarmExterior) cam.prewarmExterior(); };
-    _instance = { run, start, stop, markOpen, timed, state, setEnabled, release, prewarmExterior };
+    _instance = { run, start, stop, markOpen, timed, holdCover, state, setEnabled, release, prewarmExterior };
     return _instance;
   }
   // The page's one instance, for __apex.garagePrebuild() (the MirrorPass.instance() idiom: no G member).

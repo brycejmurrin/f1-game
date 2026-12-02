@@ -7303,7 +7303,7 @@ function render(dt) {
   // default-FB frame for tens of seconds on software GL while _warmPending held
   // present(). Re-veil each garage-preview frame; intro _studio.cardUp unchanged.
   if ((gfx.warming && gfx.warming()) || _carWarm.busy) {
-    if (setupPreviewOn && !(_studio && _studio.cardUp)) curtain.hold("garage", "warming");
+    if (setupPreviewOn && !(_studio && _studio.cardUp)) { curtain.hold("garage", "warming"); garagePre.holdCover(); }
     return;
   }
   try { if (!setupPreviewOn && state !== "results" && typeof MenuTeardown !== "undefined" && MenuTeardown.quitRenderHold && MenuTeardown.quitRenderHold() && typeof PerfGov !== "undefined" && PerfGov.softwareRaster && PerfGov.softwareRaster()) return; } catch (_) { /* harness */ }
@@ -7350,7 +7350,7 @@ function render(dt) {
       if (!_studio || !_studio.cardUp) curtain.shown("garage", "preview");
     } else if (setupPreviewOn && !(_studio && _studio.cardUp) &&
       (_menuGate.garageCold || (gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
-      curtain.hold("garage", setupCam.refusal?.() || "warming");   // pack / bay-cap / present / drive-out: why this garage frame drew nothing
+      curtain.hold("garage", setupCam.refusal?.() || "warming"); garagePre.holdCover();   // pack / bay-cap / present / drive-out: why this garage frame drew nothing
     }
     return;
   }
