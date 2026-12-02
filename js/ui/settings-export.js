@@ -498,7 +498,7 @@ const GARAGE_STR_MAX = 64;              // ids, names, enum pills
 // counted and reported by applyGarage (droppedLiveries), never lost quietly.
 const GARAGE_LIVERIES_MAX = Math.floor(GARAGE_MAX_BYTES / 48);
 const SETTINGS_MAX_BYTES = 8 * 1024 * 1024; // Includes legacy backups with expanded time-trial contexts. Checked before f.text() and download.
-const CAREER_BAG_KEYS_MAX = 16;         // 6 slots + the live pointer are all a real file holds
+const CAREER_BAG_KEYS_MAX = 79;         // 6 slots, the live pointer, 12 setup sheets a slot (#7937)
 const GARAGE_KEYS_MAX = 64;             // entries per parts sheet
 // FIELDS PER LIVERY follow the schema: Liveries.FIELDS had 62 rows against a literal 64, so the next slices' fields
 // would have been dropped silently on import. The margin keeps a hostile file bounded without a cap to maintain.

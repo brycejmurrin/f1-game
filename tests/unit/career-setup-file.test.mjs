@@ -1,0 +1,172 @@
+// career-setup-file.test.mjs — #7937 m1 (umbrella #8031): the career file carries each slot's own setup
+// sheets (careerSetup.<flavour>.<slot>.<team>, SetupTune.keyFor #5036), in both formats.
+//
+//   (1) CareerBackup.build and SettingsExport.collectCareer carry a slot's sheets; an empty slot's leftover
+//       sheet and an out-of-bounds sheet stay out.
+//   (2) KEEP: a store with no sheets exports exactly what it did before (no `setups`, no sheet keys), and the
+//       legacy fixtures (tests/data/save-fixtures/, no sheets) import and re-export byte-identically.
+//   (3) CareerBackup.validate bounds a row's `setups` (team id pattern, 4 KB per sheet, per-row cap).
+//   (4) LOAD CAREER FILE admits careerSetup.<f>.<0-2>.<team> keys, joins them to their slot's row, and skips the rest.
+//
+// Re-keying on import (m2), restore points (m3) and the GARAGE file (m4) are later steps.
+//
+// Run: node --test tests/unit/career-setup-file.test.mjs
+import { careerSlots } from "../helpers/career-slots.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
+
+function makeDisk(seed = {}) {
+  const m = new Map(Object.entries(seed));
+  return {
+    _m: m,
+    getItem(k) { return m.has(k) ? m.get(k) : null; },
+    setItem(k, v) { m.set(k, String(v)); },
+    removeItem(k) { m.delete(k); },
+    key(i) { return [...m.keys()][i] ?? null; },
+    get length() { return m.size; },
+  };
+}
+
+// The career file stack as save-integrity-phase2.test.mjs boots it.
+const LOAD = ["js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
+  "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
+async function boot(seed = {}) {
+  const disk = makeDisk(Object.fromEntries(Object.entries(seed).map(([k, v]) => ["apex26." + k, JSON.stringify(v)])));
+  const sb = {
+    Career: careerSlots, Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise, isNaN, isFinite, parseInt, parseFloat,
+    RegExp, Error, TypeError, RangeError, Symbol, WeakMap, queueMicrotask, setTimeout: () => 0, clearTimeout() {},
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    navigator: { userAgent: "node", maxTouchPoints: 0, locks: { request(n, o, cb) { return Promise.resolve(cb({ name: n })); } } },
+    localStorage: disk, Tracks: { LIST: [] },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  for (const f of LOAD) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  vm.runInContext("GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;", ctx);
+  await vm.runInContext("GameStore.store.careerWriter.ready", ctx);
+  return { ctx, SE: vm.runInContext("SettingsExport", ctx), CB: vm.runInContext("CareerBackup", ctx),
+           store: vm.runInContext("GameStore.store", ctx), disk };
+}
+
+// Six careers from the legacy career-v1 fixture, stored as the game stores them.
+const CAREERS = fixture("career-v1.json").careers;
+const SHEET = { arbF: 6, arbR: 5, ride: 3, rake: 2, bias: 56, seed: 110 };
+const SHEET_B = { arbF: 2, arbR: 9, ride: 1, rake: 4, bias: 52, seed: 120 };
+
+test("(1) both career writers carry a slot's sheets; leftovers and oversize sheets stay out", async () => {
+  const careers = Object.assign({}, CAREERS);
+  delete careers["career.myteam.2"];
+  const h = await boot(Object.assign({}, careers, {
+    "careerSetup.driver.0.haas": SHEET,
+    "careerSetup.driver.1.haas": SHEET_B,
+    "careerSetup.driver.1.ferrari": SHEET,
+    "careerSetup.myteam.2.custom": SHEET,                          // its slot is empty: not exported
+    "careerSetup.driver.2.haas": { junk: "x".repeat(5000) },       // over 4 KB: not exported
+    "setup.haas": SHEET,                                            // free play: the GARAGE file's
+  }));
+  const env = plain(h.CB.build());
+  const row = (f, i) => env.slots.find((s) => s.flavour === f && s.i === i);
+  assert.deepEqual(row("driver", 0).setups, { haas: SHEET });
+  assert.deepEqual(row("driver", 1).setups, { ferrari: SHEET, haas: SHEET_B }, "team ids sorted");
+  assert.equal("setups" in row("driver", 2), false, "the oversize sheet stays out");
+  assert.equal("setups" in row("myteam", 2), false, "an empty slot's leftover sheet stays out");
+  assert.equal("setups" in row("myteam", 0), false);
+
+  const file = plain(h.SE.collectCareer());
+  const sheetKeys = Object.keys(file.careers).filter((k) => k.startsWith("careerSetup."));
+  assert.deepEqual(sheetKeys, ["careerSetup.driver.0.haas", "careerSetup.driver.1.ferrari", "careerSetup.driver.1.haas"]);
+  assert.deepEqual(file.careers["careerSetup.driver.1.haas"], SHEET_B);
+  assert.equal(Object.keys(file.careers).indexOf("careerSetup.driver.0.haas"), Object.keys(file.careers).indexOf("career.driver.0") + 1,
+    "a sheet rides right after its slot");
+  assert.equal(file.count, 5 + 1, "count still counts careers, not sheets (5 slots + badges; no pointer stored)");
+});
+
+test("(2) KEEP: no sheets → the same bytes as before, and the legacy fixtures round-trip byte-identically", async () => {
+  const h = await boot(CAREERS);
+  const env = plain(h.CB.build());
+  assert.equal(env.slots.some((s) => "setups" in s), false);
+  assert.deepEqual(env.slots.map((s) => Object.keys(s)), env.slots.map(() => ["flavour", "i", "data"]));
+  const file = plain(h.SE.collectCareer());
+  assert.deepEqual(Object.keys(file.careers), Object.keys(CAREERS));
+
+  // career-v1 through LOAD CAREER FILE: same counts as the phase-0 golden, same bytes back.
+  const v1 = fixture("career-v1.json");
+  const a = await boot();
+  const r = plain(await a.SE.applyCareer(v1));
+  assert.deepEqual({ ok: r.ok, applied: r.applied, skipped: r.skipped, failed: r.failed }, { ok: true, applied: 8, skipped: 0, failed: 0 });
+  assert.equal(JSON.stringify(plain(a.SE.collectCareer()).careers), JSON.stringify(v1.careers));
+
+  // career-backup-v1 through RESTORE … SAVES.
+  const v1b = fixture("career-backup-v1.json");
+  const b = await boot();
+  const rb = plain(await b.CB.applyWithUndo(v1b, { rawText: JSON.stringify(v1b), otherFlavourConfirmed: true }));
+  assert.equal(rb.ok, true, rb.reason);
+  assert.equal(JSON.stringify(plain(b.CB.build()).slots), JSON.stringify(v1b.slots));
+});
+
+test("(2b) a file WITH sheets validates clean and its slots round-trip (writing the sheets is m2)", async () => {
+  const h = await boot(Object.assign({}, CAREERS, { "careerSetup.driver.0.haas": SHEET }));
+  const env = plain(h.CB.build());
+  const checked = h.CB.validate(env);
+  assert.equal(checked.ok, true);
+  assert.deepEqual(plain(checked.rejected), []);
+  const file = plain(h.SE.collectCareer());
+  const b = await boot();
+  const r = plain(await b.SE.applyCareer(file));
+  assert.deepEqual({ ok: r.ok, skipped: r.skipped, failed: r.failed }, { ok: true, skipped: 0, failed: 0 }, "a sheet is not a skipped key");
+  assert.equal(JSON.stringify(plain(b.SE.collectCareer()).careers["career.driver.0"]), JSON.stringify(file.careers["career.driver.0"]));
+});
+
+test("(3) validate bounds a row's setups: team id, 4 KB per sheet, a per-row count", async () => {
+  const h = await boot();
+  const data = CAREERS["career.driver.0"];
+  const reason = (setups) => {
+    const r = h.CB.validate({ format: h.CB.FORMAT, slots: [{ flavour: "driver", i: 0, data, setups }] });
+    assert.equal(r.ok, true);
+    return r.rejected.length ? r.rejected[0].reason : null;
+  };
+  assert.equal(reason(undefined), null);
+  assert.equal(reason({ haas: SHEET }), null);
+  assert.equal(reason([SHEET]), "setups-not-object");
+  assert.equal(reason("haas"), "setups-not-object");
+  assert.equal(reason({ "bad team!": SHEET }), "setup-invalid");
+  assert.equal(reason({ haas: [1, 2] }), "setup-invalid");
+  assert.equal(reason({ haas: 7 }), "setup-invalid");
+  assert.equal(reason({ haas: { pad: "x".repeat(4096) } }), "setup-invalid");
+  assert.equal(reason(JSON.parse('{"haas":{"__proto__":{"x":1}}}')), "setup-invalid");
+  const many = {};
+  for (let i = 0; i <= h.CB.SHEETS_PER_SLOT; i++) many["t" + i] = SHEET;
+  assert.equal(reason(many), "too-many-setups");
+});
+
+test("(4) LOAD CAREER FILE joins sheets to their slot's row and skips orphans and bad sheets", async () => {
+  const h = await boot();
+  const file = { format: "apex26-career-v1", careers: {
+    "careerSetup.driver.0.haas": SHEET,                       // before its slot in the bag: still joined
+    "career.driver.0": CAREERS["career.driver.0"],
+    "careerSetup.driver.0.bad!": SHEET,                       // not a career key at all
+    "careerSetup.driver.3.haas": SHEET,                       // no such slot: not a career key
+    "setup.haas": SHEET,                                      // free play: the GARAGE file's
+    "careerSetup.driver.0.ferrari": { pad: "x".repeat(5000) }, // over 4 KB
+    "careerSetup.driver.2.haas": SHEET,                       // its slot is not in this file
+  } };
+  // m1 carries the joined sheets to CareerBackup as the row's `setups`; m2 writes them.
+  let seen = null;
+  const real = h.CB;
+  h.ctx.CareerBackup = Object.assign({}, real, { applyWithUndo: (env, o) => { seen = plain(env); return real.applyWithUndo(env, o); } });
+  const r = plain(await h.SE.applyCareer(file));
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.applied, 1);
+  assert.equal(r.skipped, 5, "the three bad keys, the oversize sheet and the orphan are each counted");
+  assert.deepEqual(seen.slots.map((s) => [s.flavour, s.i, s.setups]), [["driver", 0, { haas: SHEET }]]);
+});
