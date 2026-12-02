@@ -283,7 +283,9 @@ const Quali = (function () {
     function carLap(c, track, grip, raw) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
       const free = G.vTop() * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
-      const xGain = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c) : 0;
+      // A human seat reads the neutral AI wing here, not its live setup (aeroLoad follows the player's slider and
+      // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
+      const xGain = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
       const t = lapTime(track, free, grip, { pace: paceNow(), free, xGain, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
       return raw ? t : calibFor(track) * t;
     }
