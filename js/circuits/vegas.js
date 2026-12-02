@@ -97,7 +97,7 @@
     // one-colour sponsor wraps (casino gold, neon magenta, violet), every third
     // block bare; the engine dims wraps to 45 % at night.
     barrier: { a: [0.97, 0.84, 0.12], b: [0.10, 0.10, 0.12], c: [0.85, 0.12, 0.48], night: [0.28, 0.10, 0.32], tyre: [0.97, 0.84, 0.12],
-               base: [0.86, 0.86, 0.90], wraps: [[0.97, 0.80, 0.14], [0.88, 0.14, 0.52], [0.40, 0.22, 0.86], [0.88, 0.14, 0.52]], wrapM: 30 },  // casino gold/black + neon magenta
+               base: [0.86, 0.86, 0.90], wraps: [[0.97, 0.80, 0.14], [0.88, 0.14, 0.52], [0.40, 0.22, 0.86], [0.88, 0.14, 0.52]], wrapM: 30, fence: 3.5 },  // casino gold/black + neon magenta
     furniture: { tree: "none",  fol: [0.22, 0.42, 0.18], lamp: "arm",   lc: [1.0, 0.86, 0.55] },
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "scaffold",  hoarding: "led" },
     standSet: ["darkSteel", "scaffold", "alu"],

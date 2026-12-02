@@ -459,7 +459,8 @@ const TrackBuildProps = (function () {
       // fallback and canonical instance. Legacy recipes keep their emit path.
       const emit = opts && opts.roundNormals
         ? { ...baseEmit, roundNormals: raw.roundNormals } : baseEmit;
-      if (!region && buf === out && G && G.createInstancedBatch) buf._preferInstance = true;
+      // opts.soup: recorded in the graph (meta, audits) but always fused, never a batch (#8189).
+      if (!region && buf === out && G && G.createInstancedBatch && !(opts && opts.soup)) buf._preferInstance = true;
       // foldSmall replays a sub-threshold batch through the same emitters.
       buf._emitKind = (opts && opts.unguarded ? 1 : 0) | (opts && opts.roundNormals ? 2 : 0);
       const n = region ? region.instance(graph, key, place, build, () => graph.instance(key, place, build, meta, emit, buf)) : graph.instance(key, place, build, meta, emit, buf);
