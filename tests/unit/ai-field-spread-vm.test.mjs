@@ -32,6 +32,9 @@
  * seed's noise decided the band. The ceiling stays 1.5. The pool is the
  * unweighted mean of mateGapPct.mean over bahrain and monza, seeds 1-4, 10 laps.
  *
+ * The teammate pool lives in ai-teammate-gap-pool-vm.test.mjs (own process: the merge gate's
+ * per-file retest cap is 300 s).
+ *
  * Run: node --test tests/unit/ai-field-spread-vm.test.mjs
  */
 import { test } from "node:test";
@@ -63,26 +66,6 @@ for (const [track, seed] of CASES) {
     assert.ok(s.moved >= 10, `only ${s.moved} cars finished off their grid slot: processional — ${tag}`);
   });
 }
-
-/* #7798: eight 10-lap races. One seed's mateGapPct.mean no longer decides the 1.5 % ceiling. */
-const MATE_TRACKS = ["bahrain", "monza"];
-const MATE_SEEDS = [1, 2, 3, 4];
-const MATE_LAPS = 10;
-
-test("teammate gap pool: mean across seeds and tracks stays within 1.5 %", { timeout: 900_000 }, async () => {
-  const rows = [];
-  for (const track of MATE_TRACKS) {
-    for (const seed of MATE_SEEDS) {
-      const s = summarize(await raceSpread({ track, laps: MATE_LAPS, seed, diff: "hard", wear: "off", storage: { raceGrid: null } }));
-      assert.equal(s.laps, MATE_LAPS, `${track} seed ${seed}`);
-      assert.ok(s.mateGapPct && Number.isFinite(s.mateGapPct.mean), `${track} seed ${seed} has no teammate gap`);
-      rows.push({ track, seed, mate: s.mateGapPct.mean });
-    }
-  }
-  const mean = rows.reduce((a, r) => a + r.mate, 0) / rows.length;
-  if (process.env.APEX_PRINT_SPREAD) console.log("POOL " + JSON.stringify({ laps: MATE_LAPS, mean: +mean.toFixed(3), rows }));
-  assert.ok(mean <= 1.5, `pooled teammate gap ${mean.toFixed(3)} % over 1.5 — ${JSON.stringify(rows)}`);
-});
 
 /* Full distance (#7094): the 5-lap cases above never reach the lapped-car count or the
  * settled pace ladder. One real-length race (bahrain, 57 laps, seed 1, HARD, wear off,
