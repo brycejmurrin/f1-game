@@ -197,8 +197,10 @@ for (const id of ["singapore", "jeddah", "vegas"]) {
     assert.ok(posts.length > 300, `${id}: ${posts.length} fence posts`);
   });
 }
-test("singapore: no own sgFence run in its scenery", async () => {
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(path.join(ROOT, "js", "circuits", "scenery", "singapore.js"), "utf8");
-  assert.ok(!/sgFence|SG_FENCE/.test(src.replace(/\/\/.*$/gm, "")), "sgFence run still drawn");
-});
+for (const id of ["singapore", "jeddah", "vegas"]) {
+  test(`${id}: its scenery draws no fence of its own (the engine's wall-top fence covers it)`, async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(path.join(ROOT, "js", "circuits", "scenery", `${id}.js`), "utf8").replace(/\/\/.*$/gm, "");
+    assert.ok(!/\bfence\(|sgFence|SG_FENCE/.test(src), `${id}: a scenery fence() run would double the engine fence`);
+  });
+}
