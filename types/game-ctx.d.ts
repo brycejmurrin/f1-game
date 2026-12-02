@@ -129,6 +129,7 @@ interface CarState {
   retired: boolean;
   /** Compound-rule predicate frozen when this driver takes the flag. */
   compoundShortAtFinish: boolean | null;
+  stintsAtFlag?: number | null;
   dnf: string | null;
   [key: string]: unknown;
 }
