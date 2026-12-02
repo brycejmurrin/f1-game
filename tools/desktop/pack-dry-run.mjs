@@ -24,6 +24,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { headSha, stageSite, stampStaged } from "./stage.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -94,8 +95,7 @@ export async function packDryRun(opts = {}) {
   return { ok: problems.length === 0, problems, checked, version, site: "(temp stage, removed)" };
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-if (isMain) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv.includes("--help") || argv.includes("-h") || !argv.includes("--dry-run")) {
     console.log("usage: node tools/desktop/pack-dry-run.mjs --dry-run [--json]\n  stages to a temp dir and checks every electron-builder input; builds no installer, writes nothing in the repo");

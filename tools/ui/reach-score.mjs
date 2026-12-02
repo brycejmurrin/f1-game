@@ -48,6 +48,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
+import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const DEFAULT_OUT = "artifacts/ui-reach";
@@ -271,7 +273,7 @@ export function renderMarkdown(results, viewport) {
   return lines.join("\n") + "\n";
 }
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = escapeHtml;
 
 export function renderSvg(r) {
   const [w, h] = r.size.split("x").map(Number);
@@ -339,6 +341,6 @@ export function run(argv, log = console.log) {
   return report;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { run(process.argv.slice(2)); } catch (e) { console.error(`reach-score: ${e.message}`); process.exit(2); }
 }

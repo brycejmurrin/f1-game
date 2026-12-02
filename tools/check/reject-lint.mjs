@@ -43,6 +43,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -169,7 +170,7 @@ export function main(root = ROOT) {
   return process.exitCode;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const i = process.argv.indexOf("--root");          // --root <dir>: lint <dir>/js (tests point it at a fixture)
   main(i > 0 && process.argv[i + 1] ? path.resolve(process.argv[i + 1]) : ROOT);
 }

@@ -31,13 +31,13 @@
  * "-Infinity", "NaN" (`encodeNumber`); a reader maps them back.
  */
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import * as espree from "espree";
 import { parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 const require = createRequire(import.meta.url);
 const { createGame, settle, ROOT } = require("../lib/game-vm.cjs");
 
@@ -277,6 +277,6 @@ export async function main(argv) {
   } finally { g.close(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(e && e.message || e); process.exit(1); });
 }

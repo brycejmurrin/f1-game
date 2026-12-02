@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { parseArgs, expandMatrix } from "./lib/design-matrix.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const ALLOWED = new Set(["team", "part", "angles", "colours", "lights", "variants", "baseline", "backend", "fill", "fov", "viewport"]);
@@ -35,6 +36,6 @@ function main() {
     if (r.status !== 0) { process.exitCode = r.status || 1; return; }
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { main(); } catch (error) { console.error(`capture-request: ${error.message}`); process.exitCode = 1; }
 }

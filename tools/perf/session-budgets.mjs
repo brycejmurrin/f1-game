@@ -40,12 +40,8 @@ export const STRICT = process.env.APEX_PERF_SESSION_STRICT === "1"
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-/** Same ceil-index quantile as tools/perf/lib.mjs intervalStats. */
-export function quantile(sorted, p) {
-  if (!sorted.length) return null;
-  const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
-  return sorted[i];
-}
+import { quantile } from "../lib/stats.mjs"; // same ceil-index quantile as tools/perf/lib.mjs intervalStats
+export { quantile };
 
 /**
  * rAF deltas (ms) from the first 30 s of a race.

@@ -209,6 +209,8 @@ test('CLI exposes a bounded read-only surface and structured nonzero errors',t=>
   fs.mkdirSync(path.dirname(entry),{recursive:true});
   fs.copyFileSync(path.join(ROOT,'tools','agent','inbox.mjs'),entry);
   fs.symlinkSync(path.join(ROOT,'tools','agent','inbox-store.mjs'),path.join(path.dirname(entry),'inbox-store.mjs'));
+  fs.mkdirSync(path.join(root,'tools','lib'),{recursive:true});
+  fs.symlinkSync(path.join(ROOT,'tools','lib','is-main.mjs'),path.join(root,'tools','lib','is-main.mjs'));
   const invoke=args=>spawnSync(process.execPath,[entry,...args],{cwd:root,encoding:'utf8',timeout:10000});
   const help=invoke(['--help']);
   assert.equal(help.status,0,help.stderr);

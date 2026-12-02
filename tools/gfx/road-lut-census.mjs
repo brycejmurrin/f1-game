@@ -55,6 +55,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import vm from "node:vm";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -224,7 +225,7 @@ export function censusCircuit(id, bake) {
 
 const DEFAULT = ["vegas", "baku", "singapore", "monza"];
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   // --help and a typo'd flag answer before the bake loads (#1708).
   exitIfHelp(args, `usage: node tools/gfx/road-lut-census.mjs [circuit ...] [--all] [--json]

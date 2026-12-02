@@ -24,6 +24,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAllModels } from "../shot/capture-fallbacks.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -164,7 +165,7 @@ async function capture(o) {
 
 const o = args(process.argv.slice(2));
 const cmd = o._[0];
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   if (cmd === "capture") {
     const modules = await capture(o);
     if (!modules.length) { console.error("lit-wgsl-census: no shader module recorded (no WebGPU/lavapipe?)"); process.exit(1); }

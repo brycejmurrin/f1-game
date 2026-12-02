@@ -48,6 +48,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TARGET = "js/data/settings-defaults.js";
@@ -253,4 +254,4 @@ function main() {
   console.log(`${r.edits.length} default(s) ${r.changed ? (argv.includes("--dry") ? "would change" : "changed") : "changed"}, ${r.refused.length} refused, ${r.keys} keys in ${TARGET}`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

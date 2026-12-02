@@ -116,12 +116,8 @@ export function matchElement(live, phone, rect, opts = {}) {
   return { ok: true, scale: +fine.s.toFixed(3), x: fine.x, y: fine.y, w: fine.w, h: fine.h, score: +fine.score.toFixed(3) };
 }
 
-/** Median of numbers; null when empty. Pure. */
-export function median(xs) {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
+import { median } from "./stats.mjs";
+export { median };
 
 /**
  * Turn per-element matches into the report: the screen-wide factor (median over confident matches), the elements

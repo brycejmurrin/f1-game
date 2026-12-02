@@ -55,6 +55,7 @@ import * as FM from "../lib/frame-math.mjs";
 import * as FF from "../lib/frame-fleet.mjs";
 import { spawnSync } from "node:child_process";
 import { readBlob, shotErrors } from "../gen/bake-flyby.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
@@ -580,4 +581,4 @@ Accepts: ${KNOWN.filter((k) => k.startsWith("--")).join(" ")}
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runCli(main);
+if (isMain(import.meta.url)) runCli(main);

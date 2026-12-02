@@ -41,8 +41,8 @@ import { startStaticServer, launchChromium } from "../lib/harness.mjs";
 import { gotoGame } from "../shot/probe-page.mjs";
 import { raceGate } from "../lib/census-entry.mjs";
 import { writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const BACKENDS = ["tlx-gl", "tlx-gpu"];
 export function parseArgs(argv) {
@@ -425,4 +425,4 @@ async function main() {
     }
   } finally { save(); server.close && server.close(); process.exit(0); }
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e); process.exit(1); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });
