@@ -356,20 +356,29 @@ const Assets = (function () {
     } catch (_) { /* harness */ }
     return false;
   }
-  function readLayerBytes(size, images, n, data) {
+  // The ONE layer classifier for readLayerBytes(Async): raws = [index, bytes]
+  // for a layer already in bytes (a Uint8 view — ArrayBuffer.isView, not
+  // instanceof, a layer may come from another realm — or ImageData) that fills
+  // a page; pending = an image-like layer that needs the scratch GL readback.
+  // A short byte layer is dropped (in neither list).
+  function _classifyLayers(size, images, n) {
     const page = size * size * 4;
-    const done = [];
+    const raws = [];
     const pending = [];
     for (let i = 0; i < n; i++) {
       const img = images[i];
       if (!img) continue;
-      // ArrayBuffer.isView, not instanceof: a byte layer may come from another realm.
       const raw = (ArrayBuffer.isView(img) && img.BYTES_PER_ELEMENT === 1) ? img
         : (typeof ImageData !== "undefined" && img instanceof ImageData) ? img.data : null;
-      if (raw) {
-        if (raw.length >= page) { data.set(raw.subarray(0, page), i * page); done.push(i); }
-      } else pending.push(i);
+      if (raw) { if (raw.length >= page) raws.push([i, raw]); } else pending.push(i);
     }
+    return { raws, pending };
+  }
+  function readLayerBytes(size, images, n, data) {
+    const page = size * size * 4;
+    const { raws, pending } = _classifyLayers(size, images, n);
+    const done = [];
+    for (const [i, raw] of raws) { data.set(raw.subarray(0, page), i * page); done.push(i); }
     if (!pending.length) return done;
     if (deferScratchReadback()) return done;
     const scratch = _ensureScratchGl(size);
@@ -437,15 +446,7 @@ const Assets = (function () {
   function readLayerBytesAsync(size, images, n, data, onLayer) {
     if (deferScratchReadback()) return null;
     const page = size * size * 4;
-    const raws = [];
-    const pending = [];
-    for (let i = 0; i < n; i++) {
-      const img = images[i];
-      if (!img) continue;
-      const raw = (ArrayBuffer.isView(img) && img.BYTES_PER_ELEMENT === 1) ? img
-        : (typeof ImageData !== "undefined" && img instanceof ImageData) ? img.data : null;
-      if (raw) { if (raw.length >= page) raws.push([i, raw]); } else pending.push(i);
-    }
+    const { raws, pending } = _classifyLayers(size, images, n);
     // The scratch context only for layers that need it: the byte decoder hands
     // every layer over as raw bytes, and creating the context cost 0.16–0.79 s
     // of main thread at race entry for no readback at all (B·H14 profile).
@@ -1127,7 +1128,7 @@ const Assets = (function () {
     return (_manifest && _manifest.credits) ? _manifest.credits.slice() : [];
   }
 
-  return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync,
+  return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync, _classifyLayers,
            model, modelSync, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, matScale, mipCount };
 })();
 
