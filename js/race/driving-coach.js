@@ -20,6 +20,7 @@ const DrivingCoachBody = (function () {
   // brakeFade/brakeYawDamp use. NOT c.axFrac: that is the friction-circle share,
   // and full braking in the dry plateaus at BRAKE/LONG_GRIP ≈ 0.64 (measured),
   // so an axFrac > 0.8 gate meant the braking tip could only ever fire in the wet.
+  const brakeUse = c => Math.min(1, Math.max(0, -(c.axEstSm || 0) / PhysicsConsts.BRAKE));
   // THE READINESS GATE (#7883 R8): the coach's state tag and the session-mode predicates, pure over what they read so
   // a table pins them (tests/unit/driving-coach.test.mjs). `puppet` and `busy` stay functions: they are asked only
   // once the cheaper reads above them have passed, as the inline chain did.
@@ -38,7 +39,6 @@ const DrivingCoachBody = (function () {
   const scoredElsewhere = (g) => !!(g.timeTrial || g.daily.isActive() || g.netPlay.active());
   // A season or career round is always scored: practice there would rewind into points and prize money.
   const championship = (flow) => flow === "season" || flow === "career";
-  const brakeUse = c => Math.min(1, Math.max(0, -(c.axEstSm || 0) / PhysicsConsts.BRAKE));
   // Which practice goal trains the mistake behind each tip. A tip the driver
   // keeps earning is the one worth rehearsing, and the drill is the only part
   // of this feature that can actually be practised on purpose.

@@ -749,6 +749,8 @@ test('the coach readiness gate answers one tag per (enabled, state, player, pupp
   const boom = () => { throw new Error('asked too early'); };
   assert.equal(readiness({ ...base, enabled: false, puppet: boom, busy: boom }), 'off');
   assert.equal(readiness({ ...base, paused: true, busy: boom }), 'paused');
+  assert.equal(readiness({ ...base, player: car({ finished: true }), puppet: boom, busy: boom }), 'complete');
+  assert.equal(readiness({ ...base, player: car({ pitState: 'in' }), busy: boom }), 'pit');
   const s = (o) => ({ timeTrial: false, daily: { isActive: () => false }, netPlay: { active: () => false }, ...o });
   assert.equal(scoredElsewhere(s({})), false);
   assert.equal(scoredElsewhere(s({ timeTrial: true })), true);
