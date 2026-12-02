@@ -1453,28 +1453,33 @@
      *    (tlx-post.js; on the FXAA path inside the FXAA pass), FLIPPED left-right here — a negative-x projection would
      *    invert winding and FrontSide-cull the world. U.rect is that rect in
      *    top-left target pixels, the space screenCoordinate is in on both three
-     *    backends. Exposure, the ACES curve, the colour grade and the dither
-     *    are the composite's own uniforms and builders (C, colourGradeT,
-     *    ditherT), so the inset sits in the frame's look. */
+     *    backends. Exposure, the HDR grade, the tone curve, the colour grade
+     *    and the dither are the composite's own uniforms and builders (C,
+     *    hdrGradeT, toneOutT, colourGradeT, ditherT), so the inset sits in the
+     *    frame's look. */
     const mirror = {
       tex: mirrorTex, U: mirrorU,
       mat: passMaterial(Fn(() => vec4(mirrorTone(mirrorSample(mirrorTex)), 1.0))(), "tlx-post-mirror"),
     };
     // The inset's two halves, shared by this pass (the SGSR path) and the FXAA
-    // fold: the flipped tap at this fragment, then the composite's tone curve,
-    // grade and dither on the HDR path (hoisted: FXAA is built above).
+    // fold: the flipped tap at this fragment, then the composite's grade, tone
+    // curve and dither (hoisted: FXAA is built above).
     function mirrorSample(texN) {
       const p = vec2(screenCoordinate).sub(mirrorU.rect.xy).div(mirrorU.rect.zw).toVar();
       return vec3(texN.sample(vec2(mix(p.x, p.x.oneMinus(), mirrorU.flip), p.y)).rgb).toVar();
     }
-    // The TLX inset keeps the base tone path (exposure, ACES, colour grade, dither on an HDR target; raw on 8-bit):
-    // the full #7673 sequence here (hdrGradeT + toneOutT) failed to link on CI's llvmpipe WebGL2 (#7693, hud-mirror
-    // "program not linked" -> device lost). TLX mirror HDR-grade parity is a follow-up.
+    // #7673: the composite's own sequence on BOTH source types — exposure, the HDR grade (HDR source, grade on), the
+    // filmic curve or the 8-bit clamp, the colour grade, the dither. Before, an 8-bit mirror target took none of it
+    // (raw colour beside a graded frame) and an HDR one skipped the HDR grade and the hdrOut stretch.
     function mirrorTone(c) {
-      const t = vec3(toneMap(c.mul(C.exposure).div(C.whitePoint))).toVar();
+      const t = vec3(c.mul(C.exposure)).toVar();
+      // Also gated on the FRAME's target type: the grade's tone/lift/gain uniforms are uploaded only for an HDR scene
+      // (tlx-post.js), and the mirror target is allocated once, so it may outlive a rebuilt chain (#7693 review).
+      If(C.hdrGradeOn.greaterThan(0.5).and(mirrorU.hdr.greaterThan(0.5)).and(C.sceneHdr.greaterThan(0.5)), () => { hdrGradeT(t); });
+      toneOutT(t, mirrorU.hdr);
       colourGradeT(t);
       ditherT(t, vec2(screenCoordinate.xy));
-      return select(mirrorU.hdr.greaterThan(0.5), t, c);
+      return t;
     }
 
     // The desktop-tier passes that do not live in this closure (tsl-gi.js): GTAO, SSGI, focus, DoF, motion blur.

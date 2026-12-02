@@ -382,6 +382,43 @@ test.describe("HUD rear-view mirror", () => {
           localStorage.setItem("apex26.camMode", "3");
         } catch (_) {}
       });
+      // #7813 REPRO: shader link diagnostics only (no assertion reads them). On a failed test the fixture's
+      // page-console attachment prints these [7813] lines: a LINK_STATUS that is not true with the program and
+      // shader info logs, each big program's link time and source size, and when the context was lost relative
+      // to them (a lost context reads LINK_STATUS null, which three skips logging).
+      await page.addInitScript(() => {
+        const P = WebGL2RenderingContext.prototype, t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
+        const say = (...a) => { try { console.warn("[7813]", ...a); } catch (_) {} };
+        const src = (gl, prog) => (gl.getAttachedShaders(prog) || []).map((s) => ({
+          type: gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER ? "fs" : "vs",
+          len: (gl.getShaderSource(s) || "").length, ok: gl.getShaderParameter(s, gl.COMPILE_STATUS),
+          log: (gl.getShaderInfoLog(s) || "").slice(0, 600),
+        }));
+        const link = P.linkProgram;
+        P.linkProgram = function (prog) {
+          const a = performance.now();
+          link.call(this, prog);
+          const d = Math.round(performance.now() - a);
+          try {
+            // source sizes only: a status read here would force the parallel compile to finish synchronously
+            const lens = (this.getAttachedShaders(prog) || []).map((s) => (this.getShaderSource(s) || "").length);
+            if (lens.some((n) => n > 20000) || d > 200) say(`link-call t=${ms()} ${d}ms src`, JSON.stringify(lens));
+          } catch (_) {}
+        };
+        const gpp = P.getProgramParameter;
+        P.getProgramParameter = function (prog, pname) {
+          const r = gpp.call(this, prog, pname);
+          if (pname === this.LINK_STATUS && r !== true) {
+            try {
+              say(`LINK_STATUS=${r} t=${ms()} lost=${this.isContextLost()}`,
+                "program-log:", (this.getProgramInfoLog(prog) || "").slice(0, 1200),
+                "shaders:", JSON.stringify(src(this, prog)));
+            } catch (e) { say("LINK_STATUS probe threw", String(e)); }
+          }
+          return r;
+        };
+        addEventListener("webglcontextlost", (e) => say(`contextlost t=${ms()} on`, e.target && e.target.id), true);
+      });
     });
     test("TLX prepares an enabled mirror before the countdown advances and reuses its target in the race", async ({ page }) => {
       await page.addInitScript(() => {
