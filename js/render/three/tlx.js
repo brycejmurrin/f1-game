@@ -98,6 +98,7 @@ const TLX = (function () {
     const cap = labDprCap(b > base ? b : base);
     return ceil >= 1 && ceil < cap ? ceil : cap;
   }
+  function tierFacts(m, w, s, p) { m = !!m; w = !!w; s = !!s; return Object.freeze({ mobile: m, webkit: w, soft: s, phoneHw: !!p, lite: m || w || s, desk: !(m || w || s), ss: !m && !s }); }   // ONE TIER OBJECT (#7926)
   // Per present, on the caller's opts (pinSoftwareRaceShed's precedent): idempotent, so a reused opts is safe.
   function liteOpts(o) {
     if (!o) return o;
@@ -458,7 +459,7 @@ const TLX = (function () {
       // WebGL2, and a detected failure latches _webkitStayGL for the device.
       let forceWebGL = _glPin === "1"
         || (_glPin !== "0" && (!_gpuCanvasOk || _autoStayGL || _webkitStayGL));
-      const _liteGpu = !!(isMobile || isWebKit || _softAdapter);
+      const _tier = tierFacts(isMobile, isWebKit, _softAdapter, _phoneHw), _tagDiscard = TLXUtil.tagDiscardOn();   // after the sniff
 
       // SCREENSHOTS (`apex26.wgxCapture`, same key as WGX): session then local.
       // NATIVE ("0") keeps three's swapchain so SETTINGS can show why software
@@ -535,10 +536,9 @@ const TLX = (function () {
       // or without the module, so every extra below falls back to today's path.
       const _gfxx = (n) => { try { return typeof GfxQuality !== "undefined" && !!GfxQuality.feature(n); } catch (_) { return false; } };
       const _detailOpt = (n, preset = _ultra) => typeof GfxQuality !== "undefined" && GfxQuality.option ? GfxQuality.option(n, preset) : preset;
-      const _deskTier = !isMobile && !isWebKit && !_softAdapter;
       let _hdrPeak = 1;   // hdrOut: 1 = SDR; set after init from what the canvas reports (TLXAA.hdrPeak)
       // mirrorHi (ULTRA+): the mirror target's clamp, 2048x1024 (js/render/shared/mirror-pass.js targetSize).
-      const _mirHi = !isMobile && _gfxx("mirrorHi");
+      const _feat = (n) => !_tier.mobile && _gfxx(n), _mirHi = _feat("mirrorHi");   // _feat: a desktop-gated feature
       const _mirCapW = _mirHi ? 2048 : 1024, _mirCapH = _mirHi ? 1024 : 512;
       let ownGL = null;
       async function bootRenderer(forceWebGL, texAsk) {
@@ -547,7 +547,7 @@ const TLX = (function () {
         // the browser and display honour it is checked after init. Never on WebKit (#269582), a phone or software.
         let hdrAsk = false;
         try {
-          hdrAsk = !forceWebGL && !_liteGpu && typeof GfxQuality !== "undefined" && !!GfxQuality.feature("hdrOut")
+          hdrAsk = !forceWebGL && !_tier.lite && typeof GfxQuality !== "undefined" && !!GfxQuality.feature("hdrOut")
             && typeof matchMedia === "function" && matchMedia("(dynamic-range: high)").matches;
         } catch (_) { hdrAsk = false; }
         if (forceWebGL) {
@@ -585,14 +585,14 @@ const TLX = (function () {
           // Native WebGPU keeps it (the scene target is single-sample there:
           // core WebGPU cannot resolve depth). Lite WebGPU (phone / WebKit /
           // software): MSAA-4 resolve has come back blank (WGX forces 1).
-          antialias: forceWebGL ? false : !_liteGpu,
+          antialias: forceWebGL ? false : !_tier.lite,
           // WebKit #269582: a float swapchain crashed / painted black through
           // iOS 26.x. HDR stays in offscreen targets (tlx-post); only the
           // canvas format downgrades. Same as WGX_LITE → bgra8unorm.
           ...(!forceWebGL && (isMobile || isWebKit)
             ? { outputType: THREE.UnsignedByteType, powerPreference: "low-power" }
             : {}),
-          ...(hdrAsk ? { outputType: THREE.HalfFloatType } : {}),   // hdrOut (above); !_liteGpu excludes the branch above
+          ...(hdrAsk ? { outputType: THREE.HalfFloatType } : {}),   // hdrOut (above); !_tier.lite excludes the branch above
           forceWebGL,
           // #7804: the lit program's sampled-texture count passes WebGPU's default 16 with the EXTREME shadow extras;
           // a desktop-class adapter that offers more is asked for it (tlx-shadow.js extrasTexFit reads the result).
@@ -714,7 +714,7 @@ const TLX = (function () {
       }
       let renderer;
       // #7804: desktop-class WebGPU only (not a phone, WebKit or a software adapter): the adapter's own figure.
-      let _texAsk = !forceWebGL && !_liteGpu && _adapterTexMax > 16 ? _adapterTexMax : 0;
+      let _texAsk = !forceWebGL && !_tier.lite && _adapterTexMax > 16 ? _adapterTexMax : 0;
       try {
         let boot;
         try { boot = await bootRenderer(forceWebGL, _texAsk); } catch (e0) {
@@ -761,7 +761,7 @@ const TLX = (function () {
       const _hdrWant = !!(renderer.backend && renderer.backend.parameters && renderer.backend.parameters.outputType === THREE.HalfFloatType);
       if (_hdrWant && !forceWebGL && window.TLXAA) {
         try {
-          const be = renderer.backend, gctx = be && be.isWebGPUBackend ? be.context : null;
+          const be = renderer.backend, gctx = isWebGPU() ? be.context : null;
           _hdrPeak = TLXAA.hdrPeak({ want: true, webgpu: !!gctx, soft: _softBlit, displayHdr: true,
             config: gctx && typeof gctx.getConfiguration === "function" ? gctx.getConfiguration() : null });
         } catch (_) { _hdrPeak = 1; }
@@ -866,7 +866,7 @@ const TLX = (function () {
       // Which backend three ACTUALLY bound. `_softAdapter` is a fact about
       // navigator.gpu's adapter and is sniffed before the bind decision, so it
       // says nothing about the WebGL2 path — see skipBatches().
-      function isWebGPU() { return !!(renderer.backend && renderer.backend.isWebGPUBackend); }
+      function isWebGPU() { return !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend); }   // the one spelling (#7926)
       // THE BATCH SKIP IS A DAWN WORKAROUND, so it may only fire where Dawn
       // runs. What it guards is a WebGPU-only defect — InstancedMesh plus
       // per-vertex color/trk makes Dawn bind a 16-vertex vec3 as instance-rate
@@ -900,7 +900,7 @@ const TLX = (function () {
       function softContent(part) { return softwareGL && !_forceHw.has(part); }
       // APEX (#7411, D-050): a desktop-class adapter is a desktop, non-WebKit, hardware adapter with three bound to
       // WebGPU (the backend is bound: init() was awaited above). apex26.tlxForceHw=apex opens it on a software adapter for a container still; no player has that key.
-      const _apexTier = (_deskTier && isWebGPU()) || _forceHw.named("apex");   // by name: tlxForceHw=1 / all (probes, the census) do not open it
+      const _apexTier = (_tier.desk && isWebGPU()) || _forceHw.named("apex");   // by name: tlxForceHw=1 / all (probes, the census) do not open it
       function softOutRT() {
         if (!softGpu()) return null;
         const up = wantSpatialUpscale();
@@ -1064,13 +1064,13 @@ const TLX = (function () {
       let _swRaceShedPinned = false;
       try {
         if (canvas && typeof canvas.setAttribute === "function") {
-          const api = (renderer.backend && renderer.backend.isWebGPUBackend) ? "webgpu" : "webgl2";
+          const api = isWebGPU() ? "webgpu" : "webgl2";
           canvas.setAttribute("data-engine", engineLabel(THREE, api));
         }
       } catch (_) { /* three already stamped a label; ours is best-effort */ }
       try {
         Log.info("gfx", "[TLX] three backend:",
-          (renderer.backend && renderer.backend.isWebGPUBackend) ? "WebGPU" : "WebGL2",
+          isWebGPU() ? "WebGPU" : "WebGL2",
           "(forceWebGL", forceWebGL, "pin", _glPin, "isMobile", isMobile + ")");
       } catch (_) { /* logging must never cost the backend its boot */ }
 
@@ -1240,14 +1240,14 @@ const TLX = (function () {
       // superSample (ULTRA+) / ss2x (CINEMA): renderScale may exceed 1 up to _ssCeil() (TLXAA.ssCeil: 1.5 at DPR <=
       // 1.25 or at RESOLUTION MAX on any DPR (ssRetina, #6486), 2 while GfxQuality.cinema()). Desktop, not a software adapter. The governor steps it down like any
       // scale; begin() re-reads the ceiling every 32 frames (a shed or a cinema flip) and clamps or raises to it.
-      const _ssOk = !isMobile && !_softAdapter && !!window.TLXAA;
+      const _ssOk = _tier.ss && !!window.TLXAA;
       let _ssN = 0, _ssCine = false, _ssPrev = 1, _ssCineNow = false;
       function _ssCeil() {
         _ssCineNow = false;
         if (!_ssOk) return 1;
         try {
           const cine = _ssCineNow = !!(typeof GfxQuality !== "undefined" && GfxQuality.cinema && GfxQuality.cinema() && _gfxx("ss2x"));
-          const dev = renderer.backend && renderer.backend.isWebGPUBackend && renderer.backend.device;
+          const dev = isWebGPU() && renderer.backend.device;
           return TLXAA.ssCeil({ superSample: _gfxx("superSample"), ss2x: !!cine, dpr: window.devicePixelRatio || 1,
             maxRes: _dprBoost > 0, deviceMemory: navigator.deviceMemory, presentW, presentH, maxDim: (dev && dev.limits && dev.limits.maxTextureDimension2D) || 8192 });
         } catch (_) { return 1; }
@@ -1291,7 +1291,7 @@ const TLX = (function () {
       // `out` (optional) is filled instead of a fresh object: tlx-post's per-present read.
       function getPresentSize(out) { const o = out || {}; o.width = presentW || W; o.height = presentH || H; return o; }
       // B8 lab (liteTier above): three's WebGL2 leg on a phone, only with ?lab=tlxLite.
-      const _lite = liteTier(!!(renderer.backend && !renderer.backend.isWebGPUBackend), mobileTier || _phoneHw);
+      const _lite = liteTier(!!renderer.backend && !isWebGPU(), mobileTier || _phoneHw);
       // A phone is ALWAYS mobileTier (glx-facade.js), so its cap is 1.5 unless GRAPHICS HIGH (setDprPreset: 2, passed as
       // a boost) or RESOLUTION MAX (setDprBoost: 3) asks for more (PIXEL-TRUTH-HUNT-2026-11-09.md F1, #5222). LAB ?lab=dpr2 / ?lab=dpr3 (labOn above: URL
       // only, one boot, no storage key) replaces the cap, so what a sharper phone picture costs per frame can be
@@ -1359,7 +1359,7 @@ const TLX = (function () {
           const be = renderer.backend;
           // SwiftShader exposes the GL extension too (measured 2026-10-17): a
           // software GPU time is no evidence, so the WebGL path needs real GL.
-          return !!(be && (be.isWebGPUBackend || (be.isWebGLBackend && !softwareGL)))
+          return !!(be && (isWebGPU() || (be.isWebGLBackend && !softwareGL)))
             && typeof renderer.hasFeature === "function"
             && !!renderer.hasFeature("timestamp-query");
         } catch (_) { return false; }
@@ -1425,7 +1425,7 @@ const TLX = (function () {
       function _fragTexLimit() {
         try {
           const b = renderer.backend || {};
-          if (b.isWebGPUBackend && b.device && b.device.limits) return b.device.limits.maxSampledTexturesPerShaderStage | 0;
+          if (isWebGPU() && b.device && b.device.limits) return b.device.limits.maxSampledTexturesPerShaderStage | 0;
           if (b.gl) return b.gl.getParameter(b.gl.MAX_TEXTURE_IMAGE_UNITS) | 0;
         } catch (_) { /* unknown */ }
         return 0;
@@ -1451,7 +1451,7 @@ const TLX = (function () {
           // Shrink maps on software WebGPU too (detectSoftwareGL is WebGL-only
           // and returns false once the hidden canvas is a WebGPU context).
           shadowSys = TLXShaders.shadowSys(THREE, TSL, {
-            renderer, mobileTier, isMobile, softwareGL: softContent("shadow"), sunSize: _lite ? _lite.sunSize : (_detailOpt("sunMap") && !softContent("shadow") ? 4096 : 0), carSize: _detailOpt("carMap") ? 2048 : 0,
+            renderer, mobileTier, isMobile, tagDiscard: _tagDiscard, softwareGL: softContent("shadow"), sunSize: _lite ? _lite.sunSize : (_detailOpt("sunMap") && !softContent("shadow") ? 4096 : 0), carSize: _detailOpt("carMap") ? 2048 : 0,
             isWarming: () => !!_warmPending && !_ownershipFreeDepth,   // releaseGeometry queues its park while a compile holds the casters
             extras: !isMobile && !_lite && (TLXShaders.extrasTexFit ? TLXShaders.extrasTexFit(_fragTexLimit()) : true),   // EXTREME csm / lampShadows may build (tlx-shadow.js asks GfxQuality.feature)
           });
@@ -1510,13 +1510,13 @@ const TLX = (function () {
       try {
         if (window.TLXShaders && TLXShaders.postChain && TLXShaders.post && chunks) {
           post = TLXShaders.postChain(THREE, TSL,
-            { renderer, isMobile, chunks, shadow: shadowSys, viz: vizMode, ssrTag: _wantTag(),
+            { renderer, isMobile, chunks, shadow: shadowSys, viz: vizMode, ssrTag: _wantTag(), tagDiscard: _tagDiscard,
               softDest: function () { return softOutRT(); },
               wantSpatialUpscale, getPresentSize,
               fixedTargets, vp: vport, userSpatialUpscale: getSpatialUpscale,
               postSubmitHold: function () { return _postSubmitOn; },
               // Desktop tiers (tsl-aa.js): TRAA on native WebGPU in place of FXAA; the HDR composite peak (1 = SDR).
-              traa: !forceWebGL && _deskTier && _gfxx("traa"), hdrPeak: _hdrPeak,
+              traa: !forceWebGL && _tier.desk && _gfxx("traa"), hdrPeak: _hdrPeak,
               contactSS: _apexTier && _gfxx("contactSS"),   // APEX (#7411): long contact shadows, tsl-post.js
               // SCENE MSAA: on the desktop WebGL2 backend only, sized by the
               // GRAPHICS preset exactly like glx/post.js (4x on ULTRA, 2x
@@ -1738,21 +1738,21 @@ const TLX = (function () {
           // maxLights: see tsl-lit.js — 48 lamp array rows overrun the WebGL2
           // fragment-uniform floor (224) once three/TSL adds its own block, so
           // the lit shader fails to LINK on iOS Safari and every lit surface
-          // draws nothing. Same _liteGpu gate as antialias/outputType above.
+          // draws nothing. Same _tier.lite gate as antialias/outputType above.
           // Keep tag capability through an initial post failure; arm MRT only for compatible passes.
           const litCtx = { chunks, shadow: shadowSys, ssrTag: !!(TSL.mrt && renderer.setMRT),
             envCube: envRT ? envRT.texture : null, matMaps, lampGrid, garageProbeRequested,
-            brakeSpill: !isMobile && _gfxx("brakeLightSpill"),
-            sharedUniforms: _sharedUniforms, circuitSurfaces: !isMobile && _gfxx("circuitSurfaces"),
+            brakeSpill: _feat("brakeLightSpill"),
+            sharedUniforms: _sharedUniforms, circuitSurfaces: _feat("circuitSurfaces"),
             // #6509 (EXTREME desktop; phones never; tsl-surface.js, lazy): close-up kerb/aggregate/paint, wear mask.
-            closeLayers: !isMobile && _gfxx("closeLayers"), wearMask: !isMobile && _gfxx("wearMask"),
+            closeLayers: _feat("closeLayers"), wearMask: _feat("wearMask"),
             // EXTREME lightsHi: 128 slots on three's WebGPU backend only (LightBudget.tlxSlots).
-            maxLights: _liteGpu ? LightBudget.LITE : LightBudget.tlxSlots(isWebGPU()) };
+            maxLights: _tier.lite ? LightBudget.LITE : LightBudget.tlxSlots(isWebGPU()) };
           // EXTREME material detail / env-everywhere (tsl-lit.js MAT_DETAIL, ENV_ALL): desktop WebGPU only; a
           // factory that throws with them retries as today's program.
           let litDetail = null;
           try {
-            if (!isMobile && typeof GfxQuality !== "undefined" && renderer.backend && renderer.backend.isWebGPUBackend) {
+            if (!isMobile && typeof GfxQuality !== "undefined" && isWebGPU()) {
               litDetail = { matDetail: GfxQuality.feature("matDetail"), envAll: GfxQuality.feature("envAll"), envLods: Math.log2(ENV_SIZE) };
               if (GfxQuality.option) {
                 const base = litDetail.matDetail;
@@ -1802,7 +1802,7 @@ const TLX = (function () {
       }
       // Publish the compiled slot count: frame-lights.js culls against it, so the
       // tail-lights it appends LAST fit inside the 16-slot lite loop.
-      const _maxLights = () => (lit && lit.MAX_LIGHTS > 0) ? lit.MAX_LIGHTS : (_liteGpu ? LightBudget.LITE : LightBudget.MAX);
+      const _maxLights = () => (lit && lit.MAX_LIGHTS > 0) ? lit.MAX_LIGHTS : (_tier.lite ? LightBudget.LITE : LightBudget.MAX);
       LightBudget.setSlots(_maxLights());
 
       let sky = null;
@@ -1919,7 +1919,7 @@ const TLX = (function () {
           // LP-01 repair ledger (_mirrorLedger is declared further down; this runs only at a release, after create).
           const noteNulled = (a) => _mirrorLedger.note(a);
           chunkedSys = TLXShaders.chunked(THREE, {
-            isWebGPU: () => !!(renderer.backend && renderer.backend.isWebGPUBackend),
+            isWebGPU,
             releaseGeometry,
             releaseAttribute,
             noteNulled,
@@ -4555,7 +4555,7 @@ const TLX = (function () {
         // Not on the WebGPU backend: r187 rebuilds a pipeline's vertex-layout key from attribute.array
         // (BYTES_PER_ELEMENT, constructor) for every new RenderObject — an acquireMesh wrapper, a shadow-pool
         // mesh taking this geometry — so a nulled array throws there (tlx-chunked.js releaseMirrors). Kept.
-        if (renderer && renderer.backend && renderer.backend.isWebGPUBackend) { g.__tlxFreed = true; g.__tlxKept = true; return 0; }
+        if (isWebGPU()) { g.__tlxFreed = true; g.__tlxKept = true; return 0; }
         // THE BOUNDS ARE READ FROM THE POSITIONS THIS IS ABOUT TO EMPTY.
         // frustumCulled=false covers the cull, but it is not the only reader:
         // three's render walk does `sortObjects && (geometry.boundingSphere ===
@@ -4733,7 +4733,7 @@ const TLX = (function () {
           // fmt24: WebGPU has no 1- or 3-wide 8/16-bit vertex format, and
           // three names 'float16x3' / 'uint32' for them — pipeline refused
           // (tlx-chunked.js packAttr, PERF-FINDINGS 2n). Same rule, same arg.
-          const fmt24 = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+          const fmt24 = isWebGPU();
           g.setAttribute("normal", _pk(THREE, data.nrm, verts * 3, 3, "unit", fmt24));
           g.setAttribute("color", _pk(THREE, data.col, verts * 3, 3, "unorm", fmt24));
           g.setAttribute("mat", _pk(THREE, data.mat, verts, 1, "id", fmt24));
@@ -4808,7 +4808,7 @@ const TLX = (function () {
         // UNIFORMLY — per-axis would change the aspect the projection is built
         // on, not just the resolution. The WebGL2 backend asks its driver the
         // same question (MAX_TEXTURE_SIZE / MAX_RENDERBUFFER_SIZE), as GLX does.
-        const _gpuDev = (renderer.backend && renderer.backend.isWebGPUBackend && renderer.backend.device) || null;
+        const _gpuDev = (isWebGPU() && renderer.backend.device) || null;
         let maxDim = _gpuDev ? ((_gpuDev.limits && _gpuDev.limits.maxTextureDimension2D) || 8192) : 0;
         if (!_gpuDev) {
           if (_glMaxDim < 0) {   // begin() calls resize() every frame; the limit never changes
@@ -5230,7 +5230,7 @@ const TLX = (function () {
       _gpuErrFrames: { get: () => _gpuErrFrames }, _gpuErrors: { get: () => _gpuErrors }, _gpuFirstError: { get: () => _gpuFirstError },
       _gpuRecentErrors: { get: () => _gpuRecentErrors }, _hasGpu: { get: () => _hasGpu }, _headless: { get: () => _headless },
       _healTried: { get: () => _healTried }, _initSwapGL: { get: () => _initSwapGL }, _lineDiag: { get: () => _lineDiag },
-      _lite: { get: () => _lite }, _liteGpu: { get: () => _liteGpu }, _matEvict: { get: () => _matEvict }, _matHit: { get: () => _matHit },
+      _lite: { get: () => _lite }, _liteGpu: { get: () => _tier.lite }, _matEvict: { get: () => _matEvict }, _matHit: { get: () => _matHit },
       _matMiss: { get: () => _matMiss }, _matMissLog: { get: () => _matMissLog }, _meshMade: { get: () => _meshMade },
       _mirrorStat: { get: () => _mirrorStat }, _pinnedPipes: { get: () => _pinnedPipes }, _poolBatch: { get: () => _poolBatch },
       _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs },
@@ -5272,7 +5272,7 @@ const TLX = (function () {
         occlusionStats: () => ({ supported: false, on: false }),
         multiDraw: () => ({ supported: false, on: false }),
         multiDrawStats: () => ({ supported: false, on: false }),
-        get isWebGPU() { return !!(renderer.backend && renderer.backend.isWebGPUBackend); },
+        get isWebGPU() { return isWebGPU(); },
 
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
@@ -5316,7 +5316,7 @@ const TLX = (function () {
         get aspect() { return H ? W / H : 1; },
         hdrMode() { return !!(post && post.hdrOk()); },   // M8: float scene target when the chain is up
         photoFocusAvailable() { return !_softBlit && !softwareGL && !_xrActive && !!post?.photoFocusAvailable?.(); },
-        maxLights: _maxLights,   // lit-shader light slots (16 on _liteGpu; LightBudget.slots() mirrors it)
+        maxLights: _maxLights,   // lit-shader light slots (16 on _tier.lite; LightBudget.slots() mirrors it)
         msaa() { return post && _sceneSamples > 1 ? _sceneSamples : 1; },
         pcss() { return !!(shadowSys && shadowSys.S.pcssEnabled); },   // WebGPU blocker map live (tlx-shadow.js)
         isMobile,
@@ -5853,7 +5853,7 @@ const TLX = (function () {
           }
           // The camera the way begin() builds the main one: P and V kept apart
           // (WebGPU folds Z01 into P only).
-          if (renderer.backend && renderer.backend.isWebGPUBackend) {
+          if (isWebGPU()) {
             remapClipDepth(_mirProjGpu, frame.proj);
             mirCam.projectionMatrix.fromArray(_mirProjGpu);
             if (renderer.coordinateSystem != null) mirCam.coordinateSystem = renderer.coordinateSystem;
@@ -6190,7 +6190,7 @@ const TLX = (function () {
           if (garageProbe) captureGarageFace(garageProbe, frame);
           else leaveGarageProbe();
           camera.matrixWorldAutoUpdate = false;
-          const _wgpu = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+          const _wgpu = isWebGPU();
           if (frame && frame.proj && frame.invProj && frame.viewProj) {
             if (_wgpu) {
               remapClipDepth(_projGpu, frame.proj);
@@ -6765,7 +6765,7 @@ const TLX = (function () {
           // every frame it is drawn in, a transient does not. The iPhone case
           // this exists for (a rejected lit program) trips it on frame two.
           if (painted && !_healTried && _gpuErrFrames >= HEAL_MIN_FRAMES && _presentN <= HEAL_WINDOW
-              && renderer.backend && renderer.backend.isWebGPUBackend
+              && isWebGPU()
               && _glPin !== "0" && _glPin !== "1" && !_forceHw.on && !_softBlit) {
             _healTried = true;
             try {
@@ -6973,7 +6973,7 @@ const TLX = (function () {
     return s < 2 ? 0 : s;
   }
 
-  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, labDprCap, dprCapFor };
+  return { create, lastFailure: () => _lastFailure, liteTier, liteOpts, labDprCap, dprCapFor, tierFacts };
 })();
 
 if (typeof window !== "undefined") window.TLX = TLX;
