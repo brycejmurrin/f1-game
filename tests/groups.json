@@ -938,6 +938,7 @@
     "tests/unit/pace-math.test.mjs",
     "// Perf hunt 6 (B·H6): the material strips decode to their stored bytes (DecompressionStream + PNG unfilter) with no GPU readback; every shipped layer is byte-identical to sharp's decode; a missing DecompressionStream or a tagged/palette/corrupt PNG falls back to createImageBitmap.",
     "tests/unit/pack-png-bytes.test.mjs",
+    "tests/unit/pack-tier-pick.test.mjs",
     "tests/unit/page-closure.test.mjs",
     "// Painted-size judge (taps 44 px, text 12 px, safe box, page scroll) and the owner-phone acceptance ceilings file. Pure, <1 s.",
     "tests/unit/paint-floor.test.mjs",

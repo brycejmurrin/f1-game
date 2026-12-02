@@ -210,7 +210,7 @@ function buildLaneBay(out, cx, col, left = HALF_W, right = HALF_W, fixtures = ou
   block(fixtures, cx, 2.65, Z_BACK + 0.25, 2.65, 0.045, 0.05, [1.55, 1.62, 1.70], MAT.FLAT);
 }
 
-const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const smooth = (t) => M4.smoothstep(t);   // the one copy (#8015 m2): equal on every input, NaN included
 const scale = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 const rgb = (c, dflt) => (c && c.length === 3 ? c : dflt);
 
