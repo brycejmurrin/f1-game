@@ -1,4 +1,4 @@
-/* Apex 26 — column-major 4x4 matrix + vec3 helpers, plus the SCALAR helpers modules share (M4.clamp / lerp / wrapDelta / wrapIndex / clamp01 / smoothstep / smoothEdge, the seeded PRNG M4.rng32, and the session predicates M4.isNight / isWet). ident() allocates; every *To variant writes into the caller's `out` and returns it. */
+/* Apex 26 — column-major 4x4 matrix + vec3 helpers, plus the SCALAR helpers modules share (M4.clamp / lerp / wrapDelta / wrapIndex / clamp01 / smoothstep / smoothEdge, the seeded PRNG M4.rng32, and the session predicates M4.isNight / isWet / isRain / isStorm). ident() allocates; every *To variant writes into the caller's `out` and returns it. */
 "use strict";
 
 const M4 = (function () {
@@ -17,9 +17,12 @@ const M4 = (function () {
   // LIT: TIME NIGHT, or TIME DEFAULT on a night-authored circuit (`track` is the
   // circuit def or any record carrying its `night`). Dusk and dawn are not night
   // here (GarageExperience.isNight is the garage's broad twilight-inclusive one).
-  // Wet is the wet family: wet, rain and STORM (a storm is rain and then some).
+  // Wet is the wet family: wet, rain and STORM. Rain is falling rain (rain and
+  // storm). Storm is the storm enum alone — a storm is rain and then some.
   function isNight(tod, track) { return tod === "night" || (tod === "default" && !!(track && track.night)); }
-  function isWet(weather) { return weather === "wet" || weather === "rain" || weather === "storm"; }
+  function isStorm(w) { return w === "storm"; }
+  function isRain(w) { return w === "rain" || isStorm(w); }
+  function isWet(w) { return w === "wet" || isRain(w); }
   // Deterministic PRNG (mulberry32): same seed, same stream, every platform.
   function rng32(seed) {
     let a = seed | 0;
@@ -144,7 +147,7 @@ const M4 = (function () {
     return out;
   }
   return { ident, mulTo, perspectiveTo, lookAtTo, orthoTo, invertTo,
-           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet };
+           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet, isRain, isStorm };
 })();
 
 const V3 = (function () {
