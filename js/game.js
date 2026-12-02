@@ -744,10 +744,16 @@ function blueFlagCall(ev) {
 // then you are leaving, and not `missed`.
 const PIT_LAMP_GREEN = ["near", "enter", "armed", "lane", "keep", "near-box", "square", "stop", "box"];
 let /** @type {ReturnType<typeof RaceEngineer.create> | null} */ engineer = null;  // RaceEngineer.create(G), same deferral
-function setCautionEnabled(on) { return raceCtl.setEnabled(on); }
-const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };   // redOrder: the field's order when a red flag first shows: redFlagRestart grids from it (#5783 H1)
-function updateCaution(dt) { raceCtl.update(dt); if (raceCtl.level < 4) redOrder.clear(); else if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog).forEach((c, i) => redOrder.set(c, i)); }
-function applyCaution(d) { return raceCtl.apply(d); }
+function setCautionEnabled(on) { const enabled = raceCtl.setEnabled(on); if (!enabled) redOrder.clear(); return enabled; }
+const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };
+function syncRedOrder() {
+  // Auto-clear drops the flag one step before the restart consumes this snapshot.
+  if (raceCtl.level < 4) { if (!raceCtl.restartQueued) redOrder.clear(); return; }
+  if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog)
+    .forEach((c, rank) => redOrder.set(c, { rank, lap: c.lap, prog: c.prog }));
+}
+function updateCaution(dt) { raceCtl.update(dt); syncRedOrder(); }
+function applyCaution(d) { const applied = raceCtl.apply(d); if (applied) syncRedOrder(); return applied; }
 function cautionInfo() { const i = raceCtl.info(), w = scWatch.info(); i.owed = w.owed; i.owedT = w.t; i.owedCode = w.code; return i; }   // + the give-back window (hud.js flag chip)
 function cautionLevel() { return raceCtl.level; }   // allocation-free, for per-tick readers
 function otEnabled() { return raceCtl.otEnabled(); }
@@ -1639,13 +1645,14 @@ function redFlagRestart() {
   if (state !== "race" || !track || cars.some((c) => c.finished)) return false;
   Scopes.enter("race", { why: "restart-red" });   // IncidentSim, DebrisWorld (+ prime); never raceCtl
   const L = track.total;
-  const rk = (c) => (redOrder.has(c) ? redOrder.get(c) : Infinity), order = cars.filter((c) => !c.retired).sort((a, b) => (rk(a) - rk(b)) || (b.prog - a.prog)); redOrder.clear();   // passes made braking for the red do not stand
+  const rk = (c) => redOrder.get(c)?.rank ?? Infinity, order = cars.filter((c) => !c.retired).sort((a, b) => (rk(a) - rk(b)) || (b.prog - a.prog));   // passes made braking for the red do not stand (#5783 H1)
   // THE REWIND IS THE LEADER'S. Stepping each car back its OWN lap would put a
   // car 150 m behind a leader that had just crossed (one lap number lower, not
   // lapped) a full lap down after the restart. The leader re-runs its lap; every
   // other car keeps the laps it was actually down at the flag, by distance.
   const lead = order[0];
-  const leadProg = lead ? lead.prog : 0, leadLap = lead ? Math.max(0, lead.lap - 1) : 0;
+  const leadAtFlag = redOrder.get(lead) || lead;
+  const leadProg = leadAtFlag ? leadAtFlag.prog : 0, leadLap = leadAtFlag ? Math.max(0, leadAtFlag.lap - 1) : 0;
   order.forEach((c, i) => {
     const slot = TrackMesh.gridSlot(track, i);
     c.s = wrapS(slot.s); c.x = slot.x; c.xVis = c.x;
@@ -1662,8 +1669,9 @@ function redFlagRestart() {
     // lap was classified finished 14 m after the lights. Same lap/prog
     // relation as gridUp (lap 0 ↔ prog just under 0).
     const progWas = c.prog, lapWas = c.lap;
-    const down = Math.max(0, Math.floor((leadProg - progWas) / L));
-    const lapNew = c === lead ? leadLap : Math.min(lapWas, Math.max(0, leadLap - down));
+    const atFlag = redOrder.get(c) || c;
+    const down = Math.max(0, Math.floor((leadProg - atFlag.prog) / L));
+    const lapNew = c === lead ? leadLap : Math.min(atFlag.lap, Math.max(0, leadLap - down));
     if (lapNew < lapWas) {
       // Fuel follows laps actually driven, not the scoring lap we replay from
       // the grid. A restart cannot put burned fuel back in the tank.
@@ -1701,6 +1709,7 @@ function redFlagRestart() {
     c.jumpStartFined = false;   // another launch can earn a fine; existing same-race penalties and reasons survive
     c.incidentInvalidLap = true;   // a lap with a red flag in it is not a timed lap
   });
+  redOrder.clear();
   seedPlayerPose();
   raceCtl.rewound();   // the leader re-runs its lap: a pending Overtake hold follows it (#2166)
   feel.restartPending = true; replayBuf.breakTimeline();   // same clock, every car teleported: a scrub must not blend track position into the grid box
@@ -4177,12 +4186,12 @@ Scopes.register("race", { id: "results-cam", on: ["start"], exit: () => { result
 Scopes.register("race", { id: "incident-sim", on: ["start", "restart-red", "restart-declined", "finish", "episode"], touches: ["takeovers"],
   exit: () => IncidentSim.reset(), snapshot: () => { const s = IncidentSim.status(); return { owned: s.owned, count: s.count }; } });
 Scopes.register("race", { id: "raceCtl", on: ["start", "finish", "episode", "quit"], touches: ["caution"],
-  exit: () => raceCtl.reset(), snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
+  exit: () => { raceCtl.reset(); redOrder.clear(); }, snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
 Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "restart-red", "restart-declined", "episode"],
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
-Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { redOrder.clear(); if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race; the red's grid order holds the race's cars (#7402)
+Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
 Scopes.register("race", { id: "pass-watch", on: ["restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
@@ -4611,6 +4620,7 @@ function update(dt) {
   if (raceCtl.takeRestart()) {
     raceCtl.clearHold();            // both branches below clear the surface this tick
     if (redFlagRestart()) return;   // re-gridded, lights re-armed
+    redOrder.clear();
     Scopes.enter("race", { why: "restart-declined" });   // IncidentSim, DebrisWorld (+ prime); raceCtl runs on
   }
   wxArc.tick(dt);   // dynamic weather progression (no-op unless an arc is armed)
@@ -4654,7 +4664,7 @@ function update(dt) {
   // buckets (plus extra for mirrorReach / OT window). Not a rank-neighbour
   // walk: a lapped car is a lap away in ranked[] and beside you on the road.
   if (track && ranked.length) Collide.fillArcBuckets(ranked, track.total, TRAFFIC_BUCKET_M, _snapProgOf);
-  RaceControl.beginLineStep(cars); pits.stepBegin();
+  RaceControl.beginLineStep(cars, raceCtl.level !== RaceControl.RED); pits.stepBegin();
   parked.length = 0; _stopped.length = 0; stillCars.length = 0;   // _stopped: crawling (AiDrive.slowHazard, #5330); stillCars: stopped 1.5 s, a hazard wherever the line goes (clean-room 39); both lists refill each step.
   for (let i = 0; i < cars.length; i++) {
     const o = cars[i];
