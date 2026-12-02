@@ -6,6 +6,7 @@
 // test is narrowed by APEX_CIRCUITS like every sweep (tools/lib/circuit-scope.cjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -54,5 +55,5 @@ test("no new never-landing modelGroup, and no stale baseline row (fleet)", { tim
   const measured = FR.measure(ids, Tracks);
   const { added, stale } = FR.compare(measured, FR.readBaseline(), ids);
   assert.deepEqual(added, [], "a new 'footprint rejected' modelGroup: move it clear of the road");
-  assert.deepEqual(stale, [], "a baseline row lands now: node tools/track/footprint-rejected.cjs --all --update");
+  assertNoStale(stale, "a baseline row lands now: node tools/track/footprint-rejected.cjs --all --update");
 });

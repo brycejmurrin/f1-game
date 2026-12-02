@@ -214,7 +214,7 @@ var PitLane = (function () {
       const loss = lossAt(roadFrac);
       let behind = null;   // the nearest car behind in race distance — one pass, no per-tick filter/sort
       for (const o of G.cars || []) {
-        if (o !== c && !o.retired && !o.finished && o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
+        if (o !== c && !RaceControl.isOut(o) && o.prog < c.prog && (!behind || o.prog > behind.prog)) behind = o;
       }
       // Seconds at OUR pace (the engineer undercut's measure). behind.speed in a
       // slow corner — or a crawl of a few m/s — turned a half-second gap into a
@@ -305,7 +305,7 @@ var PitLane = (function () {
       let best = null, bestGap = MERGE_S;
       for (let i = 0; i < cars.length; i++) {
         const o = cars[i];
-        if (o === c || o.retired || o.finished || inLane(o)) continue;
+        if (o === c || RaceControl.isOut(o) || inLane(o)) continue;
         // Behind ON THE TRACK, not in race distance: the leader arriving to
         // lap you has MORE prog, and a lapped car right behind has far less —
         // a prog test skipped the one and filtered out the other.
@@ -341,7 +341,7 @@ var PitLane = (function () {
      *  The cue's own gate, and the minimap's (js/ui/hud.js): one function, so the
      *  marker on the map and the words on the HUD can never disagree. */
     function worthStopping(c) {
-      if (!enabled() || !c || c.retired || c.finished) return false;
+      if (!enabled() || !c || RaceControl.isOut(c)) return false;
       const wear = G.tyres.spent(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
       const caution = G.cautionInfo ? G.cautionInfo() : null;
@@ -357,7 +357,7 @@ var PitLane = (function () {
       return r;
     }
     function cueOf(c) {
-      if (!laneOpen() || !c || !c.local || c.retired || c.finished) return null;
+      if (!laneOpen() || !c || !c.local || RaceControl.isOut(c)) return null;
       const st = c.pitState || "none";
       if (st === "box") return { phase: "box", text: "STOP", dist: 0, frac: 1 };
       if (st === "lane") {
@@ -596,7 +596,7 @@ var PitLane = (function () {
      *  its own box, while the crew is still on it. Not on the way in, not on
      *  the way out: the car is on jacks for exactly this window. */
     function canWork(c) {
-      return !!(c && c.local && !c.retired && !c.finished &&
+      return !!(c && c.local && !RaceControl.isOut(c) &&
                 c.pitState === "box" && (c.pitT || 0) > 0);
     }
     /** Charge the stop for the work and return the seconds added. Idempotent in
@@ -1364,7 +1364,7 @@ var PitLane = (function () {
       const lapsToStop = next - lap;
       const caution = G.cautionInfo ? G.cautionInfo() : null;
       let est = null;
-      if (caution && caution.level >= 2 && caution.level < 4) {
+      if (caution && AiStrategy.cautionWindow(caution.level)) {
         // Optional synchronous HUD-tick reads; null is a computed result.
         if (readouts && readouts.player === c) {
           if (readouts.estimate === undefined) readouts.estimate = estimate(c);
@@ -1552,7 +1552,7 @@ var PitLane = (function () {
       let next = null, nextGap = Infinity;
       let ahead = null, aheadGap = Infinity;
       for (const o of G.cars) {
-        if (o === c || o.retired || o.finished) continue;
+        if (o === c || RaceControl.isOut(o)) continue;
         const gap = ((c.prog || 0) - (o.prog || 0)) / v;
         if (gap > 0 && gap < nextGap) { next = o; nextGap = gap; }
         else if (gap < 0 && -gap < aheadGap) { ahead = o; aheadGap = -gap; }
@@ -1692,8 +1692,8 @@ var PitLane = (function () {
       const wear = G.tyres.spent(c);
       // The cars around it, only when a rival rule could fire (a stop near, a
       // used set): the scan is a pass over the field, per AI per tick.
-      const near = stopsLeft > 0 && lapsToStop <= AiStrategy.STRAT.UNDERCUT_REACH && wear >= AiStrategy.STRAT.UNDERCUT_MIN_WEAR
-        ? rivalsOf(c) : null;
+      // (AiStrategy.rivalReach: pitNow's own rival gate, one copy.)
+      const near = AiStrategy.rivalReach(stopsLeft, lapsToStop, wear) ? rivalsOf(c) : null;
       const temper = near ? AiStrategy.strategyTemper(c) : null;
       // STUCK for a lap, not a corner: latched on the progress it started at.
       if (near && near.stuck) { if (c._stuckFrom == null) c._stuckFrom = c.prog || 0; }
@@ -1706,7 +1706,7 @@ var PitLane = (function () {
       // 12 laps, SC on lap 2: 19 of 21 one-stop plans ran two stops, 2 ran three.
       const caution = cautionNow();
       let fits = true;
-      if (near || (caution >= 2 && caution < 4 && stopsLeft > 0 && lapsToStop <= AiStrategy.STRAT.CAUTION_REACH)) {
+      if (near || AiStrategy.cautionReach(caution, stopsLeft, lapsToStop)) {
         // (On a wet run the next set is the wet class, run to the flag.)
         const nextCls = wetRun ? TyreModel.classForTread(wantTread) : plan.seq[(c.pitStops || 0) + 1];
         const nextStop = wetRun ? null : plan.lapsAt[(c.pitStops || 0) + 1];

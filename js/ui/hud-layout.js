@@ -452,14 +452,14 @@ const HudLayout = (function () {
     packPhone(...vp());
   }
   function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE, edgeRect) {
-    const safe = doc && doc.documentElement && typeof getComputedStyle === "function" ? getComputedStyle(doc.documentElement) : null;
-    const inset = (name) => safe && safe.getPropertyValue ? Math.max(0, parseFloat(safe.getPropertyValue(name)) || 0) : 0;
+    const sa = doc && doc.documentElement ? Dom.safeInsets(doc.documentElement) : { l: 0, r: 0, t: 0, b: 0 };
+    const inset = (side) => Math.max(0, sa[side]);
     const vv = typeof window !== "undefined" && window.visualViewport;
     const x = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0, y = vv && vv.height > 0 ? vv.offsetTop || 0 : 0;
     const viewRight = Math.min(W, x + (vv && vv.width > 0 ? vv.width : W));
-    const bounds = { left: Math.max(x, inset("--sal")) + gap, top: Math.max(y, inset("--sat")) + gap,
-      right: Math.min(W - inset("--sar"), viewRight) - gap,
-      bottom: Math.min(H - inset("--sab"), y + (vv && vv.height > 0 ? vv.height : H)) - gap };
+    const bounds = { left: Math.max(x, inset("l")) + gap, top: Math.max(y, inset("t")) + gap,
+      right: Math.min(W - inset("r"), viewRight) - gap,
+      bottom: Math.min(H - inset("b"), y + (vv && vv.height > 0 ? vv.height : H)) - gap };
     if (edgeRect) {
       // An opt-in widget may use the side gutters, with a 44px strip (or its
       // whole width if smaller) inside the safe area. Top and bottom stay safe.
@@ -951,7 +951,7 @@ const HudLayout = (function () {
         && mapBox.top < r.bottom - 0.5 && mapBox.bottom > r.top + 0.5;
     });
     const blocks = [];
-    for (const el of doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn, #pausebtn, #btn-cam, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror")) {
+    for (const el of doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn, #pausebtn, #btn-cam, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
       if (autoMap && el === mapEl) continue;
       if ((el.id === "hud-tyre" || el.id === "hud-gearbox") && seedReadout(el)) continue;
       const r = box(el); if (r) blocks.push(r);

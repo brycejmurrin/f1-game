@@ -230,7 +230,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 
 | File | Global | Loaded | Purpose (header, first sentence) |
 |---|---|---|---|
-| `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). |
+| `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). |
 | `title-fx.js` | `TitleFx` | tag | TitleFx: title-screen motion, wash and the background drawing. |
 | `track-maps.js` | `TrackMaps` | tag | TrackMaps: offline 2D circuit outlines for the track picker. |
 | `flags.js` | `Flags` | tag | national flags as inline SVG, for the circuit picker's flag strip and the hero caption beside a circuit's name. |
@@ -1516,6 +1516,11 @@ F1API.sessionResult(sessionKey)  -> [{pos, num, laps, points, dnf, dns, dsq, dur
 ```
 
 ## js/data/ — the hub and its tabs
+
+`js/data/` holds two unrelated things: the Data Hub feature (the hub shell, its tabs, `api*`, `telemetry-*`) and static
+game tables and defaults no hub tab reads (`teams`, `legends`, `driver-ratings`, `circuit-lore`, `settings-defaults`,
+`garage-defaults`, two `garage-*-motion` files). They stay together on purpose (#7396 D1): a move would edit the
+`tools/manifest.cjs` load-order paths, `tools/carview.html` and every test path for a naming gain only.
 
 WATCH position downloads bypass the raw HTTP cache. Their IndexedDB and
 in-memory caches match the session, lights-out timestamp, requested time window,

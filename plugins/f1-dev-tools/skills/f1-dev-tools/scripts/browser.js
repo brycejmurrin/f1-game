@@ -194,7 +194,7 @@
         !Array.isArray(b.cars) || !b.cars.length || b.cars.filter(c => c?.me === true).length !== 1 ||
         !Number.isInteger(b.teamIdx) || b.teamIdx < 0 || typeof b.teamId !== "string" || typeof b.halo !== "boolean" ||
         !["default", "dawn", "day", "dusk", "night"].includes(b.tod) ||
-        !WeatherArc.VALID.includes(b.wx)) fail();
+        !WeatherArc.IDS.includes(b.wx)) fail();
     // Static scene framing belongs to a temporary view, never the driving-camera save.
     if (!frame || ![frame.eye, frame.tgt].every(v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) ||
         !Number.isFinite(frame.fov) || frame.fov < 1 || frame.fov > 170 ||

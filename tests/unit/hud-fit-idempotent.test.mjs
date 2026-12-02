@@ -881,7 +881,7 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
   const root = { style: { getPropertyValue: () => "" }, dataset: {} };
   const boost = { getBoundingClientRect: () => ({ left: 700, width: 40, height: 40 }) };
   const ctx = vm.createContext({
-    Math, parseFloat, document: { documentElement: root }, Dom: { isDesktop: () => false },
+    Math, parseFloat, document: { documentElement: root },
     getComputedStyle: () => { computed++; return { getPropertyValue: () => "47px" }; },
     _hudTop: {}, _hudBottom: {}, _fitStamped: false, _fitClearSeq: 0, _fitPending: false, _fitKey: "k",
     _stampKey: "", _stampWait: 0, _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 3,
@@ -889,6 +889,7 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
     gapPaintedDrop: () => false, gapMirrorDrop: () => false, nudgeAero() {}, _dockR: null,
     setDockRW() { bumps++; }, phonePaintedClash: () => true, hStyle() {},
   });
+  loadDom(ctx);   // the real Dom: safeInsets reads this context's getComputedStyle
   vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
   vm.runInContext("phoneFitStampSync(1, true)", ctx);
   assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");

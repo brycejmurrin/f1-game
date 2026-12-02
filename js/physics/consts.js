@@ -279,6 +279,8 @@ window.PhysicsConsts = {
 // `1 / 60` in seven places, which would have drifted apart the day a
 // higher-rate mode changed the loop's step.
 window.PhysicsConsts.FIXED_DT = 1 / 60;
+// The difficulty row (#7883 R6): an unknown key (an imported file) reads NORMAL.
+window.PhysicsConsts.diffRow = (key) => window.PhysicsConsts.DIFF[key] || window.PhysicsConsts.DIFF.normal;
 // The top of that ladder: the fastest pace scale ANY level reaches with its
 // rubber band fully wound on. Derived rather than written down so it tracks the
 // table above; game.js's band block caps a banded AI here so the difficulty dial

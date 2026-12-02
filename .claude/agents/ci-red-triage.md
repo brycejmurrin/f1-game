@@ -130,3 +130,14 @@ Budget the hand-back, not the work.
 Flat prohibitions: AGENTS.md §Verification 10, 5 and 4 (no Playwright/test-bg/chrome-start, no --wait); what a card may write is its `tools:` list, not a hook.
 On the first permission denial (a denied Bash call, tool or path), stop and return your contract block marked UNREAD; never route around a denial.
 Never dispatch a re-run yourself; recommend one only under `docs/VERIFICATION.md` §5 Flaky tests (at most once, timeout / infra errors only).
+
+## Hand-back — copy, fill, send as your final message
+
+Replace every `<…>` (row numbers are digits: 1, 2, …), delete the rows you do not use, add nothing above the first line. Out of turns or denied: keep the rows you decided and add one line `UNREAD <what is left and why>`; the contract hook (`.claude/hooks/subagent-contract.py`) then waives the closing lines, never the row shape.
+
+```
+SHA <sha> · run <url> · <train> · RED
+<test title> — <assertion, Expected/Received> — lane: <lane>
+base: <already-red-on-base|new-on-this-push|unknown> (base run <url>)
+next: <one action>
+```

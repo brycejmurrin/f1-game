@@ -105,10 +105,9 @@ const DataResults = (function () {
     // paint over the newer one.
     function renderBody(meta, body, wrap) {
       const myGen = ++bodyGen;
-      const staleApi = typeof F1API.staleMark === "function" && typeof F1API.staleSince === "function" ? F1API : null;
-      const mark = staleApi ? staleApi.staleMark() : 0;
+      const stale = DataTabUtils.staleTracker();
       function publish(status, error) {
-        const dataAt = (status === "ready" || status === "empty") && staleApi ? staleApi.staleSince(mark) : null;
+        const dataAt = (status === "ready" || status === "empty") ? stale.since() : null;
         wrap.tabOutcome = { status, error: error || null, at: Date.now(), dataAt, offlineCopy: dataAt != null,
           hasData: status === "ready" };
         if (onOutcome) onOutcome(wrap);
@@ -154,8 +153,7 @@ const DataResults = (function () {
     function paint(meta, rows, drivers, slot) {
       clear(slot);
       if (!rows.length) { slot.appendChild(emptyMsg(NO_RESULT_MSG)); return; }
-      const byNum = {};
-      drivers.forEach(function (d) { if (d && d.num !== null) byNum[d.num] = d; });
+      const byNum = DataTabUtils.driverIndex(drivers);
 
       if (kindOf(meta) === "qualifying") {
         const ran = roundsRan(rows);
@@ -236,14 +234,14 @@ const DataResults = (function () {
 
     function driverTag(r, byNum) {
       const d = byNum[r.num] || {};
-      return d.code || (r.num !== null ? "#" + r.num : "—");
+      return DataTabUtils.driverLabel(d, r.num);
     }
 
     function driverCells(tr, r, byNum) {
       const d = byNum[r.num] || {};
       const who = d.name || (r.num !== null ? "Car " + r.num : "—");
       const tdDrv = el("td", "dh-td-driver");
-      tdDrv.appendChild(teamChip(d.code || (r.num !== null ? "#" + r.num : "—"), d.team));
+      tdDrv.appendChild(teamChip(DataTabUtils.driverLabel(d, r.num), d.team));
       tdDrv.appendChild(el("span", "dh-name", who));
       // Qualifying is three time columns wide, so the fixed table layout can
       // ellipsize a long name — the same `title` fallback the schedule rows use.

@@ -79,10 +79,10 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
   `owner: <host>:<id> until <ISO UTC>`, host `cloud` | `cursor` | `codex` | `grok`, at most 4 h ahead; at `land` it
   reads `owner: landing <host>:<id>`, a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
   all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
-- **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE
-  comment saying what you need. The orchestrator answers at its :19/:49 cycle in a comment starting
-  `orchestrator-ack:`; the asking host then removes the label. A Cursor worker that cannot label or comment writes
-  the ask in `next:`, and DAD or a Claude lane adds the label.
+- **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
+- **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
+  saying what you need. The orchestrator answers at its :19/:49 cycle in a comment starting `orchestrator-ack:`; the
+  asking host then removes the label. A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
 
 ## `LAND_TOKEN` and the ruleset
 

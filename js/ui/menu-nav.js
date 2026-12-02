@@ -33,12 +33,9 @@ window.MenuNav = (function () {
   // because that is the design system's own name for "a scroll region".
   const SCROLLERS = ".pane,.panel-scroll,.scroll-y,.dh-content,.dh-tpopup-body,.dh-telem-main,.dh-telem-side,#track-detail-panel,#track-detail,#menu-buttons";
 
-  // `summary` is a real control: the fold headers on the DISPLAY / STEERING /
-  // MUSIC settings pages open with Enter (native) or the pad's A (padActivate
-  // clicks whatever matches this list). Without it a pad could see a page of
-  // folds and open none of them.
-  const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
-    "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
+  // The one focusable selector lives in Dom (js/ui/dom.js, #7899); `summary` is in it so a
+  // pad's A opens the DISPLAY / STEERING / MUSIC fold headers (padActivate clicks a match).
+  const FOCUSABLE = Dom.FOCUSABLE;
 
   // What the browser would have scrolled for one notch of a line/page-mode wheel.
   // Firefox and some Windows mice report lines, not pixels.
