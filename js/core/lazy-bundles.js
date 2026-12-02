@@ -180,7 +180,7 @@ const BUNDLES = {
     "js/data/hub.js": () => typeof DataHub !== "undefined",
   }),
 };
-const fileReady = (b, src) => !!(b.ready[src] && b.ready[src]());
+const fileReady = (b, src) => !!b.ready[src]?.();
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
 /** One load attempt of a table bundle (no memo); `opts` adds onSlow / cacheBust, or narrows `files`. */
 function loadBundle(b, opts, files) {
@@ -1195,14 +1195,15 @@ bootDevPanels();
 mountBridgeLinkDoor();
 // need(names) (#6609 step 6): a mode's `needs` ("door:net", "P2:circuit", or a bare name) → the existing door, all
 // at once. Resolves true when every one landed; an unknown name or a rejected door is false. `opts.circuit` = idx.
+const at = (f) => (o) => o.circuit != null && f(o.circuit);
 const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
   raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
   resultsSheet: ensureResultsSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig,
-  circuit: (o) => ensureCircuit(o.circuit), scenery: (o) => ensureScenery(o.circuit) };
+  circuit: at(ensureCircuit), scenery: at(ensureScenery) };
 function need(names, opts) {
   const o = opts || {};
   return Promise.all([].concat(names || []).map((n) => {
-    const id = String(n).replace(/^\w+:/, ""), door = Object.prototype.hasOwnProperty.call(NEEDS, id) && NEEDS[id];
+    const id = String(n).replace(/^\w+:/, ""), door = Object.hasOwn(NEEDS, id) && NEEDS[id];
     if (!door) { Log.warn("game", "need: no bundle named " + n); return false; }
     return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
   })).then((all) => all.every(Boolean));

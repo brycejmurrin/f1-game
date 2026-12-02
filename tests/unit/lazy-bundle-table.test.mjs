@@ -109,5 +109,13 @@ test("need(names) resolves bare and phase-prefixed names to their doors", async 
   assert.equal(await w.lb.need(["door:warp"]), false, "an unknown name");
   assert.ok(w.warns.some((m) => /no bundle named door:warp/.test(m)));
   assert.equal(await w.lb.need(["toString"]), false, "no prototype keys");
-  assert.equal(await w.lb.need("P2:scenery", { circuit: 9 }), false, "a rejected door (no circuit 9) is false");
+  assert.equal(await w.lb.need(["P2:circuit"]), false, "a circuit need without an index");
+});
+
+test("need(): a door that rejects or throws reads false", async () => {
+  const w = world({ roster: { LAZY_CAREER: ["js/career/regulations.js"] }, load: () => { throw new Error("offline"); } });
+  assert.equal(await w.lb.need(["career"]), false);
+  w.ctx.Tracks.LIST = [{ id: "monza" }];
+  w.ctx.Tracks.circuitPayloadResident = () => false;   // load "succeeds" but the payload never lands: ensureCircuit rejects
+  assert.equal(await w.lb.need(["circuit"], { circuit: 0 }), false);
 });
