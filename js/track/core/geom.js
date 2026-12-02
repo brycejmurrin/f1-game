@@ -426,9 +426,9 @@ const TrackGeom = (function () {
   // A box spanning more than this many cells (monaco's sea and city slabs) goes in one
   // always-tested list instead of every 16 m cell it covers (#7388: 286,241 inserts on monaco).
   const LIGHT_LARGE_CELLS = 64;
-  function* lightIndexSteps(records) {
-    // TrackModels.lightRecords holds them as f32 already (#7388): one copy, no per-element loop.
-    const boxes = records._data ? records._data.slice(0, records.length) : new Float32Array(records);
+  // TrackModels.lightRecords holds them as f32 already (#7388): one copy, no per-element loop.
+  function* lightIndexSteps(records) { return yield* lightBinSteps(records._data ? records._data.slice(0, records.length) : new Float32Array(records)); }
+  function* lightBinSteps(boxes) {
     const count = boxes.length / LIGHT_STRIDE, cells = new Map(), large = [];
     const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     // Dense forests contribute many small triangles. Bin them in batches so the
@@ -461,6 +461,11 @@ const TrackGeom = (function () {
     }
     return { boxes, cells, large: new Uint32Array(large), bounds, stamp: new Uint32Array(count), generation: 0, queries: 0, tests: 0 };
   }
+  // cells null: the build kept only the boxes (#7885; build-props). Bin them in place on first need.
+  function lightIndexReady(index) {
+    if (index && index.cells === null) { const bins = lightBinSteps(index.boxes); let r; while (!(r = bins.next()).done); Object.assign(index, r.value); }
+    return index;
+  }
   function lightIndex(records) {
     const steps = lightIndexSteps(records);
     for (;;) {
@@ -481,7 +486,7 @@ const TrackGeom = (function () {
     return hi>1e-6 && lo<maxT-1e-6;
   }
   function lightBlocked(track, eye, dx, dy, dz, maxT) {
-    const index=track && track._lightOccluders;
+    const index=lightIndexReady(track && track._lightOccluders);
     if(!index || !index.boxes.length || !(maxT>0))return false;
     index.queries++;
     const bounds=index.bounds;let near=0,far=maxT;
@@ -513,6 +518,6 @@ const TrackGeom = (function () {
     return false;
   }
 
-  return { lightBox, lightIndex, lightIndexSteps, lightBlocked, MAT, SWAY_FRAC, swayMatAt, ROUND_K, roundNormals, MIN_SEP, SEP_SLOTS, cross, norm, vadd, emit, addMesh,
+  return { lightBox, lightIndex, lightIndexSteps, lightBinSteps, lightIndexReady, lightBlocked, MAT, SWAY_FRAC, swayMatAt, ROUND_K, roundNormals, MIN_SEP, SEP_SLOTS, cross, norm, vadd, emit, addMesh,
            addBox, addPrism, addPyramid, addCone, addCyl, addFrustum, addMountain };
 })();

@@ -458,7 +458,7 @@ function normalizePlacement(raw, registry) {
   }
   return Object.keys(screens).length ? { v: 1, screens } : null;
 }
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isObj = M4.isObj;
 /** GameAudio's default table, or undefined while only the stub's empty answer is there. */
 function engineTable(fn) {
   const t = typeof GameAudio !== "undefined" && typeof GameAudio[fn] === "function" ? GameAudio[fn]() : null;

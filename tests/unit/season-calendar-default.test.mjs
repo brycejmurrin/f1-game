@@ -23,6 +23,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
@@ -275,6 +276,7 @@ test("career-backup skips (and reports) a slot whose money or salary is out of r
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise });
   seedLog(ctx);
   seedSaveMigrate(ctx);
+  ensureM4(ctx);
   vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   const B = vm.runInContext("CareerBackup", ctx);
   const env = (data) => ({ format: B.FORMAT, slots: [{ flavour: "driver", i: 0, data }] });
@@ -310,6 +312,7 @@ function backup() {
     Blob: class { constructor(p) { this.size = String(p[0]).length; } }, Promise, Tracks: TRACKS });
   seedLog(ctx);
   seedSaveMigrate(ctx);
+  ensureM4(ctx);
   vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   return vm.runInContext("CareerBackup", ctx);
 }

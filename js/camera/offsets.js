@@ -576,7 +576,7 @@ function importCars(raw) {
 
 // Accept a pack, a legacy CameraEdits object, or a bare modes map.
 function importPack(raw) {
-  const record = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const record = M4.isObj;
   const modes = (v) => record(v) && Object.values(v).every(record);
   const scopes = (v) => record(v) && Object.values(v).every((scope) => record(scope) &&
     (scope.modes === undefined || modes(scope.modes)) &&

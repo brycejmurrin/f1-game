@@ -24,6 +24,7 @@ import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
@@ -203,6 +204,7 @@ test("#5073 offers: CANCEL in the compare preview keeps focus inside the sheet",
 
 function loadTeams() {
   const sb = { Math, Object, Array, Number, String, JSON, console };
+  ensureM4(sb);
   run(sb, "js/data/teams.js");
   return sb.Teams;
 }

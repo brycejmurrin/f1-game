@@ -18,7 +18,7 @@ const CareerBackup = (function () {
     if (typeof GameStore !== "undefined" && GameStore.migrateCareer) return GameStore.migrateCareer(c);
     return null;
   }
-  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  const isObj = M4.isObj;
   function log(level, msg) {
     if (typeof Log !== "undefined" && Log[level]) Log[level]("game", msg);
   }
