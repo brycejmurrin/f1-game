@@ -1031,7 +1031,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
     top: 50svh;
     left: var(--cutout-inset, 1.34vw);
     width: var(--cutout-depth, 4.3vw);
-    height: var(--cutout-length, 31.78svh);
+    height: var(--cutout-length, 14.66vw);
     transform: translateY(-50%);
     border: 2px dashed var(--gold);
     border-radius: var(--cutout-rounding, 999px);
