@@ -280,6 +280,22 @@ var RadioVoice = (function () {
   }
 
   /**
+   * Pure: may a voice be heard right now? The one speech gate every speaking
+   * path shares (#7934 member 1). `soundOn` (MASTER SOUND, plus GameAudio's
+   * enabled where the caller folds it in) is always checked; every other flag
+   * is checked only when its key is PRESENT, so each caller states exactly the
+   * conditions it used to test by hand: `enabled` (the channel switch),
+   * `volume` (> 0), `paused` (refused unless `allowPaused`), `hidden` (the tab).
+   */
+  function canSpeak(o) {
+    if (!o || !o.soundOn) return false;
+    if ("enabled" in o && !o.enabled) return false;
+    if ("volume" in o && !(o.volume > 0)) return false;
+    if (o.paused && !o.allowPaused) return false;
+    return !o.hidden;
+  }
+
+  /**
    * THE WHOLE POLICY, as a pure function: no DOM, no speechSynthesis, no clock.
    * Every refusal carries a `reason`, which is what the node tests assert on.
    */
@@ -834,7 +850,7 @@ var RadioVoice = (function () {
       current = u;
       u.onstart = () => {
         started++;
-        if (u === current && p.squelchEpoch === squelchEpoch && enabled && audioOn() && volume > 0 && u.volume > 0
+        if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(), enabled, volume }) && u.volume > 0
             && (!GameAudio.ctxGen || GameAudio.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
@@ -965,7 +981,7 @@ var RadioVoice = (function () {
      * silent for the whole race, which is what a player turning it off asked
      * for. MASTER SOUND still gates this, because that switch means silence. */
     function preview(speaker, text) {
-      if (!G.soundOn) return false;
+      if (!canSpeak({ soundOn: G.soundOn })) return false;
       const sp = TONE[speaker] ? speaker : "radio";
       const t = toneFor(sp, tune);
       const words = speakable(text || SAMPLE[sp] || SAMPLE.radio);
@@ -977,7 +993,7 @@ var RadioVoice = (function () {
       activeKind = sp === "coach" ? "coach" : sp === "control" ? "warning" : "info";
       if (packFor(sp)) {
         const id = recordedPack(sp), gen = previewGen;
-        const play = () => gen === previewGen && G.soundOn && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
+        const play = () => gen === previewGen && canSpeak({ soundOn: G.soundOn }) && speakPack({ speaker: sp, text: words, leadMs: 0, budgetMs: 15000 }, true);
         if (pack.load && !pack.ready(id)) { pack.load(id).then((ready) => { if (ready) play(); }); return true; }
         return !!play();
       }
@@ -1086,7 +1102,7 @@ var RadioVoice = (function () {
 
   // hashSeed / PACK_STOP_TAIL_S stay module-local (speakPack deadline +
   // radioBand/squelchPlan seeds); no outside caller reaches for them.
-  return { create, inert, plan, pickChannelVoice, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
+  return { create, inert, plan, canSpeak, pickChannelVoice, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
            PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S, WORDS_PER_S,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
            radioBand, squelchPlan, RADIO_LO, RADIO_HI, SQUELCH_MS_MIN, SQUELCH_MS_MAX };
