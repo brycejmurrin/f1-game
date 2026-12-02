@@ -726,11 +726,11 @@ function restoreOnEngine() {
   audioRestored = true;
   try {
     GameAudio.setEnabled(!!G.soundOn);
-    GameAudio.setMusicVolume(store.get("volMusic", 0.7));
-    GameAudio.setSfxVolume(store.get("volSfx", 0.4));
+    GameAudio.setMusicVolume(store.get("volMusic"));
+    GameAudio.setSfxVolume(store.get("volSfx"));
     if (GameAudio.setRadioFocusDb) GameAudio.setRadioFocusDb(store.get("radioFocusDb", 0));
     const radio = G.radio;
-    if (radio && radio.setVolume) radio.setVolume(store.get("volRadio", 0.8));
+    radio?.setVolume?.(store.get("volRadio"));
   } catch (e) { Log.warn("audio", "early level restore failed: " + (e && e.message)); }
   // EVERYTHING ELSE BOOT SAID TO THE STUB. PlatformSession.firstGesture ran
   // GameAudio.init() + startMusic(-1) on the noop (the gesture is what pulls

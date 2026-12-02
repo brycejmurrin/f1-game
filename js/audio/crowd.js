@@ -46,14 +46,6 @@ var CrowdAudio = (function () {
     param._apexCrowdTgt = target;
   }
 
-  function noiseBuffer(ac) {
-    const sr = ac.sampleRate || 44100;
-    const n = Math.max(1, sr | 0);
-    const buf = ac.createBuffer(1, n, sr);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-    return buf;
-  }
 
   let host = null;
   let G = null;
@@ -162,7 +154,7 @@ var CrowdAudio = (function () {
     if (!sfxOk()) return false;
     actx = c;
     bus = d;
-    const noise = noiseBuffer(c);
+    const noise = GameAudioSignal.noiseBuffer(c);
     bedSrc = c.createBufferSource();
     bedSrc.buffer = noise;
     bedSrc.loop = true;

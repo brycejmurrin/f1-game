@@ -70,6 +70,7 @@ function boot(extra = {}) {
     fetch: () => new Promise((res) => held.push(() => res({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))),
   };
   Object.assign(sb, extra);
+  sb.GameStore = { store: { raw: (k) => sb.localStorage.getItem("apex26." + k) } };   // soundtrack.js reads musicStream through GameStore
   sb.window = sb;
   const vctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/core/mat4.js") });
