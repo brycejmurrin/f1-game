@@ -14,6 +14,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -59,6 +60,7 @@ function registryCtx() {
     Teams: { LIST: [] }, Log: { warn() {}, info() {} } });
   seedSaveMigrate(ctx);
   run(ctx, "js/core/save-schema-registry.js");
+  ensureM4(ctx);
   run(ctx, "js/ui/settings-export.js");
   return ctx;
 }

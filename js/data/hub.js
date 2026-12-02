@@ -694,7 +694,7 @@ const DataHub = (function () {
   // Clearing an explicit pick synchronously retires the previous body (including
   // TELEMETRY's COMPARE requests) before asking for replacement metadata.
   // onChange is the cancellation fallback if that body is already detached.
-  function buildPicker(onPick, onChange, onFail) {
+  function buildPicker(onPick, onChange, onFail, onPending) {
     let pickerGen = 0;
     const initialSessionKey = sel.sessionKey;
     const box = el("div", "dh-picker");
@@ -813,8 +813,11 @@ const DataHub = (function () {
       ph(gpSel, "loading…"); ph(sesSel, "—");
       return F1API.meetings(sel.year).then(function (ms) {
         if (myGen !== pickerGen || mySelection !== selectionGen) return;
-        if (!ms.length) emptySelection(userChanged);
-        if (!ms.length) { detached(userChanged); ph(gpSel, "no data"); return; }
+        if (!ms.length) {
+          if (emptySelection(userChanged)) { detached(userChanged); ph(gpSel, "no data"); return; }
+          if (openFlag && box.isConnected !== false) onPick(null);
+          detached(userChanged); ph(gpSel, "no data"); return;
+        }
         // The LATEST MEETING THAT HAS STARTED, not the year's last entry: the
         // current season lists every future round, and defaulting to December's
         // Abu Dhabi showed "not published" in every tab.
@@ -840,10 +843,13 @@ const DataHub = (function () {
       ph(sesSel, "loading…");
       return F1API.sessionsForMeeting(sel.meetingKey).then(function (ss) {
         if (myGen !== pickerGen || mySelection !== selectionGen) return;
-        if (!ss.length) emptySelection(userChanged);
+        if (!ss.length) {
+          if (emptySelection(userChanged)) { detached(userChanged); ph(sesSel, "no data"); return; }
+          if (openFlag && box.isConnected !== false) onPick(null);
+          detached(userChanged); ph(sesSel, "no data"); return;
+        }
         sesIndex = {};
         ss.forEach(function (s) { sesIndex[s.sessionKey] = s; });
-        if (!ss.length) { detached(userChanged); ph(sesSel, "no data"); return; }
         if (sel.sessionKey === null) {
           // The race once it has started; before that (a Friday of the current
           // weekend) the latest session that has, so RESULTS and WATCH open on
@@ -880,7 +886,10 @@ const DataHub = (function () {
       const button = el("button", "dh-retry dh-picker-retry", "RETRY");
       button.type = "button";
       button.setAttribute("aria-label", I18n.t("hub.retry", {list: label}, "Retry {list} list"));
-      button.addEventListener("click", retry);
+      button.addEventListener("click", function () {
+        if (onPending && box.isConnected !== false) onPending();
+        retry();
+      });
       pickerError.appendChild(button);
     }
 

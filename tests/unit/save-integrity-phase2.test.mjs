@@ -15,6 +15,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -43,6 +44,7 @@ function garageVm(seed) {
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   seedSaveMigrate(ctx);
+  ensureM4(ctx);
   for (const [file, name] of [["js/data/settings-defaults.js", "SettingsDefaults"], ["js/data/garage-defaults.js", "GarageDefaults"],
     ["js/core/store.js", "GameStore"], ["js/data/teams.js", "Teams"], ["js/car/liveries.js", "Liveries"],
     ["js/car/custom-liveries.js", "CustomLiveries"], ["js/ui/settings-export.js", "SettingsExport"]]) {
@@ -104,7 +106,7 @@ test("row 3: LOAD GARAGE FILE refused on the 3rd of 4 keys keeps every key's pri
 });
 
 // ── row 11: the career file stack (as save-file-golden.test.mjs boots it) ──
-const CAREER_LOAD = ["js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
+const CAREER_LOAD = ["js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
   "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
 async function careerVm() {
   const disk = makeDisk();

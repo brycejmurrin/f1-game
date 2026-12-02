@@ -47,7 +47,7 @@ const MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.
 // Everything a settings row's normalize() reaches for, so a skip below is the importer's rule and not a
 // missing module in the VM.
 const LOAD = [
-  "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
+  "js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
   "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/input/pedal-travel.js", "js/ui/dock-layout.js",
   "js/car/custom-liveries.js", "js/ui/title-layout.js", "js/ui/screen-looks.js", "js/ui/appearance-studio-ui.js",
   "js/ui/appearance-studio.js", "js/ui/progress-backup.js",

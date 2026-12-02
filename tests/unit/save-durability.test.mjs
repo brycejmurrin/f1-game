@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 const src = (file) => fs.readFileSync(new URL("../../" + file, import.meta.url), "utf8");
 
 // A transactional async fixture: readwrite transactions commit in creation
@@ -566,6 +567,7 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   assert.equal(await viewer.store.mirrorFlush(), false, "storage events cannot mirror stale career bytes from a viewer");
   assert.equal((await points(viewer).capture("driver", 0, save(2), { reason: "round" })).reason, "writer-busy");
   viewer.c.Career = careerSlots;
+  ensureM4(viewer.c);
   vm.runInContext(src("js/career/career-backup.js") + ";globalThis.backup=CareerBackup", viewer.c, { filename: absSrc("js/career/career-backup.js") });
   assert.equal(viewer.c.backup.writeSlot("driver", 0, save(2)).reason, "writer-busy");
   assert.equal(viewer.c.backup.wipeAllSlots, undefined, "no test-only slot wipe export");
@@ -707,7 +709,7 @@ test("write failure announces recovery immediately, then augments the still-open
 
 function garageReset(h) {
   h.c.document = { querySelector: () => null };
-  for (const file of ["js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/data/teams.js", "js/car/liveries.js",
+  for (const file of ["js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
     "js/car/custom-liveries.js", "js/physics/consts.js", "js/garage/setup-tune.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"]) {
     vm.runInContext(src(file), h.c, { filename: absSrc(file) });
     if (file === "js/physics/consts.js") h.c.PhysicsConsts = h.c.window.PhysicsConsts;

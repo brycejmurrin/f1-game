@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -32,13 +33,7 @@ const TOKENS = (() => {
   return t;
 })();
 
-function ctx2d() {
-  const store = {};
-  return new Proxy({}, {
-    get: (_, k) => (k in store ? store[k] : () => {}),
-    set: (_, k, v) => { store[k] = v; return true; },
-  });
-}
+const ctx2d = () => canvasCtx();
 
 const R = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h, width: w, height: h });
 

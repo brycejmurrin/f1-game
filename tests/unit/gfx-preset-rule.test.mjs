@@ -64,6 +64,7 @@ test("presetRule names the lowest preset that turns a row on", () => {
   assert.equal(Q.presetRule("hexTiling"), "extreme");
   assert.equal(Q.presetRule("dof"), "cinema");
   assert.equal(Q.presetRule("contactSS"), "apex");
+  assert.equal(Q.presetRule("aerialPersp"), "apex");
   assert.equal(Q.presetRule("agx"), null);
   assert.equal(Q.presetRule("tyreWearVisual"), null);
 });

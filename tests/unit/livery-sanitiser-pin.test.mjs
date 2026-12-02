@@ -13,6 +13,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const run = (ctx, rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
@@ -30,6 +31,7 @@ function boot() {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  ensureM4(ctx);
   run(ctx, "js/ui/settings-export.js");
   run(ctx, "js/ui/share-code.js");
   const SE = vm.runInContext("SettingsExport", ctx);
