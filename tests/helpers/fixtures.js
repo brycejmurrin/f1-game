@@ -563,8 +563,9 @@ const pwSharedTest = pwTest.extend({
   },
 });
 
-/** Navigate only if the app is not already live on the shared page. */
-async function ensureLive(page) {
+/** Navigate only if the app is not already live on the shared page. The one copy: shared-page.js re-exports it
+ * (#7925 m2). */
+export async function ensureLive(page) {
   const live = await page.evaluate(() => window.__apex != null).catch(() => false);
   if (live) return;
   await page.goto("/");
