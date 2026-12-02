@@ -1,0 +1,20 @@
+# A denied act → who does it instead
+
+A hook or classifier denial is final for that act (skill `steward` §Lane 6); this table only names the sanctioned
+route, so a refused worker hands the act to the right party in one step instead of re-wording it. Source: census
+ledger C row 4 on #8046 (7 of 9 auto-mode denials on 2026-12-01 had a route here). The refusal message of a hook is
+its own rule and wins over this table.
+
+| Denied act | Who does it | How to ask, in one step |
+|---|---|---|
+| Tick or edit a Plan line on a PR body you do not own | its owner; else the orchestrator (a Plan tick is its reversible act, AGENTS.md §Coordination) | `send_message` to the owner, or to the orchestrator when the owner is gone: PR, item prefix, evidence |
+| Tick a Plan line on your OWN PR (body PATCH denied) | the orchestrator | your `SHIP` / status message carries the line and its evidence; keep working |
+| Open your own draft PR | the orchestrator | push the branch, then `send_message` the branch, head sha and the body file's path (no label: there is no PR yet) |
+| Adoption comment on a PR (`adopts PR #<n>`) | the orchestrator, before it launches you | `send_message` the PR and the head sha you would adopt; do not push until the comment exists |
+| `sync-pr.mjs --force-clean-behind` | nobody | do not sync: exit 4 means `needs-sync` reads `no`; push as is (§Red 5) |
+| Draft → ready flip, or adding `land`, when denied (you do both yourself once `ship-pr` passes, §Land 2-3) | the orchestrator (one act on a green released PR, §After land) | `SHIP` message: PR, head sha, the `ship-pr` pass line |
+| A comment closing or superseding PRs you do not own | Bryce | `needs-decision` plus one comment listing them (§Lane 6) |
+| Any act not listed | the orchestrator, or Bryce for a label or path he owns | facts only: the act, the denial text, the PR; never the same effect by another tool |
+
+Record the denial as a choice in your PR (a Plan item struck with why, or **Not run**) so the next owner does not
+retry it.

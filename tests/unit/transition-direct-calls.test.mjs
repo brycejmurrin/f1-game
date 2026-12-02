@@ -22,6 +22,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { RESET_CALL, baselineText, stripSource, transitionDirectCalls, TRANSITIONS as TRANSITION_DEFS } from "../../tools/ci/merge-train.mjs";
@@ -67,6 +68,6 @@ for (const [name] of TRANSITIONS) {
       else if (n < w) removed.push(`${k} ${w}→${n}`);
     }
     assert.deepEqual(added, [], `${name}: direct reset calls ADDED. Register the reset with Scopes/SimState, or defend the call and raise tests/unit/fixtures/transition-direct-calls.json in this PR`);
-    assert.deepEqual(removed, [], `${name}: direct reset calls REMOVED, so lower the baseline (UPDATE_TRANSITION_BASELINE=1 node --test tests/unit/transition-direct-calls.test.mjs) — it only shrinks`);
+    assertNoStale(removed, `${name}: direct reset calls REMOVED, so lower the baseline (UPDATE_TRANSITION_BASELINE=1 node --test tests/unit/transition-direct-calls.test.mjs) — it only shrinks`);
   });
 }
