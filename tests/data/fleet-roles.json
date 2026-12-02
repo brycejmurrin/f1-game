@@ -5,7 +5,7 @@
       "name": "W",
       "id": "env_01AS7gFBcJZfqvwrYmGZhwHz",
       "permissionMode": "auto",
-      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, Gardener); never holds APEX_ROLE; its setup script installs node_modules at container build (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, TASK <slug> hunter/auditor/planner, Gardener); never holds APEX_ROLE; its setup script installs node_modules at container build (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
     },
     "orchestrator": {
       "name": "I",
