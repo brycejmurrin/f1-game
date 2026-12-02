@@ -11,8 +11,8 @@
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/lockup-bench.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/lockup-bench.mjs [options]\nStraight-line brake sweep: peak axFracF / afF, wheelLock, flat-spot growth.\n--help prints this and exits 0.");
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { isMain } from "../lib/is-main.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../lib/game-vm.cjs");
 
@@ -133,6 +133,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }

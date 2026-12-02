@@ -4,8 +4,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { WorkflowHarness, ALL_TOOL_SCHEMAS, PROBE_HELP } from "./workflow-harness-core.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 function options(argv) { const out = {}, allowed = new Set(["help","run-dir","plan","repo","sha","request-timeout-ms","probe-timeout-ms","http-timeout-ms","client-timeout-ms","lsp-command"]); for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === "--help") { out.help = true; continue; } if (!a.startsWith("--")) throw Error(`unexpected argument: ${a}`); const [k, inline] = a.slice(2).split("=", 2); if (!allowed.has(k)) throw Error(`unknown option: --${k}`); const value = inline ?? argv[++i]; if (value === undefined || value.startsWith("--")) throw Error(`missing value for --${k}`); out[k] = value; } return out; }
 export async function startServer(opts) {
@@ -34,4 +34,4 @@ async function main() {
   const running = await startServer({ ...opts, runDir: opts["run-dir"], requestTimeoutMs: opts["request-timeout-ms"], probeTimeoutMs: opts["probe-timeout-ms"], httpTimeoutMs: opts["http-timeout-ms"], clientTimeoutMs: opts["client-timeout-ms"], lspCommand: opts["lsp-command"] });
   const shutdown = () => running.stop().then(() => process.exit(0)); process.once("SIGINT", shutdown); process.once("SIGTERM", shutdown);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().then(code => { if (code) process.exitCode = code; }).catch(e => { process.stderr.write(`${e.message}\n`); process.exitCode = 1; });
+if (isMain(import.meta.url)) main().then(code => { if (code) process.exitCode = code; }).catch(e => { process.stderr.write(`${e.message}\n`); process.exitCode = 1; });

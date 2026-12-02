@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { argGate, firstDiff, isMain, ROOT } from "./gen-lib.mjs";
+import { splitFrontmatter } from "../lib/frontmatter.mjs";
 
 export const SRC_DIR = ".claude/rules";
 export const OUT_DIR = ".cursor/rules";
@@ -22,8 +23,8 @@ export const OUT_DIR = ".cursor/rules";
 export const HAND_WRITTEN = new Set(["apex-shared.mdc"]);
 
 const stripFrontmatter = (text) => {
-  const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
-  return { fm: m ? m[1] : "", body: m ? text.slice(m[0].length) : text };
+  const { fm, body } = splitFrontmatter(text);
+  return { fm, body };
 };
 
 /** Parse a minimal YAML `paths:` list of quoted strings. */

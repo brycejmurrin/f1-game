@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { wearArg } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -121,8 +122,7 @@ export function summarize(r) {
   };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const flag = (k, d) => { const i = argv.indexOf("--" + k); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : d; };
   if (argv.includes("--help")) { console.log("ai-spread [--track bahrain[,monza]] [--laps 10] [--runs 3] [--seed 1] [--diff normal] [--wear off] [--set dirtyAir=off] [--json]"); process.exit(0); }

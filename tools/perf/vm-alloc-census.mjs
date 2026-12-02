@@ -39,6 +39,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const BASELINE_PATH = path.join(HERE, "baselines", "vm-alloc.json");
@@ -288,4 +289,4 @@ async function main(argv) {
   if (!v.ok) process.exitCode = 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1); });
+if (isMain(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(e); process.exit(1); });

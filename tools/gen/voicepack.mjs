@@ -46,6 +46,7 @@ import { createRequire } from "node:module";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -493,7 +494,7 @@ async function build() {
     (twin ? `, opus ${(twin.binary.length / 1024).toFixed(0)} KB` : ""));
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   try { cli = parseCli(process.argv.slice(2)); } catch (e) { console.error("[voicepack] " + e.message); process.exit(2); }
   if (flag("list")) for (const p of phrases(arg("id", "george"), arg("speaker", null))) console.log(p.key + (p.text !== p.key ? "\t" + p.text : ""));
   else if (flag("integrity-only")) console.log(`[voicepack] integrity metadata: ${stampIntegrity(path.resolve(ROOT, arg("out", "assets/voice")))} packs`);

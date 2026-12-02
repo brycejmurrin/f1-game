@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { chromiumPath } from "../lib/chromium-path.mjs";
+import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const CDN = /^https:\/\/cdn\.jsdelivr\.net\/npm\/(.+)$/;
 
@@ -153,7 +154,7 @@ export async function shootViewer(htmlPath, { cars = [], circuits = [], sheet = 
 async function contactSheet(browser, shots, out, fixedCols = 0) {
   // Pairs lay out BEFORE|AFTER side by side, two pairs a row.
   const cols = fixedCols || (shots.length <= 4 ? 2 : shots.length <= 15 ? 3 : 4);
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const esc = escapeHtml;
   const cells = shots.map((s) => `<figure><img src="data:image/png;base64,${fs.readFileSync(s.png).toString("base64")}"><figcaption>${esc(s.label)}</figcaption></figure>`).join("");
   const page = await browser.newPage({ viewport: { width: cols * (cols > 3 ? 320 : 420), height: 400 }, deviceScaleFactor: 1 });
   await page.setContent(`<style>body{margin:0;padding:12px;background:#12161b;font:600 18px/1.2 "Arial Narrow",sans-serif;color:#e8ecf0;text-transform:uppercase;letter-spacing:.04em}

@@ -1,4 +1,4 @@
-import { screenshotCard, renderGallery } from "./screenshot-gallery.cjs";
+import { screenshotCard, renderGallery, escapeHtml } from "./screenshot-gallery.cjs";
 // hud-survey-matrix.mjs — the PURE half of tools/shot/hud-survey.mjs: cells,
 // matrices (quick / full / exhaustive / file) with pairwise reductions, shards,
 // the expected-visible rules, finding classification, report merge and the
@@ -978,7 +978,7 @@ export function renderFindingsMd(report) {
   return lines.join("\n");
 }
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const esc = escapeHtml;
 /** index.html — a static gallery, no external assets. Shot paths are relative to the report dir. */
 export function renderIndexHtml(report) {
   const findings = report.findings || [];

@@ -3,9 +3,10 @@
 // @skill mcp-probe
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import YAML from 'yaml';
+import { isMain } from "../lib/is-main.mjs";
 const quote=value=>"'"+String(value).replaceAll("'", "'\\''")+"'";
 export function gatewayProfile(source,gateway,npmCache){
   if(!source.control_plane?.tunnel_id)throw new Error('Source profile has no existing tunnel ID');
@@ -27,4 +28,4 @@ export function main(argv=process.argv.slice(2)){
   fs.writeFileSync(values.out,YAML.stringify(result),{flag:'wx',mode:0o600});
   console.log(JSON.stringify({ok:true,profile:path.resolve(values.out),identity:'preserved',credentials:'references preserved; values not displayed'}));
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)try{main();}catch(e){console.error(e.message);process.exitCode=1;}
+if(isMain(import.meta.url))try{main();}catch(e){console.error(e.message);process.exitCode=1;}
