@@ -2129,7 +2129,7 @@ function reloadFlybyShots() {
 // prevents late scenery downloads (including A -> B -> A) from committing.
 // garageWarm/garageReady/garageKey: the setup garage pre-built on race settings
 // and the idle title (garagePrewarm, js/garage/prebuild.js), keyed per team/livery.
-const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", done: "" };   // done: the menuKey menuFinish ran to its end for
+const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", garageCold: false, done: "" };   // done: the menuKey menuFinish ran to its end for
 // The menu finished building THIS selection (circuit, time, weather): only then is
 // `track` the world the loading screen may fly, light and grid. A fast tap to RACE!
 // before the idle build ran left the OLD circuit in `track`.
@@ -7316,7 +7316,7 @@ function render(dt) {
   const menuBlank = (state === "menu" && !setupPreviewOn && !homeTrack && (!track || !loadingScreen.active() || !menuWorld() || (typeof MenuTeardown !== "undefined" && MenuTeardown.cover && MenuTeardown.cover())))
     || ((loadingScreen.phase() === "build" || loadingScreen.phase() === "busy") && !setupPreviewOn);   // the no-world card must not show the LAST circuit; nor may a build card over the results (startRaceCovered)
   const garageWarmVeil = setupPreviewOn && !(_studio && _studio.cardUp) &&
-    ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
+    (_menuGate.garageCold || (gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
   const vis = menuBlank || (_studio && _studio.cardUp) || garageWarmVeil ? "hidden" : "";
   // The curtain keeps #game-soft (the soft-present sibling overlay) in lockstep with #game.
   curtain.set(!vis, vis ? (menuBlank ? "menu" : garageWarmVeil ? "garage" : "intro") : "render", vis ? "veil" : "frame");
@@ -7345,12 +7345,12 @@ function render(dt) {
   const heldWarm = !!(_studio && _studio.held && track && _menuGate.warm > 0); if (heldWarm) _menuGate.warm--;
   if (setupPreviewOn && !heldWarm) {
     if (renderSetupPreview(dt, !!(_studio && _studio.cardUp))) {
-      _menuGate.garageReady = true;
+      _menuGate.garageReady = true; _menuGate.garageCold = false;
       if (!_studio || _studio.softReady !== false) studioShown();
       if (!_studio || !_studio.cardUp) curtain.shown("garage", "preview");
     } else if (setupPreviewOn && !(_studio && _studio.cardUp) &&
-      ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
-      curtain.hold("garage", "warming");
+      (_menuGate.garageCold || (gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
+      curtain.hold("garage", setupCam.refusal?.() || "warming");   // pack / bay-cap / present / drive-out: why this garage frame drew nothing
     }
     return;
   }
@@ -9126,6 +9126,7 @@ let garageReturn = "select";
 // return path can never be left stale — including js/career/career-ui.js, via G.openGarage.
 function openGarage(from) {
   loadingScreen.stop(); garagePre.markOpen(from); ensureGarageData(); if (Career.inCareer()) ensureCareerBody();   // stale busy/prep plate (and the arrival's Blender tables) (z 36) must not cover #carsetup
+  _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
   garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
@@ -9147,7 +9148,7 @@ function openGarage(from) {
   const enterGarage = () => {
     openSetup(); setupCam.startHome(from);   // AFTER THE RACE (never from a pit stop): its first frame is this one
     try { if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }
-    try { if (renderSetupPreview(0)) curtain.shown("garage", "entry"); } catch (_) { /* mesh/warm may still be settling */ }
+    try { if (renderSetupPreview(0)) { _menuGate.garageCold = false; curtain.shown("garage", "entry"); } else if (_menuGate.garageCold) curtain.hold("garage", setupCam.refusal?.() || "entry"); } catch (_) { /* mesh/warm may still be settling */ }
   };
   const presentIsSlow = () => { try { const s = gfx.backendState && gfx.backendState(); return !!(s && (s.softwareGL || s.softAdapter)); } catch (_) { return false; } };
   if (from === "pit") { enterGarage(); setupCam.startArrival(); }
