@@ -60,10 +60,12 @@
     ],
     // Strip streets and parking lots in the Mojave, not lawns: the verge band
     // (pal.runoff, MAT.ROCK at the road edge) is sidewalk/lot concrete, and the
-    // ground beyond it (pal.grass under terrainMat SAND, plus the far ground
-    // plane, which reads pal.grass) is dusty desert tan. The night pal default
-    // grass [0.14, 0.18, 0.14] on MAT.GRASS rendered as green lawn (survey 2026-10-05).
-    terrainMat: "SAND",
+    // ground beyond it (pal.grass, plus the far ground plane, which reads
+    // pal.grass) is dusty lot tan. The night pal default grass [0.14, 0.18, 0.14]
+    // on MAT.GRASS rendered as green lawn (survey 2026-10-05). terrainMat
+    // CONCRETE, not SAND (#7912 m3): the road's outer edge columns take the
+    // terrain material, so SAND laid desert between the kerb and the wall.
+    terrainMat: "CONCRETE",
     pal: { horizon: [0.28, 0.12, 0.32], zenith: [0.08, 0.04, 0.14], sunColor: [0.65, 0.50, 0.88], ambientSky: [0.42, 0.28, 0.50], ambientGround: [0.50, 0.25, 0.38], fogColor: [0.22, 0.10, 0.26], fogDensity: 0.0030, sunDir: [0.75, 0.20, 0.12], runoff: [0.30, 0.29, 0.28], grass: [0.38, 0.33, 0.26] },
     hwZones: [   // s0/s1 are CONTROL-INDEX fractions (def.js applyHwZones); "racing arc" = where the narrowed nodes really sit
       { s0: 0.2547, s1: 0.2647, hw: 6.2, ease: 0.0064 },
@@ -91,7 +93,11 @@
     // T10 0.3666, T11 0.4439, T12 0.4961. T2 stays at its OpenF1 position 0.0696: it is the exit of T1's one long
     // left arc on the driven line and has no curvature peak of its own (LEARN's thumb trainer reads it as a left).
     turns: [0.0496, 0.0696, 0.0876, 0.0960, 0.1166, 0.2588, 0.2964, 0.3344, 0.341, 0.3666, 0.4439, 0.4961, 0.5238, 0.840, 0.848, 0.8555, 0.9885],
-    barrier: { a: [0.97, 0.84, 0.12], b: [0.10, 0.10, 0.12], c: [0.85, 0.12, 0.48], night: [0.28, 0.10, 0.32], tyre: [0.97, 0.84, 0.12] },  // casino gold/black + neon magenta
+    // Street edge (#7912 m1, monaco/baku precedent): concrete blocks in long
+    // one-colour sponsor wraps (casino gold, neon magenta, violet), every third
+    // block bare; the engine dims wraps to 45 % at night.
+    barrier: { a: [0.97, 0.84, 0.12], b: [0.10, 0.10, 0.12], c: [0.85, 0.12, 0.48], night: [0.28, 0.10, 0.32], tyre: [0.97, 0.84, 0.12],
+               base: [0.86, 0.86, 0.90], wraps: [[0.97, 0.80, 0.14], [0.88, 0.14, 0.52], [0.40, 0.22, 0.86], [0.88, 0.14, 0.52]], wrapM: 30 },  // casino gold/black + neon magenta
     furniture: { tree: "none",  fol: [0.22, 0.42, 0.18], lamp: "arm",   lc: [1.0, 0.86, 0.55] },
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "scaffold",  hoarding: "led" },
     standSet: ["darkSteel", "scaffold", "alu"],
