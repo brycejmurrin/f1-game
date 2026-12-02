@@ -1116,6 +1116,62 @@ test("the menu plans the flyby; the loading screen reuses every plan (no plannin
   });
 });
 
+test("a solve during a yielded landmark plan does not take that solve's ground (#7965)", async () => {
+  // menuFinish steps planSteps, then a warm frame calls solve(turn-first) in the
+  // gap. frameAt writes the shared _fe/_ft scratch. The landmark's ground has to
+  // be the mix judgeMoveG stored before that yield, not whatever solve left there.
+  await withTrack("monza", (track, g) => {
+    const F = g.sandbox.FlybySeq, real = g.sandbox.FlybySight;
+    F.setPlayerSlot(11, 22);
+    const shots = F.bindCorners(track, F.DEFAULT);
+    const lm = shots.find((s) => s.id === "landmark2");
+    const pose = (p) => JSON.stringify(p, (k, v) => (v instanceof Float32Array ? Array.from(v) : v));
+    const sig = (p) => pose({
+      framing: p.framing, fovK: p.fovK, eye: p.eye, look: p.look,
+      sight: (p.tried || []).map((j) => (j.sight ? [j.sight.ground, j.sight.sky] : null)),
+    });
+    delete track._fbPlan; delete track._fsScene;
+    const whole = F.planShot(track, lm, 1);
+    assert.ok((whole.tried || []).some((j) => j.sight), "a landmark judgement keeps its sight mix");
+    const want = sig(whole);
+    delete track._fbPlan; delete track._fsScene;
+    let scratchEye = null, scratchTgt = null, poisoned = 0;
+    // game-vm rewrites top-level const to var, so replacing the global is what the planner reads.
+    // FlybySight is frozen: copy its methods onto a plain object, then wrap frame and mix.
+    const sight = {};
+    for (const k of Object.keys(real)) {
+      const v = real[k];
+      sight[k] = typeof v === "function" ? v.bind(real) : v;
+    }
+    sight.frame = (...a) => { scratchEye = a[1]; scratchTgt = a[2]; return real.frame.apply(real, a); };
+    sight.mix = (trk, cam, coarse) => {
+      if (cam && cam.eye && cam.eye[0] === 9e6) { poisoned++; return { sky: 0, ground: 1, prop: 0 }; }
+      return real.mix.apply(real, [trk, cam, coarse]);
+    };
+    g.sandbox.FlybySight = sight;
+    try {
+      const step = F.planSteps(track, [lm]);
+      let n = 0;
+      while (!step()) {
+        n++;
+        F.solve(track, F.warmProgress(shots), shots);
+        if (scratchEye) {
+          scratchEye[0] = 9e6; scratchEye[1] = 400; scratchEye[2] = -9e6;
+          if (scratchTgt) { scratchTgt[0] = 0; scratchTgt[1] = 0; scratchTgt[2] = 1; }
+        }
+        if (n > 100000) throw new Error("plan did not finish");
+      }
+      assert.ok(n > 3, "planSteps yielded with solve running in the gap");
+      assert.equal(poisoned, 0, "landmark ground was mixed from the camera solve left in the scratch");
+      assert.equal(sig(F.planShot(track, lm, 1)), want);
+    } finally {
+      g.sandbox.FlybySight = real;
+      delete track._fbPlan; delete track._fsScene;
+    }
+    return null;
+  }, { fresh: true });
+});
+
 test("planSteps slices inside a shot and plans exactly what planShot plans whole (#6489)", async () => {
   // One whole shot per step was a 104-200 ms main-thread task at the picker:
   // menuFinish checks its 3 ms budget only between steps. planShot is a

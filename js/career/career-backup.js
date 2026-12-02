@@ -107,6 +107,48 @@ const CareerBackup = (function () {
     return v == null ? null : v;
   }
 
+  // A SLOT'S SETUP SHEETS (#7937 m1): careerSetup.<f>.<i>.<team> (SetupTune.keyFor, #5036) is the
+  // career's own sheet, so the career file carries it as the row's `setups` ({ <team>: sheet }).
+  // The bounds are the save registry's key pattern and garageValue's 4 KB, plus a per-row count.
+  // A slot with no sheet gets no `setups` key, so a file without sheets is byte-identical to before.
+  const SHEET_PREFIX = "careerSetup.";
+  const SHEET_TEAM_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  const SHEET_MAX_BYTES = 4096;
+  const SHEETS_PER_SLOT = 12;
+  /** The sheet as stored (a clone), or undefined when its team id or value is out of bounds. */
+  function sheetValue(team, v) {
+    if (typeof team !== "string" || !SHEET_TEAM_RE.test(team) || !isObj(v) || own(v, "__proto__")) return undefined;
+    let text;
+    try { text = JSON.stringify(v); } catch (_) { return undefined; }
+    return text.length <= SHEET_MAX_BYTES ? JSON.parse(text) : undefined;
+  }
+  /** Why a row's `setups` is refused, or null (absent counts as none). */
+  function setupsReason(setups) {
+    if (setups == null) return null;
+    if (!isObj(setups) || own(setups, "__proto__")) return "setups-not-object";
+    const teams = Object.keys(setups);
+    if (teams.length > SHEETS_PER_SLOT) return "too-many-setups";
+    return teams.every((t) => sheetValue(t, setups[t]) !== undefined) ? null : "setup-invalid";
+  }
+  /** Every in-bounds sheet stored for slot f:i that carries `seed` (the slot career's: SetupTune.stored ignores
+   *  any other, so an earlier career's leftover stays out), team ids sorted; null when there is none. */
+  function slotSheets(f, i, seed) {
+    const s = store();
+    if (!s || typeof s.knownKeys !== "function") return null;
+    const prefix = SHEET_PREFIX + f + "." + i + ".";
+    const teams = s.knownKeys().filter((k) => k.indexOf(prefix) === 0).map((k) => k.slice(prefix.length)).sort();
+    const out = {};
+    let n = 0;
+    for (const team of teams) {
+      if (n >= SHEETS_PER_SLOT) { log("warn", "career backup: " + prefix + "* has more than " + SHEETS_PER_SLOT + " sheets; the rest stay out"); break; }
+      const v = sheetValue(team, s.get(prefix + team, null));
+      if (v === undefined || v.seed !== seed) continue;
+      out[team] = v;
+      n++;
+    }
+    return n ? out : null;
+  }
+
   // A stored slot that is not an object (a primitive or an array) cannot be a
   // career: it is left out of the file and reported, never exported as junk
   // or allowed to throw and block every other slot's export (#6587).
@@ -127,7 +169,10 @@ const CareerBackup = (function () {
           data = migrate(clone) || clone;
           if (f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = data.myTeamIdentity ? CareerTeamIdentity.sanitize(data.myTeamIdentity) : CareerTeamIdentity.capture(store());
         }
-        out.push({ flavour: f, i: i, data: data });
+        const row = { flavour: f, i: i, data: data };
+        const setups = data ? slotSheets(f, i, data.seed) : null;   // an empty slot's leftover sheets stay out
+        if (setups) row.setups = setups;
+        out.push(row);
       }
     }
     return out;
@@ -250,6 +295,8 @@ const CareerBackup = (function () {
       const idx = row.i;
       const chk = slotPayloadOk(row.data, row.flavour);
       if (!chk.ok) { reject(chk.reason); continue; }
+      const setupsWhy = setupsReason(row.setups);
+      if (setupsWhy) { reject(setupsWhy); continue; }
       const slotId = f + ":" + idx;
       if (Object.prototype.hasOwnProperty.call(seenSlots, slotId)) return { ok: false, reason: "duplicate-slot" };
       seenSlots[slotId] = true;
@@ -1073,6 +1120,9 @@ const CareerBackup = (function () {
     preview: preview,
     writeSlot: writeSlot,
     revisionOf: revisionOf,
+    slotSheets: slotSheets,
+    sheetValue: sheetValue,
+    SHEETS_PER_SLOT: SHEETS_PER_SLOT,
   };
 })();
 Object.freeze(CareerBackup);

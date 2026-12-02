@@ -1589,6 +1589,7 @@
         "tests/unit/crest-marks.test.mjs",
         "tests/unit/flyby-fleet.test.mjs",
         "tests/unit/flyby-frame-report.test.mjs",
+        "tests/unit/flyby-planner-report-agree.test.mjs",
         "tests/unit/foundation-core-vm.test.mjs",
         "tests/unit/livery-contrast.test.mjs",
         "tests/unit/slider-effect.test.mjs"
@@ -1769,6 +1770,7 @@
         "tests/unit/career-save-kept.test.mjs",
         "tests/unit/career-seat-rollover.test.mjs",
         "tests/unit/career-settle.test.mjs",
+        "tests/unit/career-setup-file.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
         "tests/unit/damage.test.mjs",
@@ -2456,6 +2458,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/cues.js",
+      "global": "GameAudioCues",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/driving-cues.js",
       "global": "DrivingCues",
       "roster": "LAZY_AUDIO"
@@ -2613,7 +2620,7 @@
     {
       "path": "js/camera/flyby-seq.js",
       "global": "FlybySeq",
-      "roster": "tag"
+      "roster": "LAZY_TRACK_BUILD"
     },
     {
       "path": "js/camera/flyby-sight.js",

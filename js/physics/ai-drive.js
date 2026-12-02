@@ -716,9 +716,15 @@ const AiDrive = (function () {
   // On streets, a one-car nose-to-tail also fans once queue pressure builds —
   // wall-lined packs otherwise lock on the racing line (monaco T1). Permanents
   // keep the dens≥2 gate: queue-pressure fan there thrashed monza oscillation.
+  // CLEAR AIR TAKES IT HOME (#7798, the damp #7698 measured). The uncrowded return
+  // used to keep the fanned lane for the race. 0.12/s re-formed trains. 0.03/s
+  // stayed under this tip's monza contact and inside the field-spread bands;
+  // 0.04/s broke monza seed 1's P20 band. A 0.18 fan is home within ~90 s.
   function adaptLane(lane, ctx, dt) {
     const dens = ctx.nearby || 0;
-    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return lane;
+    const home = ctx.baseLane ?? lane;
+    // .03, not 0.03: eagerCodeBytes is on its ceiling, and the extra digit fails the boot wall.
+    if (dens < 2 && !(ctx.street && queuePress(ctx) >= 0.5)) return damp(lane, home, .03, dt);
     const freer = (ctx.roomR || 0) - (ctx.roomL || 0);
     const minFree = ctx.street ? 1.35 : 0.9;
     if (Math.abs(freer) < minFree) return lane;
@@ -728,7 +734,6 @@ const AiDrive = (function () {
     // Awareness commits earlier; craft picks a more decisive bias.
     const step = lerp(0.08, 0.22, ctx.traits.craft) * lerp(0.7, 1.15, ctx.traits.awareness)
       * (ctx.street ? 0.55 : 1);
-    const home = ctx.baseLane != null ? ctx.baseLane : lane;
     const target = clamp(home + sign * step, -0.85, 0.85);
     return damp(lane, target, 0.35, dt);
   }

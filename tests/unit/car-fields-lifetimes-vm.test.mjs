@@ -125,6 +125,7 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded for #7642 kerb-edge ramp (Bryce D1 A) changes pre-restart car state: the 90 s lap
 // runs a different order, so survivors (energy, cuts) and the re-grid slot (s, CALLER _prevS) move; same key set,
 // and the other 63 redFlag rows match the old build value for value. DIGEST_EPISODE unchanged.
+// DIGEST_REDFLAG re-recorded for #7798 (clear-air lane homing during the 90 s lap before the restart). DIGEST_EPISODE unchanged.
 // DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
 // chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
 // itself and the shorter episode digest are unchanged.
