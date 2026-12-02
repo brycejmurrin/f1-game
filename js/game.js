@@ -889,7 +889,8 @@ if (CHAMP_GRID_RULES.indexOf(champGrid) < 0) champGrid = "champ";
 // them is "the player". Cleared with the classification.
 // Friend-race qualifying sync (peer laps, q-go gate) lives in js/race/quali-net.js.
 let /** @type {ReturnType<typeof QualiNet.create> | null} */ qualiNet = null;
-let raceWeather = "dry";       // "dry" | "wet" | "rain" | "overcast" | "fog"
+let raceWeather = "dry";       // a WeatherArc.IDS id; its one owner is setRaceWeather (#7883 R9): an unknown id reads "dry"
+function setRaceWeather(v) { raceWeather = WeatherArc.IDS.includes(v) ? v : "dry"; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); }
 let raceTimeOfDay = "default"; // "default" | "dawn" | "day" | "dusk" | "night"
 const lapRec = LapRecord.create();
 let frameSky = {}, frame = {};
@@ -3203,7 +3204,7 @@ const G = {
   // the LOCAL player at P12 and so differs per machine.
   get gridPreOrdered() { return gridPreOrdered; },
   get lens() { return _lens; },
-  get raceWeather() { return raceWeather; }, set raceWeather(v) { raceWeather = v; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); },
+  get raceWeather() { return raceWeather; }, set raceWeather(v) { setRaceWeather(v); },
   get sectorBests() { return lapRec.sectorBests; }, set sectorBests(v) { lapRec.sectorBests = v; },
   get fieldSectorBests() { return lapRec.fieldSectorBests; },
   get sectorIdx() { return lapRec.sectorIdx; }, set sectorIdx(v) { lapRec.sectorIdx = v; },
