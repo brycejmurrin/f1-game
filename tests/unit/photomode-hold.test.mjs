@@ -98,7 +98,7 @@ test('online Photo camera input integrates while shared physics continues; solo 
       // The paused branch's return line hands the frame to GameAudio.feedReplayScrub.
       GameAudio: { feedReplayScrub() {} }, soundOn: false, player: null, rivalAudio: null,
       naturalGear() { return 1; }, rpmFor() { return 0; }, isWetAt() { return false; }, vTop() { return 1; },
-      _poseAt: null, photoMode: photo, photomode: {}, setupPreviewOn: false,
+      _poseAt: null, photoMode: photo, photomode: {}, setupPreviewOn: false, PhotoStudio: { sampling: () => null },
       els: { lighting: { hidden: true }, camtune: { hidden: true }, flyby: { hidden: true } },
       announceT: 0, hitStop: 0, frozen: false, track: {}, physAcc: 0, PHYS_DT: 1 / 60, cars: [], renderAlpha: 0,   // track: the K1 null-track gate wants a built world
       banner: { tick() {}, clear() {}, announce() {}, get t() { return 0; } }, feel: { shake: 0, camRoll: 0, hitStop: 0 },
@@ -124,7 +124,7 @@ test("gamepad Back can end a frozen photo sampling pass without pumping it again
     return true;
   };
   const context = vm.createContext({
-    Input, lastFrame: 0, PhotoStudioBody: capture, netPlay: { active: () => false },
+    Input, lastFrame: 0, PhotoStudio: { sampling: () => capture.sampling }, netPlay: { active: () => false },
     render: (dt) => { assert.equal(dt, 0); renders++; },
   });
   vm.runInContext(symbolSource("function tickBody("), context, { filename: absSrc("js/game.js") });
