@@ -3149,14 +3149,14 @@ function sceneryHarness() {
   return { h, calls };
 }
 
-test("a first install precaches only the default circuit's scenery, and every circuit def (#7918 m4)", async () => {
+test("a first install precaches the default and cold first-race scenery, and every circuit def (#7918 m4)", async () => {
   const { h, calls } = sceneryHarness();
-  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain"]);
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monza"]);
   const defs = calls.filter((p) => /^\/js\/circuits\/[a-z0-9_]+\.js$/.test(p));
   const declared = SW_SOURCE.match(/"js\/circuits\/[a-z0-9_]+\.js"/g).length;
   assert.equal(defs.length, declared, "all circuit defs are still install-precached");
   const status = JSON.parse(await h.stores.get("apex26-321").get(`${ORIGIN}/__apex_offline_status__`).text());
-  assert.deepEqual(status.optional.filter((u) => SCENERY_RE.test("/" + u)).map((u) => SCENERY_RE.exec("/" + u)[1]), ["bahrain"],
+  assert.deepEqual(status.optional.filter((u) => SCENERY_RE.test("/" + u)).map((u) => SCENERY_RE.exec("/" + u)[1]), ["bahrain", "monza"],
     "an unplayed circuit's scenery is not counted missing offline (nor retried)");
 });
 
@@ -3171,7 +3171,7 @@ test("scenery fetches record the last 3 built circuits; the next install keeps t
   const recent = await h.stores.get("apex26-meta").get(`${ORIGIN}/__apex_recent_circuits__`).clone().json();
   assert.deepEqual(recent, ["monaco", "suzuka", "spa"], "most recent first, deduplicated, at most 3");
   h.stores.delete("apex26-321");
-  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monaco", "spa", "suzuka"]);
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monaco", "monza", "spa", "suzuka"]);
   const unplayed = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`));
   assert.equal(await (await unplayed.responsePromise).text(), "asset", "an unplayed circuit is fetched on pick");
   await Promise.all(unplayed.lifetimes);
@@ -3183,4 +3183,10 @@ test("the SW's default circuit is the picker's first circuit (#7918 m4)", async 
   const first = /D\.push\(\{"id":"([a-z0-9_]+)"/.exec(meta)[1];
   assert.equal(/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], first);
   assert.equal(Number.isNaN(Number("meta")), true, "apex26-meta is never read as a build (cacheBuild)");
+});
+
+test("the cold first-race circuit is the one perf-sw-cache-hit races (#7918 m4)", async () => {
+  const spec = await readFile(new URL("../specs/perf-sw-cache-hit.spec.js", import.meta.url), "utf8");
+  const raced = /__apex\.race\("([a-z0-9_]+)"\)/.exec(spec)[1];
+  assert.equal(/const FIRST_RACE_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], raced);
 });

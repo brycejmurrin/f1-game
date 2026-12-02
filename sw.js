@@ -223,14 +223,17 @@ function isBackgroundOptional(u) {
 
 // SCENERY IS PRECACHED BY PLAY, NOT ALL OF IT (#7918 m4, #6609 D2 b). The 52
 // js/circuits/scenery/<id>.js closures are ~2.3 MB; a player races a handful.
-// The install keeps the default circuit plus the RECENT_CIRCUITS_MAX most
-// recently built ones; any other closure is runtime-cached on first pick (the
-// cache-first miss path) and, offline, that circuit builds bare (lazy-bundles
-// ensureScenery). The circuit DEFS (js/circuits/<id>.js, ~0.4 MB) stay
-// precached: the build worker imports every one of them, and an offline race
-// needs its def. Recency is the SW's own record of scenery fetches, kept in
-// META_CACHE, which cacheBuild() reads as NaN (never swept, like VOICE_CACHE).
+// The install keeps the default circuit, the cold first-race circuit (monza:
+// perf-sw-cache-hit loads it before any recency exists), plus the
+// RECENT_CIRCUITS_MAX most recently built ones. Any other closure is
+// runtime-cached on first pick (the cache-first miss path) and, offline, that
+// circuit builds bare (lazy-bundles ensureScenery). The circuit DEFS
+// (js/circuits/<id>.js, ~0.4 MB) stay precached: the build worker imports
+// every one of them, and an offline race needs its def. Recency is the SW's
+// own record of scenery fetches, kept in META_CACHE, which cacheBuild() reads
+// as NaN (never swept, like VOICE_CACHE).
 const DEFAULT_CIRCUIT = "bahrain";   // Tracks.LIST[0], the picker's default (service-worker.test.mjs pins it)
+const FIRST_RACE_CIRCUIT = "monza";   // cold first race, before recency exists (perf-sw-cache-hit)
 const RECENT_CIRCUITS_MAX = 3;
 const META_CACHE = CACHE_PREFIX + "meta";
 const RECENT_CIRCUITS_URL = "__apex_recent_circuits__";
@@ -1504,7 +1507,7 @@ async function precacheGeneration(onName) {
   // Seed the new build's own manifest before activation. Carrying the older
   // manifest or relying on the first online boot loses the pack after an update.
   const packManifest = PACK_MANIFEST_KEY_PREFIX + build;
-  const keepCircuits = new Set([DEFAULT_CIRCUIT, ...(await recentCircuits())]);
+  const keepCircuits = new Set([DEFAULT_CIRCUIT, FIRST_RACE_CIRCUIT, ...(await recentCircuits())]);
   const unplayedScenery = (u) => { const id = sceneryCircuitId(u); return !!id && !keepCircuits.has(id); };
   const stamped = urls.optional.map((u) =>
     /^js\/render\/(glx|webgpu|three)\/|^js\/circuits\/|^js\/core\/sim-state\.js$|^js\/audio\/|^js\/race\/|^js\/fx\/visor-optics\.js$|^js\/data\/|^js\/render\/shared\/(?:mesh-detail|gfx-hi)\.js$|^js\/car\/car-hero\.js$|^js\/garage\/(departure-wheels|entrance-motion|arrival-rows|hi-prims|exterior(?:-geometry)?)\.js$|^js\/net\/|^js\/editor\/|^js\/xr\/|^js\/camera\/(tuner-panel|flyby-editor|extra-rigs|trackside|cam-avoid|feel-fx|flyby-seq)\.js$|^js\/career\/career-(ui|planning-ui|backup)\.js$|^js\/career\/(regulations|ai-dev|experience)\.js$|^js\/perf\/(thermal-drift|soak-run|gpu-test-run|phone-recorder|bench-capture|bench-run|metrics-panel)\.js$|^js\/input\/(?:phone-pad(?:-codec|-page)?|touch-button-actions)\.js$|^js\/ui\/(podium-beat|layout-presets|look-avail|touch-button-settings|appearance-(?:studio-ui|arrangement-picker)|companion-return|photo-studio-ui|results-sheet|quali-sheet|watch-transport|progress-backup|save-health|settings-export-body|learn-door|thumb-trainer|circuit-details-panel|hud-inputs|screen-(regions|placement|arranger)|hud-arrange|hud-layout-editor|desktop-graphics|dock-toolbar)\.js$|^js\/share\/share-card(?:-chips|-data|-layout)?\.js$|^js\/lighting\/(presets|tuner-panel)\.js$|^js\/garage\/garage-data\.js$|^js\/track\/(build-worker\.js$|scenery\/|core\/hidden-faces\.js$)|^js\/workers\/|^js\/learn-drills\//.test(u)

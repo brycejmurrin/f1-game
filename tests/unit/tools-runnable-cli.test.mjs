@@ -128,7 +128,7 @@ test("offline-precache-check --help prints usage and does not launch Chromium", 
   // The usage gained --stage / --root= with #5300 (PWA offline audit), which
   // landed one merge after #5392 pinned the old two-line text exactly.
   assert.equal(r.stdout, "usage: node tools/check/offline-precache-check.cjs [--stage | --root=<staged dir>] [warmCircuit] [coldCircuit]\n"
-    + "  Defaults: warm=spa cold=bahrain (sw.js DEFAULT_CIRCUIT: a first install precaches only its scenery, #7918),\n"
+    + "  Defaults: warm=spa cold=bahrain (sw.js DEFAULT_CIRCUIT: a first install precaches its scenery, #7918),\n"
     + "  the working tree on 127.0.0.1. Launches Chromium (~1-2 min).\n"
     + "  --stage  stage + stamp the site into artifacts/offline-precache/site first (what pages.yml ships)\n"
     + "  --root=  serve an already staged, stamped site directory\n", "must exit before the server/Chromium path");

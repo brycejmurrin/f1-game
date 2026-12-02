@@ -48,7 +48,7 @@ const POSITIONAL = ARGV.filter((a) => a !== "--stage" && a !== ROOT_FLAG);
 const WARM_ARG = POSITIONAL[0];
 const TRACK_ARG_RAW = POSITIONAL[1];
 const USAGE = "usage: node tools/check/offline-precache-check.cjs [--stage | --root=<staged dir>] [warmCircuit] [coldCircuit]\n"
-  + "  Defaults: warm=spa cold=bahrain (sw.js DEFAULT_CIRCUIT: a first install precaches only its scenery, #7918),\n"
+  + "  Defaults: warm=spa cold=bahrain (sw.js DEFAULT_CIRCUIT: a first install precaches its scenery, #7918),\n"
   + "  the working tree on 127.0.0.1. Launches Chromium (~1-2 min).\n"
   + "  --stage  stage + stamp the site into artifacts/offline-precache/site first (what pages.yml ships)\n"
   + "  --root=  serve an already staged, stamped site directory";
@@ -76,9 +76,10 @@ if (TRACK_ARG_RAW && !isCircuitId(TRACK_ARG_RAW)) {
 }
 
 const WARM = WARM_ARG || "spa";
-// The cold circuit must be one a FIRST install precaches: since #7918 m4 that is
-// sw.js's DEFAULT_CIRCUIT only (the last 3 built join it at the next install), and
-// any other circuit offline builds bare by design (#6609 D2 b).
+// The cold circuit must be one a FIRST install precaches. That is
+// DEFAULT_CIRCUIT (monza is also kept, for the cold first-race cache-hit).
+// The last 3 built join at the next install. Any other circuit offline
+// builds bare (#6609 D2 b).
 const SW_DEFAULT = (/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8")) || [])[1];
 const TRACK = TRACK_ARG_RAW || SW_DEFAULT || "bahrain";
 const TRACK_ARG = WARM;
