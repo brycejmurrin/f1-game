@@ -11,7 +11,7 @@
         billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         cameraTower, sponsorHoarding, signBoard, groundedSegments, bankedKerbStrip,
-        addBox, addCyl, addCone, addPrism, addFrustum, forestEdge, terrainYAt, seat } = api;
+        addBox, addCyl, addCone, addPrism, addFrustum, forestEdge, terrainYAt, groundAt, seat } = api;
 
       {
         const CORK_LEAF  = [0.34, 0.38, 0.16];
@@ -72,6 +72,8 @@
               const h = 4.2 + hv * 1.4;
               // No tilled soil pad — flat world-Y boxes bury into hillside cut
               // banks on Portimão's slopes (ground-audit). Trunk seats on grade.
+              // Raw (#7874): 30 of 64 trunks sit past the terrain grid and keep
+              // the road height; groundAt would count them. Follow-up on #7874.
               const sgy = terrainYAt(a.c[0], a.c[2]);
               const trunk = a.c.slice();
               if (sgy != null) trunk[1] = Math.max(trunk[1], sgy - 0.05);
@@ -235,7 +237,7 @@
           const lat = side * (topBack + 2.4);
           const wx = a.c[0] + a.r[0] * lat;
           const wz = a.c[2] + a.r[2] * lat;
-          const gy = terrainYAt(wx, wz);
+          const gy = groundAt(wx, wz);
           if (gy == null) return;
           const roadTop = a.c[1] + 1.6 + rows * rise;
           // Skip when terrain is far below the terrace top — would read as a
@@ -295,7 +297,7 @@
         if (keptOut(k, side, dist, 6) || onTerrace(a.c, 6)) return;
         if (onTrack(a.c[0], a.c[2], 20)) return;
         // Seat only when terrain is near the road-anchored foot (skip gullies).
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         if (gy != null && a.c[1] - gy > 2.5) return;
         tree(k, side, dist, 6 + h * 4, [0.44, 0.48, 0.36]);
       });
@@ -342,7 +344,7 @@
             // Seat each block foot on local terrain — the ridge falls away
             // behind the lane and a single anchor buried façade panes.
             const foot = a.c.slice();
-            const gy = terrainYAt(foot[0], foot[2]);
+            const gy = groundAt(foot[0], foot[2]);
             if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
             const b = [a.r, a.u, a.t];
             const storeys = i < 4 ? 3 : (i === 4 ? 2 : 4); // A–D / E stub / F media
@@ -396,7 +398,7 @@
       {
         const a = anchor(K(0.992), 1, 28);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
         const b = [a.r, a.u, a.t];
         modelGroup("portimao-race-control", {
@@ -445,7 +447,7 @@
         const side = -1, gap = 10;
         const a = anchor(K(0.0), side, gap + 7);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.1);
         const b = [a.r, a.u, a.t];
         const dressMainStand = (stage) => {
@@ -686,7 +688,7 @@
           // Dry-stone yard wall closing the cluster off — seat on terrain.
           stage._mat = MAT.STONE;
           const wallC = vadd(vadd(a.c, a.r, side * 8), a.u, 0);
-          const wgy = terrainYAt(wallC[0], wallC[2]);
+          const wgy = groundAt(wallC[0], wallC[2]);
           if (wgy != null) wallC[1] = wgy;
           addBox(stage, vadd(wallC, a.u, 0.8),
             [0.6, 1.6, count * 10], [0.84, 0.80, 0.72], b);
@@ -701,7 +703,7 @@
       {
         const a = anchor(K(0.415), 1, 76);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.2);
         const b = [a.r, a.u, a.t];
         modelGroup("portimao-moinho", {
