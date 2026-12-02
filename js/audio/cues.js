@@ -73,3 +73,4 @@ var GameAudioCues = (function () {
   }
   return { create };
 })();
+Object.freeze(GameAudioCues);
