@@ -32,6 +32,12 @@
  * seed's noise decided the band. The ceiling stays 1.5. The pool is the
  * unweighted mean of mateGapPct.mean over bahrain and monza, seeds 1-4, 10 laps.
  *
+ * The teammate pool lives in ai-teammate-gap-pool-vm.test.mjs (own process: the merge gate's
+ * per-file retest cap is 300 s). The five races here are independent VMs (deterministic per
+ * seed), so all start at load on worker threads (up to four at once) and each test awaits its
+ * own: the same races and assertions, and the file's wall time is the full-distance race's
+ * (#8226: run one after another the file took 182 s).
+ *
  * Run: node --test tests/unit/ai-field-spread-vm.test.mjs
  */
 import { test } from "node:test";
@@ -40,16 +46,46 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { availableParallelism } from "node:os";
+import { Worker } from "node:worker_threads";
 
-import { raceSpread, summarize } from "../../tools/check/ai-spread.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const CASES = [["bahrain", 1], ["bahrain", 2], ["monza", 1], ["monza", 2]];
+const SPREAD = new URL("../../tools/check/ai-spread.mjs", import.meta.url).href;
+/** summarize(raceSpread(opts)) in its own worker thread (its own game VM). */
+const spreadInWorker = (opts) => new Promise((resolve, reject) => {
+  const w = new Worker(`const { parentPort, workerData } = require("node:worker_threads");
+import(workerData.mod).then(async (m) => parentPort.postMessage(m.summarize(await m.raceSpread(workerData.opts))));`,
+    { eval: true, workerData: { mod: SPREAD, opts } });
+  w.once("message", resolve);
+  w.once("error", reject);
+  w.once("exit", (code) => { if (code) reject(new Error(`race worker exited ${code}`)); });
+});
+/** At most n races in flight; each call returns that race's own promise. */
+function limiter(n) {
+  let active = 0;
+  const queue = [];
+  const pump = () => {
+    while (active < n && queue.length) {
+      const { fn, resolve, reject } = queue.shift();
+      active++;
+      fn().then(resolve, reject).finally(() => { active--; pump(); });
+    }
+  };
+  return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); pump(); });
+}
+const run = limiter(Math.min(4, availableParallelism()));
 
-for (const [track, seed] of CASES) {
+const CASES = [["bahrain", 1], ["bahrain", 2], ["monza", 1], ["monza", 2]];
+// The full-distance race is the long pole: queue it first. A rejection is read where the test awaits it.
+const FULL = run(() => spreadInWorker({ track: "bahrain", laps: 57, seed: 1, diff: "hard", wear: "off", storage: { raceGrid: null } }));
+const SHORT = CASES.map(([track, seed]) => run(() => spreadInWorker({ track, laps: 5, seed, diff: "hard", wear: "off", storage: { raceGrid: null } })));
+for (const p of [FULL, ...SHORT]) p.catch(() => {});
+
+CASES.forEach(([track, seed], i) => {
   test(`${track} seed ${seed}: the shipped-grid AI field spreads like a real race`, { timeout: 240_000 }, async () => {
-    const s = summarize(await raceSpread({ track, laps: 5, seed, diff: "hard", wear: "off", storage: { raceGrid: null } }));
+    const s = await SHORT[i];
     if (process.env.APEX_PRINT_SPREAD) console.log("SPREAD " + JSON.stringify({ track, seed, laps: s.laps, lap1: s.lap1.p10, last: s.flag.last, p10: s.racePacePct.p10, p20: s.racePacePct.p20, mate: s.mateGapPct.mean, cv: s.lapCvMedPct, moved: s.moved }));
     const tag = JSON.stringify(s);
     assert.equal(s.laps, 5, tag);
@@ -62,26 +98,6 @@ for (const [track, seed] of CASES) {
     assert.ok(s.lapCvMedPct >= 0.2 && s.lapCvMedPct <= 1.2, `lap-time CV ${s.lapCvMedPct} % outside [0.2, 1.2] (a metronome is as wrong as a lottery) — ${tag}`);
     assert.ok(s.moved >= 10, `only ${s.moved} cars finished off their grid slot: processional — ${tag}`);
   });
-}
-
-/* #7798: eight 10-lap races. One seed's mateGapPct.mean no longer decides the 1.5 % ceiling. */
-const MATE_TRACKS = ["bahrain", "monza"];
-const MATE_SEEDS = [1, 2, 3, 4];
-const MATE_LAPS = 10;
-
-test("teammate gap pool: mean across seeds and tracks stays within 1.5 %", { timeout: 900_000 }, async () => {
-  const rows = [];
-  for (const track of MATE_TRACKS) {
-    for (const seed of MATE_SEEDS) {
-      const s = summarize(await raceSpread({ track, laps: MATE_LAPS, seed, diff: "hard", wear: "off", storage: { raceGrid: null } }));
-      assert.equal(s.laps, MATE_LAPS, `${track} seed ${seed}`);
-      assert.ok(s.mateGapPct && Number.isFinite(s.mateGapPct.mean), `${track} seed ${seed} has no teammate gap`);
-      rows.push({ track, seed, mate: s.mateGapPct.mean });
-    }
-  }
-  const mean = rows.reduce((a, r) => a + r.mate, 0) / rows.length;
-  if (process.env.APEX_PRINT_SPREAD) console.log("POOL " + JSON.stringify({ laps: MATE_LAPS, mean: +mean.toFixed(3), rows }));
-  assert.ok(mean <= 1.5, `pooled teammate gap ${mean.toFixed(3)} % over 1.5 — ${JSON.stringify(rows)}`);
 });
 
 /* Full distance (#7094): the 5-lap cases above never reach the lapped-car count or the
@@ -94,7 +110,7 @@ test("teammate gap pool: mean across seeds and tracks stays within 1.5 %", { tim
  * Real F1 stays near 7 through SC/VSC neutralisation, and this VM race has none (no Rapier,
  * no incidents). The note's §Where the lapped count comes from has the numbers. */
 test("bahrain seed 1 full distance: P10 race pace stays on the real ladder and the lapped count on the measured band", { timeout: 600_000 }, async () => {
-  const s = summarize(await raceSpread({ track: "bahrain", laps: 57, seed: 1, diff: "hard", wear: "off", storage: { raceGrid: null } }));
+  const s = await FULL;
   const tag = JSON.stringify(s);
   assert.equal(s.laps, 57, tag);
   assert.ok(s.racePacePct.p10 >= 1.2 && s.racePacePct.p10 <= 2.6, `full-distance race pace P10 ${s.racePacePct.p10} % outside [1.2, 2.6] (real 1.89) — ${tag}`);
