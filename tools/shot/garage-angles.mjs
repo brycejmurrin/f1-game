@@ -570,6 +570,7 @@ const ROSTER = (() => {
   const sb = { console, Math, Object, Array, String, Number, JSON };
   sb.globalThis = sb;
   vm.createContext(sb);
+  vm.runInContext(readFileSync(fileURLToPath(new URL("../../js/core/mat4.js", import.meta.url)), "utf8"), sb, { filename: "mat4.js" });
   vm.runInContext(readFileSync(fileURLToPath(new URL("../../js/data/teams.js", import.meta.url)), "utf8"),
                   sb, { filename: "teams.js" });
   return vm.runInContext("Teams", sb).LIST.map((t) => t.id);

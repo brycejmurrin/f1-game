@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
@@ -53,6 +54,7 @@ async function hostLobby(game) {
   vm.runInContext(src("net/lobby-codes.js").replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-codes.js") });
   vm.runInContext(src("net/lobby-roster.js").replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-roster.js") });
   vm.runInContext(src("net/lobby-settings.js").replace(/^const\b/gm, "var"), context, { filename: absSrc("js/net/lobby-settings.js") });
+  ensureM4(context);
   vm.runInContext(src("net/wire-schema.js") + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
   vm.runInContext(src("net/quali-wire.js"), context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(src("net/strategy-wire.js"), context, { filename: absSrc("js/net/strategy-wire.js") });

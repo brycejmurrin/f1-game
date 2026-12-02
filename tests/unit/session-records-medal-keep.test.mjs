@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 const run = (ctx, f) => vm.runInContext(read(f), ctx, { filename: absSrc(f) });
@@ -85,6 +86,7 @@ test("#5588 B: a past wet daily's share text follows the NEW target — its stor
   seedLog(ctx); seedHash32(ctx);
   run(ctx, "js/race/quali-model.js");
   vm.runInContext("globalThis.Quali = Quali;", ctx);
+  ensureM4(ctx);
   run(ctx, "js/race/daily-challenge.js");
   const stored = new Map();
   const G = { store: { get: (k, d) => (stored.has(k) ? JSON.parse(stored.get(k)) : d), set: (k, v) => stored.set(k, JSON.stringify(v)) },
