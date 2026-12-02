@@ -60,8 +60,8 @@ test("camera preset chips and copy-all keep the --tap-paint floor", () => {
 });
 
 test("r7 preview placement stays camera-only (no lighting-inner retarget in the block)", () => {
-  const m = css.match(/UI Fit r7: camera tuner rail-off portrait[\s\S]*?\}\s*\/\* @layer components \*\//);
-  assert.ok(m, "r7 block present before @layer components close");
+  const m = css.match(/UI Fit r7: camera tuner rail-off portrait[\s\S]*?(?=\/\* -{6,} UI Fit r6)/);
+  assert.ok(m, "r7 block present before the r6 lighting block");
   assert.doesNotMatch(m[0], /#lighting-inner/, "must not retarget lighting in the r7 carve");
   assert.doesNotMatch(m[0], /#lt-/, "must not retarget #lt-* lighting selectors");
   assert.match(m[0], /#ct-previews/);

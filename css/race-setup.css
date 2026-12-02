@@ -686,7 +686,6 @@
   display: flex; align-items: center; justify-content: space-between;
   list-style: none; cursor: pointer;
 }
-#customize summary.cz-sep::-webkit-details-marker { display: none; }
 #customize summary.cz-sep::after { content: "\25BE"; font-size: var(--fs-micro); opacity: 0.7; }
 #cz-paint[open] > summary.cz-sep::after { content: "\25B4"; }
 .cz-liv-none {

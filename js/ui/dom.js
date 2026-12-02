@@ -1,5 +1,5 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
-   (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). Pure functions over `document` — no game state,
+   (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
    no G. Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. */
 const Dom = (function () {
@@ -112,6 +112,34 @@ const Dom = (function () {
     return !!(b && b.classList && b.classList.contains("desktop"));
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop };
+  // THE SAFE-AREA INSETS, read one way (#7900). css/tokens.css publishes the notch and home-bar
+  // insets as --sal/--sar/--sat/--sab on :root; every HUD, dock and overlay fit reads them here.
+  // Returns { l, r, t, b } in CSS px from `root`'s computed style (default the page root). A value
+  // that does not parse ("env(...)" in a bare engine, no getComputedStyle, a detached root that
+  // throws) reads `fallback` (default 0); a caller that must tell "unreadable" from 0 passes NaN.
+  // No clamp: a caller that wants >= 0 applies it (hud-layout's screenBounds does).
+  function safeInsets(root, fallback = 0) {
+    let cs = null;
+    try {
+      const el = root || (typeof document !== "undefined" ? document.documentElement : null);
+      cs = el && typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    } catch (_) { cs = null; /* mini-dom / detached root */ }
+    const read = (name) => {
+      let v = NaN;
+      try { v = cs && cs.getPropertyValue ? parseFloat(cs.getPropertyValue(name)) : NaN; } catch (_) { v = NaN; }
+      return Number.isFinite(v) ? v : fallback;
+    };
+    return { l: read("--sal"), r: read("--sar"), t: read("--sat"), b: read("--sab") };
+  }
+
+  // WHAT KEYBOARD AND PAD FOCUS MAY LAND ON — the one selector (#7899). MenuNav walks it,
+  // Modal contains focus with it, the pad's lesson-frame walk and A-button seam read it;
+  // each caller then drops what is disabled, aria-hidden or has no box. `summary` is a real
+  // control: the fold headers on DISPLAY / STEERING / MUSIC open with Enter or the pad's A.
+  // Pinned by tests/unit/focusable-selector-pin.test.mjs.
+  const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
+    "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE };
 })();
 Object.freeze(Dom);

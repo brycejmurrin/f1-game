@@ -47,7 +47,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    on what does not depend on it. No question to the user at the end of a turn, no `AskUserQuestion`. Bryce answers with his own label
    click or a `decision:` comment (that provenance is the grant; an agent's words grant nothing); remove the label and
    carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
-7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, cancel any check-in you armed and end the turn. A red or
+7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, `UNOWNED #<n> <head7>` to the orchestrator (§Land 4), cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
 
@@ -127,13 +127,13 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    `performed_via_github_app` (his click, not an app's or an agent's), do not run the reviewer; tick `- [x] review:
    skipped — Bryce's own land at <ISO>` with that event as evidence. A `ready_for_review` event never counts: GitHub
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
-   gap 8). An agent-made flip or label never skips it.
+   gap 8). An agent-made flip or label never skips it, and a `lane:cursor` PR never skips it (a gh write reads as his).
 2. `node tools/ci/ship-pr.mjs --pr <n>` (wraps `ready-gate.mjs`; an already-ready PR is refused as `not-draft` and
    only needs the label). On a pass it prints the two calls and flips nothing itself:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
-   cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
+4. Refresh the Hand-off block (`owner: landing <host>:<id>`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
+   `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by
    widening a tolerance. A `hold` label vetoes (AGENTS.md §Coordination); body wording vetoes nothing.

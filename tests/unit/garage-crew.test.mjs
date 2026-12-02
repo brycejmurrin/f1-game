@@ -466,7 +466,7 @@ test('crew body export matches its Blender source; every part closed outward, so
   assert.ok(read('js/garage/crew-draw.js').includes('Source SHA256: ' + digest),
     'regenerate: blender -b --factory-startup --python tools/gen/blender/crew-body.py -- --output-dir artifacts/crew-body --write-runtime');
   const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array });
-  for (const f of ['js/garage/crew-draw.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  for (const f of ['js/core/mat4.js', 'js/track/core/geom.js', 'js/garage/crew-draw.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const B = vm.runInContext('GarageCrewDraw.body', ctx), c1 = [0.8, 0.1, 0.05], c2 = [0.95, 0.85, 0.1];
   let tris = 0;
   for (const name of Object.keys(B.PARTS)) {
@@ -513,4 +513,23 @@ test("a parked bay's crew draw reuses its nose and layout: no fresh objects a fr
   assert.ok(!/rgb\([^)]*\[/.test(build), "build() hands rgb() hoisted defaults, not array literals");
   const draw = src.slice(src.indexOf("  function draw("), src.indexOf("  return Object.freeze("));
   assert.match(draw, /layout\([^)]*, _layout\)/, "draw() lays out into the module's scratch");
+});
+
+// #8015 m2: the twins now call the one copy — hi-prims / crew-draw cross is TrackGeom.cross, the bay's smooth is
+// M4.smoothstep. The retired bodies, verbatim, must agree on random and edge inputs (NaN, ±Infinity, -0, 0, 1).
+test("cross / smooth twins: TrackGeom.cross and M4.smoothstep equal the retired copies", () => {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Log: { info() {}, warn() {} } });
+  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const { cross } = vm.runInContext("TrackGeom", ctx), { smooth } = vm.runInContext("GaragePrims", ctx);
+  const oldCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const oldSmooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+  let seed = 8015;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed / 4294967296 - 0.5) * 20; };
+  for (let i = 0; i < 5000; i++) {
+    const a = [rnd(), rnd(), rnd()], b = [rnd(), rnd(), rnd()];
+    assert.deepEqual(Array.from(cross(a, b)), oldCross(a, b));
+    const t = rnd() / 8;
+    assert.ok(Object.is(smooth(t), oldSmooth(t)), "smooth " + t);
+  }
+  for (const t of [NaN, Infinity, -Infinity, -0, 0, 1, 0.5, 1e-300]) assert.ok(Object.is(smooth(t), oldSmooth(t)), "smooth " + t);
 });

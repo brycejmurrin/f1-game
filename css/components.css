@@ -463,8 +463,8 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
 .cs-tab, .cs-opt, .lt-tab,
 .dh-tab, .dh-pill, .dh-dchip, .dh-sortbtn, .dh-row {
   transition:
-    background-color 0.14s ease, background 0.14s ease,
-    border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease;
+    background-color var(--dur-2) ease, background var(--dur-2) ease,
+    border-color var(--dur-2) ease, box-shadow var(--dur-2) ease, color var(--dur-2) ease;
 }
 @media (prefers-reduced-motion: no-preference) {
   /* 1px of travel under the finger. Enough to feel; not enough to reflow. */
@@ -477,8 +477,8 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
   .opt-btn, .preset-btn, .cz-liv-none,
   .cs-opt, .lt-tab, .dh-pill, .dh-dchip {
     transition:
-      background-color 0.14s ease, background 0.14s ease,
-      border-color 0.14s ease, box-shadow 0.14s ease, color 0.14s ease,
+      background-color var(--dur-2) ease, background var(--dur-2) ease,
+      border-color var(--dur-2) ease, box-shadow var(--dur-2) ease, color var(--dur-2) ease,
       transform 0.08s ease;
   }
 }
@@ -488,7 +488,7 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
    control's own fade. The red CAREER hero keeps its key travel (.bigbtn:active). */
 :is(.bigbtn.alt, button[role="tab"], .sel-chip, .opt-btn, .preset-btn, .cz-liv-none,
     .cs-opt, .dh-pill, .dh-dchip):active:not(:disabled) {
-  background: color-mix(in oklab, var(--red) 24%, var(--plate-opaque));
+  background: color-mix(in oklab, var(--red) 24%, var(--plate-strong));
   box-shadow: var(--press-lit);
   transition-duration: 0s;
 }
@@ -551,7 +551,7 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
     inset 0 -1px 0 rgba(0, 0, 0, 0.32),
     0 2px 4px rgba(0, 0, 0, 0.45),
     0 6px 22px color-mix(in oklab, var(--red) 46%, transparent);
-  transition: background 0.14s, box-shadow 0.14s, transform 0.1s;
+  transition: background var(--dur-2), box-shadow var(--dur-2), transform 0.1s;
   /* the sweep below is clipped to the button's own rounded box */
   position: relative;
   overflow: hidden;
@@ -626,7 +626,7 @@ p, .adv-help, .as-note, .dh-race-sub, .dh-error-msg { text-wrap: pretty; }
    sheet plus the top lip, which is what makes a control look pressable on a
    dark background (an unfilled border alone reads as a disabled field). */
 .bigbtn.alt {
-  background: var(--plate-opaque); color: var(--text);
+  background: var(--plate-strong); color: var(--text);
   border: 1px solid color-mix(in oklab, var(--steel) 42%, transparent);
   font-weight: 600;
   letter-spacing: var(--ls-1);

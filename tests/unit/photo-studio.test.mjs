@@ -9,6 +9,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
 // The light-store deps game.js passes to PhotoStudio.create, read from its one call site.
@@ -86,6 +87,7 @@ function boot(options = {}) {
   ctx.SettingRow = ctx.window.SettingRow;
   if (options.withModalFocus) {
     dom.document.readyState = "loading";
+    loadDom(ctx);
     vm.runInContext(fs.readFileSync(new URL("../../js/ui/modal.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/ui/modal.js") });
     ctx.TopModal = ctx.window.TopModal;
   }

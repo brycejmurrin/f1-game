@@ -110,7 +110,7 @@ body { font-variant-numeric: tabular-nums; }
      At 100% max() picks 14 and the panel is byte-identical to before. */
   font: max(12px, calc(var(--fs-micro) * var(--gm-z)))/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--faster);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   border: 1px solid var(--plate-line);
   border-radius: var(--r-sm);
   pointer-events: auto;
@@ -218,7 +218,7 @@ body { font-variant-numeric: tabular-nums; }
 #game-metrics[data-compact="1"] {
   padding: calc(var(--gap) * 0.35) calc(var(--gap) * 0.5);
   line-height: 1.3;
-  background: color-mix(in srgb, var(--plate-opaque) 80%, transparent);
+  background: color-mix(in srgb, var(--plate-strong) 80%, transparent);
 }
 
 } /* @layer hud */

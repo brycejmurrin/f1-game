@@ -6,6 +6,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const chunkSource = read("js/render/webgpu/wgx-chunked.js");
+// ChunkBins (core, call-time read by the builders) rides in the same script; `var` so the IIFE binds a global.
+const binsSource = read("js/render/shared/chunk-bins.js").replace(/^const\b/gm, "var") + "\n";
 const mainSource = read("js/render/webgpu/wgx.js");
 const usage = { VERTEX: 1, INDEX: 2, COPY_DST: 4 };
 function ledger() {
@@ -83,7 +85,7 @@ function chunkHarness({ big = false, stageFail = false, uploadFail = 0, sharedAt
     Uint16Array: big ? Uint16Array : Index, Uint32Array: big ? Index : Uint32Array,
     GPUBufferUsage: usage, Log: { info() {} },
   });
-  vm.runInContext(chunkSource + "\nthis.API = WGXChunked;", sandbox, { filename: absSrc("js/render/webgpu/wgx-chunked.js") });
+  vm.runInContext(binsSource + chunkSource + "\nthis.API = WGXChunked;", sandbox, { filename: absSrc("js/render/webgpu/wgx-chunked.js") });
   let uploads = 0;
   const core = {
     toF32: (a) => a,

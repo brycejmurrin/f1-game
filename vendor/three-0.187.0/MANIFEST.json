@@ -55,6 +55,10 @@
       "sha256": "26f66e42846f26af1164820a95a74056a8382371e1cf9ffc3b5e53727a199f42",
       "bytes": 11736
     },
+    "addons/inspector/Storage.js": {
+      "sha256": "f29ff74ba354b3ea19c7a4ec439cbf3cc018827a06b576e8495ae7c89c49f5d3",
+      "bytes": 986
+    },
     "addons/inspector/Extension.js": {
       "sha256": "6484753185b178e35b0c23e16f5c3e491c42e6bcfb7f6a8e7a0098dd37df3687",
       "bytes": 2024
