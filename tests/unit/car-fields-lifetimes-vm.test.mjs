@@ -128,9 +128,10 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
 // chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
 // itself and the shorter episode digest are unchanged.
-// DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #8139/#8147 (c.stintsAtFlag; see DIGEST_GRID).
-const DIGEST_REDFLAG = "531621eb43d20b4eea107a62c35be1b8078c50337f0146a70cb5fd8f48b5631a";
-const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
+// Merge of those two (train #8126 + #7798): both change the 90 s lap, so the hash is the combined field.
+// DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "314ae040398ca2acf3b1c2d0de5237422774a1568f9ea4e73634ce44be9140e0";
+const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.
