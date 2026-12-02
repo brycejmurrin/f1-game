@@ -8,14 +8,10 @@
  *
  * Writer: `node tests/helpers/wake-drill-vm.mjs --write` re-runs the OFFSETS ladder into tests/data/learn-drill-refs.json
  * "wake" (tiers by deriveWakeTiers). */
-import { readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 export const OFFSETS = [0, 0.5, 1, 1.5, 2, 2.5, 3];
 
 const floor1 = (v) => Math.floor(v * 10 + 1e-9) / 10;
@@ -27,15 +23,9 @@ export function deriveWakeTiers(runs) {
 }
 
 export async function wakeDrill() {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ carMeshes: false });
-  const G = g.G;
-  const before = { dirtyAir: G.raceDirtyAir, goal: G.coach.practiceGoal() };
-  const launched = await g.apex.drillLaunch("wake");
-  if (!launched.ok) throw new Error("wake-drill-vm: launch refused " + JSON.stringify(launched));
-  const up = await g.stepUntil(() => G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
-  if (!up.ok) throw new Error("wake-drill-vm: the drill race never started");
-  g.apex.headless(true);
+  let before;
+  const { g, G } = await bootDrill("wake", { game: { carMeshes: false },
+    prep: ({ G }) => { before = { dirtyAir: G.raceDirtyAir, goal: G.coach.practiceGoal() }; } });
   /** One run: P on the lateral error, D on its rate, curvature feed-forward. Returns the host's result (null: none). */
   function drive(offset, maxS = 30) {
     const before = G.drills().lastResult();
@@ -66,14 +56,12 @@ if (isMain(import.meta.url) && process.argv.includes("--write")) {
       runs.push({ offset, value: r.value, clean: r.clean, reason: r.reason });
     }
   } finally { run.close(); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.wake = {
+  const refs = writeRefs("wake", {
     how: "node tests/helpers/wake-drill-vm.mjs --write: 7 runs of the Monza Wake Footprint drill (18 m behind, Classic dirty air), one boot, RETRY between runs, flat out, a scripted follow at 0 to 3 m to the rival's side",
     metric: "grip retained = time-weighted mean of c._dirtyAirMul over the Curva Grande window, % (js/learn-drills/wake.js score)",
     rule: "bronze = the centred follow; gold = the 2 m offset (one car-width aside); silver = halfway; floored to 0.1 %",
     runs,
     tiers: deriveWakeTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.wake.tiers), JSON.stringify(runs));
 }

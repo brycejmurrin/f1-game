@@ -9,15 +9,11 @@
  * of PACE_K x vTop, eased by the heading change it sees ahead; BOOST is left to the plan.
  * Writer: `node tests/helpers/charge-drill-vm.mjs --write` re-runs every plan (PLANS, 27) into
  * tests/data/learn-drill-refs.json "charge" (tiers by deriveChargeTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 const POL = ["manual", "deploy", "save"];
 /** Every per-sector plan, 3 x 3 x 3. */
 export const PLANS = POL.flatMap((a) => POL.flatMap((b) => POL.map((c) => [a, b, c])));
@@ -33,15 +29,9 @@ export function deriveChargeTiers(runs) {
 }
 
 export async function chargeDrill(opts = {}) {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ carMeshes: false, ...(opts.storage ? { storage: opts.storage } : {}) });
-  const G = g.G;
-  if (opts.planBefore) vm.runInContext("EnergyPlan", g.ctx).setPlan(opts.planBefore);   // the player's own plan, restored by end()
-  const launched = await g.apex.drillLaunch("charge");
-  if (!launched || !launched.ok) throw new Error("charge-drill-vm: launch refused " + JSON.stringify(launched));
-  const up = await g.stepUntil(() => G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
-  if (!up.ok) throw new Error("charge-drill-vm: the drill race never started " + JSON.stringify(g.apex.drillState()));
-  g.apex.headless(true);
+  const { g, G } = await bootDrill("charge", { game: { carMeshes: false, ...(opts.storage ? { storage: opts.storage } : {}) },
+    // the player's own plan, restored by end()
+    prep: (g) => { if (opts.planBefore) vm.runInContext("EnergyPlan", g.ctx).setPlan(opts.planBefore); } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx), EnergyPlan = vm.runInContext("EnergyPlan", g.ctx);
   const a = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, b = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
   const wrap = (e) => { while (e > Math.PI) e -= 2 * Math.PI; while (e < -Math.PI) e += 2 * Math.PI; return e; };
@@ -96,14 +86,12 @@ export async function calibrate(plans = PLANS) {
 if (isMain(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.charge = {
+  const refs = writeRefs("charge", {
     how: "node tests/helpers/charge-drill-vm.mjs --write: the 27 per-sector plans (MANUAL/DEPLOY/SAVE each sector) of the Monza Charge-Sustaining Lap (20 m past the line at 0.8 vTop, 2.0 Apex MJ store, gate 30 m before the line), one boot, a warm-up lap, then RETRY before each run; test pursuit driver at 1.1 x vTop, BOOST left to the plan",
     metric: "mean speed to the gate, dash km/h (js/learn-drills/charge.js score); clean = a clean lap that ends with at least the start store",
     rule: "#6550 D2 on lap time over the clean (charge-sustaining) runs: gold within +0.15 s of the best, silver within +0.40 s, bronze the slowest sustaining lap; as mean-speed tiers floored to 0.1 km/h; cleanRequired",
     runs,
     tiers: deriveChargeTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.charge.tiers));
 }

@@ -1,15 +1,14 @@
 // validation-cli.mjs — shared by the tests/unit/validation-cli-*.test.mjs files
-// (#3043 T5-30): the repo root, a node CLI runner, and a self-cleaning fixture
+// (#3043 T5-30): the repo root, the node CLI runner (node-run.mjs), and a self-cleaning fixture
 // dir under artifacts/tmp.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { ROOT } from "./root.mjs";
+import { nodeRun } from "./node-run.mjs";
 export { ROOT };
 
-export const cli = (file, args = [], env = {}) => spawnSync(process.execPath, [file, ...args], {
-  cwd: ROOT, encoding: "utf8", timeout: 10000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...env },
-});
+/** The node CLI runner, now tests/helpers/node-run.mjs `nodeRun` (#7925 m10). */
+export const cli = (file, args = [], env = {}) => nodeRun(file, args, env);
 export const fixture = (t) => {
   const parent = path.join(ROOT, "artifacts/tmp");
   fs.mkdirSync(parent, { recursive: true });

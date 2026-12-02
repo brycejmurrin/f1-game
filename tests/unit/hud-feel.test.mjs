@@ -34,6 +34,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 // The real CvdPalette (manifest loads cvd-palette first): HudSkin linearises through it (#7444).
 const CVD = (() => {
   const c = vm.createContext({ Math, Number, String });
@@ -68,13 +69,7 @@ const hex01 = (h) => {
 
 // A 2D context that accepts every call and every property write — and, given
 // a log, records each write as [prop, value] so a test can read the paint.
-function ctx2d(log) {
-  const store = {};
-  return new Proxy({}, {
-    get: (_, k) => (k in store ? store[k] : () => {}),
-    set: (_, k, v) => { store[k] = v; if (log) log.push([k, v]); return true; },
-  });
-}
+const ctx2d = (log) => canvasCtx({ log });
 // Every custom property css/tokens.css declares at the top of a line — the
 // values a browser's getComputedStyle(root) would hand back unskinned.
 const ALL_TOKENS = (() => {

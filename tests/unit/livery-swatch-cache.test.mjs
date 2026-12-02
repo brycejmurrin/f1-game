@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadCrests } from "../../tools/car/crest-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -81,7 +82,7 @@ test("a logo change drops the kept card canvases too", () => {
 // tint/size/image is its own entry, and markChanged (setTeamLogo) drops the cache.
 function loadLiveryTex(fonts) {
   const made = { canvases: 0 };
-  const ctx2d = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const ctx2d = () => canvasCtx();
   const sandbox = {
     console, Math, Object, Array, String, Number, JSON, Map, Set, isNaN, parseInt, parseFloat,
     document: { querySelector: () => null,

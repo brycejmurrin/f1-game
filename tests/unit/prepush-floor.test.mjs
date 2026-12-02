@@ -15,6 +15,7 @@ import {
 } from "../../tools/ci/pick-tests.mjs";
 import { preflipAdvisory, probeState, probeSteps, probeVerdictLine, runProbe, stepTimedOut } from "../../tools/ci/preflip-probe.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 
 // Fixture paths built at runtime: docs-integrity scans string literals for files that must exist.
 const fake = (...p) => p.join("/");
@@ -91,9 +92,9 @@ test("a header edit in an authored generator source selects that generator's --c
 
 test("syncMergePaths: a pure tip merge is a sync; a hand-resolved merge and a plain commit are not", () => {
   const dir = mkTmpDir("sync-merge-");
-  const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = gitIn(dir);
   try {
-    git("init", "-q", "-b", "tip"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+    initRepo(dir, { branch: "tip" });
     fs.writeFileSync(path.join(dir, "a.txt"), "1\n"); git("add", "."); git("commit", "-qm", "base");
     git("checkout", "-qb", "work");
     fs.writeFileSync(path.join(dir, "mine.txt"), "m\n"); git("add", "."); git("commit", "-qm", "mine");
@@ -122,10 +123,10 @@ test("selectSyncMerge: gen:check + docs-integrity only", () => {
 
 test("syncMergeScope: names what the MERGE decided — both-sides paths and non-tip content — through a regen commit", () => {
   const dir = mkTmpDir("sync-scope-");
-  const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = gitIn(dir);
   const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
   try {
-    git("init", "-q", "-b", "tip"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+    initRepo(dir, { branch: "tip" });
     put("a.txt", "1\n"); put("digest.json", "base\n"); put("shared.txt", "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n"); git("add", "."); git("commit", "-qm", "base");
     git("checkout", "-qb", "work");
     put("mine.txt", "m\n"); put("digest.json", "mine\n"); put("shared.txt", "MINE\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n"); git("add", "."); git("commit", "-qm", "mine");
