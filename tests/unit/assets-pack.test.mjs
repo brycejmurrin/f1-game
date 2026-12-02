@@ -85,7 +85,6 @@ function assetLoader(overrides = {}, { gfxHi = false } = {}) {
   vm.createContext(sandbox);
   seedLog(sandbox);
   if (gfxHi) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/gfx-hi.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/gfx-hi.js") });
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   return sandbox.Assets;
 }
@@ -2138,7 +2137,7 @@ test("#5561: a preset change swaps the pack tier in a menu, waits for the pause 
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   seedLog(sandbox);
-  for (const f of ["js/perf/quality-preset.js", "js/render/shared/pack-decode.js", "js/render/shared/assets.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sandbox, { filename: absSrc(f) });
+  for (const f of ["js/perf/quality-preset.js", "js/render/shared/assets.js"]) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sandbox, { filename: absSrc(f) });
   const Q = vm.runInContext("GfxQuality", sandbox), assets = sandbox.Assets;
   assets.init({ isMobile: true, createTextureArray: (size) => { sizes.push(size); return {}; }, setMaterialMaps: (m) => maps.push(m ? "set" : "clear") });
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };

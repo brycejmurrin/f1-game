@@ -4917,11 +4917,6 @@
       "roster": "tag"
     },
     {
-      "path": "js/render/shared/pack-decode.js",
-      "global": "PackDecode",
-      "roster": "tag"
-    },
-    {
       "path": "js/render/shared/post-common.js",
       "global": "PostCommon",
       "roster": "tag"

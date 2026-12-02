@@ -130,7 +130,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `vertex-pack.js` | `VertexPack` | tag | packed world vertex channels. |
 | `chunk-bins.js` | `ChunkBins` | tag | ChunkBins: the ONE spatial binning of chunked world meshes. |
 | `gltf.js` | `GLTF` | tag | Binary glTF (.glb) loader. |
-| `pack-decode.js` | `PackDecode` | tag | PackDecode: a baked pack strip's own bytes, no GPU (#8014 m2, carved out of js/render/shared/assets.js; #7489 P9b). |
 | `assets.js` | `Assets` | tag | Assets: the baked asset pack loader. |
 | `driving-line.js` | `DrivingLine` | tag | DrivingLine: the suggested-line ribbon every racing game draws on the road, as DATA. |
 | `compatibility-recovery.js` | `GfxRecovery` | tag | a player-controlled escape from a known failed WebGPU renderer. |
