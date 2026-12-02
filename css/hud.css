@@ -1592,11 +1592,11 @@ body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-
 /* PORTRAIT FALLBACK — after the 50% / -50% centre so it wins the cascade
    (css-prefers-cascade). That centre clears the map at HUD 100% on 390 and
    overlaps it at HUD 150% (card 97.5–292.5 vs map 8.9–122.5, Pages
-   38622878195). Pin the left edge past the map column; a published lane
-   still wins. :not([data-radio-corner]) steps aside for radioUnderRight. */
+   38622878195). Leave room for the zoomed map column. A published lane and
+   the corner slot still take precedence. */
 @media (orientation: portrait) and (max-width: 500px) {
   body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-side) #announce {
-    left: calc(var(--announce-lane-x, 34% * var(--hud-z)) / var(--hud-z));
+    left: calc(var(--announce-lane-x, max(34vw, var(--sal) + var(--hud-map-x) * var(--hud-z-top, var(--hud-scale)))) / var(--hud-z));
     transform: translateX(var(--announce-lane-shift, 0%));
   }
 }
@@ -2496,7 +2496,7 @@ body.desktop #hud-inputs:not([data-hl-user]) {
   --hud-z: var(--hl-z-seed, var(--hud-scale)) !important;
   --vwzh: calc(1vw / var(--hud-z)) !important;
   zoom: var(--hud-z) !important;
-  max-width: none !important; max-height: none !important;
+  max-width: var(--hl-max-width, none) !important; max-height: none !important;
 }
 /* The factory phone seed (data-hl-seed, PHONE_STANDARD) keeps its band's
    screen-fit cap (Bryce 2026-11-20); only a player's own placement paints the

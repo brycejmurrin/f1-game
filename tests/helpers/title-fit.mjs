@@ -16,22 +16,18 @@
  * SWEEP is every stored TITLE LAYOUT value the issue lists, applied in-page
  * through TitleLayout.set so one boot covers them all, plus UI SIZE 130/200.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { LEGACY_EXPORT, ownerStore } from "../../tools/lib/bryce-phone.mjs";
-import { ROOT } from "./root.mjs";
+import { BRYCE_WINDOWS, LEGACY_EXPORT, ownerStore } from "../../tools/lib/bryce-phone.mjs";
 
 // A clean phone and the owner's legacy export both keep Career on its own row and Continue / Daily
 // together beneath it. The six play buttons share two or three columns, or join Watch / Data in
 // four columns in the shortest tier. Learn shares the Create row in that tier. Every composition
 // includes Continue and keeps the tap floor.
-const WIN = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/phone-windows.json"), "utf8")).windows;
 const cell = (name, w) => ({ name, w: w.width, h: w.height, insets: { ...w.insets } });
 const ROWS6 = [1, 2, 4, 4, 4, 4], ROWS7 = [1, 2, 3, 3, 3, 3, 4], ROWS8 = [1, 2, 2, 2, 2, 3, 3, 4];
 export const GEOS = [
-  { ...cell("852x393-standalone", WIN.standalone), rows: ROWS7, freshRows: ROWS7, floor: true },
-  { ...cell(`${WIN.safari.width}x${WIN.safari.height}-safari`, WIN.safari), rows: ROWS7, freshRows: ROWS6, floor: true },
-  { ...cell("844x390", WIN.w844), rows: ROWS7, freshRows: ROWS7, floor: true },
+  { ...cell("852x393-standalone", BRYCE_WINDOWS.standalone), rows: ROWS7, freshRows: ROWS7, floor: true },
+  { ...cell(`${BRYCE_WINDOWS.safari.width}x${BRYCE_WINDOWS.safari.height}-safari`, BRYCE_WINDOWS.safari), rows: ROWS7, freshRows: ROWS6, floor: true },
+  { ...cell("844x390", BRYCE_WINDOWS.w844), rows: ROWS7, freshRows: ROWS7, floor: true },
   { name: "932x430", w: 932, h: 430, insets: { top: 0, left: 59, bottom: 21, right: 59 }, rows: ROWS8, freshRows: ROWS7, floor: true },
 ];
 

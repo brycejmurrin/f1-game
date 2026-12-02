@@ -55,7 +55,8 @@
  *   node tools/ci/pr-board.mjs              # the table
  *   node tools/ci/pr-board.mjs --json       # rows, for the skill
  *   node tools/ci/pr-board.mjs --brief      # one line per PR: what an orchestrator acts on
- *   node tools/ci/pr-board.mjs --pr 1234    # one PR
+ *   node tools/ci/pr-board.mjs --pr 1234    # one PR (a list: --pr 7949,7958 --brief, #8055 S2)
+ *   node tools/ci/pr-board.mjs --merged-since 3h [--json]   # PRs merged into the deploy branch since T (ISO or 30m/3h/2d)
  *   node tools/ci/pr-board.mjs --alarm      # only the stall alarm: READY > 12 h, green, no hold, no push
  *   node tools/ci/pr-board.mjs --brief --sessions <saved list_sessions mine:true page> [--sessions <next page> …]
  *
@@ -78,6 +79,7 @@ import { DEPLOY } from "./github-api.mjs";
 import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
@@ -382,7 +384,7 @@ export function measure(opts = {}) {
   // --pr limits the detail/CI reads to one PR. https://docs.github.com/en/rest/pulls/pulls#list-pull-requests
   const list = snap.openPrs();
   if (list.error) return fail(list.error);
-  const nums = opts.only != null ? [opts.only] : list.json.map((pr) => pr.number);
+  const nums = opts.only != null ? [].concat(opts.only) : list.json.map((pr) => pr.number);
   // One page of the newest ci.yml runs answers most heads (advisory: a failed
   // or empty page only means every head is read on its own). A single --pr
   // read skips it: one per-head call is cheaper than a 100-run page.
@@ -403,6 +405,8 @@ export function measure(opts = {}) {
   // `readError` and suggests WAIT (decide). Only the LIST read above fails the board (#7824, 2026-12-01).
   const listed = new Map((list.json || []).map((p) => [p.number, p]));
   const items = [];
+  // A comma list (--pr a,b) skips a closed/merged number (the CLI notes it on stderr); a single --pr refuses it.
+  const skipped = [];
   for (const n of nums) {
     const one = snap.pr(n);
     const errs = [];
@@ -415,6 +419,7 @@ export function measure(opts = {}) {
       errs.push(`detail: ${one.error}`);
     }
     if (opts.only != null && (pr.state !== "open" || pr.base?.ref !== DEPLOY)) {
+      if (Array.isArray(opts.only)) { skipped.push(n); continue; }
       return { ok: false, badArgs: true, error: `PR #${n} is not open into ${DEPLOY}`, rows: [] };
     }
     const sha = pr.head?.sha;
@@ -443,7 +448,7 @@ export function measure(opts = {}) {
   }
   snap.save();
   const result = evaluate(items, { deployTip });
-  return { ok: true, ...result, requests: snap.stats() };
+  return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
 /** The head's commit statuses, newest first (the merge gate is context `gate`).
@@ -472,6 +477,26 @@ export function alarmLines(rows, opts = {}) {
     `= alarm ${hit.length ? `${hit.length} stalled` : "none"} (ready > ${opts.hours ?? ALARM_HOURS} h, green, no hold, no push)`,
   ];
 }
+
+// parseSince has one home, gh-comments.mjs (#8079 review F9); re-exported for callers of pr-board.
+export { parseSince };
+
+/** PRs merged into the deploy branch at/after `since` (#8055 S2): closed PRs newest-updated first, paged until a
+ *  page ends before `since` (a merge also updates the PR, so nothing merged since T sorts after it). → { prs } | { error } */
+export function mergedSince(since, { request, maxPages = 10 } = {}) {
+  const t = Date.parse(since), prs = [];
+  let capped = true;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = request(`pulls?state=closed&base=${encodeURIComponent(DEPLOY)}&sort=updated&direction=desc&per_page=100&page=${page}`);
+    if (r.error) return { error: `closed PR list: ${r.error}` };
+    const rows = Array.isArray(r.json) ? r.json : [];
+    for (const p of rows) if (p.merged_at && Date.parse(p.merged_at) >= t)
+      prs.push({ number: p.number, title: p.title || "", mergedAt: p.merged_at, head: p.head?.ref || "", url: p.html_url || "" });
+    if (rows.length < 100 || Date.parse(rows.at(-1)?.updated_at) < t) { capped = false; break; }
+  }
+  return { prs: prs.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)), ...(capped ? { capped: maxPages } : {}) };
+}
+export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p.mergedAt}  ${p.title}`), `= merged since ${since}: ${prs.length}`];
 
 /** Owner liveness for each open row against saved list_sessions rows (#8019 C1). An owner whose session the pages
  *  show archived → `archived`; a cloud/claude session absent from the pages → `missing`; no owner, `owner: none` or
@@ -509,18 +534,27 @@ function parseArgs(argv) {
       out.sessions.push(argv[++i]);
     }
     else if (a === "--pr") {
-      const n = Number(argv[++i]);
-      if (!Number.isInteger(n) || n < 1) return { error: `--pr needs a positive integer (got ${argv[i]})` };
-      out.only = n;
+      const ns = String(argv[++i] ?? "").split(",").map(Number);
+      if (!ns.every((n) => Number.isInteger(n) && n > 0)) return { error: `--pr needs a positive integer or a comma list (got ${argv[i]})` };
+      out.only = ns.length === 1 ? ns[0] : [...new Set(ns)];
+    } else if (a === "--merged-since") {
+      out.mergedSince = parseSince(argv[++i]);
+      if (!out.mergedSince) return { error: `--merged-since needs an ISO time or 30m / 3h / 2d (got ${argv[i]})` };
     } else return { error: `unknown arg: ${a}` };
   }
+  if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   return out;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>] [--alarm] [--sessions <saved list_sessions page> ...]
+  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ...] | --merged-since <T> [--json]
+
+--pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
+merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
+It reads at most 10 pages of 100 closed PRs; when that cap stops it, stderr says so (the list may be short). A comma --pr skips a
+closed or merged number with a stderr note; a single --pr that is not open exits 2.
 
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
 line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
@@ -553,11 +587,19 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     }
   }
   const snapshot = createSnapshot();
+  if (args.mergedSince) {
+    const m = mergedSince(args.mergedSince, { request: snapshot.get });
+    if (m.error) { console.error(`pr-board: ${m.error}`); process.exit(3); }
+    if (m.capped) console.error(`pr-board: --merged-since stopped at the ${m.capped}-page cap; older merges since T may be missing`);
+    console.log(args.json ? JSON.stringify({ since: args.mergedSince, prs: m.prs }, null, 2) : mergedLines(args.mergedSince, m.prs).join("\n"));
+    process.exit(0);
+  }
   const v = measure({ only: args.only, snapshot });
   if (!v.ok) {
     console.error(`pr-board: ${v.error}`);
     process.exit(v.badArgs ? 2 : 3);
   }
+  for (const n of v.skipped || []) console.error(`pr-board: skipped #${n} (not open into ${DEPLOY})`);
   const bad = degraded(v);
   for (const r of bad) console.error(`pr-board: degraded #${r.number} (${r.readError})`);
   const okExit = bad.length ? 4 : 0;

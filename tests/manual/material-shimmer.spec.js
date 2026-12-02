@@ -23,7 +23,7 @@
 // as a precise measurement. __apex.diag() reports the GPU for exactly this
 // reason.
 //
-// Run: npx playwright test tests/specs/material-shimmer.spec.js   (npm run test:shimmer)
+// Run: npm run test:shimmer   (tests/manual — opt-in A/B, not a gate)
 
 import { test, expect } from "@playwright/test";
 import { BOOT_MS } from "../helpers/fixtures.js";

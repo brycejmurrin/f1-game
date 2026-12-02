@@ -918,7 +918,7 @@ test("P4: readLayerBytesAsync degrades the way the sync path does — refused la
 
 test("WGX and TLX take pack bytes from Assets.readLayerBytes, not a 2D-canvas getImageData", () => {
   const wgx = fs.readFileSync(path.join(ROOT, "js/render/webgpu/wgx.js"), "utf8");
-  const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+  const tlx = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-matpack.js"), "utf8");   // the TLX pack (#7875 PR B2)
   const fnBody = (src, sig) => {
     const at = src.indexOf(sig);
     assert.ok(at >= 0, `missing ${sig}`);
@@ -931,16 +931,14 @@ test("WGX and TLX take pack bytes from Assets.readLayerBytes, not a 2D-canvas ge
   assert.match(tlx, /Assets\.readLayerBytes\(size, images, n, data\)/);
 });
 
-// P4 for TLX (#2149): tlx.js createTextureArray / setMaterialMaps, lifted verbatim, against the real Assets
-// loader on the async mock GL and three r186's real DataArrayTexture. Pins the token (pending + ready, no upload
-// scheduled until every layer has landed), the bind held back while pending, byte parity with the sync path, and the
-// fallback to readbackTextureLayers when the async call returns null (or apex26.tlxPackAsync=0).
+// P4 for TLX (#2149): the REAL TLXMatPack (js/render/three/tlx-matpack.js, carved from tlx.js in #7875 PR B2) on the
+// async mock GL and three's real DataArrayTexture, against the real Assets loader. Pins the token (pending + ready, no
+// upload scheduled until every layer has landed), the bind held back while pending, byte parity with the sync path,
+// and the fallback to readbackTextureLayers when the async call returns null (or apex26.tlxPackAsync=0). An unload
+// rebinds the placeholders (`place`), as TLX does.
 async function tlxPackRig(mock, { nullAsync = false, ls = {} } = {}) {
   const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);
-  const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
-  const a = TLX.indexOf("      function readbackTextureLayers(size, images, n, data) {");
-  const b = TLX.indexOf("      // CSS-box observation is shared", a);
-  assert.ok(a > 0 && b > a, "tlx.js readback block moved — update this test");
+  const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-matpack.js"), "utf8");
   const assets = assetLoader({ setTimeout, OffscreenCanvas: class { getContext(kind) { return kind === "webgl2" ? mock.gl : null; } } });
   if (nullAsync) assets.readLayerBytesAsync = () => null;
   const calls = { async: 0, sync: 0, bound: [] };
@@ -950,14 +948,11 @@ async function tlxPackRig(mock, { nullAsync = false, ls = {} } = {}) {
   const twoD = class { constructor(w, h) { this.w = w; this.h = h; }
     getContext() { const w = this.w, h = this.h; return { clearRect() {}, drawImage() {}, getImageData: () => ({ data: new Uint8Array(w * h * 4).fill(201) }) }; } };
   // eslint-disable-next-line no-new-func
-  const gfx = new Function("THREE", "Assets", "localStorage", "lit", "OffscreenCanvas", `"use strict";
-    let matPlaceAlbedo = null, matPlaceNormal = null, matOwnedAlbedo = null, matOwnedNormal = null;
-    let materialArrayDetail = null; const renderer = {}, _detailOpt = () => false;   // materialArrayAnisotropy(): no renderer cap here -> 1
-    ${TLX.slice(a, b)}
-    ${fnSource(TLX, "function materialArrayAnisotropy() {")}
-    return { ${fnSource(TLX, "createTextureArray(size, images, layers) {")}, ${fnSource(TLX, "setMaterialMaps(maps) {")} };`)(
-    THREE, A, { getItem: (k) => (k in ls ? ls[k] : null) }, lit, twoD);
-  return { gfx, calls };
+  const M = new Function("Assets", "localStorage", "OffscreenCanvas", `"use strict";\n${SRC}\nreturn TLXMatPack;`)(
+    A, { getItem: (k) => (k in ls ? ls[k] : null) }, twoD);   // TLXUtil: the real one, seeded above
+  const gfx = M.create({ THREE, arrayNearest: false, anisotropy: () => 1, lit: () => lit });
+  const place = gfx.maps;
+  return { gfx, calls, place: { albedo: place.albedo, normal: place.normal } };
 }
 const tlxImages = (size, refusedAt = -1) => {
   const im = []; for (const i of [1, 5, 9, 16]) im[i] = layerImage(i, size, i === refusedAt); im[2] = new Uint8Array(size * size * 4).fill(77); return im;
@@ -1000,7 +995,7 @@ test("P4 (TLX #2149): setMaterialMaps holds a pending token back, binds it when 
     r.gfx.setMaterialMaps({ albedo: al, normal: null });
     r.gfx.setMaterialMaps(null);   // unload while the fill is in flight
     await al.ready; await new Promise((res) => setTimeout(res, 0));
-    assert.deepEqual(r.calls.bound, [null], "only the unload bound; the superseded token never was");
+    assert.deepEqual(r.calls.bound, [r.place], "only the unload bound (the placeholders); the superseded token never was");
     assert.equal(disposed, 1, "the superseded token is freed");
   }
   {
@@ -1025,7 +1020,7 @@ test("TLX repeated pending material adoption keeps shared tokens alive for the l
     await Promise.all([a.ready, n.ready, other.ready]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     const bound = r.calls.bound.at(-1);
-    assert.equal(bound && bound.albedo, latest && latest.albedo, replacement);
+    assert.equal(bound.albedo, latest ? latest.albedo : r.place.albedo, replacement);
     if (latest) {
       assert.equal(bound.normal, latest.normal, replacement);
       for (const t of new Set([latest.albedo, latest.normal])) assert.equal(disposed.get(t) || 0, 0, "latest tokens remain alive");

@@ -118,7 +118,7 @@ test("the named moment lands at the SAME instant on a guest whose clock is 5 s o
 // #3516: events flow with no sync gate, and pre-sync peerToLocal is the
 // identity. A guest whose PING/PONG never landed accepted EV.START converted
 // with offset 0 — the host's instant read on the guest's clock, off by the
-// whole page-epoch skew — and the accept was terminal (startSeen), so the
+// whole page-epoch skew — and the accept was terminal (startSync.seen), so the
 // correct offset arriving later changed nothing. The guest's STATE sends are
 // dropped here until `lossy` lifts: its pings and PONGs die, events pass.
 test("a START heard before the guest clock syncs is held, then armed on the synced clock (#3516)", () => {

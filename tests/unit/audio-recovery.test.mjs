@@ -484,6 +484,7 @@ test("a streamed track keeps its position when a stalled AudioContext is rebuilt
 test("the shipped tracks decode on desktop only when apex26.musicStream is 0, next to a streamed upload", async () => {
   const { A, decoded, sandbox } = boot({ Audio: fakeAudio(200), mediaSource: true });
   sandbox.localStorage = { getItem: (k) => (k === "apex26.musicStream" ? "0" : null) };
+  sandbox.GameStore = { store: { raw: (k) => sandbox.localStorage.getItem("apex26." + k) } };
   A.init(); await flush();
   A.addTracks([UPLOAD]);
   A.playTrackId("builtin:song3"); await flush();

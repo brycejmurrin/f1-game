@@ -97,6 +97,10 @@ const require = createRequire(import.meta.url);
 // 267530. buenos_aires 226645 -> 227818 (+0.52 %): pre-strip 239587 on the tip and on this PR
 // (fence or banks put back alike), so nothing is added; the strip removes 475 fewer faces once
 // the crowd emits after def.scenery().
+// 2026-12-02 (#8104, PR #8119, on the tip carrying #8029's Singapore/Vegas wraps): jeddah 269467 ->
+// 288081 — its striped street wall is grey concrete with a sponsor band (a second box per panel, one
+// model per stripe colour, fused into the props buffer as well); singapore 310251 / vegas 337204
+// re-measured exact on the merge (wrapped, no band); measured, not widened.
 const BASELINE = JSON.parse(readFileSync(path.join(ROOT, "tools", "track", "props-tris-baseline.json"), "utf8"));
 const GROW = 1.005, STALE = 0.99;
 

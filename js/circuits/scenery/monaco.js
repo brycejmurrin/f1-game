@@ -1250,6 +1250,19 @@
       gantry(SL, 8.2, [0.20, 0.22, 0.26]);
       gantry(0.235, 8.0, [0.22, 0.24, 0.28]);
 
+      // ── STE-DÉVOTE GANTRY (#7913 m1) ──────────────────────────────
+      // The yellow sponsor gantry over the exit of Ste Dévote (racing 0.080,
+      // ~45 m past the T1 apex), on the racing frame like the tunnel spans.
+      overheadSpan({
+        id: "monaco-ste-devote-gantry", frac: 0.080, rawFrac: true, clearance: 6.2,
+        thickness: 1.1, depth: 1.6, color: [0.98, 0.80, 0.10],
+      });
+      // No TecPro rows at Portier / Rascasse (#7913 m1, reviewed on #8106): the
+      // kit's 1.5 m-deep block centred on the 1.2 m Armco line swallows the
+      // wall (monaco.js wall(0.0, FULL_LAP, 1, 1.2, ...)) with its face 0.75 m
+      // inside the driving limit, and one in front of the Armco stands on the
+      // road. They need a slimmer TecPro unit in the engine first.
+
       scaffoldStand(0.615, 0.665, -1, 9, {
         rows: 5, rise: 1.15, setback: 1.8, legEvery: 1, awning: true,
         awningCols: [[0.90, 0.88, 0.84], [0.72, 0.20, 0.22]],

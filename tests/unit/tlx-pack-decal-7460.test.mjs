@@ -20,6 +20,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const TLX = read("js/render/three/tlx.js");
+const MATPACK = read("js/render/three/tlx-matpack.js");   // createTextureArray moved here (#7875 PR B2)
 
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
@@ -28,13 +29,14 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 const TSL = THREE.TSL;
 
 // ── T2 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-// The real createTextureArray method, cut from tlx.js and compiled against stubs.
+// The real createTextureArray method, cut from tlx-matpack.js and compiled against stubs.
 function textureArrayFactory(async) {
-  const at = TLX.indexOf("createTextureArray(size, images, layers) {");
+  const SRC = MATPACK;
+  const at = SRC.indexOf("createTextureArray(size, images, layers) {");
   assert.ok(at > 0, "createTextureArray moved");
-  let depth = 0, i = TLX.indexOf("{", at);
-  for (; i < TLX.length; i++) { if (TLX[i] === "{") depth++; else if (TLX[i] === "}" && --depth === 0) break; }
-  const body = TLX.slice(at, i + 1);
+  let depth = 0, i = SRC.indexOf("{", at);
+  for (; i < SRC.length; i++) { if (SRC[i] === "{") depth++; else if (SRC[i] === "}" && --depth === 0) break; }
+  const body = SRC.slice(at, i + 1);
   const resolvers = [];
   const sandbox = {
     THREE: {
@@ -68,7 +70,7 @@ function textureArrayFactory(async) {
     TLXShaders: undefined,
   };
   vm.createContext(sandbox);
-  const fn = vm.runInContext("({" + body + "}).createTextureArray", sandbox, { filename: absSrc("js/render/three/tlx.js") });
+  const fn = vm.runInContext("({" + body + "}).createTextureArray", sandbox, { filename: absSrc("js/render/three/tlx-matpack.js") });
   return { fn, resolveAll: () => { for (const r of resolvers.splice(0)) r(); }, copies: () => sandbox.Assets.calls };
 }
 v8.setFlagsFromString("--expose-gc");

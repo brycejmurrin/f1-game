@@ -235,3 +235,27 @@ test("keepUser: a piece parked mostly off the screen is the player's choice and 
   H.keepUser(844, 390);
   assert.equal(sectors.style.getPropertyValue("--hud-clear-x"), "-62px", "mostly on screen: kept, 62 px back inside the 47 px inset");
 });
+
+test("side space keeps 44px inside the horizontal safe area without relaxing the bottom inset", () => {
+  const { H } = layout();
+  const wide = { left: 750, right: 850, top: 330, bottom: 380 };
+  const bounds = H.screenBounds(844, 390, 0, wide);
+  assert.deepEqual({ ...bounds }, { left: 0, top: 0, right: 844, bottom: 369 });
+  assert.deepEqual({ ...H.keepClear(wide, bounds, []) }, { dx: -6, dy: -11 });
+  const small = H.screenBounds(844, 390, 0, { left: 0, right: 40 });
+  assert.equal(small.left, 47);
+  assert.equal(small.right, 797);
+  const medium = H.screenBounds(844, 390, 0, { left: 0, right: 60 });
+  assert.equal(medium.left, 31);
+  assert.equal(medium.right, 813);
+});
+
+test("only an opted-in panel crosses the side inset; control clearance still applies", () => {
+  const { H, sectors } = layout();
+  H.keepUser(844, 390);
+  assert.equal(sectors.style.getPropertyValue("--hud-clear-x"), "-42px");
+  sectors.setAttribute("data-hl-edge", "");
+  H.keepUser(844, 390);
+  assert.equal(sectors.style.getPropertyValue("--hud-clear-x"), "0px");
+  assert.equal(sectors.style.getPropertyValue("--hud-clear-y"), "34px");
+});

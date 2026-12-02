@@ -40,3 +40,14 @@ of idle re-reads the whole context (measured $3–10 a wake, against $0.25–0.6
   missing wake in the Hand-off block.
 - **Cursor cloud agents** subscribe with `subscribe_github_ci` and `subscribe_github_pr` ([`vendors.md`](vendors.md)).
   A Cursor Automation (cron) is Bryce's to create, never an agent's.
+
+### CI notices relayed to Codex
+
+When the orchestrator relays a CI event on #7854, address the comment to Codex and include the PR number,
+full `head_sha`, run link, and verdict. If the receiving Codex thread has an issue watcher, it can surface the
+comment at its next check. Record the wake route for the owned head in the PR Hand-off.
+
+Before acting, confirm the live Codex lease on the PR, the current full PR head, and the run's `head_sha`.
+If the lease belongs to another owner or either SHA differs from the relay, leave the event for the current owner
+or discard it as superseded. For a matching head, verify the verdict with one
+`node tools/ci/ci-watch.mjs --sha <sha> --once` checkpoint and follow Steward's CI rules.

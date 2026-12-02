@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brief, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded,
+  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded,
 } from "../../tools/ci/pr-board.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -599,4 +599,57 @@ test("measure prefetches the per-PR reads in parallel rounds, not 3N sequential 
   // each per-PR path is fetched once: the loop reuses the prefetched memo
   assert.equal(calls.filter((c) => /^pulls\/\d+$/.test(c)).length, 4);
   assert.equal(calls.filter((c) => /check-runs/.test(c)).length, 4);
+});
+
+test("measure --pr a,b reads only those PRs and brief prints one line each (#8055 S2)", () => {
+  const prs = [prObj(1), prObj(2), prObj(3)];
+  const { request, calls } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard(), [SHA(3)]: guard() } });
+  const v = measure({ request, only: [1, 3] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.rows.map((r) => r.number), [1, 3]);
+  assert.deepEqual(calls.filter((c) => /^pulls\/\d+$/.test(c)), ["pulls/1", "pulls/3"], "only the listed PRs are read");
+  const lines = brief(v).split("\n");
+  assert.equal(lines.filter((l) => /^#\d+ /.test(l)).length, 2);
+  assert.equal(lines.at(-1).split(" (")[0], "= pr-board: 2 open");
+});
+
+test("measure --pr a,b skips a closed or merged number instead of failing the board (#8079 review F1)", () => {
+  const prs = [prObj(1), prObj(2, { state: "closed" }), prObj(3)];
+  const { request } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(3)]: guard() } });
+  const v = measure({ request, only: [1, 2, 3] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.rows.map((r) => r.number), [1, 3]);
+  assert.deepEqual(v.skipped, [2]);
+});
+
+test("mergedSince reports the page cap when it stops paging there (#8079 review F2)", () => {
+  const T = "2026-12-01T18:00:00.000Z";
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, merged_at: "2026-12-01T19:00:00Z", updated_at: "2026-12-01T19:00:00Z" }));
+  assert.equal(mergedSince(T, { request: () => ({ json: full }), maxPages: 2 }).capped, 2);
+  assert.equal(mergedSince(T, { request: () => ({ json: full.slice(0, 5) }) }).capped, undefined);
+});
+
+test("mergedSince: merged at/after T only, oldest first; stops paging once a page ends before T (#8055 S2)", () => {
+  const T = "2026-12-01T18:00:00.000Z";
+  const row = (n, merged, updated = merged) => ({ number: n, title: `t${n}`, merged_at: merged, updated_at: updated, head: { ref: `b${n}` }, html_url: `u${n}` });
+  const calls = [];
+  const request = (q) => { calls.push(q); return { json: [row(5, "2026-12-01T19:00:00Z"), row(4, null, "2026-12-01T18:30:00Z"), row(3, "2026-12-01T18:10:00Z"), row(2, "2026-12-01T17:00:00Z", "2026-12-01T18:20:00Z"), row(1, "2026-12-01T16:00:00Z")] }; };
+  const m = mergedSince(T, { request });
+  assert.deepEqual(m.prs.map((p) => p.number), [3, 5], "#2 merged before T (updated after it), #4 closed unmerged");
+  assert.deepEqual(Object.keys(m.prs[0]), ["number", "title", "mergedAt", "head", "url"]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], "pulls?state=closed&base=claude%2Ff1-game-project-26h3ng&sort=updated&direction=desc&per_page=100&page=1");
+  assert.deepEqual(mergedLines(T, m.prs).at(-1), `= merged since ${T}: 2`);
+  assert.equal(mergedSince(T, { request: () => ({ error: "HTTP 500" }) }).error, "closed PR list: HTTP 500");
+  assert.equal(parseSince("2h", Date.parse(T)), "2026-12-01T16:00:00.000Z");
+  assert.equal(parseSince("later"), null);
+});
+
+test("CLI: --pr list and --merged-since usage errors exit 2 before any read", () => {
+  for (const args of [["--pr", "1,x"], ["--merged-since", "soon"], ["--merged-since", "3h", "--brief"]]) {
+    let code = 0;
+    try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...args], { stdio: "pipe", env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } }); }
+    catch (e) { code = e.status; }
+    assert.equal(code, 2, args.join(" "));
+  }
 });

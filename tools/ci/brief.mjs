@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>]
@@ -34,6 +34,8 @@
 // HUMAN STEPS are predicted from `owned`: a CONFIG_PATH (merge-gate.mjs) needs `config-ok` (routine: the orchestrator
 // adds it after reading the diff; PROTECTED: Bryce's own tap, so propose instead), a ratchet file needs `ratchet-raise`.
 // The prediction is added to `humanSteps`, never replaces it.
+// While a HOLD ALL stands on the Board (#1780's newest `hold-all:` marker, prepush-live-run.mjs boardHold), `render`
+// prints `TIP: paused` naming the marker, whatever the spec says (host parity G2); `--no-hold` skips the read.
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
@@ -44,18 +46,20 @@
 // tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
 // container only, and every successor rebuilt them by hand. A brace list (`scratch/orch/{a,b}`) is expanded; a bare
 // directory (`scratch/orch/`) passes when a tracked file lives under it.
-// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage, 3 cannot judge (no token / API error / bad file).
+// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
+// list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { listOpenPulls } from "./closing-refs.mjs";
 import { api as ghApi } from "./github-api.mjs";
+import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -98,10 +102,28 @@ export function predictSteps(owned = []) {
   return out;
 }
 
+/** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report"]);
+/** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
+ *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
+export function specShapeProblems(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["spec must be a JSON object"];
+  const p = [];
+  for (const k of LIST_FIELDS) {
+    if (s[k] == null) continue;
+    if (!Array.isArray(s[k])) p.push(`${k} must be a list of strings (got ${typeof s[k]}${typeof s[k] === "string" ? ` "${s[k].slice(0, 40)}"` : ""}); e.g. "${k}": [${k === "humanSteps" ? "" : '"…"'}]`);
+    else if (s[k].some((x) => typeof x !== "string")) p.push(`${k} must be a list of strings (an item is not a string)`);
+  }
+  if (s.tip != null && (typeof s.tip !== "object" || Array.isArray(s.tip))) p.push('tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }');
+  return p;
+}
+
 /** Validate a spec; returns the problems (empty = good). Pure. */
 export function specProblems(s, roles = loadRoles()) {
   const p = [];
   if (!s || typeof s !== "object") return ["spec is not an object"];
+  const shape = specShapeProblems(s);
+  if (shape.length) return shape;
   if (!KINDS.includes(s.kind)) p.push(`kind must be one of ${KINDS.join(" | ")}`);
   if (s.kind === "TASK") { if (!SLUG_RE.test(String(specId(s) ?? ""))) p.push("a TASK needs a slug ([a-z0-9-]+) in slug or number"); }
   else if (s.kind === "DEPLOY-RED") { if (!/^\d{1,12}$/.test(String(s.number ?? ""))) p.push("number must be the red run's id"); }
@@ -124,7 +146,7 @@ export function renderBrief(s, roles = loadRoles()) {
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`,
     "",
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
@@ -258,7 +280,14 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   return 0;
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi } = {}) {
+/** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
+export function withHold(spec, hold) {
+  if (!hold || spec.tip?.state === "paused") return spec;
+  const where = hold.html_url || `Board #${BOARD} comment ${hold.id}`;
+  return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
+}
+
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }) } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -354,11 +383,19 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!specFile) { log(USAGE); return 2; }
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
+    const shape = specShapeProblems(spec);
+    if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     const p = specProblems(spec);
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen });
       if (code) return code;
+    }
+    if (!rest.includes("--no-hold")) {
+      let hold = null;
+      try { hold = readHold(); } catch { /* unreadable: the spec's tip stands */ }
+      if (hold && spec.tip?.state !== "paused") log(`warning: HOLD ALL stands on Board #${BOARD}: TIP printed as paused`);
+      spec = withHold(spec, hold);
     }
     log(renderBrief(spec));
     return 0;

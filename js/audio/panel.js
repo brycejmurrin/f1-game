@@ -102,11 +102,13 @@ var AudioPanel = (() => {
       setAttr(el, "aria-valuetext", percent + " of default mix");
     }
     let radioOn = store.get("radioVoice", false);
-    let radioVol = store.get("volRadio", 0.8);   // RADIO_MIX: SettingsDefaults has no volRadio row
+    let radioVol = store.get("volRadio");   // the default is the SettingsDefaults row
+    // GameAudioMix is lazy: the panel keeps this copy, as the stub does.
+    const focusDb = (v) => [0, 4, 8, 12].includes(v) ? v : 0;
     const FOCUS_VALUES = [[0, "STANDARD"], [4, "4 dB"], [8, "8 dB"], [12, "12 dB"]];
     const focusNow = () => {
       const value = !GameAudio._stub && GameAudio.getRadioFocusDb ? GameAudio.getRadioFocusDb() : store.get("radioFocusDb", 0);
-      return [0, 4, 8, 12].indexOf(value) >= 0 ? value : 0;
+      return focusDb(value);
     };
     function restoreFocus() {
       if (GameAudio.setRadioFocusDb) GameAudio.setRadioFocusDb(store.get("radioFocusDb", 0));
@@ -194,8 +196,8 @@ var AudioPanel = (() => {
       syncAudioPanel();
     }
 
-    let musicVol = GameAudio.setMusicVolume(store.get("volMusic", MUSIC_MIX));
-    let sfxVol = GameAudio.setSfxVolume(store.get("volSfx", SFX_MIX));
+    let musicVol = GameAudio.setMusicVolume(store.get("volMusic"));
+    let sfxVol = GameAudio.setSfxVolume(store.get("volSfx"));
     let sfxOn = store.get("sfx", true);
     GameAudio.setSfxEnabled(sfxOn);
     // MENU SOUNDS: the button blips only (uiTick/uiSelect/uiReject). Under the
@@ -618,14 +620,14 @@ var AudioPanel = (() => {
         if (!battlePreview.ready()) {
           battlePreview.prepare(); battleNote("Preparing the tones. Press the sample again in a moment."); return;
         }
-        const volume = 0.3 * Math.max(0, Math.min(1, +store.get("volRadio", 0.8) || 0));
+        const volume = 0.3 * Math.max(0, Math.min(1, +store.get("volRadio") || 0));
         if (battlePreview.play(key, volume)) battleNote(key.replace(":", " ") + ".");
         else battleNote("The sample could not play. Check sound and voice volume.");
       };
     }
     SettingRow.wire("as-focus", { values: FOCUS_VALUES, read: focusNow,
       write: (v) => {
-        const db = +v, value = [0, 4, 8, 12].indexOf(db) >= 0 ? db : 0;
+        const value = focusDb(+v);
         store.set("radioFocusDb", value);   // store first: a lazy stub must not lose this choice
         if (GameAudio.setRadioFocusDb) GameAudio.setRadioFocusDb(value);
         syncAudioPanel();

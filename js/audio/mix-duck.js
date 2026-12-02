@@ -2,6 +2,8 @@
 "use strict";
 
 var GameAudioMix = (function () {
+  // Radio-focus dB steps; anything else is 0.
+  const normalizeFocusDb = (v) => [0, 4, 8, 12].indexOf(v) >= 0 ? v : 0;
   function create(host) {
     /* TWO HOLDS, ONE DUCK. The engineer (radio-voice.js) and the spotter
      * (radioVoice clips) each latch independently: say()/stopVoice always pairs
@@ -98,7 +100,7 @@ var GameAudioMix = (function () {
     }
     function setRadioFocusDb(value) {
       const ctx = host.context();
-      const db = [0, 4, 8, 12].indexOf(value) >= 0 ? value : 0;
+      const db = normalizeFocusDb(value);
       if (db === radioFocusDb) return radioFocusDb;   // repeated lazy/panel restore is inert
       radioFocusDb = db;
       const lowering = ctx && sfxBusTarget() < curveValue(sfxCurve, ctx.currentTime);
@@ -169,6 +171,6 @@ var GameAudioMix = (function () {
       applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds, snapshot,
     };
   }
-  return { create };
+  return { create, normalizeFocusDb };
 })();
 Object.freeze(GameAudioMix);

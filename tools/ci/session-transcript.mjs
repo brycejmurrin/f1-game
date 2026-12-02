@@ -49,13 +49,24 @@ export const ONLY = ["tools", "errors", "chat", "turns"];
 
 // A saved page is the MCP text: an untrusted-data envelope line, the `{"ccr":…}` JSON, a closing tag.
 // Raw JSON (a page or a bare `{data:[…]}`) parses too. Returns { events, hasMore, firstId, lastId }.
+// A page the harness saved as JSON (#8055 S7) is the MCP result itself: `[{type:"text",text:…}]` or
+// `{content:[…]}` (or `{result:{content:[…]}}`), the page text JSON-escaped inside; unwrap it and read that text.
 export function extractPage(text) {
-  const start = text.indexOf('{"ccr"') >= 0 ? text.indexOf('{"ccr"') : text.indexOf("{");
-  if (start < 0) throw new Error("no JSON object in page");
-  const end = text.lastIndexOf("}");
-  let obj = JSON.parse(text.slice(start, end + 1));
+  let whole = null;
+  try { whole = JSON.parse(text.trim()); } catch { /* an envelope around the JSON: sliced below */ }
+  const blocks = Array.isArray(whole) ? whole : whole?.content || whole?.result?.content;
+  if (Array.isArray(blocks) && !whole?.data && !whole?.ccr) {
+    const inner = blocks.map((b) => (typeof b === "string" ? b : b?.type === "text" ? b.text : "")).join("\n");
+    if (inner.includes("{")) return extractPage(inner);
+  }
+  let obj = whole && !Array.isArray(whole) ? whole : null;
+  if (!obj) {
+    const start = text.indexOf('{"ccr"') >= 0 ? text.indexOf('{"ccr"') : text.indexOf("{");
+    if (start < 0) throw new Error("no JSON object in page");
+    obj = JSON.parse(text.slice(start, text.lastIndexOf("}") + 1));
+  }
   if (obj.ccr) obj = obj.ccr;
-  if (!Array.isArray(obj.data)) throw new Error("page has no data[] array");
+  if (!Array.isArray(obj.data)) throw new Error(`page has no data[] array (top-level keys: ${Object.keys(obj).slice(0, 8).join(", ") || "none"})`);
   return { events: obj.data, hasMore: !!obj.has_more, firstId: obj.first_id || null, lastId: obj.last_id || null };
 }
 

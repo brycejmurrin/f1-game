@@ -4,9 +4,8 @@
 // on a temporary profile clone. Every close and RESET put conditions/knobs back, so physics and the race are
 // untouched (js/ui/photo-studio.js).
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
+import { LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
 
-const LANDSCAPE = { width: 852, height: 393 };
-const PORTRAIT = { width: 390, height: 844 };
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 const TODS = ["dawn", "day", "dusk", "night", "default"];

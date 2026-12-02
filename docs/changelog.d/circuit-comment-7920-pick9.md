@@ -1,0 +1,1 @@
+Fixed: Zolder F1 layout years align with the header; Sepang and Zandvoort `classic: true` headers match the retired/2026-round pattern; Dijon and Anderstorp comments name the correct corners (#7920 pick 9).

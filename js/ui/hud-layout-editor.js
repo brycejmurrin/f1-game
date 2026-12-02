@@ -279,6 +279,55 @@ const HudLayoutEditor = (() => {
   }
   const NAMES = { x: "LEFT / RIGHT", y: "UP / DOWN", s: "SIZE" };
 
+  const PHONE_MODES = [
+    ["off", "OFF"], ["safe", "SAFE"], ["iphone15", "AUTO"],
+    ["island-left", "LEFT"], ["island-right", "RIGHT"],
+  ];
+  const PHONE_HELMET = {
+    tower: { x: 7.71225, y: 0, s: 63.82815 },
+    map: { x: -5.2887323, y: -0.3392706, s: 135.9375, edge: true },
+    gaps: { x: -0.1338065, y: 0, s: 76, width: 13.281443, textSize: 95 },
+    flag: { x: -38.0858274, y: 21.79813, s: 84, width: 21.67694, edge: true },
+    announce: { x: -47.1901474, y: 29.75965, s: 60, edge: true },
+    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, edge: true },
+    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+  };
+  const PHONE_BUTTONS = {
+    L: { x: -0.0640284, y: -0.091546 },
+    R: { x: -0.0573556, y: -0.0516166 },
+    gap: 4,
+    controls: {
+      "btn-steer-left": { width: 120, height: 110 },
+      "btn-steer-right": { width: 120, height: 110 },
+      "btn-throttle": { size: 130, width: 80, x: -0.006726, y: -0.03972 },
+      "btn-brake": { size: 130, width: 80, x: -0.006726, y: -0.047365 },
+      "btn-boost": { width: 85.23, height: 85.23, x: -0.023062, y: -0.055009 },
+      "btn-ot": { width: 85.23, height: 85.23, x: -0.023062, y: -0.047365 },
+      "btn-aero": { width: 85.23, height: 85.23, x: -0.023062, y: -0.03972 },
+    },
+  };
+
+  function applyPhonePreset(store) {
+    const layout = store.get("hudLayout", null);
+    const mode = store.get("hudIslandLayout", "off");
+    const standard = layout?.v === 4 ? layout.standard : { other: HudLayout.arrangeSnapshot("other", "standard") };
+    const dock = DockLayout.load(store);
+    dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
+    return SettingsExport.applySettings({
+      format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false },
+      settings: {
+        hud: {
+          hudIslandLayout: mode === "off" ? "iphone15" : mode,
+          hudLayout: { ...layout, v: 4, standard: { ...standard, helmet: { ...standard?.helmet, ...PHONE_HELMET } } },
+        },
+        driving: { dockLayout: dock },
+        display: { hudBtnScale: 130, hudBtnShape: "square" },
+      },
+    });
+  }
+
   function build({ host, doc, store, ELEMENTS, IDS, PRESETS, TOUCH_UNFIT, profile, get, set, apply, isShipped,
     presetOf, applyPreset, visibility, setVisibility, presetFits, hiddenReason, resetEl, resetSet,
     relativeSize, factoryEl, camera, setPreview, select, mount, subscribeMode }) {
@@ -318,6 +367,34 @@ const HudLayoutEditor = (() => {
       body.appendChild(built.row);
       return built.sel;
     }
+    stepper("pm-hl-island", "PHONE EDGE LAYOUT", PHONE_MODES,
+      () => store?.get("hudIslandLayout", "off") || "off",
+      (value) => store?.set("hudIslandLayout", value));
+    const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Left and Right use that side when it matches the phone. Safe uses browser insets." });
+    const phoneStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
+    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "APPLY ALIGNED PHONE PRESET" });
+    phoneApply.onclick = async () => {
+      phoneApply.disabled = true;
+      try {
+        const result = await applyPhonePreset(store);
+        if (!result.ok || result.failed || result.applied !== 5) {
+          phoneStatus.textContent = "The phone preset could not be applied here.";
+          return;
+        }
+        apply();
+        SettingRow.paint("pm-hl-island", store.get("hudIslandLayout", "off"), PHONE_MODES);
+        paintAll();
+        phoneStatus.textContent = "Applied to Standard Helmet HUD and Button steering.";
+      } catch (_) {
+        phoneStatus.textContent = "The phone preset could not be applied here.";
+      } finally {
+        phoneApply.disabled = false;
+      }
+    };
+    body.appendChild(phoneHelp);
+    body.appendChild(phoneApply);
+    body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
+    body.appendChild(phoneStatus);
     const setPick = stepper("pm-hl-set", "LAYOUT FOR", [["cockpit", "COCKPIT CAM"], ["helmet", "HELMET CAM"], ["other", "OTHER CAMS"]], () => editing, (v) => {
       editing = v; if (fold.open) setPreview(v, editingProf); apply(); paintAll(); peek(true, 900);
     });

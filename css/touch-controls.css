@@ -1006,6 +1006,42 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   #btn-cam { min-width: calc(76px * var(--hud-btn-z)); padding: 0 calc(var(--gap) * var(--hud-btn-z));
     font-size: max(var(--touch-label-floor), calc(var(--fs-micro) * var(--hud-btn-z))); }
 }
+/* On the measured iPhone profile, the top chrome is above the island. */
+:root[data-hud-island="right"] { --hud-island-chrome-inset: 12px; }
+:root[data-hud-island="left"] { --hud-island-chrome-inset: 8px; }
+body.in-race:not(.hud-hidden) > #pausebtn {
+  right: var(--hud-island-chrome-inset, calc(10px + var(--sar)));
+}
+body.in-race:not(.hud-hidden) > #btn-cam {
+  right: calc(var(--hud-island-chrome-inset, 10px + var(--sar)) + var(--hud-chrome-h) + var(--hud-chrome-gap));
+}
+/* Editor guide from the iPhone 15 dimensional drawing at 852 × 393.
+   Flip the physical edge while keeping the same editable layout. */
+#dock-edit-bar select[data-k="notch"] {
+  height: 46px;
+  max-height: 46px;
+  font-size: var(--fs-micro);
+}
+@media (orientation: landscape) {
+  :root:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"]))::after {
+    content: "";
+    position: fixed;
+    box-sizing: border-box;
+    top: 34.11svh;
+    left: 1.34vw;
+    width: 4.3vw;
+    height: 31.78svh;
+    border: 2px dashed var(--gold);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--gold) 18%, transparent);
+    z-index: var(--z-transport);
+    pointer-events: none;
+  }
+  :root:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"])::after {
+    left: auto;
+    right: 1.34vw;
+  }
+}
 /* HUD-hidden mode: "HIDE HUD" (pause menu) strips every overlay for a clean
    cinematic view — readouts, start lights, announce, cam picker and the cam
    button — leaving the restore eye and the pause button. The METRICS overlay

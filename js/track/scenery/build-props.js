@@ -117,9 +117,10 @@ const TrackBuildProps = (function () {
     const waterBuf = TrackModels.scratch();
     const region = buildOptions && buildOptions.region ? TrackSceneryRegion.create(buildOptions.region, [out, glassBuf, waterBuf], RAW) : null;
     const lightBoxes = out._lightBoxRecords = TrackModels.lightRecords(4096), rawBase = region ? region.raw : RAW;
-    const recordLightBox = (o,c,size,col,basis) => { if(o!==glassBuf && o!==waterBuf)TrackGeom.lightBox(o._lightBoxRecords || (o._lightBoxRecords=TrackModels.lightRecords()),o,c,size,basis); };
+    const recordLightBox = (o,c,size,col,basis) => { if (o && o._geomOnly) return; if(o!==glassBuf && o!==waterBuf)TrackGeom.lightBox(o._lightBoxRecords || (o._lightBoxRecords=TrackModels.lightRecords()),o,c,size,basis); };
     const raw = Object.assign({},rawBase,{addBox(o,c,size,col,basis){const result=rawBase.addBox(o,c,size,col,basis);if(result!==false)recordLightBox(o,c,size,col,basis);return result;}});
     const recordLightTree = (o, kind, args, from) => {
+      if (o && o._geomOnly) return;
       if (o !== glassBuf && o !== waterBuf) TrackModels.lightPrimitive(o._lightBoxRecords || (o._lightBoxRecords = TrackModels.lightRecords()), o, kind, args, from);
     };
     for (const [name, kind] of [["addCone", "cone"], ["addCyl", "cyl"], ["addFrustum", "frustum"]]) {
@@ -356,7 +357,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightBox(o,c,sz,col,basis); absorbBox(c, sz); return true; }
-      raw.addBox(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addBox(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addCyl = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -368,7 +369,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightTree(o, "cyl", [c, rad, h, col, seg, basis]); absorbUp(c, rad, h); return true; }
-      raw.addCyl(o, c, rad, h, col, seg, basis); absorbUp(c, rad, h); return true;
+      raw.addCyl(o, c, rad, h, col, seg, basis); if (!o._geomOnly) absorbUp(c, rad, h); return true;
     };
     const addCone = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -380,7 +381,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightTree(o, "cone", [c, rad, h, col, seg, basis]); absorbUp(c, rad, h); return true; }
-      raw.addCone(o, c, rad, h, col, seg, basis); absorbUp(c, rad, h); return true;
+      raw.addCone(o, c, rad, h, col, seg, basis); if (!o._geomOnly) absorbUp(c, rad, h); return true;
     };
     const addFrustum = (o, c, rB, rT, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -393,7 +394,7 @@ const TrackBuildProps = (function () {
       }
       if (o._absorbOnly) { recordLightTree(o, "frustum", [c, rB, rT, h, col, seg, basis]); absorbUp(c, __M.max(rB, rT), h); return true; }
       raw.addFrustum(o, c, rB, rT, h, col, seg, basis);
-      absorbUp(c, __M.max(rB, rT), h); return true;
+      if (!o._geomOnly) absorbUp(c, __M.max(rB, rT), h); return true;
     };
     const addPrism = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
@@ -405,7 +406,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { absorbBox(c, sz); return true; }
-      raw.addPrism(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addPrism(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addPyramid = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
@@ -417,7 +418,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { absorbBox(c, sz); return true; }
-      raw.addPyramid(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addPyramid(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addMountain = (o, c, baseR, h, opts) => {
       if (!finiteVec(c, 3, false) || !__isFinite(baseR) || baseR <= 0 || !__isFinite(h) || h <= 0) return badPrimitive("mountain", c, [baseR, h]);
@@ -459,8 +460,11 @@ const TrackBuildProps = (function () {
       const emit = opts && opts.roundNormals
         ? { ...baseEmit, roundNormals: raw.roundNormals } : baseEmit;
       if (!region && buf === out && G && G.createInstancedBatch) buf._preferInstance = true;
+      // foldSmall replays a sub-threshold batch through the same emitters.
+      buf._emitKind = (opts && opts.unguarded ? 1 : 0) | (opts && opts.roundNormals ? 2 : 0);
       const n = region ? region.instance(graph, key, place, build, () => graph.instance(key, place, build, meta, emit, buf)) : graph.instance(key, place, build, meta, emit, buf);
       if (buf === out) buf._preferInstance = false;
+      buf._emitKind = 0;
       return n;
     };
 
@@ -1403,7 +1407,21 @@ const TrackBuildProps = (function () {
       const WH = 1.1, WT = 0.4, STEP = 2;
       const barrierOffset = def.barrierGap != null ? def.barrierGap : 0.35;
       const streetHi = typeof TrackModels !== "undefined" && TrackModels.propsHi(track);
-      const panel = (kA, kB, col, side) => {
+      // #8104 (Bryce's Singapore photo): a striped street wall (no barrier.wraps) is
+      // grey concrete with its livery as a sponsor band on the lower track face. A
+      // wrapped wall (Monaco, Baku) keeps its full-height one-colour wraps.
+      const banded = !TrackSceneryData.wrapColour(bt, 0);
+      const concrete = NIGHT ? (bt.night || [0.3, 0.3, 0.32]) : (bt.base || [0.66, 0.66, 0.64]);
+      // #8104: the nodes a LANDED panel covers, per side (the road guard can cull a
+      // whole panel; the wall-top fence stands only where a wall does).
+      const laid = { [-1]: new Uint8Array(n), [1]: new Uint8Array(n) };
+      const lay = (kA, kB, side, landed) => {
+        if (landed) for (let k = kA; ; k = (k + 1) % n) { laid[side][k] = 1; if (k === kB) break; }
+      };
+      const panel = (kA, kB, bandCol, side) => {
+        // Off the banded model (EXTREME's W-beam, a skirted box) a banded wall keeps
+        // its old livery: the stripe by day, bt.night at night (#8104 review).
+        const col = banded && NIGHT ? bt.night : bandCol;
         const rA = [track.rx[kA], track.ry[kA], track.rz[kA]];
         const rB = [track.rx[kB], track.ry[kB], track.rz[kB]];
         const oA = side * (hw[kA] + barrierOffset), oB = side * (hw[kB] + barrierOffset);
@@ -1427,7 +1445,7 @@ const TrackBuildProps = (function () {
         // 0.4 x 1.1 m envelope (visual only: markBarrier below is unchanged). A skirted panel keeps the box.
         if (streetHi && drop === 0) {
           const d = -side * (rr[0] * rA[0] + rr[1] * rA[1] + rr[2] * rA[2] < 0 ? -1 : 1);   // canonical x toward the road
-          instance(`street-barrier-hi|${col.join(",")}|${d}`,
+          lay(kA, kB, side, instance(`street-barrier-hi|${col.join(",")}|${d}`,
             { o: [cx, cy + WH / 2, cz], r: rr, u: [0, 1, 0], t: f, s: [1, 1, len] },
             (rec) => {
               const dk = [col[0] * 0.55, col[1] * 0.55, col[2] * 0.58];
@@ -1437,13 +1455,28 @@ const TrackBuildProps = (function () {
               rec.box([0, WH / 2 - 0.02, 0], [WT, 0.04, 1], dk);                 // cap
               rec.box([d * 0.05, -WH / 2 + 0.1, 0], [0.1, 0.2, 1], dk);           // kick plate
             },
-            { kind: "streetBarrier", k: kA, side });
+            { kind: "streetBarrier", k: kA, side }));
           return [cx, cz];
         }
-        instance("street-barrier",
+        // #8104 banded panel: one model per band colour, its band on local +x; a
+        // panel whose +x faces away from the road turns half a turn about up (a
+        // rotation, not a mirror). A skirted panel keeps the plain box (its band
+        // would stretch with the skirt).
+        if (banded && drop === 0) {
+          const d = -side * (rr[0] * rA[0] + rr[1] * rA[1] + rr[2] * rA[2] < 0 ? -1 : 1);   // canonical x toward the road
+          lay(kA, kB, side, instance(`street-barrier-band|${bandCol.join(",")}`,
+            { o: [cx, cy + WH / 2, cz], r: rr.map((v) => v * d), u: [0, 1, 0], t: f.map((v) => v * d), s: [1, 1, len] },
+            (rec) => {
+              rec.box([0, 0, 0], [WT, WH, 1], concrete);
+              rec.box([WT / 2 + 0.02, -WH / 2 + 0.38, 0], [0.02, 0.56, 1], bandCol);   // band 0.10-0.66 m, 3 cm proud
+            },
+            { kind: "streetBarrier", k: kA, side }));
+          return [cx, cz];
+        }
+        lay(kA, kB, side, instance("street-barrier",
           { o: [cx, cy + (WH - drop) / 2, cz], r: rr, u: [0, 1, 0], t: f, s: [1, (WH + drop) / WH, len], col },
           (rec) => rec.box([0, 0, 0], [WT, WH, 1], TrackGraph.NODE_COLOR),
-          { kind: "streetBarrier", k: kA, side });
+          { kind: "streetBarrier", k: kA, side }));
         return [cx, cz];
       };
       // The panel stands ON the pit lane where the complex owns the ground
@@ -1459,8 +1492,10 @@ const TrackBuildProps = (function () {
           if (pitOwned(k, side) || pitOwned(kn, side)) continue;
           // barrier.wraps (#7704): sponsor blocks, dimmed at night; else stripes.
           const wrap = TrackSceneryData.wrapColour(bt, k * ds);
+          const stripe = btSeq[Math.floor(k / (STEP * 3)) % 3];
           const col = wrap ? (NIGHT ? wrap.map((c) => Math.round(c * 45) / 100) : wrap)
-            : NIGHT ? bt.night : btSeq[Math.floor(k / (STEP * 3)) % 3];
+            : banded ? (NIGHT ? stripe.map((c) => Math.round(c * 45) / 100) : stripe)
+            : NIGHT ? bt.night : stripe;
           // Every panel is the same 0.4 x 1.1 m cross-section; only its length
           // and livery colour vary. One model per colour (three by day, one at
           // night) covers a whole street lap, with length on the node scale.
@@ -1490,11 +1525,14 @@ const TrackBuildProps = (function () {
       }
       const off = def.barrierGap != null ? def.barrierGap : 0.35;
       for (let k = 0; k < n; k++) for (const side of [-1, 1]) if (!pitOwned(k, side)) markBarrier(k, side, off);
-      // barrier.fence (#7704): a mesh debris fence behind the panels wherever
-      // they stand; visual only, the driving limit stays the panel's.
-      const fenceH = bt.fence > 0 ? bt.fence : 0;
+      // barrier.fence (#7704): a mesh debris fence wherever the panels stand;
+      // visual only, the driving limit stays the panel's. #8104 (Bryce's
+      // Singapore photo): it is MOUNTED on the panel, posts rising out of the
+      // wall top near its back face, the mesh from the cap to barrier.fence
+      // metres over the road and the cranked top leaning over the track.
+      const fenceH = bt.fence > WH + 1 ? bt.fence : 0;
       if (fenceH) {
-        const fGap = barrierOffset + WT / 2 + 0.3;
+        const fGap = barrierOffset + WT / 2 - 0.1;
         const fCol = bt.fenceCol || [0.55, 0.58, 0.62];
         const fenceAt = (k, side) => [px[k] + track.rx[k] * side * (hw[k] + fGap), pz[k] + track.rz[k] * side * (hw[k] + fGap)];
         const fenceRise = (k, side) => {
@@ -1522,7 +1560,9 @@ const TrackBuildProps = (function () {
           for (const L of [15, 10]) if (turn(k, Math.max(1, Math.round(L / ds))) < 0.12) return L;
           return 5;
         };
-        const fOpts = streetHi ? { style: "mesh" } : { style: "mesh", strideAt };
+        // The panel's own top (its base is the banked road plane at the barrier line).
+        const mountY = (k, side) => py[k] + bankOffsetAt(track, k, side * (hw[k] + barrierOffset)) + WH;
+        const fOpts = streetHi ? { style: "mesh", mountY } : { style: "mesh", mountY, strideAt };
         // barrier.fenceGaps: [{ turn, before, after, side }] (metres either side
         // of a def.turns apex, racing frame like the runoff rows): no fence there.
         const gapRows = def.turns ? (bt.fenceGaps || []).filter((g) => g.turn >= 1 && g.turn <= def.turns.length)
@@ -1537,10 +1577,11 @@ const TrackBuildProps = (function () {
             // finds the low ground and the span runs into the high side). The
             // spans run between nodes, so the half-node points count too:
             // Monaco k=325 left, road 12.5 m, ground 10.8 / 0.9 / -3.4 m.
-            const free = k < n && !pitOwned(k, side) && !fenceRise(k, side) && !gapped(k, side);
+            // #8104: and only on a landed panel (laid[], above).
+            const free = k < n && laid[side][k] && !pitOwned(k, side) && !fenceRise(k, side) && !gapped(k, side);
             if (free && k0 < 0) k0 = k;
             if (!free && k0 >= 0) {
-              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH, fCol, fOpts);
+              if (k - 1 > k0) fence(k0 / n, (k - 1) / n, side, fGap, fenceH - WH, fCol, fOpts);
               k0 = -1;
             }
           }
@@ -2021,8 +2062,11 @@ const TrackBuildProps = (function () {
       const rec = {};
       for (const [key, m] of _pendingModels) {
         const n = m.xf.length / 5;
-        const g = region ? { verts: m.mesh.pos.length / 3, tris: m.mesh.idx.length / 3 } : graph.meshModel(key, m.mesh, m.mat);
-        const inst = INST_MODELS && n >= 2 && (n - 1) * g.verts >= MODEL_INST_MIN_SAVED;
+        // Count referenced verts first. meshModel compacts a copy only for keys
+        // that clear the saving test; the rest stay soup copies (#7686 m1).
+        const census = region ? { verts: m.mesh.pos.length / 3, tris: m.mesh.idx.length / 3 } : graph.meshCensus(m.mesh);
+        const inst = INST_MODELS && n >= 2 && (n - 1) * census.verts >= MODEL_INST_MIN_SAVED;
+        const g = inst ? graph.meshModel(key, m.mesh, m.mat) : census;
         for (let i = 0; INST_MODELS && i < n; i++) {   // off: the copies were emitted at call time
           const b = i * 5, t = m.anyTint ? [m.tint[i * 3], m.tint[i * 3 + 1], m.tint[i * 3 + 2]] : null;
           if (inst) graph.meshPlace(key, m.xf[b], m.xf[b + 1], m.xf[b + 2], m.xf[b + 3], m.xf[b + 4], t);
@@ -2465,6 +2509,13 @@ const TrackBuildProps = (function () {
     }
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
+    else {
+      // Every graph.instance call is in. Fold batches that save fewer vertices
+      // than a pack mesh would (#7686 m2). _mat is restored inside foldSmall.
+      const roundN = raw.roundNormals;
+      const emits = [GUARDED, UNGUARDED, { ...GUARDED, roundNormals: roundN }, { ...UNGUARDED, roundNormals: roundN }];
+      graph.foldSmall((node, kind) => emits[kind & 3], out, MODEL_INST_MIN_SAVED);
+    }
     yield; // Finish the pit complex before starting the visor index.
     track._lightOccluders = yield* TrackGeom.lightIndexSteps(lightBoxes);
     delete out._lightBoxRecords;

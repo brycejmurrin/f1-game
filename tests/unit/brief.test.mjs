@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts } from "../../tools/ci/brief.mjs";
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 
@@ -20,7 +20,7 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
-  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.");
+  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.");
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
@@ -121,7 +121,7 @@ test("brief duplicates and ready-sweep agree on closing declarations", () => {
 test("main: render refuses a duplicate launch, dup and lint exit codes, a missing sessions file warns", () => {
   const files = { "spec.json": JSON.stringify(SPEC), "brief.txt": renderBrief(SPEC), "s.json": JSON.stringify({ data: [{ id: "session_x", tags: ["apex:issue-6400"], status_bucket: "working" }] }) };
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
-  const run = (argv, pulls = []) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read, listOpen: () => ({ json: pulls }) }); return [rc, out.join("\n")]; };
+  const run = (argv, pulls = []) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read, listOpen: () => ({ json: pulls }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
@@ -156,7 +156,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   for (const [kind, spec] of Object.entries(KIND_SPECS)) {
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
-    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`);
+    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("W") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
@@ -180,7 +180,7 @@ test("dup: a TASK is checked by tag and title only (no PR scan); DEPLOY-RED by i
   assert.deepEqual(duplicates({ kind: "TASK", number: "hunt-orchestration", pulls: [{ number: 1, body: "Closes #1" }], sessions }),
     ["live session s1 (working) is already on TASK hunt-orchestration (title): message it instead of launching"]);
   assert.deepEqual(duplicates({ kind: "DEPLOY-RED", number: 555, sessions }), ["live session s3 (working) is already on DEPLOY-RED 555 (tag apex:deploy-red-555): message it instead of launching"]);
-  const run = (argv) => main(argv, { log: () => {}, listOpen: () => ({ json: [] }) });
+  const run = (argv) => main(argv, { log: () => {}, listOpen: () => ({ json: [] }), readHold: () => null });
   assert.equal(run(["dup", "--task", "hunt-orchestration"]), 0);
   assert.equal(run(["dup", "--task", "Bad Slug"]), 2);
   assert.equal(run(["dup", "--deploy-red", "19876543210"]), 0);
@@ -252,7 +252,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, env: "Z" }), ['env "Z" is not a role in tests/data/fleet-roles.json (worker | orchestrator)']);
   const files = { "spec.json": JSON.stringify({ ...RSPEC, env: FAKE_ID }), "b.txt": `${renderBrief(RSPEC)}\nENV note: ${FAKE_ID}` };
-  const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }) }); return [rc, out.join("\n")]; };
+  const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"]);
   assert.equal(rc, 1, out);
   assert.equal(out.split("\n").find((l) => l.startsWith("LAUNCH:")), undefined, "a refused spec prints no brief");
@@ -381,4 +381,37 @@ test("lineage: live sessions under ANY orchestrator in the chain, across a broke
   assert.equal(out.at(-1), "= brief lineage — 4 live session(s) under the block chain, 3 under a predecessor (message them as the newest block's session_F)");
   assert.equal(out[0], "ORPHAN session_r1 review_ready parent session_R — PR 7908");
   assert.equal(main(["lineage", "--blocks", "b"], { log: () => {}, read: (f) => files[f] }), 2, "--sessions is required");
+});
+
+// Host parity G2 (#7854): while the Board's newest marker is `hold-all:`, render prints TIP: paused naming it.
+test("render: a standing HOLD ALL prints TIP: paused with the marker; --no-hold and an unreadable Board keep the spec's tip", () => {
+  const hold = { id: 7, html_url: "https://x/issues/1780#issuecomment-7", body: "hold-all: since now" };
+  const GREEN = { ...SPEC, tip: { state: "green", sha: "c1e4f959aaaa" } };
+  const files = { "spec.json": JSON.stringify(GREEN) };
+  const run = (argv, readHold) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], listOpen: () => ({ json: [] }), readHold }); return [rc, out.join("\n")]; };
+  let [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"], () => hold);
+  assert.equal(rc, 0, out);
+  assert.match(lineOf(out, "TIP:"), /^TIP: paused( at \w+)? — HOLD ALL \(https:\/\/x\/issues\/1780#issuecomment-7\): push nothing until a hold-lifted: marker/);
+  assert.match(out, /warning: HOLD ALL stands on Board #1780/);
+  assert.deepEqual(lintBrief(splitLaunch(out.slice(out.indexOf(`${GREEN.kind} `))).brief), []);
+  [rc, out] = run(["render", "--spec", "spec.json", "--no-dup", "--no-hold"], () => hold);
+  assert.equal(lineOf(out, "TIP:"), "TIP: green at c1e4f959", "--no-hold skips the read");
+  [rc, out] = run(["render", "--spec", "spec.json", "--no-dup"], () => { throw new Error("offline"); });
+  assert.equal(rc, 0); assert.equal(lineOf(out, "TIP:"), "TIP: green at c1e4f959", "an unreadable Board keeps the tip");
+  const paused = { ...SPEC, tip: { state: "paused", note: "own note" } };
+  assert.equal(withHold(paused, hold), paused, "an already paused tip is left alone");
+  assert.equal(withHold(GREEN, null), GREEN);
+});
+test("a string where a list is expected is a usage error naming the field, never a TypeError (#8055, #8046 addendum)", () => {
+  const bad = { ...SPEC, humanSteps: "none predicted", report: "send_message on land" };
+  const shape = specProblems(bad);
+  assert.equal(shape.length, 2);
+  assert.deepEqual(shape, ['humanSteps must be a list of strings (got string "none predicted"); e.g. "humanSteps": []',
+    'report must be a list of strings (got string "send_message on land"); e.g. "report": ["…"]']);
+  const out = [];
+  const rc = main(["render", "--spec", "s.json", "--no-dup"], { log: (l) => out.push(l), read: () => JSON.stringify(bad), listOpen: () => ({ json: [] }) });
+  assert.equal(rc, 2);
+  assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
+  assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
+  assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
 });

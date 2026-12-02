@@ -33,9 +33,8 @@ const UNPAIRED_OK = new Map([
   // Lives on the GPUDevice itself, which dies with the renderer the catch
   // disposes; guarded by _dev.__apexErrHook so a reused device never doubles it.
   ["_dev.uncapturederror:onErr", "device-lifetime hook"],
-  // Marks a texture freed on its own dispose event: texture-lifetime, and the
-  // texture is the only thing holding the closure.
-  ["t.dispose:<inline>", "texture-lifetime flag"],
+  // (The pack texture's own "freed" dispose flag moved to tlx-matpack.js with
+  // createTextureArray, #7875 PR B2: texture-lifetime, not create()'s.)
   // The scope ledger's drop (#7875): geometry-lifetime, and the handler removes
   // itself on that dispose (TLXShaders.memLedger.onDispose, tlx-mem.js). It is
   // module-level, so a geometry that outlives a failed create() pins no create() scope.
