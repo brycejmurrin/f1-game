@@ -143,7 +143,7 @@ export function renderBrief(s, roles = loadRoles()) {
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`,
     "",
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
