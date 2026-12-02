@@ -983,6 +983,12 @@
         recordBarrier(0.98, 0.06, side, 2.6);
         recordBarrier(0.06, 0.15, side, 2.6);
         recordBarrier(0.55, 0.68, side, 2.6);
+        // Paved sidewalk behind the three walled street runs (#7912 m3):
+        // pavement, not verge grass, between the barrier and the facades. A
+        // decal over the terrain only; the off-track surface physics stay.
+        for (const [s0, s1] of [[0.88, 0.98], [0.06, 0.20], [0.22, 0.41]]) {
+          api.along(s0, s1, 24, (k) => api.drape(k, side, 3.5, [5.0, 0.08, 24], [0.64, 0.62, 0.58], { res: 0.06 }));
+        }
       }
       tyreWall(0.075, 0.105, 1, 3.2, [0.88, 0.25, 0.18]);
       tyreWall(0.13, 0.16, -1, 3.2, [0.18, 0.38, 0.82]);
