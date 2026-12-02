@@ -52,6 +52,7 @@ function world({ roster = {}, failOnce = [], failTimes = {}, body, globals = {},
     els: {},
     // Empty LAZY_TRACK_BUILD: stubs keep ensureScenery from failing the toolkit gate.
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
+    FlybySeq: { solve() {} },
     ...globals,
   });
   ctx.window = ctx;
@@ -386,6 +387,7 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
           w.ctx.TrackModels = {};
           w.ctx.TrackHiddenFaces = {};
           w.ctx.TrackGraph = {};
+          w.ctx.FlybySeq = { solve() {} };
           return true;
         });
         return Promise.resolve(true);
@@ -422,6 +424,7 @@ function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"] } = 
     },
     window: { __APEX_BUILD: 4100, LightPresets: {}, __TEST_MODE: agent },
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
+    FlybySeq: { solve() {} },
     PitLane: { _stub: true },
     Tracks: { LIST: [{ id: "monza", custom: true, scenery: () => {} }], circuitPayloadResident: () => true },
     Assets: { modelsReady: () => Promise.resolve(0) },
