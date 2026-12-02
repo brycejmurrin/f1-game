@@ -34,6 +34,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, sleep } from "../lib/harness.mjs";
 import { censusInitScript, censusAfterGc, pickTrack, waitFrames, waitUntilDrawn } from "../lib/mem-census.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -208,6 +209,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   main().catch(async (e) => { console.error(e && e.stack || e); await shutdown(); process.exitCode = 2; });
 }

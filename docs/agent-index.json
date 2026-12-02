@@ -587,6 +587,7 @@
         "tests/unit/player-collision-side.test.mjs",
         "tests/unit/pu-harvest-audio.test.mjs",
         "tests/unit/race-frame-alloc-6752.test.mjs",
+        "tests/unit/radio-can-speak.test.mjs",
         "tests/unit/radio-duration.test.mjs",
         "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
@@ -791,6 +792,7 @@
         "tests/unit/ai-racecraft-vm.test.mjs",
         "tests/unit/ai-rescue-retire-vm.test.mjs",
         "tests/unit/ai-stuck-vm.test.mjs",
+        "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
         "tests/unit/ai-trail-yield-vm.test.mjs",
         "tests/unit/ai-vmax-stage-trace-vm.test.mjs",
         "tests/unit/ai-wing-spread-vm.test.mjs",
@@ -958,6 +960,7 @@
         "tests/unit/ai-racecraft-vm.test.mjs",
         "tests/unit/ai-rescue-retire-vm.test.mjs",
         "tests/unit/ai-stuck-vm.test.mjs",
+        "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
         "tests/unit/ai-trail-yield-vm.test.mjs",
         "tests/unit/ai-vmax-stage-trace-vm.test.mjs",
         "tests/unit/ai-wing-spread-vm.test.mjs",
@@ -1176,6 +1179,7 @@
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
+        "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
         "tests/unit/ai-wing-spread-vm.test.mjs",
         "tests/unit/boost-hold-restart-vm.test.mjs",
         "tests/unit/cam-surge-hold.test.mjs",
@@ -1778,6 +1782,7 @@
         "tests/unit/driving-coach-lazy.test.mjs",
         "tests/unit/duel-row.test.mjs",
         "tests/unit/duel.test.mjs",
+        "tests/unit/garage-file-mirror-export.test.mjs",
         "tests/unit/help-rules-facts.test.mjs",
         "tests/unit/hud-announce-lane-cache.test.mjs",
         "tests/unit/hud-control-clearance.test.mjs",
@@ -4733,6 +4738,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/race/session-kind.js",
+      "global": "SessionKind",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/session-phys.js",
       "global": "SessionPhys",
       "roster": "tag"
@@ -4990,6 +5000,11 @@
     {
       "path": "js/render/three/tlx-util.js",
       "global": "TLXUtil",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-xr.js",
+      "global": "TLXXr",
       "roster": "DEFERRED:three"
     },
     {

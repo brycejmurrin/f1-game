@@ -25,6 +25,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -114,7 +115,7 @@ function apply(ffmpeg) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const i = process.argv.indexOf("--ffmpeg");
   if (process.argv.includes("--apply")) apply(i > 0 ? process.argv[i + 1] : "ffmpeg");
   const problems = check();

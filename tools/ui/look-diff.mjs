@@ -31,11 +31,11 @@ import { installProbeInit, gotoGame } from "../shot/probe-page.mjs";
 import { menuReady, previewMapSettled } from "./menu-readiness.mjs";
 import { getScreen } from "./menu-screens.mjs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import {
   ROOT, USAGE, buildCatalog, parseArgs, planCells, diffRaw, geometryDelta, classify,
   cropBox, slug, tally, renderMarkdown,
 } from "./look-diff/core.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const { escapeHtml, screenshotCard, renderGallery } = require("../lib/screenshot-gallery.cjs");
@@ -222,7 +222,6 @@ async function main() {
   if (t.ERROR || screens.some((s) => s.error)) process.exitCode = 1;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) main().catch(async (e) => { console.error(e); await shutdown(); process.exit(1); });
+if (isMain(import.meta.url)) main().catch(async (e) => { console.error(e); await shutdown(); process.exit(1); });
 
 export { renderSheet };

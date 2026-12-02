@@ -21,6 +21,8 @@ const GameStore = (function () {
   const _writeFails = new Map();
   const errName = (e) => (e && e.name) || "Error";
   const _rawOverrides = new Map();   // failed raw sets, or null tombstones, usable this session
+  // Mirror restores disk refused, served from _cache: exported like refused writes (#8167).
+  const _restoredSession = new Set();
   // Keys whose raw getItem threw (private mode / blocked storage). Same contract as
   // get()'s remembered miss: XROpts.xrInput and PerfGov read the raw lane every
   // frame, and re-throwing + Log.info 60×/s flooded the diag buffer the JSON
@@ -172,7 +174,7 @@ const GameStore = (function () {
         }
         if (json === undefined) localStorage.removeItem(key);
         else setRoomy(key, json);
-        _writeFails.delete(key);
+        _writeFails.delete(key); _restoredSession.delete(key);
       } catch (e) {
         noteBroken(e, "write " + k);
         if (requireDurable) return { ok: false, durable: false, reason: this.broken || errName(e) };
@@ -215,6 +217,12 @@ const GameStore = (function () {
     },
     failedKeys() {
       return [..._writeFails.values()].map((f) => ({ key: shortKey(f.k), lane: f.lane, reason: f.name }));
+    },
+    // Cached JSON keys newer than disk: refused writes plus cache-only mirror restores (#8167).
+    sessionKeys() {
+      const keys = new Set(_restoredSession);
+      for (const f of _writeFails.values()) if (f.lane === "json") keys.add(fullKey(f.k));
+      return [...keys].filter((k) => this._cache.has(k)).map(shortKey);
     },
     keyRevision(k) {
       return this._clearRev + ":" + (this._keyRev.get(fullKey(k)) || 0);
@@ -303,7 +311,7 @@ const GameStore = (function () {
       // localStorage cache. Checked first so a session clear() cannot drop it.
       try { if (e.storageArea && e.storageArea !== localStorage) return false; } catch (_) { /* storage blocked: nothing to compare */ }
       if (e.key === null) {
-        _writeFails.clear();
+        _writeFails.clear(); _restoredSession.clear();
         mirrorForeign(null);
         _rawOverrides.clear(); _rawReadFail.clear(); this.rawRev++;
         this._cache.clear(); this._clearRev++; this.rev++; this.foreign++;
@@ -317,7 +325,7 @@ const GameStore = (function () {
       if (lost) Log.warn("game", "unsaved " + e.key + " lost to another tab");
       _rawOverrides.delete(e.key);
       _rawReadFail.delete(e.key);
-      _writeFails.delete(e.key);
+      _writeFails.delete(e.key); _restoredSession.delete(e.key);
       mirrorForeign(e.key);
       this.rawRev++;
       this._cache.delete(e.key);
@@ -775,11 +783,12 @@ const GameStore = (function () {
           // Still no room, but the session must run on the newer value, not the
           // stale disk copy: serve it from the cache; the row stays lsOk:false.
           try { store._cache.set(row.k, tombstone ? undefined : parseStored(row.v, row.k)); } catch (e) { continue; }
+          _restoredSession.add(row.k);
         } else {
           // Heal the refusal marker too, or a later boot can restore this row
           // over newer disk progress. The payload comparison also covers peers.
           if (newer) mirrorQueue(row.k, row.v, true, { migration: true });
-          store._cache.delete(row.k);
+          store._cache.delete(row.k); _restoredSession.delete(row.k);
         }
         store._keyRev.set(row.k, (store._keyRev.get(row.k) || 0) + 1);
         restored.push(row.k);

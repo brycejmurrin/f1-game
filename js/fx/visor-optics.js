@@ -706,6 +706,7 @@ const VisorOptics = (function () {
 
   function _helmet() { return typeof document !== "undefined" && !!document.body && document.body.hasAttribute("data-helmet-cam"); }
   function _opt(name, dflt) { return typeof CockpitOpts !== "undefined" && typeof CockpitOpts[name] === "function" ? CockpitOpts[name]() : dflt; }
+  const _savedShape = () => _opt("visorShape", "standard");   // the setting itself; _shape is the last helmet frame's (#8172)
   // VISOR BEAMS: CockpitOpts.visorBeams() is the 0..2 slider factor; a level word (a stub, an old URL) maps through BEAMS.
   function _beams() {
     const v = _opt("visorBeams", 1);
@@ -780,7 +781,7 @@ const VisorOptics = (function () {
     const box = bw > 0 && bh > 0;
     const w = Math.max(1, box ? bw : window.innerWidth | 0), h = Math.max(1, box ? bh : window.innerHeight | 0);
     const lightW = Math.ceil(w / 2), lightH = Math.ceil(h / 2);
-    const shape = _opt("visorShape", "standard");
+    const shape = _savedShape();
     const resized = w !== _w || h !== _h;
     const geometryChanged = shape !== _shape || resized;
     if (shape !== _shape) {
@@ -1066,6 +1067,21 @@ const VisorOptics = (function () {
     else document.body.removeAttribute("data-visor-bend-active");
   }
 
+  // The projection the last paint used (fov, eye, tgt, roll), copied: G's camera arrays are mutated in place.
+  const _view = new Float64Array(8).fill(NaN);
+  function _viewVals(s, i) {
+    if (i === 0) return +s.fov || 0;
+    if (i === 7) return +s.roll || 0;
+    const v = i < 4 ? s.eye : s.tgt;
+    return v ? +v[(i - 1) % 3] || 0 : 0;
+  }
+  function _keepView(s) { for (let i = 0; i < 8; i++) _view[i] = _viewVals(s, i); }
+  function _viewMoved(s) {
+    if (!s) return false;
+    for (let i = 0; i < 8; i++) if (_viewVals(s, i) !== _view[i]) return true;
+    return false;
+  }
+
   /** Once per rendered frame (from Droplets.tick). on: an onboard camera, racing, not photo mode. dt 0 = paused
    *  (the last paint stays). vs is unused today (kept for the airflow/heat ideas); reduced: prefers-reduced-motion. */
   function tick(dt, on, vs, reduced) {
@@ -1097,6 +1113,8 @@ const VisorOptics = (function () {
     const requestedHz = quality === "high" || (quality !== "low" && moving) ? 30 : HZ;
     const hz = _paintHz = Math.min(reduced ? HZ_REDUCED : requestedHz, _budget ? budget.hz : 30);
     _acc += dt > 0 ? dt : 0;
+    // Paused, the world still reprojects on a camera edit (Helmet FOV, tuner offsets): follow it once (#8165).
+    if (!(dt > 0) && !_settingsDirty && _viewMoved(readScene())) _settingsDirty = true;
     if (!newSizeOrCanvas && _acc < 1 / hz && !(!(dt > 0) && _settingsDirty)) return;
     if (!(dt > 0) && !newSizeOrCanvas && !changed && !_settingsDirty) return;              // a paused profile change still refreshes once
     _settingsDirty = false;
@@ -1105,6 +1123,7 @@ const VisorOptics = (function () {
     const t0 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const scene = readScene();
     if (!scene) { _show(false); return; }                       // nothing to light the shield: keep the layer hidden
+    _keepView(scene);
     const fringe = FRINGE[refraction] || 0;
     const beams = budget.beams ? _beams() : 0;
     const tune = typeof LightTune !== "undefined" ? LightTune.LT : null;
@@ -1228,7 +1247,8 @@ const VisorOptics = (function () {
       bloom: snapshot.bloom, glare: snapshot.glare, visibilitySamples: 9 });
     // The rim sheen and fringe trace the helmet's eye port: a photo from the HELMET seat only
     // (opts.helmet). Any other angle gets the glints and beams with no port outline (#6397).
-    const base = Math.min(w, h), shape = opts.shape || _shape;
+    // The SAVED shape, never _shape: that is the last helmet frame's, stale after a Chase frame (#8172).
+    const base = Math.min(w, h), shape = opts.shape || _savedShape();
     const paths = opts.helmet && typeof Path2D === "function" ? { rim: new Path2D(portPath(w, h, base * .03, shape)),
       out: new Path2D(portPath(w, h, base * .006, shape)), inn: new Path2D(portPath(w, h, base * .014, shape)) } : null;
     g.save();
@@ -1240,7 +1260,7 @@ const VisorOptics = (function () {
   function capturePort(canvas, opts = {}) {
     const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
     if (!g || !w || !h || typeof Path2D !== "function") return false;
-    const shape = opts.shape || _shape, soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
+    const shape = opts.shape || _savedShape(), soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
     const frame = "M-400,-400H" + (w + 400) + "V" + (h + 400) + "H-400Z";
     g.save();
     try {

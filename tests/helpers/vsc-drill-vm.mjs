@@ -8,9 +8,9 @@
  *
  * Writer: `node tests/helpers/vsc-drill-vm.mjs --write` plays all-BOX then all-STAY and writes every round's two
  * branch times into tests/data/learn-drill-refs.json "vsc". */
-import { fileURLToPath } from "node:url";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
 import vm from "node:vm";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 
@@ -36,7 +36,7 @@ export async function vscDrill() {
   return { g, G, V, S, before, play, retry: () => g.apex.drillRetry().ok, close: () => g.close() };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const d = await vscDrill();
   let box, stay;
   try {

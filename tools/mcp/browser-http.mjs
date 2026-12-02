@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { openBrycePhone } from "../lib/bryce-phone.mjs";
 import { launchChromium, startStaticServer } from "../lib/harness.mjs";
 import { chromiumArgsForBackend, gotoGame, installProbeInit } from "../shot/probe-page.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const PROTOCOL = "2025-06-18";
@@ -335,7 +336,7 @@ export async function startBrowserMcp({ port = 3001, token, root = ROOT, allowQu
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseServerArgs(process.argv.slice(2));
   if (opts.help) { console.log(USAGE); process.exit(0); }
   if (opts.error) { console.error(`browser-http: ${opts.error}\n${USAGE}`); process.exit(2); }

@@ -21,10 +21,10 @@
  */
 import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { bootPinned, header, stringify } from "./physics-oracle.mjs";
+import { isMain } from "../lib/is-main.mjs";
 const require = createRequire(import.meta.url);
 const { ROOT } = require("../lib/game-vm.cjs");
 
@@ -71,6 +71,6 @@ export async function main(argv) {
   } finally { g.close(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (e) => { console.error(e && e.message || e); process.exit(1); });
 }

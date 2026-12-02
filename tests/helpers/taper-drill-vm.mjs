@@ -8,8 +8,8 @@
  * Writer: `node tests/helpers/taper-drill-vm.mjs --write` re-runs the PRESS_AT calibration runs into
  * tests/data/learn-drill-refs.json "taper" (tiers by deriveTaperTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 /** BOOST press times, seconds after the start: early to late down the 400 m straight. */
@@ -74,7 +74,7 @@ export async function calibrate() {
   return runs;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
   const refs = writeRefs("taper", {

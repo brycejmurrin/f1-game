@@ -871,8 +871,9 @@ const LoadingScreen = (function () {
    * shown(owner, key) reveals it once that owner's scene has DRAWN, set() is the
    * per-frame form for render()'s computed gate. state() (__apex.curtain())
    * reports who holds it, why, for how long, and which DOM cover is up.
-   * bind() lets game.js supply its own element lookups (#game-soft exists only
-   * on a soft-presenting backend, which only gfx knows). DOM only: no GPU work. */
+   * bind() swaps the element lookups (the unit harnesses bind their fakes).
+   * The garage holds it until a visit's first drawn frame, with the refusal as
+   * `why` (pack / bay-cap / present / drive-out). DOM only: no GPU work. */
   const curtain = (function () {
     const byId = (id) => globalThis.document?.getElementById?.(id), clock = () => performance.now();
     let els = { canvas: () => byId("game"), soft: () => byId("game-soft") }, hidden = false, owner = "", why = "", since = 0;

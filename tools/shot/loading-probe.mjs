@@ -17,10 +17,10 @@
  * read the PHASE ORDER, not the milliseconds (AGENTS.md §Seeing the game).
  */
 import { chromium } from "playwright";
-import { pathToFileURL } from "node:url";
 import { chromiumPath } from "../lib/chromium-path.mjs";
 import { installProbeInit, gotoGame, chromiumArgsForBackend } from "./probe-page.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 // Serialized directly by Playwright; keep this predicate self-contained.
 export function loadingProbeReady() {
@@ -94,4 +94,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (isMain(import.meta.url)) await main();

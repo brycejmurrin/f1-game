@@ -8,8 +8,8 @@
  *
  * Writer: `node tests/helpers/wake-drill-vm.mjs --write` re-runs the OFFSETS ladder into tests/data/learn-drill-refs.json
  * "wake" (tiers by deriveWakeTiers). */
-import { fileURLToPath } from "node:url";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 export const OFFSETS = [0, 0.5, 1, 1.5, 2, 2.5, 3];
@@ -45,7 +45,7 @@ export async function wakeDrill() {
   return { g, G, before, drive, retry: () => g.apex.drillRetry().ok, close: () => g.close() };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await wakeDrill();
   const runs = [];
   try {

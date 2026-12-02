@@ -55,7 +55,7 @@
     {
       "spec": "tests/specs/settings-reload.spec.js",
       "title": "every live Settings row left off its value comes back after a reload (persistence matrix)",
-      "signature": "^rows that did not come back after the reload$",
+      "signature": "^rows that did not come back after the reload \\[pm-pit-choice-sel\\]$",
       "owner": "brycejmurrin",
       "since": "2026-12-02",
       "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/46772063282/job/143088217624",

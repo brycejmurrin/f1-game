@@ -10,6 +10,7 @@ import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diff, formatDiff, formatTable, profileComparability } from "./lib.mjs";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
@@ -74,7 +75,7 @@ function safePath(p) {
 }
 const load = (p) => JSON.parse(readFileSync(safePath(p), "utf8"));
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   exitIfHelp(argv, "query — summarise or compare saved profiles\n\n  node tools/perf/query.mjs <file> [--top N] [--fn RE] [--file RE] [--json]\n  node tools/perf/query.mjs <base.json> <head.json> [--json]");
   const flags = parseFlags(argv, ["--top", "--fn", "--file", "--json", "--help"]);

@@ -11,8 +11,8 @@
  * Writer: `node tests/helpers/tyre-heat-drill-vm.mjs --write` re-runs the calibration paces into
  * tests/data/learn-drill-refs.json "tyre-heat" (tiers derived by deriveThermalTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 export const PACES = Array.from({ length: 12 }, (_, k) => +(1.15 - k * 0.05).toFixed(2));
@@ -68,7 +68,7 @@ export async function thermalDrill(opts = {}) {
   return { g, G, host, reopened, wearBefore, drive, retry: () => host.retry(), close: () => g.close() };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await thermalDrill();
   const runs = [];
   try {

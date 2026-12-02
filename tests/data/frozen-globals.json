@@ -231,7 +231,8 @@
     "TLXTexPool",
     "TLXDebug",
     "TLXMirror",
-    "TLXMatPack"
+    "TLXMatPack",
+    "TLXXr"
   ],
   "mutable": [
     "GLX",

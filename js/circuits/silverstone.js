@@ -91,8 +91,11 @@
     // re-seats turns when the start line moves.
     sectors: [0.3, 0.62],
     turns: [0.0705, 0.1095, 0.1533, 0.1766, 0.2101, 0.3415, 0.3628, 0.4203, 0.5229, 0.6146, 0.6324, 0.6605, 0.6865, 0.7118, 0.8569, 0.9384, 0.9507, 0.9808],  // T1 Abbey, T2 Farm, T3 Village, T4 Loop, T5 Aintree, T6 Brooklands, T7 Luffield, T8 Woodcote, T9 Copse, T10 Maggotts, T11-T13 Becketts, T14 Chapel, T15 Stowe, T16 Vale, T17-T18 Club
+    // kerbs (#7915): per-corner kerb style; the apex keeps its flat kerb (TrackMesh.kerbTurnSpans).
+    // Silverstone: sausage kerbs behind the exits of Village (T3) and Vale (T16).
+    kerbs: [{ turn: 3, side: "exit", style: "sausage" }, { turn: 16, side: "exit", style: "sausage" }],
     furniture: { tree: "broad", fol: [0.28, 0.45, 0.22], lamp: "none", treeCrown: "vase" },  // English oak copses, mid-green. 22% of "broad" crowns turn autumn gold/rust (build-props.js plantTree); set furniture.autumn: 0 once PR #2075 lands. Every other species costs +2.6% props tris (over the ratchet).
-    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "tecpro",  board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["navy", "steel", "alu"],  // Silverstone blue
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.

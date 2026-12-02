@@ -9,8 +9,8 @@
  * stops nearest the marker, and writes the runs braking 0, ±SLIP frames off it into tests/data/learn-drill-refs.json
  * "harvest" (tiers by deriveHarvestTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 /** Timing slips (frames at 60 Hz) the tiers are measured at: gold a tenth of a second, silver a quarter, bronze half. */
@@ -79,7 +79,7 @@ export async function calibrate() {
   } finally { run.close(); }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
   const refs = writeRefs("harvest", {

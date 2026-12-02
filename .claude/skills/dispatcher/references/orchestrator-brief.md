@@ -52,7 +52,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 
 ## Roles
 
-Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`). One standing role is launched by
+Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). One standing role is launched by
 judgement, not by an issue:
 
 | Role | Launch when | Never when | Brief |
@@ -95,7 +95,7 @@ orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a 
 MESSAGE ME line. Exits: the tool's header.
 
 ```text
-<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
+<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
 ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
@@ -255,7 +255,7 @@ train, a retired predecessor's) is subscribed by the sentinel and never by the o
   lists and tip filled in:
 
 ```text
-TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
+TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
 ROLE: pr-sentinel (read-only watcher)
 ASK (Bryce's words, 2026-11-30 ~10:35Z, about a session that subscribes to PRs and messages the orchestrator and workers): "go ahead, launch the sentinel"

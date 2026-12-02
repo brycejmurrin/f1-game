@@ -8,8 +8,8 @@
  * Writer: `node tests/helpers/torque-drill-vm.mjs --write` re-runs the PRESS_AT calibration runs into
  * tests/data/learn-drill-refs.json "torque" (tiers by deriveTorqueTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 /** BOOST press times, seconds after the start: early to late after the exit. */
@@ -71,7 +71,7 @@ export async function calibrate() {
   } finally { run.close(); }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const { base, runs } = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify({ base, runs }, null, 1)); process.exit(0); }
   const refs = writeRefs("torque", {

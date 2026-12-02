@@ -9,6 +9,7 @@ const PhonePadPage = (function () {
   const { HELD, DASH } = PhonePadCodec;
   const REPEAT_DELAY_MS = 380, REPEAT_RATE_MS = 110;
   const CAM_MENU_HOLD_MS = 340;   // the game's CAM hold (js/camera/mode-switch.js HOLD_MS)
+  const LATCH_KEY_PULSE_MS = 80;  // native keyboard/AT click (detail 0): bounded ON then OFF
 
   // PRESS MODE (#6365): one latch per toggle action (BOOST / OT / AERO), shared by its buttons. Its state is the
   // HOST's dash bit; after an edge the asked-for state stands until the host shows it or CONFIRM_MS passes
@@ -470,12 +471,63 @@ const PhonePadPage = (function () {
       const l = latches.get(k);
       if (l) { l.els.push(el); l.fingers.set(el, held); }
       const fire = () => { buzz(); if (session) session.event(k); };
+      const keyId = (key) => key === " " || key === "Enter" ? "key:" + key : null;
+      const kbKeys = new Set();
+      let pulseT = null;
+      const dropPulse = () => { if (pulseT) { timers.clearTimeout(pulseT); pulseT = null; } };
+      const latchLift = (later) => {
+        if (!l) return;
+        if (![...l.fingers.values()].some(f => f.size)) l.latch.up(l.hold, later !== false && surface && surface !== "drive");
+        paintLatch(k);
+      };
+      const releaseLatchKeys = () => {
+        dropPulse();
+        if (!l?.hold || !kbKeys.size) return;
+        kbKeys.clear();
+        if (![...l.fingers.values()].some(f => f.size)) { el.classList.remove("on"); latchLift(); }
+      };
       // CAM: a tap cycles on the lift; held CAM_MENU_HOLD_MS it opens the game's full
       // camera picker instead (#6271), which then shows this phone its menu pad.
       const camHold = k === "camera";
       let holdT = null, longFired = false;
       const dropHold = () => { if (holdT) { timers.clearTimeout(holdT); holdT = null; } };
-      el.addEventListener("click", (e) => { if (!e.detail) { e.preventDefault(); if (l) { buzz(); l.latch.tap(); paintLatch(k); } else fire(); } });
+      el.addEventListener("click", (e) => {
+        if (!e.detail) {
+          e.preventDefault();
+          if (l) {
+            if (l.hold) {
+              if (kbKeys.size) return;
+              buzz();
+              dropPulse();
+              if (![...l.fingers.values()].some(f => f.size)) l.latch.down(l.hold);
+              paintLatch(k);
+              pulseT = timers.setTimeout(() => { pulseT = null; latchLift(false); }, LATCH_KEY_PULSE_MS);
+              if (pulseT && pulseT.unref) pulseT.unref();
+            } else {
+              buzz(); l.latch.tap(); paintLatch(k);
+            }
+          } else fire();
+        }
+      });
+      el.addEventListener("keydown", (e) => {
+        if (!l?.hold) return;
+        const id = keyId(e.key);
+        if (!id) return;
+        e.preventDefault();
+        if (kbKeys.has(id)) return;
+        dropPulse();
+        kbKeys.add(id);
+        el.classList.add("on");
+        if (![...l.fingers.values()].some(f => f.size)) { buzz(); l.latch.down(l.hold); paintLatch(k); }
+      });
+      el.addEventListener("keyup", (e) => {
+        if (!l?.hold) return;
+        const id = keyId(e.key);
+        if (!id || !kbKeys.delete(id)) return;
+        e.preventDefault();
+        if (!kbKeys.size && ![...l.fingers.values()].some(f => f.size)) { el.classList.remove("on"); latchLift(); }
+      });
+      el.addEventListener("blur", () => releaseLatchKeys());
       el.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
@@ -516,7 +568,7 @@ const PhonePadPage = (function () {
         if (l && lifted) { if (![...l.fingers.values()].some(f => f.size)) l.latch.up(l.hold, surface && surface !== "drive"); paintLatch(k); }
       };
       // Lost lift / blur / last-finger-up: same nets as hold() and the menu stick.
-      releases.push(() => up());
+      releases.push(() => { releaseLatchKeys(); up(); });
       pointerReleases.push(up);
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", up);
@@ -979,6 +1031,7 @@ const PhonePadPage = (function () {
           connectDeadline = setTimeout(() => {
             connectDeadline = null;
             if (attempt !== owner || owner.opened) return;
+            const st = transport && transport.stats ? transport.stats() : null;
             // A timed-out automatic re-dial takes the next backoff step, as a failed one does.
             const again = owner.isRedial && redialTries < REDIAL_BACKOFF_MS.length;
             const tries = redialTries, mode = reconnectSteering;
@@ -990,7 +1043,9 @@ const PhonePadPage = (function () {
               redialTimer = setTimeout(() => { redialTimer = null; redial = code; redialNow(); }, REDIAL_BACKOFF_MS[tries]);
               return;
             }
-            say("The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings, then CONNECT.", true);
+            // The game hosts this same code again once its own deadline passes (PhonePad
+            // HOST_OPEN_MS, 20 s): the cause decides what the player should change first.
+            say(PhonePadCodec.pairFailReason({ answered: !!(answered && answered.ok), ice: st && st.ice, candidates: st && st.candidates }).text, true);
           }, CONNECT_DEADLINE_MS);
         };
         // `listen` is the swap's own token: with `reanswer` the rendezvous keeps
@@ -1048,7 +1103,7 @@ const PhonePadPage = (function () {
           // The handshake's own words are for two friends racing; here the
           // other end is the game on the big screen.
           say(why.error === "build_mismatch" ? "The game and this page are on different versions — reload both and try again."
-            : why.error === "expired" ? "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings."
+            : why.error === "expired" ? PhonePadCodec.pairFailReason({ expired: true }).text
             : why.message || "Could not reach the game. Make a new code there and try again.", true);
           try { transport.close(); } catch (e) { /* never opened */ }
           if (isRedial && why.error !== "build_mismatch") {

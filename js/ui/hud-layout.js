@@ -873,7 +873,7 @@ const HudLayout = (function () {
     if (doc.getElementById) n.push(doc.getElementById("pausebtn"));
     for (let i = 0; i < n.length; i++) {
       const c = n[i];
-      if (!c || c.hidden || (c.classList && c.classList.contains("touchbtn") && has("desktop"))) continue;
+      if (!c || c.hidden || (c.classList && c.classList.contains("touchbtn") && Dom.isDesktop(doc))) continue;
       const cs = typeof getComputedStyle === "function" ? getComputedStyle(c) : null;
       if (cs && (cs.display === "none" || cs.visibility === "hidden")) continue;
       const b = c.getBoundingClientRect();
@@ -943,7 +943,7 @@ const HudLayout = (function () {
     const bounds = screenBounds(W, H);
     const inside = (r) => r.left >= bounds.left && r.top >= bounds.top && r.right <= bounds.right && r.bottom <= bounds.bottom;
     const mapEl = doc.querySelector("#minimap");
-    const mapBox = mapEl && !has("desktop") && has("hud-prof-broadcast") && W > H
+    const mapBox = mapEl && !Dom.isDesktop(doc) && has("hud-prof-broadcast") && W > H
       && !mapEl.hasAttribute("data-hl-user") ? box(mapEl) : null;
     const autoMap = mapBox && Array.from(doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn")).some((el) => {
       const r = box(el);

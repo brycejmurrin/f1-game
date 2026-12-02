@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUILT_PATHS } from "../lib/generated-paths.mjs";
 import { strippedBytes } from "../lib/js-strip.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -104,7 +105,7 @@ export function growth({ days = 7, ref = "HEAD", root = ROOT } = {}) {
   return { days, from: then, to: git("rev-parse", ref), scripts: [a.scripts, b.scripts], bytes: [a.bytes, b.bytes], codeBytes: [a.codeBytes, b.codeBytes] };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const arg = (k) => process.argv.slice(2).find((a) => a.startsWith(`--${k}=`))?.split("=")[1];
   if (process.argv.includes("--growth")) {
     const g = growth({ days: Number(arg("days") || 7), ref: arg("ref") || "HEAD" });

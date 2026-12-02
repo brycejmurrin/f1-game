@@ -10,8 +10,8 @@
  * Writer: `node tests/helpers/charge-drill-vm.mjs --write` re-runs every plan (PLANS, 27) into
  * tests/data/learn-drill-refs.json "charge" (tiers by deriveChargeTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 const POL = ["manual", "deploy", "save"];
@@ -83,7 +83,7 @@ export async function calibrate(plans = PLANS) {
   return runs;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
   const refs = writeRefs("charge", {

@@ -9,8 +9,8 @@
  * Writer: `node tests/helpers/learn-drill-vm.mjs --write` re-runs the 20 calibration runs into
  * tests/data/learn-drill-refs.json (tiers derived by deriveAeroTiers below). */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 export const DUTIES = Array.from({ length: 20 }, (_, k) => +(1 - k * 0.05).toFixed(2));
@@ -60,7 +60,7 @@ export async function aeroDrill(opts = {}) {
   return { g, G, host, reopened, drive, retry: () => host.retry(), close: () => g.close() };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await aeroDrill();
   const runs = [];
   try {

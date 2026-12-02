@@ -11,8 +11,8 @@
  * speed and lifts when it runs wide of its own path. It reads only what a player sees. Writer:
  * `node tests/helpers/lines-drill-vm.mjs --write` re-runs the reference runs into tests/data/learn-drill-refs.json. */
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 export { REFS };
 export const DRIVER = Object.freeze({ entry: 45, kp: 0.6, kd: 0.5, look: 15, lift: 1.5, turnIn: 140, trackOut: 300, hw: 8 });
@@ -67,7 +67,7 @@ export function refRun(LD) {
   return { variant: r.variant, counted: r.counted, miss: n(r.miss), vMin: n(r.vMin), vExit: n(r.vExit), gateS: n(r.gateS) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await linesDrill();
   const runs = [];
   try {

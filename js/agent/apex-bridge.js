@@ -316,10 +316,18 @@ const ApexBridge = (function () {
     // screen. gap > 0 in portrait = the black strip is back (screen bottom minus #game's painted bottom, CSS px).
     const bottom = (e) => { try { return e && e.getBoundingClientRect ? r2(e.getBoundingClientRect().bottom) : null; } catch (_) { return null; } };
     const shells = d.querySelectorAll ? d.querySelectorAll(".screen:not([hidden])") : [];
-    const game = d.getElementById("game"), shell = shells.length ? shells[shells.length - 1] : null;   // last in DOM ~ topmost
+    // The title (#overlay, not a .screen: it hides with [hidden]) and the rotate blocker (#rotate-device, shown by CSS
+    // display, z-system above everything) are shells too: without them the title read shellId null and the blocker
+    // never showed (#8149). Topmost wins: blocker, then the last open .screen, then the title.
+    const game = d.getElementById("game"), overlay = d.getElementById("overlay"), rotate = d.getElementById("rotate-device");
+    const titleUp = !!(overlay && !overlay.hidden);
+    let rotateUp = false;
+    try { rotateUp = !!rotate && getComputedStyle(rotate).display !== "none"; } catch (_) { rotateUp = false; }
+    const shell = rotateUp ? rotate : shells.length ? shells[shells.length - 1] : titleUp ? overlay : null;   // last in DOM ~ topmost
     const sh = sc ? (mq("(orientation: portrait)") ? Math.max(sc.width, sc.height) : Math.min(sc.width, sc.height)) : null;
     out.fill = { fillH: v("--vp-fill-h"), screenH: sh, innerH: window.innerHeight, gameBottom: bottom(game),
       shellBottom: bottom(shell), shellId: shell ? shell.id || null : null,
+      title: titleUp, rotate: rotateUp,
       gap: sh != null && game ? r2(sh - bottom(game)) : null };
     return out;
   }
@@ -949,6 +957,7 @@ const ApexBridge = (function () {
   const PLAN_ARG = {
     track: (v) => { if (!/^[a-z0-9_-]{1,40}$/.test(String(v))) throw new Error("plan.args.track must be a track id"); return String(v); },
     seconds: (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 60)) throw new Error("plan.args.seconds must be 1-60"); return n; },
+    cycles: (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error("plan.args.cycles must be 1-5"); return n; },
   };
   const HUD_AUDIT_IDS = ["hud-speed", "btn-brake", "btn-throttle", "btn-steer-left", "btn-steer-right", "btn-boost", "btn-ot", "btn-aero", "btn-cam"];
   const PLANS = {
@@ -975,6 +984,21 @@ const ApexBridge = (function () {
       { cmd: "frames", args: { seconds: a.seconds } },
       { cmd: "call", args: { method: "perf" } },
     ] },
+    // #7921 member 1: restart the race `cycles` times and sample perf plus the renderer's object and texture counts
+    // after each one, so a leak across restarts shows as a rising series in the one reply. race and go start a race
+    // (the plan is an ACTION, like raceSample); perf, tlxMem and texCensus are reads. Each cycle is 7 steps, so 5 cycles stay under PLAN_STEPS_MAX.
+    soakRestarts: { args: { track: "monza", cycles: 3 }, steps: (a) => {
+      const out = [];
+      for (let i = 0; i < a.cycles; i++) out.push(
+        { cmd: "call", args: { method: "race", args: [a.track] } },
+        { cmd: "when", args: { screen: "race", ms: 60000 } },
+        { cmd: "call", args: { method: "go" } },
+        { cmd: "wait", args: { ms: 3000 } },
+        { cmd: "call", args: { method: "perf" } },
+        { cmd: "call", args: { method: "tlxMem" } },
+        { cmd: "call", args: { method: "texCensus" } });
+      return out;
+    } },
     // The HUD's geometry on this device, read where it stands: the speed readout against the touch buttons (#6518).
     hudAudit: { args: {}, steps: () => [
       { cmd: "geom" },
