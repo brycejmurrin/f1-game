@@ -72,7 +72,7 @@
 // requests only) — https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests
 // (read 2026-10-14; measured here: x-ratelimit-remaining unchanged across 304s).
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api as sharedApi, request as sharedRequest, REPO, DEPLOY } from "./github-api.mjs";
@@ -409,8 +409,7 @@ export function resolveSha(ref, { revParse = defaultRevParse, request = api } = 
   return { error: `cannot expand --sha ${ref} to a full commit id: not a unique prefix of a commit in this clone, and GitHub did not resolve it either (git fetch, or pass the 40-char sha)` };
 }
 function defaultRevParse(ref) {
-  const g = spawnSync("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: ROOT, encoding: "utf8" });
-  return g.status === 0 ? g.stdout : "";
+  return gitTry(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: ROOT });
 }
 
 // The commit-associated endpoint avoids a stale/incomplete broad open-PR
