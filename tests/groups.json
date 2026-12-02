@@ -1886,6 +1886,7 @@
         "tests/unit/player-collision-side.test.mjs",
         "tests/unit/pu-harvest-audio.test.mjs",
         "tests/unit/race-frame-alloc-6752.test.mjs",
+        "tests/unit/radio-can-speak.test.mjs",
         "tests/unit/radio-duration.test.mjs",
         "tests/unit/radio-sting-stop-fade.test.mjs",
         "tests/unit/radio-voice.test.mjs",
