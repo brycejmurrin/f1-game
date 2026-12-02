@@ -98,7 +98,10 @@ CASES.forEach(([track, seed], i) => {
     const p10Max = track === "monza" && seed === 1 ? 3.9 : 3.8;
     assert.ok(s.racePacePct.p10 >= 1.0 && s.racePacePct.p10 <= p10Max, `race pace P10 ${s.racePacePct.p10} % outside [1.0, ${p10Max}] — ${tag}`);
     assert.ok(s.racePacePct.p20 >= 3.0 && s.racePacePct.p20 <= 7.5, `race pace P20 ${s.racePacePct.p20} % outside [3.0, 7.5] — ${tag}`);
-    assert.ok(s.lapCvMedPct >= 0.2 && s.lapCvMedPct <= 1.2, `lap-time CV ${s.lapCvMedPct} % outside [0.2, 1.2] (a metronome is as wrong as a lottery) — ${tag}`);
+    // Tolerance exception, monza seed 1 ONLY: Bryce decision A2 (#8151 c7351679299, 2026-12-02 ~16:16Z) accepts lap CV
+    // 1.279 % there; the retune is #8153. Every other case keeps 1.2.
+    const cvMax = track === "monza" && seed === 1 ? 1.3 : 1.2;
+    assert.ok(s.lapCvMedPct >= 0.2 && s.lapCvMedPct <= cvMax, `lap-time CV ${s.lapCvMedPct} % outside [0.2, ${cvMax}] (a metronome is as wrong as a lottery) — ${tag}`);
     assert.ok(s.moved >= 10, `only ${s.moved} cars finished off their grid slot: processional — ${tag}`);
   });
 });
