@@ -1,0 +1,819 @@
+// #7927 row 22 — one VM apply + tick per weather. The frame the weather
+// branches write is pinned here so the inputs(G) snapshot cannot move it.
+// Run: node --test tests/unit/atmosphere-inputs-vm.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const WEATHERS = ["dry", "wet", "rain", "storm", "fog", "overcast"];
+const TODS = ["day", "default", "night"];
+
+function boot() {
+  const sandbox = {
+    console,
+    Assets: { env: () => null },
+    LampBake: { prebake: () => null, budget: () => 0, forTrack: () => null },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    window: {}, document: { getElementById: () => null },
+  };
+  vm.createContext(sandbox);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/presets.js", "js/lighting/atmosphere.js"])
+    vm.runInContext(read(f), sandbox, { filename: absSrc(f) });
+  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
+  vm.runInContext(read("js/lighting/profiles.js"), sandbox, { filename: absSrc("js/lighting/profiles.js") });
+  const G = {
+    clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    store: { get: (_k, d) => d, set() {} },
+    satAdjust: (c) => c, isRaining: () => false, isWetRoad: () => false,
+    isFloodActiveSession: () => false, _nightAmbientBand() {}, initRainDrops() {},
+    applyLightTune: (f, o) => ltStore.apply(f, o),
+    frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
+    frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
+    gfx: null, state: "menu", raceTimeOfDay: "day", raceWeather: "dry",
+    track: { def: { id: "spa", night: false, palette: { sunDir: [0.4, 0.7, 0.3], sunColor: [1, 0.95, 0.9], sun: [1, 0.95, 0.9],
+      ambientSky: [0.26, 0.33, 0.50], ambientGround: [0.24, 0.19, 0.12], zenith: [0.1, 0.3, 0.8], horizon: [0.7, 0.8, 0.9],
+      fog: [0.66, 0.74, 0.88], fogDensity: 0.0012, cloud: 0.4 } } },
+  };
+  const ltStore = vm.runInContext("LightStore", sandbox).create(G);
+  const atmo = vm.runInContext("Atmosphere", sandbox).create(G);
+  return { G, atmo };
+}
+
+const host = (v) => JSON.parse(JSON.stringify(v));
+function shot(G) {
+  const f = G.frame, s = G.frameSky;
+  return host({
+    sun: f.sunColor, fog: f.fogColor, fogD: f.fogDensity, exp: f.exposure,
+    mist: f.groundMist, amb: f.ambientSky, gnd: f.ambientGround,
+    cloud: s.cloud, zenith: s.zenith, horizon: s.horizon,
+    moon: s.moon, stars: s.stars, glow: s.cityGlow, base: G._cloudBase,
+  });
+}
+
+const PIN = {
+  "day|dry": {
+    "sun": [
+      1.13,
+      0.9075,
+      0.822
+    ],
+    "fog": [
+      0.694,
+      0.76125,
+      0.88
+    ],
+    "fogD": 0.0008190000000000001,
+    "exp": 0.9219999999999999,
+    "mist": 0,
+    "amb": [
+      0.359828,
+      0.41450200000000004,
+      0.5562896
+    ],
+    "gnd": [
+      0.23856,
+      0.189772,
+      0.121152
+    ],
+    "cloud": 0.6769999999999999,
+    "zenith": [
+      0.21400000000000002,
+      0.39049999999999996,
+      0.773
+    ],
+    "horizon": [
+      0.7135,
+      0.791,
+      0.9
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.7969999999999999
+  },
+  "day|wet": {
+    "sun": [
+      0.7684,
+      0.6171,
+      0.55896
+    ],
+    "fog": [
+      0.6255999999999999,
+      0.6525,
+      0.712
+    ],
+    "fogD": 0.00182,
+    "exp": 1,
+    "mist": 0.156,
+    "amb": [
+      0.38372,
+      0.43990000000000007,
+      0.58406
+    ],
+    "gnd": [
+      0.2544,
+      0.20140000000000002,
+      0.1272
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.38968,
+      0.49105999999999994,
+      0.70916
+    ],
+    "horizon": [
+      0.72622,
+      0.7617200000000001,
+      0.8232
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.96
+  },
+  "day|rain": {
+    "sun": [
+      0.565,
+      0.45375,
+      0.411
+    ],
+    "fog": [
+      0.6268432384,
+      0.6544766399999999,
+      0.7150535680000001
+    ],
+    "fogD": 0.00182,
+    "exp": 1.03,
+    "mist": 0.23399999999999999,
+    "amb": [
+      0.39096000000000003,
+      0.44820000000000004,
+      0.59508
+    ],
+    "gnd": [
+      0.2592,
+      0.20520000000000002,
+      0.1296
+    ],
+    "cloud": 0.96,
+    "zenith": [
+      0.47751999999999994,
+      0.5413399999999999,
+      0.6772400000000001
+    ],
+    "horizon": [
+      0.73258,
+      0.74708,
+      0.7847999999999999
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.96
+  },
+  "day|storm": {
+    "sun": [
+      0.2825,
+      0.226875,
+      0.2055
+    ],
+    "fog": [
+      0.539085185024,
+      0.5628499104,
+      0.6149460684800001
+    ],
+    "fogD": 0.004732,
+    "exp": 1.03,
+    "mist": 0.39,
+    "amb": [
+      0.31276800000000005,
+      0.35856000000000005,
+      0.47606400000000004
+    ],
+    "gnd": [
+      0.20736,
+      0.16416000000000003,
+      0.10368
+    ],
+    "cloud": 0.98,
+    "zenith": [
+      0.4610287999999999,
+      0.4943795999999999,
+      0.5641256
+    ],
+    "horizon": [
+      0.6336652,
+      0.6340952,
+      0.6529119999999999
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.98
+  },
+  "day|fog": {
+    "sun": [
+      0.6779999999999999,
+      0.5445,
+      0.49319999999999997
+    ],
+    "fog": [
+      0.74,
+      0.76,
+      0.78
+    ],
+    "fogD": 0.003,
+    "exp": 1.08,
+    "mist": 0.9,
+    "amb": [
+      0.3801,
+      0.4357500000000001,
+      0.5785500000000001
+    ],
+    "gnd": [
+      0.252,
+      0.1995,
+      0.126
+    ],
+    "cloud": 0.85,
+    "zenith": [
+      0.5250999999999999,
+      0.5685749999999999,
+      0.65995
+    ],
+    "horizon": [
+      0.74,
+      0.76,
+      0.78
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.7969999999999999
+  },
+  "day|overcast": {
+    "sun": [
+      0.7909999999999999,
+      0.63525,
+      0.5753999999999999
+    ],
+    "fog": [
+      0.72972125,
+      0.7424649999999999,
+      0.7814
+    ],
+    "fogD": 0.003094,
+    "exp": 1,
+    "mist": 0.44200000000000006,
+    "amb": [
+      0.38372,
+      0.43990000000000007,
+      0.58406
+    ],
+    "gnd": [
+      0.2544,
+      0.20140000000000002,
+      0.1272
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.5250999999999999,
+      0.5685749999999999,
+      0.65995
+    ],
+    "horizon": [
+      0.736025,
+      0.73915,
+      0.764
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.9
+  },
+  "default|dry": {
+    "sun": [
+      1,
+      0.95,
+      0.9
+    ],
+    "fog": [
+      0.66,
+      0.74,
+      0.88
+    ],
+    "fogD": 0.0006776999999999999,
+    "exp": 1.08,
+    "mist": 0,
+    "amb": [
+      0.25844,
+      0.329604,
+      0.5048
+    ],
+    "gnd": [
+      0.23856,
+      0.189772,
+      0.121152
+    ],
+    "cloud": 0.45000000000000007,
+    "zenith": [
+      0.1,
+      0.3,
+      0.8
+    ],
+    "horizon": [
+      0.7,
+      0.8,
+      0.9
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.5700000000000001
+  },
+  "default|wet": {
+    "sun": [
+      0.68,
+      0.646,
+      0.6120000000000001
+    ],
+    "fog": [
+      0.612,
+      0.644,
+      0.712
+    ],
+    "fogD": 0.0015059999999999997,
+    "exp": 1.08,
+    "mist": 0.156,
+    "amb": [
+      0.2756,
+      0.34980000000000006,
+      0.53
+    ],
+    "gnd": [
+      0.2544,
+      0.20140000000000002,
+      0.1272
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.3304,
+      0.44399999999999995,
+      0.7232000000000001
+    ],
+    "horizon": [
+      0.7192,
+      0.7664,
+      0.8232
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.8900000000000001
+  },
+  "default|rain": {
+    "sun": [
+      0.5,
+      0.475,
+      0.45
+    ],
+    "fog": [
+      0.612872448,
+      0.645744896,
+      0.7150535680000001
+    ],
+    "fogD": 0.0015059999999999997,
+    "exp": 1.08,
+    "mist": 0.23399999999999999,
+    "amb": [
+      0.28080000000000005,
+      0.35640000000000005,
+      0.54
+    ],
+    "gnd": [
+      0.2592,
+      0.20520000000000002,
+      0.1296
+    ],
+    "cloud": 0.96,
+    "zenith": [
+      0.4456,
+      0.516,
+      0.6848000000000001
+    ],
+    "horizon": [
+      0.7288,
+      0.7496,
+      0.7847999999999999
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.96
+  },
+  "default|storm": {
+    "sun": [
+      0.25,
+      0.2375,
+      0.225
+    ],
+    "fog": [
+      0.52707030528,
+      0.55534061056,
+      0.6149460684800001
+    ],
+    "fogD": 0.003915599999999999,
+    "exp": 1.08,
+    "mist": 0.39,
+    "amb": [
+      0.22464000000000006,
+      0.28512000000000004,
+      0.43200000000000005
+    ],
+    "gnd": [
+      0.20736,
+      0.16416000000000003,
+      0.10368
+    ],
+    "cloud": 0.98,
+    "zenith": [
+      0.449264,
+      0.48504,
+      0.566912
+    ],
+    "horizon": [
+      0.632272,
+      0.6350239999999999,
+      0.6529119999999999
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.98
+  },
+  "default|fog": {
+    "sun": [
+      0.6,
+      0.57,
+      0.54
+    ],
+    "fog": [
+      0.74,
+      0.76,
+      0.78
+    ],
+    "fogD": 0.003,
+    "exp": 1.08,
+    "mist": 0.9,
+    "amb": [
+      0.273,
+      0.34650000000000003,
+      0.525
+    ],
+    "gnd": [
+      0.252,
+      0.1995,
+      0.126
+    ],
+    "cloud": 0.85,
+    "zenith": [
+      0.508,
+      0.5549999999999999,
+      0.664
+    ],
+    "horizon": [
+      0.74,
+      0.76,
+      0.78
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.5700000000000001
+  },
+  "default|overcast": {
+    "sun": [
+      0.7,
+      0.6649999999999999,
+      0.63
+    ],
+    "fog": [
+      0.728,
+      0.7315,
+      0.761
+    ],
+    "fogD": 0.0025601999999999995,
+    "exp": 1.08,
+    "mist": 0.44200000000000006,
+    "amb": [
+      0.2756,
+      0.34980000000000006,
+      0.53
+    ],
+    "gnd": [
+      0.2544,
+      0.20140000000000002,
+      0.1272
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.508,
+      0.5549999999999999,
+      0.664
+    ],
+    "horizon": [
+      0.74,
+      0.73,
+      0.74
+    ],
+    "moon": 0,
+    "stars": 0,
+    "glow": null,
+    "base": 0.9
+  },
+  "night|dry": {
+    "sun": [
+      0.12,
+      0.14,
+      0.22
+    ],
+    "fog": [
+      0.015,
+      0.017,
+      0.035
+    ],
+    "fogD": 0.0018000000000000002,
+    "exp": 0.9,
+    "mist": 0.20800000000000002,
+    "amb": [
+      0.0034,
+      0.0046,
+      0.011
+    ],
+    "gnd": [
+      0.0012,
+      0.0015,
+      0.0045
+    ],
+    "cloud": 0.22,
+    "zenith": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "horizon": [
+      0.04,
+      0.03,
+      0.06
+    ],
+    "moon": 0.85,
+    "stars": 1,
+    "glow": [
+      0.013200000000000002,
+      0.0099,
+      0.006600000000000001
+    ],
+    "base": 0.22
+  },
+  "night|wet": {
+    "sun": [
+      0.0816,
+      0.09520000000000002,
+      0.1496
+    ],
+    "fog": [
+      0.015518016,
+      0.0174962048,
+      0.03611782400000001
+    ],
+    "fogD": 0.004,
+    "exp": 0.9,
+    "mist": 0.20800000000000002,
+    "amb": [
+      0.003604,
+      0.004876,
+      0.01166
+    ],
+    "gnd": [
+      0.001272,
+      0.00159,
+      0.00477
+    ],
+    "cloud": 0.54,
+    "zenith": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "horizon": [
+      0.04,
+      0.03,
+      0.06
+    ],
+    "moon": 0.85,
+    "stars": 1,
+    "glow": [
+      0.036000000000000004,
+      0.026999999999999996,
+      0.018000000000000002
+    ],
+    "base": 0.54
+  },
+  "night|rain": {
+    "sun": [
+      0.06,
+      0.07,
+      0.11
+    ],
+    "fog": [
+      0.028395456,
+      0.0298314368,
+      0.063905984
+    ],
+    "fogD": 0.004,
+    "exp": 0.9,
+    "mist": 0.23399999999999999,
+    "amb": [
+      0.003672,
+      0.004968,
+      0.01188
+    ],
+    "gnd": [
+      0.001296,
+      0.0016200000000000001,
+      0.00486
+    ],
+    "cloud": 0.74,
+    "zenith": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "horizon": [
+      0.04,
+      0.03,
+      0.06
+    ],
+    "moon": 0.85,
+    "stars": 1,
+    "glow": [
+      0.024,
+      0.018,
+      0.012
+    ],
+    "base": 0.74
+  },
+  "night|storm": {
+    "sun": [
+      0.033,
+      0.038500000000000006,
+      0.060500000000000005
+    ],
+    "fog": [
+      0.02214845568,
+      0.023268520704,
+      0.04984666752
+    ],
+    "fogD": 0.0088,
+    "exp": 0.774,
+    "mist": 0.39,
+    "amb": [
+      0.0030110399999999996,
+      0.00407376,
+      0.0097416
+    ],
+    "gnd": [
+      0.0010368,
+      0.0012960000000000003,
+      0.003888
+    ],
+    "cloud": 0.84,
+    "zenith": [
+      0.006999999999999999,
+      0.013999999999999999,
+      0.034999999999999996
+    ],
+    "horizon": [
+      0.031200000000000002,
+      0.0234,
+      0.0468
+    ],
+    "moon": 0.85,
+    "stars": 1,
+    "glow": [
+      0.024,
+      0.018,
+      0.012
+    ],
+    "base": 0.84
+  },
+  "night|fog": {
+    "sun": [
+      0.072,
+      0.084,
+      0.132
+    ],
+    "fog": [
+      0.09,
+      0.1,
+      0.13
+    ],
+    "fogD": 0.002977777777777778,
+    "exp": 0.95,
+    "mist": 0.7,
+    "amb": [
+      0.00357,
+      0.00483,
+      0.01155
+    ],
+    "gnd": [
+      0.0012599999999999998,
+      0.001575,
+      0.004725
+    ],
+    "cloud": 0.57,
+    "zenith": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "horizon": [
+      0.04,
+      0.03,
+      0.06
+    ],
+    "moon": 0.85,
+    "stars": 1,
+    "glow": [
+      0.024,
+      0.018,
+      0.012
+    ],
+    "base": 0.22
+  },
+  "night|overcast": {
+    "sun": [
+      0.08399999999999999,
+      0.098,
+      0.154
+    ],
+    "fog": [
+      0.015,
+      0.017,
+      0.035
+    ],
+    "fogD": 0.0068,
+    "exp": 0.9,
+    "mist": 0.44200000000000006,
+    "amb": [
+      0.003604,
+      0.004876,
+      0.01166
+    ],
+    "gnd": [
+      0.001272,
+      0.00159,
+      0.00477
+    ],
+    "cloud": 1,
+    "zenith": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "horizon": [
+      0.04,
+      0.03,
+      0.06
+    ],
+    "moon": 0.23800000000000002,
+    "stars": 1,
+    "glow": [
+      0.024,
+      0.018,
+      0.012
+    ],
+    "base": 0.72
+  }
+};
+
+test("VM apply + tick snapshot per weather is unchanged", () => {
+  const got = {};
+  for (const tod of TODS) {
+    for (const weather of WEATHERS) {
+      const { G, atmo } = boot();
+      G.raceTimeOfDay = tod;
+      G.raceWeather = weather;
+      atmo.applyRaceSettings();
+      atmo.tick(1 / 60);
+      got[tod + "|" + weather] = shot(G);
+    }
+  }
+  assert.deepEqual(got, PIN);
+});

@@ -15,9 +15,8 @@ const DrivingCoach = (function () {
   const PANELS = ["driving", "practice", "strategy", "review"];
 
   function create(G) {
-    let /** @type {ReturnType<typeof DrivingCoachBody.create> | null} */ mine = null, goal = "free", asked = false;   // goal: a GOAL picked before the body landed, handed over at creation
+    let mine = null, goal = "free", asked = false;
     const $ = G.$;
-    /** The guarded creation: the body, made ONCE, the first time anything asks after LAZY_RACE_SESSION evaluated. */
     const body = () => {
       if (mine || typeof DrivingCoachBody === "undefined") return mine;
       mine = DrivingCoachBody.create(G);
@@ -25,18 +24,17 @@ const DrivingCoach = (function () {
       return mine;
     };
     const enabled = () => { const b = body(); return b ? b.isEnabled() : !!G.store.get("drivingCoach", false); };
-    /** Before the body: the rows this façade owns, then the bundle, once; its landing paints the whole panel. */
     function paint() {
       const b = body();
       if (b) { b.paint(); return; }
       SettingRow.paint($("pm-coach"), enabled() ? "on" : "off");
       SettingRow.paint($("pm-drill"), goal);
-      SettingRow.disable($("pm-drill"), true);   // no practice before a drive (the body's canPractice)
+      SettingRow.disable($("pm-drill"), true);
       if (asked) return;
       const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
       if (!lb || !lb.ensureRaceSession) return;
       asked = true;
-      Promise.resolve(lb.ensureRaceSession()).then((ok) => { if (ok && body()) mine.paint(); else asked = false; }, () => { asked = false; });
+      lb.ensureRaceSession().then((ok) => { if (ok && body()) mine.paint(); else asked = false; }, () => { asked = false; });
     }
     function toggle() {
       const b = body();
@@ -62,7 +60,7 @@ const DrivingCoach = (function () {
       read: () => enabled() ? "on" : "off", write: (v) => { if ((v === "on") !== enabled()) toggle(); } });
     SettingRow.wire($("pm-drill"), { values: GOALS.map((g) => g.slice()),
       read: () => (body() ? mine.practiceGoal() : goal), write: setPracticeGoal });
-    SettingRow.wire($("pm-pit-choice"), { read: () => G.player && G.player.pitNext ? G.player.pitNext.id : "auto",
+    SettingRow.wire($("pm-pit-choice"), { values:[["auto","AUTO"]], read: () => G.player?.pitNext?.id ?? "auto",
       write: (v) => { if (typeof RealRace !== "undefined" && RealRace.status().watch) return; G.pits.selectNext(G.player, v); paint(); } });
     const menu = $("pmsettings"), panel = $("pm-panel-driving");
     if (menu && panel && typeof MutationObserver === "function") {
@@ -71,10 +69,9 @@ const DrivingCoach = (function () {
       observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     }
     if (typeof SettingsNav !== "undefined") SettingsNav.onEnter((id) => { if (PANELS.includes(id)) paint(); });
-    body();   // a shell or harness that evaluated the body already gets it now
+    body();
 
     return {
-      // Per frame in a race: a no-op until the body exists (startRace awaits its bundle).
       update: (dt) => { const b = mine || body(); if (b) b.update(dt); },
       status: call("status", null),
       feedback: () => {
@@ -86,7 +83,6 @@ const DrivingCoach = (function () {
       beginSetupTrial: call("beginSetupTrial", false),
       mark: call("mark", false), retry: call("retry", false), rewind: call("rewind", false),
       releasePracticeWorlds: () => { if (mine) mine.releasePracticeWorlds(); },
-      // The world snapshot the rewind uses, for DrillFork's what-if branches (#6559 B2): one list, never a second.
       captureWorld: call("captureWorld", null), restoreWorld: call("restoreWorld", false),
       reset: () => { if (body()) mine.reset(); },
       toggle, paint,

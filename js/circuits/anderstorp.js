@@ -40,8 +40,8 @@
     hwZones: [
       { s0: 0.8795, s1: 0.9999, hw: 7, ease: 0.02 },   // T7 exit .. T8 .. start line (points 73-83)
       { s0: 0.0000, s1: 0.1205, hw: 7, ease: 0.02 },   // pit straight, T1, T2 (points 0-10)
-      { s0: 0.1205, s1: 0.4819, hw: 7, ease: 0.02 },   // Sodra / Opel loops (points 10-40)
-      { s0: 0.4819, s1: 0.7590, hw: 7, ease: 0.02 },   // T5, T6 up to the runway (points 40-63)
+      { s0: 0.1205, s1: 0.4819, hw: 7, ease: 0.02 },   // Karusellen and Opel Kurvan (T3–T5; points 10-40)
+      { s0: 0.4819, s1: 0.7590, hw: 7, ease: 0.02 },   // T5 kink, Södra Kurvan and Flight Straight (T6; points 40-63)
     ],
     sceneryCoordinates: "racing",
     terrainOuter: 110,

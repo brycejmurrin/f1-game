@@ -19,9 +19,11 @@ const { clamp, satAdjust, isFloodActiveSession,
         _nightAmbientBand, applyLightTune } = G;
 // STORM (js/race/storm.js) is rain and then some: every rain branch applies,
 // then the storm block in the wet branch darkens and thickens it.
-const wxWet = () => M4.isWet(G.raceWeather);
-const wxRain = () => G.raceWeather === "rain" || G.raceWeather === "storm";
-const wxStorm = () => G.raceWeather === "storm";
+// Weather group only (#7668 row 22): one snapshot per apply. Other G reads stay live.
+function inputs(g) {
+  const w = g.raceWeather;
+  return { w, wet: M4.isWet(w), rain: M4.isRain(w), storm: M4.isStorm(w), overcast: w === "overcast", fog: w === "fog" };
+}
 const { LT, buildTrackLights } = LightTune;
 const TUNE_DEFS = LightTune.TUNE_DEFS || [];
 
@@ -180,10 +182,11 @@ function applyRaceSettings(blendS) {
 }
 
 function _applyRaceBody() {
-  Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + G.raceWeather);
+  const wx = inputs(G);
+  Log.info("game", "Atmosphere.applyRaceSettings tod=" + G.raceTimeOfDay + " wx=" + wx.w);
   if (typeof applyLightTune === "function") applyLightTune(true, _hold ? { holdRebuild: true } : undefined);
   // The storm's heavier rain, for whichever caller reseeds the streaks next (startRace, a knob reinit).
-  if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(G.raceWeather));
+  if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(wx.w));
   const isNightSession = M4.isNight(G.raceTimeOfDay, G.track && G.track.def);
   // City light-pollution SKYGLOW: at night the lit circuit domes the horizon —
   // strong + tinted over neon cities, a faint warm haze over flood-lit open
@@ -458,13 +461,13 @@ function _applyRaceBody() {
   // below and are authored to be murky; they keep exactly what they were given.
   // The FOG DENSITY tuner still multiplies on top, so the full wash is one
   // slider away.
-  if (!wxWet() && G.raceWeather !== "overcast" && G.raceWeather !== "fog") {
+  if (!wx.wet && !wx.overcast && !wx.fog) {
     G.frame.fogDensity = (G.frame.fogDensity || 0.0016) * CLEAR_FOG_SCALE;
   }
   const _wsm = LT.weatherSunMute != null ? LT.weatherSunMute : 1;
   const _mute = (f) => Math.max(0, 1 - (1 - f) * _wsm);
-  if (wxWet()) {
-    const _storm = wxRain();
+  if (wx.wet) {
+    const _storm = wx.rain;
     // Heavier cloud cover in the rain; cap at 0.96 to let the shader still vary
     G._cloudBase = Math.min(0.96, G._cloudBase + (_storm ? 0.52 : 0.32));
     G.frameSky.cloud = G._cloudBase;
@@ -495,7 +498,7 @@ function _applyRaceBody() {
     // STORM: night keeps the near-black deck and visibility cost; day stays
     // overcast daylight (grey deck, readable exposure) — never a night sky.
     // Scales the rain look above, so a tuned rain preset carries into it.
-    if (wxStorm()) {
+    if (wx.storm) {
       G._cloudBase = Math.min(0.98, G._cloudBase + 0.10);
       G.frameSky.cloud = G._cloudBase;
       if (isNightSession) {
@@ -528,7 +531,7 @@ function _applyRaceBody() {
       // overcast so heavy cloud reads as daylight, not a blue dusk under grey fog.
       _dayWetGreyDeck(G, _storm ? 0.72 : 0.48);
     }
-  } else if (G.raceWeather === "overcast") {
+  } else if (wx.overcast) {
     // Dry but heavy grey cloud: flat, soft, shadow-light. No rain, dry grip.
     G._cloudBase = Math.min(0.90, G._cloudBase + 0.50);
     G.frameSky.cloud = G._cloudBase;
@@ -560,7 +563,7 @@ function _applyRaceBody() {
       // blue fog colour tinted far ground and towers blue under a grey sky.
       if (G.frame.fogColor) G.frame.fogColor = G.frame.fogColor.map((v, i) => v + (G.frameSky.horizon[i] - v) * 0.85);
     }
-  } else if (G.raceWeather === "fog") {
+  } else if (wx.fog) {
     // Low-visibility mist: dense pale fog, muted sun, moderate cloud. No rain, dry grip.
     G.frameSky.cloud = Math.min(0.85, G._cloudBase + 0.35);
     const _fogMul = LT.fogWxMul != null ? LT.fogWxMul : FOG_WX_DEF_BOOST;
@@ -636,16 +639,16 @@ function _applyRaceBody() {
     if (G.raceTimeOfDay === "dawn") gm = 0.40;
     else if (G.raceTimeOfDay === "dusk") gm = 0.22;
     else if (isNightSession) gm = 0.16;
-    if (wxWet()) gm = Math.max(gm, wxStorm() ? 0.30 : wxRain() ? 0.18 : 0.12);
-    else if (G.raceWeather === "overcast") gm = Math.max(gm, 0.34);
+    if (wx.wet) gm = Math.max(gm, wx.storm ? 0.30 : wx.rain ? 0.18 : 0.12);
+    else if (wx.overcast) gm = Math.max(gm, 0.34);
     // Fog sits above the shaders' heavy-mist fill gate (1.1-1.5 x MIST DENSITY), so
     // fog reads close in on every circuit (Bryce 2026-10-21: "thicker close in").
     // A NIGHT fog keeps round 1's lighter mist (0.58): the heavy fill caught the
     // lamp glow and lifted night fog again (Monaco 50 -> 57); Bryce pulled it back.
-    else if (G.raceWeather === "fog") gm = Math.max(gm, isNightSession ? 0.58 : 0.9);
+    else if (wx.fog) gm = Math.max(gm, isNightSession ? 0.58 : 0.9);
     const _mb = G.track && G.track.def ? _trackAtmoBias(G.track.def) : 0;   // +overcast/humid, -arid
     gm *= 1.0 + clamp(_mb, -0.6, 0.6) * 0.5;
-    G.frame.groundMist = clamp(gm, 0, G.raceWeather === "fog" && !isNightSession ? 0.9 : 0.7);
+    G.frame.groundMist = clamp(gm, 0, wx.fog && !isNightSession ? 0.9 : 0.7);
   }
   // Live lighting-tuner overrides on the CONDITION-derived values
   // Re-derived fresh from the branch values every call (applyRaceSettings re-runs

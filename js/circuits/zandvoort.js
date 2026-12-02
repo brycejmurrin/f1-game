@@ -1,7 +1,7 @@
 /* Apex 26 — ZANDVOORT circuit definition (data only).
-   Retired after 2026 (`classic: true`): F1 and the promoter announced on
-   2024-12-04 a one-year extension through 2026 and the promoter's decision
-   not to continue beyond it. The 2026 Dutch GP was the final running. */
+   Retired circuit (`classic: true`): last Dutch GP 2026. On 2024-12-04 F1 and
+   the promoter announced a one-year extension through 2026 and the promoter's
+   decision not to continue beyond it. */
 (function () {
   "use strict";
   (window.TrackDefs = window.TrackDefs || []).push(

@@ -8,8 +8,9 @@
 import { test, expect, clickLive } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay, presentAndPause } from "../helpers/shared-page.js";
+import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
 
-test.use({ viewport: { width: 852, height: 393 }, hasTouch: true });
+test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 // One car area at a time: open the area that holds a control before acting on it.
 async function reveal(page, sel) {
@@ -77,7 +78,7 @@ test("2026-motif patterns: listed by name in SPINE TOP, tappable, and they repai
 
 
 test("all catalog part styles and body shapes are reachable, previewed and saved independently of fitted parts", async ({ page }) => {
-  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize(W844);
   const key = await openCreator(page, true);
   await page.evaluate(() => __apex.agentHelp());
   const groups = await page.evaluate(() => Object.entries(Car3D.PART_STYLE_FIELDS).map(([field, category]) => ({

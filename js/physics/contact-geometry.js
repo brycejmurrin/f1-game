@@ -142,6 +142,26 @@ const ContactGeometry = (function () {
     out.closing = closing; out.magnitude = j;
     return out;
   }
+  // Pit face (v >= 0.98, inset 1.1) or exit wall (wide band inside exitRoadM,
+  // inset 1.15), plus the wrapped station index. One scratch: copy `lat` out
+  // before the next call. wallLimits reads it twice (previous, then s); pitWallX once.
+  const _face = { k: 0, lat: 0, inset: 0, pit: 0 };
+  function pitFaceAt(track, s) {
+    const p = track.pit;
+    if (!p || p.painted) return null;
+    const n = track.n;
+    const k = ((Math.round(s / track.total * n) % n) + n) % n;
+    const along = ((s - p.sOut) % track.total + track.total) % track.total;
+    if (p.v[k] >= 0.98) {
+      _face.k = k; _face.lat = track.hw[k] + p.bands.verge; _face.inset = 1.1; _face.pit = 1;
+      return _face;
+    }
+    if (p.w[k] >= TrackPit.EXIT_WALL_W && along < p.exitRoadM) {
+      _face.k = k; _face.lat = track.hw[k] + p.bands.verge * p.v[k]; _face.inset = 1.15; _face.pit = 0;
+      return _face;
+    }
+    return null;
+  }
   // Shared driving/contact/takeover boundary. Caller-owned output and post scratch;
   // preserve side classification from the candidate x before any clamping.
   function wallLimits(track, s, x, out, postLim, previous) {
@@ -151,25 +171,20 @@ const ContactGeometry = (function () {
     // Takeover raw bodies have no scenery colliders. Preserve the validated
     // side across a solid feature, including a changing wall face along s.
     let pitX = previous ? previous.x : x, previousFace = null;
-    if (previous && p && !p.painted) {
-      const pk = ((Math.round(previous.s / track.total * track.n) % track.n) + track.n) % track.n;
-      if (p.v[pk] >= 0.98) previousFace = track.hw[pk] + p.bands.verge;
-      else if (p.w[pk] >= TrackPit.EXIT_WALL_W && ((previous.s - p.sOut) % track.total + track.total) % track.total < p.exitRoadM)
-        previousFace = track.hw[pk] + p.bands.verge * p.v[pk];
+    if (previous) {
+      const prev = pitFaceAt(track, previous.s);
+      if (prev) previousFace = prev.lat;
     }
-    if (p && !p.painted) {
-      const k = ((Math.round(s / track.total * track.n) % track.n) + track.n) % track.n;
-      if (p.v[k] >= 0.98) {
-        pitSd = p.side;
-        const face = track.hw[k] + p.bands.verge;
-        if ((previousFace === null ? pitX * pitSd < face + 0.125 : pitX * pitSd < previousFace + 0.125)) { if (pitSd > 0) wallR = Math.min(wallR, face - 1.1); else wallL = Math.min(wallL, face - 1.1); }
-        else laneMin = track.hw[k] + p.off.fastIn + 1.0;
-      } else if (p.w[k] >= TrackPit.EXIT_WALL_W && ((s - p.sOut) % track.total + track.total) % track.total < p.exitRoadM) {
-        pitSd = p.side;
-        const wallLat = track.hw[k] + p.bands.verge * p.v[k];
-        if ((previousFace === null ? pitX * pitSd < wallLat + 0.125 : pitX * pitSd < previousFace + 0.125)) { if (pitSd > 0) wallR = Math.min(wallR, wallLat - 1.15); else wallL = Math.min(wallL, wallLat - 1.15); }
-        else laneMin = wallLat + 0.30 + 1.0;
-      }
+    const hit = pitFaceAt(track, s);
+    if (hit) {
+      pitSd = p.side;
+      const face = hit.lat;
+      const inside = previousFace === null ? pitX * pitSd < face + 0.125 : pitX * pitSd < previousFace + 0.125;
+      if (inside) {
+        const lim = face - hit.inset;
+        if (pitSd > 0) wallR = Math.min(wallR, lim); else wallL = Math.min(wallL, lim);
+      } else if (hit.pit) laneMin = track.hw[hit.k] + p.off.fastIn + 1.0;
+      else laneMin = face + 0.30 + 1.0;
     }
     if (track.posts && track.posts.length) {
       Tracks.postLimits(track, s, previous ? previous.x : x, postLim);
@@ -184,10 +199,8 @@ const ContactGeometry = (function () {
   // AI aim only (#5997): the road-side car-centre line wallLimits holds beside the pit / exit wall
   // (signed, 0 = none); pitWallAim keeps an aim 0.35 m inside it, here and `ahead`.
   function pitWallX(t, s) {
-    const p = t.pit; if (!p || p.painted) return 0;
-    const k = ((Math.round(s / t.total * t.n) % t.n) + t.n) % t.n;
-    return p.v[k] >= 0.98 ? p.side * (t.hw[k] + p.bands.verge - 1.1)
-      : p.w[k] >= TrackPit.EXIT_WALL_W && ((s - p.sOut) % t.total + t.total) % t.total < p.exitRoadM ? p.side * (t.hw[k] + p.bands.verge * p.v[k] - 1.15) : 0;
+    const hit = pitFaceAt(t, s);
+    return hit ? t.pit.side * (hit.lat - hit.inset) : 0;
   }
   function pitWallAim(t, s, ahead, x) {
     const a = pitWallX(t, s), b = pitWallX(t, ahead), w = a && (!b || Math.abs(a) < Math.abs(b)) ? a : b;

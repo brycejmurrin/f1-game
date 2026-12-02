@@ -5,8 +5,9 @@
 // on the same circuit. Visible at phone-landscape (the old chip sat in the facts
 // row, which is display:none at compact density).
 import { test, expect, BOOT_MS, RACE_BUILD_MS } from "../helpers/fixtures.js";
+import { LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
 
-for (const vp of [{ width: 852, height: 393 }, { width: 667, height: 375 }, { width: 390, height: 844 }, { width: 1440, height: 760 }]) {
+for (const vp of [LANDSCAPE, { width: 667, height: 375 }, PORTRAIT, { width: 1440, height: 760 }]) {
   test(`EDIT beside CIRCUIT DETAIL on custom circuits only, ${vp.width}x${vp.height}`, async ({ page }) => {
     await page.setViewportSize(vp);
     await page.addInitScript(() => {
