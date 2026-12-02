@@ -1066,6 +1066,21 @@ const VisorOptics = (function () {
     else document.body.removeAttribute("data-visor-bend-active");
   }
 
+  // The projection the last paint used (fov, eye, tgt, roll), copied: G's camera arrays are mutated in place.
+  const _view = new Float64Array(8).fill(NaN);
+  function _viewVals(s, i) {
+    if (i === 0) return +s.fov || 0;
+    if (i === 7) return +s.roll || 0;
+    const v = i < 4 ? s.eye : s.tgt;
+    return v ? +v[(i - 1) % 3] || 0 : 0;
+  }
+  function _keepView(s) { for (let i = 0; i < 8; i++) _view[i] = _viewVals(s, i); }
+  function _viewMoved(s) {
+    if (!s) return false;
+    for (let i = 0; i < 8; i++) if (_viewVals(s, i) !== _view[i]) return true;
+    return false;
+  }
+
   /** Once per rendered frame (from Droplets.tick). on: an onboard camera, racing, not photo mode. dt 0 = paused
    *  (the last paint stays). vs is unused today (kept for the airflow/heat ideas); reduced: prefers-reduced-motion. */
   function tick(dt, on, vs, reduced) {
@@ -1097,6 +1112,8 @@ const VisorOptics = (function () {
     const requestedHz = quality === "high" || (quality !== "low" && moving) ? 30 : HZ;
     const hz = _paintHz = Math.min(reduced ? HZ_REDUCED : requestedHz, _budget ? budget.hz : 30);
     _acc += dt > 0 ? dt : 0;
+    // Paused, the world still reprojects on a camera edit (Helmet FOV, tuner offsets): follow it once (#8165).
+    if (!(dt > 0) && !_settingsDirty && _viewMoved(readScene())) _settingsDirty = true;
     if (!newSizeOrCanvas && _acc < 1 / hz && !(!(dt > 0) && _settingsDirty)) return;
     if (!(dt > 0) && !newSizeOrCanvas && !changed && !_settingsDirty) return;              // a paused profile change still refreshes once
     _settingsDirty = false;
@@ -1105,6 +1122,7 @@ const VisorOptics = (function () {
     const t0 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const scene = readScene();
     if (!scene) { _show(false); return; }                       // nothing to light the shield: keep the layer hidden
+    _keepView(scene);
     const fringe = FRINGE[refraction] || 0;
     const beams = budget.beams ? _beams() : 0;
     const tune = typeof LightTune !== "undefined" ? LightTune.LT : null;
