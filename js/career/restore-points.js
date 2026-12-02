@@ -45,35 +45,33 @@ const CareerRestorePoints = (function () {
     }
     function slotKey(flavour, i) { const key = flavour + "." + i; return SLOT_RE.test(key) ? key : null; }
     // Every stored sheet key of slot f:i (any value), sorted; null when the store cannot list keys.
-    function heldSheets(flavour, i) {
+    const pre = (flavour, i) => SHEET_PREFIX + flavour + "." + i + ".";
+    function heldSheets(prefix) {
       if (!store || typeof store.knownKeys !== "function") return null;
-      const prefix = SHEET_PREFIX + flavour + "." + i + ".";
       return store.knownKeys().filter((k) => k.indexOf(prefix) === 0 && store.get(k, null) != null).sort();
     }
-    const sheetOk = (team, v) => SHEET_TEAM_RE.test(team) && !!v && typeof v === "object" && !Array.isArray(v) &&
-      !Object.prototype.hasOwnProperty.call(v, "__proto__") && JSON.stringify(v).length <= SHEET_CHARS;
-    // The slot's in-bounds sheets as one JSON string ({ <team>: sheet }, teams sorted), or undefined when the
-    // store cannot list keys (the point then carries none and its restore leaves the sheets alone).
+    const plainObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && !Object.hasOwn(v, "__proto__");
+    const sheetOk = (team, v) => SHEET_TEAM_RE.test(team) && plainObj(v) && JSON.stringify(v).length <= SHEET_CHARS;
+    // The slot's sheets as one JSON string ({ <team>: sheet }, teams sorted), or undefined when the point
+    // cannot hold them ALL: the store cannot list keys, or one is out of bounds (team id, 4 KB, past the 12th).
+    // A point without `setups` leaves the sheets alone on restore, so it never removes a sheet it did not keep.
     function captureSheets(flavour, i) {
-      const keys = heldSheets(flavour, i);
-      if (!keys) return undefined;
-      const prefix = SHEET_PREFIX + flavour + "." + i + ".", out = {};
-      let n = 0;
+      const prefix = pre(flavour, i), keys = heldSheets(prefix), out = {};
+      if (!keys || keys.length > SHEETS) return undefined;
       for (const k of keys) {
         const team = k.slice(prefix.length), v = store.get(k, null);
-        if (n < SHEETS && sheetOk(team, v)) { out[team] = v; n++; }
+        if (!sheetOk(team, v)) return undefined;
+        out[team] = v;
       }
       return JSON.stringify(out);
     }
     // A stored point's `setups` back as { <team>: sheet }, or null when it is out of bounds.
     function parseSheets(text) {
       if (typeof text !== "string" || text.length * 2 > SETUP_BYTES) return null;
-      const v = parse(text);
-      if (!v || typeof v !== "object" || Array.isArray(v) || Object.prototype.hasOwnProperty.call(v, "__proto__")) return null;
-      const teams = Object.keys(v);
-      return teams.length <= SHEETS && teams.every((t) => sheetOk(t, v[t])) ? v : null;
+      const v = parse(text), teams = plainObj(v) ? Object.keys(v) : null;
+      return teams && teams.length <= SHEETS && teams.every((t) => sheetOk(t, v[t])) ? v : null;
     }
-    const sheetRevs = (flavour, i) => (heldSheets(flavour, i) || []).map((k) => k + "@" + store.keyRevision(k)).join("|");
+    const sheetRevs = (flavour, i) => (heldSheets(pre(flavour, i)) || []).map((k) => k + "@" + store.keyRevision(k)).join("|");
     function refused(reason) { return { ok: false, durable: false, reason }; }
     function open() {
       if (opening) return opening;
@@ -243,13 +241,17 @@ const CareerRestorePoints = (function () {
         const result = store.write(p.key, JSON.parse(checked));
         // The point's sheets follow the slot: each written back, every other one of the slot removed.
         if (result.ok && sheets) {
-          const prefix = SHEET_PREFIX + token.flavour + "." + token.slot + ".";
+          const prefix = pre(token.flavour, token.slot);
           const writes = Object.keys(sheets).sort().map((team) => [prefix + team, sheets[team]]);
-          for (const k of heldSheets(token.flavour, token.slot) || []) if (!Object.prototype.hasOwnProperty.call(sheets, k.slice(prefix.length))) writes.push([k, undefined]);
+          for (const k of heldSheets(prefix) || []) if (!Object.hasOwn(sheets, k.slice(prefix.length))) writes.push([k, undefined]);
+          // The career key is written: a sheet the store refuses now is reported by name (sheetsFailed), never silent.
+          const bad = [];
           for (const [k, v] of writes) {
             const r = store.write(k, v);
-            if (!r.ok || r.durable === false) { result.durable = false; result.reason = result.reason || r.reason || "sheet-write-failed"; }
+            if (!r.ok) bad.push(k);
+            if (r.durable === false) { result.durable = false; result.reason = result.reason || r.reason; }
           }
+          if (bad.length) return Object.assign({}, result, { ok: false, reason: "sheets-partial", sheetsFailed: bad, reloadRequired: true });
         }
         if (result.ok && opts.onRestored) opts.onRestored(token.flavour, token.slot);
         return Object.assign({}, result, { reloadRequired: result.ok === true }, snapshot && { snapshot });

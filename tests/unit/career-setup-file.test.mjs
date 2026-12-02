@@ -350,3 +350,32 @@ test("(8) applyWithUndo pins the sheets at its dry run: one saved during the res
   assert.deepEqual(plain(h.store.get("career.driver.1", null)), plain(CAREERS["career.driver.1"]), "the slot is not written");
   assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.haas": SHEET_B, "careerSetup.driver.1.mclaren": SHEET_C });
 });
+
+test("(7c) a slot whose sheets a point cannot all hold keeps them: no `setups`, and its restore leaves every sheet", async () => {
+  const big = { pad: "x".repeat(5000), seed: 120 };
+  for (const [what, extra] of [["an oversize sheet", { "careerSetup.driver.1.ferrari": big }],
+    ["a 13th sheet", Object.fromEntries(Array.from({ length: 12 }, (_, n) => ["careerSetup.driver.1.t" + n, SHEET_B]))]]) {
+    const h = await bootWithPoints(Object.assign({ "career.driver.1": CAREERS["career.driver.1"], "careerSetup.driver.1.haas": SHEET_B }, extra));
+    const saved = plain(await h.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" }));
+    assert.equal(saved.ok, true, what);
+    const row = h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items[0];
+    assert.equal("setups" in row, false, what + ": the point carries no partial sheet set");
+    const held = sheetsIn(h, "careerSetup.driver.1.");
+    h.store.write("careerSetup.driver.1.haas", SHEET_C);
+    const r = plain(await h.points.restore(await h.points.preview("driver", 1, saved.id)));
+    assert.equal(r.ok, true, what + ": " + r.reason);
+    assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), Object.assign({}, held, { "careerSetup.driver.1.haas": SHEET_C }), what + ": every sheet survives");
+  }
+});
+
+test("(7d) a sheet the store refuses during restore is reported by name, not as a clean restore", async () => {
+  const h = await bootWithPoints({ "career.driver.1": CAREERS["career.driver.1"], "careerSetup.driver.1.haas": SHEET_B });
+  const saved = plain(await h.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" }));
+  h.store.write("careerSetup.driver.1.haas", SHEET_C);
+  const token = await h.points.preview("driver", 1, saved.id);
+  const write = h.store.write;
+  h.store.write = function (k, v, o) { return k === "careerSetup.driver.1.haas" ? { ok: false, durable: false, reason: "QuotaExceededError" } : write.call(this, k, v, o); };
+  const r = plain(await h.points.restore(token));
+  h.store.write = write;
+  assert.deepEqual({ ok: r.ok, reason: r.reason, sheetsFailed: r.sheetsFailed, durable: r.durable }, { ok: false, reason: "sheets-partial", sheetsFailed: ["careerSetup.driver.1.haas"], durable: false });
+});
