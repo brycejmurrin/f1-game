@@ -4,7 +4,7 @@
 // The invariant that matters: a knob moved on one camera changes ONLY that
 // camera, and an untuned mode frames exactly as it did before the feature.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 
@@ -53,8 +53,7 @@ for (const [door, panel, close] of [["pm-camtune", "camtune", "ct-close"], ["pm-
       localStorage.setItem("apex26.gfxBackend", "three");
       localStorage.setItem("apex26.tlxForceGL", "1");
     });
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
+    const errors = collectPageErrors(page);
     let release, arrived = false;
     const gate = new Promise(resolve => { release = resolve; });
     await page.route("**/js/camera/tuner-panel.js*", async route => { arrived = true; await gate; await route.continue(); });
