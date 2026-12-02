@@ -10,14 +10,11 @@
  * of pace x vTop, eased by the heading change it sees ahead. Faster laps put more load x speed into the tyre.
  * Writer: `node tests/helpers/tyre-heat-drill-vm.mjs --write` re-runs the calibration paces into
  * tests/data/learn-drill-refs.json "tyre-heat" (tiers derived by deriveThermalTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { REFS, bootDrill, writeRefs } from "./drill-boot.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 export const PACES = Array.from({ length: 12 }, (_, k) => +(1.15 - k * 0.05).toFixed(2));
 
 const floor1 = (v) => Math.floor(v * 10 + 1e-9) / 10;
@@ -31,17 +28,11 @@ export function deriveThermalTiers(runs) {
 }
 
 export async function thermalDrill(opts = {}) {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ carMeshes: false, storage: { tyreWear: "light", ...(opts.storage || {}) } });
-  const G = g.G;
-  const wearBefore = G.raceTyreWear;
+  let wearBefore;
   // The production path: __apex.drillLaunch loads LAZY_LEARN and launches through game.js's own host (G.drills()),
   // so the field is trimmed and begin() runs where game.js runs it.
-  const launched = await g.apex.drillLaunch("tyre-heat");
-  if (!launched || !launched.ok) throw new Error("tyre-heat-drill-vm: launch refused " + JSON.stringify(launched));
-  const up = await g.stepUntil(() => G.state === "race" && g.apex.drillState().staging === false, { maxSteps: 600 });
-  if (!up.ok) throw new Error("tyre-heat-drill-vm: the drill race never started " + JSON.stringify(g.apex.drillState()));
-  g.apex.headless(true);
+  const { g, G } = await bootDrill("tyre-heat", { game: { carMeshes: false, storage: { tyreWear: "light", ...(opts.storage || {}) } },
+    prep: ({ G }) => { wearBefore = G.raceTyreWear; } });
   const host = G.drills(), Tracks = vm.runInContext("Tracks", g.ctx);
   const reopened = [];
   const a = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 }, b = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
@@ -89,14 +80,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes(
       console.log(pace, r.value, r.clean, r.reason, r.metrics.map((m) => m[1]).join(" | "));
     }
   } finally { run.close(); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs["tyre-heat"] = {
+  const refs = writeRefs("tyre-heat", {
     how: "node tests/helpers/tyre-heat-drill-vm.mjs --write: 12 runs of the Monza Tyre Thermal Lab (fresh medium, real wear), one boot, RETRY between runs, test pursuit driver at pace 1.15 down to 0.60 x vTop",
     metric: "% of the run with the surface in optTemp +- T_WINDOW (js/learn-drills/tyre-heat.js score)",
     rule: "bronze = median of the runs; silver = upper quartile; gold = best clean run (clean required); floored to 0.1 %",
     runs,
     tiers: deriveThermalTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs["tyre-heat"].tiers));
 }

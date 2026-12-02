@@ -8,14 +8,11 @@
  * Writer: `node tests/helpers/harvest-drill-vm.mjs --write` sweeps the brake point frame by frame, finds the run that
  * stops nearest the marker, and writes the runs braking 0, ±SLIP frames off it into tests/data/learn-drill-refs.json
  * "harvest" (tiers by deriveHarvestTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 /** Timing slips (frames at 60 Hz) the tiers are measured at: gold a tenth of a second, silver a quarter, bronze half. */
 export const SLIP = Object.freeze({ gold: 6, silver: 15, bronze: 30 });
 
@@ -28,11 +25,7 @@ export function deriveHarvestTiers(runs) {
 }
 
 export async function harvestDrill() {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({});
-  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/harvest.js"]) {
-    vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
-  }
+  const g = await bootLazy({}, ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/harvest.js"]);
   const G = g.G;
   const reopened = [];
   const host = vm.runInContext("DrillRegistry", g.ctx).create(G, {
@@ -89,14 +82,12 @@ export async function calibrate() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.harvest = {
+  const refs = writeRefs("harvest", {
     how: "node tests/helpers/harvest-drill-vm.mjs --write: the Monza Harvest Stop (20 m past the line at 0.8 vTop, store 0.85, marker 330 m on), one boot, a warm-up run, then RETRY before each run, full throttle, no steering, then the brake held to the stop from one frame; a frame-by-frame sweep finds the stop nearest the marker",
     metric: "stop accuracy = 100 x (1 - |metres off the marker| / 50), floored at 0 (js/learn-drills/harvest.js score); harvest shown, not scored",
     rule: "each tier is the worse accuracy of the two runs braking SLIP frames early and late of the best brake point: gold 6 (0.1 s), silver 15 (0.25 s), bronze 30 (0.5 s); floored to 0.1 %",
     runs,
     tiers: deriveHarvestTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.harvest.tiers));
 }
