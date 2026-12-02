@@ -430,7 +430,7 @@ const DrivingCoachBody = (function () {
         if (typeof LapRetry !== "undefined") LapRetry.invalidate();   // the RETRY LAP drop-in is from a world this rewind replaced
         if (G.player) G.player.incidentInvalidLap = true;
       }
-      G.records.invalidate(); clearTrace(); quiet = 2; clearCandidate();
+      G.records.invalidate(); clearTrace(); quiet = 2; elapsed = 0; clearCandidate();   // RETRY restarts the 0.1 s insights cycle (#8151)
       return true;
     }
     // A CHECKPOINT IS A WORLD TOO. Same reasoning as rewind: saving a starting
@@ -442,7 +442,7 @@ const DrivingCoachBody = (function () {
       if (!canPractice()) return false;
       if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Checkpoint changed during attempt");
       if (!insights.startDrill(drillMode)) return false;
-      checkpoint = { world: captureWorld(), mode: drillMode };
+      checkpoint = { world: captureWorld(), mode: drillMode }; elapsed = 0;   // a run starts at the same point in the 0.1 s cycle
       practice = true; G.records.invalidate();
       G.announce("PRACTICE: " + goal() + " — LAPS NOT SAVED", 3, "practice");
       return true;
