@@ -20,7 +20,7 @@
 // forbids outright — meanLuma goes in the summary for a human.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 export const LEGS = ["webgpu", "webgl2", "glx", "wgx"];
 const IND = " ".repeat(8);
@@ -700,6 +700,6 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   return bad.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   process.exitCode = main();
 }

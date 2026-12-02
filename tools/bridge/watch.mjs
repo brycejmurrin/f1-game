@@ -14,8 +14,8 @@
  * Issue #6582 unit 10; the page side is js/agent/apex-bridge.js.
  */
 import { githubToken, NO_TOKEN_HINT } from "../ci/github-token.mjs";
-import { pathToFileURL } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const USAGE = `usage: node tools/bridge/watch.mjs --issue <n> [--repo o/r] [--since ISO] [--every 5] [--exit-on <cmd comment id>] [--minutes 60]
   Watches the phone-bridge issue; prints one line per new OWNER \`apex-result\` or hello comment; never posts.
@@ -150,7 +150,7 @@ export async function watch(o, io) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   exitIfHelp(process.argv.slice(2), USAGE);
   let o;
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { console.error(String(e.message)); process.exit(2); }

@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SKILLS = path.join(ROOT, ".claude/skills");
@@ -21,9 +22,9 @@ const AGENTS = path.join(ROOT, ".claude/agents");
 const MCP = path.join(SKILLS, "mcp-probe");
 
 const frontmatter = (text) => {
-  const m = text.match(/^---\n([\s\S]*?)\n---/);
-  assert.ok(m, "missing YAML frontmatter");
-  const doc = parseDocument(m[1]);
+  const split = splitFrontmatter(text);
+  assert.ok(split.matched, "missing YAML frontmatter");
+  const doc = parseDocument(split.fm);
   assert.deepEqual(doc.errors.map(e => e.message), [], "frontmatter must be valid YAML");
   const out = doc.toJS();
   assert.ok(out && typeof out === "object" && !Array.isArray(out), "frontmatter must be a mapping");

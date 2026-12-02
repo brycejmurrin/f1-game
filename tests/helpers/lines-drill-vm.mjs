@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -72,7 +73,7 @@ export function refRun(LD) {
   return { variant: r.variant, counted: r.counted, miss: n(r.miss), vMin: n(r.vMin), vExit: n(r.vExit), gateS: n(r.gateS) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await linesDrill();
   const runs = [];
   try {

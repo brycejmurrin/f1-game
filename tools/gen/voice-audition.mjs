@@ -9,6 +9,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const arg = (k, fallback) => { const i = process.argv.indexOf("--" + k); return i < 0 ? fallback : process.argv[i + 1]; };
@@ -85,4 +86,4 @@ async function main() {
   fs.writeFileSync(path.join(out, "index.html"), '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Voice audition</title><style>body{font:18px system-ui;max-width:760px;margin:40px auto;padding:20px}article{margin:32px 0}audio{width:100%}</style><h1>' + escape(provider + " · " + voice) + '</h1><p>AI-generated speech. Compare pronunciation, pacing, urgency and listening fatigue.</p>' + rendered.map((s) => '<article><p>' + escape(s.text) + '</p><audio controls preload="none" src="' + s.file + '"></audio></article>').join(""));
   process.stdout.write("Audition: " + path.relative(ROOT, path.join(out, "index.html")) + "\n");
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) await main();
+if (isMain(import.meta.url)) await main();

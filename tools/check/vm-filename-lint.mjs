@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const SCAN_DIRS = ["tests/unit", "tests/helpers"];
@@ -124,7 +125,7 @@ export function countSrc(results) {
   return results.reduce((a, r) => a + r.sites.filter((s) => s.kind === "missing" && s.src).length, 0);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   // Read here, not at module scope: ratchets.mjs imports this file to count, and a static cycle deadlocks its main().
   const SRC_CEILING = (await import("./ratchets.mjs")).load().tree.vmSrcLoads;
   const results = lintAll();

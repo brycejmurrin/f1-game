@@ -29,8 +29,10 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/dup-keys.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/dup-keys.mjs [options]\nScans js/ for a DUPLICATE key in one object literal — the merge hazard where two sessions add a field and later wins.\n--help prints this and exits 0.");
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { isMain } from "../lib/is-main.mjs";
+import { walkSource } from "../lib/walk-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // Skipped by PATH, never by directory name (2026-10-10, DK1): the skip used to
@@ -87,14 +89,10 @@ export function scanFile(src, file) {
 }
 
 export function walkDir(dir, acc = [], root = ROOT) {
-  for (const e of readdirSync(dir)) {
-    if (SKIP_NAMES.has(e)) continue;
-    const p = path.join(dir, e);
-    if (SKIP_PATHS.has(path.relative(root, p).split(path.sep).join("/"))) continue;
-    if (statSync(p).isDirectory()) walkDir(p, acc, root);
-    else if (/\.(m|c)?js$/.test(e)) acc.push(p);
-  }
-  return acc;
+  return walkSource(dir, {
+    match: (name) => /\.(m|c)?js$/.test(name),
+    skip: (name, p) => SKIP_NAMES.has(name) || SKIP_PATHS.has(path.relative(root, p).split(path.sep).join("/")),
+  }, acc);
 }
 
 // js/ is where the hazard has actually bitten — twice, in the same file — but
@@ -110,7 +108,7 @@ export function scanTree(root = ROOT, roots = ROOTS) {
   return hits;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const hits = scanTree();
   if (hits.length) {
     for (const h of hits)

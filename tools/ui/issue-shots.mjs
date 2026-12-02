@@ -31,6 +31,7 @@ import { fileURLToPath } from "node:url";
 import { api } from "../ci/github-api.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { classifyShot } from "../lib/bryce-phone.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const USAGE = `usage: node tools/ui/issue-shots.mjs <issue or PR number> [--list] [--json] [--out <dir>] [--branch]
@@ -133,7 +134,7 @@ function download(url, file) {
   return /^2/.test(r.stdout.trim()) ? null : `HTTP ${r.stdout.trim()}`;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const flags = strictFlags(argv, KNOWN, USAGE);
   const outArg = flags.flag("--out", null);

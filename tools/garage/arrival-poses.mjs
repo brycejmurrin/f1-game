@@ -18,6 +18,7 @@ import vm from 'node:vm';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -66,4 +67,4 @@ function main(argv) {
   console.log(JSON.stringify({ out, clips: clips.map((c) => ({ dir: c.dir, length: c.length, frames: c.frames.length })) }));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (isMain(import.meta.url)) main(process.argv.slice(2));

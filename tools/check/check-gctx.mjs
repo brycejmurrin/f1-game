@@ -58,6 +58,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import * as escope from "eslint-scope";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../manifest.cjs");
@@ -1021,4 +1022,4 @@ function main() {
   process.exit(failed ? 1 : 0);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

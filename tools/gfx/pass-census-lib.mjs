@@ -14,7 +14,7 @@
 //   node tools/gfx/pass-census-lib.mjs --collect DIR --run RUN_ID --sha SHA   # print a baseline from DIR/*.json
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 /** The memory counter a parked cell GATES on (three's renderer.info.memory through tlx.js memState().resources).
  *  Only `renderTargets`, the one that was the same in every cell of every run (16 of 16). The others are lifetime
@@ -134,4 +134,4 @@ function main(argv) {
   return conflicts.length ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

@@ -29,6 +29,7 @@ import {
   artifactName, listPackArtifacts, pickNearestPack, compareCommits,
   resolveCommitSha,
 } from "./shot/garage-before.mjs";
+import { isMain } from "./lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -230,7 +231,7 @@ function main(argv = process.argv.slice(2)) {
 
 export { summarize };
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   Promise.resolve(main()).then((code) => process.exit(code), (err) => {
     console.error(err);
     process.exit(3);

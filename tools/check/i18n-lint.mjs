@@ -20,8 +20,9 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/i18n-lint.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/i18n-lint.mjs [options]\nLocale lint: unknown keys, placeholders, CLDR plurals; --guard bans new literals in migrated files.\n--help prints this and exits 0.");
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const MIGRATED = "tests/data/i18n-migrated.json";
@@ -539,7 +540,7 @@ export function run(argv = process.argv.slice(2), root = ROOT) {
   return { ok: r.errors.length === 0, kind: "locales", result: r, exitCode: r.errors.length ? 1 : 0 };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   const out = run();
   process.exit(out.exitCode);
 }

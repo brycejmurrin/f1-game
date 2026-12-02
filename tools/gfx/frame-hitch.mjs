@@ -41,6 +41,7 @@ import {
 
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
 import { loadAllModels } from "../shot/capture-fallbacks.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -1099,7 +1100,7 @@ export function analysePasses(passes, t0, dur, threshMs) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   // --help and a typo'd flag answer before the server binds or Chromium launches.
   exitIfHelp(process.argv.slice(2), USAGE);
   parseFlags(process.argv.slice(2), KNOWN);

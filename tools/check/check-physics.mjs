@@ -3,6 +3,7 @@
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { isMain } from "../lib/is-main.mjs";
 
 const LAUNCH_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-webgpu"];
 const POLL = { polling: 100, timeout: 8000 };
@@ -162,7 +163,7 @@ async function checkSteer(browser) {
 }
 
 const CHECKS = { bank: checkBank, grip: checkGrip, roadfollow: checkRoadfollow, steer: checkSteer };
-const IS_MAIN = !!process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+const IS_MAIN = !!isMain(import.meta.url);
 if (IS_MAIN) {
 const which = process.argv[2];
 if (which === "--help" || which === "-h") {

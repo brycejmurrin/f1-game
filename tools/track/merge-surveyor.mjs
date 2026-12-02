@@ -20,8 +20,9 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -85,4 +86,4 @@ function main() {
   console.log(`= merge-surveyor ${id}: merged ${branch} into ${run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim()}; the scenery catalog rebuilds on demand (node tools/gen/ensure-built.mjs --with tools/shot/scenery-locations.json)`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (isMain(import.meta.url)) main();

@@ -5,7 +5,7 @@
 // The proxy speaks the WebKit Inspector protocol on its page sockets (not Chrome's), so this sends Console.enable and
 // prints Console.messageAdded; it never attaches Chrome DevTools to it. Node 22 global WebSocket, no dependency.
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const LIST_PORT = 9221;
 
@@ -68,7 +68,7 @@ export async function tail({ port, match, seconds, json }, log = console.log) {
   ws.close();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   try {
     const o = parseArgs(process.argv.slice(2));
     if (o.cmd === "status") console.log(JSON.stringify(await status(), null, 2));

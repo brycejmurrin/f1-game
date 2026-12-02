@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { assertOutputDir } from "../lib/output-paths.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const REPOSITORY = "brycejmurrin/f1-game";
@@ -197,7 +198,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   console.log(JSON.stringify(result, null, 2));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { main(); }
   catch (e) { console.error(`publish-evidence: ${e.message}`); process.exitCode = 1; }
 }

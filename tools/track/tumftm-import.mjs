@@ -29,7 +29,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   CATALOG, RAW_BASE, LICENSE, SOURCE_URL,
   catalogEntry, missingEntries,
@@ -37,6 +37,7 @@ import {
   rowsToDesign, racelineOffsets, fileEnvelope,
   syntheticOvalCsv, syntheticRacelineCsv,
 } from "../lib/tumftm.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const HELP = `tumftm-import — TUMFTM CSV → Apex track-designer envelope
@@ -212,8 +213,7 @@ async function main(argv) {
   return 0;
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-if (isMain) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code), (err) => {
     console.error(err && err.stack || err);
     process.exit(1);
