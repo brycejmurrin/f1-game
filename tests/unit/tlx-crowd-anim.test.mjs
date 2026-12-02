@@ -29,13 +29,15 @@ function spyTSL() {
   return { TSL: X, fns };
 }
 // A numeric reading of a gate node (the few node types the crowd gate uses); `mat` is the vertex's material id.
-const OPS = { "+": (a, b) => a + b, "-": (a, b) => a - b, "==": (a, b) => +(a === b), ">": (a, b) => +(a > b), "&&": (a, b) => +(a && b) };
+const OPS = { "+": (a, b) => a + b, "-": (a, b) => a - b, "*": (a, b) => a * b, "/": (a, b) => a / b,
+  "==": (a, b) => +(a === b), ">": (a, b) => +(a > b), "&&": (a, b) => +(a && b) };
 function gateAt(n, mat) {
   switch (n.type) {
     case "AttributeNode": if (n._attributeName === "mat") return mat; break;
     case "ConstNode": return n.value;
     case "VarNode": case "ConvertNode": return gateAt(n.node, mat);
     case "OperatorNode": return OPS[n.op](gateAt(n.aNode, mat), gateAt(n.bNode, mat));
+    case "ConditionalNode": return gateAt(n.condNode, mat) ? gateAt(n.ifNode, mat) : gateAt(n.elseNode, mat);   // select()
     case "MathNode":
       if (n.method === "floor") return Math.floor(gateAt(n.aNode, mat));
       if (n.method === "clamp") return Math.min(gateAt(n.cNode, mat), Math.max(gateAt(n.bNode, mat), gateAt(n.aNode, mat)));
@@ -98,14 +100,18 @@ test("the crowd program: its own key, the FABRIC branch, the instance axes and a
   const off = h.lit.makeMaterial({ instanced: true });
   assert.notEqual(m.positionNode, off.positionNode);
   assert.equal(h.lit.makeMaterial({}).positionNode, off.positionNode);
-  // The crowd Fn (the one reading the instance axes) has ONE gate: the FABRIC id with a crowd code in its fraction.
+  // The crowd Fn (the one reading the instance axes) has TWO gates: the FABRIC id with a crowd code in its fraction,
+  // then (#7943 m1) the part inside it: seated legs (part 0) never move, so only torso / head and arms run the maths.
   const crowdFns = h.fns.filter((f) => f.attrs.has("iM0"));
   assert.ok(crowdFns.length >= 1);
   for (const f of crowdFns) {
-    assert.equal(new Set(f.gates.map((g) => g.id)).size, 1, "one gate in the crowd vertex stage");
+    assert.equal(new Set(f.gates.map((g) => g.id)).size, 2, "the FABRIC gate and the part gate in the crowd vertex stage");
     const open = (v) => gateAt(f.gates[0], v) === 1;
-    for (const v of [7.02, 7.08, 7.14, 7.22, 7.28, 7.34]) assert.ok(open(v), `crowd code ${v} moves`);
+    for (const v of [7.02, 7.08, 7.14, 7.22, 7.28, 7.34]) assert.ok(open(v), `crowd code ${v} is a figure`);
     for (const v of [7, 7.005, 6.6, 6.49, 7.5, 8.02, 15, 15.02, 15.3, 0, 16.02]) assert.ok(!open(v), `id ${v} stays put`);
+    const moves = (v) => open(v) && gateAt(f.gates[1], v) === 1;
+    for (const v of [7.08, 7.14, 7.28, 7.34]) assert.ok(moves(v), `torso / arm code ${v} moves`);
+    for (const v of [7.02, 7.22]) assert.ok(!moves(v), `leg code ${v} stays seated`);
   }
   h.lit.setCrowdExcite(3); h.lit.setCrowdExcite(-1); h.lit.setCrowdExcite(0.4);   // no throw; clamps
   h.lit.updateFrame({ time: 1, crowdExcite: 0.7 });
