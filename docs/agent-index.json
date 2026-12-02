@@ -4993,6 +4993,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-xr.js",
+      "global": "TLXXr",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx.js",
       "global": "TLX",
       "roster": "DEFERRED:three"

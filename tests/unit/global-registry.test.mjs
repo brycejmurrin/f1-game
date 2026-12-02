@@ -151,7 +151,8 @@ const KNOWN_EXTERNAL_READS = {
   "js/workers/bitmap-decode-client.js": ["__APEX_BUILD"], // stamps the bitmap decode Worker's URL like build-client
   "js/net/scan.js": ["jsQR"],                     // vendored decoder, script-injected on demand
   "js/agent/apex-gpu-capture.js": ["SPECTOR"], // vendored Spector.js bundle (vendor/gpu-capture); window["SPECTOR"] after enable (#2964)
-  "js/render/three/tlx.js": ["__apexErrors", "XRWebGLLayer"], // shell error ring: budget-exhausted gfx paths record without overlay; WebXR immersive layer (browser API)
+  "js/render/three/tlx.js": ["__apexErrors"], // shell error ring: budget-exhausted gfx paths record without overlay
+  "js/render/three/tlx-xr.js": ["XRWebGLLayer"], // WebXR immersive layer (browser API), carved from tlx.js (#7875 PR B3)
   "js/render/glx/glx.js": ["__apexErrors"], // shell error ring: past the ctx-loss reload budget, record for __apex.diag() without the full-screen overlay
   "js/xr/xr-session.js": ["XRRigidTransform"], // WebXR recenter offset (browser API)
 };
