@@ -1035,12 +1035,13 @@ html, body {
   touch-action: manipulation;
 }
 
-/* Full-screen layer height; iOS 26+ standalone short viewport: #8113, docs/notes/IOS-STANDALONE-FILL-2026-12-02.md */
+/* Full-screen layer height (#8113, docs/notes/IOS-STANDALONE-FILL-2026-12-02.md) */
 :root { --vp-fill-h: 100%; }
 @media (display-mode: standalone) {
   :root { --vp-fill-h: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
   html { min-height: var(--vp-fill-h); }
   #game, #fx-droplets { bottom: auto; }
+  :root :is(#overlay, #rotate-device) { bottom: auto; height: var(--vp-fill-h); }
 }
 
 #game {

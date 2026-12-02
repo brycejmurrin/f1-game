@@ -46,6 +46,9 @@ test("standalone: the fill adds the top inset back, capped by the large viewport
   assert.deepEqual(decls(t.standalone, ":root", "--vp-fill-h"), [FILL]);
   assert.deepEqual(decls(t.standalone, "html", "min-height"), ["var(--vp-fill-h)"]);
   assert.deepEqual(decls(t.standalone, "#game, #fx-droplets", "bottom"), ["auto"]);
+  // The title menu and the rotate card are fixed full-screen layers outside .screen (css/title.css, css/overlays.css).
+  assert.deepEqual(decls(t.standalone, ":root :is(#overlay, #rotate-device)", "height"), ["var(--vp-fill-h)"]);
+  assert.deepEqual(decls(t.standalone, ":root :is(#overlay, #rotate-device)", "bottom"), ["auto"]);
 });
 
 test("every full-screen world layer takes its height from the token; html/body keep their scroll lock", () => {
