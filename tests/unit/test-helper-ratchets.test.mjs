@@ -3,6 +3,8 @@
  * Each helper replaced copies of the same scaffold; a count here keeps a new copy from coming back. A count that
  * drops below its ceiling fails too, so the migration that lowered it also lowers the number (shrink only).
  *   - tests/helpers/drill-boot.mjs (m6): the LEARN drill VM helpers boot and write refs through it.
+ *   - tests/helpers/node-run.mjs (m10): `nodeRun(file, args, env, opts)` instead of an inline spawnSync(process.execPath …) wrapper.
+ *   - tests/helpers/canvas-ctx.mjs (m10): `canvasCtx({ log })` instead of a copied Proxy no-op recorder.
  * (gitIn/initRepo/commitAll's count lives beside their tests in git-fixture-env.test.mjs; mkTmpDir's in
  * tmpdir-ratchet.test.mjs.)
  *
@@ -12,11 +14,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { REFS, writeRefs } from "../helpers/drill-boot.mjs";
 
 const HELPERS = path.join(ROOT, "tests", "helpers");
+const UNIT = path.join(ROOT, "tests", "unit");
+const SELF = path.basename(fileURLToPath(import.meta.url));
 const read = (dir, f) => fs.readFileSync(path.join(dir, f), "utf8");
 const count = (src, re) => (src.match(re) || []).length;
 
@@ -48,3 +53,20 @@ test("writeRefs rewrites tests/data/learn-drill-refs.json byte for byte (#7925 m
   assert.ok(fs.readFileSync(copy).equals(before), "same key order, two-space indent, trailing newline");
   assert.ok(fs.readFileSync(REFS).equals(before), "the default target was not touched");
 });
+
+// Shrink-only tree counts over tests/unit (m10): a migration lowers the ceiling in the same change.
+const UNIT_COPIES = [
+  { what: "inline node CLI wrapper (use nodeRun from tests/helpers/node-run.mjs)", ceiling: 47,
+    re: new RegExp("=>\\s*(?:cp\\.)?spawnSync\\(process\\.exec" + "Path,", "g") },
+  { what: "copied Proxy canvas recorder (use canvasCtx from tests/helpers/canvas-ctx.mjs)", ceiling: 8,
+    re: new RegExp("\\bk in (\\w+) \\? \\1\\[k\\] : \\(\\) => " + "\\{\\}", "g") },
+];
+
+for (const { what, ceiling, re } of UNIT_COPIES) {
+  test(`${what}: only shrinks (ceiling ${ceiling})`, () => {
+    let n = 0;
+    for (const f of fs.readdirSync(UNIT)) if (/\.(mjs|cjs|js)$/.test(f) && f !== SELF) n += count(read(UNIT, f), re);
+    assert.ok(n <= ceiling, `${n} > ${ceiling}: ${what}`);
+    assert.equal(n, ceiling, `migrated — lower the ceiling to ${n}`);
+  });
+}
