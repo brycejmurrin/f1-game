@@ -1607,9 +1607,9 @@ test("queue pressure: time held behind one car lowers the pass bar, craft spends
 });
 
 test("the AI's lateral envelope carries the car's downforce, and the yaw budget does not", () => {
-  // Rising with speed like the player's aeroGrip (1 + 0.65 (v/vTop)^2).
+  // Rising with speed like the player's aeroGrip (1 + DOWNFORCE (v/vTop)^2): one number for both (#7922).
   assert.equal(A.lateralScale(0, 0.5, 1, 1, 72), 1);
-  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - 1.65) < 1e-9);
+  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - (1 + PhysicsConsts.DOWNFORCE)) < 1e-9);
   assert.ok(A.lateralScale(50, 0.5, 1, 1, 72) > A.lateralScale(30, 0.5, 1, 1, 72));
   // Yaw keeps the old calm taper: falling with speed, 0.72 at the top.
   assert.ok(Math.abs(A.yawScale(72, 0.5, 1, 1, 72) - 0.72) < 1e-9);
@@ -1617,7 +1617,11 @@ test("the AI's lateral envelope carries the car's downforce, and the yaw budget 
   // A fast corner the old flat envelope took well under the top speed is now
   // flat out; a hairpin barely moves.
   assert.ok(A.cornerSpeed(0.004, 22, 1, 72) > 72 * 0.99);
-  assert.ok(Math.abs(A.cornerSpeed(0.05, 22, 1, 72) / Math.sqrt(22 / 0.05) - 1) < 0.05);
+  // A hairpin's gain is the closed form 1/sqrt(1 - L*D/(k*V^2)) of the flat solve (#7922: +6.0 % at
+  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's.
+  const D = PhysicsConsts.DOWNFORCE, gain = (k) => A.cornerSpeed(k, 22, 1, 72) / Math.sqrt(22 / k);
+  assert.ok(Math.abs(gain(0.05) - 1 / Math.sqrt(1 - 22 * D / (0.05 * 72 * 72))) < 1e-12);
+  assert.ok(gain(0.05) < 1.07 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
 });
 
 test("passSideClosed: the lane closes only when the car can no longer REACH it", () => {

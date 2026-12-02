@@ -1305,6 +1305,8 @@
     "// straight coast bit-identical to tip; held-steer coast matches couple",
     "// within tol; COUPLE_V_MIN=3; yaw damp untouched. createGame once, ~2.5 s.",
     "tests/unit/speed-coupling.test.mjs",
+    "// #7922 speed-keyed downforce: AI_DF is DOWNFORCE, the g at 230 km/h, Spoon and Stowe within ±10 % of OpenF1 (two VM laps, ~12 s).",
+    "tests/unit/speed-keyed-downforce-vm.test.mjs",
     "// Round-2 track engine: surfaceFolds / centreline diagnostics, running-surface fold clamp, opt-in splineAlpha (unset = byte-identical path).",
     "tests/unit/spline-fold-diagnostics.test.mjs",
     "tests/unit/sponsor-hoarding-stripe.test.mjs",

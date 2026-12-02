@@ -73,17 +73,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9386, albert_park: 0.9278, anderstorp: 0.9428, bahrain: 0.9408, baku: 0.9582, brands_hatch: 0.9352,
-    buddh: 0.9308, buenos_aires: 0.9383, catalunya: 0.9359, cota: 0.9249, dijon: 0.9324, donington: 0.9534,
-    estoril: 0.9422, fuji: 0.9248, hockenheim: 0.9513, hungaroring: 0.9305, imola: 0.9701, indianapolis: 0.9461,
-    interlagos: 0.9390, istanbul: 0.9447, jacarepagua: 0.9314, jeddah: 0.9496, jerez: 0.9297, korea: 0.9320,
-    kyalami: 0.9438, madrid: 0.9355, magny_cours: 0.9467, mexico: 0.9293, miami: 0.9372, monaco: 0.9610,
-    mont_tremblant: 0.9638, montreal: 0.9480, monza: 0.9464, mosport: 0.9119, mugello: 0.9224, nurburgring: 0.9436,
-    okayama: 0.9415, paul_ricard: 0.9221, portimao: 0.9654, qatar: 0.9473, redbull: 0.9274, sepang: 0.9458,
-    shanghai: 0.9358, silverstone: 0.9213, singapore: 0.9454, sochi: 0.9379, spa: 0.9361, suzuka: 0.9260,
-    vegas: 0.9382, watkins_glen: 0.9583, zandvoort: 0.9485, zolder: 0.9385,
+    abudhabi: 0.9648, albert_park: 0.9502, anderstorp: 0.9820, bahrain: 0.9537, baku: 0.9844, brands_hatch: 0.9748,
+    buddh: 0.9605, buenos_aires: 0.9714, catalunya: 0.9761, cota: 0.9531, dijon: 0.9490, donington: 0.9839,
+    estoril: 0.9651, fuji: 0.9417, hockenheim: 0.9710, hungaroring: 0.9655, imola: 0.9998, indianapolis: 0.9709,
+    interlagos: 0.9642, istanbul: 0.9749, jacarepagua: 0.9644, jeddah: 0.9748, jerez: 0.9601, korea: 0.9499,
+    kyalami: 0.9678, madrid: 0.9670, magny_cours: 0.9707, mexico: 0.9481, miami: 0.9544, monaco: 0.9877,
+    mont_tremblant: 0.9850, montreal: 0.9668, monza: 0.9612, mosport: 0.9333, mugello: 0.9659, nurburgring: 0.9691,
+    okayama: 0.9771, paul_ricard: 0.9434, portimao: 0.9939, qatar: 1.0129, redbull: 0.9484, sepang: 0.9733,
+    shanghai: 0.9579, silverstone: 0.9591, singapore: 0.9644, sochi: 0.9560, spa: 0.9661, suzuka: 0.9569,
+    vegas: 0.9595, watkins_glen: 0.9852, zandvoort: 0.9860, zolder: 0.9576,
   };
-  const CALIB_DEFAULT = 0.9385;
+  const CALIB_DEFAULT = 0.9657;
   // @gen-quali-calib end
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
@@ -211,9 +211,12 @@ const Quali = (function () {
         else { _kCacheTrack = _kId; _kCache = kc; }
       }
       const v = new Float64Array(m);
+      // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):
+      // a flat sqrt(latMax/k) left the model ~12 % slow once the wings grew, past the CALIB sanity band.
+      const aero = typeof AiDrive !== "undefined" && AiDrive.cornerSpeed, pace = paceNow(), VMAX = PhysicsConsts.VMAX;
       for (let i = 0; i < m; i++) {
         const k = kc[i];
-        v[i] = k > 1e-5 ? Math.min(vCap, Math.sqrt(latMax / k) * cornerK) : vCap;
+        v[i] = k > 1e-5 ? Math.min(vCap, (aero ? AiDrive.cornerSpeed(k, latMax, pace, VMAX) : Math.sqrt(latMax / k)) * cornerK) : vCap;
       }
 
       for (let pass = 0; pass < 2; pass++)
