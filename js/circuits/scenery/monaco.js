@@ -11,7 +11,7 @@
     while (!steps.next().done) { /* synchronous scenery callers */ }
 
     function* buildSteps() {
-      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, groundAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, bakedModel, seat, motorhome } = api;
+      const { K, out, MAT, def, track, n, ds, px, py, pz, hw, pyMin, terrainYAt, groundAt, night, addBox, addPrism, addCyl, addCone, addFrustum, modelGroup, overheadSpan, lampPost, waterField, groundedSegments, onTrack, hash, upOf, vadd, anchor, along, place, prop, building, tower, palm, bush, hedge, grandstandEx, scaffoldStand, bleacher, cypress, stonePine, plane, broadcastCompound, cameraTower, billboard, gantry, marshalPost, guardrail, wall, tyreWall, bakedModel, seat, motorhome } = api;
       // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
       // Ask the same question first, so a hill that overlaps a parallel stretch
       // is skipped instead of staged and dropped (15 per build here,
@@ -1249,6 +1249,21 @@
       const SL = Math.round(((api.def.startFrac + api.def._sceneryShift) % 1) * 1e4) / 1e4;
       gantry(SL, 8.2, [0.20, 0.22, 0.26]);
       gantry(0.235, 8.0, [0.22, 0.24, 0.28]);
+
+      // ── STE-DÉVOTE GANTRY + TECPRO (#7913 m1) ──────────────────────────────
+      // The yellow sponsor gantry over the exit of Ste Dévote (racing 0.080,
+      // ~45 m past the T1 apex), on the racing frame like the tunnel spans.
+      overheadSpan({
+        id: "monaco-ste-devote-gantry", frac: 0.080, rawFrac: true, clearance: 6.2,
+        thickness: 1.1, depth: 1.6, color: [0.98, 0.80, 0.10],
+      });
+      // TecPro blocks in front of the Armco on the OUTSIDE of Portier (T8) and
+      // Rascasse (T18), both right-handers. SOURCE fracs and sides (this def is
+      // reversed: source s = startFrac - racing s; side +1 here is the
+      // engine's -1, the outside of a right). Racing 0.430-0.445 / 0.872-0.888.
+      const RS = (r) => (((def.startFrac - r) % 1) + 1) % 1;
+      tyreWall(RS(0.445), RS(0.430), 1, 1.2, [0.10, 0.30, 0.62]);   // Portier
+      tyreWall(RS(0.888), RS(0.872), 1, 1.2, [0.10, 0.30, 0.62]);   // Rascasse
 
       scaffoldStand(0.615, 0.665, -1, 9, {
         rows: 5, rise: 1.15, setback: 1.8, legEvery: 1, awning: true,
