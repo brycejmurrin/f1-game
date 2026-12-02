@@ -841,12 +841,12 @@ GitHub-hosted and `boot-guard` 90 s against 51–63 s. So a 2-vCPU leg runs up t
 `ubuntu-latest`. If legs near their budget, `ubicloud-standard-4` is the fallback.
 
 **Lane counts (D-LANES, 2026-11-20).** The lanes cap how many browser legs hold a runner at once. They were sized for
-GitHub's 40-slot pool: `LANES` 28 (`tools/ci/select-specs.mjs`) plus `GROUP_LANES` 8 (`tools/ci/remote-group.mjs`).
+GitHub's 40-slot pool: `LANES` 20 (`tools/ci/select-specs.mjs`; 28 until #7916 m1, 2026-12-02) plus `GROUP_LANES` 8 (`tools/ci/remote-group.mjs`).
 A leg on the variable runner takes no slot of that pool, so two more repository variables can raise the counts:
 
 | variable | read by | used only when | unset or invalid |
 |---|---|---|---|
-| `APEX_CI_LANES` | ci.yml's select step → select-specs `ciLanes` | the run's `selected` legs resolve to `APEX_CI_BROWSER_RUNNER` (same condition as their `runs-on`: own `pull_request` or ci.yml dispatch, never the train or nightly, the runner variable set) | 28 |
+| `APEX_CI_LANES` | ci.yml's select step → select-specs `ciLanes` | the run's `selected` legs resolve to `APEX_CI_BROWSER_RUNNER` (same condition as their `runs-on`: own `pull_request` or ci.yml dispatch, never the train or nightly, the runner variable set) | 20 |
 | `APEX_GROUP_LANES` | remote-group.mjs `groupLanes` (env, or `--group-lanes <n>`) | the dispatcher sets it only when the target branch's browser-group.yml reads `APEX_BROWSER_RUNNER` (synced past 0575bc45) and that variable is set | 8 |
 
 Each value is an integer in [1, 128]; anything else falls back to the default. A fork or unset case can never get more

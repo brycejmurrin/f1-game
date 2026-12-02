@@ -46,9 +46,10 @@ export function closingIssues(body, repo = REPO) {
     .replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, "")
     .replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)\b/gi, "$1#$2");
   const ids = new Set();
-  for (const m of text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/gi)) {
+  // `GH-N` is GitHub's repo-local form; closing-refs.mjs reads the same three forms (#7877 R10).
+  for (const m of text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:(?:([\w.-]+\/[\w.-]+))?#(\d+)|GH-(\d+))\b/gi)) {
     if (m[1] && m[1].toLowerCase() !== repo.toLowerCase()) continue;
-    const n = Number(m[2]);
+    const n = Number(m[2] || m[3]);
     if (Number.isSafeInteger(n) && n > 0) ids.add(n);
   }
   return [...ids];

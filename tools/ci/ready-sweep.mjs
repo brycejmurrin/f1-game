@@ -22,12 +22,17 @@
 // The cap row is one line, the same on every surface: launchable `ready` units against PRs merged into the repository in
 // the last `--days` (7). A unit is what one worker launch would take, by the launch rule (skill `dispatcher`): `ready`
 // without `claimed`, `blocked`, `needs-decision` or `epic`, not a batch member, and with no open PR that closes it.
+//
+// QUEUE HOLD (#7916 m8, #7517 phase 8, D6 A). The sweep reads the runner queue first (tools/ci/queue-depth.mjs
+// `measure`). Above QUEUE_HOLD_LINUX queued Linux jobs it prints one `= ready-sweep: hold …` line and lists no
+// launchable work: a wave launched into that queue only waits. An unreadable queue is a note, never a hold.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api as githubApi, REPO } from "./github-api.mjs";
 import { getAll, labelsOf, batchMembers, closingIssues } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { measure as measureQueue } from "./queue-depth.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CITE_RE = /(?<![\w/.@-])((?:\.?[A-Za-z_][\w.-]*\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,4}|[A-Za-z_][\w-]*\.(?:html|js|mjs|cjs|json|md|css))(?::(\d{1,6})(?:[-–](\d{1,6}))?)?(?![\w/])/g;
@@ -88,6 +93,21 @@ export function readyCapRow({ ready, launchable, landed, days = 7 }) {
   return `ready ${launchable > landed ? "over" : "within"} cap: ${launchable} launchable of ${ready} ready vs ${landed} PRs landed in ${days} d`;
 }
 
+/** Queued (runner-queued, not lane-waiting) Linux jobs above which the sweep holds (#7916 m8). */
+export const QUEUE_HOLD_LINUX = 100;
+
+/** The queue verdict from a queue-depth `measure` snapshot: { hold, line }. A truncated count is a lower bound, so it
+ *  still holds when that bound is over the line; an error or a missing count never holds. Pure. */
+export function queueHold(snapshot) {
+  const queued = snapshot?.linux?.queued;
+  if (!snapshot || snapshot.error || !Number.isInteger(queued) || queued < 0)
+    return { hold: false, line: `queue unread (${snapshot?.error || "no Linux queued count"}): no hold` };
+  const n = snapshot.truncated ? `≥${queued}` : `${queued}`;
+  return queued > QUEUE_HOLD_LINUX
+    ? { hold: true, queued, line: `= ready-sweep: hold — ${n} queued Linux jobs > ${QUEUE_HOLD_LINUX}; launch nothing until the queue drains` }
+    : { hold: false, queued, line: `queue ok: ${n} queued Linux jobs ≤ ${QUEUE_HOLD_LINUX}` };
+}
+
 /** The rows agent `finding-verifier` takes (`file:line — claim`), for one swept issue: its line-cites, bad ones first. Pure. */
 export function verifierRows(swept) {
   const rank = { gone: 0, "past-end": 1, ok: 2 };
@@ -133,10 +153,12 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
                file:line cites no longer land, the "ready over|within cap" row, and a "= ready-sweep:" verdict line
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --days <n>   the landing window for the cap row (default 7)
+  Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
+               "= ready-sweep: hold …" and lists nothing (--json: { hold: true, queue }); an unreadable queue is a note.
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
   exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
 
-export function main(argv, { api = githubApi, log = console.log, now = Date.now, tree = diskTree() } = {}) {
+export function main(argv, { api = githubApi, log = console.log, now = Date.now, tree = diskTree(), queue = () => measureQueue({ request: api }) } = {}) {
   exitIfHelp(argv, USAGE);
   const val = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const days = val("--days") === undefined ? 7 : Number(val("--days"));
@@ -151,11 +173,15 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
     log(`= ready-sweep: #${one} ${swept.verdict}, ${swept.bad}/${swept.judged} line-cites do not land`);
     return 0;
   }
+  const json = argv.includes("--json");
+  let q;
+  try { q = queueHold(queue()); } catch (e) { q = queueHold({ error: e.message }); }
+  if (q.hold) { log(json ? JSON.stringify({ hold: true, queue: q }, null, 2) : q.line); return 0; }
   let state;
   try { state = readSweepState({ api, now: when, days }); } catch (e) { log(`ready-sweep: ${e.message}`); return 3; }
-  const result = sweep(state, tree);
-  if (argv.includes("--json")) log(JSON.stringify(result, null, 2));
-  else for (const line of render(result)) log(line);
+  const result = { ...sweep(state, tree), hold: false, queue: q };
+  if (json) log(JSON.stringify(result, null, 2));
+  else { log(q.line); for (const line of render(result)) log(line); }
   return 0;
 }
 
