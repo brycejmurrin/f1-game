@@ -23,6 +23,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DT = 1 / 60;
@@ -44,7 +45,7 @@ function noseInCar(over = {}) {
 }
 
 function load(hooks = {}) {
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     Math, JSON, Object, Array, Number, isNaN, isFinite, console,
   });
   ctx.window = ctx;

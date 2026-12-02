@@ -4,9 +4,8 @@
 const BrakeCue = (function () {
   "use strict";
 
-  // The loop's fixed step (js/physics/consts.js FIXED_DT); the literal is the
-  // fallback for a bare test VM that loads this file without PhysicsConsts.
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
+  const FIXED_DT = PhysicsConsts.FIXED_DT;
 
   const LOOK_LO = 0.7, LOOK_HI = 2.3;   // seconds of lookahead at notch 2 / 10
   const URGENCY_GATE = 0.12;            // below this the corner is already made

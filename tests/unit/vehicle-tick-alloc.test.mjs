@@ -23,14 +23,14 @@ const PF = "js/physics/player-forces.js";
 const GRIP_SCRATCH = [
   "    const og = Vehicle.grip;",
   "    og.muF = muF; og.csFront = CS_FRONT; og.af = af; og.ar = ar;",
-  "    og.braking = braking; og.shaped = Math.sign(steer) * Math.pow(Math.abs(steer), G.STEER_EXPO); og.dt = dt;   // the SHAPED lock (game.js shaped), GripSteer's contract",
+  "    og.braking = braking; og.shaped = Math.sign(steer) * Math.pow(Math.abs(steer), tune.STEER_EXPO); og.dt = dt;   // the SHAPED lock (game.js shaped), GripSteer's contract",
   "    const gripped = (typeof GripSteer !== \"undefined\" && GripSteer.forPlayer)",
   "      ? GripSteer.forPlayer(driverDelta, c, og)",
   "      : driverDelta;",
 ].join("\n");
 const GRIP_LITERAL = [
   "    const gripped = (typeof GripSteer !== \"undefined\" && GripSteer.forPlayer)",
-  "      ? GripSteer.forPlayer(driverDelta, c, { muF, csFront: CS_FRONT, af, ar, braking, shaped: Math.sign(steer) * Math.pow(Math.abs(steer), G.STEER_EXPO), dt })",
+  "      ? GripSteer.forPlayer(driverDelta, c, { muF, csFront: CS_FRONT, af, ar, braking, shaped: Math.sign(steer) * Math.pow(Math.abs(steer), tune.STEER_EXPO), dt })",
   "      : driverDelta;",
 ].join("\n");
 const WHEEL_SCRATCH = [
@@ -132,7 +132,7 @@ function ctxBag(tyres, frontWeight) {
     modsCornering: 1, loadF: frontWeight, loadR: 1 - frontWeight,
     vertLoad: 0, af, ar, sp: 1, steer: 0.35,
     weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0,
-    vTopNow: 72, tyres,
+    vTopNow: 72, tyres, tune: TUNE,
   };
 }
 
@@ -142,10 +142,12 @@ function snap(c) {
   return out;
 }
 
-const G = {
+// The DriveTune bag PlayerForces.step reads as ctx.tune (#7894).
+const TUNE = {
   PLAYER_GRIP: 1.15, FRONT_GRIP: 0.94, DRIFT: 0,
   YAW_INERTIA: 0.58, YAW_DAMP: 1.0, STEER_EXPO: 2.389,
 };
+const G = {};
 
 function tyresOf(ctx) {
   return grab(ctx, "TyreModel").create({
@@ -192,7 +194,7 @@ test("player step with the scratch matches the fresh-literal path (grip steer on
   assert.deepEqual(snap(cOn), snap(cOff));
   const grip = grab(on, "Vehicle").grip;
   assert.equal(grip.dt, DT);
-  assert.equal(grip.shaped, Math.pow(0.35, G.STEER_EXPO), "GripSteer gets the shaped lock, not the raw stick (audit4 P1)");
+  assert.equal(grip.shaped, Math.pow(0.35, TUNE.STEER_EXPO), "GripSteer gets the shaped lock, not the raw stick (audit4 P1)");
   assert.ok(grip.muF > 0);
 });
 

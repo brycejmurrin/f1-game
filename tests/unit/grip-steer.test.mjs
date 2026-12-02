@@ -10,15 +10,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/grip-steer.js"), "utf8");
-const ctx = {
-  M4: {
-    clamp: (v, a, b) => (v < a ? a : v > b ? b : v),
-    lerp: (a, b, t) => a + (b - a) * t,
-  },
-};
+// The real M4 (clamp / lerp / smoothEdge) and the real PhysicsConsts
+// (SLIP_VX_FLOOR; tyrePeakX is π/2 here: this VM has no TyreModel).
+const ctx = { PhysicsConsts };
+vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
 vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
 const GS = ctx.GripSteer;
 assert.ok(GS && GS.apply, "GripSteer IIFE must assign the global");
@@ -247,4 +246,27 @@ test("forPlayer at OFF clears the car's smoothed cap (#7399 row 14)", () => {
   GS.setLevel(10);
   assert.equal(GS.forPlayer(0.7, c, opts), want, "first frame back on matches a fresh car");
   GS.setLevel(1);
+});
+
+test("one home: VX_FLOOR is PhysicsConsts.SLIP_VX_FLOOR, the cap eases on M4.smoothEdge (#7894, #7895)", () => {
+  assert.equal(GS.VX_FLOOR, PhysicsConsts.SLIP_VX_FLOOR);
+  assert.equal(/function smoothstep|_out\b|_res\b|typeof TyreModel/.test(SRC), false, "no local smoothstep, second/third scratch or TyreModel guard");
+  // The retired local copy, verbatim: smoothEdge must match it bit for bit on both edges it serves.
+  const clamp = ctx.M4.clamp;
+  const old = (e0, e1, x) => { const t = clamp((x - e0) / Math.max(e1 - e0, 1e-9), 0, 1); return t * t * (3 - 2 * t); };
+  for (let x = -1; x < 8; x += 0.0007) {
+    assert.equal(ctx.M4.smoothEdge(2, 6, x), old(2, 6, x));
+    assert.equal(ctx.M4.smoothEdge(0, 0.05, x / 100), old(0, 0.05, x / 100));
+  }
+});
+
+test("forPlayer returns apply()'s delta through the one scratch", () => {
+  GS.setLevel(8);
+  try {
+    const c = { vLat: 1.2, yawRateCur: 0.2, speed: 38, gripSteerCapSm: 0 };
+    const opts = { muF: 20, csFront: 130, af: 1.3, ar: 1.5, braking: false, shaped: 0.6, dt: 1 / 60 };
+    const want = GS.apply(0.3, { vLat: 1.2, yawRate: 0.2, speed: 38, muF: 20, csFront: 130, af: 1.3, ar: 1.5, braking: false, shaped: 0.6, capSm: 0, dt: 1 / 60 }).delta;
+    assert.equal(GS.forPlayer(0.3, c, opts), want);
+    assert.ok(c.gripSteerCapSm > 0);
+  } finally { GS.setLevel(1); }
 });
