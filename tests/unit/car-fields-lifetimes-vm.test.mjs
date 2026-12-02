@@ -43,8 +43,10 @@ const CF = new Function(SRC.replace(/^const CarFields\b/m, "var CarFields") + "\
 // baScrape; no RESETS row, same lifetime). With baClear excluded the four old pins still match (verified on 1bf3af1c).
 // Grid and rescue re-recorded for #7399 row 15 (gripSteerCapSm in WARM_GROUPS / declareNewRace predeclare; warm
 // transient, not a RESETS row).
-const DIGEST_GRID = "8d39732fc6ba164630489109f40f0ba991648b5affbba5a85e96c5ac086fc426";
-const DIGEST_RESCUE = "ece8a55a28e08c1087b5ee3a4f65292653264755f5b3e51ff46dc5d397992a18";
+// All four re-recorded for #8139/#8147: c.stintsAtFlag (the published stint count frozen at the flag, null at
+// makeCars and gridUp beside compoundShortAtFinish). With its two init writes removed the old pins still match.
+const DIGEST_GRID = "fc289cf6586b99005c846908f016865c21995e2233397b1056fe5cf9fa998c42";
+const DIGEST_RESCUE = "01962f00875c01e4a54e49a0fbafcff1c774f49d892b1269f1527b0c5e7a4fa7";
 
 /** Object.is-exact serialisation: -0, NaN and undefined kept apart; an object by its own key list; another car by
  * its index; the circuit by name. */
@@ -126,8 +128,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
 // chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
 // itself and the shorter episode digest are unchanged.
-const DIGEST_REDFLAG = "e526bdbe7a17b927a832b1172a98cfd53b2a1b87154424241ef09790e78a0695";
-const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
+// DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #8139/#8147 (c.stintsAtFlag; see DIGEST_GRID).
+const DIGEST_REDFLAG = "531621eb43d20b4eea107a62c35be1b8078c50337f0146a70cb5fd8f48b5631a";
+const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
 // so the digest sees each reset and each survivor, not a coincidental match. Only existing keys: never add one.
