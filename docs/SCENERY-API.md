@@ -568,7 +568,7 @@ building(K(0.55), -1, 40, 46, 26, 46, { kind: "drum" });
 | Model | Builds |
 |---|---|
 | `wall(s0, s1, side, gap, h, col, thick, alt?, opts?)` | continuous solid wall (pit/concrete); `opts.wraps` (+ `base`, `wrapM`, `bare`) dresses the slabs in one-colour sponsor-wrap blocks — pass `def.barrier` to match the street panels (#7704) |
-| `fence(s0, s1, side, gap, h, col)` | catch/debris fence — posts + pale mesh |
+| `fence(s0, s1, side, gap, h, col, opts)` | catch/debris fence — posts + pale mesh; `opts.mountY(k, side)` mounts it on a wall top (world Y; no footing, no base plate; the street `barrier.fence` pass, #8104) |
 | `guardrail(s0, s1, side, gap, col)` | waist-high armco rail on posts |
 | `tyreWall(s0, s1, side, gap, capCol)` | stacked tyres + coloured conveyor cap |
 
