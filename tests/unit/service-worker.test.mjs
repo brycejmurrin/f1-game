@@ -3131,3 +3131,56 @@ for (const [label, ahead] of [["the cache-name read", 1], ["the precached copy",
   assert.equal(harness.stores.has("apex26-322"), false);
   assert.ok(reads >= 2, "version.json was re-read after the mismatch");
 });
+
+// #7918 m4 (#6609 D2 b): the install precaches the scenery of the default circuit
+// plus the last 3 the player built, not all 52 closures. Circuit defs stay precached.
+const SCENERY_RE = /\/js\/circuits\/scenery\/([a-z0-9_]+)\.js/;
+async function installSceneryIds(h, calls) {
+  calls.length = 0;
+  await h.lifecycleEvent("install").done();
+  return [...new Set(calls.map((p) => (SCENERY_RE.exec(p) || [])[1]).filter(Boolean))].sort();
+}
+function sceneryHarness() {
+  const ordinary = installFetch(), calls = [];
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    calls.push(new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`).pathname);
+    return ordinary(request, init);
+  } });
+  return { h, calls };
+}
+
+test("a first install precaches only the default circuit's scenery, and every circuit def (#7918 m4)", async () => {
+  const { h, calls } = sceneryHarness();
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain"]);
+  const defs = calls.filter((p) => /^\/js\/circuits\/[a-z0-9_]+\.js$/.test(p));
+  const declared = SW_SOURCE.match(/"js\/circuits\/[a-z0-9_]+\.js"/g).length;
+  assert.equal(defs.length, declared, "all circuit defs are still install-precached");
+  const status = JSON.parse(await h.stores.get("apex26-321").get(`${ORIGIN}/__apex_offline_status__`).text());
+  assert.deepEqual(status.optional.filter((u) => SCENERY_RE.test("/" + u)).map((u) => SCENERY_RE.exec("/" + u)[1]), ["bahrain"],
+    "an unplayed circuit's scenery is not counted missing offline (nor retried)");
+});
+
+test("scenery fetches record the last 3 built circuits; the next install keeps them (#7918 m4)", async () => {
+  const { h, calls } = sceneryHarness();
+  await h.lifecycleEvent("install").done();
+  for (const id of ["spa", "monza", "spa", "suzuka", "monaco"]) {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/${id}.js?v=321`));
+    await ev.responsePromise;
+    await Promise.all(ev.lifetimes);
+  }
+  const recent = await h.stores.get("apex26-meta").get(`${ORIGIN}/__apex_recent_circuits__`).clone().json();
+  assert.deepEqual(recent, ["monaco", "suzuka", "spa"], "most recent first, deduplicated, at most 3");
+  h.stores.delete("apex26-321");
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monaco", "spa", "suzuka"]);
+  const unplayed = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`));
+  assert.equal(await (await unplayed.responsePromise).text(), "asset", "an unplayed circuit is fetched on pick");
+  await Promise.all(unplayed.lifetimes);
+  assert.ok(h.stores.get("apex26-321").has(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`), "and runtime-cached");
+});
+
+test("the SW's default circuit is the picker's first circuit (#7918 m4)", async () => {
+  const meta = await readFile(new URL("../../js/track/circuit-meta.js", import.meta.url), "utf8");
+  const first = /D\.push\(\{"id":"([a-z0-9_]+)"/.exec(meta)[1];
+  assert.equal(/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], first);
+  assert.equal(Number.isNaN(Number("meta")), true, "apex26-meta is never read as a build (cacheBuild)");
+});

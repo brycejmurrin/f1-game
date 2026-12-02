@@ -48,7 +48,8 @@ const POSITIONAL = ARGV.filter((a) => a !== "--stage" && a !== ROOT_FLAG);
 const WARM_ARG = POSITIONAL[0];
 const TRACK_ARG_RAW = POSITIONAL[1];
 const USAGE = "usage: node tools/check/offline-precache-check.cjs [--stage | --root=<staged dir>] [warmCircuit] [coldCircuit]\n"
-  + "  Defaults: warm=spa cold=cota, the working tree on 127.0.0.1. Launches Chromium (~1-2 min).\n"
+  + "  Defaults: warm=spa cold=bahrain (sw.js DEFAULT_CIRCUIT: a first install precaches only its scenery, #7918),\n"
+  + "  the working tree on 127.0.0.1. Launches Chromium (~1-2 min).\n"
   + "  --stage  stage + stamp the site into artifacts/offline-precache/site first (what pages.yml ships)\n"
   + "  --root=  serve an already staged, stamped site directory";
 
@@ -75,7 +76,11 @@ if (TRACK_ARG_RAW && !isCircuitId(TRACK_ARG_RAW)) {
 }
 
 const WARM = WARM_ARG || "spa";
-const TRACK = TRACK_ARG_RAW || "cota";
+// The cold circuit must be one a FIRST install precaches: since #7918 m4 that is
+// sw.js's DEFAULT_CIRCUIT only (the last 3 built join it at the next install), and
+// any other circuit offline builds bare by design (#6609 D2 b).
+const SW_DEFAULT = (/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8")) || [])[1];
+const TRACK = TRACK_ARG_RAW || SW_DEFAULT || "bahrain";
 const TRACK_ARG = WARM;
 
 // The directory served: the working tree, or a staged site (--root / --stage).
@@ -163,7 +168,7 @@ prepareSite().then(() => srv.listen(0, "127.0.0.1", async () => {
           if (await c.match("__apex_install_settled__")) {
             const keys = await c.keys();
             return { ok: true, cache: n, entries: keys.length,
-                     scenery: keys.filter((k) => k.url.includes("/js/circuits/scenery/")).length,
+                     scenery: keys.map((k) => (/\/js\/circuits\/scenery\/([a-z0-9_]+)\.js/.exec(k.url) || [])[1]).filter(Boolean),
                      presets: keys.some((k) => k.url.includes("/js/lighting/presets.js")) };
           }
         }
@@ -174,9 +179,10 @@ prepareSite().then(() => srv.listen(0, "127.0.0.1", async () => {
     console.log("install:", JSON.stringify(installed));
     if (!installed.ok) bad.push("service worker install: " + installed.why);
     else {
-      // Derived from disk, so adding a circuit never needs a hand-edited count.
-      const sceneryOnDisk = fs.readdirSync(path.join(__dirname, "..", "..", "js", "circuits", "scenery")).filter((f) => f.endsWith(".js")).length;
-      if (installed.scenery !== sceneryOnDisk) bad.push(`only ${installed.scenery}/${sceneryOnDisk} scenery files precached`);
+      // A first install precaches the default circuit's scenery, not all of it (#7918 m4):
+      // the cold circuit's closure must be there, and nothing beyond default + last 3.
+      if (!installed.scenery.includes(TRACK)) bad.push(`${TRACK} scenery not precached (got: ${installed.scenery.join(", ") || "none"})`);
+      if (installed.scenery.length > 4) bad.push(`${installed.scenery.length} scenery files precached; a first install keeps at most the default + 3 recent`);
       if (!installed.presets) bad.push("js/lighting/presets.js not precached");
     }
     // Race it ONLINE first and keep the count. That, not the Node number, is

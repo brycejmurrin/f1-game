@@ -48,7 +48,8 @@ The GLX files and the career UI (`REQUIRED_LAZY` in the generated `@gen-shell:sw
 `career-backup.js`, `career-planning-ui.js`, `career-ui.js`) in it are promoted to
 REQUIRED at install (`isRequiredLazy` in `sw.js`: offline without GLX is "graphics unavailable",
 without the career UI there is no career); TLX and its vendor dependency are the critical optional pool,
-scenery/data/fonts the background pool after it (WGX, editor, XR and camera editors are
+scenery/data/fonts the background pool after it (scenery only for `DEFAULT_CIRCUIT` plus the last 3 circuits the worker served a
+closure for, recorded in `apex26-meta`; any other closure is runtime-cached on pick, #7918 m4) (WGX, editor, XR and camera editors are
 `isRuntimeOnlyOptional`: seeded but never install-precached, pinned in `service-worker.test.mjs`), then SETTLED, then skipWaiting (the flag is read only once install settles). Required failures abort
 install; optional failures are recorded without making install incomplete.
 
