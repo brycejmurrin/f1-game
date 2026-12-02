@@ -37,9 +37,6 @@ async function openSetup(page) {
 
 // Creator tests need an empty custom list. forgetStored alone is a miss, so
 // GarageDefaults refills the shipped McLaren custom (CI selected-6: length 2).
-// The paint editor shows one car area at a time (car-area tabs): open the area that holds a
-// control before acting on it. A no-op for anything outside a hidden area.
-
 async function pinEmptyCustoms(page) {
   const key = await page.evaluate(() => "livery.custom." + Teams.LIST[2].id);
   await forgetStored(page, [key]);

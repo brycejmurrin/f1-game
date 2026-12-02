@@ -43,6 +43,17 @@ test("drill VM helpers boot and write through drill-boot.mjs, not a copy (#7925 
   for (const f of files) assert.match(read(HELPERS, f), /from "\.\/drill-boot\.mjs"/, `${f} imports drill-boot.mjs`);
 });
 
+// Garage spec helpers (#8024, #7925 m2): `reveal(page, sel)` lives in tests/helpers/garage-ui.js and `ensureLive` in
+// tests/helpers/fixtures.js (shared-page.js re-exports it). A copy of either in a spec or helper fails here.
+test("garage reveal and ensureLive have one home each (#7925 m2)", () => {
+  const dirs = [path.join(ROOT, "tests", "specs"), HELPERS];
+  const files = dirs.flatMap((d) => fs.readdirSync(d, { recursive: true }).filter((f) => /\.(mjs|cjs|js|ts)$/.test(f)).map((f) => path.join(d, f)));
+  assert.ok(files.length >= 150, `found ${files.length} spec/helper files; the scan has gone blind`);
+  const defs = (re) => files.filter((f) => re.test(fs.readFileSync(f, "utf8"))).map((f) => path.relative(ROOT, f));
+  assert.deepEqual(defs(/^(?:export )?async function reveal\(page, sel\)/m), ["tests/helpers/garage-ui.js"]);
+  assert.deepEqual(defs(/^(?:export )?async function ensureLive\(/m), ["tests/helpers/fixtures.js"]);
+});
+
 test("writeRefs rewrites tests/data/learn-drill-refs.json byte for byte (#7925 m6 pin)", () => {
   const before = fs.readFileSync(REFS);
   const copy = path.join(mkTmpDir("drill-refs-"), "learn-drill-refs.json");

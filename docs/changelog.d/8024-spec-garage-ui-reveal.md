@@ -1,1 +1,0 @@
-Improved: Six garage livery specs now import shared tab-panel `reveal` from `tests/helpers/garage-ui.js` instead of duplicating it (#8024).
