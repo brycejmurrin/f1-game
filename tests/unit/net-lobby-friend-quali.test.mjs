@@ -103,7 +103,9 @@ test("hunt fixes: SIMULATE / no valid lap still reports a time; tyres + reliabil
   assert.match(lobby, /tyres: G\.raceTyreWear, reliab: G\.raceReliability,/);
   // Applied in memory only (roomOnly puts the guest's save back) — behaviour
   // pinned in net-authority.test.mjs "never overwrite the guest's SAVED choice".
-  assert.match(lobby, /if \(own\(next, "tyres"\)\) roomOnly\(G\.store, "tyreWear", \(\) => \{ G\.raceTyreWear = next\.tyres; \}\);/);
+  // applySettings loops LobbySettings.RULES: the row names the store key roomOnly keeps; the loop is the one apply site.
+  assert.match(lobby, /for \(const \[name, prop, key\] of RULES\) \{\n\s*if \(name === "track" \|\| !own\(next, name\)\) continue;\n\s*if \(key\) roomOnly\(G\.store, key, \(\) => \{ G\[prop\] = next\[name\]; \}\)/);
+  assert.ok(r("js/net/lobby-settings.js").includes('["tyres", "raceTyreWear", "tyreWear"]'), "the tyres row names the store key");
 });
 
 // A FRIEND RACE RUNS ON UNDER THE PAUSE CARD, so the local car must brake
