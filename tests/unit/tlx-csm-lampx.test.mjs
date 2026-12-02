@@ -1,6 +1,6 @@
 /* GRAPHICS: EXTREME shadow extras on TLX (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md; GfxQuality features
  * "csm" and "lampShadows"): the far sun cascades and the two extra floodlight maps.
- *  1. the pure maths in tlx-shadow.js csmMath (splits, depth span, texel snapping, bias scale, fade, cadence,
+ *  1. the pure maths in tlx-shadow-math.js csmMath (splits, depth span, texel snapping, bias scale, fade, cadence,
  *     the extra-lamp pick) against hand values and invariants;
  *  2. the planner / driver over the real M4 with recording begin/end;
  *  3. the REAL shadow-pass.js sunPass / lampPass against a stub gfx: with no gfx.shadowX the call sequence is
@@ -21,7 +21,7 @@ import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
-// A sandbox with M4 + tlx-shadow.js (top level only: shadowSys needs THREE) for the pure half.
+// A sandbox with M4 + tlx-shadow-math.js + tlx-shadow.js (top level only: shadowSys needs THREE) for the pure half.
 function mathCtx() {
   const ctx = vm.createContext({ Math, Float32Array, Float64Array, Int32Array, Array, Object, Number, Infinity, NaN });
   ctx.window = ctx;
