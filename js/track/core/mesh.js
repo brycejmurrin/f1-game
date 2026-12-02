@@ -366,8 +366,8 @@ const TrackMesh = (function () {
     // so physics onKerb (binary ride detect) is unchanged; the mesh carries the
     // look. flat = historic ribbon; sausage = taller crowned block; rumble =
     // corrugated along the lap (sawtooth period ~0.8 m).
-    const style = track.def && track.def.kerbStyle;
-    const { KW, KH0 } = kerbDims(style);
+    // def.kerbs (#7915) restyles single corners' strips: the circuit default is `defStyle`, a quad's own code wins.
+    const defStyle = track.def && track.def.kerbStyle;
     // Real kerb stripes are ~1.6 m. A `Math.round(1.6/ds)` node count
     // COLLAPSES to 1 at the ~4 m node grid, so a 1.6 m stripe would render
     // at one node ≈ 4 m (an 8 m red/white period). Colour is per-vertex, so the
@@ -377,7 +377,7 @@ const TrackMesh = (function () {
     // lerping its own two rings), so where the ribbon meets terrain is identical
     // — the coplanar/float audits do not move.
     const STRIPE_M = 1.6;
-    const kerbH = (arc, latT) => {
+    const kerbH = (arc, latT, style, KH0) => {
       let h = KH0;
       if (style === "sausage") {
         // Two-rail sausage: road-edge lip lower, outer rail the tall block
@@ -397,7 +397,8 @@ const TrackMesh = (function () {
     // emitted twice, see ribbon() below.)
     const par = (m) => ((m % 2) + 2) % 2;   // stripe parity, safe for negative arcs
     // one ribbon strip over node range, on `side` (-1 left edge, +1 right).
-    function ribbon(k0, k1, side) {
+    function ribbon(k0, k1, side, style) {
+      const { KW, KH0 } = kerbDims(style);
       const count = k1 - k0;
       const base = [];         // ring vertex indices, one per emitted ring
       const arcs = [];         // arc length of each emitted ring, for striping
@@ -414,8 +415,8 @@ const TrackMesh = (function () {
         const oB = side > 0 ? w + KERB_GAP + KW : -(w + KERB_GAP);
         const arc = k0 * ds + i * ds;   // monotone along the strip (ds-spaced nodes)
         // latT: 0 at the road-edge rail, 1 at the outer rail (crown / profile).
-        const hA = kerbH(arc, side > 0 ? 0 : 1) + bankOffsetAt(track, k, oA);
-        const hB = kerbH(arc, side > 0 ? 1 : 0) + bankOffsetAt(track, k, oB);
+        const hA = kerbH(arc, side > 0 ? 0 : 1, style, KH0) + bankOffsetAt(track, k, oA);
+        const hB = kerbH(arc, side > 0 ? 1 : 0, style, KH0) + bankOffsetAt(track, k, oB);
         // this node's two rail vertices, in world space
         const cur = [px[k] + r[0]*oA + u[0]*hA, py[k] + r[1]*oA + u[1]*hA + 0.03, pz[k] + r[2]*oA + u[2]*hA,
                      px[k] + r[0]*oB + u[0]*hB, py[k] + r[1]*oB + u[1]*hB + 0.03, pz[k] + r[2]*oB + u[2]*hB];
@@ -429,10 +430,10 @@ const TrackMesh = (function () {
           // Rumble (and any arc-keyed profile) must land on THIS ring's arc —
           // lerping node endpoints alone would smooth the corrugation away.
           if (style === "rumble" && prev) {
-            const hA0 = kerbH(prevArc, side > 0 ? 0 : 1), hA1 = kerbH(arc, side > 0 ? 0 : 1);
-            const hB0 = kerbH(prevArc, side > 0 ? 1 : 0), hB1 = kerbH(arc, side > 0 ? 1 : 0);
+            const hA0 = kerbH(prevArc, side > 0 ? 0 : 1, style, KH0), hA1 = kerbH(arc, side > 0 ? 0 : 1, style, KH0);
+            const hB0 = kerbH(prevArc, side > 0 ? 1 : 0, style, KH0), hB1 = kerbH(arc, side > 0 ? 1 : 0, style, KH0);
             const hAL = hA0 + (hA1 - hA0) * t, hBL = hB0 + (hB1 - hB0) * t;
-            const hA = kerbH(a, side > 0 ? 0 : 1), hB = kerbH(a, side > 0 ? 1 : 0);
+            const hA = kerbH(a, side > 0 ? 0 : 1, style, KH0), hB = kerbH(a, side > 0 ? 1 : 0, style, KH0);
             rA[0] += u[0] * (hA - hAL); rA[1] += u[1] * (hA - hAL); rA[2] += u[2] * (hA - hAL);
             rB[0] += u[0] * (hB - hBL); rB[1] += u[1] * (hB - hBL); rB[2] += u[2] * (hB - hBL);
           }
@@ -491,20 +492,22 @@ const TrackMesh = (function () {
         if (!q[i]) q[i] = (k - i) / n + 2;
       }
     };
-    for (const c of findCorners(track, 0.006)) {
-      const inside = c.sign > 0 ? -1 : 1;
-      cover(c.k - c.lo, c.k + c.hi, inside);
-      markKerb(c.k - c.lo, c.k + c.hi, inside);
-      const exLen = Math.max(2, Math.round(c.hi * 0.7));
-      cover(c.k + 1, c.k + 1 + exLen, -inside);
-      markKerb(c.k + 1, c.k + 1 + exLen, -inside);
+    const corners = findCorners(track, 0.006);
+    for (const c of corners) {
+      const sp = cornerKerbSpans(c);
+      cover(sp.apex.k0, sp.apex.k1, sp.apex.side);
+      markKerb(sp.apex.k0, sp.apex.k1, sp.apex.side);
+      cover(sp.exit.k0, sp.exit.k1, sp.exit.side);
+      markKerb(sp.exit.k0, sp.exit.k1, sp.exit.side);
     }
+    const sty = kerbTurnStyles(track, corners, quad);
     for (const side of [-1, 1]) {
-      const q = quad[side];
+      const q = quad[side], st = sty ? sty[side] : null;
       const U = (i) => i + (q[i] - 2) * n;                       // unwrapped node index of quad i
       // quad i continues quad i-1's strip when both are laid and their unwrapped
-      // indices are consecutive (at i = 0 that means the lap count stepped up).
-      const joins = (i) => { const j = (i + n - 1) % n; return q[i] && q[j] && U(i) === U(j) + 1; };
+      // indices are consecutive (at i = 0 that means the lap count stepped up),
+      // and both carry the same kerb style (a def.kerbs corner is its own strip).
+      const joins = (i) => { const j = (i + n - 1) % n; return q[i] && q[j] && U(i) === U(j) + 1 && (!st || st[i] === st[j]); };
       let s0 = 0;
       while (s0 < n && joins(s0)) s0++;   // a strip start; always exists — U cannot rise all round the lap
       for (let m = 0; m < n; ) {
@@ -512,12 +515,78 @@ const TrackMesh = (function () {
         if (!q[i]) { m++; continue; }
         let len = 1;
         while (len < n - m && joins((i + len) % n)) len++;
-        ribbon(U(i), U(i) + len, side);
-        kp && kp(U(i), U(i) + len, side);   // kerbProfile: the same strip, profiled, into a drawn-only buffer
+        const style = (st && KERB_STYLE_NAME[st[i]]) || defStyle;
+        ribbon(U(i), U(i) + len, side, style);
+        kp && kp(U(i), U(i) + len, side, style);   // kerbProfile: the same strip, profiled, into a drawn-only buffer
         m += len;
         yield;
       }
     }
+  }
+
+  // The two painted strips findCorners' corner `c` lays: the inside one over the apex (lo..hi around the peak)
+  // and the outside one from the peak through the exit (0.7 of hi). Quad ranges [k0, k1), unwrapped.
+  function cornerKerbSpans(c) {
+    const inside = c.sign > 0 ? -1 : 1, exLen = Math.max(2, Math.round(c.hi * 0.7));
+    return { apex: { side: inside, k0: c.k - c.lo, k1: c.k + c.hi }, exit: { side: -inside, k0: c.k + 1, k1: c.k + 1 + exLen } };
+  }
+
+  // KERBS BY CORNER (def.kerbs, #7915): `[{ turn, side: "apex" | "exit", style }]` restyles one corner's painted
+  // strip. `turn` is 1-based into def.turns (the curated FIA apex table, racing space, no shift: the bankZones
+  // idiom) and binds the findCorners peak nearest that apex within KERB_TURN_M. Real circuits run a flat kerb at
+  // the apex and a sausage behind the exit (Red Bull Ring T1/T9/T10, Spa's Bus Stop, Monza's chicanes): an "exit"
+  // row never restyles a quad that is also some corner's APEX strip, so a chicane's next apex stays flat. Returns
+  // per-side Uint8Array style codes per quad (0 = the circuit's def.kerbStyle), or null when the def has no rows.
+  const KERB_STYLE_NAME = [null, "flat", "sausage", "rumble"];
+  const KERB_TURN_M = 60;
+  function kerbTurnSpans(track, corners) {
+    const def = track.def || {}, rows = def.kerbs, turns = def.turns;
+    if (!Array.isArray(rows) || !rows.length || !turns || !turns.length) return [];
+    const n = track.n, ds = track.total / n, out = [];
+    const gap = (a, b) => { const d = (((a - b) % n) + n) % n; return Math.min(d, n - d); };
+    for (const r of rows) {
+      const code = KERB_STYLE_NAME.indexOf(r && r.style);
+      if (code < 1 || !Number.isInteger(r.turn) || r.turn < 1 || (r.side !== "apex" && r.side !== "exit")) continue;
+      const ti = ((Math.round(r.turn) - 1) % turns.length + turns.length) % turns.length;
+      const apex = Math.round(TrackSpace.wrap01(turns[ti]) * n) % n;
+      let best = null;
+      for (const c of corners) if (gap(c.k, apex) * ds <= KERB_TURN_M && (!best || gap(c.k, apex) < gap(best.k, apex))) best = c;
+      if (!best) { Log.warn("track", "kerbs: " + def.id + " T" + r.turn + " has no corner within " + KERB_TURN_M + " m"); continue; }
+      out.push({ turn: r.turn, at: r.side, style: r.style, code, ...cornerKerbSpans(best)[r.side] });
+    }
+    return out;
+  }
+  function kerbTurnStyles(track, corners, quad) {
+    const spans = kerbTurnSpans(track, corners);
+    track.kerbStyL = track.kerbStyR = null;
+    if (!spans.length) return null;
+    const n = track.n, sty = { "-1": new Uint8Array(n), "1": new Uint8Array(n) }, apexQ = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
+    for (const c of corners) {
+      const a = cornerKerbSpans(c).apex;
+      for (let k = a.k0; k < a.k1; k++) apexQ[a.side][((k % n) + n) % n] = 1;
+    }
+    // Exit rows first, then apex rows, so an explicit apex row has the last word on a shared quad.
+    for (const pass of ["exit", "apex"]) for (const sp of spans) {
+      if (sp.at !== pass) continue;
+      for (let k = sp.k0; k < sp.k1; k++) {
+        const i = ((k % n) + n) % n;
+        if (!quad[sp.side][i] || (pass === "exit" && apexQ[sp.side][i])) continue;
+        sty[sp.side][i] = sp.code;
+      }
+    }
+    track.kerbStyL = sty["-1"]; track.kerbStyR = sty["1"];
+    return sty;
+  }
+
+  // The painted kerb's style under lateral x at arc s: "flat" | "sausage" | "rumble" (def.kerbs, else
+  // def.kerbStyle, else flat). Meaningful where onKerb reads a painted kerb; a surface read, never curvature.
+  function kerbStyleAt(track, s, x) {
+    const dflt = (track.def && track.def.kerbStyle) || "flat";
+    const q = x > 0 ? track.kerbStyR : track.kerbStyL;
+    if (!q) return dflt;
+    const n = track.n, L = track.total;
+    const k = Math.floor((((s % L) + L) % L) / L * n) % n;
+    return KERB_STYLE_NAME[q[k] || q[(k + n - 1) % n]] || dflt;
   }
 
   // def.kerbStrips: scenery kerbs past the painted band, [s0, s1, side, lo?, hi?], mapped as the wrapped
@@ -1690,7 +1759,7 @@ const TrackMesh = (function () {
   // The garages are js/track/scenery/pits.js's, built into the props mesh from
   // the same row the boxes are painted from.
   // buildKerbSteps stays private — it is only ever appended to buildRoad's buffers.
-  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, kerbGrassDepth, kerbDims, KERB_RIDE, bankAngle, banking,
+  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, kerbGrassDepth, kerbDims, KERB_RIDE, kerbStyleAt, kerbTurnSpans, bankAngle, banking,
            nodeGrid, buildRoad, buildRoadSteps, buildTerrain, buildTerrainSteps, buildFloor, gridSlot, buildGridBoxes,
            buildPitLane, buildPitLaneSteps, buildPitMarks, buildPitBoxes, pitHatch, buildPitHatch, GRID_SLOTS };
 })();

@@ -684,7 +684,7 @@ let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — 
 let builtGridSlots = null, builtTrackBare = false;
 const bareStale = () => builtTrackBare && !!builtTrackId && sceneryResident(builtTrackId);
 let cars = [], player = null;
-let raceT = 0, countT = 0, lightsLit = 0, resultT = 0, netGreen = null;
+let raceT = 0, countT = 0, lightsLit = 0, resultT = 0, netGreen = null, cmpAtFlag = null;   // two-compound gate at the first flag (#8139)
 let pendingFinishQuit = false, qThen;   // G.quitToMenu(then): `then` opens a screen after MenuQuitTail (deferred on a software raster, where its setFlow("gp") reset a career hub opened straight after, F1); kept across a settling finish
 const postFinish = { solo: false, since: -1 };   // RaceControl.finishDelay's post-finish wait (+ net, first)
 // Countdown setGridIdle opts — reused every frame (was a fresh {} on the
@@ -703,8 +703,7 @@ let launchT0 = 0;
 // pz, head or (s, x). The five below are thin passes through to it, kept as
 // hoisted function declarations so the G façade below can name them directly.
 let /** @type {ReturnType<typeof RaceControl.create> | null} */ raceCtl = null;   // RaceControl.create(G), assigned once G exists (below)
-let /** @type {ReturnType<typeof WeatherArc.create> | null} */ wxArc = null;     // WeatherArc.create(G, deps), same deferral — live weather
-                      // and the dynamic arc (js/race/weather-arc.js)
+let /** @type {ReturnType<typeof WeatherArc.create> | null} */ wxArc = null; function dropDerivedPlan() { wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); }   // WeatherArc.create(G, deps), same deferral — live weather
 let /** @type {ReturnType<typeof TyreModel.create> | null} */ tyres = null;     // TyreModel.create(env), same deferral
 let /** @type {ReturnType<typeof PitLane.create> | null} */ pits = null;      // PitLane.create(G), same deferral
 let _pitCrewDrawn = () => 0;   // filled after CarDraw.create — __apex.pit() drains it
@@ -723,11 +722,10 @@ const scWatch = SportingRegs.createPassWatch(0, stricken);
 // BLUE FLAGS, player only (AI: AiDrive.letPassCase): held up while lapped → warn, then +5 s
 // (sporting-regs.js; ISC App. H 2.5.5(e) / App. L Ch. IV 2(a); 2026 Penalty Guidelines).
 const blueWatch = SportingRegs.createBlueFlagWatch(stricken);
-function notePenaltyWhy(c, why) { if (!c.penaltyWhy) c.penaltyWhy = why; else if (c.penaltyWhy.indexOf(why) < 0) c.penaltyWhy += "; " + why; }
 function scPassCall(ev) {
   if (!ev || !player) return; Log.info("game", "Caution pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap + " level=" + raceCtl.level); if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
-  player.penalty += ev.sec; notePenaltyWhy(player, "overtaking under caution");
+  SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
   // Restart a running results countdown: the penalty may reorder the finish.
   resultT = 0;
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
@@ -737,7 +735,7 @@ function blueFlagCall(ev) {
   if (!ev || !player) return;
   Log.info("game", "Blue flag " + ev.type + (ev.code ? " code=" + ev.code : "") + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
   if (ev.type === "warn") { announce("BLUE FLAG WARNING", 2, "penalty-warn"); return; }
-  player.penalty += ev.sec; notePenaltyWhy(player, "ignoring blue flags"); resultT = 0;
+  SportingRegs.addPenalty(player, "blue-flags", ev.sec, "ignoring blue flags"); resultT = 0;
   announce("+" + ev.sec + "s IGNORING BLUE FLAGS", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }
@@ -1566,7 +1564,7 @@ function makeCars() {
         // road ahead currently allows X-mode at all (see inAeroZone).
         xOn: false, aeroX: 0, xArmed: false,
         lapTime: 0, best: Infinity, totalT: 0,
-        finished: false, finishT: 0, finPos: 0, compoundShortAtFinish: null,
+        finished: false, finishT: 0, finPos: 0, compoundShortAtFinish: null, stintsAtFlag: null,
         // Retirement (js/race/reliability.js). `retired`/`dnf` are the record;
         // dnfAt/dnfWhy are the plan Reliability.arm() draws at the green light.
         // Declared here so every car has the shape whether or not a race arms it.
@@ -1779,7 +1777,7 @@ function gridUp(preOrder) {
     // (the row IS the compound); an AI car's from the class it just drew. No RNG
     // here — `h` is already the per-car race hash, so arming costs the sim
     // stream nothing, exactly as Reliability's retirement draw does.
-    c.tyreStints = 0; c.tyreLog = null; c.compoundShortAtFinish = null;   // a new race is a new strip, not an appended one
+    c.tyreStints = 0; c.tyreLog = null; c.compoundShortAtFinish = null; c.stintsAtFlag = null;   // a new race is a new strip, not an appended one
     pits.reset(c); engineer.reset(c);
     // STRATEGY (js/physics/ai-drive.js stintPlan). Drawn ONCE here from its own
     // hash of seed, round and DRIVER (not grid slot + skill: tier-adjacent cars
@@ -1954,7 +1952,7 @@ async function loadTrackStepped(idx, live) {
   }
   if (!built) return false;
   if (track !== null || !live()) { freeTrackMeshes(built); return false; }
-  _loadTrackBody(idx, def, built, prevId);
+  _loadTrackBody(idx, def, built, prevId, { sessionDark, wantSlots });
   return true;
 }
 // startRaceBody's build. A false is a context loss only when gfxContextLost() says so: a newer paced build
@@ -1976,7 +1974,7 @@ function rebuildWorldDeferred() {
   return _wr.p || (_wr.p = (async () => {
     try {
       await new Promise((res) => setTimeout(res, 0));
-      for (let i = 0; i < 3 && inSession() && !builtWorldFits(Tracks.LIST[trackIdx]); i++) {
+      for (let i = 0; i < 4 && inSession() && !builtWorldFits(Tracks.LIST[trackIdx]); i++) {
         const dark = sessionDarkFor(Tracks.LIST[trackIdx]);
         if (await loadTrackStepped(trackIdx, () => inSession() && sessionDarkFor(Tracks.LIST[trackIdx]) === dark && !gfxContextLost())) applyRaceSettings();
       }
@@ -2017,7 +2015,7 @@ function freeTrackMeshes(t) {
   Tracks.free(t, gfx);
   if (typeof PitSigns !== "undefined") PitSigns.free(gfx, t);
 }
-function _loadTrackBody(idx, def, built, builtPrevId) {
+function _loadTrackBody(idx, def, built, builtPrevId, captured) {
   // Invalidate the sun-shadow snap cache: it's only ever written inside the
   // re-render gate, so a new track whose first snapped cell + sunDir happen to
   // match the old track's last values would keep the PREVIOUS track's shadow
@@ -2027,8 +2025,8 @@ function _loadTrackBody(idx, def, built, builtPrevId) {
   // night/dusk/dawn (or a night-default track in "default") → lit windows. Props
   // are rebuilt when this flips so a day-default circuit raced at night gets a
   // glowing skyline, and a night-default circuit raced by day looks like daytime.
-  const sessionDark = sessionDarkFor(def);
-  const wantSlots = fieldSize();
+  const sessionDark = captured?.sessionDark ?? sessionDarkFor(def);
+  const wantSlots = captured?.wantSlots ?? fieldSize();
   // `built`: a track loadTrackStepped already built (it freed the old world first).
   if (built || !builtWorldFits(def)) {
     freeTrackMeshes(track);
@@ -2642,7 +2640,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2909,12 +2907,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   const suspended = raceCtl.level === 4;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
   // Judged on the weather AT THE FLAG: endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
-  const cmpApplies = pits.twoCompoundApplies();
+  const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();
   Scopes.exit("race", { why: "finish" }); wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
   // Close every car's open stint so the results strip has an end lap. Done here
   // rather than in the sheet: a retired car stopped laps ago and its last stint
   // must end where the CAR did, not where the leader is when the flag falls.
-  cars.forEach((c) => tyres.closeStints(c));
+  cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
   // The flag can fall while the player is PAUSED — a networked guest is ended
   // by the host's RESULT, not by their own input. Leaving `paused` set stranded
   // the pause dialog on top of the results with a RESUME that resolves to
@@ -2972,9 +2970,9 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // RETIREMENTS below both — ordered among themselves by how far they got, which
   // is the only thing that separates two cars that never saw the flag.
   // TWO DRY COMPOUNDS (FIA 2026 SR B6.3.6), every car: a finished Grand Prix the
-  // rule covers (PitLane.twoCompoundApplies — the AI planner's own test). Not in
-  // a room: a remote car's compound is not replicated.
-  const cmpOn = !netPlay.active() && !isPractice() && !duelOn() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
+  // rule covers (PitLane.twoCompoundApplies — the AI planner's own test; its session
+  // half is SessionKind.compoundRule). Not in a room: a remote car's compound is not replicated.
+  const cmpOn = !netPlay.active() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
   // WATCH uses the published classification, not the simulated tyre log.
   const dsq = realRace.status().watch ? cars.filter((c) => c.dsq) : SportingRegs.applyCompoundRule(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
@@ -3137,13 +3135,13 @@ const G = {
   // grid reproduces a scenario exactly. See simSeed. (simRnd itself is NOT
   // exported: the physics stream stays private to this file — every module
   // that could draw from it documents that it deliberately must not.)
-  get seed() { return simSeed(); }, set seed(v) { simSeed(v); },
+  get seed() { return simSeed(); }, set seed(v) { simSeed(v); dropDerivedPlan(); },
   simSeed,
   // The race counter the reliability and weather draws hash on. A BARE
   // passthrough on purpose (unlike `seed`, whose setter rewinds the stream):
   // in VS FRIEND the host publishes it pre-increment and both peers then
   // increment in startRace, so the draws agree — js/net/lobby.js publishSettings.
-  get raceRound() { return raceIndex; }, set raceRound(v) { raceIndex = Math.max(0, v | 0); },
+  get raceRound() { return raceIndex; }, set raceRound(v) { raceIndex = Math.max(0, v | 0); dropDerivedPlan(); },
   get DRIFT() { return driveTune.DRIFT; }, set DRIFT(v) { driveTune.DRIFT = v; },
   get FRONT_GRIP() { return driveTune.FRONT_GRIP; }, set FRONT_GRIP(v) { driveTune.FRONT_GRIP = v; },
   // Cameras normalise speed against an injected vmax, so re-inject on every pace
@@ -3185,7 +3183,7 @@ const G = {
   get headlessMode() { return headlessMode; }, set headlessMode(v) { headlessMode = v; },
   get hideMeshes() { return hideMeshes; }, set hideMeshes(v) { hideMeshes = v; },
   get paused() { return paused; },
-  get raceLaps() { return raceLaps; }, set raceLaps(v) { raceLaps = v; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); },
+  get raceLaps() { return raceLaps; }, set raceLaps(v) { raceLaps = v; dropDerivedPlan(); },
   get raceT() { return raceT; }, set raceT(v) { raceT = v; },
   get resultT() { return resultT; }, set resultT(v) { resultT = v; },
   // The RENDER clock (sky/cloud drift, FLAG cloth wave). It accumulates real
@@ -3203,13 +3201,13 @@ const G = {
   // the LOCAL player at P12 and so differs per machine.
   get gridPreOrdered() { return gridPreOrdered; },
   get lens() { return _lens; },
-  get raceWeather() { return raceWeather; }, set raceWeather(v) { raceWeather = v; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); },
+  get raceWeather() { return raceWeather; }, set raceWeather(v) { raceWeather = v; dropDerivedPlan(); },
   get sectorBests() { return lapRec.sectorBests; }, set sectorBests(v) { lapRec.sectorBests = v; },
   get fieldSectorBests() { return lapRec.fieldSectorBests; },
   get sectorIdx() { return lapRec.sectorIdx; }, set sectorIdx(v) { lapRec.sectorIdx = v; },
   get sectorStartT() { return lapRec.sectorStartT; }, set sectorStartT(v) { lapRec.sectorStartT = v; },
   get skyViewOverride() { return skyViewOverride; },
-  get trackIdx() { return trackIdx; }, set trackIdx(v) { trackIdx = v; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); },
+  get trackIdx() { return trackIdx; }, set trackIdx(v) { trackIdx = v; dropDerivedPlan(); },
   get ttLaps() { return lapRec.ttLaps; }, set ttLaps(v) { lapRec.ttLaps = v; },
   get weatherArc() { return wxArc.arc; }, set weatherArc(v) { wxArc.arc = v; },
   // Mutable state consumed by js/lighting/atmosphere.js.
@@ -3414,7 +3412,7 @@ const G = {
   get ttDistance() { return TT_LAPS; },   // the time-trial distance a daily session stages (lapRec.ttLaps is the session's lap list)
   // CHANGEABLE conditions: the weather walks from the chip's start to a
   // target the host decides (wxArcPlan) — see startRace / WeatherArc.planFor.
-  get raceChangeable() { return wxArc.changeable; }, set raceChangeable(v) { wxArc.changeable = !!v; wxArc && wxArc.plan === wxArc._derived && (wxArc.plan = null); },   // a DERIVED plan (cached below) is dropped by every setting it reads; an assigned (host) one stays
+  get raceChangeable() { return wxArc.changeable; }, set raceChangeable(v) { wxArc.changeable = !!v; dropDerivedPlan(); },   // a DERIVED plan (cached below) is dropped by every setting it reads; an assigned (host) one stays
   get announceBusy() { return banner.t > 0; },   // a coach mark must never stomp a race message
   get wxArcPlan() { return wxArc.plan || (wxArc.changeable ? (wxArc.plan = wxArc._derived = wxArc.planFor()) : null); },   // cached: the plan lobby publishes IS the one startChangeable arms (planFor reads the previous session's laps/track)
   set wxArcPlan(v) { wxArc.plan = v && typeof v === "object" ? { to: v.to, dur: v.dur } : null; },
@@ -4689,7 +4687,7 @@ function update(dt) {
     DebrisWorld.step(dt);
   }
   incidentSim.postStep(dt);
-  RaceControl.endLineStep();
+  RaceControl.endLineStep(); if (RaceControl.takeFlagFell() && cmpAtFlag === null) cmpAtFlag = pits.twoCompoundApplies();
   // Judge the motion against the flag that governed it, before caution updates.
   // The pre-motion zero-dt sample primes new races; this sample also charges
   // final-step offences before any result/exit action becomes available.
@@ -5695,15 +5693,16 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // count simply cycles (docs/BUGS.md B2 / defect ledger).
       const priced = !isTimeTrial() && !isQuali();
       c.cutWarn = (c.cutWarn | 0) + 1;
+      const strikes = SportingRegs.TRACK_LIMITS_STRIKES;
       if (!priced) {
-        if (c.cutWarn >= 4) c.cutWarn = 0;
+        if (c.cutWarn >= strikes) c.cutWarn = 0;
         if (c.isPlayer) { announce("LAP INVALIDATED", 1.2, "penalty-warn"); if (soundOn) GameAudio.offtrack(); }
-      } else if (c.cutWarn >= 4) {
-        c.penalty += 5; Log[c.isPlayer ? "info" : "debug"]("game", "Penalty track-limits car=" + c.code + " +5s total=" + c.penalty + "s lap=" + c.lap);
-        notePenaltyWhy(c, "track limits");
-        if (c.isPlayer) { announce("+5s TRACK LIMITS PENALTY", 2, "penalty-hit"); if (soundOn) GameAudio.penalty(); }
+      } else if (c.cutWarn >= strikes) {
+        const sec = SportingRegs.TRACK_LIMITS_PEN_S;
+        SportingRegs.addPenalty(c, "track-limits", sec, "track limits"); Log[c.isPlayer ? "info" : "debug"]("game", "Penalty track-limits car=" + c.code + " +" + sec + "s total=" + c.penalty + "s lap=" + c.lap);
+        if (c.isPlayer) { announce("+" + sec + "s TRACK LIMITS PENALTY", 2, "penalty-hit"); if (soundOn) GameAudio.penalty(); }
       } else if (c.isPlayer) {
-        announce("TRACK LIMITS " + c.cutWarn + "/4" + (c.cutWarn === 3 ? " — BLACK & WHITE FLAG" : ""), 1.2, "penalty-warn");
+        announce("TRACK LIMITS " + c.cutWarn + "/" + strikes + (c.cutWarn === strikes - 1 ? " — BLACK & WHITE FLAG" : ""), 1.2, "penalty-warn");
         if (soundOn) GameAudio.offtrack();
       }
     }
@@ -8673,7 +8672,7 @@ function tickBody(now) {
   renderAlpha = clamp(physAcc / PHYS_DT, 0, 1);   // 0..1 leftover fraction for render interp
   PerfSpans.begin("camera"); director.tick(dt); PerfSpans.end("camera");   // TV director (dbgCam only): after the step, on the pose render draws (camPoseOf)
   if (photoMode && paused && netPlay.active()) updatePhotoCam(Math.min(dt, 1 / 20));
-  if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }
+  if (state === "results") { resultsCam.tick(dt); const rc = RaceCeremony.get(); if (rc) rc.tick(Math.max(0, _dtMs / 1000)); }   // wall-clock ms on purpose (a clamp stalls the beats)
   if (state !== "race" && state !== "count") GameAudio.feedReplayScrub(soundOn && player, state === "results" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);   // results HIGHLIGHTS: engines + field per clip; orbit, NEXT, RACE AGAIN or MENU (each ends the scrub) silences once
   RenderRate.observe(_dtMs);
   if (RenderRate.gate(dt, _dtMs, XrBoot.comfort(), state === "race" && !paused)) {   // a skipped rAF hands its dt/ms to the next drawn frame

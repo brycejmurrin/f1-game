@@ -80,7 +80,7 @@
     sectors: [0.28, 0.62],
     turns: [0.0403, 0.0494, 0.0727, 0.1240, 0.1338, 0.1682, 0.1870, 0.1955, 0.2208, 0.2370, 0.2532, 0.2721, 0.3539, 0.4097, 0.4455, 0.4623, 0.4799, 0.5058, 0.5481, 0.5708, 0.6162, 0.6545, 0.6714, 0.6942, 0.7429, 0.7994, 0.8656],
     // Jeddah night: pale grey concrete rail (not solid green) + green/gold day accents
-    barrier: { a: [0.95, 0.95, 0.96], b: [0.05, 0.52, 0.28], c: [0.95, 0.80, 0.12], night: [0.42, 0.44, 0.48], tyre: [0.05, 0.52, 0.28] },
+    barrier: { a: [0.95, 0.95, 0.96], b: [0.05, 0.52, 0.28], c: [0.95, 0.80, 0.12], night: [0.42, 0.44, 0.48], tyre: [0.05, 0.52, 0.28], fence: 3.5 },
     furniture: { tree: "none",  fol: [0.22, 0.44, 0.20], lamp: "arm",   lc: [1.0, 0.88, 0.60] },
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink",  tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "monopole",  hoarding: "led" },
     standSet: ["scaffold", "sandstone", "darkSteel"],  // temporary tube on Corniche stone

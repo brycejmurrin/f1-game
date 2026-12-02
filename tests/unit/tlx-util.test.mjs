@@ -15,7 +15,7 @@ vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8"
 const U = ctx.__u;
 
 test("exports exactly the carved helpers and the release funnel", () => {
-  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "texStandIn"]);
+  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "tagDiscardOn", "texStandIn"]);
 });
 
 test("pumpAnimation: parks one callback per tick and drains it once; null on a foreign renderer", () => {

@@ -21,7 +21,7 @@ function boot() {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
+  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/session-kind.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   return vm.runInContext("CooldownLap", ctx);
 }
 
@@ -40,11 +40,13 @@ function raceG(over = {}) {
 test("sessionEligible: GP/sprint on; TT/quali/practice/duel/friend/WATCH off", () => {
   const C = boot();
   assert.equal(C.sessionEligible(raceG()), true);
-  assert.equal(C.sessionEligible(raceG({ session: "sprint" })), true);
+  // G.session is only "race" | "tt" | "quali": a season or sprint leg is G.seasonMode, practice is G.practice (#7930).
+  assert.equal(C.sessionEligible(raceG({ seasonMode: true })), true);
   assert.equal(C.sessionEligible(raceG({ timeTrial: true })), false);
   assert.equal(C.sessionEligible(raceG({ session: "quali" })), false);
-  assert.equal(C.sessionEligible(raceG({ session: "practice" })), false);
+  assert.equal(C.sessionEligible(raceG({ practice: true })), false);
   assert.equal(C.sessionEligible(raceG({ duel: true })), false);
+  assert.equal(C.sessionEligible(raceG({ duel: true, seasonMode: true })), true, "duelOn: the VS setting is off in a championship");
   assert.equal(C.sessionEligible(raceG({ netPlay: { active: () => true } })), false);
   // #5981: `watchMode` is not a G member (types/game-ctx.d.ts); WATCH is realRace.isWatch().
   assert.equal(C.sessionEligible(raceG({ watchMode: true, realRace: { isWatch: () => false } })), true,
@@ -174,7 +176,7 @@ test("mountSkip paints TAP_MIN_CSS_PX and skipTargetOk reads the box", () => {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
+  for (const f of ["js/core/mat4.js", "js/race/real-race-boot.js", "js/race/session-kind.js", "js/race/cooldown-lap.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });   // RealRace.watching (#7883 R4)
   const CD = vm.runInContext("CooldownLap", ctx);
   const api = CD.create(raceG());
   api.start({ force: true });

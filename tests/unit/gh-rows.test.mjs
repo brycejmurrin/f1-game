@@ -10,6 +10,9 @@ test("closingIssues: prose closing keywords for this repository; code, comments,
     assert.deepEqual(closingIssues(body), want, body);
   }
   assert.deepEqual(closingIssues("Closes other/repo#4", "other/repo"), [4]);
+  // #7877 follow-up: the GH-N form, as closing-refs.mjs reads it; a bare GH-N without a keyword reserves nothing.
+  for (const [body, want] of [["Closes GH-12", [12]], ["fixes: gh-12", [12]], ["Resolves GH-12, closes #13", [12, 13]], ["Refs GH-12", []],
+    ["`Closes GH-12`", []], ["Closes GH-12x", []], ["Closes XGH-12", []], ["Closes:GH-12", [12]], ["Closes:#12", [12]], ["ClosesGH-12", []]]) assert.deepEqual(closingIssues(body), want, body);
 });
 
 test("batchMembers: the first #n of each top-level bullet under ## Members; sub-bullets and other sections name none", () => {

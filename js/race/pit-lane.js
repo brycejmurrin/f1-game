@@ -1277,23 +1277,15 @@ var PitLane = (function () {
      *  no real team makes. The PLAYER is held to it too: endRace disqualifies
      *  a car that ran one dry compound (js/race/sporting-regs.js), and
      *  compoundDue() is the engineer's warning with COMPOUND_WARN_LAPS left.
-     *  Same exemptions as endRace's cmpOn (#5775 R2): armed practice and a
-     *  free-play DUEL never DSQ, so the planner / compoundDue must not either.
+     *  Armed practice and a free-play DUEL are exempt too (#5775 R2). The
+     *  session half is SessionKind's compoundRule (js/race/session-kind.js),
+     *  which endRace's cmpOn reaches through twoCompoundApplies().
      *  Only where a stop is possible at all (enabled(): a lane and wear on). */
     const TWO_COMPOUND_MIN_LAPS = 8;
-    function sprintLeg() {
-      return !!G.seasonMode && typeof SeasonCal !== "undefined" && SeasonCal.stage(G.season) === "sprint";
-    }
-    /** Matches game.js endRace: !isPractice() && !duelOn(). G.duel is the sticky
-     *  setting; duelOn also needs !championship — G.seasonMode covers that. */
-    function compoundExemptSession() {
-      return !!G.practice || (!!G.duel && !G.seasonMode && G.session === "race");
-    }
     function twoCompoundRule(laps) {
       return laps >= TWO_COMPOUND_MIN_LAPS
         && TyreModel.treadFor(G.raceWeather, G.trackWetness && G.trackWetness()) === 0
-        && !sprintLeg()
-        && !compoundExemptSession();
+        && SessionKind.read(G).compoundRule;
     }
     const COMPOUND_WARN_LAPS = 5;
     function twoCompoundApplies() { return enabled() && twoCompoundRule(G.lapsTarget); }

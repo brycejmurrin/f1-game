@@ -140,7 +140,13 @@ const TLXUtil = (function () {
     }
   }
 
-  return { pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose };
+  // apex26.tlxTagDiscard (A-P2W / A-P2), the ONE reader (#7926): only "0" keeps the stores. create() reads it once and
+  // hands it to the post chain and the shadow system (ctx.tagDiscard), so the two cannot disagree mid-session.
+  function tagDiscardOn() {
+    try { return localStorage.getItem("apex26.tlxTagDiscard") !== "0"; } catch (_) { return true; }
+  }
+
+  return { pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn };
 })();
 
 Object.freeze(TLXUtil);
