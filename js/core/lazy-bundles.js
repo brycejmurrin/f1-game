@@ -54,7 +54,7 @@ const RACE_SESSION_READY = {
   "js/camera/cam-avoid.js": () => typeof CamAvoid !== "undefined",
   "js/race/driving-coach.js": () => typeof DrivingCoachBody !== "undefined",   // the DrivingCoach façade creates it on its next call
 };
-// Files that evaluated for real, kept across a failed attempt (the dataScriptsLoaded
+// Files that evaluated for real, kept across a failed attempt (the BUNDLES `loaded`
 // idiom): a retry loads only the rest. The hook runs once, on the transition to complete.
 const raceSessionLoaded = new Set();
 let raceSessionHooked = false;
@@ -130,49 +130,81 @@ function ensureRaceSession() {
   });
   return raceSessionLoad;
 }
-// LAZY_CAREER — ai-dev / regulations / experience. No boot stub: every consumer is typeof-guarded or reached
-// through Career.era(), so absence is a quiet "no era". The bundle is kicked at idle and at the career door, and
-// awaited at a career race entry; when it lands, Career.applyRegs() runs again because engage() may have run first.
-const CAREER_FILES = ApexRoster.LAZY_CAREER || [];
-const CAREER_EDGES = ApexRoster.LAZY_CAREER_EDGES || [];
-const careerBodyLoaded = new Set();
-let careerBodyLoad = null;
-const CAREER_READY = {
-  "js/career/regulations.js": () => typeof Regulations !== "undefined",
-  "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
-  "js/career/experience.js": () => typeof CareerExperience !== "undefined",
+// BUNDLES (#7492 P7): one descriptor per roster group. `key` is the roster list (`_EDGES` beside it), `ready` maps
+// every file to its global, `after` runs once on landing. A failed load warns, clears the memo; the next call retries.
+// `loaded` keeps evaluated consts across a failed attempt: reinjecting one throws "already declared".
+const bundle = (key, log, what, ready, after) => ({ key, log, what, ready, after, files: ApexRoster[key] || [], loaded: new Set(), load: null });
+const BUNDLES = {
+  // LAZY_CAREER — no boot stub: every consumer is typeof-guarded or reached through Career.era(). Kicked at idle and
+  // at the career door, awaited at a career race entry; on landing Career.applyRegs() runs again (engage() may be first).
+  career: bundle("LAZY_CAREER", "game", "the career bundle", {
+    "js/career/regulations.js": () => typeof Regulations !== "undefined",
+    "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
+    "js/career/experience.js": () => typeof CareerExperience !== "undefined",
+  }, () => {   // mirrors career.js engage()
+    if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
+    if (Career.applyRegs() && Career.save) Career.save({ migration: true });
+  }),
+  // REAL RACE (#4978 row 6): the Data Hub's JUMP IN / WATCH / HIGHLIGHTS engine. game.js holds the FULL RealRace stub;
+  // the first call after this lands creates RealRaceBody once. The hub awaits it; the agent surface loads it for specs.
+  realRace: bundle("LAZY_REAL_RACE", "data", "the real-race bundle", {
+    "js/race/tv-graphics.js": () => typeof TvGraphics !== "undefined",
+    "js/race/replay-broadcast.js": () => typeof ReplayBroadcast !== "undefined",
+    "js/ui/watch-transport.js": () => typeof WatchTransport !== "undefined",
+    "js/race/real-replay.js": () => typeof RealReplay !== "undefined",
+    "js/race/real-race-pace.js": () => typeof RealRacePace !== "undefined",
+    "js/race/real-race.js": () => typeof RealRaceBody !== "undefined",
+  }),
+  // DATA (LAZY_DATA): the Jolpica/OpenF1 hub, 154 KB behind ONE menu button; nothing outside reads a Data* global. hub.js
+  // calls Data*.create() at EVAL time, so the roster's edges land every tab first. Its door is ensureDataHub.
+  data: bundle("LAZY_DATA", "data", "the data hub bundle", {
+    "js/data/api-transport.js": () => typeof F1Transport !== "undefined",
+    "js/data/tab-utils.js": () => typeof DataTabUtils !== "undefined",
+    "js/data/telemetry-context.js": () => typeof DataTelemetryContext !== "undefined",
+    "js/data/telemetry-replay.js": () => typeof DataTelemetryReplay !== "undefined",
+    "js/data/telemetry-model.js": () => typeof DataTelemetryModel !== "undefined",
+    "js/data/telemetry-render.js": () => typeof DataTelemetryRender !== "undefined",
+    "js/data/telemetry-player.js": () => typeof DataTelemetryPlayer !== "undefined",
+    "js/data/telemetry-view.js": () => typeof DataTelemetryView !== "undefined",
+    "js/data/api.js": () => typeof F1API !== "undefined",
+    "js/data/telemetry.js": () => typeof DataTelemetry !== "undefined",
+    "js/data/export.js": () => typeof DataExport !== "undefined",
+    "js/data/schedule.js": () => typeof DataSchedule !== "undefined",
+    "js/data/ics.js": () => typeof DataIcs !== "undefined",
+    "js/data/standings.js": () => typeof DataStandings !== "undefined",
+    "js/data/results.js": () => typeof DataResults !== "undefined",
+    "js/data/live.js": () => typeof DataLive !== "undefined",
+    "js/data/real-race-script.js": () => typeof DataRealRaceScript !== "undefined",
+    "js/data/real-race-fetch.js": () => typeof DataRealRaceFetch !== "undefined",
+    "js/data/real-race-tab.js": () => typeof DataRealRace !== "undefined",
+    "js/data/hub.js": () => typeof DataHub !== "undefined",
+  }),
 };
-const careerBodyResident = () => CAREER_FILES.every((f) => !CAREER_READY[f] || CAREER_READY[f]());
-function reapplyCareerRegs() {
-  if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
-  if (Career.applyRegs() && Career.save) Career.save({ migration: true });   // mirrors career.js engage()
+const fileReady = (b, src) => !!(b.ready[src] && b.ready[src]());
+const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
+/** One load attempt of a table bundle (no memo); `opts` adds onSlow / cacheBust, or narrows `files`. */
+function loadBundle(b, opts, files) {
+  return loadBackendScripts(files || b.files, files ? [] : ApexRoster[b.key + "_EDGES"] || [],
+    Object.assign({ strict: true, loaded: b.loaded, ready: (src) => fileReady(b, src) }, opts));
 }
-function ensureCareerBody() {
-  if (!CAREER_FILES.length) return Promise.resolve(true);
-  if (careerBodyLoad) return careerBodyLoad;
-  // Already resident before this loader ran anything (eager shell / game-vm): nothing to fetch, nothing to re-apply.
-  if (!careerBodyLoaded.size && careerBodyResident()) {
-    careerBodyLoad = Promise.resolve(true);
-    return careerBodyLoad;
-  }
-  careerBodyLoad = loadBackendScripts(CAREER_FILES, CAREER_EDGES, {
-    strict: true, loaded: careerBodyLoaded,
-    ready: (src) => !CAREER_READY[src] || CAREER_READY[src](),
-  }).then((ok) => {
-    if (!ok || !careerBodyResident()) {
-      Log.warn("game", "the career bundle did not load");
-      careerBodyLoad = null;
-      return false;
-    }
-    try { reapplyCareerRegs(); } catch (e) { Log.error("game", "re-applying the regulations threw: " + (e && e.message)); }
+/** The memoised door of one BUNDLES entry: true once every file's global is real, false (and retryable) on a miss. */
+function ensureBundle(id) {
+  const b = BUNDLES[id];
+  if (!b) return Promise.resolve(false);
+  if (b.load) return b.load;
+  if (!b.files.length) return Promise.resolve(true);   // nothing to load in this build: never holds a door
+  // Real before THIS loader ran anything (eager shell, game-vm): nothing to fetch, nothing to re-run.
+  if (!b.loaded.size && bundleResident(b)) return (b.load = Promise.resolve(true));
+  const fail = (why) => { Log.warn(b.log, b.what + " did not load" + why); b.load = null; return false; };
+  b.load = loadBundle(b).then((ok) => {
+    if (!ok || !bundleResident(b)) return fail("");
+    try { if (b.after) b.after(); } catch (e) { Log.error(b.log, b.what + ": its after-load step threw: " + (e && e.message)); }
     return true;
-  }).catch((e) => {
-    Log.warn("game", "the career bundle did not load: " + (e && e.message || e));
-    careerBodyLoad = null;
-    return false;
-  });
-  return careerBodyLoad;
+  }).catch((e) => fail(": " + (e && e.message || e)));
+  return b.load;
 }
+const ensureCareerBody = () => ensureBundle("career");
+const ensureRealRace = () => ensureBundle("realRace");
 // Optional garage exterior; its absence never blocks race-session preparation.
 let garageExteriorLoad = null;
 const gxReal = () => typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined";
@@ -358,89 +390,12 @@ async function ensureScenery(idx) {
   await modelsP;
   return true;
 }
-// LAZY_DATA (tools/manifest.cjs). The Jolpica/OpenF1 hub — 154 KB behind ONE
-// menu button, which a session that never opens DATA runs no byte of. Unlike
-// the scenery closures, nothing outside reads a Data* global, so this needs
-// no gate beyond the button itself.
-const DATA_FILES = ApexRoster.LAZY_DATA;
-// hub.js calls Data*.create() at EVAL time, so every tab module lands first —
-// the manifest derives "everything, then the hub" and the roster carries it.
-const DATA_EDGES = ApexRoster.LAZY_DATA_EDGES;
-// Keep successfully evaluated script-level consts across a failed attempt:
-// reinjecting one on retry throws "Identifier has already been declared".
-const dataScriptsLoaded = new Set();
-const DATA_READY = {
-  "js/data/api-transport.js": () => typeof F1Transport !== "undefined",
-  "js/data/tab-utils.js": () => typeof DataTabUtils !== "undefined",
-  "js/data/telemetry-context.js": () => typeof DataTelemetryContext !== "undefined",
-  "js/data/telemetry-replay.js": () => typeof DataTelemetryReplay !== "undefined",
-  "js/data/telemetry-model.js": () => typeof DataTelemetryModel !== "undefined",
-  "js/data/telemetry-render.js": () => typeof DataTelemetryRender !== "undefined",
-  "js/data/telemetry-player.js": () => typeof DataTelemetryPlayer !== "undefined",
-  "js/data/telemetry-view.js": () => typeof DataTelemetryView !== "undefined",
-  "js/data/api.js": () => typeof F1API !== "undefined",
-  "js/data/telemetry.js": () => typeof DataTelemetry !== "undefined",
-  "js/data/export.js": () => typeof DataExport !== "undefined",
-  "js/data/schedule.js": () => typeof DataSchedule !== "undefined",
-  "js/data/ics.js": () => typeof DataIcs !== "undefined",
-  "js/data/standings.js": () => typeof DataStandings !== "undefined",
-  "js/data/results.js": () => typeof DataResults !== "undefined",
-  "js/data/live.js": () => typeof DataLive !== "undefined",
-  "js/data/real-race-script.js": () => typeof DataRealRaceScript !== "undefined",
-  "js/data/real-race-fetch.js": () => typeof DataRealRaceFetch !== "undefined",
-  "js/data/real-race-tab.js": () => typeof DataRealRace !== "undefined",
-  "js/data/hub.js": () => typeof DataHub !== "undefined",
-};
-// REAL RACE (LAZY_REAL_RACE, #4978 row 6): the Data Hub's JUMP IN / WATCH /
-// HIGHLIGHTS engine. game.js holds the FULL RealRace stub; the first call after
-// this lands creates RealRaceBody once. The hub (the only player door to a real
-// race) awaits it before it opens; the agent surface loads it for pages/specs.
-const REAL_RACE_FILES = ApexRoster.LAZY_REAL_RACE || [];
-const REAL_RACE_EDGES = ApexRoster.LAZY_REAL_RACE_EDGES || [];
-const REPLAY_BROADCAST_FILE = "js/race/replay-broadcast.js";
-const REAL_RACE_READY = {
-  "js/race/tv-graphics.js": () => typeof TvGraphics !== "undefined",
-  [REPLAY_BROADCAST_FILE]: () => typeof ReplayBroadcast !== "undefined",
-  "js/ui/watch-transport.js": () => typeof WatchTransport !== "undefined",
-  "js/race/real-replay.js": () => typeof RealReplay !== "undefined",
-  "js/race/real-race-pace.js": () => typeof RealRacePace !== "undefined",
-  "js/race/real-race.js": () => typeof RealRaceBody !== "undefined",
-};
-const realRaceLoaded = new Set();
-let realRaceLoad = null;
-// Post-finish TV shares the presentation without opening the rest of Data Hub.
+// LAZY_DATA / LAZY_REAL_RACE doors (files: BUNDLES). Post-finish TV shares the presentation, not the whole hub.
 function ensureReplayBroadcast() {
-  return loadBackendScripts([REPLAY_BROADCAST_FILE], [], {
-    strict: true, loaded: realRaceLoaded, ready: REAL_RACE_READY[REPLAY_BROADCAST_FILE],
-  }).catch((e) => {
+  return loadBundle(BUNDLES.realRace, null, ["js/race/replay-broadcast.js"]).catch((e) => {
     Log.warn("game", "the spectator display did not load: " + (e && e.message));
     return false;
   });
-}
-function ensureRealRace() {
-  if (realRaceLoad) return realRaceLoad;
-  if (!REAL_RACE_FILES.length) return Promise.resolve(true);   // nothing to load in this build: never holds the hub
-  // Real before THIS loader ran anything (a shell or harness that evaluated it): nothing to fetch.
-  if (!realRaceLoaded.size && REAL_RACE_FILES.every((f) => REAL_RACE_READY[f] && REAL_RACE_READY[f]())) {
-    realRaceLoad = Promise.resolve(true);
-    return realRaceLoad;
-  }
-  realRaceLoad = loadBackendScripts(REAL_RACE_FILES, REAL_RACE_EDGES, {
-    strict: true, loaded: realRaceLoaded,
-    ready: (src) => !REAL_RACE_READY[src] || REAL_RACE_READY[src](),
-  }).then((ok) => {
-    if (!ok || typeof RealRaceBody === "undefined") {
-      Log.warn("data", "the real-race bundle did not load");
-      realRaceLoad = null;
-      return false;
-    }
-    return true;
-  }).catch((e) => {
-    Log.warn("data", "the real-race bundle did not load: " + (e && e.message));
-    realRaceLoad = null;
-    return false;
-  });
-  return realRaceLoad;
 }
 
 // Memoised on the PROMISE: a second DATA tap awaits the first load, never a 2nd inject or an early open().
@@ -462,11 +417,7 @@ function ensureDataHub(opts) {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) await dataHubRetryDelay(attempt);
       // WATCH & DRIVE launches RealRace: its engine lands with the hub, never after a tap.
-      const [complete, realOk] = await Promise.all([loadBackendScripts(DATA_FILES, DATA_EDGES, {
-        strict: true, loaded: dataScriptsLoaded, onSlow: markSlow,
-        ready: (src) => DATA_READY[src] && DATA_READY[src](),
-        cacheBust: attempt > 0 ? attempt : 0,
-      }), ensureRealRace()]);
+      const [complete, realOk] = await Promise.all([loadBundle(BUNDLES.data, { onSlow: markSlow, cacheBust: attempt > 0 ? attempt : 0 }), ensureRealRace()]);
       if (!complete || !realOk) {
         if (attempt < maxAttempts - 1 && dataHubSlow !== true) continue;
         Log.warn("data", "the data hub bundle did not load — DATA stays closed");
@@ -905,7 +856,7 @@ function wantAgentSurface() {
 // ensureDataHub idiom): boot and a METRICS toggle must never fetch it twice.
 let _agentLoad = null;
 // Files that evaluated, kept across a failed attempt so a retry never re-injects a
-// script-level const (the dataScriptsLoaded idiom).
+// script-level const (the BUNDLES `loaded` idiom).
 const agentScriptsLoaded = new Set();
 // bindAgent latches once __apex exists (it no-ops while ApexApi is absent): a retry after a failed pass must not rebuild ApexApi and overwrite window.__apex.
 let agentBound = false;
@@ -1242,7 +1193,21 @@ watchRouteCss();
 // After every const above (loadBackendScripts reads AUDIO_FILES): a flag-gated inject, never awaited.
 bootDevPanels();
 mountBridgeLinkDoor();
-return { bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, awaitPackSettled };
+// need(names) (#6609 step 6): a mode's `needs` ("door:net", "P2:circuit", or a bare name) → the existing door, all
+// at once. Resolves true when every one landed; an unknown name or a rejected door is false. `opts.circuit` = idx.
+const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
+  raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
+  resultsSheet: ensureResultsSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig,
+  circuit: (o) => ensureCircuit(o.circuit), scenery: (o) => ensureScenery(o.circuit) };
+function need(names, opts) {
+  const o = opts || {};
+  return Promise.all([].concat(names || []).map((n) => {
+    const id = String(n).replace(/^\w+:/, ""), door = Object.prototype.hasOwnProperty.call(NEEDS, id) && NEEDS[id];
+    if (!door) { Log.warn("game", "need: no bundle named " + n); return false; }
+    return Promise.resolve().then(() => door(o)).then((v) => v !== false, () => false);
+  })).then((all) => all.every(Boolean));
+}
+return { BUNDLES, ensureBundle, need, bootPerfRig, ensurePerfRig, openBridgeLink, ensureGarageExterior, SCENERY_DIR, CIRCUITS_DIR, sceneryResident, raceAssets, ensureCircuit, ensureScenery, ensureTrackBuild, trackBuildResident, ensureDataHub, ensureRealRace, ensureReplayBroadcast, ensureNet, ensureAudio, adoptAudio, audioHandle, ensureRaceSession, ensureCareerBody, ensureLightPresets, ensureGarageData, ensureResultsSheet, ensureRouteCss, ensureSavesData, wantAgentSurface, loadAgentSurface, bootAgentSurface, awaitPackSettled };
 }
   // The instance game.js made, for modules that load outside it (#5555): the global is only this factory.
   let live = null;
