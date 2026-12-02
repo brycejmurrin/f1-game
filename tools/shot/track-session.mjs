@@ -39,6 +39,7 @@ import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captu
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { loadAllModels } from "./capture-fallbacks.mjs";
+import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const options = parseCaptureOptions(process.argv.slice(2));
@@ -182,7 +183,7 @@ async function sheet(name, cols) {
   const n = cols || Math.min(shots.length, Math.max(1, Math.round(Math.sqrt(shots.length * 1.6))));
   const rows = Math.ceil(shots.length / n);
   const W = n * (cell + PAD) + PAD, H = rows * (ch + LAB + PAD) + PAD;
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const esc = escapeHtml;
   const comp = [], svg = [];
   for (let i = 0; i < shots.length; i++) {
     const s = shots[i], x = PAD + (i % n) * (cell + PAD), y = PAD + ((i / n) | 0) * (ch + LAB + PAD);

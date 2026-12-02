@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { classifyShot, openBrycePhone, BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 import { halve, matchElement, summarize } from "../lib/shot-match.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const USAGE = `usage: node tools/ui/phone-shot-diff.mjs --shot <image> [--eval "<js>"] [--url /path] [--selector <css>] [--max N] [--window standalone|portrait|safari|w844]
@@ -130,7 +131,7 @@ async function main(flags) {
   } finally { await browser.close().catch(() => {}); await srv.close?.(); shutdown?.(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const flags = strictFlags(process.argv.slice(2), KNOWN, USAGE);
   main(flags).then((c) => process.exit(c), (e) => { console.error(`phone-shot-diff: ${e.message}`); process.exit(3); });
 }

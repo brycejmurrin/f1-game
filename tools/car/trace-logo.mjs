@@ -33,6 +33,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { decodePNG, encodePNG } from "../gen/assets.mjs";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The last commit that carried assets/logos/*.png. Pinned rather than resolved
@@ -487,4 +488,4 @@ ${body}
   console.error("wrote js/car/crest-paths.js (" + file.length + " chars)");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

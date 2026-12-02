@@ -21,13 +21,8 @@ export function pearson(a, b) {
   return (n * sxy - sx * sy) / den;
 }
 
-/** Column mean of a numeric array. */
-export function mean(a) {
-  if (!a.length) return null;
-  let s = 0;
-  for (let i = 0; i < a.length; i++) s += a[i];
-  return s / a.length;
-}
+import { mean } from "./stats.mjs";
+export { mean };
 
 /**
  * Pairwise Pearson matrix for named columns over row objects.

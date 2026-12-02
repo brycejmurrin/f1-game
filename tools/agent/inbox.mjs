@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { InboxStore, syncThread } from './inbox-store.mjs';
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT=fileURLToPath(new URL('../..',import.meta.url));
 const HELP=`Usage: node tools/agent/inbox.mjs <sync|list|get|status> --issue N [options]
@@ -64,7 +65,7 @@ export function run(args) {
     return store.get(issue,number('id'),{afterCodePoint:number('body-after',0),bodyVersion:opts['body-version'],maxBytes:number('max-bytes',16384)});
   } finally { store.close(); }
 }
-if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+if(isMain(import.meta.url)) {
   try {
     const result=run(process.argv.slice(2));
     process.stdout.write(result.help?result.help+'\n':JSON.stringify(result)+'\n');

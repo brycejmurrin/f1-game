@@ -22,6 +22,11 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP = path.join(ROOT, "tools/mcp/lsp-mcp.mjs");
+// lsp-mcp.mjs imports tools/lib/is-main.mjs (#7935): a copied tools/mcp needs that leaf beside it.
+function copyLibs(repo) {
+  fs.mkdirSync(path.join(repo, "tools/lib"), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "tools/lib/is-main.mjs"), path.join(repo, "tools/lib/is-main.mjs"));
+}
 
 function tmpDir(prefix) {
   return mkTmpDir(prefix);
@@ -157,6 +162,7 @@ test("CLI --install-cloud-cwd-shim writes the shims under the host of an /agent/
   const repo = path.join(host, "repos", "f1-game");
   fs.mkdirSync(path.join(repo, "tools"), { recursive: true });
   fs.cpSync(path.join(ROOT, "tools/mcp"), path.join(repo, "tools/mcp"), { recursive: true });
+  copyLibs(repo);
   const layout = cloudAgentLayout(repo);
   assert.equal(layout?.host, host, "the fixture is an /agent/repos/<repo> layout");
   const r = spawnSync(process.execPath, [path.join(repo, "tools/mcp/lsp-mcp.mjs"), "--install-cloud-cwd-shim"], { cwd: repo, encoding: "utf8" });
@@ -177,6 +183,7 @@ test("CLI --install-cloud-cwd-shim writes the shims under the host of an /agent/
 test("serve answers initialize + tools/list while node_modules/espree is absent", async () => {
   const repo = tmpDir("apex-lsp-nomods-");
   fs.cpSync(path.join(ROOT, "tools/mcp"), path.join(repo, "tools/mcp"), { recursive: true });
+  copyLibs(repo);
   // The temp dir sits under the checkout, so the repo's node_modules would resolve; shadow both
   // packages with stubs that throw on load, which is what a half-rewritten node_modules does.
   for (const pkg of ["espree", "eslint-scope"]) {

@@ -40,7 +40,7 @@ import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, re
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const require = createRequire(import.meta.url);
 export const SYSTEM_CHROMIUM_PATHS = [
@@ -224,7 +224,7 @@ export function resolveChromium({ env = process.env, roots = browserRoots(env), 
 /** The path alone — what launchOptions.executablePath takes. */
 export const chromiumPath = (opts) => resolveChromium(opts)?.path;
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const nativeOnly = args.includes("--native");
   if (nativeOnly) args.splice(args.indexOf("--native"), 1);

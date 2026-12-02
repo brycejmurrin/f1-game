@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @doc CLI client for bounded workflow-harness calls with file-based probe arguments.
 import fs from "node:fs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 function usage() { return "Usage: node tools/mcp/workflow-harness-client.mjs --endpoint FILE --id ID --tool TOOL (--args-file FILE | --args JSON) [--quiet] [--timeout-ms N]\nUse --args-file for probe JavaScript to avoid shell quoting errors.\n"; }
 function parse(argv) { const o = {}, allowed=new Set(["endpoint","id","tool","args-file","args","timeout-ms"]); for (let i=0;i<argv.length;i++) { const a=argv[i]; if (a === "--help") { o.help=true; continue; } if (a === "--quiet") { o.quiet=true; continue; } if (!a.startsWith("--")) throw Error(`unexpected argument: ${a}`); const key=a.slice(2); if(!allowed.has(key)) throw Error(`unknown option: ${a}`); const value=argv[++i]; if (value === undefined || value.startsWith("--")) throw Error(`missing value for ${a}`); o[key] = value; } return o; }
@@ -13,4 +13,4 @@ export async function runClient(argv = process.argv.slice(2), io = process) {
     const row=await response.json(); if (!o.quiet || row.error) io.stdout.write(JSON.stringify(row)+"\n"); return response.ok && !row.error ? 0 : 1;
   } catch(e) { io.stderr.write(`${e.message}\n`); return 2; }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) runClient().then(c=>{process.exitCode=c;});
+if (isMain(import.meta.url)) runClient().then(c=>{process.exitCode=c;});

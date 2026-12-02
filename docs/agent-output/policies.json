@@ -1511,11 +1511,6 @@
       "presentation": "shared-levels",
       "preserve": "Skip reasons, angular units, thresholds and full JSON rows."
     },
-    "tools/gfx/sharpness-ab.mjs": {
-      "action": "artifact-first",
-      "presentation": "shared-levels",
-      "preserve": "Evidence class (software pixels), each arm's buffer size and the per-crop metrics; never read a sheet as what a phone shows."
-    },
     "tools/gfx/ssr-probe.mjs": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -1687,6 +1682,26 @@
       "preserve": "@c3"
     },
     "tools/lib/impact-map.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/frontmatter.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/is-main.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/stats.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/walk-source.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
@@ -2085,11 +2100,6 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Correctness and timing separate"
-    },
-    "tools/mcp/lsp-coverage.mjs": {
-      "action": "keep-native",
-      "presentation": "native",
-      "preserve": "Raw-server vs tool counts and the TypeScript version"
     },
     "tools/mcp/lsp-mcp.mjs": {
       "action": "page-results",

@@ -155,3 +155,40 @@ export function stripJs(src) {
 
 /** UTF-8 byte length of stripJs(src). */
 export const strippedBytes = (src) => Buffer.byteLength(stripJs(src));
+
+/** Blank out comments and string/template bodies IN PLACE (every non-newline char becomes a space), so byte offsets
+ *  and line numbers are preserved and a commented-out threshold or a message like "speed > 15" cannot be read as code.
+ *  Unlike stripJs it keeps the layout. Pure. */
+export function maskNonCode(src) {
+  const out = src.split("");
+  const blank = (from, to) => {
+    for (let i = from; i < to && i < out.length; i++) if (out[i] !== "\n") out[i] = " ";
+  };
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i], d = src[i + 1];
+    if (c === "/" && d === "/") {
+      let j = i + 2;
+      while (j < src.length && src[j] !== "\n") j++;
+      blank(i, j); i = j; continue;
+    }
+    if (c === "/" && d === "*") {
+      let j = src.indexOf("*/", i + 2);
+      j = j === -1 ? src.length : j + 2;
+      blank(i, j); i = j; continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < src.length) {
+        if (src[j] === "\\") { j += 2; continue; }
+        if (src[j] === c) { j++; break; }
+        if (c !== "`" && src[j] === "\n") break;   // unterminated — bail at EOL
+        j++;
+      }
+      blank(i + 1, j - 1 >= i + 1 ? j - 1 : i + 1);
+      i = j; continue;
+    }
+    i++;
+  }
+  return out.join("");
+}

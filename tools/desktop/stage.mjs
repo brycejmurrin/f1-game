@@ -31,11 +31,12 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { STAGE_DIRS, STAGE_ROOT_FILES, stageExcluded } from "./stage-files.mjs";
 import { minifyStaged, minifyStagedShell } from "./minify.mjs";
 import { buildInto } from "../gen/ensure-built.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const { appVersionFrom, readApexVersion } = require("../../desktop/lib/version.cjs");
@@ -296,5 +297,4 @@ async function main() {
   }));
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-if (isMain) main().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

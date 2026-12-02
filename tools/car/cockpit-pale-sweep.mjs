@@ -19,6 +19,7 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 // Pale = bright in EVERY channel with a modest spread, i.e. reads as a blank
 // grey/white panel rather than as a coloured surface. A saturated accent
@@ -111,7 +112,7 @@ export function sweep(mesh, { vfov = 78, aspect = 2.2, step = 1.5 } = {}) {
   return { rays, pale, buckets };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   // --help and a typo'd flag answer before the cockpit build (#1708); no flags exist.
   const argv = process.argv.slice(2);
   exitIfHelp(argv, `usage: node tools/car/cockpit-pale-sweep.mjs [teamId ...]

@@ -15,8 +15,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { drillDrive, REFS } from "../helpers/drill-drive-vm.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 const EARLY_M = 25;
 const into = (G) => { const a = G.drills().active(), acc = a && a.run && a.run.acc; return acc && acc.p0 != null ? G.player.prog - acc.p0 : 0; };
@@ -64,7 +64,7 @@ async function session({ withLate = false } = {}) {
   } finally { run.close(); }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const runs = await session({ withLate: true });
   const refs = JSON.parse(readFileSync(REFS, "utf8"));
   refs.telemetry = {

@@ -10,9 +10,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import vm from "node:vm";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { argGate } from "./gen-lib.mjs";
 import { loadParts } from "../car/parts-sweep.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { walkSource } from "../lib/walk-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const EN_REL = "locales/en.json";
@@ -23,15 +25,7 @@ function sha8(text) {
   return createHash("sha256").update(text).digest("hex").slice(0, 8);
 }
 
-function walkJs(dir, out = []) {
-  for (const name of fs.readdirSync(dir)) {
-    const abs = path.join(dir, name);
-    const st = fs.statSync(abs);
-    if (st.isDirectory()) walkJs(abs, out);
-    else if (name.endsWith(".js")) out.push(abs);
-  }
-  return out;
-}
+const walkJs = (dir) => walkSource(dir, { match: (name) => name.endsWith(".js") });
 
 /** Read a JS string literal starting at `i` (must point at ' or "). Returns { value, end } or null. */
 export function readStringLiteral(text, i) {
@@ -199,6 +193,6 @@ export function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta.url)) {
   process.exitCode = main();
 }

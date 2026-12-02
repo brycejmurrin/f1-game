@@ -37,6 +37,7 @@ import path from "node:path";
 import { captureAuditEnvironment, captureAuditSource, captureAuditSelectors, auditFindingSelectors } from "./explorer/audit-evidence.mjs";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp, pickIds, CliArgError } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 let setupApiMocks = null;
 try { ({ setupApiMocks } = await import("../../tests/helpers/f1-api-mock.js")); } catch { /* hub degrades to its empty state */ }
 
@@ -290,7 +291,7 @@ export function fitVerdict(rows) {
   return { ok, code: ok ? 0 : 1, cells: rows.length, measured, errors, findings };
 }
 
-const IS_MAIN = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const IS_MAIN = !!isMain(import.meta.url);
 if (IS_MAIN) {
 const srv = await startStaticServer(ROOT);
 const totals = new Map();
