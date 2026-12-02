@@ -186,3 +186,19 @@ test("monaco: a wrapped street wall keeps its full-height wraps (no band)", () =
   const t = build("monaco");
   assert.equal(t.graph.nodes.filter((nd) => /^street-barrier-band\|/.test(nd.model)).length, 0);
 });
+
+// #8183: the three later street circuits set barrier.fence too, so the engine's
+// wall-top fence covers them; Singapore's own sgFence run is gone (no double fence).
+for (const id of ["singapore", "jeddah", "vegas"]) {
+  test(`${id}: barrier.fence is set and the wall-top fence is built`, () => {
+    const t = build(id);
+    assert.ok(t.def.barrier.fence > 2.1, `${id}: barrier.fence ${t.def.barrier.fence}`);
+    const posts = t.graph.nodes.filter((nd) => /^fence-post\|/.test(nd.model) && nd.meta && nd.meta.kind === "fence");
+    assert.ok(posts.length > 300, `${id}: ${posts.length} fence posts`);
+  });
+}
+test("singapore: no own sgFence run in its scenery", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(path.join(ROOT, "js", "circuits", "scenery", "singapore.js"), "utf8");
+  assert.ok(!/sgFence|SG_FENCE/.test(src.replace(/\/\/.*$/gm, "")), "sgFence run still drawn");
+});
