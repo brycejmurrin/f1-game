@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+// open-pr.mjs — open the session's DRAFT PR in one call: PR, lane label, issue claim (#8053 R3).
+// @doc Opens the draft PR into the deploy branch, adds lane:claude, claims the issue; idempotent per branch.
+// @section runner
+// @skill steward
+//
+//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" --body-file <file> [--branch <b>] [--lane claude] [--owner cloud:session_…] [--dry-run]
+//
+// Skill steward §Open as one command. The body must carry `Closes #<n>` or `Refs #<n>` for the issue. If an open PR
+// already has this branch as its head it is reported (its URL), never duplicated; the label and claim steps still
+// run, each a no-op when already done. Then, under the Worker grant (AGENTS.md §Coordination): the `lane:<lane>`
+// label on the PR, and on the issue the `claimed` label plus one `claims #<n> — <owner>` comment unless a claim
+// comment exists. The claim is read FIRST: an older claim by another owner refuses before anything is opened
+// (stand down, steward §Lane 1). <owner> defaults to this
+// cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
+// bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { api, DEPLOY, REPO } from "./github-api.mjs";
+import { getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { bodyRefusal, labelRefusal, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+
+const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--dry-run]
+  Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.`;
+
+/** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
+export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
+/** A claim comment (skill steward §Lane 1). */
+export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
+/** The first claim comment's owner ("?" when it names none), or null when the issue is unclaimed. Pure. */
+export const firstClaim = (comments, n) => {
+  const c = (comments || []).find((x) => claimRe(n).test(x.body || ""));
+  return c ? { owner: claimRe(n).exec(c.body)[1] || "?", url: c.html_url || "" } : null;
+};
+
+const currentBranch = () => (spawnSync("git", ["branch", "--show-current"], { encoding: "utf8" }).stdout || "").trim();
+
+export function main(argv, { call = api, branchOf = currentBranch, readFile = (f) => fs.readFileSync(f, "utf8"), env = process.env, log = console.log } = {}) {
+  if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
+  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner"], bools: ["--dry-run"] });
+  if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
+  const v = a.values, n = v["--issue"], dry = a.flags.has("--dry-run");
+  if (!/^\d{1,7}$/.test(n || "") || !String(v["--title"] || "").trim() || !v["--body-file"]) { log(USAGE); return 1; }
+  const branch = v["--branch"] || branchOf();
+  if (!branch || branch === DEPLOY) { log(`open-pr refused: branch ${branch || "(detached HEAD)"} — work on your own branch, never the deploy branch`); return 1; }
+  const lane = `lane:${v["--lane"] || "claude"}`;
+  if (!/^lane:(claude|cursor|codex)$/.test(lane)) { log(`open-pr refused: --lane ${v["--lane"]} (claude, cursor or codex)`); return 1; }
+  let body;
+  try { body = readFile(v["--body-file"]); } catch (e) { log(`open-pr: cannot read ${v["--body-file"]}: ${e.message}`); return 1; }
+  if (!refsIssue(body, n)) { log(`open-pr refused: the body has no \`Closes #${n}\` or \`Refs #${n}\` line (steward §Lane 2)`); return 1; }
+  const why = bodyRefusal(body) || labelRefusal(lane);
+  if (why) { log(`open-pr ${why}`); return 1; }
+  const owner = v["--owner"] || sessionOwner(env);
+
+  // Read the claim BEFORE any write: an older claim by another owner means stand down, with nothing opened.
+  const issue = call(`issues/${n}`);
+  if (issue.error) { log(`open-pr: reading issue #${n} failed: ${issue.error}`); return 3; }
+  let comments;
+  try { comments = getAll(call, `issues/${n}/comments`); } catch (e) { log(`open-pr: reading #${n}'s comments failed: ${e.message}`); return 3; }
+  const first = firstClaim(comments, n);
+  if (first && first.owner !== owner) {
+    log(`open-pr refused: #${n} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
+    return 1;
+  }
+
+  const found = call(`pulls?state=open&head=${encodeURIComponent(`${REPO.split("/")[0]}:${branch}`)}&per_page=10`);
+  if (found.error) { log(`open-pr: listing open PRs for ${branch} failed: ${found.error}`); return 3; }
+  let pr = (found.json || [])[0];
+  if (pr) log(`open-pr: #${pr.number} is already open for ${branch}: ${pr.html_url} (not duplicated)`);
+  else if (dry) log(`open-pr --dry-run: would open a draft PR ${branch} → ${DEPLOY}: ${v["--title"]}`);
+  else {
+    const r = call("pulls", { method: "POST", body: { title: v["--title"], head: branch, base: DEPLOY, body, draft: true } });
+    if (r.error) { log(`open-pr: opening the PR failed: ${r.error} (is ${branch} pushed? \`git push -u origin ${branch}\`)`); return 3; }
+    pr = r.json;
+    log(`open-pr: opened draft #${pr.number}: ${pr.html_url}`);
+  }
+
+  const steps = [];
+  if (pr && !labelsOf(pr).includes(lane)) steps.push([`label ${lane} on #${pr.number}`, () => call(`issues/${pr.number}/labels`, { method: "POST", body: { labels: [lane] } })]);
+  if (!owner) log(`open-pr: no session id (CLAUDE_CODE_REMOTE_SESSION_ID); pass --owner <host>:<id> to claim #${n}`);
+  else {
+    if (!first) steps.push([`claim comment on #${n}`, () => call(`issues/${n}/comments`, { method: "POST", body: { body: withFooter(`claims #${n} — ${owner}${pr ? `\n\nPR #${pr.number}` : ""}`) } })]);
+    if (!labelsOf(issue.json).includes("claimed")) steps.push([`label claimed on #${n}`, () => call(`issues/${n}/labels`, { method: "POST", body: { labels: ["claimed"] } })]);
+  }
+  for (const [what, run] of steps) {
+    if (dry) { log(`open-pr --dry-run: would add ${what}`); continue; }
+    const r = run();
+    if (r.error) { log(`open-pr: ${what} failed: ${r.error}`); return 3; }
+    log(`open-pr: ${what}`);
+  }
+  if (pr) log(pr.html_url);
+  return 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
