@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { renderReport, writeReport } from '../../tools/ui/explorer/report.mjs';
+import { mkTmpDir } from '../helpers/tmp-dir.mjs';
 
 function fixture() {
   return {
@@ -159,8 +160,7 @@ test('writeReport creates portable HTML and faithful JSON together', async () =>
 test('missingEvidence names linked evidence files absent from the output directory', async () => {
   const { missingEvidence } = await import('../../tools/ui/explorer/report.mjs');
   const { mkdirSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const dir = await mkdtemp(join(tmpdir(), 'apex-report-'));
+  const dir = mkTmpDir('apex-report-');
   try {
     const bundle = fixture();
     // JSON alone: all three linked files (screenshot, aria, repro) are missing.

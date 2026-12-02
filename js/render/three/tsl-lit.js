@@ -173,6 +173,8 @@
     // (sqrt(rough) x ENV_LODS) and a longer reach. Absent, the env blocks below are today's program exactly.
     const ENV_ALL = !!(envCubeNode && ctx.detail && ctx.detail.envAll);
     const ENV_LODS = ENV_ALL ? Math.max(1, Math.min(10, +ctx.detail.envLods || 7)) : 0;
+    // APEX aerialPersp (#7919, D4 A): haze hue from the sky gradient, luminance pinned to uFogColor.
+    const AERIAL_PERSP = !!(ctx && ctx.aerialPersp);
     const shadowOn = !!(SHD && SHD.S.enabled && SHD.sunTex);
     const carShadowOn = !!(shadowOn && SHD.S.carEnabled && SHD.carTex);
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
@@ -3078,6 +3080,13 @@
         If(U.fogDensity.greaterThan(0.0).or(U.groundMist.greaterThan(0.001)), () => {
           const rd = V.negate();
           const sunAmount = max(dot(rd, U.sunDir), 0.0).toVar();
+          const hazeHue = AERIAL_PERSP ? (() => {
+            const skyT = pow(max(rd.y, 1e-4), 0.40);
+            const skyHaze = mix(vec3(U.skyHorizon), vec3(U.skyZenith), skyT);
+            const fogLum = max(U.fogColor.x, max(U.fogColor.y, U.fogColor.z));
+            const hazeLum = max(max(skyHaze.x, skyHaze.y), skyHaze.z);
+            return skyHaze.mul(fogLum.div(max(hazeLum, 1e-4)));
+          })() : vec3(U.fogColor);
           const lampFogC = vec3(0.0).toVar();
           If(U.lampFog.greaterThan(0.0), () => {
             const lf = lampFogAcc.mul(U.lampFog);
@@ -3096,7 +3105,7 @@
             const sunAmt2 = sunAmt.mul(sunAmt), sunAmt4 = sunAmt2.mul(sunAmt2).toVar(), sunAmt8 = sunAmt4.mul(sunAmt4);
             // In-scatter sun colour capped to max component 1.0 (GLX parity: a dusk HDR sun must not wash the fog).
             const fogSun = vec3(U.sunColor).div(max(float(1.0), max(U.sunColor.x, max(U.sunColor.y, U.sunColor.z))));
-            const fogCol = mix(vec3(U.fogColor), fogSun, sunAmt4).toVar();
+            const fogCol = mix(hazeHue, fogSun, sunAmt4).toVar();
             fogCol.addAssign(fogSun.mul(sunAmt8.mul(sunAmt8)).mul(U.fogSunCore));
             // FOG WARM/COOL white-balance matrix
             fogCol.mulAssign(vec3(
@@ -3117,7 +3126,7 @@
             const mistPatch = smoothstep(0.35, 0.72, cloudFBM(mp, 0.35));
             const mist = U.groundMist.mul(band).mul(mix(mistPatch, mistPatch.mul(0.45).add(0.55), mistFill)).mul(dRamp);
             const mistSun = max(sunAmount, 1e-4);
-            const mistCol = mix(vec3(U.fogColor), vec3(U.sunColor), mistSun.mul(mistSun).mul(mistSun))
+            const mistCol = mix(hazeHue, vec3(U.sunColor), mistSun.mul(mistSun).mul(mistSun))
               .add(lampFogC.mul(U.mistShare));
             color.assign(mix(color, mistCol, clamp(mist, 0.0, mistFill.mul(0.2).add(0.45))));
           });

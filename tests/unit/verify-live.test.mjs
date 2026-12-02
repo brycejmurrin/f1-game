@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { DEFAULT_LIVE_FILES, fetchBytes, verifyLive } from "../../tools/ci/verify-live.mjs";
 import { STAGE_ROOT_FILES } from "../../tools/desktop/stage-files.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const sri = (bytes) => `sha256-${createHash("sha256").update(bytes).digest("base64")}`;
 
@@ -23,7 +23,7 @@ async function fixtureServer(files) {
 }
 
 test("verifyLive checks secondary HTML, service worker, and every lazy integrity byte", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const lazy = Buffer.from("lazy bytes");
   const index = Buffer.from(`<html><head><script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ "js/core/lazy-bundles.js": sri(lazy) })}</script></head></html>`);
   const files = new Map([
@@ -45,7 +45,7 @@ test("#5306: the default list is every staged root page plus version.json and sw
   assert.deepEqual(STAGE_ROOT_FILES.filter((f) => f.endsWith(".html") && !DEFAULT_LIVE_FILES.includes(f)), [], "every staged .html is verified");
   assert.deepEqual(["version.json", "sw.js", "overlay.html", "bench.html"].filter((f) => !DEFAULT_LIVE_FILES.includes(f)), []);
   assert.equal(DEFAULT_LIVE_FILES[0], "index.html");
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const local = new Map(DEFAULT_LIVE_FILES.map((f) => [f, Buffer.from(f === "index.html" ? '<html><head><script type="application/json" id="apex-lazy-integrity">{}</script></head></html>' : `local ${f}`)]));
   for (const [name, body] of local) await fs.writeFile(path.join(root, name), body);
   const live = new Map(local);
@@ -61,7 +61,7 @@ test("#5306: the default list is every staged root page plus version.json and sw
 });
 
 test("verifyLive reports a stale lazy response with exact hashes", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const expected = Buffer.from("expected");
   const stale = Buffer.from("stale");
   const index = Buffer.from(`<script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ "js/core/lazy-bundles.js": sri(expected) })}</script>`);
@@ -77,7 +77,7 @@ test("verifyLive reports a stale lazy response with exact hashes", async () => {
 });
 
 test("verifyLive flags live bytes that match the shell but differ from the checked-out commit", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const checkedOut = Buffer.from("checked-out bytes");
   const live = Buffer.from("live bytes");
   const index = Buffer.from(`<script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ "lazy.js": sri(live) })}</script>`);
@@ -92,7 +92,7 @@ test("verifyLive flags live bytes that match the shell but differ from the check
 });
 
 test("verifyLive reports live index.html bytes that differ from the checkout", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   await fs.writeFile(path.join(root, "index.html"), "<html>checked out</html>");
   const { server, base } = await fixtureServer(new Map([["index.html", Buffer.from("<html>live</html>")]]));
   try {
@@ -104,7 +104,7 @@ test("verifyLive reports live index.html bytes that differ from the checkout", a
 });
 
 test("verifyLive retries transient HTTP 503 then accepts the body", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const lazy = Buffer.from("lazy-ok");
   const index = Buffer.from(`<script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ "js/circuits/fuji.js": sri(lazy) })}</script>`);
   await fs.mkdir(path.join(root, "js/circuits"), { recursive: true });
@@ -137,7 +137,7 @@ test("verifyLive retries transient HTTP 503 then accepts the body", async () => 
 });
 
 test("verifyLive fails a persistent HTTP 503 after retries run out", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const lazy = Buffer.from("lazy-503");
   const lazyRel = "fixture-lazy-503.bin";
   const index = Buffer.from(`<script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ [lazyRel]: sri(lazy) })}</script>`);
@@ -168,7 +168,7 @@ test("verifyLive fails a persistent HTTP 503 after retries run out", async () =>
 });
 
 test("verifyLive still fails a persistent HTTP 404 without endless retry", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-"));
+  const root = mkTmpDir("verify-live-");
   const lazy = Buffer.from("missing-live");
   // Use a fixture-only relative name (not a repo path) so docs-integrity does not
   // treat the integrity key as a source comment pointing at a missing file.
@@ -272,7 +272,7 @@ test("fetchBytes fails unknown, permanent and cyclic causes without treating gen
 });
 
 test("verifyLive identifies the failing lazy asset and wrapped network cause while preserving byte checks", async (t) => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "verify-live-transport-"));
+  const root = mkTmpDir("verify-live-transport-");
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const rel = "fixture-network-lazy.bin", expected = Buffer.from("expected bytes");
   const index = Buffer.from(`<script type="application/json" id="apex-lazy-integrity">${JSON.stringify({ [rel]: sri(expected) })}</script>`);
