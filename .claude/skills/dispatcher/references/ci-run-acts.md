@@ -1,0 +1,30 @@
+# CI run acts — the orchestrator only
+
+_Moved from skill `steward` (#8018): workers never need this block; the one-line rule stays in the steward body._
+
+The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
+`dispatcher` [`references/orchestrator-brief.md`](orchestrator-brief.md)); every other session,
+a launched worker or a subagent, is a worker. **Run acts, every host:** an owner may re-run a run cancelled with zero
+failed jobs once, only via `node tools/ci/ci-rerun.mjs <id>` (never a connector or UI button); every other run act is
+the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuses `gh run cancel` and force-cancel):
+- **Cancel** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`, #7958, Bryce 2026-12-01). A superseded head's run is
+  replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
+  deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
+- **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only
+  for an INFRA failure (runner lost, checkout, set-up) to get a verdict. Never to turn a test failure green: a pass on
+  the re-run is still a red named in the PR (AGENTS.md rule 9), and merge-gate refuses a green whose earlier attempt
+  had a red job ([`land.md`](../../steward/references/land.md)).
+- **Dispatch** (`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`): `ci.yml`
+  (a group run) on any branch, `pages.yml` on the deploy branch only, by file name, never a numeric id.
+- **Log every act** in ONE PR comment (an issue comment when there is no PR): the run link, the act and why.
+
+How the hooks know (`github-mcp-guard.sh`): its OWN process environment holds `APEX_ROLE=orchestrator`, which Bryce
+sets on the orchestrator's cloud environment and no agent sets, and either not `CLAUDE_CODE_CHILD_SESSION=1`, which
+the platform sets on every `create_session` child (measured 2026-11-18), or, for a cloud orchestrator that runs as a
+child, `APEX_ORCH_ENV=env_…` beside it (the orchestrator environment's id, Bryce-set; #5819, his `decision: A` of
+2026-11-19; no platform variable carries the id, so the hook checks its shape only); the payload carries no
+`agent_id`; and no project, local or user settings file's `env` names either key (any session can write one, so the
+hook never trusts them from there). That environment never hosts workers: launch them with an explicit worker
+`environment_id`. A seatbelt,
+not a boundary: a routine-fired session in an environment with `APEX_ROLE` would pass too, so the worker routine runs
+in one without it. `settings.json` still asks on `actions_run_trigger`.
