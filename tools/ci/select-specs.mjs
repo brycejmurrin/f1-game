@@ -78,8 +78,12 @@ export const SELECTED_GATE = { retries: 0, perTestTimeoutSec: 180 };
  *  (~5) + fast tiers and node rows (~6–8) + smoke (1) stays under 40.
  *  28 since 2026-11-20 (D-038): at ~18:18Z 21 legs ran while 411 waited in lanes and only 26 of the
  *  40 Linux runners were busy; 28 + GROUP_LANES (8, remote-group.mjs) = 36 at worst, so 4 runners
- *  stay free for land, Pages and the fast tier. */
-export const LANES = 28;
+ *  stay free for land, Pages and the fast tier.
+ *  20 since 2026-12-02 (#7517 phase 1, D1 A; #7916 m1): the browser legs were to leave ubuntu-latest for
+ *  `vars.APEX_CI_BROWSER_RUNNER`, and while that variable is unset (selected legs of run 46816096049 still ran on
+ *  ubuntu-latest) the GitHub-hosted fallback drops to 20, so 20 + GROUP_LANES 8 = 28 of 40 leaves 12 runners for
+ *  land, Pages, the train and the fast tier. A run on the variable runner reads APEX_CI_LANES (ciLanes) instead. */
+export const LANES = 20;
 /** THE LANE COUNT AS A REPO VARIABLE (D-LANES, 2026-11-20). LANES above budgets GitHub's 40-slot pool. A run whose
  *  legs go to the variable runner (`vars.APEX_CI_BROWSER_RUNNER`, ci.yml `selected` runs-on) takes no slot of that
  *  pool, so ci.yml's select step hands `APEX_CI_LANES` (`vars.APEX_CI_LANES`) to this planner ONLY under the same
