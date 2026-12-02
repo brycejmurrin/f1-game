@@ -24,8 +24,9 @@
 // without `claimed`, `blocked`, `needs-decision` or `epic`, not a batch member, and with no open PR that closes it.
 //
 // QUEUE HOLD (#7916 m8, #7517 phase 8, D6 A). The sweep reads the runner queue first (tools/ci/queue-depth.mjs
-// `measure`). Above QUEUE_HOLD_LINUX queued Linux jobs it prints one `= ready-sweep: hold …` line and lists no
-// launchable work: a wave launched into that queue only waits. An unreadable queue is a note, never a hold.
+// `measure`). Above QUEUE_HOLD_LINUX queued Linux jobs it prints `= ready-sweep: hold …` FIRST (`--json`: `hold: true`):
+// launch nothing, a wave launched into that queue only waits. The sweep still prints in full, so a hold never reads as
+// "absent from the launchable list" (skill dispatcher step 2). An unreadable queue is a note, never a hold.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,7 +105,7 @@ export function queueHold(snapshot) {
     return { hold: false, line: `queue unread (${snapshot?.error || "no Linux queued count"}): no hold` };
   const n = snapshot.truncated ? `≥${queued}` : `${queued}`;
   return queued > QUEUE_HOLD_LINUX
-    ? { hold: true, queued, line: `= ready-sweep: hold — ${n} queued Linux jobs > ${QUEUE_HOLD_LINUX}; launch nothing until the queue drains` }
+    ? { hold: true, queued, line: `= ready-sweep: hold — ${n} queued Linux jobs > ${QUEUE_HOLD_LINUX}; launch nothing until the queue drains (the list below is for reading)` }
     : { hold: false, queued, line: `queue ok: ${n} queued Linux jobs ≤ ${QUEUE_HOLD_LINUX}` };
 }
 
@@ -154,7 +155,7 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --days <n>   the landing window for the cap row (default 7)
   Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
-               "= ready-sweep: hold …" and lists nothing (--json: { hold: true, queue }); an unreadable queue is a note.
+               "= ready-sweep: hold …" first and launches nothing (--json: hold: true); the sweep still prints. Unreadable: a note.
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
   exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
 
@@ -176,10 +177,9 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
   const json = argv.includes("--json");
   let q;
   try { q = queueHold(queue()); } catch (e) { q = queueHold({ error: e.message }); }
-  if (q.hold) { log(json ? JSON.stringify({ hold: true, queue: q }, null, 2) : q.line); return 0; }
   let state;
   try { state = readSweepState({ api, now: when, days }); } catch (e) { log(`ready-sweep: ${e.message}`); return 3; }
-  const result = { ...sweep(state, tree), hold: false, queue: q };
+  const result = { ...sweep(state, tree), hold: q.hold, queue: q };
   if (json) log(JSON.stringify(result, null, 2));
   else { log(q.line); for (const line of render(result)) log(line); }
   return 0;

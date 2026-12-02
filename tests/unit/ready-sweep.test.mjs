@@ -79,30 +79,32 @@ test("the CLI reads with GETs only, pages issues, and reports an unreadable GitH
   assert.equal(main(["--issue", "2"], { api, log: (s) => bad.push(s), tree }), 3);
   assert.deepEqual(bad, ["ready-sweep: issues/2: HTTP 404"]);
   assert.equal(main(["--days", "0"], { api, log: () => {}, tree }), 1);
-  assert.equal(main([], { api: () => ({ error: "HTTP 502" }), log: (s) => bad.push(s), now: () => NOW, tree }), 3);
+  assert.equal(main([], { api: () => ({ error: "HTTP 502" }), log: (s) => bad.push(s), now: () => NOW, tree, queue: () => ({ linux: { queued: 0 } }) }), 3);
   assert.equal(bad.at(-1), "ready-sweep: issues?state=open&per_page=100&page=1: HTTP 502");
 });
 
 // #7916 m8 (#7517 phase 8, D6 A): above 100 queued Linux jobs the sweep prints `hold` and lists nothing.
-test("queue hold: above 100 queued Linux jobs the sweep holds and reads no issue; an unreadable queue never holds", async () => {
+test("queue hold: above 100 queued Linux jobs the sweep prints hold first and still lists; an unreadable queue never holds", async () => {
   const { queueHold, QUEUE_HOLD_LINUX } = await import("../../tools/ci/ready-sweep.mjs");
   assert.equal(QUEUE_HOLD_LINUX, 100);
   assert.equal(queueHold({ linux: { queued: 100 } }).hold, false, "100 is not above 100");
   assert.equal(queueHold({ linux: { queued: 101 } }).hold, true);
-  assert.equal(queueHold({ linux: { queued: 140 }, truncated: true }).line, "= ready-sweep: hold — ≥140 queued Linux jobs > 100; launch nothing until the queue drains", "a lower bound over the line holds");
+  assert.equal(queueHold({ linux: { queued: 140 }, truncated: true }).line, "= ready-sweep: hold — ≥140 queued Linux jobs > 100; launch nothing until the queue drains (the list below is for reading)", "a lower bound over the line holds");
   for (const snap of [null, { error: "HTTP 403" }, { linux: {} }, { linux: { queued: -1 } }]) assert.equal(queueHold(snap).hold, false, JSON.stringify(snap));
   assert.equal(queueHold({ error: "HTTP 403" }).line, "queue unread (HTTP 403): no hold");
-  const calls = [], out = [];
-  const api = (p) => { calls.push(p); return { error: "HTTP 500" }; };
+  // A hold prints first and the sweep still prints in full: no issue reads as "absent from the launchable list".
+  const api = (p) => p.startsWith("issues?") ? { json: [{ number: 1, title: "Task 1", body: "", labels: [{ name: "ready" }] }] }
+    : p.startsWith("pulls?") ? { json: [] } : p.includes("search/issues") ? { json: { total_count: 0 } } : { error: "HTTP 500" };
   const queue = () => ({ linux: { queued: 101, running: 40 } });
+  const out = [];
   assert.equal(main([], { api, log: (s) => out.push(s), tree, queue }), 0);
-  assert.deepEqual(out, ["= ready-sweep: hold — 101 queued Linux jobs > 100; launch nothing until the queue drains"]);
-  assert.deepEqual(calls, [], "a hold reads no issue or PR");
+  assert.deepEqual(out, ["= ready-sweep: hold — 101 queued Linux jobs > 100; launch nothing until the queue drains (the list below is for reading)",
+    "ready over cap: 1 launchable of 1 ready vs 0 PRs landed in 7 d", "= ready-sweep: 1 ready, 0 stale, 0 drifted, 0 ok, 1 with no line-cite"]);
   const json = [];
   assert.equal(main(["--json"], { api, log: (s) => json.push(s), tree, queue }), 0);
-  assert.equal(JSON.parse(json[0]).hold, true);
+  assert.deepEqual([JSON.parse(json[0]).hold, JSON.parse(json[0]).counts.launchable], [true, 1]);
   // The default queue reader goes through the same api: a failed queue read is a note and the sweep carries on.
   const err = [];
-  assert.equal(main([], { api, log: (s) => err.push(s), tree, queue: () => { throw new Error("boom"); } }), 3);
+  assert.equal(main([], { api: () => ({ error: "HTTP 500" }), log: (s) => err.push(s), tree, queue: () => { throw new Error("boom"); } }), 3);
   assert.deepEqual(err, ["ready-sweep: issues?state=open&per_page=100&page=1: HTTP 500"]);
 });
