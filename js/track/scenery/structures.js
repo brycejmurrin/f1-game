@@ -99,6 +99,8 @@ const SceneryStructures = (function () {
     // skip. A different colour, height, gap or side is a different tag and
     // still emits, because there the second panel is not a duplicate.
     const walked = new Map();
+    // fence() run-end sheets per fence line: node -> { back, fwd } metres.
+    const fenceEnds = new Map();
     const along = (s0, s1, stepM, fn, tag) => {
       const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
       const wrapped = ((k1 - k0) + n) % n;
@@ -264,10 +266,14 @@ const SceneryStructures = (function () {
       const mountY = opts && typeof opts.mountY === "function" ? opts.mountY : null;
       const base = mountY ? 1 : 0;
       const roadMargin = base ? Math.min(0.5, Math.max(0, gap - 0.2)) : 0.5;
-      // The run's node range as along() walks it (a full lap closes on k0): the
-      // mesh sheets below stop at it, not half a stride past it.
+      // The run's node range as along() walks it (a full lap closes on k0), and
+      // this fence line's run ends laid so far (see the mesh sheet below).
       const fk0 = M4.wrapIndex(s0 * n, n), fk1 = M4.wrapIndex(s1 * n, n);
-      const fEnd = fk1 === fk0 && Math.abs(s1 - s0) > 0.5 ? n : ((fk1 - fk0) + n) % n;
+      const fFull = fk1 === fk0 && Math.abs(s1 - s0) > 0.5;
+      const fEnd = fFull ? n : ((fk1 - fk0) + n) % n;
+      const fTag = `fence|${side}|${gap}|${postKey}|${meshKey}`;
+      const ends = fenceEnds.get(fTag) || fenceEnds.set(fTag, new Map()).get(fTag);
+      let firstSheet = true;
       along(s0, s1, strideAt || 5, (k, spacing, shift) => {
         const p0 = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p0.c[0], p0.c[2], roadMargin, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
@@ -310,23 +316,37 @@ const SceneryStructures = (function () {
               rec.cyl([bx * 0.16, 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
-        // A SHEET NEVER PASSES ITS RUN'S ENDS (#8183). along() mirrors the stride
-        // past both ends of a run, so each end sheet reached half a stride beyond
-        // it: where a run's two ends meet (Jeddah's [0, 0.99935] wall-top fence at
-        // the lap seam) the last and first 16 m sheets overlapped nearly coplanar,
-        // 8.6 m2 at a 1.7 mm gap (coplanar-audit --why). The first sheet starts at
-        // its post; the last stops at the run's end node, if that comes sooner.
+        // RUN ENDS MEET ONCE (#8183). along() mirrors the stride past both ends of
+        // a run, so each end sheet reaches half a stride beyond it. Where that
+        // reach runs into a sheet already laid on this fence line, the two
+        // overlapped nearly coplanar: Jeddah's [0, 0.99935] wall-top fence met
+        // itself at the lap seam (8.6 m2 at 1.7 mm), Singapore's [0.71, 0.999] and
+        // [0, 0.18] runs met there too (25.9 m2 at 0.1 mm; coplanar-audit --why).
+        // A run's end sheet now stops where the neighbouring run's end sheet
+        // starts. Everywhere else it keeps the mirrored half stride: a seam that
+        // does not overlap is not shortened into a gap (pr-reviewer, #8189).
         const pvM = spacing - 2 * (shift || 0), nxM = spacing + 2 * (shift || 0);
         const i = (k - fk0 + n) % n;
+        const proj = (a, b) => (b[0] - a[0]) * p.t[0] + (b[1] - a[1]) * p.t[1] + (b[2] - a[2]) * p.t[2];
         let back = pvM / 2, fwd = nxM / 2;
-        if (i === 0) back = 0;
-        if (i + Math.round(nxM / ds) > fEnd) {
-          const e = anchor((fk0 + fEnd) % n, side, gap).c;
-          const toEnd = (e[0] - p0.c[0]) * p.t[0] + (e[1] - p0.c[1]) * p.t[1] + (e[2] - p0.c[2]) * p.t[2];
-          if (toEnd >= 0) fwd = Math.min(fwd, toEnd);
+        const isLast = fFull ? i + Math.round(nxM / ds) >= n : i + Math.round(nxM / ds) > fEnd;
+        if (firstSheet) {
+          for (let d = 1, D = Math.round(pvM / ds); d <= D; d++) {
+            const e = ends.get((k - d + n) % n);
+            if (e && e.fwd !== undefined) { back = Math.min(back, proj(anchor((k - d + n) % n, side, gap).c, p0.c) - e.fwd); break; }
+          }
         }
-        if (back + fwd < 0.05) { back = pvM / 2; fwd = nxM / 2; }
+        if (isLast) {
+          for (let d = 1, D = Math.round(nxM / ds); d <= D; d++) {
+            const e = ends.get((k + d) % n);
+            if (e && e.back !== undefined) { fwd = Math.min(fwd, proj(p0.c, anchor((k + d) % n, side, gap).c) - e.back); break; }
+          }
+        }
+        if (back + fwd < 0.05) fwd = 0.05 - back;   // a neighbour covers this post: a sliver, never a negative box
         const span = Object.assign({ s: [1, 1, back + fwd] }, place, { o: vadd(p.c, p.t, (fwd - back) / 2) });
+        if (firstSheet) ends.set(k, Object.assign(ends.get(k) || {}, { back }));
+        if (isLast) ends.set(k, Object.assign(ends.get(k) || {}, { fwd }));
+        firstSheet = false;
         ctx.instance(meshKey, span,
           (rec) => {
             if (hiF) {

@@ -247,9 +247,7 @@ const STRIP = {
   // → #7682 palm fronds run radial, clear the terrain and seed on dist, crank plate its own instance: 286248 / 267852.
   // → #8029 the Ste-Devote yellow gantry: 286284 / 267884.
   // → #8104 the debris fence mounts on the street wall's top (no base plates), on the tip carrying #8029: 286260 / 267628.
-  // → #8183 a fence's first mesh sheet starts at its post and its last stops at the run's end
-  //   (not half a stride past either): same emission, 2 more faces stripped: 286260 / 267626.
-  monaco: { before: 286260, after: 267626 },
+  monaco: { before: 286260, after: 267628 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
@@ -319,8 +317,7 @@ const STRIP = {
   // strip-after 287154 → 286974.
   // #7887 (#7493 row 1): grandstand back shells over 30 m split into ~30 m sections, each seated
   // on its own footprint's terrain samples (runs within 0.25 m merge). Emission 315855 → 315891, strip-after 286974 → 287000.
-  // #8183: fence run-end sheets stop at their run's ends: same emission, strip-after 287000 → 286999.
-  monza: { before: 315891, after: 286999 },
+  monza: { before: 315891, after: 287000 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
