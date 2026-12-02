@@ -154,15 +154,11 @@ function rankingList(container, label, kind) {
   list.setAttribute("role", "list"); list.setAttribute("aria-label", label);
   container.appendChild(list); return list;
 }
-function rankRow(container, i, color, name, ptsText, extraClass) {
-  const row = document.createElement("div");
-  row.className = `res-row${extraClass || ""}`;
-  row.setAttribute("role", "listitem");
-  const pos = document.createElement("span"); pos.className = "res-pos"; pos.textContent = trN(i + 1);
-  const sw = document.createElement("span"); sw.className = "res-swatch"; sw.setAttribute("aria-hidden", "true"); sw.style.background = color;
+function rankRow(container, i, color, name, ptsText, extraClass, autoWidth) {
   const nm = document.createElement("span"); nm.className = "res-name"; nm.textContent = name;
   const pt = document.createElement("span"); pt.className = "res-pts"; pt.textContent = ptsText;
-  row.append(pos, sw, nm, pt);
+  if (autoWidth) pt.style.width = "auto";
+  const row = buildRow({ pos: trN(i + 1), color, name: nm, pts: pt, cls: extraClass || "", swatchHidden: true });
   container.appendChild(row);
   return row;
 }
@@ -738,9 +734,8 @@ function buildTTResults() {
   board.forEach((e, i) => {
     const team = G.teamById(e.teamId);
     const name = `${e.code}  ${e.name}${team ? `  · ${team.short}` : ""}`;
-    const row = rankRow(leaderboard, i, G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name,
-      lapClock(G, e.t), e.ts >= G.ttSessionTs ? " you" : "");
-    row.querySelector(".res-pts").style.width = "auto";
+    rankRow(leaderboard, i, G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name,
+      lapClock(G, e.t), e.ts >= G.ttSessionTs ? " you" : "", true);
   });
 
   // DAILY: the shareable line, copied on tap (clipboard needs a secure
