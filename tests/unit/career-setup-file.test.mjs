@@ -2,7 +2,7 @@
 // sheets (careerSetup.<flavour>.<slot>.<team>, SetupTune.keyFor #5036), in both formats.
 //
 //   (1) CareerBackup.build and SettingsExport.collectCareer carry a slot's sheets; an empty slot's leftover
-//       sheet and an out-of-bounds sheet stay out.
+//       sheet, an earlier career's (another seed: SetupTune ignores it) and an out-of-bounds sheet stay out.
 //   (2) KEEP: a store with no sheets exports exactly what it did before (no `setups`, no sheet keys), and the
 //       legacy fixtures (tests/data/save-fixtures/, no sheets) import and re-export byte-identically.
 //   (3) CareerBackup.validate bounds a row's `setups` (team id pattern, 4 KB per sheet, per-row cap).
@@ -62,6 +62,7 @@ async function boot(seed = {}) {
 const CAREERS = fixture("career-v1.json").careers;
 const SHEET = { arbF: 6, arbR: 5, ride: 3, rake: 2, bias: 56, seed: 110 };
 const SHEET_B = { arbF: 2, arbR: 9, ride: 1, rake: 4, bias: 52, seed: 120 };
+const SHEET_C = Object.assign({}, SHEET, { seed: 120 });
 
 test("(1) both career writers carry a slot's sheets; leftovers and oversize sheets stay out", async () => {
   const careers = Object.assign({}, CAREERS);
@@ -69,7 +70,8 @@ test("(1) both career writers carry a slot's sheets; leftovers and oversize shee
   const h = await boot(Object.assign({}, careers, {
     "careerSetup.driver.0.haas": SHEET,
     "careerSetup.driver.1.haas": SHEET_B,
-    "careerSetup.driver.1.ferrari": SHEET,
+    "careerSetup.driver.1.ferrari": SHEET_C,
+    "careerSetup.driver.1.mclaren": SHEET,                         // seed 110: an earlier career's, not exported
     "careerSetup.myteam.2.custom": SHEET,                          // its slot is empty: not exported
     "careerSetup.driver.2.haas": { junk: "x".repeat(5000) },       // over 4 KB: not exported
     "setup.haas": SHEET,                                            // free play: the GARAGE file's
@@ -77,7 +79,7 @@ test("(1) both career writers carry a slot's sheets; leftovers and oversize shee
   const env = plain(h.CB.build());
   const row = (f, i) => env.slots.find((s) => s.flavour === f && s.i === i);
   assert.deepEqual(row("driver", 0).setups, { haas: SHEET });
-  assert.deepEqual(row("driver", 1).setups, { ferrari: SHEET, haas: SHEET_B }, "team ids sorted");
+  assert.deepEqual(row("driver", 1).setups, { ferrari: SHEET_C, haas: SHEET_B }, "team ids sorted; the stale-seed sheet stays out");
   assert.equal("setups" in row("driver", 2), false, "the oversize sheet stays out");
   assert.equal("setups" in row("myteam", 2), false, "an empty slot's leftover sheet stays out");
   assert.equal("setups" in row("myteam", 0), false);

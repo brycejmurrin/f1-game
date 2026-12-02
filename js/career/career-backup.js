@@ -130,8 +130,9 @@ const CareerBackup = (function () {
     if (teams.length > SHEETS_PER_SLOT) return "too-many-setups";
     return teams.every((t) => sheetValue(t, setups[t]) !== undefined) ? null : "setup-invalid";
   }
-  /** Every in-bounds sheet stored for slot f:i, team ids sorted; null when there is none. */
-  function slotSheets(f, i) {
+  /** Every in-bounds sheet stored for slot f:i that carries `seed` (the slot career's: SetupTune.stored ignores
+   *  any other, so an earlier career's leftover stays out), team ids sorted; null when there is none. */
+  function slotSheets(f, i, seed) {
     const s = store();
     if (!s || typeof s.knownKeys !== "function") return null;
     const prefix = SHEET_PREFIX + f + "." + i + ".";
@@ -141,7 +142,7 @@ const CareerBackup = (function () {
     for (const team of teams) {
       if (n >= SHEETS_PER_SLOT) { log("warn", "career backup: " + prefix + "* has more than " + SHEETS_PER_SLOT + " sheets; the rest stay out"); break; }
       const v = sheetValue(team, s.get(prefix + team, null));
-      if (v === undefined) continue;
+      if (v === undefined || v.seed !== seed) continue;
       out[team] = v;
       n++;
     }
@@ -169,7 +170,7 @@ const CareerBackup = (function () {
           if (f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = data.myTeamIdentity ? CareerTeamIdentity.sanitize(data.myTeamIdentity) : CareerTeamIdentity.capture(store());
         }
         const row = { flavour: f, i: i, data: data };
-        const setups = data ? slotSheets(f, i) : null;   // an empty slot's leftover sheets stay out
+        const setups = data ? slotSheets(f, i, data.seed) : null;   // an empty slot's leftover sheets stay out
         if (setups) row.setups = setups;
         out.push(row);
       }

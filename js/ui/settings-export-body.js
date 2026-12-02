@@ -610,7 +610,7 @@ function collectCareer() {
       out[k] = c;
       n++;
       // Its setup sheets ride right after it (#7937 m1).
-      const sheets = typeof CareerBackup !== "undefined" ? CareerBackup.slotSheets(f, i) : null;
+      const sheets = typeof CareerBackup !== "undefined" ? CareerBackup.slotSheets(f, i, c.seed) : null;
       for (const team of Object.keys(sheets || {})) out["careerSetup." + f + "." + i + "." + team] = sheets[team];
     }
   }
