@@ -104,7 +104,7 @@ function kerbScale(c) {
 }
 
 function seed(c) {
-  c._ba = { p: { x: 0, v: 0 }, r: { x: 0, v: 0 }, z: { x: 0, v: 0 }, ygV0: 0, prevYg: null, kerbM: 0, kerbX: 1, sh: 0 };
+  c._ba = { p: { x: 0, v: 0 }, r: { x: 0, v: 0 }, z: { x: 0, v: 0 }, ygV0: 0, prevYg: null, kerbM: 0, sh: 0 };
   c.baPitch = 0; c.baRoll = 0; c.baHeave = 0; c.baScrape = 0; c.baClear = PLANK_Y;
   return c._ba;
 }
@@ -146,11 +146,13 @@ function update(c, groundY, dt, ygV, dfFrac, vFrac) {
   }
   // Kerb strike / drop-off: an impulse on the heave and roll springs (above).
   const wasOn = s.kerbM > 0;
-  if (c.onKerb) { s.kerbM = KERB_HOLD_M; s.kerbX = kerbScale(c); }
+  if (c.onKerb) s.kerbM = KERB_HOLD_M;
   else if (wasOn) s.kerbM = Math.max(0, s.kerbM - spd * dtc);
   const onKerb = s.kerbM > 0;
+  // Read per frame, never stored on the car (tests/unit/car-fields-lifetimes-vm.test.mjs pins the car's field set).
+  const kx = (onKerb || wasOn) && vF > 0 ? kerbScale(c) : 1;
   if (onKerb !== wasOn && vF > 0) {
-    const kick = (onKerb ? 1 : -KERB_OFF) * vF * (s.kerbX || 1);
+    const kick = (onKerb ? 1 : -KERB_OFF) * vF * kx;
     s.z.v += KERB_HEAVE_V * kick;
     s.r.v += KERB_ROLL_V * kick * ((c.x || 0) < 0 ? -1 : 1);
   }
@@ -196,8 +198,8 @@ function update(c, groundY, dt, ygV, dfFrac, vFrac) {
   if (onKerb && vF > 0) {
     s.sh = (s.sh + spd * dtc) % 1e4;               // metres ridden; wrapped, the hash does not care
     const i = Math.floor(s.sh / KERB_RIDGE_M);
-    shH = KERB_SHIVER_H * vF * (s.kerbX || 1) * ridge(i);
-    shR = KERB_SHIVER_R * vF * (s.kerbX || 1) * ridge(i + 7919);
+    shH = KERB_SHIVER_H * vF * kx * ridge(i);
+    shR = KERB_SHIVER_R * vF * kx * ridge(i + 7919);
   }
 
   // c.baClear: the floor's clearance at its lowest point, m, after the plank stop (never under PLANK_STOP).
