@@ -2091,7 +2091,7 @@ function updateHud(force, dtMs) {
       // level text only, so the countdown never re-reads the flag.
       const owe = owed ? "LET " + (cn.owedCode || "THE CAR") + (cn.owed > 1 ? " +" + (cn.owed - 1) : "") + " BY " + Math.ceil(cn.owedT) + "s" : "";
       hText(els.flag, owe ? (txt === "SAFETY CAR" ? "SC" : txt) + (txt ? " \u00b7 " : "") + owe : txt);
-      hClass(els.flag, "flag-" + (RaceControl.isNeutral(cn.level) && RaceControl.ID[cn.level] || "yellow"));
+      hClass(els.flag, RaceControl.isRed(cn.level) ? "flag-red" : RaceControl.isSC(cn.level) ? "flag-sc" : cn.level === RaceControl.LEVEL.VSC ? "flag-vsc" : "flag-yellow");
     }
     if (blueCar) {
       hText(els.flag, "BLUE FLAG " + (blueCar.code || ""));
