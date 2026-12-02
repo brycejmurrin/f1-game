@@ -3,9 +3,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { isMain } from "../../tools/lib/is-main.mjs";
 import { walkSource } from "../../tools/lib/walk-source.mjs";
 import { median, quantile, mean } from "../../tools/lib/stats.mjs";
@@ -14,7 +14,7 @@ import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 import { escapeHtml } from "../../tools/lib/screenshot-gallery.cjs";
 
 test("isMain: true for the launched file (symlinks followed), false for others and for a missing argv[1]", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "is-main-"));
+  const dir = mkTmpDir("is-main-");
   try {
     const f = path.join(dir, "a.mjs"), link = path.join(dir, "b.mjs");
     fs.writeFileSync(f, "");
@@ -29,7 +29,7 @@ test("isMain: true for the launched file (symlinks followed), false for others a
 });
 
 test("walkSource: depth-first files, match and skip prune", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "walk-"));
+  const dir = mkTmpDir("walk-");
   try {
     for (const rel of ["a.js", "b.txt", "sub/c.js", "skip/d.js"]) {
       fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
