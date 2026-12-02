@@ -317,9 +317,7 @@ const STRIP = {
   // strip-after 287154 → 286974.
   // #7887 (#7493 row 1): grandstand back shells over 30 m split into ~30 m sections, each seated
   // on its own footprint's terrain samples (runs within 0.25 m merge). Emission 315855 → 315891, strip-after 286974 → 287000.
-  // #7910 member 2: kit.tyre "tecpro" — Monza's scenery tyre walls that name no style take the
-  // TecPro block model instead of the tyre stack. Emission 315891 → 316272, strip-after 287000 → 287724.
-  monza: { before: 316272, after: 287724 },
+  monza: { before: 315891, after: 287000 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
