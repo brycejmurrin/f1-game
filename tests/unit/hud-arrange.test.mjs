@@ -381,6 +381,13 @@ test("expanded preview keeps a HUD write made while it was up", () => {
   lap.textContent = "3/5";
   button.onclick();
   assert.equal(lap.textContent, "3/5", "the live write wins over the captured text");
+  const delta = e.doc.createElement("div");
+  delta.id = "hud-delta"; delta.hidden = false;
+  e.doc.body.appendChild(delta);
+  button.onclick();
+  delta.hidden = true;
+  button.onclick();
+  assert.equal(delta.hidden, true, "a live hide made during the preview survives");
   assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
 });
 

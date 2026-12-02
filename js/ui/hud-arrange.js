@@ -901,7 +901,7 @@ const HudArrange = (() => {
       const show = el => {
         if (!el) return;
         const hidden = el.hidden;
-        sampleUndo.push(() => { el.hidden = hidden; });
+        sampleUndo.push(() => { if (el.hidden === false) el.hidden = hidden; });
         el.hidden = false;
       };
       const text = (el, value) => {
