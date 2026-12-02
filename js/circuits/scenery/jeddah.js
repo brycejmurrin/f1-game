@@ -8,7 +8,7 @@
   function (api) {
       const { K, out, MAT, pyMin, place, backdrop,
         addBox, addCyl, addCone, addFrustum, addPrism, anchor, vadd, building, tower, billboard,
-        grandstand, grandstandEx, scaffoldStand, gantry, marshalPost, guardrail, tyreWall, wall, fence, palm,
+        grandstand, grandstandEx, scaffoldStand, gantry, marshalPost, guardrail, tyreWall, wall, palm,
         cityFront, modelGroup, waterBand, onTrack, hash, every, circuitKit,
         lampPost, seat, along } = api;
 
@@ -729,16 +729,7 @@
       lightTower(K(0.93), -1, 52);
       floodMast(K(0.91), -1, 24);
 
-      // ── DEBRIS FENCE (#7912 m2) ───────────────────────────────────────────
-      // Mesh debris fence on the seaward (+1) side of the pit straight, T27 to
-      // T1, with a gap either side of the start line (the gantry and the photo
-      // positions). 3.9 m = the engine's barrier.fence line (barrierGap 3.4 +
-      // half the 0.4 m panel + 0.3), inside the 4.35 m canyon. Only this run:
-      // a full lap both sides measured +26.8k props tris (+9.9 %), far over the
-      // props-tri ratchet; this one is ~800 m at a 15 m post stride.
-      for (const [r0, r1] of [[0.880, 0.990], [0.010, 0.030]]) {
-        fence(sl(r0), sl(r1), 1, 3.9, 3.5, [0.55, 0.58, 0.62], { style: "mesh", strideAt: () => 15 });
-      }
+      // The debris fence is the engine's lap-long barrier.fence (#8183); #7912 m2's local run is gone.
       // ── CORNER PROTECTION ─────────────────────────────────────────────────
       // T1 is a LEFT: its outside is +1. Authored 0.07-0.10 (-1) built on the
       // straight ~450 m past it.
