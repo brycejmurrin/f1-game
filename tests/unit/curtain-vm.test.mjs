@@ -164,7 +164,7 @@ function garagePage({ from, refusals }) {
   vm.createContext(c);
   const a = ls.indexOf("  const curtain = (function () {"), b = ls.indexOf("\n  return { create,", a);
   assert.ok(a > 0 && b > a, "production curtain extraction");
-  vm.runInContext(ls.slice(a, b) + "\nglobalThis.curtain = curtain;", c);
+  vm.runInContext(ls.slice(a, b) + "\nglobalThis.curtain = curtain;", c, { filename: absSrc("js/ui/loading-screen.js") });
   vm.runInContext(read("js/garage/prebuild.js"), c, { filename: path.join(ROOT, "js/garage/prebuild.js") });
   c.garagePre = vm.runInContext("GaragePrebuild", c).create(c.G, {
     gate: c._menuGate, setupCam: { prebuildKey: () => "k", previewKey: () => "k", prebuild: () => true, roomReady: () => false, release: () => true },
@@ -180,7 +180,7 @@ function garagePage({ from, refusals }) {
   const covered = () => (nodes["cs-cold"] && !nodes["cs-cold"].hidden) || !nodes.loading.hidden;
   return {
     c, nodes, curtain: () => vm.runInContext("curtain.state()", c), firstFrame: () => c.garagePre.state().firstFrame,
-    open() { vm.runInContext(`openGarage(${JSON.stringify(from)})`, c); for (const fn of raf.splice(0)) fn(); },
+    open() { c.openGarage(from); for (const fn of raf.splice(0)) fn(); },
     frame() { c.render(1 / 60); warming = false; for (const fn of raf.splice(0)) fn(); },   // a warm lasts one frame here
     // The invariant, read the way a player sees the frame.
     check(label) {
