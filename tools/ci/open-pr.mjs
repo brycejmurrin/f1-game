@@ -11,7 +11,8 @@
 // run, each a no-op when already done. Then, under the Worker grant (AGENTS.md §Coordination): the `lane:<lane>`
 // label on the PR, and on the issue the `claimed` label plus one `claims #<n> — <owner>` comment unless a claim
 // comment exists. The claim is read FIRST: an older claim by another owner refuses before anything is opened
-// (stand down, steward §Lane 1). <owner> defaults to this
+// (stand down, steward §Lane 1), unless a later `releases #<n>` voided it or it is scoped to named picks
+// ("pick 8 only"), which blocks no other member (#8252). <owner> defaults to this
 // cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
 // bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
 import { spawnSync } from "node:child_process";
@@ -29,11 +30,31 @@ const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --bo
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
-/** The first claim comment's owner ("?" when it names none), or null when the issue is unclaimed. Pure. */
-export const firstClaim = (comments, n) => {
-  const c = (comments || []).find((x) => claimRe(n).test(x.body || ""));
-  return c ? { owner: claimRe(n).exec(c.body)[1] || "?", url: c.html_url || "" } : null;
+/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252). */
+export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
+/** A claim that scopes itself to named picks or members ("pick 8 only", "members 1, 3 only") blocks no other member. */
+export const SCOPED_RE = /\b(?:picks?|members?|m)\s*#?\d+(?:\s*(?:,|and|&|\+|\/)\s*(?:m\s*)?#?\d+)*\s+only\b/i;
+/**
+ * Walk the issue's comments in order: claims, scoped claims, releases. Pure.
+ * Returns the BLOCKING claim (the oldest unscoped claim no later release voided) as {owner, url}, or null, plus
+ * `scoped` (live scoped claims) and `released` (voided claims) for the log.
+ */
+export const claimState = (comments, n) => {
+  const live = [], released = [];
+  for (const c of comments || []) {
+    const body = c.body || "";
+    const rel = releaseRe(n).exec(body);
+    if (rel) {
+      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || live[i].owner === rel[1]) released.push(...live.splice(i, 1));
+      continue;
+    }
+    const m = claimRe(n).exec(body);
+    if (m) live.push({ owner: m[1] || "?", url: c.html_url || "", scoped: SCOPED_RE.test(body) });
+  }
+  return { blocking: live.find((x) => !x.scoped) || null, scoped: live.filter((x) => x.scoped), released };
 };
+/** The blocking claim's owner ("?" when it names none), or null when nothing blocks. Pure. */
+export const firstClaim = (comments, n) => claimState(comments, n).blocking;
 
 const currentBranch = () => (spawnSync("git", ["branch", "--show-current"], { encoding: "utf8" }).stdout || "").trim();
 
@@ -59,7 +80,9 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   if (issue.error) { log(`open-pr: reading issue #${n} failed: ${issue.error}`); return 3; }
   let comments;
   try { comments = getAll(call, `issues/${n}/comments`); } catch (e) { log(`open-pr: reading #${n}'s comments failed: ${e.message}`); return 3; }
-  const first = firstClaim(comments, n);
+  const state = claimState(comments, n), first = state.blocking;
+  for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was released (not blocking)`);
+  for (const x of state.scoped) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks (not blocking other members)`);
   if (first && first.owner !== owner) {
     log(`open-pr refused: #${n} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
     return 1;
