@@ -1,0 +1,1 @@
+New: Singapore (T1, T7, T14, T19) and Baku (T1, T16, T20) gain green painted run-off aprons behind the street wall on the outside of their main corners, and Vegas gains blue/teal ones at T1, T3 and T14; Miami already carries its teal/lime/white stripes (#7911).

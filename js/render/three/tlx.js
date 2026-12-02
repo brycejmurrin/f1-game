@@ -1473,6 +1473,10 @@ const TLX = (function () {
       // (three's setSize is a no-op under XRManager presenting; we likewise
       // must not fight the immersive layer's drawing-buffer size).
       let _xrActive = false;
+      // The XRWebGLLayer binding (tlx-xr.js); it mirrors its layer into _xrActive above.
+      const _xr = TLXXr.create({ renderer, canvas, camera, remapClipDepth,
+        gl: () => ownGL || (renderer && renderer.backend && renderer.backend.gl) || null,
+        setActive: (on) => { _xrActive = on; } });
       // The post chain's factory, callable AGAIN: a one-off throw in present()
       // retires the chain ("Post-only death") and the next render-target realloc
       // rebuilds it (applyResize) — WGX's _swapTargets re-enables its chain the same way.
@@ -5140,37 +5144,12 @@ const TLX = (function () {
       const paintCanvas = (self) => {
         _gpuLastOperation = "render-canvas";
         pinSkyMaterial();
-        // WebXR stereo (Phase 0): immersive layer + per-eye matrices/viewports.
-        const xrEyes = self._pendingXrEyes;
-        const xrLayer = self._xrLayer;
-        if (xrEyes && xrEyes.length && xrLayer) {
-          const gl = ownGL || (renderer.backend && renderer.backend.gl) || null;
-          // Real headset: bind the layer FBO. IWER: framebuffer is null →
-          // default framebuffer (canvas); currentDrawbuffers was remapped
-          // in attachXrSession so three's WeakMap path does not throw.
-          if (gl && xrLayer.framebuffer) {
-            try { gl.bindFramebuffer(gl.FRAMEBUFFER, xrLayer.framebuffer); } catch (_) { /* */ }
-          }
-          renderer.setRenderTarget(null);
-          for (let ei = 0; ei < xrEyes.length; ei++) {
-            const eye = xrEyes[ei];
-            // Skip zero-width views (IWER mono right eye) — nothing to draw.
-            const vp = eye.viewport;
-            if (vp && !(vp.width > 0 && vp.height > 0)) continue;
-            self._applyXrEye(eye);
-            if (vp && typeof renderer.setViewport === "function") {
-              renderer.setViewport(vp.x, vp.y, vp.width, vp.height);
-            } else if (vp && gl) {
-              gl.viewport(vp.x, vp.y, vp.width, vp.height);
-            }
-            _gpuLastOperation = "render-xr-" + ei;
-            if (ei > 0) _rearmRuns();   // #6577 row 2: the eye before consumed the runs' ranges
-            _renderTimed(scene, camera);
-          }
-          try { renderer.setViewport(0, 0, W, H); } catch (_) { /* */ }
-          if (gl && xrLayer.framebuffer) {
-            try { gl.bindFramebuffer(gl.FRAMEBUFFER, null); } catch (_) { /* */ }
-          }
+        // WebXR stereo (Phase 0): immersive layer + per-eye matrices/viewports (tlx-xr.js paint).
+        if (_xr.paint((ei) => {
+          _gpuLastOperation = "render-xr-" + ei;
+          if (ei > 0) _rearmRuns();   // #6577 row 2: the eye before consumed the runs' ranges
+          _renderTimed(scene, camera);
+        }, W, H)) {
           _captureSource = null;
           return;
         }
@@ -6168,111 +6147,23 @@ const TLX = (function () {
         warmQueued() { return !_deviceLost && !!_rigWarm && !_rigWarm.started; },
         primeChunkMerge() { _chunkPrime = true; return _chunkPrimeN; },   // car-draw primeRace (#5387): the next present's main pass   // a rig job waits for the next present, which paints nothing (game.js: never the menu's last warm frame)
         warmDraws,   // the cockpit rig's programs under the race-entry cover (car-draw.js warmCockpitRig)
-        // --- WebXR (Phase 0) -------------------------------------------------
-        // Seated stereo via XRWebGLLayer on the WebGL2 backend. Intentionally
-        // NOT three.xr / setAnimationLoop / ArrayCamera: those overwrite the
-        // user camera and route post to the mono camera (Renderer isOutputTarget).
-        // We feed per-eye matrices into `frame`, drive frames from
-        // session.requestAnimationFrame (XrBoot.onFrame → tickBody), and
-        // presentXR() rebinds the camera + viewport per eye. Post / soft-blit
-        // stay off while presenting. Closest three example for the forceWebGL
-        // path is webgpu_xr_native_layers; we still skip XRManager for matrix
-        // control. Do not enable multiview (three #32538 / #32151).
-        _xrLayer: null,
-        _xrSession: null,
-        xrPresenting() { return !!(this._xrSession); },
-        xrLayer() { return this._xrLayer; },
-        /** True when this TLX instance owns a WebGL2 context usable for XRWebGLLayer. */
-        xrCapable() {
-          return !!(ownGL || (renderer && renderer.backend && renderer.backend.gl));
-        },
-        async attachXrSession(session) {
-          const generation = this._xrAttachGeneration = (this._xrAttachGeneration || 0) + 1;
-          const gl = ownGL || (renderer.backend && renderer.backend.gl) || null;
-          if (!gl) throw new Error("TLX XR needs the WebGL2 backend (apex26.tlxForceGL=1)");
-          // Flat boot omits xrCompatible; make the context XR-ready only here
-          // (same as three XRManager.setSession → backend.makeXRCompatible).
-          if (typeof gl.makeXRCompatible === "function") {
-            try { await gl.makeXRCompatible(); } catch (_) { /* already compatible */ }
-          }
-          if (generation !== this._xrAttachGeneration) return null;
-          if (typeof XRWebGLLayer === "undefined") throw new Error("XRWebGLLayer missing");
-          const layer = new XRWebGLLayer(session, gl, { antialias: false, alpha: false });
-          await session.updateRenderState({ baseLayer: layer });
-          if (generation !== this._xrAttachGeneration) return null;
-          this._xrLayer = layer;
-          this._xrSession = session;
-          _xrActive = true;
-          // IWER returns XRWebGLLayer.framebuffer === null. three r186
-          // WebGLState.drawBuffers keys a WeakMap by the FBO and throws
-          // "Invalid value used as weak map key" every frame → blank canvas.
-          // Real Quest FBOs are non-null; this remap is emulation-only
-          // (docs/notes/XR-QUEST-ON-DEVICE.md; spike-support research A2).
-          if (layer.framebuffer == null) {
-            try {
-              const st = renderer.backend && renderer.backend.state;
-              if (st && st.currentDrawbuffers instanceof WeakMap) {
-                st.currentDrawbuffers = new Map();
-                try { Log.info("gfx", "TLX XR: IWER null framebuffer — remapped currentDrawbuffers to Map"); } catch (_) { /* */ }
-              }
-            } catch (_) { /* best-effort */ }
-            try {
-              renderer.setPixelRatio(1);
-              const fw = layer.framebufferWidth || (canvas && canvas.width) || 0;
-              const fh = layer.framebufferHeight || (canvas && canvas.height) || 0;
-              if (fw > 0 && fh > 0) renderer.setSize(fw, fh, false);
-            } catch (_) { /* */ }
-          }
-          try { Log.info("gfx", "TLX XRWebGLLayer attached"); } catch (_) { /* */ }
-          return layer;
-        },
-        detachXrSession() {
-          this._xrAttachGeneration = (this._xrAttachGeneration || 0) + 1;
-          this._xrLayer = null;
-          this._xrSession = null;
-          this._pendingXrEyes = null;
-          _xrActive = false;
-        },
-        /** XRWebGLLayer.fixedFoveation (0 = full res, 1 = max). Device-only effect. */
-        setFoveation(v) {
-          if (!this._xrLayer || !("fixedFoveation" in this._xrLayer)) return false;
-          const n = Math.max(0, Math.min(1, +v || 0));
-          try { this._xrLayer.fixedFoveation = n; return true; } catch (_) { return false; }
-        },
-        getFoveation() {
-          if (!this._xrLayer || !("fixedFoveation" in this._xrLayer)) return null;
-          try { return this._xrLayer.fixedFoveation; } catch (_) { return null; }
-        },
-        /** three.js renderer.info.render snapshot for chrome://inspect / OVR Metrics pairing. */
-        xrInfo() {
-          const r = renderer && renderer.info && renderer.info.render;
-          if (!r) return { calls: null, triangles: null, points: null, lines: null };
-          return { calls: r.calls, triangles: r.triangles, points: r.points, lines: r.lines };
-        },
-        /** Apply one eye's matrices to the three camera (same path as begin). */
-        _applyXrEye(eye) {
-          if (!eye) return;
-          const _wgpu = !!(renderer.backend && renderer.backend.isWebGPUBackend);
-          if (eye.proj && eye.view) {
-            if (_wgpu) {
-              remapClipDepth(_projGpu, eye.proj);
-              camera.projectionMatrix.fromArray(_projGpu);
-            } else {
-              camera.projectionMatrix.fromArray(eye.proj);
-            }
-            camera.matrixWorldInverse.fromArray(eye.view);
-            camera.matrixWorld.copy(camera.matrixWorldInverse).invert();
-            camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-            if (eye.eye) camera.position.set(eye.eye[0], eye.eye[1], eye.eye[2]);
-          }
-        },
+        // --- WebXR (Phase 0): tlx-xr.js (the layer, foveation, the eye matrices and the stereo loop) ---------
+        get _xrLayer() { return _xr.layer(); },        // xr-boot.js's fallback read; the IWER helper reads xrLayer()
+        get _xrSession() { return _xr.session(); },
+        xrPresenting() { return _xr.presenting(); },
+        xrLayer() { return _xr.layer(); },
+        xrCapable() { return _xr.capable(); },
+        attachXrSession(session) { return _xr.attach(session); },
+        detachXrSession() { _xr.detach(); },
+        setFoveation(v) { return _xr.setFoveation(v); },
+        getFoveation() { return _xr.getFoveation(); },
+        xrInfo() { return _xr.info(); },
         /** Stereo present: latch eyes, force post off, reuse present()'s draw flush. */
         presentXR(eyes, opts) {
-          this._pendingXrEyes = eyes && eyes.length ? eyes : null;
           const savedPost = post;
           post = null;   // Phase 0: no bloom / SSR / soft-blit in VR
-          try { this.present(opts || {}); }
-          finally { post = savedPost; this._pendingXrEyes = null; }
+          try { _xr.withEyes(eyes, () => this.present(opts || {})); }
+          finally { post = savedPost; }
         },
         begin(frame) {
           _matFrame++;   // new frame: last frame's materials are evictable again

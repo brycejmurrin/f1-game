@@ -1,0 +1,1 @@
+Fixed: On a paired phone controller, a Hold-mode BOOST (or OVERTAKE / AERO) button activated from the keyboard no longer sticks on — Space/Enter hold semantics and a bounded semantic click pulse always send the matching release (#8170).
