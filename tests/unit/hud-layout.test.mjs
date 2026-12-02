@@ -11,6 +11,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
@@ -1625,6 +1626,7 @@ function visibilityEditor(phone = false) {
   }
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/hud-elements.js'), 'utf8') + '; this.HudElements = HudElements;', ctx, { filename: absSrc("js/ui/hud-elements.js") });
   loadDom(ctx);
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);

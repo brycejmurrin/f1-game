@@ -16,7 +16,7 @@ const ProgressBackup = (function () {
 const GHOST_KEY = "ghost.v1", GHOST_MAX_BYTES = 512 * 1024, GHOST_MIN_SAMPLES = 8;
 const MASTERY_MAX = 63;   // js/race/race-insights.js keeps the last 63 entries
 const ID_RE = /^[\x20-\x7E]{1,256}$/;
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
 const clone = (v) => JSON.parse(JSON.stringify(v));

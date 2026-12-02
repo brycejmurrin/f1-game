@@ -47,7 +47,7 @@ const AppearanceStudio = (function () {
   ]);
   const store = () => GameStore.store;
   const clone = (v) => JSON.parse(JSON.stringify(v));
-  const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObject = M4.isObj;
   function normalizeSnapshot(input) {
     const src = isObject(input) ? input : {}, out = {};
     for (const k of VISUAL_KEYS) {

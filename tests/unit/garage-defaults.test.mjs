@@ -20,6 +20,7 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
@@ -58,6 +59,7 @@ function load(diskSeed) {
     + "\n;globalThis.GameStore = GameStore;", ctx);
   // Garage imports share the real team/catalog/custom-paint normalization.
   ctx.Log = { info() {}, warn() {}, error() {} };
+  ensureM4(ctx);
   for (const [file, name] of [["js/data/teams.js", "Teams"], ["js/car/liveries.js", "Liveries"], ["js/car/custom-liveries.js", "CustomLiveries"]]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8")
       + "\n;globalThis." + name + " = " + name + ";", ctx);

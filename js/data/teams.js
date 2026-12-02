@@ -333,7 +333,7 @@ const Teams = (function () {
     if (upper) s = s.toUpperCase();
     return Array.from(s).slice(0, n).join("").trim() || fb;
   }
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObj = M4.isObj;
   const fin = (v) => typeof v === "number" && Number.isFinite(v);
   function cleanRgb(v, fb) {
     if (!Array.isArray(v) || v.length < 3 || !v.slice(0, 3).every(fin)) return fb.slice();

@@ -235,7 +235,7 @@ const LayoutPresets = (function () {
   const SHAPE_KEYS = Object.freeze(["uiScale", "hudScale", "hudBtnScale", "hudBtnOpacity", "hudPanelOpacity", "hudMetricsLayout", "hudMapVis", "hudGapsVis", "hudLayout",
     "pauseLayout", "pauseSide", "pauseDim", "lookPause", "lookDatahub", "lookSelect", "lookRace", "lookCareer", "lookGarage", "lookPopups", "lookDesigner"]);
   const studio = () => (typeof AppearanceStudio !== "undefined" && AppearanceStudio) || null;
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObj = M4.isObj;
   const pick = (v) => { const o = {}; for (const k of SHAPE_KEYS) o[k] = v[k] === undefined ? null : v[k]; return o; };
   /** Any stored value -> {separate, live, park}; park is clamped like the live keys (a missing key reads shipped). */
   function normalizeShapes(raw) {

@@ -33,7 +33,7 @@ function load(disk, { withRev = true } = {}) {
   const ctx = {
     GameStore: { store },
     Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }, { id: "williams" }] },
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v), isObj: (v) => v !== null && typeof v === "object" && !Array.isArray(v) },
     Log: { info() {}, debug() {}, enabled() { return false; } },
   };
   vm.runInNewContext(SRC + "\nthis.exported = CamTune;", ctx, { filename: path.join(root, "js/camera/offsets.js") });

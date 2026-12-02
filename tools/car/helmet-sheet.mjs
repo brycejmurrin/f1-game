@@ -39,7 +39,7 @@ const flag = (name, dflt) => {
 };
 
 const Helmets = new Function(readFileSync(resolve(ROOT, "js/car/helmets.js"), "utf8") + "; return Helmets;")();
-const Teams = new Function(readFileSync(resolve(ROOT, "js/data/teams.js"), "utf8") + "; return Teams;")();
+const Teams = new Function(readFileSync(resolve(ROOT, "js/core/mat4.js"), "utf8") + ";\n" + readFileSync(resolve(ROOT, "js/data/teams.js"), "utf8") + "; return Teams;")();
 
 // number -> { code, name, team, teamC } for the label and the blend check
 const ROSTER = new Map();
