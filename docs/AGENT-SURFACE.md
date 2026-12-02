@@ -19,6 +19,22 @@ need → skill (when / don'ts)
              no wrap       → run the tools/ CLI
 ```
 
+## Question → command
+
+The commands sessions hand-rolled most (census #8046, ledgers A–C, 2026-12-01). Each row's rule lives in the file
+named in its last column; this table only points.
+
+| Question | Command | Not this | Home |
+|---|---|---|---|
+| Do these named unit files pass? | `node tools/ci/tooling-fast.mjs <file…> --quiet` | a `for f …; node --test $f \| grep` loop; `\| tail` masks the exit code | `docs/VERIFICATION.md` §2 |
+| Where am I (start or resume)? | `node tools/ci/session-status.mjs --summary --pr [<n>]` | hand-rolled `git status` / `rev-list` / `gh api pulls` reads | skill `steward` §Lane |
+| What state is every open PR in? | `node tools/ci/pr-board.mjs --brief` | `--json \| node -e` | `orchestrator-brief.md` §Before launching |
+| How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
+| How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `orchestrator-brief.md` §Before launching |
+| Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
+| My act was denied: who does it? | the table in skill `steward` `references/denials.md` | re-wording and retrying | skill `steward` §Lane 6 |
+| What must a reporter agent hand back? | the reporter card's last block, §Hand-back (pr-reviewer, session-reader, finding-verifier, surface-reviewer, ci-red-triage); other cards: their Return format | a paraphrased row | `.claude/agents/<name>.md` |
+
 ## Bootstrap (auto-setup)
 
 All configured stdio servers use the shared output gateway: `outputLevel`
