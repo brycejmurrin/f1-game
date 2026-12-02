@@ -264,6 +264,10 @@ const SceneryStructures = (function () {
       const mountY = opts && typeof opts.mountY === "function" ? opts.mountY : null;
       const base = mountY ? 1 : 0;
       const roadMargin = base ? Math.min(0.5, Math.max(0, gap - 0.2)) : 0.5;
+      // The run's node range as along() walks it (a full lap closes on k0): the
+      // mesh sheets below end at it, not half a stride past it.
+      const fk0 = M4.wrapIndex(s0 * n, n), fk1 = M4.wrapIndex(s1 * n, n);
+      const fEnd = fk1 === fk0 && Math.abs(s1 - s0) > 0.5 ? n : ((fk1 - fk0) + n) % n;
       along(s0, s1, strideAt || 5, (k, spacing, shift) => {
         const p0 = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p0.c[0], p0.c[2], roadMargin, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
@@ -306,7 +310,24 @@ const SceneryStructures = (function () {
               rec.cyl([bx * 0.16, 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
-        const span = Object.assign({ s: [1, 1, spacing] }, place, shift ? { o: vadd(p.c, p.t, shift) } : null);
+        // TRIM THE SHEET TO ITS CHORD (#8183). along() sizes a span at CENTRELINE
+        // spacing and mirrors the stride past both ends of the run, but the sheet
+        // stands `gap` beyond the edge, so neighbouring sheets overlapped nearly
+        // coplanar: on the inside of a bend (the offset line is shorter) and where a
+        // run's two ends meet at the lap seam (Jeddah's [0, 0.99935] fence: the last
+        // and first sheets each reached half a 16 m stride past the run, 8.6 m2 at a
+        // 1.7 mm gap; Singapore 25.9 m2, coplanar-audit --why). Each sheet ends
+        // half-way to its neighbouring post, projected on its own tangent, and never
+        // past the run's own ends.
+        const pvM = spacing - 2 * (shift || 0), nxM = spacing + 2 * (shift || 0);
+        const i = (k - fk0 + n) % n;
+        const iP = i - Math.round(pvM / ds), iN = i + Math.round(nxM / ds);
+        const proj = (a, b) => (b[0] - a[0]) * p.t[0] + (b[1] - a[1]) * p.t[1] + (b[2] - a[2]) * p.t[2];
+        const cAt = (j) => anchor((fk0 + j) % n, side, gap).c;
+        let back = iP >= 0 ? proj(cAt(iP), p0.c) / 2 : proj(cAt(0), p0.c);
+        let fwd = iN <= fEnd ? proj(p0.c, cAt(iN)) / 2 : proj(p0.c, cAt(fEnd));
+        if (!(back >= 0 && fwd >= 0 && back + fwd > 0.05)) { back = pvM / 2; fwd = nxM / 2; }
+        const span = Object.assign({ s: [1, 1, back + fwd] }, place, { o: vadd(p.c, p.t, (fwd - back) / 2) });
         ctx.instance(meshKey, span,
           (rec) => {
             if (hiF) {
