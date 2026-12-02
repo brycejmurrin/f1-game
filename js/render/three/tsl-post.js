@@ -1202,6 +1202,7 @@
      *    sub-pixel term. The flat-area early-out keeps its constants
      *    (lMax-lMin < max(0.04, lMax*0.125)) so flat regions stay pixel-exact. */
     const mirrorTex = texture(ctx.blackTex);
+    const mirrorGradeTex = texture(ctx.blackTex);   // #7813: the grade pre-pass's own node on the mirror target
     const mirrorU = { rect: uniform(new THREE.Vector4(0, 0, 1, 1)), hdr: uniform(1), flip: uniform(1) };   // flip 0: the broadcast PiP
     const fxaaTex = VP.tex(texture(ctx.blackTex));
     const fxaaV = VP.view();
@@ -1267,7 +1268,9 @@
           .and(mf.x.lessThan(mirrorU.rect.x.add(mirrorU.rect.z)))
           .and(mf.y.greaterThanEqual(mirrorU.rect.y))
           .and(mf.y.lessThan(mirrorU.rect.y.add(mirrorU.rect.w))), () => {
-          res.assign(mirrorToneFold(fxaaMirTex.sample(mu).grad(mx, my).rgb));   // #7813 EXPERIMENT: base tone in the fold
+          // #7813: the inset arrives GRADED (mirror.grade, a mirror-sized pre-pass, tlx-post.js gradeMirror): no tone
+          // math here, so this fullscreen program stays small (CI llvmpipe lost the device on the inlined grade).
+          res.assign(fxaaMirTex.sample(mu).grad(mx, my).rgb);
         }).Else(() => {
           const cM = vec3(fxaaTex.sample(TL(vUV)).rgb).toVar();
           res.assign(cM);
@@ -1460,6 +1463,13 @@
     const mirror = {
       tex: mirrorTex, U: mirrorU,
       mat: passMaterial(Fn(() => vec4(mirrorTone(mirrorSample(mirrorTex)), 1.0))(), "tlx-post-mirror"),
+      // #7813: the FXAA fold's inset, graded ahead of FXAA into a target the size of the mirror rect (tlx-post.js
+      // gradeMirror): the same mirrorTone on the same mirror target. That target IS rect-sized, so screenCoordinate /
+      // rect.zw is its own uv, top-left as in mirrorSample; the flip stays with the fold's tap. Implicit derivatives
+      // pick the mirror's mip as the fold's explicit ones did.
+      grade: { tex: mirrorGradeTex,
+        mat: passMaterial(Fn(() => vec4(mirrorTone(vec3(mirrorGradeTex.sample(vec2(screenCoordinate).div(mirrorU.rect.zw)).rgb)
+          .toVar()), 1.0))(), "tlx-post-mirror-grade") },
     };
     // The inset's two halves, shared by this pass (the SGSR path) and the FXAA
     // fold: the flipped tap at this fragment, then the composite's grade, tone
@@ -1480,15 +1490,6 @@
       colourGradeT(t);
       ditherT(t, vec2(screenCoordinate.xy));
       return t;
-    }
-
-    // #7813 EXPERIMENT (not the fix): the FXAA fold's inset on the pre-#7673 base tone path, the standalone mirror
-    // pass on the full grade. Green tlx-probes here = the FXAA program's size / per-pixel cost is what CI llvmpipe dies on.
-    function mirrorToneFold(c) {
-      const t = vec3(toneMap(c.mul(C.exposure).div(C.whitePoint))).toVar();
-      colourGradeT(t);
-      ditherT(t, vec2(screenCoordinate.xy));
-      return select(mirrorU.hdr.greaterThan(0.5), t, c);
     }
 
     // The desktop-tier passes that do not live in this closure (tsl-gi.js): GTAO, SSGI, focus, DoF, motion blur.

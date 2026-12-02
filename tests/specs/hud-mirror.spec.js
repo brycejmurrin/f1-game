@@ -11,7 +11,6 @@
 // handful of frames at the 0.5 render-scale floor with the car frozen.
 import { test, expect, BOOT_MS, TRACK_MS, awaitTrackBuild } from "../helpers/fixtures.js";
 import { awaitPresentedFrame } from "../helpers/presented-canvas.js";
-import { armLinkDiag } from "../helpers/gl-link-diag.js";
 
 const FRAME_MS = TRACK_MS;
 
@@ -383,7 +382,6 @@ test.describe("HUD rear-view mirror", () => {
           localStorage.setItem("apex26.camMode", "3");
         } catch (_) {}
       });
-      await armLinkDiag(page);   // #7813 REPRO: link diagnostics only (tests/helpers/gl-link-diag.js)
     });
     test("TLX prepares an enabled mirror before the countdown advances and reuses its target in the race", async ({ page }) => {
       await page.addInitScript(() => {

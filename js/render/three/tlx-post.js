@@ -858,6 +858,7 @@
       _mirTex = null;
       if (P && P.mirror) P.mirror.tex.value = blackTex;
       if (P && P.fxaa && P.fxaa.mirTex) P.fxaa.mirTex.value = blackTex;
+      if (P && P.mirror && P.mirror.grade) P.mirror.grade.tex.value = blackTex;
     }
     // The rect / hdr / flip uniforms are shared by the mirror pass and the
     // FXAA fold (tsl-post.js mirrorU); false = no mirror this frame.
@@ -877,10 +878,25 @@
     try { _mirFold = localStorage.getItem("apex26.tlxMirFold") !== "0"; } catch (_) { /* no storage: on */ }
     function fxaaMirror(on) {
       const FX = P.fxaa;
-      const fold = !!(on && _mirFold && FX.mirTex && mirrorUniforms());
-      FX.U.mir.value = fold ? 1 : 0;
-      FX.mirTex.value = fold ? _mirTex : blackTex;   // never hold a dead mirror target
-      return fold;
+      const graded = on && _mirFold && FX.mirTex && mirrorUniforms() ? gradeMirror() : null;
+      FX.U.mir.value = graded ? 1 : 0;
+      FX.mirTex.value = graded || blackTex;   // never hold a dead mirror target
+      return !!graded;
+    }
+    // #7813: the fold's inset takes the composite's FULL grade (mirrorTone: exposure, HDR grade, filmic curve or
+    // 8-bit clamp, colour grade, dither) in a pass the size of the mirror rect, ahead of FXAA. Inlined into the
+    // fullscreen FXAA program instead, that grade lost CI llvmpipe's device (run 46910760754; the FXAA fold on the
+    // base tone was green, run 46916815121). The fold then samples this target 1:1; the canvas still takes ONE pass.
+    let _mirGradeRT = null;
+    function gradeMirror() {
+      const G = P.mirror && P.mirror.grade;
+      if (!G) return null;
+      const w = Math.max(1, Math.round(_mirRect[2])), h = Math.max(1, Math.round(_mirRect[3]));
+      if (!_mirGradeRT) { _mirGradeRT = makeRT(w, h, THREE.UnsignedByteType); _mirGradeRT.texture.name = "TLXPostMirrorGrade"; }
+      else if (_mirGradeRT.width !== w || _mirGradeRT.height !== h) _mirGradeRT.setSize(w, h);
+      G.tex.value = _mirTex;
+      runPass(G.mat, _mirGradeRT);
+      return _mirGradeRT.texture;
     }
     // Viewport, not scissor: the quad covers exactly the viewport. A target's
     // own .viewport is what three reads when one is bound; the renderer's is
