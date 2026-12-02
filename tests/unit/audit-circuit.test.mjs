@@ -138,6 +138,19 @@ test("groundAt verdict: over the cap fails, under it warns to lower, a missing c
   assert.equal(AC.fallbackVerdict(null, 0).ok, false, "a build with no counter is a tool failure, not 0");
 });
 
+test("direct audit CLI initializes the groundAt builder before running checks", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const stdout = execFileSync(process.execPath, [path.join(root, "tools/track/audit-circuit.cjs"),
+    "fuji", "--checks", "groundAt", "--json"], { cwd: root, encoding: "utf8" });
+  const result = JSON.parse(stdout);
+  assert.equal(result.id, "fuji");
+  assert.equal(result.ok, true);
+  assert.deepEqual(Object.keys(result.checks), ["groundAt"]);
+  const { fallbacks, cap, ok } = result.checks.groundAt;
+  assert.equal(ok, true);
+  assert.ok(Number.isInteger(fallbacks) && fallbacks >= 0 && fallbacks <= cap, "the circuit build measured a count within its cap");
+});
+
 test("CHECKS.groundAt reads the built circuit's counter against its baseline row (missing = 0)", (t) => {
   t.mock.method(AC, "measureFallback", () => 2);
   const caps = JSON.parse(fs.readFileSync(new URL(`../../${AC.FALLBACK_BASELINE}`, import.meta.url), "utf8"));

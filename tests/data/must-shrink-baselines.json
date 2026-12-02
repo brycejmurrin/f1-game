@@ -1,0 +1,6 @@
+{
+  "//": "Must-shrink baselines (#7906 m2): a fixture whose counts may only fall. The merge-train fold re-derives each one (tools/ci/merge-train.mjs SHRINK_DERIVE, read from the train's base) and writes it only when every count is <= the parent's baseline plus the car's own raise since its merge base. A new entry needs its derive in merge-train.mjs.",
+  "baselines": [
+    { "id": "transition-direct-calls", "fixture": "tests/unit/fixtures/transition-direct-calls.json", "test": "tests/unit/transition-direct-calls.test.mjs" }
+  ]
+}

@@ -331,6 +331,13 @@ function ensurePanel() {
   _panel = el;
   _bar = bar;
   _body = body;
+  // This panel is mounted lazily, after the HUD attached its readout observers.
+  // Observe the panel alone: clearance moves readouts without resizing Metrics.
+  if (typeof HudLayout !== "undefined") {
+    const clearReadouts = () => HudLayout.clearReadouts();
+    if (typeof ResizeObserver === "function") new ResizeObserver(clearReadouts).observe(el, { box: "border-box" });
+    if (typeof MutationObserver === "function") new MutationObserver(clearReadouts).observe(el, { attributeFilter: ["data-pos"] });
+  }
   return el;
 }
 

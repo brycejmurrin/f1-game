@@ -888,7 +888,11 @@ jobs:
     # Pages call (`concurrency_key` set) skip the job; a merge interaction in
     # a node slice surfaces at the nightly. With no draft run to reuse, this
     # job no longer asks the ready_for_review reuse question.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) && (inputs.concurrency_key == '' && (needs.select.outputs.any_node == 'true' || github.event_name != 'pull_request')) }}
+    #
+    # A DRAFT RUNS ITS VM SHARDS (#7837 F8, #8013 m2, 2026-12-01): #7833 and #7824 went red on vm-* at their first
+    # ready run, after SHIP. The plan step keeps a draft's needed vm-a*/vm-b* rows only
+    # (tools/ci/lib/draft-node-slices.mjs); page-a/page-b/slow stay ready-only, and a draft with no vm row skips here.
+    if: ${{ inputs.concurrency_key == '' && (needs.select.outputs.any_node == 'true' || github.event_name != 'pull_request') }}
     # actions:read for base-green.sh (the plan step asks whether the previous
     # tip was gated green). A job that names permissions gets ONLY what it
     # names, hence contents too.
@@ -2287,6 +2291,7 @@ jobs:
         id: plan
         env:
           NEEDED_ONLY: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           EVENT: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -2296,10 +2301,12 @@ jobs:
         run: |
           set -u
           FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
+          # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
+          pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
           # Schedule / dispatch: no meaningful diff — run every slice.
           case "$EVENT" in
             schedule|workflow_dispatch)
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
               ;;
           esac
@@ -2318,23 +2325,23 @@ jobs:
               BASE="${PUSH_BEFORE:-}"
             else
               echo "the previous tip ${PUSH_BEFORE:-?} is not known green: every slice runs" >&2
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
             fi
           fi
           case "${BASE}" in
             ""|0000000000000000000000000000000000000000)
               echo "no base SHA — fail-safe --all" >&2
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
               ;;
           esac
           if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo "base $BASE unreachable — fail-safe --all" >&2
-            node tools/ci/pick-unit-slices.mjs --all --github-output
+            pick --all
             exit 0
           fi
-          node tools/ci/pick-unit-slices.mjs --since "$BASE" $FLAG --github-output
+          pick --since "$BASE" $FLAG
 
       # PREVIOUSLY-FAILING SPECS, carried across runs. Fowler's TIA survey
       # records Microsoft's TIA and Google's Testar both re-running the last
@@ -2372,6 +2379,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           READY_PR: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && !github.event.pull_request.draft && !startsWith(github.head_ref, 'train/') }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          # #7916 m4: a train PR's manifest names the failed specs of the red trains before it; the step adds them.
+          TRAIN_BODY: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/') && github.event.pull_request.body || '' }}
           CALLED: ${{ inputs.concurrency_key != '' }}
           # The nightly lane (tools/ci/ci-resolve-before.sh): a day's union diff
           # routes ~70 specs, so 60-minute shards and 12 overflow shards, stale
