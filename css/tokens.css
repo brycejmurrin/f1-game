@@ -1025,31 +1025,36 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
-  /* Stop WebKit's text autosizing from inflating menu type when a block is wide
-     relative to the viewport. The menus are laid out to the pixel at 390-430px
-     of height; a browser-chosen font scale silently overflows every one of
-     them, and it is orientation-dependent, so it only bites in landscape. */
+  /* No WebKit text autosizing: menus are laid out to the pixel at 390-430px tall;
+     its orientation-dependent font scale overflows them in landscape. */
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
-  /* No root rubber-band / scroll chaining (Safari 26's floating tab bar
-     collapses on root scroll gestures, which reads as the whole game bouncing).
-     manipulation, not auto: auto is what lets iOS double-tap-zoom the PWA. */
+  /* No root rubber-band (Safari 26's tab bar collapses on root scrolls: the game
+     bounces). manipulation, not auto: auto lets iOS double-tap-zoom the PWA. */
   overscroll-behavior: none;
   touch-action: manipulation;
 }
 
+/* Full-screen layer height (#8113, docs/notes/IOS-STANDALONE-FILL-2026-12-02.md) */
+:root { --vp-fill-h: 100%; }
+@media (display-mode: standalone) {
+  :root { --vp-fill-h: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
+  html { min-height: var(--vp-fill-h); }
+  #game, #fx-droplets { bottom: auto; }
+  :root :is(#overlay, #rotate-device) { bottom: auto; height: var(--vp-fill-h); }
+}
+
 #game {
   position: fixed; inset: 0;
-  width: 100%; height: 100%;
+  width: 100%; height: var(--vp-fill-h);
   display: block;
-  /* Driving owns its gestures; menus retain native pan, selection and pinch
-     zoom instead of inheriting a page-wide interaction lock. */
+  /* Driving owns its gestures; menus keep native pan, selection and pinch. */
   touch-action: none;
   -webkit-user-select: none; user-select: none;
   -webkit-touch-callout: none;
 }
 /* Visor rain (js/fx/droplets.js): above #game/#game-soft (1), below the HUD (10). */
-#fx-droplets { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+#fx-droplets { position: fixed; inset: 0; width: 100%; height: var(--vp-fill-h); pointer-events: none; z-index: 2; }
 #fx-droplets[hidden] { display: none; }
 
 body.in-race .touchbtn,

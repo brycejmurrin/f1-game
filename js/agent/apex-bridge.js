@@ -312,6 +312,15 @@ const ApexBridge = (function () {
     out.wish = { ui: v("--ui-scale"), hud: v("--hud-scale"), btn: v("--hud-btn-scale"), textBoost: v("--hud-text-boost") };
     out.paint = { hudTop: v("--hud-z-top"), hudBot: v("--hud-z-bot"), dock: v("--hud-z-dock"), dockLeft: v("--hud-z-dock-l"), sheet: v("--sheet-scale"), kb: v("--kb"),
       gut: v("--gut"), sal: v("--sal"), sar: v("--sar"), sat: v("--sat"), sab: v("--sab") };
+    // #8113 iOS 26+ standalone short viewport: where the world canvas and the topmost shell actually end against the
+    // screen. gap > 0 in portrait = the black strip is back (screen bottom minus #game's painted bottom, CSS px).
+    const bottom = (e) => { try { return e && e.getBoundingClientRect ? r2(e.getBoundingClientRect().bottom) : null; } catch (_) { return null; } };
+    const shells = d.querySelectorAll ? d.querySelectorAll(".screen:not([hidden])") : [];
+    const game = d.getElementById("game"), shell = shells.length ? shells[shells.length - 1] : null;   // last in DOM ~ topmost
+    const sh = sc ? (mq("(orientation: portrait)") ? Math.max(sc.width, sc.height) : Math.min(sc.width, sc.height)) : null;
+    out.fill = { fillH: v("--vp-fill-h"), screenH: sh, innerH: window.innerHeight, gameBottom: bottom(game),
+      shellBottom: bottom(shell), shellId: shell ? shell.id || null : null,
+      gap: sh != null && game ? r2(sh - bottom(game)) : null };
     return out;
   }
 

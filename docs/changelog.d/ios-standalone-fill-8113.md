@@ -1,0 +1,1 @@
+Fixed: On iOS 26 and later, the Home Screen app no longer leaves a black strip along the bottom of the screen in portrait; the game and menus now reach the bottom edge while buttons stay clear of the home indicator (#8113).

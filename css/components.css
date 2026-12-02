@@ -74,16 +74,12 @@ input[type="range"]:disabled { cursor: default; }
      at min-content and would let a wide child push the track past the screen. */
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  /* The safe-area padding is the point of this class. viewport-fit=cover means
-     the viewport includes the notch and the home indicator; anything centred
-     without this padding is centred under hardware. */
+  /* The point of this class: viewport-fit=cover puts the notch and home
+     indicator inside the viewport, so unpadded content centres under hardware. */
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
-  /* The software keyboard covers the layout viewport's bottom without moving
-     it; --kb (layout px, written by SheetShape's keyboard watcher, resting
-     0px in tokens.css) is how much. max() with the safe-area pad: a keyboard
-     already clears the home indicator, so the two must never stack. The
-     screen host is unzoomed (zoom rides the sheet), so --kb needs no scale
-     division. Inert everywhere a keyboard isn't up. */
+  /* --kb (layout px, SheetShape's keyboard watcher; 0px at rest) is how much
+     the keyboard covers. max(), never a sum: a keyboard already clears the home
+     indicator. The host is unzoomed (zoom rides the sheet): no scale division. */
   padding-bottom: max(var(--safe-b), var(--kb));
   overscroll-behavior: contain;
 }
@@ -118,6 +114,10 @@ dialog.screen {
 }
 dialog.screen:not([open]) { display: none; }
 dialog.screen[open] { display: grid; }
+/* #8113: :root beats dialog.screen here and in the later css/dialog-platform.css. */
+@media (display-mode: standalone) {
+  :root .screen { bottom: auto; height: var(--vp-fill-h); }
+}
 
 /* ---------- dialogs arrive, rather than appearing ----------
    Scoped to `.dim` — the modal sheets. The two full-screen flows (#select,
