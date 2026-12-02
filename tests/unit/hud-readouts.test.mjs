@@ -841,3 +841,14 @@ test("hiding race readouts preserves the touch controls and ages sector indicati
   assert.equal(els.hudSectors.children[0].children[1].textContent, "▲31.000");
   assert.equal(hud.secFlash().flash[0], 0);
 });
+
+test("portrait Broadcast camera keeps offered pit actions without the instrument readouts", () => {
+  const rules = cssRules(read("css/hud.css"));
+  const strip = "body.hud-prof-broadcast.hud-bcam .hud-bottom";
+  const portrait = { context: /^@media \(orientation: portrait\)$/ };
+  assert.equal(decl(rules, strip, "display"), "none", "the cinematic strip is hidden by default");
+  assert.equal(decl(rules, ".hud-bottom:has(> #hud-pit-actions > button:not([hidden]))", "--pit-actions-display"), "flex");
+  assert.equal(decl(rules, "#hud-pit-actions", "display"), "var(--pit-actions-display, none)");
+  assert.equal(decl(rules, strip, "display", portrait), "var(--pit-actions-display, none)");
+  assert.equal(decl(rules, strip + " > :not(#hud-pit-actions)", "display", portrait), "none");
+});
