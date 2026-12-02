@@ -2,7 +2,7 @@
 // Tests for the window.__apex dev/test API — verifies every method returns the
 // correct shape, handles edge-cases, and actually mutates game state as described.
 // These double as living documentation: if a method's contract changes this file breaks.
-import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -43,16 +43,14 @@ test.describe("__apex.tracks()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns array with at least 20 circuits", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const list = await page.evaluate(() => window.__apex.tracks());
     expect(Array.isArray(list)).toBe(true);
     expect(list.length).toBeGreaterThanOrEqual(20);
   });
 
   test("each entry has id, name, and sequential index", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const list = await page.evaluate(() => window.__apex.tracks());
     for (let i = 0; i < list.length; i++) {
       expect(typeof list[i].id).toBe("string");
@@ -62,8 +60,7 @@ test.describe("__apex.tracks()", () => {
   });
 
   test("bahrain is in the list", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const list = await page.evaluate(() => window.__apex.tracks());
     expect(list.some((t) => t.id === "bahrain")).toBe(true);
   });
@@ -73,8 +70,7 @@ test.describe("__apex.teams()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns at least 10 teams with engine field", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const list = await page.evaluate(() => window.__apex.teams());
     expect(list.length).toBeGreaterThanOrEqual(10);
     for (const t of list) {
@@ -84,8 +80,7 @@ test.describe("__apex.teams()", () => {
   });
 
   test("Mercedes team has engine 'Mercedes'", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const teams = await page.evaluate(() => window.__apex.teams());
     const merc = teams.find((t) => t.id === "mercedes");
     expect(merc).toBeTruthy();
@@ -99,23 +94,20 @@ test.describe("__apex.race()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("loads a track by id and returns metadata", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const r = await page.evaluate(() => window.__apex.race("spa"));
     expect(r.track).toBe("spa");
     expect(r.weather).toBe("dry");
   });
 
   test("returns false for unknown track id", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const r = await page.evaluate(() => window.__apex.race("notatrack"));
     expect(r).toBe(false);
   });
 
   test("race() with wet sets weather", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const r = await page.evaluate(() => window.__apex.race("bahrain", "day", "wet"));
     expect(r.weather).toBe("wet");
     expect(await page.evaluate(() => window.__apex.weather())).toBe("wet");
@@ -133,8 +125,7 @@ test.describe("__apex.finishRace()", () => {
   });
 
   test("returns false when no race is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const r = await page.evaluate(() => window.__apex.finishRace());
     expect(r).toBe(false);
   });
@@ -145,8 +136,7 @@ test.describe("__apex.info()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("track is null before race loads", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const info = await page.evaluate(() => window.__apex.info());
     expect(info.track).toBeNull();
   });
@@ -174,8 +164,7 @@ test.describe("__apex.info()", () => {
   });
 
   test("tt() sets timeTrial:true", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.tt("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     const info = await page.evaluate(() => window.__apex.info());

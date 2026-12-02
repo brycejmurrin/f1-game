@@ -47,7 +47,7 @@
 // prove it. Said plainly so nobody cites this file as its justification.
 import { CONTRACT_WINDOWS as PHONE_WINDOWS, LANDSCAPE as PHONE_LANDSCAPE, PORTRAIT as PHONE_PORTRAIT } from "../helpers/iphone15.mjs";
 import fs from "node:fs";
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { BRYCE_WINDOWS, readProfile } from "../../tools/lib/bryce-phone.mjs";
@@ -646,8 +646,7 @@ async function settledSettingsCell(page) {
   return { m, settled };
 }
 async function bootOnExport(page, v) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   const imp = await page.evaluate((data) => SettingsExport.applySettings(data, {}), LEGACY_PROFILE);
   expect(imp.ok && !imp.failed, "the export seeds the store " + JSON.stringify(imp)).toBe(true);
   await page.reload();
@@ -737,8 +736,7 @@ test.describe("UI contract boot cell — a stale portrait inner* at a landscape 
   test.setTimeout(300_000);
   test.use({ viewport: PHONE_LANDSCAPE, hasTouch: true });
   test("innerWidth/innerHeight 393x852 while the ICB is 852x393 on the export: body wide + compact, the probe shows the disagreement", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const imp = await page.evaluate((data) => SettingsExport.applySettings(data, {}), LEGACY_PROFILE);
     expect(imp.ok && !imp.failed, "the export seeds the store " + JSON.stringify(imp)).toBe(true);
     await page.addInitScript(({ width, height }) => {

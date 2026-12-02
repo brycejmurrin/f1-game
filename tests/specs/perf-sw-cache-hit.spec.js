@@ -19,7 +19,7 @@
 //      deliberately never precaches (WGX js/render/webgpu/, Rapier, jsQR, trystero) and the dev-only
 //      __apex surface (tools/manifest.cjs LAZY_AGENT — measured 2026-10-24: those 9 files were the only misses).
 import { createRequire } from "node:module";
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, bootApex } from "../helpers/fixtures.js";
 import { recoveryRelease, startPwaRecoveryServer, pwaRecoverySnapshot, pwaServedGeneration } from "../helpers/pwa-recovery.mjs";
 
 const require = createRequire(import.meta.url);
@@ -40,8 +40,7 @@ test("a first race loads no script or stylesheet the service worker install did 
     const t = q.resourceType();
     if ((t === "script" || t === "stylesheet") && new URL(q.url()).origin === origin) loaded.add(q.url());
   });
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   // Read the caches from INSIDE the worker: what the worker itself would answer from.
   await page.waitForFunction(() => "serviceWorker" in navigator && !!navigator.serviceWorker.controller, null, { polling: 500, timeout: 300000 });
   const sw = context.serviceWorkers()[0] || await context.waitForEvent("serviceworker", { timeout: 60000 });

@@ -2,14 +2,13 @@
 // The DOM half of dev-tools.spec.js. The JSON contract moved to the VM twin
 // (tests/unit/dev-tools-vm.test.mjs); these need a real results table or HUD
 // node, plus the two gallery shots.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
 async function load(page, trackId = "monza") {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((id) => window.__apex.race(id), trackId);
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
 }

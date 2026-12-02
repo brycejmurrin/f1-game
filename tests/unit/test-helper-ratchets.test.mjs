@@ -5,6 +5,7 @@
  *   - tests/helpers/drill-boot.mjs (m6): the LEARN drill VM helpers boot and write refs through it.
  *   - tests/helpers/node-run.mjs (m10): `nodeRun(file, args, env, opts)` instead of an inline spawnSync(process.execPath …) wrapper.
  *   - tests/helpers/canvas-ctx.mjs (m10): `canvasCtx({ log })` instead of a copied Proxy no-op recorder.
+ *   - tests/helpers/fixtures.js `bootApex` (m1, #8024): specs boot through it, not a raw wait on window.__apex.
  * (gitIn/initRepo/commitAll's count lives beside their tests in git-fixture-env.test.mjs; mkTmpDir's in
  * tmpdir-ratchet.test.mjs.)
  *
@@ -66,6 +67,26 @@ for (const { what, ceiling, re } of UNIT_COPIES) {
   test(`${what}: only shrinks (ceiling ${ceiling})`, () => {
     let n = 0;
     for (const f of fs.readdirSync(UNIT)) if (/\.(mjs|cjs|js)$/.test(f) && f !== SELF) n += count(read(UNIT, f), re);
+    assert.ok(n <= ceiling, `${n} > ${ceiling}: ${what}`);
+    assert.equal(n, ceiling, `migrated — lower the ceiling to ${n}`);
+  });
+}
+
+// Shrink-only tree counts over tests/specs (#8024, #7925 m1): boot through `bootApex(page, { url, pre, timeout })`
+// or the `racePage` fixture (tests/helpers/fixtures.js), not a raw wait on window.__apex. A migration lowers the
+// ceiling in the same change.
+const SPECS = path.join(ROOT, "tests", "specs");
+const SPEC_COPIES = [
+  { what: "raw waitForFunction on window.__apex in a spec (use bootApex from tests/helpers/fixtures.js)", ceiling: 338,
+    re: /waitForFunction\(\s*\(\)\s*=>\s*window\.__apex/g },
+];
+
+for (const { what, ceiling, re } of SPEC_COPIES) {
+  test(`${what}: only shrinks (ceiling ${ceiling})`, () => {
+    const files = fs.readdirSync(SPECS, { recursive: true }).filter((f) => /\.(mjs|cjs|js|ts)$/.test(f));
+    assert.ok(files.length >= 100, `found ${files.length} spec files; the scan has gone blind`);
+    let n = 0;
+    for (const f of files) n += count(read(SPECS, f), re);
     assert.ok(n <= ceiling, `${n} > ${ceiling}: ${what}`);
     assert.equal(n, ceiling, `migrated — lower the ceiling to ${n}`);
   });
