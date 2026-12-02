@@ -63,7 +63,7 @@
     "test:sweeps-parts": "node tools/ci/run-group.mjs test:sweeps-parts",
     "test:sweeps": "node tools/ci/run-group.mjs test:sweeps",
     "test:tiny": "node tools/ci/run-playwright.mjs --group test:tiny",
-    "test:shimmer": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/specs/material-shimmer.spec.js",
+    "test:shimmer": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/manual/material-shimmer.spec.js",
     "test:graph-parity": "node tools/track/graph-parity.cjs --all",
     "test:float": "node tools/track/float-audit.cjs --all",
     "test:clip": "node tools/track/clip-audit.cjs --all --gate",

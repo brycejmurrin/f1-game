@@ -2892,7 +2892,7 @@
       "kind": "node"
     },
     "test:shimmer": {
-      "cmd": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/specs/material-shimmer.spec.js",
+      "cmd": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/manual/material-shimmer.spec.js",
       "kind": "command"
     },
     "test:shipped-defaults": {
