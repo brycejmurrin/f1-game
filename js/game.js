@@ -887,7 +887,8 @@ if (CHAMP_GRID_RULES.indexOf(champGrid) < 0) champGrid = "champ";
 // them is "the player". Cleared with the classification.
 // Friend-race qualifying sync (peer laps, q-go gate) lives in js/race/quali-net.js.
 let /** @type {ReturnType<typeof QualiNet.create> | null} */ qualiNet = null;
-let raceWeather = "dry";       // "dry" | "wet" | "rain" | "overcast" | "fog"
+let raceWeather = "dry";       // a WeatherArc.IDS id; its one owner is setRaceWeather (#7883 R9): an unknown id reads "dry"
+function setRaceWeather(v) { raceWeather = WeatherArc.IDS.includes(v) ? v : "dry"; dropDerivedPlan(); }
 let raceTimeOfDay = "default"; // "default" | "dawn" | "day" | "dusk" | "night"
 const lapRec = LapRecord.create();
 let frameSky = {}, frame = {};
@@ -2127,7 +2128,7 @@ function reloadFlybyShots() {
 // prevents late scenery downloads (including A -> B -> A) from committing.
 // garageWarm/garageReady/garageKey: the setup garage pre-built on race settings
 // and the idle title (garagePrewarm, js/garage/prebuild.js), keyed per team/livery.
-const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", done: "" };   // done: the menuKey menuFinish ran to its end for
+const _menuGate = { warm: 0, generation: 0, ready: "", track: null, garageWarm: 0, garageReady: false, garageKey: "", garageCold: false, done: "" };   // done: the menuKey menuFinish ran to its end for
 // The menu finished building THIS selection (circuit, time, weather): only then is
 // `track` the world the loading screen may fly, light and grid. A fast tap to RACE!
 // before the idle build ran left the OLD circuit in `track`.
@@ -3201,7 +3202,7 @@ const G = {
   // the LOCAL player at P12 and so differs per machine.
   get gridPreOrdered() { return gridPreOrdered; },
   get lens() { return _lens; },
-  get raceWeather() { return raceWeather; }, set raceWeather(v) { raceWeather = v; dropDerivedPlan(); },
+  get raceWeather() { return raceWeather; }, set raceWeather(v) { setRaceWeather(v); },
   get sectorBests() { return lapRec.sectorBests; }, set sectorBests(v) { lapRec.sectorBests = v; },
   get fieldSectorBests() { return lapRec.fieldSectorBests; },
   get sectorIdx() { return lapRec.sectorIdx; }, set sectorIdx(v) { lapRec.sectorIdx = v; },
@@ -4277,7 +4278,7 @@ function closeRaceSheets() {
   if (keyBinds) keyBinds.disarmAll();   // closeSettings()' non-DOM half: an armed key/pad capture or the wheel wizard
   for (const el of document.querySelectorAll(".screen")) if (el.id !== "loading") el.hidden = true;
   for (const id of ["pm-settings-index", "advanced", "audioset", "lighting", "camtune", "flyby"]) { const el = $(id); if (el) el.hidden = true; }
-  setupCam.cancelArrival(); setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select";   // the garage turntable draws over what comes next, and a "pit" DONE runs closePitWork()
+  setupCam.cancelArrival(); setupPreviewOn = false; _menuGate.garageCold = false; pitWorkSpec = null; garageReturn = "select";   // the garage turntable draws over what comes next, and a "pit" DONE runs closePitWork()
 }
 function clearMenuScreens() {
   cancelIntro();
@@ -7302,7 +7303,7 @@ function render(dt) {
   // default-FB frame for tens of seconds on software GL while _warmPending held
   // present(). Re-veil each garage-preview frame; intro _studio.cardUp unchanged.
   if ((gfx.warming && gfx.warming()) || _carWarm.busy) {
-    if (setupPreviewOn && !(_studio && _studio.cardUp)) curtain.hold("garage", "warming");
+    if (setupPreviewOn && !(_studio && _studio.cardUp)) { curtain.hold("garage", "warming"); garagePre.holdCover(); }
     return;
   }
   try { if (!setupPreviewOn && state !== "results" && typeof MenuTeardown !== "undefined" && MenuTeardown.quitRenderHold && MenuTeardown.quitRenderHold() && typeof PerfGov !== "undefined" && PerfGov.softwareRaster && PerfGov.softwareRaster()) return; } catch (_) { /* harness */ }
@@ -7315,7 +7316,7 @@ function render(dt) {
   const menuBlank = (state === "menu" && !setupPreviewOn && !homeTrack && (!track || !loadingScreen.active() || !menuWorld() || (typeof MenuTeardown !== "undefined" && MenuTeardown.cover && MenuTeardown.cover())))
     || ((loadingScreen.phase() === "build" || loadingScreen.phase() === "busy") && !setupPreviewOn);   // the no-world card must not show the LAST circuit; nor may a build card over the results (startRaceCovered)
   const garageWarmVeil = setupPreviewOn && !(_studio && _studio.cardUp) &&
-    ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
+    (_menuGate.garageCold || (gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()));
   const vis = menuBlank || (_studio && _studio.cardUp) || garageWarmVeil ? "hidden" : "";
   // The curtain keeps #game-soft (the soft-present sibling overlay) in lockstep with #game.
   curtain.set(!vis, vis ? (menuBlank ? "menu" : garageWarmVeil ? "garage" : "intro") : "render", vis ? "veil" : "frame");
@@ -7344,12 +7345,12 @@ function render(dt) {
   const heldWarm = !!(_studio && _studio.held && track && _menuGate.warm > 0); if (heldWarm) _menuGate.warm--;
   if (setupPreviewOn && !heldWarm) {
     if (renderSetupPreview(dt, !!(_studio && _studio.cardUp))) {
-      _menuGate.garageReady = true;
+      _menuGate.garageReady = true; _menuGate.garageCold = false;
       if (!_studio || _studio.softReady !== false) studioShown();
       if (!_studio || !_studio.cardUp) curtain.shown("garage", "preview");
     } else if (setupPreviewOn && !(_studio && _studio.cardUp) &&
-      ((gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
-      curtain.hold("garage", "warming");
+      (_menuGate.garageCold || (gfx.warming && gfx.warming()) || (gfx.warmQueued && gfx.warmQueued()))) {
+      curtain.hold("garage", setupCam.refusal?.() || "warming"); garagePre.holdCover();   // pack / bay-cap / present / drive-out: why this garage frame drew nothing
     }
     return;
   }
@@ -9125,6 +9126,7 @@ let garageReturn = "select";
 // return path can never be left stale — including js/career/career-ui.js, via G.openGarage.
 function openGarage(from) {
   loadingScreen.stop(); garagePre.markOpen(from); ensureGarageData(); if (Career.inCareer()) ensureCareerBody();   // stale busy/prep plate (and the arrival's Blender tables) (z 36) must not cover #carsetup
+  _menuGate.garageCold = from !== "pit";   // the curtain holds the canvas under #cs-cold until this visit DRAWS (#7908); a pit stop keeps its race frame
   if (from === "menu" && soundOn) ensureAudio().then(() => GameAudio.init());
   else if (soundOn) GameAudio.uiSelect();
   garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
@@ -9146,7 +9148,7 @@ function openGarage(from) {
   const enterGarage = () => {
     openSetup(); setupCam.startHome(from);   // AFTER THE RACE (never from a pit stop): its first frame is this one
     try { if (gfx.invalidateSoftPresent) gfx.invalidateSoftPresent(); } catch (_) { /* pre-boot */ }
-    try { if (renderSetupPreview(0)) curtain.shown("garage", "entry"); } catch (_) { /* mesh/warm may still be settling */ }
+    try { if (renderSetupPreview(0)) { _menuGate.garageCold = false; curtain.shown("garage", "entry"); } else if (_menuGate.garageCold) curtain.hold("garage", setupCam.refusal?.() || "entry"); } catch (_) { /* mesh/warm may still be settling */ }
   };
   const presentIsSlow = () => { try { const s = gfx.backendState && gfx.backendState(); return !!(s && (s.softwareGL || s.softAdapter)); } catch (_) { return false; } };
   if (from === "pit") { enterGarage(); setupCam.startArrival(); }
@@ -9201,7 +9203,7 @@ function leaveGarage() {
   if (garageReturn !== "pit" && !loadingScreen.phase()) loadingScreen.busy("Returning");
   if (garageReturn !== "pit" && !loadingScreen.phase() && typeof MenuTeardown !== "undefined" && !MenuTeardown.garageBusyPlate()) loadingScreen.lowerWaitPlate();
   $("carsetup").hidden = true;
-  setupPreviewOn = false;
+  setupPreviewOn = false; _menuGate.garageCold = false;   // a garage closed before it drew leaves no veil for the next preview (#7908)
   recomputePlayerMods();
   if (typeof MenuTeardown !== "undefined") {
     const release = () => MenuTeardown.endGarageClose();

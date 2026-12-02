@@ -1109,6 +1109,8 @@
     "// pin of game.js's snap loop + red-flag first-gear restart + coast estimate.",
     "// ~instant.",
     "tests/unit/race-step-snap.test.mjs",
+    "// #7883 R9: G.raceWeather's one owner (setRaceWeather) validates every write. ~0.4 s.",
+    "tests/unit/race-weather-owner-vm.test.mjs",
     "// radio-lines phrasebook: slot fill, recent-history pick, variant counts.",
     "tests/unit/radio-lines.test.mjs",
     "// LOCALIZED RAIN: a drifting shower over a window of the lap, per-segment closed-form lag, lap mean = old global. VM, ~0.3 s.",
