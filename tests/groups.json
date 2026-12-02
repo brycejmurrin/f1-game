@@ -1426,6 +1426,8 @@
     "// A·W50 #3673: the fx warm indexes the driving-line probe like the race (three keys a pipeline on the index) and warms the per-record blob on both windings: 0 sync first-race pipelines.",
     "tests/unit/tlx-fx-warm.test.mjs",
     "tests/unit/tlx-glow-instancing.test.mjs",
+    "// #8033 TLX GPU A: SSR receiver depth once, contact gate at the fade zero, bokeh colour behind w > 0, puddle-basis guard, gravel POM RG reuse (built WGSL).",
+    "tests/unit/tlx-gpu-a-8033.test.mjs",
     "// A·H12 GPU-memory hunt (G1): over three r186 on the fake WebGL2, the real tlx-shadow warm releases the previous race's probe-caster render objects — Renderer._objects stays flat across six warms (budget pin).",
     "tests/unit/tlx-gpumem-leak.test.mjs",
     "// TLX3-05 (#5651): the real tlx-chunked packer never hands a Float16BufferAttribute to the WebGPU leg (r187 widens it to Uint32 under a float16xN format); a would-be half keeps the exact Float32 source and a prepared half payload decodes to its exact f32 at build().",
