@@ -1398,6 +1398,8 @@
     "tests/unit/test-coverage-audit.test.mjs",
     "tests/unit/test-groups-generated.test.mjs",
     "tests/unit/test-groups.test.mjs",
+    "// #7925 m6/m10 (#8023): shrink-only counts for the shared unit-test helpers (drill-boot, node-run, canvas-ctx); static scans, < 1 s.",
+    "tests/unit/test-helper-ratchets.test.mjs",
     "tests/unit/test-observed.test.mjs",
     "// #7607: tests/helpers/root.mjs owns the repo root; exporters re-export it, own-ROOT helpers shrink-only. < 0.1 s.",
     "tests/unit/test-root-helper.test.mjs",

@@ -14,6 +14,7 @@ import { report } from "../../tools/ci/ci-coverage.mjs";
 import { ciWorkflow, pagesWorkflow, selectJob, shipFilter } from "../helpers/ci-workflow.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 test("docs-only pushes do not start CI (Actions minutes, 2026-09-02)", () => {
   // A commit that touches only docs / markdown / agent config ships nothing;
@@ -158,8 +159,7 @@ test("base-verdict.sh: the newest deploy-branch run strictly below this head, na
   // without the job names (which is the whole reason a session opens the run).
   // A -> B -> C on the deploy line; X branches from A and is never merged.
   const dir = mkTmpDir("base-verdict-");
-  const git = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  git("init", "-q", "-b", "deploy"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  const git = initRepo(dir, { branch: "deploy" });
   const commit = (msg) => { fs.writeFileSync(path.join(dir, "f.txt"), msg); git("add", "."); git("commit", "-q", "-m", msg); return git("rev-parse", "HEAD"); };
   const A = commit("A"), B = commit("B"), C = commit("C");
   git("checkout", "-q", "-b", "feature", A); const X = commit("X"); git("checkout", "-q", "deploy");

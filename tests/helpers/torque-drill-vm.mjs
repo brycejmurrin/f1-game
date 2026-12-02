@@ -7,14 +7,11 @@
  *
  * Writer: `node tests/helpers/torque-drill-vm.mjs --write` re-runs the PRESS_AT calibration runs into
  * tests/data/learn-drill-refs.json "torque" (tiers by deriveTorqueTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 /** BOOST press times, seconds after the start: early to late after the exit. */
 export const PRESS_AT = [0, 0.5, 1, 1.5, 2, 2.5];
 
@@ -27,11 +24,7 @@ export function deriveTorqueTiers(runs, base) {
 }
 
 export async function torqueDrill() {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({});
-  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/torque.js"]) {
-    vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
-  }
+  const g = await bootLazy({}, ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/torque.js"]);
   const G = g.G;
   const reopened = [];
   const host = vm.runInContext("DrillRegistry", g.ctx).create(G, {
@@ -81,15 +74,13 @@ export async function calibrate() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { base, runs } = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify({ base, runs }, null, 1)); process.exit(0); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.torque = {
+  const refs = writeRefs("torque", {
     how: "node tests/helpers/torque-drill-vm.mjs --write: the Monza Torque Fill Exit (20 m past the line at 18 m/s standard pace, 2 Apex MJ store), one boot, a warm-up run, then RETRY before each run, full throttle, no steering; one run without BOOST, then BOOST pressed once at 0.0 to 2.5 s",
     metric: "seconds gained = base - the exit time to vStd 41 (RaceInsights' torque goal), base = the run without BOOST",
     rule: "gold / silver / bronze = 90 / 70 / 40 % of the best gain over the clean runs, floored to 0.01 s",
     base,
     runs,
     tiers: deriveTorqueTiers(runs, base),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.torque.tiers), "base", base);
 }

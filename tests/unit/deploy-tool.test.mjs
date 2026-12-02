@@ -20,6 +20,7 @@ import { DEPLOY_BRANCH as PICK_BRANCH } from "../../tools/ci/pick-tests.mjs";
 import { GEOMETRY_ERE, GEOMETRY_PATHS, namedPaths, fleetFiles, TARGETED, targetedSuites, PARTS_ERE, partsFiles } from "../../tools/ci/geometry-paths.mjs";
 import { createRequire } from "node:module";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 // The throwaway repos' cleanup: `git commit` can leave a gc / maintenance
 // child still writing .git/objects when the test's `finally` runs, and a bare
@@ -310,7 +311,7 @@ test("prose docs are never cured: no doc carries generated ladder digits any mor
  * do with the unit-file merge under test, and this assertion went red. */
 test("two sides that each add a unit file merge clean with no derived follow-up", () => {
   const dir = mkTmpDir("apex-regen-");
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const genCheck = () => spawnSync("npm", ["run", "-s", "gen:check"], { cwd: dir, encoding: "utf8" });
   try {
     const listed = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" })
@@ -326,11 +327,10 @@ test("two sides that each add a unit file merge clean with no derived follow-up"
       fs.copyFileSync(src, path.join(dir, f));
     }
     fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(dir, "node_modules"));
-    g("init", "-q", "-b", "base");
-    g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    initRepo(dir, { branch: "base" });
     const freshen = spawnSync("npm", ["run", "-s", "gen"], { cwd: dir, encoding: "utf8" });
     assert.equal(freshen.status, 0, "freshen generated files on the throwaway copy:\n" + freshen.stdout + freshen.stderr);
-    g("add", "-A"); g("commit", "-qm", "base");
+    commitAll(dir, "base");
 
     const addUnit = (name) => {
       fs.writeFileSync(path.join(dir, "tests/unit", name), "// placeholder\n");
@@ -1066,7 +1066,7 @@ function generatorCureFixture(output, generator, failure) {
   const scratch = path.join(ROOT, "scratch");
   fs.mkdirSync(scratch, { recursive: true });
   const dir = fs.mkdtempSync(path.join(scratch, "generator-cure-"));
-  const g = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const write = (file, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), text);
@@ -1090,9 +1090,8 @@ function generatorCureFixture(output, generator, failure) {
     const script = `const fs = require('node:fs');\nsetTimeout(() => { ${failure ? "process.exit(7);" : `fs.writeFileSync(${JSON.stringify(output)}, 'generator-complete\\n');`} }, 250);\n`;
     write(generator, generator.endsWith(".mjs") ? script.replace("const fs = require('node:fs');", "import fs from 'node:fs';") : script);
     write(output, "base\n");
-    g("init", "-q", "-b", "base");
-    g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    g("add", "-A"); g("commit", "-qm", "base");
+    initRepo(dir, { branch: "base" });
+    commitAll(dir, "base");
     g("checkout", "-q", "-b", "tip"); write(output, "theirs\n"); g("commit", "-qam", "tip output");
     g("update-ref", `refs/remotes/origin/${DEPLOY_BRANCH}`, "tip");
     g("checkout", "-q", "-b", "ours", "base"); write(output, "ours\n"); g("commit", "-qam", "our output");
