@@ -313,6 +313,7 @@ test("4/5. only the orchestrator re-runs, dispatches or cancels through gh api R
     "gh api graphql -f query='mutation { cancelWorkflowRun(input:{}) { clientMutationId } }'"];
   const orchOnly = ["gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs", "gh api -X POST repos/a/b/actions/workflows/ci.yml/dispatches -f ref=x",
     "gh api repos/a/b/actions/workflows/land.yml/dispatches -f ref=claude/f1-game-project-26h3ng -f 'inputs[pr]=7'",
+    "gh api repos/a/b/actions/workflows/browser-group.yml/dispatches -f ref=claude/feature-1 -f 'inputs[group]=physics-core' -f 'inputs[update_baseline]=true'",
     "gh api -X POST repos/a/b/actions/runs/46606192519/cancel", "gh api --method POST repos/a/b/actions/runs/1/cancel"];
   const got = [], want = [];
   for (const [who, env] of [["orchestrator", ORCH], ["worker", WORKER]]) {
