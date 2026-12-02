@@ -5,7 +5,7 @@
 // Isolated `test` (not sharedTest): Start Race leaves async intro / track build
 // that poisons the worker-scoped shared page for the next file on the shard
 // (parts-ers track-build STALLED on CI). Own page per test avoids that.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { toMenu } from "../helpers/shared-page.js";
 
 async function clickId(page, id) {
@@ -305,8 +305,7 @@ test.describe("garage-out before race/session card", () => {
       localStorage.setItem("apex26.seasonCfg", JSON.stringify({ quali: false }));
       localStorage.setItem("apex26.reliability", JSON.stringify("off"));
     });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await setMotion(page, true);
     await clickId(page, "mb-season");
     await clickId(page, "sel-go");
