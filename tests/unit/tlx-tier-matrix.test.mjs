@@ -58,7 +58,7 @@ test("one isWebGPU(): no inline .isWebGPUBackend in create() outside it and boot
 
 test("isWebGPU() answers exactly like the inline spelling it replaced, for every backend shape", () => {
   const src = fnSource(code(TLX_SRC), "function isWebGPU() {");
-  const isWebGPU = (renderer) => vm.runInNewContext(src + "\nisWebGPU();", { renderer });
+  const isWebGPU = (renderer) => vm.runInNewContext(src + "\nisWebGPU();", { renderer }, { filename: absSrc("js/render/three/tlx.js") });
   const old = (r) => !!(r.backend && r.backend.isWebGPUBackend);
   for (const r of [{}, { backend: null }, { backend: {} }, { backend: { isWebGPUBackend: false } }, { backend: { isWebGPUBackend: true } },
     { backend: { isWebGLBackend: true } }]) {

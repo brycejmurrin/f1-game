@@ -33,26 +33,40 @@ const SkidMarks = (function () {
 
     // Batched trail is culled here, around the camera at rebuild time; draw() re-runs it once the eye
     // has moved REBUILD_MOVE, so every mark inside SKID_CULL stays in the batch.
+    // A laid mark never changes, so its 6 world-space verts are packed once into `quads[slot]` and
+    // reused until the slot is overwritten or reset (#7943 m3): a rebuild after an eye move copies
+    // 30 floats per kept mark instead of re-deriving them. The cache travels with its mark when
+    // stampFor() shifts the ring; packing through the Float32 cache rounds exactly as the direct
+    // write did, so the batch bytes are identical. Cost: MAX_SKID x 30 floats (14.4 KB).
     const REBUILD_MOVE = 16, BATCH_CULL = (170 + REBUILD_MOVE) * (170 + REBUILD_MOVE);
+    const QUAD = 6 * 5;
+    const quads = Array.from({ length: MAX_SKID }, () => new Float32Array(QUAD));
+    const packed = new Uint8Array(MAX_SKID);   // 1 = quads[slot] holds marks[slot]'s verts
     let rbX = 0, rbZ = 0;
+    function pack(M, q) {
+      const m0 = M[0], m1 = M[1], m2 = M[2], m4 = M[4], m5 = M[5], m6 = M[6],
+            m8 = M[8], m9 = M[9], m10 = M[10], m12 = M[12], m13 = M[13], m14 = M[14];
+      let o = 0;
+      for (let v = 0; v < 6; v++) {
+        const ax = _SKID_CORNERS[v * 2], ay = _SKID_CORNERS[v * 2 + 1];
+        const lx = ax * _SKID_W, lz = ay * _SKID_L;
+        q[o++] = m0 * lx + m4 * 0.02 + m8 * lz + m12;
+        q[o++] = m1 * lx + m5 * 0.02 + m9 * lz + m13;
+        q[o++] = m2 * lx + m6 * 0.02 + m10 * lz + m14;
+        q[o++] = ax * 2;
+        q[o++] = ay * 2;
+      }
+    }
     function rebuild(ex, ez) {
       rbX = ex; rbZ = ez;
       const full = active >= MAX_SKID, cnt = full ? MAX_SKID : active;
       let o = 0;
       for (let i = 0; i < cnt; i++) {
-        const M = full ? marks[(idx + i) % MAX_SKID] : marks[i];
+        const s = full ? (idx + i) % MAX_SKID : i, M = marks[s];
         { const dx = M[12] - ex, dz = M[14] - ez; if (dx * dx + dz * dz > BATCH_CULL) continue; }
-        const m0 = M[0], m1 = M[1], m2 = M[2], m4 = M[4], m5 = M[5], m6 = M[6],
-              m8 = M[8], m9 = M[9], m10 = M[10], m12 = M[12], m13 = M[13], m14 = M[14];
-        for (let v = 0; v < 6; v++) {
-          const ax = _SKID_CORNERS[v * 2], ay = _SKID_CORNERS[v * 2 + 1];
-          const lx = ax * _SKID_W, lz = ay * _SKID_L;
-          verts[o++] = m0 * lx + m4 * 0.02 + m8 * lz + m12;
-          verts[o++] = m1 * lx + m5 * 0.02 + m9 * lz + m13;
-          verts[o++] = m2 * lx + m6 * 0.02 + m10 * lz + m14;
-          verts[o++] = ax * 2;
-          verts[o++] = ay * 2;
-        }
+        if (!packed[s]) { pack(M, quads[s]); packed[s] = 1; }
+        verts.set(quads[s], o);
+        o += QUAD;
       }
       vertCount = o / 5;
       dirty = false;
@@ -61,7 +75,7 @@ const SkidMarks = (function () {
     // Clear the trail. Called from startRace() — marks are per-session, and a
     // second race on the same circuit must not inherit the first one's rubber.
     function reset() {
-      active = 0; idx = 0; own.t = 0; other.fill(0); otherLive = 0; age = 0; ages.fill(0); dirty = true;
+      active = 0; idx = 0; own.t = 0; other.fill(0); otherLive = 0; age = 0; ages.fill(0); packed.fill(0); dirty = true;
     }
 
     // One car's cadence: true when a stamp is due. `timer.t` is its countdown.
@@ -80,6 +94,7 @@ const SkidMarks = (function () {
       other[idx] = isOther ? 1 : 0;
       if (isOther) otherLive++;
       marks[idx].set(mat);
+      packed[idx] = 0;
       ages[idx] = ++age;
       idx = (idx + 1) % MAX_SKID;
       if (active < MAX_SKID) active++;
@@ -102,13 +117,15 @@ const SkidMarks = (function () {
         while (j < cnt && !other[at(j)]) j++;
         // A full player trail has priority over a new rival mark.
         if (j >= cnt) return false;
-        const slot = marks[at(j)];
+        const slot = marks[at(j)], q = quads[at(j)];
         for (; j < cnt - 1; j++) {
           const a = at(j), b = at(j + 1);
           marks[a] = marks[b]; other[a] = other[b]; ages[a] = ages[b];
+          quads[a] = quads[b]; packed[a] = packed[b];
         }
         const h = at(cnt - 1);
         marks[h] = slot; slot.set(mat); other[h] = 1; ages[h] = ++age; dirty = true;
+        quads[h] = q; packed[h] = 0;
         return true;
       }
       lay(mat, true);

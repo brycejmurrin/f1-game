@@ -8,7 +8,7 @@ description: "Use when asked how workers get launched, why an issue was not pick
 There is no dispatch Action: `.github/workflows/dispatch.yml` and its planner `dispatch.mjs` were retired on 2026-11-25
 (#6536, Bryce's answer relayed there; the Action had been `disabled_manually` since 2026-11-05). The orchestrator is
 the session Bryce steers in his own chat (skill `steward` §CI): it reads GitHub state, launches each worker with
-`create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>`) plus a brief, and
+`create_session` and a one-line address (`ISSUE n` / `CONTINUE PR n` / `DEPLOY-RED <run id>` / `TASK <slug>`) plus a brief, and
 re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loads skill `steward` §Lane.
 
 - The brief: [`references/orchestrator-brief.md`](references/orchestrator-brief.md) (what to check before a wave,
