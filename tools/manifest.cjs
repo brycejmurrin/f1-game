@@ -925,7 +925,13 @@ const HARD_EDGES = [
   ["js/physics/consts.js", "js/physics/tyre-model.js"],  // …and reads PhysicsConsts.BB_REF at eval
   ["js/physics/tyre-model.js", "js/game.js"],            // game.js validates the stored TYRE WEAR level at eval
   ["js/race/wind.js", "js/game.js"],                     // game.js calls Wind.setLevel at eval
-  ["js/core/mat4.js", "js/physics/grip-steer.js"],       // GripSteer binds M4.clamp/lerp at eval
+  ["js/core/mat4.js", "js/physics/grip-steer.js"],       // GripSteer binds M4.clamp/lerp/smoothEdge at eval
+  ["js/physics/consts.js", "js/physics/grip-steer.js"],  // …and PhysicsConsts.SLIP_VX_FLOOR (#7894)
+  ["js/physics/consts.js", "js/physics/brake-cue.js"],   // FIXED_DT's one home, read at eval (#7894)
+  ["js/physics/consts.js", "js/physics/debris-world.js"],
+  ["js/physics/consts.js", "js/physics/incident-sim.js"],
+  ["js/physics/consts.js", "js/physics/collide.js"],
+  ["js/physics/consts.js", "js/physics/wall-end-face.js"],
   ["js/physics/grip-steer.js", "js/physics/player-forces.js"], // PlayerForces.step caps via GripSteer.forPlayer
   ["js/physics/vehicle.js", "js/physics/player-forces.js"], // PlayerForces.step writes Vehicle.grip / Vehicle.wheel
   ["js/core/mat4.js", "js/physics/wheel-state.js"],      // WheelState binds M4.clamp at eval

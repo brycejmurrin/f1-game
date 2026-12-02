@@ -15,13 +15,14 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DT = 1 / 60;
 
 function solver() {
   const fx = [];
-  const ctx = vm.createContext({ Math, Number, Object, WeakMap,
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
     Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
     IncidentSim: { owns: () => false, notifyCar() {} },
     DebrisWorld: { active: () => false, carImpact() {} } });
