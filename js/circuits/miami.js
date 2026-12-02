@@ -80,7 +80,12 @@
     // (0.345 / 0.664) do not apply to a lap timed from here.
     sectors: [0.2978, 0.6463],
     turns: [0.0463, 0.0628, 0.0823, 0.1813, 0.2128, 0.2388, 0.2648, 0.2773, 0.3770, 0.4374, 0.5533, 0.5793, 0.5968, 0.6118, 0.6170, 0.6333, 0.8803, 0.9078, 0.9508],
-    barrier: { a: [0.97, 0.32, 0.56], b: [0.08, 0.74, 0.78], c: [0.97, 0.80, 0.22], night: [0.30, 0.10, 0.32], tyre: [0.97, 0.32, 0.56] },  // vice pink/teal + sun gold
+    // vice pink/teal + sun gold. base/wraps/wrapM (#7912 m1): Miami is not a
+    // `street` def, so the engine's panels never read them; scenery/miami.js
+    // passes this object to its concrete wall() runs, which lay 30 m
+    // one-colour sponsor blocks with every third bare concrete.
+    barrier: { a: [0.97, 0.32, 0.56], b: [0.08, 0.74, 0.78], c: [0.97, 0.80, 0.22], night: [0.30, 0.10, 0.32], tyre: [0.97, 0.32, 0.56],
+               base: [0.70, 0.70, 0.72], wraps: [[0.08, 0.62, 0.70], [0.92, 0.30, 0.54], [0.10, 0.16, 0.36], [0.92, 0.30, 0.54]], wrapM: 30 },
     furniture: { tree: "none",  fol: [0.20, 0.48, 0.22], lamp: "post",  lc: [1.0, 0.78, 0.85] },
     kit: { marshal: "kiosk",     rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "scaffold",  hoarding: "led" },
     standSet: ["pastel", "teal", "alu"],
