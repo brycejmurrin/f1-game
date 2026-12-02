@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { parseFragment, fold, foldBuild } from "../../tools/gen/gen-changelog.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, commitAll } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BASE_BRANCH = "claude/f1-game-project-26h3ng";
@@ -78,14 +79,14 @@ test("fragments from two PRs and a fold on the tip merge clean; the old top-of-f
   fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
   const dir = mkTmpDir("changelog-hotspot-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = gitIn(dir);
   const FRAGS = "docs/changelog.d";
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   const clean = (a, b) => cp.spawnSync("git", ["merge-tree", "--write-tree", "--no-messages", a, b], { cwd: dir }).status === 0;
   git("init", "-q", "-b", "ship");
   git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
   put("CHANGELOG.md", HIST);
-  git("add", "-A"); git("commit", "-qm", "base");
+  commitAll(dir, "base");
   const branch = (name, edit) => { git("checkout", "-q", "-b", name, "ship"); edit(); git("add", "-A"); git("commit", "-qm", name); git("checkout", "-q", "ship"); };
   // Control: today's manual form, two PRs adding a line under the same ### Fixed.
   const insert = (line) => () => put("CHANGELOG.md", HIST.replace("### Fixed\n- old fix.\n", `### Fixed\n${line}\n- old fix.\n`));
@@ -100,7 +101,7 @@ test("fragments from two PRs and a fold on the tip merge clean; the old top-of-f
   // The release fold on the tip: CHANGELOG.md rewritten, the landed fragment deleted.
   put("CHANGELOG.md", fold(HIST, 1695, [{ category: "Fixed", text: "a." }]));
   fs.rmSync(path.join(dir, FRAGS, "frag-a.md"));
-  git("add", "-A"); git("commit", "-qm", "fold");
+  commitAll(dir, "fold");
   for (const b of ["frag-b", "frag-c"]) assert.ok(clean("ship", b), `${b} against a tip that landed a and folded`);
   git("merge", "-q", "--no-ff", "-m", "land b", "frag-b");
   assert.ok(clean("ship", "frag-c"), "frag-c after b landed too");

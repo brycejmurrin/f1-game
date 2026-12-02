@@ -14,7 +14,6 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedFrustum } from "../helpers/seed-frustum.mjs";
-import { stateRecorder, snapshot, diff } from "../helpers/gl-state.mjs";
 
 const SRC = new URL("../../js/render/glx/chunked.js", import.meta.url);
 const PACK_SRC = new URL("../../js/render/shared/vertex-pack.js", import.meta.url);
@@ -23,6 +22,103 @@ const PACK_SRC = new URL("../../js/render/shared/vertex-pack.js", import.meta.ur
 // well within the extracted planes, so the frustum never decides anything here
 // and each test isolates the occlusion term.
 const WIDE_VP = new Float32Array([1e-4,0,0,0, 0,1e-4,0,0, 0,0,1e-4,0, 0,0,0,1]);
+
+// ---- GL state recorder (folded in from the former gl-state helper, #8023 step 2 m11) ----
+// A renderer pass that changes global GL state and restores it wrongly is invisible
+// to every other tier: the NEXT pass draws under someone else's state. This is GL
+// state, not pixels, so a stub gl answers it driver-independently (ANGLE validates
+// its replays the same way). Mix stateRecorder() into the stub, bracket the pass
+// with snapshot(), assert diff() is {} or names what it meant to change. It cannot
+// see a real driver; the shipped backends need a __apex hook reading getParameter.
+
+/** The state this records. Each entry: the setter name, and how to fold its
+ *  arguments into one comparable value. Kept to the state Apex's passes
+ *  actually touch — a longer list is not more truthful, just noisier. */
+const SETTERS = {
+  depthFunc: (s, f) => { s.depthFunc = f; },
+  depthMask: (s, m) => { s.depthMask = !!m; },
+  colorMask: (s, r, g, b, a) => { s.colorMask = [!!r, !!g, !!b, !!a]; },
+  cullFace: (s, m) => { s.cullFace = m; },
+  frontFace: (s, m) => { s.frontFace = m; },
+  blendFunc: (s, srcF, dstF) => { s.blendFunc = [srcF, dstF]; },
+  blendEquation: (s, m) => { s.blendEquation = m; },
+  useProgram: (s, p) => { s.program = p || null; },
+  bindVertexArray: (s, v) => { s.vao = v || null; },
+  bindFramebuffer: (s, t, fb) => { s.framebuffer = fb || null; },
+  activeTexture: (s, u) => { s.activeTexture = u; },
+  viewport: (s, x, y, w, h) => { s.viewport = [x, y, w, h]; },
+  scissor: (s, x, y, w, h) => { s.scissor = [x, y, w, h]; },
+  depthRange: (s, n, f) => { s.depthRange = [n, f]; },
+  polygonOffset: (s, factor, units) => { s.polygonOffset = [factor, units]; },
+};
+
+/** enable()/disable() capabilities, tracked as a set of enum -> bool. */
+const CAPS = "caps";
+
+/**
+ * Returns an object to Object.assign onto a stub gl. It defines the state
+ * setters above plus enable/disable/bindTexture, each recording into
+ * `gl.__state`. Assign it AFTER the stub's own definitions so it wins, or
+ * before and let the stub override what it needs to do extra work — either
+ * way, call `snapshot()` to read.
+ */
+function stateRecorder(initial, enums) {
+  const state = Object.assign({ [CAPS]: {}, textures: {} }, initial || null);
+  const out = { __state: state };
+  // A RECORDER THAT CANNOT ANSWER READS IS NOT A MODEL OF A CONTEXT. Real
+  // passes save state with `getParameter` and put it back in a `finally`
+  // (`occlusionPass` in js/render/glx/chunked.js does exactly this for CURRENT_PROGRAM). A stub whose
+  // getParameter returns null makes that restore silently skip, and the
+  // resulting diff reports a leak the shipped renderer does not have — a false
+  // red that would teach the next reader to distrust this helper. Pass the
+  // stub's enum values and reads are answered from the same state writes go to.
+  if (enums) {
+    out.getParameter = (pname) => {
+      for (const [key, value] of Object.entries(enums)) {
+        if (value === pname) return state[key] === undefined ? null : state[key];
+      }
+      return null;
+    };
+  }
+  for (const [name, fold] of Object.entries(SETTERS)) {
+    out[name] = (...args) => fold(state, ...args);
+  }
+  out.enable = (cap) => { state[CAPS][cap] = true; };
+  out.disable = (cap) => { state[CAPS][cap] = false; };
+  // Texture bindings are per-unit, and the unit is whatever activeTexture last
+  // named — which is exactly why the GLX unit-0 bug was possible: the restore
+  // ran with unit 0 active and bound null.
+  out.bindTexture = (target, tex) => {
+    const unit = state.activeTexture == null ? "0" : String(state.activeTexture);
+    state.textures[`${unit}:${target}`] = tex || null;
+  };
+  return out;
+}
+
+/** A deep copy of the recorded state, safe to hold across a pass. */
+function snapshot(gl) {
+  const s = (gl && gl.__state) || {};
+  return JSON.parse(JSON.stringify(s, (_k, v) => (v === undefined ? null : v)));
+}
+
+/**
+ * Keys whose value changed, as `{ key: [before, after] }`. An empty object
+ * means the pass left the context exactly as it found it.
+ *
+ * Objects are compared structurally, so a program or VAO handle must be
+ * JSON-representable in a stub (`{ id: 1 }`, not a bare `{}` — two distinct
+ * empty objects serialize identically and a swap would read as no change).
+ */
+function diff(before, after) {
+  const out = {};
+  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+  for (const k of keys) {
+    const a = JSON.stringify(before ? before[k] : undefined);
+    const b = JSON.stringify(after ? after[k] : undefined);
+    if (a !== b) out[k] = [before ? before[k] : undefined, after ? after[k] : undefined];
+  }
+  return out;
+}
 
 function makeGL(opts) {
   const o = opts || {};
@@ -238,8 +334,8 @@ test("the occlusion pass restores EVERY piece of context state it touched", () =
   //
   // No GPU required, and that is not a compromise: this is GL state, not
   // pixels, so the answer is driver-independent. ANGLE validates its own
-  // replays exactly this way and runs it under SwiftShader (tests/helpers/
-  // gl-state.mjs has the references).
+  // replays exactly this way and runs it under SwiftShader (see the recorder
+  // block above).
   const frame = { viewProj: WIDE_VP, eye: [-10, 10, -10], cullDist: 0, perChunkLights: 0 };
   // The enum map lets the recorder ANSWER getParameter from the same state the
   // setters write, so the pass's save/restore of CURRENT_PROGRAM behaves as it

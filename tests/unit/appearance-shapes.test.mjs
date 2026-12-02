@@ -11,6 +11,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (rel) => fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 const STUDIO = "js/ui/appearance-studio.js", PRESETS = "js/ui/layout-presets.js";
@@ -51,6 +52,7 @@ function boot(values, shape = "wide", { lazy = true } = {}) {
   // LayoutPresets is lazy (LAZY_UI_PRESETS): SettingsNav.presets() loads it on demand.
   const loadLazy = () => { if (vm.runInContext("typeof LayoutPresets", context) === "undefined") vm.runInContext(presetsSrc, context, { filename: absSrc(PRESETS) }); };
   context.SettingsNav = { presets: () => { loads.push(1); loadLazy(); return Promise.resolve(true); } };
+  ensureM4(context);
   vm.runInContext(studioSrc, context, { filename: absSrc(STUDIO) });
   if (lazy) loadLazy();
   const lp = () => vm.runInContext("typeof LayoutPresets === 'undefined' ? null : LayoutPresets", context);

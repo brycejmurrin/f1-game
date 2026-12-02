@@ -1,4 +1,4 @@
-/* Apex 26 — column-major 4x4 matrix + vec3 helpers, plus the SCALAR helpers modules share (M4.clamp / lerp / wrapDelta / wrapIndex / clamp01 / smoothstep / smoothEdge, the seeded PRNG M4.rng32, and the session predicates M4.isNight / isWet / isRain / isStorm). ident() allocates; every *To variant writes into the caller's `out` and returns it. */
+/* Apex 26 — column-major 4x4 matrix + vec3 helpers, plus the SCALAR helpers modules share (M4.clamp / lerp / wrapDelta / wrapIndex / clamp01 / smoothstep / smoothEdge, the seeded PRNG M4.rng32, the session predicates M4.isNight / isWet / isRain / isStorm, and THE object-record guard M4.isObj). ident() allocates; every *To variant writes into the caller's `out` and returns it. */
 "use strict";
 
 const M4 = (function () {
@@ -19,6 +19,10 @@ const M4 = (function () {
   // here (GarageExperience.isNight is the garage's broad twilight-inclusive one).
   // Wet is the wet family: wet, rain and STORM. Rain is falling rain (rain and
   // storm). Storm is the storm enum alone — a storm is rain and then some.
+  // THE object-record guard (#7878): a non-null, non-array object. Not a
+  // plain-object check: class instances, Date, Map and typed arrays pass, as
+  // they did for every copy it replaced (save, wire and settings decoders).
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function isNight(tod, track) { return tod === "night" || (tod === "default" && !!(track && track.night)); }
   function isStorm(w) { return w === "storm"; }
   function isRain(w) { return w === "rain" || isStorm(w); }
@@ -147,7 +151,7 @@ const M4 = (function () {
     return out;
   }
   return { ident, mulTo, perspectiveTo, lookAtTo, orthoTo, invertTo,
-           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet, isRain, isStorm };
+           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet, isRain, isStorm, isObj };
 })();
 
 const V3 = (function () {

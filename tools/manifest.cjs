@@ -745,6 +745,10 @@ const HARD_EDGES = [
   // edges and the list is what records them; the toposort check derives the rest.
   ["js/core/mat4.js", "js/game.js"],
   ["js/core/mat4.js", "js/car/input-ghost.js"],                 // aliases M4.clamp at eval
+  ["js/core/mat4.js", "js/data/teams.js"],           // binds M4.isObj at eval (#7878)
+  ["js/core/mat4.js", "js/ui/settings-export.js"],   // binds M4.isObj at eval (#7878)
+  ["js/core/mat4.js", "js/ui/appearance-studio.js"], // binds M4.isObj at eval (#7878)
+  ["js/core/mat4.js", "js/race/daily-challenge.js"], // binds M4.isObj at eval (#7878)
   ["js/core/mat4.js", "js/camera/photo-kit.js"],  // PhotoKit aliases M4.clamp at eval
   ["js/core/mat4.js", "js/camera/fov-mode.js"],   // CamFov aliases M4.clamp at eval
   ["js/core/mat4.js", "js/camera/free-cam.js"],   // FreeCam aliases M4.clamp at eval

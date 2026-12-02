@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
@@ -55,6 +56,7 @@ function load(extra = {}) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx);
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
   evalRealRace(ctx);
   const Teams = vm.runInContext("Teams", ctx);
@@ -98,7 +100,7 @@ test("WATCH downloads cannot launch a replaced view and keep the seat selected w
 
 test("WATCH can start after the followed driver's retirement while JUMP IN still protects its seat", () => {
   const { ctx, Teams } = load({ Tracks: { LIST: TRACKS }, RealReplay: { create: () => ({ stop() {} }) } });
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
@@ -214,7 +216,7 @@ test("the circuit resolves by name before country, and the weather and hour read
 // (R2-04); only a retirement stops. fmtLap rounds before it splits (R2-05).
 test("a lapped finisher stays on the final lap board as '+N LAP'; a retirement stays OUT; fmtLap never prints :60", () => {
   const { D, ctx } = load();
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });
@@ -413,6 +415,11 @@ test("hunt #5694 B6: a refused WATCH launch leaves JUMP IN's picked lap alone", 
   h.result({ seat: h.script.drivers[0].code });
   assert.equal(h.tab.jumpIn(h.script, h.script.drivers[0].code), true);
   assert.equal(h.launches.at(-1).opts.startLap, 7, "JUMP IN still starts from the lap the player picked");
+  h.result(null);
+  h.tab.jumpIn(h.script, h.script.drivers[0].code, 3);
+  h.result({ seat: h.script.drivers[0].code });
+  h.tab.jumpIn(h.script, h.script.drivers[0].code);
+  assert.equal(h.launches.at(-1).opts.startLap, 7, "#8160: a refused JUMP IN must not move the picked lap");
 });
 
 test("hunt #5694 B7: REFRESH THIS SESSION drops a positions download in flight", async () => {
@@ -653,7 +660,7 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   const Tracks = { LIST: TRACKS };
   const { D, findTeam, ctx } = load({ localStorage, F1API, RealRace, Teams, Tracks });
   // The lap board needs the director's cumulative table: the real module, in the same realm.
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext("RealRace.cumTable = RealRacePace.cumTable;", ctx);   // the stub forwards RealRacePace's table
   const dom = makeDom();
@@ -778,7 +785,7 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
 
 test("the passes, the lap board and the race book read straight off the real timing", () => {
   const { D, findTeam, ctx } = load();
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-pace.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-pace.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race-boot.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race-boot.js") });   // the FULL stub the body reads
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-race.js"), "utf8"), ctx, { filename: absSrc("js/race/real-race.js") });

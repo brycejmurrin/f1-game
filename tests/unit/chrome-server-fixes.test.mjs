@@ -5,7 +5,6 @@ import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { materializeRuntime } from '../../tools/mcp/chrome-devtools-runtime.mjs';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -86,7 +85,7 @@ test('materializer rejects a hash-approved file when the reviewed patch fragment
 test('different source roots cannot race for or replace the same runtime target', t => {
   const a = fixture(); const b = fixture();
   t.after(() => { fs.rmSync(a.root, { recursive: true, force: true }); fs.rmSync(b.root, { recursive: true, force: true }); });
-  const sharedCache = path.join(os.tmpdir(), `chrome-server-shared-${process.pid}-${Date.now()}`);
+  const sharedCache = path.join(mkTmpDir('chrome-server-shared-'), 'cache');
   t.after(() => fs.rmSync(sharedCache, { recursive: true, force: true }));
   const aBin = materializeRuntime({ sourceRoot: a.source, cacheRoot: sharedCache, guards: a.guards });
   const bBin = materializeRuntime({ sourceRoot: b.source, cacheRoot: sharedCache, guards: b.guards });

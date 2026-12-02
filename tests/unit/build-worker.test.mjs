@@ -311,7 +311,9 @@ const diskFetch = (needAbsolute) => async (u) => {
 // Pack URLs carry ?h=<md5> (L3): compare the path, not the query.
 const bare = (u) => String(u).replace(/\?.*$/, "");
 const tick = () => new Promise((r) => setTimeout(r, 0));
-function pageWithWorker({ workerPack = true, workerRefuses = () => false } = {}) {
+// seed: false strips the page's decoded models from each build post (#7885 member 4), so a
+// test of the worker's OWN model fetch and id check still sees one.
+function pageWithWorker({ workerPack = true, workerRefuses = () => false, seed = true } = {}) {
   const T = buildContext(null, { quiet: true, instancing: true });
   const page = T._vmContext;
   Object.assign(page, { setTimeout, clearTimeout, performance, URL, fetch: diskFetch(false),
@@ -339,7 +341,7 @@ function pageWithWorker({ workerPack = true, workerRefuses = () => false } = {})
       this.wctx = wctx;
       workers.push(this);
     }
-    postMessage(m) { posts.push(m.type); const d = structuredClone(m); setTimeout(() => this.wctx.onmessage({ data: d }), 0); }
+    postMessage(m) { posts.push(m.type); const d = structuredClone(m); if (!seed) delete d.models; setTimeout(() => this.wctx.onmessage({ data: d }), 0); }
     terminate() {}
   };
   // The player's saved team, spliced in the way custom-team.js does it.
@@ -406,7 +408,7 @@ test("the worker's reply carries the terrain lookup grid as flat typed arrays (p
 });
 
 test("a worker holding fewer models than the page answers null (build in steps)", async () => {
-  const { T, page } = pageWithWorker({ workerPack: false });
+  const { T, page } = pageWithWorker({ workerPack: false, seed: false });
   await page.Assets.loadModels();
   const def = T.LIST.find((d) => d.id === "vegas");
   const msg = await page.TrackBuildClient.build(MANIFEST.CIRCUITS.indexOf("vegas"), def, { chunkRibbons: true }, recorder().gfx, MANIFEST.sceneryPath("vegas"));
@@ -417,7 +419,7 @@ test("a worker holding fewer models than the page answers null (build in steps)"
 // pack), and the page compares the answer BY ID: a worker that hit its cap
 // holding many models — but not the circuit's — must not pass on a count.
 test("the worker fetches only the circuit's own models, none at init", async () => {
-  const { T, page, workerFetched } = pageWithWorker();
+  const { T, page, workerFetched } = pageWithWorker({ seed: false });
   const id = "monza", def = T.LIST.find((d) => d.id === id);
   await page.Assets.modelsReady(0, String(page.TrackScenery[id]));
   const want = circuitIds(page, id);
@@ -434,11 +436,55 @@ test("the worker fetches only the circuit's own models, none at init", async () 
   assert.deepEqual([...msg.models].sort(), [...want].sort());
 });
 
+// #7885 member 4 (hunt #7387 row 15): the page already fetched and decoded the
+// circuit's models (ensureScenery awaits them), so it posts them with the build
+// and the worker seeds its Assets instead of fetching every file a second time.
+// A rebuild in the same worker posts none: the worker reported holding them.
+test("one model fetch per circuit: the worker seeds the page's models and fetches none", async () => {
+  const { T, page, workerFetched, workers } = pageWithWorker();
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/pack/manifest.json"), "utf8"));
+  const id = "monza", def = T.LIST.find((d) => d.id === id);
+  const pageFetched = [];
+  const diskPage = page.fetch;
+  page.fetch = (u) => { pageFetched.push(String(u)); return diskPage(u); };
+  await page.Assets.modelsReady(0, String(page.TrackScenery[id]));
+  const want = circuitIds(page, id);
+  const isModel = (u) => Object.values(man.models).some((r) => bare(u).endsWith("/" + r.file));
+  assert.equal(pageFetched.filter(isModel).length, want.length, "premise: the page fetched each of the circuit's models once");
+  const sent = [];
+  const realPost = page.Worker.prototype.postMessage;
+  page.Worker.prototype.postMessage = function (m) { if (m.type === "build") sent.push(m.models); return realPost.call(this, m); };
+  const idx = MANIFEST.CIRCUITS.indexOf(id), go = () => page.TrackBuildClient.build(idx, def, { chunkRibbons: true, retainGraph: false }, recorder().gfx, MANIFEST.sceneryPath(id));
+  const msg = await go();
+  assert.ok(msg, "the worker answered a world");
+  assert.deepEqual(Object.keys(sent[0] || {}).sort(), [...want].sort(), "the build post carries the page's decoded models");
+  assert.deepEqual(workerFetched.filter(isModel), [], "the worker fetched no model file");
+  assert.deepEqual([...msg.models].sort(), [...want].sort(), "and still holds every model the circuit names");
+  assert.equal(workers.length, 1);
+  assert.ok(await go(), "a rebuild answers a world");
+  assert.equal(sent[1], null, "a rebuild in the same worker posts no models: it reported holding them");
+  assert.deepEqual(workerFetched.filter(isModel), [], "and the worker still fetched none");
+});
+
+test("Assets.seedModels takes well-formed decoded records only, never over a resident one", () => {
+  const { page } = pageWithWorker();
+  const A = page.Assets;
+  const rec = () => ({ pos: new Float32Array(9), nrm: new Float32Array(9), col: new Float32Array(9), mat: new Float32Array(3), idx: new Uint16Array(3) });
+  const a = rec(), b = rec();
+  A.seedModels({ "x-a": a, "x-bad": { pos: [0, 0, 0] }, "x-null": null });
+  assert.equal(A.modelSync("x-a"), a);
+  assert.equal(A.modelSync("x-bad"), null, "a malformed record is left for the fetch");
+  assert.equal(A.modelSync("x-null"), null);
+  A.seedModels({ "x-a": b });
+  assert.equal(A.modelSync("x-a"), a, "a resident model is not replaced");
+  A.seedModels(null);
+});
+
 test("a worker missing one of the circuit's model ids answers null, whatever its count", async () => {
   const man = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/pack/manifest.json"), "utf8"));
   const id = "monza";
   let want = null;
-  const { T, page, workers } = pageWithWorker({ workerRefuses: (u) => want && bare(u).endsWith("/" + man.models[want[0]].file) });
+  const { T, page, workers } = pageWithWorker({ seed: false, workerRefuses: (u) => want && bare(u).endsWith("/" + man.models[want[0]].file) });
   const def = T.LIST.find((d) => d.id === id);
   await page.Assets.modelsReady(0, String(page.TrackScenery[id]));
   want = circuitIds(page, id);

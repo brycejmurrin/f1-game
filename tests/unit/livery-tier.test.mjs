@@ -448,7 +448,7 @@ function paintAtlasWidths(isPlayer, hiRes) {
   };
   sb.globalThis = sb;
   vm.createContext(sb);
-  for (const f of ["js/core/log.js", "js/data/teams.js", "js/car/liveries.js",
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
                    "js/car/crest-paths.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   const LT = vm.runInContext("LiveryTex", sb);

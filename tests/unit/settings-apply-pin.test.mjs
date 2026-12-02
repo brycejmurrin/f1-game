@@ -16,6 +16,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const rd = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
 const BASELINE = new URL("../data/settings-apply-baseline.json", import.meta.url);
@@ -48,8 +49,11 @@ function boot(p) {
   loadUiShape(context);
   vm.runInContext(rd("js/ui/scale.js"), context, { filename: absSrc("js/ui/scale.js") });
   vm.runInContext("const uiScale = UiScale.create(scaleDeps);", context);
+  ensureM4(context);
   vm.runInContext(rd("js/ui/appearance-studio-ui.js").replace(/^const AppearanceStudioBody/m, "var AppearanceStudioBody"), context, { filename: absSrc("js/ui/appearance-studio-ui.js") });
+  ensureM4(context);
   vm.runInContext(rd("js/ui/appearance-studio.js").replace(/^const AppearanceStudio/m, "var AppearanceStudio"), context, { filename: absSrc("js/ui/appearance-studio.js") });
+  ensureM4(context);
   vm.runInContext(rd("js/ui/layout-presets.js").replace(/^const LayoutPresets/m, "var LayoutPresets"), context, { filename: absSrc("js/ui/layout-presets.js") });
   const attach = gameSource().match(/AppearanceStudio\.attach\(\{[\s\S]*?\n\}\);/);
   assert.ok(attach, "game.js attaches the Studio's visual owners");

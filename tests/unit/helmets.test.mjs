@@ -19,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const load = (p, name) => new Function(read(p) + "; return " + name + ";")();
 const Helmets = load("js/car/helmets.js", "Helmets");
-const Teams = load("js/data/teams.js", "Teams");
+const Teams = new Function(read("js/core/mat4.js") + ";\n" + read("js/data/teams.js") + "; return Teams;")();
 
 const loadLegends = () => load("js/core/mat4.js", "M4") && new Function(read("js/core/mat4.js") + "; " + read("js/data/legends.js") + "; return Legends;")();
 

@@ -6,6 +6,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const source = fs.readFileSync(new URL("../../js/ui/appearance-studio.js", import.meta.url), "utf8").replace(/^const AppearanceStudio/m, "var AppearanceStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/appearance-studio-ui.js", import.meta.url), "utf8").replace(/^const AppearanceStudioBody/m, "var AppearanceStudioBody");
@@ -38,6 +39,7 @@ function load(initial = {}, durable = true, reduced = false, document, globals =
   const context = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
     AppearanceOpts: { restore: (v) => owners.push(v) }, ScreenLooks: { normalize: (_id, v) => ({ ...v }), apply() {}, refresh() {} },
     window: { matchMedia: () => ({ matches: reduced }) }, document, ...globals });
+  ensureM4(context);
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   if (document && open) context.AppearanceStudio.initUI();
   return { studio: context.AppearanceStudio, values, writes, owners };
@@ -61,7 +63,9 @@ test("game's Studio integration refreshes touch button size after profile apply,
   loadUiShape(context);
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/scale.js", import.meta.url), "utf8"), context);
   vm.runInContext("const uiScale = UiScale.create(scaleDeps);", context);
+  ensureM4(context);
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") });
+  ensureM4(context);
   vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   const game = gameSource();
   const attachment = game.match(/AppearanceStudio\.attach\(\{[\s\S]*?\n\}\);/);
@@ -102,6 +106,7 @@ function loadWithControls(moving = false) {
   // Keep Studio's illustrative preview unmounted; the advanced controls above
   // use their real owners and real SettingRow selects.
   context.document = { readyState: "loading", addEventListener() {} };
+  ensureM4(context);
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") }); context.document = dom.document;
   return { studio: context.AppearanceStudio, appearance: context.AppearanceOpts, dom, values, title: context.TitleLayout };
 }
@@ -301,7 +306,9 @@ test("THIS SCREEN covers what each preview shows: pause layout keys and the HUD 
     const v = structuredClone(initial), store = { get: (k, d) => k in v ? v[k] : d, set: (k, x) => { v[k] = x; return true; } };
     const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
       AppearanceOpts: { restore() {} }, ScreenLooks: { normalize: (_id, x) => ({ ...x }), apply() {}, refresh() {} }, window: { matchMedia: () => ({ matches: false }) } });
+    ensureM4(ctx);
     vm.runInContext(bodySource.replace('previewPage = "home"', 'previewPage = "' + page + '"'), ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
+    ensureM4(ctx);
     vm.runInContext(source, ctx, { filename: absSrc("js/ui/appearance-studio.js") });
     return { s: ctx.AppearanceStudio, v };
   };
@@ -485,6 +492,7 @@ test("Opening Appearance marks the panel busy and defers scene preview off the c
     innerWidth: 1000, innerHeight: 500,
   });
   context.window = context;
+  ensureM4(context);
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") }); vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   context.AppearanceStudio.initUI();
   context.AppearanceStudio.attach({ previewScene: (s) => sceneHits.push(plain(s)) });
@@ -538,7 +546,9 @@ test("closing Appearance cancels a pending store debounce so sceneChanged cannot
   context.window = context;
   // Force initUI now (document complete) so the MutationObserver and store.subscribe wire.
   Object.defineProperty(dom.document, "readyState", { value: "complete" });
+  ensureM4(context);
   vm.runInContext(bodySource, context, { filename: absSrc("js/ui/appearance-studio-ui.js") });
+  ensureM4(context);
   vm.runInContext(source, context, { filename: absSrc("js/ui/appearance-studio.js") });
   context.AppearanceStudio.initUI();
   context.AppearanceStudio.attach({ previewScene: (s) => sceneHits.push(plain(s)) });
@@ -981,11 +991,13 @@ test("Home scene subscribers work before first Appearance visit and can unsubscr
   const values = {};
   const store = { get: (key, fallback) => values[key] ?? fallback, set: (key, value) => { values[key] = value; return true; } };
   const ctx = vm.createContext({ GameStore:{store}, Log:{warn() {}}, setTimeout, clearTimeout });
+  ensureM4(ctx);
   vm.runInContext(source, ctx, { filename: absSrc("js/ui/appearance-studio.js") });
   let changes = 0;
   const unsubscribe = ctx.AppearanceStudio.onSceneChange(() => changes++);
   ctx.AppearanceStudio.setScene("garage");
   assert.equal(changes, 1);
+  ensureM4(ctx);
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
   assert.equal(ctx.AppearanceStudio.loaded(), true);
   ctx.AppearanceStudio.setScene("night");
