@@ -75,9 +75,10 @@ const RaceControl = (function () {
   // Motion owners integrate independently, but the flag follows the CLOCK,
   // never roster order. Keep lap clocks immediate; settle finishes and their
   // presentation after every owner has reported its crossings for this step.
-  let lineCars = null;
+  let lineCars = null, flagFell = false;   // a car took the flag this step (#8139)
   const lineEntries = [];
-  function beginLineStep(cars) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; }   // ring*: scQueueFrac's per-step order
+  function beginLineStep(cars) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; flagFell = false; }
+  function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
   function settleLine(e) {
     const { c, cross, time, target, cars } = e;
     // Temporary AI motion cannot declare a connected owner finished or raise the flag.
@@ -86,7 +87,9 @@ const RaceControl = (function () {
       // The pit machine can still fit a set while a flagged car clears its
       // box. Freeze sporting compliance once, at this car's actual flag.
       if (!c.finished && typeof SportingRegs !== "undefined") c.compoundShortAtFinish = SportingRegs.compoundShort(c.tyreLog);
-      c.finished = true; c.finishT = time;
+      // …and the published stints (#8147).
+      if (!c.finished) c.stintsAtFlag = c.tyreLog ? c.tyreLog.length : 0;
+      c.finished = true; c.finishT = time; flagFell = true;
     }
   }
   function deferLine(c, cross, newS, callback) {
@@ -820,6 +823,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);
