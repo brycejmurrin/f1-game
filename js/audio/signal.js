@@ -149,13 +149,7 @@ var GameAudioSignal = (function () {
       return { fired: blipFired, pool: blipVoices.length, poolCap: BLIP_POOL };
     }
 
-    function noiseBuf(seconds) {
-      const len = Math.ceil(host.context().sampleRate * seconds);
-      const buf = host.context().createBuffer(1, len, host.context().sampleRate);
-      const d = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      return buf;
-    }
+    function noiseBuf(seconds) { return noiseBuffer(host.context(), seconds); }
 
     /* ONE shared white-noise buffer for the one-shots, instead of a fresh
        allocation per hit. noiseBuf() fills every sample with Math.random() on the
@@ -281,6 +275,15 @@ var GameAudioSignal = (function () {
   // (`mobileTier` is decided at glx init, after this file evaluates).
   // soundtrack.js and voice-pack.js size DECODED-PCM budgets and follow `isMobile`
   // alone on purpose: a phone has the memory ceiling whatever GRAPHICS says.
+  // White noise on ctx: the one filler crowd.js, rivals.js and the SFX pool share.
+  function noiseBuffer(ctx, seconds = 1) {
+    const sr = ctx.sampleRate || 44100;
+    const len = Math.ceil(sr * seconds);
+    const buf = ctx.createBuffer(1, len, sr);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    return buf;
+  }
   function lowTier(glx) {
     try {
       if (glx === undefined) glx = typeof GLX !== "undefined" ? GLX : null;
@@ -288,7 +291,7 @@ var GameAudioSignal = (function () {
     } catch (e) { return false; }
   }
   return {
-    create, detectPeriod, findStableLoop, lowTier,
+    create, detectPeriod, findStableLoop, lowTier, noiseBuffer,
     blipFireTotal() { return blipFireTotal; },
     lastHost() { return lastHostRef; },
   };

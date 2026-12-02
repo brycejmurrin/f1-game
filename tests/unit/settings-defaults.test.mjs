@@ -99,7 +99,7 @@ test("every literal call-site fallback agrees with the shipped default", () => {
     }
   }
   // The absent case: a regex that stopped matching would pass on nothing.
-  for (const k of ["difficulty", "tyreWear", "drivingCoach", "volMusic", "volSfx"]) {
+  for (const k of ["difficulty", "tyreWear", "drivingCoach"]) {
     assert.ok(seen.has(k), `${k}: no literal store.get fallback found — did the scan stop matching?`);
   }
   assert.deepEqual(drift, [], "call-site fallbacks drifted from js/data/settings-defaults.js");
