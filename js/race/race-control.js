@@ -636,7 +636,7 @@ const RaceControl = (function () {
     // car. Only with CAUTIONS on (update() gates the call): OFF raises no flag.
     function stormTick() {
       const S = typeof Storm !== "undefined" ? Storm : null;
-      const t = +port.raceT || 0;
+      const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;
       // A practice rewind (driving-coach restoreWorld) sets raceT back: carry the storm's start with it, or the
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
       if (stormSince != null && t < stormLastT - 0.5) stormSince -= stormLastT - t;
@@ -661,11 +661,13 @@ const RaceControl = (function () {
       if (stormSince == null) {
         stormSince = t; stormAtStart = t < 2;
         wxHeld = 3; wxR = 0; rehold();
+        Log.info("race", "storm SC deployed start=" + stormAtStart + " raceT=" + t.toFixed(1));
         port.announce(stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
       if (wxHeld && t - stormSince >= (stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
         wxHeld = 0; rehold();
+        Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
 
