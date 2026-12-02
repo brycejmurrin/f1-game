@@ -138,6 +138,8 @@ const PhonePad = (function () {
     // the phone page's peer id from its hello, which survives a re-dial.
     // whenId(ms) resolves with the id once the hello lands, or null after ms.
     let admitted = typeof opts.admit !== "function", gated = 0, rejectWhy = null;
+    // `suspended` is never cleared: the page sends "sus" from pagehide and closes the link
+    // right after (PhonePadPage pageHide), so a suspended link carries no more samples.
     let helloSeen = false, peerId = null, hapticsOn = false, suspended = false;
     const idWaiters = [];
     const peer = { fp: remoteFingerprint(transport), get id() { return peerId; } };

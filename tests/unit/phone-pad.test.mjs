@@ -3150,7 +3150,7 @@ test("#5739 row 5: an answer whose link never opens ends at the connect deadline
   assert.equal(h.dom.connect.disabled, false, "CONNECT works again");
   // #7509 D1 A: the game offers this same code again at its own 20 s deadline, so the copy names
   // the cause (PhonePadCodec.pairFailReason; no ICE stats here) instead of sending the player to MAKE NEW CODE.
-  assert.equal(h.dom.status.textContent, "Found the game but the link did not open — tap CONNECT to try the same code again.");
+  assert.equal(h.dom.status.textContent, "Found the game but the link did not open — wait a few seconds, then tap CONNECT to try the same code again.");
   assert.equal(wires[0].status, "closed", "the dead transport is closed");
   assert.equal(h.ctl.state().linked, false);
 

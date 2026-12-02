@@ -269,7 +269,7 @@ const PhonePadCodec = (function () {
     expired: "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings.",
     not_offered: "The game is not offering that code — check it, or choose MAKE NEW CODE in its phone-controller settings.",
     same_wifi: "Connected to the room but not to the game — put the phone on the same Wi-Fi as the game, then CONNECT again.",
-    no_open: "Found the game but the link did not open — tap CONNECT to try the same code again.",
+    no_open: "Found the game but the link did not open — wait a few seconds, then tap CONNECT to try the same code again.",
   });
   function pairFailReason(s) {
     s = s || {};
