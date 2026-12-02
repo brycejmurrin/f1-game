@@ -1285,4 +1285,13 @@ test("a paused Helmet FOV change reprojects the glint once, at the new FOV (#816
   assert.notDeepEqual(sunAt(), before, "the glint moved with the FOV");
   V.tick(0, true, 0, false);
   assert.equal(V.stats().paints, paints + 1, "it refreshes once, not every paused frame");
+  // The same holds for a paused tuner offset: every projection slot (eye, tgt, roll) counts, once each.
+  let n = paints + 1;
+  for (const edit of [() => { scene.eye = [0, 1.2, 0]; }, () => { scene.tgt = [0.5, 1, -10]; }, () => { scene.roll = 0.05; }]) {
+    edit();
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, ++n, "a paused camera offset repaints once");
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, n, "and only once");
+  }
 });
