@@ -78,7 +78,9 @@ body[data-density="compact"][data-shape="wide"][data-hl-set="helmet"]:not(.deskt
   #hud-damage[data-hl-v4] svg { height: 2.5em; }
   #hud-damage[data-hl-v4] [data-dmg-text] { white-space: pre-line; line-height: 1.15; }
 
-  #announce[data-hl-v4]:not([data-lane-collapsed]) { --hl-max-width: 18.5em; }
+  #announce[data-hl-v4]:is([data-hl-seed], [data-hl-edge]):not([data-hl-width], [data-lane-collapsed]) {
+    --hl-max-width: 18.5em;
+  }
   #announce[data-hl-v4] #announce-body {
     gap: 0; padding-block: .13em; line-height: 1.1;
   }
