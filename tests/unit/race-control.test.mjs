@@ -1428,3 +1428,76 @@ test("#7088 F2: a stop matching a debris yellow takes ownership, so the yellow d
   run(rc, 5);   // MIN_HOLD (6 s) since the yellow was raised has long passed
   assert.equal(rc.level, 0, "nothing on the road: the yellow drops, not frozen by the quiet early return");
 });
+
+// #8171: storm.js + race-control, with a hazard picture the test hands in.
+// Twelve settled hazards is a safety car (SC_MIN 10) and not a red flag (RED_MIN 16).
+function loadStormControl(debris) {
+  const ctx = withM4(vm.createContext({
+    Math, JSON, Object, Array, String, Number, isNaN, isFinite, console,
+    DebrisWorld: debris,
+  }));
+  seedLog(ctx);
+  for (const f of ["js/core/hash32.js", "js/race/storm.js", "js/race/race-control.js"]) {
+    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  return vm.runInContext("({ RaceControl, Storm })", ctx);
+}
+
+function stormHazardRace(total) {
+  let hz = hazards(total, total > 2 ? 2 : total);
+  const notes = [];
+  const { RaceControl } = loadStormControl({ active: () => true, hazards: () => hz });
+  const saved = new Map([["caution", true]]);
+  const G = {
+    state: "race",
+    ranked: [{ lap: 3 }],
+    raceT: 30,
+    raceWeather: "storm",
+    announce: (text) => { notes.push(text); return true; },
+    netPlay: { active: () => false, ownsRaceControl: () => true, reportCaution() {} },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  const rc = RaceControl.create(G);
+  const adv = (secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { G.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  return { rc, G, adv, notes, setTotal(n) { hz = hazards(n, n > 2 ? 2 : n); } };
+}
+
+const STORM_IN = "STORM EASING — SAFETY CAR IN THIS LAP";
+const stormIns = (notes) => notes.filter((m) => m === STORM_IN).length;
+
+test("#8171: storm easing announces the safety car in only when the aggregate flag drops", () => {
+  const debris = stormHazardRace(12);
+  debris.adv(1);
+  assert.equal(debris.rc.level, 3, "a storm SC with twelve settled hazards is out");
+  assert.equal(stormIns(debris.notes), 0, "deploy is not the release cue");
+
+  debris.G.raceWeather = "rain";
+  debris.adv(1.25);
+  assert.equal(debris.rc.level, 3, "debris keeps the SC out more than a second after the storm eases");
+  assert.equal(stormIns(debris.notes), 0, "no release cue while the level stays 3");
+
+  const clear = stormHazardRace(0);
+  clear.adv(1);
+  assert.equal(clear.rc.level, 3, "storm SC on a clear track");
+  const notesBeforeEase = clear.notes.length;
+  clear.G.raceWeather = "dry";
+  clear.G.raceT += 1 / 60;
+  clear.rc.update(1 / 60);
+  assert.equal(clear.rc.level, 0, "clear weather and zero hazards go green on the ease tick");
+  assert.equal(stormIns(clear.notes), 1, "that path still gets the release cue");
+  assert.equal(clear.notes.length, notesBeforeEase + 1, "the cue lands on the ease tick, with nothing else");
+  clear.adv(2);
+  assert.equal(stormIns(clear.notes), 1, "the clear-track cue is not repeated");
+
+  debris.setTotal(0);
+  let guard = 0;
+  while (debris.rc.level === 3 && guard < 80) { debris.adv(1); guard++; }
+  assert.equal(debris.rc.level, 0, "the SC comes in once the hazards clear and the hold expires");
+  debris.adv(1);
+  assert.equal(stormIns(debris.notes), 1, "exactly one release cue, when the level actually drops");
+  debris.adv(3);
+  assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
+});

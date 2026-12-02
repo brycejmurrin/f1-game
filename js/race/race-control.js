@@ -328,6 +328,10 @@ const RaceControl = (function () {
     // rolling in mid-race is neutralised until it eases back to rain, capped
     // at SC_ROLL_S). null = no storm now.
     let stormSince = null, stormAtStart = false, stormLastT = 0;
+    // #8171: easing cue waits until the aggregate level leaves the safety car.
+    // SC is that level; wxR is a cue owed once the storm hold has let go.
+    const SC = 3;
+    let wxR = 0;
     // Last state broadcast to a guest, so only CHANGES are sent.
     let sent = "";
     const savedCaution = port.readCaution();
@@ -336,7 +340,7 @@ const RaceControl = (function () {
     function reset() {
       caution = blank(); replayOwned = false;
       held = 0; heldCause = ""; holdOwned = false;
-      scriptHeld = 0; scriptCause = ""; wxHeld = 0; stormSince = null; stormAtStart = false; stormLastT = 0;
+      scriptHeld = 0; scriptCause = ""; wxHeld = 0; wxR = 0; stormSince = null; stormAtStart = false; stormLastT = 0;
       queryT = 0;
       if (port.stoppedReset) port.stoppedReset();
       stopQueryT = 0; stopPic = null; stopOwned = false;
@@ -565,7 +569,7 @@ const RaceControl = (function () {
     // The host's word, off the wire: every field is coerced, because info()
     // runs sinceT.toFixed() for the HUD every frame and a single CAUTION with
     // `sinceT: "x"` would throw there until LoopHealth killed the loop.
-    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    const num = (v) => (Number.isFinite(v) ? v : 0);
     function apply(d) {
       if (!d || typeof d !== "object") return false;
       replayOwned = d.replay === true;   // an ordinary apply releases recorded ownership
@@ -632,27 +636,36 @@ const RaceControl = (function () {
     // car. Only with CAUTIONS on (update() gates the call): OFF raises no flag.
     function stormTick() {
       const S = typeof Storm !== "undefined" ? Storm : null;
-      const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;
+      const t = +port.raceT || 0;
       // A practice rewind (driving-coach restoreWorld) sets raceT back: carry the storm's start with it, or the
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
       if (stormSince != null && t < stormLastT - 0.5) stormSince -= stormLastT - t;
       stormLastT = t;
-      if (!S || !S.is(port.raceWeather)) {
+      const storm = S && S.is(port.raceWeather);
+      // rehold() is the hold rule (#6628): an owned storm hold steps down now.
+      // A hazard or script hold that still carries the SC leaves the level, and
+      // this cue follows that result on the tick the level actually leaves it.
+      let fire = wxR && caution.level < SC;
+      if (!storm) {
         if (stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
         stormSince = null;
-        if (wxHeld) { wxHeld = 0; rehold(); port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
-        return;
+        if (wxHeld) {
+          const b = caution.level;
+          wxHeld = 0; rehold();
+          fire = caution.level < b && caution.level < SC;
+          wxR = !fire && caution.level >= SC ? 1 : 0;
+        }
       }
+      if (fire) { wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+      if (!storm) return;
       if (stormSince == null) {
         stormSince = t; stormAtStart = t < 2;
-        wxHeld = 3; rehold();
-        Log.info("race", "storm SC deployed start=" + stormAtStart + " raceT=" + t.toFixed(1));
+        wxHeld = 3; wxR = 0; rehold();
         port.announce(stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
       if (wxHeld && t - stormSince >= (stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
         wxHeld = 0; rehold();
-        Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
 
