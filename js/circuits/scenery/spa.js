@@ -12,7 +12,7 @@
               marshalPost, gantry, fence, guardrail, tyreWall, wall,
               modelGroup, overheadSpan, groundPatch, circuitKit, ATM, onTrack,
               grandstandEx, spectatorHill, broadcastCompound, sponsorHoarding,
-              waterSurface, terrainYAt, bakedModel, along, foundation } = api;
+              waterSurface, terrainYAt, groundAt, bakedModel, along, foundation } = api;
 
       // 1. Cool Ardennes atmosphere — grey zenith/horizon/fog; kill alpine sun.
       if (ATM && ATM.dampArdennes) Object.assign(pal, ATM.dampArdennes);
@@ -59,6 +59,8 @@
           // hillside its lower frustum can be entirely buried. Let the real
           // hillside supply the silhouette where it reaches the forest crown.
           const dist = 200 + hash(k * 13 + side) * 100, a = anchor(k, side, dist);
+          // Raw on purpose: a probe 200-300 m out, past the grid; a miss means no
+          // hillside, so groundAt would count 158 (#7874).
           const gy = terrainYAt(a.c[0], a.c[2]);
           const crownBase = api.track.surface.floorY - 2 + 22 * 0.5;
           if (gy != null && gy > crownBase) continue;
@@ -135,7 +137,7 @@
         const r = h * 0.3;
         let lo = Infinity, hi = -Infinity;
         for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
-          const y = terrainYAt(a.c[0] + dx, a.c[2] + dz);
+          const y = groundAt(a.c[0] + dx, a.c[2] + dz);
           if (y == null) continue;
           if (y < lo) lo = y; if (y > hi) hi = y;
         }
@@ -468,7 +470,7 @@
         const floor = base.slice();
         for (const x of [-w / 2, 0, w / 2]) for (const z of [-d / 2, 0, d / 2]) {
           const p = vadd(vadd(base, b[0], x), b[2], z);
-          const gy = terrainYAt(p[0], p[2]);
+          const gy = groundAt(p[0], p[2]);
           if (gy != null) {
             floor[1] = Math.max(floor[1], gy - b[0][1] * x - b[2][1] * z + 0.02);
             if (feet) feet.low = Math.min(feet.low, gy);
@@ -484,7 +486,7 @@
         for (const x of [-0.5, 0, 0.5]) for (const z of [-0.5, 0, 0.5]) {
           const wx = c[0] + b[0][0] * x * size[0] + b[2][0] * z * size[1];
           const wz = c[2] + b[0][2] * x * size[0] + b[2][2] * z * size[1];
-          const gy = terrainYAt(wx, wz);
+          const gy = groundAt(wx, wz);
           if (gy != null) low = Math.min(low, gy);
         }
         const h = top - low + 0.6;
@@ -549,8 +551,8 @@
           const row = i % 2, col = (i / 2) | 0;
           const off = (col - count / 4) * 9;
           const base = vadd(vadd(a.c, a.t, off), a.r, -side * (row * 9));
-          const g0 = terrainYAt(base[0] + a.t[0] * 2.6, base[2] + a.t[2] * 2.6);
-          const g1 = terrainYAt(base[0] - a.t[0] * 2.6, base[2] - a.t[2] * 2.6);
+          const g0 = groundAt(base[0] + a.t[0] * 2.6, base[2] + a.t[2] * 2.6);
+          const g1 = groundAt(base[0] - a.t[0] * 2.6, base[2] - a.t[2] * 2.6);
           if (g0 != null && g1 != null)
             base[1] = Math.max(a.c[1] - 3, Math.min(a.c[1] + 3, Math.min(g0, g1)));
           const van = hash(sourceK * 3 + i) < 0.55;
@@ -880,6 +882,7 @@
         // treeline hanging up to 17 m in the air and the village huts 10-12 m.
         // Re-seat each piece on the ground actually under it; terrainYAt returns
         // null off the rendered ribbon, where a0's height is the best guess left.
+        // Raw on purpose (#7874): keeping a0's height on a miss is the design (4 misses).
         const seatY = (p) => { const y = terrainYAt(p[0], p[2]); if (y != null) p[1] = y; return p; };
         const OLD_TAR  = [0.29, 0.29, 0.30];
         const OLD_EDGE = [0.62, 0.61, 0.57];
@@ -926,7 +929,7 @@
             let raise = 0;
             for (const at of [-0.5, 0, 0.5]) {
               const point = vadd(edge, t, at * L);
-              const ground = terrainYAt(point[0], point[2]);
+              const ground = groundAt(point[0], point[2]);
               if (ground != null) raise = Math.max(raise, ground - point[1]);
             }
             edge[1] += raise;
