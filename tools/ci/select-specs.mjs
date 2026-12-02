@@ -50,10 +50,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // idle box, 2026-09-04, one worker, no contention:
 //
 //   physics-fixes    "lap distance ... through Monaco"   124.2 s   (over 120 outright)
-//   albert-park-foundation                               110.1 s   (92% of budget)
+//   (albert-park-foundation is ADAPTED: 2/2 in 4.5 s under the VM twin — no longer a timeout driver)
 //
-// So Monaco failed EVERY time the selector picked it, on a tree where it passes,
-// and Albert Park failed on any runner contention at all. Worse, the
+// So Monaco failed EVERY time the selector picked it, on a tree where it passes.
+// Worse, the
 // carry-forward cache then re-ran both first on every later push to the branch,
 // which made a budget defect look like a spreading regression and cost three
 // deploys. Neither is slow in the loop — Monaco's sibling test in the same file
@@ -143,7 +143,7 @@ export const FIXED_GATE_SPECS = new Set([
 // after a fleet props-tris remeasure). Keep them named in the report; never
 // put them on a selected command.
 export const MANUAL_OPT_IN_SPECS = new Set([
-  "tests/specs/material-shimmer.spec.js",
+  "tests/manual/material-shimmer.spec.js",
   // WebKit iPhone-path proxy (#2705): only `npm run test:webkit`
   // (APEX_WEBKIT=1 / --project=webkit). Chromium selected/oversize jobs cannot
   // launch WebKit and must not schedule this file.

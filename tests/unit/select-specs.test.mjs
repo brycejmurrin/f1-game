@@ -366,7 +366,7 @@ test("overflow is bounded, and every spec lands in exactly one bucket at any all
 test("manual opt-in specs are never put on a selected command", () => {
   // material-shimmer is behind APEX_SHIMMER=1; selecting it without the env
   // skips every test and the runner fails the job as all-skipped (PR #968).
-  assert.ok(MANUAL_OPT_IN_SPECS.has("tests/specs/material-shimmer.spec.js"));
+  assert.ok(MANUAL_OPT_IN_SPECS.has("tests/manual/material-shimmer.spec.js"));
   const r = fit([...MANUAL_OPT_IN_SPECS, "tests/specs/boot-guard.spec.js"], 60);
   assert.deepEqual(r.coveredByManualOptIn.map((s) => s.file).sort(), [...MANUAL_OPT_IN_SPECS].sort());
   assert.ok(!r.selected.some((s) => MANUAL_OPT_IN_SPECS.has(s.file)));
@@ -1127,7 +1127,8 @@ test("an over-budget spec runs whether the diff EDITS it or merely routes it", (
 test("mega-sweep specs never share a selected Chromium", () => {
   const megas = fs.readdirSync(path.join(ROOT, "tests/specs")).map((f) => `tests/specs/${f}`)
     .filter((f) => isMegaSweepSpec(f));
-  assert.ok(megas.includes("tests/specs/material-shimmer.spec.js"));
+  assert.equal(isMegaSweepSpec("tests/manual/material-shimmer.spec.js"), true,
+    "material-shimmer is a manual opt-in mega-sweep spec");
   assert.equal(isMegaSweepSpec("tests/specs/terrain-over-road.spec.js"), false);
   for (const mega of megas) {
     const cut = fit([mega], 30, { rank: () => 0, db: EMPTY });
@@ -1173,7 +1174,7 @@ test("partitionMegaSweepArgs peels terrain-over-road out of a packed circuits ar
   // (PR #576: one test per circuit at 120 s) — it must NOT peel.
   const props = "tests/specs/props-over-road.spec.js";
   const terrain = "tests/specs/terrain-over-road.spec.js";
-  const shimmer = "tests/specs/material-shimmer.spec.js";
+  const shimmer = "tests/manual/material-shimmer.spec.js";
   const qatar = "tests/specs/circuit-foundation.spec.js";   // qatar's foundation case lives here (TK2-17)
   assert.equal(isMegaSweepSpec(props), false,
     "props-over-road is under the selected gate; peel must not isolate it");
@@ -2381,7 +2382,9 @@ test("fat-shard: the n rewritten legs select every test exactly once, even one t
 // can say what a list selects, so this lists each leg with it (no browser:
 // --list loads the config and the spec, ~1 s a call).
 const PW_CLI = path.join(ROOT, "node_modules/@playwright/test/cli.js");
-const pwList = (args) => new Promise((resolve, reject) => {
+const pwListSpawns = new Map();
+const pwListFullBySpec = new Map();
+const pwListSpawn = (args) => new Promise((resolve, reject) => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const kid = spawn(process.execPath, [PW_CLI, "test", ...args, "--list", "--reporter=json"], { cwd: ROOT, env });
@@ -2402,6 +2405,41 @@ const pwList = (args) => new Promise((resolve, reject) => {
     } catch (e) { reject(new Error(`playwright --list ${args.join(" ")}: ${e.message}\n${err.slice(-800)}`)); }
   });
 });
+/** Derive a leg's listed ids from one cached full-spec list (no second Playwright --list). */
+function pwListIdsFromTestList(all, file, args) {
+  const flag = args.find((a) => a.startsWith("--test-list"));
+  if (!flag) return null;
+  const invert = flag.startsWith("--test-list-invert");
+  const listPath = flag.slice(flag.indexOf("=") + 1);
+  const lines = new Set(fs.readFileSync(listPath, "utf8").trim().split("\n").filter(Boolean));
+  const ids = all.ids.filter((id) => {
+    const idLine = id.split(" › ").slice(1).join(" › ");
+    const hit = lines.has(idLine);
+    return invert ? !hit : hit;
+  });
+  return { rootDir: all.rootDir, ids };
+}
+const pwList = (args) => {
+  const file = args.find((a) => a.endsWith(".spec.js"));
+  const listFlag = args.find((a) => a.startsWith("--test-list"));
+  if (file && !listFlag && args.length === 1) {
+    if (!pwListFullBySpec.has(file)) {
+      pwListSpawns.set(file, (pwListSpawns.get(file) || 0) + 1);
+      pwListFullBySpec.set(file, pwListSpawn(args));
+    }
+    return pwListFullBySpec.get(file);
+  }
+  if (file && listFlag && pwListFullBySpec.has(file)) {
+    return pwListFullBySpec.get(file).then((all) => {
+      const derived = pwListIdsFromTestList(all, file, args);
+      if (derived) return derived;
+      pwListSpawns.set(file, (pwListSpawns.get(file) || 0) + 1);
+      return pwListSpawn(args);
+    });
+  }
+  if (file) pwListSpawns.set(file, (pwListSpawns.get(file) || 0) + 1);
+  return pwListSpawn(args);
+};
 
 test("#4812 fat-shard: real Playwright runs every fat-spec test on exactly one leg, piece n within 1.5x its share", { skip: !fs.existsSync(PW_CLI) && "no @playwright/test" }, async () => {
   const outDir = mkTmpDir("fat-shard-pw-");
@@ -2424,7 +2462,9 @@ test("#4812 fat-shard: real Playwright runs every fat-spec test on exactly one l
       const share = all.ids.length / n;
       assert.ok(sizes.every((m) => m > 0), `${f}: no empty leg (${sizes.join("/")})`);
       assert.ok(sizes[n - 1] <= 1.5 * share, `${f}: piece ${n}/${n} lists ${sizes[n - 1]} of ${all.ids.length} tests (share ${share.toFixed(1)}; legs ${sizes.join("/")})`);
+      assert.equal(pwListSpawns.get(f) || 0, 1, `${f}: Playwright --list spawned once for this spec in the run`);
     }));
+    assert.deepEqual([...pwListSpawns.values()].filter((n) => n !== 1), [], "every fat spec paid for exactly one --list");
   } finally {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
