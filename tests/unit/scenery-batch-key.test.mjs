@@ -33,15 +33,19 @@ test("monaco: one crowd-riser and one street-barrier batch per variant, whatever
 });
 
 test("singapore: billboard faces are keyed by style, never by height", () => {
-  const { batches } = batchesOf("singapore");
+  const { graph, batches } = batchesOf("singapore");
+  // #8030 folds a batch under MODEL_INST_MIN_SAVED back into the soup, so a short
+  // run of faces may no longer be an uploaded batch. The key lives on the model.
+  const faceKeys = [...graph.models.keys()].filter((k) => k.split("|")[0] === "billboard-face");
+  assert.ok(faceKeys.length > 0, "singapore places billboard faces");
+  const keyed = faceKeys.filter((k) => /^-?\d+(\.\d+)?$/.test(k.split("|")[1]));
+  assert.equal(keyed.length, 0, `no face model carries a height: ${keyed.join(", ")}`);
   const faces = batches.filter((b) => family(b) === "billboard-face");
-  assert.ok(faces.length > 0, "singapore has instanced billboard faces");
-  const keyed = faces.filter((b) => /^-?\d+(\.\d+)?$/.test(b.model.split("|")[1]));
-  assert.equal(keyed.length, 0, `no face model carries a height: ${keyed.map((b) => b.model).join(", ")}`);
-  const styles = new Set(faces.map((b) => b.model.split("|")[1]));
+  const styles = new Set(faceKeys.map((k) => k.split("|")[1]));
   const variants = new Set(faces.map((b) => b.variant));
-  // One face model per style (the panel also per side) and post colour: at most styles x variants here.
-  assert.ok(faces.length <= styles.size * variants.size, `${faces.length} face batches for ${styles.size} styles`);
+  // One face model per style (the panel also per side) and post colour.
+  if (faces.length) assert.ok(faces.length <= styles.size * Math.max(1, variants.size),
+    `${faces.length} face batches for ${styles.size} styles`);
 });
 
 test("a merged single-colour model tints every instance with exactly its fused colour", () => {
