@@ -58,7 +58,7 @@ function shadowHarness() {
     if (fail) throw Error("injected partial compile failure");
   };
   const ctx = vm.createContext(withTlxUtil({ window: {}, localStorage: { getItem: () => null }, Float32Array, Uint16Array }));
-  load(ctx, ["js/render/three/tlx-shadow.js"]);
+  load(ctx, ["js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"]);
   const sys = ctx.window.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: true, mobileTier: true });
   const source = new THREE.BufferGeometry();
   source.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
