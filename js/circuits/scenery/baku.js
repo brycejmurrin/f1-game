@@ -12,7 +12,7 @@
         gantry, marshalPost, billboard,
         palm, anchor, along, onTrack, addBox, addCyl, addCone, addPrism,
         addFrustum, ferrisWheel, vadd, hash, cityFront,
-        circuitKit, plane, cypress, terrace, terrainYAt,
+        plane, cypress, terrace, terrainYAt,
         bakedModel } = api;
 
       const SAND        = [0.62, 0.50, 0.34];        // Old-City sandstone

@@ -882,7 +882,7 @@
       // road mesh's and stay as they were.
       for (const [s0, s1] of [[0.13, 0.19], [0.94, 0.99]]) {
         for (const side of [-1, 1]) {
-          along(s0, s1, 24, (k) => drape(k, side, 3.7, [5.2, 0.08, 24], [0.62, 0.61, 0.58], { res: 0.06 }));
+          along(s0, s1, 24, (k) => drape(k, side, 3.7, [5.2, 0.08, 24], [0.62, 0.61, 0.58], { res: 0.21 }));
         }
       }
 
