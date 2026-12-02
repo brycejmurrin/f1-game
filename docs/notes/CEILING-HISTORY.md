@@ -11,6 +11,12 @@ Fragment: `ratchets.d/cursor--iphone15-island-hud.json`. Human step: `ratchet-ra
 Deploy sync: `(tree) eagerCodeBytes` 4063454 → **4063543** (+89). The dock keeps the whole button inside browser
 safe insets and preserves the measured iPhone 15 opt-in, which allows a 44 px target inside the inset under the
 profile’s own outer bounds. The adjustment runs where the dock computes reachability during placement.
+## 2026-12-02 — cursor/ci-outage-relay-d15ee87c: PR CI relay during orchestrator outages
+
+`(tree) assertPins` 8382 → **8393** (+11) and `(tree) assertPinsAll` 10772 → **10783** (+11).
+The relay tests pin the trusted workflow's queue scope, recipient and exact head in the notice, cancellation
+supersession, and expiry during the last lease lookup. These checks protect an issue-writing workflow against
+posting to the wrong owner or hiding a pending notice. Fragment: `ratchets.d/cursor--ci-outage-relay-d15ee87c.json`.
 
 ## 2026-11-30 — PR #7626 (claude/n05-per-frame-scratch-7602): per-frame scratch in game.js (#7602, N-05)
 
