@@ -100,8 +100,19 @@ async function assertNonBlack(page, label) {
   const chrome = await page.addStyleTag({ content: "body > :not(canvas):not(script):not(style) { visibility:hidden !important } dialog::backdrop { background:transparent !important }" });
   try {
     const shot = await screenshotPresentedCanvas(page, { skipAwait: true, timeout: 30_000 });
-    expect(frameContent(await screenshotPixels(page, shot.buf)).nonblank,
-      `${label}: actual presented garage pixels must contain visible detail`).toBe(true);
+    const fc = frameContent(await screenshotPixels(page, shot.buf));
+    // Diagnostics only (#8215 / train #8238 red): on a blank capture keep the PNG and name the renderer facts.
+    let diag = "";
+    if (!fc.nonblank) {
+      try { fs.writeFileSync(path.join(OUT, `blank-${label}.png`), shot.buf); } catch (_) { /* best effort */ }
+      diag = " " + JSON.stringify({ fc, soft: { avg: s.avg, max: s.max, nz: s.nz, op: s.softOp, on: s.softSt?.on, gen: s.softSt?.gen },
+        first: s.first, r: await page.evaluate(() => {
+          const g = typeof GLX !== "undefined" ? GLX : null, c = document.getElementById("game");
+          return { backend: g?.backend, webgpu: g?.isWebGPU, engine: c?.getAttribute("data-engine"), w: c?.width, h: c?.height };
+        }).catch(e => String(e)) });
+    }
+    expect(fc.nonblank,
+      `${label}: actual presented garage pixels must contain visible detail${diag}`).toBe(true);
   } finally { await chrome.evaluate(el => el.remove()); }
   return s;
 }

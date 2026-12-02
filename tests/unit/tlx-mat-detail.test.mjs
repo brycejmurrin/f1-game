@@ -327,6 +327,7 @@ function tlxBlock(head, tail) {
   return TLX.slice(i, TLX.indexOf("\n" + indent + "}", j) + indent.length + 2);
 }
 const LIT_DETAIL = new Function("isMobile", "GfxQuality", "renderer", "TLXShaders", "THREE", "TSL", "litCtx", "ENV_SIZE", "Log",
+  "const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling\n" +
   "let lit;\n" + tlxBlock("let litDetail = null;", "lit = TLXShaders.lit(THREE, TSL, litCtx);") + "\nreturn lit;");
 test("garage capture refreshes discrete room lighting once, and discards it at exit", () => {
   const start = TLX.indexOf("let garageProbeRoom =");
