@@ -1,5 +1,10 @@
 {
+  "files": {
+    "js/ui/settings-export-body.js": {
+      "lines": -20
+    }
+  },
   "tree": {
-    "eagerCodeBytes": -15
+    "eagerCodeBytes": -20
   }
 }

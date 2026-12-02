@@ -18,7 +18,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
@@ -58,8 +58,8 @@ function boot(opts = {}) {
   if (opts.globals) Object.assign(sb, opts.globals);
   sb.window = sb;
   const ctx = ensureM4(vm.createContext(sb));
+  seedSaveMigrate(ctx);   // eager in the page
   if (opts.realStore) {
-    seedSaveMigrate(ctx);
     vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
     sb.GameStore = vm.runInContext("GameStore", ctx);
   }
@@ -72,14 +72,12 @@ function boot(opts = {}) {
   if (opts.career || opts.careerLazy) ctx.Career = careerSlots;
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
-    vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
     vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   }
   // LAZY_CAREER_UI (#4748): CareerBackup is absent until CareerUI.ensureBackup injects it.
   if (opts.careerLazy) {
     vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
-    vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
     sb.ensureBackupCalls = 0;
     // The inject lands a macrotask later, the way a <script> does.
@@ -105,6 +103,7 @@ function boot(opts = {}) {
   vm.runInContext(read("js/car/custom-liveries.js"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   loadDom(ctx);
+  seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
   const SettingsExport = vm.runInContext("SettingsExport", ctx);
   const G = { gfx: { isMobile: !!opts.mobile }, soundOn: false };
