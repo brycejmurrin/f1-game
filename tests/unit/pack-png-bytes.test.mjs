@@ -51,6 +51,7 @@ function loader({ ls = {}, decompress = true, files = {}, stream = Decompression
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   seedLog(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(SRC, sandbox, { filename: absSrc("js/render/shared/assets.js") });
   const A = sandbox.Assets;
   A.init({

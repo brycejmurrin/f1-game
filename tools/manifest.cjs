@@ -152,6 +152,7 @@ const FULL = [
   "js/render/gfx.js",
   "js/render/renderer-boot.js", // RendererBoot: backend selection, canary and fallback boot
   "js/render/shared/gltf.js",
+  "js/render/shared/pack-decode.js", // PackDecode: the pack strip's own bytes (inflate + PNG unfilter), Assets._decodeStrip at call time (#8014)
   "js/render/shared/assets.js",
   "js/render/shared/driving-line.js",
   "js/data/teams.js",
@@ -2054,6 +2055,7 @@ const FULL_TIERS = {
     "js/render/gfx.js": "boot",
     "js/render/renderer-boot.js": "boot",
     "js/render/shared/gltf.js": "boot",
+    "js/render/shared/pack-decode.js": "boot",
     "js/render/shared/assets.js": { tier: "boot", where: "both" },
     "js/render/shared/driving-line.js": "boot",
     "js/data/teams.js": "boot",
