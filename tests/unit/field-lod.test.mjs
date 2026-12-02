@@ -449,6 +449,7 @@ function mirrorRig(lodOn) {
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(read("js/car/field-lod.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/car/field-lod.js") });
   ctx.FieldLod.setEnabled(lodOn);
+  vm.runInContext(read("js/render/shared/canvas-css-size.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
   vm.runInContext(read("js/render/shared/mirror-pass.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/mirror-pass.js") });
   const draws = [], posed = [];
   const gfx = { width: 1280, height: 720, softPresent: () => false, mirrorBegin: () => true, mirrorEnd: () => {}, mirrorRect: () => {},
