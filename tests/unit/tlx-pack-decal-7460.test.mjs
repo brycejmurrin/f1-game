@@ -49,13 +49,16 @@ function textureArrayFactory(async) {
     // assets.js readLayerBytesAsync's contract: copy each layer into `data`, notify it, resolve later. It keeps
     // nothing of `images` past the call (the real one uploads synchronously inside the call).
     Assets: {
+      calls: 0,
       readLayerBytesAsync(size, images, n, data, onLayer) {
+        sandbox.Assets.calls++;
         const page = size * size * 4;
         for (let l = 0; l < n; l++) if (images[l]) { data.set(images[l].subarray(0, page), l * page); onLayer(l, data.subarray(l * page, (l + 1) * page)); }
         return new Promise((r) => resolvers.push(r));
       },
     },
     readbackTextureLayers(size, images, n, data) {
+      sandbox.Assets.calls++;
       const page = size * size * 4; let k = 0;
       for (let l = 0; l < n; l++) if (images[l]) { data.set(images[l].subarray(0, page), l * page); k++; }
       return k;
@@ -66,7 +69,7 @@ function textureArrayFactory(async) {
   };
   vm.createContext(sandbox);
   const fn = vm.runInContext("({" + body + "}).createTextureArray", sandbox, { filename: absSrc("js/render/three/tlx.js") });
-  return { fn, resolveAll: () => { for (const r of resolvers.splice(0)) r(); } };
+  return { fn, resolveAll: () => { for (const r of resolvers.splice(0)) r(); }, copies: () => sandbox.Assets.calls };
 }
 v8.setFlagsFromString("--expose-gc");
 const gc = vm.runInNewContext("gc");
@@ -107,6 +110,40 @@ for (const async of [true, false]) {
     assert.equal(t.image.data, null, "data goes after the upload, as before");
   });
 }
+
+// #7885 m3: a strip that carries its contiguous decode (packPix, assets.js / the strip worker) becomes the array's
+// data as is: no 17-page allocation, no readback copy. Absent layers still read neutral RGBA; the upload gets the
+// same bytes the copy path built.
+for (const async of [true, false]) {
+  test(`createTextureArray (${async ? "async" : "sync"} lane): a packPix strip is the texture's data, not a copy`, () => {
+    const size = 4, n = 3, page = size * size * 4;
+    const { fn, copies } = textureArrayFactory(async);
+    const s = strip(size, n);
+    delete s.out[1];                                   // MAT layer 1 absent from the pack
+    s.out.packPix = s.pix;
+    const want = Uint8Array.from(s.pix);
+    for (let i = page; i < 2 * page; i++) want[i] = (i & 3) === 3 ? 255 : 128;
+    const t = fn(size, s.out, n);
+    assert.ok(t, "a texture");
+    assert.equal(copies(), 0, "no readback or copy ran");
+    assert.equal(t.pending, undefined, "nothing to wait for");
+    assert.equal(t.needsUpdate, true, "uploadable at once");
+    assert.equal(t.image.data.buffer, s.pix.buffer, "the decode's own buffer");
+    assert.deepEqual(Array.from(t.image.data), Array.from(want), "present layers kept, the absent layer neutral");
+    t.onUpdate(t);
+    assert.equal(t.image.data, null, "data goes after the upload, as before");
+  });
+}
+test("createTextureArray: a packPix whose views do not sit page for page takes the copy path", () => {
+  const size = 4, n = 3;
+  const { fn, copies } = textureArrayFactory(false);
+  const s = strip(size, n);
+  s.out.packPix = s.pix;
+  s.out[2] = Uint8Array.from(s.out[2]);               // a layer from another buffer
+  const t = fn(size, s.out, n);
+  assert.equal(copies(), 1, "readbackTextureLayers copied");
+  assert.notEqual(t.image.data.buffer, s.pix.buffer);
+});
 
 // ── C2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 test("the decal cache keeps a photo-mode set of 30 texture|glow keys without evicting one", () => {
