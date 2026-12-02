@@ -2091,16 +2091,19 @@ test("SEC2-2: LOAD SETTINGS / CAREER FILE refuse an oversized file before readin
   assert.equal(read, 1, "a normal-sized file still reads");
 });
 
-test("SEC2-2: a career file with more than 16 bag keys is refused", async () => {
+test("SEC2-2: a career file with more bag keys than the cap is refused", async () => {
   const b = boot({ career: true });
+  // 6 slots + the live pointer + 12 setup sheets per slot (#7937 m1; was 16 before sheets rode in the bag).
+  const MAX = b.SettingsExport._core.CAREER_BAG_KEYS_MAX;
+  assert.equal(MAX, 7 + 6 * 12);
   const careers = {};
-  for (let i = 0; i < 17; i++) careers["junk" + i] = i;
+  for (let i = 0; i <= MAX; i++) careers["junk" + i] = i;
   const r = await b.loadCareer({ format: "apex26-career-v1", careers });
   assert.equal(r.ok, false);
   assert.match(r.reason, /too many/);
   const ok = {};
-  for (let i = 0; i < 16; i++) ok["junk" + i] = i;
-  assert.equal((await b.loadCareer({ format: "apex26-career-v1", careers: ok })).ok, true, "16 keys is within the cap (all skipped as non-career)");
+  for (let i = 0; i < MAX; i++) ok["junk" + i] = i;
+  assert.equal((await b.loadCareer({ format: "apex26-career-v1", careers: ok })).ok, true, "MAX keys is within the cap (all skipped as non-career)");
 });
 
 // #2191: the legacy motion branch did `(groups.a11y ||= {}).motion = …`, which

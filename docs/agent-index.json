@@ -1770,6 +1770,7 @@
         "tests/unit/career-save-kept.test.mjs",
         "tests/unit/career-seat-rollover.test.mjs",
         "tests/unit/career-settle.test.mjs",
+        "tests/unit/career-setup-file.test.mjs",
         "tests/unit/career-ui-lazy.test.mjs",
         "tests/unit/daily-challenge.test.mjs",
         "tests/unit/damage.test.mjs",
