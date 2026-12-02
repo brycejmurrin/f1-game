@@ -383,8 +383,34 @@ const NetHandshake = (function () {
     } catch (e) { return false; }
   }
 
+  // ONE CONNECT WAIT (#7509 Ph11). Resolves { ok: true } once `transport` opens,
+  // { ok: false, error: "closed" } if it closes first (an endpoint that is already
+  // closed included) and { ok: false, error: "timeout" } after deadlineMs. It never
+  // closes the transport: what a missed deadline means is the caller's. `clock`
+  // ({ setTimeout, clearTimeout }) is the test seam. The deadlines nest: the phone
+  // page gives up first (15 s), the desktop pad host re-offers next (20 s), the
+  // VS FRIEND lobby waits longest (60 s; pinned in tests/unit/phone-pad.test.mjs).
+  function awaitOpen(transport, opts) {
+    opts = opts || {};
+    const clock = opts.clock || { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t) };
+    return new Promise((resolve) => {
+      if (!transport) { resolve(NO_TRANSPORT); return; }
+      let done = false, timer = null;
+      const finish = (res) => { if (done) return; done = true; if (timer !== null) clock.clearTimeout(timer); resolve(res); };
+      if (transport.status === "open") { finish({ ok: true }); return; }
+      if (transport.status === "closed") { finish({ ok: false, error: "closed" }); return; }
+      transport.onOpen(() => finish({ ok: true }));
+      transport.onClose((why) => finish({ ok: false, error: "closed", why }));
+      if (opts.deadlineMs > 0) {
+        timer = clock.setTimeout(() => { timer = null; finish({ ok: false, error: "timeout" }); }, opts.deadlineMs);
+        if (timer && typeof timer.unref === "function") timer.unref();
+      }
+    });
+  }
+
   // INVISIBLE stays module-local (peekCode only).
   return {
+    awaitOpen,
     MAGIC,
     encodeCode, decodeCode, peekCode,
     localBuild, metaBuild, checkBuild, waitForIce, offerId,
