@@ -47,12 +47,16 @@ const DataTelemetryModel = (function () {
     }
     return { t: t, d: d, endCovered: !(duration > 0) || !!(t.length && t[t.length - 1] >= duration) };
   }
+  // First index in [lo, hi) whose row fails `before` (rows are sorted so `before` is true then false); hi when none.
+  function bracket(lo, hi, before) {
+    while (lo < hi) { const m = (lo + hi) >> 1; if (before(m)) lo = m + 1; else hi = m; }
+    return lo;
+  }
   function interp(xs, ys, x, end = xs.length) {
     if (!end || !isFinite(x)) return NaN;
     if (x <= xs[0]) return ys[0];
     if (x >= xs[end - 1]) return ys[end - 1];
-    let lo = 0, hi = end - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (xs[m] < x) lo = m + 1; else hi = m; }
+    const lo = bracket(0, end - 1, (m) => xs[m] < x);
     if (xs[lo] === x) return ys[lo];
     const x0 = xs[lo - 1], x1 = xs[lo], f = (x - x0) / ((x1 - x0) || 1);
     return ys[lo - 1] + (ys[lo] - ys[lo - 1]) * f;
@@ -69,9 +73,7 @@ const DataTelemetryModel = (function () {
     // interval: d is a finite prefix followed by a nonfinite suffix. Find
     // that boundary without rescanning/copying the whole lap per delta query.
     if (end && !isFinite(d[end - 1])) {
-      let lo = 0, hi = end;
-      while (lo < hi) { const m = (lo + hi) >> 1; if (isFinite(d[m])) lo = m + 1; else hi = m; }
-      end = lo;
+      end = bracket(0, end, (m) => isFinite(d[m]));
       if (!end || dist > d[end - 1]) return NaN;
     }
     return interp(d, cum.t, dist, end);
@@ -127,12 +129,7 @@ const DataTelemetryModel = (function () {
   }
   function locationAtDate(loc, date) {
     if (!Number.isFinite(date) || !loc.length || date < loc[0].date || date > loc.at(-1).date) return null;
-    let lo = 0, hi = loc.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (loc[mid].date < date) lo = mid + 1;
-      else hi = mid;
-    }
+    const lo = bracket(0, loc.length - 1, (m) => loc[m].date < date);
     const b = loc[lo], a = loc[lo - 1];
     if (b.date === date) return b;
     // A timing marker requires local coverage even when the rest of the lap is sparse.
@@ -186,11 +183,7 @@ const DataTelemetryModel = (function () {
     const n = car.length;
     if (t <= car[0].t) return +car[0].date + (t - car[0].t) * 1000;
     if (t >= car[n - 1].t) return +car[n - 1].date;
-    let lo = 0, hi = n - 1;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (car[mid].t <= t) lo = mid; else hi = mid;
-    }
+    const hi = bracket(1, n - 1, (m) => car[m].t <= t), lo = hi - 1;
     const span = car[hi].t - car[lo].t;
     const f = span > 0 ? (t - car[lo].t) / span : 0;
     return +car[lo].date + f * (+car[hi].date - +car[lo].date);
@@ -201,11 +194,7 @@ const DataTelemetryModel = (function () {
     const n = car.length;
     if (date <= +car[0].date) return car[0].t;
     if (date >= +car[n - 1].date) return car[n - 1].t;
-    let lo = 0, hi = n - 1;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (+car[mid].date <= date) lo = mid; else hi = mid;
-    }
+    const hi = bracket(1, n - 1, (m) => +car[m].date <= date), lo = hi - 1;
     const span = +car[hi].date - +car[lo].date;
     const f = span > 0 ? (date - +car[lo].date) / span : 0;
     return car[lo].t + f * (car[hi].t - car[lo].t);
@@ -229,11 +218,7 @@ const DataTelemetryModel = (function () {
     const n = loc.length;
     if (target <= +loc[0].date) return loc[0];
     if (target >= +loc[n - 1].date) return loc[n - 1];
-    let lo = 0, hi = n - 1;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (+loc[mid].date <= target) lo = mid; else hi = mid;
-    }
+    const hi = bracket(1, n - 1, (m) => +loc[m].date <= target), lo = hi - 1;
     if (target === +loc[lo].date) return loc[lo];
     if (isGap(loc, hi, gapLimitMs(loc))) return null;
     const span = +loc[hi].date - +loc[lo].date;
@@ -394,11 +379,7 @@ const DataTelemetryModel = (function () {
   }
   function sampleAt(car, t) {
     if (!car || !car.length) return null;
-    let lo = 0, hi = car.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (car[mid].t < t) lo = mid + 1; else hi = mid;
-    }
+    let lo = bracket(0, car.length - 1, (m) => car[m].t < t);
     if (lo > 0 && Math.abs(car[lo - 1].t - t) < Math.abs(car[lo].t - t)) lo--;
     return car[lo];
   }

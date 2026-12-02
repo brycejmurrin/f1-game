@@ -585,7 +585,14 @@ const F1API = (function () {
     return [venue, shown].filter(Boolean).join(sep || ", ");
   }
 
+  // Drop the cached bodies of `paths` ("/laps?" …) for one OpenF1 session (memory and storage).
+  function forgetSession(sessionKey, paths) {
+    for (const path of paths) forget(OPENF1 + path + "session_key=" + encodeURIComponent(sessionKey));
+  }
+
   return {
+    OPENF1,
+    forgetSession,
     cancelAll,
     // The raw queued/timed/retried GET, JSON-parsed: `request(url, 0, { cache: false })`
     // is what __apex.openf1/jolpica use so an ad-hoc probe cannot bypass the

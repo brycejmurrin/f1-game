@@ -3,14 +3,13 @@ const DataRealRaceFetch = (function () {
   "use strict";
 
   const { SCRIPT_V } = DataRealRaceScript;
-  const OPENF1 = "https://api.openf1.org/v1";
+  const base = () => F1API.OPENF1;   // read at call time: F1API loads after this file
   const TTL = 7 * 24 * 60 * 60 * 1000;   // a finished race never changes; the same TTL api.js gives a historic session
   const CACHE_KEY = "apex26.realrace.v1.";   // one compact script per session key (the raw laps body is 480 KB and never cached)
   // A script is ~45 KB; one per watched session with no eviction filled the 5 MB origin quota
   // after ~115 sessions and starved every save. Keep the newest few (an LRU index, newest first).
   const CACHE_LRU = "apex26.realrace.lru";
   const CACHE_MAX = 8;
-  const API_CACHE_PREFIX = "apex26.api.";   // js/data/api.js CACHE_PREFIX — the bodies of an unfinished race are dropped so the next open refetches them
   // The bodies stewards rewrite after the flag (penalties, DSQs, reclassification):
   // a provisional rebuild refetches only these, so the 7-day cache stays for the rest.
   const REVALIDATE_PATHS = ["/session_result?", "/race_control?"];
@@ -33,7 +32,7 @@ const DataRealRaceFetch = (function () {
    *  cache the Results tab reads is refreshed with it). Through F1API's paced queue. */
   function fetchRaw(sessionKey, fresh, options) {
     if (!fresh && options && options.revalidate) forgetPaths(sessionKey, REVALIDATE_PATHS);
-    const q = (path, opts) => F1API.request(OPENF1 + path + "session_key=" + encodeURIComponent(sessionKey), TTL, fresh ? Object.assign({}, opts, { cache: false }) : opts);
+    const q = (path, opts) => F1API.request(base() + path + "session_key=" + encodeURIComponent(sessionKey), TTL, fresh ? Object.assign({}, opts, { cache: false }) : opts);
     return Promise.all([
       q("/sessions?"), q("/drivers?"), q("/laps?", { cache: false }), q("/stints?"), q("/pit?"), q("/overtakes?"),
       q("/race_control?"), q("/weather?"), q("/session_result?"), q("/position?", { cache: "memory" }), q("/team_radio?"),
@@ -55,13 +54,8 @@ const DataRealRaceFetch = (function () {
    *  freeze an unfinished classification for a week. */
   function forgetRaw(sessionKey) { forgetPaths(sessionKey, RAW_PATHS); }
   function forgetPaths(sessionKey, paths) {
-    try {
-      for (const path of paths) {
-        const url = OPENF1 + path + "session_key=" + encodeURIComponent(sessionKey);
-        if (typeof F1API !== "undefined" && F1API.forget) F1API.forget(url);   // memory too: a body over 256K never reaches localStorage
-        else localStorage.removeItem(API_CACHE_PREFIX + url);
-      }
-    } catch (e) { /* no storage: nothing was cached */ }
+    try { F1API.forgetSession(sessionKey, paths); }   // memory too: a body over 256K never reaches localStorage
+    catch (e) { /* no storage: nothing was cached */ }
   }
 
   // ── The real positions: one /location pull per car, kept in IndexedDB ──
@@ -303,6 +297,6 @@ const DataRealRaceFetch = (function () {
     try { localStorage.setItem(CACHE_KEY + script.sessionKey, JSON.stringify(script)); lruWrite(order); } catch (e) { /* quota: the next open refetches */ }
   }
 
-  return { fetchRaw, forgetRaw, cached, provisional, remember, fetchTraces, packTrace, traceGet, tracePut, traceFits, OPENF1, TRACE_V, TRACE_MAX, CACHE_KEY, CACHE_MAX };
+  return { fetchRaw, forgetRaw, cached, provisional, remember, fetchTraces, packTrace, traceGet, tracePut, traceFits, get OPENF1() { return base(); }, TRACE_V, TRACE_MAX, CACHE_KEY, CACHE_MAX };
 })();
 Object.freeze(DataRealRaceFetch);

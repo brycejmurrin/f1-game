@@ -267,7 +267,8 @@ test("rain by lap aligns the weather samples to the leader's lap windows; an unf
   assert.equal(s.complete, false);
   const store = new Map();
   const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
-  const { D: D2 } = load({ localStorage });
+  const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
+  const { D: D2 } = load({ localStorage, F1API });
   store.set(D2.CACHE_KEY + "11377", JSON.stringify(s));
   assert.equal(D2.cached(11377), null, "an incomplete script is never served from the cache");
 });
@@ -632,6 +633,8 @@ test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP I
   };
   const requested = [];
   const F1API = {
+    OPENF1: "https://api.openf1.org/v1",
+    forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)),
     request: (url, ttl, opts) => { requested.push({ url, ttl, opts }); return Promise.resolve(bodyFor(url)); },
     meetings: () => Promise.resolve([{ meetingKey: 1295, name: "Azerbaijan Grand Prix" }]),
     sessionsForMeeting: () => Promise.resolve([{ sessionKey: 11373, meetingKey: 1295, name: "Qualifying", type: "Qualifying" }, { sessionKey: 11377, meetingKey: 1295, name: "Race", type: "Race" }]),
@@ -801,7 +804,8 @@ test("the passes, the lap board and the race book read straight off the real tim
   // forgetRaw drops the ten cached bodies of an unfinished race and leaves other sessions' alone.
   const store = new Map();
   const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
-  const { D: D2 } = load({ localStorage });
+  const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
+  const { D: D2 } = load({ localStorage, F1API });
   store.set("apex26.api.https://api.openf1.org/v1/session_result?session_key=11377", "{}");
   store.set("apex26.api.https://api.openf1.org/v1/laps?session_key=11377", "{}");
   store.set("apex26.api.https://api.openf1.org/v1/weather?session_key=11373", "{}");
@@ -1143,6 +1147,8 @@ test("a provisional rebuild refetches the stewards' bodies; the rest stay cached
       return Promise.resolve(body);
     },
     forget: (url) => cache.delete(url),
+    OPENF1: "https://api.openf1.org/v1",
+    forgetSession: (key, paths) => paths.forEach((x) => cache.delete("https://api.openf1.org/v1" + x + "session_key=" + key)),
     meetings: () => Promise.resolve([]),
     cancelAll() {},
   };

@@ -63,6 +63,8 @@ function cachingApi() {
         return body;
       },
       forget: (url) => { forgotten.push(url); cache.delete(url); },
+      OPENF1: "https://api.openf1.org/v1",
+      forgetSession(key, paths) { for (const x of paths) this.forget(this.OPENF1 + x + "session_key=" + key); },
       cancelAll() {},
     },
   };
