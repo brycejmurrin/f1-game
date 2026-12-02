@@ -1015,31 +1015,53 @@ body.in-race:not(.hud-hidden) > #pausebtn {
 body.in-race:not(.hud-hidden) > #btn-cam {
   right: calc(var(--hud-island-chrome-inset, 10px + var(--sar)) + var(--hud-chrome-h) + var(--hud-chrome-gap));
 }
-/* Editor guide from the iPhone 15 dimensional drawing at 852 × 393.
-   Flip the physical edge while keeping the same editable layout. */
+/* The device guide uses the side preview in either layout editor. */
 #dock-edit-bar select[data-k="notch"] {
   height: 46px;
   max-height: 46px;
   font-size: var(--fs-micro);
 }
 @media (orientation: landscape) {
-  :root:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"]))::after {
+  :root:not([data-hud-cutout-guide="safe"]):has(
+    :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"])
+  )::after {
     content: "";
     position: fixed;
     box-sizing: border-box;
-    top: 34.11svh;
-    left: 1.34vw;
-    width: 4.3vw;
-    height: 31.78svh;
+    top: 50svh;
+    left: var(--cutout-inset, 1.34vw);
+    width: var(--cutout-depth, 4.3vw);
+    height: var(--cutout-length, 31.78svh);
+    transform: translateY(-50%);
     border: 2px dashed var(--gold);
-    border-radius: 999px;
+    border-radius: var(--cutout-rounding, 999px);
     background: color-mix(in srgb, var(--gold) 18%, transparent);
     z-index: var(--z-transport);
     pointer-events: none;
   }
-  :root:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"])::after {
+  :root:not([data-hud-cutout-guide="safe"]):has(
+    :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"]
+  )::after {
     left: auto;
-    right: 1.34vw;
+    right: var(--cutout-inset, 1.34vw);
+  }
+  :root[data-hud-cutout-guide="iphone17e"] { --cutout-rounding: 0 24px 24px 0; }
+  :root[data-hud-cutout-guide="iphone17e"]:has(
+    :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"]
+  )::after { --cutout-rounding: 24px 0 0 24px; }
+  :root[data-hud-cutout-guide="safe"]:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]))::after {
+    content: "";
+    position: fixed;
+    box-sizing: border-box;
+    border: 2px dashed var(--gold);
+    z-index: var(--z-transport);
+    pointer-events: none;
+    inset: var(--sat) var(--sar) var(--sab) var(--sal);
+    width: auto;
+    height: auto;
+    transform: none;
+    border-radius: 0;
+    background: none;
   }
 }
 /* HUD-hidden mode: "HIDE HUD" (pause menu) strips every overlay for a clean

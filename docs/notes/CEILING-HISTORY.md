@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-01 — Follow-up to PR #8070 (cursor/mobile-cutout-profiles-8070): mobile device guides
+
+`(tree) eagerCodeBytes` 4059318 → **4060725** (+1407). The settings registry shares one device guide catalog with the
+backup schema, the Device Guide picker, and both live editors. The existing dock settings subscriber sets the selected
+geometry on the root without recalculating it during gestures. `(tree) typeofGuards` 2356 → **2357** (+1) for the settings
+dependency in the dock controller, and `(tree) vmSrcLoads` 598 → **599** (+1) so the HUD settings unit harness loads that
+real registry. Fragment: `ratchets.d/cursor--mobile-cutout-profiles-8070.json`.
+
 ## 2026-12-01 — PR #8070 (cursor/iphone15-island-hud): independent landscape orientation layouts
 
 `(tree) eagerCodeBytes` 4057318 → **4059318** (+2000 from the first PR checkpoint). `js/ui/hud-layout.js lines`

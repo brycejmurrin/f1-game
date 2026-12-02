@@ -706,6 +706,21 @@ test("a fresh store exports no changes, and ALL lists every key at its default",
   assert.deepEqual(all.changed, []);
 });
 
+test("the cutout guide exports independently of the phone edge layout", () => {
+  const source = boot({ mobile: true });
+  assert.equal(source.collect("all").settings.hud.hudCutoutGuide, "iphone15");
+  source.GameStore.store.set("hudCutoutGuide", "iphone18pro");
+  const saved = source.collect("changes");
+  assert.equal(saved.settings.hud.hudCutoutGuide, "iphone18pro");
+  assert.equal(saved.settings.hud.hudIslandLayout, undefined);
+  const target = boot({ mobile: true });
+  assert.equal(target.loadSettings(saved).applied, 1);
+  assert.equal(target.collect("all").settings.hud.hudCutoutGuide, "iphone18pro");
+  saved.settings.hud.hudCutoutGuide = "other";
+  target.loadSettings(saved);
+  assert.equal(target.collect("all").settings.hud.hudCutoutGuide, "iphone18pro");
+});
+
 test("a marker-only changed controller profile import retains saved wheel devices", () => {
   const wheel = { id: "Wheel", axes: { steer: 3, throttle: 2 }, buttons: { camera: [19] } };
   const profiles = { v: 1, devices: [wheel], legacyClaimed: false };
