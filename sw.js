@@ -213,6 +213,8 @@ function isRuntimeOnlyOptional(u) {
     || /^js\/camera\/(tuner-panel|flyby-editor)\.js$/.test(u);
 }
 // Each Learn lesson has its own index.html; it must never boot the game as a fallback.
+// assets/hd/ (#7919 C0): a relative URL or a path. Pure.
+function isHdAsset(u) { return /(?:^|\/)assets\/hd\//.test(String(u)); }
 function isShellDocument(url) {
   if (/\/learn\/[^/]+\/index\.html$/.test(url.pathname)) return false;
   return /\/index\.html$/.test(url.pathname) || !/\.[A-Za-z0-9]+$/.test(url.pathname);
@@ -1076,6 +1078,9 @@ async function precacheAssetLists() {
   // A preload and its required stylesheet share one admission. Required wins;
   // leave optional-only hints/fonts in the background pool.
   for (const u of essential) optional.delete(u);
+  // APEX HD content (#7919 C0) is never precached: a phone must not download it, and a desktop asks for it only
+  // through GfxQuality.hdUrl() (js/perf/quality-preset.js).
+  for (const list of [essential, optional]) for (const u of list) if (isHdAsset(u)) list.delete(u);
   return { essential: Array.from(essential), optional: Array.from(optional), shellResponse, lazyV, shellBuild: (/<meta name="apex-build" content="(\d+)"/.exec(html) || [])[1] };
 }
 
@@ -1886,6 +1891,10 @@ self.addEventListener("fetch", (event) => {
   // never fetches a whole track to cache — the cost is that streamed music does
   // not play offline (it skips, then stops); the desktop decode path's plain
   // fetch is still cached as before.
+  // APEX HD CONTENT IS NETWORK-ONLY (#7919 C0): no respondWith, no cache write, so no generation (and no carry into
+  // the next one) ever holds assets/hd/ bytes. Only GfxQuality.hdUrl() asks for them, on an APEX desktop.
+  if (isHdAsset(url.pathname)) return;
+
   if (url.pathname.includes("/assets/music/") && req.headers && req.headers.get && req.headers.get("range")) return;
 
   // Network-first for the HTML shell + version.json: the existing "SHELL
