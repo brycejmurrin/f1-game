@@ -684,7 +684,7 @@ let gridPreOrdered = false;   // set by gridUp(); read by js/net/netplay.js — 
 let builtGridSlots = null, builtTrackBare = false;
 const bareStale = () => builtTrackBare && !!builtTrackId && sceneryResident(builtTrackId);
 let cars = [], player = null;
-let raceT = 0, countT = 0, lightsLit = 0, resultT = 0, netGreen = null;
+let raceT = 0, countT = 0, lightsLit = 0, resultT = 0, netGreen = null, cmpAtFlag = null;   // two-compound gate at the first flag (#8139)
 let pendingFinishQuit = false, qThen;   // G.quitToMenu(then): `then` opens a screen after MenuQuitTail (deferred on a software raster, where its setFlow("gp") reset a career hub opened straight after, F1); kept across a settling finish
 const postFinish = { solo: false, since: -1 };   // RaceControl.finishDelay's post-finish wait (+ net, first)
 // Countdown setGridIdle opts — reused every frame (was a fresh {} on the
@@ -1566,7 +1566,7 @@ function makeCars() {
         // road ahead currently allows X-mode at all (see inAeroZone).
         xOn: false, aeroX: 0, xArmed: false,
         lapTime: 0, best: Infinity, totalT: 0,
-        finished: false, finishT: 0, finPos: 0, compoundShortAtFinish: null,
+        finished: false, finishT: 0, finPos: 0, compoundShortAtFinish: null, stintsAtFlag: null,
         // Retirement (js/race/reliability.js). `retired`/`dnf` are the record;
         // dnfAt/dnfWhy are the plan Reliability.arm() draws at the green light.
         // Declared here so every car has the shape whether or not a race arms it.
@@ -1779,7 +1779,7 @@ function gridUp(preOrder) {
     // (the row IS the compound); an AI car's from the class it just drew. No RNG
     // here — `h` is already the per-car race hash, so arming costs the sim
     // stream nothing, exactly as Reliability's retirement draw does.
-    c.tyreStints = 0; c.tyreLog = null; c.compoundShortAtFinish = null;   // a new race is a new strip, not an appended one
+    c.tyreStints = 0; c.tyreLog = null; c.compoundShortAtFinish = null; c.stintsAtFlag = null;   // a new race is a new strip, not an appended one
     pits.reset(c); engineer.reset(c);
     // STRATEGY (js/physics/ai-drive.js stintPlan). Drawn ONCE here from its own
     // hash of seed, round and DRIVER (not grid slot + skill: tier-adjacent cars
@@ -2642,7 +2642,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2909,12 +2909,12 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   const suspended = raceCtl.level === 4;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
   // Judged on the weather AT THE FLAG: endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
-  const cmpApplies = pits.twoCompoundApplies();
+  const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();
   Scopes.exit("race", { why: "finish" }); wxArc.endSession();   // raceCtl + takeovers (#7077 K7); debris stands at the flag; an arc that outlives the race would override the next race's weather
   // Close every car's open stint so the results strip has an end lap. Done here
   // rather than in the sheet: a retired car stopped laps ago and its last stint
   // must end where the CAR did, not where the leader is when the flag falls.
-  cars.forEach((c) => tyres.closeStints(c));
+  cars.forEach((c) => { if (c.finished && c.tyreLog && c.stintsAtFlag > 0) c.tyreLog = c.tyreLog.slice(0, c.stintsAtFlag); tyres.closeStints(c); });   // a cooldown fit is no stint (#8147)
   // The flag can fall while the player is PAUSED — a networked guest is ended
   // by the host's RESULT, not by their own input. Leaving `paused` set stranded
   // the pause dialog on top of the results with a RESUME that resolves to
@@ -4689,7 +4689,7 @@ function update(dt) {
     DebrisWorld.step(dt);
   }
   incidentSim.postStep(dt);
-  RaceControl.endLineStep();
+  RaceControl.endLineStep(); if (RaceControl.takeFlagFell() && cmpAtFlag === null) cmpAtFlag = pits.twoCompoundApplies();
   // Judge the motion against the flag that governed it, before caution updates.
   // The pre-motion zero-dt sample primes new races; this sample also charges
   // final-step offences before any result/exit action becomes available.
