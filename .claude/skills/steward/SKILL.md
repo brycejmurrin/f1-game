@@ -59,8 +59,7 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
    -F body=@scratch/<file>` plus `title`, `head`, `base`; `bash-guard.sh` must read that file before the call, so write it first) from
    `.github/pull_request_template.md`: Goal, Plan (exactly one `**now:**`; the LAST item is the gate-exempt
    `- [ ] land: …` line), Verified / Not run, the Hand-off fence (`head:`, `owner:`, `next:`). Never `deploy.mjs
-   --pr`: it opens a READY PR without the template body. One call does 2 and 3 and the §Lane 1 claim:
-   `node tools/ci/open-pr.mjs --issue <n> --title "…" --body-file scratch/<file>` (idempotent).
+   --pr` (a READY PR, no template). 2, 3 and the §Lane 1 claim in one idempotent call: `node tools/ci/open-pr.mjs --issue <n> --title "…" --body-file scratch/<file>`.
 3. Add the lane label: `lane:claude` for Claude Code, `lane:cursor` for Cursor, `lane:codex` for Codex (the one-label
    recipe in [`references/labels.md`](references/labels.md)). Every draft push gets the fast tier on CI.
    Selected browser jobs start when the PR is ready and its diff needs them.
