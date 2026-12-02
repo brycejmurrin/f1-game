@@ -949,6 +949,7 @@ const ApexBridge = (function () {
   const PLAN_ARG = {
     track: (v) => { if (!/^[a-z0-9_-]{1,40}$/.test(String(v))) throw new Error("plan.args.track must be a track id"); return String(v); },
     seconds: (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 60)) throw new Error("plan.args.seconds must be 1-60"); return n; },
+    cycles: (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 5)) throw new Error("plan.args.cycles must be 1-5"); return n; },
   };
   const HUD_AUDIT_IDS = ["hud-speed", "btn-brake", "btn-throttle", "btn-steer-left", "btn-steer-right", "btn-boost", "btn-ot", "btn-aero", "btn-cam"];
   const PLANS = {
@@ -975,6 +976,21 @@ const ApexBridge = (function () {
       { cmd: "frames", args: { seconds: a.seconds } },
       { cmd: "call", args: { method: "perf" } },
     ] },
+    // #7921 member 1: restart the race `cycles` times and sample perf plus the renderer's object and texture counts
+    // after each one, so a leak across restarts shows as a rising series in the one reply. race and go start a race
+    // (the plan is an ACTION, like raceSample); perf, tlxMem and texCensus are reads. Each cycle is 7 steps, so 5 cycles stay under PLAN_STEPS_MAX.
+    soakRestarts: { args: { track: "monza", cycles: 3 }, steps: (a) => {
+      const out = [];
+      for (let i = 0; i < a.cycles; i++) out.push(
+        { cmd: "call", args: { method: "race", args: [a.track] } },
+        { cmd: "when", args: { screen: "race", ms: 60000 } },
+        { cmd: "call", args: { method: "go" } },
+        { cmd: "wait", args: { ms: 3000 } },
+        { cmd: "call", args: { method: "perf" } },
+        { cmd: "call", args: { method: "tlxMem" } },
+        { cmd: "call", args: { method: "texCensus" } });
+      return out;
+    } },
     // The HUD's geometry on this device, read where it stands: the speed readout against the touch buttons (#6518).
     hudAudit: { args: {}, steps: () => [
       { cmd: "geom" },
