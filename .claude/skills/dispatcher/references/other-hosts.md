@@ -55,7 +55,7 @@ Post one brief per issue. When Cursor’s issue write is unavailable, use the P1
 [`orchestrator-brief.md`](orchestrator-brief.md) §The brief and put cross-session messages on GitHub so every line can be checked.
 
 ```text
-BRIEF for any host (Claude, Codex, Cursor). AGENTS.md and skill `steward` bind; this adds only task facts.
+BRIEF for any host (Claude, Codex, Cursor). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this adds only task facts.
 ASK (Bryce's words, with the time): "<quote>"
 TASK: <the one unit; what a player or an agent sees when it is done>
 EVIDENCE: <the repro or measurement and its command; JS symbols as apex-lsp calls>

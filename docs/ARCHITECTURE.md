@@ -405,6 +405,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `session-records.js` | `SessionRecords` | LAZY_RACE_SESSION | Comparable time-trial classes and lap configuration continuity. |
 | `medal-ledger.js` | `MedalLedger` | LAZY_RACE_SESSION | MedalLedger — one pure answer to "which tier is this result" (#6961, U4.3 of #6920). |
 | `pit-geom.js` | `PitGeom` | LAZY_RACE_SESSION | PIT GEOMETRY (PitGeom): the lane window, box row and widths the state machine reads, including the surface curvature channel entryRunM. |
+| `session-kind.js` | `SessionKind` | LAZY_RACE_SESSION | SESSION KIND (#7930 member 2, #7506 phase 2, decision D1 A): one pure answer to "what kind of session is this, and which session-level rules apply", derived… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |
@@ -524,6 +525,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tone-model.js` | `GameAudioToneModel` | LAZY_AUDIO | GameAudioToneModel: constant manufacturer timbre, player presets and positive pitch ranges. patchTune mutates the supplied tune using recognized finite… |
 | `ers-layer.js` | `ErsLayer` | LAZY_AUDIO | ErsLayer — player-car MGU-K electric layer and overtake/boost cue. |
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
+| `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
 | `music-lib.js` | `MusicLib` | LAZY_AUDIO | MusicLib — bring your own music. |
 | `spotify.js` | `SpotifyMusic` | LAZY_AUDIO | SpotifyMusic — OPTIONAL, PERSONAL-USE Spotify Premium soundtrack for Apex 26. |
@@ -740,6 +742,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-texpool.js` | `TLXTexPool` | DEFERRED:three | TLXTexPool: the retired-texture pool carved out of tlx.js (#6821, #6479 row 10). |
 | `tlx-mirror.js` | `TLXMirror` | DEFERRED:three | TLXMirror: the rear-view mirror TARGET carved out of tlx.js (#7875 PR B, #7335 P3): the render target's shape (A·W14: the scene pass's attachment list, so the… |
 | `tlx-matpack.js` | `TLXMatPack` | DEFERRED:three | TLXMatPack: the baked PBR material pack carved out of tlx.js (#7875 PR B2, #7335 P3): the 1×1×17 placeholder arrays tsl-lit binds at factory time, the layer… |
+| `tlx-xr.js` | `TLXXr` | DEFERRED:three | TLXXr: the WebXR Phase 0 binding carved out of tlx.js (#7875 PR B3, #7335 P3): the XRWebGLLayer attach / detach with its generation guard, the IWER… |
 | `tlx-debug.js` | `TLXDebug` | DEFERRED:three | TLXDebug: the __tlx debug surface carved out of tlx.js (#6821, #6479 row 9). create(S) returns the object tlx.js exposes as api.__tlx. |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |

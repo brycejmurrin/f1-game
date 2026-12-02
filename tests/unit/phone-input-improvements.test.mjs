@@ -90,6 +90,23 @@ test('semantic activation fires once; pointer-generated click does not double-fi
   emit(p.dom.buttons.shiftUp, 'pointerdown', { pointerId: 1 }); emit(p.dom.buttons.shiftUp, 'pointerup', { pointerId: 1 }); emit(p.dom.buttons.shiftUp, 'click', { detail: 1 });
   assert.deepEqual(p.actions(), ['pause', 'navSelect', 'shiftUp']); p.ctl.cancel();
 });
+test('#8170 hold-mode boost keyboard and toggle semantic click stay paired on the wire', async () => {
+  const h = boot(), PedalTravel = vm.runInContext('PedalTravel', h.ctx);
+  const buttons = Object.fromEntries(h.C.EVENTS.map((k) => [k, element()]));
+  PedalTravel.setButtonProfile('boost', { latch: 'hold' });
+  PedalTravel.setButtonProfile('overtake', { latch: 'toggle' });
+  try {
+    const p = await page(h, { buttons });
+    emit(buttons.boost, 'keydown', { key: ' ' });
+    emit(buttons.boost, 'keyup', { key: ' ' });
+    assert.deepEqual(p.actions().filter((k) => k === 'boost'), ['boost', 'boost']);
+    const before = p.actions().length;
+    emit(buttons.overtake, 'click', { detail: 0 });
+    assert.equal(p.actions().length, before + 1, 'TOGGLE semantic click is still one edge');
+    assert.equal(p.actions().at(-1), 'overtake');
+    p.ctl.cancel();
+  } finally { PedalTravel.resetButtonProfile('boost'); PedalTravel.resetButtonProfile('overtake'); }
+});
 test('old peer keeps v1 samples; touch requires explicit advertised capability, then centers on release', async () => {
   const h = boot(), { ctl, dom, w } = await page(h);
   w.receive('event', h.C.encodeHello('host'));

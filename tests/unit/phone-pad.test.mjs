@@ -1216,6 +1216,106 @@ test("#6372 × #6334: a HOLD button held into Pause is switched off on Resume, a
   } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); }
 });
 
+test("#8170: HOLD-mode latch buttons release after keyboard, semantic click, blur, or unlink", async () => {
+  const desk = bootInput();
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(7) });
+  padEnd.pump(0); hostEnd.pump(0);
+  const clock = desk.clock;
+  const timers = fakeTimers();
+  let boostOn = false;
+  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => ({ gear: 1, kmh: 50, rpm: 0.4, lap: 1, laps: 3, pos: 1, cars: 2, ers: 1, flags: boostOn ? PhonePad.DASH.boost : 0,
+    caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }) });
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(),
+    center: fakeEl(), rim: fakeEl(), buttons: Object.fromEntries(PhonePadCodec.EVENTS.map((k) => [k, fakeEl()])), hud: lcd() };
+  PedalTravel.setButtonProfile("boost", { latch: "hold" });
+  PedalTravel.setButtonProfile("overtake", { latch: "toggle" });
+  let ctl;
+  const frames = (n) => { for (let i = 0; i < n; i++) { clock.t += 70; ctl.pump(); link.pump(); desk.Input.poll(); if (desk.Input.consumeBoostToggle()) boostOn = !boostOn; } };
+  try {
+    ctl = PhonePad.pad(dom, { now: () => clock.t, timers, deps: {
+      rtc: () => padEnd, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+      swap: async (o) => { const ans = await o.reply("OFFER"); return ans ? { ok: true } : { ok: false, error: "reply_failed" }; },
+      acceptInvite: async () => ({ ok: true, code: "ANSWER" }),
+    } });
+    assert.deepEqual(await ctl.connect("abc234"), { ok: true });
+    frames(4);
+    dom.buttons.boost.dispatch("keydown", { key: " " });
+    frames(2);
+    assert.equal(boostOn, true, "keyboard down switches HOLD BOOST on");
+    dom.buttons.boost.dispatch("keydown", { key: "Enter" });
+    dom.buttons.boost.dispatch("keyup", { key: " " });
+    assert.equal(boostOn, true, "a second held key does not release the latch");
+    dom.buttons.boost.dispatch("keyup", { key: "Enter" });
+    frames(2);
+    assert.equal(boostOn, false, "keyboard up switches HOLD BOOST off");
+    dom.buttons.boost.dispatch("keydown", { key: "Enter" });
+    frames(2);
+    assert.equal(boostOn, true);
+    dom.buttons.boost.dispatch("blur");
+    frames(2);
+    assert.equal(boostOn, false, "blur releases a keyboard hold");
+    dom.buttons.boost.dispatch("keyup", { key: "Enter" });
+    frames(2);
+    assert.equal(boostOn, false);
+    dom.buttons.boost.dispatch("click", { detail: 0 });
+    frames(2);
+    assert.equal(boostOn, true, "semantic click (detail 0) switches HOLD BOOST on");
+    timers.advance(80);
+    frames(2);
+    assert.equal(boostOn, false, "the semantic pulse always ends with a release");
+    dom.buttons.boost.dispatch("pointerdown", { pointerId: 3 });
+    frames(2);
+    assert.equal(boostOn, true, "touch down still switches HOLD BOOST on");
+    dom.buttons.boost.dispatch("pointerup", { pointerId: 3 });
+    frames(2);
+    assert.equal(boostOn, false, "touch lift still switches HOLD BOOST off");
+    dom.buttons.overtake.dispatch("click", { detail: 0 });
+    frames(2);
+    assert.equal(desk.Input.consumeOvertake(), true, "TOGGLE still flips once on semantic click");
+    dom.buttons.boost.dispatch("click", { detail: 0 });
+    frames(2);
+    assert.equal(boostOn, true, "semantic ON before the pulse ends");
+    timers.advance(80);
+    frames(2);
+    assert.equal(boostOn, false, "the bounded pulse always ends with a release while linked");
+    dom.buttons.boost.dispatch("click", { detail: 0 });
+    frames(2);
+    assert.equal(boostOn, true);
+  } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); PedalTravel.resetButtonProfile("overtake"); }
+});
+test("#8170: a semantic pulse cleared on unlink cannot fire again after the link drops", async () => {
+  const desk = bootInput();
+  const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(9) });
+  padEnd.pump(0); hostEnd.pump(0);
+  const clock = desk.clock;
+  const timers = fakeTimers();
+  let boostOn = false;
+  const link = PhonePad.link(hostEnd, { input: desk.Input, pump: false, now: () => clock.t, hud: () => ({ gear: 1, kmh: 50, rpm: 0.4, lap: 1, laps: 3, pos: 1, cars: 2, ers: 1, flags: boostOn ? PhonePad.DASH.boost : 0,
+    caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }) });
+  const dom = { body: fakeEl(), status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), gas: fakeEl(), brake: fakeEl(), lookBack: fakeEl(),
+    center: fakeEl(), rim: fakeEl(), buttons: Object.fromEntries(PhonePadCodec.EVENTS.map((k) => [k, fakeEl()])), hud: lcd() };
+  PedalTravel.setButtonProfile("boost", { latch: "hold" });
+  let ctl;
+  const frames = (n) => { for (let i = 0; i < n; i++) { clock.t += 70; ctl.pump(); link.pump(); desk.Input.poll(); if (desk.Input.consumeBoostToggle()) boostOn = !boostOn; } };
+  try {
+    ctl = PhonePad.pad(dom, { now: () => clock.t, timers, deps: {
+      rtc: () => padEnd, prefetchIce: async () => null, normalise: (c) => String(c).toUpperCase(), valid: (c) => c.length === 6,
+      swap: async (o) => { const ans = await o.reply("OFFER"); return ans ? { ok: true } : { ok: false, error: "reply_failed" }; },
+      acceptInvite: async () => ({ ok: true, code: "ANSWER" }),
+    } });
+    await ctl.connect("abc234");
+    frames(4);
+    dom.buttons.boost.dispatch("click", { detail: 0 });
+    frames(2);
+    const onBeforeDrop = boostOn;
+    padEnd.close("failed");
+    frames(2);
+    timers.advance(200);
+    frames(2);
+    assert.equal(boostOn, onBeforeDrop, "a cleared pulse cannot toggle BOOST after unlink");
+  } finally { ctl?.cancel(); PedalTravel.resetButtonProfile("boost"); PedalTravel.resetButtonProfile("overtake"); }
+});
+
 test("pad(): a lost lift on the menu stick or a held arrow is caught by the all-fingers-up / hidden nets (hunt3 7-F5)", async () => {
   const desk = bootInput();
   const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(3) });

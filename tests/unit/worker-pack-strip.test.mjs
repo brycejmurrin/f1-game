@@ -63,6 +63,21 @@ for (const [tier, v] of TIERS) {
   }
 }
 
+// #7885 m2: an RGB strip (colour type 2, the normal strips' form) widens to RGBA with alpha 255, equal to sharp's
+// ensureAlpha decode. sharp encodes it with libpng's adaptive filters, so every filter type is exercised.
+test("worker strip: an RGB strip widens to RGBA (alpha 255) equal to sharp's decode", async () => {
+  const size = 16, layers = 4, raw = Buffer.alloc(size * size * layers * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 37 + (i >> 6) * 11 + ((i * i) >> 9)) & 255;
+  const png = await sharp(raw, { raw: { width: size, height: size * layers, channels: 3 } }).png({ adaptiveFiltering: true }).toBuffer();
+  assert.equal(png[25], 2, "the fixture is a colour-type-2 PNG");
+  const want = await sharp(png).ensureAlpha().raw().toBuffer();
+  const { ctx, posted } = workerCtx();
+  await ctx.onmessage({ data: { type: "strip", seq: 9, blob: new Blob([png]), size, layers } });
+  const { m } = posted[0];
+  assert.equal(m.stride, size * 4);
+  assert.ok(Buffer.from(m.pix.buffer, m.pix.byteOffset, m.pix.length).equals(want), "RGB widened to RGBA, byte for byte");
+});
+
 test("worker strip: a PNG it does not take answers pix:null; garbage answers error, never a throw", async () => {
   const { ctx, posted } = workerCtx();
   const png = fs.readFileSync(path.join(PACK, manifest.materials.low.albedo));

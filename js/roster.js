@@ -47,6 +47,7 @@
       "js/render/three/tlx-texpool.js",
       "js/render/three/tlx-mirror.js",
       "js/render/three/tlx-matpack.js",
+      "js/render/three/tlx-xr.js",
       "js/render/three/tlx-debug.js",
       "js/render/three/tlx.js"
     ]
@@ -334,6 +335,7 @@
     "js/race/session-records.js",
     "js/race/medal-ledger.js",
     "js/race/pit-geom.js",
+    "js/race/session-kind.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
     "js/race/radio-lines.js",
@@ -395,6 +397,7 @@
     "js/audio/tone-model.js",
     "js/audio/ers-layer.js",
     "js/audio/mix-duck.js",
+    "js/audio/cues.js",
     "js/audio/engine.js",
     "js/audio/music-lib.js",
     "js/audio/spotify.js",
@@ -433,6 +436,10 @@
     ],
     [
       "js/audio/mix-duck.js",
+      "js/audio/engine.js"
+    ],
+    [
+      "js/audio/cues.js",
       "js/audio/engine.js"
     ],
     [

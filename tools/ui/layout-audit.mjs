@@ -749,11 +749,12 @@ async function sweepViewport(vpEntry0, scale, theme) {
   });
   const page = await ctx.newPage();
   // Real env(safe-area-inset-*) for an owner cell, on top of the injected tokens every notched cell gets below.
-  if (owner) await (await ctx.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets: owner.insets }).catch(() => {});
+  // The same insets the CSS tokens take (--safe= included), never the preset's stock ones (#8149).
+  const paintBox = paintInsets(vpEntry, owner, opts.safe);
+  if (owner) await (await ctx.newCDPSession(page)).send("Emulation.setSafeAreaInsetsOverride", { insets: paintBox }).catch(() => {});
   let errors = [];
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 120)));
   let booted = false, applied = null;
-  const paintBox = paintInsets(vpEntry, owner);
   try {
     // 90s, NOT the 30s default. The three largest desktop viewports
     // (1440x900, 1920x1080, 1920x937) ALL failed `page.goto` at exactly 30000ms
