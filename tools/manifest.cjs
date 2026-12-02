@@ -925,7 +925,13 @@ const HARD_EDGES = [
   ["js/physics/consts.js", "js/physics/tyre-model.js"],  // …and reads PhysicsConsts.BB_REF at eval
   ["js/physics/tyre-model.js", "js/game.js"],            // game.js validates the stored TYRE WEAR level at eval
   ["js/race/wind.js", "js/game.js"],                     // game.js calls Wind.setLevel at eval
-  ["js/core/mat4.js", "js/physics/grip-steer.js"],       // GripSteer binds M4.clamp/lerp at eval
+  ["js/core/mat4.js", "js/physics/grip-steer.js"],       // GripSteer binds M4.clamp/lerp/smoothEdge at eval
+  ["js/physics/consts.js", "js/physics/grip-steer.js"],  // …and PhysicsConsts.SLIP_VX_FLOOR (#7894)
+  ["js/physics/consts.js", "js/physics/brake-cue.js"],   // FIXED_DT's one home, read at eval (#7894)
+  ["js/physics/consts.js", "js/physics/debris-world.js"],
+  ["js/physics/consts.js", "js/physics/incident-sim.js"],
+  ["js/physics/consts.js", "js/physics/collide.js"],
+  ["js/physics/consts.js", "js/physics/wall-end-face.js"],
   ["js/physics/grip-steer.js", "js/physics/player-forces.js"], // PlayerForces.step caps via GripSteer.forPlayer
   ["js/physics/vehicle.js", "js/physics/player-forces.js"], // PlayerForces.step writes Vehicle.grip / Vehicle.wheel
   ["js/core/mat4.js", "js/physics/wheel-state.js"],      // WheelState binds M4.clamp at eval
@@ -1010,6 +1016,7 @@ const DEFERRED = {
     "js/render/three/tlx-mem.js",
     "js/render/three/tlx-util.js",
     "js/render/three/tlx-texpool.js",
+    "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx.js",
   ],
@@ -2344,3 +2351,52 @@ module.exports = {
   SCENERY_DIR, LAZY_SCENERY, sceneryPath,
   PATHS, circuitPath, isCircuitDefFile,
 };
+
+// ── CLI (#8055 S4; census #8046 A10): read the manifest without a `node -e` one-liner. Only when run directly, so
+// every require() of this file stays silent.
+//   node tools/manifest.cjs --keys                       every export: name, kind, size
+//   node tools/manifest.cjs --get <KEY>                  the value as JSON (a function prints its source line)
+//   node tools/manifest.cjs --get <KEY> --bytes          total bytes of the repo files the value names (keys too)
+//   node tools/manifest.cjs --get <KEY> --minus <KEY2> [--bytes]   the files in KEY not in KEY2 (e.g. CSS --minus CSS_DEFERRED)
+const KNOWN_FLAGS = ["--keys", "--get", "--bytes", "--minus"];
+const CLI_USAGE = "usage: node tools/manifest.cjs --keys | --get <KEY> [--minus <KEY2>] [--bytes]\n" +
+  "  --keys            one line per export: name, kind (list/map/function/…), entry count\n" +
+  "  --get <KEY>       the value as JSON; --bytes: the summed size of the repo files it names (strings and map keys)\n" +
+  "  --minus <KEY2>    with --get: only the file strings of KEY that KEY2 does not name (CSS --minus CSS_DEFERRED = blocking CSS)\n" +
+  "exit: 0 ok, 2 usage (unknown flag or KEY)";
+
+/** Every string in a value that names a repo file (array items, map keys and values, deep). Pure but for fs. */
+function filesIn(v, root, out = new Set()) {
+  if (typeof v === "string") { if (/\.[a-z0-9]+$/i.test(v) && require("fs").existsSync(require("path").join(root, v))) out.add(v); }
+  else if (Array.isArray(v)) v.forEach((x) => filesIn(x, root, out));
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { filesIn(k, root, out); filesIn(x, root, out); }
+  return out;
+}
+function kindOf(v) {
+  if (typeof v === "function") return ["function", "-"];
+  if (Array.isArray(v)) return ["list", v.length];
+  if (v && typeof v === "object") return ["map", Object.keys(v).length];
+  return [typeof v, "-"];
+}
+function manifestCli(argv, out = console.log) {
+  const fs = require("fs"), path = require("path"), root = path.resolve(__dirname, "..");
+  const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
+  if (!argv.length || argv.includes("--help") || argv.includes("-h")) { out(CLI_USAGE); return argv.length ? 0 : 2; }
+  const bad = argv.filter((a) => a.startsWith("--") && !KNOWN_FLAGS.includes(a));
+  if (bad.length) { out(`unknown flag(s) ${bad.join(" ")}\n${CLI_USAGE}`); return 2; }
+  const M = module.exports;
+  if (argv.includes("--keys")) {
+    for (const k of Object.keys(M)) { const [kind, n] = kindOf(M[k]); out(`${k.padEnd(28)} ${kind.padEnd(8)} ${n}`); }
+    return 0;
+  }
+  const key = val("--get"), minus = val("--minus");
+  for (const k of [key, ...(argv.includes("--minus") ? [minus] : [])])
+    if (!k || !Object.hasOwn(M, k)) { out(`no manifest key ${k ?? "(none)"}; --keys lists them\n${CLI_USAGE}`); return 2; }
+  let v = M[key];
+  if (minus !== undefined) { const drop = filesIn(M[minus], root); v = [...filesIn(v, root)].filter((f) => !drop.has(f)); }
+  if (argv.includes("--bytes")) { let n = 0; for (const f of filesIn(v, root)) n += fs.statSync(path.join(root, f)).size; out(String(n)); return 0; }
+  out(typeof v === "function" ? String(v).split("\n")[0] : JSON.stringify(v, null, 1));
+  return 0;
+}
+module.exports.manifestCli = manifestCli;
+if (require.main === module) process.exitCode = manifestCli(process.argv.slice(2));

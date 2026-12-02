@@ -50,11 +50,14 @@ test("wrapColour: long one-colour blocks with the bare base between them", () =>
   assert.deepEqual(wrapColour({ wraps: [R, G], wrapM: 10 }, 15), G, "no base: every block wrapped");
 });
 
-for (const id of ["monaco", "baku"]) {
+// A night build dims each wrap to 45 % (build-props.js, rounded to 0.01).
+const dimmed = (c) => c.map((v) => Math.round(v * 45) / 100);
+
+for (const id of ["monaco", "baku", "singapore", "vegas"]) {
   test(`${id}: the street barrier wears the def's sponsor wraps, not stripes`, () => {
     const t = build(id), bt = t.def.barrier;
     assert.ok(Array.isArray(bt.wraps) && bt.wraps.length >= 2, `${id}: def.barrier.wraps`);
-    const allowed = [bt.base, ...bt.wraps];
+    const allowed = [bt.base, ...bt.wraps].map((c) => (t.def.night ? dimmed(c) : c));
     const seen = new Set();
     let panels = 0;
     for (const nd of t.graph.nodes) {
@@ -68,6 +71,9 @@ for (const id of ["monaco", "baku"]) {
     assert.ok(seen.size >= 3, `${id}: ${seen.size} liveries; wraps plus the bare base expected`);
     assert.ok(!seen.has(bt.b.join(",")), `${id}: the old stripe colour b is still on the barrier`);
   });
+}
+
+for (const id of ["monaco", "baku"]) {
 
   test(`${id}: a mesh debris fence runs the lap behind the barrier`, () => {
     const t = build(id), n = t.n, pit = t.pit;
@@ -90,8 +96,12 @@ for (const id of ["monaco", "baku"]) {
     }
   });
 
+}
+
+// Pavement, not grass or sand, between the kerb and the wall (#7912 m3).
+for (const id of ["monaco", "baku", "singapore", "jeddah", "vegas"]) {
   test(`${id}: no grass beyond the street edge`, () => {
-    assert.equal(build(id).def.terrainMat, "CONCRETE");
+    assert.equal(T.LIST.find((d) => d.id === id).terrainMat, "CONCRETE");
   });
 }
 

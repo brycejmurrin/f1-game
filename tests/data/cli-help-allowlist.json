@@ -1,0 +1,93 @@
+{
+ "//": "#8055 S5 ratchet: CLIs whose --help hides declared flags or their --json top-level keys on the day tests/unit/cli-help-lint.test.mjs landed. Fix a CLI, then delete its row; never add one (the test caps the list at its landing size).",
+ "entries": [
+  {
+   "file": "tools/car/crest-sweep.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/check/defend-duel.mjs",
+   "why": "--help omits --v0; --help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/check/physics-tune-sweep.mjs",
+   "why": "--help omits --steps; --help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ci/bump-cache.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ci/child-health.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ci/deploy.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/gfx/batch-visible-probe.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/gfx/road-lut-census.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/perf/garage-census.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/perf/load-census.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/perf/profile.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/perf/query.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/shot/agent.mjs",
+   "why": "--help omits --edges --north --range --rows"
+  },
+  {
+   "file": "tools/shot/hud-survey.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/shot/repro-shot.mjs",
+   "why": "no --help (declares 2 flag(s))"
+  },
+  {
+   "file": "tools/shot/shot-survey.mjs",
+   "why": "--help omits --plan-json --track"
+  },
+  {
+   "file": "tools/shot/track-session.mjs",
+   "why": "no --help (declares 6 flag(s))"
+  },
+  {
+   "file": "tools/track/startline-probe.cjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/track/stitch-osm-ring.mjs",
+   "why": "--help omits --multi-start --json --all --bbox --target --name --location --start --out --cache --save --keep --min-pts --max-pts --max-edges --tolerance --snap; --help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ui/bryce-paint.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ui/bryce-phone.mjs",
+   "why": "--help does not name the --json top-level keys"
+  },
+  {
+   "file": "tools/ui/issue-shots.mjs",
+   "why": "--help does not name the --json top-level keys"
+  }
+ ]
+}

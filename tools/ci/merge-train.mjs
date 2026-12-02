@@ -24,8 +24,10 @@
 //   node tools/ci/merge-train.mjs --build [--screen-file <f>] [--max <n>]   land.yml `train` job: close a finished
 //                                                        train, open the next from the cars the screen found green
 //
-// Bisect on red (trainHistory): a closed, unmerged train of n cars caps the next train at floor(n/2) cars, so the
-// suspect set halves each round; a car that was alone in a red train is left out until its head changes. A train
+// Bisect on red (trainHistory): a closed, unmerged train of n cars lets at most floor(n/2) of ITS cars ride the next
+// train (every other car boards at full size: bisectAccept), so the suspect set halves each round; a car that was alone
+// in a red train is left out until its head changes. A red no car caused (a test that also fails on the base, a stale
+// baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
 // (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
 // it was built on) is itself red is `stale` too (redOnRedTip): its cars were never the suspects. One train PR is open at a time;
@@ -71,7 +73,7 @@ export const TRAIN_LABEL = "train";
  *  are the default lane the cap can bind, and the 41 trains since the screen (2026-11-20..25) fit a per-car red rate
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
  *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). */
-export const TRAIN_MAX = 12;
+export const TRAIN_MAX = 20;
 /** How far back closed trains count for the bisect (hours). */
 export const HISTORY_H = 24;
 /** The manifest in a train PR body: one JSON object, `{"base":sha,"cars":[{"pr":n,"head":sha,"ref":branch}]}`. */
@@ -146,7 +148,8 @@ export function trainResult(body) {
     const j = JSON.parse(m[1]);
     if (j?.outcome !== "red" && j?.outcome !== "stale") return null;
     const failed = cleanFailed(j.failed);
-    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}) };
+    const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: cleanSig(j.sig) } : {};
+    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...cause };
   } catch { return null; }
 }
 
@@ -197,9 +200,22 @@ export const WAITING = "waiting";
 /** Trains a car may be passed over (named WAITING) before it seats ahead of the oldest-first order. */
 export const STARVE_TRAINS = 3;
 /** Candidates neither aboard nor already named get a WAITING row. Pure. */
-export function waitingRows({ cands, aboard, named, cap }) {
+export function waitingRows({ cands, aboard, named, cap, suspects = new Set() }) {
   const seen = new Set([...aboard.map((c) => c.pr), ...named.map((d) => d.pr)]);
-  return cands.filter((c) => !seen.has(c.pr)).map((c) => ({ pr: c.pr, why: `${WAITING}: the next train (this one is capped at ${cap}${cap < TRAIN_MAX ? " after a red train (bisect)" : ""})` }));
+  return cands.filter((c) => !seen.has(c.pr)).map((c) => ({ pr: c.pr, why: `${WAITING}: the next train (${suspects.has(c.pr) && cap < TRAIN_MAX ? `it rode the red train; this one takes ${cap} of its cars (bisect)` : "this one is full"})` }));
+}
+/** foldCars' accept for the bisect: at most `cap` of the red train's cars (`suspects`) board; any other car only
+ *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car. */
+export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null }) {
+  if (!suspects.size || cap >= TRAIN_MAX) return accept;
+  let took = 0;
+  return (x) => {
+    const sus = suspects.has(x.car.pr);
+    if (sus && took >= cap) return { ok: false, why: `${WAITING}: the next train (it rode the red train; this one takes ${cap} of its cars, bisect)` };
+    const a = accept ? accept(x) : { ok: true };
+    if (a?.ok && sus) took++;
+    return a;
+  };
 }
 /** PRs named WAITING in at least `bound` of the given train bodies (newest trains, closed or open). Pure. */
 export function starvedPrs(bodies, bound = STARVE_TRAINS) {
@@ -322,19 +338,23 @@ export function carVerdict(v, head = "") {
   return bad.length ? { ok: false, why: bad.map((k) => `${k}: ${String(v.rows?.[k]?.evidence || "missing").slice(0, 120)}`).join("; ") } : { ok: true, why: "" };
 }
 
-/** Closed trains ({cars, outcome, closed}) → the next train's cap and the cars left out. Pure. */
+/** Closed trains ({cars, outcome, closed, cause?}) → the next train's cap on the red train's own cars (`suspects`), and
+ *  the cars left out. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
+ *  ends a bisect like a stale close and halves nothing. Cars outside `suspects` board at full size (planTrain). Pure. */
 export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX } = {}) {
   // GitHub lists pulls by last update; edits to an older train can move it ahead of a later closure.
   const recent = (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
   const exclude = new Set();
-  for (const t of recent) if (t.outcome === "red" && t.cars.length === 1) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
+  const carRed = (t) => t.outcome === "red" && !t.cause;
+  for (const t of recent) if (carRed(t) && t.cars.length === 1) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
   // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A REBASED train (a stacked
   // train rebuilt on the tip after the one under it closed: none of its cars were suspects) that merges does not end it:
   // the train after it still takes half the red train's cars.
   const last = recent.find((t) => ["red", "stale"].includes(t.outcome) || (t.outcome === "merged" && !t.rebased));
-  const cap = last?.outcome === "red" ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
-  return { cap: Math.min(cap, max), exclude };
+  const red = last && carRed(last);
+  const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
+  return { cap: Math.min(cap, max), exclude, suspects: new Set(red ? last.cars.map((c) => c.pr) : []) };
 }
 
 // ---- git: fold and verify -------------------------------------------------------------------------------
@@ -658,7 +678,9 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
  * screenAccept): a forged file can only leave cars out; the train's own gate still measures everything. */
 
 /** Screen wall-clock budget: a car the budget did not reach is "not screened" and waits for the next run. */
-export const SCREEN_BUDGET_MS = 16 * 60_000;   // 12 until #6528: the 9-car screen of 2026-11-25 01:37Z took 653 s (~70 s a car); TRAIN_MAX 12 needs ~14 min
+// 16 min until TRAIN_MAX 20 (Bryce "Bigger trains", 2026-12-01 ~22:22Z): the 9-car screen of 2026-11-25 01:37Z took 653 s
+// (~70 s a car), so 75 s a car is the budget: 25 min for 20; land.yml's train-screen job allows 33 for npm ci and upload.
+export const SCREEN_BUDGET_MS = TRAIN_MAX * 75_000;
 const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
@@ -806,14 +828,14 @@ export function pastTrains(rows) {
   return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p)).map((p) => {
     const m = trainManifest(p.body), r = trainResult(p.body);
     return m && { cars: m.cars, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]) };
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
   }).filter(Boolean);
 }
 
 /** The next train from live state. Reads GitHub and fetches car heads into `cwd`; writes only git objects. `onto`: the
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = () => {}, acceptFor = null, onto = null, carGate = null } = {}) {
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = () => {}, acceptFor = null, onto = null, carGate = null, bisect = true } = {}) {
   const { evaluate } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true }));
   const open = listPulls(request, "open");
@@ -823,6 +845,9 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   if (closed.error) return { error: `closed PRs: ${closed.error}` };
   const past = pastTrains(closed.rows);
   const hist = trainHistory(past, { now, max });
+  // BISECT ONLY THE SUSPECTS: the halved cap bounds the red train's own cars; every other car boards up to `max`. The
+  // screen (bisect: false) measures them all and the build applies the cap (screenMain).
+  const suspectCap = bisect ? hist.cap : max;
   const landing = open.rows.filter((p) => labelNames(p.labels).includes("land") && !p.draft);
   const pages = [];
   // Every page: a truncated list would read a mid-arm PR as an orphan (PR #6561 review), so a full last page refuses.
@@ -861,20 +886,20 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   }
   const ready = [];
   for (const c of cands) {
-    if (ready.length >= hist.cap * 2) break; // enough spares for conflicts
+    if (ready.length >= max * 2) break; // enough spares for conflicts
     const v = carVerdict(gateOf(c.pr, c.head), c.head);
     log(`car #${c.pr} ${c.head.slice(0, 8)}: ${v.ok ? "ok" : v.why}`);
     if (!v.ok) { skipped.push({ pr: c.pr, why: v.why }); continue; }
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${c.pr}/head:refs/remotes/origin/pr/${c.pr}`]);
     ready.push(c);
   }
-  const fold = foldCars({ base, cars: ready, cwd, git, max: hist.cap, accept: acceptFor ? acceptFor(base) : null });
+  const fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptFor ? acceptFor(base) : null }) });
   if (fold.error) return { error: fold.error };
-  skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: hist.cap }));
+  skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
   // A lone ORPHAN (green gate, unarmed, no land run: soloLane) rides a 1-car train; nothing else would land it (#6528).
-  const min = hist.cap >= 2 ? 2 : 1;
+  const min = suspectCap >= 2 ? 2 : 1;
   const enough = fold.cars.length >= min || (fold.cars.length === 1 && orphans.has(fold.cars[0].pr));
-  return { tip, base, cap: hist.cap, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough, failed: carriedFailed(past) };
+  return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fold.cars, head: fold.head, dropped: [...fold.dropped, ...skipped], enough, failed: carriedFailed(past) };
 }
 
 /** The newest CI workflow run on a head from an actions/workflows/ci.yml/runs page; null
@@ -994,9 +1019,68 @@ export function stuckGreen({ armed, gateAt, now, tipAt = null, attempts = null }
  *  the eagerBytes ratchet halved the cap to 1 and ~10 green cars never rode). `tip` is merge-gate's base-row view of
  *  the train's base (tipView: the newest completed pages.yml run, else the tip gate on that sha). Only a `code-red`
  *  base turns a red into `stale`; green, platform, none and unverified keep the bisect exactly as before. Pure. */
-export function redOnRedTip(d, tip) {
+export function redOnRedTip(d, tip, cause = null) {
+  if (d?.close && d.outcome === "red" && cause?.cause) return { ...d, outcome: "stale", cause: cause.cause, sig: cause.sig, why: `${d.why}: ${cause.why}: not the cars' red, no bisect` };
   if (!d?.close || d.outcome !== "red" || tip?.state !== "code-red") return d;
   return { ...d, outcome: "stale", tipRed: true, why: `${d.why}, while the deploy tip was red (${String(tip.evidence || "code-red").slice(0, 300)}): not the cars' red, no bisect` };
+}
+
+/* NOT THE CARS' RED (train-shrink fix, Bryce 2026-12-01 ~21:20Z). Trains shrank 7→3→1 (#8011, #8064, #8080) on reds
+ * no car caused: a unit test that fails on the deploy tip too, and a stale-baseline row ("baseline 4, now 2": a count
+ * fell, the fix is to lower it). The builder reads the red run's failed jobs (tooling-fast `FAIL` blocks) and, when
+ * every failure is one of those, closes the train `stale` with a `cause` (redOnRedTip), so trainHistory halves nothing.
+ * So does a red whose every failed job failed in a set-up step (infraOnly: checkout, set up job, cache; no test ran).
+ * A spec failure, a job with no tooling block, or a failure it cannot read keeps the red. The same stale-baseline
+ * signature twice in a row counts as the cars' red (a car that keeps tripping its own row is bisected as before). */
+export const RED_CAUSES = new Set(["tip", "stale-baseline", "infra"]);
+/** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
+export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
+/** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
+export function infraOnly(jobs) {
+  const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
+  return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
+}
+const SIG_MAX = 20;
+/** A failure signature from untrusted text: unit-test paths only, unique, sorted, capped. Pure. */
+export const cleanSig = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter((f) => /^tests\/unit\/[\w./-]+\.test\.mjs$/.test(f) && !f.includes("..")))].sort().slice(0, SIG_MAX);
+const LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+/** tooling-fast's console in a job log → Map(file → { names: top-level `not ok` names, lines: detail lines }). Pure. */
+export function toolingFails(text) {
+  const out = new Map();
+  let cur = null;
+  for (const raw of String(text || "").split("\n")) {
+    const L = raw.replace(/\r$/, "").replace(LOG_STAMP, "");
+    const f = /^FAIL {2}\d+\/\d+ (\S+)/.exec(L);
+    if (f) { cur = { names: [], lines: [] }; out.set(f[1], cur); continue; }
+    if (!cur || !L.startsWith("  | ")) { cur = null; continue; }
+    const d = L.slice(4), n = /^not ok \d+ - (.+)$/.exec(d);
+    if (n) cur.names.push(n[1].trim()); else cur.lines.push(d);
+  }
+  return out;
+}
+/** A detail line → "stale" (a count below its baseline: lower it), "growth" (over it) or "". Pure. */
+export function baselineRow(line) {
+  const m = /\bbaseline (\d+), now (\d+)/.exec(line);
+  if (m) return Number(m[2]) < Number(m[1]) ? "stale" : Number(m[2]) > Number(m[1]) ? "growth" : "";
+  return /\bstale baseline\b|\blower (?:it|the (?:ceiling|baseline|cap))\b/i.test(line) ? "stale" : "";
+}
+/** → { cause, sig, why } when no car caused the red, else null. `fails`: toolingFails of every failed job (null: a
+ *  failed job had none, unknown); `specs`: the run's failed spec files; `prev`: the newest closed train before it;
+ *  `tipNames(files)`: the failing test names of `files` on the train's base (null: unread). Pure but for tipNames. */
+export function classifyRed({ fails, specs = [], prev = null, tipNames = () => null }) {
+  if (!fails?.size || specs.length) return null;
+  const sig = cleanSig([...fails.keys()]);
+  if (sig.length !== fails.size) return null;
+  const rows = [...fails.values()];
+  const stale = rows.every((r) => { const k = r.lines.map(baselineRow); return !k.includes("growth") && k.filter((x) => x === "stale").length >= Math.max(1, r.names.length); });
+  const repeat = prev?.cause === "stale-baseline" && JSON.stringify(prev.sig || []) === JSON.stringify(sig);
+  if (stale && !repeat) return { cause: "stale-baseline", sig, why: `every failure is a stale baseline row to lower (${sig.join(", ")})` };
+  if (rows.some((r) => !r.names.length)) return null;
+  const tip = tipNames(sig);
+  if (!Array.isArray(tip)) return null;
+  const on = new Set(tip);
+  if (!rows.every((r) => r.names.every((n) => on.has(n)))) return null;
+  return { cause: "tip", sig, why: `every failing test also fails on the train's base (${sig.join(", ")})` };
 }
 
 // ---- two trains in flight (#6584) ------------------------------------------------------------------------
@@ -1396,7 +1480,42 @@ function redRunFailed({ request, sha, ciRun, runFailed, log }) {
   return failed;
 }
 
-export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun } = {}) {
+/** One Actions job's log text through `gh api` (follows the redirect); "" on any error. */
+export function ghJobLog(id, { spawn = spawnSync } = {}) {
+  if (!/^\d+$/.test(String(id))) return "";
+  const r = spawn("gh", ["api", `repos/${REPO}/actions/jobs/${id}/logs`], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 << 20 });
+  return r.status === 0 ? String(r.stdout || "") : "";
+}
+
+/** NOT THE CARS' RED, the reads behind classifyRed: the red run's failed jobs (at most 6) and their tooling blocks, the
+ *  newest closed train, and the failing tests on the base (tipCheck = runTipGate with the failed files). Never throws;
+ *  null keeps the red. */
+function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobLog, log }) {
+  try {
+    let run = ciRun;
+    if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
+    if (!run?.id) return null;
+    const j = request(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
+    const bad = (j.json?.jobs || []).filter((x) => ["failure", "timed_out"].includes(x?.conclusion));
+    if (j.error || !bad.length) return null;
+    if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
+    if (bad.length > 6) return null;
+    const fails = new Map();
+    for (const b of bad) {
+      const f = toolingFails(jobLog(b.id));
+      if (!f.size) return null;
+      for (const [k, v] of f) fails.set(k, v);
+    }
+    const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
+    const prev = closed.error ? null : pastTrains(closed.rows).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+    const tipNames = (tests) => { const g = tipCheck({ sha: base, base: DEPLOY, root: cwd, tests }); return g?.error ? null : g.state === "code-red" ? g.jobs || [] : []; };
+    const c = classifyRed({ fails, specs, prev, tipNames });
+    log(c ? `  red run ${run.id}: ${c.why}` : `  red run ${run.id}: a car's red (${[...fails.keys()].join(" ")})`);
+    return c;
+  } catch (e) { log(`  (red cause unread: ${String(e?.message || e).split("\n")[0]}; the red stands)`); return null; }
+}
+
+export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog } = {}) {
   if (argv.includes("--help") || argv.includes("-h") || !(argv.includes("--plan") || argv.includes("--build") || argv.includes("--screen"))) { log(USAGE); return argv.includes("--help") || argv.includes("-h") ? 0 : 1; }
   const i = argv.indexOf("--max");
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;
@@ -1452,9 +1571,13 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
         else log(`  (deploy tip unread: ${pages.error}; the red stands)`);
       }
       // FAILED SPECS RIDE ON: a red close records the train run's failed spec files for the trains after it.
-      const failed = d.outcome === "red" ? redRunFailed({ request, sha: t.head.sha, ciRun, runFailed, log }) : [];
-      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}) })} -->`;
-      for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
+      let failed = d.outcome === "red" ? redRunFailed({ request, sha: t.head.sha, ciRun, runFailed, log }) : [];
+      if (d.outcome === "red" && m) { // NOT THE CARS' RED: a tip-carried test or a stale baseline row halves nothing
+        const c = redCauseOf({ request, sha: t.head.sha, ciRun, base: m.base, specs: failed, cwd, now, tipCheck, jobLog, log });
+        if (c) { d = redOnRedTip(d, null, c); failed = []; }
+      }
+      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
+      for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
       }
@@ -1589,7 +1712,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     log(`= merge-train screen — ${verdicts.filter((v) => v.ok).length} of ${verdicts.length} car(s) green on the rebase of ${due.x.ref.slice(0, STACK_PREFIX.length + 12)}… onto ${due.tip.slice(0, 12)} (${due.plan.why})`);
     return 0;
   }
-  const plan = await planTrain({ request, cwd, max, now, log, onto, carGate, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip) })).accept });
+  const plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip) })).accept });
   sf?.cleanup();
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts });

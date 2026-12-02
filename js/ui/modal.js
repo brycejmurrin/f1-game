@@ -218,6 +218,7 @@ window.TopModal = (function () {
     // the toolbar and must stay reachable by Tab for keyboard nudging.
     "dock-edit-bar": 1,
     "thumb-trainer": 1,   // its drill is pressed on the race buttons outside the panel
+    "ceremony-cooldown": 1, // keep the cooldown driving controls reachable
   };
   function firstFocusable(layer, skipTexty) {
     for (const el of layer.querySelectorAll(focusableSel())) {

@@ -131,6 +131,7 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
   run(ctx, "js/car/field-lod.js");
   run(ctx, "js/car/bounded-cache.js");
   run(ctx, "js/car/car-draw.js");
+  run(ctx, "js/render/shared/canvas-css-size.js");   // CanvasCssSize.dprBase: the mirror target's DPR
   run(ctx, "js/render/shared/mirror-pass.js");
 
   const teams = ctx.Teams.LIST;

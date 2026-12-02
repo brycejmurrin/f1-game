@@ -477,7 +477,8 @@
             const zt = float(zDist(uv)).toVar();
             const ct = coc(zt);
             const w = clamp(select(zt.lessThan(z0), ct, min(ct, c0)).sub(c0.mul(rr)).add(1.0), 0.0, 1.0).toVar();
-            acc.addAssign(vec3(src.sample(TL(uv)).rgb).mul(w));
+            // A zero-weight tap adds nothing: skip its colour read (the depth read above decides w). #7941 m2.
+            If(w.greaterThan(0.0), () => { acc.addAssign(vec3(src.sample(TL(uv)).rgb).mul(w)); });
             wsum.addAssign(w);
           }
         });

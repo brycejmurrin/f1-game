@@ -1,7 +1,7 @@
 /* Live touch layout toolbar, loaded on the first edit. */
 const DockToolbar = (() => {
   "use strict";
-  function create(G, { previewControls, schemeOf, getScheme, commitLayout, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close }) {
+  function create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide, resetEditSide, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close }) {
     const { $ } = G;
     const { sizeStep, SHAPES } = DockLayout;
     const labels = {
@@ -15,13 +15,13 @@ const DockToolbar = (() => {
     const controls = [$("btn-steer-left"), $("btn-steer-right"), $("btn-throttle"), $("btn-brake"),
       $("btn-boost"), $("btn-ot"), $("btn-aero"), $("shift-up"), $("shift-down")];
     const byId = new Map(controls.filter(Boolean).map(node => [node.id, node]));
-    let target = "all", shown = null, opener = null, preview = null;
+    let target = "all", reference = "", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
-    let editBar = null, doneBtn = null, toolsButton = null, expanded = false, visible = false;
+    let editBar = null, doneBtn = null, toolsButton = null, notch, expanded = false, visible = false;
     let initial, current;
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
-    const snapshot = () => ({ layout: readLayout(), shape: getShape(), scales: Object.fromEntries(scaleKeys.map(key => [key, G.store?.get(key, null)])) });
+    const snapshot = () => ({ side: notch.value, layout: readLayout(), shape: getShape(), scales: Object.fromEntries(scaleKeys.map(key => [key, G.store?.get(key, null)])) });
     const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     function remember() {
       const next = snapshot();
@@ -31,6 +31,7 @@ const DockToolbar = (() => {
       current = next;
     }
     function restore(state) {
+      selectPreset(state.side);
       restoreLayout(state.layout);
       if (state.shape !== getShape()) setShape(state.shape);
       const scale = state.scales;
@@ -43,9 +44,45 @@ const DockToolbar = (() => {
       G.refreshHud?.(true);
       paintBar();
     }
-    function targetButtons() { return targets[target] || (labels[target] ? [target] : []); }
+    const inNotchPreset = () => notch && notch.value !== "off";
+    const available = el => el && !el.hidden && !el.parentElement?.hidden;
+    function selectPreset(side) {
+      notch.value = side;
+      notch.setAttribute("data-notch-guide", side);
+      setEditSide(side);
+    }
+    function targetButtons() {
+      if (target === "all" && inNotchPreset()) return controls.filter(available).map(el => el.id);
+      return targets[target] || (labels[target] ? [target] : []);
+    }
+    const alignments = {
+      left: ["left", "x"], right: ["right", "x"], top: ["top", "y"], bottom: ["bottom", "y"],
+    };
+    function alignOrMatch(action) {
+      const selected = byId.get(target), anchor = byId.get(reference);
+      if (!available(selected) || !available(anchor) || selected === anchor) return;
+      const a = selected.getBoundingClientRect(), b = anchor.getBoundingClientRect();
+      if (!(a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0)) return;
+      if (action === "width" || action === "height" || action === "size") {
+        const prefs = record(target);
+        for (const axis of action === "size" ? ["width", "height"] : [action]) {
+          const pct = (prefs[axis] || 100) * b[axis] / a[axis];
+          prefs[axis] = Math.min(175, Math.max(50, pct));
+        }
+      } else {
+        const edge = alignments[action];
+        if (!edge) return;
+        const [property, axis] = edge, delta = b[property] - a[property];
+        if (!delta) return;
+        const d = docks(), side = d.L?.contains(selected) ? "L" : "R", pad = measurePad(d);
+        const pos = boundedControlXY(null, side, pad, target, true);
+        pos[axis] += axis === "x" ? delta * inboard(side) / pad.w : -delta / pad.h;
+        Object.assign(record(target), boundedControlXY(pos, side, pad, target));
+      }
+      commitLayout();
+    }
     function stepSize(dir) {
-      if (target !== "all") {
+      if (target !== "all" || inNotchPreset()) {
         for (const id of targetButtons()) {
           const button = record(id);
           button.size = sizeStep(button.size || 100, dir, 50, 175);
@@ -74,7 +111,7 @@ const DockToolbar = (() => {
       const options = field("target").options || [];
       for (const option of options) {
         const node = byId.get(option.value);
-        option.hidden = labels[option.value] ? !node || node.hidden || node.parentElement?.hidden
+        option.hidden = labels[option.value] ? !available(node)
           : option.value === "steer" && schemeOf() !== "buttons";
       }
       if (Array.from(options).some(option => option.value === target && option.hidden)) target = "all";
@@ -86,7 +123,16 @@ const DockToolbar = (() => {
       field("gap").hidden = !expanded || target !== "steer";
       field("layout").hidden = !expanded || target !== "drive";
       field("reset").hidden = !expanded || target === "all";
+      field("resetPreset").hidden = !expanded || !inNotchPreset();
       field("target").value = target;
+      const referenceSelect = field("reference"), alignTool = field("alignTool");
+      referenceSelect.hidden = alignTool.hidden = !expanded || !labels[target];
+      for (const option of referenceSelect.options || []) {
+        option.hidden = !!option.value && (option.value === target || !available(byId.get(option.value)));
+      }
+      if (reference === target || !available(byId.get(reference))) reference = "";
+      referenceSelect.value = reference;
+      alignTool.disabled = !reference;
       const gap = field("gap"), value = scheme.gap == null ? "" : String(scheme.gap);
       if (gap.options && !Array.from(gap.options).some(option => option.value === value)) {
         const option = document.createElement("option");
@@ -111,8 +157,9 @@ const DockToolbar = (() => {
       }
       const size = same("size", 100), buttonShape = same("shape", "auto");
       const out = $("pm-btnscale-v");
-      field("size").textContent = target === "all" ? "SIZE " + (out?.textContent || "") : size == null ? "Mixed sizes" : size + "%";
-      field("shape").value = target === "all" ? getShape() : buttonShape || "";
+      const useGlobal = target === "all" && !inNotchPreset();
+      field("size").textContent = useGlobal ? "SIZE " + (out?.textContent || "") : size == null ? "Mixed sizes" : size + "%";
+      field("shape").value = useGlobal ? getShape() : buttonShape || "";
       for (const id of Object.keys(labels)) {
         const el = byId.get(id);
         if (el && visible && ids.includes(id)) el.setAttribute("data-dock-selected", "");
@@ -140,8 +187,6 @@ const DockToolbar = (() => {
         return b;
       };
       toolsButton = mk("tools", "Size & shape", "", () => { expanded = !expanded; paintBar(); });
-      doneBtn = mk("done", "Done", "Done repositioning touch controls", () => close());
-      doneBtn.id = "dock-edit-done";
       function select(key, aria, choices, change) {
         const sel = document.createElement("select");
         sel.dataset.k = key;
@@ -152,16 +197,39 @@ const DockToolbar = (() => {
         }
         sel.onchange = () => change(sel.value);
         editBar.appendChild(sel);
+        return sel;
       }
+      notch = select("notch", "Touch layout preset and iPhone 15 notch guide",
+        [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
+          cancelDrag();
+          selectPreset(side);
+          current = snapshot();
+          paintBar();
+        });
+      doneBtn = mk("done", "Done", "Done repositioning touch controls", () => close());
+      doneBtn.id = "dock-edit-done";
       select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
         target = value; paintBar();
       });
+      select("reference", "Reference button", [["", "Reference button"], ...Object.entries(labels)], value => {
+        reference = value; paintBar();
+      });
+      const alignTool = select("alignTool", "Align or match the selected button", [
+        ["", "Align or match"], ["left", "Align left edges"], ["right", "Align right edges"],
+        ["top", "Align top edges"], ["bottom", "Align bottom edges"], ["width", "Match width"],
+        ["height", "Match height"], ["size", "Match size"],
+      ], action => {
+        alignOrMatch(action);
+        alignTool.value = "";
+      });
       select("gap", "Distance between steering arrows", [["", "Arrow gap: Auto"], ...[0, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80].map(px => [String(px), "Arrow gap: " + px + " px"])], value => {
-        if (value === "") delete getScheme().gap; else getScheme().gap = Number(value);
+        const scheme = getScheme(true);
+        if (value === "") delete scheme.gap; else scheme.gap = Number(value);
         commitLayout();
       });
       select("layout", "Driving button layout", DockLayout.DRIVE_LAYOUTS, value => {
-        if (value) getScheme().layout = value; else delete getScheme().layout;
+        const scheme = getScheme(true);
+        if (value) scheme.layout = value; else delete scheme.layout;
         commitLayout();
       });
       for (const axis of ["width", "height"]) {
@@ -185,12 +253,13 @@ const DockToolbar = (() => {
       mk("bigger", "+", "Bigger buttons", () => stepSize(1));
       const shapes = [["", "Mixed shapes", true], ...SHAPES.map(([value, label]) => [value, "Shape · " + label.toLowerCase()])];
       select("shape", "Button shape", shapes, value => {
-        if (target === "all") { setShape(value); remember(); paintBar(); return; }
+        if (target === "all" && !inNotchPreset()) { setShape(value); remember(); paintBar(); return; }
         for (const id of targetButtons()) record(id).shape = value;
         commitLayout();
       });
+      mk("resetPreset", "Use shared layout", "Reset this notch preset to the shared touch layout", resetEditSide);
       mk("reset", "Reset selection", "", () => {
-        const scheme = getScheme();
+        const scheme = getScheme(true);
         for (const id of targetButtons()) if (scheme.controls) delete scheme.controls[id];
         if (target === "steer" || target === "drive") {
           const selected = targetButtons();
@@ -272,7 +341,8 @@ const DockToolbar = (() => {
       const pad = measurePad(docks()), before = scheme[side];
       drag = {
         side, hit, buttons: buttonDrag(hit, side, pad), before, moved: false,
-        startX: e.clientX, startY: e.clientY, orig: boundedXY(before, side, pad),
+        layoutBefore: inNotchPreset() ? readLayout() : null,
+        startX: e.clientX, startY: e.clientY, orig: boundedXY(before, side, pad, scheme),
         scheme, pid: e.pointerId, pad,
       };
       try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
@@ -286,9 +356,10 @@ const DockToolbar = (() => {
       const dx = ((e.clientX - drag.startX) / pad.w) * sx;
       const dy = -((e.clientY - drag.startY) / pad.h);
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 3) return;
+      if (!drag.moved && !drag.buttons) drag.scheme = getScheme(true);
       drag.moved = true;
       if (drag.buttons) drag.buttons.move(dx, dy);
-      else drag.scheme[drag.side] = boundedXY({ x: drag.orig.x + dx, y: drag.orig.y + dy }, drag.side, pad);
+      else drag.scheme[drag.side] = boundedXY({ x: drag.orig.x + dx, y: drag.orig.y + dy }, drag.side, pad, drag.scheme);
       paintDrag(pad);
     }
     function onPointerUp(e) {
@@ -302,10 +373,12 @@ const DockToolbar = (() => {
     }
     function cancelDrag(e) {
       if (!drag || (e?.pointerId != null && drag.pid !== e.pointerId)) return;
+      const saved = drag.layoutBefore;
       if (drag.buttons) drag.buttons.cancel();
       else drag.scheme[drag.side] = drag.before;
       drag = null;
       clearFitFrame();
+      if (saved) restoreLayout(saved);
       repaintDock();
     }
     function show(on, restore) {
@@ -320,7 +393,13 @@ const DockToolbar = (() => {
         }
       }
       visible = on;
-      if (on) { opener = document.activeElement; initial = current = snapshot(); history.length = 0; target = "all"; expanded = false; ensureDone(); hideDialogs(); }
+      if (on) {
+        opener = document.activeElement; history.length = 0; target = "all"; reference = ""; expanded = false;
+        ensureDone();
+        selectPreset("off");
+        initial = current = snapshot();
+        hideDialogs();
+      }
       else if (restore === false) shown = null;
       else restoreDialogs();
       if (editBar) { editBar.hidden = !on; paintBar(); }
@@ -358,23 +437,24 @@ const DockToolbar = (() => {
       if (!subset && !labels[target]) return null;
       const ids = subset && targets[target].includes(hit) ? targets[target] : [hit];
       if (ids.length === 1) pick(hit, false);
-      const scheme = getScheme(), name = schemeOf(), group = scheme[side];
+      const scheme = getScheme(), name = schemeOf();
       const members = ids.map(id => {
         const old = scheme.controls?.[id];
-        return { id, old: old && { ...old }, origin: boundedControlXY(old, side, pad, id, group, true) };
+        return { id, old: old && { ...old }, origin: boundedControlXY(old, side, pad, id, true) };
       });
       return {
         move(dx, dy) {
           for (const { id, origin } of members) {
-            const p = boundedControlXY({ x: origin.x + dx, y: origin.y + dy }, side, pad, id, group);
+            const p = boundedControlXY({ x: origin.x + dx, y: origin.y + dy }, side, pad, id);
             dx = p.x - origin.x; dy = p.y - origin.y;
           }
           for (const { id, origin } of members) Object.assign(record(id, name), { x: origin.x + dx, y: origin.y + dy });
         },
         cancel() {
+          const edited = getScheme(false, name);
           for (const { id, old } of members) {
-            if (old) scheme.controls[id] = old;
-            else if (scheme.controls) delete scheme.controls[id];
+            if (old) edited.controls[id] = old;
+            else if (edited.controls) delete edited.controls[id];
           }
         },
       };
@@ -423,11 +503,11 @@ const DockToolbar = (() => {
         pick(el.id, true);
         if (!dir) return;
         const d = docks(), side = d.L?.contains(el) ? "L" : "R";
-        const pad = measurePad(d), group = getScheme()[side], current = record(el.id);
-        const position = boundedControlXY(current, side, pad, el.id, group, true), step = e.shiftKey ? 16 : 2;
+        const pad = measurePad(d), current = record(el.id);
+        const position = boundedControlXY(current, side, pad, el.id, true), step = e.shiftKey ? 16 : 2;
         position.x += dir[0] * inboard(side) * step / pad.w;
         position.y += dir[1] * step / pad.h;
-        Object.assign(current, boundedControlXY(position, side, pad, el.id, group));
+        Object.assign(current, boundedControlXY(position, side, pad, el.id));
         commitLayout();
       }, true);
     }

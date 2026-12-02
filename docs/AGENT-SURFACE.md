@@ -624,6 +624,15 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   (none opened > 45 min with >= 2 boardable cars) or a land.yml job queued > 10 min; exit 1 on any (#7837 F3).
 - `sync-pr.mjs` and a local `tooling-fast --changed` verify a sync merge for the paths the MERGE decided
   (`syncMergeScope`), not the branch's whole diff again; CI's selection is unchanged.
+- Small readers (#8055, census #8046; each CLI-only, read-only, its flags and `--json` keys in `--help`):
+  `node tools/ci/gh-comments.mjs --issue <n> [--last K]` (title, state, labels, body, the K newest comments, linked
+  PRs; it pages to the end) and `--since 3h [--decision]` (repo-wide; `--decision`: Bryce's `decision:` comments);
+  `node tools/ci/pr-board.mjs --pr 7949,7958 --brief` and `--merged-since 3h`; `node tools/ci/train-status.mjs
+  [--last]` (the open or last train: cars, CI tally, `gate`, the land.yml screen job's `= merge-train` line, close
+  reason); `node tools/ci/config-paths.mjs --pr <n> | <file>…` (protected / routine / plain, and the `config-ok` the
+  PR needs, by merge-gate's own predicates); `node tools/manifest.cjs --keys | --get CSS [--minus CSS_DEFERRED] [--bytes]`.
+  `tests/unit/cli-help-lint.test.mjs` fails a tools CLI whose `--help` omits a declared flag or its `--json` keys
+  (offenders in `tests/data/cli-help-allowlist.json`, which only shrinks).
 
 ### Read-only UI inspector
 

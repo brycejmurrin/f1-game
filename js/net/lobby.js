@@ -972,20 +972,12 @@ const NetLobby = (function () {
       } else if (own(next, "track")) {
         G.trackIdx = next.track;
       }
-      if (own(next, "laps")) G.raceLaps = next.laps;
-      if (own(next, "quali")) G.raceQuali = next.quali;
-      if (own(next, "grid")) G.raceGrid = next.grid;   // after quali: the rule is the finer statement
-      if (own(next, "changeable")) G.raceChangeable = next.changeable;
+      // RULES order is the apply order (grid after quali: the rule is the finer statement); the track was set above.
+      for (const [name, prop, key] of RULES) {
+        if (name === "track" || !own(next, name)) continue;
+        if (key) roomOnly(G.store, key, () => { G[prop] = next[name]; }); else G[prop] = next[name];
+      }
       if (own(next, "wxArc")) G.wxArcPlan = next.wxArc;
-      if (own(next, "weather")) G.raceWeather = next.weather;
-      if (own(next, "tod")) G.raceTimeOfDay = next.tod;
-      if (own(next, "difficulty")) G.difficulty = next.difficulty;
-      if (own(next, "tyres")) roomOnly(G.store, "tyreWear", () => { G.raceTyreWear = next.tyres; });
-      if (own(next, "reliab")) roomOnly(G.store, "reliability", () => { G.raceReliability = next.reliab; });
-      if (own(next, "dirtyAir")) roomOnly(G.store, "dirtyAir", () => { G.raceDirtyAir = next.dirtyAir; });
-      if (own(next, "aiPace")) roomOnly(G.store, "aiPace", () => { G.aiPace = next.aiPace; }); if (own(next, "damage")) roomOnly(G.store, "damageHandling", () => { G.raceDamage = next.damage; });
-      if (own(next, "seed")) G.seed = next.seed;           // rewinds the sim stream: pre-race only, by construction
-      if (own(next, "round")) G.raceRound = next.round;
       if (previousRows) {
         changedRuleNames = raceRuleRows(G).filter(([name, value]) => previousRows.get(name) !== value).map(([name]) => name);
       }
@@ -1018,15 +1010,7 @@ const NetLobby = (function () {
       renderRoom();
     }
 
-    function peerSeats(keep) {
-      const out = [];
-      // Only while a room is live: finishStart() keeps _peers, and after a 3+ player race they marked SOLO seats TAKEN.
-      if (!sessions.size) return out;
-      for (const [k, p] of _peers) {
-        if (p && p.team && (!keep || keep(k))) out.push({ team: p.team, driver: p.driver || 0 });
-      }
-      return out;
-    }
+    const peerSeats = (keep) => LobbyRoster.peerSeats(_peers, sessions.size > 0, keep);
 
     // Rank 0 is the host; a guest's rank is its join order, which the host
     // tells it in its HELLO (`rank`). Until told, a guest yields to everyone.
@@ -1058,33 +1042,11 @@ const NetLobby = (function () {
       return seatRank() === 0 ? [] : peerSeats((k) => peerRank(k) < seatRank());
     }
 
-    const heldBy = (list, teamId, seat) =>
-      list.some((s) => s.team === teamId && s.driver === seat);
-
     const seatName = (teamId, seat) => {
       const t = Teams.LIST.find((x) => x.id === teamId);
       const d = t && t.drivers ? t.drivers[seat] : null;
       return { driver: d ? d.name : "that seat", team: t ? t.short : "" };
     };
-
-    function firstFreeSeat(preferTeamId, blocked) {
-      const pref = Teams.LIST.find((t) => t.id === preferTeamId);
-      if (pref && pref.drivers) {
-        for (let i = 0; i < pref.drivers.length; i++) {
-          if (!heldBy(blocked, pref.id, i)) return { team: pref.id, driver: i };
-        }
-      }
-      for (const t of Teams.LIST) {
-        // Never move somebody INTO a custom team. makeCars() only puts one on
-        // the grid for the player who selected it (js/game.js), so the
-        // other screens have no such car to pose them in.
-        if (!Teams.isReal(t) || !t.drivers) continue;
-        for (let i = 0; i < t.drivers.length; i++) {
-          if (!heldBy(blocked, t.id, i)) return { team: t.id, driver: i };
-        }
-      }
-      return null;
-    }
 
     // Returns true if it MOVED us. Runs on every hello, so the no-clash path
     // has to be cheap and silent.
@@ -1099,9 +1061,9 @@ const NetLobby = (function () {
       const mineTeam = Teams.LIST.find((t) => t.id === mine.team);
       const onCustom = !!mineTeam && !Teams.isReal(mineTeam);
       const blocked = onCustom ? peerSeats() : blockingSeats();
-      if (!blocked.length && !onCustom) return false;
-      if (!onCustom && !heldBy(blocked, mine.team, mine.driver)) return false;
-      const move = firstFreeSeat(onCustom ? null : mine.team, blocked);
+      const verdict = LobbyRoster.seatMove(Teams.LIST, Teams.isReal, mine, blocked, onCustom);
+      if (!verdict) return false;
+      const move = verdict.move;
       if (!move) { say("Every seat is taken. Pick another car.", true); return false; }
 
       const ti = Teams.LIST.findIndex((t) => t.id === move.team);

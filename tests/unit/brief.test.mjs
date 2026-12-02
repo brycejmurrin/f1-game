@@ -402,3 +402,16 @@ test("render: a standing HOLD ALL prints TIP: paused with the marker; --no-hold 
   assert.equal(withHold(paused, hold), paused, "an already paused tip is left alone");
   assert.equal(withHold(GREEN, null), GREEN);
 });
+test("a string where a list is expected is a usage error naming the field, never a TypeError (#8055, #8046 addendum)", () => {
+  const bad = { ...SPEC, humanSteps: "none predicted", report: "send_message on land" };
+  const shape = specProblems(bad);
+  assert.equal(shape.length, 2);
+  assert.deepEqual(shape, ['humanSteps must be a list of strings (got string "none predicted"); e.g. "humanSteps": []',
+    'report must be a list of strings (got string "send_message on land"); e.g. "report": ["…"]']);
+  const out = [];
+  const rc = main(["render", "--spec", "s.json", "--no-dup"], { log: (l) => out.push(l), read: () => JSON.stringify(bad), listOpen: () => ({ json: [] }) });
+  assert.equal(rc, 2);
+  assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
+  assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
+  assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
+});

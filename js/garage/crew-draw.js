@@ -56,7 +56,7 @@ const GarageCrewDraw = (function () {
     return g;
   }
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const cross = (a, b) => TrackGeom.cross(a, b);   // the one copy (#8015 m2), read at call time
   function slotOf(spec, i, j) {
     const a = (j + 0.5) / spec.sides * 360;
     let s = spec.rings[i][5];

@@ -7,12 +7,13 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = fs.readFileSync(path.join(ROOT, "js/physics/brake-cue.js"), "utf8")
   .replace(/^const\b/gm, "var");
 const ctx = {
-  window: {},
+  window: {}, PhysicsConsts,   // the global FIXED_DT read; window.PhysicsConsts stays the per-test capacity stub
   performance: { now: () => 0 },
   M4: { clamp: (v, a, b) => (v < a ? a : v > b ? b : v) },
 };
@@ -66,7 +67,7 @@ test("condition estimate is conservative, smoothly monotone, and sensory-only", 
 });
 
 test("condition cues default ON (#2177), an explicit false turns them off, and slider OFF performs no curvature reads or haptics", () => {
-  const ctx = { window: {}, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 100 }, Tracks: { curvature() { throw new Error("OFF sampled track"); } }, Input: { rumble() { throw new Error("OFF rumbled"); }, vibrate() { throw new Error("OFF vibrated"); } } };
+  const ctx = { window: {}, PhysicsConsts, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 100 }, Tracks: { curvature() { throw new Error("OFF sampled track"); } }, Input: { rumble() { throw new Error("OFF rumbled"); }, vibrate() { throw new Error("OFF vibrated"); } } };
   vm.runInNewContext(src, ctx);
   const cue = ctx.BrakeCue.create({ paused: false, state: "race", player: { speed: 40 }, track: { total: 1000 } });
   assert.equal(cue.debug().conditionAware, true, "an unset key is the calibrated default");
@@ -116,7 +117,7 @@ function cueRig({ vt, speed, cornerAt, level = 6 }) {
   let nowMs = 1000;
   const pulses = [], haptics = [];
   const cx = {
-    window: { PhysicsConsts: { VMAX: 72, LAT_MAX: 22, BRAKE: 22 } },
+    window: { PhysicsConsts: { VMAX: 72, LAT_MAX: 22, BRAKE: 22 } }, PhysicsConsts,
     M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) },
     performance: { now: () => nowMs },
     Tracks: { curvature: (track, s) => (s >= cornerAt ? 1 / 20 : 0) },

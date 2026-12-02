@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -1654,7 +1655,7 @@ test("passReach: no move that cannot be half alongside by the turn-in", () => {
 // from reversing to 95 m/s; the scan is lifted out of game.js, not copied.
 test("the overtake car-ahead pre-reject is result-identical to the full wrap scan", () => {
   const ctx = vm.createContext({
-    Math, Number, Object, WeakMap, console,
+    Math, Number, Object, WeakMap, console, PhysicsConsts,
     Log: { info() {}, enabled() { return false; } },
     IncidentSim: { owns: () => false, notifyCar() {} },
     DebrisWorld: { active: () => false },
