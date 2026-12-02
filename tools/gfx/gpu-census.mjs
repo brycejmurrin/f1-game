@@ -28,7 +28,8 @@ import { chromium } from "playwright";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { fullChromiumPath } from "../lib/chromium-path.mjs";
 
 const DIAG_STAGE_RECEIPT_SCHEMA = 1;
 
@@ -92,9 +93,7 @@ class GpuCensusStageReceipt {
 // package no longer asks for, so channel:"chromium" resolves to a path that
 // does not exist. Prefer the pinned binary when it is there (AGENTS.md
 // §Pre-installed browser), and let CI runners take the channel.
-const PINNED = ["/opt/pw-browsers/chromium", process.env.APEX_CHROMIUM].filter(Boolean).find((p) => {
-  try { return existsSync(p); } catch (_) { return false; }
-}) || null;
+const PINNED = fullChromiumPath();   // tools/lib/chromium-path.mjs: APEX_CHROMIUM, then the installed full Chromium
 
 // --help answers before any browser launches.
 if (process.argv.includes("--help") || process.argv.includes("-h")) {
