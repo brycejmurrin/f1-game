@@ -64,5 +64,12 @@ const CanvasCssSize = (() => {
     return { read, markDirty, dispose, photoSize: null };
   }
 
-  return { create };
+  /** The device-pixel ratio before any backend boost: the window's (1 when unknown), capped at 1.5 on a
+   *  mobileTier phone, else 2 — the main canvas's base cap (glx.js / tlx.js) and the mirror's target. */
+  function dprBase(mobileTier) {
+    const cap = mobileTier ? 1.5 : 2;
+    return Math.min(cap, typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1);
+  }
+
+  return { create, dprBase };
 })();

@@ -17,6 +17,8 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = new URL("../../", import.meta.url);
 const WGX_CHUNKED_SOURCE = fs.readFileSync(
   new URL("js/render/webgpu/wgx-chunked.js", ROOT), "utf8");
+const CHUNK_BINS_SOURCE = fs.readFileSync(
+  new URL("js/render/shared/chunk-bins.js", ROOT), "utf8").replace(/^const\b/gm, "var");
 
 /** Props/glass-sized grid: >2000 tris so createChunkedMesh does not bail early. */
 function fatGeo(cells = 50) {
@@ -54,6 +56,7 @@ function loadApi(core) {
     },
   });
   seedLog(ctx);
+  vm.runInContext(CHUNK_BINS_SOURCE, ctx, { filename: absSrc("js/render/shared/chunk-bins.js") });   // ChunkBins: read at call time, as the manifest's core list loads it
   vm.runInContext(
     `${WGX_CHUNKED_SOURCE.replace(/^const\b/gm, "var")}\nthis.WGXChunked = WGXChunked;`,
     ctx,
@@ -216,6 +219,7 @@ function loadDraw(core, extra) {
     GPUBufferUsage: { VERTEX: 8, INDEX: 16, COPY_DST: 2, STORAGE: 4, UNIFORM: 1 },
   });
   seedLog(ctx);
+  vm.runInContext(CHUNK_BINS_SOURCE, ctx, { filename: absSrc("js/render/shared/chunk-bins.js") });   // ChunkBins: read at call time, as the manifest's core list loads it
   vm.runInContext(
     `${WGX_CHUNKED_SOURCE.replace(/^const\b/gm, "var")}\nthis.WGXChunked = WGXChunked;`,
     ctx,
