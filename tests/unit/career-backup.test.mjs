@@ -871,6 +871,22 @@ test("#8161 restore joins the file's and the profile's daily runs; gaps stay gap
   assert.equal(r.devotion, true);
   r = restoreDaily(dailyRun("2026-11-30", 2), long, "2026-12-02");
   assert.deepEqual(r.streak, { count: 92, last: "2026-12-01" }, "a file run right after the long one extends it");
+
+  // Edge branches (review of #8182).
+  const only = (st, days = {}) => restoreDaily({ days, streak: st }, null, "2026-12-09").streak;
+  assert.deepEqual(only({ count: 3, last: "2026-12-01" }), { count: 3, last: "2026-12-01" }, "one side only");
+  assert.deepEqual(only({ count: 0, last: "2026-12-01" }), { count: 0, last: "2026-12-01" }, "a count-0 streak stays 0");
+  r = restoreDaily(dailyRun("2026-11-29", 3), { days: {}, streak: { count: 9, last: "2026-12-01" } }, "2026-12-02");
+  assert.deepEqual(r.streak, { count: 9, last: "2026-12-01" }, "equal last: the longer count");
+  // Two valid 1e5 runs back to back: the union is clamped to cleanDaily's 1e5, not dropped.
+  const before = new Date(Date.UTC(2026, 11, 1) - 1e5 * 86400000).toISOString().slice(0, 10);
+  r = restoreDaily({ days: {}, streak: { count: 1e5, last: before } }, { days: {}, streak: { count: 1e5, last: "2026-12-01" } }, "2026-12-02");
+  assert.deepEqual(r.streak, { count: 100000, last: "2026-12-01" }, "the union is clamped to 1e5");
+  // A zero-lap or impossible day bridges nothing.
+  const file = dailyRun("2026-02-25", 3);   // Feb 25–27
+  file.days["2026-02-28"] = { best: null, laps: 0 };
+  r = restoreDaily(file, dailyRun("2026-03-01", 1), "2026-03-02");
+  assert.deepEqual(r.streak, { count: 1, last: "2026-03-01" }, "a laps:0 day is not a played day");
 });
 
 test("malformed history / offers / moves / roster rows import without crashing career", () => {

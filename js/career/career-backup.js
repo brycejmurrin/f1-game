@@ -788,7 +788,8 @@ const CareerBackup = (function () {
   const DAY_MS = 86400000;
   function dayNum(day) {
     const t = typeof day === "string" && DAY_RE.test(day) ? Date.parse(day + "T00:00:00Z") : NaN;
-    return Number.isFinite(t) ? Math.round(t / DAY_MS) : null;
+    // A real calendar day only: "2026-02-31" parses (as Mar 3) but no lap ever wrote it.
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === day ? Math.round(t / DAY_MS) : null;
   }
   function mergeStreak(sa, sb, days) {
     const runs = [];
@@ -802,6 +803,7 @@ const CareerBackup = (function () {
     }
     if (last == null) return sa || sb;
     for (const k of Object.keys(isObj(days) ? days : {})) {
+      if (!isObj(days[k]) || !((days[k].laps | 0) > 0)) continue;   // recordDay writes laps >= 1
       const d = dayNum(k);
       if (d != null && d <= last) runs.push([d, d]);
     }
@@ -812,8 +814,9 @@ const CareerBackup = (function () {
       if (b >= start - 1) start = Math.min(start, a);
     }
     // No played day reaches `last` (a count-0 streak): keep it as saved.
-    return start == null ? { count: lastKey.count | 0, last: lastKey.last }
-      : { count: Math.min(last - start + 1, 1e5), last: lastKey.last };   // cleanDaily drops a count past 1e5
+    const kept = Number.isInteger(lastKey.count) && lastKey.count > 0 ? lastKey.count : 0;
+    // cleanDaily drops a count past 1e5 (the local side never passed it: clamp both branches).
+    return { count: Math.min(start == null ? kept : last - start + 1, 1e5), last: lastKey.last };
   }
   // The records book has no first-class writer yet (a pass-through key), so
   // there is no "better" to compute: the import fills only the entries this
