@@ -5,7 +5,7 @@
 //      key and no painted size (--ui-scale, --hud-btn-scale).
 //   2. SEPARATE (opt-in): a settled portrait boot loads the lazy LayoutPresets and swaps in portrait's copy once.
 // Chromium emulation: not WebKit, not his device (bryce-phone `limits`).
-import { rotateIPhone15 } from "../helpers/iphone15.mjs";
+import { rotateIPhone15, LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
 import { test, expect } from "@playwright/test";
 import { openBrycePhone, brycePhone } from "../../tools/lib/bryce-phone.mjs";
 
@@ -96,7 +96,7 @@ test.describe("PORTRAIT & LANDSCAPE on Bryce's phone (#4529)", () => {
 });
 
 for (const touch of [false, true]) {
-  const landscape = touch ? { width: 852, height: 393 } : { width: 1728, height: 1117 };
+  const landscape = touch ? LANDSCAPE : { width: 1728, height: 1117 };
   test.describe("Arrange a live screen with " + (touch ? "touch" : "mouse and keyboard"), () => {
     test.use({ viewport: landscape, hasTouch: touch, deviceScaleFactor: 1, reducedMotion: "reduce" });
     test("Pause from Appearance edits the real card and returns to the picker", async ({ page }) => {
@@ -208,7 +208,7 @@ for (const touch of [false, true]) {
       expect([changed.font, changed.scale]).toEqual([initial.font, initial.scale]);
       await capture("career-preview");
 
-      await page.setViewportSize({ width: 390, height: 844 });
+      await page.setViewportSize(PORTRAIT);
       await expect(page.locator("#screen-arranger-title")).toContainText("portrait");
       await expect(page.locator("#screen-arranger output")).toContainText("Width auto");
       await capture("career-portrait");
@@ -246,7 +246,7 @@ for (const touch of [false, true]) {
 }
 
 test.describe("Choose a page state before arranging", () => {
-  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, reducedMotion: "reduce" });
+  test.use({ viewport: LANDSCAPE, hasTouch: true, reducedMotion: "reduce" });
 
   async function prepare(page, screen) {
     await page.goto("/");
@@ -439,7 +439,7 @@ test("Garage animation tuner edits its window on first visit at the measured pho
 });
 
 test("Appearance saves a Learn lesson button layout and restores it on a fresh open", async ({ page }) => {
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.goto("/");
   const boot = () => expect(page.locator("html")).toHaveAttribute("data-booted", /.*/, { timeout: BOOT });
   await boot();

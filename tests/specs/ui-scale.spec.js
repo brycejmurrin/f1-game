@@ -23,7 +23,8 @@
 // exactly what the component restructure is about to do. Every check here is
 // relative or a containment test.
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
-import { LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
+import { LANDSCAPE, PORTRAIT, W844, HOUSE_PORTRAIT } from "../helpers/iphone15.mjs";
+import { pinPreviousLookTitle } from "../helpers/look-pin.mjs";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { readFileSync } from "node:fs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
@@ -85,13 +86,7 @@ const OVERLAY_IDS = ["select", "carsetup", "career", "teampicker", "race-setting
 // Title/garage fit was written against the previous look. Shipped TEXT SIZE
 // is large, HIGH CONTRAST is on, HOME SCENE is photo — pin the old look so
 // 200% UI SIZE is the only enlargement under test.
-const PIN_PREVIOUS_LOOK = () => {
-  try {
-    localStorage.setItem("apex26.textSize", '"normal"');
-    localStorage.setItem("apex26.uiContrast", '"off"');
-    localStorage.setItem("apex26.homeScene", '"garage"');
-  } catch (_) {}
-};
+const PIN_PREVIOUS_LOOK = pinPreviousLookTitle();
 
 async function boot(page) {
   await page.addInitScript(PIN_PREVIOUS_LOOK);
@@ -241,7 +236,7 @@ test.describe("UI scale", () => {
   // Bryce 2026-10-17 ("The cut-off text at UI size 200% is fine as it is?" - "No"):
   // the preset blurbs and the career intro carried a 2-line -webkit-line-clamp
   // and read "full distance, qualifying, real…". They wrap in full instead.
-  for (const [label, viewport] of [["844x390", { width: 844, height: 390 }], ["932x430", { width: 932, height: 430 }], ["852x393", LANDSCAPE]]) {
+  for (const [label, viewport] of [["844x390", W844], ["932x430", { width: 932, height: 430 }], ["852x393", LANDSCAPE]]) {
     for (const pct of [100, 150, 200]) {
       test(`race-settings blurbs and the career intro are not truncated at ${pct}% (${label})`, async ({ page }) => {
         await page.setViewportSize(viewport);
@@ -285,7 +280,7 @@ test.describe("UI scale", () => {
   }
 
   test("race events and HUD changes keep touch buttons the same size", async ({ page }) => {
-    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize(W844);
     await boot(page);
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
     await page.waitForFunction(() => __apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
@@ -338,7 +333,7 @@ test.describe("UI scale", () => {
   });
 
   test("larger BUTTON SIZE plateaus without shrinking pedals or covering CAM/PAUSE", async ({ page }) => {
-    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize(W844);
     await page.addInitScript(() => localStorage.setItem("apex26.steerMode", JSON.stringify("buttons")));
     await boot(page);
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
@@ -1117,7 +1112,7 @@ test.describe("UI scale", () => {
 
 
 test.describe("Broadcast map control clearance", () => {
-  test.use({ ...uiTestOptions({ touch: true, viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }) });
+  test.use({ ...uiTestOptions({ touch: true, viewport: W844, deviceScaleFactor: 1 }) });
   test("unplaced map clears tall left pedals while custom placement and dimensions survive", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("apex26.steerMode", JSON.stringify("tilt"));
@@ -1206,7 +1201,7 @@ test("UI inspector verifies real scale bindings, persistence and CSS provenance"
   await page.reload(); await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => __apex.headless(true)); await open();
   expect((await snapshot()).controls.find(c => c.selector === "#pm-uiscale").binding.saved.value).toBe(value);
-  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  for (const viewport of [HOUSE_PORTRAIT, W844]) {
     await page.setViewportSize(viewport); const report = await snapshot();
     expect(report.viewport.width).toBe(viewport.width); expect(report.controls.length).toBeGreaterThan(0);
     expect(report.controls.find(c => c.selector === "#pm-uiscale").binding.status).toBe("matches");
@@ -1259,7 +1254,7 @@ test("UI inspector explains adaptive CSS changes without confusing layout with s
     #row{display:flex;flex-wrap:nowrap;gap:12px}button{min-width:200px;height:50px}
     @media(max-width:500px){#row{flex-direction:column;flex-wrap:wrap}#sheet{max-height:140px}}
     </style><main id="sheet"><div id="row"><button id="first">First action</button><button>Second action</button><button>Third action</button></div></main>`);
-  const report = await inspectResponsive(page, { root: "#sheet", styles: "#row", viewports: [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 844, height: 390 }] });
+  const report = await inspectResponsive(page, { root: "#sheet", styles: "#row", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
   expect(page.viewportSize()).toEqual({ width: 1280, height: 800 });
   expect(report.records.every(r => r.settlement.stable && !r.settlement.truncated)).toBe(true);
   const phone = report.records[1].inspection;
@@ -1288,7 +1283,7 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
   await page.locator("#mb-garage").click();
   await expect(page.locator('#carsetup:not([aria-busy="true"])')).toBeVisible();
-  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, { width: 390, height: 844 }, { width: 844, height: 390 }] });
+  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
   for (const r of report.records) {
     const tab = r.inspection.controls.find(c => c.selector === "#cs-tab-team");
     expect(tab).toBeTruthy();
@@ -1514,7 +1509,7 @@ test.describe("Race setup adaptive task", () => {
         { width: 390, height: 844, scale: 150 },
         { width: 390, height: 844, scale: 200 },
         { width: 667, height: 320, scale: 200 },
-        { width: 844, height: 390, scale: 200 },
+        { ...W844, scale: 200 },
         { width: 1280, height: 800, scale: 100 },
         { width: 390, height: 844, scale: 150 },
       ];

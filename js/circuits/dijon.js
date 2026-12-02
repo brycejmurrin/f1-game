@@ -61,9 +61,11 @@
     // 12 being the researched real turn count. No researched sectors — consumers
     // fall back to thirds.
     sectors: [0.329, 0.612],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
-    // T5 snapped to built curvature peak (#5316; was 27 m before the peak).
-    // T12 is the closing Pouas right (mapped at 0.775–0.900), at the local
-    // curvature peak nearest the IGN transverse sections, past Virage de la Combe.
+    // Named corners along the peaks (docs/tracks/dijon.md; #5316 CIRC1-10): T1
+    // Double Droite de Villeroy, esses, the long left (~0.418 — not Villeroy),
+    // Parabolique climb, Virage de la Bretelle, Virage de la Combe, closing
+    // Courbe de Pouas (T12). turns[4] snapped to built |k| peak (#5316).
+    // T12 Pouas right sits in the 0.775–0.900 band at the IGN transverse peak.
     turns: [0.2087, 0.2273, 0.2422, 0.4178, 0.4392, 0.5252, 0.5477, 0.6342, 0.6502, 0.7163, 0.7342, 0.8495],
     furniture: { tree: "broad", fol: [0.22, 0.38, 0.20], lamp: "none" },
     kit: { marshal: "cabin", rail: "armco", fence: "mesh", tyre: "stack", board: "panel", gantry: "box", camera: "lattice", hoarding: "panel" },
