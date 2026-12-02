@@ -29,7 +29,9 @@ async function runPhone(browser, baseURL, forceApex) {
     await page.goto(String(baseURL), { waitUntil: "domcontentloaded", timeout: BOOT });
     await page.waitForFunction(() => window.__apex && window.__apex.race && document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: BOOT });
     const gate = await page.evaluate(() => {
-      const Q = /** @type {any} */ (globalThis).GfxQuality;
+      // A top-level classic-script const: in the global lexical scope, not a property of window.
+      // @ts-ignore
+      const Q = GfxQuality;
       Q.refresh();   // what opening GRAPHICS repaints
       return { delivery: Q.hdDelivery(), url: Q.hdUrl("pack/probe.ktx2"), mobile: !!(/** @type {any} */ (globalThis).GLX || {}).isMobile };
     });
