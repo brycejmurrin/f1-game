@@ -43,6 +43,10 @@ import { realpathSync } from "node:fs";
 
 import { chromiumArgsForBackend, installProbeInit } from "./probe-page.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
+import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
+// The owner's iPhone 15 landscape window (852x393), not the 844x390 iPhone 12-14 cell.
+const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
+const OWNER_VIEWPORT = { width: VW, height: VH };
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
 const COMMANDS = {
@@ -344,7 +348,7 @@ return (async () => {
       const browser = await launchChromium({
         args: chromiumArgsForBackend("three"),
       });
-      const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+      const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
       await installProbeInit(page, { backend: "three" });
       await page.goto(srv.url + "?seed=" + opts.seed);
       // BOOT_MS, polling: 100 — both halves. An idle container defines __apex

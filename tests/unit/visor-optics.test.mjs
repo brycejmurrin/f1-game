@@ -1053,6 +1053,66 @@ test("partial visibility smoothing never leaves glare behind a fully opaque bloc
   assert.equal(hidden.sun, null); assert.equal(hidden.rays, null); assert.equal(hidden.ghost, null);
 });
 
+// #8222: zero-coverage candidates must not claim a new easing slot and evict a visible source's history.
+const glintSmoothOpts = { visibilitySamples: 9, smoothVisibility: true, visibilityDt: 1 / 30, level: 1, glintLimit: 8 };
+const partialLamp8222 = lamp(0, -24);
+const blockedLamp8222 = (i = 0) => lamp(i * 0.01, -20, [25000, 24000, 22000]);
+const blockedLamps8222 = () => Array.from({ length: 9 }, (_, i) => blockedLamp8222(i)).flat();
+function partialCoverageTail(V, withBlockedLamps) {
+  const geometry = haloBlocker(), matrix = identityModel();
+  const map = (lights, occlX) => {
+    matrix[12] = occlX;
+    V.setCockpitOccluder(geometry, matrix);
+    V.lightMap(visorScene(V, { ...NIGHT, lights }), 852, 393, glintSmoothOpts);
+  };
+  V.clear();
+  map(partialLamp8222, 1);
+  map(partialLamp8222, 0.12);
+  if (withBlockedLamps) for (let i = 0; i < 9; i++) map(blockedLamp8222(i), 0);
+  map(partialLamp8222, 0.12);
+  return V.peekCoverage(partialLamp8222[0], partialLamp8222[1], partialLamp8222[2]);
+}
+
+test("#8222 fully blocked lamps do not evict a visible glint's smoothing history", () => {
+  const { V } = load({ win: { innerWidth: 852, innerHeight: 393 } });
+  const isolated = partialCoverageTail(V, false);
+  const crowded = partialCoverageTail(V, true);
+  assert.ok(isolated > 0.4, "the partial lamp keeps eased visibility coverage in isolation");
+  assert.ok(Math.abs(crowded - isolated) < 1e-6,
+    "nine fully blocked brighter lamps do not change the partial lamp's eased coverage");
+});
+
+test("#8222 blocked-lamp candidates do not raise the visibility query count", () => {
+  const { V } = load({ win: { innerWidth: 852, innerHeight: 393 } });
+  const geometry = haloBlocker(), matrix = identityModel();
+  matrix[12] = 0;
+  V.setCockpitOccluder(geometry, matrix);
+  const before = V.stats().visibilityCandidates;
+  for (let i = 0; i < 9; i++) {
+    V.lightMap(visorScene(V, { ...NIGHT, lights: blockedLamp8222(i) }), 852, 393, glintSmoothOpts);
+  }
+  assert.equal(V.stats().visibilityCandidates - before, 9,
+    "each fully blocked lamp is examined once without extra occlusion work");
+});
+
+test("#8222 hidden then unoccluded lamps keep their easing slot", () => {
+  const { V } = load({ win: { innerWidth: 852, innerHeight: 393 } });
+  const [sx, sy, sz] = partialLamp8222;
+  const geometry = haloBlocker(), matrix = identityModel();
+  V.setCockpitOccluder(geometry, matrix);
+  matrix[12] = 0.12;
+  V.lightMap(visorScene(V, { ...NIGHT, lights: partialLamp8222 }), 852, 393, glintSmoothOpts);
+  matrix[12] = 0;
+  V.setCockpitOccluder(geometry, matrix);
+  V.lightMap(visorScene(V, { ...NIGHT, lights: partialLamp8222 }), 852, 393, glintSmoothOpts);
+  matrix[12] = 0.12;
+  V.setCockpitOccluder(geometry, matrix);
+  const raw = V.lightMap(visorScene(V, { ...NIGHT, lights: partialLamp8222 }), 852, 393,
+    { ...glintSmoothOpts, smoothVisibility: false }).glints[0]?.k;
+  V.lightMap(visorScene(V, { ...NIGHT, lights: partialLamp8222 }), 852, 393, glintSmoothOpts);
+  assert.ok(V.peekCoverage(sx, sy, sz) > raw, "unoccluding reuses the slot updated while hidden");
+});
+
 test("indexed cockpit BVH and world source blockers share the same visible-source gate", () => {
   const { V, ctx } = load();
   const base = haloBlocker();

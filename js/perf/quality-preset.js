@@ -51,6 +51,18 @@ function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _a
 // Blocked on a phone and once a renderer is installed that does not say apexTier (GLX, WGX, TLX off a desktop-class
 // adapter); unknown (pre-boot, a harness) is not a no. refresh() repaints the row when the Graphics page opens.
 function apexBlocked() { const g = globalThis.GLX; return phoneDetail() || (!!g && g.apexTier !== true && (g.apexTier === false || !!g.backend)); }
+// HD DELIVERY (#7919 C0): THE ONE GATE to assets/hd/. Every HD loader asks hdUrl(rel) and loads today's asset on null.
+// Open only on APEX (stored, read at boot) with the installed renderer saying apexTier (TLX on a desktop-class adapter)
+// and no phone signal (GLX.isMobile or an iPhone UA). tests/specs/hd-delivery.spec.js proves
+// a phone never fetches the directory; sw.js never precaches or caches it.
+const HD_DIR = "assets/hd/";
+function hdDelivery() {
+  const g = globalThis.GLX;
+  return !phoneDetail() && !isIPhone() && !!g && g.apexTier === true && apexPreset();
+}
+function hdUrl(rel) {
+  return typeof rel === "string" && rel && !/^\/|\.\.|:/.test(rel) && hdDelivery() ? HD_DIR + rel : null;
+}
 const SHED_ORDER = Object.freeze(["lightsHi", "raysHi", "ssaoHi", "gtao", "ssrHi", "superSample", "ssgi"]);
 let _detail = -1, _shed = 0, _cinema = false;
 function detail() {
@@ -407,7 +419,7 @@ if (typeof document !== "undefined") {
 // cycle / PHONE_MAX_ID stay exported — unit seams (quality-preset-phone).
 return {
   init, set, cycle, current: () => shownId(), defaultId, refresh: () => paintGfx(""),
-  maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX_NOTE, APEX_BLOCKED_NOTE, APEX, apexBlocked,
+  maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX_NOTE, APEX_BLOCKED_NOTE, APEX, apexBlocked, HD_DIR, hdDelivery, hdUrl,
   hasShedExtras: () => detail() > 0 || (!phoneDetail() && SHED_ORDER.some(name => overrides()[name] === true)),
   shedFeature: name => SHED_ORDER.includes(name) && feature(name, false, true) && !feature(name),
   detail, feature, option, presetRule, presetDefault, supportsOption, choicesKey, needsBundle, setShed, setCinema, forceDetail, holdExtras, shed: () => _shed, cinema: () => _cinema, FEATURES, SHED_ORDER,
