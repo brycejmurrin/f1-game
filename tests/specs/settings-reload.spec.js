@@ -103,6 +103,11 @@ async function visitPages(page) {
   }
   return doors.length;
 }
+const waitPitChoiceOptions = (page) => page.waitForFunction(() => {
+  const s = document.getElementById("pm-pit-choice-sel");
+  return !!(s && s._srLive && s.options.length > 0);
+}, null, { polling: 100, timeout: BOOT_MS });
+
 const snapRows = (page) => page.evaluate(() => {
   const o = {};
   for (const s of document.querySelectorAll("select")) {
@@ -118,6 +123,7 @@ test("every live Settings row left off its value comes back after a reload (pers
   await page.goto("/");
   await boot(page);
   expect(await visitPages(page), "the settings door index").toBeGreaterThanOrEqual(8);
+  await waitPitChoiceOptions(page);
   const before = await snapRows(page);
   const moved = await page.evaluate(({ skip, initial }) => {
     const out = [];
@@ -149,6 +155,7 @@ test("every live Settings row left off its value comes back after a reload (pers
   await page.reload();
   await boot(page);
   await visitPages(page);
+  await waitPitChoiceOptions(page);
   const after = await snapRows(page);
   const lost = Object.keys(set).filter((id) => !(id in TRANSIENT) && after[id] !== set[id]).map((id) => `${id}: ${set[id]} -> ${after[id]}`);
   expect(lost, "rows that did not come back after the reload").toEqual([]);
