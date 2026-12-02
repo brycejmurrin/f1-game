@@ -1625,6 +1625,7 @@ function visibilityEditor(phone = false) {
   }
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/hud-elements.js'), 'utf8') + '; this.HudElements = HudElements;', ctx, { filename: absSrc("js/ui/hud-elements.js") });
   loadDom(ctx);
+  vm.runInContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);
   loadUiShape(ctx); vm.runInContext(SRC + '; this.HudLayout = HudLayout;', ctx);

@@ -386,6 +386,15 @@ function bootCreate(opts = {}) {
     getComputedStyle() { ctx.gcsCalls = (ctx.gcsCalls || 0) + 1; return { getPropertyValue() { return "0"; } }; },
     SettingsNav: { onLeave(fn) { leaveSettings = fn; } },
   };
+  if (opts.cutoutGuide) {
+    const attrs = new Map(), props = new Map();
+    ctx.document.documentElement = {
+      setAttribute: (k, v) => attrs.set(k, v),
+      getAttribute: (k) => attrs.get(k), removeAttribute: (k) => attrs.delete(k),
+      style: { setProperty: (k, v) => props.set(k, v), getPropertyValue: (k) => props.get(k) },
+    };
+    vm.runInNewContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx);
+  }
   if (!opts.lazyToolbar) installToolbar(ctx);
   loadDom(ctx);
   vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
@@ -400,6 +409,28 @@ function bootCreate(opts = {}) {
   const api = ctx.DockLayout.create({ $: (id) => els[id] || null, store, getSteerMode: () => mode }, opts.scaleUi, opts.previewControls);
   return { ctx, api, winL, docL, observers, settings, pause, els, bodyAttrs, made, sets, listeners, store, leaveSettings, setMode: (m) => { mode = m; } };
 }
+
+test("the device guide updates both editors without changing the saved dock layout", () => {
+  const { ctx, store, listeners, api } = bootCreate({ subscribe: true, cutoutGuide: true });
+  const root = ctx.document.documentElement;
+  const original = api.bag();
+  const choose = (id, bulk = false) => {
+    store.set("hudCutoutGuide", id);
+    listeners[0](bulk ? { keys: ["hudCutoutGuide"] } : { key: "hudCutoutGuide" });
+    assert.equal(root.getAttribute("data-hud-cutout-guide"), id);
+  };
+  const length = () => parseFloat(root.style.getPropertyValue("--cutout-length"));
+  assert.equal(root.getAttribute("data-hud-cutout-guide"), "iphone15");
+  choose("iphone17");
+  const standard = length();
+  choose("iphone18pro", true);
+  assert.ok(length() < standard, "same viewport, shorter island");
+  choose("iphone17e");
+  assert.equal(parseFloat(root.style.getPropertyValue("--cutout-inset")), 0);
+  choose("safe");
+  assert.deepEqual(api.bag(), original);
+  assert.equal(store.get("hudIslandLayout", "off"), "off");
+});
 
 test("a rotation repaints the dock offsets in the new viewport's pixels", () => {
   const { ctx, winL, els } = bootCreate();
