@@ -4279,7 +4279,7 @@ function closeRaceSheets() {
   if (keyBinds) keyBinds.disarmAll();   // closeSettings()' non-DOM half: an armed key/pad capture or the wheel wizard
   for (const el of document.querySelectorAll(".screen")) if (el.id !== "loading") el.hidden = true;
   for (const id of ["pm-settings-index", "advanced", "audioset", "lighting", "camtune", "flyby"]) { const el = $(id); if (el) el.hidden = true; }
-  setupCam.cancelArrival(); setupPreviewOn = false; pitWorkSpec = null; garageReturn = "select";   // the garage turntable draws over what comes next, and a "pit" DONE runs closePitWork()
+  setupCam.cancelArrival(); setupPreviewOn = false; _menuGate.garageCold = false; pitWorkSpec = null; garageReturn = "select";   // the garage turntable draws over what comes next, and a "pit" DONE runs closePitWork()
 }
 function clearMenuScreens() {
   cancelIntro();
@@ -9203,7 +9203,7 @@ function leaveGarage() {
   if (garageReturn !== "pit" && !loadingScreen.phase()) loadingScreen.busy("Returning");
   if (garageReturn !== "pit" && !loadingScreen.phase() && typeof MenuTeardown !== "undefined" && !MenuTeardown.garageBusyPlate()) loadingScreen.lowerWaitPlate();
   $("carsetup").hidden = true;
-  setupPreviewOn = false;
+  setupPreviewOn = false; _menuGate.garageCold = false;   // a garage closed before it drew leaves no veil for the next preview (#7908)
   recomputePlayerMods();
   if (typeof MenuTeardown !== "undefined") {
     const release = () => MenuTeardown.endGarageClose();

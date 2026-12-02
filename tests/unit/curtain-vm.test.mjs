@@ -144,13 +144,13 @@ function garagePage({ from, refusals }) {
     _menuGate: { warm: 0, garageWarm: 0, garageReady: false }, menuWorld: () => false,
     uiExperience: { renderHome: () => false, trackActive: () => false },
     RaceCeremony: { get: () => null }, resultsCam: { live: () => false }, studioShown() {},
-    loadingScreen: { lowerWaitPlate() {}, stop() { nodes.loading.hidden = true; }, phase: () => "", active: () => false },
+    loadingScreen: { lowerWaitPlate() {}, busy() {}, stop() { nodes.loading.hidden = true; }, phase: () => "", active: () => false },
     gfx: { ctxLost: () => false, warming: () => warming, warmQueued: () => false, resize() {}, invalidateSoftPresent() {}, backendState: () => ({ softwareGL: true }) },
     ensureGarageData() {}, Career: { inCareer: () => false }, ensureCareerBody() {}, GameAudio: { uiSelect() {} },
-    resetSetupCam() {}, setSetupCamPanel() {}, vt: (fn) => fn(), isTimeTrial: () => false,
+    resetSetupCam() {}, setSetupCamPanel() {}, recomputePlayerMods() {}, vt: (fn) => fn(), isTimeTrial: () => false,
     openSetup() { c.setupPreviewOn = true; nodes.carsetup.hidden = false; },
     setupCam: {
-      startHome() {}, startArrival() {}, endGarageRes() {}, refusal: () => refusal,
+      startHome() {}, startArrival() {}, cancelArrival() {}, endGarageRes() {}, refusal: () => refusal,
       renderSetupPreview() {
         const next = script.length ? script.shift() : "draw";
         warming = next === "warming";
@@ -175,7 +175,7 @@ function garagePage({ from, refusals }) {
   // render() up to the world draw (the garage branch returns before it), as garage-arrival extracts it.
   const render = symbolSource("function render(dt) {"), r1 = render.indexOf("  gfx.resize();\n  // No track yet");
   assert.ok(r1 > 0, "production render prefix extraction");
-  vm.runInContext([symbolSource("function gfxContextLost() {"), render.slice(0, r1) + "}", symbolSource("function openGarage(from) {")].join("\n"), c, { filename: absSrc(GAME_REL) });
+  vm.runInContext([symbolSource("function gfxContextLost() {"), render.slice(0, r1) + "}", symbolSource("function openGarage(from) {"), symbolSource("function leaveGarage() {")].join("\n"), c, { filename: absSrc(GAME_REL) });
   const veiled = () => nodes.game.style.visibility === "hidden" || nodes["game-soft"].style.visibility === "hidden";
   const covered = () => (nodes["cs-cold"] && !nodes["cs-cold"].hidden) || !nodes.loading.hidden;
   return {
@@ -232,4 +232,16 @@ test("after the first drawn frame a phone bay-cap skip keeps the garage on scree
   p.open();
   assert.equal(p.curtain().visible, true);
   for (let i = 0; i < 4; i++) { p.frame(); assert.equal(p.curtain().visible, true, "frame " + i); }
+});
+
+test("a garage closed before it drew leaves no veil for the next bay preview (#7908 review F1)", () => {
+  const p = garagePage({ from: "menu", refusals: ["pack", "pack", "bay-cap"] });
+  p.open(); p.frame();
+  assert.equal(p.curtain().visible, false, "held while the pack uploads");
+  vm.runInContext("leaveGarage()", p.c);
+  assert.equal(vm.runInContext("_menuGate.garageCold", p.c), false, "closing clears the cold mark");
+  // A settings PREVIEW (setup-camera.js) turns the bay on without openGarage, over a canvas that
+  // still shows the title; a skipped (bay-cap) frame must not veil it on a stale cold mark.
+  p.c.setupPreviewOn = true; p.c.curtain.shown("home", "frame"); p.frame();
+  assert.equal(p.curtain().visible, true, "no stale garage veil: " + JSON.stringify(p.curtain()));
 });
