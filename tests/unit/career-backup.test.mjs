@@ -810,6 +810,69 @@ test("import merges the daily challenge per day and keeps the later streak; reco
   assert.equal(JSON.parse(d.disk.get("apex26.daily.v1")).streak.count, 2);
 });
 
+// #8161: the later streak used to win outright, so a Nov 26–30 file restored into a
+// Dec 1 profile read streak 1 (not 6) and the next day's lap missed DAILY DEVOTION.
+// Restore unions both runs of played days; a real gap still breaks the run.
+function dailyRun(from, n) {
+  const days = {}, t = new Date(from + "T00:00:00Z");
+  for (let i = 0; i < n; i++, t.setUTCDate(t.getUTCDate() + 1)) days[t.toISOString().slice(0, 10)] = { best: 80, laps: 1 };
+  const last = new Date(t.getTime() - 86400000).toISOString().slice(0, 10);
+  return { days, streak: { count: n, last } };
+}
+function restoreDaily(fileDaily, profileDaily, nextDay) {
+  const a = loadHarness();
+  a.disk.set("apex26.career.driver.0", JSON.stringify(save()));
+  a.disk.set("apex26.daily.v1", JSON.stringify(fileDaily));
+  a.Career.load();
+  const envelope = a.CareerBackup.build();
+  const b = loadHarness();
+  if (profileDaily) b.disk.set("apex26.daily.v1", JSON.stringify(profileDaily));
+  b.Career.load();
+  assert.equal(b.CareerBackup.apply(JSON.parse(JSON.stringify(envelope)), { focusFlavour: "driver" }).ok, true);
+  const streak = JSON.parse(b.disk.get("apex26.daily.v1")).streak;
+  // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
+  vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
+  vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
+  b.ctx.G = { store: b.store, ttDistance: 4, seed: 1, startRace() {} };
+  const daily = vm.runInContext("DailyChallenge.create(G)", b.ctx);
+  assert.ok(daily.select(nextDay, "open"), "the next day's plan stages");
+  daily.record(80);
+  const next = JSON.parse(JSON.stringify(daily.data().streak));   // out of the vm realm
+  const devotion = !!vm.runInContext("Badges.read()", b.ctx).got.daily_streak;
+  return { streak, next, devotion };
+}
+
+test("#8161 restore joins the file's and the profile's daily runs; gaps stay gaps", () => {
+  // The repro: Nov 26–30 in the file, Dec 1 in the profile → 6, and Dec 2 earns DAILY DEVOTION (7).
+  let r = restoreDaily(dailyRun("2026-11-26", 5), dailyRun("2026-12-01", 1), "2026-12-02");
+  assert.deepEqual(r.streak, { count: 6, last: "2026-12-01" }, "adjacent runs join across the restore");
+  assert.deepEqual(r.next, { count: 7, last: "2026-12-02" });
+  assert.equal(r.devotion, true, "the next day's lap awards DAILY DEVOTION");
+
+  // Overlap: file Nov 26–Dec 1, profile Nov 29–Dec 2 → one run Nov 26–Dec 2.
+  r = restoreDaily(dailyRun("2026-11-26", 6), dailyRun("2026-11-29", 4), "2026-12-03");
+  assert.deepEqual(r.streak, { count: 7, last: "2026-12-02" }, "overlapping runs union, not add");
+  assert.deepEqual(r.next, { count: 8, last: "2026-12-03" });
+  assert.equal(r.devotion, true);
+
+  // A real gap: file Nov 20–24, profile Nov 30–Dec 1 → the gap breaks it.
+  r = restoreDaily(dailyRun("2026-11-20", 5), dailyRun("2026-11-30", 2), "2026-12-02");
+  assert.deepEqual(r.streak, { count: 2, last: "2026-12-01" }, "a missed day still breaks the run");
+  assert.deepEqual(r.next, { count: 3, last: "2026-12-02" });
+  assert.equal(r.devotion, false, "no DAILY DEVOTION across a gap");
+
+  // A longer saved streak whose early days fell out of the 60-day history is kept,
+  // and a newer file run adjacent to it extends it.
+  const long = dailyRun("2026-11-25", 5);   // Nov 25–29 in history…
+  long.streak.count = 90;                    // …of a 90-day run ending Nov 29
+  r = restoreDaily(dailyRun("2026-11-28", 2), long, "2026-11-30");
+  assert.deepEqual(r.streak, { count: 90, last: "2026-11-29" }, "a longer saved streak is kept");
+  assert.deepEqual(r.next, { count: 91, last: "2026-11-30" });
+  assert.equal(r.devotion, true);
+  r = restoreDaily(dailyRun("2026-11-30", 2), long, "2026-12-02");
+  assert.deepEqual(r.streak, { count: 92, last: "2026-12-01" }, "a file run right after the long one extends it");
+});
+
 test("malformed history / offers / moves / roster rows import without crashing career", () => {
   const h = loadHarness();
   const driver = Object.assign(save(), {
