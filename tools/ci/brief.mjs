@@ -3,6 +3,7 @@
 //
 //   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup]
 //   node tools/ci/brief.mjs lint <brief.txt>
+//   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs role <role>          (the environment id to pass to create_session; tests/data/fleet-roles.json)
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
@@ -39,7 +40,12 @@
 // sees this launch. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
 // (`children:true` misses a rotated predecessor's workers, #8019).
 //
-// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage, 3 cannot judge (no token / API error / bad file).
+// `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
+// tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
+// container only, and every successor rebuilt them by hand. A brace list (`scratch/orch/{a,b}`) is expanded; a bare
+// directory (`scratch/orch/`) passes when a tracked file lives under it.
+// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
+// list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,8 +54,9 @@ import { api as ghApi } from "./github-api.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
+import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -92,10 +99,28 @@ export function predictSteps(owned = []) {
   return out;
 }
 
+/** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report"]);
+/** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
+ *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
+export function specShapeProblems(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["spec must be a JSON object"];
+  const p = [];
+  for (const k of LIST_FIELDS) {
+    if (s[k] == null) continue;
+    if (!Array.isArray(s[k])) p.push(`${k} must be a list of strings (got ${typeof s[k]}${typeof s[k] === "string" ? ` "${s[k].slice(0, 40)}"` : ""}); e.g. "${k}": [${k === "humanSteps" ? "" : '"…"'}]`);
+    else if (s[k].some((x) => typeof x !== "string")) p.push(`${k} must be a list of strings (an item is not a string)`);
+  }
+  if (s.tip != null && (typeof s.tip !== "object" || Array.isArray(s.tip))) p.push('tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }');
+  return p;
+}
+
 /** Validate a spec; returns the problems (empty = good). Pure. */
 export function specProblems(s, roles = loadRoles()) {
   const p = [];
   if (!s || typeof s !== "object") return ["spec is not an object"];
+  const shape = specShapeProblems(s);
+  if (shape.length) return shape;
   if (!KINDS.includes(s.kind)) p.push(`kind must be one of ${KINDS.join(" | ")}`);
   if (s.kind === "TASK") { if (!SLUG_RE.test(String(specId(s) ?? ""))) p.push("a TASK needs a slug ([a-z0-9-]+) in slug or number"); }
   else if (s.kind === "DEPLOY-RED") { if (!/^\d{1,12}$/.test(String(s.number ?? ""))) p.push("number must be the red run's id"); }
@@ -162,6 +187,26 @@ export function lintBrief(text) {
   }
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
+}
+
+/** Expand one `a{b,c}d` brace list (one level, repeated). Pure. */
+export function expandBraces(p) {
+  const m = /\{([^{}]*)\}/.exec(p);
+  return m ? m[1].split(",").flatMap((x) => expandBraces(p.slice(0, m.index) + x.trim() + p.slice(m.index + m[0].length))) : [p];
+}
+/** Every scratch/ path a text names, braces expanded, trailing punctuation dropped, once each. Pure. */
+export function scratchPaths(text) {
+  const out = new Set();
+  for (const m of String(text || "").matchAll(/(?<![\w./-])scratch\/[\w.@/{},*-]*/g)) {
+    for (const p of expandBraces(m[0])) out.add(p.replace(/[.,;:)]+$/, ""));
+  }
+  return [...out];
+}
+/** A routine prompt's scratch/ paths that no tracked tool writes (`writes`: ORCH_WRITES). A directory passes when a
+ *  written file lives under it. Pure. @returns {string[]} one finding per path */
+export function lintRoutine(text, writes = ORCH_WRITES) {
+  const ok = (p) => writes.includes(p) || (p.endsWith("/") && writes.some((w) => w.startsWith(p)));
+  return scratchPaths(text).filter((p) => !ok(p)).map((p) => `${p}: no tracked tool writes it (commit the helper under tools/, or rebuild state with node tools/ci/orch-restore.mjs; it writes ${writes.length} paths: --list)`);
 }
 
 const LIVE_BUCKETS = new Set(["working", "blocked", "review_ready"]);
@@ -235,6 +280,15 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
 export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
+  if (cmd === "lint" && rest[0] === "--routine") {
+    if (!rest[1]) { log(USAGE); return 2; }
+    let text;
+    try { text = read(rest[1]); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    const m = lintRoutine(text);
+    m.forEach((x) => log(`untracked: ${x}`));
+    log(m.length ? `= brief lint-refused — ${m.length} untracked scratch path(s)` : "= brief lint-ok (routine)");
+    return m.length ? 1 : 0;
+  }
   if (cmd === "lint") {
     if (!rest[0]) { log(USAGE); return 2; }
     let text;
@@ -319,6 +373,8 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!specFile) { log(USAGE); return 2; }
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
+    const shape = specShapeProblems(spec);
+    if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     const p = specProblems(spec);
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     if (!rest.includes("--no-dup")) {

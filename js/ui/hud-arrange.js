@@ -8,6 +8,10 @@ const HudArrange = (() => {
   const T = 44;        // every toolbar control's touch target, CSS px — fixed chrome, never scaled (#5198)
   const BAR_H = T + 2 * 2 + 2 * 2;   // the one-row strip: 44 px controls + 2 px padding + 2 px border, each side = 52
   const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
+  const REFERENCE_ACTIONS = [
+    ["left", "Align left"], ["right", "Align right"], ["top", "Align top"], ["bottom", "Align bottom"],
+    ["center-x", "Center horizontally"], ["center-y", "Center vertically"], ["width", "Match width"], ["height", "Match height"],
+  ];
 
   /** Pure: offsets {x, y} (share of the screen, %) after a drag of (dx, dy) screen px on a W x H screen. */
   function dragTo(orig, dx, dy, W, H) {
@@ -24,6 +28,19 @@ const HudArrange = (() => {
     if (!(d0 > 0) || !(d1 > 0)) return s0;
     const next = s0 * (d1 / d0);
     return Number.isFinite(next) && next > 0 ? next : s0;
+  }
+  function referenceEdit(action, orig, from, to, W, H) {
+    switch (action) {
+      case "left": return dragTo(orig, to.left - from.left, 0, W, H);
+      case "right": return dragTo(orig, to.right - from.right, 0, W, H);
+      case "top": return dragTo(orig, 0, to.top - from.top, W, H);
+      case "bottom": return dragTo(orig, 0, to.bottom - from.bottom, W, H);
+      case "center-x": return dragTo(orig, (to.left + to.right - from.left - from.right) / 2, 0, W, H);
+      case "center-y": return dragTo(orig, 0, (to.top + to.bottom - from.top - from.bottom) / 2, W, H);
+      case "width": return { s: pinchTo(orig.s, from.width, to.width) };
+      case "height": return { s: pinchTo(orig.s, from.height, to.height) };
+      default: return {};
+    }
   }
   // Layout pieces and individual toggles share HudLayout's mapping. The
   // tower remains a group, while race messages and flags are event-driven.
@@ -95,16 +112,34 @@ const HudArrange = (() => {
     let shown = null;      // dialogs WE hid: { settings, pause }
     let preview = null;    // title-screen HUD shell visibility, never saved as a preference
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
-    let move, bar = null, nameEl = null, hintEl = null, picker = null, visibilityRow = null;
+    let move, bar = null, nameEl = null, hintEl = null, picker = null, visibilityRow = null, notch;
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
-    const moveControls = [], sizeControls = [], history = [];
-    let initial, visibilityDraft = {}, undo;
+    const history = [], sections = {};
+    let editSide = "off", initial = {}, visibilityDraft = {}, undo, edgeToggle;
+    let toolPanel, toolSection = "place", referencePick, referenceAction, referenceChoices = [];
     function visibility(id) {
       const state = HudLayout.visibility(id);
       return state && visibilityDraft[id] ? { ...state, value: visibilityDraft[id] } : state;
     }
-    const snapshot = () => ({ layout: HudLayout.arrangeSnapshot(context.set, context.profile), choices: {...visibilityDraft}, colors: HudLayout.colors?.snapshot() });
+    const layoutSnapshot = () => HudLayout.arrangeSnapshot(context.set, context.profile);
+    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft}, colors: HudLayout.colors?.snapshot() });
+    function selectIsland(side) {
+      editSide = notch.value = side;
+      notch.setAttribute("data-notch-guide", side);
+      document.body.setAttribute("data-hud-edit-island", side);
+      if (!Object.hasOwn(initial, side)) initial[side] = layoutSnapshot();
+    }
+    function changedOnAnotherSide() {
+      let changed = false;
+      for (const [side, before] of Object.entries(initial)) {
+        if (side === editSide) continue;
+        document.body.setAttribute("data-hud-edit-island", side);
+        changed ||= JSON.stringify(before) !== JSON.stringify(layoutSnapshot());
+      }
+      document.body.setAttribute("data-hud-edit-island", editSide);
+      return changed;
+    }
     function remember() {
       const snap = snapshot(), last = history[history.length - 1];
       if (last && JSON.stringify(last) === JSON.stringify(snap)) return;
@@ -120,6 +155,7 @@ const HudArrange = (() => {
       if (!history.length) return;
       pending = null; paint(); drag = null; pinch = null; pointers.clear();
       const previous = history.pop();
+      selectIsland(previous.side);
       HudLayout.restoreSnapshot(context.set, context.profile, previous.layout);
       visibilityDraft = previous.choices;
       HudLayout.colors?.preview(previous.colors);
@@ -158,8 +194,8 @@ const HudArrange = (() => {
 
     // Fixed chrome stays at 44px even when the HUD is zoomed.
     const ctl = "box-sizing:border-box;flex:none;height:" + T + "px;min-height:" + T + "px;max-height:" + T + "px;margin:0;" +
-      "font:inherit;font-weight:700;color:inherit;border:1px solid var(--text,#fff);border-radius:6px;";
-    const selectCss = ctl + "-webkit-appearance:none;appearance:none;padding:0 20px 0 8px;line-height:normal;" +
+      "font:inherit;font-weight:700;color:inherit;border:1px solid color-mix(in srgb,currentColor 42%,transparent);border-radius:6px;";
+    const selectCss = ctl + "-webkit-appearance:none;appearance:none;padding:0 20px 0 8px;line-height:normal;font-size:16px;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background-color:var(--bg,#111);" +
       "background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);" +
       "background-position:right 11px center,right 6px center;background-size:5px 5px;background-repeat:no-repeat;";
@@ -171,11 +207,11 @@ const HudArrange = (() => {
       bar.setAttribute("aria-label", "Arrange HUD");
       bar.setAttribute("data-esc-close", "hud-arrange-cancel");
       bar.style.cssText = "position:fixed;z-index:9999;" +
-        "display:flex;flex-wrap:nowrap;box-sizing:border-box;align-items:center;gap:4px;padding:2px 4px;border-radius:8px;" +
-        "background:var(--bg,#111);color:var(--text,#fff);border:2px solid var(--text,#fff);" +
+        "display:flex;flex-direction:column;flex-wrap:nowrap;box-sizing:border-box;gap:4px;padding:2px 4px;border-radius:8px;" +
+        "background:var(--bg,#111);color:var(--text,#fff);border:2px solid color-mix(in srgb,currentColor 42%,transparent);" +
         "font-family:inherit;font-size:13px;line-height:1.15;letter-spacing:0.02em;width:max-content;" +
         "max-width:calc(100vw - 24px - 2 * max(var(--sal,0px),var(--sar,0px)));max-height:calc(100svh - 24px - 2 * max(var(--sat,0px),var(--sab,0px)));" +
-        "overflow:auto;scrollbar-width:none;";
+        "overflow:auto;overscroll-behavior:contain;";
       const mk = (txt, aria, fn, id) => {
         const b = document.createElement("button");
         b.type = "button"; b.textContent = txt; b.id = id;
@@ -184,32 +220,92 @@ const HudArrange = (() => {
         b.onclick = fn;
         return b;
       };
+      const row = (parent, id, label) => {
+        const el = document.createElement("div");
+        el.id = id;
+        if (label) {
+          el.setAttribute("role", "group");
+          el.setAttribute("aria-label", label);
+        }
+        el.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:4px;";
+        parent.appendChild(el);
+        return el;
+      };
+      const header = row(bar, "hud-arrange-header");
       nameEl = document.createElement("output");
       nameEl.id = "hud-arrange-name";
       nameEl.setAttribute("aria-label", "Selected element size");
       nameEl.setAttribute("aria-live", "off");   // <output> is an implicit live region; it is rewritten every gesture frame
-      nameEl.style.cssText = "flex:none;font-weight:800;max-width:14ch;line-height:1.15;overflow-wrap:anywhere;";
+      nameEl.style.cssText = "flex:none;font-weight:800;flex-basis:64px;text-align:center;line-height:1.15;overflow-wrap:anywhere;";
       hintEl = document.createElement("span");
       hintEl.id = "hud-arrange-hint";
       hintEl.setAttribute("aria-live", "polite");
-      // Two lines at most: the reason a row is greyed must still be READ on a phone (#2852), never grow the strip.
-      hintEl.style.cssText = "color:var(--dim,#bbb);font-size:11px;line-height:1.2;max-height:2.4em;overflow:hidden;" +
-        "white-space:normal;overflow-wrap:anywhere;flex:1 1 0;min-width:72px;";   // no inline display: [hidden] must still win
+      // Give context its own line so a long status cannot squeeze the controls.
+      hintEl.style.cssText = "color:var(--dim,#bbb);font-size:12px;line-height:1.25;padding:1px 4px;" +
+        "white-space:normal;overflow-wrap:anywhere;";   // no inline display: [hidden] must still win
       picker = document.createElement("select");
       picker.id = "hud-arrange-element";
-      picker.setAttribute("aria-label", "HUD element; use arrow keys on Controls to position");
+      picker.setAttribute("aria-label", "HUD element; use arrow keys on Tools to position");
       picker.setAttribute("data-arrows", "own");
-      picker.style.cssText = selectCss + "width:128px;";
+      picker.style.cssText = selectCss + "width:152px;max-width:100%;";
       picker.onchange = () => { flush(); selected = picker.value; after(); };
-      bar.appendChild(picker);
-      move = mk("Controls", "Layout controls", () => {
+      header.appendChild(picker);
+      move = mk("Tools", "Layout tools", () => {
         expanded = !expanded;
         after();
       }, "hud-arrange-move");
       move.setAttribute("data-arrows", "own");
-      bar.appendChild(move);
+      move.setAttribute("aria-controls", "hud-arrange-tools");
+      notch = document.createElement("select");
+      notch.id = "hud-arrange-notch-guide";
+      notch.setAttribute("aria-label", "HUD layout preset and estimated iPhone 15 notch");
+      notch.setAttribute("data-arrows", "own");
+      notch.style.cssText = selectCss;
+      for (const side of ["off", "left", "right"]) {
+        const option = document.createElement("option");
+        option.value = side; option.textContent = side === "off" ? "Shared" : "Notch " + side;
+        notch.appendChild(option);
+      }
+      notch.onchange = () => {
+        flush(); drag = null; pinch = null; pointers.clear();
+        selectIsland(notch.value);
+        HudLayout.apply?.();
+        ghosts();
+        after();
+      };
+      header.appendChild(notch);
+      header.appendChild(move);
+      header.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
+      const apply = mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done");
+      apply.style.background = "var(--text,#fff)";
+      apply.style.color = "var(--bg,#111)";
+      header.appendChild(apply);
+
+      toolPanel = document.createElement("div");
+      toolPanel.id = "hud-arrange-tools";
+      toolPanel.style.cssText = "padding-top:4px;border-top:1px solid color-mix(in srgb,currentColor 24%,transparent);";
+      bar.appendChild(toolPanel);
+      const tools = row(toolPanel, "hud-arrange-sections", "HUD tools");
+      tools.style.marginBottom = "4px";
+      for (const [key, label, id] of [
+        ["place", "Move & size", "hud-arrange-place-tools"],
+        ["align", "Align & match", "hud-arrange-reference-tools"],
+        ["look", "Appearance", "hud-arrange-look-tools"],
+      ]) {
+        const trigger = mk(label, label, () => { toolSection = key; after(); }, id);
+        const panel = document.createElement("div");
+        panel.id = id + "-panel";
+        trigger.setAttribute("aria-controls", panel.id);
+        tools.appendChild(trigger);
+        toolPanel.appendChild(panel);
+        sections[key] = { trigger, panel };
+      }
+      undo = mk("Undo", "Undo last HUD edit", undoEdit, "hud-arrange-undo");
+      tools.appendChild(undo);
+
+      const position = row(sections.place.panel, "hud-arrange-position", "Move selected HUD element");
       for (const [label, x, y] of [["Left", -1, 0], ["Right", 1, 0], ["Up", 0, -1], ["Down", 0, 1]]) {
-        moveControls.push(mk(label, "Move " + label.toLowerCase(), () => nudge(x, y, coarse ? 5 : 1), "hud-arrange-" + label.toLowerCase()));
+        position.appendChild(mk(label, "Move " + label.toLowerCase(), () => nudge(x, y, coarse ? 5 : 1), "hud-arrange-" + label.toLowerCase()));
       }
       const step = mk("Fine", "Toggle fine or coarse movement", () => {
         coarse = !coarse;
@@ -217,14 +313,9 @@ const HudArrange = (() => {
         step.setAttribute("aria-pressed", String(coarse));
       }, "hud-arrange-step");
       step.setAttribute("aria-pressed", "false");
-      moveControls.push(step, mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
-        flush();
-        remember(); HudLayout.resetSet(context.set, context.profile, true);
-        after("Restored " + context.profile + " · " + context.set);
-      }, "hud-arrange-reset-screen"));
-      for (const control of moveControls) { control.hidden = true; bar.appendChild(control); }
-      bar.appendChild(nameEl);
-      bar.appendChild(hintEl);
+      position.appendChild(step);
+      const measure = row(sections.place.panel, "hud-arrange-measure", "Resize selected HUD element");
+      measure.style.marginTop = "4px";
       const smaller = mk("−", "Smaller", () => size(-1), "hud-arrange-smaller"), larger = mk("+", "Larger", () => size(1), "hud-arrange-larger");
       metricPicker = document.createElement("select");
       metricPicker.id = "hud-arrange-metric";
@@ -238,17 +329,29 @@ const HudArrange = (() => {
         metricPicker.appendChild(option);
       }
       metricPicker.onchange = () => { metric = metricPicker.value; after(); };
-      bar.appendChild(metricPicker);
-      bar.appendChild(smaller);
-      bar.appendChild(larger);
-      const recover = mk("BRING INTO VIEW", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
+      measure.appendChild(metricPicker);
+      measure.appendChild(smaller);
+      measure.appendChild(nameEl);
+      measure.appendChild(larger);
+      const recover = mk("Bring into view", "Bring into view: move the selected element on screen without changing its size", bringIntoView, "hud-arrange-recover");
       recover.setAttribute("aria-describedby", "hud-arrange-hint");
-      // The one long label wraps to two 11 px lines inside its 44 px box instead of widening the strip.
-      recover.style.whiteSpace = "normal"; recover.style.width = "72px"; recover.style.fontSize = "11px"; recover.style.padding = "0 4px";
-      bar.appendChild(recover);
-      const reset = mk("RESET", "Reset this element to the shipped layout", () => { if (selected) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); after(); } }, "hud-arrange-reset");
-      bar.appendChild(reset);
-      sizeControls.push(smaller, larger, recover, reset);
+      position.appendChild(recover);
+      const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); after(); } }, "hud-arrange-reset");
+      measure.appendChild(reset);
+      measure.appendChild(mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
+        flush();
+        remember(); HudLayout.resetSet(context.set, context.profile, true);
+        after("Restored " + context.profile + " · " + context.set);
+      }, "hud-arrange-reset-screen"));
+      edgeToggle = mk("Edge space", "Edge space for the selected panel", () => {
+        if (!selected) return;
+        flush(); remember();
+        const edge = !current(selected).edge;
+        HudLayout.set(selected, { edge }, context.set, context.profile, true);
+        after(edge ? "Side insets allowed for this panel." : "This panel stays inside the side insets.");
+      }, "hud-arrange-edge");
+      position.appendChild(edgeToggle);
+      const appearance = row(sections.look.panel, "hud-arrange-appearance");
       visibilityRow = document.createElement("label");
       // No visible "VISIBILITY" caption: the select names itself (aria-label) and paints SHOW / HIDE / AUTO.
       visibilityRow.style.cssText = "display:flex;flex:none;align-items:center;";
@@ -266,34 +369,73 @@ const HudArrange = (() => {
         else visibilityDraft[selected] = value;
         ghosts(); after();
       } });
-      bar.appendChild(visibilityRow);
+      appearance.appendChild(visibilityRow);
       if (HudLayout.colors) {
         colorPart = document.createElement("select");
         colorPart.setAttribute("aria-label", "Color to edit for selected HUD element");
-        colorPart.style.cssText = "max-width:100%;min-height:44px;font:inherit";
+        colorPart.setAttribute("data-arrows", "own");
+        colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
         colorInput = document.createElement("input");
         colorInput.type = "color";
         colorInput.setAttribute("aria-label", "Selected HUD color");
-        colorInput.style.cssText = "width:44px;height:44px";
+        colorInput.style.cssText = ctl + "width:44px;background:none;";
         colorInput.onchange = () => { remember(); HudLayout.colors.save(colorPart.value, colorInput.value); paintColor(); };
-        colorReset = mk("DEFAULT COLOR", "Default color: restore this color", () => {
+        colorReset = mk("Default color", "Default color: restore this color", () => {
           remember();
           HudLayout.colors.save(colorPart.value, null);
           paintColor();
         }, "hud-arrange-color-reset");
-        bar.appendChild(colorPart);
-        bar.appendChild(colorInput);
-        bar.appendChild(colorReset);
-        sizeControls.push(colorPart, colorInput, colorReset);
+        appearance.appendChild(colorPart);
+        appearance.appendChild(colorInput);
+        appearance.appendChild(colorReset);
       }
-      undo = mk("Undo", "Undo last HUD edit", undoEdit, "hud-arrange-undo");
-      bar.appendChild(undo);
-      bar.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
-      bar.appendChild(mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done"));
+      const alignment = row(sections.align.panel, "hud-arrange-alignment");
+      const referenceSelect = (id, aria) => {
+        const el = document.createElement("select");
+        el.id = id;
+        el.setAttribute("aria-label", aria);
+        el.setAttribute("data-arrows", "own");
+        el.style.cssText = selectCss + "width:174px;max-width:100%;";
+        alignment.appendChild(el);
+        return el;
+      };
+      referencePick = referenceSelect("hud-arrange-reference", "Reference HUD element");
+      appendOption(referencePick, "", "Reference");
+      referencePick.onchange = () => { referenceAction.disabled = referencePick.disabled || !referencePick.value; };
+      referenceAction = referenceSelect("hud-arrange-reference-action", "Align or match to reference");
+      for (const [value, label] of [["", "Choose action"], ...REFERENCE_ACTIONS]) {
+        appendOption(referenceAction, value, label);
+      }
+      referenceAction.onchange = () => {
+        const action = referenceAction.value;
+        referenceAction.value = "";
+        applyReference(action, referencePick.value);
+      };
+      toolPanel.appendChild(hintEl);
       bar.hidden = true;
       document.body.appendChild(bar);
       if (typeof TopModal !== "undefined" && TopModal.wireLayer) TopModal.wireLayer(bar);
+    }
+    function appendOption(select, value, label) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    function paintReferences(rects) {
+      if (!expanded || toolSection !== "align") return;
+      const choices = rects.filter(({ id }) => id !== selected && id[0] !== "#").map(({ id }) => id);
+      if (choices.length !== referenceChoices.length || choices.some((id, i) => id !== referenceChoices[i])) {
+        const previous = referencePick.value;
+        referencePick.textContent = "";
+        appendOption(referencePick, "", "Reference");
+        for (const id of choices) appendOption(referencePick, id, labelOf(id));
+        referencePick.value = choices.includes(previous) ? previous : "";
+        referenceChoices = choices;
+      }
+      referencePick.disabled = !choices.length || !rects.some(({ id }) => id === selected);
+      referenceAction.disabled = referencePick.disabled || !referencePick.value;
     }
     /* Dock the strip to an edge away from the selected widget (#5198); see barSlot. */
     function placeBar(rects) {
@@ -301,9 +443,8 @@ const HudArrange = (() => {
       const bounds = HudLayout.screenBounds(...layoutWH(), 8);
       const W = Math.max(0, bounds.right - bounds.left), H = Math.max(0, bounds.bottom - bounds.top);
       bar.style.maxWidth = W + "px"; bar.style.maxHeight = H + "px";
-      // One row whenever one row fits; wrap only when it cannot (a portrait phone), never to "use" spare height.
-      bar.style.flexWrap = "nowrap";
-      if (bar.scrollWidth > W + 1) bar.style.flexWrap = "wrap";
+      // Each group can wrap on a narrow viewport. Keep expanded width stable while switching tools.
+      bar.style.width = expanded ? "472px" : "max-content";
       const size = bar.getBoundingClientRect();
       const slot = barSlot(bounds, size.width, size.height, rects, selected);
       for (const k of ["top", "bottom", "left", "right"]) bar.style.removeProperty(k);
@@ -323,7 +464,7 @@ const HudArrange = (() => {
       const card = HudLayout.cardSizing?.(selected);
       if (!card) metric = "s";
       metricPicker.value = metric;
-      metricPicker.hidden = !expanded || !card;
+      metricPicker.hidden = !card;
       let reading = "";
       if (cur && metric === "s") reading = sizeLabel(selected, cur.s);
       else if (cur && cur[metric] != null) reading = cur[metric] + metricUnits[metric];
@@ -344,12 +485,19 @@ const HudArrange = (() => {
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
-      for (const control of moveControls) control.hidden = !expanded;
       move.setAttribute("aria-expanded", String(expanded));
-      for (const el of sizeControls) el.hidden = !expanded;
-      undo.hidden = visibilityRow.hidden = !expanded;
-      if (!expanded) nameEl.hidden = hintEl.hidden = true;
-      placeBar(rects || rectsNow());
+      toolPanel.hidden = !expanded;
+      for (const [key, { trigger, panel }] of Object.entries(sections)) {
+        const active = toolSection === key;
+        trigger.setAttribute("aria-pressed", String(active));
+        trigger.style.background = active ? "color-mix(in srgb,currentColor 20%,transparent)" : "none";
+        panel.hidden = !active;
+      }
+      edgeToggle.disabled = !cur;
+      edgeToggle.setAttribute("aria-pressed", String(!!cur?.edge));
+      const painted = rects || rectsNow();
+      paintReferences(painted);
+      placeBar(painted);
     }
 
     /* ---- clash marks: HUD pieces against each other and against the touch controls ---- */
@@ -488,6 +636,26 @@ const HudArrange = (() => {
       dropIfUnchanged();
       after();
     }
+    function applyReference(action, reference) {
+      if (!action || !selected || !reference || reference === selected) return;
+      flush();
+      const element = elOf(selected), target = elOf(reference);
+      if (!visible(element) || !visible(target)) {
+        after("Choose two visible HUD elements.");
+        return;
+      }
+      const edit = orig => referenceEdit(action, orig, element.getBoundingClientRect(), target.getBoundingClientRect(), ...layoutWH());
+      const currentValues = current(selected);
+      if (Object.entries(edit(currentValues)).every(([key, value]) => currentValues[key] === value)) {
+        after("Already matches " + labelOf(reference) + ".");
+        return;
+      }
+      remember();
+      const orig = dragOrig(selected);
+      HudLayout.set(selected, edit(orig), context.set, context.profile, true);
+      dropIfUnchanged();
+      after("Updated using " + labelOf(reference) + ".");
+    }
 
     // Recovery is an explicit move, never an automatic placement constraint.
     // Keep the current size; oversized axes expose their leading edge instead
@@ -501,8 +669,8 @@ const HudArrange = (() => {
         after(labelOf(selected) + " has no visible box in this mode. Change visibility or camera first.");
         return;
       }
-      const bounds = HudLayout.screenBounds();
       const rect = el.getBoundingClientRect();
+      const bounds = HudLayout.screenBounds(undefined, undefined, undefined, current(selected).edge ? rect : null);
       const oversized = rect.width > bounds.right - bounds.left || rect.height > bounds.bottom - bounds.top;
       const message = oversized ? "Oversized widget: leading edge in view. Size unchanged." : "Brought into view. Size unchanged.";
       // Where the race will keep it (#5678): at its widest content, inside the bounds and off the controls, so the
@@ -609,16 +777,20 @@ const HudArrange = (() => {
       if (editing && !was) {
         ensureBar();
         expanded = false;
+        toolSection = "place";
+        referencePick.value = "";
         opener = document.activeElement;
         context = { set: HudLayout.shown(), profile: HudLayout.profile() };
         history.length = 0; visibilityDraft = {};
         HudLayout.colors?.preview({});
-        initial = HudLayout.arrangeSnapshot(context.set, context.profile);
+        initial = {};
         HudLayout.holdArrangePreview(true);
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
         document.body.setAttribute("data-hud-arrange", "1");
+        selectIsland("off");
+        HudLayout.apply?.();
         ghosts();
         // OVERTAKE / AERO / BRAKE BIAS are carried by the touch buttons: no box to arrange on touch (#5256).
         const touch = !!document.body.classList && !Dom.isDesktop();
@@ -639,11 +811,12 @@ const HudArrange = (() => {
         if (typeof RetiredCard !== "undefined") RetiredCard.preview(false);
         flush();
         HudLayout.colors?.finish(accept);
-        HudLayout.endArrangeDraft(accept, context.set, context.profile, initial);
+        HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide], accept && changedOnAnotherSide());
         if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
         history.length = 0; visibilityDraft = {};
         if (reflow) { cancelAnimationFrame(reflow); reflow = 0; }
         document.body.removeAttribute("data-hud-arrange");
+        document.body.removeAttribute("data-hud-edit-island");
         for (const [, , sel] of ELEMENTS) {
           const el = document.querySelector(sel);
           if (!el) continue;
@@ -660,7 +833,8 @@ const HudArrange = (() => {
         }
         if (restore === false) shown = null; else restoreDialogs();
         HudLayout.holdArrangePreview(false);
-        HudLayout.fit();
+        if (HudLayout.apply) HudLayout.apply();
+        else HudLayout.fit();
         drag = null; pinch = null; pointers.clear();
         if (typeof GameHud !== "undefined" && GameHud && GameHud.invalidateFit) GameHud.invalidateFit();
       }

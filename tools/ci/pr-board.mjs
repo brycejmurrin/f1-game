@@ -55,8 +55,17 @@
  *   node tools/ci/pr-board.mjs              # the table
  *   node tools/ci/pr-board.mjs --json       # rows, for the skill
  *   node tools/ci/pr-board.mjs --brief      # one line per PR: what an orchestrator acts on
- *   node tools/ci/pr-board.mjs --pr 1234    # one PR
+ *   node tools/ci/pr-board.mjs --pr 1234    # one PR (a list: --pr 7949,7958 --brief, #8055 S2)
+ *   node tools/ci/pr-board.mjs --merged-since 3h [--json]   # PRs merged into the deploy branch since T (ISO or 30m/3h/2d)
  *   node tools/ci/pr-board.mjs --alarm      # only the stall alarm: READY > 12 h, green, no hold, no push
+ *   node tools/ci/pr-board.mjs --brief --sessions <saved list_sessions mine:true page> [--sessions <next page> …]
+ *
+ * OWNER-GONE (#8019 C1): with --sessions, one `OWNER-GONE #n <owner> (<why>) → WATCH #n` line per open PR whose
+ * Hand-off owner is a `cloud:`/`claude:` session that the saved pages show ARCHIVED or do not list at all (`missing`:
+ * save every page of `list_sessions {mine:true}`), or that has no owner (`none`: no owner line, `owner: none`,
+ * `owner: released …`). A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
+ * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
+ * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
@@ -70,10 +79,14 @@ import { DEPLOY } from "./github-api.mjs";
 import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable } from "./lib/merge-status.mjs";
+import { isArchived } from "./lib/roles.mjs";
+import { sessionsFrom, ownerSession } from "./child-health.mjs";
+import fs from "node:fs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -371,7 +384,7 @@ export function measure(opts = {}) {
   // --pr limits the detail/CI reads to one PR. https://docs.github.com/en/rest/pulls/pulls#list-pull-requests
   const list = snap.openPrs();
   if (list.error) return fail(list.error);
-  const nums = opts.only != null ? [opts.only] : list.json.map((pr) => pr.number);
+  const nums = opts.only != null ? [].concat(opts.only) : list.json.map((pr) => pr.number);
   // One page of the newest ci.yml runs answers most heads (advisory: a failed
   // or empty page only means every head is read on its own). A single --pr
   // read skips it: one per-head call is cheaper than a 100-run page.
@@ -392,6 +405,8 @@ export function measure(opts = {}) {
   // `readError` and suggests WAIT (decide). Only the LIST read above fails the board (#7824, 2026-12-01).
   const listed = new Map((list.json || []).map((p) => [p.number, p]));
   const items = [];
+  // A comma list (--pr a,b) skips a closed/merged number (the CLI notes it on stderr); a single --pr refuses it.
+  const skipped = [];
   for (const n of nums) {
     const one = snap.pr(n);
     const errs = [];
@@ -404,6 +419,7 @@ export function measure(opts = {}) {
       errs.push(`detail: ${one.error}`);
     }
     if (opts.only != null && (pr.state !== "open" || pr.base?.ref !== DEPLOY)) {
+      if (Array.isArray(opts.only)) { skipped.push(n); continue; }
       return { ok: false, badArgs: true, error: `PR #${n} is not open into ${DEPLOY}`, rows: [] };
     }
     const sha = pr.head?.sha;
@@ -432,7 +448,7 @@ export function measure(opts = {}) {
   }
   snap.save();
   const result = evaluate(items, { deployTip });
-  return { ok: true, ...result, requests: snap.stats() };
+  return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
 /** The head's commit statuses, newest first (the merge gate is context `gate`).
@@ -462,26 +478,86 @@ export function alarmLines(rows, opts = {}) {
   ];
 }
 
+// parseSince has one home, gh-comments.mjs (#8079 review F9); re-exported for callers of pr-board.
+export { parseSince };
+
+/** PRs merged into the deploy branch at/after `since` (#8055 S2): closed PRs newest-updated first, paged until a
+ *  page ends before `since` (a merge also updates the PR, so nothing merged since T sorts after it). → { prs } | { error } */
+export function mergedSince(since, { request, maxPages = 10 } = {}) {
+  const t = Date.parse(since), prs = [];
+  let capped = true;
+  for (let page = 1; page <= maxPages; page++) {
+    const r = request(`pulls?state=closed&base=${encodeURIComponent(DEPLOY)}&sort=updated&direction=desc&per_page=100&page=${page}`);
+    if (r.error) return { error: `closed PR list: ${r.error}` };
+    const rows = Array.isArray(r.json) ? r.json : [];
+    for (const p of rows) if (p.merged_at && Date.parse(p.merged_at) >= t)
+      prs.push({ number: p.number, title: p.title || "", mergedAt: p.merged_at, head: p.head?.ref || "", url: p.html_url || "" });
+    if (rows.length < 100 || Date.parse(rows.at(-1)?.updated_at) < t) { capped = false; break; }
+  }
+  return { prs: prs.sort((a, b) => a.mergedAt.localeCompare(b.mergedAt)), ...(capped ? { capped: maxPages } : {}) };
+}
+export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p.mergedAt}  ${p.title}`), `= merged since ${since}: ${prs.length}`];
+
+/** Owner liveness for each open row against saved list_sessions rows (#8019 C1). An owner whose session the pages
+ *  show archived → `archived`; a cloud/claude session absent from the pages → `missing`; no owner, `owner: none` or
+ *  `owner: released …` → `none`. Other hosts (cursor:, codex:, grok:) are skipped: their liveness is unknown here.
+ *  Pure. @returns {{ number: number, owner: string, session: string|null, why: "archived"|"missing"|"none" }[]} */
+export function ownerGone(rows, sessions) {
+  const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [s.id, s]));
+  const out = [];
+  for (const r of rows || []) {
+    const owner = String(r.owner || "-").trim();
+    if (owner === "-" || /^none\b/i.test(owner) || /^released\b/i.test(owner)) { out.push({ number: r.number, owner, session: null, why: "none" }); continue; }
+    if (/^(?:landing\s+)?(?:cursor|codex|grok):/i.test(owner)) continue;
+    const session = ownerSession(owner);
+    if (!session) continue;
+    const s = byId.get(session);
+    if (!s) out.push({ number: r.number, owner, session, why: "missing" });
+    else if (isArchived(s) || /archived/i.test(String(s.session_status || ""))) out.push({ number: r.number, owner, session, why: "archived" });
+  }
+  return out;
+}
+// list_sessions rows carry `session_status: "SESSION_STATUS_ARCHIVED"` (measured 2026-12-01); roles.isArchived reads
+// `status` / `status_bucket`, so both are checked.
+/** One line per gone owner: `OWNER-GONE #n <owner> (<why>) → WATCH #n`. Pure. */
+export const ownerGoneLines = (gone) => gone.map((g) => `OWNER-GONE #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+
 function parseArgs(argv) {
-  const out = { json: false, only: null, alarm: false, brief: false };
+  const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") out.json = true;
     else if (a === "--alarm") out.alarm = true;
     else if (a === "--brief") out.brief = true;
+    else if (a === "--sessions") {
+      if (!argv[i + 1]) return { error: "--sessions needs a saved list_sessions page" };
+      out.sessions.push(argv[++i]);
+    }
     else if (a === "--pr") {
-      const n = Number(argv[++i]);
-      if (!Number.isInteger(n) || n < 1) return { error: `--pr needs a positive integer (got ${argv[i]})` };
-      out.only = n;
+      const ns = String(argv[++i] ?? "").split(",").map(Number);
+      if (!ns.every((n) => Number.isInteger(n) && n > 0)) return { error: `--pr needs a positive integer or a comma list (got ${argv[i]})` };
+      out.only = ns.length === 1 ? ns[0] : [...new Set(ns)];
+    } else if (a === "--merged-since") {
+      out.mergedSince = parseSince(argv[++i]);
+      if (!out.mergedSince) return { error: `--merged-since needs an ISO time or 30m / 3h / 2d (got ${argv[i]})` };
     } else return { error: `unknown arg: ${a}` };
   }
+  if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
   return out;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>] [--alarm]
+  exitIfHelp(argv, `usage: node tools/ci/pr-board.mjs [--json | --brief] [--pr <n>[,<n>…]] [--alarm] [--sessions <saved list_sessions page> ...] | --merged-since <T> [--json]
+
+--pr takes one number or a comma list (--pr 7949,7958 --brief: one line each). --merged-since <ISO | 30m | 3h | 2d> lists the PRs
+merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <title>\`), train/ PRs included; json keys: { since, prs: [{ number, title, mergedAt, head, url }] }.
+It reads at most 10 pages of 100 closed PRs; when that cap stops it, stderr says so (the list may be short). A comma --pr skips a
+closed or merged number with a stderr note; a single --pr that is not open exits 2.
+
+--sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
+line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
@@ -503,12 +579,27 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     console.error(`pr-board: ${args.error}`);
     process.exit(2);
   }
+  let sessionRows = null;
+  if (args.sessions.length) {
+    try { sessionRows = args.sessions.flatMap((f) => sessionsFrom(fs.readFileSync(f, "utf8"))); } catch (e) {
+      console.error(`pr-board: --sessions: ${e.message}`);
+      process.exit(2);
+    }
+  }
   const snapshot = createSnapshot();
+  if (args.mergedSince) {
+    const m = mergedSince(args.mergedSince, { request: snapshot.get });
+    if (m.error) { console.error(`pr-board: ${m.error}`); process.exit(3); }
+    if (m.capped) console.error(`pr-board: --merged-since stopped at the ${m.capped}-page cap; older merges since T may be missing`);
+    console.log(args.json ? JSON.stringify({ since: args.mergedSince, prs: m.prs }, null, 2) : mergedLines(args.mergedSince, m.prs).join("\n"));
+    process.exit(0);
+  }
   const v = measure({ only: args.only, snapshot });
   if (!v.ok) {
     console.error(`pr-board: ${v.error}`);
     process.exit(v.badArgs ? 2 : 3);
   }
+  for (const n of v.skipped || []) console.error(`pr-board: skipped #${n} (not open into ${DEPLOY})`);
   const bad = degraded(v);
   for (const r of bad) console.error(`pr-board: degraded #${r.number} (${r.readError})`);
   const okExit = bad.length ? 4 : 0;
@@ -524,11 +615,17 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   for (const r of v.rows) if (r.suggest === "SYNC" || r.suggest === "FIX") sync[r.number] = needsSync(r.branch, { request: snapshot.get });
   snapshot.save();
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
+  const gone = sessionRows ? ownerGone(v.rows, sessionRows) : [];
+  const goneBy = new Map(gone.map((g) => [g.number, g]));
   if (args.brief) console.log(brief(v, { sync }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => (sync[r.number] ? { ...r, sync: sync[r.number] } : r)) }, null, 2));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
+  }
+  if (sessionRows && !args.json) {
+    for (const l of ownerGoneLines(gone)) console.log(l);
+    console.log(`= owner-gone: ${gone.length} of ${v.rows.length} open PR(s) (${sessionRows.length} saved session rows)`);
   }
   process.exitCode = okExit;
 }

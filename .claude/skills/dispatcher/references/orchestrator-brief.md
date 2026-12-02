@@ -15,6 +15,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - While workers run
 - Standing routines
 - Status page
+- Durable state
 - Cross-host requests
 - PR sentinel
 
@@ -167,6 +168,8 @@ round 2).
   AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
+  `pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n` line → `WATCH #n`
+  to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4; #8019 C1),
   and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,
   not "land.yml has it" (#7837 F1); at most 3 orchestrator-requested syncs at once while the CI queue is deep (F4);
   red or conflict → the owner, else one `CONTINUE PR`; green draft 30+ min, idle owner → nudge to land; fixable gate
@@ -180,7 +183,8 @@ sessions etc."; "A section that breaks down what recent things have merged that 
 - **One artifact per orchestrator lineage**, the same URL across rotations: the successor publishes with the
   predecessor's `url` (the hand-off names it, skill `handoff` §Orchestrator), never a new page. A publish to a page
   this session has not viewed is refused: view it with the Artifact `read` action first, never a raw Read of the page.
-- **Built by `node tools/ci/status-board.mjs`** (inputs and usage: its header) after `pr-board.mjs --json >
+- **Built by `node tools/ci/status-board.mjs`** (inputs and usage: its header; a fresh container first runs
+  `node tools/ci/orch-restore.mjs`, §Durable state) after `pr-board.mjs --json >
   scratch/orch/pr-board.json` and a saved `list_sessions` page as `scratch/orch/sessions.json`; publish
   `scratch/orch/status/board.html` with the Artifact tool. Rebuilt at :19, at :49 and after any change worth a look
   (a red, a merge, a launch or archive, a new item for Bryce).
@@ -192,6 +196,30 @@ sessions etc."; "A section that breaks down what recent things have merged that 
   `lineage` from the newest block, `ctx`; flagged at depth 6 and at 400k, #8019), rotation block and routines.
 - **A view, never a store:** GitHub is the record. Nothing reads the page back; an item for Bryce still goes through
   AskUserQuestion or a `needs-decision` comment, and `scratch/orch/state.json` is rebuilt from GitHub by a successor.
+
+## Durable state
+
+Retro #8019 (drops 6, 7): every successor rebuilt scratch/orch/ by hand, routine prompts named helpers that lived in
+one container, and a 35 KB playbook mirror started each successor near 560k context. GitHub is the record; scratch/
+is a cache of it.
+
+- **Restore, don't rebuild:** `node tools/ci/orch-restore.mjs --sessions <each saved list_sessions {mine:true} page>`
+  writes `scratch/orch/{OVERNIGHT.md,needs-body.md,state.json,sessions.json,pr-board.json}` from the Board issue
+  (#1780: playbook mirror, newest ```orchestrator block, newest hand-off) and the Needs comment on #7148 (usage: its
+  header). A successor runs it before its first cycle; so does any routine that finds scratch/orch/ empty.
+- **Prompts name only tracked writers:** a routine prompt or hand-off may name a scratch/ path only when a tracked tool
+  writes it (`orch-restore.mjs --list`). `node tools/ci/brief.mjs lint --routine <prompt file>` refuses any other
+  (a helper worth keeping is committed under `tools/`, never kept in scratch/).
+- **The playbook mirror** (#1780, the comment starting `## Living playbook`, PATCHed each FULL cycle) holds DATED STATE
+  only: routines and their ids, the sentinel and its watch list, standing state newest first, the newest 24 h, at most
+  8 KB (`status-board.mjs` warns above it). Rules belong here or in the skills, never in the mirror; an older state line
+  is dropped, not archived to a scratch file.
+- **The Needs comment** on #7148 starts `Needs Bryce`, is edited in place, and holds one line per item:
+  `- [<what>](<link>) — <the exact decision: line or label>` (`orch-restore.mjs` parses that form into `state.json`).
+- **Stable rules from the 2026-11-30 playbook:** bodies go through a file written in an EARLIER call (`-F
+  body=@<abs file>`) and the API path is spelled literally (a `$VAR` in it is refused); a hook or classifier refusal is
+  final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
+  `AskUserQuestion` only while he is active in the session.
 
 ## Cross-host requests
 
@@ -214,6 +242,9 @@ train, a retired predecessor's) is subscribed by the sentinel and never by the o
   a green check, a queued or running run, or a `land.yml` label. A merge or close: unsubscribe, then
   `SENTINEL #<n> merged|closed`. The orchestrator sends `WATCH #<n>` / `UNWATCH #<n>`; the sentinel replies `ok`.
   Near its STOP AT it sends `SENTINEL rotate` with its watch list and stops; the orchestrator launches a successor.
+- **Its watch list grows from three feeds:** a LIGHT routine's `OWNER-GONE #n` lines, a worker's `UNOWNED #n`
+  (steward §Land 4), and, at a rotation, the predecessor's own subscriptions (sent as `WATCH` before it unsubscribes).
+  Send `UNWATCH #n` before launching a `CONTINUE PR` on it: the new owner subscribes itself.
 - **At an orchestrator rotation** the predecessor sends `WATCH #<n>` for each of its own subscriptions before it
   unsubscribes, and lists them as its block's `watch:` (skill `handoff`, Orchestrator ending); a successor sentinel's
   SCOPE includes that list (#8019: 3–14 subscriptions dropped at each of five rotations).

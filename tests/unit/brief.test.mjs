@@ -382,3 +382,17 @@ test("lineage: live sessions under ANY orchestrator in the chain, across a broke
   assert.equal(out[0], "ORPHAN session_r1 review_ready parent session_R — PR 7908");
   assert.equal(main(["lineage", "--blocks", "b"], { log: () => {}, read: (f) => files[f] }), 2, "--sessions is required");
 });
+
+test("a string where a list is expected is a usage error naming the field, never a TypeError (#8055, #8046 addendum)", () => {
+  const bad = { ...SPEC, humanSteps: "none predicted", report: "send_message on land" };
+  const shape = specProblems(bad);
+  assert.equal(shape.length, 2);
+  assert.deepEqual(shape, ['humanSteps must be a list of strings (got string "none predicted"); e.g. "humanSteps": []',
+    'report must be a list of strings (got string "send_message on land"); e.g. "report": ["…"]']);
+  const out = [];
+  const rc = main(["render", "--spec", "s.json", "--no-dup"], { log: (l) => out.push(l), read: () => JSON.stringify(bad), listOpen: () => ({ json: [] }) });
+  assert.equal(rc, 2);
+  assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
+  assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
+  assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
+});

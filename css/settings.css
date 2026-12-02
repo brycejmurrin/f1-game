@@ -84,8 +84,6 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
 /* Settings disclosures already draw their state with ::before. Suppress the
    native marker so closed folds do not show two conflicting arrows. */
 #pm-throttle-compare > summary, #pm-files-included > summary { min-height: var(--tap); display: block; list-style: none; cursor: pointer; padding-block: 0.5em; box-sizing: border-box; }
-#pm-throttle-compare > summary::-webkit-details-marker,
-#pm-files-included > summary::-webkit-details-marker { display: none; }
 /* Reserve the label's text width before fitting the control cluster. The
    shared 5rem basis lets RESOLUTION paint over its previous-value button. */
 #pm-panel-graphics .set-row > .tune-label {
@@ -390,7 +388,7 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   letter-spacing: var(--ls-2);
   line-height: 1.35;
   border-radius: var(--r-sm);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   border-color: var(--plate-line);
   box-shadow: none;
 }

@@ -50,11 +50,14 @@ test("wrapColour: long one-colour blocks with the bare base between them", () =>
   assert.deepEqual(wrapColour({ wraps: [R, G], wrapM: 10 }, 15), G, "no base: every block wrapped");
 });
 
-for (const id of ["monaco", "baku"]) {
+// A night build dims each wrap to 45 % (build-props.js, rounded to 0.01).
+const dimmed = (c) => c.map((v) => Math.round(v * 45) / 100);
+
+for (const id of ["monaco", "baku", "singapore", "vegas"]) {
   test(`${id}: the street barrier wears the def's sponsor wraps, not stripes`, () => {
     const t = build(id), bt = t.def.barrier;
     assert.ok(Array.isArray(bt.wraps) && bt.wraps.length >= 2, `${id}: def.barrier.wraps`);
-    const allowed = [bt.base, ...bt.wraps];
+    const allowed = [bt.base, ...bt.wraps].map((c) => (t.def.night ? dimmed(c) : c));
     const seen = new Set();
     let panels = 0;
     for (const nd of t.graph.nodes) {
@@ -68,6 +71,9 @@ for (const id of ["monaco", "baku"]) {
     assert.ok(seen.size >= 3, `${id}: ${seen.size} liveries; wraps plus the bare base expected`);
     assert.ok(!seen.has(bt.b.join(",")), `${id}: the old stripe colour b is still on the barrier`);
   });
+}
+
+for (const id of ["monaco", "baku"]) {
 
   test(`${id}: a mesh debris fence runs the lap on the barrier`, () => {
     const t = build(id), n = t.n, pit = t.pit;
@@ -114,8 +120,12 @@ for (const id of ["monaco", "baku"]) {
     assert.ok(off.length <= posts.length * 0.01, `${id}: ${off.length}/${posts.length} posts off the wall top: ${off.slice(0, 8).join("; ")}`);
   });
 
+}
+
+// Pavement, not grass or sand, between the kerb and the wall (#7912 m3).
+for (const id of ["monaco", "baku", "singapore", "jeddah", "vegas"]) {
   test(`${id}: no grass beyond the street edge`, () => {
-    assert.equal(build(id).def.terrainMat, "CONCRETE");
+    assert.equal(T.LIST.find((d) => d.id === id).terrainMat, "CONCRETE");
   });
 }
 
@@ -157,7 +167,8 @@ test("monaco: the Fairmont hairpin's -1 side has no fence and 0.8 m Armco on the
 
 // #8104: a striped street wall (no barrier.wraps) is grey concrete with its
 // livery as a sponsor band on the LOWER TRACK face; wrapped walls keep the wrap.
-for (const id of ["singapore", "jeddah"]) {
+// (Singapore and Vegas wear wraps since #8029; Jeddah is the striped one.)
+for (const id of ["jeddah"]) {
   test(`${id}: the street wall is concrete with a sponsor band facing the road`, () => {
     const t = build(id), bt = t.def.barrier;
     const bands = t.graph.nodes.filter((nd) => /^street-barrier-band\|/.test(nd.model));

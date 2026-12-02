@@ -83,15 +83,8 @@ function laneRect(el) {
 }
 function laneSafeInsets(root) {
   if (_laneSafe) return _laneSafe;
-  let sal = 0, sar = 0;
-  if (typeof getComputedStyle === "function" && root) {
-    try {
-      const cs = getComputedStyle(root);
-      sal = parseFloat(cs.getPropertyValue("--sal")) || 0;
-      sar = parseFloat(cs.getPropertyValue("--sar")) || 0;
-    } catch (_) { /* mini-dom / detached root */ }
-  }
-  return (_laneSafe = { sal, sar });
+  const sa = root ? Dom.safeInsets(root) : { l: 0, r: 0 };
+  return (_laneSafe = { sal: sa.l, sar: sa.r });
 }
 // A card the player MOVED (MOVE & SIZE / ARRANGE HUD x or y) is out of the slots and the lane:
 // css/hud.css anchors it at a fixed point so the offset is where it sits (body[data-radio-placed]).
@@ -207,7 +200,9 @@ function radioTopSlot(root, bcast) {
   // Clearance belongs to the previous lane. Measure this lane before applying
   // its new correction, or a stale translated card can falsely collapse it.
   const ann = document.getElementById("announce");
-  hUnstyle(ann, "--hud-clear-x"); hUnstyle(ann, "--hud-clear-y");
+  if (!ann?.hasAttribute?.("data-hl-edge")) {
+    hUnstyle(ann, "--hud-clear-x"); hUnstyle(ann, "--hud-clear-y");
+  }
   hUnstyle(ann, "--announce-lane-w");
   // Every profile, including BROADCAST, can use the tower's free radio slots.
   const placed = radioPlaced();
@@ -325,7 +320,7 @@ function radioPaintedCollapse(root) {
     if (hitsControl || hit(els.hudSectors) || hit(tower) || hit(gear) || hit(speed) || hit(els.flag) || hit(els.hudLimits) || hit(els.tyre)) {
       hToggle(document.body, "hud-radio-top", false);
       if (document.body.removeAttribute) document.body.removeAttribute("data-radio-corner");
-      const salPx = (() => { try { return parseFloat(getComputedStyle(root).getPropertyValue("--sal")) || 0; } catch (_) { return 0; } })();
+      const salPx = Dom.safeInsets(root).l;
       hStyle(root, "--announce-lane-x", (salPx + RADIO_TOP_GAP).toFixed(1) + "px");
       hStyle(root, "--announce-lane-shift", "0%");
       hStyle(root, "--announce-lane-w", "0px");

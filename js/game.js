@@ -4644,13 +4644,12 @@ function update(dt) {
   // Catch-up needs the leading active human. Scripted pace only needs the poses.
   const catchup = AiBand.mode() === "catchup";
   _leadHuman = null;
-  // Traffic scans read last step's poses. Writing prog/x/speed inside
-  // updateCar and then scanning the next car made a side-by-side look like a
-  // pass in array order.
+  // Traffic scans read last step's poses and passing-lane acceleration.
+  // Reading neighbours as updateCar writes them made decisions depend on array order.
   for (let i = 0; i < cars.length; i++) {
     const s = cars[i];
     if (catchup && s.human && !s.retired && !s.finished && (!_leadHuman || s.prog > _leadHuman.prog)) _leadHuman = s;
-    s._snapProg = s.prog; s._snapX = s.x; s._snapSpeed = s.speed;
+    AiCorridor.snapshotTraffic(s);
   }
   // One wrap-aware fill for the whole field; each updateCar walks adjacent
   // buckets (plus extra for mirrorReach / OT window). Not a rank-neighbour
@@ -4807,7 +4806,7 @@ const _aiWantX = { armed: true, team: null, seat: 0, stats: null, energy: 0, cat
 // PlayerForces.step's ctx, pooled like _wallCtx (updateCar's player bicycle model fills it every step).
 const _pfCtx = { dt: 0, driverDelta: 0, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 0, deploy: 0, braking: false, axTarget: 0,
   surfaceMu: 0, kerbGrip: 0, bankMu: 0, modsCornering: 0, modsBraking: 1, loadF: 0, loadR: 0, vertLoad: 0, af: 0, ar: 0, sp: 0, steer: 0,
-  weatherGrip: 0, aeroDf: 0, dirtyMul: 0, coastCut: 0, vTopNow: 0, tyres: null, damage: null };
+  weatherGrip: 0, aeroDf: 0, dirtyMul: 0, coastCut: 0, vTopNow: 0, tyres: null, damage: null, tune: driveTune };   // tune: the live DriveTune bag (#7894)
 const _aiOtPull = CarFields.warmDoubles({ street: false, traits: null, speed: 0, team: null, seat: 0, stats: null, blockerSpeed: 0, blockerGap: 0, roomL: 0, roomR: 0, other: null, kAhead: 0, lane: 0, freeSpeed: 0, blockerVmax: 0, vTop: 0, blockerAccel: 0, attackQ: 0, toTurnIn: 0, kTurn: 0, calm: 0, roll: 0.5, queueT: 0, trailT: 0, roadL: 0, roadR: 0, ourVmax: 0, ourPace: 0, blockerPace: 0 }, ["freeSpeed", "queueT", "kTurn", "trailT", "roadL", "roadR", "ourVmax", "ourPace", "blockerPace"]);
 const _aiDefend = CarFields.warmDoubles({ street: false, traits: null, speed: 0, team: null, seat: 0, stats: null, chaser: false, chaserGap: 0, chaserSpeed: 0, kA: 0, roomL: 0, roomR: 0, other: null, lapped: false, blocker: null, blockerGap: 0, kTurn: 0, toTurnIn: 0, roadL: 0, roadR: 0, x: 0, vTop: 0, chaserVmax: 0, ourVmax: 0, chaserPace: 0, ourPace: 0 }, ["speed", "chaserGap", "chaserSpeed", "kA", "roomL", "roomR", "x", "vTop", "blockerGap", "kTurn", "toTurnIn", "roadL", "roadR", "chaserVmax", "ourVmax", "chaserPace", "ourPace"]);
 const _aiBoxed = { contactT: 0, roomL: 0, roomR: 0, blocker: null, blockerGap: 0, street: false };
@@ -5553,7 +5552,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
-  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - (Tracks.kerbEdge(track, c.s, c.x) || hw)) / 1.5, 0, 1)) : 1;   // the ramp starts at a laid kerb's outer edge (Tracks.kerbEdge: painted hw+1.1, banked strip hw+1.9, a def's lateral band), not under it: no one-tick μ/drag step (#7642, #7643, #7703)
+  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
   const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
@@ -5572,9 +5571,8 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // Suppress auto-throttle while wallT > 0 (just bounced off a wall) so the car
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
-  const onThrottle = c.human
-    ? (inp ? !!inp.throttle : ((autoThrottle() && !wallPinned) || Input.throttle()))
-    : true;
+  const onThrottle = !c.human || (inp ? !!inp.throttle
+    : (autoThrottle() && !wallPinned) || Input.throttle());
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
   // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)

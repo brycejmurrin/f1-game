@@ -16,8 +16,8 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 
 **PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
 flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
-(used on #6114, #6127, #6130). `cursor-github` is read-only for agents, and, until #7854 P4 lands, the shell guard refuses `gh` writes
-(`gh pr edit`, `gh issue comment`, `gh api`; #7854 Grok/DAD §4). Call them directly; never search
+(used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
+`priority` or `ratchet-raise` by `gh api` (it reads as Bryce's own click; #7854 G1). Call them directly; never search
 `GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
 issues). Put issue claims in the Hand-off `next:` line; DAD or a Claude lane posts them. Never use `gh api`,
 a token read, or a browser to write issues.
@@ -27,7 +27,7 @@ a token read, or a browser to write issues.
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
-Many PRs carry `land` at once; the train batches up to 12; never push to `train/**` or `train-next/**`. Cap
+Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`. Cap
 spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
 `owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,

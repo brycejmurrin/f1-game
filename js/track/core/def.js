@@ -158,6 +158,8 @@ const TrackDef = (function () {
       ...(d.berms === true || d.berms === false ? { berms: !!d.berms } : {}),
       // [s0, s1, side] bankedKerbStrip spans, scenery frame: onKerb reads them (#7643).
       ...(Array.isArray(d.kerbStrips) && d.kerbStrips.length ? { kerbStrips: d.kerbStrips } : {}),
+      // Optional distance to restore grass drag after the end of a painted kerb.
+      ...(Number.isFinite(d.kerbEndGrassTaperM) && d.kerbEndGrassTaperM > 0 ? { kerbEndGrassTaperM: d.kerbEndGrassTaperM } : {}),
       // Desktop close-up surface pilot (#6509): kerb / aggregate / paint layers + the wear mask (tsl-surface.js).
       ...(d.surfaceDetail === true ? { surfaceDetail: true } : {}),
       barrierGap: d.barrierGap || null,

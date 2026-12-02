@@ -835,7 +835,7 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
     getAttribute: (k) => (k === "data-hud-hide" ? hide : (k in bodyAttrs ? bodyAttrs[k] : null)),
     hasAttribute: (k) => (k === "data-hud-hide" ? !!hide : Object.prototype.hasOwnProperty.call(bodyAttrs, k)),
   };
-  const root = { hasAttribute: (k) => k in rootAttrs };
+  const root = { hasAttribute: (k) => k in rootAttrs, getAttribute: (k) => rootAttrs[k] ?? null };
   const doc = {
     readyState: "complete", body, documentElement: root,
     getElementById: (id) => {
@@ -875,6 +875,41 @@ function load3({ stored = {}, classes = [], live = true, hide = "", rootAttrs = 
   loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout; this.CamGroups = CamGroups;", ctx);
   return { H: ctx.HudLayout, CG: ctx.CamGroups, written, els, cls, hud, rootAttrs, bodyAttrs, byId };
 }
+
+test("notch layout drafts stay separate, cancel together and follow runtime orientation after save", () => {
+  const rootAttrs = {"data-hud-island": "right"}, bodyAttrs = {};
+  const original = {v:4, standard:{helmet:{map:{x:7,y:0,s:100}}}};
+  const {H, written} = load3({stored:{hudLayout:original}, rootAttrs, bodyAttrs});
+  const choose = side => { bodyAttrs["data-hud-edit-island"] = side; };
+  const x = () => H.get("map", "helmet", "standard").x;
+  choose("left");
+  const initial = H.arrangeSnapshot("helmet", "standard");
+  H.set("map", {x:11}, "helmet", "standard", true);
+  choose("right");
+  assert.equal(x(), 7, "an unset side inherits Shared");
+  H.set("map", {x:18}, "helmet", "standard", true);
+  choose("left");
+  assert.equal(x(), 11, "switching does not discard the other draft");
+  assert.equal(written.hudLayout, original, "preview and editing do not write preferences");
+  H.endArrangeDraft(false, "helmet", "standard", initial);
+  assert.equal(x(), 7);
+  assert.equal(written.hudLayout, original);
+  H.set("map", {x:11}, "helmet", "standard", true);
+  choose("right");
+  H.set("map", {x:18}, "helmet", "standard", true);
+  choose("off");
+  const shared = H.arrangeSnapshot("helmet", "standard");
+  H.endArrangeDraft(true, "helmet", "standard", shared, true);
+  assert.equal(written.hudLayout.standard.helmet.map.x, 7);
+  assert.equal(written.hudLayout.byIsland.left.standard.helmet.map.x, 11);
+  assert.equal(written.hudLayout.byIsland.right.standard.helmet.map.x, 18);
+  delete bodyAttrs["data-hud-edit-island"];
+  assert.equal(x(), 18);
+  rootAttrs["data-hud-island"] = "left";
+  assert.equal(x(), 11);
+  rootAttrs["data-hud-island"] = "safe";
+  assert.equal(x(), 7);
+});
 
 test("queued style visibility preserves arrange ghosts and resumes after exit", () => {
   const microtasks = [], bodyAttrs = {};
@@ -1012,7 +1047,7 @@ test("hiddenReason: classes name the reason; the live element has the last word"
     "phone sectors (tilt/touch/buttons) take the same --dock-r-w clearance as limits/damage");
   assert.match(css, /body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, 50% \* var\(--hud-z\)\) \/ var\(--hud-z\)\)/,
     "touch #announce sits in the published dock lane (centred when none is published), not at 10px+sal over TILT's left dock");
-  assert.match(css, /@media \(orientation: portrait\) and \(max-width: 500px\) \{[\s\S]*?body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, 34% \* var\(--hud-z\)\) \/ var\(--hud-z\)\)/,
+  assert.match(css, /@media \(orientation: portrait\) and \(max-width: 500px\) \{[\s\S]*?body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, max\(34vw, var\(--sal\) \+ var\(--hud-map-x\) \* var\(--hud-z-top, var\(--hud-scale\)\)\)\) \/ var\(--hud-z\)\)/,
     "portrait unpublished-lane fallback pins left past the map column so HUD 150% on 390 clears #minimap");
   assert.doesNotMatch(css, /body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\.hud-prof-broadcast\)[^{]*#announce \{[\s\S]*?left: calc\(10px \+ var\(--sal\)/,
     "the under-map announce park is gone — it sat on BRAKE / BOOST / SHIFT");
@@ -1184,8 +1219,8 @@ test("touch HELMET hides only what the LCD glyph and the buttons carry; ENERGY a
   assert.equal(placed.H.hiddenReason("speed"), null, "a placed SPEED (data-hl-user) shows beside the LCD");
   const rule = TD.match(/body\[data-hl-set="helmet"\]:not\(\.desktop\) :is\(([^)]*)\):not\(\[data-hl-user\]\)\s*\{\s*display:\s*none/);
   assert.ok(rule, "the touch-helmet hide rule exists");
-  // GEAR sits on the wheel LCD — plate-opaque so SPD/G on the mesh does not ghost through.
-  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-opaque\)/,
+  // GEAR sits on the wheel LCD — plate-strong so SPD/G on the mesh does not ghost through.
+  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-strong\)/,
     "helmet GEAR pill masks the LCD underneath");
   assert.deepEqual(rule[1].split(",").map((x) => x.trim()).sort(), ["#hud-aero", "#hud-bb", "#hud-ot"]);
   const D = load3({ classes: ["desktop"], live: false });

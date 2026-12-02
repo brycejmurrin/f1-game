@@ -18,7 +18,7 @@ const WallEndFace = (function () {
 
   const FACE_DROP = 1.5;      // m: a limit that tightens by more than this in one step is a face
   const FACE_KEEP = 0.2;      // fraction of speed kept per FIXED_DT tick at the face (scaled by dt, so a 1/30 step keeps 0.04)
-  const FIXED_DT = 1 / 60;    // PhysicsConsts.FIXED_DT
+  const FIXED_DT = PhysicsConsts.FIXED_DT;   // one home: js/physics/consts.js
   const NOSE_GRAZE = 0.5;     // m: a glancing pit entry can slide onto the lane
   const _prev = { r: 0, l: 0, laneMin: 0, side: 0 };
   const _post = { r: 1e9, l: 1e9, minOut: 0, side: 0 };

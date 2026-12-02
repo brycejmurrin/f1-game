@@ -45,6 +45,7 @@ const ADDONS = [
   // imports extensions/ on a click, which we do not vendor. Never precached (sw.js), never preloaded.
   ["examples/jsm/inspector/Inspector.js", "addons/inspector/Inspector.js"],
   ["examples/jsm/inspector/RendererInspector.js", "addons/inspector/RendererInspector.js"],
+  ["examples/jsm/inspector/Storage.js", "addons/inspector/Storage.js"],
   ["examples/jsm/inspector/Extension.js", "addons/inspector/Extension.js"],
   ["examples/jsm/inspector/tabs/Console.js", "addons/inspector/tabs/Console.js"],
   ["examples/jsm/inspector/tabs/Memory.js", "addons/inspector/tabs/Memory.js"],

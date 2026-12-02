@@ -1248,7 +1248,6 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   color: var(--text); background: var(--plate-hover);
   border: 1px solid var(--plate-line); border-radius: var(--r-md); padding: 10px 18px;
 }
-.adv-more-btn::-webkit-details-marker { display: none; }
 .adv-more-btn::after { content: "\25BE"; }     /* ▾, flips to ▴ via [open] below */
 @media (hover: hover) and (pointer: fine) {
   .adv-more-btn:hover { background: var(--plate-press); }
@@ -1397,48 +1396,20 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   min-height: var(--tap-paint);
 }
 
-} /* @layer components */
 
 /* ---------- UI Fit r6: lighting tuner compact tap floor (#lighting only) ----------
    Foot tap-paint floors folded into the shared :is(#lighting-inner, #camtune-inner)
    rail-off / rail-on rules (#6755 / #6570 row 5). Category chips stay lighting-only. */
-@layer components {
 #lighting-inner #lt-tabs .lt-tab {
   min-width: var(--tap-paint);
 }
-}
 
-/* #pc-toggle narrow/compact overrides, OUTSIDE @layer components on purpose:
-   hud.css sets #pc-toggle unconditionally from inside @layer hud, and layer
-   order (tokens.css: reset, base, components, hud, overlays) beats specificity
-   and matched media/container conditions alike, so a components-layer override
-   here can never win. Re-declaring it in the real top-level `hud` layer (this
-   must NOT nest inside the `components` block above — nesting makes a
-   nested hud sub-layer ranked under components, not the real one) puts these
-   in the same layer as hud.css's rule, so specificity (and, for the
-   @container rule below, the :is() prefix that raises it above hud.css's
-   bare #pc-toggle) decides the winner. */
-@layer hud {
-  :is(#lighting-inner, #camtune-inner)[data-density="compact"] #pc-toggle {
-    padding: 6px 10px; font-size: var(--fs-micro); min-height: var(--tap-paint);
-  }
-  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="off"] #pc-toggle {
-    min-height: var(--tap-paint); padding: 0 var(--gap);
-    font-size: var(--fs-micro);
-  }
-  @container sheet (max-width: 220px) {
-    :is(#lighting-inner, #camtune-inner) #pc-toggle { width: 100%; min-width: 0; }
-  }
-}
-
-@layer components {
 /* Two action columns on a SHORT sheet — keyed on the sheet's measured density
    (UI scaling contract gap 24), not the old `(max-width: 900px) and
    (max-height: 500px)` window band, which could not see UI SIZE: the same phone
    got the grid at 100 % and a wrapped foot at 130 %. */
 :is(#lighting-inner, #camtune-inner)[data-density="compact"] > .sheet-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :is(#lighting-inner, #camtune-inner)[data-density="compact"] > .sheet-foot button { min-width: 0; white-space: normal; line-height: 1.1; }
-}
 
 
 
@@ -1448,7 +1419,6 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
    unusable (measured 852x344: two 380x307 sheets at 405,8). Standalone
    lighting / camera / flyby keep their own carves; this block matches only
    when BOTH #lighting and #flyby are open. Flyby tap floors (#1774) stay. */
-@layer components {
   body:has(> #lighting:not([hidden])):has(> #flyby:not([hidden])) #lighting-inner {
     z-index: var(--z-tuner-stack);
   }
@@ -1467,14 +1437,12 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
       right: auto;
     }
   }
-}
 
 /* ---------- UI Fit r6: flyby editor compact tap floor (#flyby / #fb-* only) ----------
    Same root as r5/camera (#1530) and r6/lighting (#1740): compact flyby foot
    sat on --tap-min (RESET/COPY/DONE 80–156×36–38) and pose selects
    #fb-in-ease / #fb-in-eye*-at painted 104×26. Camera/lighting keep their
    own carves; these selectors are flyby-only. */
-@layer components {
 #flyby-inner[data-density="compact"] > .sheet-foot button,
 #flyby-inner[data-density="compact"][data-rail="on"] > .sheet-foot button {
   min-height: var(--tap-paint);
@@ -1495,9 +1463,7 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #ga-styles > button { flex: 1 1 auto; min-height: 44px; min-width: max-content; margin: 0; }   /* wraps a row rather than clip DOCUMENTARY */
 #ga-styles > button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -4px; }
 #ga-angle-map { display: block; width: 100%; max-width: 168px; margin-top: var(--gap); color: var(--text); }
-}
 
-@layer components {
 /* Shared workspace furniture: domain previews and Escape remain unchanged. */
 :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] {
   display: flex; flex-direction: column; gap: calc(var(--gap) * .5);
@@ -1561,4 +1527,27 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
   :is(#lighting-inner, #camtune-inner, #flyby-inner, #garrival-inner).editor-workspace[data-editor-view] :is(button, select, summary, input:not([type="hidden"])) { min-height: var(--ew-tap); }
   .editor-workspace > .sheet-foot { background: var(--plate); }
 }
+} /* @layer components */
+
+/* #pc-toggle narrow/compact overrides, OUTSIDE @layer components on purpose:
+   hud.css sets #pc-toggle unconditionally from inside @layer hud, and layer
+   order (tokens.css: reset, base, components, hud, overlays) beats specificity
+   and matched media/container conditions alike, so a components-layer override
+   here can never win. Re-declaring it in the real top-level `hud` layer (this
+   must NOT nest inside the `components` block above — nesting makes a
+   nested hud sub-layer ranked under components, not the real one) puts these
+   in the same layer as hud.css's rule, so specificity (and, for the
+   @container rule below, the :is() prefix that raises it above hud.css's
+   bare #pc-toggle) decides the winner. */
+@layer hud {
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"] #pc-toggle {
+    padding: 6px 10px; font-size: var(--fs-micro); min-height: var(--tap-paint);
+  }
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="off"] #pc-toggle {
+    min-height: var(--tap-paint); padding: 0 var(--gap);
+    font-size: var(--fs-micro);
+  }
+  @container sheet (max-width: 220px) {
+    :is(#lighting-inner, #camtune-inner) #pc-toggle { width: 100%; min-width: 0; }
+  }
 }

@@ -3207,3 +3207,24 @@ test("#7711 row 1: a host that leaves during the race build gives the guest its 
     assert.equal(h.G.duel, true, "the guest's solo Duel choice comes back");
   } finally { delete h.context.UiLayers; h.lobby.cancel(); }
 });
+
+// ── every RULES row applies and restores (#7929 B): applySettings and restoreOwnRules loop RULES ──
+test("a guest applies and restores every RULES row", async () => {
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  const RULES = Array.from(h.context.LobbySettings.RULES, (r) => Array.from(r));
+  const wire = { track: 0, laps: 11, quali: true, grid: "random", changeable: true, weather: "wet", tod: "night", difficulty: "hard",
+    tyres: "high", reliab: "high", dirtyAir: "cfd", aiPace: "catchup", damage: true, seed: 4242, round: 9 };
+  assert.deepEqual(RULES.map((r) => r[0]).sort(), Object.keys(wire).sort(), "the fixture names every RULES wire key");
+  const stored = new Map();
+  h.G.store = { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v), rawDel: (k) => stored.delete(k) };
+  h.context.PhysicsConsts = { DirtyAir: { isLevel: () => true } };
+  h.context.AiBand = { isMode: () => true };
+  const own = {};
+  for (const [name, prop] of RULES) { if (name !== "track") h.G[prop] = own[prop] = name === "quali" || name === "changeable" || name === "damage" ? false : "own-" + name; }
+  h.G.raceLaps = 3; own.raceLaps = 3; h.G.seed = 77; own.seed = 77; h.G.raceRound = 1; own.raceRound = 1;
+  try {
+    s.deliver("settings", initialGuestSettings(wire));
+    for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], wire[name], `${name} -> G.${prop} applied`);
+  } finally { h.lobby.cancel(); }
+  for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], own[prop], `G.${prop} restored`);
+});
