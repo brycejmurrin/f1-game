@@ -498,6 +498,11 @@ body.hud-prof-broadcast .hud-gaps {
 }
 /* Cinematic/broadcast cam + broadcast HUD: clean frame — tower carries timing. */
 body.hud-prof-broadcast.hud-bcam .hud-bottom { display: none; }
+/* The landscape dock supplies its own layout. In portrait, show only the offered pit actions. */
+@media (orientation: portrait) {
+  body.hud-prof-broadcast.hud-bcam .hud-bottom { display: var(--pit-actions-display, none); }
+  body.hud-prof-broadcast.hud-bcam .hud-bottom > :not(#hud-pit-actions) { display: none; }
+}
 
 /* THE CHIP CROSSES TO THE LEFT COLUMN when the right one has no room below the
    sector box — see js/ui/hud.js. --hud-left-h is that column's measured
@@ -725,9 +730,9 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    rather than a cue: big enough to hit on a phone with a thumb that is already
    on the screen (44 px, WCAG 2.5.8), in --you like the box phase it belongs to,
    and pulsing so it reads as an offer with a clock on it. */
-#hud-pit-actions { display: none; }
-#hud-pit-actions:has(> button:not([hidden])) {
-  display: flex; grid-column: 1 / -1; justify-content: center; gap: var(--gap);
+.hud-bottom:has(> #hud-pit-actions > button:not([hidden])) { --pit-actions-display: flex; }
+#hud-pit-actions {
+  display: var(--pit-actions-display, none); grid-column: 1 / -1; justify-content: center; gap: var(--gap);
 }
 #hud-pit-actions > button[hidden] { display: none; }
 #hud-pit-actions > button {

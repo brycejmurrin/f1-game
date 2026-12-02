@@ -27,18 +27,30 @@
  * 0.24-0.59 %, moved 14-17 (docs/notes/AI-FIELD-SPREAD-2026-11-26.md).
  * Deterministic per seed (sim time, fixed step).
  *
+ * Teammate gap is the pool below, not each 5-lap seed (#7798, Bryce decision a).
+ * Monza seed 1's 5-lap mean sat at 1.47 % on the #7155 ceiling of 1.5, so one
+ * seed's noise decided the band. The ceiling stays 1.5. The pool is the
+ * unweighted mean of mateGapPct.mean over bahrain and monza, seeds 1-4, 10 laps.
+ *
  * Run: node --test tests/unit/ai-field-spread-vm.test.mjs
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 import { raceSpread, summarize } from "../../tools/check/ai-spread.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const CASES = [["bahrain", 1], ["bahrain", 2], ["monza", 1], ["monza", 2]];
 
 for (const [track, seed] of CASES) {
   test(`${track} seed ${seed}: the shipped-grid AI field spreads like a real race`, { timeout: 240_000 }, async () => {
     const s = summarize(await raceSpread({ track, laps: 5, seed, diff: "hard", wear: "off", storage: { raceGrid: null } }));
+    if (process.env.APEX_PRINT_SPREAD) console.log("SPREAD " + JSON.stringify({ track, seed, laps: s.laps, lap1: s.lap1.p10, last: s.flag.last, p10: s.racePacePct.p10, p20: s.racePacePct.p20, mate: s.mateGapPct.mean, cv: s.lapCvMedPct, moved: s.moved }));
     const tag = JSON.stringify(s);
     assert.equal(s.laps, 5, tag);
     assert.ok(s.lap1.p10 >= 8 && s.lap1.p10 <= 14.5, `lap-1 P10 gap ${s.lap1.p10} s outside [8, 14.5] — ${tag}`);
@@ -47,12 +59,30 @@ for (const [track, seed] of CASES) {
     assert.ok(f.last >= 25 && f.last <= 60, `P1 to last ${f.last} s outside [25, 60] — ${tag}`);
     assert.ok(s.racePacePct.p10 >= 1.0 && s.racePacePct.p10 <= 3.8, `race pace P10 ${s.racePacePct.p10} % outside [1.0, 3.8] — ${tag}`);
     assert.ok(s.racePacePct.p20 >= 3.0 && s.racePacePct.p20 <= 7.5, `race pace P20 ${s.racePacePct.p20} % outside [3.0, 7.5] — ${tag}`);
-    // 1.5 (was 1.4): Bryce, `decision: A` on #7155 (comment 7210067221, 2026-11-27): the PACE-scaled wall/side-rub scrubs put monza seed 1 at 1.47 %.
-    assert.ok(s.mateGapPct.mean <= 1.5, `teammate gap ${s.mateGapPct.mean} % over 1.5 — ${tag}`);
     assert.ok(s.lapCvMedPct >= 0.2 && s.lapCvMedPct <= 1.2, `lap-time CV ${s.lapCvMedPct} % outside [0.2, 1.2] (a metronome is as wrong as a lottery) — ${tag}`);
     assert.ok(s.moved >= 10, `only ${s.moved} cars finished off their grid slot: processional — ${tag}`);
   });
 }
+
+/* #7798: eight 10-lap races. One seed's mateGapPct.mean no longer decides the 1.5 % ceiling. */
+const MATE_TRACKS = ["bahrain", "monza"];
+const MATE_SEEDS = [1, 2, 3, 4];
+const MATE_LAPS = 10;
+
+test("teammate gap pool: mean across seeds and tracks stays within 1.5 %", { timeout: 900_000 }, async () => {
+  const rows = [];
+  for (const track of MATE_TRACKS) {
+    for (const seed of MATE_SEEDS) {
+      const s = summarize(await raceSpread({ track, laps: MATE_LAPS, seed, diff: "hard", wear: "off", storage: { raceGrid: null } }));
+      assert.equal(s.laps, MATE_LAPS, `${track} seed ${seed}`);
+      assert.ok(s.mateGapPct && Number.isFinite(s.mateGapPct.mean), `${track} seed ${seed} has no teammate gap`);
+      rows.push({ track, seed, mate: s.mateGapPct.mean });
+    }
+  }
+  const mean = rows.reduce((a, r) => a + r.mate, 0) / rows.length;
+  if (process.env.APEX_PRINT_SPREAD) console.log("POOL " + JSON.stringify({ laps: MATE_LAPS, mean: +mean.toFixed(3), rows }));
+  assert.ok(mean <= 1.5, `pooled teammate gap ${mean.toFixed(3)} % over 1.5 — ${JSON.stringify(rows)}`);
+});
 
 /* Full distance (#7094): the 5-lap cases above never reach the lapped-car count or the
  * settled pace ladder. One real-length race (bahrain, 57 laps, seed 1, HARD, wear off,
@@ -70,4 +100,28 @@ test("bahrain seed 1 full distance: P10 race pace stays on the real ladder and t
   assert.ok(s.racePacePct.p10 >= 1.2 && s.racePacePct.p10 <= 2.6, `full-distance race pace P10 ${s.racePacePct.p10} % outside [1.2, 2.6] (real 1.89) — ${tag}`);
   assert.ok(s.racePacePct.p20 >= 2.5 && s.racePacePct.p20 <= 5.0, `full-distance race pace P20 ${s.racePacePct.p20} % outside [2.5, 5.0] (real 4.16) — ${tag}`);
   assert.ok(s.lapped >= 11 && s.lapped <= 16, `full-distance lapped ${s.lapped} of ${s.cars} outside [11, 16] (no SC/VSC in the VM race; #7178) — ${tag}`);
+});
+
+/* #7798: the uncrowded return damps toward baseLane. A 0.18 fan is home within
+ * ~90 s at every rate in the measured band (0.02–0.04/s). A street queue does not. */
+function loadAiDrive() {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, isFinite });
+  seedLog(ctx);
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
+    vm.runInContext(readFileSync(join(root, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+  return vm.runInContext("AiDrive", ctx);
+}
+
+test("a fanned lane returns home on a clear road within 90 s", () => {
+  const A = loadAiDrive();
+  const dt = 1 / 60;
+  let lane = 0.18;
+  const clear = { nearby: 0, street: false, roomL: 3, roomR: 3, baseLane: 0 };
+  for (let i = 0; i < 90 * 60; i++) lane = A.adaptLane(lane, clear, dt);
+  assert.ok(Math.abs(lane) < 0.04, `fanned lane still ${lane} after 90 s of clear air`);
+  const queued = { nearby: 1, street: true, queueT: 60, traits: { craft: 0.75, awareness: 0.75, aggression: 0 }, roomL: 2, roomR: 2, baseLane: 0 };
+  assert.equal(A.adaptLane(0.18, queued, 0.5), 0.18, "a street queue keeps the fanned lane");
 });
