@@ -101,7 +101,7 @@ test("game VM: every apex26.* key stored as \"null\" boots and builds the setup 
   const keys = apexKeyLiterals();
   assert.ok(keys.size > 50, `key literal scan found ${keys.size} keys — the regex lost them`);
   const { createGame } = require("../../tools/lib/game-vm.cjs");
-  const teamIds = vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8").replace(/^const\b/gm, "var")
+  const teamIds = vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "\n" + fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8").replace(/^const\b/gm, "var")
     + "\n;Teams.LIST.map((t) => t.id)", { Math, Object, Array, Number, String, JSON, console }, { filename: absSrc("js/data/teams.js") });
   assert.ok(teamIds.length > 0);
   const storage = {};

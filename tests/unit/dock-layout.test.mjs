@@ -393,7 +393,7 @@ function bootCreate(opts = {}) {
       getAttribute: (k) => attrs.get(k), removeAttribute: (k) => attrs.delete(k),
       style: { setProperty: (k, v) => props.set(k, v), getPropertyValue: (k) => props.get(k) },
     };
-    vm.runInNewContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx);
+    vm.runInNewContext(fs.readFileSync(absSrc("js/core/mat4.js"), "utf8") + "\n" + fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx);
   }
   if (!opts.lazyToolbar) installToolbar(ctx);
   loadDom(ctx);

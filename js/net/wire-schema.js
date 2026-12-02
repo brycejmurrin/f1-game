@@ -91,7 +91,7 @@ const NetWire = (function () {
   }
 
   // ---- decoders -----------------------------------------------------------
-  const isObj = (d) => !!d && typeof d === "object" && !Array.isArray(d);
+  const isObj = M4.isObj;
   const str = (v, max) => (typeof v === "string" && v.length <= max ? v : undefined);
   const fin = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const scalar = (v, max = 64) => (typeof v === "number" || typeof v === "boolean" || v === null) ? v

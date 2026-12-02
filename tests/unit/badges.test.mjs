@@ -17,6 +17,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -155,6 +156,7 @@ test("seven consecutive daily-challenge days unlock DAILY DEVOTION through Daily
   const { B, ctx, toasts } = load();
   seedHash32(ctx);
   ctx.Tracks.SEASON = ctx.Tracks.LIST;
+  ensureM4(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/race/daily-challenge.js"), "utf8"), ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const D = vm.runInContext("DailyChallenge", ctx);
   const stored = new Map();

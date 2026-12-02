@@ -9,6 +9,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const SRC = read("js/agent/bridge-link.js");
@@ -50,6 +51,7 @@ function app({ search = "", tok = "" } = {}) {
     Log: { info: (...a) => logs.push(a.join(" ")), warn: (...a) => logs.push(a.join(" ")) },
     URLSearchParams, Object, Array, JSON, Math, Number, String, Set, Promise, Error, Date, encodeURIComponent,
   });
+  ensureM4(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/agent/bridge-link.js") });
   const api = vm.runInContext("BridgeLink", ctx);
   // LazyBundles.loadAgentSurface: the bridge file evaluates (and boots itself from the address) on the first ask.
