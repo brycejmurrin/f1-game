@@ -45,6 +45,16 @@ test("a saved page parses out of its untrusted envelope, with the cursor for the
   assert.throws(() => extractPage("no json here"), /no JSON/);
 });
 
+test("a page the harness saved as JSON (the MCP result, page text escaped inside) parses too (#8055 S7)", () => {
+  for (const saved of [JSON.stringify([{ type: "text", text: PAGE }]), JSON.stringify({ content: [{ type: "text", text: PAGE }] }),
+    JSON.stringify({ result: { content: [{ type: "text", text: PAGE }] } })]) {
+    const p = extractPage(saved);
+    assert.equal(p.events.length, EVENTS.length);
+    assert.equal(p.lastId, "l1");
+  }
+  assert.throws(() => extractPage(JSON.stringify({ items: [] })), /no data\[\] array \(top-level keys: items\)/);
+});
+
 test("calls fold their results; MCP, Bash, Agent and the subagent's own steps each get a row", () => {
   const rows = normalize(extractPage(PAGE).events);
   const calls = rows.filter((r) => r.kind === "call");

@@ -235,7 +235,17 @@ test("HUD chip: hidden under the threshold, tinted levels + text + aria-label ab
   D.apply(smallHits, 3, 0.1, 0.02);
   H.paint(el, smallHits, true);
   assert.equal(txt.textContent, "FW R 20%", "the worst side can change within the same displayed percentage");
-  assert.match(H.text({ fwL: 0, fwR: 0, rw: 0, floor: 0, knock: 1 }), /^SUSP$/);
+  const knocked = { ...smallHits, knock: 1 };
+  H.paint(el, knocked, true);
+  assert.equal(txt.textContent, "FW R 20%\nSUSP");
+  assert.equal(H.text(knocked), "FW R 20% SUSP");
+  assert.equal(parts.knock.attrs["data-lvl"], "3");
+  assert.match(el.attrs["aria-label"], /^Car damage: .*front wing right 20%, suspension knock$/);
+  const suspensionOnly = { ...D.blank(), knock: 1 };
+  H.paint(el, suspensionOnly, true);
+  assert.equal(txt.textContent, "SUSP");
+  assert.equal(H.text(suspensionOnly), "SUSP");
+  assert.equal(el.attrs["aria-label"], "Car damage: suspension knock");
 });
 
 // ── THE CONTRACT ──────────────────────────────────────────────────────────────

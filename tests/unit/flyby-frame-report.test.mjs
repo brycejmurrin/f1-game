@@ -13,6 +13,7 @@ import assert from "node:assert";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { JSON_KEYS } from "../../tools/shot/frame-report.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -31,8 +32,10 @@ function frameReport(id, aspect) {
     execFile(process.execPath, [path.join(ROOT, "tools/shot/frame-report.mjs"), "--track", id, "--json", "--thumb", "0", ...(aspect ? ["--aspect", aspect] : [])],
       { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 240000 }, (err, out) => {
         if (err) return reject(err);
-        const byShot = {};
-        for (const f of JSON.parse(out).frames) (byShot[f.shot] = byShot[f.shot] || []).push(f);
+        const byShot = {}, doc = JSON.parse(out);
+        // --help names these keys (#8055 S5): the printed document and JSON_KEYS.track must agree.
+        assert.deepStrictEqual(Object.keys(doc), JSON_KEYS.track, "frame-report --json top-level keys drifted from its --help");
+        for (const f of doc.frames) (byShot[f.shot] = byShot[f.shot] || []).push(f);
         resolve(byShot);
       });
   });
