@@ -320,6 +320,12 @@ test("an index.html edit selects the service-worker group (the precached shell a
   assert.ok(!json("css/hud.css").groups.some((g) => g.group === "service-worker"), "a stylesheet edit does not drag it in");
 });
 
+test("#8013 m3: a sw.js edit selects service-worker plus the stall-reload and offline-precache browser groups", () => {
+  const groups = json("sw.js").groups.map((g) => g.group);
+  for (const g of ["service-worker", "stall-reload-sw", "offline-precache"]) assert.ok(groups.includes(g), `${g}: ${groups}`);
+  assert.ok(!json("manifest.json").groups.some((g) => g.group === "offline-precache"), "manifest.json stays node-only");
+});
+
 test("an explicit path that does not exist draws a stderr warning", () => {
   const gone = ["js/ui/", "no-such-file-xyz.js"].join("");
   const r = spawnSync("node", ["tools/ci/pick-tests.mjs", "--json", gone, "js/ui/hud.js"], { cwd: ROOT, encoding: "utf8" });

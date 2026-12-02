@@ -81,7 +81,7 @@ function boot({ stored = {}, settingsOpen = true, withPause = false, win = null,
   if (win) Object.assign(sb, win);   // innerWidth / innerHeight: the availability checks read the viewport
   const ctx = vm.createContext(sb);
   // js/ui/look-avail.js is lazy (LAZY_UI_PRESETS, the first APPEARANCE enter); it repaints the built folds on eval.
-  const files = ["js/ui/setting-row.js", ...(withPause ? ["js/ui/pause-opts.js"] : []), "js/ui/screen-looks.js",
+  const files = ["js/ui/dom.js", "js/ui/setting-row.js", ...(withPause ? ["js/ui/pause-opts.js"] : []), "js/ui/screen-looks.js",
     ...(avail ? ["js/ui/look-avail.js"] : [])];
   loadUiShape(ctx);
   for (const f of files) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });

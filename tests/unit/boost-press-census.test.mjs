@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { frames, measureBoostPresses, PRESSES, DEPLOY_FRAMES, SPACING } from "../../tools/perf/boost-press-census.mjs";
+import { frames, measureBoostPresses, PRESSES, DEPLOY_FRAMES, SPACING, LLVPIPE_PRESSES, LLVPIPE_DEPLOY_FRAMES, LLVPIPE_SPACING } from "../../tools/perf/boost-press-census.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 /** A fake game: `heldFrames` animation frames run before physics does (the warm hold), then every frame is live. */
@@ -109,6 +109,12 @@ test("renderScale pins the scale and holds the tier before go(), and reports bot
     assert.equal(out.presses.length, PRESSES);
     assert.ok(out.presses.every((p) => p.ms >= 0));
   }));
+});
+
+test("LLVPIPE window constants fit the 900 s llvmpipe budget (#6669)", () => {
+  const ticks = LLVPIPE_SPACING + LLVPIPE_PRESSES * (LLVPIPE_DEPLOY_FRAMES + LLVPIPE_SPACING + LLVPIPE_DEPLOY_FRAMES + LLVPIPE_SPACING);
+  assert.equal(ticks, 170);
+  assert.equal(LLVPIPE_PRESSES, PRESSES);
 });
 
 test("presses / deployFrames / spacing size the run; swRaceShed sets the knob and pins nothing itself (#6673)", async () => {

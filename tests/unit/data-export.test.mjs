@@ -14,11 +14,13 @@
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { crc32 } from "node:zlib";
 import { openF1Fixture } from "../helpers/f1-api-mock.js";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const sources = (await Promise.all(
   ["api-transport.js", "api.js", "export.js"].map((name) =>
@@ -141,6 +143,8 @@ function boot(fetchImpl, nativeDownload) {
     },
   });
   seedLog(context);
+  // export.js saves through DataTabUtils.saveBlob (js/data/tab-utils.js)
+  vm.runInContext(readFileSync(new URL("../../js/data/tab-utils.js", import.meta.url), "utf8") + ";globalThis.DataTabUtils=DataTabUtils", context, { filename: absSrc("js/data/tab-utils.js") });
   vm.runInContext(sources + "\nglobalThis.DataExport=DataExport;\nglobalThis.F1API=F1API;", context, {
     filename: "data-export-harness",
   });

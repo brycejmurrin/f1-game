@@ -8,11 +8,11 @@
 const HudRadioLane = (function () {
   "use strict";
 
-/** G = game.js's façade; deps = hud.js helpers it shares: vpW, vpH, hStyle,
- *  hUnstyle, hToggle, and three getters for what the fit moves — fitKey (the
+/** G = game.js's façade; deps = hud.js helpers it shares: vpW, vpH, write
+ *  (GameHud's Dom.writer() set: hStyle, hUnstyle, hToggle), and three getters for what the fit moves — fitKey (the
  *  live fit key), top (.hud-top) and docks ([left, right], mirror-aware). */
 function create(G, deps) {
-const { vpW, vpH, hStyle, hUnstyle, hToggle, fitKey, top, docks } = deps;
+const { vpW, vpH, fitKey, top, docks } = deps, { hStyle, hUnstyle, hToggle } = deps.write;
 const els = G.els;
 // THE RADIO CARD'S TOP-ROW SLOT: right of the timing tower, left of the cam /
 // pause buttons, in the tower's own row — off the road and clear of the mirror

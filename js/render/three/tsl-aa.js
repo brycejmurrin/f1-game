@@ -230,7 +230,7 @@
       jit: uniform(new THREE.Vector2(0, 0)),
       reset: uniform(1), alpha: uniform(0.08), depthTol: uniform(DEPTH_TOL),
     };
-    const lum = (c) => dot(c, vec3(0.299, 0.587, 0.114));
+    const lum = (ctx.chunks || globalThis.TLXShaders.chunks(THREE, TSL)).luma601;   // tsl-chunks (#7926)
     const mk = (node, key) => {
       const m = new THREE.NodeMaterial();
       if (ctx.trackMaterial) ctx.trackMaterial(m);

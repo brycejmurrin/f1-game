@@ -351,21 +351,28 @@
       {
         const a = anchor(K(0.048), 1, 56);
         const b = [a.r, a.u, a.t];
+        // seat.box takes the UNDERSIDE (the foot), not the centre: these feet
+        // were centre heights, so the body stood 2.4 m up on air (#7887,
+        // Bryce decision A). The verge also falls toward the track under the
+        // 10 x 22 m body, so the body and the track-face battens reach down to
+        // the LOWEST ground of the footprint (0.3 m embed, as anchor()).
+        const lo = api.groundAt(a.c[0], a.c[2], { size: [10, 22], basis: b, pick: "lo", fallback: a.c[1] + 0.3 });
+        const drop = Math.max(0, a.c[1] - (lo - 0.3));
         modelGroup("anderstorp-stations-1968", {
-          center: vadd(a.c, a.u, 3.2), size: [14, 10, 28], basis: b,
+          center: vadd(a.c, a.u, 3.2 - drop / 2), size: [14, 10 + drop, 28], basis: b,
         }, (stage) => {
           stage._mat = MAT.WOOD;
-          seat.box(stage, vadd(a.c, a.u, 2.4), [10, 4.8, 22], TIMBER, b);
+          seat.box(stage, vadd(a.c, a.u, -drop), [10, 4.8 + drop, 22], TIMBER, b);
           // Lockpanel read: dark vertical battens on the track face.
           for (let i = 0; i < 9; i++) {
             const p = vadd(vadd(a.c, a.t, (i - 4) * 2.4), a.r, -5.15);
-            seat.box(stage, vadd(p, a.u, 2.4), [0.12, 4.4, 0.35], FALU_D, b);
+            seat.box(stage, vadd(p, a.u, 0.2 - drop), [0.12, 4.4 + drop, 0.35], FALU_D, b);
           }
           stage._mat = MAT.ROOF;
-          seat.box(stage, vadd(a.c, a.u, 5.2), [11.2, 0.45, 24], CORR_SILV, b);
+          seat.box(stage, vadd(a.c, a.u, 4.8), [11.2, 0.45, 24], CORR_SILV, b);
           // White corner/window trim — museum notes most buildings are white.
           stage._mat = MAT.CONCRETE;
-          seat.box(stage, vadd(vadd(a.c, a.r, -5.2), a.u, 3.2),
+          seat.box(stage, vadd(vadd(a.c, a.r, -5.2), a.u, 2.5),
             [0.2, 1.4, 8], TRIM, b);
         }, { required: true });
       }

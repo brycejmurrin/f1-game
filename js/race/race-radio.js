@@ -533,7 +533,7 @@ var RaceRadio = (function () {
           // from the engineer (and the FINAL LAP card) at their own crossing a
           // moment later — the commentator saying it too was the same news twice.
           const p = G.player, len = (G.track && G.track.total) || 0;
-          const onLeadLap = p && !p.finished && !p.retired && len > 0 && (f.leader.prog || 0) - (p.prog || 0) < len;
+          const onLeadLap = p && !RaceControl.isOut(p) && len > 0 && (f.leader.prog || 0) - (p.prog || 0) < len;
           if (f.leaderToGo === 1 && f.laps > 1) {
             if (!onLeadLap) offer({ id: "arc", ch: "tv", tier: 3, once: "tvLast", key: "tv.lastLap", vars: { a: S(f.leader), gap: gapT(f.leadGap) }, ttl: 10 });
           } else if ([10, 5, 3].indexOf(f.leaderToGo) >= 0 && f.leaderToGo < f.laps) {

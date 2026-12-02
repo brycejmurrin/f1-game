@@ -37,9 +37,17 @@ if [ "${READY_PR:-false}" = true ] && [ "${EVENT:-}" = pull_request ] && [ "${CA
 fi
 # Only the release train needs the routes of each first-parent change. All
 # other events keep their existing one-diff comparison.
+# FAILED SPECS RIDE ON (#7916 m4, merge-train.mjs): a train PR's manifest carries the failed spec files of the red
+# trains before it (TRAIN_BODY, data from the event, never interpolated); --must-run-from runs them even when this
+# train's diff does not route them (--failed-from only reorders what the diff routes).
+if [ -n "${TRAIN_BODY:-}" ]; then
+  node --input-type=module -e 'import { trainManifest } from "./tools/ci/merge-train.mjs"; for (const f of trainManifest(process.env.TRAIN_BODY)?.failed || []) console.log(f);' \
+    > .train-failed.txt || { echo "::warning::train manifest failed specs unread; carrying none"; : > .train-failed.txt; }
+  echo "train manifest: $(grep -c . .train-failed.txt || true) failing spec(s) of earlier red trains run on this train"
+fi
 history_args=()
 if [ "${CALLED:-false}" = true ]; then history_args=(--pages-history); fi
-node tools/ci/select-specs.mjs --since "$BEFORE" "${ready_args[@]}" "${history_args[@]}" --failed-from .selected-failed.txt \
+node tools/ci/select-specs.mjs --since "$BEFORE" "${ready_args[@]}" "${history_args[@]}" --failed-from .selected-failed.txt --must-run-from .train-failed.txt \
   ${BUDGET_MIN:+--budget-min "$BUDGET_MIN"} ${OVERFLOW_SHARDS:+--overflow-shards "$OVERFLOW_SHARDS" --stale-first} \
   ${OVER_BUDGET_SHARDS:+--over-budget-shards "$OVER_BUDGET_SHARDS"} --json > sel.json \
   || fail "selector failed"

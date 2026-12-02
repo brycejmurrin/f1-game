@@ -322,7 +322,7 @@
   // from the array, so this is a straight halving with no shader involvement.
   function packIndex(THREE, idx, vCount) {
     const attribute = new THREE.BufferAttribute(
-      (!packOn || vCount > 65535) ? new Uint32Array(idx) : new Uint16Array(idx), 1);
+      (!packOn || ChunkBins.indexWidth(vCount) === 4) ? new Uint32Array(idx) : new Uint16Array(idx), 1);
     // The vendor keeps owned scalar indices narrow and aligns later updates.
     if (attribute.array instanceof Uint16Array) attribute.__apexUint16Index = true;
     return attribute;
@@ -377,7 +377,7 @@
   function* prepareChunksSteps(data, cellSize, config, releaseSource) {
     if (!validPrepareConfig(config)) throw new Error("unsupported TLX preparation config");
     const cell = ChunkBins.cellSize(cellSize), srcIdx = data.idx, vCount = data.pos.length / 3;
-    const big = vCount > 65535, IndexArray = big ? Uint32Array : Uint16Array, mergeK = config.merge;
+    const big = ChunkBins.indexWidth(vCount) === 4, IndexArray = big ? Uint32Array : Uint16Array, mergeK = config.merge;
     const pos = yield* f32Steps(data.pos);
     const attributes = { position: new PreparedAttribute(pos, 3) };
     for (const [name, key, size, kind] of [["normal", "nrm", 3, "unit"], ["color", "col", 3, "unorm"], ["mat", "mat", 1, "id"]]) {
