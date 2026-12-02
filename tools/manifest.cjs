@@ -304,7 +304,6 @@ const FULL = [
   "js/camera/offsets.js",
   "js/camera/flyby-sight.js",   // FlybySight: the flyby planner's (and frame-report's) sightline/occluder model
   "js/camera/flyby-clear.js",   // FlybyClear: solid props, roof lift, ground floor (before flyby-seq)
-  "js/camera/flyby-seq.js",
   "js/camera/flyby-panel.js",
   "js/garage/setup-tune.js",
   "js/garage/setup-trials.js", // bounded unscored setup comparison receipts (call-time consumers)
@@ -1483,8 +1482,10 @@ const LAZY_GFX_HI_EDGES = [];
 // these — only Tracks.build / buildPaced (after ensureScenery) does. Order IS
 // the eval order. TRACK_VM keeps the same files for verify-track / the build
 // worker (unaffected). No boot stub: nothing outside js/track/ reads these at
-// eval (hunt-2 T5). Race-only scripts (race-insights, flyby-seq) stay FULL;
-// real-replay and the coach body went lazy in their own groups (#4978, #4748).
+// eval (hunt-2 T5). flyby-seq rides this bundle (#7965): the boot wall cannot
+// take the planner, and ensureScenery awaits it before any frame that calls
+// FlybySeq. race-insights stays FULL. real-replay and the coach body went lazy
+// in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
   "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
   "js/track/scenery/graph.js", // TrackGraph: read at call time by build-props / nature / city; evals against Math and Number only, so no EDGES pair
@@ -1507,6 +1508,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/build-props.js",
+  "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/region.js", "js/track/scenery/build-props.js"],
@@ -2172,7 +2174,6 @@ const FULL_TIERS = {
     "js/camera/offsets.js": "race",
     "js/camera/flyby-sight.js": "race",
     "js/camera/flyby-clear.js": "race",
-    "js/camera/flyby-seq.js": "race",
     "js/camera/flyby-panel.js": "race",
     "js/garage/setup-tune.js": "garage",
     "js/garage/setup-trials.js": "garage",

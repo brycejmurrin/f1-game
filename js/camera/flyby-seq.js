@@ -1737,15 +1737,17 @@ const FlybySeq = (function () {
     // The untilted plan pays the same ground term on the same estimate; a
     // tilt is kept when its full judgement (ground included) is cheaper, even
     // one still a point or two over: the estimate counts the road as ground.
+    // lapLoss (below) refuses the step that buys the ground flag by thinning
+    // the lap into a thread. A tilt that only clears the horizon still pays.
     let bestCost = best.cost + (best.ok ? 0 : FRAME_MISS) + FlybySight.mixCost({ ground: g0, sky: 0 }), out = null;
     let dr = 0, g = g0;
     for (let n = 0; n < 3 && g > ok; n++) {
       dr += g - ok + TILT_PAD;
       const k = Math.min(TILT_MAX, dr * perRow), lk = tilt(track, eye, fin.look, k);
       if (!fin.fast && panRate(track, shot, frac, eye, lk, prof) > 1) break;
-      const j = yield* judgeMoveG(track, shot, eye, lk, prof, onRoad, subj, FRAME_AT, false, fovK, true, !!(cand && cand.aim));
+      const j = yield* judgeMoveG(track, shot, eye, lk, prof, onRoad, subj, FRAME_AT, false, fovK, true, true);
       g = j.ground;
-      const cost = j.cost + (j.ok ? 0 : FRAME_MISS) + lapLoss(ref || best, j, cand, LAP_TILT);
+      const cost = j.cost + (j.ok ? 0 : FRAME_MISS) + lapLoss(ref || best, j, cand, LAP_TILT, true);
       if (cost < bestCost) { bestCost = cost; out = { j, f: Object.assign({}, fin, { look: lk }) }; }
       if (k >= TILT_MAX) break;
     }
@@ -1791,11 +1793,39 @@ const FlybySeq = (function () {
   // scale, so it pays twice: as a RATIO to the plain framing it replaces (under
   // LAP_THIN of it, LAP_THIN_K a unit) and under LAP_COVER of the frame.
   const LAP_SLACK = 0.08, LAP_LOSS = 200, LAP_TILT = 60, W_HIGH_VIS = 0.6, LAP_THIN = 0.5, LAP_THIN_K = 100, LAP_COVER = 0.006;
-  function lapLoss(j0, j, cand, rate) {
-    if (!(cand && cand.aim)) return 0;
+  // Subject size and lap share on every candidate, not only an `aim` eye.
+  // An aim eye keeps the ratio term (the planner's cover is only roughly the
+  // report's). A tilt (`lap`) pays lap share at LAP_TILT, because frame() does
+  // not score a lap's in-frame fraction, and a thread (planner cover under
+  // 0.4%, Hockenheim wide2's 0.31%) costs more than mixCost's flag. A tilt
+  // that still holds 0.4% (Albert Park wide2's clearing step, 0.46%) does not.
+  // A landmark
+  // pays subjectFlag instead.
+  function lapLoss(j0, j, cand, rate, lap) {
+    const aimed = !!(cand && cand.aim), pct = j.cover == null ? null : j.cover * 100;
     let thin = 0;
-    if (j.cover != null) thin = Math.max(0, LAP_COVER - j.cover) * LAP_THIN_K * 100 + (j0.cover > 0 ? Math.max(0, LAP_THIN - j.cover / j0.cover) * LAP_THIN_K : 0);
-    return Math.max(0, j0.inF - LAP_SLACK - j.inF) * (rate || LAP_LOSS) + thin;
+    if (pct != null) {
+      if (aimed) thin = Math.max(0, LAP_COVER - j.cover) * LAP_THIN_K * 100 + (j0.cover > 0 ? Math.max(0, LAP_THIN - j.cover / j0.cover) * LAP_THIN_K : 0);
+      else if (lap && pct < 0.4) thin = 20;
+    }
+    if (!lap && !aimed) return 0;
+    return thin + Math.max(0, (j0.inF || 0) - LAP_SLACK - j.inF) * (aimed ? (rate || LAP_LOSS) : LAP_TILT);
+  }
+  // A landmark under the report's 2% SUBJECT_SMALL flag. frame() already ramps
+  // from 8%; 4 a point under 2% is what breaks a tie the ramp left within 0.3
+  // (korea landmark2: box cover 1.3% vs 2.1%, the report 1.5% vs 3.6%).
+  function subjectFlag(j, box) {
+    if (!box || j.cover == null) return 0;
+    return Math.max(0, 2 - j.cover * 100) * 4;
+  }
+  // Ground and sky the way the report scores them (0.5 a point over 70 / 65),
+  // for a landmark frame() did not mix. The eye and target are the judgement
+  // just made (_fe/_ft). Full mix: a coarse one missed a lawn frame and the
+  // bigger stand won. Only the screened few pay for it.
+  function frameGround(track, shot) {
+    const fov = shot.fov ? (shot.fov[0] + shot.fov[1]) / 2 : 50;
+    const m = FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov));
+    return Math.max(0, m.ground * 100 - 70) * 0.5 + Math.max(0, m.sky * 100 - 65) * 0.5;
   }
   /** A whole-circuit look raised until `eye` looks down at it no steeper than
    *  `pitch` (a W_HIGH framing's aim); any other look, or no pitch, as given. */
@@ -1937,7 +1967,7 @@ const FlybySeq = (function () {
         // Two rounds: the plain framings, then — only for a lap the best of
         // them still sees under W_HIGH_VIS of — the raised ones (W_HIGH), each
         // paying for lap it lets out of frame against that best (lapLoss).
-        let bestCost = j0.cost + (j0.ok ? 0 : FRAME_MISS) + (fin.fast ? FRAME_FAST : 0), ref = j0;
+        let bestCost = j0.cost + (j0.ok ? 0 : FRAME_MISS) + (fin.fast ? FRAME_FAST : 0) + subjectFlag(j0, subj.box), ref = j0;
         for (let round = 0; round < 2; round++) {
           if (round === 1) {
             if (!(subj.lap && best.vis < W_HIGH_VIS)) break;
@@ -1962,13 +1992,16 @@ const FlybySeq = (function () {
               // barrier mid-shot and meets it at the start (Monaco's, 31 %), and
               // a passing middle frame (on a coarse raster) ended the search a tier too soon.
               const j = yield* judgeMoveG(track, shot, ey, lk, null, onRoad, subj, onRoad ? FRAME_AT : SKETCH_AT, !onRoad, cands[i].fovK, false, round === 1);
-              sketched.push({ i, ey, lk, cost: j.cost + i * FRAME_TIE * 0.2 + lapLoss(ref, j, cands[i]) });
+              const loss = lapLoss(ref, j, cands[i], LAP_LOSS, false) + subjectFlag(j, subj.box);
+              sketched.push({ i, ey, lk, cost: j.cost + i * FRAME_TIE * 0.2 + loss });
               if (j.ok && !subj.lap) pass = true;
             }
             sketched.sort((a, b) => a.cost - b.cost);
             for (let m = 0; m < Math.min(FRAME_SCREEN, sketched.length); m++) {
               const c = sketched[m], j = yield* judgeMoveG(track, shot, c.ey, c.lk, null, onRoad, subj, SCREEN_AT, false, cands[c.i].fovK, false, round === 1);
-              screened.push({ i: c.i, cost: Math.max(j.cost + lapLoss(ref, j, cands[c.i]), c.cost) + c.i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) });
+              const loss = lapLoss(ref, j, cands[c.i], LAP_LOSS, false) + subjectFlag(j, subj.box);
+              const ground = subj.box ? frameGround(track, shot) : 0;
+              screened.push({ i: c.i, cost: Math.max(j.cost + loss, c.cost) + ground + c.i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) });
             }
             screened.sort((a, b) => a.cost - b.cost);
             // A move still too fast at the ladder's last rung is a whip pan however
@@ -1979,7 +2012,9 @@ const FlybySeq = (function () {
               while (c.fast && n < PAN_RUNGS && canSqueeze(src)) c = yield* at(src, Math.pow(PAN_K, ++n));
               const f = finish(c), j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
               tried.push(j);
-              const cost = j.cost + i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) + (f.fast ? FRAME_FAST : 0) + lapLoss(ref, j, cands[i]);
+              const loss = lapLoss(ref, j, cands[i], LAP_LOSS, false) + subjectFlag(j, subj.box);
+              const ground = subj.box ? frameGround(track, shot) : 0;
+              const cost = j.cost + i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) + (f.fast ? FRAME_FAST : 0) + loss + ground;
               if (cost < bestCost) { bestCost = cost; fin = f; framing = i; fovK = cands[i].fovK; best = j; picked = cands[i]; }
               if (j.ok && !subj.lap) break;
             }

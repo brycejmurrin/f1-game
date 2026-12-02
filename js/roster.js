@@ -1024,7 +1024,8 @@
     "js/track/scenery/api-wrap.js",
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js",
-    "js/track/scenery/build-props.js"
+    "js/track/scenery/build-props.js",
+    "js/camera/flyby-seq.js"
   ],
     LAZY_TRACK_BUILD_EDGES: [
     [

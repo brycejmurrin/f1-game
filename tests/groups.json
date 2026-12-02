@@ -2763,6 +2763,7 @@
         "tests/unit/crest-marks.test.mjs",
         "tests/unit/flyby-fleet.test.mjs",
         "tests/unit/flyby-frame-report.test.mjs",
+        "tests/unit/flyby-planner-report-agree.test.mjs",
         "tests/unit/foundation-core-vm.test.mjs",
         "tests/unit/livery-contrast.test.mjs",
         "tests/unit/slider-effect.test.mjs"

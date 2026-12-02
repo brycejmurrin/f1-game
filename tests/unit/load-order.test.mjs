@@ -724,21 +724,24 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
     "js/track/scenery/guards.js",
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)
+    "js/camera/flyby-seq.js",   // menu flyby: ensureScenery loads this bundle before any frame that calls FlybySeq (#7965)
   ];
   assert.equal((MANIFEST.LAZY_TRACK_BUILD || []).length, want.length);
   for (const f of want) {
     assert.ok((MANIFEST.LAZY_TRACK_BUILD || []).includes(f), `${f} must be in LAZY_TRACK_BUILD`);
-    assert.ok((MANIFEST.TRACK_VM || []).includes(f), `${f} must stay on TRACK_VM for harnesses`);
+    if (f !== "js/camera/flyby-seq.js")
+      assert.ok((MANIFEST.TRACK_VM || []).includes(f), `${f} must stay on TRACK_VM for harnesses`);
     assert.ok(!tagged.has(f), `${f} must not have a title <script> tag`);
     assert.ok(!MANIFEST.FULL.includes(f), `${f} must leave FULL`);
   }
   // Race-only scripts that hunt-2 flagged as stay-eager (not LAZY_TRACK_BUILD).
-  for (const f of ["js/race/driving-coach.js", "js/race/race-insights.js", "js/race/real-replay.js", "js/camera/flyby-seq.js"]) {
+  // flyby-seq left FULL for the boot wall (#7965) and rides the bundle above.
+  for (const f of ["js/race/driving-coach.js", "js/race/race-insights.js", "js/race/real-replay.js"]) {
     assert.ok(!(MANIFEST.LAZY_TRACK_BUILD || []).includes(f), `${f} must not move with track-build`);
   }
   // real-replay left FULL with the real-race family (#4978 row 6: LAZY_REAL_RACE behind the RealRace stub), and the
   // coach body with the race session (#4748: LAZY_RACE_SESSION behind the FULL DrivingCoach façade).
-  for (const f of ["js/race/driving-coach-boot.js", "js/race/race-insights.js", "js/camera/flyby-seq.js"]) {
+  for (const f of ["js/race/driving-coach-boot.js", "js/race/race-insights.js"]) {
     assert.ok(MANIFEST.FULL.includes(f), `${f} must stay FULL (not moved with track-build)`);
   }
   assert.ok((MANIFEST.LAZY_REAL_RACE || []).includes("js/race/real-replay.js"), "real-replay is LAZY_REAL_RACE");
