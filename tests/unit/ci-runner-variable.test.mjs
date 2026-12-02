@@ -170,7 +170,7 @@ test("browser-group: a fork `pr` is refused before checkout on a trial runner", 
 });
 
 // D-LANES: the select step hands vars.APEX_CI_LANES to select-specs only when the legs resolve to the variable runner.
-test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_request_target, the train, the nightly and unset get 28", async () => {
+test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_request_target, the train, the nightly and unset get LANES", async () => {
   const { ciLanes, LANES } = await import("../../tools/ci/select-specs.mjs");
   const sel = jobs().find((j) => j.key === "ci.yml:select").job.steps.find((st) => st.name === "Select specs for this change");
   const expr = sel.env.APEX_CI_LANES;
@@ -196,9 +196,9 @@ test("APEX_CI_LANES reaches the planner only on the variable runner; fork, pull_
   ];
   for (const ctx of hosted) {
     assert.equal(resolve(EXPR["ci.yml:selected"], ctx), "ubuntu-latest", `${ctx.event} ${ctx.headRepo} runs GitHub-hosted`);
-    assert.equal(lanes(ctx), LANES, `${ctx.event} ${ctx.headRepo}: a GitHub-hosted run keeps 28 lanes`);
+    assert.equal(lanes(ctx), LANES, `${ctx.event} ${ctx.headRepo}: a GitHub-hosted run keeps LANES lanes`);
   }
-  assert.equal(lanes({ event: "push", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), LANES, "runner set, lanes unset: 28");
+  assert.equal(lanes({ event: "push", vars: { APEX_CI_BROWSER_RUNNER: "x" } }), LANES, "runner set, lanes unset: LANES");
 });
 
 // The deploy path never depends on a managed runner (2026-11-20, Pages run 44835564654: a Ubicloud leg's apt mirrors
