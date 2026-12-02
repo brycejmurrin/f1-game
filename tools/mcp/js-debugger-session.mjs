@@ -11,6 +11,87 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
+
+export const DIAG_STAGE_RECEIPT_SCHEMA = 1;
+
+/** Chromium identity blob stored on a stage receipt (callers fill source from resolveChromium). */
+export function diagChromiumIdentity(browserVersion = null, { source = "unknown", executable = null } = {}) {
+  return { source, executable, version: browserVersion };
+}
+
+/** Incremental stage receipt for js-debugger / gfx census arms (#7946 / #8035). */
+export class DiagStageReceipt {
+  constructor({ arm, outPath, chromium = null, adapter = null, extra = {} }) {
+    if (!arm || !outPath) throw new Error("DiagStageReceipt needs arm and outPath");
+    this.arm = arm;
+    this.outPath = outPath;
+    this.chromium = chromium ?? diagChromiumIdentity();
+    this.adapter = adapter;
+    this.extra = extra;
+    this.stages = [];
+    this.lastCompletedStage = null;
+    this.exitStatus = null;
+    this.startedAt = new Date().toISOString();
+    this.finishedAt = null;
+    mkdirSync(path.dirname(outPath), { recursive: true });
+    this.flush();
+  }
+  setChromiumVersion(version) {
+    this.chromium = { ...this.chromium, version: version ?? null };
+    this.flush();
+  }
+  setAdapter(adapter) {
+    this.adapter = adapter;
+    this.flush();
+  }
+  complete(stage, detail = {}) {
+    const row = { stage, at: new Date().toISOString(), ok: true, ...detail };
+    this.stages.push(row);
+    this.lastCompletedStage = stage;
+    this.flush();
+    return row;
+  }
+  recordFailure(stage, error, detail = {}) {
+    const row = {
+      stage,
+      at: new Date().toISOString(),
+      ok: false,
+      error: clip(error?.message || error, 500),
+      ...detail,
+    };
+    this.stages.push(row);
+    this.flush();
+    return row;
+  }
+  recordDeadline(stage, label, detail = {}) {
+    return this.recordFailure(stage, `presentation wall deadline exceeded: ${label}`, { deadline: true, ...detail });
+  }
+  finish(exitStatus, { adapter = undefined, error = undefined } = {}) {
+    this.exitStatus = exitStatus;
+    if (adapter !== undefined) this.adapter = adapter;
+    if (error) this.recordFailure(this.lastCompletedStage || "finish", error);
+    this.finishedAt = new Date().toISOString();
+    return this.flush();
+  }
+  snapshot() {
+    return {
+      schemaVersion: DIAG_STAGE_RECEIPT_SCHEMA,
+      arm: this.arm,
+      chromium: this.chromium,
+      adapter: this.adapter,
+      lastCompletedStage: this.lastCompletedStage,
+      exitStatus: this.exitStatus,
+      startedAt: this.startedAt,
+      finishedAt: this.finishedAt,
+      stages: this.stages,
+      ...this.extra,
+    };
+  }
+  flush() {
+    writeFileSync(this.outPath, JSON.stringify(this.snapshot(), null, 2) + "\n");
+    return this.snapshot();
+  }
+}
 /** One-line value of an object result from V8's preview, so an agent need not chain debugger_properties for `{a, b}`. */
 function previewSummary(r) {
   const props = r?.preview?.properties;

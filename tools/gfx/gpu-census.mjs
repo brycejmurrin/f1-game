@@ -26,7 +26,67 @@
  */
 import { chromium } from "playwright";
 import http from "node:http";
-import { writeFileSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { writeFileSync, existsSync, mkdirSync } from "node:fs";
+
+const DIAG_STAGE_RECEIPT_SCHEMA = 1;
+
+class GpuCensusStageReceipt {
+  constructor({ arm, outPath, chromium, adapter = null, extra = {} }) {
+    this.arm = arm;
+    this.outPath = outPath;
+    this.chromium = chromium;
+    this.adapter = adapter;
+    this.extra = extra;
+    this.stages = [];
+    this.lastCompletedStage = null;
+    this.exitStatus = null;
+    this.startedAt = new Date().toISOString();
+    this.finishedAt = null;
+    mkdirSync(path.dirname(outPath), { recursive: true });
+    this.flush();
+  }
+  setAdapter(adapter) {
+    this.adapter = adapter;
+    this.flush();
+  }
+  complete(stage, detail = {}) {
+    this.stages.push({ stage, at: new Date().toISOString(), ok: true, ...detail });
+    this.lastCompletedStage = stage;
+    return this.flush();
+  }
+  recordFailure(stage, error, detail = {}) {
+    this.stages.push({
+      stage, at: new Date().toISOString(), ok: false,
+      error: String(error?.message || error).slice(0, 500), ...detail,
+    });
+    return this.flush();
+  }
+  finish(exitStatus) {
+    this.exitStatus = exitStatus;
+    this.finishedAt = new Date().toISOString();
+    return this.flush();
+  }
+  snapshot() {
+    return {
+      schemaVersion: DIAG_STAGE_RECEIPT_SCHEMA,
+      arm: this.arm,
+      chromium: this.chromium,
+      adapter: this.adapter,
+      lastCompletedStage: this.lastCompletedStage,
+      exitStatus: this.exitStatus,
+      startedAt: this.startedAt,
+      finishedAt: this.finishedAt,
+      stages: this.stages,
+      ...this.extra,
+    };
+  }
+  flush() {
+    writeFileSync(this.outPath, JSON.stringify(this.snapshot(), null, 2) + "\n");
+    return this.snapshot();
+  }
+}
 
 // This container pins Chromium to a build number the installed playwright
 // package no longer asks for, so channel:"chromium" resolves to a path that
@@ -152,14 +212,41 @@ const jsonAt = (() => {
   return i > -1 ? process.argv[i + 1] : null;
 })();
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const defaultReceiptPath = jsonAt
+  ? path.join(path.dirname(path.resolve(jsonAt)), "stage-receipt.json")
+  : path.join(ROOT, "artifacts/logs/gpu-census-stage-receipt.json");
+let exitStatus = 0;
+const receipt = new GpuCensusStageReceipt({
+  arm: "gpu-census",
+  outPath: defaultReceiptPath,
+  chromium: {
+    source: PINNED ? `pinned:${PINNED}` : "channel:chromium",
+    executable: PINNED,
+    version: null,
+  },
+});
+receipt.complete("bootstrap", { platform: process.platform, arch: process.arch });
+
 const report = {
   platform: process.platform, arch: process.arch,
   node: process.version, runner: process.env.RUNNER_NAME || null,
   image: process.env.ImageOS || null, chromium: PINNED || "channel:chromium", runs: [],
 };
 for (const [name, args] of Object.entries(FLAG_SETS)) {
+  const stage = `census-${name}`;
   const r = await census(name, args);
   report.runs.push(r);
+  const adapterSummary = r.adapter ? {
+    vendor: r.adapter.vendor,
+    architecture: r.adapter.architecture,
+    description: r.adapter.description,
+    isFallbackAdapter: r.adapter.isFallbackAdapter,
+    software: r.software,
+    verdict: r.verdict,
+  } : { verdict: r.verdict, error: r.error || null };
+  if (r.verdict === "launch-failed") receipt.recordFailure(stage, r.error || "launch-failed", { flags: name });
+  else receipt.complete(stage, { adapter: adapterSummary });
   console.log(`[census] ${name.padEnd(12)} ${String(r.verdict).padEnd(13)} ` +
     `gpu=${r.hasGpu} adapter=${JSON.stringify(r.adapter && {
       v: r.adapter.vendor, a: r.adapter.architecture, d: r.adapter.description,
@@ -178,16 +265,33 @@ const measured = report.runs.filter((r) => r.verdict !== "launch-failed");
 report.anyHardware = measured.length ? measured.some((r) => r.verdict === "hardware?") : null;
 report.measuredRuns = measured.length;
 report.totalRuns = report.runs.length;
+const primary = measured[0]?.adapter;
+receipt.setAdapter(primary ? {
+  vendor: primary.vendor,
+  architecture: primary.architecture,
+  description: primary.description,
+  anyHardware: report.anyHardware,
+  measuredRuns: report.measuredRuns,
+} : { anyHardware: report.anyHardware, measuredRuns: report.measuredRuns });
+receipt.complete("summarize", { anyHardware: report.anyHardware, measuredRuns: measured.length });
 console.log("\n[census] ANY HARDWARE ADAPTER: " + report.anyHardware +
   ` (${measured.length}/${report.runs.length} flag sets actually launched)`);
 console.log(JSON.stringify(report, null, 2));
-if (jsonAt) writeFileSync(jsonAt, JSON.stringify(report, null, 2));
+if (jsonAt) {
+  mkdirSync(path.dirname(path.resolve(jsonAt)), { recursive: true });
+  writeFileSync(jsonAt, JSON.stringify(report, null, 2));
+}
+report.stageReceiptPath = defaultReceiptPath;
 // A census where nothing launched measured NOTHING. Exiting 0 with a report
 // full of nulls is how a consumer comes to believe it.
 if (!measured.length) {
   console.error("[census] CENSUS MEASURED NOTHING — all " + report.runs.length +
     " flag sets failed to launch; anyHardware is null, not false. " +
     "Do not read this run as a software verdict.");
-  process.exit(1);
+  exitStatus = 1;
+  receipt.recordFailure("summarize", "census measured nothing: every flag set failed to launch");
+  receipt.finish(exitStatus);
+  process.exit(exitStatus);
 }
-process.exit(0);
+receipt.finish(exitStatus);
+process.exit(exitStatus);

@@ -2640,6 +2640,7 @@
         "tests/unit/apex-server-fixes.test.mjs",
         "tests/unit/chrome-server-fixes.test.mjs",
         "tests/unit/debug-chrome.test.mjs",
+        "tests/unit/diag-stage-receipts.test.mjs",
         "tests/unit/environment-json.test.mjs",
         "tests/unit/hud-survey.test.mjs",
         "tests/unit/ios-console.test.mjs",
