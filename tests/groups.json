@@ -307,6 +307,8 @@
     "// #8055 S6: tools/ci/config-paths.mjs classifies files with merge-gate's predicates; --pr pages a fixture. Pure, <0.1 s.",
     "tests/unit/config-paths.test.mjs",
     "tests/unit/conflict-cure.test.mjs",
+    "// #8028 / #7893 m1: one pit/exit-wall face helper. Synthetic sites plus three built circuits.",
+    "tests/unit/contact-face-rule-golden.test.mjs",
     "tests/unit/contact-geometry.test.mjs",
     "tests/unit/contact-side-effects-6743.test.mjs",
     "// context-cap.py hook: STOP AT / env caps, advisory once per level, hard-cap spawn deny with the hand-off exit.",
