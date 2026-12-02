@@ -28,6 +28,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 export const PIXEL_DELTA = 12;      // |ΔR|+|ΔG|+|ΔB| over this = a changed pixel (0–765 scale)
 export const NOISE_MULT = 3;        // effect must be at least 3× the noise floor…
@@ -152,6 +153,6 @@ async function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url)) {
   main(process.argv.slice(2)).then((c) => process.exit(c));
 }

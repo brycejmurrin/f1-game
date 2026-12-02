@@ -726,3 +726,35 @@ test('the driving trace keeps the newest 600 samples in time order once the ring
   assert.deepEqual(JSON.parse(await exported.text()).rows, JSON.parse(JSON.stringify(rows)), 'the download reads the same time order');
   coach.reset(); assert.equal(coach.trace().length, 0);
 });
+
+// #7883 R8: the readiness gate, carved out of create() — the table the inline chain answered.
+test('the coach readiness gate answers one tag per (enabled, state, player, puppet, paused, pit, busy, contact)', () => {
+  const { ctx } = fixture();
+  const { readiness, scoredElsewhere, championship } = vm.runInContext('DrivingCoachBody', ctx);
+  const car = (o = {}) => ({ finished: false, retired: false, pitState: 'none', contactT: 0, ...o });
+  const no = () => false, yes = () => true;
+  const base = { enabled: true, state: 'race', player: car(), puppet: no, paused: false, busy: no };
+  const rows = [
+    [{ enabled: false }, 'off'],
+    [{ state: 'menu' }, 'ready'], [{ state: 'count' }, 'ready'], [{ player: null }, 'ready'],
+    [{ player: car({ finished: true }) }, 'complete'], [{ player: car({ retired: true }) }, 'complete'],
+    [{ puppet: yes }, 'ready'], [{ puppet: yes, paused: true }, 'ready'],
+    [{ paused: true }, 'paused'], [{ paused: true, player: car({ pitState: 'in' }) }, 'paused'],
+    [{ player: car({ pitState: 'in' }) }, 'pit'], [{ player: car({ pitState: 'in', contactT: 1 }) }, 'pit'],
+    [{ busy: yes }, 'waiting'], [{ player: car({ contactT: .1 }) }, 'waiting'],
+    [{}, 'watching'],
+  ];
+  for (const [over, want] of rows) assert.equal(readiness({ ...base, ...over }), want, JSON.stringify(Object.keys(over)));
+  // The lazy reads stay lazy: a coach that is off or out of the race never asks the radio or the replay.
+  const boom = () => { throw new Error('asked too early'); };
+  assert.equal(readiness({ ...base, enabled: false, puppet: boom, busy: boom }), 'off');
+  assert.equal(readiness({ ...base, paused: true, busy: boom }), 'paused');
+  assert.equal(readiness({ ...base, player: car({ finished: true }), puppet: boom, busy: boom }), 'complete');
+  assert.equal(readiness({ ...base, player: car({ pitState: 'in' }), busy: boom }), 'pit');
+  const s = (o) => ({ timeTrial: false, daily: { isActive: () => false }, netPlay: { active: () => false }, ...o });
+  assert.equal(scoredElsewhere(s({})), false);
+  assert.equal(scoredElsewhere(s({ timeTrial: true })), true);
+  assert.equal(scoredElsewhere(s({ daily: { isActive: () => true } })), true);
+  assert.equal(scoredElsewhere(s({ netPlay: { active: () => true } })), true);
+  for (const [flow, want] of [['season', true], ['career', true], ['quick', false], [undefined, false]]) assert.equal(championship(flow), want, String(flow));
+});

@@ -21,6 +21,24 @@ const DrivingCoachBody = (function () {
   // and full braking in the dry plateaus at BRAKE/LONG_GRIP ≈ 0.64 (measured),
   // so an axFrac > 0.8 gate meant the braking tip could only ever fire in the wet.
   const brakeUse = c => Math.min(1, Math.max(0, -(c.axEstSm || 0) / PhysicsConsts.BRAKE));
+  // THE READINESS GATE (#7883 R8): the coach's state tag and the session-mode predicates, pure over what they read so
+  // a table pins them (tests/unit/driving-coach.test.mjs). `puppet` and `busy` stay functions: they are asked only
+  // once the cheaper reads above them have passed, as the inline chain did.
+  function readiness({ enabled, state, player, puppet, paused, busy }) {
+    if (!enabled) return "off";
+    if (!player || state !== "race") return "ready";
+    if (player.finished || player.retired) return "complete";
+    if (puppet()) return "ready";
+    if (paused) return "paused";
+    if (player.pitState && player.pitState !== "none") return "pit";
+    if (busy() || player.contactT > 0) return "waiting";
+    return "watching";
+  }
+  // A session someone else scores: a Time Trial, a daily challenge (a shared standard) or a net race (laps mirrored to
+  // peers). Practice cannot be armed in one.
+  const scoredElsewhere = (g) => !!(g.timeTrial || g.daily.isActive() || g.netPlay.active());
+  // A season or career round is always scored: practice there would rewind into points and prize money.
+  const championship = (flow) => flow === "season" || flow === "career";
   // Which practice goal trains the mistake behind each tip. A tip the driver
   // keeps earning is the one worth rehearsing, and the drill is the only part
   // of this feature that can actually be practised on purpose.
@@ -157,16 +175,8 @@ const DrivingCoachBody = (function () {
     }
     // A real-race WATCH follows a replay puppet: its pedals read 0, not the player's driving (#5557).
     const puppet = () => !!(G.realRace && G.realRace.owns && G.realRace.owns(G.player));
-    function coachState() {
-      if (!enabled) return "off";
-      if (!G.player || G.state !== "race") return "ready";
-      if (G.player.finished || G.player.retired) return "complete";
-      if (puppet()) return "ready";
-      if (G.paused) return "paused";
-      if (G.player.pitState && G.player.pitState !== "none") return "pit";
-      if ((G.raceRadio && G.raceRadio.trafficBusy && G.raceRadio.trafficBusy()) || G.announceBusy || G.cautionLevel() > 0 || G.player.contactT > 0) return "waiting";
-      return "watching";
-    }
+    const busy = () => !!((G.raceRadio && G.raceRadio.trafficBusy && G.raceRadio.trafficBusy()) || G.announceBusy || G.cautionLevel() > 0);
+    const coachState = () => readiness({ enabled, state: G.state, player: G.player, puppet, paused: G.paused, busy });
     function feedback() {
       // Most-repeated first: the ranking IS the advice, so the panel does not
       // ask the driver to compare numbers themselves.
@@ -700,8 +710,7 @@ const DrivingCoachBody = (function () {
     // ours to declare — a daily challenge is scored against a shared standard,
     // and netplay laps are already mirrored to peers.
     function armPractice() {
-      if (G.timeTrial || G.daily.isActive() || G.netPlay.active()) return false;
-      if (G.flow === "season" || G.flow === "career") return false;
+      if (scoredElsewhere(G) || championship(G.flow)) return false;
       if (!onTrack() || !G.player) return false;
       if (G.practice) return true;
       G.practice = true; G.records.invalidate();
@@ -711,13 +720,13 @@ const DrivingCoachBody = (function () {
     // Not in a championship: practice promises "THIS SESSION IS NOT SCORED" and
     // unlocks rewind, but a season or career round is always scored — a rewound
     // P1 took full points and prize money. Practice those in a one-off race.
-    function canArm() { return !!(!G.timeTrial && !G.daily.isActive() && !G.netPlay.active() && onTrack() && G.player && !G.practice && G.flow !== "season" && G.flow !== "career"); }
+    function canArm() { return !!(!scoredElsewhere(G) && !championship(G.flow) && onTrack() && G.player && !G.practice); }
     return { update, status, feedback, advice, beginSetupTrial, mark, retry, rewind, releasePracticeWorlds, reset, toggle, paint, armPractice, canArm,
       practiceGoal: () => drillMode, setPracticeGoal,
       canPractice, rewindReady: () => canPractice() && rewindBuf.length > 0,
       practiceActive: () => practice, isEnabled: () => !!enabled, downloadTrace,
       trace: () => traceRows().map(row => ({ ...row })), insights, captureWorld, restoreWorld };
   }
-  return { create };
+  return { create, readiness, scoredElsewhere, championship };
 })();
 Object.freeze(DrivingCoachBody);

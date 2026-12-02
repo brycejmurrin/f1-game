@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // @doc Separate debugger server CLI: stdio, persistent loopback daemon and state-preserving shell calls.
-import { pathToFileURL } from "node:url";
 import { serve, TOOLS } from "./js-debugger-mcp.mjs";
 import { debuggerRequest, startDebuggerHttp } from "./js-debugger-http.mjs";
 import { DebugSession } from "./js-debugger-session.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const print = body => process.stdout.write(JSON.stringify(body, null, 2) + "\n");
 
@@ -89,6 +89,6 @@ use one mode/controller for a browser target. The wrapper never installs an MCP 
   if (command === "profile") return profileRtc(args.slice(1));
   throw Error(`Unknown command: ${command}; use help`);
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   main().then(code => { process.exitCode = code; }).catch(e => { print({ ok: false, error: e.message }); process.exitCode = 1; });
 }

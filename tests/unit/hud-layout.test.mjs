@@ -1625,6 +1625,7 @@ function visibilityEditor(phone = false) {
   }
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/hud-elements.js'), 'utf8') + '; this.HudElements = HudElements;', ctx, { filename: absSrc("js/ui/hud-elements.js") });
   loadDom(ctx);
+  vm.runInContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);
   loadUiShape(ctx); vm.runInContext(SRC + '; this.HudLayout = HudLayout;', ctx);
@@ -2233,4 +2234,15 @@ test("fit writes every clamped piece before it reads a box (#7403)", () => {
   writesBeforeRead = 0; sawRead = false; atFirstRead = 0;
   ctx.HudLayout.fit();
   assert.equal(atFirstRead, 6, "both chips' --hl-x/--hl-y/--hl-o are written before either box is read");
+});
+
+test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDesktop (#7904)", () => {
+  const lay = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+  assert.doesNotMatch(lay, /has\("desktop"\)/, "body.desktop is not queried via has()");
+  const ctrl = lay.match(/function ctrlRects\(\)[\s\S]*?\n  \}/);
+  assert.ok(ctrl, "ctrlRects is present");
+  assert.match(ctrl[0], /Dom\.isDesktop\(doc\)/, "ctrlRects skips touch buttons on desktop through Dom");
+  const clear = lay.match(/function clearReadouts\([\s\S]*?\n  \}/);
+  assert.ok(clear, "clearReadouts is present");
+  assert.match(clear[0], /!Dom\.isDesktop\(doc\)/, "clearReadouts broadcast map path keys off Dom");
 });

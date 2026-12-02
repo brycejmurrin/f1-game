@@ -21,6 +21,7 @@ import { measurePaintInPage, summarisePaint, paintCounts, paintLine, judgePaint,
 import { getScreen } from "./menu-screens.mjs";
 import { resetToTitleState } from "./ui-reset.mjs";
 import { menuReady, previewMapSettled } from "./menu-readiness.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const CEILINGS_FILE = "tests/data/bryce-phone-paint.json";
@@ -226,7 +227,7 @@ async function main(argv) {
   return unmeasured.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   strictFlags(argv, KNOWN, USAGE);
   try { process.exit(await main(argv)); } catch (e) { console.error(`bryce-paint: ${e.message}`); process.exit(2); }

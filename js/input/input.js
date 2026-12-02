@@ -40,7 +40,12 @@ const Input = (function () {
   let keySeq = 0, keyLeftSeq = 0, keyRightSeq = 0;   // press order, for last-key-wins
 
   let overtakePressed = false;
-  let boostTogglePressed = false;
+  // One entry per BOOST edge (cap 8): the resume hold drains one per consumeBoostToggle(), so two taps stay two toggles (#8163).
+  const boostTogglePending = [];
+  const pushBoostToggle = () => { if (boostTogglePending.length < 8) boostTogglePending.push(1); };
+  // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
+  let latchArmPid = null;
+  function undoLatchArm() { latchArmPid = null; if (throttleLatched) { throttleLatched = false; btnThrottle = false; paintLatch(); } }
   let aeroTogglePressed = false;
   // edge-triggered gear shifts (manual mode)
   let shiftUpPressed = false;
@@ -467,7 +472,7 @@ const Input = (function () {
     shiftUp: () => { shiftUpPressed = true; },
     shiftDown: () => { shiftDownPressed = true; },
     overtake: () => { overtakePressed = true; },
-    boost: () => { boostTogglePressed = true; },
+    boost: pushBoostToggle,
     aero: () => { aeroTogglePressed = true; },
     camera: () => { cameraCyclePressed = true; },
     cameraMenu: () => { cameraMenuPressed = true; },   // the phone's long-pressed CAM (#6271)
@@ -1362,7 +1367,7 @@ const Input = (function () {
     switch (act) {
       // preventDefault on both edges: the default BOOST key is Space, which
       // otherwise scrolls the page (and activates a focused button on keyup).
-      case "boost": if (edge) boostTogglePressed = true; e.preventDefault(); break;
+      case "boost": if (edge) pushBoostToggle(); e.preventDefault(); break;
       case "overtake": if (edge) overtakePressed = true; break;
       case "aero": if (edge) aeroTogglePressed = true; break;
       case "shiftUp": if (edge) shiftUpPressed = true; break;
@@ -1648,7 +1653,7 @@ const Input = (function () {
     return 1 + (travel - 1) * adaptiveMix;
   }
   const holdButtons = InputHoldButtons.create({
-    beforeReleaseAll(keepLatch) { if (!keepLatch) { throttleLatched = false; paintLatch(); } },
+    beforeReleaseAll(keepLatch) { if (!keepLatch) { throttleLatched = false; latchArmPid = null; paintLatch(); } },
     slideEase: () => pedalSlide === "ease",
   });
   const { wireHold, wireTap, holdReleasePointer, holdReleaseAll, holdTargetGone, lostCaptureShouldRelease } = holdButtons;
@@ -2043,7 +2048,7 @@ const Input = (function () {
       } else {
         padMenu.reset();   // fresh hold-timer the next time a menu opens
         // edge-triggered actions reuse the same latches the keyboard sets.
-        if (padActEdge(pad, "boost")) boostTogglePressed = true;
+        if (padActEdge(pad, "boost")) pushBoostToggle();
         if (padActEdge(pad, "overtake")) overtakePressed = true;
         if (padActEdge(pad, "aero")) aeroTogglePressed = true;
         if (padActEdge(pad, "shiftUp")) shiftUpPressed = true;
@@ -2253,9 +2258,7 @@ const Input = (function () {
   }
 
   function consumeBoostToggle() {
-    const v = boostTogglePressed;
-    boostTogglePressed = false;
-    return v;
+    return boostTogglePending.shift() === 1;
   }
 
   function consumeOvertake() {
@@ -2634,8 +2637,8 @@ const Input = (function () {
     // cancels ANYWHERE on the page stops holding every button, even when the
     // button element itself never receives the event. Capture phase, so an
     // overlay or stopPropagation between here and the button can't swallow it.
-    window.addEventListener("pointerup", function (e) { holdReleasePointer(e.pointerId); }, true);
-    window.addEventListener("pointercancel", function (e) { holdReleasePointer(e.pointerId); }, true);
+    window.addEventListener("pointerup", function (e) { if (e.pointerId === latchArmPid) latchArmPid = null; holdReleasePointer(e.pointerId); }, true);
+    window.addEventListener("pointercancel", function (e) { if (e.pointerId === latchArmPid) undoLatchArm(); holdReleasePointer(e.pointerId); }, true);
     document.addEventListener("lostpointercapture", function (e) {
       if (e.target && e.target !== document && !lostCaptureShouldRelease(e.target, e.pointerId)) return;
       holdReleasePointer(e.pointerId);
@@ -2662,6 +2665,7 @@ const Input = (function () {
     // The same net frees a ghost steering finger: a lost canvas touchend left `touches` pinned at its last offset.
     const noFingers = function (e) {
       if (e.touches.length !== 0) return;
+      if (e.type === "touchcancel" && latchArmPid !== null) undoLatchArm(); else latchArmPid = null;
       holdReleaseAll(true, true);
       if (touches.size) { touches.clear(); recomputeTouchSteer(); }
     };
@@ -2676,16 +2680,17 @@ const Input = (function () {
     canvas.addEventListener("touchend", onTouchEnd, { passive: false });
     canvas.addEventListener("touchcancel", onTouchEnd, { passive: false });
 
-    wireHold("btn-throttle", function (v, arrived) {
+    wireHold("btn-throttle", function (v, arrived, pid) {
       // Toggle on the DOWN edge only: the matching up-edge must not undo it, and
       // holdReleaseAll()'s apply(false) must not either — that path CLEARS the
       // latch outright rather than toggling it (see holdReleaseAll). A thumb that SLID
       // onto GAS (arrived) holds throttle while it stays and never flips the latch (#6618).
-      if (throttleLatch && v && !arrived) { throttleLatched = !throttleLatched; paintLatch(); }
+      if (throttleLatch && v && !arrived) { throttleLatched = !throttleLatched; latchArmPid = throttleLatched && pid != null ? pid : null; paintLatch(); }
+      if (!v) latchArmPid = null;   // the contact let go (lift or slide-off): the latch is committed
       btnThrottle = throttleLatch ? throttleLatched || !!arrived : v;
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
     wireHold("btn-brake", function (v) { btnBrake = v; }, function (l) { btnBrakeVal = l; noteTouchDrive(l); }, { button: "brake", sibling: "btn-throttle" });
-    wireTap("btn-boost", function () { boostTogglePressed = true; });
+    wireTap("btn-boost", pushBoostToggle);
     wireTap("btn-ot", function () { overtakePressed = true; });
     wireTap("btn-aero", function () { aeroTogglePressed = true; });
     wireTap("shift-up", function () { shiftUpPressed = true; });
@@ -2821,7 +2826,7 @@ const Input = (function () {
     tiltSeen = false; lastOrientMs = 0; // interruption releases local sensor ownership; keep tiltZero
     oeInit = false; oePrev = 0; oeDPrev = 0;
     overtakePressed = false;
-    boostTogglePressed = false;
+    boostTogglePending.length = 0;
     aeroTogglePressed = false;
     shiftUpPressed = false;
     shiftDownPressed = false;
@@ -2872,7 +2877,7 @@ const Input = (function () {
      it is only consumed in state "race", so a grid press waited for green. */
   function clearDriveEdges() {
     overtakePressed = false;
-    boostTogglePressed = false;
+    boostTogglePending.length = 0;
     aeroTogglePressed = false;
     shiftUpPressed = false;
     shiftDownPressed = false;
@@ -3014,7 +3019,7 @@ const Input = (function () {
     hapticsSupported,
     setPedalSlide(m) { pedalSlide = m === "ease" ? "ease" : "instant"; return pedalSlide; },
     pedalSlide: () => pedalSlide,
-    setThrottleLatch(on) { throttleLatch = !!on; throttleLatched = false; btnThrottle = false; paintLatch(); },
+    setThrottleLatch(on) { throttleLatch = !!on; throttleLatched = false; latchArmPid = null; btnThrottle = false; paintLatch(); },
     setHoldMode(m) {
       holdMode = InputBindings.parseHoldMode(m); clearDriveToggles();
       if (window.dispatchEvent && typeof Event === "function") window.dispatchEvent(new Event("apexholdmodechange"));   // Help wording
@@ -3023,7 +3028,7 @@ const Input = (function () {
     // Every race starts OFF: touch latch + keyboard/pad toggles from the last race.
     dropLatch() {
       clearDriveToggles();
-      if (throttleLatched) { throttleLatched = false; btnThrottle = false; paintLatch(); }
+      undoLatchArm();
     },
     throttleLatched: () => throttleLatch && throttleLatched,
     primeHaptics,

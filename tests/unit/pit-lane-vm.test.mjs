@@ -58,7 +58,9 @@ test("a tyre fitted after the actual flag cannot erase compound DSQ at natural r
       for (let tick = 0; tick < 300 && G.state === "race"; tick++) game.step(1);
       assert.equal(G.state, "results", "finishDelay settles naturally without endRace/debug finish");
       assert.equal(p.compoundShortAtFinish, frozen, "repeated settlement does not replace the flag-time value");
-      assert.deepEqual(Array.from(p.tyreLog, e => e.code), lane ? codes.concat("M") : codes, "physical post-finish service still runs");
+      // #8147: the service still runs (the set is on the car) but the published strip ends at the flag.
+      if (lane) assert.equal(p.tyre.code, "M", "physical post-finish service still runs");
+      assert.deepEqual(Array.from(p.tyreLog, e => e.code), codes, "a post-flag set is not a published stint (#8147)");
       return { p, frozen };
     };
     const offender = await run(["S"], true);

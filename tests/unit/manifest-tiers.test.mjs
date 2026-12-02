@@ -117,7 +117,7 @@ test("no LAZY_* key of the manifest is TIERS", () => {
 // Shrink-only: the eager shell carries the `race` tier until those files move to a LAZY group
 // (#7492 phase 13). It may only fall. Bryce raised it 95 → 96 on 2026-11-28 (ratchet-raise
 // on #7553) after #7516 tagged js/car/bounded-cache.js race on the deploy tip.
-const FULL_RACE_CEILING = 96;
+const FULL_RACE_CEILING = 95;
 const tierOf = (v) => (typeof v === "string" ? v : v.tier);
 /** Pure: the FULL_TIERS entries tagged `race`. */
 export const fullRaceCount = (M) => Object.values(M.TIERS.FULL_TIERS).filter((v) => tierOf(v) === "race").length;

@@ -31,6 +31,7 @@ import { buildIndex, checkFile } from "./member-check.mjs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 // espree / eslint-scope load on first use, not at module load: `npm ci` in session-start.sh rewrites
 // node_modules while the client starts this server, and `initialize` / `tools/list` need neither (#6867).
@@ -2217,7 +2218,7 @@ async function cli([cmd, target, ...rest]) {
   finally { lsp.stop(); }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   if (argv[0] === "--list-tools") process.stdout.write(JSON.stringify(TOOLS, null, 2) + "\n");
   else if (argv[0] === "--install-cloud-cwd-shim") {

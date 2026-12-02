@@ -13,7 +13,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/devicefarm-syslog.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/devicefarm-syslog.mjs [options]\nDevice Farm iOS syslog -> WebContent footprint dumps, process memory limits, jetsam/kill and GPU-buffer lines.\n--help prints this and exits 0.");
 import fs from "node:fs";
 import readline from "node:readline";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const LINE = /^([A-Z][a-z]{2}) +(\d+) (\d\d):(\d\d):(\d\d) (\S+) (.*?)\[(\d+)\] <(\w+)>: ?(.*)$/;
 const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
@@ -120,7 +120,7 @@ export function table(st) {
   return out.join("\n");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const a = process.argv.slice(2);
   const opt = (k, d) => { const i = a.indexOf("--" + k); return i >= 0 ? a[i + 1] : d; };
   const files = a.filter((x, i) => !x.startsWith("--") && !(i > 0 && ["--year", "--utc-offset"].includes(a[i - 1])));

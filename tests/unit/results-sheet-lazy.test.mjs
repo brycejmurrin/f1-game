@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -108,5 +109,102 @@ test("the quali stub replays early calls on QualiSheet once the bundle loads", a
   await new Promise((r) => setTimeout(r, 0));
   q.build(["late"]);
   assert.deepEqual(calls, [["open", ["row"]], ["close"], ["build", ["late"]]]);
+});
+
+// #8146: race entry must not start when results-sheet.js failed. Abort and an
+// exhausted 404 both resolve false; the loading card offers Retry / Back. Back
+// quits to the menu. Retry, once the bundle is restored, starts and the sheet
+// has rows. Grand Prix and Time Trial share this gate. Audio still does not.
+const ENTRY = symbolSource("async function startRaceBody()");
+const LOADING = fs.readFileSync(path.join(ROOT, "js/ui/loading-card.js"), "utf8")
+  + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/loading-screen.js"), "utf8");
+const BOOT = fs.readFileSync(path.join(ROOT, "js/ui/results-boot.js"), "utf8").replace(/^const\b/gm, "var");
+
+function el() {
+  const e = { children: [], listeners: {}, textContent: "", hidden: false, dataset: {}, className: "" };
+  e.appendChild = (c) => { e.children.push(c); };
+  e.remove = () => { e.removed = true; };
+  e.addEventListener = (t, f) => { e.listeners[t] = f; };
+  return e;
+}
+
+async function raceEntry({ mode, fails, choice, session, audioOk = true }) {
+  const els = { loading: el(), "ld-gp": el(), "ld-text": el() };
+  els.loading.hidden = false;
+  const made = [], log = [], loads = [];
+  const STOP = new Error("past the mark");
+  const fn = () => {}, obj = new Proxy({}, { get: (t, k) => (k === "then" ? undefined : fn) });
+  const ctx = vm.createContext({
+    navigator: { userAgent: "Mozilla/5.0 apex-game-vm" }, window: { LightPresets: {} },
+    document: { getElementById: (id) => els[id] || null, createElement: el },
+    Log: { info() {}, warn() {} }, Promise, ApexRoster: { LAZY_RESULTS_SHEET: ["js/ui/results-sheet.js"], LAZY_RESULTS_SHEET_EDGES: [] },
+    RaceEntryProfile: obj, loadingScreen: obj, isCareer: () => true,
+    Career: { inCareer: () => false, conflicted: () => false, markWeekendStarted() {} },
+    ensureCareerBody: async () => true, ensureRaceSession: async () => true, ensureLightPresets: async () => true,
+    ensureAudio: async () => audioOk, quitToMenu: () => log.push("quit"), quitToMenuAfterCtxLost: fn,
+    announce: (m) => log.push(m), radioVoice: obj, flow: "race", session, season: { round: 1 },
+    SeasonCal: { conflicted: () => false, canRace: () => true }, resultsCam: obj, RaceCeremony: { resetLive: fn },
+    _roadReflectionTransition: {}, IncidentSim: obj, raceCtl: obj, wxArc: obj, DebrisWorld: obj, Scopes: obj,
+    banner: obj, raceMessageHistory: null, announcer: {}, hud: {}, _menuGate: {}, loadTrack: fn, trackIdx: 0,
+    drills: null, gfxContextLost: () => false, releaseFieldScratch: () => { throw STOP; },
+  });
+  vm.runInContext(LOADING + "\nthis.LoadingScreen = LoadingScreen;", ctx, { filename: absSrc("js/ui/loading-screen.js") });
+  ctx.ScriptLoader = { create: () => ({ load() {
+    loads.push(mode);
+    if (loads.length <= fails) {
+      if (mode === "abort") return Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      return Promise.resolve(false);
+    }
+    ctx.GameResultsSheet = { create: () => ({ buildResults(cars) { for (const c of cars) made.push(c); } }) };
+    return Promise.resolve(true);
+  } }) };
+  vm.runInContext(BOOT + "\nthis.GameResults = GameResults;", ctx, { filename: absSrc("js/ui/results-boot.js") });
+  ctx.lazyBundles = { ensureResultsSheet: () => ctx.GameResults.ensureLoaded() };
+  vm.runInContext(ENTRY + "\nglobalThis.__run = startRaceBody;", ctx, { filename: "vm-slice:startRaceBody" });
+  const pending = ctx.__run().then((v) => v, (e) => { if (e !== STOP) throw e; return "built"; });
+  if (choice) {
+    let row = null;
+    for (let i = 0; i < 30 && !row; i++) {
+      await new Promise((r) => setImmediate(r));
+      row = els["ld-text"].children.find((c) => c.children && c.children.length);
+    }
+    const labels = row ? row.children.map((b) => b.textContent) : [];
+    if (choice === "back" || choice === "retry") row.children[choice === "retry" ? 0 : 1].listeners.click();
+    const v = await pending;
+    if (v === "built") ctx.GameResultsSheet.create().buildResults([1, 2, 3, 4, 5]);
+    return { v, labels, log, made, loads, session };
+  }
+  const v = await pending;
+  if (v === "built") ctx.GameResultsSheet.create().buildResults([1, 2, 3, 4, 5]);
+  return { v, labels: [], log, made, loads, session };
+}
+
+test("#8146 race entry shows Retry and Back when the results bundle aborts or 404s, for a Grand Prix and a Time Trial", async () => {
+  for (const session of ["race", "tt"]) {
+    for (const mode of ["abort", "404"]) {
+      const back = await raceEntry({ mode, fails: 1, choice: "back", session });
+      assert.deepEqual(back.labels, ["Retry", "Back to menu"]);
+      assert.equal(back.v, false);
+      assert.deepEqual(back.log, ["quit", "RACE MODULES FAILED TO LOAD — RETRY"]);
+      assert.equal(back.made.length, 0);
+      const again = await raceEntry({ mode, fails: 1, choice: "retry", session });
+      assert.deepEqual(again.labels, ["Retry", "Back to menu"]);
+      assert.equal(again.v, "built");
+      assert.equal(again.loads.length, 2);
+      assert.equal(again.made.length, 5);
+    }
+  }
+});
+
+test("#8146 a results bundle that loads on the first ask still starts, and a failed audio bundle does not block it", async () => {
+  for (const session of ["race", "tt"]) {
+    const ok = await raceEntry({ mode: "ok", fails: 0, choice: null, session });
+    assert.equal(ok.v, "built");
+    assert.equal(ok.made.length, 5);
+    assert.deepEqual(ok.log, []);
+    const quiet = await raceEntry({ mode: "ok", fails: 0, choice: null, session, audioOk: false });
+    assert.equal(quiet.v, "built");
+    assert.equal(quiet.made.length, 5);
+  }
 });
 

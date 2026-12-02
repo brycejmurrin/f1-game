@@ -46,9 +46,10 @@
 // or lower --aggr rather than reading the metrics.
 
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { CliArgError, makeFlags, runCli } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const { CIRCUITS } = createRequire(import.meta.url)("../manifest.cjs");
@@ -361,6 +362,6 @@ export async function main(argv, { startServer = startStaticServer, openWorker =
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   runCli(() => main(process.argv.slice(2)));
 }

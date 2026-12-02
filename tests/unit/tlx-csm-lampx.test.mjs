@@ -733,3 +733,55 @@ test("shadowSys + lit: a 16-slot budget builds the cascades and no extra lamp ma
   const both = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base)));
   assert.equal(tex(await fragFor(renderer, both)) - tex(fOff), T.csm + T.lampShadows, "LIT_TEX matches the shader's real cost");
 });
+
+// ── #7942 m2: a far cascade projects only after its valid map and its distance feather pass. The VP multiply and
+// divide used to run for every fragment the near map did not fully cover; past cascade 1's feather (~200 m on an 80 m
+// box) or on an unbuilt cascade it was thrown away. Pinned on the generated WGSL of the lit program and the car decals.
+function cascadeGates(frag) {
+  const L = frag.split("\n").map((l) => l.trim()).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < L.length; i++) {
+    const on = /^if \( \( render\.(\w+)\.([xy]) > 0\.5 \) \) \{$/.exec(L[i]);
+    if (!on || !/smoothstep/.test(L[i + 1] || "")) continue;
+    const fv = /^(\w+) = \( 1\.0 - smoothstep\(/.exec(L[i + 1]);
+    const gate = fv && new RegExp(`^if \\( \\( ${fv[1]} > 0\\.0 \\) \\) \\{$`).test(L[i + 2]);
+    const proj = /^let (\w+) = \( render\.(\w+) \* vec4<f32>\( (\w+), 1\.0 \) \);$/.exec(L[i + 3] || "");
+    const vpFirst = proj ? L.findIndex((l) => l.includes(`render.${proj[2]} *`)) : -1;
+    out.push({ on: on[2], feather: !!fv, gate, projected: !!proj, vpFirstUse: vpFirst === i + 3 });
+  }
+  return out;
+}
+test("far cascades: the projection sits behind the valid-map and feather tests (lit + decals, #7942 m2)", async (t) => {
+  const renderer = await rig(t);
+  const base = { renderer, isMobile: false, softwareGL: false, isWarming: () => false };
+  const on = withFeatures(["csm"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base)));
+  const litFrag = await fragFor(renderer, on);   // also stubs getTextureSampleData for the decal build below
+  const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, shadow: on });
+  const fx = globalThis.TLXShaders.fx(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), lit });
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["normal", 3], ["uv", 2]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const b = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, fx.decalMaterialFor(new THREE.DataTexture(new Uint8Array(4), 1, 1), 0)), renderer);
+  b.scene = new THREE.Scene(); b.camera = new THREE.PerspectiveCamera(); b.build();
+  for (const [name, frag] of [["lit", litFrag], ["decal", b.fragmentShader]]) {
+    const gates = cascadeGates(frag);
+    assert.deepEqual(gates.map((c) => c.on), ["x", "y"], `${name}: both cascades found behind their valid-map test`);
+    for (const c of gates)
+      assert.deepEqual(c, { on: c.on, feather: true, gate: true, projected: true, vpFirstUse: true },
+        `${name} cascade ${c.on}: on -> feather -> if (feather > 0) -> the VP multiply, its first use`);
+  }
+});
+test("far cascades: projections per fragment, the issue's fixture (80 m box: 2 -> 1 at 260 m, 2 -> 0 at 580 m)", () => {
+  // The shader's gate order on CSM.FADE and csmHalves (no dither): cascade 1 projects when its feather > 0; cascade 2
+  // runs only when cascade 1's weight < 1 and projects when its own feather > 0. Before #7942 m2 both projected
+  // whenever they ran.
+  const H = CM.csmHalves(80, [0, 0, 0]), F = CSM.FADE;
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const proj = (dist) => {
+    const w1 = 1 - ss(H[1] * F[0][0], H[1] * F[0][1], dist), w2 = 1 - ss(H[2] * F[1][0], H[2] * F[1][1], dist);
+    const before = 1 + (w1 < 1 ? 1 : 0), after = (w1 > 0 ? 1 : 0) + (w1 < 1 && w2 > 0 ? 1 : 0);
+    return [before, after];
+  };
+  assert.deepEqual(proj(260), [2, 1]);
+  assert.deepEqual(proj(580), [2, 0]);
+  assert.deepEqual(proj(100), [1, 1], "inside cascade 1's full weight: unchanged");
+});

@@ -41,11 +41,13 @@ const cellKey = auditCellKey;
 export function diffAudits(before, after) {
   const b = new Map((before.rows || []).map((r) => [cellKey(r), r]));
   const a = new Map((after.rows || []).map((r) => [cellKey(r), r]));
-  const added = [], removed = [], skipped = [], missing = [];
+  const added = [], removed = [], skipped = [], missing = [], absent = [];
   let compared = 0;
   for (const [cell, ar] of a) {
     const br = b.get(cell);
     if (ar.skipped || (br && br.skipped)) { skipped.push(cell); continue; }
+    // rootPresent:false = the screen's root was missing/hidden, so nothing was measured: never clean (#8142).
+    if (ar.rootPresent === false) { absent.push(cell); continue; }
     const af = rowFindings(ar);
     const bf = br ? rowFindings(br) : new Set();
     compared++;
@@ -53,7 +55,7 @@ export function diffAudits(before, after) {
     for (const f of bf) if (!af.has(f)) removed.push({ cell, finding: f });
   }
   for (const cell of b.keys()) if (!a.has(cell)) missing.push(cell);
-  return { added, removed, skipped, missing, compared };
+  return { added, removed, skipped, missing, absent, compared };
 }
 
 /** The diff's verdict: NEW when `after` gained a finding, EMPTY when no cell
@@ -61,6 +63,7 @@ export function diffAudits(before, after) {
  *  not a pass, and it used to print `= diff ok` — else ok. */
 export function diffVerdict(d) {
   if (d.added.length) return "NEW";
+  if ((d.absent || []).length) return "ABSENT";
   if (!d.compared) return "EMPTY";
   return "ok";
 }
@@ -71,6 +74,7 @@ export function formatDiff(d) {
   for (const x of d.added) lines.push(`+ ${x.cell}  ${x.finding}`);
   for (const x of d.removed) lines.push(`- ${x.cell}  ${x.finding}`);
   for (const c of d.skipped) lines.push(`? ${c}  skipped (unmeasured; re-run that cell alone)`);
+  for (const c of d.absent || []) lines.push(`! ${c}  root absent (nothing measured; not clean)`);
   if (d.missing.length) lines.push(`  ${d.missing.length} baseline cell(s) not in the new run (out of scope)`);
   lines.push(`= diff ${diffVerdict(d)}: ${d.compared} cells compared, `
     + `${d.added.length} new, ${d.removed.length} fixed, ${d.skipped.length} skipped`);

@@ -35,13 +35,15 @@ const TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
   "js/track/scenery/build-props.js",
+  // The menu flyby rides this fetch (#7965). It is not a build-harness file, so TRACK_VM does not eval it.
+  "js/camera/flyby-seq.js",
 ];
 
 test("manifest pins LAZY_TRACK_BUILD off FULL and on TRACK_VM", () => {
   assert.deepEqual(M.LAZY_TRACK_BUILD, TRACK_BUILD);
   for (const f of TRACK_BUILD) {
     assert.ok(!M.FULL.includes(f), `${f} must not be eager`);
-    assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
+    if (f !== "js/camera/flyby-seq.js") assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
   }
   assert.ok(Array.isArray(M.LAZY_TRACK_BUILD_EDGES));
   assert.ok(M.LAZY_TRACK_BUILD_EDGES.length >= 1);
@@ -67,11 +69,12 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
   const loader = src("js/core/script-loader.js");
   const bundles = src("js/core/lazy-bundles.js");
   const loaded = [];
+  let flyby = false;
   const ctx = vm.createContext({
     ApexRoster: {
       DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [],
       LAZY_RACE: [], LAZY_RACE_SESSION: [], LAZY_RACE_SESSION_EDGES: [],
-      LAZY_TRACK_BUILD: ["js/track/scenery/build-props.js"], LAZY_TRACK_BUILD_EDGES: [],
+      LAZY_TRACK_BUILD: ["js/camera/flyby-seq.js", "js/track/scenery/build-props.js"], LAZY_TRACK_BUILD_EDGES: [],
       LAZY_AUDIO: [], LAZY_AUDIO_EDGES: [],
       // Empty scenery roster — this file must not name CIRCUITS_DIR (load-order guard).
       SCENERY_DIR: "", LAZY_SCENERY: [], LAZY_DATA: [], LAZY_DATA_EDGES: [],
@@ -102,6 +105,7 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
         ctx.TrackModels = { create() {} };
         ctx.TrackHiddenFaces = { strip() {} };
         ctx.TrackGraph = { create() {} };
+        if (flyby) ctx.FlybySeq = { solve() {} };
         queueMicrotask(() => node.onload());
       } },
     },
@@ -119,8 +123,12 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
     globalThis.__ensureScenery = lb.ensureScenery;
   `, ctx);
   assert.equal(ctx.__resident(), false);
+  assert.equal(await ctx.__ensureBuild(), false, "FlybySeq missing fails the bundle");
+  assert.equal(ctx.__resident(), false);
+  flyby = true;
   assert.equal(await ctx.__ensureBuild(), true);
   assert.equal(ctx.__resident(), true);
   assert.ok(loaded.some((u) => String(u).includes("build-props.js")));
+  assert.ok(loaded.some((u) => String(u).includes("flyby-seq.js")));
   assert.equal(await ctx.__ensureScenery(0), true);
 });

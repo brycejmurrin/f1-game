@@ -1068,7 +1068,7 @@ function _stampRect(out, r) {
   return out;
 }
 const BAY_MIN_MS = 24, BAY_GAP_MS = 250;
-let _bayAt = 0, _bayAcc = 0, _bayBusy = true;
+let _bayAt = 0, _bayAcc = 0, _bayBusy = true, refusal = "";   // refusal: why the last bay frame drew nothing (the curtain's hold reason, #7908)
 // SEQUENCE LIGHTING and CINEMA BARS (GARAGE ENTER & LEAVE): a playing sequence's
 // pose names a GarageScene mood and the bars; the garage's own mood comes back
 // (mood(), never setMood: nothing is saved) on the first frame without one.
@@ -1097,7 +1097,7 @@ function drawDepartureReflection(matrix, material) {
   if (departureWheels) departureWheels.draw(matrix, _spWheelDistance, _spWheelSteer, material);
 }
 function renderSetupPreview(dt, holdDriveOut = false) {
-  exteriorDrawn = false;
+  exteriorDrawn = false; refusal = "";
   // SETUP bay only (not title Home): wait out an in-flight material-pack upload
   // before the first garage present. Measured on tip a52e9108 at 4× CPU: tapping
   // #mb-garage while Assets.createTextureArray was still uploading produced one
@@ -1108,7 +1108,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   // never showed the multi-second stall.
   if (G.setupPreviewOn && !home.active && typeof GaragePrebuild !== "undefined" && GaragePrebuild.packSettled) {
     const pack = typeof Assets !== "undefined" && Assets.state ? Assets.state() : null;
-    if (!GaragePrebuild.packSettled(pack)) return false;
+    if (!GaragePrebuild.packSettled(pack)) { refusal = "pack"; return false; }
   }
   // PHONE BAY CAP (perf hunt 4): the governor never ticks here, so the bay redrew the whole scene on
   // every rAF. On a phone a settled bay (no arrival, drive-out, preview or Home) draws at ~30 Hz with the
@@ -1117,7 +1117,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   if (G.setupPreviewOn && dt > 0 && (gfx.isMobile || gfx.mobileTier)) {
     const t = performance.now(), gap = t - _bayAt;
     if (gap < BAY_GAP_MS) {
-      if (!_bayBusy && !holdDriveOut && gap < BAY_MIN_MS) { _bayAcc += dt; return false; }
+      if (!_bayBusy && !holdDriveOut && gap < BAY_MIN_MS) { _bayAcc += dt; refusal = "bay-cap"; return false; }
       dt += _bayAcc;
     }
     _bayAcc = 0; _bayAt = t;
@@ -1335,7 +1335,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
     proj: _spProj, invProj: _spInvProj,
     noEnv: true,   // keep the garage post path and exclude the race cube
     garageProbe: gfx.garageProbeEnabled === true ? GarageScene.reflectionProbe(Teams.LIST[G.teamIdx], liv, getTeamParts, G.driverIdx, context) : null,
-  }) === false) return false;
+  }) === false) { refusal = "present"; return false; }
   if (context.realExterior) exteriorDrawn = exterior.draw(context.showLaneBays);
   const spMat = carPaintMat(PAINT_DRY_DAY);
   spMat.sparkle = 0.12;   // near-kill the metallic-flake glitter so the slow turntable doesn't "twinkle"
@@ -1629,7 +1629,7 @@ return {
   // A sequence's bars and mood go with it even when no garage frame follows (the race, a quit).
   startArrival(...args) { endHome(); homeScene = null; return arrival.start(...args); }, cancelArrival() { handoff = null; arrival.cancel(); sequenceLook(null); }, startPitOut, startPitIn, skipPitOut, noteResult, startHome,
   startDriveOut, driveOutLeft, stopDriveOut() { driveOut = null; driveOutEngine(false); clearSetupGestures(); if (departureWheels) departureWheels.release(); _spMeshKey = ""; sequenceLook(null); },
-  renderSetupPreview: (dt, hold) => renderSetupPreview(dt, hold) && !driveOutCovered(hold), resetSetupCam, setSetupCamPanel, spMeshBust, endGarageRes,
+  renderSetupPreview: (dt, hold) => renderSetupPreview(dt, hold) && !(driveOutCovered(hold) && (refusal = "drive-out")), refusal: () => refusal, resetSetupCam, setSetupCamPanel, spMeshBust, endGarageRes,
   stepSetupAero, setSetupView, setSetupAero, setupPan, nudgeSetupCam,
   setSetupAim(p) { setupPreviewOrbit = p.slice(); setupPreviewTgt = p.slice(); },
   // on: boolean, or a lens {fov, centre} (a matched-lens dev shot, which is free too).

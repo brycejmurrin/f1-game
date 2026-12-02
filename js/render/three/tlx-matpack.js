@@ -139,7 +139,12 @@ const TLXMatPack = (function () {
         try {
           const n = layers || 17;
           const page = size * size * 4;
-          let data = new Uint8Array(page * n);
+          // #7885 m3: the page-thread byte decode (Assets) is one contiguous buffer with layer i at page i (packPix).
+          // Take it as the array's data rather than allocating and copying 17 pages (~4.4 MB a strip at 256 px).
+          const pp = images.packPix;
+          const packed = !!(pp && ArrayBuffer.isView(pp) && pp.BYTES_PER_ELEMENT === 1 && pp.length >= page * n &&
+            images.every((img, i) => !img || (img.buffer === pp.buffer && img.byteOffset === pp.byteOffset + i * page && img.length >= page)));
+          let data = packed ? pp.subarray(0, page * n) : new Uint8Array(page * n);
           // Readback overwrites every supplied page. Only absent material IDs need neutral RGBA.
           let expected = 0;
           for (let layer = 0; layer < n; layer++) {
@@ -153,12 +158,12 @@ const TLXMatPack = (function () {
           // setMaterialMaps holds a pending token back, so no frame samples a half-filled array.
           let filled = 0;
           const c2d = { ctx: null };
-          const job = _packAsync && typeof Assets !== "undefined" && Assets.readLayerBytesAsync
+          const job = !packed && _packAsync && typeof Assets !== "undefined" && Assets.readLayerBytesAsync
             ? Assets.readLayerBytesAsync(size, images, n, data, (i, bytes) => {
               if (bytes) filled++;
               else if (images[i] && fill2dLayer(c2d, size, images[i], i, data) > 0) filled++;   // refused: 2d, sync
             }) : null;
-          if (!job) { filled = readbackTextureLayers(size, images, n, data); images = null; }   // copied: the strip may go
+          if (!job) { filled = packed ? expected : readbackTextureLayers(size, images, n, data); images = null; }   // copied (or owned): the strip may go
           if (!job && !filled) return null;
           const t = new THREE.DataArrayTexture(data, size, size, n); t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");
           t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType;

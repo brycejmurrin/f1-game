@@ -18,10 +18,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parse } from "espree";
 import { analyze } from "eslint-scope";
 import { Lsp, callTool } from "./lsp-mcp.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (k, d) => { const m = process.argv.find(a => a.startsWith(`--${k}=`)); return m ? Number(m.split("=")[1]) : d; };
@@ -135,7 +136,7 @@ export async function moduleDefs(lsp, files, cap) {
   return out;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--help")) { process.stdout.write("node tools/mcp/lsp-coverage.mjs [--files=8] [--members=400] [--modules=40] [--json]\n"); process.exit(0); }
   const require = createRequire(import.meta.url);
   const ts = process.env.APEX_LSP_TSC ? `${process.env.APEX_LSP_TSC} (APEX_LSP_TSC)` : require(path.join(ROOT, "node_modules/typescript/package.json")).version;

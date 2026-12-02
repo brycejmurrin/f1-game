@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PATCH_ID = 'apex-dialog-close-v1';
@@ -217,4 +218,4 @@ function cli() {
   process.stdout.write(`${materializeRuntime({ sourceRoot, cacheRoot })}\n`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) cli();
+if (isMain(import.meta.url)) cli();

@@ -10,7 +10,7 @@
               building, billboard, anchor, every, onTrack, addBox, addCyl, addCone,
               addPrism, addFrustum, addPyramid, grandstandEx, sponsorHoarding,
               gantry, marshalPost, palm, bush, ds, recordBarrier, seat,
-              fence, tyreWall, vadd, hash, cityFront, tower, modelGroup,
+              tyreWall, vadd, hash, cityFront, tower, modelGroup,
               overheadSpan, waterBand, floodMastRing, circuitKit, pyMin,
               bakedModel } = api;
       // Landing a raw anchor() on a circuitKit structure (the pit-race-control
@@ -816,48 +816,13 @@
         marshalPost(K(s), hash(K(s)) < 0.5 ? -1 : 1, 7);
       }
 
-      // CATCH FENCE over the street wall, all lap. The engine draws the wall
-      // itself (def.street: a 0.4 m x 1.1 m concrete panel run at barrierGap
-      // 1.2, back face 1.4 m out); the fence stands right behind it, not
-      // 1.8 m back over open verge as it did at gap 3.0. The kit's
-      // "chainlink" style draws only a 7 cm top rail on its posts — the
-      // 2026-10-05 survey shots read it as no fence at all — so this run uses
-      // "panelled" (posts + two rails): Marina Bay carries ~4 m debris
-      // fencing over its walls the whole lap. NOT "mesh": fence() sizes each
-      // 5 m panel at CENTRELINE spacing and lays it straight on the node
-      // tangent, so on the inside of a bend the solid sheet's ends swing
-      // into the wall and overlap the next sheet — measured 11 -> 28
-      // coplanar-audit spots (21 fence x street-barrier pairs at gap 1.7).
-      // A true mesh panel here needs an engine fix to that spacing.
-      //
-      // TecPro stacks (1.5 m deep at gap 1.6, so 0.85-2.35 m out) sit in
-      // front of the wall at five corners; across them the fence steps back
-      // to 2.6 m so its posts stand behind the blocks, not through them.
-      const SG_FENCE_GAP = 1.7, SG_FENCE_BACK = 2.6, SG_FENCE_COL = [0.56, 0.60, 0.66];
-      const SG_FENCE = { style: "panelled", postCol: [0.30, 0.32, 0.36] };
+      // The wall-top debris fence is the engine's (def.barrier.fence, #8183): mounted
+      // on the street wall's top lap-long. This file's own sgFence run is gone.
+      // TecPro stacks sit in front of the wall at five corners.
       const SG_TYRES = [
         [0.085, 0.10, 1], [0.235, 0.25, -1], [0.475, 0.49, -1],
         [0.66, 0.675,  1], [0.82, 0.835,  -1],
       ];
-      const sgFence = (s0, s1, side) => {
-        let a = s0;
-        for (const [t0, t1, ts] of SG_TYRES) {
-          if (ts !== side || t1 <= s0 || t0 >= s1) continue;
-          if (t0 > a) fence(a, t0, side, SG_FENCE_GAP, 3.4, SG_FENCE_COL, SG_FENCE);
-          fence(Math.max(a, t0), Math.min(s1, t1), side, SG_FENCE_BACK, 3.4, SG_FENCE_COL, SG_FENCE);
-          a = Math.min(s1, t1);
-        }
-        if (s1 > a) fence(a, s1, side, SG_FENCE_GAP, 3.4, SG_FENCE_COL, SG_FENCE);
-      };
-      // Side +1 (authored = racing -1, the pit side) ends at the pit
-      // complex's window (authored .4850-.5816): 101 posts measured
-      // superseded across it, and a fence that visibly ends at the pit wall
-      // reads right — docs/research/STREET-PIT-LANES-PLAN-2026-09.md §4.
-      // The old runs left ~50 m holes every tenth of the lap; they are closed
-      // now (side -1 whole, side +1 everything but the pit window).
-      for (const [s0, s1, side] of [
-        [0.00, 0.998, -1], [0.00, 0.485, 1], [0.582, 0.998, 1],
-      ]) sgFence(s0, s1, side);
 
       for (const [s0, s1, side] of SG_TYRES) {
         tyreWall(s0, s1, side, 1.6, NEON[K(s0) % 4]);
@@ -1189,4 +1154,15 @@
       for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", K(s), -1, 95, { scale: 2.4 });
       for (const [s, side] of [[0.10, 1], [0.18, 1], [0.34, -1], [0.62, 1], [0.86, 1]])
         bakedModel("k_camera_exclusive", K(s), side, 13, { scale: 3 });
+
+      // #7911 member 2: painted run-off behind the street wall on the OUTSIDE of
+      // Singapore T1, T7, T14 and T19 (green). def.turns are racing-frame fracs; the wrapped runoffApron wants an
+      // authored node and side, so convert (origin shift, lap mirror, reverse).
+      // Bounded visual estimates: depth and length are not surveyed.
+      // [turn, side (racing frame), length m]
+      for (const [t, side, len] of [[1, 1, 36], [7, 1, 36], [14, -1, 36], [19, 1, 36]]) {
+        const eng = Math.round(api.def.turns[t - 1] * api.n) % api.n;
+        api.runoffApron(TrackSpace.sceneryNodeToAuthored(api.def, eng, api.n),
+          api.def.reverse ? -side : side, 2.0, [6, 0.2, len], [0.10, 0.46, 0.22]);
+      }
     };

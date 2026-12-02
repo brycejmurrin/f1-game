@@ -492,6 +492,32 @@ test("geom.fill (#8113): a portrait iOS 26 Home Screen app reports the strip bet
   assert.equal(f.fillH, vars["--vp-fill-h"], "the token the fixed layers resolve, as the page computes it");
 });
 
+test("geom.fill (#8149): the title screen and the rotate blocker are reported as shells", async () => {
+  const rect = (bottom) => ({ getBoundingClientRect: () => ({ bottom }) });
+  const mk = ({ overlayHidden, rotateDisplay, screens = [] }) => load({ search: "", extra: {
+    window: { __apex: {}, devicePixelRatio: 3, innerWidth: 852, innerHeight: 393 },
+    document: { documentElement: { clientWidth: 852, clientHeight: 393, dataset: {} }, body: { appendChild: () => {}, getAttribute: () => null, classList: { contains: () => false } },
+      createElement: () => ({ style: {}, appendChild() {}, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }),
+      getElementById: (id) => ({ game: rect(393), overlay: { id: "overlay", hidden: overlayHidden, ...rect(393) }, "rotate-device": { id: "rotate-device", ...rect(393) } })[id] || null,
+      querySelector: () => null, querySelectorAll: () => screens },
+    getComputedStyle: (e) => ({ paddingLeft: "0px", display: e && e.id === "rotate-device" ? rotateDisplay : "block", getPropertyValue: () => "" }),
+    matchMedia: () => ({ matches: false }),
+    screen: { width: 852, height: 393, availWidth: 852, availHeight: 393 },
+  } });
+  const fill = async (o) => (await mk(o).api.handle({ cmd: "geom" })).value.fill;
+  const title = await fill({ overlayHidden: false, rotateDisplay: "none" });
+  assert.equal(title.title, true);
+  assert.equal(title.rotate, false);
+  assert.equal(title.shellId, "overlay", "the title is the shell when no .screen is open");
+  assert.equal(title.shellBottom, 393);
+  const rot = await fill({ overlayHidden: true, rotateDisplay: "flex", screens: [{ id: "select", ...rect(393) }] });
+  assert.equal(rot.rotate, true);
+  assert.equal(rot.shellId, "rotate-device", "the blocker sits above every screen");
+  const none = await fill({ overlayHidden: true, rotateDisplay: "none" });
+  assert.equal(none.shellId, null);
+  assert.equal(none.title, false);
+});
+
 // UI NAVIGATION (#6383): a mini DOM that plays the TIME TRIAL route the way the game's own handlers do. Every screen
 // change happens inside an onclick, so a nav that arrives proves the bridge pressed the real controls.
 function menuDom({ state = "menu", dailyLocked = false } = {}) {
@@ -1179,7 +1205,7 @@ test("#6582 the READ class: listed commands, drive stop/status, and only allow-s
 
 test("#6582 plans: data steps of CMDS only, under the caps; unknown names and bad args refused", () => {
   const { api } = load({ search: "" });
-  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "raceSample", "ttEndGarage"]);
+  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "raceSample", "soakRestarts", "ttEndGarage"]);
   for (const name of Object.keys(api.PLANS)) {
     const [, steps] = api.planSteps(name, {});
     assert.ok(steps.length >= 1 && steps.length <= api.PLAN_STEPS_MAX, name);
@@ -1191,6 +1217,16 @@ test("#6582 plans: data steps of CMDS only, under the caps; unknown names and ba
   }
   assert.deepEqual(plain(api.planSteps("ttEndGarage", {})[1].map((s) => s.cmd)), ["nav", "drive", "when", "tap", "when", "tap", "screen", "snap"]);
   assert.deepEqual(plain(api.planSteps("raceSample", { track: "spa", seconds: 5 })[0]), { track: "spa", seconds: 5 });
+  const soak = api.planSteps("soakRestarts", { track: "spa", cycles: 5 });
+  assert.deepEqual(plain(soak[0]), { track: "spa", cycles: 5 });
+  assert.equal(soak[1].length, 35);
+  assert.equal(soak[1].filter((s) => s.cmd === "call" && s.args.method === "race").length, 5);
+  const cycle = soak[1].slice(0, 7);
+  assert.deepEqual(plain(cycle.map((s) => (s.cmd === "call" ? s.args.method : s.cmd))), ["race", "when", "go", "wait", "perf", "tlxMem", "texCensus"]);
+  for (const s of cycle) if (s.cmd === "call") assert.ok(api.callAllowed(s.args.method), s.args.method);
+  assert.deepEqual(plain(api.planSteps("soakRestarts", {})[0]), { track: "monza", cycles: 3 });
+  assert.throws(() => api.planSteps("soakRestarts", { cycles: 6 }), /1-5/);
+  assert.throws(() => api.planSteps("soakRestarts", { cycles: 0 }), /1-5/);
   assert.throws(() => api.planSteps("eval", {}), /unknown plan: eval/);
   assert.throws(() => api.planSteps("constructor", {}), /unknown plan/);
   assert.throws(() => api.planSteps("raceSample", { track: "../x" }), /track id/);

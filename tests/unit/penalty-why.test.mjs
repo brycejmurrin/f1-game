@@ -4,17 +4,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { gameSource, symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { readFileSync } from "node:fs";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 function load() {
-  const helper = (/^function notePenaltyWhy\(.*$/m.exec(gameSource()) || [""])[0];
-  const src = [helper, symbolSource("function scPassCall("), symbolSource("function blueFlagCall(")].join("\n");
+  const src = [symbolSource("function scPassCall("), symbolSource("function blueFlagCall(")].join("\n");
   const ctx = {
     player: { penalty: 0, penaltyWhy: null, lap: 3 }, resultT: 9, soundOn: false,
     Log: { info() {} }, announce() {}, raceCtl: { level: 3 }, scWatch: { info: () => ({ owed: 0 }) },
   };
   vm.createContext(ctx);
+  // Both write through the one ledger, SportingRegs.addPenalty (#7930).
+  const SR = "js/race/sporting-regs.js";
+  vm.runInContext(readFileSync(absSrc(SR), "utf8").replace(/^const SportingRegs\b/m, "var SportingRegs"), ctx, { filename: absSrc(SR) });
   vm.runInContext(src + "\nthis.sc = scPassCall; this.blue = blueFlagCall;", ctx, { filename: absSrc(GAME_REL) });
   return ctx;
 }

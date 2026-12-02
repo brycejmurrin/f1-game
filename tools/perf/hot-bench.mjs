@@ -20,7 +20,8 @@ import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../lib/game-vm.cjs");
@@ -151,8 +152,7 @@ export function writeBaseline(measured) {
   return doc;
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) {
+if (isMain(import.meta.url)) {
   const update = process.argv.includes("--update");
   const measured = await measureHot();
   const lines = [];

@@ -8,9 +8,11 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { assertContainedPath } from "../lib/output-paths.mjs";
 import { digest, matrixOutputDir } from "./lib/design-matrix-run.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = escapeHtml;
 export async function prepareGallery(input, assets) {
   const bytes = readFileSync(input), data = JSON.parse(bytes), root = realpathSync(assets);
   if (!Array.isArray(data.items) || !data.items.length) throw new Error("input must contain a nonempty items array");
@@ -60,4 +62,4 @@ async function main() {
   }
   console.log(JSON.stringify({ plan: !!o.plan, out, total: data.items.length, ...data.export }));
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch(error => { console.error(`capture-gallery: ${error.message}`); process.exitCode = 1; });
+if (isMain(import.meta.url)) main().catch(error => { console.error(`capture-gallery: ${error.message}`); process.exitCode = 1; });

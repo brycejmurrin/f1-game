@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { ON_DEMAND_PATHS } from "../../tools/lib/generated-paths.mjs";
+import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 import {
   collectSkillReferenceFailures,
   assertNotOwnedSetPresent,
@@ -28,9 +29,9 @@ for (const d of fs.readdirSync(SKILLS, { withFileTypes: true })) {
   const file = `.claude/skills/${d.name}/SKILL.md`;
   if (!fs.existsSync(path.join(ROOT, file))) continue;
   const text = read(file);
-  const m = text.match(/^---\n([\s\S]*?)\n---\n/);
-  assert.ok(m, `${file}: missing frontmatter`);
-  skills.set(d.name, { fm: parseYAML(m[1]), body: text.slice(m[0].length), file });
+  const split = splitFrontmatter(text);
+  assert.ok(split.matched, `${file}: missing frontmatter`);
+  skills.set(d.name, { fm: parseYAML(split.fm), body: split.body, file });
 }
 const agents = new Set(fs.readdirSync(path.join(ROOT, ".claude/agents"))
   .filter((f) => f.endsWith(".md") && f !== "README.md").map((f) => f.replace(/\.md$/, "")));

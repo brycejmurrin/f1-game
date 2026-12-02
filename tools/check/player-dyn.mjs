@@ -22,8 +22,8 @@
  * Evidence and the baseline table: docs/notes/PLAYER-PHYSICS-RESEARCH-2026-09.md.
  */
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 const require = createRequire(import.meta.url);
 const { createGame, SEATS } = require("../lib/game-vm.cjs");
 
@@ -193,4 +193,4 @@ Owned by tune-physics.`);
   console.log("slipSweep  aF   FyF_g  fF     aR   fR     ay_g");
   for (const r of out.slipSweep) console.log(`  ${String(r.aF).padStart(6)} ${r.FyF_g.toFixed(2)}  ${r.fF.toFixed(3)} ${String(r.aR).padStart(6)} ${r.fR.toFixed(3)}  ${r.ay_g.toFixed(2)}`);
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e); process.exit(1); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });

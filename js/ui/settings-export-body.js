@@ -149,15 +149,14 @@ function collectJson(accept) {
     }
   } catch (_) { /* blocked disk: session writes can still be exported below */ }
   const s = typeof GameStore !== "undefined" && GameStore.store;
-  if (s && s.failedKeys && s.getStored) for (const f of s.failedKeys()) {
-    if (f.lane !== "json" || !accept(f.key)) continue;
-    // A serialization refusal may never have populated the cache. Avoid the
-    // repairing read path in that case; the original disk snapshot above wins.
-    if (!s._cache || typeof s._cache.has !== "function" || !s._cache.has("apex26." + f.key)) continue;
+  // Refused writes and mirror rows boot restored into the session only (#8167). sessionKeys lists
+  // cached keys alone: a serialization refusal never populated the cache, so disk wins there.
+  if (s && s.sessionKeys) for (const k of s.sessionKeys()) {
+    if (!accept(k)) continue;
     try {
-      const value = s.getStored(f.key);
-      if (value === undefined) delete out[f.key];
-      else out[f.key] = JSON.parse(JSON.stringify(value));
+      const value = s.getStored(k);
+      if (value == null) delete out[k];   // a refused delete restores from the mirror as null
+      else out[k] = JSON.parse(JSON.stringify(value));
     } catch (_) { /* an unserializable session value cannot replace valid disk data */ }
   }
   return out;
@@ -236,6 +235,8 @@ function applyTtlb(bag) {
   return { applied, skipped, rejected, failed };
 }
 
+// SAVE GARAGE FILE waits for the boot mirror restore: until then a mirror-only row is unknown (#8167).
+const garageExport = () => Promise.resolve(GameStore.store.mirror && GameStore.store.mirror.ready).catch(() => null).then(collectGarage);
 // Every disk and refused-session key passes the same garage allowlist.
 function collectGarage() {
   const out = collectJson(isGarageKey);
@@ -584,6 +585,8 @@ function poisonedCareerMoney(raw, flavour) {
       || !Object.prototype.hasOwnProperty.call(raw, "money")) return false;
   return careerRowReason(flavour, { money: raw.money }) === "nan-money";
 }
+// A slot's own setup sheet (#7937 m1; the save registry's careerSetup.* row) rides with that slot.
+const CAREER_SHEET_RE = /^careerSetup\.(driver|myteam)\.([0-2])\.([A-Za-z0-9_-]{1,64})$/;
 // Clean-room fix 70: the season save, licence badges and daily history travel in the career
 // file too, under CareerBackup's envelope names, so a player with no career still backs them up.
 // `records` is CareerBackup's pass-through extra (#6478 row 11).
@@ -607,6 +610,9 @@ function collectCareer() {
       if (!c) continue;
       out[k] = c;
       n++;
+      // Its setup sheets ride right after it (#7937 m1).
+      const sheets = typeof CareerBackup !== "undefined" ? CareerBackup.slotSheets(f, i, c.seed) : null;
+      for (const team of Object.keys(sheets || {})) out["careerSetup." + f + "." + i + "." + team] = sheets[team];
     }
   }
   let live = null;
@@ -666,8 +672,17 @@ async function applyCareer(file, revisions) {
   const slots = [];
   let skipped = 0, liveSlot;
   const skippedSlots = new Set();
+  const sheets = {};   // "f:i" → { team: sheet } (#7937 m1)
   for (const k of Object.keys(bag)) {
-    if (!isCareerKey(k)) { skipped++; continue; }
+    const sheet = CAREER_SHEET_RE.exec(k);
+    if (!sheet && !isCareerKey(k)) { skipped++; continue; }
+    if (sheet) {
+      const id = sheet[1] + ":" + sheet[2], v = CareerBackup.sheetValue(sheet[3], bag[k]);
+      const row = sheets[id] || (sheets[id] = {});
+      if (v === undefined || Object.keys(row).length >= CareerBackup.SHEETS_PER_SLOT) skipped++;
+      else row[sheet[3]] = v;
+      continue;
+    }
     if (k === "careerSlot") {
       if (typeof bag[k] === "string" && /^(driver|myteam):[0-2]$/.test(bag[k])) liveSlot = bag[k];
       else skipped++;
@@ -681,6 +696,10 @@ async function applyCareer(file, revisions) {
     const c = migrateSlot(bag[k]);
     if (!c) { skip(); continue; }
     slots.push({ flavour: match[1], i: Number(match[2]), data: c });
+  }
+  for (const id of Object.keys(sheets)) {   // a sheet whose slot this file does not import is skipped
+    const row = slots.find((s) => s.flavour + ":" + s.i === id), n = Object.keys(sheets[id]).length;
+    if (row && n) row.setups = sheets[id]; else skipped += n;
   }
   // Never point the device at a slot this file's own row was skipped for.
   if (liveSlot != null && skippedSlots.has(liveSlot)) { liveSlot = undefined; skipped++; }
@@ -1118,7 +1137,7 @@ function create(G) {
         () => collect("all", G), () => `apex26-settings-all-${stamp()}.json`),
       groupHead("GARAGE FILE"),
       saveBtn("pm-garage-save", "SAVE GARAGE FILE", "Parts, setups, liveries and your team. Career progress and settings are excluded.",
-        collectGarage, () => `apex26-garage-${stamp()}.json`),
+        garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
       saveBtn("pm-career-save", "SAVE CAREER FILE", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded.",
         () => careerReady().then(collectCareer), () => `apex26-career-${stamp()}.json`));
@@ -1212,7 +1231,7 @@ function create(G) {
     wrap.append(
       saveBtn("cs-garage-save", "SAVE GARAGE FILE",
         "Parts, liveries, setup sheets and your own team, for every team. Career money, results and lap records are never in it.",
-        collectGarage, () => `apex26-garage-${stamp()}.json`),
+        garageExport, () => `apex26-garage-${stamp()}.json`),
       loadBtn("cs-garage-load", "LOAD GARAGE FILE",
         "Read an apex26-garage file back in. Career money, results and lap records are never touched.",
         applyGarage, "THE GARAGE", null, GARAGE_MAX_BYTES),
@@ -1292,7 +1311,7 @@ return { collect, collectGarage, collectCareer, collectTtlb, ttlbParseBoard, app
          // Test-visible internals of the DATA and FILE I/O sections (#7053); not a caller API.
          _data: Object.freeze({ same, objDiff, mergeChangedFields, typeOk, thisDesktop, resetOwns, migrateSlot,
                                 careerRowReason, futureCareerSlot, poisonedCareerMoney, saveCap, settingsScope,
-                                restoreSummary, RESET_INFO }),
+                                restoreSummary, RESET_INFO, garageExport }),
          garageRow: () => (_ui && _ui.garageRow ? _ui.garageRow() : null),
          careerRow: () => (_ui && _ui.careerRow ? _ui.careerRow() : null) };
 })();

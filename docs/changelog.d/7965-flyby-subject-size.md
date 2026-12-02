@@ -1,0 +1,1 @@
+Fixed: The pre-race flyby no longer prefers a smaller subject that merely fills the frame. Korea's second landmark stays the stand the 852x393 report scores, and Hockenheim's wide shot no longer tilts the lap down to a thread (#7965).

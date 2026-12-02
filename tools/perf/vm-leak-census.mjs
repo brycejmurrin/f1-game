@@ -23,7 +23,7 @@ exitIfHelp(process.argv[1]?.endsWith("/vm-leak-census.mjs") ? process.argv.slice
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -165,4 +165,4 @@ async function main() {
   if (fails.length) process.exitCode = 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e); process.exit(1); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });

@@ -128,10 +128,11 @@ const Ghost = (function () {
     const run = () => {
       repairQueued = false;
       if (!storeCache) return;
+      const store = storeForWrite();
       needsBudgetCheck = false;
-      const repaired = trimStore(storeCache);
+      const repaired = trimStore(store);
       if (!repaired.changed) return;
-      const result = GameStore.store.write(STORE_KEY, storeCache);
+      const result = GameStore.store.write(STORE_KEY, store);
       if (!result.durable) Log.warn("car", "ghost budget repair is session-only");
     };
     // loadTrack selects the plain circuit first; time-trial records.begin()
@@ -149,17 +150,14 @@ const Ghost = (function () {
     winner._used = Math.max(Number(a._used) || 0, Number(b._used) || 0);
     return winner;
   }
-  function onStoreChange(change) {
-    if (!change || !change.foreign) return;
-    if (change.clear) {
-      pending.clear();
-      storeCache = null;
-      best = null;
-      return;
-    }
-    if (change.key !== STORE_KEY) return;
-    let fresh = GameStore.store.get(STORE_KEY, {});
+  function rebaseStore(fresh) {
     if (!fresh || typeof fresh !== "object" || Array.isArray(fresh)) fresh = {};
+    for (const [id, ghost] of Object.entries(fresh)) {
+      if (!ghost || typeof ghost !== "object") continue;
+      const cached = storeCache && storeCache[id];
+      if (cached && cached.time === ghost.time && cached._used > (ghost._used || 0)) ghost._used = cached._used;
+      if (Number.isFinite(ghost._used)) accessClock = Math.max(accessClock, ghost._used);
+    }
     for (const [id, snap] of pending) {
       const winner = betterGhost(fresh[id], snap);
       if (winner) fresh[id] = winner;
@@ -169,7 +167,24 @@ const Ghost = (function () {
     const current = storageId == null ? null : fresh[storageId];
     best = valid(current) ? current : null;
     if (best) touch(best);
+    return fresh;
+  }
+  function onStoreChange(change) {
+    if (!change || !change.foreign) return;
+    if (change.clear) {
+      pending.clear();
+      storeCache = null;
+      best = null;
+      return;
+    }
+    if (change.key !== STORE_KEY) return;
+    rebaseStore(GameStore.store.get(STORE_KEY, {}));
     queueRepair();
+  }
+  // A pagehide or idle write can beat another page's queued storage event.
+  function storeForWrite() {
+    try { return rebaseStore(JSON.parse(localStorage.getItem(KEY))); }
+    catch { return loadStore(); }
   }
   if (typeof GameStore.store.subscribe === "function") GameStore.store.subscribe(onStoreChange);
   function saveStore(store) {
@@ -262,7 +277,7 @@ const Ghost = (function () {
       _flushes.delete(write);
       if (pending.get(id) !== snap) return;   // cleared or superseded before the deferred write
       try {
-        const store = loadStore();
+        const store = storeForWrite();
         const result = saveStore(store);
         if (result.durable) {
           if (pending.get(id) === snap) pending.delete(id);
@@ -387,7 +402,7 @@ const Ghost = (function () {
   function clear(id) {
     const contextPrefix = id != null && !id.startsWith("v2:") ? "v2:" + id + ":" : null;
     const matches = key => id == null || key === id || (contextPrefix != null && key.startsWith(contextPrefix));
-    const next = id == null ? {} : { ...loadStore() };
+    const next = id == null ? {} : { ...storeForWrite() };
     for (const key of Object.keys(next)) if (matches(key)) delete next[key];
     trimStore(next, true);
     if (!GameStore.store.write(STORE_KEY, next, { requireDurable: true }).durable) return false;

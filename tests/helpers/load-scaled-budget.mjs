@@ -21,7 +21,7 @@
  * on a quiet box if the workload changes.
  */
 import { performance } from "node:perf_hooks";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
 // Measured 2026-11-10 on the dev container: 18.1-20.6 ms median per pass at
 // load 6 on 4 CPUs (the quietest the shared box got); an idle box is at or
@@ -97,8 +97,7 @@ export function describeBudget(b) {
   return `calibration ${b.calMs} ms (ref ${b.refMs}) -> scale ${b.scale}x -> cap ${b.cap} (base ${b.baseCap}, hard ${b.hardCap})`;
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) {
+if (isMain(import.meta.url)) {
   const samples = [];
   for (let i = 0; i < 5; i++) samples.push(round(calibrate()));
   console.log(JSON.stringify({ samples, refMs: REF_CAL_MS }));

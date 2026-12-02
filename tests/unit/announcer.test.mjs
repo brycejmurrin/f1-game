@@ -77,7 +77,9 @@ function load({ api = true, voices = [], stored = {}, soundOn = true, lore = tru
   return { A, RV, G, synth, saved, context: ctx, CircuitLore: lore ? vm.runInContext("CircuitLore", ctx) : null };
 }
 
-const { A } = load();
+const { A, RV: REAL_RV } = load();
+/** The real speech gate (pure) for rigs that load announcer-recorded.js alone. */
+const GATE = { canSpeak: REAL_RV.canSpeak };
 const info = (over = {}) => Object.assign({
   track: { id: "monza", name: "Monza", gp: "Italian Grand Prix", country: "Italy", lengthKm: 5.793 },
   laps: 12, turns: 11, relief: 4, weather: "dry", tod: "day",
@@ -742,7 +744,7 @@ test("recorded introductions preserve voice identity, skip unknown stories and c
     plan: (t, text) => text.includes("unknown") ? null : { secs: 1 },
     speak: (id, text, o) => { calls.push({ id, text, o }); return true; },
   } } };
-  const sb = vm.createContext({ Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document: { hidden: false } });
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document: { hidden: false } });
   vm.runInContext(read("js/audio/announcer-recorded.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
   const a = sb.RecordedAnnouncer.create(G);
   assert.equal(a.play(["Welcome", "unknown career detail", "Let's go racing"], 5000, true), true);
@@ -769,7 +771,7 @@ function recordedLifecycle() {
     stop: (channel) => stops.push(channel), plan: () => ({ secs: 1 }),
     speak: (_id, text, options) => { spoken.push({ text, options }); return true; },
   } } };
-  const sb = vm.createContext({ Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document });
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, document });
   vm.runInContext(read("js/audio/announcer-recorded.js"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
   return { a: sb.RecordedAnnouncer.create(G), clock, spoken, pending, stops, G, document };
 }
@@ -980,7 +982,7 @@ test("recorded introductions reserve the closing cue before adding optional colo
     load: () => Promise.resolve(true), stop() {}, plan: (_id, text) => ({ secs: duration[text] }),
     speak: (_id, text, o) => { calls.push(text); return true; },
   } } };
-  const sb = vm.createContext({ Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
   vm.runInContext(read("js/audio/announcer-recorded.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
   // This fake finishes each clip at its recorded duration, just like WebAudio.
   G.radio.pack.speak = (_id, text, o) => { calls.push(text); clock.setTimeout(o.onEnd, duration[text] * 1000); return true; };
@@ -1000,7 +1002,7 @@ test("unrecorded numbered sprints and named duels retain a recorded closing cue 
     plan: (_id, text) => generic.includes(text) ? { secs: 2 } : null,
     speak: (_id, text) => { calls.push({ text, at: clock.now() }); return true; },
   } } };
-  const sb = vm.createContext({ Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date: clock.Date, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
   vm.runInContext(read("js/audio/announcer-recorded.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
   const a = sb.RecordedAnnouncer.create(G);
   for (const [i, original] of ["the sprint. 5 laps, flat out from the start. let's go racing.",
@@ -1482,7 +1484,7 @@ test("the recorded announcer voices the circuit-length line from the recorded le
     ensure() {}, ready: () => true, stop() {},
     plan: (id, text) => keys.has(key(text)) ? { secs: 1 } : null,
   } } };
-  const sb = vm.createContext({ Promise, Date, setTimeout, clearTimeout, document: { hidden: false } });
+  const sb = vm.createContext({ RadioVoice: GATE, Promise, Date, setTimeout, clearTimeout, document: { hidden: false } });
   vm.runInContext(read("js/audio/announcer-recorded.js"), sb, { filename: absSrc("js/audio/announcer-recorded.js") });
   const a = sb.RecordedAnnouncer.create(G);
   const lengths = [...keys].map((k) => /^@line:(\d+\.\d{3}) kilometres$/.exec(k)).filter(Boolean).map((m) => m[1]);

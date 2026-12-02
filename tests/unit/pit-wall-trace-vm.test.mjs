@@ -63,8 +63,11 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
   // Tick-start rival acceleration changes passing traffic and the 480 s pit timing for LEC, PIA and OCO.
-  dry: "c5dc4eff149e5bac",
-  wet: "f57cab077cfcb06c",
+  // #7798 homing on that tree (PIT_TRACE_PRINT=1): dry and wet moved, safety car and red flag held.
+  // dry c5dc4eff149e5bac → a9e57c688d51c3d1: at 480 s LEC SM/1 → S/0 and PIA M/0 → MS/1.
+  // wet f57cab077cfcb06c → 43e34a0fa7346453: the 480 s fitted row is still all inters, so an earlier checkpoint moved.
+  dry: "a9e57c688d51c3d1",
+  wet: "43e34a0fa7346453",
   "safety car": "e3da12696bd23c86",
   "red flag": "0b7d0d5f3bb67db7",
 };

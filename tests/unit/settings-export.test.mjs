@@ -706,6 +706,21 @@ test("a fresh store exports no changes, and ALL lists every key at its default",
   assert.deepEqual(all.changed, []);
 });
 
+test("the cutout guide exports independently of the phone edge layout", () => {
+  const source = boot({ mobile: true });
+  assert.equal(source.collect("all").settings.hud.hudCutoutGuide, "iphone15");
+  source.GameStore.store.set("hudCutoutGuide", "iphone18pro");
+  const saved = source.collect("changes");
+  assert.equal(saved.settings.hud.hudCutoutGuide, "iphone18pro");
+  assert.equal(saved.settings.hud.hudIslandLayout, undefined);
+  const target = boot({ mobile: true });
+  assert.equal(target.loadSettings(saved).applied, 1);
+  assert.equal(target.collect("all").settings.hud.hudCutoutGuide, "iphone18pro");
+  saved.settings.hud.hudCutoutGuide = "other";
+  target.loadSettings(saved);
+  assert.equal(target.collect("all").settings.hud.hudCutoutGuide, "iphone18pro");
+});
+
 test("a marker-only changed controller profile import retains saved wheel devices", () => {
   const wheel = { id: "Wheel", axes: { steer: 3, throttle: 2 }, buttons: { camera: [19] } };
   const profiles = { v: 1, devices: [wheel], legacyClaimed: false };
@@ -2076,16 +2091,19 @@ test("SEC2-2: LOAD SETTINGS / CAREER FILE refuse an oversized file before readin
   assert.equal(read, 1, "a normal-sized file still reads");
 });
 
-test("SEC2-2: a career file with more than 16 bag keys is refused", async () => {
+test("SEC2-2: a career file with more bag keys than the cap is refused", async () => {
   const b = boot({ career: true });
+  // 6 slots + the live pointer + 12 setup sheets per slot (#7937 m1; was 16 before sheets rode in the bag).
+  const MAX = b.SettingsExport._core.CAREER_BAG_KEYS_MAX;
+  assert.equal(MAX, 7 + 6 * 12);
   const careers = {};
-  for (let i = 0; i < 17; i++) careers["junk" + i] = i;
+  for (let i = 0; i <= MAX; i++) careers["junk" + i] = i;
   const r = await b.loadCareer({ format: "apex26-career-v1", careers });
   assert.equal(r.ok, false);
   assert.match(r.reason, /too many/);
   const ok = {};
-  for (let i = 0; i < 16; i++) ok["junk" + i] = i;
-  assert.equal((await b.loadCareer({ format: "apex26-career-v1", careers: ok })).ok, true, "16 keys is within the cap (all skipped as non-career)");
+  for (let i = 0; i < MAX; i++) ok["junk" + i] = i;
+  assert.equal((await b.loadCareer({ format: "apex26-career-v1", careers: ok })).ok, true, "MAX keys is within the cap (all skipped as non-career)");
 });
 
 // #2191: the legacy motion branch did `(groups.a11y ||= {}).motion = …`, which

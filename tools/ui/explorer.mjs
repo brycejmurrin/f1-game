@@ -20,6 +20,7 @@ import { inspectSettled, inspectResponsive, installInspector } from "./explorer/
 
 import { summarizeReplay, formatReplaySummary, groupUnmapped } from "./explorer/summary.mjs";
 import { captureAuditSource } from "./explorer/audit-evidence.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const HELP = `UI explorer — one Chromium, bounded captures, offline HTML evidence.
@@ -240,4 +241,4 @@ export async function main(argv = process.argv.slice(2)) {
   } finally { if (browser) await browser.close().catch(() => {}); await shutdown(); releaseLock(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().then((code) => { process.exitCode = code; }).catch((e) => { console.error(e.message); process.exitCode = e.exitCode || 1; });
+if (isMain(import.meta.url)) main().then((code) => { process.exitCode = code; }).catch((e) => { console.error(e.message); process.exitCode = e.exitCode || 1; });
