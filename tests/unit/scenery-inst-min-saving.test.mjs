@@ -109,6 +109,23 @@ test("a graph batch that clears the saving line stays instanced", () => {
   assert.equal(batches[0].count, nKeep);
 });
 
+test("pine and marshalPost under the saving line stay instance batches", () => {
+  for (const kind of ["pine", "marshalPost"]) {
+    const g = TrackGraph.create({ raw: RAW });
+    const out = buf();
+    out._preferInstance = true;
+    const at = (x) => g.instance(kind + "|a", AT([x, 0, 0]), BOX, { kind }, emitter(), out);
+    at(0);
+    at(4);
+    assert.equal(out.pos.length, 0, kind + ": skipFuse withholds the placement");
+    assert.equal(g.foldSmall(() => emitter(), out, MIN), 0, kind);
+    assert.equal(out.pos.length, 0, kind + ": folding a short run would grow the authored soup");
+    const { batches } = g.batches({ instancedOnly: true });
+    assert.equal(batches.length, 1, kind);
+    assert.equal(batches[0].count, 2, kind);
+  }
+});
+
 test("one placement never clears the saving line", () => {
   const one = place(1, true);
   assert.equal(one.g.foldSmall(() => emitter(), one.out, MIN), 1);

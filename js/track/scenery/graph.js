@@ -9,6 +9,10 @@ const TrackGraph = (function () {
 
   const NODE_COLOR = "@node";
   const WHITE = [1, 1, 1];
+  // Designer placements the theme build counts as instance batches (track-themes-build).
+  // A short run of one variant is under MODEL_INST_MIN_SAVED; folding it grows the
+  // soup and leaves the instance count flat, which that check rejects.
+  const FOLD_KEEP = { pine: 1, marshalPost: 1 };
   const colourOf = (op, place) =>
     op.col === NODE_COLOR ? (place.col || WHITE) : op.col;
 
@@ -461,9 +465,11 @@ const TrackGraph = (function () {
     // fewer than `minSaved` vertices is replayed into the soup and leaves
     // batches({instancedOnly}). A node in two parts (a split model) folds when
     // either part's batch is under the line — half a placement cannot instance.
-    // Absorb and lights already ran on the withhold pass; the caller replays
-    // with `_geomOnly` so this pass writes triangles only. Returns how many
-    // placements folded.
+    // pine and marshalPost do not fold (FOLD_KEEP): the designer plants a handful
+    // of one variant, and track-themes-build counts those as instance batches.
+    // Absorb and lights
+    // already ran on the withhold pass; the caller replays with `_geomOnly` so
+    // this pass writes triangles only. Returns how many placements folded.
     function foldSmall(emitFor, out, minSaved) {
       if (!out || !(minSaved > 0)) return 0;
       const savedMat = out._mat, savedAt = out._matAt;
@@ -489,7 +495,10 @@ const TrackGraph = (function () {
           }
           for (const [part, variants] of byPart) for (const list of variants.values()) {
             if ((list.length - 1) * part.verts >= minSaved) continue;
-            for (const node of list) if (!seen.has(node)) { seen.add(node); drop.push(node); }
+            for (const node of list) {
+              if (node.meta && FOLD_KEEP[node.meta.kind]) continue;
+              if (!seen.has(node)) { seen.add(node); drop.push(node); }
+            }
           }
           if (!drop.length) break;
           for (const node of drop) {
