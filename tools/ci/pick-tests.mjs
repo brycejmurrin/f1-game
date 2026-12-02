@@ -322,6 +322,8 @@ export const SPECIFIC_RULES = [
   [/^js\/data\/real-race-script\.js$/, ["state-unit"], "real-race-script.test.mjs — the OpenF1 script builder"],
   [/^js\/data\//, ["hooks", "lifecycle-unit"], "the hook contracts (data-lifecycle + telemetry-compare ride test:hooks) and the async-lifecycle twins"],
   [/^sw\.js|^manifest\.json/, ["service-worker"], ""],
+  // #7473 G4 (#8013 m3): the worker itself also runs its two browser groups (stalled-install repair, offline walk).
+  [/^sw\.js$/, ["stall-reload-sw", "offline-precache"], "the real worker: stalled-install repair and the offline precache walk"],
   [/^worker\//, ["net-unit"], "the rendezvous Durable Object"],
   // menus.css and index.html carry the menu chrome and the #title-car art, and
   // menu-baseline.spec.js's six blessed PNGs are the ONLY thing that looks at

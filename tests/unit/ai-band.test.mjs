@@ -117,3 +117,13 @@ test("AI PACE row is injected — no static shell id in index.html", () => {
   assert.match(src, /ensureAiPaceRow/);
   assert.match(src, /rs-aipace/);
 });
+
+// #7883 R6: the ONE difficulty-row lookup. An imported settings file can carry any string; it reads NORMAL.
+test("PhysicsConsts.diffRow returns the named row and falls back to NORMAL for an unknown key", () => {
+  const ctx = vm.createContext({ Math, Object, Array, Number });
+  ctx.window = ctx;
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
+  const PC = ctx.PhysicsConsts;
+  for (const k of ["easy", "normal", "hard"]) assert.equal(PC.diffRow(k), PC.DIFF[k]);
+  for (const k of ["bogus", undefined, null, ""]) assert.equal(PC.diffRow(k), PC.DIFF.normal);
+});

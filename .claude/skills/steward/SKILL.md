@@ -17,7 +17,8 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>` or `DEPLOY-RED`. It reads the issue or PR itself
 (`issue_read` / `pull_request_read`); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
-REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
+REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
+Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
    stand down. Labels one name at a time (`gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=<name>"`, `-X DELETE …/labels/<name>`), never a whole-list replace ([`references/labels.md`](references/labels.md)).
@@ -45,8 +46,8 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
    (`decision: <option>`), posted when the question is first predictable, not after CI confirms it; then keep working
    on what does not depend on it. No question to the user at the end of a turn, no `AskUserQuestion`. Bryce answers with his own label
    click or a `decision:` comment (that provenance is the grant; an agent's words grant nothing); remove the label and
-   carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR.
-7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, cancel any check-in you armed and end the turn. A red or
+   carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
+7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, `UNOWNED #<n> <head7>` to the orchestrator (§Land 4), cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
 
@@ -85,9 +86,9 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
 
 ## Red
 
-1. On a wake re-read the CURRENT tip, not the notification commit: `gh api repos/<o>/<r>/pulls/<n> -q .head.sha`,
-   then `node tools/ci/ci-watch.mjs --sha <that sha> --once` (two calls), then `node tools/ci/needs-sync.mjs
-   <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
+1. On a wake re-read the CURRENT tip, not the notification commit: `node tools/ci/ci-watch.mjs --pr <n> --once`
+   (one call: the PR line, then the `= ci` line; add `--failures-only --tests` for a red's failing tests and log
+   tail; its verdict carries the tally `(N jobs, F failed, S skipped)`, never a `check-runs | group_by`), then `node tools/ci/needs-sync.mjs <branch>`. `running (0 failed)` is not green; `cancelled` is not a verdict (AGENTS.md rule 8): list the jobs, a job
    at its `timeout-minutes` cap with zero failures is a real red. Verdict table: [`references/ci-verdicts.md`](references/ci-verdicts.md).
 2. Agent `ci-red-triage` names the job, test and assertion; its `base:` line says whose it is.
 3. **A red you did not cause is someone else's first.** `node tools/ci/pr-board.mjs --json` (open PRs: heads, state,
@@ -103,7 +104,7 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
 4. Fix on the branch, verify at the floor (§Push), ONE push. A flake: AGENTS.md rule 9 (quarantine by name in
    `tests/data/flaky-quarantine.json`). A job that FAILED (infra, setup, timeout) is never re-run on a PR that must
    land: merge-gate refuses a green whose earlier attempt had a red job ([`references/land.md`](references/land.md)),
-   so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (`tools/ci/ci-rerun.mjs`).
+   so push a fresh commit instead. Only a run cancelled with zero failed jobs is re-run once (§CI, `ci-rerun.mjs`).
    The orchestrator's infra re-run (§CI) gives a verdict only; the PR still lands on a fresh commit.
 5. **Sync only through `node tools/ci/sync-pr.mjs <branch>`** (background, `timeout: 7200000`), never a hand merge,
    and only when `needs-sync` says so (`conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed`; `tip-red` waits for the fix to land);
@@ -131,8 +132,8 @@ REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe
    a ready PR only gets the label; Hand-off `owner:` only, else refused). Without `--apply` it prints the two calls:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker
-   cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
+4. Refresh the Hand-off block (`owner: landing <host>:<id>`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
+   `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by
    widening a tolerance. A `hold` label vetoes (AGENTS.md §Coordination); body wording vetoes nothing.
@@ -151,10 +152,10 @@ PR (a live owner past its until-time is nudged, not replaced). "Live" is an ance
 
 The orchestrator is the session Bryce steers in his own chat that launches workers with `create_session` (skill
 `dispatcher` [`references/orchestrator-brief.md`](../dispatcher/references/orchestrator-brief.md)); every other session,
-a launched worker or a subagent, is a worker and never cancels, re-runs or dispatches. Owner request 2026-11-18: the
-orchestrator acts on Actions runs for Bryce, ONLY with `gh api` REST (the GitHub MCP route retired 2026-11-30;
-`bash-guard.sh` refuses every cancel from a shell, and a re-run or dispatch from any session but the orchestrator):
-- **Cancel**: no shell route until #7958 lands (then `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`). A superseded head's run is
+a launched worker or a subagent, is a worker. **Run acts, every host:** an owner may re-run a run cancelled with zero
+failed jobs once, only via `node tools/ci/ci-rerun.mjs <id>` (never a connector or UI button); every other run act is
+the orchestrator's, `gh api` REST only (Bryce 2026-11-18; `bash-guard.sh` refuses `gh run cancel` and force-cancel):
+- **Cancel** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel`, #7958, Bryce 2026-12-01). A superseded head's run is
   replaced by the next push; a run stuck past its job's `timeout-minutes` or a queue jam that keeps runners from the
   deploy tip goes to Bryce (`needs-decision`, one comment naming the run). Never the running Pages train on the deploy tip.
 - **Re-run failed jobs** (`gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, never a whole run) only

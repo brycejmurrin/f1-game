@@ -21,7 +21,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync } from "node:fs";
-import { staleStrictIds as staleRows } from "../../tools/lib/stale-rows.mjs";
+import { staleStrictIds as staleRows, assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -206,6 +206,26 @@ test("stale-row policy: strict locally, scoped to the diff on a PR, advisory on 
   assert.equal(staleStrictIds(pr, () => null), null, "an unreadable diff fails safe");
   for (const ev of ["push", "schedule", "workflow_dispatch", "workflow_call"])
     assert.equal(staleStrictIds({ GITHUB_EVENT_NAME: ev }).size, 0, ev);
+  // A merge train is a pull_request run on a train/* head: advisory, even when a car touches the circuit or the
+  // baseline (trains #8038/#8064 went red on another PR's miami improvement).
+  const train = { ...pr, GITHUB_HEAD_REF: "train/20261201T1932-8037-7983-7987" };
+  for (const files of [["js/circuits/miami.js"], ["tools/track/clip-baseline.json"]])
+    assert.equal(staleStrictIds(train, () => ({ ref: "HEAD", files })).size, 0, `train: ${files}`);
+  assert.deepEqual([...staleStrictIds({ ...pr, GITHUB_HEAD_REF: "claude/x" }, () => ({ ref: "HEAD", files: ["js/circuits/monza.js"] }))],
+    ["monza"], "a non-train PR head stays strict for its own circuits");
+});
+
+test("assertNoStale: a stale shrink-only row fails on a PR and locally, warns on a train head (#8080)", () => {
+  const rows = ["js/race/pit-lane: baseline 4, now 2"], warned = [];
+  const warn = (m) => warned.push(m);
+  assertNoStale([], "none", { GITHUB_HEAD_REF: "train/x" }, warn);
+  for (const env of [{}, { GITHUB_EVENT_NAME: "pull_request", GITHUB_HEAD_REF: "claude/x" }, { GITHUB_EVENT_NAME: "push" }])
+    assert.throws(() => assertNoStale(rows, "lower it", env, warn), /lower it/, JSON.stringify(env));
+  assert.equal(warned.length, 0);
+  assertNoStale(rows, "lower it", { GITHUB_EVENT_NAME: "pull_request", GITHUB_HEAD_REF: "train/20261201T2041-8003", GITHUB_ACTIONS: "true" }, warn);
+  assert.equal(warned.length, 1);
+  assert.equal(warned[0], "::warning title=stale baseline::stale baseline (advisory on train head train/20261201T2041-8003): "
+    + "lower it — js/race/pit-lane: baseline 4, now 2");
 });
 
 test("clip-audit --lower ratchets one row down and is idempotent", () => {

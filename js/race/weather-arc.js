@@ -6,7 +6,8 @@ const WeatherArc = (function () {
   // are not on it, so an arc into or out of one jumps direct. STORM (js/race/
   // storm.js) sits above rain: as wet a road, but heavier rain and no visibility.
   const LADDER = ["dry", "wet", "rain", "storm"];
-  const VALID = ["dry", "wet", "rain", "overcast", "fog", "storm"];
+  // Every weather id, in RACE SETTINGS order (#7883 R5).
+  const IDS = Object.freeze(["dry", "wet", "rain", "storm", "overcast", "fog"]);
   // What a CHANGEABLE race may be walked TO — the ladder plus the lateral pair.
   // The seed draws from the first five (the pre-storm list, so every existing
   // seed keeps its target); a drawn RAIN then escalates to STORM 1 in 4.
@@ -128,7 +129,7 @@ const WeatherArc = (function () {
     // layer, audio, lighting, AI grip, wetness ramp target) follows no matter who
     // initiated the change.
     function setWeatherLive(w, blend) {   // blend: true = cross-fade the lighting (the arc); omitted = cut
-      G.raceWeather = (VALID.indexOf(w) >= 0) ? w : "dry";
+      G.raceWeather = (IDS.indexOf(w) >= 0) ? w : "dry";
       // Storm rain is heavier: set the streak scale BEFORE the reseed below.
       if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(G.raceWeather));
       // The VIEW's road (viewWetness): under a local shower the rain falls where the camera is, not lap-wide.
@@ -526,7 +527,7 @@ const WeatherArc = (function () {
      *  reading "dry" can be sent back to dry. An arc armed outside a race
      *  starts at the green (raceT 0, the instant every peer zeroes). */
     function startArc(from, to, dur) {
-      if (VALID.indexOf(from) < 0 || VALID.indexOf(to) < 0) return null;
+      if (IDS.indexOf(from) < 0 || IDS.indexOf(to) < 0) return null;
       const live = !!arc;
       const w0 = live ? wetness() : wetOf(from);
       const i0 = live ? intAt(arc, Math.min(1, arc.t / arc.dur)) : intOf(from);
@@ -673,6 +674,6 @@ const WeatherArc = (function () {
       get plan() { return plan; }, set plan(v) { plan = v; },
     };
   }
-  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, VALID, TARGETS, WET_SEGS };
+  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS };
 })();
 Object.freeze(WeatherArc);

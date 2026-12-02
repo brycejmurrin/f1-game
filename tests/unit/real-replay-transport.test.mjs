@@ -643,6 +643,59 @@ test("WATCH playable events exclude unavailable footage and NEXT cannot stick at
   replay.stop();
 });
 
+for (const [action, jumpT, laterScrub] of [
+  ["Next", 4, null],
+  ["Previous", 20, null],
+  ["N", 20, null],
+  ["Next", 4, 13],
+]) test(`WATCH ${action} discards only older timeline input${laterScrub == null ? "" : " before a new scrub"}`, () => {
+  const dom = makeDom(), frames = [];
+  let keydown;
+  const ui = vm.createContext({
+    document: dom.document,
+    requestAnimationFrame: (callback) => frames.push(callback),
+  });
+  const transportPath = "js/ui/watch-transport.js";
+  vm.runInContext(fs.readFileSync(path.join(ROOT, transportPath), "utf8"), ui, { filename: absSrc(transportPath) });
+  const { replay, options } = transportReplay({
+    document: dom.document,
+    WatchTransport: vm.runInContext("WatchTransport", ui),
+    window: {
+      addEventListener(type, callback) { if (type === "keydown") keydown = callback; },
+      removeEventListener() {},
+    },
+  }, { completeSubject: true });
+  options.script.passes.push({ t: 28, lap: 2, by: 1, over: 2, pos: 1 });
+  assert.equal(replay.start({ ...options, reel: action === "N" }), true);
+  replay.setPaused(true);
+  if (action === "Previous") replay.seek(28);
+
+  const find = (key, node = dom.document.body) => node.dataset.wt === key
+    ? node : node.children.map((child) => find(key, child)).find(Boolean);
+  const timeline = find("seek");
+  function scrub(t) {
+    timeline.value = String(t);
+    dom.dispatch(timeline, { type: "input" });
+  }
+
+  const earlierT = replay.status().T;
+  scrub(action === "N" ? 6 : 23);
+  assert.equal(replay.status().T, earlierT, "scrubbing waits for its animation frame");
+  if (action === "N") {
+    keydown({ code: "KeyN", target: timeline, preventDefault() {}, stopPropagation() {} });
+  } else {
+    const button = find(action === "Next" ? "next" : "prev");
+    assert.equal(button.disabled, false);
+    dom.dispatch(button, { type: "click" });
+  }
+  assert.equal(replay.status().T, jumpT);
+  if (laterScrub != null) scrub(laterScrub);
+  for (const callback of frames.splice(0)) callback();
+  assert.equal(replay.status().T, laterScrub ?? jumpT);
+  assert.equal(replay.status().paused, true);
+  replay.stop();
+});
+
 test("HIGHLIGHTS chapter jumps retain overlapping event identity instead of replaying the earlier cut", () => {
   const { replay, options, find, drivers } = visibleTransportReplay();
   options.traces.cars = { 1: line(0, 50, 0, -10, 200), 2: line(-20, 50, 0, -10, 200) };

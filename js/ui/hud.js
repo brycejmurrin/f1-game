@@ -72,29 +72,12 @@ let _leds = null, _tachOn, _gearShown = "", _popOdd = false;   // shift-light <i
 // far enough out that a player still has a lap or two to act on it.
 const TYRE_WARN = 0.70;
 
-const _hudTxt = new WeakMap();   // el -> last textContent
-const _hudSty = new WeakMap();   // el -> { prop: lastVal }; remove through hUnstyle, or an equal rewrite is skipped
-const _hudCls = new WeakMap();   // el -> last className
-const _hudTog = new WeakMap();   // el -> { cls: lastBool }
-function hText(el, v) { if (!el) return; if (_hudTxt.get(el) !== v) { _hudTxt.set(el, v); const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && typeof v === "string" && v !== "") t.data = v; else el.textContent = v; } }   // .data, not a node swap: no :empty / root :has() re-run (docs/notes/PERF-P2-HTEXT-2026-10-18.md)
-function hStyle(el, prop, v) { if (!el) return; let m = _hudSty.get(el); if (!m) { m = {}; _hudSty.set(el, m); }
-  if (m[prop] !== v) { m[prop] = v; if (prop.charCodeAt(0) === 45) el.style.setProperty(prop, v); else el.style[prop] = v; } }
-function hUnstyle(el, prop) { if (!el) return; const m = _hudSty.get(el); if (m) delete m[prop]; if (el.style && el.style.removeProperty) el.style.removeProperty(prop); }
-function hClass(el, v) { if (!el) return; if (_hudCls.get(el) !== v) { _hudCls.set(el, v); el.className = v; } }
-function hToggle(el, cls, on) { if (!el) return; let m = _hudTog.get(el); if (!m) { m = {}; _hudTog.set(el, m); } if (m[cls] !== on) { m[cls] = on; el.classList.toggle(cls, on); } }
-function hAttr(el, name, value) { if (!el) return; const v = String(value); if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+// Write-cached setters (Dom.writer, js/ui/dom.js, #7923): one set per GameHud, shared with sectors and the radio lane.
+const _w = Dom.writer(), { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData } = _w;
 /** Aria/prose through I18n when present; without it, fill {name} holes in the English default. */
 function hT(key, vars, def) {
   if (typeof I18n !== "undefined") return I18n.t(key, vars, def);
   return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m));
-}
-// Compare the actual DOM so an external edit is repaired on the next tick.
-// Avoid repeated attribute mutations; hidden writes feed the visibility observer.
-function hHidden(el, on) { if (el && el.hidden !== !!on) el.hidden = !!on; }
-function hData(el, name, value) {
-  if (!el || !el.dataset) return;
-  if (value === null) { if (name in el.dataset) delete el.dataset[name]; }
-  else { const v = String(value); if (el.dataset[name] !== v) el.dataset[name] = v; }
 }
 function replayGhost() { return GhostShare.hasGuest() ? GhostShare : Ghost; }
 let _lastRank = 0, _posFlashT = 0;   // POS box flash state, ms left (see the tick)
@@ -129,7 +112,7 @@ const _rx = _doc ? { delta: _doc.getElementById("hud-delta"), deltaN: _doc.getEl
   energyBox: _doc.getElementById("hud-energy"), energyN: _doc.getElementById("hud-energy-n"),
   bb: _doc.getElementById("hud-bb") } : {};
 // The S1-S3 rows and the DELTA chip (HudReadouts.sectors, #6500); null in a harness without hud-readouts.js.
-const _sec = _ro ? _ro.sectors(G, els, { hText, hStyle, hData, hHidden, hToggle, rx: _rx, trace: _trace,
+const _sec = _ro ? _ro.sectors(G, els, { write: _w, rx: _rx, trace: _trace,
   invalidateFit: () => invalidateFit() }) : null;   // hoisted; the tick runs only after create returns
 const signedFixed = _ro ? _ro.signedFixed : (v) => v.toFixed(3);   // the bare fallback is the harness's only
 let _ePrev = NaN, _blue = false, _blueSaid = null, _blueLaps = 0;
@@ -361,7 +344,7 @@ function fitWatch() {
     const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
     for (const e of entries) {
       const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (!settling && _fitSize.has(e.target) && _fitSize.get(e.target) !== s) _fitObsDirty = true;
+      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
       _fitSize.set(e.target, s);
     }
   });
@@ -507,7 +490,7 @@ function layoutRect(el) {
 // top / docks / fitKey are getters: pickDocks and the fit move what they return.
 const { invalidateLaneRects, dropLaneRects, announceLane, announceLaneTick, radioTopSlot, radioPaintedCollapse, radioPaintedKey,
   radioPaintedCollapseTick, laneRectMisses, resetLaneRectMisses } = HudRadioLane.create(G, {
-  vpW, vpH, hStyle, hUnstyle, hToggle, fitKey: () => _fitKey, top: () => _hudTop, docks: () => [_dockL, _dockR],
+  vpW, vpH, write: _w, fitKey: () => _fitKey, top: () => _hudTop, docks: () => [_dockL, _dockR],
 });
 // THE MIRROR AS PAINTED, for the centre column under it. The flag and the
 // radio card clear the mirror through --mir-bot (css/hud.css), which is built
@@ -650,7 +633,7 @@ function phoneFitStampSync(scale, force) {
     const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
     const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : zTop;
     const z = Math.min(zTop, live) || 1;
-    if (sarPx === null) try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { sarPx = 0; }
+    if (sarPx === null) sarPx = Dom.safeInsets(root).r;
     const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
     const need = Math.min(
       Math.max(0, (vpW() - br.left) / z - 10 - sarPx / z + DOCK_AIR / z),
@@ -940,7 +923,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // ~1.0. --sar is a registered length on a device (announceLane reads it the same way); where it is
   // not readable (a bare engine, the unit fixtures: "env(...)") the plate's own edge is still measured.
   let sarTok = null;
-  try { const v = parseFloat(getComputedStyle(root).getPropertyValue("--sar")); if (Number.isFinite(v) && v >= 0) sarTok = v; } catch (_) { /* mini-dom / detached root */ }
+  { const v = Dom.safeInsets(root, NaN).r; if (Number.isFinite(v) && v >= 0) sarTok = v; }
   const sarM = sarTok != null ? sarTok : (scR && scR.width ? Math.max(0, vpW() - scR.right - 10 * sz) : null);
   const sal = salM != null ? salM : (sarM != null ? sarM : 0);
   const sar = sarM != null ? sarM : (salM != null ? salM : 0);
@@ -1002,8 +985,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   const capLong = capFor(leftFor(wLong)), capShort = capFor(leftFor(wShort));
   const capNo = capFor(leftN);
   if (canon) { _gapTight = capLong < scale; _gapDrop = _gapTight && capShort < scale; }
-  let satPx = 0;
-  try { satPx = parseFloat(getComputedStyle(root).getPropertyValue("--sat")) || 0; } catch (_) { /* mini-dom / detached root */ }
+  const satPx = Dom.safeInsets(root).t;
   // HUD chrome fits around independently sized camera/pause controls: the larger of the
   // zoom clearing one sideways and the zoom clearing it from above (not the measured zoom's row).
   let capChrome = Infinity;
@@ -1222,8 +1204,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   if (dockH) {
     // Controls own their space: race text, panels and HUD zoom never change this budget.
     const barR = hudDockEl ? hudDockEl.getBoundingClientRect() : null;
-    let sat = 0, sab = 0;
-    try { const cs = getComputedStyle(root); sat = parseFloat(cs.getPropertyValue("--sat")) || 0; sab = parseFloat(cs.getPropertyValue("--sab")) || 0; } catch (_) { /* mini-dom */ }
+    const { t: sat, b: sab } = Dom.safeInsets(root);
     const controlsRoom = vpH() - sat - sab - 4 * FIT_AIR;
     // Dock and CAM/PAUSE share one effective size. Solve their joint height
     // budget so increasing BUTTON SIZE can plateau, never shrink the pedals.
@@ -1331,8 +1312,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
         const r = el.getBoundingClientRect();
         if (r.width && r.height) ceilY = Math.max(ceilY, r.bottom + FIT_AIR);
       }
-      let sabPx = 0;
-      try { sabPx = parseFloat(getComputedStyle(root).getPropertyValue("--sab")) || 0; } catch (_) { /* */ }
+      const sabPx = Dom.safeInsets(root).b;
       // #5061 BUTTON SIZE: the stack and TYRES stand on the steer row, between the side buttons (1 px air).
       const mid = vpW() / 2, phoneBtns = document.body.classList.contains("steer-buttons") && vpW() < 744;
       let lo = mid, hi = mid, row = 0, capSide = Infinity;
@@ -1457,8 +1437,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     }
     return left;
   };
-  let sarPx = 0;
-  try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { /* */ }
+  const sarPx = Dom.safeInsets(root).r;
   // Air is SCREEN px converted into the plate's zoom space (+AIR/z). Subtracting
   // AIR before dividing shrank the inset (tilt @150% S3×BOOST). Zoomed +8 was
   // only ~4px at z≈0.5 and failed CI workers=2. Keep 8px — more shoved S3 into

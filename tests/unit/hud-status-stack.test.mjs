@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
@@ -57,10 +58,11 @@ test("radioPaintedCollapse collapses a radio card painted over the gearbox or th
     els.announce.toggleAttribute("data-lane-collapsed", false);
     root.style.setProperty("--announce-lane-w", "220px");
     const sb = { document: dom.document, Map, Math, Object, parseFloat, getComputedStyle: () => ({ getPropertyValue: () => "47" }) };
+    loadDom(sb);
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-radio-lane.js"), "utf8").replace(/^const\b/gm, "var") + ";this.lane=HudRadioLane;",
       sb, { filename: absSrc("js/ui/hud-radio-lane.js") });
     const lane = sb.lane.create({ els }, { vpW: () => 844, vpH: () => 390, top: () => tower, docks: () => [], fitKey: () => "",
-      hStyle: (el, key, value) => el.style.setProperty(key, value), hUnstyle: (el, key) => el.style.removeProperty(key), hToggle() {} });
+      write: { hStyle: (el, key, value) => el.style.setProperty(key, value), hUnstyle: (el, key) => el.style.removeProperty(key), hToggle() {} } });
     lane.radioPaintedCollapse(root);
     return { collapsed: els.announce.hasAttribute("data-lane-collapsed"), w: root.style.getPropertyValue("--announce-lane-w") };
   };

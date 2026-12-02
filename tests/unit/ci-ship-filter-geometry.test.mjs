@@ -173,7 +173,11 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
   for (const id of ["guards-a", "guards-c", "guards", "lints", "sweeps-parts", "select", "selected-verdict", "ci-verdict"])
     assert.ok(draft.jobs[id], `a draft push runs ${id}`);
   // DRAFT PAIRS (#6557 P9): a draft's guard shards 2/4 and 4/4 run in tooling A and C (ci-gate-selection pins the copies).
-  for (const id of ["guards-b", "guards-d", "selected", "driving-model", "node-suites", "smoke", "staged-boot", "sweeps", "renderer-macos", "xr", "train-twins", "baseline-trial"])
+  // #8013 m2: a draft runs node-suites when its plan keeps a vm row (any_node=true here); none kept → skipped.
+  assert.ok(draft.jobs["node-suites"], "a draft whose plan keeps a vm row runs node-suites");
+  const ctxNoVm = ctx(); ctxNoVm.needs.select.outputs.any_node = "false";
+  assert.ok(!evalTemplate(String(wf.jobs["node-suites"].if), ctxNoVm), "a draft with no vm row skips node-suites");
+  for (const id of ["guards-b", "guards-d", "selected", "driving-model", "smoke", "staged-boot", "sweeps", "renderer-macos", "xr", "train-twins", "baseline-trial"])
     assert.ok(!draft.jobs[id], `a draft push does not run ${id} (ready_for_review does)`);
   assert.equal(draft.verdict, "CI (draft fast tier)", "a draft never supplies the required `CI` name (#2664)");
   assert.equal(draft.group, "ci-pr-77", "a draft push replaces the PR's live run (keyed on the PR number)");

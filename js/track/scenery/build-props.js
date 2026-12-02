@@ -2309,9 +2309,9 @@ const TrackBuildProps = (function () {
       //   2. in the wall's clearance, just past the limit, as a post(): `lim`
       //      bounds the car's centre, so its body still reaches the pole;
       //   3. the old 6 m spot, registered as a post() so the car stops at it —
-      //      a solid can sit inside the limit (Mugello's grid grandstand starts
-      //      at 8 m, the limit is 9 m), and the start-line flood banks light
-      //      the grid (lamp-fixture-anchor's unlit-stretch guard);
+      //      a scenery reservation can extend inside the driving limit, and
+      //      the start-line flood banks light the grid (lamp-fixture-anchor's
+      //      unlit-stretch guard);
       // and drops the mast when none is clear.
       const MAST_R = 0.26, MAST_CLEAR = 0.6;
       let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands

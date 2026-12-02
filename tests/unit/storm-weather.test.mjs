@@ -59,7 +59,7 @@ function bootArc(hash) {
 test("storm is on the ladder above rain, and an arc walks to it stage by stage", () => {
   const { WA } = bootArc();
   assert.deepEqual([...WA.LADDER], ["dry", "wet", "rain", "storm"]);
-  assert.ok(WA.VALID.includes("storm") && WA.TARGETS.includes("storm"), "storm is a valid weather and arc target");
+  assert.ok(WA.IDS.includes("storm") && WA.TARGETS.includes("storm"), "storm is a valid weather and arc target");
   assert.deepEqual([...WA.arcSeq("dry", "storm")], ["dry", "wet", "rain", "storm"]);
   assert.deepEqual([...WA.arcSeq("storm", "dry")], ["storm", "rain", "wet", "dry"]);
 });
@@ -268,7 +268,7 @@ test("CAUTIONS off: a storm raises no SC and no storm call; a scripted hold stil
 
 test("RACE SETTINGS: the ⛈ STORM chip is offered solo and in a room, matching the lobby's WEATHER list", () => {
   const ctx = context();
-  run(ctx, "js/race/race-settings.js");
+  run(ctx, "js/race/weather-arc.js"); run(ctx, "js/race/race-settings.js");   // WeatherArc.IDS (#7883 R5)
   const RS = ctx.RaceSettings;
   const ids = Array.from(RS.weatherOpts(), ([id]) => id);
   assert.equal(RS.weatherOpts().find(([id]) => id === "storm")[1], "⛈ STORM");
