@@ -1024,8 +1024,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
 @media (orientation: landscape) {
   :root:not([data-hud-cutout-guide="safe"]):has(
     :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"])
-  )::after,
-  :root[data-hud-cutout-guide="safe"]:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]))::after {
+  )::after {
     content: "";
     position: fixed;
     box-sizing: border-box;
@@ -1051,6 +1050,12 @@ body.in-race:not(.hud-hidden) > #btn-cam {
     :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"]
   )::after { --cutout-rounding: 24px 0 0 24px; }
   :root[data-hud-cutout-guide="safe"]:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]))::after {
+    content: "";
+    position: fixed;
+    box-sizing: border-box;
+    border: 2px dashed var(--gold);
+    z-index: var(--z-transport);
+    pointer-events: none;
     inset: var(--sat) var(--sar) var(--sab) var(--sal);
     width: auto;
     height: auto;
