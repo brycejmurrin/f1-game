@@ -309,6 +309,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `layout-presets.js` | `LayoutPresets` | LAZY_UI_PRESETS | LayoutPresets: one tap, the whole UI's layout, LIVE (gap G9 of the 2026-10-30 UI layout program). |
 | `appearance-arrangement-picker.js` | `AppearanceArrangementPicker` | LAZY_UI_PRESETS | Appearance-only screen picker. |
 | `appearance-studio-ui.js` | `AppearanceStudioBody` | LAZY_UI_PRESETS | AppearanceStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
+| `photo-library.js` | `PhotoLibrary` | LAZY_UI_PRESETS | PhotoLibrary — the device photo album and file hand-off behind Photo Studio (#7923 m6, carved out of js/ui/photo-studio-ui.js). |
 | `photo-studio-ui.js` | `PhotoStudioBody` | LAZY_UI_PRESETS | PhotoStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
 | `save-health.js` | `SaveHealth` | LAZY_SAVES_DATA | SaveHealth — on-demand measurements and cache-only cleanup. |
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |

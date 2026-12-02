@@ -45,11 +45,13 @@ const PhotoStudio = (function () {
   const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
   const logWarn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
 
+  // PhotoLibrary evaluates before PhotoStudioBody, which destructures it (tools/manifest.cjs LAZY_UI_PRESETS_EDGES).
+  const BODY = ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"];
   function ensureBody() {
     if (typeof PhotoStudioBody !== "undefined") return Promise.resolve(true);
     if (_load) return _load;
     if (typeof ScriptLoader === "undefined") return Promise.resolve(false);
-    _load = ScriptLoader.create().load(["js/ui/photo-studio-ui.js"], [], { strict: true }).then(() => {
+    _load = ScriptLoader.create().load(BODY, [BODY], { strict: true }).then(() => {
       if (typeof PhotoStudioBody === "undefined") { _load = null; logWarn("photo studio body did not load"); return false; }
       if (newest) newest();
       return true;

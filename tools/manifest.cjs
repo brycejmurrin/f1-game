@@ -1447,13 +1447,14 @@ const LAZY_UI_PRESETS = [
   "js/ui/layout-presets.js",       // LayoutPresets
   "js/ui/appearance-arrangement-picker.js",
   "js/ui/appearance-studio-ui.js", // AppearanceStudioBody: presets / profiles / preview DOM (#4978 row 5)
-  "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI + photo library (#4978 row 5)
+  "js/ui/photo-library.js",        // PhotoLibrary: the IndexedDB album + download hand-off (#7923 m6)
+  "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI (#4978 row 5)
 ];
 const LAZY_UI_PRESETS_EDGES = [
   ["js/ui/screen-regions.js", "js/ui/screen-placement.js"],
   ["js/ui/screen-regions.js", "js/ui/appearance-arrangement-picker.js"],
   ["js/ui/appearance-arrangement-picker.js", "js/ui/appearance-studio-ui.js"],
-  ["js/ui/appearance-studio-ui.js", "js/ui/photo-studio-ui.js"], // AppearanceStudioBody.refreshPhotos reads PhotoStudio.album
+  ["js/ui/appearance-studio-ui.js", "js/ui/photo-studio-ui.js"], // AppearanceStudioBody.refreshPhotos reads PhotoStudio.album  ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"],        // PhotoStudioBody destructures PhotoLibrary at eval
 ];
 
 // SAVES & DATA body (#4748, ~50 KB): SettingsExportBody — collect / apply for the SETTINGS, GARAGE

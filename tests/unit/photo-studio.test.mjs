@@ -12,6 +12,8 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 const source = fs.readFileSync(new URL("../../js/ui/photo-studio.js", import.meta.url), "utf8").replace(/^const PhotoStudio/m, "var PhotoStudio");
 const bodySource = fs.readFileSync(new URL("../../js/ui/photo-studio-ui.js", import.meta.url), "utf8").replace(/^const PhotoStudioBody/m, "var PhotoStudioBody");
+// PhotoLibrary (#7923 m6) evaluates first: the body destructures it at eval.
+const librarySource = fs.readFileSync(new URL("../../js/ui/photo-library.js", import.meta.url), "utf8").replace(/^const PhotoLibrary/m, "var PhotoLibrary");
 // The light-store deps game.js passes to PhotoStudio.create, read from its one call site.
 const GAME_JS = gameSource();
 const GAME_CALL = GAME_JS.slice(GAME_JS.indexOf("PhotoStudio.create(G, {"), GAME_JS.indexOf("function openExperiencePhoto("));
@@ -91,6 +93,7 @@ function boot(options = {}) {
     vm.runInContext(fs.readFileSync(new URL("../../js/ui/modal.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/ui/modal.js") });
     ctx.TopModal = ctx.window.TopModal;
   }
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }); vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
   // LightStore.set's shape: the live LT plus whatever profiles object G._ltStore holds right now.
   const ltStore = { set: (id, v) => {
@@ -1930,7 +1933,7 @@ test("creating a cold Photo facade and closing an unopened studio leave editor s
   studio.close(false);
   assert.deepEqual(loads, []);
   assert.equal(await studio.ensureLoaded(), false);
-  assert.deepEqual(loads, ["js/ui/photo-studio-ui.js"]);
+  assert.deepEqual(loads, ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"]);
 });
 
 // #6445 (batch #6756): with Depth focus Off the presented opts must carry photoFocus === undefined (no DOF pass);
@@ -2033,4 +2036,17 @@ test("an oversize import clears the file input so the same path can be re-picked
   Object.defineProperty(input, "files", { value: [{ type: "image/png", size: 13 * 1024 * 1024 }], configurable: true });
   b.dom.dispatch(input, { type: "change" }); await turn();
   assert.equal(input.value, "");
+});
+
+// #7923 m6: PhotoLibrary's pure ordering helpers, carved out of PhotoStudioBody unchanged.
+test("PhotoLibrary: newest first with an id tiebreak; visit-only photos sort after the stored history once", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
+  const L = ctx.PhotoLibrary;
+  assert.equal(L.LIMIT, 6);
+  const rows = [{ id: "a", at: 5 }, { id: "c", at: 9 }, { id: "b", at: 5 }];
+  assert.deepEqual(rows.slice().sort(L.newestPhotoFirst).map((p) => p.id), ["c", "b", "a"]);
+  const session = [{ id: "s1", at: 1, needsOrder: true }, { id: "s2", at: 3 }];
+  assert.equal(L.orderVisitPhotos([{ id: "x", at: 7 }], session), 8);
+  assert.deepEqual(session.map((p) => [p.id, p.at, "needsOrder" in p]), [["s1", 8, false], ["s2", 3, false]]);
 });
