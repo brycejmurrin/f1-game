@@ -60,7 +60,8 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    -F body=@scratch/<file>` plus `title`, `head`, `base`; `bash-guard.sh` must read that file before the call, so write it first) from
    `.github/pull_request_template.md`: Goal, Plan (exactly one `**now:**`; the LAST item is the gate-exempt
    `- [ ] land: …` line), Verified / Not run, the Hand-off fence (`head:`, `owner:`, `next:`). Never `deploy.mjs
-   --pr`: it opens a READY PR without the template body.
+   --pr`: it opens a READY PR without the template body. One call does 2 and 3 and the §Lane 1 claim:
+   `node tools/ci/open-pr.mjs --issue <n> --title "…" --body-file scratch/<file>` (idempotent).
 3. Add the lane label: `lane:claude` for Claude Code, `lane:cursor` for Cursor, `lane:codex` for Codex (the one-label
    recipe in [`references/labels.md`](references/labels.md)). Every draft push gets the fast tier on CI.
    Selected browser jobs start when the PR is ready and its diff needs them.
@@ -73,8 +74,8 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
   runs no `if: always()` step, so its failures are lost.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
   then push once (D-046; 77% of the 140 cancelled CI wall-hours in 48 h were heads replaced mid-run).
-- Refresh the Plan with `update_pull_request` (no push needed): tick an item with its evidence (sha, verdict line),
-  add discovered work, strike a dropped item with why, never delete one. Refresh the Hand-off block at every push
+- Refresh the Plan with `node tools/ci/gh-body.mjs --pr <n> --tick|--now|--append|--drop|--set …` (no push): tick
+  with evidence (sha, verdict), add found work, strike a drop with why, never delete. Comment: `node tools/ci/gh-post.mjs --pr <n>`. Refresh the Hand-off block at every push
   and whenever you add `land`, `needs-owner` or `needs-decision`.
 - Read pending notifications right before `git push`: a hold sent during your turn reaches you only when you look.
   A container Stop-hook nag ("uncommitted changes", "unpushed commits") is not a rule: while the floor, `sync-pr` or
@@ -128,8 +129,8 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    skipped — Bryce's own land at <ISO>` with that event as evidence. A `ready_for_review` event never counts: GitHub
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
    gap 8). An agent-made flip or label never skips it.
-2. `node tools/ci/ship-pr.mjs --pr <n>` (wraps `ready-gate.mjs`; an already-ready PR is refused as `not-draft` and
-   only needs the label). On a pass it prints the two calls and flips nothing itself:
+2. `node tools/ci/ship-pr.mjs --pr <n> --apply` (wraps `ready-gate.mjs`; on exit 0 it makes both calls of 3 itself;
+   a ready PR only gets the label; Hand-off `owner:` only, else refused). Without `--apply` it prints the two calls:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
 4. Refresh the Hand-off block (`owner: landing <host>:<id>`), `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker

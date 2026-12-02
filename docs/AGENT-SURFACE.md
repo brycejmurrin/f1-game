@@ -624,6 +624,12 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   (none opened > 45 min with >= 2 boardable cars) or a land.yml job queued > 10 min; exit 1 on any (#7837 F3).
 - `sync-pr.mjs` and a local `tooling-fast --changed` verify a sync merge for the paths the MERGE decided
   (`syncMergeScope`), not the branch's whole diff again; CI's selection is unchanged.
+- PR writes in one call each (#8053; they refuse what `bash-guard.py` refuses for `gh api`: a `decision:` body, an
+  owner-only label, a whole label list; `tools/ci/lib/write-guard.mjs`): `node tools/ci/gh-body.mjs --pr <n> --tick
+  <prefix> | --now <text> | --set "<key>: <val>" | --append <item> | --drop <prefix> --why <r>` edits one body line;
+  `node tools/ci/gh-post.mjs --pr|--issue <n>` posts stdin with the footer once; `node tools/ci/open-pr.mjs --issue
+  <n> --title … --body-file <f>` opens the draft PR, `lane:claude` and the claim; `node tools/ci/ship-pr.mjs --pr <n>
+  --apply` flips ready and adds `land` after ready-gate exits 0.
 
 ### Read-only UI inspector
 
