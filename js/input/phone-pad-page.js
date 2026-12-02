@@ -979,6 +979,7 @@ const PhonePadPage = (function () {
           connectDeadline = setTimeout(() => {
             connectDeadline = null;
             if (attempt !== owner || owner.opened) return;
+            const st = transport && transport.stats ? transport.stats() : null;
             // A timed-out automatic re-dial takes the next backoff step, as a failed one does.
             const again = owner.isRedial && redialTries < REDIAL_BACKOFF_MS.length;
             const tries = redialTries, mode = reconnectSteering;
@@ -990,7 +991,9 @@ const PhonePadPage = (function () {
               redialTimer = setTimeout(() => { redialTimer = null; redial = code; redialNow(); }, REDIAL_BACKOFF_MS[tries]);
               return;
             }
-            say("The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings, then CONNECT.", true);
+            // The game hosts this same code again once its own deadline passes (PhonePad
+            // HOST_OPEN_MS, 20 s): the cause decides what the player should change first.
+            say(PhonePadCodec.pairFailReason({ answered: !!(answered && answered.ok), ice: st && st.ice, candidates: st && st.candidates }).text, true);
           }, CONNECT_DEADLINE_MS);
         };
         // `listen` is the swap's own token: with `reanswer` the rendezvous keeps
@@ -1048,7 +1051,7 @@ const PhonePadPage = (function () {
           // The handshake's own words are for two friends racing; here the
           // other end is the game on the big screen.
           say(why.error === "build_mismatch" ? "The game and this page are on different versions — reload both and try again."
-            : why.error === "expired" ? "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings."
+            : why.error === "expired" ? PhonePadCodec.pairFailReason({ expired: true }).text
             : why.message || "Could not reach the game. Make a new code there and try again.", true);
           try { transport.close(); } catch (e) { /* never opened */ }
           if (isRedial && why.error !== "build_mismatch") {

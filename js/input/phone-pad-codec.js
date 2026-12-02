@@ -259,7 +259,28 @@ const PhonePadCodec = (function () {
     } catch (_) { return { code, relay: null, invalid: true }; }
   }
 
+  // WHY A PAIRING DID NOT OPEN (#7509 Ph4), pure so a table test pins it. `answered`:
+  // this side applied an answer/offer pair; `ice`: the RTCPeerConnection's
+  // iceConnectionState; `candidates`: NetTransport stats' { host, srflx, relay } counts
+  // (no relay candidate = no TURN path, so only a shared network can carry it). Both
+  // ends of the phone pad name the same cause in the same words; the reason, never
+  // the room code, goes to the log.
+  const PAIR_FAIL = Object.freeze({
+    expired: "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings.",
+    not_offered: "The game is not offering that code — check it, or choose MAKE NEW CODE in its phone-controller settings.",
+    same_wifi: "Connected to the room but not to the game — put the phone on the same Wi-Fi as the game, then CONNECT again.",
+    no_open: "Found the game but the link did not open — tap CONNECT to try the same code again.",
+  });
+  function pairFailReason(s) {
+    s = s || {};
+    const why = s.expired ? "expired" : !s.answered ? "not_offered"
+      : ["new", "checking", "disconnected", "failed"].includes(s.ice) && !((s.candidates && s.candidates.relay) > 0) ? "same_wifi"
+      : "no_open";
+    return { why, text: PAIR_FAIL[why] };
+  }
+
   return {
+    pairFailReason,
     PROTO, EVENTS, NAV_REPEAT, HELD, DASH, num, round2, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
     EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,

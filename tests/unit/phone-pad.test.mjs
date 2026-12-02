@@ -31,6 +31,7 @@ globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");
 const NetIce = load("js/net/ice.js", "NetIce");             // transport calls NetIce.create() at eval
 const NetTransport = globalThis.NetTransport = load("js/net/transport.js", "NetTransport");
 globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");
+const NetHandshake = globalThis.NetHandshake = load("js/net/handshake.js", "NetHandshake");   // host()'s awaitOpen
 const TiltRoll = globalThis.TiltRoll = load("js/input/tilt-roll.js", "TiltRoll");
 globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
@@ -3147,7 +3148,9 @@ test("#5739 row 5: an answer whose link never opens ends at the connect deadline
   assert.equal(deadline.length, 1, "one 15 s connect deadline armed");
   deadline[0].fn(); await settle();
   assert.equal(h.dom.connect.disabled, false, "CONNECT works again");
-  assert.equal(h.dom.status.textContent, "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings, then CONNECT.");
+  // #7509 D1 A: the game offers this same code again at its own 20 s deadline, so the copy names
+  // the cause (PhonePadCodec.pairFailReason; no ICE stats here) instead of sending the player to MAKE NEW CODE.
+  assert.equal(h.dom.status.textContent, "Found the game but the link did not open — tap CONNECT to try the same code again.");
   assert.equal(wires[0].status, "closed", "the dead transport is closed");
   assert.equal(h.ctl.state().linked, false);
 
@@ -4000,4 +4003,158 @@ test("#7320 N2: camera→drive must not ship stale tilt from the camera surface"
     assert.notEqual(samples[0].roll, 38, "the first sample after camera→drive must not replay the pre-camera roll");
     assert.equal(samples[0].roll, null, "tilt clears on the flip until the sensor speaks again");
   } finally { h.ctl.cancel(); }
+});
+
+
+// ---------------------------------------------------------------------------
+// #7928 member 3 (#7509 Ph2, Ph4, Ph5, Ph11): the host's connect deadline, an
+// already-closed endpoint, the named pairing failure, "sus" and the gap counters.
+// ---------------------------------------------------------------------------
+
+// An answered RTCPeerConnection whose channel never opens: ICE stuck "checking", no relay.
+function deafEnd(status = "connecting") {
+  const on = { open: [], close: [] };
+  const t = {
+    status, closes: 0,
+    onOpen(f) { on.open.push(f); return t; }, onClose(f) { on.close.push(f); return t; }, onMessage() { return t; },
+    send: () => false, pump: () => 0,
+    close() { if (t.status === "closed") return; t.status = "closed"; t.closes++; for (const f of on.close) f("local"); },
+    stats: () => ({ ice: "checking", candidates: { host: 2, srflx: 1, relay: 0, mdns: 0 } }),
+  };
+  return t;
+}
+
+test("NetHandshake.awaitOpen: opens, closes (already closed included) or times out on its clock", async () => {
+  const timers = fakeTimers();
+  const [a] = NetTransport.loopback({ latencyMs: 1 });
+  assert.deepEqual(await NetHandshake.awaitOpen(a, { deadlineMs: 20000, clock: timers }), { ok: true }, "an open endpoint resolves at once");
+  assert.equal((await NetHandshake.awaitOpen(deafEnd("closed"), { deadlineMs: 20000, clock: timers })).error, "closed");
+  const deaf = deafEnd();
+  const late = NetHandshake.awaitOpen(deaf, { deadlineMs: 20000, clock: timers });
+  timers.advance(19999); await settle();
+  let got = null; late.then((r) => { got = r; });
+  await settle(); assert.equal(got, null, "nothing before the deadline");
+  timers.advance(1); await settle();
+  assert.deepEqual(got, { ok: false, error: "timeout" });
+  assert.equal(deaf.status, "connecting", "the wait never closes the transport: the caller decides");
+  const dies = deafEnd(), dying = NetHandshake.awaitOpen(dies, { deadlineMs: 20000, clock: timers });
+  dies.close();
+  assert.equal((await dying).error, "closed");
+  assert.equal(timers.pending(), 0, "a settled wait leaves no timer behind");
+});
+
+test("the connect deadlines nest: phone page 15 s < desktop pad host 20 s < VS FRIEND lobby 60 s (#7509 Ph11)", () => {
+  const num = (file, name) => Number(new RegExp("\\b" + name + " = (\\d+)").exec(read(file))?.[1]);
+  const phone = num("js/input/phone-pad-page.js", "CONNECT_DEADLINE_MS");
+  const host = num("js/input/phone-pad.js", "HOST_OPEN_MS");
+  const lobby = num("js/net/lobby.js", "CONNECT_TIMEOUT_MS");
+  assert.deepEqual([phone, host, lobby], [15000, 20000, 60000]);
+  assert.ok(phone < host && host < lobby, "the phone gives up before the game re-offers, the game before the lobby");
+});
+
+test("host(): an answered phone that never connects is given up at 20 s and the SAME code offered again; the next answer links (#7509 D1 A)", async () => {
+  const timers = fakeTimers();
+  const mark = Log.records().at(-1)?.id || 0;
+  const deaf = deafEnd(), pairs = [];
+  let minted = 0;
+  const rtc = () => {
+    if (!deaf.used) { deaf.used = true; return deaf; }
+    const p = NetTransport.loopback({ latencyMs: 1, rnd: NetTransport.seededRnd(31 + pairs.length) }); p[0].pump(0); p[1].pump(0); pairs.push(p); return p[1];
+  };
+  const h = hostHarness({ rtc, clock: timers, makeCode: () => { minted++; return "ABC234"; } });
+  await settle();
+  await h.room.onJoiner(null, "ANSWER"); await settle();
+  assert.equal(h.ctl.state().phase, "connecting");
+  timers.advance(19999); await settle();
+  assert.equal(h.ctl.state().phase, "connecting", "still inside the deadline");
+  timers.advance(1); await settle();
+  assert.equal(h.ctl.state().phase, "waiting", "back to waiting, not failed or lost");
+  assert.equal(h.ctl.state().code, "ABC234"); assert.equal(minted, 1, "the SAME code: nothing new to scan");
+  assert.equal(deaf.status, "closed", "the dead attempt's transport is released");
+  assert.equal(pairs.length, 1, "on a fresh transport");
+  assert.equal(h.ui.lostN, 0, "the page is not told to start again");
+  assert.deepEqual(h.ui.qrs.at(-1), { url: PhonePad.padUrl("ABC234"), code: "ABC234" }, "the same QR is up again");
+  const warn = Log.records({ ns: "input", since: mark }).filter((r) => r.level === "warn" && r.msg.includes("did not connect"));
+  assert.equal(warn.length, 1); assert.match(warn[0].msg, /same_wifi/, "the cause is logged: ICE checking, no relay candidate");
+  assert.ok(!warn[0].msg.includes("ABC234"), "never the code");
+  await h.room.onJoiner(null, "ANSWER-2"); await settle();
+  assert.equal(h.ctl.state().phase, "linked", "the phone's next try is accepted");
+  assert.equal(h.ui.asked, undefined, "still the fresh code this screen minted: no ALLOW card");
+  timers.advance(60000); await settle();
+  assert.equal(h.ctl.state().phase, "linked", "an opened link has no deadline");
+
+  // A phone that never gets through is not re-offered for ever: RELINK_STRIKES attempts, then failed.
+  const g = hostHarness({ rtc: () => deafEnd(), clock: timers });
+  await settle();
+  for (let i = 0; i < 3; i++) {
+    await g.room.onJoiner(null, "ANSWER"); await settle();
+    timers.advance(20000); await settle();
+  }
+  assert.equal(g.ctl.state().phase, "failed");
+  assert.match(g.ui.said.at(-1), /^!The phone could not reach this game — put both on the same Wi-Fi/);
+});
+
+test("link(): an endpoint that closed before link() saw it still fires onClose (#7509 Ph2)", () => {
+  const desk = bootInput();
+  const whys = [];
+  const l = PhonePad.link(deafEnd("closed"), { input: desk.Input, pump: false, doc: null, onClose: (w) => whys.push(w) });
+  assert.deepEqual(whys, ["closed"]);
+  assert.equal(l.stats().open, false);
+  l.close();
+  assert.deepEqual(whys, ["closed"], "once");
+});
+
+test("pairFailReason names the cause: not offered, same Wi-Fi, expired (#7509 Ph4)", () => {
+  const r = PhonePadCodec.pairFailReason;
+  assert.equal(r({ answered: false }).why, "not_offered");
+  assert.equal(r({ answered: true, ice: "checking", candidates: { host: 2, srflx: 1, relay: 0 } }).why, "same_wifi");
+  assert.match(r({ answered: true, ice: "checking", candidates: { relay: 0 } }).text, /same Wi-Fi/);
+  assert.equal(r({ answered: true, ice: "failed" }).why, "same_wifi", "no candidate counts at all: no relay either");
+  assert.equal(r({ answered: true, ice: "checking", candidates: { relay: 1 } }).why, "no_open", "a relay path exists: the network is not the advice");
+  assert.equal(r({ answered: true, ice: "connected", candidates: { relay: 0 } }).why, "no_open");
+  assert.equal(r({ expired: true, answered: true }).why, "expired");
+  assert.equal(r({ expired: true }).text, "The game is not offering that code any more — choose MAKE NEW CODE in its phone-controller settings.", "today's expiry copy");
+  assert.equal(r().why, "not_offered");
+});
+
+test("a hello from another pad protocol leaves exactly one Log.warn per link on each side (#7509 Ph4)", () => {
+  const { padEnd, hostEnd, frame } = pair();
+  const mark = Log.records().at(-1)?.id || 0;
+  const P = PhonePadCodec.PROTO + 1;
+  for (let i = 0; i < 3; i++) {
+    padEnd.send(NetTransport.EVENT, JSON.stringify({ t: "hi", side: "pad", p: P }));
+    hostEnd.send(NetTransport.EVENT, JSON.stringify({ t: "hi", side: "host", p: P }));
+    frame(); frame();
+  }
+  const warns = Log.records({ ns: "input", since: mark }).filter((r) => r.level === "warn" && r.msg.includes("pad protocol " + P));
+  assert.equal(warns.filter((r) => r.msg.includes("the phone speaks")).length, 1, "the game side: once");
+  assert.equal(warns.filter((r) => r.msg.includes("the game speaks")).length, 1, "the phone side: once");
+});
+
+test("a suspending phone releases the controls on the same tick; plain silence still holds 700 ms; gaps are counted (#7509 D2 A)", () => {
+  const p = pair({ latencyMs: 0 });
+  p.phone.thr = 1;
+  for (let i = 0; i < 20; i++) p.frame();
+  assert.equal(p.Input.throttleLevel(), 1, "full throttle from the phone");
+  assert.equal(p.link.stats().gapsOver100, 0, "a 60 Hz stream has no gaps");
+  p.session.sendSuspend();
+  p.frame();   // the sus, then a full-throttle sample behind it on the unordered channel
+  assert.equal(p.Input.throttleLevel(), 0, "released at once, not after REMOTE_STALE_MS");
+  assert.equal(p.link.stats().open, true, "the link is still open");
+  assert.equal(p.link.stats().suspended, true);
+  for (let i = 0; i < 5; i++) p.frame();
+  assert.equal(p.Input.throttleLevel(), 0, "a sample in flight after the sus does not press the pedal again");
+  assert.equal(p.closedCount(), 0);
+
+  const q = pair({ latencyMs: 0 });
+  q.phone.thr = 1;
+  for (let i = 0; i < 20; i++) q.frame();
+  for (let i = 0; i < 36; i++) q.frame(false);   // 600 ms of silence
+  assert.equal(q.Input.throttleLevel(), 1, "plain silence still holds the last sample under 700 ms");
+  for (let i = 0; i < 9; i++) q.frame(false);    // 750 ms
+  assert.equal(q.Input.throttleLevel(), 0, "and lets go past it");
+  q.frame();
+  const st = q.link.stats();
+  assert.ok(st.gapMaxMs >= 750, "the longest gap is reported: " + st.gapMaxMs);
+  assert.equal(st.gapsOver100, 1); assert.equal(st.gapsOver300, 1);
 });

@@ -25,7 +25,7 @@ const PhonePad = (function () {
   const {
     PROTO, EVENTS, NAV_REPEAT, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent,
-    teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
+    teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS, pairFailReason,
   } = PhonePadCodec;
   const { HELD, DASH, paintHud, pad } = PhonePadPage;
   const HEARTBEAT_MS = 100;        // a sample at least this often, moving or not
@@ -38,6 +38,10 @@ const PhonePad = (function () {
   // by a few hundred ms: double the phone's own queue limit, so a single press is not lost.
   const HOST_NAV_MAX_AGE_MS = 2 * NAV_MAX_AGE_MS;
   const CLOCK_DRIFT = 2e-4;        // the base delay creeps up this much per ms: 10x a phone crystal's drift
+  // An answered pairing whose channel has not opened by now is given up and the SAME code
+  // offered again (#7509 D1 A). Between the page's own 15 s and the lobby's 60 s (NetHandshake.awaitOpen).
+  const HOST_OPEN_MS = 20000;
+  const GAP_MS = [100, 300];       // sample gaps counted in stats(): one heartbeat missed, three missed
 
   // ── desktop: the focus ring the phone moves ──────────────────────────────
   // The D-pad reaches MenuNav as SYNTHETIC arrow keys, and whether the browser
@@ -105,7 +109,10 @@ const PhonePad = (function () {
     let fenceSeq, fenceGen, fenced = 0;   // fenceSeq: undefined = unarmed, null = no drive dash yet
     const hostHello = encodeHello("host", false, true, undefined, true, false, true);
     let samples = 0, events = 0, stale = 0, junk = 0, huds = 0, expired = 0;
-    let closed = false;
+    // SAMPLE GAPS (#7509 Ph5): host-arrival spacing of accepted samples, the measurement
+    // a softer silence release would need before anyone tunes REMOTE_STALE_MS.
+    let lastSampleAt = -1, gapMaxMs = 0, gapsOver100 = 0, gapsOver300 = 0;
+    let closed = false, protoWarned = false;
     // One sample object per link, refilled by decodeSample (#7709): Input.remoteSample
     // reads it and keeps none of it but a camera sample's fresh `camera`.
     const sampleIn = { source: "phone", driveFenced: false };
@@ -165,8 +172,19 @@ const PhonePad = (function () {
         // Unordered channel: an older sample after a newer one is thrown away,
         // never applied — it would steer the car back where the phone was.
         if (s.seq <= lastSeq && lastSeq - s.seq < 30000) { stale++; return; }
+        // A sample still in flight on the unordered channel when the page said it is going
+        // away must not re-press the pedals the "sus" below released.
+        if (suspended) { stale++; return; }
         lastSeq = s.seq;
         samples++;
+        const at = now();
+        if (lastSampleAt >= 0) {
+          const gap = at - lastSampleAt;
+          if (gap > gapMaxMs) gapMaxMs = gap;
+          if (gap > GAP_MS[0]) gapsOver100++;
+          if (gap > GAP_MS[1]) gapsOver300++;
+        }
+        lastSampleAt = at;
         if (fenceSeq !== undefined && !s.camera && s.driveEcho !== undefined &&
             (fenceSeq === null || fenceGen !== input.remoteDriveGeneration?.() || s.driveEcho < fenceSeq)) { s.driveFenced = true; fenced++; }
         const accepted = input.remoteSample(s);
@@ -187,7 +205,13 @@ const PhonePad = (function () {
         // The FIRST hello names the peer; a later one cannot rename it mid-link.
         if (!helloSeen) { helloSeen = true; peerId = ev.id || null; for (const w of idWaiters.splice(0)) w(peerId); }
       }
-      if (ev.t === "sus") { suspended = true; return; }   // the page is going away: its close is not a goodbye
+      if (ev.t === "hi" && ev.side === "pad" && ev.p !== PROTO && !protoWarned) {
+        protoWarned = true;   // one line per link, however often the page repeats its hello
+        Log.warn("input", "phone pad: the phone speaks pad protocol " + ev.p + ", this game " + PROTO + " — reload both pages");
+      }
+      // The page is going away: its close is not a goodbye, and the controls are released on
+      // THIS tick (#7509 D2 A), not after REMOTE_STALE_MS of silence. The link stays open.
+      if (ev.t === "sus") { suspended = true; if (admitted) input.remoteLost("phone"); return; }
       if (ev.t === "ev" && !admitted) { gated++; return; }
       if (ev.t === "ev") {
         if (ev.at !== undefined && edgeAge(ev.at) > (NAV_REPEAT[ev.k] ? HOST_NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { expired++; return; }
@@ -211,6 +235,9 @@ const PhonePad = (function () {
       if (opts.onClose) { try { opts.onClose(why); } catch (e) { /* caller's problem */ } }
     };
     transport.onClose(onClose);
+    // An endpoint that closed before link() saw it emits no close any more: report it now,
+    // so the caller's onClose still runs (#7509 Ph2) instead of waiting on a dead wire.
+    if (transport.status === "closed") onClose("closed");
 
     const armed = () => {
       if (closed) return;
@@ -256,7 +283,8 @@ const PhonePad = (function () {
     return {
       pump,
       close() { try { transport.close(); } catch (e) { /* already closed */ } onClose(); },
-      stats: () => ({ samples, events, stale, junk, huds, lastSeq, gated, admitted, fenced, expired, open: !closed && transport.status === "open" }),
+      stats: () => ({ samples, events, stale, junk, huds, lastSeq, gated, admitted, fenced, expired, suspended,
+        gapMaxMs, gapsOver100, gapsOver300, open: !closed && transport.status === "open" }),
     };
   }
 
@@ -358,9 +386,12 @@ const PhonePad = (function () {
       makeCode: () => NetRendezvous.makeCode(),
       // ALLOW / REJECT on the game screen: { result: Promise<boolean>, dismiss() }.
       confirm: (text) => askOnScreen(typeof document !== "undefined" ? document : null, text),
+      // Resolves when the answered transport opens, closes or misses openMs (NetHandshake.awaitOpen).
+      awaitOpen: (t, o) => NetHandshake.awaitOpen(t, o),
       now: () => Date.now(),
       freshMs: FRESH_PAIR_MS,
       askMs: ASK_MS,
+      openMs: HOST_OPEN_MS,
     }, deps || {});
     const say = (t, bad) => { if (ui.say) { try { ui.say(t, !!bad); } catch (e) { /* ui's problem */ } } };
     const qr = (url, code) => { if (ui.qr) { try { ui.qr(url, code); } catch (e) { /* ui's problem */ } } };
@@ -373,6 +404,10 @@ const PhonePad = (function () {
     // hosted again for the room's own lifetime (nostr HOST_TIMEOUT_MS), and the
     // phone dials it again by itself. A private relay's one mailbox is not reusable.
     let relink = false, roomTiming = null;
+    // RE-OFFER (#7509 D1 A): an answered phone whose channel never opened (a slow or
+    // blocked network) is given up after openMs and the SAME code is hosted again on a
+    // fresh transport, so the phone's next try is accepted with no new code to scan.
+    let reoffer = false, reoffers = 0;
     // WHO MAY STEER. Anyone holding the room code can answer it (and the code is
     // hosted again after a drop), so a phone is admitted only once the player
     // taps ALLOW on THIS screen, bar the fresh-code case below. `trusted` is the admitted peer ({ fp, id }, id
@@ -458,7 +493,7 @@ const PhonePad = (function () {
       try {
         phase = "preparing";
         token = { cancelled: false };
-        say(relink ? "Phone link lost — waiting for it to reconnect…" : "Preparing… (this can take a few seconds)");
+        say(relink ? "Phone link lost — waiting for it to reconnect…" : reoffer ? "The phone did not connect — offering the same code again…" : "Preparing… (this can take a few seconds)");
         await deps.prefetchIce();
         if (phase !== "preparing") return;
         transport = deps.rtc({ role: "host", name: "pad" });
@@ -466,7 +501,8 @@ const PhonePad = (function () {
         const invite = await deps.createInvite(transport, { pad: PROTO });
         if (phase !== "preparing") return;
         if (!invite.ok) { failed(invite.message || "Could not prepare the pairing."); return; }
-        if (!relink) { code = deps.makeCode(); mintedAt = deps.now(); }
+        if (!relink && !reoffer) { code = deps.makeCode(); mintedAt = deps.now(); }
+        reoffer = false;
         const url = padUrl(code, null, deps.usingPrivateRelay() ? deps.relayUrl() : null);
         phase = "waiting";
         qr(url, code);
@@ -498,7 +534,10 @@ const PhonePad = (function () {
               else { accepted = false; phase = "waiting"; say(msg, true); }
               return;
             }
-            active = link(transport, {
+            // Set once this link is given up (re-offer) or closed: its late callbacks are not news.
+            let gaveUp = false, linkClosed = false;
+            const answered = transport;
+            const lk = link(transport, {
               hud: ui.hud || null,
               admit,
               // The channel is up: one phone per room, so the room closes now;
@@ -508,13 +547,14 @@ const PhonePad = (function () {
                 qr(null, null);
               },
               onAdmitted: (p) => {
-                phase = "linked"; relink = false; trusted = p; strikes = 0;
+                phase = "linked"; relink = false; trusted = p; strikes = 0; reoffers = 0;
                 say("Phone connected — tilt to steer. RECALIBRATE TILT levels it.");
                 Log.info("input", "phone pad linked");
                 if (ui.linked) { try { ui.linked(); } catch (e) { /* ui's problem */ } }
               },
               onClose: (why) => {
-                if (phase === "cancelled") return;
+                linkClosed = true;
+                if (phase === "cancelled" || gaveUp) return;
                 dismissAsk();
                 // #6621: during a RE-LINK, a phone that is REJECTed (or times out) or hangs up before it
                 // links frees the slot: the SAME code is hosted again so the trusted phone can still
@@ -551,6 +591,29 @@ const PhonePad = (function () {
                 if (ui.lost) { try { ui.lost(); } catch (e) { /* ui's problem */ } }
               },
             });
+            if (linkClosed) return;   // the endpoint was already dead: onClose has run
+            active = lk;
+            // Not awaited: the room's joiner callback returns as soon as the link is wired.
+            Promise.resolve(deps.awaitOpen(answered, { deadlineMs: deps.openMs, clock: deps.clock })).then((opened) => {
+              if (!opened || opened.error !== "timeout" || active !== lk || phase !== "connecting") return;
+              // Answered, never opened: say why in the log (never the code), drop this attempt
+              // quietly and host the same code again; a private relay's one mailbox is spent.
+              const st = answered.stats ? answered.stats() : null;
+              const why = pairFailReason({ answered: true, ice: st && st.ice, candidates: st && st.candidates });
+              Log.warn("input", "phone pad: the answered phone did not connect in " + Math.round(deps.openMs / 1000) + " s (" + why.why + ", ice " + ((st && st.ice) || "?") + ")");
+              gaveUp = true; active = null; transport = null;
+              lk.close();
+              dropRoom();
+              // RELINK_STRIKES bounds it too: each re-offer is a fresh room with its own lifetime.
+              if (deps.usingPrivateRelay() || ++reoffers >= RELINK_STRIKES) {
+                reoffers = 0;
+                failed(why.why === "same_wifi" ? "The phone could not reach this game — put both on the same Wi-Fi, then press STEER THIS GAME WITH A PHONE."
+                  : "The phone could not connect — press STEER THIS GAME WITH A PHONE for a new code.");
+                return;
+              }
+              reoffer = true;
+              open();
+            }, () => { /* the wait itself failed: the link's own close handles the rest */ });
           },
         };
         // A private relay has one offer/answer mailbox, exactly what one phone
@@ -606,7 +669,7 @@ const PhonePad = (function () {
     let seq = 0, lastSent = -1e9, sent = 0, haptics = 0, huds = 0, closed = false;
     let beat = 0, helloPending = false, peerSteer = false, peerAck = false, peerCamera = false, ackAt = -1, openedAt = now();
     let peerCalibratedPedals = false, peerDriveFence = false;
-    let lastHudSeq = -1;
+    let lastHudSeq = -1, protoWarned = false;
     let dirty = false;   // a coalesced move awaiting the 15 ms gap
     const pending = [], sentTimes = new Map();
     const EDGE_CAP = 24;
@@ -691,6 +754,10 @@ const PhonePad = (function () {
         return;
       }
       const ev = decodeEvent(data);
+      if (ev && ev.t === "hi" && ev.side === "host" && ev.p !== PROTO && !protoWarned) {
+        protoWarned = true;   // one line per link (#7509 Ph4)
+        Log.warn("input", "phone pad: the game speaks pad protocol " + ev.p + ", this page " + PROTO + " — reload both pages");
+      }
       if (ev && ev.t === "hi" && ev.side === "host" && ev.p === PROTO) {
         peerSteer = !!ev.steer; peerAck = !!ev.ack; peerCamera = !!ev.camera;
         peerCalibratedPedals = !!ev.calibratedPedals; peerDriveFence = !!ev.driveFence;
