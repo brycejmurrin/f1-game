@@ -228,7 +228,9 @@
     "TLXCarSurf",
     "TLXUtil",
     "TLXTexPool",
-    "TLXDebug"
+    "TLXDebug",
+    "TLXMirror",
+    "TLXMatPack"
   ],
   "mutable": [
     "GLX",
