@@ -329,19 +329,30 @@ async function driveWarm(h, p) {
 }
 const poleGrid = (h) => { const me = h.G.cars.find((c) => c.isPlayer); let k = 2; for (const c of h.G.cars) c.gridPos = c === me ? 1 : k++; };
 
+/* The drain gates each piece on its kind's last MEASURED cost (wall clock): a race frame skips a kind that last
+ * cost more than the 4 ms budget. On a loaded runner the one piece taken below measured > 4 ms, so every race
+ * frame skipped the rest and 16 stayed queued (#7977). The test owns the clock: a step per read for the two probe
+ * drains, frozen at each frame's time while the frames pump, so a piece's cost is what the test says, not the box. */
 test("a green that skipped the lights still drains the rear grid's deferred car warm (#5830)", async () => {
   const h = await createGame({ track: "monza" });
+  const perf = h.ctx.performance;
   try {
     const cd = vm.runInContext("CarDraw.instance()", h.ctx);
     poleGrid(h);                               // pole: every rival but P2 is rear grid
     assert.equal(await driveWarm(h, cd.warmCarAssetsAsync(() => true, 8, { deferRear: true })), true, "race entry's stepped warm");
-    gt(cd.drainDeferredCarWarm(1e-9), 0, "the warm queued rear-grid pieces for the lights (one taken here)");
+    let t = perf.now(), frozen = false;
+    h.ctx.performance = { now: () => (frozen ? t : (t += 1)) };
+    // `first` takes one piece whatever its cost; the 1e-9 budget stops it there
+    gt(cd.drainDeferredCarWarm(1e-9, true), 0, "the warm queued rear-grid pieces for the lights (one taken here)");
     h.apex.go();
     assert.equal(h.G.state, "race", "go(): green with no countdown");
-    let now = h.sandbox.performance.now();
-    for (let i = 0; i < 10; i++) { now += 16.7; h.pumpFrame(now); }
+    frozen = true;
+    let now = t;
+    for (let i = 0; i < 10; i++) { now += 16.7; t = now; h.pumpFrame(now); }
+    frozen = false;
+    // a stepping clock and no `first`: every left piece is over the 1e-9 budget, so this only counts the queue
     assert.equal(cd.drainDeferredCarWarm(1e-9), 0, "race frames drained what the skipped lights owed");
-  } finally { h.close(); }
+  } finally { h.ctx.performance = perf; h.close(); }
 });
 
 /* #6680's pin: the loaded-box case made certain. A clock that jumps 10 ms per read puts every slice over the 8 ms
