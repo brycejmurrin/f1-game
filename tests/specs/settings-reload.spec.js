@@ -158,7 +158,9 @@ test("every live Settings row left off its value comes back after a reload (pers
   await waitPitChoiceOptions(page);
   const after = await snapRows(page);
   const lost = Object.keys(set).filter((id) => !(id in TRANSIENT) && after[id] !== set[id]).map((id) => `${id}: ${set[id]} -> ${after[id]}`);
-  expect(lost, "rows that did not come back after the reload").toEqual([]);
+  // The message names the lost controls: the flaky-quarantine row for #8101 matches this first line, so it covers one
+  // control (pm-pit-choice-sel), never every lost-setting row (#8142).
+  expect(lost, "rows that did not come back after the reload" + (lost.length ? ` [${lost.map((r) => r.split(":")[0]).join(",")}]` : "")).toEqual([]);
   // The allowlist stays honest: a transient row that starts persisting should leave the list.
   const nowPersist = Object.keys(TRANSIENT).filter((id) => id in set && set[id] !== before[id] && after[id] === set[id]);
   expect(nowPersist, "TRANSIENT rows that now persist (drop them from the list)").toEqual([]);
