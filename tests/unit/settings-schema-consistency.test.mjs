@@ -33,7 +33,7 @@ const DRIFT = JSON.parse(read("tests/data/settings-schema-drift.json"));
 
 function loadLists() {
   const ctx = vm.createContext({ console });
-  for (const rel of ["js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/data/garage-defaults.js",
+  for (const rel of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/data/settings-defaults.js", "js/data/garage-defaults.js",
     "js/ui/settings-export.js", "js/ui/settings-search.js"]) {
     vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
   }

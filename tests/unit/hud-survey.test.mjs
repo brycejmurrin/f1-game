@@ -24,7 +24,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const CLI = path.join(ROOT, "tools/shot/hud-survey.mjs");
 const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
-const run = (args, env = {}) => spawnSync(process.execPath, [CLI, ...args], { cwd: ROOT, encoding: "utf8", timeout: 60000, env: { ...process.env, ...env } });
+const run = (args, env = {}) => nodeRun(CLI, args, env, { timeout: 60000 });
 const mcp = (name, args, env = {}) => spawnSync(process.execPath, [MCP, "call", name, JSON.stringify(args)],
   { cwd: ROOT, encoding: "utf8", timeout: 30000, env: { ...process.env, APEX_MCP_MOCK: "1", ...env } });
 
@@ -859,6 +859,7 @@ test("expectedVisibility: a touch cockpit never expects the floating SPEED, nor 
 // ── tools/lib/ui-mock-core.mjs + tools/ui/menu-mock.mjs (pure parts) ────────
 import * as Core from "../../tools/lib/ui-mock-core.mjs";
 import * as MM from "../../tools/ui/menu-mock.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 test("ui-mock-core: cellKey ignores key order, and moves with the tool, the tree and every cell field", () => {
   const k = Core.cellKey("t", "tree1", { a: 1, b: { x: 1, y: 2 } });

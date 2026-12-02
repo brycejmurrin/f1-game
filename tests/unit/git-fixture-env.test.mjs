@@ -14,7 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { GIT_LOCAL_ENV_VARS, stripGitLocalEnv } from "../helpers/git-fixture-env.mjs";
+import { GIT_LOCAL_ENV_VARS, commitAll, gitIn, initRepo, stripGitLocalEnv } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELPER = path.join(ROOT, "tests/helpers/git-fixture-env.mjs");
@@ -122,8 +122,9 @@ test("every unit test that builds a fixture repo imports the helper first", () =
   for (const f of [...walk("tests/unit"), ...walk("tests/helpers")]) {
     if (f === path.join("tests/helpers", "git-fixture-env.mjs")) continue;
     const s = fs.readFileSync(path.join(ROOT, f), "utf8");
-    const spawnsGit = /(?:execFileSync|spawnSync|execFile|spawn)\(\s*"git"|\bexecSync\(\s*[`"']git /.test(s);
-    const makesRepo = /["'](?:init|clone)["']|git (?:init|clone)\b/.test(s);
+    // initRepo() (the helper's builder, #7925 m5) both spawns git and makes a repo.
+    const spawnsGit = /(?:execFileSync|spawnSync|execFile|spawn)\(\s*"git"|\bexecSync\(\s*[`"']git |\b(?:gitIn|initRepo)\(/.test(s);
+    const makesRepo = /["'](?:init|clone)["']|git (?:init|clone)\b|\binitRepo\(/.test(s);
     if (!(spawnsGit && makesRepo)) continue;
     users.push(f);
     const firstImport = s.split("\n").find((l) => l.startsWith("import "));
@@ -138,4 +139,39 @@ test(".githooks/pre-commit runs test:guards with the repository-local variables 
   assert.match(hook, /\(\s*unset \$\(git rev-parse --local-env-vars\);\s*npm run --silent test:guards\s*\)/);
   assert.ok(hook.indexOf("--auto-raise") < hook.indexOf("unset $(git rev-parse --local-env-vars)"),
     "the ratchet auto-raise stages into the commit's index, so it runs before the unset");
+});
+
+test("gitIn / initRepo / commitAll build a fixture repo (#7925 m5)", () => {
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "apex-git-helpers-")));
+  try {
+    const g = initRepo(tmp, { branch: "base" });
+    assert.equal(g("branch", "--show-current"), "base");
+    assert.equal(g("config", "user.email"), "t@t");
+    assert.equal(g("config", "commit.gpgsign"), "false");
+    fs.writeFileSync(path.join(tmp, "a.txt"), "1\n");
+    const sha = commitAll(tmp, "one");
+    assert.match(sha, /^[0-9a-f]{40}$/);
+    assert.equal(gitIn(tmp)("rev-parse", "HEAD"), sha, "commitAll returns the new HEAD");
+    assert.equal(g("log", "-1", "--format=%s"), "one");
+    assert.equal(g("status", "--porcelain"), "", "add -A took everything");
+    assert.throws(() => g("rev-parse", "no-such-ref"), "a failing git call throws");
+    const bare = fs.mkdtempSync(path.join(tmp, "nobranch-"));
+    initRepo(bare);
+    assert.equal(gitIn(bare)("rev-parse", "--is-inside-work-tree"), "true", "no branch: git's default");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// Shrink-only (#7925 m5): inline `(...a) => execFileSync("git", …)` / spawnSync wrappers left in tests/unit.
+// A migration to gitIn/initRepo/commitAll lowers CEILING in the same change; a new copy fails.
+const INLINE_GIT_CEILING = 49;
+test("inline git wrappers in tests/unit only shrink (use gitIn / initRepo / commitAll)", () => {
+  const WRAP = /=>\s*(?:cp\.)?(?:execFileSync|spawnSync)\("git", /g;
+  const SELF = path.basename(fileURLToPath(import.meta.url));
+  let n = 0;
+  for (const f of fs.readdirSync(path.join(ROOT, "tests/unit"))) {
+    if (!/\.(mjs|cjs|js)$/.test(f) || f === SELF) continue;
+    n += (fs.readFileSync(path.join(ROOT, "tests/unit", f), "utf8").match(WRAP) || []).length;
+  }
+  assert.ok(n <= INLINE_GIT_CEILING, `${n} inline git wrappers > ceiling ${INLINE_GIT_CEILING}: use gitIn() from tests/helpers/git-fixture-env.mjs`);
+  assert.equal(n, INLINE_GIT_CEILING, `migrated — lower INLINE_GIT_CEILING to ${n}`);
 });

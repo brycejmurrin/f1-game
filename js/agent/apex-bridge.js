@@ -1206,7 +1206,7 @@ const ApexBridge = (function () {
   // CONCURRENCY (#6582). READ: answers beside a running ACTION. `call` is a READ only for a CALL_READ method whose
   // args pass its check (a reader that takes an arg to reset, download or set something is a READ only without it).
   const READ_CMDS = new Set(["ping", "facts", "display", "geom", "frames", "screen", "snap", "rects", "overlaps"]);
-  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const isObj = M4.isObj;
   const none = (xs) => xs.length === 0, any = () => true;
   const CALL_READ = {
     perf: none, info: none, timing: none, lapHistory: none, classification: none, audio: none, lifecycle: none, flags: none,

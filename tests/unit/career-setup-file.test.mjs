@@ -49,7 +49,7 @@ function makeDisk(seed = {}) {
 }
 
 // The career file stack as save-integrity-phase2.test.mjs boots it.
-const LOAD = ["js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
+const LOAD = ["js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
   "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
 async function boot(seed = {}) {
   const disk = makeDisk(Object.fromEntries(Object.entries(seed).map(([k, v]) => ["apex26." + k, JSON.stringify(v)])));

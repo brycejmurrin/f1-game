@@ -23,6 +23,7 @@ const TrackBuildClient = (function () {
   "use strict";
   const KEY = "apex26.buildWorker";
   let _w = null, _ready = null, _readyRes = null, _seq = 0;
+  let _workerModels = new Set();   // model ids the current worker reported holding (its "built" replies)
   const _pending = new Map();
   // How long the page waits on the worker (its init, then one build) before it
   // gives up on it and builds in steps. A build is seconds even under SwiftShader;
@@ -148,6 +149,7 @@ const TrackBuildClient = (function () {
     // so build in steps on this thread instead. Quiet: the stepped build still
     // runs, and must not rewrite the UPDATE READY chip the way a refused script does.
     if (typeof UpdateCheck !== "undefined" && UpdateCheck.blocksLazyLoad?.({ quiet: true })) return null;
+    _workerModels = new Set();
     try { _w = new Worker(url("js/track/build-worker.js")); } catch (e) { drop("spawn " + e.message); return null; }
     let ok;
     const worker = _w, ready = _ready = new Promise((res) => { ok = _readyRes = res; });
@@ -184,6 +186,7 @@ const TrackBuildClient = (function () {
         if (m.type === "preview") {
           answer = m;
         } else {
+          if (m.type === "built" && Array.isArray(m.models) && worker === _w) for (const id of m.models) _workerModels.add(id);
           const lack = m.type === "built" ? missingModels(p.def, m.models) : [];
           if (lack.length) Log.warn("track", `build worker: ${m.id} built without ${lack.length} of its baked models the page holds (${lack.join(", ")}) — building in steps instead`);
           else if (m.type === "built" && (isLive(p.live))) answer = m;
@@ -292,6 +295,7 @@ const TrackBuildClient = (function () {
         prepare: gfx.trackPrepareConfig ? gfx.trackPrepareConfig() : null,
         scenery: sceneryFile ? url(sceneryFile) : null,
         team: myTeam(),
+        models: pageModels(def),
       }); } catch (e) {
         // Includes structured-clone failures: settle through the pending
         // wrapper so its timer is cleared and the caller can build in steps.
@@ -315,12 +319,25 @@ const TrackBuildClient = (function () {
   // the page — what a main-thread build would stamp — that the worker's answer
   // (`have`, the ids it held) lacks. Read when the answer lands, not at post: a
   // model the page gained meanwhile is one a stepped build would still stamp.
-  function missingModels(def, have) {
+  function pageHeld(def) {
     if (typeof Assets === "undefined" || !Assets.modelIds || !Assets.modelSync) return [];
     const S = typeof TrackScenery !== "undefined" ? TrackScenery : null;
     const fn = def && (def.scenery || (S && S[def.id]));
+    return Assets.modelIds(typeof TrackDef !== "undefined" ? TrackDef.scenerySource(def, S) : fn ? String(fn) : "").filter((id) => Assets.modelSync(id));
+  }
+  function missingModels(def, have) {
     const got = new Set(Array.isArray(have) ? have : []);
-    return Assets.modelIds(typeof TrackDef !== "undefined" ? TrackDef.scenerySource(def, S) : fn ? String(fn) : "").filter((id) => Assets.modelSync(id) && !got.has(id));
+    return pageHeld(def).filter((id) => !got.has(id));
+  }
+  // The decoded models of this circuit the page holds and the worker has not reported
+  // (#7885 member 4): posted with the build, so the worker seeds them (Assets.seedModels)
+  // instead of fetching and parsing the same files again. null = nothing to send; an
+  // unreadable model table sends nothing too (the worker fetches its own, as before).
+  function pageModels(def) {
+    let out = null;
+    try { for (const id of pageHeld(def)) if (!_workerModels.has(id)) (out || (out = {}))[id] = Assets.modelSync(id); }
+    catch (_) { return null; }
+    return out;
   }
 
   // The worker's track, made real: every recorded upload runs against `gfx` in

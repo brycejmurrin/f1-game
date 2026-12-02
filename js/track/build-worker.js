@@ -198,7 +198,11 @@ async function build(m, job) {
   adoptTeam(m.team);
   // treesHi's tree models ride the same wait (TrackDetail.modelHint; "" below EXTREME).
   const src = scenerySrc(def) + (typeof TrackDetail !== "undefined" ? TrackDetail.modelHint(m.detailFeatures) : "");
-  if (typeof Assets !== "undefined" && Assets.modelsReady) await Assets.modelsReady(0, src);
+  if (typeof Assets !== "undefined" && Assets.modelsReady) {
+    // The page's decoded copies first (TrackBuildClient.pageModels): one fetch per circuit, not two.
+    if (m.models) Assets.seedModels(m.models);
+    await Assets.modelsReady(0, src);
+  }
   if (job.cancelled) return;
   if (m.checkLive) {
     const permitted = new Promise((resolve) => { job.permit = resolve; });

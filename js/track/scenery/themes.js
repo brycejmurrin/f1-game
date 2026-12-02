@@ -39,9 +39,7 @@ const SceneryThemes = (function () {
     },
   };
 
-  function isPlainObject(value) {
-    return !!value && typeof value === "object" && !Array.isArray(value);
-  }
+  const isPlainObject = M4.isObj;
 
   function clone(value) {
     if (Array.isArray(value)) return value.map(clone);

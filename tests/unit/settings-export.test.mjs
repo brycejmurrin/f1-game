@@ -20,6 +20,7 @@ import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -56,7 +57,7 @@ function boot(opts = {}) {
   };
   if (opts.globals) Object.assign(sb, opts.globals);
   sb.window = sb;
-  const ctx = vm.createContext(sb);
+  const ctx = ensureM4(vm.createContext(sb));
   if (opts.realStore) {
     seedSaveMigrate(ctx);
     vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });

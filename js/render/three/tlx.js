@@ -1746,6 +1746,7 @@ const TLX = (function () {
             sharedUniforms: _sharedUniforms, circuitSurfaces: _feat("circuitSurfaces"),
             // #6509 (EXTREME desktop; phones never; tsl-surface.js, lazy): close-up kerb/aggregate/paint, wear mask.
             closeLayers: _feat("closeLayers"), wearMask: _feat("wearMask"),
+            aerialPersp: _apexTier && _gfxx("aerialPersp"),   // APEX (#7919): sky-tinted haze hue, tsl-lit.js fog
             // EXTREME lightsHi: 128 slots on three's WebGPU backend only (LightBudget.tlxSlots).
             maxLights: _tier.lite ? LightBudget.LITE : LightBudget.tlxSlots(isWebGPU()) };
           // EXTREME material detail / env-everywhere (tsl-lit.js MAT_DETAIL, ENV_ALL): desktop WebGPU only; a
