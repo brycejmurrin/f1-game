@@ -1619,115 +1619,30 @@ const TLX = (function () {
       // warm's remaining compiles are single objects, never the scene.
       function prepareMirrorTarget(w, h, forWarm) {
         if (forWarm && _instPerPass && !skipBatches()) _mirWarmSwap();
-        const lv = _mirLevels(w, h);
-        if (!mirRT || mirRT.width !== w || mirRT.height !== h || lv > _mirLevelsNow(w, h)) {
+        const lv = _mt.levels(w, h);
+        if (!mirRT || mirRT.width !== w || mirRT.height !== h || lv > _mt.levelsNow(mirRT, w, h)) {
           _mirReady = false;   // a new allocation has no image, even when it retains the same Texture object
           prepareMirrorTarget.allocs = (prepareMirrorTarget.allocs | 0) + 1;
         }
         if (!mirRT) {
-          mirRT = _mirTarget(post && post.hdrOk() ? THREE.HalfFloatType : THREE.UnsignedByteType, w, h, _mirMrtWant());
-          _mirSetLevels(lv, w, h);
+          mirRT = _mt.target(post && post.hdrOk() ? THREE.HalfFloatType : THREE.UnsignedByteType, w, h, _mt.mrtWant());
+          _mt.setLevels(mirRT, lv, w, h);
           mirCam = new THREE.PerspectiveCamera();
           mirCam.matrixAutoUpdate = false; mirCam.matrixWorldAutoUpdate = false;
-        } else if (mirRT.width !== w || mirRT.height !== h) { _mirSetLevels(lv, w, h); mirRT.setSize(w, h); }   // setSize re-allocates
-        else if (lv > _mirLevelsNow(w, h)) { _mirSetLevels(lv, w, h); mirRT.dispose(); }   // grow only: the next render re-allocates
+        } else if (mirRT.width !== w || mirRT.height !== h) { _mt.setLevels(mirRT, lv, w, h); mirRT.setSize(w, h); }   // setSize re-allocates
+        else if (lv > _mt.levelsNow(mirRT, w, h)) { _mt.setLevels(mirRT, lv, w, h); mirRT.dispose(); }   // grow only: the next render re-allocates
       }
-      // A·W14: THE MIRROR SHARES THE SCENE PASS'S RENDER CONTEXT. With no MRT, every scene material built a
-      // second program (WebGL2: a different fragment-output block) or pipeline (WebGPU: a different attachment
-      // list) for the mirror alone, so the warm's mirror stage compiled the whole world again and the mirror's
-      // draw warm built its pipelines again. With the mirror target shaped like post.sceneTarget() (attachments
-      // "output" + "ssrTag", the tag's format chosen by the same rule as tlx-post.js) and drawn under the same
-      // MRT node, the mirror reuses the scene's programs. The tag attachment is never sampled and keeps no mips;
-      // the colour attachment, and so the mirror's pixels, are unchanged. Latched with the target, so a mirror
-      // pass and its warm always agree with the target they draw into. ?tlxMirMrt=0 (DevFlags mirMrt, URL only):
-      // the one-attachment target (the old way, the A/B lever).
-      let _mirMrtKnob = true;
-      try { _mirMrtKnob = typeof DevFlags === "undefined" || DevFlags.get("mirMrt") !== false; } catch (_) { /* no flags: on */ }
-      const _mirMrt = () => !!(mirRT && mirRT.textures && mirRT.textures.length > 1);
-      const _mirMrtWant = () => _mirMrtKnob && !!(post && post.tagOn && post.tagOn() && TSL.mrt && renderer.setMRT);
-      function _mirTarget(type, w, h, mrt) {
-        // apex26.tlxMir11 / tlxTag8 (tlx-post.js PHONE FORMAT TRIMS): the scene's attachment formats, so the
-        // two passes keep one pipeline key. The tag is built half-float first (a clone of attachment 0).
-        const tf = post && post.targetFormats ? post.targetFormats() : null;
-        const c11 = !!(tf && tf.mir11) && type !== THREE.UnsignedByteType;
-        if (type === THREE.UnsignedInt101111Type) type = THREE.HalfFloatType;
-        const rt = new THREE.RenderTarget(w, h, {
-          type, format: THREE.RGBAFormat, depthBuffer: true, count: mrt ? 2 : 1,
-          generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
-        });
-        rt.texture.colorSpace = THREE.NoColorSpace;
-        if (c11) { rt.texture.type = THREE.UnsignedInt101111Type; rt.texture.format = THREE.RGBFormat; }
-        if (mrt && rt.textures && rt.textures[1]) {
-          const bk = renderer.backend || {};
-          rt.texture.name = "output";
-          if (bk.isWebGPUBackend || bk.drawBuffersIndexedExt) rt.textures[1].format = THREE.RedFormat;
-          if (tf && tf.tag8) rt.textures[1].type = THREE.UnsignedByteType;
-          rt.textures[1].name = "ssrTag";
-          rt.textures[1].generateMipmaps = false;
-          rt.textures[1].minFilter = THREE.NearestFilter; rt.textures[1].magFilter = THREE.NearestFilter;
-          rt.textures[1].colorSpace = THREE.NoColorSpace;
-        }
-        return rt;
-      }
-      let _mirDiscards = 0, _mirInvD = null, _mirInvDT = null;
-      function _mirInv(mrt) {
-        const gl = renderer.backend && renderer.backend.gl;
-        if (!gl) return null;
-        if (!_mirInvD) { _mirInvD = [gl.DEPTH_ATTACHMENT]; _mirInvDT = [gl.DEPTH_ATTACHMENT, gl.COLOR_ATTACHMENT1]; }
-        return mrt ? _mirInvDT : _mirInvD;
-      }
+      // The target's shape (A·W14 MRT), the WebGL2 discard list (A-P2) and the capped mip chain with the glass's
+      // LOD latch (A-H5, perf hunt 5 F1): tlx-mirror.js. This file keeps the target itself (mirRT) and the pass.
+      const _mt = TLXMirror.create({ THREE, TSL, renderer, post: () => post, rect: () => _mirRect,
+        viewSize: () => (wantSpatialUpscale() ? [presentW, presentH] : [W, H]) });
+      const _mirMrt = () => _mt.isMrt(mirRT);
+      let _mirDiscards = 0;
       // Arm (true) / disarm (false) the scene pass's MRT for a draw into a mirror-shaped target.
       function _mirMrtArm(on, prev) {
         if (lit && lit.setSsrMrt) lit.setSsrMrt(on);
         if (fx && fx.setSsrMrt) fx.setSsrMrt(on);
         renderer.setMRT(on ? _ssrMrtNode() : (prev || null));
-      }
-      // A-H5 (perf hunt 4): THE MIRROR'S MIP CHAIN, CAPPED. three builds the
-      // full chain on a mipmapped target — 9 levels for a 461 px mirror — and
-      // regenerates it after every mirror render: one render pass per level on
-      // WebGPU (6.35-7.1 of ~27 passes a frame on the macos census), one
-      // generateMipmap on WebGL2. The HUD inset / PiP (tsl-post mirrorSample)
-      // samples with the IMPLICIT LOD of a screen-space rect, log2(target px /
-      // rect px) — ~1 at the SS=2 target — so it reads levels 0..ceil(that).
-      // Textures.getMipLevels takes the level count from texture.mipmaps.length
-      // when it is non-zero (storage and generation stop there), so the cap is
-      // that array's length: apex26.tlxMirMips levels (default 3), raised to
-      // ceil(log2 ratio + 0.25) + 1 (the highest level a trilinear tap at that
-      // LOD can touch, with a quarter level of LOD-rounding slop; the rect's
-      // derivatives are axis-aligned, so max-norm and length agree) when the
-      // rect asks for more. IDENTICAL for the inset by construction.
-      // THE COCKPIT GLASS (drawMirrorGlass) maps the target on a small,
-      // foreshortened 3-D quad whose LOD is not bounded, so the first glass draw
-      // latches the full chain for the session (unset knob); the glass frame
-      // that latches it still reads the capped chain once (a camera cut into a
-      // cockpit view). An explicit apex26.tlxMirMips=N caps under the glass too
-      // (the A/B lever for that look); "0" = the full chain always (the old way).
-      // Perf hunt 5 F1: the glass no longer latches the FULL chain (helmet is the
-      // default camera, so the cap never applied: 9 levels, 8 passes a frame).
-      // drawMirrorGlass bounds its true LOD each frame (PostCommon.mipFootprintLod)
-      // and _mirGlassLod keeps the session max; unbounded (a triangle straddling the
-      // eye plane, no CPU arrays) latches the full chain as before; tlxMirMips=0 is the A/B.
-      let _mirMipCap = 3, _mirMipPinned = false, _mirGlassSeen = false, _mirGlassLod = -Infinity, _mirGlassInf = 0;
-      try {
-        const v = localStorage.getItem("apex26.tlxMirMips");
-        if (v !== null && v !== "" && +v >= 0) { _mirMipCap = Math.floor(+v); _mirMipPinned = true; }
-      } catch (_) { /* no storage: the default cap */ }
-      const _mirFull = (w, h) => Math.floor(Math.log2(Math.max(w, h, 1))) + 1;
-      function _mirLevels(w, h) {
-        const full = _mirFull(w, h);
-        if (_mirMipCap <= 0 || (_mirGlassSeen && !_mirMipPinned && !(_mirGlassLod < Infinity))) return full;
-        let need = _mirMipCap;
-        if (_mirGlassSeen && !_mirMipPinned) need = Math.max(need, Math.ceil(_mirGlassLod + 0.25) + 1);
-        if (_mirRect) {
-          const up = wantSpatialUpscale(), cw = up ? presentW : W, ch = up ? presentH : H;
-          const r = Math.max(w / Math.max(1, Math.round(_mirRect[2] * cw)), h / Math.max(1, Math.round(_mirRect[3] * ch)));
-          need = Math.max(need, Math.ceil(Math.log2(r) + 0.25) + 1);   // the top level a trilinear tap can touch, +0.25 LOD of slop
-        }
-        return Math.min(full, need);
-      }
-      const _mirLevelsNow = (w, h) => (mirRT && mirRT.texture.mipmaps.length) || _mirFull(w, h);
-      function _mirSetLevels(lv, w, h) {
-        mirRT.texture.mipmaps = lv >= _mirFull(w, h) ? [] : Array.from({ length: lv }, () => ({}));
       }
       // TLX opts out of the live env probe by default (the reason is at the
       // envCubeCam block below). Hunt 3 R4: read the opt-out BEFORE allocating,
@@ -3759,7 +3674,7 @@ const TLX = (function () {
             // The mirror stage left the mirror's own instanced meshes shown. The scratch target takes mirRT's
             // attachment list, and the draw its MRT (on only for a mirror-shaped mirRT), as mirrorEnd draws.
             const mrt = _mirMrt();
-            tmp = _mirTarget(mirRT.texture.type, 4, 4, mrt);
+            tmp = _mt.target(mirRT.texture.type, 4, 4, mrt);
             _mirMrtArm(mrt);
             renderer.setRenderTarget(tmp);
             try { renderer.render(scene, camera); drawn.mirror++; } finally { _mirMrtArm(false); }
@@ -6276,7 +6191,7 @@ const TLX = (function () {
             } finally { if (mrt) _mirMrtArm(false, prevMrt); if (hinted) post.discardHintOff(mirRT); }
             // A-P2: nothing reads the mirror's depth or its ssrTag attachment (only textures[0] is
             // ever sampled), so on WebGL2 drop both stores while its FBO is still bound (tlx-post).
-            if (hinted || (post && post.discardAttachments && post.discardAttachments(mirRT, _mirInv(mrt)))) _mirDiscards++;
+            if (hinted || (post && post.discardAttachments && post.discardAttachments(mirRT, _mt.inv(mrt)))) _mirDiscards++;
             _mirReady = true;
             _mirRenders++;
             _mirFails = 0;   // the cap means FOUR CONSECUTIVE failures: unrelated one-frame throws must not retire the mirror
@@ -6299,7 +6214,7 @@ const TLX = (function () {
           return { ready: _mirReady, dead: _mirDead, w: mirRT ? mirRT.width : 0, h: mirRT ? mirRT.height : 0,
             hdr: !!(mirRT && mirRT.texture.type !== THREE.UnsignedByteType), renders: _mirRenders, allocs: prepareMirrorTarget.allocs | 0,
             composites: post && post.mirrorComposites ? post.mirrorComposites() : 0, glass: _mirGlass, rect: _mirRect, flip: _mirFlip, error: _mirErr, discards: _mirDiscards, recCulled: _mirRecCulled,
-            mips: mirRT ? _mirLevelsNow(mirRT.width, mirRT.height) : 0, mipCap: _mirMipCap, mipFull: _mirGlassSeen && !_mirMipPinned && !(_mirGlassLod < Infinity), glassLod: _mirGlassLod };   // A-H5
+            ..._mt.mipState(mirRT) };   // A-H5: mips, mipCap, mipFull, glassLod (tlx-mirror.js)
         },
         // Quit-to-menu (#4219): the largest race-only target (colour + ssrTag + depth + mips) leaves the menu and
         // garage. The post / FXAA texture nodes and the glass material drop it first (WebKit keeps a freed GPU
@@ -6340,16 +6255,13 @@ const TLX = (function () {
               || !mesh || !mesh.geo || !model || mesh.geo.__tlxCasterOnly) return false;
           pushRec(mesh.geo, poolModelMat(model), fx.mirrorGlassMaterial(mirRT.texture), undefined, undefined, 0, null, null);
           _mirGlass++;
-          _mirGlassSeen = true;   // A-H5: the next mirrorBegin grows the chain to what the glass can sample
-          if (_mirGlassLod < Infinity && (_frameVP[11] !== 0 || _frameVP[15] !== 0)) {   // no frame camera yet: no bound
+          _mt.glassDrawn();   // A-H5: the next mirrorBegin grows the chain to what the glass can sample
+          if (_mt.bounded() && (_frameVP[11] !== 0 || _frameVP[15] !== 0)) {   // no frame camera yet: no bound
             const g = mesh.geo, pa = g.attributes && g.attributes.position, ua = g.attributes && g.attributes.uv, st = post && post.sceneTarget ? post.sceneTarget() : null;
             const l = !pa || !pa.array || !ua || !ua.array || typeof PostCommon === "undefined" ? Infinity
               : PostCommon.mipFootprintLod(pa.array, ua.array, g.index && g.index.array, model, _frameVP,
                 Math.min(W, st ? st.width : W), Math.min(H, st ? st.height : H), mirRT.width, mirRT.height);
-            // One unbounded frame is the camera and car out of step (measured: the frame after a jump()
-            // teleport); it does not latch. Two in a row, or no arrays at all, latch the full chain.
-            if (l < Infinity) { _mirGlassInf = 0; _mirGlassLod = Math.max(_mirGlassLod, l); }
-            else if (++_mirGlassInf >= 2 || !(l === l) || !pa || !ua) _mirGlassLod = Infinity;
+            _mt.noteGlass(l, !!(pa && ua));   // one unbounded frame does not latch; two in a row do (tlx-mirror.js)
           }
           return true;
         },

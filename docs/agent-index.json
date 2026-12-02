@@ -4952,6 +4952,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-mirror.js",
+      "global": "TLXMirror",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-post.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
