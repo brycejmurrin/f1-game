@@ -2465,8 +2465,11 @@ const TrackBuildProps = (function () {
     }
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
-    yield; // Finish the pit complex before starting the visor index.
-    track._lightOccluders = yield* TrackGeom.lightIndexSteps(lightBoxes);
+    yield; // Finish the pit complex before copying the visor boxes.
+    // The visor's occluder boxes; binned on first need (TrackGeom.lightIndexReady;
+    // VisorOptics warms it a slice per frame, #7885): binning was race-entry work for two readers.
+    track._lightOccluders = { boxes: lightBoxes._data ? lightBoxes._data.slice(0, lightBoxes.length) : new Float32Array(lightBoxes),
+      cells: null, large: null, bounds: null, stamp: null, generation: 0, queries: 0, tests: 0 };
     delete out._lightBoxRecords;
     track.props.count = propList.length;
     track.props.spanCount = spanList.length;

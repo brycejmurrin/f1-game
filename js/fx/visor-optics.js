@@ -218,11 +218,30 @@ const VisorOptics = (function () {
       if (rayTriangle(triangles, n, n + 3, n + 6, maxT)) return true;
     return false;
   }
+  // The track's binned occluder index (#7885: the build defers the binning). A live frame never
+  // bins in place: tick() warms it a slice per paint, and until then only the cockpit occludes.
+  // A photo's snapshot scene bins it to the end, so a capture keeps exact world occlusion.
+  function worldIndex(scene) {
+    const held = scene.track && scene.track._lightOccluders;
+    if (!held || !held.boxes?.length) return null;
+    if (held.cells !== null) return held;   // binned (or a caller-made index)
+    return scene === _sceneLive || typeof TrackGeom === "undefined" ? null : TrackGeom.lightIndexReady(held);
+  }
+  const _bins = new WeakMap();   // deferred index -> its part-done binning
+  function warmWorld(held, ms) {
+    let bins = _bins.get(held);
+    if (!bins) _bins.set(held, bins = TrackGeom.lightBinSteps(held.boxes));
+    const t0 = performance.now();
+    for (;;) {
+      const r = bins.next();
+      if (r.done) { _bins.delete(held); if (held.cells === null) Object.assign(held, r.value); return; }
+      if (performance.now() - t0 >= ms) return;
+    }
+  }
   function sourceBlocked(scene, dx, dy, dz, maxT) {
     _stats.visibilityRays++;
     if (cockpitBlocks(scene, dx, dy, dz, maxT)) return true;
-    return !!(scene.track && typeof TrackGeom !== "undefined" && typeof TrackGeom.lightBlocked === "function"
-      && TrackGeom.lightBlocked(scene.track, scene.eye, dx, dy, dz, maxT));
+    return !!(worldIndex(scene) && TrackGeom.lightBlocked(scene.track, scene.eye, dx, dy, dz, maxT));
   }
   const _expandedBounds = new Float64Array(6);
   function coneBox(bounds, radius, maxT) {
@@ -249,8 +268,8 @@ const VisorOptics = (function () {
       // Frobenius norm bounds any affine stretch, so this early-out cannot clip a real disk intersection.
       if (coneBox(b.bounds, radius * Math.sqrt(stretch), maxT)) return true;
     }
-    const world = scene.track?._lightOccluders;
-    if (!world || !world.boxes?.length || !world.bounds) return false;
+    const world = worldIndex(scene);
+    if (!world || !world.bounds) return false;
     _rayOrigin[0] = eye[0]; _rayOrigin[1] = eye[1]; _rayOrigin[2] = eye[2];
     _rayDirection[0] = dx; _rayDirection[1] = dy; _rayDirection[2] = dz;
     return coneBox(world.bounds, radius, maxT);
@@ -1088,6 +1107,9 @@ const VisorOptics = (function () {
     if (t2 && _bendActive && !_stats.msBend) _stats.msBend = r2(performance.now() - t2);
     const level = LEVEL[_opt("visorReflections", "light")] || 0;
     if (!(level > 0)) { _show(false); return; }
+    // Bin the world occluders a slice per frame while reflections paint (worldIndex, #7885).
+    const held = _G && _G.track && _G.track._lightOccluders;
+    if (held && held.cells === null) warmWorld(held, 2);   // a null-cells index exists only once TrackGeom has built one
     const t1 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const newSizeOrCanvas = resized || !_looked;
     if (!_lookup()) return;

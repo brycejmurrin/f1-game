@@ -1071,6 +1071,41 @@ test("indexed cockpit BVH and world source blockers share the same visible-sourc
   assert.ok(V.lightMap({ ...sun, track }, 852, 393, { visibilitySamples: 5 }).sun);
 });
 
+// #7885 member 5: the build defers the occluder binning (cells null). A live frame never
+// bins in place: tick() warms it a slice per paint and the world occludes only once binned.
+// A snapshot scene (Photo Studio) bins it to the end, so a photo keeps exact occlusion.
+test("a deferred world index: live ticks warm it in slices and skip it until binned; a photo bins it", () => {
+  const arm = load({ reflections: "strong" });
+  const frame = { ...DAY, sunDir: [0, 0.1, -0.995] };
+  const held = { boxes: [{}], cells: null, bounds: null };
+  const track = { _lightOccluders: held };
+  let clock = 0, steps = 0, drains = 0, queries = 0;
+  arm.ctx.performance = { now: () => clock };
+  const binned = () => ({ cells: new Map(), bounds: [-10, -10, -10, 10, 10, -1] });
+  arm.ctx.TrackGeom = {
+    // Eight slices of 1 ms each: a 2 ms warm budget takes two per painted tick.
+    *lightBinSteps() { for (let i = 0; i < 8; i++) { steps++; clock += 1; yield; } return binned(); },
+    lightIndexReady: (index) => { drains++; return Object.assign(index, binned()); },
+    lightBlocked: () => { queries++; return true; },
+  };
+  arm.V.bind({ camEye: frame.eye, camTgt: frame.tgt, camFov: frame.fov, frame, track });
+  arm.V.tick(1 / 60, true, 0, false);
+  assert.equal(drains, 0, "a live frame never bins in place");
+  assert.equal(queries, 0, "and skips the world until binned");
+  assert.ok(steps > 0 && steps <= 3, "one budgeted slice per tick: " + steps);
+  assert.ok(arm.V.stats().sun > 0, "the sun shows while the index is still binning");
+  for (let i = 0; i < 8; i++) arm.V.tick(1 / 60, true, 0, false);
+  assert.equal(steps, 8, "the binning ran once, to the end, over several ticks");
+  assert.ok(held.cells instanceof Map, "and published in place");
+  arm.V.tick(0, true, 0, false);
+  assert.ok(queries > 0, "a binned index occludes the live sun");
+  assert.equal(arm.V.stats().sun, 0);
+  held.cells = null; held.bounds = null; queries = 0;
+  const photo = arm.V.lightMap({ ...visorScene(arm.V, frame), track }, 852, 393, { visibilitySamples: 5 });
+  assert.equal(drains, 1, "a photo scene bins the deferred index to the end");
+  assert.ok(queries > 0 && photo.sun === null, "and its world occlusion holds");
+});
+
 test("visor quality requests bounded cadence and detail while reduced motion and pressure take priority", () => {
   const frame = { ...NIGHT, lights: Array.from({ length: 8 }, (_, i) => lamp(i - 4, -24)).flat() };
   for (const [quality, pressure, reduced, hz, count] of [["auto", 0, false, 15, 8], ["low", 0, false, 10, 4],
