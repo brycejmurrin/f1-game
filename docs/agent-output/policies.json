@@ -821,6 +821,11 @@
       "presentation": "shared-levels",
       "preserve": "ARM/READY/SYNC blockers; CI unknown; open Plan and repository-wide cap; fleet letter and slot per row"
     },
+    "tools/ci/pr-ci-relay.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Run and attempt, exact head and recipient, would-post versus posted versus skipped, and API errors; writes require the repository workflow token."
+    },
     "tools/ci/pr-wait.mjs": {
       "action": "keep-native",
       "presentation": "native",

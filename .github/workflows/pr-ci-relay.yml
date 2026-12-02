@@ -1,0 +1,52 @@
+name: PR CI relay
+
+# Run trusted default-branch code. The finished workflow supplies only a run ID and attempt.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] checkout is pinned to the default-branch workflow's SHA, never the PR or run head
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    # Recover missed deliveries without relying on an agent or the top-of-hour queue.
+    - cron: '14 * * * *'
+    - cron: '44 * * * *'
+
+permissions: {}
+
+jobs:
+  relay:
+    name: Relay current-head PR CI failures
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+      contains(fromJSON('["failure","cancelled"]'), github.event.workflow_run.conclusion))
+    # Serialize eligible writers only. The sweep recovers recent notices if
+    # GitHub replaces a pending job during a burst of CI completions.
+    concurrency:
+      group: pr-ci-relay
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+      - name: Relay a completed run
+        if: github.event_name == 'workflow_run'
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node tools/ci/pr-ci-relay.mjs --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --apply
+      - name: Recover missed notices
+        if: github.event_name == 'schedule'
+        run: node tools/ci/pr-ci-relay.mjs --sweep --apply

@@ -1,5 +1,12 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-02 — cursor/ci-outage-relay-d15ee87c: PR CI relay during orchestrator outages
+
+`(tree) assertPins` 8382 → **8393** (+11) and `(tree) assertPinsAll` 10772 → **10783** (+11).
+The relay tests pin the trusted workflow's queue scope, recipient and exact head in the notice, cancellation
+supersession, and expiry during the last lease lookup. These checks protect an issue-writing workflow against
+posting to the wrong owner or hiding a pending notice. Fragment: `ratchets.d/cursor--ci-outage-relay-d15ee87c.json`.
+
 ## 2026-11-30 — PR #7626 (claude/n05-per-frame-scratch-7602): per-frame scratch in game.js (#7602, N-05)
 
 `(tree) eagerCodeBytes` 4042233 → **4042681** (+448). The base had 0 slack, so this is a deliberate raise under a

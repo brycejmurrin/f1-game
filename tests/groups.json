@@ -1019,6 +1019,7 @@
     "tests/unit/pool-share.test.mjs",
     "// CI Watch board: every open PR with its SUGGESTION, GET-only, no ready-PR cap.",
     "tests/unit/pr-board.test.mjs",
+    "tests/unit/pr-ci-relay.test.mjs",
     "// test-coverage-audit answers \"is this file in SOME topical group\"; this one",
     "// answers the question that actually bites, \"does the pre-push gate RUN it\" —",
     "// #2889 slice 1: commit-gate verdict cache (artifacts/pre-commit-guards.ok),",
