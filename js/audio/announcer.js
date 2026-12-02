@@ -694,7 +694,7 @@ var Announcer = (function () {
         // On the corrected clock, as the results sheet classifies: a +5 s penalty
         // is part of the margin, not seven seconds of daylight.
         margin: s2 && !s2.retired && !s2.dsq && s2.finishT > 0 && w.finishT > 0 && (s2.lap | 0) >= (w.lap | 0)
-          ? (s2.finishT + (s2.penalty || 0)) - (w.finishT + (w.penalty || 0)) : 0,
+          ? RaceControl.classifiedT(s2) - RaceControl.classifiedT(w) : 0,
         you: you ? { pos: you.retired || you.dsq ? 0 : (you.finPos || order.indexOf(you) + 1), grid: you.gridPos || 0, dnf: !!you.retired, dsq: !!you.dsq } : null,
         fastest: fast ? { name: fast.name || "", time: fast.best, you: !!fast.isPlayer } : null,
       };
