@@ -682,11 +682,14 @@ def rest_write(path, method, fields, inp):
         wf = re.search(r"/actions/workflows/([^/]+)/dispatches$", p)
         refs = field_values(fields, inp, "ref") or []
         ref = re.sub(r"^refs/heads/", "", refs[0]) if refs else ""
-        # the same dispatch rule as github-mcp-guard.sh: ci.yml on any ref, any named workflow on the deploy branch
-        if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"):
+        # the same dispatch rule as github-mcp-guard.sh: ci.yml and browser-group.yml on any ref (browser-group is the bless
+        # route, which runs on the PR's own branch, skill steward §CI; Bryce 2026-12-02 ~05:00Z "Change hook"), any named
+        # workflow on the deploy branch
+        if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml", "browser-group.yml", "browser-group.yaml")
+                                                 or ref == "claude/f1-game-project-26h3ng"):
             return
-        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, cancels a run, or dispatches ci.yml (any ref) or a named workflow on "
-               "the deploy branch, through the API (%s %s)." % (method, p))
+        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, cancels a run, or dispatches ci.yml or browser-group.yml (any ref) "
+               "or a named workflow on the deploy branch, through the API (%s %s)." % (method, p))
     if re.search(r"/pulls/\d+/ccr/auto_merge\b", p) or re.search(r"/pulls/\d+/merge\b", p):
         refuse(REST_HOW + "no session merges or arms (AGENTS.md §Coordination): add the 'land' label; land.yml arms auto-merge.")
     if re.search(r"/git/refs\b|/contents/|/rulesets\b|/branches/[^ ]*/protection|/actions/secrets|/actions/variables|"
