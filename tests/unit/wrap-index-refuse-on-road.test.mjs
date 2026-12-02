@@ -60,7 +60,9 @@ test("per-kind SUPPRESSED counts of three real builds are unchanged by the refac
     // find no clear ground behind it.
     // palm 73 -> 75 (#7682): fronds now run along their radial, so two more
     // crowns now reach into walls or buildings (the footprint was across it before).
-    monaco: { building: 5, cypress: 1, lampMast: 5, palm: 75, place: 1, plane: 1, stonePine: 3 },
+    // lampMast 5 -> 4 (#8104): the fence is mounted on the wall's top, so one
+    // mast walked out past the limit finds clear ground behind it again.
+    monaco: { building: 5, cypress: 1, lampMast: 4, palm: 75, place: 1, plane: 1, stonePine: 3 },
     redbull: { tree: 71 },
     zolder: { building: 1, grandstand: 1, pine: 5, tree: 5 },
   };

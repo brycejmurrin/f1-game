@@ -69,7 +69,7 @@ for (const id of ["monaco", "baku"]) {
     assert.ok(!seen.has(bt.b.join(",")), `${id}: the old stripe colour b is still on the barrier`);
   });
 
-  test(`${id}: a mesh debris fence runs the lap behind the barrier`, () => {
+  test(`${id}: a mesh debris fence runs the lap on the barrier`, () => {
     const t = build(id), n = t.n, pit = t.pit;
     for (const side of [-1, 1]) {
       const ks = new Set();
@@ -88,6 +88,30 @@ for (const id of ["monaco", "baku"]) {
       }
       assert.ok(fenced / lined > 0.9, `${id} side ${side}: fence beside ${fenced}/${lined} lined nodes`);
     }
+  });
+
+  // #8104 (Bryce's Singapore photo): the fence is MOUNTED on the wall, posts
+  // rising out of its top, not a second ground-standing line behind it.
+  test(`${id}: every debris-fence post stands on a laid panel's top, with no base plate`, () => {
+    const t = build(id);
+    const panels = t.graph.nodes.filter((nd) => nd.meta && nd.meta.kind === "streetBarrier");
+    const posts = t.graph.nodes.filter((nd) => /^fence-post\|/.test(nd.model) && nd.meta && nd.meta.kind === "fence");
+    assert.ok(posts.length > 300, `${id}: ${posts.length} fence posts`);
+    assert.equal(t.graph.nodes.filter((nd) => /^fence-plate\|/.test(nd.model)).length, 0, `${id}: base plates on a wall top`);
+    const off = [];
+    for (const p of posts) {
+      let best = Infinity, dy = null;
+      for (const q of panels) {
+        if (q.meta.side !== p.meta.side) continue;
+        const dx = p.o[0] - q.o[0], dz = p.o[2] - q.o[2];
+        if (Math.abs(dx) + Math.abs(dz) > 25) continue;
+        const along = dx * q.t[0] + dz * q.t[2], across = dx * q.r[0] + dz * q.r[2];
+        const e = Math.max(Math.abs(along) - (q.s ? q.s[2] : 1) / 2, Math.abs(across) - 0.2);
+        if (e < best) { best = e; dy = p.o[1] - (q.o[1] + 0.55 * (q.s ? q.s[1] : 1)); }
+      }
+      if (best > 0.15 || Math.abs(dy) > 0.75) off.push(`k=${p.meta.k} side=${p.meta.side} out ${best.toFixed(2)} dy ${dy == null ? "-" : dy.toFixed(2)}`);
+    }
+    assert.ok(off.length <= posts.length * 0.01, `${id}: ${off.length}/${posts.length} posts off the wall top: ${off.slice(0, 8).join("; ")}`);
   });
 
   test(`${id}: no grass beyond the street edge`, () => {
@@ -129,4 +153,25 @@ test("monaco: the Fairmont hairpin's -1 side has no fence and 0.8 m Armco on the
   // leaves is a whole number of strides, an overlap at a seam is not.
   const st = Math.max(1, Math.round(6 / ds)), steps = armco.slice(1).map((w, i) => w.r - armco[i].r);
   assert.ok(steps.every((d) => d > 0 && d % st === 0), `slab steps ${steps.join(",")} (stride ${st}): a seam overlaps`);
+});
+
+// #8104: a striped street wall (no barrier.wraps) is grey concrete with its
+// livery as a sponsor band on the LOWER TRACK face; wrapped walls keep the wrap.
+for (const id of ["singapore", "jeddah"]) {
+  test(`${id}: the street wall is concrete with a sponsor band facing the road`, () => {
+    const t = build(id), bt = t.def.barrier;
+    const bands = t.graph.nodes.filter((nd) => /^street-barrier-band\|/.test(nd.model));
+    const plain = t.graph.nodes.filter((nd) => nd.model === "street-barrier");
+    assert.ok(bands.length > plain.length * 4, `${id}: ${bands.length} banded vs ${plain.length} plain panels`);
+    const cols = new Set(bands.map((nd) => nd.model.split("|")[1]));
+    const dim = (x) => x.map((v) => Math.round(v * 45) / 100);   // a night build dims the band
+    for (const c of cols) assert.ok([bt.a, bt.b, bt.c].some((x) => x.join(",") === c || dim(x).join(",") === c), `${id}: band ${c} is not the def's livery`);
+    // The band is on local +x; +x must point at the road.
+    const away = bands.filter((nd) => (t.px[nd.meta.k] - nd.o[0]) * nd.r[0] + (t.pz[nd.meta.k] - nd.o[2]) * nd.r[2] <= 0);
+    assert.equal(away.length, 0, `${id}: ${away.length} bands face away from the road`);
+  });
+}
+test("monaco: a wrapped street wall keeps its full-height wraps (no band)", () => {
+  const t = build("monaco");
+  assert.equal(t.graph.nodes.filter((nd) => /^street-barrier-band\|/.test(nd.model)).length, 0);
 });

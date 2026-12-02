@@ -245,7 +245,8 @@ const STRIP = {
   // → no debris fence on the Fairmont hairpin's -1 side (barrier.fenceGaps, turn 6 ±32 m;
   //   Bryce 2026-11-30, the flyby turn-mid frame): 286926 / 268453.
   // → #7682 palm fronds run radial, clear the terrain and seed on dist, crank plate its own instance: 286248 / 267852.
-  monaco: { before: 286248, after: 267852 },
+  // → #8104 the debris fence mounts on the street wall's top (no base plates): 286224 / 267605.
+  monaco: { before: 286224, after: 267605 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)
