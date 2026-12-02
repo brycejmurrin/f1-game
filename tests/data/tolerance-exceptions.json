@@ -30,6 +30,11 @@
       "file": "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
       "line": "mean <= 1.5",
       "reason": "Bryce's own `decision: A` on #7155 (comment 7210067221, 2026-11-27): the PACE-scaled wall and side-rub scrubs (#7147) put monza seed 1 at a 1.47 % teammate gap, so the bound moves 1.4 -> 1.5, still inside the 0.67-1.49 % band the test header measured before #6575. His call accepting the new physics, not an agent widening. #7798 decision (a) keeps this same 1.5 ceiling and judges the mean of eight 10-lap races, so one seed no longer decides it."
+    },
+    {
+      "file": "tests/unit/street-edge-wraps.test.mjs",
+      "line": "posts.length > 200",
+      "reason": "Not a looser check: a count floor that follows a deliberate design change. #8189 (lod-census red on #8183's Jeddah fence; orchestrator decision under Bryce's 2026-12-02 06:49Z grant) makes the detail-0 wall-top fence stand a post every >= 20 m instead of one per mesh sheet (Jeddah phone instances 5671 -> 3523), so Monaco builds 227 posts, not 300+. Coverage is still pinned by the sibling test: a fence node (post or sheet) within 8 m of > 90 % of lined nodes per side; every post must still stand on a laid panel's top."
     }
   ]
 }
