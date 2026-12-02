@@ -579,28 +579,26 @@ const TrackMesh = (function () {
     return 0;
   }
 
-  // Off the road, ease into and out of the grass beside a painted kerb's
-  // ends. Keep the full lateral ramp beside the kerb itself. The shoulder
-  // taper uses only the adjacent node on the same side of the road.
+  // After a painted kerb ends, ease into the grass beside its outer edge.
+  // Preserve shallow grass and the existing lateral ramp along the kerb.
   function kerbGrassDepth(track, s, x, roadEdge) {
     const edge = kerbEdge(track, s, x);
     const ax = Math.abs(x);
-    if (edge || !track.kerbR) return ax - (edge || roadEdge);
+    const taperM = track.def?.kerbEndGrassTaperM;
+    if (edge || !track.kerbR || !Number.isFinite(taperM) || taperM <= 0) return ax - (edge || roadEdge);
 
     const n = track.n, L = track.total, ds = L / n;
     const fi = (((s % L) + L) % L) / L * n;
     const k = Math.floor(fi) % n, along = (fi - Math.floor(fi)) * ds;
-    const taper = Math.min(2, ds);
+    const taper = Math.min(taperM, ds);
     const kerbs = x > 0 ? track.kerbR : track.kerbL;
-    const before = (k + n - 1) % n, after = (k + 1) % n;
-    let anchor = roadEdge;
-    if (along < taper && kerbs[before]) {
-      anchor = Math.max(anchor, lerp(track.hw[before] + KERB_RIDE, roadEdge, M4.smoothEdge(0, taper, along)));
-    }
-    if (ds - along < taper && kerbs[after]) {
-      anchor = Math.max(anchor, lerp(track.hw[after] + KERB_RIDE, roadEdge, M4.smoothEdge(0, taper, ds - along)));
-    }
-    return ax - anchor;
+    const before = (k + n - 1) % n;
+    if (along >= taper || kerbs[k] || !kerbs[before]) return ax - roadEdge;
+
+    const priorWidth = track.hw[before], outer = Math.max(roadEdge, priorWidth + KERB_RIDE);
+    const lateral = M4.smoothEdge(KERB_RIDE / 2, KERB_RIDE, ax - priorWidth);
+    const easing = (1 - M4.smoothEdge(0, taper, along)) * lateral;
+    return ax - lerp(roadEdge, outer, easing);
   }
 
   // The road's ROLL at arc s (radians, signed as banking().roll: + = the
