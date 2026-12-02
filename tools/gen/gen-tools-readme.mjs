@@ -35,7 +35,7 @@ exitIfHelp(process.argv[1]?.endsWith("/gen-tools-readme.mjs") ? process.argv.sli
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, emit, isMain } from "./gen-lib.mjs";
+import { ROOT, emit, isMain, runMain } from "./gen-lib.mjs";
 
 export const TARGET = "tools/README.md";
 export const DOC_MAX = 120;
@@ -295,11 +295,4 @@ export function render() {
   return out.join("\n");
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = emit(TARGET, render());
-  } catch (e) {
-    process.stderr.write(String(e.message || e) + "\n");
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runMain(() => emit(TARGET, render()));
