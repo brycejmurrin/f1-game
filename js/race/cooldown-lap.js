@@ -14,15 +14,12 @@ var CooldownLap = (function () {
   const SKIP_LABEL = "SKIP TO PARC FERMÉ";
   const TAP_MIN_CSS_PX = 44;     // phone touch floor (AGENTS.md §Coordination)
 
-  /** Solo GP / sprint / season / career race — same spirit as ResultsCam modes. */
+  /** Solo GP / sprint / season / career race (SessionKind `scored`: not TT, quali, practice or a duel) — same
+   *  spirit as ResultsCam modes. Not a VS FRIEND room, not WATCH. */
   function sessionEligible(G) {
-    if (!G) return false;
-    if (G.timeTrial) return false;
-    if (G.session === "quali" || G.session === "practice") return false;
-    if (G.duel) return false;
+    if (!G || !SessionKind.read(G).scored) return false;
     if (G.netPlay && typeof G.netPlay.active === "function" && G.netPlay.active()) return false;
-    if (RealRace.watching(G)) return false;
-    return G.session === "race" || G.session === "sprint";
+    return !RealRace.watching(G);
   }
 
   /** Retired / DSQ players skip the drive beat (plan: partial ceremony). */
