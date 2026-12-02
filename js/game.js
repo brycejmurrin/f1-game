@@ -723,11 +723,10 @@ const scWatch = SportingRegs.createPassWatch(0, stricken);
 // BLUE FLAGS, player only (AI: AiDrive.letPassCase): held up while lapped → warn, then +5 s
 // (sporting-regs.js; ISC App. H 2.5.5(e) / App. L Ch. IV 2(a); 2026 Penalty Guidelines).
 const blueWatch = SportingRegs.createBlueFlagWatch(stricken);
-function notePenaltyWhy(c, why) { if (!c.penaltyWhy) c.penaltyWhy = why; else if (c.penaltyWhy.indexOf(why) < 0) c.penaltyWhy += "; " + why; }
 function scPassCall(ev) {
   if (!ev || !player) return; Log.info("game", "Caution pass " + ev.type + " n=" + (ev.n || 0) + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap + " level=" + raceCtl.level); if (ev.type === "cleared") { announce("POSITION RETURNED — NO PENALTY", 1.5, "penalty-warn"); return; }
   if (ev.type === "warn") { announce("GIVE THE POSITION BACK" + (ev.n > 1 ? " — " + ev.n + " PLACES" : ""), 2.5, "penalty-warn", () => scWatch.info().owed > 0); return; }
-  player.penalty += ev.sec; notePenaltyWhy(player, "overtaking under caution");
+  SportingRegs.addPenalty(player, "caution-pass", ev.sec, "overtaking under caution");
   // Restart a running results countdown: the penalty may reorder the finish.
   resultT = 0;
   announce("+" + ev.sec + "s PENALTY — OVERTAKING UNDER CAUTION", 3, "penalty-hit");
@@ -737,7 +736,7 @@ function blueFlagCall(ev) {
   if (!ev || !player) return;
   Log.info("game", "Blue flag " + ev.type + (ev.code ? " code=" + ev.code : "") + (ev.sec ? " pen=+" + ev.sec + "s" : "") + " lap=" + player.lap);
   if (ev.type === "warn") { announce("BLUE FLAG WARNING", 2, "penalty-warn"); return; }
-  player.penalty += ev.sec; notePenaltyWhy(player, "ignoring blue flags"); resultT = 0;
+  SportingRegs.addPenalty(player, "blue-flags", ev.sec, "ignoring blue flags"); resultT = 0;
   announce("+" + ev.sec + "s IGNORING BLUE FLAGS", 3, "penalty-hit");
   if (soundOn) GameAudio.penalty();
 }
@@ -2972,9 +2971,9 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // RETIREMENTS below both — ordered among themselves by how far they got, which
   // is the only thing that separates two cars that never saw the flag.
   // TWO DRY COMPOUNDS (FIA 2026 SR B6.3.6), every car: a finished Grand Prix the
-  // rule covers (PitLane.twoCompoundApplies — the AI planner's own test). Not in
-  // a room: a remote car's compound is not replicated.
-  const cmpOn = !netPlay.active() && !isPractice() && !duelOn() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
+  // rule covers (PitLane.twoCompoundApplies — the AI planner's own test; its session
+  // half is SessionKind.compoundRule). Not in a room: a remote car's compound is not replicated.
+  const cmpOn = !netPlay.active() && (suspended || cars.some((c) => c.finished && !c.retired)) && cmpApplies;
   // WATCH uses the published classification, not the simulated tyre log.
   const dsq = realRace.status().watch ? cars.filter((c) => c.dsq) : SportingRegs.applyCompoundRule(cars, { applies: cmpOn, suspended });
   for (const c of dsq) Log.info("game", "DSQ car=" + c.code + " why=" + c.dsq);   // B6.3.6: a suspended race pays +30 s instead, carried in c.penalty
@@ -5695,15 +5694,16 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // count simply cycles (docs/BUGS.md B2 / defect ledger).
       const priced = !isTimeTrial() && !isQuali();
       c.cutWarn = (c.cutWarn | 0) + 1;
+      const strikes = SportingRegs.TRACK_LIMITS_STRIKES;
       if (!priced) {
-        if (c.cutWarn >= 4) c.cutWarn = 0;
+        if (c.cutWarn >= strikes) c.cutWarn = 0;
         if (c.isPlayer) { announce("LAP INVALIDATED", 1.2, "penalty-warn"); if (soundOn) GameAudio.offtrack(); }
-      } else if (c.cutWarn >= 4) {
-        c.penalty += 5; Log[c.isPlayer ? "info" : "debug"]("game", "Penalty track-limits car=" + c.code + " +5s total=" + c.penalty + "s lap=" + c.lap);
-        notePenaltyWhy(c, "track limits");
-        if (c.isPlayer) { announce("+5s TRACK LIMITS PENALTY", 2, "penalty-hit"); if (soundOn) GameAudio.penalty(); }
+      } else if (c.cutWarn >= strikes) {
+        const sec = SportingRegs.TRACK_LIMITS_PEN_S;
+        SportingRegs.addPenalty(c, "track-limits", sec, "track limits"); Log[c.isPlayer ? "info" : "debug"]("game", "Penalty track-limits car=" + c.code + " +" + sec + "s total=" + c.penalty + "s lap=" + c.lap);
+        if (c.isPlayer) { announce("+" + sec + "s TRACK LIMITS PENALTY", 2, "penalty-hit"); if (soundOn) GameAudio.penalty(); }
       } else if (c.isPlayer) {
-        announce("TRACK LIMITS " + c.cutWarn + "/4" + (c.cutWarn === 3 ? " — BLACK & WHITE FLAG" : ""), 1.2, "penalty-warn");
+        announce("TRACK LIMITS " + c.cutWarn + "/" + strikes + (c.cutWarn === strikes - 1 ? " — BLACK & WHITE FLAG" : ""), 1.2, "penalty-warn");
         if (soundOn) GameAudio.offtrack();
       }
     }

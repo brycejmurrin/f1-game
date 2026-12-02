@@ -49,6 +49,8 @@
  * and the 2026 Driving Standards Guidelines §K (Blue Flags),
  *   https://api.fia.com/sites/default/files/2026_f1_driving_standards_guidelines.pdf
  *
+ *  6. THE PENALTY LEDGER: addPenalty, the one writer of `c.penalty`.
+ *
  * Deterministic: no clock, no RNG. Writes nothing but what a caller hands it.
  */
 const SportingRegs = (function () {
@@ -62,6 +64,7 @@ const SportingRegs = (function () {
   const WET = ["I", "W"];
   const SUSPENDED_PEN_S = 30;
   const DSQ_WHY = "one dry compound";
+  const SUSPENDED_WHY = DSQ_WHY + " (race suspended)";
 
   /** {dry: distinct dry compounds run, wet: any intermediate/wet set run}. */
   function compoundsRun(log) {
@@ -99,7 +102,7 @@ const SportingRegs = (function () {
       const v = compoundVerdict(c, o);
       if (!v) continue;
       if (v.dsq) { c.dsq = v.dsq; out.push(c); }
-      else c.penalty = (c.penalty || 0) + v.penaltyS;
+      else addPenalty(c, "suspended-race", v.penaltyS, SUSPENDED_WHY);
     }
     return out;
   }
@@ -315,6 +318,23 @@ const SportingRegs = (function () {
     return { tick, reset, info };
   }
 
+  // ── 6. THE PENALTY LEDGER (#7930 member 3, #7506 phase 3, decision D2) ─
+  // The one writer of a time penalty: every source adds through addPenalty, so
+  // `c.penalty` stays the sum every reader (classification, saves, the wire)
+  // already uses, and `c.penaltyWhy` names each distinct reason once, joined by
+  // "; " (the results sheet and the radio show it). `kind` is one of PENALTY_KINDS.
+  // Track limits (ISC App. L Ch. IV; 2026 Penalty Guidelines): a time penalty on
+  // the 4th strike and on each one after it.
+  const TRACK_LIMITS_PEN_S = 5, TRACK_LIMITS_STRIKES = 4;
+  const PENALTY_KINDS = Object.freeze(["track-limits", "caution-pass", "blue-flags", "false-start", "suspended-race"]);
+  function addPenalty(c, kind, sec, why) {
+    if (!PENALTY_KINDS.includes(kind)) throw Error("addPenalty: " + kind);
+    c.penalty = (c.penalty || 0) + sec;   // `|| 0`: a stub car without the field must not NaN the total
+    const w = c.penaltyWhy;
+    if (why && !(w && w.includes(why))) c.penaltyWhy = w ? w + "; " + why : why;
+    return c.penalty;
+  }
+
   // Compound / caution / blue-flag scalars stay module-local. compoundsRun,
   // compoundVerdict and passPenaltyS stay module-local too: the short/apply/watch
   // APIs own them.
@@ -325,5 +345,6 @@ const SportingRegs = (function () {
     jumpStartEarlyThrottle, jumpStartFastLaunch,
     JUMP_START_THROTTLE, JUMP_START_REACT_S, JUMP_START_SPEED_VREF,
     JUMP_START_PEN_S, JUMP_START_WHY,
+    addPenalty, PENALTY_KINDS, TRACK_LIMITS_PEN_S, TRACK_LIMITS_STRIKES,
   });
 })();

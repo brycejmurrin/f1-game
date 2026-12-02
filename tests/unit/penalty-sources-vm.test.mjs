@@ -7,14 +7,16 @@
  *   2 caution pass   game.js scPassCall                             +10 "overtaking under caution"
  *   3 blue flags     game.js blueFlagCall                           +5  "ignoring blue flags"
  *   4 false start    jump-start-penalty.js fine()                   +5  "false start"
- *   5 suspended race sporting-regs.js applyCompoundRule             +30 (no reason recorded today)
+ *   5 suspended race sporting-regs.js applyCompoundRule             +30 "one dry compound (race suspended)"
+ * Every source now writes through SportingRegs.addPenalty (#7930 PR B). Intended diffs there, orchestrator-approved:
+ * row 5's reason (was null; Done-when 2 "every penalty carries a reason") and SportingRegs in gameCalls()' context.
  * Run: node --test tests/unit/penalty-sources-vm.test.mjs   (~10 s, one boot)
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { gameSource, symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
@@ -24,13 +26,14 @@ let g = null;
 before(async () => { g = await createGame({ track: "monza", carMeshes: false }); });
 after(() => { if (g) g.close(); });
 
-// game.js's own scPassCall / blueFlagCall, run on a stub player (as tests/unit/penalty-why.test.mjs does).
+// game.js's own scPassCall / blueFlagCall, run on a stub player (as tests/unit/penalty-why.test.mjs does), with the
+// game's own SportingRegs: both write through the one ledger, SportingRegs.addPenalty (#7930 PR B, intended harness diff).
 function gameCalls() {
-  const helper = (/^function notePenaltyWhy\(.*$/m.exec(gameSource()) || [""])[0];
-  const src = [helper, symbolSource("function scPassCall("), symbolSource("function blueFlagCall(")].join("\n");
+  const src = [symbolSource("function scPassCall("), symbolSource("function blueFlagCall(")].join("\n");
   const ctx = {
     player: { penalty: 0, penaltyWhy: null, lap: 3 }, resultT: 9, soundOn: false,
     Log: { info() {} }, announce() {}, raceCtl: { level: 3 }, scWatch: { info: () => ({ owed: 0 }) },
+    SportingRegs: vm.runInContext("SportingRegs", g.ctx, { filename: "penalty-sources-vm:snippet" }),
   };
   vm.createContext(ctx);
   vm.runInContext(src + "\nthis.sc = scPassCall; this.blue = blueFlagCall;", ctx, { filename: absSrc(GAME_REL) });
@@ -84,7 +87,7 @@ const GOLDEN = {
   "caution pass":   { seconds: 10, why: "overtaking under caution" },
   "blue flags":     { seconds: 5,  why: "ignoring blue flags" },
   "false start":    { seconds: 5,  why: "false start" },
-  "suspended race": { seconds: 30, why: null },   // the one writer with no reason today (#7506 phase 3)
+  "suspended race": { seconds: 30, why: "one dry compound (race suspended)" },   // null until #7930 PR B
 };
 
 for (const [name, run] of Object.entries(SOURCES)) {

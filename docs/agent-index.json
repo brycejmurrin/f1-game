@@ -4733,6 +4733,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/race/session-kind.js",
+      "global": "SessionKind",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/session-phys.js",
       "global": "SessionPhys",
       "roster": "tag"

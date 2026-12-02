@@ -654,6 +654,7 @@ async function precacheAssetLists() {
     "js/race/session-records.js",
     "js/race/medal-ledger.js",
     "js/race/pit-geom.js",
+    "js/race/session-kind.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
     "js/race/radio-lines.js",
