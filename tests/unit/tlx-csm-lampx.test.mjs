@@ -27,6 +27,7 @@ function mathCtx() {
   ctx.window = ctx;
   seedLog(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   return ctx;
 }
@@ -417,6 +418,7 @@ function passRig(withX) {
   ctx.window = ctx;
   seedLog(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   vm.runInContext(`var LightTune = { LT: { shadowRange: 80, carShadow: false, moonShadow: 0, lampShadow: true, shadowStr: 1 } };
     var PerfGov = { tier: () => 0 };`, ctx);
@@ -477,6 +479,7 @@ test("shadow-pass far cars: cascade 1 casts gated rivals (the shared low-poly bo
   ctx.window = ctx;
   seedLog(ctx);
   vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   vm.runInContext(read("js/car/field-lod.js").replace(/^const FieldLod\b/m, "var FieldLod"), ctx, { filename: absSrc("js/car/field-lod.js") });
   ctx.FieldLod.init({ get: () => 1 });
@@ -569,7 +572,7 @@ installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
 if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 vm.runInThisContext(read("js/core/mat4.js").replace(/^const M4\b/m, "globalThis.M4"), { filename: absSrc("js/core/mat4.js") });
-for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow.js", "js/render/three/tsl-fx.js"])
+for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js", "js/render/three/tsl-fx.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 async function rig(t) {
