@@ -2327,6 +2327,7 @@ test("ensureScenery awaits THIS circuit's models (Assets.modelsReady with the cl
       Tracks: { LIST: [def], circuitPayloadResident: () => true },
       TrackScenery: mode === "resident" ? { monza: scenery } : {},
       TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
+      FlybySeq: { solve() {} },
       Assets: { modelsReady(cap, source) {
         calls.push({ cap, source }); enterModelWait(); return modelBarrier;
       } },
