@@ -208,3 +208,108 @@ test("#8146 a results bundle that loads on the first ask still starts, and a fai
   }
 });
 
+
+
+test("#8216 each sheet waits for its own painter through a shared, retryable bundle load", async () => {
+  const loads = [];
+  const calls = [];
+  const ctx = vm.createContext({
+    Log: { info() {}, warn() {} },
+    ApexRoster: { LAZY_RESULTS_SHEET: ["js/ui/results-sheet.js", "js/ui/quali-sheet.js"] },
+    ScriptLoader: { create: () => ({ load: () => new Promise((resolve) => loads.push(resolve)) }) },
+  });
+  vm.runInContext(BOOT, ctx, { filename: absSrc("js/ui/results-boot.js") });
+  const { quali } = ctx.GameResults.create({});
+  const qualifying = quali.ensureLoaded();
+  const raceResults = ctx.GameResults.ensureLoaded();
+  assert.equal(loads.length, 1, "both consumers join one transport");
+  ctx.GameResultsSheet = { create: () => ({}) };
+  loads.shift()(false);
+  assert.equal(await raceResults, true, "results survives a missing qualifying painter");
+  assert.equal(await qualifying, false);
+
+  delete ctx.GameResultsSheet;
+  ctx.QualiSheet = { create: () => ({ open: () => calls.push("open") }) };
+  const retry = quali.ensureLoaded();
+  quali.open([]);
+  assert.equal(loads.length, 1, "the wrapper joins the retry for the missing row painter");
+  assert.deepEqual(calls, []);
+  ctx.GameResultsSheet = { create: () => ({}) };
+  loads.shift()(false);
+  assert.equal(await retry, true, "both required painters are present despite the partial transport result");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ["open"]);
+});
+
+const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
+
+async function qualifyingEntryTest(mode) {
+  let denied = 0, fail = true;
+  const g = await createGame({ carMeshes: false, storage: { trackId: "monza" }, onSandbox(sb) {
+    const head = sb.document.head;
+    const append = head.appendChild.bind(head);
+    head.appendChild = (el) => {
+      if (!fail || el.tagName !== "SCRIPT" || !String(el.src).split("?")[0].endsWith("/quali-sheet.js")) return append(el);
+      denied++;
+      setImmediate(() => el.onerror?.({ type: "error" }));
+      return el;
+    };
+  } });
+  const { G } = g;
+  const $ = (id) => g.sandbox.document.getElementById(id);
+  const prompt = () => Array.from($("ld-text").children).find((row) => row.id === "ld-fail");
+  const openQualifying = () => g.made.QualiNet.openQualiForNet(() => {});
+  try {
+    g.apex.headless(true);
+    const first = openQualifying();
+    assert.ok(await g.settle(prompt), "a failed qualifying painter offers recovery");
+    const row = prompt();
+    assert.equal($("loading").hidden, false);
+    assert.equal($("quali").hidden, true);
+    assert.notEqual(G.session, "quali", "the session waits to commit");
+    assert.deepEqual(Array.from(row.children, (button) => button.textContent), ["Retry", "Back to menu"]);
+
+    if (mode === "retry") {
+      fail = false;
+      row.children[0].click();
+      await first;
+    } else if (mode === "back") {
+      const requests = denied;
+      row.children[1].click();
+      await first;
+      assert.equal(prompt(), undefined);
+      assert.equal($("loading").hidden, true);
+      assert.equal($("overlay").hidden, false);
+      assert.equal($("quali").hidden, true);
+      assert.equal(denied, requests, "Back never requests a painter to close a hidden sheet");
+      fail = false;
+      await openQualifying();
+    } else {
+      G.trackIdx = g.sandbox.Tracks.LIST.findIndex((track) => track.id === "silverstone");
+      const second = openQualifying();
+      assert.ok(await g.settle(() => prompt() && prompt() !== row), "the newer request owns the recovery card");
+      await first;
+      const fresh = prompt();
+      const requests = denied;
+      row.children[0].click();
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.strictEqual(prompt(), fresh);
+      assert.equal($("ld-gp").textContent, "COULD NOT LOAD — check your connection");
+      assert.equal(denied, requests, "a stale Retry does not start another download");
+      fail = false;
+      fresh.children[0].click();
+      await second;
+    }
+    assert.equal(prompt(), undefined);
+    assert.equal($("loading").hidden, true);
+    assert.equal(G.session, "quali");
+    assert.equal($("quali").hidden, false);
+    assert.ok($("q-table").children.length > 0, "the real painter built rows");
+  } finally {
+    g.close();
+  }
+}
+
+test("#8216 Qualifying can retry a missing script and open its populated sheet", () => qualifyingEntryTest("retry"));
+test("#8216 Qualifying can return to the title and reopen without a leftover prompt", () => qualifyingEntryTest("back"));
+test("#8216 an old qualifying recovery click cannot disturb the newer loading card", () => qualifyingEntryTest("supersede"));

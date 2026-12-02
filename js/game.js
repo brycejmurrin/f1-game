@@ -2753,7 +2753,7 @@ function startRace() {
   if (join) mp.owner = () => key === entrySettings();
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
   _menuGate.join = join ? mp.step : (prior ? prior.catch(() => false) : null);
-  const request = RaceEntryProfile.runSession(sessionEntry, key, () => Promise.all([ensureScenery(idx), DebrisWorld.ready()]),
+  const request = RaceEntryProfile.runSession(sessionEntry, key, () => { LoadingScreen.cancelFailure(); return Promise.all([ensureScenery(idx), DebrisWorld.ready()]); },
     (current) => startRaceBody(current), () => key === entrySettings(),
     (e) => { if (e) Log.error("game", "startRace failed", e); quitToMenu(); if (e) announce("COULD NOT LOAD CIRCUIT — CHECK CONNECTION", 3, "info"); });
   // Menu buttons fire and forget. Observe rejection on a separate branch so
@@ -4382,7 +4382,7 @@ function quitToMenu() {
   if (typeof InputGhost !== "undefined") InputGhost.flush();
   if (photoStudio) photoStudio.close(false); if (uiExperience) uiExperience.stopHome();
   sessionEntry.cancel();
-  qualiSheet.close();
+  if (!$("quali").hidden) qualiSheet.close();
   if (announcer.stop) announcer.stop();   // results commentary must not outlive the race
   feel.shake = 0; feel.hitStop = 0;
   PerfGov.sentinelArm(false); netPlay.stop("local"); hideCamPicker();   // inactive: forgets a stale disconnect reason
@@ -9004,9 +9004,19 @@ function openQuali(fresh, netDone) {
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
   // Peer times clear in prepare (a NEW request only): a rival's one-shot QUALI
   // that lands during the scenery load must survive to the sheet.
-  return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return ensureScenery(idx); },
-    () => openQualiBody(fresh, netDone), () => key === entrySettings() + "|" + !!fresh,
-    (e) => { if (e) Log.error("game", "openQuali failed", e); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); })   // armed so the quit cancels the lobby (friendQualifying would gate every later quali save)
+  const valid = () => key === entrySettings() + "|" + !!fresh;
+  const recover = (e) => { if (e) Log.error("game", "openQuali failed", e); if (netDone) qualiNet.arm(netDone); quitToMenu(); };   // armed so the quit cancels the lobby
+  return sessionEntry.begin("quali", key, () => { LoadingScreen.cancelFailure(); qualiNet.clearPeers(); return ensureScenery(idx); },
+    async (current) => {
+      while (current() && valid()) {
+        const ok = await qualiSheet.ensureLoaded();
+        if (!current() || !valid()) break;
+        if (ok) return openQualiBody(fresh, netDone);
+        if (await LoadingScreen.failed() !== "retry") break;
+      }
+      if (current()) recover();
+      return false;
+    }, valid, recover)
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }
 function openQualiBody(fresh, netDone) {

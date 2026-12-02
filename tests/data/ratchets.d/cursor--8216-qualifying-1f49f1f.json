@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 10,
+      "lines": 10
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 2,
+    "eagerCodeBytes": 670,
+    "typeofGuards": -2
+  }
+}

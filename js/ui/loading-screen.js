@@ -609,6 +609,7 @@ const LoadingScreen = (function () {
     /** Close and disarm. Called by clearMenuScreens() once the race owns the
      *  screen, and by anything that cancels the run before the build fires. */
     function stop() {
+      cancelFailure();
       clearTimeout(timer);
       timer = 0;
       build = null; skipCb = null; skipOk = false;
@@ -844,7 +845,11 @@ const LoadingScreen = (function () {
    *  "retry" | "back" (the card stays up for the caller to stop() or reuse). Uses the menu's
    *  .opt-btn and resolves "back" at once when there is no card to put them on. */
   const FAIL_TEXT = "COULD NOT LOAD — check your connection";
+  /** @type {((choice: string) => void) | null} */
+  let dismissFailure = null;
+  function cancelFailure() { if (dismissFailure) dismissFailure("back"); }
   function failed() {
+    cancelFailure();
     const r = typeof document !== "undefined" && document.getElementById ? document.getElementById("loading") : null;
     const gp = r && document.getElementById("ld-gp"), host = r && document.getElementById("ld-text");
     if (!r || r.hidden || !gp || !host) return Promise.resolve("back");
@@ -852,10 +857,18 @@ const LoadingScreen = (function () {
     return new Promise((resolve) => {
       const row = document.createElement("div");
       row.id = "ld-fail";
+      const dismiss = (choice) => {
+        if (dismissFailure !== dismiss) return;
+        dismissFailure = null;
+        row.remove();
+        if (gp.textContent === FAIL_TEXT) gp.textContent = "Please wait";
+        resolve(choice);
+      };
+      dismissFailure = dismiss;
       const add = (label, choice) => {
         const b = document.createElement("button");
         b.type = "button"; b.className = "opt-btn"; b.textContent = label;
-        b.addEventListener("click", () => { row.remove(); if (choice === "retry") gp.textContent = "Please wait"; resolve(choice); });
+        b.addEventListener("click", () => dismiss(choice));
         row.appendChild(b);
       };
       add("Retry", "retry"); add("Back to menu", "back");
@@ -894,7 +907,7 @@ const LoadingScreen = (function () {
       },
     };
   })();
-  return { create, slowNotice, failed, FAIL_TEXT, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
+  return { create, slowNotice, failed, cancelFailure, FAIL_TEXT, curtain, isAutomation, FLY_MS, SHORT_FLY_MS, FLY_MAX_MS, SKIP_GRACE_MS, SKIP_STREAK, flyMsFor, metaRows, nextSkips, CARD_MS, CARD, CARD_KEYS, clampCard, cardPristine, cardVars, fitCard,
     packSettled, warmPresentReady,
     gridLayout, gridField, gridColour, gridInk, isGridShot, GRID_ROW_MIN };
 })();

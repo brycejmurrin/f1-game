@@ -216,22 +216,25 @@ test("a driven simulate persists; an active netPlay session does not", () => {
 test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race uses fresh", () => {
   const open = symbolSource("function openQuali(fresh, netDone)");
   const commit = symbolSource("function openQualiBody(fresh, netDone)");
-  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ qualiNet\.clearPeers\(\); return ensureScenery\(idx\); \},\s*\(\) => openQualiBody\(fresh, netDone\)/,
-    "scenery must finish before the synchronous qualifying commit; peer times clear in prepare");
+  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ [^}]*qualiNet\.clearPeers\(\); return ensureScenery\(idx\); \},/,
+    "scenery must finish before the qualifying commit; peer times clear in prepare");
+  assert.match(open, /await qualiSheet\.ensureLoaded\(\);\s*if \(!current\(\) \|\| !valid\(\)\) break;\s*if \(ok\) return openQualiBody\(fresh, netDone\);/,
+    "the qualifying commit waits for its painter and must still own the request");
   // Not after the load: a rival's one-shot QUALI that lands during the scenery
   // download was wiped there, and the guest's sheet waited for it forever.
   assert.doesNotMatch(commit, /clearPeers/, "the commit must not wipe a rival time that arrived mid-load");
   // The load is covered (a blank screen before), and the card comes down
   // before the sheet opens.
-  assert.match(open, /if \(!loadingScreen\.phase\(\)\) loadingScreen\.building\(loadingInfo\(\)\);\s*(\/\/[^\n]*\s*)*return sessionEntry\.begin/);
+  assert.match(open, /if \(!loadingScreen\.phase\(\)\) loadingScreen\.building\(loadingInfo\(\)\);[\s\S]*return sessionEntry\.begin/);
   assert.ok(commit.indexOf("loadingScreen.stop();") >= 0 && commit.indexOf("loadingScreen.stop();") < commit.indexOf("qualiSheet.open("),
     "the loading card must come down before the qualifying sheet opens");
   // openQuali is the latched wrapper: nobody awaits it, so it must catch its own
   // failure and land on the menu rather than raise the global error overlay.
   // A friend-race gate (netDone) is armed before the quit so quitToMenu cancels
   // the lobby; otherwise friendQualifying would gate every later quali save.
-  assert.match(open, /\(e\) => \{[^}]*qualiSheet\.close\(\); (?:if \(netDone\) qualiNet\.arm\(netDone\); )?quitToMenu\(\); \}\)/,
-    "entry recovery must close the sheet and return to the menu");
+  assert.match(open, /const recover = \(e\) => \{[^}]*if \(netDone\) qualiNet\.arm\(netDone\); quitToMenu\(\); \};/,
+    "entry recovery must arm the friend lobby before returning to the menu");
+  assert.match(open, /\}, valid, recover\)/, "session entry must use the same recovery");
   assert.match(open, /\.catch\(\(e\) => Log\.debug\("game", "openQuali rejected/,
     "menu callers fire and forget, so the wrapper must observe rejection");
   assert.match(commit, /if \(fresh\) quali\.simulate\(0\); else quali\.begin\(\)/);
