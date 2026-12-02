@@ -186,6 +186,7 @@ test("the positions control offers refresh while WATCH stays available", async (
 // with no roster seat, and RealRace.stage() refuses an unseated code.
 test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async () => {
   const records = new Map(), launched = [];
+  let launchOk = true;
   const driver = (num, offset) => ({ num, code: "D" + num, name: "Driver " + num, team: "T", grid: num, pos: num,
     laps: [10, 10, 10, 10, 10], lapStart: [0, 10, 20, 30, 40].map((t) => t + offset), lapsDone: 5, pits: [2],
     stints: [{ c: "SOFT", from: 1, to: 2 }, { c: "HARD", from: 3, to: 5 }] });
@@ -198,7 +199,7 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v),
       removeItem: (k) => store.delete(k), key: () => null, length: 0 },
     Tracks: { LIST: [{ id: "monza", name: "MONZA" }] },
-    RealRace: { replay() {}, mapField: () => [{ num: 2 }], launch: (_s, o) => { launched.push(o.seat); return true; } },
+    RealRace: { replay() {}, mapField: () => [{ num: 2 }], launch: (_s, o) => { launched.push(o.seat); return launchOk; } },
     F1API: { locationData: async (_k, num) => rows(num, true), cancelAll() {} },
   });
   await D.fetchTraces(script);
@@ -225,4 +226,16 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
   await tab.positionsSettled();
   for (let i = 0; i < 20 && !launched.length; i++) await new Promise((r) => setImmediate(r));
   assert.deepEqual(launched, ["D2"], "the replay follows the seated duellist");
+  launchOk = false;
+  launched.length = 0;
+  tab.setSeat("D2");
+  tab.setStartLap(1);
+  picks[0].value = "1:2"; picks[1].value = "2:2";
+  picks[0].fire("change");
+  action.fire("click");
+  for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r));
+  launchOk = true;
+  launched.length = 0;
+  tab.jumpIn(script, "D2");
+  assert.deepEqual(launched, ["D2"], "#8160: a refused pit duel must not change the next JUMP IN seat");
 });

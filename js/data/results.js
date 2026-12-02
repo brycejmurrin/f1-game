@@ -89,6 +89,13 @@ const DataResults = (function () {
         }, null, function () {
           clear(body);
           body.appendChild(emptyMsg("Couldn't load results. Check your connection and retry."));
+        }, function () {
+          clear(body);
+          const slot = el("div");
+          slot.appendChild(spinner());
+          body.appendChild(slot);
+          wrap.tabOutcome = { status: "loading", error: null, at: Date.now(), dataAt: null, offlineCopy: false, hasData: false };
+          if (onOutcome) onOutcome(wrap);
         }));
         wrap.appendChild(body);
         if (sel.sessionKey === null) {
