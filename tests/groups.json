@@ -1213,6 +1213,8 @@
     "tests/unit/scenery-engine-order.test.mjs",
     "tests/unit/scenery-ground-at.test.mjs",
     "tests/unit/scenery-guards.test.mjs",
+    "// #8030: a graph batch under MODEL_INST_MIN_SAVED folds back into the soup; meshCensus counts referenced verts without compacting. VM graph, < 1 s.",
+    "tests/unit/scenery-inst-min-saving.test.mjs",
     "tests/unit/scenery-kits.test.mjs",
     "tests/unit/scenery-landed-bookkeeping.test.mjs",
     "// sceneryOriginDelta == the inline _sceneryShift || 0 on every built def (Gardener carve #6497 pin). Track-build VM, ~0.5 s.",

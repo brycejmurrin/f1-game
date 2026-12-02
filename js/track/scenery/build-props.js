@@ -117,9 +117,10 @@ const TrackBuildProps = (function () {
     const waterBuf = TrackModels.scratch();
     const region = buildOptions && buildOptions.region ? TrackSceneryRegion.create(buildOptions.region, [out, glassBuf, waterBuf], RAW) : null;
     const lightBoxes = out._lightBoxRecords = TrackModels.lightRecords(4096), rawBase = region ? region.raw : RAW;
-    const recordLightBox = (o,c,size,col,basis) => { if(o!==glassBuf && o!==waterBuf)TrackGeom.lightBox(o._lightBoxRecords || (o._lightBoxRecords=TrackModels.lightRecords()),o,c,size,basis); };
+    const recordLightBox = (o,c,size,col,basis) => { if (o && o._geomOnly) return; if(o!==glassBuf && o!==waterBuf)TrackGeom.lightBox(o._lightBoxRecords || (o._lightBoxRecords=TrackModels.lightRecords()),o,c,size,basis); };
     const raw = Object.assign({},rawBase,{addBox(o,c,size,col,basis){const result=rawBase.addBox(o,c,size,col,basis);if(result!==false)recordLightBox(o,c,size,col,basis);return result;}});
     const recordLightTree = (o, kind, args, from) => {
+      if (o && o._geomOnly) return;
       if (o !== glassBuf && o !== waterBuf) TrackModels.lightPrimitive(o._lightBoxRecords || (o._lightBoxRecords = TrackModels.lightRecords()), o, kind, args, from);
     };
     for (const [name, kind] of [["addCone", "cone"], ["addCyl", "cyl"], ["addFrustum", "frustum"]]) {
@@ -356,7 +357,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightBox(o,c,sz,col,basis); absorbBox(c, sz); return true; }
-      raw.addBox(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addBox(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addCyl = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -368,7 +369,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightTree(o, "cyl", [c, rad, h, col, seg, basis]); absorbUp(c, rad, h); return true; }
-      raw.addCyl(o, c, rad, h, col, seg, basis); absorbUp(c, rad, h); return true;
+      raw.addCyl(o, c, rad, h, col, seg, basis); if (!o._geomOnly) absorbUp(c, rad, h); return true;
     };
     const addCone = (o, c, rad, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -380,7 +381,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { recordLightTree(o, "cone", [c, rad, h, col, seg, basis]); absorbUp(c, rad, h); return true; }
-      raw.addCone(o, c, rad, h, col, seg, basis); absorbUp(c, rad, h); return true;
+      raw.addCone(o, c, rad, h, col, seg, basis); if (!o._geomOnly) absorbUp(c, rad, h); return true;
     };
     const addFrustum = (o, c, rB, rT, h, col, seg, basis) => {
       const tv = o._replayVerdicts;
@@ -393,7 +394,7 @@ const TrackBuildProps = (function () {
       }
       if (o._absorbOnly) { recordLightTree(o, "frustum", [c, rB, rT, h, col, seg, basis]); absorbUp(c, __M.max(rB, rT), h); return true; }
       raw.addFrustum(o, c, rB, rT, h, col, seg, basis);
-      absorbUp(c, __M.max(rB, rT), h); return true;
+      if (!o._geomOnly) absorbUp(c, __M.max(rB, rT), h); return true;
     };
     const addPrism = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
@@ -405,7 +406,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { absorbBox(c, sz); return true; }
-      raw.addPrism(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addPrism(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addPyramid = (o, c, sz, col, basis) => {
       const tv = o._replayVerdicts;
@@ -417,7 +418,7 @@ const TrackBuildProps = (function () {
         if (o._dryRun) return true;
       }
       if (o._absorbOnly) { absorbBox(c, sz); return true; }
-      raw.addPyramid(o, c, sz, col, basis); absorbBox(c, sz); return true;
+      raw.addPyramid(o, c, sz, col, basis); if (!o._geomOnly) absorbBox(c, sz); return true;
     };
     const addMountain = (o, c, baseR, h, opts) => {
       if (!finiteVec(c, 3, false) || !__isFinite(baseR) || baseR <= 0 || !__isFinite(h) || h <= 0) return badPrimitive("mountain", c, [baseR, h]);
@@ -459,8 +460,11 @@ const TrackBuildProps = (function () {
       const emit = opts && opts.roundNormals
         ? { ...baseEmit, roundNormals: raw.roundNormals } : baseEmit;
       if (!region && buf === out && G && G.createInstancedBatch) buf._preferInstance = true;
+      // foldSmall replays a sub-threshold batch through the same emitters.
+      buf._emitKind = (opts && opts.unguarded ? 1 : 0) | (opts && opts.roundNormals ? 2 : 0);
       const n = region ? region.instance(graph, key, place, build, () => graph.instance(key, place, build, meta, emit, buf)) : graph.instance(key, place, build, meta, emit, buf);
       if (buf === out) buf._preferInstance = false;
+      buf._emitKind = 0;
       return n;
     };
 
@@ -2058,8 +2062,11 @@ const TrackBuildProps = (function () {
       const rec = {};
       for (const [key, m] of _pendingModels) {
         const n = m.xf.length / 5;
-        const g = region ? { verts: m.mesh.pos.length / 3, tris: m.mesh.idx.length / 3 } : graph.meshModel(key, m.mesh, m.mat);
-        const inst = INST_MODELS && n >= 2 && (n - 1) * g.verts >= MODEL_INST_MIN_SAVED;
+        // Count referenced verts first. meshModel compacts a copy only for keys
+        // that clear the saving test; the rest stay soup copies (#7686 m1).
+        const census = region ? { verts: m.mesh.pos.length / 3, tris: m.mesh.idx.length / 3 } : graph.meshCensus(m.mesh);
+        const inst = INST_MODELS && n >= 2 && (n - 1) * census.verts >= MODEL_INST_MIN_SAVED;
+        const g = inst ? graph.meshModel(key, m.mesh, m.mat) : census;
         for (let i = 0; INST_MODELS && i < n; i++) {   // off: the copies were emitted at call time
           const b = i * 5, t = m.anyTint ? [m.tint[i * 3], m.tint[i * 3 + 1], m.tint[i * 3 + 2]] : null;
           if (inst) graph.meshPlace(key, m.xf[b], m.xf[b + 1], m.xf[b + 2], m.xf[b + 3], m.xf[b + 4], t);
@@ -2502,6 +2509,13 @@ const TrackBuildProps = (function () {
     }
     // Model groups catch emitter failures; the sticky region cap must still abort publication.
     if (region) { region.check(); track.sceneryRegion = region.stats(); }
+    else {
+      // Every graph.instance call is in. Fold batches that save fewer vertices
+      // than a pack mesh would (#7686 m2). _mat is restored inside foldSmall.
+      const roundN = raw.roundNormals;
+      const emits = [GUARDED, UNGUARDED, { ...GUARDED, roundNormals: roundN }, { ...UNGUARDED, roundNormals: roundN }];
+      graph.foldSmall((node, kind) => emits[kind & 3], out, MODEL_INST_MIN_SAVED);
+    }
     yield; // Finish the pit complex before starting the visor index.
     track._lightOccluders = yield* TrackGeom.lightIndexSteps(lightBoxes);
     delete out._lightBoxRecords;
