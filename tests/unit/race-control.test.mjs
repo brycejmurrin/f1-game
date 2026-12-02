@@ -1140,7 +1140,7 @@ test("holdCap reads c.rank's slot and falls back to indexOf when the slot is not
 // This pilot keeps create(G) public; the machine gets only these capabilities.
 const CONTROL_SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");
 const MACHINE = fnSource(CONTROL_SRC, "function createControl(port)");
-const MACHINE_GLOBALS = ["Log", "blank", "logFlag", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
+const MACHINE_GLOBALS = ["Log", "blank", "logFlag", "LEVEL", "isNeutral", "isSC", "isRed", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
   "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
@@ -1211,12 +1211,15 @@ test("the actual private machine checks against its port and rejects authority e
   // Check the REAL factory body. Legacy collaborators stay declared separately;
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
   const helpers = ["function blank()", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
-  const constants = ["LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
+  const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
     "NO_HAZARDS"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
-    .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
+    .map((n) => CONTROL_SRC.slice(...n.range)).join("\n") + "\n" +
+    // The level predicates (#7930 m5) are one-liners: read them by AST, not by closing column.
+    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed"].includes(n.id.name))
+      .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
   writeFileSync(join(dir, "legacy.d.ts"), `declare const Log: { info(scope: string, message: string): void };
     declare const DebrisWorld: { active(): boolean; hazards(): { total: number; redTotal?: number; sectors: number[]; worst: { count: number; sector: number; frac: number } } };
     declare const Storm: { is(weather: unknown): boolean; SC_START_S: number; SC_ROLL_S: number };

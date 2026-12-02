@@ -499,7 +499,7 @@ var RaceEngineer = (function () {
       b.t = Math.max(0, b.t - dt);
       // A caution EPISODE: the cheap-stop line is news once per caution.
       const lvl = G.cautionLevel ? G.cautionLevel() : 0;
-      if (lvl >= 2 && !(b.cLvl >= 2)) b.cEp++;
+      if (RaceControl.isNeutral(lvl) && !RaceControl.isNeutral(b.cLvl)) b.cEp++;
       b.cLvl = lvl;
       if (b.undercut && (b.undercut.left -= dt) <= 0) b.undercut = null;
       const cue = G.pits && G.pits.lastCue ? G.pits.lastCue() : null;

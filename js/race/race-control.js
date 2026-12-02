@@ -24,13 +24,18 @@ const RaceControl = (function () {
   const POST_FINISH_CAP = 75;
   // THE "car is out" predicate, finished or retired (#7883 R2); a DSQ alone is not out.
   function isOut(c) { return !!(c.finished || c.retired); }
+  // THE CLASSIFIED CLOCK (#7930 m4): a finisher's flag time plus its time
+  // penalty, the one spelling of the sum. `at` overrides the flag time (a
+  // reader's own fallback, e.g. race-facts' observed crossing); guards on a
+  // missing or non-finite finishT stay with each reader.
+  function classifiedT(c, at) { return (at === undefined ? c.finishT : at) + (c.penalty || 0); }
   function finishPending(cars, raceT, lapsTarget, raceT0) {
     if (raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget) return false;
     let running = false, pending = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
       if (!isOut(c)) running = true;
-      if (c.finished && !c.retired && raceT < (c.finishT || 0) + (c.penalty || 0)) pending = true;
+      if (c.finished && !c.retired && raceT < classifiedT(c, c.finishT || 0)) pending = true;
     }
     return running && pending;
   }
@@ -170,7 +175,7 @@ const RaceControl = (function () {
   function finishOrder(a, b) {
     const clock = (c) => {
       const t = c && c.finishT;
-      return Number.isFinite(t) ? t + (c.penalty || 0) : Infinity;
+      return Number.isFinite(t) ? classifiedT(c, t) : Infinity;
     };
     return ((b.lap || 0) - (a.lap || 0)) || (clock(a) - clock(b));
   }
@@ -228,7 +233,19 @@ const RaceControl = (function () {
     return { laps: ref.length ? Math.max(0, Math.max(...ref.map((c) => c.lap || 0)) - 1) : 0, of: lapsTarget };
   }
 
-  const LABEL = ["GREEN", "YELLOW", "VSC", "SAFETY CAR", "RED FLAG"];
+  // THE FLAG VOCABULARY (#7930 m5, #7506 phase 5): a level is an integer 0..4,
+  // named here once. LABEL is the broadcast word, ID the CSS/HUD token. Readers
+  // compare through LEVEL or the predicates, never a bare number (the shrink-only
+  // tests/unit/flag-level-census.test.mjs counts what is left).
+  const LEVEL = Object.freeze({ GREEN: 0, YELLOW: 1, VSC: 2, SC: 3, RED: 4 });
+  const LABEL = Object.freeze(["GREEN", "YELLOW", "VSC", "SAFETY CAR", "RED FLAG"]);
+  const ID = Object.freeze(["green", "yellow", "vsc", "sc", "red"]);
+  /** The field is neutralised (VSC, safety car or red flag): no racing, delta or queue. */
+  function isNeutral(level) { return level >= LEVEL.VSC; }
+  function isSC(level) { return level === LEVEL.SC; }
+  function isRed(level) { return level === LEVEL.RED; }
+  /** A cheap pit stop is on (VSC or safety car); the red flag runs its own procedure. */
+  function pitWindowOpen(level) { return level >= LEVEL.VSC && level < LEVEL.RED; }
   const YELLOW_MIN = 3;    // settled hazards in ONE sector -> local yellow
   const VSC_MIN = 6;       // total settled hazards on the surface -> VSC
   const SC_MIN = 10;       // a big pile -> full safety car
@@ -332,8 +349,8 @@ const RaceControl = (function () {
     // at SC_ROLL_S). null = no storm now.
     let stormSince = null, stormAtStart = false, stormLastT = 0;
     // #8171: easing cue waits until the aggregate level leaves the safety car.
-    // SC is that level; wxR is a cue owed once the storm hold has let go.
-    const SC = 3;
+    // LEVEL.SC is that level; wxR is a cue owed once the storm hold has let go.
+    const SC = LEVEL.SC;
     let wxR = 0;
     // Last state broadcast to a guest, so only CHANGES are sent.
     let sent = "";
@@ -361,7 +378,7 @@ const RaceControl = (function () {
     // and the Overtake hold when a Safety Car (3) or red flag (4) ends.
     function flag(prev, next) {
       logFlag(prev, next);
-      if (prev >= 3 && next < 3) {
+      if (prev >= LEVEL.SC && next < LEVEL.SC) {
         const lap = port.leaderLap;
         otHoldLap = lap === null ? null : (lap | 0);
       }
@@ -407,10 +424,10 @@ const RaceControl = (function () {
     // The hard-cap drop, shared by the live-query path and the debris-inactive
     // freeze path. Returns true when the flag just dropped to GREEN.
     function capDropIfExpired() {
-      if (caution.level === 0 || caution.level === 4) return false;   // red runs its own procedure
+      if (caution.level === LEVEL.GREEN || isRed(caution.level)) return false;   // red runs its own procedure
       // The episode's PEAK sets the cap: an SC stepping down to a VSC is still
       // one neutralisation, capped at SC_MAX from when it was raised.
-      const cap = Math.max(flagPeak, caution.level) >= 2 ? SC_MAX : YELLOW_MAX;
+      const cap = isNeutral(Math.max(flagPeak, caution.level)) ? SC_MAX : YELLOW_MAX;
       if (Math.max(flagAgeT, caution.sinceT) < cap) return false;
       capHoldLevel = Math.max(flagPeak, caution.level);   // the episode's peak capped — see the re-raise gate below
       dropToGreen();
@@ -433,7 +450,7 @@ const RaceControl = (function () {
       // last flag after the race). A lone lap (TT, quali) has no field to
       // protect: its own cones raised a VSC there. Same reset as "not racing".
       if ((port.state !== "race" && !(replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
-        if (caution.level !== 0 || capHoldT || replayOwned) reset();
+        if (caution.level !== LEVEL.GREEN || capHoldT || replayOwned) reset();
         lowGripNoted = false;
         return;
       }
@@ -446,7 +463,7 @@ const RaceControl = (function () {
         if (lowGripNoted) Log.info("race", "Overtake disabled why=low-grip raceT=" + (+port.raceT || 0).toFixed(1));
       }
       // Aged on a guest too (#7077 K6): apply() lands only on a change.
-      if (caution.level !== 0) { caution.sinceT += dt; flagAgeT += dt; }
+      if (caution.level !== LEVEL.GREEN) { caution.sinceT += dt; flagAgeT += dt; }
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
@@ -454,7 +471,7 @@ const RaceControl = (function () {
       if (enabled) stormTick();
       // A SCRIPTED held flag flies whether or not the hazard loop is switched
       // on: the player's CAUTIONS setting governs the sim, not a race replayed by script.
-      if (held > caution.level && caution.level !== 4) {
+      if (held > caution.level && !isRed(caution.level)) {
         const prev = caution.level;
         caution.level = held; caution.sector = -1; caution.frac = 0;
         caution.cause = heldCause; caution.sinceT = 0; caution.phase = "";
@@ -470,7 +487,7 @@ const RaceControl = (function () {
       }
       // A RED FLAG RUNS ITS PROCEDURE WHATEVER THE SWITCH SAYS: apply() can land
       // one with CAUTIONS off, and a red that never ages never restarts.
-      if (caution.level === 4) {
+      if (isRed(caution.level)) {
         // The red procedure: no hazard query, no cap — it ends in exactly ONE
         // restart request. The re-arm hold then keeps the same (not yet
         // cleared) picture from raising a second flag before game.js clears
@@ -478,7 +495,7 @@ const RaceControl = (function () {
         caution.phase = caution.sinceT < RED_STOP ? "stopping" : "held";
         if (caution.sinceT >= RED_STOP + RED_HOLD) {
           restartWanted = true;
-          capHoldLevel = 4; capHoldT = CAP_REARM_HOLD;
+          capHoldLevel = LEVEL.RED; capHoldT = CAP_REARM_HOLD;
           dropToGreen();
         }
         publish();
@@ -512,11 +529,11 @@ const RaceControl = (function () {
       // car can still need a safety car, but cannot cause a standing restart.
       const redTotal = hz.redTotal == null ? hz.total : hz.redTotal;
       let desired = 0, dsector = -1, dfrac = 0, dcause = "";
-      if (redTotal >= RED_MIN) { desired = 4; dcause = "RED FLAG"; }
-      else if (hz.total >= SC_MIN) { desired = 3; dcause = "SAFETY CAR"; }
-      else if (hz.total >= VSC_MIN) { desired = 2; dcause = "VSC"; }
+      if (redTotal >= RED_MIN) { desired = LEVEL.RED; dcause = "RED FLAG"; }
+      else if (hz.total >= SC_MIN) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
+      else if (hz.total >= VSC_MIN) { desired = LEVEL.VSC; dcause = "VSC"; }
       else if (hz.worst.count >= YELLOW_MIN) {
-        desired = 1; dsector = hz.worst.sector; dfrac = hz.worst.frac; dcause = "YELLOW";
+        desired = LEVEL.YELLOW; dsector = hz.worst.sector; dfrac = hz.worst.frac; dcause = "YELLOW";
       }
       // Stopped cars fly only above what debris asks for.
       const fromStop = !!stopPic && stopPic.level > desired;
@@ -525,13 +542,13 @@ const RaceControl = (function () {
       caution.sectors = hz.sectors.slice();
       // v1: a networked race never goes red — the standing restart needs the
       // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
-      if (desired === 4 && port.networkActive()) { desired = 3; dcause = "SAFETY CAR"; }
+      if (desired === LEVEL.RED && port.networkActive()) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
 
       // HARD CAP: a flag flown for its full cap drops to GREEN even while the
       // hazard picture persists (one never-despawning shard held an SC all race).
       // capHold stops an instant re-raise from the SAME stale picture; new
       // hazards re-arm after it expires.
-      const lifted = held > 0 && desired < held;
+      const lifted = held > LEVEL.GREEN && desired < held;
       if (lifted) { desired = held; dsector = -1; dfrac = 0; dcause = heldCause; }
       if (!(held && caution.level <= held) && capDropIfExpired()) return;
 
@@ -549,7 +566,7 @@ const RaceControl = (function () {
         stopOwned = fromStop;
         flag(prev, desired);
       } else if (desired < caution.level) {
-        if (caution.sinceT >= (caution.level === 3 ? SC_HOLD : MIN_HOLD)) {
+        if (caution.sinceT >= (isSC(caution.level) ? SC_HOLD : MIN_HOLD)) {
           const prev = caution.level;
           caution.level = desired;
           if (desired !== 1) caution.sector = -1;
@@ -588,7 +605,7 @@ const RaceControl = (function () {
       caution.phase = typeof d.phase === "string" ? d.phase.slice(0, 16) : "";
       // The episode clock off the wire: at least the host's time at this level
       // (a guest that takes race control over keeps capping from there).
-      if (caution.level === 0 || prev === 0) { flagAgeT = 0; flagPeak = 0; }
+      if (caution.level === LEVEL.GREEN || prev === LEVEL.GREEN) { flagAgeT = 0; flagPeak = 0; }
       if (caution.level > flagPeak) flagPeak = caution.level;
       flagAgeT = Math.max(flagAgeT, caution.sinceT);
       flag(prev, caution.level);
@@ -613,8 +630,8 @@ const RaceControl = (function () {
       const prevHeld = held;
       held = Math.max(scriptHeld, wxHeld);
       heldCause = !held ? "" : scriptHeld >= wxHeld ? scriptCause : "STORM";
-      if (holdOwned && held < caution.level && caution.level <= prevHeld && caution.level < 4) {
-        if (held === 0) dropToGreen();
+      if (holdOwned && held < caution.level && caution.level <= prevHeld && !isRed(caution.level)) {
+        if (held === LEVEL.GREEN) dropToGreen();
         else {
           const prev = caution.level;
           caution.level = held; caution.sector = -1; caution.frac = 0;
@@ -663,7 +680,7 @@ const RaceControl = (function () {
       if (!storm) return;
       if (stormSince == null) {
         stormSince = t; stormAtStart = t < 2;
-        wxHeld = 3; wxR = 0; rehold();
+        wxHeld = LEVEL.SC; wxR = 0; rehold();
         Log.info("race", "storm SC deployed start=" + stormAtStart + " raceT=" + t.toFixed(1));
         port.announce(stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
@@ -712,9 +729,9 @@ const RaceControl = (function () {
     // nor in low grip. The lap-1 / after-SC line hold is otEnabled's, at use;
     // an allowance GRANTED while otEnabled is false is held by OvertakeMode
     // (lines/arm, _otHold) until it is true again (#6546 P9).
-    function otDetectOpen() { return caution.level < 3 && !lowGrip(); }
+    function otDetectOpen() { return caution.level < LEVEL.SC && !lowGrip(); }
     function otEnabled() {
-      if (caution.level >= 3 || lowGrip()) return false;
+      if (caution.level >= LEVEL.SC || lowGrip()) return false;
       const lap = port.leaderLap;
       if (!(lap > 1)) return false;
       // Never cleared here: a red flag's regrid rewinds the lap AFTER the drop,
@@ -838,6 +855,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { create, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

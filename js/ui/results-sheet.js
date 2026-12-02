@@ -43,13 +43,13 @@ function pairRow(label, value) {
 }
 
 // Race classification timing is deliberately derived from the same fields as
-// RaceControl.finishOrder (game.js): completed laps, then finishT + penalty.
+// RaceControl.finishOrder (game.js): completed laps, then RaceControl.classifiedT.
 // Missing fields mean the source cannot support an official elapsed/gap, so the
 // results sheet leaves that part out rather than manufacturing a value.
 function correctedFinish(c) {
   if (!c || typeof c.finishT !== "number" || !isFinite(c.finishT) ||
       typeof c.penalty !== "number" || !isFinite(c.penalty) || c.finishT <= 0) return null;
-  return c.finishT + c.penalty;
+  return RaceControl.classifiedT(c);
 }
 
 // A CLASSIFICATION reads to the thousandth. G.fmtTime is the HUD clock (two
