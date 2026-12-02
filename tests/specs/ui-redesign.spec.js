@@ -1250,7 +1250,9 @@ test("Learn opens the wake lesson and returns keyboard focus to its title door",
   await lab.getByLabel("Fast corner").check();
   await expect(lab.locator("#state")).toHaveText("Cornering in wake");
   await lab.getByRole("slider", { name: "Lateral offset" }).fill("-2");
-  await expect(lab.locator("#grip")).toHaveText("94%");
+  // Offset −2 m halves the classic lateral factor (1 − |dx| / TOW_HALF_W).
+  // wake = (34 − 10) / 28 × 0.5; DirtyAir.mul at DOWNFORCE 1.3 rounds to 92 % (94 % at 0.65).
+  await expect(lab.locator("#grip")).toHaveText("92%");
   await lab.getByRole("button", { name: "Move to 4 m boundary" }).click();
   await expect(lab.locator("#grip")).toHaveText("100%");
   await lab.locator("#gap").press("Escape");
