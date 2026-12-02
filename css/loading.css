@@ -88,7 +88,7 @@
   padding: var(--gap) var(--pad);
   border: 1px solid var(--card-line);
   border-radius: var(--r-md);
-  /* --plate-opaque is 74% alpha in the default theme: the title menu read through the card (#7694 row 4). */
+  /* --plate-strong is 74% alpha in the default theme: the title menu read through the card (#7694 row 4). */
   background: var(--surf-1);
   box-shadow: var(--edge), var(--lift-2);
   opacity: 0;

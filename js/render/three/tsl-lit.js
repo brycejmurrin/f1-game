@@ -1319,9 +1319,11 @@
     };
     const mdLive = (mid) => U.matTexMix.greaterThan(0.001).and(matTexInPack(mid)).and(matTexScaleOf(mid).greaterThan(0.0));
 
-    // Parallax offset (world metres on xz) for gravel near the camera; vec2(0) everywhere else.
+    // Parallax offset (world metres on xz) for gravel near the camera in .xy, vec2(0) everywhere else; .zw is the
+    // normal RG of the selected tap (the base normal reads it at exactly that uv and gradient, #7940 m2), -1 = no tap.
     const mdPomOffset = MAT_DETAIL && ctx.detail.gravelRelief !== false && matNormalNode ? Fn(([mid, wpIn, Vin, vd, nGeoIn, dpx, dpy]) => {
       const off = vec2(0.0).toVar();
+      const rg = vec2(-1.0).toVar();
       const wp = vec3(wpIn).toVar();
       const V = vec3(Vin).toVar();
       const f = clamp(vd.sub(4.0).div(16.0).oneMinus(), 0.0, 1.0).mul(smoothstep(0.55, 0.85, normalize(vec3(nGeoIn)).y)).toVar();
@@ -1334,16 +1336,17 @@
         for (let i = 1; i <= MD_POM_STEPS; i++) {
           const t = i / MD_POM_STEPS;
           If(done.lessThan(0.5), () => {
-            const h = mdTap(matNormalNode, wp.xz.add(dir.mul(t)).div(sc), gx, gy, layer).z;
-            If(h.oneMinus().lessThanEqual(t), () => { hit.assign(t); done.assign(1.0); });
+            const s = mdTap(matNormalNode, wp.xz.add(dir.mul(t)).div(sc), gx, gy, layer).toVar();
+            rg.assign(s.xy);   // a miss keeps the last step's (hit stays 1.0, its t)
+            If(s.z.oneMinus().lessThanEqual(t), () => { hit.assign(t); done.assign(1.0); });
           });
         }
         off.assign(dir.mul(hit));
       });
-      return off;
+      return vec4(off, rg);
     }) : null;
 
-    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom]) => {
+    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom, pomRG]) => {
       const N = vec3(Nin).toVar();
       const wp = vec3(wpIn).toVar();
       const nGeo = normalize(vec3(nGeoIn)).toVar();
@@ -1382,7 +1385,10 @@
           const dd = d1.mul(hx.w.x).add(d2.mul(hx.w.y)).add(d3.mul(hx.w.z)).mul(mdVarScale(hx.w));
           d.assign(vec3(dd.x, 0.0, dd.y));
         }).Else(() => {
-          const dg = dOf(mdTap(matNormalNode, pUV, pGx, pGy, layer));
+          // Relief on: a gravel pixel the POM march tapped already holds this uv's RG (#7940 m2).
+          const tg = mdPomOffset ? vec2(pomRG).toVar() : null;
+          if (tg) If(tg.x.lessThan(0.0), () => { tg.assign(mdTap(matNormalNode, pUV, pGx, pGy, layer).xy); });
+          const dg = dOf(tg || mdTap(matNormalNode, pUV, pGx, pGy, layer));
           d.assign(vec3(dg.x, 0.0, dg.y));
         });
         // c. detail normal: the same layer at a finer tile, fading out between 6 and 15 m.
@@ -1798,9 +1804,10 @@
         const mdDx = MAT_DETAIL ? dFdx(wp).toVar() : null, mdDy = MAT_DETAIL ? dFdy(wp).toVar() : null;
         // Puddle shape (wet block): derivatives taken here, in uniform control flow
         // (the WebGPU path compiles this graph to WGSL, which requires it) — an If
-        // on the UNIFORM wetness is still uniform, and dry frames skip them.
+        // on UNIFORMS is still uniform. Only the puddle pool reads them: PUDDLES off or no road
+        // past Puddles.K.WET_ON (0.6, the pg smoothstep below) skips them (#7940 m1).
         const trkRightXZ = trkA ? vec2(0.0).toVar() : null;
-        if (trkA) If(U.wetMax.greaterThan(0.001), () => {
+        if (trkA) If(U.wetMax.greaterThan(0.6).and(U.puddles.greaterThan(0.0)), () => {
           trkRightXZ.assign(dFdx(wp.xz).mul(dFdx(trkA.y)).add(dFdy(wp.xz).mul(dFdy(trkA.y))));
         });
         // wL: THIS fragment's road wetness — the per-sector slot at its trk.s on
@@ -2045,8 +2052,9 @@
         // per-material procedural bump (before V/L/H/NoL — js/render/glx/shaders/glsl-lit.js)
         N.assign(applyMaterialNormal(surfaceId, N, wp, vd));
         // Baked normal map composes on top (no-op at matTexMix 0 / no pack).
-        const mdPom = mdPomOffset ? mdPomOffset(surfaceId, wp, V, vd, Nvary, mdDx, mdDy).toVar() : (MAT_DETAIL ? vec2(0.0) : null);
-        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom));
+        const mdPomT = mdPomOffset ? mdPomOffset(surfaceId, wp, V, vd, Nvary, mdDx, mdDy).toVar() : null;
+        const mdPom = mdPomT ? mdPomT.xy : (MAT_DETAIL ? vec2(0.0) : null);
+        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom, ...(mdPomT ? [mdPomT.zw] : [])));
         else if (applyMaterialTexNormal) N.assign(applyMaterialTexNormal(surfaceId, N, wp, vd, Nsaa));
 
         const L = vec3(U.sunDir).toVar();

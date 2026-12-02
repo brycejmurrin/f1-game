@@ -214,7 +214,40 @@ const LobbyRoster = (function () {
     return seat;
   }
 
+  // SEAT ALLOCATION — pure (the lobby supplies _peers, Teams.LIST and Teams.isReal).
+  // Seats a live room's peers occupy, as {team, driver}; `keep(id)` filters. Empty off-line:
+  // finishStart() keeps _peers and after a 3+ player race they marked SOLO seats TAKEN.
+  function peerSeats(peers, live, keep) {
+    const out = [];
+    if (!live) return out;
+    for (const [k, p] of peers) {
+      if (p && p.team && (!keep || keep(k))) out.push({ team: p.team, driver: p.driver || 0 });
+    }
+    return out;
+  }
+  const heldBy = (list, teamId, seat) => list.some((s) => s.team === teamId && s.driver === seat);
+  // First seat not in `blocked`: the preferred team's drivers first, then any REAL team (never a
+  // custom/legends one: makeCars() builds those for the local pick alone, so no other screen can pose them).
+  function firstFreeSeat(teams, isReal, preferTeamId, blocked) {
+    const pref = teams.find((t) => t.id === preferTeamId);
+    if (pref && pref.drivers) {
+      for (let i = 0; i < pref.drivers.length; i++) if (!heldBy(blocked, pref.id, i)) return { team: pref.id, driver: i };
+    }
+    for (const t of teams) {
+      if (!isReal(t) || !t.drivers) continue;
+      for (let i = 0; i < t.drivers.length; i++) if (!heldBy(blocked, t.id, i)) return { team: t.id, driver: i };
+    }
+    return null;
+  }
+  // Where `mine` must move, as { move } (move null: every seat taken), or null when it keeps its seat.
+  // `blocked` is what the caller yields to: every peer on a custom car, else the earlier-ranked ones.
+  function seatMove(teams, isReal, mine, blocked, onCustom) {
+    if (!blocked.length && !onCustom) return null;
+    if (!onCustom && !heldBy(blocked, mine.team, mine.driver)) return null;
+    return { move: firstFreeSeat(teams, isReal, onCustom ? null : mine.team, blocked) };
+  }
+
   return { TEAM_OF, css, span, replace, summaryRow, rosterDriverName, rosterTeamShort, rosterSeatRow,
-    cleanHello, cleanCodeProfile, heldSeat, cleanLivery, packLivery, withLivery, peerPaint, paintField, verifyButton };
+    cleanHello, cleanCodeProfile, heldSeat, peerSeats, heldBy, firstFreeSeat, seatMove, cleanLivery, packLivery, withLivery, peerPaint, paintField, verifyButton };
 })();
 Object.freeze(LobbyRoster);

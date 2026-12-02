@@ -61,6 +61,7 @@ export function boot({ mode, cam = "cockpit", soft = false, state = "race", tier
     vm.runInContext(read("js/render/shared/light-budget.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/light-budget.js") });
     vm.runInContext(read("js/lighting/frame-lights.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/lighting/frame-lights.js") });
   }
+  vm.runInContext(read("js/render/shared/canvas-css-size.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
   vm.runInContext(read("js/render/shared/mirror-pass.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/render/shared/mirror-pass.js") });
   const calls = [];
   let st = { dead: false, ready: false };

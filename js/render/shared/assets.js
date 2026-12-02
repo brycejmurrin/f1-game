@@ -611,13 +611,30 @@ const Assets = (function () {
     } catch (_) { return true; }
   }
 
-  // opts.tier wins (a missing variant reads "high"), then low-data / phone LOW, then hd: packHd (EXTREME,
-  // desktop TLX: GfxHi.hd, lazy) wants materials.hd (512 px), fetched only here, never precached. Else 256 px.
-  function _wantTier(mats, tier) {
+  // PURE (#8014 m1): signals.tier wins (a missing variant reads "high"), then low-data / phone LOW, then hd: packHd
+  // (EXTREME, desktop TLX: GfxHi.hd, lazy) wants materials.hd (512 px), fetched only here, never precached. Else 256 px.
+  // signals = { tier, phoneLow, lowData, hd } — _tierSignals gathers them from the live page.
+  function pickTier(mats, signals) {
+    const s = signals || {}, tier = s.tier;
     if (tier) return tier === "low" && mats.low ? "low" : tier === "hd" && mats.hd ? "hd" : "high";
-    if (mats.low && (_phoneLowPreset() || _lowDataLink())) return "low";
-    return mats.hd && typeof GfxHi !== "undefined" && GfxHi.hd(_gfx) ? "hd" : "high";
+    if (mats.low && (s.phoneLow || s.lowData)) return "low";
+    return mats.hd && s.hd ? "hd" : "high";
   }
+  // The one retry's tier (retry() below): a transfer that ran out REQUEST_MS takes 128 px, a failed hd load
+  // 256 px; any other failure keeps its tier (null). PURE.
+  function nextTierDown(err, lastWant) {
+    return String(err || "").indexOf("asset request " + TIMED_OUT) === 0 ? "low" : lastWant === "hd" ? "high" : null;
+  }
+  // An explicit tier reads nothing else. Each read is side-effect free.
+  function _tierSignals(mats, tier) {
+    if (tier) return { tier };
+    return {
+      phoneLow: !!mats.low && _phoneLowPreset(),
+      lowData: !!mats.low && _lowDataLink(),
+      hd: !!mats.hd && typeof GfxHi !== "undefined" && !!GfxHi.hd(_gfx),
+    };
+  }
+  const _wantTier = (mats, tier) => pickTier(mats, _tierSignals(mats, tier));
   let _lastWant = null;
 
   // Load + upload the baked material arrays. Resolves to true only when the
@@ -653,8 +670,8 @@ const Assets = (function () {
     if (_retried || _uploaded || _loadPromise || _tier !== "off" || !_err || _err === "backend") return false;
     _retried = true;
     Log.info("assets", "retrying the material pack after: " + _err);
-    // A failed hd load retries at 256 px.
-    load(_err.indexOf("asset request " + TIMED_OUT) === 0 ? { tier: "low" } : _lastWant === "hd" ? { tier: "high" } : undefined);
+    const tier = nextTierDown(_err, _lastWant);
+    load(tier ? { tier } : undefined);
     return true;
   }
 
@@ -1110,7 +1127,7 @@ const Assets = (function () {
     return (_manifest && _manifest.credits) ? _manifest.credits.slice() : [];
   }
 
-  return { init, supported, manifest, load, retry, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync,
+  return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync,
            model, modelSync, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, matScale, mipCount };
 })();
 

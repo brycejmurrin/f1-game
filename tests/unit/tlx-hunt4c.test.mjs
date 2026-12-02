@@ -24,6 +24,10 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const SHADOW = read("js/render/three/tlx-shadow.js");
 const TLX = read("js/render/three/tlx.js");
+// The mirror target's shape and mip rules (tlx-mirror.js, carved from tlx.js in #7875 PR B), evaluated INSIDE the
+// rig so it reads the rig's localStorage / DevFlags stand-ins, as TLX.create's instance reads the page's.
+const MIR_SRC = read("js/render/three/tlx-mirror.js");
+const MIRROR = `const TLXMirror = (function () { ${MIR_SRC}\nreturn TLXMirror; })();`;
 
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
@@ -288,6 +292,7 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
   shadowSys.shadowBegin(VPm); shadowSys.castShadow({ geo: g }, new Float32Array(new THREE.Matrix4().elements)); shadowSys.shadowEnd();
   const GameStore = { store: { get: (k, d) => (k in store ? store[k] : d), raw: () => null } };
   const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "Log", "SOFT", "GameStore", `"use strict";
+    ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirUsed = false, _glassProbeGeo = null, _mirDead = false;
     const W = 320, H = 180, presentW = 320, presentH = 180, wantSpatialUpscale = () => false;
     const _instPerPass = true, skipBatches = () => false, _instRegistry = [], _mirOf = () => null;
@@ -495,8 +500,8 @@ test("A·W14: tlx.js wiring — mirrorEnd and the mirror warm arm the scene MRT 
   assert.ok(ws.indexOf("_mirMrtArm(_mirMrt());") < ws.indexOf("await renderer.compileAsync(scene, camera);"), "the world compiles under the mirror's MRT");
   assert.ok(ws.indexOf("_mirMrtArm(false);") > ws.indexOf("await renderer.compileAsync(scene, camera);")
     && ws.indexOf("_mirMrtArm(false);") < ws.indexOf("mirrorGlassMaterial"), "the glass and composite compile as before");
-  assert.equal(TLX.split('DevFlags.get("mirMrt")').length - 1, 1, "read once, through DevFlags (URL only: no apex26.* key)");
-  assert.ok(!TLX.includes("apex26.tlxMirMrt"), "no storage key");
+  assert.equal(MIR_SRC.split('DevFlags.get("mirMrt")').length - 1, 1, "read once, through DevFlags (URL only: no apex26.* key)");
+  assert.ok(!TLX.includes("apex26.tlxMirMrt") && !MIR_SRC.includes("apex26.tlxMirMrt"), "no storage key");
 });
 
 test("B-F3.1: every entry warm re-decides — a race after one that used the mirror defers it again", async (t) => {

@@ -31,12 +31,14 @@ const MirrorPass = (function () {
   // NO RUNG draws building glass or water: drawWorldMeshes (game.js) draws them only when
   // frame.mirrorLite === undefined, i.e. outside the mirror (#5777 R14). Letting the full rung
   // draw them is a parked desktop look change, not a fix.
-  let _instEvery = 2;
-  try {
-    const ie = localStorage.getItem("apex26.mirrorInstEvery");
-    if (ie === "1") _instEvery = 1;
-    else if (ie && +ie > 0) _instEvery = Math.min(4, Math.max(1, ie | 0));
-  } catch (_) { /* default 2 */ }
+  // A stored A/B knob as a number: NaN when unset, empty or storage throws (each caller keeps its default).
+  function storedInt(key) {
+    let s = null;
+    try { s = localStorage.getItem(key); } catch (_) { /* no storage */ }
+    return s == null || s === "" ? NaN : +s;
+  }
+  const _ie = storedInt("apex26.mirrorInstEvery");
+  const _instEvery = _ie > 0 ? Math.min(4, Math.max(1, _ie | 0)) : 2;
   // THE MIRROR'S LAMP BUDGET (TLX perf hunt E9). At night the inset ran the
   // full per-chunk lamp loop (up to LightBudget.CHUNK = 24 per fragment) at 2x
   // supersampling, and re-ranked every baked lamp from its own eye each frame.
@@ -50,11 +52,9 @@ const MirrorPass = (function () {
   // set on every backend), 1..48 = that cap. The list handed to the pass
   // is shortened to the cap, so GLX / WGX / TLX all break their lamp loop
   // there; tsl-lit also reads it as the per-chunk cap.
-  let _lampCap = (typeof LightBudget !== "undefined" && LightBudget.MIRROR > 0) ? LightBudget.MIRROR : 8;
-  try {
-    const lc = localStorage.getItem("apex26.tlxMirLampCap");
-    if (lc != null && lc !== "" && +lc >= 0) _lampCap = Math.min(48, +lc | 0);
-  } catch (_) { /* default 8 */ }
+  const _lc = storedInt("apex26.tlxMirLampCap");
+  const _lampCap = _lc >= 0 ? Math.min(48, _lc | 0)
+    : (typeof LightBudget !== "undefined" && LightBudget.MIRROR > 0) ? LightBudget.MIRROR : 8;
   // Align with FrameLights' distance/time budget (5 m / ~100 ms): holding here
   // means the mirror often never calls viewLights, and when it does _rankSet
   // reuses the view heap. Was 2 m / 4 frames — at 60 m/s that still re-ranked
@@ -230,8 +230,7 @@ const MirrorPass = (function () {
     // of 2 gave an iPhone (DPR 3) 1.78 times the lite rung's designed pixels. It reallocates
     // when the frame resizes, the rung changes or the main frame's scale moves.
     function targetSize(cssW, cssH, res) {
-      const cap = G.gfx && G.gfx.mobileTier ? 1.5 : 2;
-      const dpr = Math.min(cap, typeof devicePixelRatio === "number" && devicePixelRatio > 0 ? devicePixelRatio : 1);
+      const dpr = CanvasCssSize.dprBase(G.gfx && G.gfx.mobileTier);
       res = scaledRes(res);
       const ss = _q.ss || SS;
       let w = cssW * dpr * res * ss, h = cssH * dpr * res * ss;

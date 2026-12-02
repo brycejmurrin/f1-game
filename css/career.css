@@ -657,7 +657,7 @@
   min-height: var(--tap); padding: calc(var(--pad) * 0.5);
   background: var(--surf-1); border: 1px solid var(--card-line);
   border-radius: var(--r-sm);
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color var(--dur-2-slow), background var(--dur-2-slow);
 }
 @media (hover: hover) and (pointer: fine) {
   .cr-slot-main:hover { border-color: var(--red); background: var(--plate-on); }
@@ -717,7 +717,7 @@
   font: inherit; font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-4);
   color: var(--dim); background: transparent;
   border: 1px solid var(--card-line); border-radius: var(--r-sm);
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  transition: color var(--dur-2-slow), border-color var(--dur-2-slow), background var(--dur-2-slow);
 }
 @media (hover: hover) and (pointer: fine) {
   .cr-slot-del:hover,
@@ -761,7 +761,6 @@
   display: flex; align-items: center; gap: calc(var(--gap) * 0.5);
   min-height: var(--tap-paint); padding-block: 0; padding-inline: calc(var(--pad) * 0.7);
 }
-#cg-body > details > summary::-webkit-details-marker { display: none; }
 #cg-body > details > summary::after { content: "\25BE"; margin-left: auto; color: var(--red); }
 #cg-body > details[open] > summary::after { content: "\25B4"; }
 #cg-body > details > .cg-card { border: 0; background: transparent; padding-top: 0; }
@@ -847,7 +846,6 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--gap);
   margin: 0;
 }
-#cr-funds > summary::-webkit-details-marker { display: none; }
 #cr-funds > summary::after {
   content: "\25BE"; color: var(--red); font-size: var(--fs-micro); letter-spacing: var(--ls-5);
 }

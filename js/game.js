@@ -4644,13 +4644,12 @@ function update(dt) {
   // Catch-up needs the leading active human. Scripted pace only needs the poses.
   const catchup = AiBand.mode() === "catchup";
   _leadHuman = null;
-  // Traffic scans read last step's poses. Writing prog/x/speed inside
-  // updateCar and then scanning the next car made a side-by-side look like a
-  // pass in array order.
+  // Traffic scans read last step's poses and passing-lane acceleration.
+  // Reading neighbours as updateCar writes them made decisions depend on array order.
   for (let i = 0; i < cars.length; i++) {
     const s = cars[i];
     if (catchup && s.human && !s.retired && !s.finished && (!_leadHuman || s.prog > _leadHuman.prog)) _leadHuman = s;
-    s._snapProg = s.prog; s._snapX = s.x; s._snapSpeed = s.speed;
+    AiCorridor.snapshotTraffic(s);
   }
   // One wrap-aware fill for the whole field; each updateCar walks adjacent
   // buckets (plus extra for mirrorReach / OT window). Not a rank-neighbour
