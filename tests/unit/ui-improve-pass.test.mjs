@@ -32,6 +32,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -763,6 +764,7 @@ function bootMenuNav(layerId = "overlay") {
   const layer = dom.byId(layerId);
   layer._rect = { left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600 };
   const sb = uiSandbox(dom, { UiLayers: { shown: () => true, top: () => layer } });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
   const button = (id, y, attrs = {}) => {
     const b = dom.makeElement("button"); b.id = id;
