@@ -237,5 +237,5 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
   launchOk = true;
   launched.length = 0;
   tab.jumpIn(script, "D2");
-  if (launched.join("|") !== "D2") throw new Error("#8160: a refused pit duel must not change the next JUMP IN seat");
+  assert.deepEqual(launched, ["D2"], "#8160: a refused pit duel must not change the next JUMP IN seat");
 });

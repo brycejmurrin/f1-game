@@ -417,7 +417,7 @@ test("hunt #5694 B6: a refused WATCH launch leaves JUMP IN's picked lap alone", 
   h.tab.jumpIn(h.script, h.script.drivers[0].code, 3);
   h.result({ seat: h.script.drivers[0].code });
   h.tab.jumpIn(h.script, h.script.drivers[0].code);
-  if (h.launches.at(-1).opts.startLap !== 7) throw new Error("#8160: a refused JUMP IN must not move the picked lap");
+  assert.equal(h.launches.at(-1).opts.startLap, 7, "#8160: a refused JUMP IN must not move the picked lap");
 });
 
 test("hunt #5694 B7: REFRESH THIS SESSION drops a positions download in flight", async () => {

@@ -1096,7 +1096,7 @@ test("RESULTS with the meetings load failing says so instead of 'no classificati
   h2.content().querySelector(".dh-retry").dispatch("click"); await h2.flush();
   const pendingCopy = h2.content().textContent;
   resolveSessions(); await h2.drain();
-  if (!/LOADING/.test(pendingCopy)) throw new Error("#8164: retry must show loading while the session list is pending");
+  assert.match(pendingCopy, /LOADING/, "#8164: retry must show loading while the session list is pending");
   h.DataHub.close(); h2.DataHub.close();
 });
 
