@@ -33,8 +33,8 @@ third is the ruleset's: `ready-gate.mjs` (the draft→ready receipt), `Structura
    show as `mergeable_state dirty` in step 1.
 3. The `gate` line: `gh api repos/brycejmurrin/f1-game/commits/<head>/statuses`, newest `context: gate` (ci-watch does not
    read statuses). Absent on a draft or a PR without `land` is expected; for one PR's land readiness (Plan, LAND/WAIT)
-   `node tools/ci/pr-board.mjs --pr <n>` (its GATE column is the `Structural guards` / ready-gate verdict, not this
-   `gate` status).
+   `node tools/ci/pr-board.mjs --pr <n>` (its READY column is the `Structural guards` / ready-gate verdict; its MERGE
+   column is this `gate` status, with age, measured tip and the STALE / REFUSED / ARM-RACE / CLEAN-UNARMED flags, #7837).
 4. Only when `artifacts/logs/` has a log newer than the head commit: its closing `= …` line
    (`= tooling-fast passed|failed …`; a `test-bg` log's verdict is `= bg exit N`). No closing line = still running.
 5. Live build, only when liveness is asked. An OPEN, unmerged PR is not live (`merged: false` settles it). Otherwise agent `deploy-research` returns the live `apex-sha` (never curl

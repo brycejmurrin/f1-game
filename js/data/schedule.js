@@ -87,7 +87,9 @@ const DataSchedule = (function () {
       const at = raceInstant(r);
       return Number.isFinite(at) ? at + RACE_MS : Date.parse(r.date + "T00:00:00Z") + 24 * 3600 * 1000;
     }
-    return Infinity;
+    // No race left: re-check hourly, never later than the next local 1 Jan 00:00 (the year flips the season).
+    const d = new Date(now);
+    return Math.min(now + 3600e3, new Date(d.getFullYear() + 1, 0, 1).getTime());
   }
 
   function bindOverflowTitle(node, text) {
@@ -257,14 +259,7 @@ const DataSchedule = (function () {
       const text = DataIcs.build(races, { alarmMin, name: whole ? "F1 " + new Date().getFullYear() + " · Apex 26" : (races[0].name || "Grand Prix") });
       const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
       const name = DataIcs.fileName(races, whole);
-      if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return NativeDownload.saveBlob(blob, name);
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+      return DataTabUtils.saveBlob(blob, name);
     }
 
     function icsBar(items, next) {

@@ -21,6 +21,16 @@
     night: false,
     theme: "modern",
     lengthKm: 4.3,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/mexico.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    // kerb(s, side, len): red 0.5 m at 2, white 2.6 m at 3.6 → hw+1.75..4.9, len m long.
+    // K() seats a box on its rounded node and the mask rounds again, so a span is the box ± one 4 m node.
+    kerbStrips: [[0.257, 1, 9], [0.266, -1, 8], [0.20, -1, 7], [0.205, 1, 7], [0.42, 1, 10],
+      [0.76, -1, 8], [0.80, 1, 8], [0.2776, -1, 8], [0.2891, 1, 8], [0.4531, -1, 8],
+      [0.5066, 1, 8], [0.5836, -1, 8], [0.6721, 1, 8], [0.9346, 1, 8]]
+      .map(([s, side, len]) => [s - (len / 2 + 4) / 4287, s + (len / 2 + 4) / 4287, side, 1.75, 4.9]),
     tyreSeverity: 1.08,  // Altitude rear-limited wear; moderate-high calendar band (Pirelli Mexico previews)
     baseHW: 8,
     sceneryCoordinates: "racing",
@@ -72,7 +82,7 @@
     ].map((rise, i) => ({ s: i / 40, halfM: 214.34, rise })),
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
-    // sectors/turns: curated FIA-aligned sector splits + turn apexes as RACING-LAP
+    // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     sectors: [0.3, 0.62],

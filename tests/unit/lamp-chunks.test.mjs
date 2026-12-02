@@ -622,8 +622,8 @@ test("TLX fills the active lamp, index and grid data without clearing texture ca
  * and those come from the binning loop every backend's chunked builder ran —
  * four copies (GLX, TLX, WGX ×2) of `floor(centroid / cell) + 1024`, keyed
  * `gx * 4096 + gz`. One shared helper now; these pin its key and that the
- * GLX and TLX builders bin through it. WGX still carries its two copies (the
- * WGX lane migrates them); the allow-list below may only shrink. */
+ * GLX and TLX builders bin through it, and WGX's two builders key through
+ * ChunkBins.cellOf/key (#7888: their keys pinned identical to the old copies). */
 const ChunkBins = new Function(readFileSync(join(ROOT, "js/render/shared/chunk-bins.js"), "utf8") + "; return ChunkBins;")();
 
 test("ChunkBins key: gx * 4096 + gz over 72 m cells biased by 1024, and it round-trips", () => {
@@ -637,6 +637,10 @@ test("ChunkBins key: gx * 4096 + gz over 72 m cells biased by 1024, and it round
     assert.equal(k, gx * 4096 + gz);
     assert.deepEqual([ChunkBins.gxOf(k), ChunkBins.gzOf(k)], [gx, gz]);
   }
+});
+
+test("ChunkBins.indexWidth: 65535 verts is Uint16 (2 bytes), 65536 is Uint32 (4) (#7926)", () => {
+  assert.deepEqual([0, 65535, 65536, 1e6].map(ChunkBins.indexWidth), [2, 2, 4, 4]);
 });
 
 test("ChunkBins.bin: centroid cells, vertex AABBs, emission order, absolute indices", () => {
@@ -665,9 +669,9 @@ test("the rear-view inset has its own lamp cap, and the phone budget stays the m
   assert.ok(LightBudget.MIRROR < LightBudget.MOBILE);
 });
 
-test("the GLX and TLX chunked builders bin through ChunkBins (no private copy of the key)", () => {
+test("the GLX, TLX and WGX chunked builders bin through ChunkBins (no private copy of the key)", () => {
   const COPY = /\*\s*4096\s*\+\s*gz|\)\s*\/\s*cell\)\s*\+\s*1024/;
-  const allowed = new Set(["js/render/webgpu/wgx-chunked.js"]);   // WGX lane: migrate, then delete this entry
+  const allowed = new Set();   // may only stay empty
   const walk = (rel) => readdirSync(join(ROOT, rel), { withFileTypes: true })
     .flatMap((e) => e.isDirectory() ? walk(rel + "/" + e.name) : e.name.endsWith(".js") ? [rel + "/" + e.name] : []);
   const copies = walk("js/render").filter((f) => f !== "js/render/shared/chunk-bins.js" && !f.includes("/vendor/"))
@@ -675,5 +679,27 @@ test("the GLX and TLX chunked builders bin through ChunkBins (no private copy of
   assert.deepEqual(copies.filter((f) => !allowed.has(f)), [], "bin through ChunkBins.bin / ChunkBins.key instead");
   for (const f of ["js/render/glx/chunked.js", "js/render/three/tlx-chunked.js"]) {
     assert.match(readFileSync(join(ROOT, f), "utf8"), /ChunkBins\.bin(?:Steps)?\(pos, srcIdx, cell\)/, f);
+  }
+  const wgx = readFileSync(join(ROOT, "js/render/webgpu/wgx-chunked.js"), "utf8");
+  assert.equal((wgx.match(/ChunkBins\.key\(ChunkBins\.cellOf\(/g) || []).length, 2, "both WGX builders key through ChunkBins");
+});
+
+test("WGX's ChunkBins key is byte-identical to the inline copy it replaced (#7888)", () => {
+  // The pre-#7888 wgx-chunked.js expression, verbatim, over centroids from three vertices.
+  const old = (ax, bx, cx, az, bz, cz, cell) => {
+    const gx = Math.floor(((ax + bx + cx) / 3) / cell) + 1024;
+    const gz = Math.floor(((az + bz + cz) / 3) / cell) + 1024;
+    return gx * 4096 + gz;
+  };
+  const neu = (ax, bx, cx, az, bz, cz, cell) =>
+    ChunkBins.key(ChunkBins.cellOf((ax + bx + cx) / 3, cell), ChunkBins.cellOf((az + bz + cz) / 3, cell));
+  let seed = 7888;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return (seed / 4294967296 - 0.5) * 20000; };
+  const f32 = new Float32Array(6);
+  for (let i = 0; i < 20000; i++) {
+    for (let j = 0; j < 6; j++) f32[j] = i % 4 === 0 ? Math.round(rnd() / 72) * 72 : rnd();   // cell edges too
+    const cell = i % 3 === 0 ? 72 : i % 3 === 1 ? 50 : 36.5;
+    const a = [...f32, cell];
+    assert.ok(Object.is(neu(...a), old(...a)), `key differs at ${a.join(",")}`);
   }
 });

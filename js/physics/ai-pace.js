@@ -9,20 +9,20 @@
  * Order inside updateCar (an AI car):
  *   base     scripted pace: tier × skill × difficulty × the #5330 trim, under the band ceiling (× VMAX × PACE in game.js)
  *   [wind]   game.js, shared
- *   pre      lift for standing water, then the catch-up band (AiBand; writes c._bandNow)
+ *   pre      lift for standing water, then the catch-up band on base()'s trimmed scale (#7882; writes c._bandNow)
  *   [pit, caution caps]  game.js, shared
  *   stint    the stint's pace phase × the trail push (AiDrive.pacePhase / trailStep)
  *   [pits.think]  game.js: the box decision sits between stint and post on purpose
  *   post     gathering it up after a mistake, then the tyre curve (AiStrategy.tyrePace, or the wear model when on)
  *   [fuel, traffic, brake plan, X-mode]  game.js (phase 2 of #7244's plan moves the AI brake-plan caps)
  *
- * Pure: no game state, no G. It reads AiDrive and AiBand at call time. AI-only by contract: no human car reaches a
+ * Pure: no game state, no G. It reads AiDrive, AiBand, Teams at call time. AI-only by contract: no human car reaches a
  * stage here, so nothing derived from curvature or the racing line reaches the player (docs/PHYSICS.md).
  */
 const AiPace = (function () {
   "use strict";
 
-  // AiBand catch-up scratch, reused for every car (Double fields: no objects per AI car per tick).
+  // AiBand scratch reused for every car (Double fields: no object per AI car per tick).
   const _bc = { leadProg: 0.5, carProg: 0.5, trackTotal: 0.5, raceT: 0.5, launchT0: 0.5, bandAuth: 0.5 };
   const _out = { vmax: 0.5, bandNow: 0.5 };
 
@@ -45,7 +45,7 @@ const AiPace = (function () {
     if (P.safeV < Infinity) vmax = Math.min(vmax, P.safeV * P.vT / P.vmaxK);   // an AI driver lifts in standing water
     if (P.lead) {
       const bc = _bc; bc.leadProg = P.lead.prog; bc.carProg = c.prog; bc.trackTotal = P.total; bc.raceT = P.raceT; bc.launchT0 = P.launchT0; bc.bandAuth = P.dd.band;
-      const applied = AiBand.applyVmax(vmax, AiBand.factor(bc), c.tierV * c.skill * P.dd.ai, P.ceil, _out);
+      const applied = AiBand.applyVmax(vmax, AiBand.factor(bc), base(c.tierV, c.skill, P.dd.ai, Teams.TIER_V[c.tier], P.ceil), P.ceil, _out);
       vmax = applied.vmax; c._bandNow = applied.bandNow;
     } else c._bandNow = 0;
     return vmax;

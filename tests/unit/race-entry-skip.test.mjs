@@ -1,8 +1,10 @@
 /* SKIP WHEN READY (Bryce 2026-11-25: "Those waits were designed for the game building and processes in the
  * background so keep what's needed but provide skips when ready"). The garage drive-out and the flyby stay as the
  * race's loading cover; a SKIP (#ld-skip, plus any tap, key or pad press) is offered on both only once the build,
- * its warm and introPrepare are done, and it goes straight to the start. Before ready a press is ignored, not
- * latched. Also the hunt's instrumentation rows #4/#5: the drive-out is a sibling of introBuild, and the
+ * its warm and introPrepare are done. Before ready a press is ignored, not latched. #7696 (Bryce 2026-11-30: "when
+ * it's ready u should be able to skip but then it should start the track flyby but I can click to skip again"): a
+ * garage skip ends the drive-out only and the flyby plays; a flyby skip starts the race. Only the flyby skip counts
+ * toward the habitual-skipper streak that shortens later flybys. Also the hunt's instrumentation rows #4/#5: the drive-out is a sibling of introBuild, and the
  * studioShown mark splits studioDone into studioWait (loading) and driveOut (playback).
  *
  * Run: node --test tests/unit/race-entry-skip.test.mjs   (npm run test:tooling-fast)
@@ -64,14 +66,14 @@ test("the garage takes no skip before the race is ready; once ready(), SKIP show
   h.screen.ready();
   assert.equal(h.screen.skipReady(), true);
   assert.equal(h.btn().hidden, false, "SKIP appears the moment the race is ready");
-  assert.equal(h.btn().textContent, "SKIP TO RACE");
+  assert.equal(h.btn().textContent, "SKIP", "the garage's skip goes to the flyby, not the race (#7696)");
   let writes = 0; const b = h.btn(); let t = b.textContent;
   Object.defineProperty(b, "textContent", { get: () => t, set: (v) => { writes++; t = v; } });
   h.screen.ready(); h.screen.ready();
   assert.equal(writes, 0, "the label is written only when it changes: the live region does not re-announce it");
   h.press();
   assert.equal(skipped, 1, "a press after ready skips");
-  assert.equal(h.stored.flySkips, 1, "a garage skip skips the flyby too, so the habitual-skipper streak counts it");
+  assert.equal(h.stored.flySkips, 0, "a garage skip is no verdict on the flyby: the streak that shortens it does not count it (#7696)");
   h.press();
   assert.equal(skipped, 1, "once per run");
 });
@@ -81,11 +83,13 @@ test("a garage opened ready offers SKIP at once (introBuild: preparation settled
   let skipped = 0;
   h.screen.garage({ ...info, session: "tt" }, () => { skipped++; }, true);
   assert.equal(h.btn().hidden, false);
-  assert.equal(h.btn().textContent, "SKIP TO TIME TRIAL", "names the session, as the garage's own skip does (#6390)");
+  assert.equal(h.btn().textContent, "SKIP", "the garage's skip leads to the flyby");
   h.press();
   assert.equal(skipped, 0, "SKIP_GRACE_MS: the second click of the START double-click is not a skip");
   h.tick(500); h.press();
   assert.equal(skipped, 1);
+  h.screen.run({ ...info, session: "tt", hasWorld: true }, () => {});
+  assert.equal(h.btn().textContent, "SKIP TO TIME TRIAL", "the flyby's skip names the session, as the garage's own skip does (#6390)");
   h.screen.stop();
   assert.equal(h.btn().hidden, true, "stop() hides SKIP");
   assert.equal(h.screen.skipReady(), false, "and forgets readiness for the next run");
@@ -144,4 +148,56 @@ test("studioShown splits studioDone into studioWait and driveOut in raceEntrySta
   assert.equal(row("introBuild").selfMs, 900, "nothing of the drive-out inside introBuild");
   const noShown = P.stagesFromSnapshot({ legs: [], marks: marks.filter((m) => m.n !== "studioShown") });
   assert.equal(noShown.some((r) => r.n === "driveOut"), false, "no mark (a run cancelled under the cover): no split");
+});
+
+/* #7696 THE WHOLE SEQUENCE on the screen: garage (not ready: ignored) → ready → SKIP → the flyby runs → SKIP → race. */
+test("#7696: garage skip ignored before ready, then goes on to the flyby; the flyby's own skip starts the race", () => {
+  const h = boot();
+  let garageSkips = 0, raced = 0;
+  h.screen.garage(info, () => { garageSkips++; }, false);
+  h.tick(1000); h.press();
+  assert.equal(garageSkips, 0, "before ready: ignored");
+  h.screen.ready(); h.press();
+  assert.equal(garageSkips, 1, "after ready: the drive-out ends");
+  assert.equal(raced, 0, "and nothing has started the race");
+  h.press();
+  assert.equal(garageSkips, 1, "a second press in the garage does nothing more (once per run)");
+  // game.js: studioDone ends, afterGarageOut → raceIntro → run(): the flyby plays.
+  h.screen.run({ ...info, hasWorld: true }, () => { raced++; });
+  assert.equal(h.screen.phase(), "run", "the flyby plays after a garage skip");
+  assert.equal(h.btn().hidden, false, "with SKIP up again");
+  assert.equal(h.btn().textContent, "SKIP TO RACE");
+  h.press();
+  assert.equal(raced, 0, "SKIP_GRACE_MS: a double tap on the garage SKIP does not eat the flyby");
+  h.tick(500); h.press();
+  assert.equal(raced, 1, "the second skip, in the flyby, starts the race");
+  assert.equal(h.stored.flySkips, 1, "only the flyby skip counts toward the streak");
+});
+
+test("#7696 game.js: a garage skip ends the drive-out only; raceIntro then flies the flyby, never go() straight away", () => {
+  const game = gameSource();
+  const body = (name) => game.slice(game.indexOf("function " + name + "("), game.indexOf("\n}\n", game.indexOf("function " + name + "(")) + 3);
+  const calls = [];
+  const c = {
+    _introRun: 1, _introKey: "", _introSkip: 0, _studio: { n: 1 }, _menuFly: null, flybyShots: null, trackIdx: 0, track: {}, cars: [],
+    _menuGate: { ready: "k" }, els: { overlay: { hidden: false } },
+    menuWorld: () => true, introBuild: () => false, introWarm: () => false, introGarage: () => false, studioReady() {}, sheetRelease() {},
+    menuGridCars() {}, applyRaceSettings() {}, reloadFlybyShots() {}, menuKey: () => "k",
+    realRace: { intro: () => null }, gfx: { warming: () => false }, DevFlags: { get: () => false },
+    RaceEntryProfile: { mark: (m) => calls.push("mark:" + m), spanAsync: (_n, fn) => fn(), softwareRaster: () => false },
+    FlybySeq: { setPlayerSlot() {}, vary: () => [], DEFAULT: [], withoutSlot: (s) => s, withoutGrid: (s) => s, setDuration() {}, warm() {}, reset() {} },
+    loadingInfo: () => ({}), loadingScreen: { nextFlyMs: () => 24000, run: (_info, go) => { calls.push("flyby"); c.flybyGo = go; } },
+    Log: { warn() {} },
+  };
+  vm.createContext(c);
+  vm.runInContext(body("studioSkip") + body("raceIntro"), c, { filename: absSrc(GAME_REL) });
+  c.studioSkip(1);
+  assert.equal(c._studio.skip, true, "the skip ends studioDone's drive-out");
+  c._studio = null; c._introKey = "k";   // afterGarageOut: studioClose, then raceIntro with the prepared key
+  let went = 0;
+  c.raceIntro(() => { went++; });
+  assert.deepEqual(calls.filter((x) => x === "flyby" || x === "mark:flyby:skipped"), ["flyby"], "the flyby runs after a garage skip");
+  assert.equal(went, 0, "the race does not start until the flyby ends or is skipped");
+  c.flybyGo();
+  assert.equal(went, 1, "the flyby's end (or its skip) starts the race");
 });

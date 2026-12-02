@@ -402,6 +402,17 @@ export const FAT_UI_SEC_PER_TEST = 45;
 // wrap-up margin. Let the existing2x-work + timeout + setup formula grant
 // headroom, bounded at50min; retries and max-failures stay unchanged.
 export const FAT_UI_SELECTED_JOB_MIN = 50;
+// A RETRY LEG'S CEILING (2026-12-01). A quarantined spec's leg runs --retries=1,
+// so its kill timer must hold two of the spec's own timeouts plus setup and
+// wrap-up, or the quarantine is inert: PR #7824 run 46569872916 (attempts 1-2)
+// oversize-perf-boost-press-pipelines-gl declares 900 s per test, was clamped to
+// MAX_SELECTED_JOB_MIN = 18, and was `cancelled` at 18.3 min with no junit for the
+// quarantine reader. 40 holds 2 x 15 min + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN.
+// Only legs with retries > 0 get it; a leg whose retry still cannot fit plans
+// --retries=0 (retryFits) so its one timeout writes a junit the quarantine reads.
+export const RETRY_SELECTED_JOB_MIN = 40;
+export const retryFits = (perTestSec, retries, maxMin) =>
+  Math.ceil(Math.max(0, perTestSec) / 60) * (1 + retries) + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN <= maxMin;
 // A fat UI spec always runs as at least this many native --shard pieces of ONE
 // worker each (2026-10-15; it was one leg of two workers): two workers on a
 // 2-vCPU llvmpipe runner starve each other's boots (Pages 38695272346,
@@ -1034,9 +1045,13 @@ export function shards(r, db = timings(), quarantine = loadQuarantine(), base = 
     const perTest = Math.max(...b.items.map((x) => x.perTest));
     const sec = Math.round(b.sec);
     const workers = Math.max(1, ...b.items.map((x) => x.workers || 1));
-    const maxCapMin = Math.max(MAX_SELECTED_JOB_MIN, ...b.items.map((x) => x.maxCapMin || MAX_SELECTED_JOB_MIN));
-    // ci.yml passes it as --retries: 1 only on a quarantined spec's own leg.
-    const retries = Math.max(0, ...b.items.map((x) => x.retries || 0));
+    const planned = Math.max(0, ...b.items.map((x) => x.retries || 0));
+    // A retry leg's ceiling holds every attempt's timeout (RETRY_SELECTED_JOB_MIN); a leg with no retry keeps its own.
+    const maxCapMin = Math.max(MAX_SELECTED_JOB_MIN, planned > 0 ? RETRY_SELECTED_JOB_MIN : 0,
+      ...b.items.map((x) => x.maxCapMin || MAX_SELECTED_JOB_MIN));
+    // ci.yml passes it as --retries: 1 only on a quarantined spec's own leg, and
+    // only when the retry fits that leg's cap; else 0, so a timeout leaves a junit.
+    const retries = planned > 0 && retryFits(perTest, planned, maxCapMin) ? planned : 0;
     return { name, specs: files.join(" "), shard: b.solo ? b.shard : "",
       tests: b.items.reduce((n, x) => n + x.tests, 0), sec, perTest, workers, retries,
       timeout: shardCapMin(sec, perTest, maxCapMin, retries),
@@ -1408,7 +1423,9 @@ export const SOURCE_AFFECTED = [
   [/^js\/fx\//, "tests/specs/tlx-probes.spec.js"],
   // sw.js is TRACKED (reason `infra`) and its pick-tests rule names a node group only, so a sw.js-only diff had an
   // EMPTY browser plan: the spec that boots the real worker and checks its precache did not run on #5187 / #5188.
-  [/^sw\.js$/, "tests/specs/perf-sw-cache-hit.spec.js"],
+  // #7473 G4 (#8013 m3): the cache-hit spec alone never boots a stalled install or an offline reload, so sw.js also
+  // routes the two specs that do: the stall-reload repair and the offline precache walk.
+  ...["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"].map((s) => [/^sw\.js$/, `tests/specs/${s}.spec.js`]),
   // THE SAVE ROUND TRIP (#7505 R1, #7507): persistence-dom (group `hooks`) waits on `__apex.career()?.obj`, but these
   // sources route only modes / state-unit / ui, so #7485 turned the tip red with the one spec that reads them unrun.
   [/^js\/(career\/(career|save-migrate|career-planning)|ui\/(save-health|select-screen))\.js$/, "tests/specs/persistence-dom.spec.js"],
@@ -1745,7 +1762,10 @@ function routesFor({ files: changed, before, after }, { scripts, impactPins, rea
   const routed = [...new Set([...changedSpecs, ...imported, ...ownFoundations, ...sourceAffected, ...impactAffected,
     ...standalone, ...extras, ...runnerPlan.specs, ...specs, ...racing])]
     .filter((f) => !otherCircuit(f));
-  const candidates = lightDiff ? [] : kind === "css" ? cssSpecs(changed) : routed;
+  // A css-only diff keeps its narrow sheet->spec map AND the source/impact pins
+  // (#7090 member 2): css/career.css pins career-hub, which cssSpecs alone dropped.
+  const candidates = lightDiff ? [] : kind === "css"
+    ? [...new Set([...cssSpecs(changed), ...sourceAffected, ...impactAffected])] : routed;
   return { circ, tracked, unmatched, browserGroups, changedSpecs, imported, racing, runner, runnerPlan, candidates,
     standalone, ownFoundations, sourceAffected, impactAffected,
     kind, floorOnly: !lightDiff && changed.length > 0 && unmatched.length < changed.length && !candidates.length,
@@ -1774,7 +1794,11 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   const scoped = ids.length > 0 && routes.every((r) => r.circ.scoped || r.kind === "docs" || r.kind === "empty");
   const failed = (opts.failed || []).filter((f) => fs.existsSync(path.join(ROOT, f)));
   const { inScope: failedInScope, dropped: failedDropped } = scopeCarryForward(failed, union((r) => r.routed));
-  let candidates = union((r) => r.candidates);
+  // FAILED SPECS RIDE ON (#7916 m4): a train PR's manifest names the specs the red trains before it failed. Unlike
+  // --failed-from (fail-fast ORDER only, scoped to what this diff routes) these run whether or not the half of the
+  // cars aboard routes them: that is the point of carrying them (a bisect half that skips X proves nothing about X).
+  const mustRun = [...new Set(opts.mustRun || [])].filter((f) => /^tests\/specs\/.+\.spec\.js$/.test(f) && fs.existsSync(path.join(ROOT, f)));
+  let candidates = [...new Set([...union((r) => r.candidates), ...mustRun])];
   const browserExempt = opts.readyPr && readyBrowserExempt(changed);
   const lightDiff = opts.readyPr ? browserExempt : changeKind(changed) === "docs";
   const reason = !changed.length ? "none"
@@ -1784,7 +1808,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
     : unmatched.length === changed.length ? "unmatched"
     : unmatched.length ? "partial"
     : "matched";
-  const rank = (f) => changedSpecs.includes(f) ? 0 : failedInScope.includes(f) ? 1
+  const rank = (f) => changedSpecs.includes(f) ? 0 : failedInScope.includes(f) || mustRun.includes(f) ? 1
     : (standalone.includes(f) || imported.includes(f) || ownFoundations.includes(f) || sourceAffected.includes(f) || impactAffected.includes(f)) ? 2 : 3;
   // The plan's APEX_CIRCUITS (circuits, below): a registry spec is billed for the cases it will register.
   const fitOpts = { rank, overflowShards: opts.overflowShards ?? MAX_OVERFLOW_SHARDS,
@@ -1817,7 +1841,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   // also touches the engine must leave it empty (the whole fleet runs).
   const r = { reason, changed: changed.length, tracked, unmatched, floored, runner, runnerUnrepresented, groups: browserGroups,
               circuits: scoped ? ids : [], circuitsTouched: ids,
-              changedSpecs, imported, racing, failed: failedInScope, failedDropped, ...cut,
+              changedSpecs, imported, racing, failed: failedInScope, failedDropped, mustRun, ...cut,
               selected: prioritise(cut.selected, { changedSpecs, failed: failedInScope, imported }) };
   r.shards = shards(r);
   if (trainHead()) for (const j of r.shards) j.lane = NO_LANE; // a merge train never queues in the PR lanes (PR #5809)
@@ -1833,7 +1857,7 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const si = argv.indexOf("--since");
-  const usage = "usage: node tools/ci/select-specs.mjs (--since <ref> | --files <path,path>) [--pages-history] [--budget-min N] [--overflow-shards N] [--over-budget-shards N] [--failed-from file] [--stale-first] [--ready-pr] [--json]";
+  const usage = "usage: node tools/ci/select-specs.mjs (--since <ref> | --files <path,path>) [--pages-history] [--budget-min N] [--overflow-shards N] [--over-budget-shards N] [--failed-from file] [--must-run-from file] [--stale-first] [--ready-pr] [--json]";
   if (argv.includes("--help") || argv.includes("-h")) { console.log(usage); process.exit(0); }
   const fl = argv.indexOf("--files");
   const files = fl >= 0 && argv[fl + 1] ? argv[fl + 1].split(",").map((f) => f.trim()).filter(Boolean) : undefined;
@@ -1845,6 +1869,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // Previously-failing specs, one path per line — CI carries this across runs
   // (actions/cache) so the best single failure predictor survives the runner.
   const fi = argv.indexOf("--failed-from");
+  // A train's carried failures (#7916 m4): run even when this diff does not route them (select opts.mustRun).
+  const mi = argv.indexOf("--must-run-from");
+  let mustRun = [];
+  if (mi >= 0 && argv[mi + 1]) {
+    try { mustRun = fs.readFileSync(argv[mi + 1], "utf8").split("\n").map((x) => x.trim()).filter(Boolean); } catch { /* none */ }
+  }
   let failed = [];
   if (fi >= 0 && argv[fi + 1]) {
     try { failed = fs.readFileSync(argv[fi + 1], "utf8").split("\n").map((s) => s.trim()).filter(Boolean); }
@@ -1873,7 +1903,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
   }
   const r = select(before, bi >= 0 ? Number(argv[bi + 1]) : DEFAULT_BUDGET_MIN,
-    { failed, overflowShards, overBudgetShards, staleFirst: argv.includes("--stale-first"), readyPr: argv.includes("--ready-pr"), files, history });
+    { failed, mustRun, overflowShards, overBudgetShards, staleFirst: argv.includes("--stale-first"), readyPr: argv.includes("--ready-pr"), files, history });
   if (argv.includes("--json")) { console.log(JSON.stringify(r, null, 2)); process.exit(0); }
   console.error(r.floor ? `FLOOR SPEC (rule 3): ${r.floor}` : `NO FLOOR SPEC: ${r.floorReason}`);
   console.error(`${r.changed} changed file(s) [${r.reason}] -> groups: ${r.groups.join(", ") || "(none)"}`);

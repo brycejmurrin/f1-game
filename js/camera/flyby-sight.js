@@ -289,7 +289,11 @@ const FlybySight = (function () {
     return { T: Math.max(0, T), near, Tdrawn: Math.max(0, T) * held };
   }
 
-  /** A look-at pinhole camera, +Y up, no roll, VERTICAL fov in degrees. */
+  /** A look-at pinhole camera, +Y up, no roll, VERTICAL fov in degrees. With no aspect it frames at the
+   *  aspect every flyby frame is JUDGED at: the owner's Home Screen app window, 852x393 CSS px
+   *  (tests/data/phone-windows.json `standalone`). A landscape lens keeps its VERTICAL fov
+   *  (js/camera/fov-fit.js), so the 16:9 judge this replaced scored a narrower picture than the one
+   *  on his screen and never saw the sides of the frame (#7612 D4, #7680). */
   function camera(eye, tgt, fovDeg, aspect) {
     let fx = tgt[0] - eye[0], fy = tgt[1] - eye[1], fz = tgt[2] - eye[2];
     const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
@@ -297,7 +301,7 @@ const FlybySight = (function () {
     const rl = Math.hypot(rx, rz);
     if (rl < 1e-6) { rx = 1; rz = 0; } else { rx /= rl; rz /= rl; }
     const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;   // r × f
-    const tanY = Math.tan((fovDeg || 50) * Math.PI / 360), tanX = tanY * (aspect || 16 / 9);
+    const tanY = Math.tan((fovDeg || 50) * Math.PI / 360), tanX = tanY * (aspect || 852 / 393);
     return { eye, f: [fx, fy, fz], r: [rx, 0, rz], u: [ux, uy, uz], tanX, tanY, halfDiag: Math.atan(Math.hypot(tanX, tanY)) };
   }
   function project(cam, p) {
@@ -565,7 +569,7 @@ const FlybySight = (function () {
    *  where this model can see the term: 100 - cost ~ its score. */
   const STEEP = 25 * Math.PI / 180;
   function frame(track, eye, tgt, fov, subj, coarse, withMix, lapCover) {
-    const cam = camera(eye, tgt, fov, 16 / 9);
+    const cam = camera(eye, tgt, fov);   // the judge aspect (camera())
     let inF = 0, vis = 0, nearSubj = 0, sx = 0, sy = 0, n = 0;
     const pts = subj.pts, step = coarse ? 2 : 1, Ts = subj.strip || (subj.lap && lapCover) ? new Float32Array(pts.length).fill(-1) : null;
     for (let i = 0; i < pts.length; i += step) {

@@ -472,10 +472,13 @@ test("explicit concrete terrain keeps paved inner rails without changing terrain
   const def = env.Tracks.LIST.find((entry) => entry.id === "singapore");
   const MAT = env.TrackGeom.MAT;
   assert.equal(def.terrainMat, "CONCRETE", "Singapore explicitly authors pavement beyond the kerb");
-  // Jeddah: a street circuit that authors no terrainMat (Monaco and Baku opt in, #7704).
-  const jeddah = env.Tracks.LIST.find((entry) => entry.id === "jeddah");
-  assert.equal(jeddah.street, true, "the example must be a street circuit");
-  assert.equal(jeddah.terrainMat, undefined,
+  // A street def that authors no terrainMat: every shipped street circuit now
+  // opts in (Monaco, Baku #7704; Singapore; Jeddah, Vegas #7912), so the check
+  // runs a synthetic one through the factory.
+  const street = vm.runInContext("TrackDef", env.sandbox).fromRaw({ id: "street-probe", name: "S", gp: "S", country: "", lengthKm: 4, street: true,
+    path: { len: 4000, pts: [[0, 0], [100, 0], [100, 100], [0, 100]] }, baseHW: 7, theme: "green", pal: {} });
+  assert.equal(street.street, true, "the example must be a street circuit");
+  assert.equal(street.terrainMat, undefined,
     "a street circuit alone must not opt into the paved-terrain exception");
   // Materialize the real def once. Its lazy points getter remaps elevations,
   // bridges and width zones in place; spreading a still-lazy def copies those
@@ -549,6 +552,22 @@ test("gravel debris contact follows the modelled gravel verge and excludes paved
   const pit = Surface.profile({}, track);
   assert.equal(pit.gravelAt(0, 11), false);
   assert.equal(pit.gravelAt(0, -11), true);
+});
+
+test("the gravel edge comes from the base seeds: pit rails never move it (#7611 A1)", () => {
+  const Surface = loadGlobal(P.TRACK_SURFACE, "TrackSurface");
+  const track = { n: 2, total: 100, py: [0, 0], hw: [7, 8] };
+  const base = Surface.profile({}, track);
+  assert.equal(base.gravelEdge, 14, "the inner 22% of the base rails ends at the 14 m seed");
+  // A pit complex 3 or 8 m out adds its ease rails INSIDE the band; counted by index they pulled the edge to 7 / 8.3 m.
+  for (const outer of [3, 8, 18, 40]) {
+    track.pit = { side: 1, off: { outer }, bay: { depth: 6 }, w: [1, 0] };
+    const pit = Surface.profile({}, track);
+    assert.equal(pit.gravelEdge, base.gravelEdge, `pit at ${outer} m moved the gravel edge`);
+    assert.equal(pit.rails[pit.gravelRails - 1], base.gravelEdge, `pit at ${outer} m: the mesh's gravel rails end at the edge`);
+    assert.equal(pit.gravelAt(0, -(7 + 12)), true, `pit at ${outer} m: 12 m past the road is still gravel`);
+  }
+  delete track.pit;
 });
 
 const mk = (total) => ({

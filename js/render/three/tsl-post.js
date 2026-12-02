@@ -41,7 +41,7 @@
       log2, sqrt, abs, max, min, normalize, length, reflect, select, sin, cos,
       dFdx, dFdy,
     } = TSL;
-    const { vnoise, ignoise } = ctx.chunks;
+    const { vnoise, ignoise, luma601, luma709 } = ctx.chunks;
     const SHD = ctx.shadow || null;   // tlx-shadow.js subsystem (godray needs it)
     // Fixed-target viewport mapping (tsl-viewport.js, #2655). Without ctx.vp (or
     // with the flag off) every helper is the identity: the graph below is the
@@ -305,11 +305,12 @@
         });
         return res;
     }
-    // Contact shadows: short view-space march toward the sun (SSAO_FS), folded into ao. Shared by the SSAO term and
+    // Contact shadows: short view-space march toward the sun (SSAO_FS), folded into ao. Both marches gate on
+    // sunVS.z < 0: their fade `front` is 0 for sunVS.z >= 0, so the old 0.05 band marched for nothing (#7939 m2). Shared by the SSAO term and
     // GTAO (tsl-gi.js); the SSAO term builds it in the same place and order it always did.
     function contactShadowT(P, N, ao) {
           if (CSL) { contactLongT(P, N, ao); return; }
-          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.05)), () => {
+          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.0)), () => {
             const sh = float(1.0).toVar();
             Loop({ start: int(1), end: int(6), type: "int", condition: "<" }, ({ i }) => {
               const q = P.add(ssaoU.sunVS.mul(float(i).mul(0.04))).toVar();
@@ -335,7 +336,7 @@
     // for noise the AO blur averages. Bounded: STEPS depth taps per pixel, fixed here at graph build.
     function contactLongT(P, N, ao) {
           const C = contactLong;
-          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.05)), () => {
+          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.0)), () => {
             const sh = float(1.0).toVar();
             const jit = ignoise(screenCoordinate.xy).mul(0.75).add(0.25).toVar();
             const aboveBias = float(0.05).add(max(P.z.negate().sub(6.0), 0.0).mul(0.01)).toVar();
@@ -672,7 +673,7 @@
         c.assign(lift.add(gain.sub(lift).mul(pow(max(c, vec3(0.0)), invGamma))));
       });
       // five overlapping exposure masks in log2 stops around 18% grey
-      const y = max(dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+      const y = max(luma709(max(c, vec3(0.0))), 1e-6).toVar();
       const z = log2(y.div(0.18)).toVar();
       const w0x = smoothstep(-4.0, -0.75, z).oneMinus().toVar();
       const w0y = smoothstep(-4.0, -1.5, z).mul(smoothstep(-1.0, 0.75, z).oneMinus()).toVar();
@@ -689,7 +690,7 @@
       c.assign(max(c, vec3(0.0)));
       // toe/shoulder: monotonic power pivoted at middle grey (applyToeShoulder)
       If(C.tone1.y.notEqual(0.0).or(C.tone1.z.notEqual(0.0)), () => {
-        const oldY = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6).toVar();
+        const oldY = max(luma709(c), 1e-6).toVar();
         const exponent = select(oldY.lessThan(0.18),
           exp2(clamp(C.tone1.y, -1.0, 1.0)),
           exp2(clamp(C.tone1.z.negate(), -1.0, 1.0)));
@@ -721,14 +722,14 @@
       // pow(0, n) NaNs on mobile GPUs and is -inf through WGSL exp2/log2;
       // the 1e-6 floor keeps black black (glsl-post.js).
       c.assign(pow(max(c, vec3(1e-6)), vec3(C.contrast)));
-      const luma = dot(c, vec3(0.299, 0.587, 0.114)).toVar();
+      const luma = luma601(c).toVar();
       const mx = max(max(c.r, c.g), c.b), mn = min(min(c.r, c.g), c.b);
       const sat = mx.sub(mn);
       c.assign(mix(vec3(luma), c,
         clamp(sat.mul(1.5), 0.0, 1.0).oneMinus().mul(C.vibrance).add(1.0)));
-      c.assign(mix(vec3(dot(c, vec3(0.299, 0.587, 0.114))), c, C.saturation));
+      c.assign(mix(vec3(luma601(c)), c, C.saturation));
       c.mulAssign(vec3(C.tint.mul(0.07).add(1.0), 1.0, C.tint.mul(-0.07).add(1.0)));
-      const gl2 = dot(c, vec3(0.299, 0.587, 0.114));
+      const gl2 = luma601(c);
       const toneTint = mix(C.gradeShadow, C.gradeHi, smoothstep(0.0, 0.85, gl2));
       c.assign(mix(c, c.mul(toneTint), C.gradeStr));
       c.assign(max(c, vec3(C.blackLift, C.blackLift.mul(0.8), C.blackLift.mul(0.6))));
@@ -877,13 +878,18 @@
         // Gate ported exactly from COMPOSITE_FS (js/render/glx/shaders/glsl-post.js):
         // car-paint pixels only march when the CAR reflection knob is live,
         // and the free top-UV compare runs before the depth fetch (generated
-        // GLSL short-circuits, so operand order is cost order).
+        // GLSL short-circuits, so operand order is cost order). The receiver
+        // depth is read once, only past the free gates, and reused for P
+        // (#7939 m1: an eligible non-sky pixel read it twice).
+        const ssrD = float(1.0).toVar();
         If(C.ssrOk.greaterThan(0.5)
           .and(roadPx.mul(C.reflect).greaterThan(0.001)
             .or(carPx.greaterThan(0.3).and(C.carReflect.greaterThan(0.001))))
-          .and(vUV.y.lessThan(C.ssrTopUV))            // sky/horizon seam gate
-          .and(depthAt(vUV).lessThan(0.9999)), () => {
-          const P = vec3(ssrViewPos(vUV)).toVar();
+          .and(vUV.y.lessThan(C.ssrTopUV)), () => {    // sky/horizon seam gate
+          ssrD.assign(depthAt(vUV));
+        });
+        If(ssrD.lessThan(0.9999), () => {
+          const P = vec3(viewPosNdc(C, vUV, ssrD.mul(2.0).sub(1.0))).toVar();
           // A shorter road range bounds low-tier work; paint keeps its own mask.
           const roadFar = select(C.ssrQuality.greaterThan(1.5), vec2(-12.0, -42.0),
             select(C.ssrQuality.greaterThan(0.5), vec2(-18.0, -60.0), vec2(-22.0, -78.0))).toVar();
@@ -1025,7 +1031,7 @@
                   const rW = float(1.0).toVar();
                   for (const [k, g] of [[-2, 0.35], [-1, 0.7], [1, 0.7], [2, 0.35]]) {
                     const tap = vec3(sceneT.sample(TL(hitUV.add(vec2(sx.mul(k), 0.0)))).rgb).toVar();
-                    const w = float(g).div(dot(tap, vec3(0.299, 0.587, 0.114)).add(1.0)).toVar();
+                    const w = float(g).div(luma601(tap).add(1.0)).toVar();
                     rAcc.addAssign(tap.mul(w));
                     rW.addAssign(w);
                   }
@@ -1172,7 +1178,7 @@
         If(C.grain.greaterThan(0.001), () => {
           const gUV = vUV.add(vec2(fract(C.grainTime.mul(1.37)), fract(C.grainTime.mul(0.61))).mul(3.17));
           const gn = fract(sin(dot(gUV, vec2(93.9898, 47.233))).mul(61237.312)).sub(0.5);
-          const gLuma = dot(c, vec3(0.299, 0.587, 0.114));
+          const gLuma = luma601(c);
           c.addAssign(vec3(gn.mul(C.grain).mul(abs(gLuma.sub(0.5)).mul(1.4).oneMinus())));
         });
         return vec4(c, 1.0);
@@ -1225,7 +1231,7 @@
     });
     const waterUV = (input, surfaceUV = input) => waterSample(input, surfaceUV);
     const fxaaU = { lightBlend: uniform(0), bend: uniform(new THREE.Vector2()), texel: uniform(new THREE.Vector2()), mir: uniform(0) };
-    const fxLuma = (cc) => dot(cc, vec3(0.299, 0.587, 0.114));
+    const fxLuma = (cc) => luma601(cc);
     const FXAA_STEP = [1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 12.0];
     const FXAA_SUBPIX = labFxaaSubpix();
     const fxaa = {
@@ -1475,7 +1481,7 @@
     const buildGi = (plan) => GIM.build(THREE, TSL, {
       // GL bottom-left uv of the pass's own fragment (phys targets never build these, so VP is the identity here).
       passUV: () => { const suv = vec2(VP.uv(VP.view())).toVar(); return vec2(suv.x, suv.y.oneMinus()).toVar(); },
-      passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise,
+      passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, contactShadowT, ignoise, luma601,
       ownTexture: ctx.ownTexture,
       // tlx-post.js: the scene's velocity attachment (null without it) and the SSGI temporal set (native WebGPU).
       velTex: ctx.velTex || null, giTemporal: !!ctx.giTemporal,

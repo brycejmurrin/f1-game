@@ -414,6 +414,8 @@ const ShadowPass = (function () {
         const _carShadowWanted = _carMapWanted && G.gfx.carShadowBegin && LT.carShadow && PerfGov.tier() < 3 &&
             (_hasLivePlayerShadow || _shadowCount > 0) && G.player && G.state !== "menu" &&
             (_shKeyG > 0.28 || (LT.moonShadow > 0 && (frame.moonGate || 0) > 0.01));
+        // Not wanted: the backend disarms, the kept map is stale.
+        if (!_carShadowWanted) _carMapEmpty = true;
         if (_carShadowWanted && !_carShadowFrame && G.gfx.carShadowKeep && !_carMapEmpty) G.gfx.carShadowKeep();
         if (_carMapWanted && G.gfx.carShadowBegin && LT.carShadow && PerfGov.tier() < 3 && _carShadowFrame &&
             (_hasLivePlayerShadow || _shadowCount > 0) && G.player && G.state !== "menu") {

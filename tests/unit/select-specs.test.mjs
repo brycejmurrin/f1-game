@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTimeout, specsImporting, prioritise, TRACKED,
   DOCS_ONLY, isDocsOnly, shards, shardCapMin, TARGET_SHARD_SEC, MAX_FAILURES, MAX_OVERSIZE_SHARDS,
   MAX_OVER_BUDGET_SHARDS, MAX_OVERFLOW_SHARDS, MAX_SPILL_SHARDS, MAX_SELECTED_JOB_MIN, MAX_TESTS_PER_JOB,
-  FAT_UI_SELECTED_JOB_MIN, FAT_UI_SEC_PER_TEST, FAT_UI_MIN_PIECES, HUD_LAYOUT_MIN_PIECES,
+  FAT_UI_SELECTED_JOB_MIN, RETRY_SELECTED_JOB_MIN, retryFits, FAT_UI_SEC_PER_TEST, FAT_UI_MIN_PIECES, HUD_LAYOUT_MIN_PIECES,
   SOLO_OWN_TIMEOUT_SEC, SELECTED_SETUP_MIN, SELECTED_WRAP_MIN, piecesToFitCap,
   partitionMegaSweepArgs, megasForThisShard, megaShardPlan, megaSoloFlags, playwrightShard, isMegaSweepSpec,
   expectedSec, measuredCheap, circuitsTouched, dataCircuits, racingCircuitIds, foundationSpec, CIRCUIT_FILTERED_TESTS, CIRCUIT_DEF,
@@ -255,7 +255,7 @@ test("terrain and ordinary parts leftovers use only spare over-budget capacity (
   assert.deepEqual(terrainJobs.map((j) => j.shard), Array.from({ length: nTerrain }, (_, i) => `${i + 1}/${nTerrain}`));
   assert.ok(terrainJobs.every((j) => j.specs === terrain && j.perTest === SELECTED_GATE.perTestTimeoutSec),
     "existing slow-pool sharding and per-test limits apply");
-  assert.ok(jobs.every((j) => j.timeout <= (/(career|career-season|career-hub|hud-layout)\.spec\.js/.test(j.specs) ? FAT_UI_SELECTED_JOB_MIN : MAX_SELECTED_JOB_MIN)));
+  assert.ok(jobs.every((j) => j.timeout <= (/(career|career-season|career-hub|hud-layout)\.spec\.js/.test(j.specs) ? FAT_UI_SELECTED_JOB_MIN : j.retries > 0 ? RETRY_SELECTED_JOB_MIN : MAX_SELECTED_JOB_MIN)));
   const exhausted = plan(2); // 720 - 87 < 638: the earlier slow candidate wins.
   assert.deepEqual(exhausted.overBudgetRun.map((s) => s.file), [slow]);
   assert.deepEqual(exhausted.skipped.map((s) => s.file), [terrain], "unused but insufficient capacity still drops by name");
@@ -344,7 +344,7 @@ test("a saturated wide plan runs props-over-road and parts-physics without displ
   const propJobs = jobs.filter((j) => j.specs.split(" ").includes(props));
   assert.deepEqual(propJobs.map((j) => j.shard), ["1/2", "2/2"], "both road-prop shards run");
   assert.equal(jobs.filter((j) => j.specs.split(" ").includes(parts)).length, 1, "parts runs in one job");
-  assert.ok(jobs.every((j) => j.timeout <= (/(career|career-season|career-hub|hud-layout)\.spec\.js/.test(j.specs) ? FAT_UI_SELECTED_JOB_MIN : MAX_SELECTED_JOB_MIN)),
+  assert.ok(jobs.every((j) => j.timeout <= (/(career|career-season|career-hub|hud-layout)\.spec\.js/.test(j.specs) ? FAT_UI_SELECTED_JOB_MIN : j.retries > 0 ? RETRY_SELECTED_JOB_MIN : MAX_SELECTED_JOB_MIN)),
     "existing ordinary and fat-UI job caps stay unchanged");
 });
 
@@ -1986,6 +1986,10 @@ test("CSS-only changes run the layout specs that measure the sheet they touch", 
   assert.ok(!cssOnly.has(S("menu-keyboard")), "…and stays narrower than the routed ui group");
   assert.ok(legsOf(["css/dialogs.css"]).has(S("ui-resize")), "a pause-sheet css diff runs the phone sheet cells");
   assert.ok(legsOf(["css/hud.css", "js/ui/hud.js"]).has(S("menu-keyboard")), "a css + js diff takes the whole routed group");
+  // #7090 member 2: a css-only diff keeps the source pins. css/career.css is pinned to career-hub (SOURCE_AFFECTED);
+  // the css branch used to take cssSpecs alone, so only the smoke ran.
+  const career = legsOf(["css/career.css"]);
+  assert.ok(career.has(S("career-hub")) && career.has(S("css-player-smoke")), "css/career.css runs career-hub and the smoke");
 });
 
 test("the CI select step leaves the tree it diffs untouched (a chmod there made every PR an infra diff)", () => {
@@ -2244,6 +2248,11 @@ test("files plans a hypothetical change and names rule 3's floor spec only when 
     assert.equal(docs.reason, "docs");
     assert.equal(docs.shards.length, 0);
     // The CI step's fail-closed on an empty code plan: selected-gate-verdict.test.mjs runs the step's report.
+  });
+
+  test("#8013 m3: sw.js routes the cache-hit, stall-reload and offline-precache specs", () => {
+    const got = new Set(planned(sel(["sw.js"])));
+    for (const s of ["perf-sw-cache-hit", "stall-reload-sw", "offline-precache"]) assert.ok(got.has(`tests/specs/${s}.spec.js`), s);
   });
 
   test("W31 row 2: vendor/ and the standalone pages route to real groups; some-unmatched is partial + floor", () => {
@@ -2713,4 +2722,42 @@ test("#7507 member 1: each save / career source alone selects persistence-dom (t
     assert.ok(legs.includes(spec), `${f} alone runs ${spec} (shards: ${legs.length})`);
   }
   assert.ok(!specsAffectedBySource(["js/career/career-ui.js"]).includes(spec), "the pin is these five files, not all of js/career/");
+});
+
+test("a quarantined spec's retry leg holds BOTH attempts' timeouts, or plans no retry", () => {
+  // PR #7824 run 46569872916: oversize-perf-boost-press-pipelines-gl (900 s per test, quarantined, --retries=1)
+  // was clamped to MAX_SELECTED_JOB_MIN and cancelled at 18.3 min with no junit, so the quarantine never applied.
+  const f = "tests/specs/perf-boost-press-pipelines-gl.spec.js";
+  const r = { oversize: [{ file: f, tests: 1, ownTimeoutSec: 900, sec: 652 }] };
+  const [q] = shards(r, EMPTY, new Set([f]));
+  assert.equal(q.retries, 1, "the quarantined leg keeps its retry");
+  assert.ok(q.timeout >= 2 * 15 + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN,
+    `cap ${q.timeout} min cannot hold two 900 s attempts plus setup and wrap-up`);
+  assert.ok(q.timeout <= RETRY_SELECTED_JOB_MIN, "the retry ceiling bounds it");
+  // (b) the same spec unquarantined: unchanged, retries 0 under the packed ceiling.
+  const [plain] = shards(r, EMPTY, new Set());
+  assert.equal(plain.retries, 0);
+  assert.equal(plain.timeout, shardCapMin(652, 900, MAX_SELECTED_JOB_MIN));
+  // (c) MAX_SELECTED_JOB_MIN still caps non-retry legs: a normal leg's plan ignores the retry ceiling.
+  const normal = { oversize: [{ file: "tests/specs/smoke.spec.js", tests: 30, sec: 300 }] };
+  const legs = shards(normal, EMPTY, new Set());
+  assert.ok(legs.length >= 1 && legs.every((j) => j.retries === 0 && j.timeout <= MAX_SELECTED_JOB_MIN
+    && j.timeout === shardCapMin(j.sec, j.perTest, MAX_SELECTED_JOB_MIN)), "a non-retry leg's cap is unchanged");
+  // A retry that cannot fit even the retry ceiling plans --retries=0, so its one timeout writes a junit.
+  const huge = { oversize: [{ file: f, tests: 1, ownTimeoutSec: 1500, sec: 652 }] };
+  const [h] = shards(huge, EMPTY, new Set([f]));
+  assert.equal(retryFits(1500, 1, RETRY_SELECTED_JOB_MIN), false);
+  assert.equal(h.retries, 0, "an unfittable retry is planned away");
+  assert.ok(h.timeout >= 25 + SELECTED_SETUP_MIN + SELECTED_WRAP_MIN, "the single attempt still fits its cap");
+});
+
+test("#7916 m4: a train's carried failed specs run even when its diff does not route them; --failed-from only reorders", async () => {
+  const W31 = await import("../../tools/ci/select-specs.mjs");
+  const planned = (r) => [r.selected, r.oversize, r.overflow, r.spill, r.overBudgetRun].flatMap((b) => (b || []).map((x) => x.file));
+  const X = "tests/specs/offline-precache.spec.js";
+  const plain = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], failed: [X] });
+  assert.ok(!planned(plain).includes(X), "a carried failure this diff does not route is dropped (fail-fast order only)");
+  const train = W31.select(undefined, DEFAULT_BUDGET_MIN, { files: ["js/fx/skidmarks.js"], mustRun: [X, ["tests/specs", "no-such.spec.js"].join("/"), "../x.spec.js"] });
+  assert.ok(planned(train).includes(X), "the train's must-run spec is planned");
+  assert.deepEqual(train.mustRun, [X], "only existing spec files ride");
 });

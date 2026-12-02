@@ -344,7 +344,7 @@ body:not(.hud-bcam) #hud-speed {
    Near-opaque keeps the chip as the single gear surface without hiding the
    3D wheel mesh around it. */
 body[data-hl-set="helmet"] #hud-gearbox {
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
 }
 #hud-gear {
   font-family: var(--font-hud);
@@ -464,7 +464,7 @@ body.hud-prof-broadcast .hud-top {
   left: calc(10px + var(--sal) / var(--hud-z));
   transform: none;
   gap: 0;
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   border-radius: var(--r-sm);
   overflow: hidden;
 }
@@ -567,7 +567,7 @@ body.hud-met-compact #hud-box-best { display: none; }
      the live scene, and the 55%-black ENERGY label vanished into it below
      ~half charge — the reading that matters most was the one you could not
      read. */
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   border: 1px solid rgba(255,255,255,0.3);
   border-radius: var(--r-sm);
   position: relative; overflow: hidden;
@@ -672,7 +672,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
 .hud-gaps > div[data-pit="IN"]::after { color: var(--you); }
 #hud-tyre-bar {
   flex: 1; height: 14px;
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   border: 1px solid var(--plate-line);
   border-radius: var(--r-sm);
   position: relative; overflow: hidden;
@@ -787,7 +787,7 @@ body[data-hud-hide~="limits"] #hud-limits { display: none; }
    idle readout only; the player's own TYRE toggle still hides it outright. */
 body.hud-met-timing #hud-tyre,
 body.hud-met-compact #hud-tyre { display: none; }
-body:is(.hud-met-timing, .hud-met-compact):not([data-hud-hide~="tyre"]) #hud-tyre[data-pit]:not([hidden]) { display: flex !important; }
+body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~="tyre"]) #hud-tyre[data-pit]:not([hidden]) { display: flex !important; }
 /* LAPS LEFT on the set (js/ui/hud.js sets data-laps from the tyre model):
    over the bar, in the code chip's ink, so it reads on fill and plate alike. */
 #hud-tyre-bar::after {
@@ -993,7 +993,7 @@ body:is(.hud-met-timing, .hud-met-compact):not([data-hud-hide~="tyre"]) #hud-tyr
   left: 50%; transform: translateX(-50%);
   min-height: var(--tap); padding: 0 var(--gap);
   border-radius: var(--r-md);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-3);
   pointer-events: auto;
 }
@@ -1125,7 +1125,7 @@ body.hud-prof-broadcast:has(> :where(#hud) > #hud-mirror-chip:not([hidden])) :is
 /* BLUE FLAG (js/ui/hud-readouts.js blueFlag): a car a lap up is on your gearbox.
    A plate with a blue edge rather than a blue field: light ink on the palette's
    blue misses AA, and the word does the work. */
-#hud-flag[data-flag="blue"] { background: var(--plate-opaque); color: var(--edit-ink); border-left: 6px solid var(--edit-fill); }
+#hud-flag[data-flag="blue"] { background: var(--plate-strong); color: var(--edit-ink); border-left: 6px solid var(--edit-fill); }
 /* COLOURBLIND CUES (js/ui/hud-readouts.js paintFlag): shape + letter beside chip text. */
 :root[data-cb-cues="on"] #hud-flag[data-flag-cue] {
   display: inline-flex; align-items: center; gap: calc(var(--gap) / 2);
@@ -1592,11 +1592,11 @@ body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-
 /* PORTRAIT FALLBACK — after the 50% / -50% centre so it wins the cascade
    (css-prefers-cascade). That centre clears the map at HUD 100% on 390 and
    overlaps it at HUD 150% (card 97.5–292.5 vs map 8.9–122.5, Pages
-   38622878195). Pin the left edge past the map column; a published lane
-   still wins. :not([data-radio-corner]) steps aside for radioUnderRight. */
+   38622878195). Leave room for the zoomed map column. A published lane and
+   the corner slot still take precedence. */
 @media (orientation: portrait) and (max-width: 500px) {
   body:not(.desktop):not(.hud-radio-top):not([data-radio-corner]):not(.hud-mirror-side) #announce {
-    left: calc(var(--announce-lane-x, 34% * var(--hud-z)) / var(--hud-z));
+    left: calc(var(--announce-lane-x, max(34vw, var(--sal) + var(--hud-map-x) * var(--hud-z-top, var(--hud-scale)))) / var(--hud-z));
     transform: translateX(var(--announce-lane-shift, 0%));
   }
 }

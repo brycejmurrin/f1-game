@@ -146,6 +146,106 @@ const SHA = "4dc3d6226176b48601a9e9cb0612989cc7ec916b";
 const associated = `commits/${SHA}/pulls?per_page=100&page=1`;
 const pr = (number = 738, head = SHA, state = "open") => ({ number, state, head: { sha: head } });
 
+function watchCli(flags, routes) {
+  // Run the actual CLI in a fresh process with all GitHub I/O stubbed.
+  const fixture = `
+    import childProcess from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    import { pathToFileURL } from "node:url";
+    const { sha, script, flags, routes } = JSON.parse(process.argv[1]);
+    childProcess.spawnSync = (command, args) => {
+      if (command === "git") return { status: 0, stdout: sha };
+      if (command !== "curl") throw new Error("unexpected command " + command);
+      const url = args.at(-1), prefix = "https://api.github.com/repos/brycejmurrin/f1-game/";
+      const response = url.startsWith(prefix) && routes[url.slice(prefix.length)];
+      if (!response) throw new Error("unexpected endpoint " + url);
+      const [status, body] = response;
+      return { status: 0, stdout: JSON.stringify(body) + "\\n" + status + "  " };
+    };
+    syncBuiltinESMExports();
+    Atomics.wait = () => "timed-out";
+    process.argv = [process.execPath, script, "--sha", sha, ...flags];
+    await import(pathToFileURL(script));
+  `;
+  const script = nodePath.resolve("tools/ci/ci-watch.mjs");
+  const r = spawnSync(process.execPath, ["--input-type=module", "--eval", fixture, JSON.stringify({ sha: SHA, script, flags, routes })],
+    { encoding: "utf8", env: { GH_TOKEN: "fixture" }, timeout: 5000 });
+  assert.ifError(r.error);
+  assert.equal(r.stderr, "");
+  return r;
+}
+
+const ciRoutes = (runId, created) => ({
+  [`actions/runs?head_sha=${SHA}&per_page=50`]: [200, { workflow_runs: [{ ...run(runId, "CI", "completed", "success", created), event: "pull_request" }] }],
+  [`actions/runs/${runId}/jobs?per_page=100`]: [200, { jobs: [job(1, "CI", "completed", "success")] }],
+});
+
+const cliVerdicts = (result, kind) => result.stdout.split("\n")
+  .filter((line) => line.startsWith(`[ci-watch] = ${kind} `))
+  .map((line) => line.split(`= ${kind} `)[1]);
+const ciPass = (runId, tier = "") => `passed (1 jobs, 0 failed, 0 skipped) sha=${SHA} run=#${runId} pull_request${tier}`;
+
+test("CLI refuses a current-tier CI verdict if the same-head trigger timeline is unreadable", () => {
+  const current = { ...pr(), draft: false };
+  const events = "issues/738/events?per_page=100&page=1";
+  const routes = {
+    [associated]: [200, [current]],
+    "pulls/738": [200, current],
+    [events]: [502, {}],
+    ...ciRoutes(41, "2026-12-01T05:00:00Z"),
+  };
+  const broken = watchCli(["--once"], routes);
+  assert.equal(broken.status, 3);
+  assert.deepEqual(cliVerdicts(broken, "ci"), [
+    "unknown — trigger floor unavailable (PR #738 events: HTTP 502); re-arm or use --since none for historical runs",
+  ]);
+
+  const historical = watchCli(["--once", "--since", "none"], ciRoutes(41, "2026-12-01T05:00:00Z"));
+  assert.equal(historical.status, 0);
+  assert.deepEqual(cliVerdicts(historical, "ci"), [ciPass(41)]);
+
+  routes[events] = [200, []];
+  const noTrigger = watchCli(["--once"], routes);
+  assert.equal(noTrigger.status, 0);
+  assert.deepEqual(cliVerdicts(noTrigger, "ci"), [ciPass(41, " ready/full tier")]);
+
+  routes[events] = [200, [{ event: "ready_for_review", created_at: "2026-12-01T05:10:00Z" }]];
+  const stale = watchCli(["--once"], routes);
+  assert.equal(stale.status, 124);
+  assert.deepEqual(cliVerdicts(stale, "ci").map((line) => line.split(" — ")[0]), ["none"]);
+  const ready = watchCli(["--once"], { ...routes, ...ciRoutes(42, "2026-12-01T05:11:00Z") });
+  assert.equal(ready.status, 0);
+  assert.deepEqual(cliVerdicts(ready, "ci"), [ciPass(42, " ready/full tier")]);
+});
+
+test("CLI Pages withholds an older success while the newer head's ancestry is unknown", () => {
+  const olderHead = "1".repeat(40), newerHead = "2".repeat(40);
+  const pagesRuns = "actions/workflows/295002043/runs?branch=claude%2Ff1-game-project-26h3ng&per_page=10";
+  const newer = `compare/${SHA}...${newerHead}`;
+  const routes = {
+    ...ciRoutes(41, "2026-12-01T05:00:00Z"),
+    [pagesRuns]: [200, { workflow_runs: [
+      { ...run(61, "Pages", "completed", "failure"), head_sha: newerHead, event: "push" },
+      { ...run(60, "Pages", "completed", "success"), head_sha: olderHead, event: "push" },
+    ] }],
+    [newer]: [502, {}],
+    [`compare/${SHA}...${olderHead}`]: [200, { status: "ahead" }],
+  };
+  const flags = ["--pages", "--since", "none", "--state", "none", "--timeout", "0.00001"];
+  const failed = watchCli(flags, routes);
+  assert.equal(failed.status, 3);
+  assert.deepEqual(cliVerdicts(failed, "pages"), [
+    `unknown — API: compare ${SHA.slice(0, 7)}...${newerHead.slice(0, 7)}: HTTP 502; re-arm`,
+  ]);
+
+  for (const [status, code, verdict] of [["unknown", 3, "unknown"], ["behind", 0, "success #60"], ["ahead", 1, "failure #61"]]) {
+    const observed = watchCli(flags, { ...routes, [newer]: [200, { status }] });
+    assert.equal(observed.status, code, status);
+    const terminal = cliVerdicts(observed, "pages").map((line) => line.split(" — ")[0].split(" contains ")[0]);
+    assert.deepEqual(terminal, [verdict], status);
+  }
+});
+
 test("exact commit-associated PR lookup ignores a stale broad list and confirms current head/conflicts", () => {
   const calls = [];
   const lookup = openPrFor(SHA, (endpoint) => {
@@ -459,6 +559,9 @@ test("#2259: an older completed run plus a trigger at T and no run after T is ne
   assert.equal(triggerFloor(draft, pages([ev("reopened", "2026-10-15T17:08:05Z")])).floor, T, "a reopen re-runs CI on the same head");
   assert.equal(triggerFloor(draft, pages([])).floor, null);
   assert.match(triggerFloor(draft, () => ({ error: "HTTP 502" })).error, /HTTP 502/);
+  assert.equal(triggerFloor(draft, pages([ev("reopened", "invalid")])).error, `PR #${draft.number} reopened event has no valid timestamp`);
+  assert.equal(triggerFloor(draft, () => ({ json: Array(100).fill(ev("labeled", "2026-10-15T17:00:00Z")) })).error,
+    `PR #${draft.number} events: more than 100 pages; newest unread`);
 });
 
 // ── #2384: the CI-verdict friction fixes ────────────────────────────────────
@@ -631,4 +734,104 @@ test("runsForSha pages the head_sha list past one page of 50", () => {
   assert.equal(urls[0], "actions/runs?head_sha=abc&per_page=50", "page 1 keeps the historical URL");
   assert.equal(urls.length, 3);
   assert.deepEqual(runsForSha(() => ({ error: "HTTP 500" }), "abc"), { error: "HTTP 500" });
+});
+
+test("#7505 R8: a lone skipped or neutral run is not `passed`", () => {
+  const skipped = verdict([run(1, "CI", "completed", "skipped", "t")], { 1: [job(1, "a", "completed", "skipped")] });
+  assert.notEqual(skipped.state, "passed");
+  assert.equal(skipped.done, true);
+  assert.notEqual(verdict([run(1, "CI", "completed", "neutral", "t")], { 1: [] }).state, "passed");
+  assert.equal(verdict([run(1, "CI", "completed", "success", "t"), run(2, "Pages", "completed", "skipped", "t")], { 1: [], 2: [] }).state, "passed",
+    "one success beside a skipped run still passes");
+});
+
+test("#7505 R9: triggerFloor reads past 10 full pages to the NEWEST event", () => {
+  const ev = (event, at) => ({ event, created_at: at });
+  const filler = (n) => Array.from({ length: 100 }, () => ev("labeled", "2026-10-01T00:00:00Z"));
+  const pages = { 1: [ev("ready_for_review", "2026-10-01T01:00:00Z"), ...filler().slice(1)] };
+  for (let p = 2; p <= 11; p++) pages[p] = filler();
+  pages[12] = [ev("ready_for_review", "2026-10-20T01:00:00Z")];
+  const asked = [];
+  const request = (e) => { const p = Number(/&page=(\d+)/.exec(e)[1]); asked.push(p); return { json: pages[p] || [] }; };
+  assert.equal(ciWatch.triggerFloor({ number: 5 }, request).floor, Date.parse("2026-10-20T01:00:00Z"), "the page-12 flip, not the page-1 one");
+  assert.equal(asked.at(-1), 12);
+  const endless = ciWatch.triggerFloor({ number: 5 }, () => ({ json: filler() }));
+  assert.match(endless.error, /more than 100 pages/);
+});
+
+// ── #8052 R2/R3: --pr resolves the head itself; --tests names the failing tests and tails the job log ──────────
+// Exact-equality asserts throughout: the strongest check, and no source-pin growth (assertPins ratchet).
+const PULL = { number: 8100, state: "open", draft: true, merged_at: null, mergeable_state: "clean", title: "T1 readers",
+  head: { sha: SHA }, labels: [{ name: "lane:claude" }, { name: "claimed" }] };
+const prFixture = (runs, jobs, pull = PULL) => (endpoint) => {
+  if (endpoint === `pulls/${pull.number}`) return { json: pull };
+  if (endpoint.startsWith(`commits/${SHA}/pulls`)) return { json: [pull] };
+  if (endpoint.startsWith(`issues/${pull.number}/events`)) return { json: [] };
+  if (endpoint === `commits/${SHA}`) return { json: { sha: SHA } };
+  return fixture(runs, jobs)(endpoint);
+};
+
+test("--pr N --once prints the PR line and the same `= ci` line --sha <head> prints (fixture API)", async () => {
+  const { resolveTarget, prLine } = await import("../../tools/ci/ci-watch.mjs");
+  const jobs = { 60: [job(1, "guards", "completed", "success"), job(2, "lint", "completed", "skipped")] };
+  const request = prFixture([PR_RUN], jobs);
+  const revParse = () => "";   // the fixture head is not in this clone: GitHub resolves it, as for a fresh PR
+  const byPr = resolveTarget({ pr: "8100", request, revParse });
+  const bySha = resolveTarget({ ref: SHA, request, revParse });
+  assert.equal(byPr.error, undefined);
+  assert.deepEqual(byPr.lines, [`PR #8100 head=${SHA.slice(0, 8)} draft mergeable=clean labels=lane:claude,claimed — T1 readers`]);
+  assert.deepEqual({ sha: byPr.sha, since: byPr.since, tier: byPr.tier }, { sha: bySha.sha, since: bySha.since, tier: bySha.tier });
+  const a = await watch(request, { tier: byPr.tier, since: byPr.since });
+  const b = await watch(request, { tier: bySha.tier, since: bySha.since });
+  assert.equal(a.code, 0);
+  assert.equal(a.lines.at(-1), b.lines.at(-1));
+  assert.equal(a.lines.at(-1), `= ci passed (2 jobs, 0 failed, 1 skipped) sha=${SHA} run=#60 pull_request draft/fast tier`);
+  assert.equal(prLine({ ...PULL, state: "closed", merged_at: "2026-12-01T00:00:00Z", labels: [] }), `PR #8100 head=${SHA.slice(0, 8)} merged mergeable=clean labels=- — T1 readers`);
+  assert.equal(prLine({ ...PULL, draft: false, labels: [] }), `PR #8100 head=${SHA.slice(0, 8)} ready mergeable=clean labels=- — T1 readers`);
+  assert.equal(resolveTarget({ pr: "abc", request }).error, 'invalid --pr "abc" (a PR number)');
+  assert.equal(resolveTarget({ pr: "9", request: () => ({ error: "HTTP 404" }) }).error, "PR #9 lookup: HTTP 404");
+  assert.deepEqual(["--pr <n>", "--tests", "--tail <n>"].filter((f) => !USAGE.includes(f)), [], "--help lists the new flags");
+  assert.deepEqual(["--pr", "--tests", "--tail"].filter((f) => !ciWatch.KNOWN_FLAGS.includes(f)), []);
+});
+
+// A red job log as GitHub serves it: timestamps, a tooling-fast shard's prefixed TAP, then the runner's error.
+const RED_LOG = [
+  "2026-12-01T18:38:18.0547531Z [tooling-fast] FAIL  47/257 tests/unit/f1-dev-tools.test.mjs duration=17.4s exit=1",
+  "2026-12-01T18:38:18.0600492Z [tooling-fast]   | not ok 1 - real game API: capture/restore",
+  "2026-12-01T18:38:18.0600493Z [tooling-fast]   |   ---",
+  "2026-12-01T18:38:18.0600494Z [tooling-fast]   |   error: |-",
+  "2026-12-01T18:38:18.0600495Z [tooling-fast]   |     The input did not match /Invalid scene/.",
+  ...Array.from({ length: 30 }, (_, i) => `2026-12-01T18:38:19.0000000Z filler ${i}`),
+  "2026-12-01T18:38:26.0000000Z = tooling-fast failed (257 files, 1 failed)",
+  "2026-12-01T18:38:26.0000001Z ##[error]Process completed with exit code 1.",
+  "2026-12-01T18:38:27.0000000Z Post job cleanup.",
+  "2026-12-01T18:38:27.0000001Z Cleaning up orphan processes",
+].join("\n");
+
+test("--tests on a fixture red job log prints the failing test titles and a --tail 20 block", async () => {
+  const { testLines } = await import("../../tools/ci/ci-watch.mjs");
+  // Timestamps stripped; the tail ends at the failing step's error, not the post-job cleanup.
+  assert.deepEqual(testLines(RED_LOG, { tail: 20 }), [
+    "    file: tests/unit/f1-dev-tools.test.mjs",
+    "    test: real game API: capture/restore — The input did not match /Invalid scene/.",
+    "    --- log tail (20 lines) ---",
+    ...Array.from({ length: 18 }, (_, i) => `    | filler ${i + 12}`),
+    "    | = tooling-fast failed (257 files, 1 failed)",
+    "    | ##[error]Process completed with exit code 1.",
+  ]);
+  // The reporters tip-alarm's failingTests already reads come through unchanged (its fixture shapes).
+  assert.equal(testLines("✖ decide refuses (1.2ms)\n  AssertionError [ERR_ASSERTION]: x", { tail: 5 })[0], "    test: decide refuses — AssertionError [ERR_ASSERTION]: x");
+  assert.deepEqual(testLines(null), ["    tests: job log unavailable (expired or unreadable); read the job page"]);
+  assert.equal(testLines("plain\nlog", { tail: 5 })[0], "    tests: none recognised in the log (not a test step, or an unknown reporter)");
+});
+
+test("--tests runs inside the watch: a red job's annotations are followed by its tests and tail", async () => {
+  const jobs = { 60: [job(2, "guards A", "completed", "failure", [{ name: "Tooling-fast shard 1/4", conclusion: "failure" }])] };
+  const fetched = [];
+  const r = await watch(fixture([{ ...PR_RUN, conclusion: "failure" }], jobs), { failuresOnly: true, tests: true, tail: 3, fetchLog: (id) => (fetched.push(id), RED_LOG) });
+  assert.deepEqual(fetched, [2]);
+  assert.deepEqual(r.lines.slice(1, 5), ["    file: tests/unit/f1-dev-tools.test.mjs",
+    "    test: real game API: capture/restore — The input did not match /Invalid scene/.", "    --- log tail (3 lines) ---", "    | filler 29"]);
+  const quiet = await watch(fixture([{ ...PR_RUN, conclusion: "failure" }], jobs), { failuresOnly: true, fetchLog: () => { throw new Error("no --tests, no log fetch"); } });
+  assert.equal(quiet.code, 1);
 });

@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -63,6 +64,44 @@ test("GLX key GGX follows the final ripple normal while diffuse keeps its origin
 
 // GLSL/WGSL spell a float with a decimal point; "1.0" not "1".
 const fl = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
+
+test("TLX key GGX follows the final ripple normal like GLX: keySpec terms after the ripple, gate and lit scale match (#7672)", () => {
+  const src = read("js/render/three/tsl-lit.js").replace(/\/\/[^\n]*/g, "");
+  const ripple = src.indexOf("N.assign(normalize(N.add(vec3(rg.x");
+  const key = src.indexOf("const keySpecNoL = max(dot(N, L), 0.0)");
+  assert.ok(ripple > 0 && key > ripple, "TLX key incidence is evaluated after the ripple perturbation");
+  assert.ok(src.indexOf("const NoL = max(dot(N, L), 0.0)") < ripple, "diffuse incidence remains before the ripple");
+  // The sun shadow gate keeps the taps alive for a fragment the ripple tilts toward the sun (GLX: NoL || keySpecNoL || clearcoat).
+  assert.match(src, /If\(NoL\.greaterThan\(0\.0\)\.or\(keySpecNoL\.greaterThan\(0\.0\)\)\.or\(clearcoat\.greaterThan\(0\.001\)\), \(\) => \{\s*if \(!sampleShadow\)/, "TLX shadow gate");
+  const i = src.indexOf("If(keySpecNoL.greaterThan(0.0), () => {");
+  assert.ok(i > key, "the sun spec block is gated on keySpecNoL");
+  const block = src.slice(i, src.indexOf("const ccSaaVar", i));
+  // One ordered pin: NoH/NoV recomputed from the final N feed D, Vis and the lit scale (GLX specCol).
+  assert.match(block, /keySpecNoH = max\(dot\(N, H\), 0\.0\);\s*const keySpecNoV = max\(dot\(N, V\), 1e-4\);\s*const D = D_GGX\(keySpecNoH, a\);\s*const Vis = V_SmithGGX\(keySpecNoV, keySpecNoL, a, smithViewRoot\(keySpecNoV, a\)\);[\s\S]*?\.mul\(keySpecNoL\.mul\(shadow\)\.mul\(U\.keyMul\)\)/);
+  assert.doesNotMatch(block, /\b(?:NoH|NoV|NoL|litNoL)\b(?!\s*:)/, "no pre-ripple sun term reaches the sun spec");
+});
+
+test("WET_ON is tied to the tyre model: puddles show before standing water bites, and are full where aquaplaning depth is (#7672)", () => {
+  // The intent: what the driver SEES must warn ahead of what the tyres FEEL. Puddles start
+  // growing at WET_ON, below TyreModel.AQUA_WET (the wetness where aquaplaning depth starts,
+  // = RAIN, the full-wet tread line) and above WET_ROAD (a merely wet road shows no pools);
+  // they are fully grown at WET_FULL = 1, where aquaDepth is 1. Moving either constant on
+  // one side without the other fails here.
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite });
+  ctx.Log = { info() {}, warn() {}, error() {}, debug() {}, scope: () => ctx.Log };
+  ctx.window = ctx;
+  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/physics/tyre-model.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const T = vm.runInContext("TyreModel", ctx);
+  assert.equal(T.AQUA_WET, T.RAIN, "standing water starts on the full-wet line");
+  assert.ok(K.WET_ON > T.WET_ROAD, `WET_ON ${K.WET_ON} sits above the wet-road line ${T.WET_ROAD}`);
+  assert.ok(K.WET_ON < T.AQUA_WET, `WET_ON ${K.WET_ON} leads the aquaplaning line ${T.AQUA_WET}`);
+  assert.equal(K.WET_FULL, 1, "puddles fully grown where aquaDepth reaches 1");
+  // At the aquaplaning onset the pools are already visible somewhere on the ribbon edge.
+  let seen = 0;
+  for (let i = 0; i < 400; i++) seen = Math.max(seen, P.mask(i * 3.7 - 600, i * -2.3 + 140, { wetness: T.AQUA_WET, lat: 1, downhill: 0.2 }));
+  assert.ok(seen > 0, "puddles are visible at AQUA_WET");
+});
 
 test("SSR receivers: porous ground keeps damp shading without borrowing the road mirror", () => {
   const glx = read("js/render/glx/shaders/glsl-lit.js");

@@ -83,6 +83,14 @@ test("#3409 role-colour compounds keep official white/yellow/red/green/blue word
   assert.ok(/Full Wet/i.test(sprint.desc), sprint.desc);
 });
 
+// #7721: a dry slick's band is never blue (blue is Full Wet only); signature compounds are team-coloured.
+test("no catalogue dry slick has a blue band", () => {
+  const blue = cat("tyres").options.filter((o) => !o.wetTread && !o.teams && o.visual && o.visual.band)
+    .filter((o) => o.visual.band[2] > o.visual.band[0] + 0.3).map((o) => o.id);
+  assert.equal(blue.length, 0, `blue dry slicks: ${blue.join()}`);
+  assert.ok(opt("tyres", "sprint_soft").visual.band[0] > 0.8);
+});
+
 // #6516: tyre options use fictional maker names; stored part ids stay stable.
 const TYRE_REAL = /pirelli|cinturato|p zero|bridgestone|michelin|goodyear|dunlop/i;
 test("old saves: legacy tyre part ids still resolve", () => {
@@ -96,4 +104,15 @@ test("old saves: legacy tyre part ids still resolve", () => {
 test("no player-facing tyre label or description names a real brand", () => {
   const bad = cat("tyres").options.filter((o) => TYRE_REAL.test(o.label) || TYRE_REAL.test(o.desc || "")).map((o) => o.id);
   assert.equal(bad.length, 0, bad.join(","));
+});
+
+// #7922: ERS copy states the real stat change; the car has no MGU-H, so no heat-recovery claim.
+test("Regen+ and Thermal Max desc match their multipliers and claim no MGU-H heat recovery", () => {
+  const regen = opt("ers", "regen_plus");
+  const thermal = opt("ers", "thermal_max");
+  assert.ok(/\+5% accel/.test(regen.desc) && /\+5% braking/.test(regen.desc), regen.desc);
+  assert.ok(regen.accel === 1.05 && regen.braking === 1.05);
+  assert.ok(/\+4% top speed/.test(thermal.desc) && /\+3% braking/.test(thermal.desc), thermal.desc);
+  assert.ok(thermal.speed === 1.04 && thermal.braking === 1.03);
+  assert.ok(!/\bheat\b|thermal|MGU-H/i.test(thermal.desc), thermal.desc);
 });

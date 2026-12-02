@@ -82,6 +82,7 @@ const SWEEPS_ONLY = new Map([
   ["scenery-grounding.test.mjs", "test:sweeps — per-circuit geometry"],
   ["scenery-ground-audit.test.mjs", "test:sweeps — per-circuit geometry"],
   ["footprint-rejected-baseline.test.mjs", "test:sweeps — per-circuit geometry (never-landing modelGroup ratchet)"],
+  ["ground-fallback-baseline.test.mjs", "test:sweeps — per-circuit geometry (groundAt all-null fallback ratchet, #7874)"],
   ["stand-curve-gap-fleet.test.mjs", "test:sweeps — per-circuit geometry (#2204 curved-stand joints, every stand circuit)"],
   ["shared-track-foundation-characterization.test.cjs", "test:sweeps — per-circuit geometry"],
   ["track-validate-fleet.test.mjs", "test:sweeps — per-circuit geometry (the designer's validator judged on all 52 centrelines)"],

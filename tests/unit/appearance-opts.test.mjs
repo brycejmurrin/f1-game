@@ -28,6 +28,7 @@ const EXPORT = fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf
 const COMPONENTS = readCssSource("css/components.css");
 
 function load({
+  cvdSet = null,
   stored = {},
   readyState = "complete",
   team = "mclaren",
@@ -218,7 +219,7 @@ function load({
     }),
   };
   sb.window = sb;
-  sb.CvdPalette = CVD_LIN;
+  sb.CvdPalette = cvdSet ? Object.freeze({ ...CVD_LIN, set: cvdSet }) : CVD_LIN;
   sb.window.matchMedia = (q) => ({
     matches: mq.light && String(q).includes("light"),
     media: q,
@@ -679,4 +680,12 @@ test("HELP TEXT: CSS hides explanations in settings + race setup, never status l
   assert.match(read("js/garage/setup-experiments.js"), /rakeOut\.id = "cs-rake-readout";[^\n]*setAttribute\("data-help", "keep"\)/);
   assert.match(read("js/ui/title-layout.js"), /id: "pm-tl-shape"[^\n]*"data-help": "keep"/);
   assert.match(EXPORT, /k:\s*"menuHelp"[^\n]*group:\s*"appearance"[^\n]*oneOf: \["on", "off"\]/);
+});
+
+test("one setCvdMode paints the CVD palette once (#7749)", () => {
+  const seen = [];
+  const { M } = load({ cvdSet: (m) => seen.push(m) });
+  seen.length = 0;
+  M.setCvdMode("deutan");
+  assert.deepEqual(seen, ["deutan"]);
 });

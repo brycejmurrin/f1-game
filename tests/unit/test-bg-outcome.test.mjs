@@ -14,8 +14,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { outcomeOf, outcome, aliveRun, procStart, parseTestBgArgv, probeChromeSessions, chromeRefusal, start, workerBudget, waitForRunning } from "../../tools/ci/test-bg.mjs";
+import { outcomeOf, outcome, aliveRun, procStart, parseTestBgArgv, probeChromeSessions, chromeRefusal, start, workerBudget, waitForRunning,
+  spawnSpec, latestTailRun } from "../../tools/ci/test-bg.mjs";
 
 test("parseTestBgArgv reads --timeout and --timeout=N as minutes", () => {
   assert.equal(parseTestBgArgv(["--wait", "--timeout", "45"]).waitTimeoutMin, 45);
@@ -91,7 +94,6 @@ test("a zombie supervisor is not a live run (#1921)", async () => {
      Wait until the parent has exec'd sleep before terminating its child: an
      immediately exiting child can be reaped by sh before that exec. */
   const { spawn } = await import("node:child_process");
-  const fs = await import("node:fs");
   const parent = spawn("sh", ["-c", "sleep 30 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] });
   let pid;
   try {
@@ -190,7 +192,8 @@ function startFixture({ runs = [], load = 0, sessions = [], spawnResult, beforeW
     updateState: (mutate) => {
       events.push(["write"]);
       if (beforeWrite) beforeWrite(state);
-      state = mutate(state);
+      state = mutate(state) || state;
+      return state;
     },
     say: (message) => messages.push(message),
     error: (message) => messages.push(message),
@@ -241,6 +244,85 @@ test("start: a supervisor launch error cannot publish a fictitious run", () => {
   assert.deepEqual(f.state().runs, []);
 });
 
+function logFixture(t) {
+  const root = path.resolve("artifacts/tmp");
+  fs.mkdirSync(root, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(root, "test-bg-outcome-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test("same-spec retries have separate logs, preserve the first failure and tail the latest attempt", async (t) => {
+  const dir = logFixture(t);
+  let attempt = 0;
+  const f = startFixture({
+    spawnResult: (spec) => spawnSpec(spec, {
+      logDir: dir,
+      spawnChild: (_file, _args, { stdio }) => {
+        attempt++;
+        fs.writeSync(stdio[1], attempt === 1 ? "= bg exit 1\n" : "retry in progress\n");
+        return { pid: -attempt, unref() {} };
+      },
+    }),
+  });
+  // Stub only process liveness and creation. The start controller, generated
+  // log paths and headers, file writes and waiter are the real ones.
+  f.io.alive = () => false;
+  start(SPEC, {}, f.io);
+  const [first] = f.state().runs;
+  const original = fs.readFileSync(first.log, "utf8");
+  start(SPEC, {}, f.io);
+  const [, retry] = f.state().runs;
+  const retryStart = fs.readFileSync(retry.log, "utf8");
+  assert.equal(first.group, retry.group);
+  assert.notEqual(first.log, retry.log);
+  assert.equal(fs.readFileSync(first.log, "utf8"), original, "starting again never truncates the first run");
+  assert.equal(latestTailRun(f.state().runs, first.group), retry);
+  assert.equal(latestTailRun(f.state().runs, SPEC), retry);
+  assert.equal(outcome(first), "failed (exit 1)");
+  const wait = (extra = {}) => waitForRunning({ deadline: Date.now() - 1 }, {
+    readRegistry: f.state, updateRegistry: f.io.updateState, ...extra,
+  });
+  const oldExit = process.exitCode;
+  try {
+    assert.equal(await wait({ running: () => [retry] }), 124);
+    assert.equal(retry.ended, undefined);
+    assert.equal(fs.readFileSync(retry.log, "utf8"), retryStart);
+    fs.appendFileSync(retry.log, "= bg exit 0\n");
+    assert.equal(await wait(), 1, "the waiter's historical aggregate keeps the first failure");
+    assert.equal(outcome(first), "failed (exit 1)");
+    assert.equal(outcome(retry), "passed (exit 0)");
+    assert.ok(first.ended && retry.ended);
+    assert.equal(fs.readFileSync(first.log, "utf8").includes("failed (exit 1)"), true);
+    assert.equal(fs.readFileSync(retry.log, "utf8").includes("failed (exit 1)"), false);
+  } finally { process.exitCode = oldExit; }
+});
+
+test("an overwritten legacy log cannot verify or receive a waiter stamp for its earlier attempt", async (t) => {
+  const log = path.join(logFixture(t), "spec-smoke.log");
+  const shared = { group: "spec-smoke", spec: SPEC, log };
+  const old = { ...shared, pid: -1, started: "2026-10-29T00:00:00.000Z" };
+  const retry = { ...shared, pid: -2, started: "2026-10-29T00:01:00.000Z" };
+  const writeStart = (run, exit) => fs.writeFileSync(log,
+    `[test-bg] START group=${run.group}${run.spec ? ` spec=${run.spec}` : ""} at=${run.started} loadavg=0 0 0 workers=1\n= bg exit ${exit}\n`);
+  writeStart(old, 1);
+  assert.equal(outcome(old), "failed (exit 1)", "an intact legacy log still supplies a verdict");
+  writeStart(retry, 0);
+  const newest = fs.readFileSync(log, "utf8");
+  assert.equal(outcome(old), "unverified (log start does not match run)");
+  assert.equal(outcome(retry), "passed (exit 0)");
+  const f = startFixture({ runs: [old, retry] });
+  const oldExit = process.exitCode;
+  try {
+    assert.equal(await waitForRunning({}, { readRegistry: f.state, updateRegistry: f.io.updateState }), 1);
+    assert.ok(f.state().runs.every((r) => r.ended));
+    assert.equal(fs.readFileSync(log, "utf8"), newest, "no waiter END is appended to an ambiguous path");
+  } finally { process.exitCode = oldExit; }
+  const oldGroup = { ...old, spec: undefined, group: "smoke" };
+  writeStart(oldGroup, 0);
+  assert.equal(outcome(oldGroup), "passed (exit 0)", "pre-single-spec group receipts still read");
+});
+
 
 test("workerBudget: five host CPUs with four available CPUs defaults to one worker", () => {
   const system = { cpus: () => Array(5), availableParallelism: () => 4 };
@@ -278,4 +360,17 @@ test("production waiter returns 124 when its deadline expires with an owned runn
     assert.ok(reads > 0);
     assert.deepEqual(live, [{ group: "fixture-live-run" }], "the runner remains live and untouched");
   } finally { process.exitCode = oldExit; }
+});
+
+test("spawnSpec prints the ONE wait-for line for its log's `= bg exit` trailer (#8052 R1)", (t) => {
+  const dir = logFixture(t);
+  const said = [];
+  const orig = console.log;
+  console.log = (...a) => said.push(a.join(" "));
+  let run;
+  try { run = spawnSpec("tests/specs/active-aero.spec.js", { logDir: dir, spawnChild: () => ({ pid: 4243, unref() {} }) }); }
+  finally { console.log = orig; }
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  assert.equal(said.find((l) => l.startsWith("[test-bg] wait: ")),
+    `[test-bg] wait: node tools/ci/wait-for.mjs --background --timeout 45 --log-matches ${path.relative(root, run.log)} '^= bg exit '`);
 });

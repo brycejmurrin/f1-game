@@ -47,7 +47,7 @@ const HudInputs = (function () {
     t.clear = function () { t.head = 0; t.count = 0; };
     return t;
   }
-  const clamp01 = (v) => (v > 1 ? 1 : v > 0 ? v : 0);
+  const clamp01 = (v) => M4.clamp01(v);   // js/core/mat4.js, read at call time; NaN -> 0 (pinned in hud-inputs.test.mjs)
   /** Canvas y of a 0..1 pedal level in a box of height h (1 = top), with a pad. */
   const levelY = (v, h, pad) => h - pad - clamp01(v) * (h - 2 * pad);
   /** Canvas y of a -1..1 steer (+ = right, drawn UP) about the centre. */

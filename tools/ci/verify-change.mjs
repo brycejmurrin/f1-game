@@ -45,13 +45,24 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const argv = process.argv.slice(2);
 const USAGE = "Usage: verify-change.mjs [paths…] [--since ref | --staged] [--plan] [--fast] [--wait] [--keep-going] [--json]\n"
   + "  exit 0 pass / 1 fail / 2 unmatched, refused or a usage error (an unknown flag prints this usage)";
-if (argv.includes("--help") || argv.includes("-h")) { console.log(USAGE); process.exit(0); }
+
+// An explicit exit can cut off payloads buffered by a pipe. Write the terminal
+// record after earlier output and wait for its callback before exiting.
+async function exitAfterOutput(code, output, stream = process.stdout) {
+  await new Promise((resolve, reject) => {
+    stream.write(output + "\n", (error) => error ? reject(error) : resolve());
+  });
+  process.exit(code);
+}
+
+if (argv.includes("--help") || argv.includes("-h")) await exitAfterOutput(0, USAGE);
 try { validateSelectionArgs(argv, ["--staged", "--json", "--plan", "--fast", "--wait", "--keep-going", "--help", "-h"]); }
-catch (e) { console.error(`${e.message}\n${USAGE}`); process.exit(2); }
+catch (e) { await exitAfterOutput(2, `${e.message}\n${USAGE}`, process.stderr); }
 const flag = (name) => argv.includes(name);
 const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const JSON_OUT = flag("--json");
-const say = (...a) => { if (!JSON_OUT) console.log(`[verify-change]`, ...a); };
+const PREFIX = "[verify-change]";
+const say = (...a) => { if (!JSON_OUT) console.log(PREFIX, ...a); };
 const loadavgLine = () => {
   try {
     const [a, b, c] = os.loadavg().map((n) => n.toFixed(2));
@@ -72,7 +83,7 @@ const deployBase = resolveDeployBase(DEPLOY_BRANCH, { cwd: ROOT });
 function mergeBase() { return deployBase ? deployBase.sha : ""; }
 
 // ── changed-file selection (same semantics as pick-tests.mjs's CLI) ─────────
-function changedFiles() {
+async function changedFiles() {
   const sinceIdx = argv.indexOf("--since");
   const explicit = argv.filter((a, n) =>
     !a.startsWith("--") && !(sinceIdx >= 0 && n === sinceIdx + 1));
@@ -83,9 +94,9 @@ function changedFiles() {
   if (opt("--since")) return changedPaths([opt("--since")], { cwd: ROOT });
   if (!deployBase) {
     // A refusal, not a guess: exit 2 is the "not a verdict" code (usage / unmatched).
-    if (JSON_OUT) console.log(JSON.stringify({ verdict: "no-deploy-base", error: noDeployBaseMessage(DEPLOY_BRANCH, "verify-change") }));
-    else console.error(noDeployBaseMessage(DEPLOY_BRANCH, "verify-change"));
-    process.exit(2);
+    const error = noDeployBaseMessage(DEPLOY_BRANCH, "verify-change");
+    if (JSON_OUT) await exitAfterOutput(2, JSON.stringify({ verdict: "no-deploy-base", error }));
+    else await exitAfterOutput(2, error, process.stderr);
   }
   changedFiles.base = `${deployBase.ref}@${deployBase.sha}`;
   const out = new Set(changedPaths(["HEAD"], { cwd: ROOT }));
@@ -95,7 +106,7 @@ function changedFiles() {
 }
 
 // ── plan ─────────────────────────────────────────────────────────────────────
-const files = changedFiles();
+const files = await changedFiles();
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const groupSel = pick(files);
 const groups = [...groupSel.keys()].filter((g) => pkg.scripts[`test:${g}`]).sort();
@@ -178,10 +189,7 @@ const plan = {
   sweepsBeforeDeployPush: wantsSweepsHint,
 };
 
-if (flag("--plan")) {
-  console.log(JSON.stringify(plan, null, 2));
-  process.exit(0);
-}
+if (flag("--plan")) await exitAfterOutput(0, JSON.stringify(plan, null, 2));
 
 say(`plan: base=${plan.base || "explicit"} files=${files.length} batches=${batches.length} ` +
   `browser=${browserGroups.length} node=${nodeGroups.length} ` +
@@ -249,27 +257,24 @@ if (plan.fast.toolingFast) {
 // in cloud containers and returned null, so this warning never fired there.
 // The one copy lives in live-run-check.mjs (audit3 T3: two copies had drifted).
 
-// Looked up ONCE, before the verdict, so finish() stays synchronous: its call
-// sites exit the process, and an awaited fetch inside it would let the batch
-// code below run on past an "unmatched" or a red fast gate.
+// Looked up once, before the terminal verdict is written.
 const live = await liveCiRuns({ userAgent: "apex26-verify-change" });
 
-const finish = (verdict, extra = {}) => {
+const finish = async (verdict, extra = {}) => {
   // `selection` rides on the RUN verdict too (it was only in the plan), so a
   // consumer can tell "nothing needs testing" from "nothing was selected".
   const out = { verdict, selection: selReason, files: files.length, phases, batches, notRun: extra.notRun || [], ...extra };
   if (live?.runs.length) out.liveCi = live;
-  if (JSON_OUT) console.log(JSON.stringify(out, null, 2));
-  else {
-    say(`verdict: ${verdict} ${loadavgLine()}`);
-    if (out.notRun.length) say(`not run: ${out.notRun.join(", ")}`);
-    if (plan.sweepsBeforeDeployPush) say("deploy-push reminder: js/track|circuits|tools changed — run test:sweeps on the union first (.claude/skills/check-changes/references/deploy.md)");
-    if (live?.runs.length) say(`ci: ${live.runs.length} ci.yml run(s) LIVE on ${live.branch} (${live.runs.map((r) => r.sha).join(", ")}) — a push now cancels them, and a cancelled job hides its failures; wait for the verdict or batch the next push`);
-  }
-  process.exit(verdict === "pass" ? 0 : verdict === "fail" ? 1 : 2);
+  const code = verdict === "pass" ? 0 : verdict === "fail" ? 1 : 2;
+  if (JSON_OUT) return exitAfterOutput(code, JSON.stringify(out, null, 2));
+  const lines = [`verdict: ${verdict} ${loadavgLine()}`];
+  if (out.notRun.length) lines.push(`not run: ${out.notRun.join(", ")}`);
+  if (plan.sweepsBeforeDeployPush) lines.push("deploy-push reminder: js/track|circuits|tools changed — run test:sweeps on the union first (.claude/skills/check-changes/references/deploy.md)");
+  if (live?.runs.length) lines.push(`ci: ${live.runs.length} ci.yml run(s) LIVE on ${live.branch} (${live.runs.map((r) => r.sha).join(", ")}) — a push now cancels them, and a cancelled job hides its failures; wait for the verdict or batch the next push`);
+  return exitAfterOutput(code, lines.map((line) => `${PREFIX} ${line}`).join("\n"));
 };
 
-if (!fastOk) finish("fail", { notRun: batches.flat() });
+if (!fastOk) await finish("fail", { notRun: batches.flat() });
 // "unmatched" IS NOT "pass", and the difference is the whole reason pick-tests
 // publishes a reason. A .github/, playwright.config.js, package.json, icons/ or
 // vendor/ edit names no group, so batches is empty for the same reason an empty
@@ -279,7 +284,7 @@ if (!fastOk) finish("fail", { notRun: batches.flat() });
 // finish() already exits 2 for anything that is neither pass nor fail, and
 // apex-tools-mcp allows exit 2, so this needs no new vocabulary.
 if (receipt.unclaimed.length) {
-  finish(selReason, {
+  await finish(selReason, {
     notRun: batches.flat(),
     unclaimed: receipt.unclaimed,
     receipts: receipt.receipts,
@@ -292,7 +297,7 @@ if (flag("--fast") || !batches.length) {
   // An empty diff selected nothing and ran nothing: "pass" would be vacuous
   // (#6501 row 6), so it gets its own verdict (exit 2, not a green).
   const empty = !files.length;
-  finish(!fastOk ? "fail" : empty ? "nothing-ran" : batches.length ? "partial" : "pass",
+  await finish(!fastOk ? "fail" : empty ? "nothing-ran" : batches.length ? "partial" : "pass",
     { notRun: batches.flat(), ...(empty ? { why: "no changed files: nothing was selected and nothing ran" } : {}) });
 }
 
@@ -302,7 +307,7 @@ if (flag("--fast") || !batches.length) {
 if (flag("--wait") || flag("--keep-going")) {
   say("--wait/--keep-going: no local browser run since 2026-11-03 (AGENTS.md rule 5) — the groups below run on the PR");
 }
-finish("partial", {
+await finish("partial", {
   notRun: batches.flat(),
   ci: "CI runs selected browser specs for browser-relevant changes once the PR is ready for review; "
     + "a whole group: node tools/ci/remote-group.mjs <group> on the pushed branch",

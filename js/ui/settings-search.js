@@ -102,6 +102,8 @@ const SettingsSearch = (function () {
   // Cached: concat and option walks ran per keystroke.
   let rowCache = null;
   const optionText = new Map();
+  // A target with no <select> yet is a cached miss (el null) until a search session restarts (empty
+  // query) or a register() lands: a late-mounting select is found then, not re-queried per keystroke.
   function allRows() {
     if (!rowCache) rowCache = CATALOG.concat(...owners.values());
     return rowCache;
@@ -119,7 +121,7 @@ const SettingsSearch = (function () {
     if (new Set(rows.map((r) => r.id)).size !== rows.length) throw new TypeError("Duplicate settings search id");
     for (const row of rows) if (CATALOG.some((r) => r.id === row.id) || [...owners].some(([id, existing]) => id !== owner && existing.some((r) => r.id === row.id))) throw new TypeError("Settings search id already owned");
     owners.set(owner, rows);
-    rowCache = null;
+    rowCache = null; optionText.clear();
     for (const fn of subscribers) fn();
     return () => { if (owners.get(owner) === rows) { owners.delete(owner); rowCache = null; for (const fn of subscribers) fn(); } };
   }
@@ -141,10 +143,10 @@ const SettingsSearch = (function () {
     // Labels only (no select/change/lazy load); cached per row.
     const extra = typeof row.options === "function" ? String(row.options() || "") : String(row.options || "");
     const hit = optionText.get(row.target);
-    if (hit && hit.el && hit.el.isConnected !== false && optionSig(hit.el) === hit.sig) return hit.labels + " " + extra;
+    if (hit && (!hit.el || (hit.el.isConnected !== false && optionSig(hit.el) === hit.sig))) return hit.labels + " " + extra;
     const target = typeof document !== "undefined" && document.querySelector ? document.querySelector("#" + row.target) : null;
     if (!target || target.tagName !== "SELECT") {
-      optionText.set(row.target, { el: null, sig: "", labels: "" });
+      optionText.set(row.target, { el: null, labels: "" });
       return extra;
     }
     const labels = [...target.children].map((o) => o.textContent || "").join(" ");
@@ -153,7 +155,7 @@ const SettingsSearch = (function () {
   }
   function find(query) {
     const words = String(query || "").replace(/[-_]/g, " ").trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+    if (!words.length) return optionText.clear(), [];
     // One chip per destination: catalog rows that share a page and target ("backup", "share code") read as duplicates.
     const out = [], seen = new Set();
     for (const r of allRows()) {

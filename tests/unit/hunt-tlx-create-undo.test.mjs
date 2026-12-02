@@ -36,6 +36,10 @@ const UNPAIRED_OK = new Map([
   // Marks a texture freed on its own dispose event: texture-lifetime, and the
   // texture is the only thing holding the closure.
   ["t.dispose:<inline>", "texture-lifetime flag"],
+  // The scope ledger's drop (#7875): geometry-lifetime, and the handler removes
+  // itself on that dispose (TLXShaders.memLedger.onDispose, tlx-mem.js). It is
+  // module-level, so a geometry that outlives a failed create() pins no create() scope.
+  ["g.dispose:_ledger.onDispose", "geometry-lifetime, self-removing (tlx-mem.js)"],
 ]);
 
 /** Every `target.add|removeEventListener("ev", handler` in create(), as

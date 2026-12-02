@@ -16,6 +16,16 @@ settings restore, and live rotation, including fallback when one side has no ove
 arrangement editor opens. The editor sections and reference alignment controls run in the existing lazy editor modules.
 Fragment: `ratchets.d/cursor--iphone15-island-hud.json`. Human step: `ratchet-raise` for the cumulative boot growth.
 
+Deploy sync: `(tree) eagerCodeBytes` 4063454 → **4063543** (+89). The dock keeps the whole button inside browser
+safe insets and preserves the measured iPhone 15 opt-in, which allows a 44 px target inside the inset under the
+profile’s own outer bounds. The adjustment runs where the dock computes reachability during placement.
+## 2026-12-02 — cursor/ci-outage-relay-d15ee87c: PR CI relay during orchestrator outages
+
+`(tree) assertPins` 8382 → **8393** (+11) and `(tree) assertPinsAll` 10772 → **10783** (+11).
+The relay tests pin the trusted workflow's queue scope, recipient and exact head in the notice, cancellation
+supersession, and expiry during the last lease lookup. These checks protect an issue-writing workflow against
+posting to the wrong owner or hiding a pending notice. Fragment: `ratchets.d/cursor--ci-outage-relay-d15ee87c.json`.
+
 ## 2026-11-30 — PR #7626 (claude/n05-per-frame-scratch-7602): per-frame scratch in game.js (#7602, N-05)
 
 `(tree) eagerCodeBytes` 4042233 → **4042681** (+448). The base had 0 slack, so this is a deliberate raise under a
@@ -4268,3 +4278,7 @@ Human step: `ratchet-raise`.
 ## 2026-11-30 — PR #7617 (claude/issue-7518-game-flags-scratch): game.js owned flags, joined menu build, per-step scratch (#7518, hunt #7515)
 
 `(tree) eagerCodeBytes` 4042233 → **4042572** (+339). The base had 0 bytes of slack. M1+M2 bug fixes are +179: the joined menu build may fail, `carWarmed` generation token, `_menuGate.done` cleared beside `ready`, `_dlApi` nulled only for its own world. M3 per-step scratch is +160: indexed loops in `RaceControl.finishPending`/`finishDelay` and `samePartStyles`, and the render `fitFovY` option bag. The `applyLookShed` bag stays a literal: `post-fx-opts.test.mjs` forbids a `po.flareMul =` write, so the ceiling holds headroom. No cheaper form: `quali.order` is impure (`restoreFromSeason`); carWet-once and the indexed car loop are source-pinned by five suites, so both were dropped. `js/game.js lines`/`codeLines` +1, within the absorb. Fragment: `ratchets.d/claude--issue-7518-game-flags-scratch.json`. Human step: `ratchet-raise`.
+
+## 2026-12-01 — PR #7949 (claude/career-save-7876): #7876 review: deleteSlot owns the live-pointer repoint now that load() is pure
+
+`(tree) eagerCodeBytes` ceiling 4056565 → **4056693** (+128; re-measured after the 2026-12-01 deploy-tip sync, first measured 4052732 → 4052860). Deliberate raise past the absorb: the #7949 review blocker (career-ui.js:308 delete card, apex.js:972 `careerSlotDelete`): with `load()` pure, deleting the live career slot left the persisted `careerSlot` naming the deleted slot until the next boot, so `Career.deleteSlot` now repoints the live pointer to the slot `load()` lands on, pinned by `tests/unit/career-cross-tab.test.mjs`. Fragment: `ratchets.d/claude--career-save-7876.json`. Human step: `ratchet-raise`.

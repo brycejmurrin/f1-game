@@ -188,7 +188,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
 
 test("peer leave refreshes the friend-quali gate so a dropped rival unlocks the sheet", () => {
   assert.match(SOURCE, /renderRoom\(\); if \(qn\(\)\.refreshQualiGate\) qn\(\)\.refreshQualiGate\(\);/);
-  assert.match(SOURCE, /if \(!sessions\.size\) \{ friendQualifying = false; clearInterval\(pumpTimer\); pumpTimer = null; close\(\); return; \}/);
+  assert.match(SOURCE, /if \(!sessions\.size\) \{\s*friendQualifying = false; clearInterval\(pumpTimer\); pumpTimer = null;[^}]*close\(\); return;\s*\}/);
   assert.match(SOURCE, /if \(G\.quitToMenu\) G\.quitToMenu\(\)/);
   assert.match(SOURCE, /cancel\(\);\s*\n\s*if \(G\.quitToMenu\) G\.quitToMenu\(\)/);
 });
@@ -3162,4 +3162,69 @@ test("leaving the room releases the host's custom circuit from Tracks.LIST (#731
   } finally { h.lobby.cancel(); }
   assert.equal(h.context.Tracks.LIST.length, 1, "cancel() released the slot");
   assert.equal(h.G.trackIdx, 0, "the guest's own track is back");
+});
+
+test("#7711 row 1: a host that leaves during the race build gives the guest its own rules back when that race ends", async () => {
+  const closers = [];
+  const made = [];
+  const h = harness({ scanFactory: () => ({ stop() {}, start() {} }), teams: TWO_TEAMS,
+    netSession: fakeNetSession(made), transportStatus: "open" });
+  h.lobby.setTransportFactory(() => {
+    const t = { status: "open", onClose(fn) { closers.push(fn); }, close() { t.status = "closed"; } };
+    return t;
+  });
+  h.G.raceLaps = 3; h.G.difficulty = "normal"; h.G.duel = true;
+  let onStop = null, netStarts = 0;
+  h.G.netPlay = {   // NetPlay's contract: an inactive local stop runs the armed hook once
+    active: () => false,
+    start() { netStarts++; return { ok: true }; }, hostStart() {},
+    setOnStop(fn) { onStop = fn; },
+    stop(why) { if (why === "local" && onStop) { const f = onStop; onStop = null; f(); } return false; },
+  };
+  let built = 0;
+  h.G.startRace = async () => {
+    built++;
+    h.context.UiLayers = { inRace: () => true };   // the race screen is up while it builds
+    closers[closers.length - 1]("remote");          // the host's last transport closes mid-build
+    return { ok: true };
+  };
+  try {
+    await h.lobby.join();
+    h.lobby.watchForOpen();
+    for (let i = 0; i < 40 && !made.length; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(made.length, 1, "the guest's session was bound");
+    made[0].deliver("settings", initialGuestSettings({ laps: 9, difficulty: "hard" }));
+    assert.equal(h.G.raceLaps, 9, "precondition: the host's rules are in force");
+    h.lobby.setReady(true);
+    made[0].deliver("go", {});
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(built, 1, "the guest built the race");
+    assert.equal(netStarts, 0, "nobody left to race: NetPlay never started");
+    assert.equal(h.G.raceLaps, 9, "the solo race still runs on the room's rules");
+    h.G.netPlay.stop("local");                      // quit / race again ends that race
+    assert.equal(h.G.raceLaps, 3);
+    assert.equal(h.G.difficulty, "normal");
+    assert.equal(h.G.duel, true, "the guest's solo Duel choice comes back");
+  } finally { delete h.context.UiLayers; h.lobby.cancel(); }
+});
+
+// ── every RULES row applies and restores (#7929 B): applySettings and restoreOwnRules loop RULES ──
+test("a guest applies and restores every RULES row", async () => {
+  const { h, s } = await connectedGuest({ receiveSettings: false });
+  const RULES = Array.from(h.context.LobbySettings.RULES, (r) => Array.from(r));
+  const wire = { track: 0, laps: 11, quali: true, grid: "random", changeable: true, weather: "wet", tod: "night", difficulty: "hard",
+    tyres: "high", reliab: "high", dirtyAir: "cfd", aiPace: "catchup", damage: true, seed: 4242, round: 9 };
+  assert.deepEqual(RULES.map((r) => r[0]).sort(), Object.keys(wire).sort(), "the fixture names every RULES wire key");
+  const stored = new Map();
+  h.G.store = { get: (k, d) => (stored.has(k) ? stored.get(k) : d), set: (k, v) => stored.set(k, v), rawDel: (k) => stored.delete(k) };
+  h.context.PhysicsConsts = { DirtyAir: { isLevel: () => true } };
+  h.context.AiBand = { isMode: () => true };
+  const own = {};
+  for (const [name, prop] of RULES) { if (name !== "track") h.G[prop] = own[prop] = name === "quali" || name === "changeable" || name === "damage" ? false : "own-" + name; }
+  h.G.raceLaps = 3; own.raceLaps = 3; h.G.seed = 77; own.seed = 77; h.G.raceRound = 1; own.raceRound = 1;
+  try {
+    s.deliver("settings", initialGuestSettings(wire));
+    for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], wire[name], `${name} -> G.${prop} applied`);
+  } finally { h.lobby.cancel(); }
+  for (const [name, prop] of RULES) if (name !== "track") assert.equal(h.G[prop], own[prop], `G.${prop} restored`);
 });

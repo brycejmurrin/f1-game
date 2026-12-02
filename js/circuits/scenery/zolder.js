@@ -474,9 +474,7 @@
       // Gap 90: frame debt sits Sterrenwacht on this fold at gap 72 — a shed
       // at 66 shared volume with the clubhouse (building×modelGroup @ ~0.60).
       building(K(sl(0.026)), 1, 90, 14, 5.4, 18, { wall: GREY });
-      // Solid keep-out so deferred roadside firs and any late pine skip the shed.
-      if (typeof indexSolid === "function")
-        indexSolid(sl(0.010), sl(0.040), 1, 78, 28);
+      // (The shed's keep-out is the indexSolid(sl(0.010)…) registered up top.)
       // Pine well behind the yard — was clipping addCone into offices/motorhomes.
       for (let i = 0; i < 12; i++) {
         const j = hash(i * 157 + 13);

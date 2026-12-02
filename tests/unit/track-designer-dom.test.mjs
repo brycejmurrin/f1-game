@@ -14,6 +14,7 @@ import { bootEditor, read, plain, ellipse, design } from "../helpers/editor-vm.m
 import { gameSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const SCREEN_FILES = ["js/editor/followup-tools.js", "js/ui/dom.js", "js/editor/scenery-preview.js", "js/editor/canvas.js", "js/editor/elev-presets.js", "js/editor/zones.js", "js/editor/profile.js", "js/editor/scenery-panel.js", "js/editor/selection-panel.js", "js/editor/bridge-panel.js", "js/editor/workspace.js", "js/editor/designer.js"];
 
@@ -317,9 +318,10 @@ test("the terrain material knob: desert and alpine presets name it, shipped defs
   assert.equal(b.T.defFields("oasis").terrainMat, "SAND");
   assert.equal(b.T.defFields("desertnight").terrainMat, "SAND");
   assert.equal("terrainMat" in b.T.defFields("parkland"), false);
-  // Shipped circuits that name their ground: Vegas's desert lots, Sakhir's sand
-  // and gravel infield, Singapore's, Monaco's and Baku's paved verges (#7704).
-  const SHIPPED = { vegas: "SAND", bahrain: "SAND", singapore: "CONCRETE", monaco: "CONCRETE", baku: "CONCRETE" };
+  // Shipped circuits that name their ground: Sakhir's sand and gravel infield,
+  // the paved street verges of Singapore, Monaco, Baku (#7704), Jeddah and
+  // Vegas (#7912).
+  const SHIPPED = { bahrain: "SAND", vegas: "CONCRETE", jeddah: "CONCRETE", singapore: "CONCRETE", monaco: "CONCRETE", baku: "CONCRETE" };
   for (const t of b.Tracks.LIST) if (!t.custom) assert.equal(t.terrainMat, SHIPPED[t.id], t.id + " terrainMat");
   const def =b.ctx.TrackDef.fromRaw(Object.assign({ id: "t", name: "T", gp: "T", country: "", lengthKm: 4, path: { len: 4000, pts: [[0, 0], [100, 0], [100, 100], [0, 100]] }, baseHW: 7, theme: "green", pal: {}, terrainMat: "SNOW" }));
   assert.equal(def.terrainMat, "SNOW");
@@ -845,6 +847,7 @@ test("arrow nudges coalesce into one UNDO; arrows pass to MenuNav with nothing s
   // MenuNav: a <canvas> owns the arrows unless it says data-arrows="pass".
   const sb = { Math, Object, Array, Number, String, JSON, Map, Set, WeakMap, RegExp, Promise, Date, document: b.dom.document, UiLayers: { LAYER_IDS: [], shown: () => true, top: () => null }, Log: { info() {}, warn() {}, debug() {} }, addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {}, getComputedStyle: () => ({ getPropertyValue: () => "" }), innerWidth: 800, innerHeight: 600, requestAnimationFrame: () => 0 };
   sb.window = sb;
+  loadDom(sb);
   vm.runInNewContext(read("js/ui/menu-nav.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/ui/menu-nav.js") });
   key("]");
   assert.equal(sb.MenuNav.ownsArrows(canvas, "ArrowDown", { isTrusted: false }), true, "a selected point: the pad's arrows nudge it");

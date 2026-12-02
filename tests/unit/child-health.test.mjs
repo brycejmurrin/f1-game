@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { classifyChild, deadOwnedPrs, lastResult, ownerSession, render, resetOf, sessionsFrom } from "../../tools/ci/child-health.mjs";
+import { classifyChild, deadOwnedPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -99,6 +99,25 @@ test("deadOwnedPrs: PARK, RELAUNCH, NONE for land, and live or foreign owners sk
   ]);
 });
 
+test("deadOwnedPrs keeps parked leases through grace and reports expired leases as actionable", () => {
+  const child = classifyChild(row("session_failedBBBB", "FAILED"));
+  const now = Date.now();
+  const owner = (hoursAgo) => `cloud:${child.id} until ${new Date(now - hoursAgo * 3600e3).toISOString()}`;
+  const out = deadOwnedPrs([child], [
+    pr(11, owner(-1), ["blocked"]),
+    pr(12, owner(1), ["needs-decision", "needs-owner"]),
+    pr(13, owner(25), ["blocked"]),
+    pr(14, owner(25), ["needs-decision", "needs-owner"]),
+  ]);
+  assert.deepEqual(out.map(({ pr, lease, act }) => [pr, lease, act]), [
+    [11, "parked", "NONE"],
+    [12, "parked", "NONE"],
+    [13, "lapsed", "PARK"],
+    [14, "lapsed", "RELAUNCH"],
+  ]);
+  assert.equal(out[1].next, "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)");
+});
+
 test("CLI: offline run with saved pages exits 1 and prints JSON", () => {
   const dir = path.resolve("artifacts/tmp/child-health-test");
   fs.mkdirSync(dir, { recursive: true });
@@ -112,6 +131,11 @@ test("CLI: offline run with saved pages exits 1 and prints JSON", () => {
   const j = JSON.parse(r.stdout);
   assert.equal(j.prs[0].act, "PARK");
   assert.equal(j.children.filter((c) => c.dead).length, 3);
+  const until = new Date(Date.now() + 3600e3).toISOString();
+  fs.writeFileSync(path.join(dir, "prs.json"), JSON.stringify([pr(5786, `claude:session_quotaAAAA until ${until}`, ["blocked"])]));
+  const parked = run(["--json"]);
+  assert.equal(parked.status, 1, parked.stderr || "a parked PR still reports the dead owner");
+  assert.equal(JSON.parse(parked.stdout).prs[0].act, "NONE");
   assert.equal(spawnSync(process.execPath, ["tools/ci/child-health.mjs"], { encoding: "utf8" }).status, 2);
   assert.equal(run(["--bogus"]).status, 2);
 });
@@ -133,4 +157,12 @@ test("#6757: --help prints a real usage line (not the file URL) and exits 0", ()
   assert.equal(r.status, 0);
   assert.equal(r.stdout.split(" ").slice(0, 3).join(" "), "usage: node tools/ci/child-health.mjs");
   assert.equal(r.stdout.split("file://").length, 1);
+});
+
+test("--blocks: the children are the lineage's live sessions, a predecessor's workers included (#8019 A2)", () => {
+  const blocks = JSON.stringify([{ body: "```orchestrator\nsession: session_old\naccount: a\nenv-role: orchestrator\ntriggers: trig_a\nat: 2026-12-01T10:00:00Z\n```" },
+    { body: "```orchestrator\nsession: session_new\naccount: a\nenv-role: orchestrator\ntriggers: trig_b\nat: 2026-12-01T16:41:00Z\n```" }]);
+  const rows = [{ id: "session_old", status: "archived" }, { id: "session_w1", parent_session_id: "session_old", status_bucket: "failed" },
+    { id: "session_w2", parent_session_id: "session_new", status_bucket: "working" }, { id: "session_z", parent_session_id: "session_elsewhere", status_bucket: "failed" }];
+  assert.deepEqual(lineageRows(rows, blocks).map((r) => r.id), ["session_w1", "session_w2"]);
 });

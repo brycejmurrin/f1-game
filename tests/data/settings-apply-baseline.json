@@ -1,0 +1,284 @@
+{
+  "852x393-coarse": [
+    {
+      "step": "boot",
+      "htmlVars": {},
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:resSchema",
+        "n:resSchema"
+      ]
+    },
+    {
+      "step": "uiScale slider -> 130",
+      "htmlVars": {
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:uiScale",
+        "n:uiScale"
+      ]
+    },
+    {
+      "step": "hudScale slider -> 120",
+      "htmlVars": {
+        "--hud-scale": "1.2",
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:hudBotKeep",
+        "n:hudBotKeep",
+        "w:hudScale",
+        "n:hudScale"
+      ]
+    },
+    {
+      "step": "hudBtnScale slider -> 150",
+      "htmlVars": {
+        "--hud-btn-scale": "1.5",
+        "--hud-scale": "1.2",
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:hudBotKeep",
+        "n:hudBotKeep",
+        "w:hudBtnScale",
+        "n:hudBtnScale"
+      ]
+    },
+    {
+      "step": "applySnapshot(live export)",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:uiContrast",
+        "n:uiContrast",
+        "w:uiScale",
+        "n:uiScale",
+        "w:hudScale",
+        "n:hudScale",
+        "w:hudBtnScale",
+        "n:hudBtnScale",
+        "w:hudBtnShape",
+        "n:hudBtnShape",
+        "w:hudPanelOpacity",
+        "n:hudPanelOpacity",
+        "w:titleButtonStyle",
+        "n:titleButtonStyle",
+        "w:pauseLayout",
+        "n:pauseLayout",
+        "w:lookDatahub",
+        "n:lookDatahub",
+        "w:lookRace",
+        "n:lookRace",
+        "w:lookCareer",
+        "n:lookCareer",
+        "w:lookGarage",
+        "n:lookGarage",
+        "w:lookPopups",
+        "n:lookPopups",
+        "w:lookDesigner",
+        "n:lookDesigner",
+        "w:homeScene",
+        "n:homeScene"
+      ]
+    },
+    {
+      "step": "syncShape wide->tall",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "tall",
+      "storeLog": [
+        "w:appearanceShapes",
+        "n:appearanceShapes"
+      ]
+    },
+    {
+      "step": "syncShape tall->wide",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:appearanceShapes",
+        "n:appearanceShapes",
+        "w:uiScale",
+        "n:uiScale",
+        "w:hudScale",
+        "n:hudScale"
+      ]
+    }
+  ],
+  "1728x1117-fine-ui115": [
+    {
+      "step": "boot",
+      "htmlVars": {
+        "--ui-scale": "1.15"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:resSchema",
+        "n:resSchema"
+      ]
+    },
+    {
+      "step": "uiScale slider -> 130",
+      "htmlVars": {
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:uiScale",
+        "n:uiScale"
+      ]
+    },
+    {
+      "step": "hudScale slider -> 120",
+      "htmlVars": {
+        "--hud-scale": "1.2",
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:hudBotKeep",
+        "n:hudBotKeep",
+        "w:hudScale",
+        "n:hudScale"
+      ]
+    },
+    {
+      "step": "hudBtnScale slider -> 150",
+      "htmlVars": {
+        "--hud-btn-scale": "1.5",
+        "--hud-scale": "1.2",
+        "--ui-scale": "1.3"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:hudBotKeep",
+        "n:hudBotKeep",
+        "w:hudBtnScale",
+        "n:hudBtnScale"
+      ]
+    },
+    {
+      "step": "applySnapshot(live export)",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:uiContrast",
+        "n:uiContrast",
+        "w:uiScale",
+        "n:uiScale",
+        "w:hudScale",
+        "n:hudScale",
+        "w:hudBtnScale",
+        "n:hudBtnScale",
+        "w:hudBtnShape",
+        "n:hudBtnShape",
+        "w:hudPanelOpacity",
+        "n:hudPanelOpacity",
+        "w:titleButtonStyle",
+        "n:titleButtonStyle",
+        "w:pauseLayout",
+        "n:pauseLayout",
+        "w:lookDatahub",
+        "n:lookDatahub",
+        "w:lookRace",
+        "n:lookRace",
+        "w:lookCareer",
+        "n:lookCareer",
+        "w:lookGarage",
+        "n:lookGarage",
+        "w:lookPopups",
+        "n:lookPopups",
+        "w:lookDesigner",
+        "n:lookDesigner",
+        "w:homeScene",
+        "n:homeScene"
+      ]
+    },
+    {
+      "step": "syncShape wide->tall",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "tall",
+      "storeLog": [
+        "w:appearanceShapes",
+        "n:appearanceShapes"
+      ]
+    },
+    {
+      "step": "syncShape tall->wide",
+      "htmlVars": {
+        "--hud-btn-scale": "1.3",
+        "--hud-panel-a": "1"
+      },
+      "htmlData": {},
+      "bodyClass": "",
+      "bodyData": {},
+      "bodyShape": "wide",
+      "storeLog": [
+        "w:appearanceShapes",
+        "n:appearanceShapes",
+        "w:uiScale",
+        "n:uiScale",
+        "w:hudScale",
+        "n:hudScale"
+      ]
+    }
+  ]
+}

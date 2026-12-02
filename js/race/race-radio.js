@@ -347,10 +347,11 @@ var RaceRadio = (function () {
         }
         case "retire": {
           if (e.car === p) { offer({ id: "result", ch: "eng", tier: 5, chat: 1, once: "result", key: "eng.out", vars: {}, ttl: 10 }); break; }
-          // AHEAD only. `pos` is already the new place (the retired car left the
-          // order this tick), and the place is TOLD here, so the playerPos event
-          // that lands a second later nets to zero instead of reading as a pass.
-          if (!(e.pos > 0) || e.pos > pos) break;
+          // AHEAD only: the retired car's place against the player's, both from the
+          // order before this tick's rank() (a same-tick pass cannot flip it). The place
+          // TOLD is the player's new one, so the playerPos event that lands a second later
+          // nets to zero instead of reading as a pass.
+          if (!(e.pos > 0) || !(e.ppos > 0) || e.pos >= e.ppos) break;
           m.toldPos = pos;
           offer({ id: "rivalOut", ch: "eng", tier: 3, chat: 2, key: "eng.rivalOut", vars: { name: S(e.car), pos }, ttl: 10 });
           break;
@@ -532,7 +533,7 @@ var RaceRadio = (function () {
           // from the engineer (and the FINAL LAP card) at their own crossing a
           // moment later — the commentator saying it too was the same news twice.
           const p = G.player, len = (G.track && G.track.total) || 0;
-          const onLeadLap = p && !p.finished && !p.retired && len > 0 && (f.leader.prog || 0) - (p.prog || 0) < len;
+          const onLeadLap = p && !RaceControl.isOut(p) && len > 0 && (f.leader.prog || 0) - (p.prog || 0) < len;
           if (f.leaderToGo === 1 && f.laps > 1) {
             if (!onLeadLap) offer({ id: "arc", ch: "tv", tier: 3, once: "tvLast", key: "tv.lastLap", vars: { a: S(f.leader), gap: gapT(f.leadGap) }, ttl: 10 });
           } else if ([10, 5, 3].indexOf(f.leaderToGo) >= 0 && f.leaderToGo < f.laps) {

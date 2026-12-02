@@ -204,6 +204,24 @@ function driveOutLeft() {
 // Stepped on the WALL clock, not the render dt the menu loop caps at 1/20 s: under
 // 20 fps that cap played the car in slow motion. A gap over 0.1 s (a synchronous
 // build) still only advances it 0.1 s, so a stall delays the car, never skips it.
+// CUT pose from the plain GarageDepartureMotion table: the fallback when GarageDepartureWheels.samplePose is
+// absent. ONE copy for the drive-out and the preview (they had drifted: only one guarded `rolling`).
+function cutFallbackPose(pose, t, cfg, prev) {
+  if (typeof GarageDepartureMotion === "undefined") return prev;
+  const T = GarageArrival.timeline(cfg, "out"), delay = GarageArrival.duration(cfg, "out") - T.base;
+  const go = T.door + T.hold + delay, rolling = Math.max(1e-9, T.settle - T.door - T.hold);
+  const u = Math.max(0, Math.min(1, (t - go) / rolling));
+  const motion = GarageDepartureMotion.sample(u, pose.side, prev);
+  pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw; pose.distance = motion.distance;
+  if (reducedMotion()) {
+    motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
+    motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
+    pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
+  } else {
+    pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + cfg.fov - 54;
+  }
+  return motion;
+}
 function stepDriveOut(held = false) {
   const now = performance.now(), gap = driveOut.last ? (now - driveOut.last) / 1000 : 0;
   driveOut.last = now;
@@ -214,22 +232,7 @@ function stepDriveOut(held = false) {
   if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.samplePose) {
     const motion = GarageDepartureWheels.samplePose(pose, driveOut.t, driveOut.cfg, driveOut.motion, { calm: reducedMotion() });
     if (motion) driveOut.motion = motion;
-  } else if (typeof GarageDepartureMotion !== "undefined" && driveOut.cfg.angle === "cut") {
-    const T = GarageArrival.timeline(driveOut.cfg, "out"), delay = GarageArrival.duration(driveOut.cfg, "out") - T.base;
-    const go = T.door + T.hold + delay, rolling = T.settle - T.door - T.hold;
-    const u = Math.max(0, Math.min(1, (driveOut.t - go) / rolling));
-    const motion = GarageDepartureMotion.sample(u, pose.side, driveOut.motion);
-    pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw;
-    pose.distance = motion.distance;
-    if (reducedMotion()) {
-      motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
-      motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
-      pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
-    } else {
-      pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + driveOut.cfg.fov - 54;
-    }
-    driveOut.motion = motion;
-  }
+  } else if (driveOut.cfg.angle === "cut") driveOut.motion = cutFallbackPose(pose, driveOut.t, driveOut.cfg, driveOut.motion);
   driveOutSound(pose, gap);
   return pose;
 }
@@ -303,21 +306,7 @@ function previewPose(p) {
     if (typeof GarageDepartureWheels !== "undefined" && GarageDepartureWheels.samplePose) {
       const motion = GarageDepartureWheels.samplePose(pose, t, p.cfg, p.motion || (p.motion = { eye: [0, 0, 0], aim: [0, 0, 0] }), { calm: reducedMotion() });
       if (motion) p.motion = motion;
-    } else if (typeof GarageDepartureMotion !== "undefined" && p.cfg.angle === "cut") {
-      const T = GarageArrival.timeline(p.cfg, "out"), delay = GarageArrival.duration(p.cfg, "out") - T.base;
-      const go = T.door + T.hold + delay, rolling = Math.max(1e-9, T.settle - T.door - T.hold);
-      const u = Math.max(0, Math.min(1, (t - go) / rolling));
-      const motion = GarageDepartureMotion.sample(u, pose.side, p.motion || (p.motion = { eye: [0, 0, 0], aim: [0, 0, 0] }));
-      pose.x = motion.x; pose.z = motion.z; pose.yaw = motion.yaw; pose.distance = motion.distance;
-      if (reducedMotion()) {
-        motion.eye[0] = -4 * pose.side; motion.eye[1] = 3.2; motion.eye[2] = 15.7;
-        motion.aim[0] = 3.5 * pose.side; motion.aim[1] = .65; motion.aim[2] = 7;
-        pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = 75;
-      } else {
-        pose.eye = motion.eye; pose.aim = motion.aim; pose.fov = motion.fov + p.cfg.fov - 54;
-      }
-      p.motion = motion;
-    }
+    } else if (p.cfg.angle === "cut") p.motion = cutFallbackPose(pose, t, p.cfg, p.motion || { eye: [0, 0, 0], aim: [0, 0, 0] });
   }
   return pose;
 }
@@ -759,7 +748,7 @@ function applyHeldSetupCam(dt) {
   if (!spHeld) return;
   if (spHeld.az) { setupPreviewAz += spHeld.az * dt; setSetupSpin(false); }
   if (spHeld.el) {
-    setupPreviewEl = clamp(setupPreviewEl + spHeld.el * dt, SP_EL_MIN, SP_EL_MAX);
+    setupPreviewEl = clamp(setupPreviewEl + spHeld.el * dt, spElMin(), SP_EL_MAX);
     setSetupSpin(false);
   }
   if (spHeld.zoom) setupZoom(Math.pow(spHeld.zoom, dt));
@@ -824,15 +813,16 @@ function seatTag(team, seat) { return (seat && seat.num) + (team.legends && seat
 // raw-input stamp gates it (perf hunt 9): the team (its engine picks the
 // supplier-locked fallbacks; legends what seatTag adds), every fitted part id, the
 // legality era, the livery id, the seat (num + code, what seatTag reads), the
-// career save, the store revision and the live paint draft. spMeshBust clears it.
+// career save (and its fitted-parts object), the store revision and the live paint draft. spMeshBust clears it.
+// The fitted parts themselves are NOT re-read per frame (getTeamParts returns a fresh spread): every write
+// goes through saveTeamParts (a store.set bumping store.rev, or a new c.fitted + Career.save), so the stamp
+// misses and the parts are read only on a miss (via partsVisualKey).
 function previewKey() {
   const team = Teams.LIST[G.teamIdx], seat = garageSeat(), st = _pk.now;
   st.length = 0;
   st.push(team, team.id, team.engine, team.legends, G.getLiveryId(team.id), seat && seat.num, seat && seat.code,
     Parts.legalityKey ? Parts.legalityKey() : "", typeof GameStore !== "undefined" && GameStore.store ? GameStore.store.rev : 0,
-    Career.inCareer() ? Career.data() : null, G.livDraftOverride);
-  const parts = getTeamParts(team.id) || {};
-  for (const k in parts) st.push(k, parts[k]);
+    Career.inCareer() ? Career.data() : null, Career.inCareer() && Career.data() ? Career.data().fitted : null, G.livDraftOverride);
   if (_pk.val !== null && st.length === _pk.was.length) {
     let same = true;
     for (let i = 0; i < st.length; i++) if (st[i] !== _pk.was[i]) { same = false; break; }
@@ -927,8 +917,8 @@ const EXTERIOR_WAIT_MS = 12000;
 let exteriorWait = { pick: null, at: 0 }, exteriorWaitSeen = -Infinity;
 // Only a held show hurries the build: a sliced prewarm starved the setup garage (garage-pick-cost).
 function exteriorSliceMs() { return performance.now() - exteriorWaitSeen < 250 ? 6 : 0; }
-function exteriorSettled() {
-  const ctx = deps.prepareExterior ? garageCtx() : null;
+function exteriorSettled(built) {
+  const ctx = deps.prepareExterior ? built || garageCtx() : null;   // `built`: the frame's own ctx, so an arrival frame builds it once
   if (!ctx || ctx.studio) return true;
   const pick = exteriorHeld || exteriorPick(ctx), st = exterior ? exterior.state() : null;
   const dead = st ? st.trackId === pick.trackId && (st.status === "unsupported" || st.status === "failed")
@@ -1071,7 +1061,7 @@ const _covCr = { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
 // #4974: the size/zoom stamp is compared as scalars in two reused arrays (the scene.js roomStamp
 // idiom), not joined into a ~60-char key string every turntable frame.
 const _covNow = [], _covWas = [];
-let _covX = 0, _covY = 0, _covPanel = null, _covCanvas = null, _covCam = null;
+let _covX = 0, _covY = 0, _covPane = null, _covPanel = null, _covCanvas = null, _covCam = null;
 function _stampRect(out, r) {
   out.left = r.left; out.top = r.top; out.width = r.width; out.height = r.height;
   out.right = r.right; out.bottom = r.bottom;
@@ -1140,15 +1130,16 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   else pinGarageRes();
   gfx.resize();
   // An arrival waits on its first pose for the circuit outside (#5660); `typeof`: the tick harness runs this dispatch alone.
-  const arrivalHeld = () => typeof exteriorSettled === "function" && !!(arrival.state && arrival.state.active) && !exteriorSettled();
+  let heldCtx = null;   // the ctx an arrival frame's hold check built: reused below, one garageCtx (one moodCtx) per frame
+  const arrivalHeld = () => !!(arrival.state && arrival.state.active) && !exteriorSettled(heldCtx = garageCtx());
   const arriving = home.active ? null : driveOut ? stepDriveOut(holdDriveOut) : preview ? stepPreview(dt) : arrival.step(dt, arrivalHeld());
   if (handoff && !driveOut && !preview && !home.active && !(arriving && arriving.active)) fireHandoff();   // the show ended or was skipped
-  const context = garageCtx();
+  const context = heldCtx || garageCtx();
   const photoSample = typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling;
   if (photoSample) context.sceneNow = photoSample.garageTime ??= context.sceneNow;
   const sceneTime = context.sceneNow;
   context.showLaneBays = !!(arriving && arriving.active);
-  context.realExterior = typeof prepareExterior === "function" && prepareExterior(context, arriving);
+  context.realExterior = prepareExterior(context, arriving);
   if (context.realExterior && arriving && typeof GarageExterior.fitPose === "function") {
     GarageExterior.fitPose(arriving, exteriorAnchor, !!driveOut && driveOut.cfg.angle === "cut");
     if (arriving.exteriorUnsupported) context.realExterior = false;
@@ -1234,8 +1225,9 @@ function renderSetupPreview(dt, holdDriveOut = false) {
         : canvasEl.clientHeight;
       const cover = panelCover(pr, cr, canvasEl.clientWidth, canvasEl.clientHeight, camTop, !home.active && window.ScreenPlacement?.garagePanelMoved);
       _covX = cover.x; _covY = cover.y;
+      _covPane = home.active ? GarageExperience.freePane(_covPr, _covCr) : null;
     }
-    if (home.active) homePane = GarageExperience.freePane(_covPr, _covCr);
+    if (home.active) homePane = _covPane;
     panelFrac = _covX; panelFracY = _covY;
   }
   // FIT THE VISIBLE REGION, NOT THE WHOLE CANVAS. SP_DIST_DEF clears the full
@@ -1587,7 +1579,7 @@ $("cs-aero").onclick = () => { setSetupAero(!setupPreviewXOn); if (G.soundOn) Ga
       // so the same swipe travels the same arc on a phone and on a desktop.
       const span = Math.max(1, canvas.clientWidth);
       setupPreviewAz -= dx * (Math.PI * 1.6) / span;
-      setupPreviewEl = clamp(setupPreviewEl + dy * (Math.PI * 0.9) / span, SP_EL_MIN, SP_EL_MAX);
+      setupPreviewEl = clamp(setupPreviewEl + dy * (Math.PI * 0.9) / span, spElMin(), SP_EL_MAX);
     });
     const release = (e) => {
       spPtr.delete(e.pointerId);
@@ -1652,7 +1644,7 @@ return {
   get effDist() { return _spEffDist; },
   get effFit() { return _spEffFit; },
   get effPanel() { return _spEffPanel; },
-  prewarmExterior() { if (typeof prepareExterior === "function" && !driveOut && !(arrival.state && arrival.state.active) && driveOutPlays()) prepareExterior(garageCtx(true), null, true); },   // never re-picks a playing sequence
+  prewarmExterior() { if (!driveOut && !(arrival.state && arrival.state.active) && driveOutPlays()) prepareExterior(garageCtx(true), null, true); },   // never re-picks a playing sequence
   exteriorState: () => exterior ? Object.assign(exterior.state(), { visible: exteriorDrawn }) : { status: exteriorBoot ? "loading" : "idle", visible: false },
   // GaragePrebuild (js/garage/prebuild.js): the setup garage's car and room,
   // built ahead of the GARAGE tap — keyed exactly as the first garage frame keys them.

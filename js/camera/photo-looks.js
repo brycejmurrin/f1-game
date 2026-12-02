@@ -13,7 +13,7 @@ const PhotoLooks = (function () {
   const LOOK_KEYS = Object.freeze(Object.keys(LOOK_PRESETS[0].values));
 
   function createLookSession(get, set) {
-    let snapshot = null, selected = null;
+    let snapshot = null, selected = null, applied = null;
     function apply(name) {
       const look = LOOK_PRESETS.find((p) => p.name === name);
       if (!look || typeof get !== "function" || typeof set !== "function") return false;
@@ -22,13 +22,15 @@ const PhotoLooks = (function () {
         for (const id of LOOK_KEYS) snapshot[id] = get(id);
       }
       for (const id of LOOK_KEYS) set(id, look.values[id]);
+      applied = look.values;
       selected = look.name;
       return true;
     }
     function end() {
       if (!snapshot) return false;
-      for (const id of LOOK_KEYS) set(id, snapshot[id]);
-      snapshot = null; selected = null;
+      // Restore only keys still at the look's value: one the user changed meanwhile stays.
+      for (const id of LOOK_KEYS) if (get(id) === applied[id]) set(id, snapshot[id]);
+      snapshot = null; selected = null; applied = null;
       return true;
     }
     return Object.freeze({ apply, end, active: () => selected });

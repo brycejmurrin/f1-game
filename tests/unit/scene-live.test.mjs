@@ -79,3 +79,24 @@ test("ctxKey changes when the circuit hydrates, so the live atlas repaints", () 
   assert.notEqual(before, after, "hydration did not re-key the room");
   assert.equal(GarageScene.ctxKey({ track: t }), before, "the key is not stable for an unchanged stub");
 });
+
+test("paintLive paints a real flag, never the #555 fallback, for every circuit country (#7721)", () => {
+  const w = { TrackDefs: [] };
+  vm.runInContext(read("js/track/circuit-meta.js"), vm.createContext({ window: w }), { filename: absSrc("js/track/circuit-meta.js") });
+  const countries = [...new Set(w.TrackDefs.map((d) => d.country))];
+  assert.ok(countries.length > 20 && countries.includes("Sweden"));
+  const bad = [];
+  for (const country of countries) {
+    let fill = "", fallback = false;
+    const c2d = new Proxy({}, {
+      get(t, k) {
+        if (k === "fillRect") return (x, y) => { if (x < 128 && y >= 384 && fill === "#555") fallback = true; };
+        return k in t ? t[k] : () => ({ addColorStop() {} });
+      },
+      set(t, k, v) { t[k] = v; if (k === "fillStyle") fill = v; return true; },
+    });
+    GarageLive.paintLive({ getContext: () => c2d }, TEAM, LIV, { track: { id: "x", name: "X", country, points: [[0, 0, 0], [10, 0, 0], [10, 0, 10]] } });
+    if (fallback) bad.push(country);
+  }
+  assert.deepEqual(bad, []);
+});

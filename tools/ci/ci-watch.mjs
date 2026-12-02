@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ci-watch.mjs — watch a pushed commit's CI (and optionally the Pages train that ships it), one line per job result.
-// @doc Watches a SHA's CI runs (`--pages`: the Pages train too); one `[ci-watch]` line per job, then a `= ci <verdict>` line.
+// @doc Watches a SHA's or `--pr N`'s CI (`--pages` too); a line per job, `--tests` a red's tests + tail; `= ci <verdict>`.
 // Full description: Watches every workflow run for a SHA (default HEAD) and prints one `[ci-watch]` line per job as it finishes — a red names its failing step and first annotations — then a terminal `= ci <verdict>` line; `--pages` follows the deploy train until a Pages run containing the SHA ends. Built for a Monitor (each line an event) or a background task.
 // @skill steward
 //
@@ -25,6 +25,8 @@
 //   node tools/ci/ci-watch.mjs --interval 30         # seconds between polls (min 10, default 60)
 //   node tools/ci/ci-watch.mjs --since 2026-10-15T17:08:05Z   # count only runs created at/after this time
 //   node tools/ci/ci-watch.mjs --since none          # no floor (default: the PR's last trigger event)
+//   node tools/ci/ci-watch.mjs --pr 8052 --once      # the PR's head, one PR line (head, draft/ready/merged, mergeable, labels), then the `= ci` line
+//   node tools/ci/ci-watch.mjs --pr 8052 --once --failures-only --tests [--tail 20]   # per red job: failing test titles + the log tail
 //
 // THE TRIGGER FLOOR (#2259, 2026-10-15). Started right after a trigger event,
 // a watch printed `= ci passed` from the PREVIOUS run on the same head because
@@ -33,7 +35,8 @@
 // sha, so "newest run on the sha" can be a run from before the event. By
 // default the floor is the open PR's newest trigger event (triggerFloor): runs
 // created before it never count, and if no newer run appears within
-// FLOOR_GRACE_MIN the line is `= ci none` (exit 124), never the older verdict.
+// FLOOR_GRACE_MIN the line is `= ci none` (exit 124). An unreadable floor is
+// `= ci unknown` (exit 3); use `--since none` to inspect historical runs.
 //
 // Under Claude Code, arm it as a Monitor (every line is an event; re-arm on the
 // 30-min expiry — it resumes from the API, nothing is lost) or as ONE
@@ -72,7 +75,8 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api as sharedApi, REPO, DEPLOY } from "./github-api.mjs";
+import { api as sharedApi, request as sharedRequest, REPO, DEPLOY } from "./github-api.mjs";
+import { failingTests } from "./tip-alarm.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { loadQuarantine, QUARANTINE } from "../../tests/helpers/flaky-policy.mjs";
 
@@ -140,7 +144,8 @@ export function verdict(runs, jobsByRun) {
   if (failed.length) return { done: !live.length, state: "failed", line: `failed ${tail}`, failed };
   if (live.length) return { done: false, state: "running", line: `running ${tail}` };
   if (runs.some((r) => r.conclusion === "cancelled")) return { done: true, state: "cancelled", line: `cancelled ${tail} — a timeout until proven otherwise (AGENTS.md rule 8)` };
-  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion))) return { done: true, state: "passed", line: `passed ${tail}` };
+  // A lone skipped/neutral run proves nothing ran: at least one run must have succeeded (#7505 R8).
+  if (runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion)) && runs.some((r) => r.conclusion === "success")) return { done: true, state: "passed", line: `passed ${tail}` };
   return { done: true, state: "failed", line: `failed ${tail} — run conclusion ${runs.map((r) => r.conclusion).join(",")}` };
 }
 
@@ -175,10 +180,15 @@ export function newJobEvents(jobs, seen, wf) {
   return out;
 }
 
-/** The Pages run whose outcome is the verdict for a SHA: the NEWEST run (runs
- *  newest-first, as the API lists them) whose head contains it. */
+/** Return the newest containing Pages run, or null if none can be selected.
+ *  containsHead returns true (contains), false (excludes), or null (unresolved).
+ *  An unresolved newer candidate prevents selecting an older one. */
 export function pagesVerdictRun(runs, containsHead) {
-  for (const run of runs) if (containsHead(run.head_sha)) return run;
+  for (const run of runs) {
+    const contains = containsHead(run.head_sha);
+    if (contains === null) return null;
+    if (contains) return run;
+  }
   return null;
 }
 
@@ -269,6 +279,62 @@ export function waitingJobs(sha, { since = null, request = api, now = Date.now, 
 
 export const wantsAnnotations = (job) => job.conclusion === "failure" || job.conclusion === "timed_out";
 
+/** `--pr N`'s one line (#8052 R2): number, head, state, mergeable_state, labels, title. Pure over the REST pull. */
+export function prLine(pr) {
+  const state = pr.merged_at ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "ready";
+  const labels = (pr.labels || []).map((l) => l?.name || l).filter(Boolean).join(",") || "-";
+  return `PR #${pr.number} head=${String(pr.head?.sha || "").slice(0, 8)} ${state} mergeable=${pr.mergeable_state || "unknown"} labels=${labels} — ${String(pr.title || "").slice(0, 80)}`;
+}
+
+/** `pulls/<n>` → { pr } | { error }. */
+export function fetchPr(n, request = api) {
+  if (!/^[1-9]\d*$/.test(String(n))) return { error: `invalid --pr ${JSON.stringify(n)} (a PR number)` };
+  const r = request(`pulls/${n}`);
+  if (r?.error) return { error: `PR #${n} lookup: ${r.error}` };
+  if (!/^[0-9a-f]{40}$/.test(r?.json?.head?.sha || "")) return { error: `PR #${n} lookup returned no head sha` };
+  return { pr: r.json };
+}
+
+const LOG_STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z\s?/;
+/** `--tests` (#8052 R3): a red job's failing test titles (tip-alarm's failingTests) and the last `tail` log lines up to
+ *  the job log's LAST `##[error]` (the runner's "Process completed with exit code N" of the last failing step; with
+ *  several failed steps that is the last one, and the whole log's end when there is none). Pure over the log text. */
+export function testLines(logText, { tail = 20, max = 10 } = {}) {
+  if (logText == null) return ["    tests: job log unavailable (expired or unreadable); read the job page"];
+  const out = [];
+  // tooling-fast shards (the commonest red) prefix their TAP: `[tooling-fast] FAIL  n/N <file>` then `  | not ok k - <title>`.
+  const plain = String(logText).split(/\r?\n/).map((l) => l.replace(LOG_STAMP, "")).join("\n").replace(/^\[tooling-fast\]\s+\|\s+/gm, "");
+  const files = [...plain.matchAll(/^\[tooling-fast\] FAIL\s+\d+\/\d+ (\S+)/gm)].map((m) => m[1]);
+  for (const f of [...new Set(files)].slice(0, max)) out.push(`    file: ${f}`);
+  const tests = failingTests(plain, max);
+  if (!tests.length && !files.length) out.push("    tests: none recognised in the log (not a test step, or an unknown reporter)");
+  const rows = plain.split("\n");
+  for (const t of tests) {
+    let err = t.error;
+    // A TAP YAML block (`error: |-`) holds the message on the next line: show that, not the block marker.
+    if (/^error:\s*[|>]-?$/.test(err)) {
+      const at = rows.findIndex((l) => l.trim().endsWith(`- ${t.test}`));
+      const i = at < 0 ? -1 : rows.findIndex((l, k) => k > at && /^\s*error:\s*[|>]-?$/.test(l));
+      err = i > at && i - at < 12 ? (rows[i + 1] || "").trim() : "";
+    }
+    out.push(`    test: ${t.test}${err ? ` — ${err.slice(0, 200)}` : ""}`);
+  }
+  const lines = String(logText).split(/\r?\n/).map((l) => l.replace(LOG_STAMP, ""));
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  let end = lines.length;
+  for (let i = lines.length - 1; i >= 0; i--) if (lines[i].startsWith("##[error]")) { end = i + 1; break; }
+  const n = Math.max(1, Number(tail) || 20);
+  const block = lines.slice(Math.max(0, end - n), end);
+  out.push(`    --- log tail (${block.length} lines) ---`, ...block.map((l) => `    | ${l}`));
+  return out;
+}
+
+/** A job's log text (302 to blob storage, so curl follows) or null. */
+export function jobLog(jobId, req = sharedRequest) {
+  const r = req(`actions/jobs/${jobId}/logs`, { follow: true, etags: null, timeoutS: 60 });
+  return !r?.error && r.status >= 200 && r.status < 300 ? r.text : null;
+}
+
 /** Read-only triage lines for a red job (#2665): is it already red on the deploy tip, is it a known flake?
  *  `baseRun`/`baseJobs` are the deploy branch's latest completed run of the same workflow and its jobs (null = unknown);
  *  `annos` the failing annotation lines; `quarantine` the active rows (activeQuarantine). Pure. */
@@ -315,15 +381,17 @@ function annotations(jobId) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const argv = process.argv.slice(2);
-export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref>] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none]
+export const USAGE = `usage: node tools/ci/ci-watch.mjs [--sha <sha|ref> | --pr <n>] [--tests [--tail <n>]] [--pages] [--once] [--failures-only] [--wait] [--jobs] [--state <file|none>] [--timeout <min>] [--interval <s>] [--since <ISO>|none]
   Polls every workflow run for a SHA (default HEAD) every 60 s, with ETag conditional GETs (a 304 is free):
   one [ci-watch] line per job, a red\'s failing step,
   then one \`= ci <verdict>\` line (passed | failed | cancelled | superseded | none). --pages adds the Pages train.
   --failures-only: only red/cancelled jobs and the final line. --wait: long poll (12 h default timeout). --jobs: list waiting legs and exit.
+  --pr <n>: watch the PR's head and print one PR line (head, draft|ready|merged, mergeable_state, labels) first.
+  --tests: per red job, the failing test titles and the last --tail <n> (default 20) lines of its log up to the error.
   --state <file|none>: reported-job keys across re-arms. --once polls one time and exits. --since: runs created earlier never count (default: the open PR's last
   ready flip / reopen; none = no floor). Details: the header of this file and skill steward (AGENTS.md rules 8, 12–13).
   An unknown flag prints this usage and exits 2.`;
-export const KNOWN_FLAGS = ["--sha", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
+export const KNOWN_FLAGS = ["--sha", "--pr", "--tests", "--tail", "--pages", "--once", "--failures-only", "--wait", "--jobs", "--state", "--timeout", "--interval", "--since"];
 // Only as the entry point: a module that imports this one keeps its own argv.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) strictFlags(argv, KNOWN_FLAGS, USAGE);
 const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
@@ -382,29 +450,68 @@ export function openPrFor(sha, request = api) {
   } catch (error) { return unknown(`associated PR lookup: ${error.message || error}`); }
 }
 
+/** Hard cap on issue-event pages read for the trigger floor (100 per page). */
+const TRIGGER_EVENT_PAGES = 100;
 /**
  * The PR's newest event that starts a ci.yml run on the SAME head:
  * `ready_for_review` or `reopened` (a label starts nothing since 2026-11-03;
- * a push moves the head, so it needs no floor). → { floor: ms|null } | { error }.
+ * a push moves the head, so it needs no floor). → { floor: ms|null, error? }.
  * https://docs.github.com/en/rest/issues/events#list-issue-events (oldest first, per_page max 100)
  */
 export function triggerFloor(pr, request = api) {
+  // The endpoint lists oldest first with no direction flag, so the newest event is on the LAST page: read to the
+  // short page (an old cap of 10 pages returned the oldest 1000 events, #7505 R9) and refuse past the hard cap.
   const events = [];
-  for (let page = 1; page <= 10; page++) {
+  for (let page = 1; ; page++) {
+    if (page > TRIGGER_EVENT_PAGES) return { floor: null, error: `PR #${pr.number} events: more than ${TRIGGER_EVENT_PAGES} pages; newest unread` };
     const r = request(`issues/${pr.number}/events?per_page=100&page=${page}`);
     if (r?.error || !Array.isArray(r?.json)) return { floor: null, error: `PR #${pr.number} events: ${r?.error || "no event array"}` };
     events.push(...r.json);
     if (r.json.length < 100) break;
   }
   for (const e of events.slice().reverse()) {
-    const at = Date.parse(e?.created_at);
-    if ((e?.event === "ready_for_review" || e?.event === "reopened") && Number.isFinite(at)) return { floor: at };
+    if (e?.event !== "ready_for_review" && e?.event !== "reopened") continue;
+    const at = Date.parse(e.created_at);
+    if (!Number.isFinite(at)) return { floor: null, error: `PR #${pr.number} ${e.event} event has no valid timestamp` };
+    return { floor: at };
   }
   return { floor: null };
 }
 
+/** What a watch is about: { sha, since, tier, lines } | { error, lines }. `pr` (a number) reads the pull once and
+ *  makes it the lookup (#8052 R2: no `pulls/N --jq head.sha` chained in front); else `ref` resolves to a full sha
+ *  (actions/runs?head_sha= matches a FULL sha only: a short one read as "no run", 2026-09-27, and as `associated PR
+ *  lookup: HTTP 422`, 2026-10-10). `since`: an ISO time, "none", or null = the open PR's trigger floor (#2259). */
+export function resolveTarget({ pr = null, ref = "HEAD", since: sinceArg = null, request = api, revParse } = {}) {
+  const lines = [];
+  let prKnown = null;
+  if (pr != null) {
+    const got = fetchPr(pr, request);
+    if (got.error) return { error: got.error, lines };
+    prKnown = got.pr;
+    lines.push(prLine(prKnown));
+  }
+  const resolved = resolveSha(prKnown ? prKnown.head.sha : ref, { request, ...(revParse ? { revParse } : {}) });
+  if (resolved.error) return { error: resolved.error, lines };
+  const sha = resolved.sha;
+  let since = null, tier = "";
+  if (sinceArg === "none") since = null;
+  else if (sinceArg != null) {
+    since = Date.parse(sinceArg);
+    if (!Number.isFinite(since)) return { error: `invalid --since ${JSON.stringify(sinceArg)} (an ISO time, or none)`, lines };
+  } else {
+    // --pr: the pull just read IS the lookup (open → its floor and tier; closed or merged → no floor, as --sha reads it).
+    const lookup = prKnown ? (prKnown.state === "open" ? { state: "found", pr: prKnown } : { state: "none", pr: null }) : openPrFor(sha, request);
+    if (lookup.state === "found") tier = lookup.pr.draft ? "draft/fast tier" : "ready/full tier";
+    const f = lookup.state === "found" ? triggerFloor(lookup.pr, request) : { floor: null, error: lookup.error };
+    if (f.error) return { error: `trigger floor unavailable (${f.error}); re-arm or use --since none for historical runs`, lines };
+    since = f.floor;
+  }
+  return { sha, since, tier, lines };
+}
+
 export async function watchSha(sha, { interval, deadline, once, since = null, grace = FLOOR_GRACE_MIN * 60_000, request = api, now = Date.now, wait = sleep, report: out = say,
-  failuresOnly = false, state = null, checkSuperseded = false, tier = "" }) {
+  failuresOnly = false, state = null, checkSuperseded = false, tier = "", tests = false, tail = 20, fetchLog = jobLog }) {
   const seen = new Set(), announced = new Set();
   const start = now();
   let lastSuperseded = -Infinity;
@@ -452,6 +559,7 @@ export async function watchSha(sha, { interval, deadline, once, since = null, gr
           for (const a of annos) console.log(a);
           const base = baseRunFor(run.workflow_id, request);
           for (const n of inheritedNotes({ job: e.job, annos, ...base, quarantine: activeQuarantine() })) console.log(n);
+          if (tests) for (const l of testLines(fetchLog(e.job.id), { tail })) report(l);
         }
       }
     }
@@ -521,21 +629,29 @@ async function watchPages(sha, { interval, deadline }) {
   const contains = new Map();   // head_sha -> does it contain `sha` (a compare per head, once)
   for (;;) {
     const r = api(`actions/workflows/${PAGES_WORKFLOW}/runs?branch=${encodeURIComponent(DEPLOY)}&per_page=10`);
-    if (r.error) { say(`= pages unknown — API: ${r.error}`); return 3; }
+    if (r.error || !Array.isArray(r.json?.workflow_runs)) {
+      say(`= pages unknown — API: ${r.error || "workflow runs lookup returned no run array"}`);
+      return 3;
+    }
     // NEWEST containing run decides (the API lists newest first). Oldest-first
     // returned on the first finished run, so a waiting train run a later tick
     // replaced (GitHub cancels a pending run in the same concurrency group) or
     // an older red read as the verdict while a newer run was about to ship the
     // SHA (2026-09-24).
-    const run = pagesVerdictRun(r.json.workflow_runs || [], (h) => {
+    let compareError;
+    const run = pagesVerdictRun(r.json.workflow_runs, (h) => {
       if (contains.has(h)) return contains.get(h);
-      // Cache only an ANSWER: a failed compare (rate limit, 5xx, timeout) read
-      // as "not contained" forever, so the run that ships the SHA was never
-      // recognised and the watch ran out its clock. Ask again next tick.
+      // Cache only definitive results. Retry an unresolved newer candidate on
+      // the next tick instead of accepting an older run's verdict.
       const c = api(`compare/${sha}...${h}`);
-      if (c.error || typeof c.json?.status !== "string") return false;
-      contains.set(h, ["ahead", "identical"].includes(c.json.status));
-      return contains.get(h);
+      const status = c.json?.status;
+      if (c.error || !["ahead", "identical", "behind", "diverged"].includes(status)) {
+        compareError = `compare ${sha.slice(0, 7)}...${String(h).slice(0, 7)}: ${c.error || "unrecognized comparison status"}`;
+        return null;
+      }
+      const included = status === "ahead" || status === "identical";
+      contains.set(h, included);
+      return included;
     });
     if (run) {
       if (announced !== run.id) { announced = run.id; say(`pages #${run.id} (${run.event}) head=${run.head_sha.slice(0, 7)} ${run.status} ${run.html_url}`); }
@@ -545,43 +661,34 @@ async function watchPages(sha, { interval, deadline }) {
       }
       // cancelled = replaced by a later tick, or killed: wait for the next containing run
     }
-    if (Date.now() > deadline) { say(`= pages timeout — no finished Pages run containing ${sha.slice(0, 7)} yet; re-arm`); return 124; }
-    await sleep(interval);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      if (compareError) { say(`= pages unknown — API: ${compareError}; re-arm`); return 3; }
+      say(`= pages timeout — no finished Pages run containing ${sha.slice(0, 7)} yet; re-arm`);
+      return 124;
+    }
+    await sleep(Math.min(interval, remaining));
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const ref = opt("--sha", "HEAD");
-  // actions/runs?head_sha= matches a FULL sha only: a short one reached the API
-  // as "no run" (2026-09-27) and as `associated PR lookup: HTTP 422` (2026-10-10).
-  const resolved = resolveSha(ref);
-  if (resolved.error) { say(`= ci unknown — ${resolved.error}`); process.exit(3); }
-  const sha = resolved.sha;
+  if (opt("--pr", null) != null && argv.includes("--sha")) { say("= ci unknown — give --sha or --pr, not both"); process.exit(2); }
+  const target = resolveTarget({ pr: opt("--pr", null), ref: opt("--sha", "HEAD"), since: opt("--since", null) });
+  for (const l of target.lines || []) say(l);
+  if (target.error) { say(`= ci unknown — ${target.error}`); process.exit(3); }
+  const { sha, since, tier } = target;
   const interval = Math.max(10, +opt("--interval", DEFAULT_INTERVAL_S) || DEFAULT_INTERVAL_S) * 1000;
   // No --timeout = DEFAULT_TIMEOUT_MIN, not forever: a `--pages` watch whose
   // train never contains the SHA (or a CI that never reports) used to poll
   // until the task was killed, and a killed task leaves no verdict line.
   const tmin = +opt("--timeout", argv.includes("--wait") ? WAIT_TIMEOUT_MIN : DEFAULT_TIMEOUT_MIN);
   const deadline = Date.now() + (tmin > 0 ? tmin : DEFAULT_TIMEOUT_MIN) * 60_000;
-  // #2259: the trigger floor — explicit --since, else the open PR's last trigger event.
-  let since = null, tier = "";
-  const sinceArg = opt("--since", null);
-  if (sinceArg === "none") since = null;
-  else if (sinceArg != null) {
-    since = Date.parse(sinceArg);
-    if (!Number.isFinite(since)) { say(`= ci unknown — invalid --since ${JSON.stringify(sinceArg)} (an ISO time, or none)`); process.exit(3); }
-  } else {
-    const lookup = openPrFor(sha);
-    if (lookup.state === "found") tier = lookup.pr.draft ? "draft/fast tier" : "ready/full tier";
-    const f = lookup.state === "found" ? triggerFloor(lookup.pr) : { floor: null, error: lookup.error };
-    if (f.error) say(`trigger floor unavailable (${f.error}) — every run on the sha counts`);
-    since = f.floor;
-  }
   if (argv.includes("--jobs")) process.exit(waitingJobs(sha, { since }));
   const once = argv.includes("--once");
   const stateArg = opt("--state", null);
   const state = once || stateArg === "none" ? null : fileState(path.resolve(ROOT, stateArg || `artifacts/ci-watch/${sha.slice(0, 7)}.json`), fs);
-  let code = await watchSha(sha, { interval, deadline, once, since, state, tier, checkSuperseded: true, failuresOnly: argv.includes("--failures-only") });
+  let code = await watchSha(sha, { interval, deadline, once, since, state, tier, checkSuperseded: true, failuresOnly: argv.includes("--failures-only"),
+    tests: argv.includes("--tests"), tail: +opt("--tail", 20) || 20 });
   if (code === 0 && argv.includes("--pages") && !argv.includes("--once")) code = await watchPages(sha, { interval, deadline });
   process.exit(code);
 }

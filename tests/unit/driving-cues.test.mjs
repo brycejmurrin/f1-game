@@ -419,3 +419,18 @@ test("the predictive cue is asked whether it is busy only past the brake gate", 
   const free = run(70, 20, 0);
   assert.ok(free.tones > 0, "an idle predictive cue leaves the drive tone on");
 });
+
+test("the corner call and brake tone obey GameAudio.enabled(), not the stored soundOn (#7688)", () => {
+  const run = (enabled) => {
+    const ctx = load();
+    ctx.GameAudio.enabled = () => enabled;
+    ctx.Tracks.curvature = (track, s) => { const u = s % track.total; return u > 500 && u < 900 ? 0.02 : 0; };
+    const G = { paused: false, state: "race", soundOn: true, player: { s: 300, speed: 60, axEstSm: 0, finished: false, retired: false }, track: { total: 2000 }, vTop: () => 72 };
+    ctx.DrivingCues.create(G);
+    ctx.DrivingCues.setLevel(7);
+    for (let i = 0; i < 600; i++) { ctx._t = i * 1000 / 60; G.player.s = 300 + i; ctx.DrivingCues.tick(); }
+    return ctx._calls.length + ctx._brakeN;
+  };
+  assert.equal(run(false), 0, "mixer off, soundOn true: no cue");
+  assert.ok(run(true) > 0, "mixer on: the cue fires");
+});

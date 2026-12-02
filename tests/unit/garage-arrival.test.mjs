@@ -190,7 +190,7 @@ test('cold preparation settles before the drive-out; a warm world opens on the g
     'cold motion starts only after compilation settles');
   assert.match(warm, /const prepP = introPrepare\(live, key, info, n, false\); prepP\.then\(\(r\) => \{ if \(r && live\(\)\) studioReady\(n\); \}, \(\) => \{\}\);[^\n]*\n\s*await RaceEntryProfile\.spanAsync\("studioDone", \(\) => studioDone\(live, n\)\);/,
     'warm path: garage-out overlaps prepare, never blocked behind it');
-  assert.match(game, /const skipFly = !!built && _introSkip === _introRun;[\s\S]*?if \(skipFly\) \{[\s\S]*?go\(\); return;[^\n]*\n  \}\n  \/\/ And fly the shots/, 'a garage skip (offered only once ready) goes straight to the start, past the flyby (Bryce 2026-11-25)');
+  assert.doesNotMatch(game, /skipFly|_introSkip/, 'a garage skip (offered only once ready) ends the drive-out only: the flyby plays next (#7696, Bryce 2026-11-30)');
   assert.match(game, /\|\| \(\(loadingScreen\.phase\(\) === "build" \|\| loadingScreen\.phase\(\) === "busy"\) && !setupPreviewOn\);/, 'the studio shows through the build card');
   const cam = readFileSync(new URL('../../js/garage/setup-camera.js', import.meta.url), 'utf8');
   assert.match(cam, /const arriving = home\.active \? null : driveOut \? stepDriveOut\(holdDriveOut\) : preview \? stepPreview\(dt\) : arrival\.step\(dt, arrivalHeld\(\)\);/, 'the wall clock, not the 1\/20 s capped render dt; the PREVIEW between the two');
@@ -210,7 +210,7 @@ test('a preparation that rejects during the drive-out is the PREPARATION FAILED 
   try {
     for (const name of ['introGarage', 'introWarm']) {
       const said = [];
-      const c = { state: 'menu', trackIdx: 0, _introRun: 0, _introSkip: 0, _studio: null, _warmKey: 'k', _menuFly: null, _menuGate: {},
+      const c = { state: 'menu', trackIdx: 0, _introRun: 0, _studio: null, _warmKey: 'k', _menuFly: null, _menuGate: {},
         menuKey: () => 'k', entrySettings: () => 's', loadingInfo: () => ({}), gfx: { warm() {}, warming: () => true },
         studioOpen: (n) => { c._studio = { n }; }, introCover() {}, loadingScreen: { stop() {} },
         introPrepare: async () => { await null; throw new Error('planner threw'); },
@@ -232,7 +232,7 @@ test('the first presented garage frame takes over its preparation cover, then ha
   for (const mode of ['ready', 'quit', 'off', 'watched', 'skipper', 'hidden', 'skip', 'warming']) {
     let now = 0;
     const events = [];
-    const c = { _atmo: { prebakeLamps: () => null }, awaitIntroWarm: async current => { while (current() && c.gfx.warming()) await c.menuSlice(); return current(); }, state: 'menu', trackIdx: 0, track: {}, _introRun: 0, _introKey: '', _introSkip: 0, _menuFly: null, flybyShots: null, setupPreviewOn: false, settings: 'one',
+    const c = { _atmo: { prebakeLamps: () => null }, awaitIntroWarm: async current => { while (current() && c.gfx.warming()) await c.menuSlice(); return current(); }, state: 'menu', trackIdx: 0, track: {}, _introRun: 0, _introKey: '', _menuFly: null, flybyShots: null, setupPreviewOn: false, settings: 'one',
       reloadFlybyShots() {}, FlybySeq: { DEFAULT: [], setDuration() {}, vary: () => [], planSteps: () => () => true },
       entrySettings: () => c.settings, menuKey: () => 'world', performance: { now: () => now }, introNow: () => now,
       loadingInfo: () => ({ track: {}, real: mode === 'watched' ? { watch: true } : null }),
@@ -245,7 +245,7 @@ test('the first presented garage frame takes over its preparation cover, then ha
       setupCam: { startDriveOut: () => mode === 'off' ? 0 : 5000, stopDriveOut() { events.push('out'); }, driveOutLeft: () => (mode === 'warming' ? 5000 : Math.max(0, 5000 - now)) },
       titleIfBare() {},
       menuSlice: async () => { now += 1000; if (!c.gfx.warming()) c.studioShown(); if (mode === 'quit' && now >= 2000) c.state = 'race'; if (mode === 'skip' && now === 2000) c._skip();  },
-      raceIntro: () => events.push(c._introSkip === c._introRun ? 'skip:' + c._introKey : 'fly:' + c._introKey), go: () => events.push('go'), Log: { warn() {} },
+      raceIntro: () => events.push("fly:" + c._introKey), go: () => events.push('go'), Log: { warn() {} },
       RaceEntryProfile: raceEntryProfileStub({ budgetMs: 1e9, now: () => now }), PerfGov: PERF_GOV_STUB,
       GarageDepartureMotion: {}, GarageDepartureWheels: {}, UiExperience: UI_EXPERIENCE_STUB, isTimeTrial: () => false };
     vm.createContext(c); vm.runInContext(src, c);
@@ -265,7 +265,7 @@ test('the first presented garage frame takes over its preparation cover, then ha
     assert.deepEqual(events.slice(0, 2), ['prep', 'garage'], mode + ': prep cover stays until the first presented garage frame');
     assert.equal(c.setupPreviewOn, false, mode + ': the garage preview is down afterwards');
     if (mode === 'ready' || mode === 'skipper') assert.deepEqual(events, ['prep', 'garage', 'out', 'card', 'fly:world'], mode + ': the car out, then the card, then the flyby (a habitual skipper still gets the drive-out: the streak shortens the flyby only)');
-    else if (mode === 'skip') assert.deepEqual(events, ['prep', 'garage', 'out', 'card', 'skip:world'], 'a tap ends the drive-out at once and hands the built world to raceIntro (which flies it)');
+    else if (mode === 'skip') assert.deepEqual(events, ['prep', 'garage', 'out', 'card', 'fly:world'], 'a tap ends the drive-out at once and hands the built world to raceIntro, which flies it (#7696)');
     else assert.ok(!events.some((e) => e.startsWith('fly')) && events.includes('stop'), 'a quit mid-drive-out lowers the screen and flies nothing');
   }
 });
@@ -645,6 +645,15 @@ async function settleIntroMicrotasks() {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
+// THE CURTAIN (#7908): render() writes #game/#game-soft visibility only through
+// LoadingScreen.curtain. Extract the real one into a harness context, bound to its fakes.
+function realCurtain(c) {
+  const src = readFileSync(new URL('../../js/ui/loading-screen.js', import.meta.url), 'utf8');
+  const a = src.indexOf('  const curtain = (function () {'), b = src.indexOf('\n  return { create,', a);
+  assert.ok(a > 0 && b > a, 'production curtain extraction');
+  vm.runInContext(src.slice(a, b) + '\ncurtain.bind({ canvas: () => canvas, soft: () => _softEl });', c, { filename: absSrc('js/ui/loading-screen.js') });
+}
+
 function garageEntryRegressionHarness() {
   let now = 100, phase = '', warmQueued = true, warmUntil = 0;
   let successfulGaragePresents = 0;
@@ -696,7 +705,7 @@ function garageEntryRegressionHarness() {
     G: { store: { get: () => ({ enabled: true, speed: 2 }) } },
     reducedMotion: () => false,
   };
-  vm.createContext(c);
+  vm.createContext(c); realCurtain(c);
   withM4(c); vm.runInContext(readFileSync(new URL('../../js/garage/crew-draw.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/crew-draw.js') });
   vm.runInContext(introArrivalSource, c);
   vm.runInContext(readFileSync(new URL('../../js/data/garage-departure-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/data/garage-departure-motion.js') });
@@ -709,7 +718,7 @@ function garageEntryRegressionHarness() {
       stepDriveOut(holdDriveOut); gfx.present(); return !gfx.warming();
     };
   `, c);
-  const helperStart = introGameSource.indexOf('let _introKey = "", _introRun = 0, _introSkip = 0;');
+  const helperStart = introGameSource.indexOf('let _introKey = "", _introRun = 0;');
   const helperEnd = introGameSource.indexOf('function introWarm(go)', helperStart);
   assert.ok(helperStart >= 0 && helperEnd > helperStart, 'production intro extraction');
   vm.runInContext(introGameSource.slice(helperStart, helperEnd), c);
@@ -1175,13 +1184,13 @@ function arrivalTickHarness({ paused = false, preview = false, garage = true, ra
     GameAudio: { feedReplayScrub: noop }, naturalGear: noop, rpmFor: noop, rivalAudio: null, isWetAt: noop, vTop: noop,
     XrBoot: { comfort: () => false }, updateHud: noop,
     els: { overlay: { hidden: true }, lighting: { hidden: false }, camtune: { hidden: true }, flyby: { hidden: true }, pmsettings: { hidden: true } },
-    home: { active: false }, driveOut: null, endHome: noop, sequenceLook: noop, reducedMotion: () => false, garageCtx: () => ({ sceneNow: 0 }),
+    home: { active: false }, driveOut: null, endHome: noop, sequenceLook: noop, reducedMotion: () => false, garageCtx: () => ({ sceneNow: 0 }), exteriorSettled: () => true, prepareExterior: () => false,
     pinGarageRes: noop, endGarageRes: noop, setupCam: { endGarageRes: noop }, studioShown: noop,
     window: { addEventListener: noop }, requestAnimationFrame: noop,
     previewFrames: [], worldFrames: [],
   };
   c.G = { get setupPreviewOn() { return c.setupPreviewOn; }, set setupPreviewOn(v) { c.setupPreviewOn = v; }, store: { get: () => null } };
-  vm.createContext(c);
+  vm.createContext(c); realCurtain(c);
   vm.runInContext(readFileSync(new URL('../../js/perf/render-rate.js', import.meta.url), 'utf8'), c);
   vm.runInContext(`RenderRate.init({ isMobile: true }); RenderRate.setMode(${JSON.stringify(rate)});`, c);
   const previewStart = camera.indexOf('// THE ARRIVAL PREVIEW'), previewEnd = camera.indexOf('const arrivalCar', previewStart);

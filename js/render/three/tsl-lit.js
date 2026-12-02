@@ -71,6 +71,8 @@
     const MAX_LIGHTS = (ctx && ctx.maxLights > 0) ? (ctx.maxLights | 0) : LightBudget.MAX;
     // frame.wetnessSegs length (WeatherArc.WET_SEGS; tests/unit/tlx-sector-wetness.test.mjs pins the match).
     const WET_SEGS = 24;
+    // The drying line's knot count and shape (WeatherArc GROOVE_N / DRYLINE_K / DRYLINE_W; the same test pins them).
+    const GROOVE_N = 12, DRYLINE_K = 0.6, DRYLINE_W = 2.2;
     const {
       Fn, If, Loop, Break, uniform, uniformArray, renderGroup, attribute, varying, texture, cubeTexture,
       textureLoad, ivec2,
@@ -81,11 +83,7 @@
       abs, max, min, normalize, length, reflect, select, sin, cos,
       dFdx, dFdy, fwidth,
     } = TSL;
-    // DESCENDING smoothstep (edge0 > edge1 reads 1 below `hi`, 0 above `lo`) written as the ascending builtin
-    // flipped: GLSL ES 3.00 leaves smoothstep undefined for edge0 >= edge1 (#5699 row 8). Same value wherever
-    // the descending form was defined. tests/unit/tlx-hunt3.test.mjs refuses a literal descending call.
-    const smoothstepDown = (hi, lo, x) => smoothstep(lo, hi, x).oneMinus();
-    const { hash21, vnoise, vnoiseGrad, ignoise } = ctx.chunks;
+    const { hash21, vnoise, vnoiseGrad, ignoise, smoothstepDown, luma601 } = ctx.chunks;
     // EXTREME CAR SURFACE (GfxQuality feature carSurf; js/render/three/tsl-carsurf.js), read ONCE per factory. Null
     // (the feature off, the file absent, or a builder that throws) builds no node: today's program exactly.
     const CSN = (() => {
@@ -344,6 +342,13 @@
     U.wetSegs = uniformArray(wetSegs4);
     U.wetLap = uniform(0.0);
     U.wetMax = uniform(0.0);
+    // THE DRYING LINE (#7743): the groove's 12 knot offsets (WeatherArc.grooveX at j / 12, packed vec4[3]) and
+    // frame.wetnessGroove (0..1) — the lateral term of WeatherArc.wetnessAt, drawn on the road so the groove the
+    // grip reads is the groove you see. grooveK 0 = no line (static weather, tuner pin, no knots).
+    const grooveKn4 = Array.from({ length: GROOVE_N / 4 }, () => new THREE.Vector4());
+    U.grooveKn = uniformArray(grooveKn4);
+    U.grooveK = uniform(0.0);
+    let grooveFilled = false;
     if (ctx.brakeSpill) U.brakeSpillCount = uniform(0.0);
     if (envCubeNode && ctx.garageProbeRequested) {
       U.garageBoxOn = uniform(0.0);
@@ -416,6 +421,12 @@
         U.wetLap.value = lap;
       } else U.wetLap.value = 0;
       U.wetMax.value = mx;
+      // Knot j is WeatherArc.grooveX(j / GROOVE_N) exactly (its smoothstep is 0 on a knot): filled once, fixed.
+      const gk = frame.wetnessGroove, WA = typeof WeatherArc !== "undefined" ? WeatherArc : null;
+      if (gk > 0 && U.wetLap.value > 0 && WA && WA.grooveX) {
+        if (!grooveFilled) { for (let i = 0; i < GROOVE_N; i++) grooveKn4[i >> 2].setComponent(i & 3, WA.grooveX(i / GROOVE_N)); grooveFilled = true; }
+        U.grooveK.value = gk < 1 ? gk : 1;
+      } else U.grooveK.value = 0;
     }
     function updateFrame(frame, mirror) {
       updateFrameShared(frame);
@@ -1308,9 +1319,11 @@
     };
     const mdLive = (mid) => U.matTexMix.greaterThan(0.001).and(matTexInPack(mid)).and(matTexScaleOf(mid).greaterThan(0.0));
 
-    // Parallax offset (world metres on xz) for gravel near the camera; vec2(0) everywhere else.
+    // Parallax offset (world metres on xz) for gravel near the camera in .xy, vec2(0) everywhere else; .zw is the
+    // normal RG of the selected tap (the base normal reads it at exactly that uv and gradient, #7940 m2), -1 = no tap.
     const mdPomOffset = MAT_DETAIL && ctx.detail.gravelRelief !== false && matNormalNode ? Fn(([mid, wpIn, Vin, vd, nGeoIn, dpx, dpy]) => {
       const off = vec2(0.0).toVar();
+      const rg = vec2(-1.0).toVar();
       const wp = vec3(wpIn).toVar();
       const V = vec3(Vin).toVar();
       const f = clamp(vd.sub(4.0).div(16.0).oneMinus(), 0.0, 1.0).mul(smoothstep(0.55, 0.85, normalize(vec3(nGeoIn)).y)).toVar();
@@ -1323,16 +1336,17 @@
         for (let i = 1; i <= MD_POM_STEPS; i++) {
           const t = i / MD_POM_STEPS;
           If(done.lessThan(0.5), () => {
-            const h = mdTap(matNormalNode, wp.xz.add(dir.mul(t)).div(sc), gx, gy, layer).z;
-            If(h.oneMinus().lessThanEqual(t), () => { hit.assign(t); done.assign(1.0); });
+            const s = mdTap(matNormalNode, wp.xz.add(dir.mul(t)).div(sc), gx, gy, layer).toVar();
+            rg.assign(s.xy);   // a miss keeps the last step's (hit stays 1.0, its t)
+            If(s.z.oneMinus().lessThanEqual(t), () => { hit.assign(t); done.assign(1.0); });
           });
         }
         off.assign(dir.mul(hit));
       });
-      return off;
+      return vec4(off, rg);
     }) : null;
 
-    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom]) => {
+    const applyMaterialTexNormalHd = MAT_DETAIL && matNormalNode ? Fn(([mid, Nin, wpIn, vd, nGeoIn, dpx, dpy, pom, pomRG]) => {
       const N = vec3(Nin).toVar();
       const wp = vec3(wpIn).toVar();
       const nGeo = normalize(vec3(nGeoIn)).toVar();
@@ -1371,7 +1385,10 @@
           const dd = d1.mul(hx.w.x).add(d2.mul(hx.w.y)).add(d3.mul(hx.w.z)).mul(mdVarScale(hx.w));
           d.assign(vec3(dd.x, 0.0, dd.y));
         }).Else(() => {
-          const dg = dOf(mdTap(matNormalNode, pUV, pGx, pGy, layer));
+          // Relief on: a gravel pixel the POM march tapped already holds this uv's RG (#7940 m2).
+          const tg = mdPomOffset ? vec2(pomRG).toVar() : null;
+          if (tg) If(tg.x.lessThan(0.0), () => { tg.assign(mdTap(matNormalNode, pUV, pGx, pGy, layer).xy); });
+          const dg = dOf(tg || mdTap(matNormalNode, pUV, pGx, pGy, layer));
           d.assign(vec3(dg.x, 0.0, dg.y));
         });
         // c. detail normal: the same layer at a finer tile, fading out between 6 and 15 m.
@@ -1709,6 +1726,11 @@
       const row = i.div(int(4)), r = U.wetSegs.element(row), c = i.sub(row.mul(int(4)));
       return select(c.equal(int(0)), r.x, select(c.equal(int(1)), r.y, select(c.equal(int(2)), r.z, r.w)));
     };
+    /** One packed groove knot of U.grooveKn (vec4[3]): knot i = row i/4, lane i%4. */
+    const grooveSlot = (i) => {
+      const row = i.div(int(4)), r = U.grooveKn.element(row), c = i.sub(row.mul(int(4)));
+      return select(c.equal(int(0)), r.x, select(c.equal(int(1)), r.y, select(c.equal(int(2)), r.z, r.w)));
+    };
     /** The road's wetness at this fragment (#6909 phase 2): on a mesh with track
      *  coords (trk = s, x, hw; road, kerbs and verges) the per-sector slots,
      *  interpolated between segment centres (i + 0.5) / WET_SEGS and wrapping at
@@ -1724,6 +1746,18 @@
         const i0 = int(mod(fl.add(float(WET_SEGS)), float(WET_SEGS))).toVar();
         const i1 = int(mod(fl.add(float(WET_SEGS + 1)), float(WET_SEGS))).toVar();
         wL.assign(mix(wetSlot(i0), wetSlot(i1), t));
+        // THE DRYING LINE (#7743) — WeatherArc.wetnessAt's lateral term, constant for constant, on the road
+        // surface (hw > 0.5): w·(1 − k·K·exp(−d²)·√(1 − w)), d = (x − grooveX(s/lap)) / W, grooveX the
+        // smoothstepped knots. Weather state only; no curvature, no racing line (docs/PHYSICS.md SURFACE).
+        If(U.grooveK.greaterThan(0.001).and(trkA.z.greaterThan(0.5)), () => {
+          const q = fract(trkA.x.div(U.wetLap)).mul(float(GROOVE_N));
+          const qf = floor(q).toVar(), u = q.sub(qf);
+          const g0 = int(mod(qf, float(GROOVE_N))).toVar();
+          const g1 = int(mod(qf.add(1.0), float(GROOVE_N))).toVar();
+          const gx = mix(grooveSlot(g0), grooveSlot(g1), u.mul(u).mul(u.mul(-2.0).add(3.0)));
+          const d = trkA.y.sub(gx).div(DRYLINE_W);
+          wL.mulAssign(float(1.0).sub(U.grooveK.mul(DRYLINE_K).mul(exp(d.mul(d).negate())).mul(sqrt(max(wL.oneMinus(), 0.0)))));
+        });
       });
       return wL;
     }
@@ -1770,9 +1804,10 @@
         const mdDx = MAT_DETAIL ? dFdx(wp).toVar() : null, mdDy = MAT_DETAIL ? dFdy(wp).toVar() : null;
         // Puddle shape (wet block): derivatives taken here, in uniform control flow
         // (the WebGPU path compiles this graph to WGSL, which requires it) — an If
-        // on the UNIFORM wetness is still uniform, and dry frames skip them.
+        // on UNIFORMS is still uniform. Only the puddle pool reads them: PUDDLES off or no road
+        // past Puddles.K.WET_ON (0.6, the pg smoothstep below) skips them (#7940 m1).
         const trkRightXZ = trkA ? vec2(0.0).toVar() : null;
-        if (trkA) If(U.wetMax.greaterThan(0.001), () => {
+        if (trkA) If(U.wetMax.greaterThan(0.6).and(U.puddles.greaterThan(0.0)), () => {
           trkRightXZ.assign(dFdx(wp.xz).mul(dFdx(trkA.y)).add(dFdy(wp.xz).mul(dFdy(trkA.y))));
         });
         // wL: THIS fragment's road wetness — the per-sector slot at its trk.s on
@@ -2017,8 +2052,9 @@
         // per-material procedural bump (before V/L/H/NoL — js/render/glx/shaders/glsl-lit.js)
         N.assign(applyMaterialNormal(surfaceId, N, wp, vd));
         // Baked normal map composes on top (no-op at matTexMix 0 / no pack).
-        const mdPom = mdPomOffset ? mdPomOffset(surfaceId, wp, V, vd, Nvary, mdDx, mdDy).toVar() : (MAT_DETAIL ? vec2(0.0) : null);
-        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom));
+        const mdPomT = mdPomOffset ? mdPomOffset(surfaceId, wp, V, vd, Nvary, mdDx, mdDy).toVar() : null;
+        const mdPom = mdPomT ? mdPomT.xy : (MAT_DETAIL ? vec2(0.0) : null);
+        if (applyMaterialTexNormalHd) N.assign(applyMaterialTexNormalHd(surfaceId, N, wp, vd, Nsaa, mdDx, mdDy, mdPom, ...(mdPomT ? [mdPomT.zw] : [])));
         else if (applyMaterialTexNormal) N.assign(applyMaterialTexNormal(surfaceId, N, wp, vd, Nsaa));
 
         const L = vec3(U.sunDir).toVar();
@@ -2102,7 +2138,7 @@
           });
         });
         If(candySurface, () => {
-          const cdL = dot(albedo, vec3(0.299, 0.587, 0.114));
+          const cdL = luma601(albedo);
           albedo.assign(max(mix(vec3(cdL), albedo, 1.35), vec3(0.0)).mul(0.62));
         });
         // FORGED (38) resin + chips, GUNMETAL (39) dark anodised livery hue, GOLD PLATE (40) fixed gold (glsl-lit.js).
@@ -2320,8 +2356,11 @@
         // NoL GATE — js/render/glx/shaders/glsl-lit.js: sampleShadow + cloudShadow are
         // thrown away on back-faces (litNoL *= NoL) except clearcoat, which
         // shades on Ngeo. Skip the taps when the result cannot contribute.
+        // keySpecNoL: the sun spec reads the FINAL N (rain ripples tilt pooled water
+        // after NoL was cached; diffuse keeps NoL) — glsl-lit.js keySpecNoL, gate included.
+        const keySpecNoL = max(dot(N, L), 0.0).toVar();
         const shadow = float(1.0).toVar();
-        If(NoL.greaterThan(0.0).or(clearcoat.greaterThan(0.001)), () => {
+        If(NoL.greaterThan(0.0).or(keySpecNoL.greaterThan(0.0)).or(clearcoat.greaterThan(0.001)), () => {
           if (!sampleShadow) { shadow.assign(cloudShadow(wp).mul(U.cloudShadowDim).oneMinus()); return; }
           // S1 exact-zero gate: sunSh (>= 0) == 0 makes the product 0 whatever the cloud FBM returns.
           shadow.assign(sampleShadow(wp, Nvary));
@@ -2593,13 +2632,16 @@
         color.assign(max(color, vec3(0.0)));
 
         // sun Cook-Torrance specular, soft-clipped (js/render/glx/shaders/glsl-lit.js)
-        If(NoL.greaterThan(0.0), () => {
-          const D = D_GGX(NoH, a);
-          const Vis = V_SmithGGX(NoV, NoL, a, smithViewRoot(NoV, a));
+        // Read the final normal, like the lamp lobe (GLX keySpecNoH / keySpecNoV).
+        If(keySpecNoL.greaterThan(0.0), () => {
+          const keySpecNoH = max(dot(N, H), 0.0);
+          const keySpecNoV = max(dot(N, V), 1e-4);
+          const D = D_GGX(keySpecNoH, a);
+          const Vis = V_SmithGGX(keySpecNoV, keySpecNoL, a, smithViewRoot(keySpecNoV, a));
           const F = F_Schlick(VoH, f0, clamp(rough.oneMinus(), 0.0, 1.0));
           // carSurf: the anisotropic carbon lobe (tsl-carsurf.js anisoSun); off, the same D*Vis node as ever
-          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV, NoL, a }) : D.mul(Vis);
-          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(litNoL).toVar();
+          const DV = cs ? CSN.anisoSun(cs, { DV: D.mul(Vis), N, V, L, H, NoV: keySpecNoV, NoL: keySpecNoL, a }) : D.mul(Vis);
+          const specCol = F.mul(DV).mul(vec3(U.sunColor)).mul(keySpecNoL.mul(shadow).mul(U.keyMul)).toVar();
           // soft knee, asymptote U.specKnee (def 4): sun glints can reach bloom (GLX)
           specCol.assign(specCol.div(specCol.div(U.specKnee).add(1.0)));
           color.addAssign(specCol);
@@ -2803,7 +2845,7 @@
             .mul(metalness.mul(rough.mul(0.7).oneMinus()).mul(ccTrans)).toVar();
           // Dark metals (halo titanium, exhaust) — CarMaterialShade.METAL.darkEnvBoost.
           If(metalSurface.or(gunSurface), () => {   // GUNMETAL shares the dark-metal boost
-            const metLum = dot(albedo, vec3(0.299, 0.587, 0.114));
+            const metLum = luma601(albedo);
             metAdd.mulAssign(clamp(metLum.mul(4.0), 0.0, 1.0).oneMinus().mul(0.32).add(1.0));
           });
           color.addAssign(metAdd.div(max(max(metAdd.r, metAdd.g), metAdd.b).add(1.0)));
@@ -2857,8 +2899,8 @@
           const pvHue = albedo.div(max(max(albedo.r, max(albedo.g, albedo.b)), 0.04)).toVar();
           const pvG = clamp(dot(Ngeo, V), 0.0, 1.0).oneMinus().toVar();
           const pvG2 = pvG.mul(pvG).toVar();
-          const pvL = dot(color, vec3(0.299, 0.587, 0.114)).toVar();
-          const pvA = max(dot(albedo, vec3(0.299, 0.587, 0.114)), 0.05).toVar();
+          const pvL = luma601(color).toVar();
+          const pvA = max(luma601(albedo), 0.05).toVar();
           const pvLit = pvL.div(pvA).toVar();
           const pvSun = max(dot(Ngeo, U.sunDir), 0.0).toVar();
           const pvNH = max(dot(Ngeo, normalize(U.sunDir.add(V))), 0.0).toVar();
@@ -2977,7 +3019,7 @@
             const lit = pvLit;
             If(finishId.equal(71.0), () => {   // truematte
               const tmAlb = (mix(vec3(pvA), albedo, 0.55)).toVar();
-              color.assign(tmAlb.mul(pow(min(pvLit, 0.85), 0.55)).mul(0.82).add(dot(vec3(U.ambSky), vec3(0.299, 0.587, 0.114)).mul(0.10).add(0.03))
+              color.assign(tmAlb.mul(pow(min(pvLit, 0.85), 0.55)).mul(0.82).add(luma601(vec3(U.ambSky)).mul(0.10).add(0.03))
                 .add(mix(vec3(0.62), albedo, 0.35).mul(smoothstep(0.25, 0.95, pvG).mul(0.55).mul(pvEdge))));
             }).ElseIf(finishId.equal(72.0), () => {
               const pwT = (mix(vec3(1.0, 0.92, 0.80), vec3(0.70, 0.82, 1.05), smoothstep(0.10, 0.70, pvG))).toVar();

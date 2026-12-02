@@ -12,11 +12,17 @@
  * orchestrator saves the pages and this joins them with each open PR's Hand-off `owner:` line. Read-only: it
  * never writes a label, a comment or a session; it prints the act for the orchestrator to take.
  *
- *   list_sessions {children:true, limit:100}             → save the result text as e.g. artifacts/tmp/kids.txt
+ *   list_sessions {mine:true, limit:100}                 → save the result text as e.g. artifacts/tmp/kids.txt
+ *   gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>' → artifacts/tmp/blocks.json (every page; --blocks)
  *   list_events {session_id, kinds:["result"], limit:100} → per suspect child, save as artifacts/tmp/<id>.txt
  *   node tools/ci/child-health.mjs --sessions artifacts/tmp/kids.txt [--results <id>=<file> ...]
  *   node tools/ci/child-health.mjs ... --prs <saved pulls JSON>   # offline: a saved `pulls?state=open` array
  *   node tools/ci/child-health.mjs ... --json                     # { children, prs } rows
+ *   node tools/ci/child-health.mjs --sessions <list_sessions {mine:true}> --blocks <#1780 comments>   # the lineage
+ *
+ * With --blocks (#8019 A2) the children are every live session under ANY orchestrator in the ```orchestrator block
+ * chain (lib/roles.mjs lineageSessions; the same rows as `brief.mjs lineage`), not only this session's own: save
+ * `list_sessions {mine:true}` instead of `children:true`, since a rotation or a fresh root breaks the parent chain.
  *
  * A child is DEAD when its row reads status_bucket failed or connection_status disconnected, or when its newest
  * result is an error. The cause is `quota` when that result (or the row's summaries) names a usage or rate limit
@@ -27,9 +33,12 @@
  * (retro 2026-11-25).
  *
  * The owner lease (lib/lease.mjs) reads both new words: `owner: released …` is no owner (skipped: the session handed
- * it back), `owner: landing …` or a `land` label is the NONE row.
+ * it back), `owner: landing …` or a `land` label inside its until-time is the NONE row. A `land` PR whose until-time has
+ * passed reads `lapsed` (#7837 F2): with its owner dead it is re-owned like any PR (8 land PRs sat with archived owners on
+ * 2026-12-01; the orchestrator's decision on #7837). A live owner past its until-time is nudged, never replaced.
  * ACT per PR whose owner is dead, first match wins:
- *   NONE       the lease is `landing` (steward §After land: a land PR is never re-owned)
+ *   NONE       the lease is `landing` (steward §After land: a land PR inside its lease is never re-owned)
+ *   NONE       the lease is `parked` (steward §Lane 3: wait for the blocker to clear or the grace period to expire)
  *   RELAUNCH   it already carries `needs-owner` → launch `CONTINUE PR <n>` (quota: on another model, or after the reset)
  *   PARK       otherwise → add `needs-owner`, then RELAUNCH
  *
@@ -42,6 +51,7 @@ import { fileURLToPath } from "node:url";
 import { api, DEPLOY } from "./github-api.mjs";
 import { extractPage } from "./session-transcript.mjs";
 import { handoffLease, leaseState } from "./lib/lease.mjs";
+import { normalizeSessionBucket, parseOrchestratorBlocks, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { exitIfHelp, makeFlags } from "../lib/cli-args.mjs";
 
 /** A usage or rate limit in an error text: the API 429 body, the CLI's banner, the overage wording. */
@@ -78,7 +88,7 @@ export function lastResult(text) {
 
 /** One child's health from its list_sessions row and (optional) newest result body. Pure. */
 export function classifyChild(row, result = null) {
-  const bucket = String(row.status_bucket || "").replace(/^SESSION_STATUS_BUCKET_/, "").toLowerCase();
+  const bucket = normalizeSessionBucket(row.status_bucket);
   const resultText = result ? oneLine([result.result, ...(result.errors || []), result.subtype, result.terminal_reason].filter(Boolean).join(" · ")) : "";
   const rowText = oneLine([row.task_summary, row.post_turn_summary?.recent_action, row.post_turn_summary?.needs_action].filter(Boolean).join(" · "));
   const resultErr = !!result && (result.is_error === true || /error/i.test(result.subtype || ""));
@@ -125,6 +135,7 @@ export function deadOwnedPrs(children, prs) {
     const relaunch = `launch CONTINUE PR ${pr.number}${child.cause === "quota" ? ` on another model${child.resets ? ` (or after ${child.resets})` : ""}` : ""}`;
     let act, next;
     if (state === "landing") { act = "NONE"; next = "land PR: never re-owned (steward §After land)"; }
+    else if (state === "parked") { act = "NONE"; next = "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)"; }
     else if (labels.includes("needs-owner")) { act = "RELAUNCH"; next = relaunch; }
     else { act = "PARK"; next = `add needs-owner, then ${relaunch}`; }
     out.push({ pr: pr.number, title: oneLine(pr.title), owner, lease: state, session: sid, cause: child.cause, resets: child.resets, act, next, labels });
@@ -132,7 +143,7 @@ export function deadOwnedPrs(children, prs) {
   return out.sort((a, b) => a.pr - b.pr);
 }
 
-/** The brief text: one line per dead child, one per PR to act on. Pure. */
+/** The brief text: one line per dead child and one per reported PR. Pure. */
 export function render(children, rows) {
   const dead = children.filter((c) => c.dead);
   const lines = [`= child-health: ${children.length} children, ${dead.length} dead, ${rows.length} PR${rows.length === 1 ? "" : "s"} with a dead owner`];
@@ -153,12 +164,19 @@ function openPrs() {
   return { prs };
 }
 
-const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--json]
+/** Keep only the rows under the block chain (#8019 A2). Pure. */
+export function lineageRows(rows, blockText) {
+  const { blocks } = parseOrchestratorBlocks(blockTexts(blockText));
+  const ids = new Set(lineageSessions({ blocks, sessions: rows }).map((r) => r.id));
+  return rows.filter((r) => ids.has(r.id));
+}
+
+const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--json]
 Which open PRs name a child session that died as owner. Exit: 0 none dead, 1 some dead, 2 bad args, 3 no token / API error.`;
 
 function main(argv) {
   exitIfHelp(argv, USAGE);
-  const known = ["--sessions", "--results", "--prs", "--json"];
+  const known = ["--sessions", "--blocks", "--results", "--prs", "--json"];
   let f;
   try { f = makeFlags(argv, known); } catch (e) { console.error(e.message); return 2; }
   const sessionFiles = argv.flatMap((a, i) => (a === "--sessions" ? [argv[i + 1]] : a.startsWith("--sessions=") ? [a.slice(11)] : [])).filter(Boolean);
@@ -167,6 +185,7 @@ function main(argv) {
   let rows, results;
   try {
     rows = sessionFiles.flatMap((p) => sessionsFrom(fs.readFileSync(p, "utf8")));
+    if (f.flag("--blocks")) rows = lineageRows(rows, fs.readFileSync(f.flag("--blocks"), "utf8"));
     results = new Map(resultArgs.map((a) => {
       const eq = a.indexOf("=");
       if (eq < 1) throw new Error(`--results wants <session id>=<file>, got ${a}`);

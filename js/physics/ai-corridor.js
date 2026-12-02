@@ -24,13 +24,18 @@ const AiCorridor = (function () {
   }
   // Sanity-limit collision impulses, not normal BRAKE-scale deceleration.
   // Bound each car independently: our braking can close a following rival.
-  function acceleration(car) {
-    return Number.isFinite(car.corridorAccel) ? Math.max(-40, Math.min(20, car.corridorAccel)) : 0;
+  function acceleration(value) {
+    return Number.isFinite(value) ? Math.max(-40, Math.min(20, value)) : 0;
   }
-  // The per-tick traffic snapshot (game.js stamps _snapProg/_snapX/_snapSpeed on
-  // every car before any updateCar runs), so a rival moved earlier in the tick
-  // does not look ~1.3 m further along and the answer cannot depend on array
-  // order. Live value when a car carries no snapshot (bare tests, first tick).
+  const snapAccel = new WeakMap();
+  // game.js snapshots every car before any updateCar runs.
+  function snapshotTraffic(car) {
+    car._snapProg = car.prog;
+    car._snapX = car.x;
+    car._snapSpeed = car.speed;
+    snapAccel.set(car, acceleration(car.corridorAccel));
+  }
+  // Callers without a field snapshot use live values.
   function snap(o, key, live) { const v = o[key]; return Number.isFinite(v) ? v : live; }
   function candidate(ctx, car, blocker, cars, total, clear, side, out) {
     const room = side > 0 ? Math.min(ctx.roomR, ctx.roadR) : Math.min(ctx.roomL, ctx.roadL);
@@ -43,7 +48,7 @@ const AiCorridor = (function () {
     const reach = Math.max(car.speed, 10) * 1.5;
     const blockerSpeed = snap(blocker, "_snapSpeed", blocker.speed);
     const passT = Math.min(8, ((ctx.blockerGap || 0) + 6.3) / Math.max((ctx.freeSpeed || car.speed) - (ctx.blockerVmax || blockerSpeed), (ctx.vTop || 72) / 72));
-    const ownAccel = acceleration(car);
+    const ownAccel = acceleration(car.corridorAccel);
     // Indexed walk: for…of allocates an iterator per candidate call (2 sides ×
     // every AI that considers a pass). Far-gap reject is a necessary condition
     // for crosses() to stay false — bit-identical when it fires (D·DP7).
@@ -55,7 +60,7 @@ const AiCorridor = (function () {
       const gap = ((raw + total / 2) % total + total) % total - total / 2;
       const closing = oSpeed - car.speed;
       // Observed motion only: no privileged knowledge of another driver's input.
-      const accel = acceleration(other) - ownAccel;
+      const accel = (snapAccel.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
       const absGap = gap < 0 ? -gap : gap;
       const absA = accel < 0 ? -accel : accel;
       const travel = (closing < 0 ? -closing : closing) * seconds + 0.5 * absA * seconds * seconds;
@@ -98,6 +103,6 @@ const AiCorridor = (function () {
   function planAllows(plan, blocker) {
     return !plan || plan.of !== blocker || !!plan.side;
   }
-  return Object.freeze({ choose, planAllows });
+  return Object.freeze({ choose, planAllows, snapshotTraffic });
 })();
 Object.freeze(AiCorridor);

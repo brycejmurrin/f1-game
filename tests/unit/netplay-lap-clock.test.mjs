@@ -175,3 +175,35 @@ test("W4: the resync allowance expires: a later lap jump with no crossing is ref
   for (let t = 3650, i = 0; i < 6; i++, t += 50) { a.feed(t, w, pose(210 + i, 4), t); net.tick(t); }
   assert.ok(car.lap <= 2, "no multi-lap jump without a crossing, got " + car.lap);
 });
+
+test("#7711 row 2: on a host, one guest's clock step clears only that guest's car", () => {
+  const G = stubG(3, 0);
+  const net = NetPlay.create(G);
+  const a = fakeSession(), b = fakeSession();
+  const steps = new Map();
+  for (const [id, s] of [["a", a], ["b", b]]) s.onClockStep = function (fn) { steps.set(id, fn); return this; };
+  assert.equal(net.start({ role: "host", session: a,
+    sessions: [{ id: "a", session: a, kind: "driver" }, { id: "b", session: b, kind: "driver" }],
+    peers: [{ id: "a", kind: "driver" }, { id: "b", kind: "driver" }] }).ok, true);
+  const [ra, rb] = net.status().remotes;
+  a.feed(1000, ra.wire, pose(50), 1000);
+  b.feed(1000, rb.wire, pose(80), 1000);
+  net.tick(1000);
+  const buffered = (wire) => net.status().remotes.find((r) => r.wire === wire).buffered;
+  assert.ok(buffered(ra.wire) > 0 && buffered(rb.wire) > 0, "precondition: both cars buffered");
+  steps.get("a")();
+  assert.equal(buffered(ra.wire), 0, "the stepping guest's poses carry the old offset");
+  assert.ok(buffered(rb.wire) > 0, "the other guest's car keeps interpolating");
+  net.stop();
+});
+
+test("#7711 row 1: setOnStop arms the local-stop hook while NetPlay is inactive", () => {
+  const net = NetPlay.create(stubG(3, 0));
+  let ran = 0;
+  net.setOnStop(() => { ran++; });
+  net.stop("remote");
+  assert.equal(ran, 0, "a drop is not the end of the race");
+  net.stop("local");
+  net.stop("local");
+  assert.equal(ran, 1, "the hook runs once, on the local stop");
+});

@@ -406,3 +406,20 @@ test("static sun depth follows its readers and refreshes on restoration in the s
   sp.sunPass(day, 15, false);
   assert.equal(calls.sun, 4, "lighting alone refreshes without camera motion");
 });
+
+test("the car-map keep stops once the car pass stops being wanted (#7890)", () => {
+  const { sp, calls, enabled, frame, G, gov } = dynamicShadowFixture();
+  enabled.car = true;
+  gov.tier = () => 2;
+  G.player.speed = 30;
+  const day = frame(false);
+  sp.sunPass(day, 0, true);
+  sp.sunPass(day, 1, true);
+  assert.ok(calls.keep >= 1, "keep runs while the pass is wanted");
+  gov.tier = () => 3;   // shed: the pass stops for real, the backend disarms
+  sp.sunPass(day, 2, true);
+  gov.tier = () => 2;
+  const kept = calls.keep;
+  sp.sunPass(day, 3, true);
+  assert.equal(calls.keep, kept, "an odd frame after a stop must not re-arm the stale map");
+});

@@ -253,6 +253,7 @@ const SceneryStructures = (function () {
       const meshKey = `fence-mesh|${h}|${st}|${meshCol.join(",")}`
         + (st === "leaning" || hiF ? `|${side}` : "") + (hiF ? "|hi" : "");
       const crankKey = `fence-crank|${h}|${st}|${postCol.join(",")}|${side}`;
+      const plateKey = `fence-plate|${postCol.join(",")}`;
       // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
       // variable stride, long on straights and 5 m in corners.
       const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
@@ -285,9 +286,15 @@ const SceneryStructures = (function () {
             rec.box([d * 0.05, 0.22, 0], [0.12, 0.48, 0.12], postCol);
             rec.box([d * 0.20, 0.50, 0], [0.30, 0.10, 0.10], postCol);
             rec.box([d * 0.42, 0.62, 0], [0.24, 0.08, 0.09], postCol);
-            rec.box([0, -h + 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
+          },
+          { kind: "fence", k, side });
+        // Base plate + anchor bolts: their own instance, on the ground the post foot reaches (-0.4 - extra when it was lowered)
+        // (the crank model is shared across posts, so the per-post drop cannot live in it).
+        if (hiF) ctx.instance(plateKey, { o: vadd(p.c, p.u, extra > 0 ? -0.4 - extra : 0), r: p.r, u: p.u, t: p.t },
+          (rec) => {
+            rec.box([0, 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
             for (const [bx, bz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])
-              rec.cyl([bx * 0.16, -h + 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
+              rec.cyl([bx * 0.16, 0.03, bz * 0.16], 0.025, 0.05, postCol, 4);   // anchor bolts
           },
           { kind: "fence", k, side });
         const span = Object.assign({ s: [1, 1, spacing] }, place, shift ? { o: vadd(p.c, p.t, shift) } : null);
@@ -626,7 +633,7 @@ const SceneryStructures = (function () {
     // board; eaves overhang above a car). `gap` is the hut's CENTRE (anchor),
     // so the car must stop this much short of it: blocked at `gap` itself, a
     // car drove 1.0-1.5 m into every post (#5998).
-    const MARSHAL_HALF = { cabin: 1.1, container: 1.25, kiosk: 1.02, bunker: 1.5, tent: 1.16, tower: 1.09, hut: 1.18 };
+    const MARSHAL_HALF = { cabin: 1.1, container: 1.25, kiosk: 1.02, bunker: 1.5, tent: 1.16, tower: 1.09, watchtower: 1.05, hut: 1.18 };
     const marshalPost = (k, side, gap, opts) => {
       const st = (opts && opts.style) || kitOf("marshal", "hut");
       const p = anchor(k, side, gap), b = [p.r, p.u, p.t];
@@ -696,6 +703,17 @@ const SceneryStructures = (function () {
           rec.box([0, 3.3, 0], [2.6, 0.2, 2.6], [0.62, 0.63, 0.66]); // deck top 3.4
           rec.box([0, 3.35, 0], [2.6, 0.9, 0.10], roof);             // was 3.9: rail floated 5 cm over the deck
           rec.box([side * 1.3, 1.6, 0], [0.10, 3.4, 0.6], [0.46, 0.47, 0.50]);
+        } else if (st === "watchtower") {              // white cabin raised on legs (Zandvoort, Red Bull Ring)
+          // Roof top 3.16 stays under the signal panel's 3.3 m foot, so the
+          // panel behind the cabin still shows over it (#7760 B6).
+          const white = [0.93, 0.94, 0.95];
+          // Legs carry the cabin floor directly: no deck or ladder boxes, which
+          // cost +0.56 % instanced tris on zandvoort's phone census (#7995).
+          for (const [dr, dt] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])
+            rec.cyl([dr * 0.85, -0.35, dt * 0.85], 0.08, 1.85, white, 4);   // top 1.50, into the cabin
+          rec.box([0, 2.2, 0], [2.0, 1.7, 2.0], white);                     // cabin 1.35..3.05
+          rec.box([-side * 1.02, 2.45, 0], [0.06, 0.6, 1.6], [0.20, 0.27, 0.34]); // trackward window band
+          rec.box([0, 3.08, 0], [2.4, 0.16, 2.4], roof);                     // flat roof 3.00..3.16
         } else {                                       // hut (default): pitched roof + door + window
           rec.box([0, 1.1, 0], [2.2, 3.0, 2.2], [0.85, 0.86, 0.88]);   // wall block, base sunk 0.4, top at 2.6
           // Seat the prism ≥ 15 cm into the wall so banked world AABBs still
@@ -821,6 +839,19 @@ const SceneryStructures = (function () {
         [0.86, 0.16, 0.14], [0.94, 0.92, 0.90], [0.10, 0.34, 0.72],
         [0.96, 0.76, 0.06], [0.12, 0.52, 0.30], [0.16, 0.17, 0.20],
       ];
+      // `stripe`: a band across the board face, the two-tone wordmark band of a
+      // real board as flat colour (no logos, no names; #7760 B6). `true` picks
+      // a contrasting palette colour (the lightest on a dark board, else the
+      // darkest); an [r,g,b] sets it.
+      const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+      const byLum = pal.slice().sort((a, b) => lum(a) - lum(b));
+      const stripeOf = (col) => Array.isArray(opts.stripe) ? opts.stripe
+        : lum(col) > 0.6 ? byLum[0] : (lum(byLum[byLum.length - 1]) > 0.6 ? byLum[byLum.length - 1] : [0.94, 0.93, 0.90]);
+      // One band over the face: 3 cm proud of each face (TrackGeom MIN_SEP; 1.5 cm
+      // z-fought from 275 m, coplanar-audit on zandvoort, #7995) so it reads on
+      // both faces, and shorter than the panel so no end face is coplanar.
+      const band = (b, bc, depth, bh, len, col) =>
+        addBox(out, vadd(bc, b[1], bh * 0.06), [depth + 0.06, bh * 0.32, len * 0.97], stripeOf(col), b);
       let idx = 0;
       along(s0, s1, step, (k, spacing) => {
         const p = anchor(k, side, gap), b = [p.r, p.u, p.t];
@@ -831,6 +862,7 @@ const SceneryStructures = (function () {
         if (hst === "banner") {                       // fabric slung between masts
           out._mat = MAT.FABRIC;
           addBox(out, vadd(c, p.u, 0.35), [0.08, h * 1.15, panel * 0.94], col, b);
+          if (opts.stripe) band(b, vadd(c, p.u, 0.35), 0.08, h * 1.15, panel * 0.94, col);
           out._mat = 0;
           // Masts footed in the ground (sunk 0.3 m) up to the same h + 1.9 m
           // top: they started 0.5 m up, so every banner floated (jacarepagua).
@@ -838,8 +870,10 @@ const SceneryStructures = (function () {
             addCyl(out, vadd(vadd(p.c, p.t, st * panel * 0.47), p.u, -0.3), 0.07, h + 2.2, postCol, 4, b);
         } else if (hst === "barrierTop") {            // bolted to the armco, no posts
           addBox(out, vadd(c, p.u, 0.35), [0.14, h * 0.9, panel], col, b);
+          if (opts.stripe) band(b, vadd(c, p.u, 0.35), 0.14, h * 0.9, panel, col);
         } else if (hst === "double") {                // two-tier board
           addBox(out, c, [0.16, h, panel], col, b);
+          if (opts.stripe) band(b, c, 0.16, h, panel, col);
           addBox(out, vadd(c, p.u, h * 0.92), [0.16, h * 0.8, panel], pal[(idx + 1) % pal.length], b);
           for (const st of [-1, 1])
             addBox(out, vadd(vadd(p.c, p.t, st * panel * 0.36), p.u, 0.22),
@@ -856,6 +890,7 @@ const SceneryStructures = (function () {
                    [0.07, 0.9, 0.10], postCol, b);
         } else {
           addBox(out, c, [0.16, h, panel], col, b);
+          if (opts.stripe) band(b, c, 0.16, h, panel, col);
           // Two stubby posts holding the board clear of the ground.
           for (const st of [-1, 1])
             addBox(out, vadd(vadd(p.c, p.t, st * panel * 0.36), p.u, 0.22),
@@ -874,7 +909,7 @@ const SceneryStructures = (function () {
           }
         }
         idx++;
-      }, `hoarding|${side}|${gap}|${h}|${hst}|${step}`);
+      }, `hoarding|${side}|${gap}|${h}|${hst}|${step}${opts.stripe ? "|stripe" : ""}`);
     };
 
     // Grandstand spans and their crowd band: js/track/scenery/stands.js.

@@ -3111,3 +3111,23 @@ test("an install with no stall is unchanged by the essential idle bound (#7520 2
   assert.equal(game[1] && game[1].cache, undefined, "an immutable essential still reads through the HTTP cache");
   assert.notEqual(game[1] && game[1].signal && game[1].signal.aborted, true);
 });
+
+for (const [label, ahead] of [["the cache-name read", 1], ["the precached copy", 2]]) test(`install retries when ${label} of version.json is a build ahead, then settles`, async () => {
+  const ordinary = installFetch();
+  let reads = 0;
+  const harness = createHarness({
+    fetchImpl: async (request, init) => {
+      const key = requestKey(request);
+      if (key.endsWith("/version.json")) {
+        reads++;
+        return new Response(JSON.stringify({ build: reads === ahead ? 322 : 321 }), { status: 200 });
+      }
+      return ordinary(request, init);
+    },
+  });
+  await harness.lifecycleEvent("install").done();
+  assert.equal(harness.skipped, 1);
+  assert.equal(harness.stores.has("apex26-321"), true);
+  assert.equal(harness.stores.has("apex26-322"), false);
+  assert.ok(reads >= 2, "version.json was re-read after the mismatch");
+});

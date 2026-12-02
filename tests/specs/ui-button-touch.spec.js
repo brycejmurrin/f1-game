@@ -1258,6 +1258,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     // inset-free 844 screen, so its centre is off the glass (measured 2026-11-20).
     await page.locator("#hud-arrange-element").selectOption("sectors");
     await page.locator("#hud-arrange-move").click();
+    await page.locator("#hud-arrange-look-tools").click();
     await expect(vis).toHaveValue("off");
     await vis.selectOption("on");
     expect(await page.evaluate(() => HudElements.isOn("sectors"))).toBe(false);

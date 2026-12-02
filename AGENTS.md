@@ -1,9 +1,9 @@
 # Apex 26 — engineering reference
 
-Unofficial 3D F1 fan game: three.js on WebGPU (its WebGL2 backend where WebGPU is absent) by default, a hand-written
-WebGL2 renderer as fallback. No build step, no frameworks: IIFE modules loaded by `<script>` tags, static files on
-GitHub Pages. `CLAUDE.md` imports this file; Cursor and Codex load it directly (`.cursor/rules/apex-shared.mdc`,
-`.codex/config.toml`). Agent-written drafts: Bryce's word wins.
+Unofficial 3D F1 fan game. Static IIFE scripts on GitHub Pages, no build step or framework. Three.js uses WebGPU or
+WebGL2, with a hand-written WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex load it directly
+(`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. On Codex, read matching `.claude/rules/`
+`paths:` rules before editing and include them in editing briefs for children.
 
 ## The loop — every change, in order
 ```sh
@@ -19,7 +19,7 @@ Prose-only change (`docs/`, `*.md`): skip 1 and 3, run `node --test tests/unit/d
 tests/unit/agent-config.test.mjs`.
 
 ## Verification — scale it to the change
-GitHub writes go by MCP, never `gh`. What to run per change: `docs/VERIFICATION.md` §By change. CI runs the browser
+GitHub writes: `gh api` REST. What to run per change: `docs/VERIFICATION.md` §By change. CI runs the browser
 tests (rule 5) on ready PRs when needed. Drafts get the fast tier. A whole group (`remote-group.mjs`) is Bryce's opt-in.
 
 Session rules (numbers are cited across the repo; a (hook) rule is refused by that hook, whose message says what to
@@ -100,8 +100,10 @@ question for Bryce is the `needs-decision` label plus one comment; never a quest
 A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
 reports after (tick a Plan line, re-request a gate, close a duplicate, archive a finished session, message workers);
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
-failed jobs or dispatches through the GitHub MCP, each act logged (skill `steward` §CI).
+failed jobs or dispatches with `gh api` REST, each act logged (skill `steward` §CI).
 Dispatch: the orchestrator session launches workers (skill `dispatcher`); a launched session loads skill `steward` §Lane (labels).
+Worker grant (Bryce, decision: Grok Bot chat 2026-11-30 9:16 PM PT): a launched worker may, with `gh api` REST, claim its issue (`claimed` + one comment) and
+on its own PR set `lane:*`, `needs-owner`, `needs-decision`, and `land` once ready-gate exits 0; nothing Bryce set.
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents

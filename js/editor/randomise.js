@@ -143,7 +143,7 @@ const TrackRandom = (function () {
   function designOne(baseSeed, i, style, opts) {
     const base = opts.base || {};
     let last = null;
-    const r = generateValid(designSeed(baseSeed, i), (pts) => (last = opts.check(Object.assign({}, base, { pts }))).ok, opts.tries || 3);
+    const r = generateValid(designSeed(baseSeed, i), (pts, g) => (last = opts.check(Object.assign({}, base, { pts, seed: g.seed }))).ok, opts.tries || 3);
     if (!r.ok || !last || !last.ok) return null;
     const sc = opts.score ? opts.score(last, style) : 0, num = typeof sc === "number" ? sc : sc && sc.score;
     return { seed: r.seed, pts: r.pts, score: Number.isFinite(num) ? num : -Infinity, feats: sc && typeof sc === "object" ? sc.feats : undefined, tr: last.tr, stats: last.stats, issues: last.issues, amber: last.amber, turns: last.turns };

@@ -202,7 +202,7 @@ function sniffBlock() {
 async function runSniff({ superseded }) {
   const navigator = { gpu: { requestAdapter: async () => ({ info: { isFallbackAdapter: true }, limits: null }) } };
   const fn = new Function("navigator", "opts", "_phoneHw", "PostCommon", "checkInit", `"use strict";
-    return (async () => { let _softAdapter = false;
+    return (async () => { let _softAdapter = false, _adapterTexMax = 0;   // tlx.js declares both above the sniff (#7804)
 ${sniffBlock()}
     return { _softAdapter, _gpuAdapterOk }; })();`);
   const checkInit = () => { if (superseded) throw new Error("init superseded"); };

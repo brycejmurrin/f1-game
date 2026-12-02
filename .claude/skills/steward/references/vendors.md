@@ -10,11 +10,15 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 
 `hosts.cursor.enabled` is false today, so Bryce or the Grok launcher starts it.
 
-**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = Grok 7 (confirm its exact Cursor slug at launch, never invent one); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
+**Model (every launch, DAD included):** pass it explicitly: routine = `composer-2.5`, hard = `grok-4.7` (in the Cursor models list; #7854 Grok/DAD); never `default` or Auto (`.cursor/rules/apex-shared.mdc`).
 
-**PR tools (direct, built-in):** `CreatePullRequest`, `ManagePullRequest` (draft flip, close) and
-`EditPullRequestLabels` — they work (used on #6114, #6127, #6130). Call them directly; never search
-`get_mcp_tools` for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
+**Owner format and the orchestrator route:** §Every non-Claude host below.
+
+**PR tools (direct, built-in):** `ManagePullRequest` (actions `create_pr`, `update_pr` incl. the draft→ready
+flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
+(used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
+`priority` or `ratchet-raise` by `gh api` (it reads as Bryce's own click; #7854 G1). Call them directly; never search
+`GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
 issues). Put issue claims in the Hand-off `next:` line; DAD or a Claude lane posts them. Never use `gh api`,
 a token read, or a browser to write issues.
 
@@ -23,7 +27,7 @@ a token read, or a browser to write issues.
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
-Many PRs carry `land` at once; the train batches up to 12; never push to `train/**` or `train-next/**`. Cap
+Many PRs carry `land` at once; the train batches up to 20; never push to `train/**` or `train-next/**`. Cap
 spent: refresh Plan and Hand-off, unsubscribe, stop. Never sleep-poll, use timers or shell loops, and never
 comment on its own PR (it echoes back as a wake). Fence owner line:
 `owner: cursor:<agent id> until <ISO UTC, at most 4 h ahead>`; at `land` it reads `owner: landing cursor:<agent id>`,
@@ -40,14 +44,17 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 
 ## Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 
-Write the Hand-off block at the first push and add `lane:codex`; the same `land` label lands you. A draft silent for
-6 h is re-owned without asking. AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
+Write the Hand-off block at the first push and add `lane:codex`; the same `land` label lands you. Owner line
+`owner: codex:<session id> until <ISO UTC>`, and the orchestrator route: §Every non-Claude host below. A Codex draft is
+never re-owned on silence alone (its liveness cannot be read): a lapsed lease goes to the orchestrator through
+`needs-orchestrator` and waits for an explicit release (#7854 Codex review). AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
-- **Subagents.** The built-in `explorer` and `worker` agents (no `.codex/agents/` cards exist yet), spawned in prose.
-  To use one of ours, tell it to read `.claude/agents/<name>.md` and follow it. Our hooks see no subagent id, so
-  the no-browser and no-guard-edit rules for subagents (AGENTS.md rule 10) hold only if the prompt states them.
-- **GitHub.** Codex writes through the `chatgpt-codex-connector` app (measured on #6334). The gate does not count
+- **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
+  [repository role cards](../../../agents/README.md) for scoped briefs. Editing children need separate worktrees.
+  State ownership, permissions, browser restrictions, and verification in the prompt. See [Native Codex delegation](../../dispatcher/references/other-hosts.md#native-codex-delegation).
+- **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
+  (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in
   `next:`. `lane:codex` and `land` work as for any lane.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
@@ -55,6 +62,27 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
   `.githooks/` pre-commit and pre-push hooks and CI still bind.
 - **Orchestrating from Codex:** skill `dispatcher` [`references/other-hosts.md`](../../dispatcher/references/other-hosts.md).
   Facts and sources: `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`.
+
+## Grok launcher (DAD)
+
+DAD launches Cursor agents and writes only through Bryce's connected GitHub account: issue and PR comments (it posts
+a Cursor worker's `claims #<n> — cursor:<bc id> (posted by grok:DAD)` right after launch) and `land` once
+`ready-gate` passes, a standing grant. It never merges, cancels Actions, adds `config-ok` or `ratchet-raise`, or
+pushes to the deploy branch (#7854 Grok/DAD §4). A worker it launches is a Cursor lane (§Cursor) and writes
+`owner: cursor:<bc id>`; a PR DAD owns itself writes `owner: grok:DAD` (DAD has no per-session id; Bryce
+reaches it in his Grok Bot app). A human finds a Cursor worker at `https://cursor.com/agents/<bc id>`. Before a launch it checks open PRs for the
+issue and for OWNED-path overlap and prefers replying to the live owner over a second launch.
+
+## Every non-Claude host
+
+- **Owner format** (SKILL.md §Lane 3), the same for every host: the Hand-off fence holds `head:`, `next:` and
+  `owner: <host>:<id> until <ISO UTC>`, host `cloud` | `cursor` | `codex` | `grok`, at most 4 h ahead; at `land` it
+  reads `owner: landing <host>:<id>`, a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
+  all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
+- **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
+- **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
+  saying what you need. The orchestrator answers at its :19/:49 cycle in a comment starting `orchestrator-ack:`; the
+  asking host then removes the label. A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
 
 ## `LAND_TOKEN` and the ruleset
 

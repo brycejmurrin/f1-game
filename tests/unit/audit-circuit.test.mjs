@@ -125,3 +125,46 @@ test("footprint CLI: JSON remains parseable with source attribution, gates and r
     assert.ok(jobs.map((job) => normalizeJob(job, { ROOT: root })).every((job) => job.trackId === "monaco"));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("groundAt verdict: over the cap fails, under it warns to lower, a missing count fails", () => {
+  assert.deepEqual([AC.fallbackVerdict(0, 0).ok, AC.fallbackVerdict(0, 0).warnings], [true, 0]);
+  assert.deepEqual([AC.fallbackVerdict(3, 3).ok, AC.fallbackVerdict(3, 3).warnings], [true, 0]);
+  const over = AC.fallbackVerdict(4, 3);
+  assert.equal(over.ok, false);
+  assert.equal(over.summary.split(" — ")[0], "4 groundAt fallback(s), baseline 3");
+  const slack = AC.fallbackVerdict(1, 3);
+  assert.deepEqual([slack.ok, slack.warnings], [true, 1]);
+  assert.equal(slack.summary, "1 groundAt fallback(s), baseline 3 — lower tests/data/ground-fallback-baseline.json to 1");
+  assert.equal(AC.fallbackVerdict(null, 0).ok, false, "a build with no counter is a tool failure, not 0");
+});
+
+test("direct audit CLI initializes the groundAt builder before running checks", () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const stdout = execFileSync(process.execPath, [path.join(root, "tools/track/audit-circuit.cjs"),
+    "fuji", "--checks", "groundAt", "--json"], { cwd: root, encoding: "utf8" });
+  const result = JSON.parse(stdout);
+  assert.equal(result.id, "fuji");
+  assert.equal(result.ok, true);
+  assert.deepEqual(Object.keys(result.checks), ["groundAt"]);
+  const { fallbacks, cap, ok } = result.checks.groundAt;
+  assert.equal(ok, true);
+  assert.ok(Number.isInteger(fallbacks) && fallbacks >= 0 && fallbacks <= cap, "the circuit build measured a count within its cap");
+});
+
+test("CHECKS.groundAt reads the built circuit's counter against its baseline row (missing = 0)", (t) => {
+  t.mock.method(AC, "measureFallback", () => 2);
+  const caps = JSON.parse(fs.readFileSync(new URL(`../../${AC.FALLBACK_BASELINE}`, import.meta.url), "utf8"));
+  assert.equal(caps.monza, undefined, "fixture: monza has no row");
+  const res = AC.CHECKS.groundAt("monza");
+  assert.equal(res.cap, 0);
+  assert.equal(res.fallbacks, 2);
+  assert.equal(res.ok, false, "an absent circuit reads as cap 0");
+});
+
+test("CHECKS.groundAt: a build that throws fails with the error, never a count", (t) => {
+  t.mock.method(AC, "measureFallback", () => { throw new Error("no such track: nowhere"); });
+  const res = AC.CHECKS.groundAt("nowhere");
+  assert.equal(res.ok, false);
+  assert.equal(res.fallbacks, null);
+  assert.equal(res.summary, "build threw: no such track: nowhere");
+});

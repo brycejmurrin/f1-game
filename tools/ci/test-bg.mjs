@@ -12,11 +12,11 @@
  * (docs/plans/2026-11-03-agent-surface-reset.md §4.2).
  *
  *   node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # ONE spec: `npm test -- <file>` detached, logging
- *                                                   #   to artifacts/logs/spec-<name>.log; verdict line `= bg exit N`
+ *                                                   #   to artifacts/logs/spec-<name>-<id>.log; verdict line `= bg exit N`
  *   node tools/ci/test-bg.mjs --status              # what is running / how it ended
- *   node tools/ci/test-bg.mjs --tail <name>         # print the tail command (name: spec-<basename>)
+ *   node tools/ci/test-bg.mjs --tail <name>         # print the latest attempt's tail command (name: spec-<basename>)
  *   node tools/ci/test-bg.mjs --wait --timeout 45   # block until the run finishes (run it as a background task):
- *                                                   #   exit 0 passed, 1 red, 124 still running after N minutes
+ *                                                   #   exit 0 all recorded attempts passed, 1 red or unverified, 124 still running
  *   node tools/ci/test-bg.mjs --stop                # SIGTERM, then SIGKILL, the run's process group
  *   --grep <re>     Playwright --grep: run only matching test titles
  *   --workers <n>   Playwright workers (default: env WORKERS, else 1 on <= 4 cores, 2 above)
@@ -32,11 +32,13 @@
  * out of that log, so there is no second source of truth to keep in sync.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
+import { waiterCommand } from "./wait-for.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const LOGDIR = path.join(ROOT, "artifacts/logs");
@@ -147,11 +149,27 @@ const signal = (pid, sig) => {
    Playwright runs end with live-reporter's "= run <status>" line, and a
    node --test half ends with a TAP summary. A log that matches neither
    really did die early. */
+function startReceipt({ group, spec, started, logId }) {
+  const target = spec ? ` spec=${spec}` : "";
+  const id = logId ? ` id=${logId}` : "";
+  return `[test-bg] START group=${group}${target} at=${started}${id}`;
+}
+
+function recordedOutcome(run) {
+  let text;
+  try { text = fs.readFileSync(run.log, "utf8"); } catch (_) { return { verdict: "gone (no log)" }; }
+  // Older attempts reused the group log. A later START is evidence for that
+  // attempt only, even when the path still exists and ends in a pass.
+  const first = text.split("\n", 1)[0].trimEnd();
+  const receipt = startReceipt(run);
+  if (!run.started || (first !== receipt && !first.startsWith(receipt + " "))) {
+    return { verdict: "unverified (log start does not match run)" };
+  }
+  return { verdict: outcomeOf(text), ownsLog: true };
+}
+
 export function outcome(run) {
-  if (alive(run)) return "running";
-  let text = "";
-  try { text = fs.readFileSync(run.log, "utf8"); } catch (_) { return "gone (no log)"; }
-  return outcomeOf(text);
+  return alive(run) ? "running" : recordedOutcome(run).verdict;
 }
 
 /** The verdict in a finished log. THE EXIT CODE IS CHECKED FIRST (2026-09-24):
@@ -197,8 +215,7 @@ export function outcomeOf(text) {
   return fails ? `died after ${fails} failure(s)` : "died before finishing";
 }
 
-function status() {
-  const s = readState();
+function status(s = readState()) {
   if (!s.runs.length) return say("no background runs recorded");
   say(`status ${loadavgLine()}`);
   for (const r of s.runs) {
@@ -214,8 +231,12 @@ function waitDeadlineFromMin(waitTimeoutMin) {
 }
 
 export const KNOWN_FLAGS = ["--timeout", "--workers", "--spec", "--force", "--foreground", "--grep", "--status", "--stop", "--tail", "--wait", "--help"];
-/** The spec's run name, `spec-<basename>`: the registry key, the log name and the `--tail` argument. */
+/** The spec's run name, `spec-<basename>`: the registry key, the log prefix and the `--tail` argument. */
 export const specGroupName = (file) => "spec-" + path.basename(String(file)).replace(/\.spec\.[cm]?js$/, "").replace(/[^a-z0-9._-]/gi, "_");
+
+export function latestTailRun(runs, name) {
+  return runs.findLast((r) => r.group === name) ?? runs.findLast((r) => r.group === specGroupName(name));
+}
 /** Parse the CLI. `--timeout` is minutes (AGENTS.md). Strict: an unknown `--flag`
  *  throws, and so does a bare word — group mode is gone (main prints the usage and exits 2). */
 export function parseTestBgArgv(argv) {
@@ -260,8 +281,11 @@ export function parseTestBgArgv(argv) {
   return { waitTimeoutMin, workers, grep, specs, tail, force: argv.includes("--force"), foreground: argv.includes("--foreground") };
 }
 
-export async function waitForRunning({ deadline, waitTimeoutMin = 0 } = {},
-  { running = () => readState().runs.filter((r) => alive(r)) } = {}) {
+export async function waitForRunning({ deadline, waitTimeoutMin = 0 } = {}, {
+  readRegistry = readState,
+  updateRegistry = updateState,
+  running = () => readRegistry().runs.filter(alive),
+} = {}) {
   const dl = deadline ?? waitDeadlineFromMin(waitTimeoutMin);
   const t0 = Date.now();
   // Re-read the registry every poll: a run another shell starts while this
@@ -284,23 +308,28 @@ export async function waitForRunning({ deadline, waitTimeoutMin = 0 } = {},
   // stamps are keyed by pid and applied to a FRESH read inside updateState, so
   // a run another shell started while this one waited is not clobbered.
   const stamped = new Map();
-  for (const r of readState().runs) {
+  for (const r of readRegistry().runs) {
     if (!alive(r) && !r.ended) {
       const ended = new Date().toISOString();
       stamped.set(r.pid, ended);
       const started = r.started ? Date.parse(r.started) : NaN;
-      const o = outcome(r);
+      const { verdict: o, ownsLog } = recordedOutcome(r);
       say(`END   ${r.group} at=${ended} duration=${fmtDur(Date.now() - started)} ${o} ${loadavgLine()}`);
-      try {
-        fs.appendFileSync(r.log,
-          `\n[test-bg] END group=${r.group} at=${ended} duration=${fmtDur(Date.now() - started)} ${o} ${loadavgLine()}\n`);
-      } catch (_) { /* log may be gone */ }
+      // Append only to a matching, unique attempt log. A legacy launcher may
+      // still reuse its group path, so leave older shared logs intact.
+      if (ownsLog && r.logId) {
+        try {
+          fs.appendFileSync(r.log,
+            `\n[test-bg] END group=${r.group} at=${ended} duration=${fmtDur(Date.now() - started)} ${o} ${loadavgLine()}\n`,
+            { flag: fs.constants.O_WRONLY | fs.constants.O_APPEND });
+        } catch (_) { /* log may have been removed or may be read-only */ }
+      }
     }
   }
   const final = stamped.size
-    ? updateState((s) => { for (const r of s.runs) if (!r.ended && stamped.has(r.pid)) r.ended = stamped.get(r.pid); })
-    : readState();
-  status();
+    ? updateRegistry((s) => { for (const r of s.runs) if (!r.ended && stamped.has(r.pid)) r.ended = stamped.get(r.pid); })
+    : readRegistry();
+  status(final);
   const bad = final.runs.filter((r) => !/^passed/.test(outcome(r)));
   process.exitCode = bad.length ? 1 : 0;
   return process.exitCode;
@@ -333,13 +362,12 @@ function stop({ graceMs = 4000 } = {}) {
   setTimeout(spin, 250);
 }
 
-function spawnSpec(spec) {
+export function spawnSpec(spec, { logDir = LOGDIR, spawnChild = spawn } = {}) {
   const group = specGroupName(spec);
-  const log = path.join(LOGDIR, `${group}.log`);
+  const logId = randomUUID();
+  const log = path.join(logDir, `${group}-${logId}.log`);
   const started = new Date().toISOString();
-  const header = `[test-bg] START group=${group} spec=${spec} at=${started} ${loadavgLine()} workers=${WORKERS}\n`;
-  fs.writeFileSync(log, header);
-  const fd = fs.openSync(log, "a");
+  const run = { group, spec, log, logId, started, browser: true };
   const forward = [JSON.stringify(spec), `--workers=${WORKERS}`, ...(GREP ? [`--grep=${shQuote(GREP)}`] : [])];
   // detached + ignored stdin: the run must outlive this process and must
   // never block waiting for a terminal that is no longer attached.
@@ -351,17 +379,25 @@ function spawnSpec(spec) {
     `ec=$?; end_s=$(date +%s); ` +
     `echo "[test-bg] END group=${group} duration=$((end_s-start_s))s exit=$ec loadavg=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo '?')"; ` +
     `echo "= bg exit $ec"`;
-  const child = spawn("sh", ["-c", cmd], {
-    cwd: ROOT,
-    detached: true,
-    stdio: ["ignore", fd, fd],
-    env: { ...process.env, APEX_HEARTBEAT: process.env.APEX_HEARTBEAT || "30" },
-  });
-  child.unref();
-  fs.closeSync(fd);
+  const fd = fs.openSync(log, "ax");
+  let child;
+  try {
+    fs.writeSync(fd, `${startReceipt(run)} ${loadavgLine()} workers=${WORKERS}\n`);
+    child = spawnChild("sh", ["-c", cmd], {
+      cwd: ROOT,
+      detached: true,
+      stdio: ["ignore", fd, fd],
+      env: { ...process.env, APEX_HEARTBEAT: process.env.APEX_HEARTBEAT || "30" },
+    });
+    child.unref();
+  } finally {
+    fs.closeSync(fd);
+  }
   say(`START ${group.padEnd(14)} pid=${child.pid} at=${started} ${loadavgLine()} log=${path.relative(ROOT, log)}`);
+  // #8052 R1: the ONE waiter to arm as a run_in_background task (never pgrep, never tail a task .output).
+  say(`wait: ${waiterCommand(log, "^= bg exit ")}`);
   // `browser: true` is what apex-tools-mcp reads to keep its browser tools off this run.
-  return { group, spec, pid: child.pid, starttime: procStart(child.pid), bootId: BOOT_ID, log, started, browser: true };
+  return { ...run, pid: child.pid, starttime: procStart(child.pid), bootId: BOOT_ID };
 }
 
 function runForeground(spec) {
@@ -452,7 +488,7 @@ export function start(spec, { force = false, foreground = false } = {}, deps = {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 const argv = isMain ? process.argv.slice(2) : [];
 export const USAGE = `usage: node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js [--grep <re>] [--workers <n>] [--force] [--foreground]   # one spec, detached (or foreground, workers=1)
-       node tools/ci/test-bg.mjs --wait [--timeout <min>]   # exit 1 red, 124 still running
+       node tools/ci/test-bg.mjs --wait [--timeout <min>]   # exit 1 red or unverified, 124 still running
        node tools/ci/test-bg.mjs --status | --stop | --tail <name>
 (agents do not run browser tests locally, AGENTS.md rule 5: a whole group runs on the PR via tools/ci/remote-group.mjs)`;
 let parsed;
@@ -474,7 +510,7 @@ if (!isMain) { /* imported for outcomeOf, aliveRun, parseTestBgArgv (tests, tool
 else if (argv.includes("--status")) status();
 else if (argv.includes("--stop")) stop();
 else if (parsed.tail) {
-  const r = readState().runs.find((x) => x.group === parsed.tail || x.group === specGroupName(parsed.tail));
+  const r = latestTailRun(readState().runs, parsed.tail);
   console.log(r ? `tail -f ${path.relative(ROOT, r.log)}` : `no run recorded for "${parsed.tail}"`);
 } else if (argv.includes("--wait")) {
   await waitForRunning({ waitTimeoutMin: parsed.waitTimeoutMin });

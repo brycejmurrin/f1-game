@@ -17,16 +17,17 @@
 # output-level wrapper), send initialize + tools/list, print one PASS/FAIL line
 # with the reason. Sets APEX_MCP_STDERR_PASS so failure reasons are not swallowed.
 
+mcp_node_modules_ready() {
+  [[ -f "$1/.package-lock.json" && -d "$1/sharp" ]]
+}
+
 mcp_preflight() {
   local root="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
   local pkg="${1:-}"
   local max="${APEX_MCP_PREFLIGHT_SECS:-60}"
   local waited=0 said=0
   [[ "$max" =~ ^[0-9]+$ ]] || max=60
-  while (( waited < max )); do
-    if [[ -f "$root/node_modules/.package-lock.json" && -d "$root/node_modules/sharp" ]]; then
-      break
-    fi
+  while (( waited < max )) && ! mcp_node_modules_ready "$root/node_modules"; do
     if (( said == 0 )); then
       echo "mcp-preflight: node_modules not ready under $root; waiting up to ${max}s for npm install" >&2
       said=1
@@ -36,7 +37,7 @@ mcp_preflight() {
     sleep 1
     waited=$((waited + 1))
   done
-  if [[ ! -d "$root/node_modules/sharp" ]]; then
+  if ! mcp_node_modules_ready "$root/node_modules"; then
     echo "mcp-preflight: node_modules still incomplete after ${waited}s; continuing (run: npm install)" >&2
   elif (( said )); then
     echo "mcp-preflight: node_modules ready after ${waited}s" >&2

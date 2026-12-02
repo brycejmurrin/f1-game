@@ -226,6 +226,13 @@ function controllerBlock() {
     `<script defer crossorigin="anonymous" src="${f}?v=${DEV_TOKEN}"></script>`).join("\n") + "\n";
 }
 
+/** overlay.html's tags from MANIFEST.OVERLAY_ROSTER: plain scripts first, then
+ *  `defer`, no crossorigin attribute (the page has always loaded same-origin). */
+function overlayBlock() {
+  return MANIFEST.OVERLAY_ROSTER.map(({ file, defer }) =>
+    `<script${defer ? " defer" : ""} src="${file}?v=${DEV_TOKEN}"></script>`).join("\n") + "\n";
+}
+
 /** Every tagless file sw.js must seed: loadBackendScripts() injects each one as
  *  `<path>?v=<build>`, and the tag parser cannot see any of them. LAZY_AGENT is
  *  deliberately absent (dev/test surface; an install-time put full-compiles), and so is
@@ -390,13 +397,16 @@ export function generate() {
   let controller = read("controller.html");
   controller = replaceMarked(controller, "<!-- @gen-shell:controller -->", "<!-- /@gen-shell:controller -->", controllerBlock());
   controller = replaceMarked(controller, "<!-- @gen-shell:csp -->", "<!-- /@gen-shell:csp -->", cspBlock(controller));
-  // overlay.html and bench.html are hand-written pages; only their CSP block is generated.
+  let overlay = read("overlay.html");
+  overlay = replaceMarked(overlay, "<!-- @gen-shell:overlay -->", "<!-- /@gen-shell:overlay -->", overlayBlock());
+  overlay = replaceMarked(overlay, "<!-- @gen-shell:csp -->", "<!-- /@gen-shell:csp -->", cspBlock(overlay));
+  // bench.html is a hand-written page; only its CSP block is generated.
   const marked = (rel) => replaceMarked(read(rel), "<!-- @gen-shell:csp -->", "<!-- /@gen-shell:csp -->", cspBlock(read(rel)));
   let sw = read("sw.js");
   sw = replaceMarked(sw, "// @gen-shell:sw-optional", "// /@gen-shell:sw-optional", swOptionalBlock());
   sw = replaceMarked(sw, "// @gen-shell:sw-required-lazy", "// /@gen-shell:sw-required-lazy", swRequiredLazyBlock());
   sw = replaceMarked(sw, "// @gen-shell:sw-lazy-agent", "// /@gen-shell:sw-lazy-agent", swLazyAgentBlock());
-  return { "index.html": html, "tools/carview.html": carview, "cockpit-view.html": cockpitViewPage(), "controller.html": controller, "overlay.html": marked("overlay.html"), "bench.html": marked("bench.html"), "sw.js": sw, "js/roster.js": rosterSource() };
+  return { "index.html": html, "tools/carview.html": carview, "cockpit-view.html": cockpitViewPage(), "controller.html": controller, "overlay.html": overlay, "bench.html": marked("bench.html"), "sw.js": sw, "js/roster.js": rosterSource() };
 }
 
 /** Targets whose committed bytes differ from a fresh generation. */

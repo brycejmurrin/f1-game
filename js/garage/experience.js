@@ -77,8 +77,21 @@ const GarageExperience = (function () {
       : { left: 0, right: 1, top: 0, bottom: unit((panel.top - canvas.top) / h) };
   }
 
+  // One-slot memo (#7722); the hull is replaced, never edited, so identity keys it.
+  const _fitKey = new Array(14).fill(0);
+  let _fitHull = null, _fitOut = null;
   function fitHome(hull, rig, pane) {
     if (!hull || hull.length < 3) return null;
+    const k = _fitKey, c = rig.center;
+    if (_fitHull === hull && k[0] === rig.az && k[1] === rig.el && k[2] === rig.fov && k[3] === rig.aspect
+      && k[4] === rig.minDist && k[5] === rig.maxDist && k[6] === c[0] && k[7] === c[1] && k[8] === c[2]
+      && k[9] === pane.left && k[10] === pane.right && k[11] === pane.top && k[12] === pane.bottom && k[13] === hull.length) return _fitOut;
+    _fitOut = fitHomeRaw(hull, rig, pane);
+    _fitHull = hull; k[0] = rig.az; k[1] = rig.el; k[2] = rig.fov; k[3] = rig.aspect; k[4] = rig.minDist; k[5] = rig.maxDist;
+    k[6] = c[0]; k[7] = c[1]; k[8] = c[2]; k[9] = pane.left; k[10] = pane.right; k[11] = pane.top; k[12] = pane.bottom; k[13] = hull.length;
+    return _fitOut;
+  }
+  function fitHomeRaw(hull, rig, pane) {
     const ca = Math.cos(rig.az), sa = Math.sin(rig.az), ce = Math.cos(rig.el), se = Math.sin(rig.el);
     const tan = Math.tan(rig.fov * Math.PI / 360), cx = rig.center[0], cy = rig.center[1], cz = rig.center[2];
     const width = Math.max(0.05, (pane.right - pane.left) * 2 * 0.84);

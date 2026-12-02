@@ -17,6 +17,17 @@
     night: false,
     theme: "green",
     lengthKm: 4.4,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/montreal.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    // Kerb-paint pads: 3 m wide at 3 (hw+1.5..4.5), 4 m long, every 0.004 of the lap.
+    // K() seats a box on its rounded node and the mask rounds again, so a span is the box ± one 4 m node.
+    kerbStrips: [
+      ...[0, 1, 2, 3].flatMap((j) => [[0.04 + j * 0.004, -1], [0.04 + j * 0.004, 1]]),
+      ...[0, 1, 2].map((j) => [0.614 + j * 0.004, 1]),
+      ...[0, 1, 2, 3].map((j) => [0.896 + j * 0.004, -1]), ...[1, 2, 3].map((j) => [0.896 + j * 0.004, 1]),
+    ].map(([s, side]) => [s - 6 / 4347, s + 6 / 4347, side, 1.5, 4.5]),
     tyreSeverity: 0.40,  // Canada evolution-dominated; measured slope ≈ flat (F1 Chronicle) — model floor
     baseHW: 7,
     sceneryCoordinates: "racing",
@@ -55,7 +66,7 @@
     terrainOuter: 70,
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
-    // sectors/turns: curated FIA-aligned sector splits + turn apexes as RACING-LAP
+    // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     // sectors: the FIA 2026 timing lines (Canadian GP Doc 9, circuit map V2:

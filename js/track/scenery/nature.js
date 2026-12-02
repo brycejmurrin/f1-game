@@ -645,6 +645,8 @@ const SceneryNature = (function () {
     };
     // Palm: tall thin trunk + a crown of drooping frond prisms.
     const placedPalms = [];
+    const foliageGround = (x, z) => typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
+      ? Tracks.terrainY(track, x, z) : terrainYAt(x, z);
     const palm = (k, side, dist, h, frond) => {
       let a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "palm", a.c[0], a.c[2], 4, () => `palm SUPPRESSED at k=${k} side=${side}: dist=${dist}`)) {
@@ -669,13 +671,29 @@ const SceneryNature = (function () {
         const base = joint(3), top = vadd(base, a.u, -0.35);
         parts.push({ type: "box", c: top, size: [1.7, 1.2, 1.7], b, col: frDark });
         for (let i = 0; i < 9; i++) {
-          const ang = (i / 9 + hash(k + i * 1.7) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
+          const ang = (i / 9 + hash(k + i * 1.7 + dist * 0.37) * 0.06) * 6.2832, dir = [Math.cos(ang), 0, Math.sin(ang)];
           const fr = [dir[0] * a.r[0] + dir[2] * a.t[0], 0, dir[0] * a.r[2] + dir[2] * a.t[2]];
-          const droop = 0.45 + hash(k * 2.1 + i) * 0.5;
+          const droop = 0.45 + hash(k * 2.1 + i + dist * 0.53) * 0.5;
           const fu = [fr[0] * droop + a.u[0] * (1 - droop), a.u[1] * (1 - droop * 0.7), fr[2] * droop + a.u[2] * (1 - droop)];
-          const len = 5.0 + hash(k + i * 3.3) * 2.0;
-          parts.push({ type: "prism", c: vadd(vadd(top, fr, 2.4), a.u, 0.15),
-            size: [1.9, 0.5, len], b: [fr, fu, [-fr[2], 0, fr[0]]], col: i % 2 ? frCol : frDark });
+          let len = 5.0 + hash(k + i * 3.3 + dist * 0.29) * 2.0;
+          // The prism's long axis is its basis[2] (f): the frond runs along its own radial
+          // direction fr, so f must follow fu (the drooped axis) and the width axis is the
+          // tangential one (it was swapped: the 1.9 x len frond lay across its radial).
+          const tg = [-fr[2], 0, fr[0]];
+          const fl = Math.hypot(fu[0], fu[1], fu[2]) || 1, fd = [fu[0] / fl, fu[1] / fl, fu[2] / fl];
+          const fup = [tg[1] * fd[2] - tg[2] * fd[1], tg[2] * fd[0] - tg[0] * fd[2], tg[0] * fd[1] - tg[1] * fd[0]];
+          // A frond that now reaches 7 m out must not run into rising ground (monaco
+          // hillside: 3 buried palms, #7682): shorten it until its tip clears the terrain.
+          for (let f = 0; f < 4; f++, len *= 0.75) {
+            const tip = vadd(vadd(top, fd, len + 0.2), a.u, 0.15);
+            const clear = [-0.95, 0, 0.95].every((o) => {
+              const g = foliageGround(tip[0] + tg[0] * o, tip[2] + tg[2] * o);
+              return !Number.isFinite(g) || tip[1] - 0.3 >= g;
+            });
+            if (clear) break;
+          }
+          parts.push({ type: "prism", c: vadd(vadd(top, fd, len / 2 + 0.2), a.u, 0.15),
+            size: [1.9, 0.5, len], b: [tg, fup[1] < 0 ? [-fup[0], -fup[1], -fup[2]] : fup, fd], col: i % 2 ? frCol : frDark });
         }
         for (let i = 0; i < 3; i++) {
           const ang = i / 3 * 6.2832;
@@ -692,8 +710,7 @@ const SceneryNature = (function () {
           (!barriers || ctx.barrierClear(f.c[0], f.c[2], Math.hypot(f.w, f.d) / 2));
       });
       const foliageClear = (parts) => parts.slice(3).every((part) => palmVertices(part).every((v) => {
-        const ground = typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
-          ? Tracks.terrainY(track, v[0], v[2]) : terrainYAt(v[0], v[2]);
+        const ground = foliageGround(v[0], v[2]);
         return Number.isFinite(ground) && v[1] >= ground;
       }));
       let assembly = partsAt();
@@ -1028,6 +1045,7 @@ const SceneryNature = (function () {
       // other stand is where it was. Measured 2026-09-24 against the 4-slot
       // TrackGeom.SEP_SLOTS nudge: fleet coplanar spots 259 vs 263 (a 3.5-16.5
       // cm shift lands shells on city facades — mexico +10 pairs).
+      const standPhase = standSeq & 1;
       gap += (standSeq++ & 1) * TrackGeom.MIN_SEP;
       // Back shell + upper tiers. The crowd bank below runs from gap+1.5 back
       // 4.2 m (+ half a 1.3 m riser): its last row's back edge is at gap+5.93,
@@ -1058,20 +1076,96 @@ const SceneryNature = (function () {
       const dotU = (p) => p[0] * u[0] + p[1] * u[1] + p[2] * u[2];
       // One shell section from lateral a..b (metres past the road edge): full
       // height, or capped at the u-coordinate capU just below a rake.
+      // A long stand is split into ~SHELL_SEG m sections along t, each seated
+      // on its OWN Tracks.terrainY samples (the node's groundYAt where the
+      // terrain has no answer): one sample at the stand's middle left a 150 m
+      // shell's ends metres off a sloped verge (#7493 row 1). Sections abut
+      // exactly (their shared end faces point apart); `top` is the LOWEST
+      // section top, so the rear fascia over the full length reaches every one.
+      // Neighbouring sections whose seats agree within SHELL_MERGE are one box
+      // (seated on the lower): a flat verge keeps the single shell and its
+      // triangle count, and only a real slope pays for the steps.
+      // INSET: 5 SEP. 2 SEP put fuji 0.200's inset front face exactly on a
+      // terrace crowd band's SEP_SLOTS-nudged face (84.095 m both), 3 and 4 a
+      // shell back face on an abudhabi palm frond (2 mm); 5 clears both (#7887).
+      const SHELL_SEG = 30, SHELL_SINK = 14, SHELL_MERGE = 0.25, INSET = 5 * SEP;
       const shellSection = (a, b, capU) => {
         if (b - a < 0.3) return null;
         const mid = (a + b) / 2, o = side * (hw[k] + gap + mid);
-        const base = [px[k] + r[0] * o, groundYAt(k, gap + mid) - 0.8, pz[k] + r[2] * o];
-        if (capU == null) {
-          const c = [base[0], base[1] + shellH / 2, base[2]];
-          addBox(out, c, [b - a, shellH, len], shellCol, [r, u, t]);
-          return { top: c[1] + shellH / 2 };
+        const nSec = Math.max(1, Math.ceil(len / SHELL_SEG - 1e-6)), segLen = len / nSec;
+        // Each section's seat, as the height its tilted bottom plane would have
+        // at the stand's centre (along = 0), so seats along one run compare.
+        const seat0 = [];
+        for (let i = 0; i < nSec; i++) {
+          const along = nSec === 1 ? 0 : (i + 0.5) * segLen - len / 2;
+          const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
+          // Seat on the LOWEST of the section's four footprint corners (each
+          // corner's ground less its own rise in the tilted box), so no corner
+          // hangs over a falling verge; the high side sinks into its bank.
+          // Never more than SHELL_SINK under the centre sample, past a whole
+          // shell height: a corner that reads another level (an underpass, a
+          // cliff foot) must not drag the section down to it. redbull's
+          // hillside stands need ~13 m (fleet probe 2026-12-01, #7887).
+          const kk = nSec === 1 ? k : M4.wrapIndex(k + Math.round(along / ds), n);
+          const ground = (x, z, dl) => { const ty = terrainYAt(x, z); return ty != null ? ty : groundYAt(kk, gap + dl, side); };
+          const g0 = nSec === 1 ? groundYAt(k, gap + mid, side) : ground(bx, bz, mid);
+          let gy = g0;
+          for (const dl of [a, b]) for (const dt of [-segLen / 2, segLen / 2]) {
+            const dr = side * (dl - mid);
+            const cx = bx + r[0] * dr + t[0] * dt, cz = bz + r[2] * dr + t[2] * dt;
+            gy = Math.min(gy, ground(cx, cz, dl) - r[1] * dr - t[1] * dt);
+          }
+          gy = Math.max(gy, g0 - SHELL_SINK);
+          seat0.push(gy - t[1] * along);
         }
-        const h = Math.min(shellH, capU - dotU(base));
-        if (h < 1) return null;
-        const c = vadd(base, u, h / 2);
-        addBox(out, c, [b - a, h, len], shellCol, [r, u, t]);
-        return { top: c[1] + h / 2 };
+        // Where the old single box sat (the centre sample), the zero of the slide below.
+        const seatRef = groundYAt(k, gap + mid, side) - 0.8;
+        const rDotT = r[0] * t[0] + r[1] * t[1] + r[2] * t[2];
+        const tPerpR = [t[0] - r[0] * rDotT, t[1] - r[1] * rDotT, t[2] - r[2] * rDotT];
+        let top = Infinity;
+        const runs = [];
+        for (let i = 0; i < nSec;) {
+          let j = i + 1, lo = seat0[i], hi = seat0[i];
+          while (j < nSec && Math.max(hi, seat0[j]) - Math.min(lo, seat0[j]) <= SHELL_MERGE) {
+            lo = Math.min(lo, seat0[j]); hi = Math.max(hi, seat0[j]); j++;
+          }
+          const runLen = (j - i) * segLen;
+          const along = nSec === 1 ? 0 : (i + j) / 2 * segLen - len / 2;
+          const bx = px[k] + r[0] * o + t[0] * along, bz = pz[k] + r[2] * o + t[2] * along;
+          const base = [bx, lo + t[1] * along - 0.8, bz];
+          i = j;
+          // Every other run stands INSET inside its neighbours' front, back and
+          // top planes: the stand basis is not exactly orthogonal, so two
+          // abutting runs' faces skew into each other and z-fight (#7887).
+          // Over 1 SEP: the rear fascia's front face is at shellFront + SEP.
+          // The phase flips per stand (standSeq, as `gap` above): stands laid
+          // end to end or overlapping (interlagos 0.826/0.8375) start opposite.
+          // A single-run shell never insets.
+          const inset = nSec > 1 ? ((runs.length + standPhase) & 1) * INSET : 0;
+          let h = shellH - inset;
+          if (capU != null) {
+            // A capped run's top is the rake's own u-plane, which its abutting
+            // neighbours share edge to edge (no overlap, no fight): no top
+            // inset, or the rows above hang over the gap (indianapolis 0.1 m
+            // past the support limit: 118 unsupported, #7887).
+            h = Math.min(shellH, capU - dotU(base));
+            if (h < 1) continue;
+          }
+          // The seat moves the run in WORLD y, and t climbs the grade: a run
+          // sunk Δ under the centre sample slid its end faces t[1]·Δ along the
+          // stand (interlagos 0.826: 14 m deep on a 5.5 % grade put its end
+          // face 6 mm off its own end wall, #7887). Slide it back along t so
+          // its ends stay at the stand's footprint, however deep it sits.
+          // The slide runs along t less its r part (r, t are not exactly
+          // orthogonal): along t itself it moved the back face 2 mm onto an
+          // abudhabi palm frond.
+          const c = vadd(capU == null ? [base[0], base[1] + h / 2, base[2]] : vadd(base, u, h / 2),
+                         tPerpR, -t[1] * (base[1] - (seatRef + t[1] * along)));
+          addBox(out, c, [b - a - 2 * inset, h, runLen], shellCol, [r, u, t]);
+          top = Math.min(top, c[1] + h / 2);
+          runs.push({ along, len: runLen, top: c[1] + h / 2 });
+        }
+        return top === Infinity ? null : { top, runs };
       };
       const riserTint = crowd ? [crowd[0] * 0.4, crowd[1] * 0.4, crowd[2] * 0.4] : null;
       // Seat first. A shell/roof with no rows is a hollow box that reads as a
@@ -1211,12 +1305,25 @@ const SceneryNature = (function () {
       // back face (three tiers) it stands on the ground.
       if (roofKind !== "none") {
         const fm = (f0 + f1) / 2, oF = side * (hw[k] + gap + fm);
-        const shellTop = fullShell && f1 <= SHELL_OUT ? fullShell.top : groundYAt(k, gap + fm) - 0.8;
         const roofUnder = roofC[1] - 0.4;
-        if (roofUnder > shellTop - 0.1) {
-          addBox(out, [px[k] + r[0] * oF, (shellTop + roofUnder) / 2, pz[k] + r[2] * oF],
-                 [f1 - f0, roofUnder - shellTop + 0.2, len], fasciaCol, [r, u, t]);
-        }
+        // One piece per shell run, each closing ITS run's top: a full-length
+        // piece down to the lowest run grew into the taller runs and the end
+        // walls (coplanar faces, #7887). One run is the old single fascia.
+        const pieces = fullShell && f1 <= SHELL_OUT ? fullShell.runs
+          : [{ along: 0, len, top: groundYAt(k, gap + fm) - 0.8 }];
+        // Each piece reads the slab's underside at ITS along (the slab climbs
+        // with t): pieces sized off the centre's height left adjacent tilted
+        // tops in one plane (bahrain, 6.8 mm). Its bottom stays 0.1 under the
+        // underside and the run top, never ON the underside (imola: a sliver
+        // piece's bottom 17 mm off the slab's, #7887).
+        pieces.forEach((pc, pi) => {
+          const ru = roofUnder + t[1] * pc.along;
+          if (ru <= pc.top - 0.1) return;
+          const inset = pieces.length > 1 ? ((pi + standPhase) & 1) * INSET : 0;   // as the shell runs
+          const lo = Math.min(pc.top, ru) - 0.1, hi = ru + 0.1 - inset;
+          addBox(out, [px[k] + r[0] * oF + t[0] * pc.along, (lo + hi) / 2, pz[k] + r[2] * oF + t[2] * pc.along],
+                 [f1 - f0 - 2 * inset, hi - lo, pc.len], fasciaCol, [r, u, t]);
+        });
       }
       if (NIGHT && roofKind !== "none")
         addBox(out, vadd(a.c, a.u, roofY - 0.65), [8.5, 0.28, len - 1], [1.30, 1.12, 0.74], [a.r, a.u, a.t]);

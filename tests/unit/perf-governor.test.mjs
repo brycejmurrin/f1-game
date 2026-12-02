@@ -311,7 +311,8 @@ test("inactive early features do not prevent a later post reduction from helping
     assert.equal(gov.autoTier(), helpfulTier);
     assert.equal(gov.autoShed(), helpfulTier);
     assert.equal(gov.tierFutile(), false);
-    assert.equal(gov.phoneSlowLatch(), true, "a verified phone shed latches");
+    // #7885 member 1: the race's first shed is taken on ONE evaluation, so it is not verified yet.
+    assert.equal(gov.phoneSlowLatch(), false, "a one-evaluation shed does not latch");
     // Headroom used to restore one rung; on phones the slow latch keeps the
     // verified shed (BrowserStack 2026-10-22: restore to autoTier 0 re-lit the
     // GPU-bound look-post stack). Since #7501 the race gets ONE probe through
@@ -320,6 +321,7 @@ test("inactive early features do not prevent a later post reduction from helping
     feed(gov, () => (gov.autoTier() >= helpfulTier ? 16.7 : 26), 1800);
     assert.equal(gov.autoTier(), helpfulTier, "phone slow latch blocks feature restore");
     assert.equal(gov.autoShed(), helpfulTier, "measured cuts stay while latched");
+    assert.equal(gov.phoneSlowLatch(), true, "the refused probe latches the phone");
   }
 });
 

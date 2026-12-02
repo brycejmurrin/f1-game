@@ -312,3 +312,17 @@ test("a hostile 282-char share code of a ~990 km loop is refused before anything
     assert.equal(back.design.country, C.sanitizeCountry(country));
   }
 });
+
+test("#7715: sanitizeCountry slices by code point and the country survives encode→decode", async () => {
+  const { CD, C } = bootEditor();
+  const c = C.sanitizeCountry("A".repeat(31) + "\u{10330}" + "B");
+  assert.equal(c, "A".repeat(31) + "\u{10330}", "the astral letter is kept whole, not cut to a lone surrogate");
+  assert.equal(c.isWellFormed(), true);
+  const back = await CD.decode(await CD.encode(design({ country: c })));
+  assert.equal(back.ok, true, back.reason);
+  assert.equal(back.design.country, c);
+  const astral = "\u{10330}".repeat(40);
+  const b2 = await CD.decode(await CD.encode(design({ country: astral })));
+  assert.equal(b2.ok, true, b2.reason);
+  assert.equal(b2.design.country, C.sanitizeCountry(astral));
+});

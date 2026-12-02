@@ -27,7 +27,7 @@ function harness() {
   sb.ShareCardData = {};
   sb.ShareCard = {
     canShareFiles: () => true, extension: () => ".png",
-    render: () => new Promise((res) => api.renders.push(() => res({ size: 2048 }))),
+    render: () => api.failNext ? (api.failNext = false, Promise.reject(new Error("boom"))) : new Promise((res) => api.renders.push(() => res({ size: 2048 }))),
     deliver: () => api.deliverGate(),
     download: () => { calls.download++; return api.downloadImpl(); },
   };
@@ -98,4 +98,15 @@ test("R11: the QR never paints past its tile, at any spec", () => {
       }
     }
   }
+});
+
+test("#7715: a failed redraw drops the previous size's blob, so SAVE does not download", async () => {
+  const h = harness();
+  h.chips.preview(model, "n", "t");
+  h.api.renders.shift()(); await tick();
+  h.api.failNext = true;
+  h.nodes["scp-size-square"].onclick(); await tick();
+  assert.equal(h.nodes["scp-status"].textContent, "The card could not be drawn on this device.");
+  await h.nodes["scp-save"].onclick(); await tick();
+  assert.equal(h.calls.download, 0, "no stale image is saved under the new size's file name");
 });

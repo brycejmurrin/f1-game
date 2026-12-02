@@ -33,6 +33,9 @@
       const PALM_OLIVE = [0.18, 0.40, 0.22];
       const GLASS      = [0.55, 0.72, 0.78];
       const CONCRETE   = [0.70, 0.70, 0.72];
+      // Sponsor wraps on the concrete wall runs (#7912 m1): def.barrier's
+      // wraps/base/wrapM, the street panels' spec (wall() opts.wraps).
+      const WRAPS = api.def.barrier;
       const WATER      = [0.13, 0.46, 0.62];
       const WATER_DEEP = [0.08, 0.32, 0.48];
       // Dolphins aqua runoff — COL.aquaRunoff when shared kit is present
@@ -442,8 +445,8 @@
       });
       for (let i = 0; i < 10; i++) palm(K(0.04 + i * 0.006), 1, 14 + (i % 2) * 5, 8 + hash(i) * 2, PALM_GREEN);
 
-      wall(0.13, 0.19,  1, 3, 1.2, CONCRETE);
-      wall(0.13, 0.19, -1, 3, 1.2, CONCRETE);
+      wall(0.13, 0.19,  1, 3, 1.2, CONCRETE, undefined, undefined, WRAPS);
+      wall(0.13, 0.19, -1, 3, 1.2, CONCRETE, undefined, undefined, WRAPS);
       fence(0.13, 0.19,  1, 3.5, 3.5, [0.78, 0.80, 0.82]);
       // Palm tree line behind the fence — gap >= fence dist + canopy radius to avoid clipping
       // (forestEdge only emits pine/broadleaf trees, so real palms via along())
@@ -870,14 +873,23 @@
       tyreWall(0.900, 0.928, 1,  2.6, TEAL);
       tyreWall(0.904, 0.924, -1, 2.6, CORAL);
 
-      wall(0.94, 0.99,  1, 3, 1.2, CONCRETE);
-      wall(0.94, 0.99, -1, 3, 1.2, CONCRETE);
+      wall(0.94, 0.99,  1, 3, 1.2, CONCRETE, undefined, undefined, WRAPS);
+      wall(0.94, 0.99, -1, 3, 1.2, CONCRETE, undefined, undefined, WRAPS);
       fence(0.94, 0.99,  1, 3.5, 3.2, [0.78, 0.80, 0.82]);
+      // Paved sidewalk behind the walls of the two stadium-lot straights
+      // (#7912 m3): pavement, not lawn, between the barrier and the stands.
+      // A decal over the terrain only: the off-track surface physics are the
+      // road mesh's and stay as they were.
+      for (const [s0, s1] of [[0.13, 0.19], [0.94, 0.99]]) {
+        for (const side of [-1, 1]) {
+          along(s0, s1, 24, (k) => drape(k, side, 3.7, [5.2, 0.08, 24], [0.62, 0.61, 0.58], { res: 0.21 }));
+        }
+      }
 
       // Leave room behind the chicane’s TecPro cushions for the concrete backing wall.
       for (const [s0, s1, gap] of [[0.32, 0.42, 3], [0.55, 0.635, 3.6], [0.635, 0.72, 3], [0.83, 0.90, 3]]) {
-        wall(s0, s1,  1, gap, 1.0, CONCRETE);
-        wall(s0, s1, -1, gap, 1.0, CONCRETE);
+        wall(s0, s1,  1, gap, 1.0, CONCRETE, undefined, undefined, WRAPS);
+        wall(s0, s1, -1, gap, 1.0, CONCRETE, undefined, undefined, WRAPS);
         fence(s0, s1,  1, gap + 0.4, 3.0, [0.80, 0.82, 0.84]);
       }
       guardrail(0.005, 0.05,  1, 3, GREYWHITE);

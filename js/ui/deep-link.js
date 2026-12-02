@@ -78,6 +78,7 @@ function guardBack($) {
 function stageChallenge(G, d, h) {
   const idx = d && d.ok ? Tracks.LIST.findIndex((e) => e && e.id === d.track) : -1;
   if (idx < 0) return null;
+  const prev = { flow: G.flow, session: G.session, trackIdx: G.trackIdx };   // restored if the door throws
   G.flow = "gp"; G.session = "tt";
   const daily = !!d.day && d.day === h.today;
   if (daily) G.daily.select(d.day);   // today's Daily keeps its own plan
@@ -88,7 +89,7 @@ function stageChallenge(G, d, h) {
     if (d.cond) { G.raceWeather = d.cond.weather; G.raceTimeOfDay = d.cond.tod; }
     if (G.resetRaceDraft) G.resetRaceDraft();
   }
-  h.open();
+  try { h.open(); } catch (err) { Object.assign(G, prev); throw err; }
   return { ok: true, track: d.track, daily, cond: daily ? null : d.cond, target: d.ghost.time };
 }
 // One tap on a pasted or opened link: decode, install the guest rival, stage. GhostShare.decode never throws.
@@ -122,7 +123,7 @@ function create(G) {
       else Log.info("game", "deep link dropped: title never became live (" + go + ")");
       return;
     }
-    const btn = go === "race" ? $("mb-race") : go === "daily" ? $("mb-daily") : go === "nextgp" ? $("mb-data") : go === "thumbs" ? $("mb-learn") : $("mb-garage");   // literal ids: the dynamic-id ratchet is shrink-only
+    const btn = go === "race" ? $("mb-race") : go === "daily" ? $("mb-daily") : go === "nextgp" ? $("mb-data") : go === "thumbs" ? $("mb-learn") : go === "garage" ? $("mb-garage") : null;   // literal ids: the dynamic-id ratchet is shrink-only
     if (!btn || btn.hidden || btn.disabled) { Log.info("game", "deep link dropped: door unavailable (" + go + ")"); return; }
     // NEXT GP means the schedule: the door opens the hub ON it (a 10 s tab poll missed slow loads).
     if (go === "nextgp") btn.dataset.openTab = "schedule";

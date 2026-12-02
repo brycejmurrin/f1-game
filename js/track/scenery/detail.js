@@ -331,9 +331,9 @@ const TrackDetail = (function () {
     const chunkRibbons = !!(opts && opts.chunkRibbons && G.createChunkedMesh);
     let kerb = null;   // { idx: the road's index array, i0, i1: its flat-kerb triangle range, prof: the profiled buffer }
     if (f.kerbProfile) track._kerb = (out) => {
-      // core/mesh.js buildKerbs' constants, mirrored (it keeps them local; the identity tests pin the result).
+      // core/mesh.js buildKerbs' constants: KW / KH0 from TrackMesh.kerbDims, the one home (#7611 A4).
       const style = track.def && track.def.kerbStyle, pal = track.def.palette;
-      const c = { KW: style === "sausage" ? 1.05 : 0.9, KH0: style === "sausage" ? 0.09 : style === "rumble" ? 0.07 : 0.06,
+      const c = { ...TrackMesh.kerbDims(style),
         style, ka: pal.kerbA, kb: pal.kerbB, ds: track.total / track.n, STRIPE_M: 1.6,
         upOf: TrackMesh.upOf, bankOffsetAt: TrackMesh.bankOffsetAt, MAT: TrackGeom.MAT };
       const k = kerb = { idx: out.idx, i0: out.idx.length, i1: out.idx.length, prof: { pos: [], nrm: [], col: [], mat: [], trk: [], idx: [] } };

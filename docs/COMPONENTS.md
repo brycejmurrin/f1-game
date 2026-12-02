@@ -119,7 +119,7 @@ not tabled: they move with every edit and nothing reads them.
 
 | family | owner | also in | note |
 |---|---|---|---|
-| `adv-` | `tuner.css` | `carsetup.css`, `components.css`, `overlays.css`, `photo-studio.css`, `race-setup.css`, `settings-controls.css` |  |
+| `adv-` | `tuner.css` | `carsetup.css`, `components.css`, `dialogs.css`, `overlays.css`, `photo-studio.css`, `race-setup.css`, `settings-controls.css` |  |
 | `as-` | `tuner.css` | `components.css`, `dialogs.css`, `overlays.css`, `settings.css` |  |
 | `ax-` | `hud.css` | — |  |
 | `balanced-` | `menus.css` | `components.css`, `photo-studio.css`, `race-setup.css`, `settings-controls.css`, `tuner.css` | `.balanced-row`, the shared wrap primitive |
@@ -134,9 +134,9 @@ not tabled: they move with every edit and nothing reads them.
 | `cockpit-` | `track-detail.css` | — |  |
 | `cr-` | `career.css` | `career-experience.css` |  |
 | `cs-` | `carsetup.css` | `components.css`, `garage-experience.css`, `player-tools.css`, `tokens.css` |  |
-| `cz-` | `race-setup.css` | `components.css`, `settings-controls.css` |  |
+| `cz-` | `race-setup.css` | `components.css`, `dialogs.css`, `settings-controls.css` |  |
 | `arrange-` | `screen-arranger.css` | — | Live layout editor controls and selection |
-| `dh-` | `data.css` | `components.css`, `dialog-platform.css`, `screen-arranger.css`, `tokens.css` |  |
+| `dh-` | `data.css` | `components.css`, `dialog-platform.css`, `dialogs.css`, `screen-arranger.css`, `tokens.css` |  |
 | `dock-` | `touch-controls.css` | `overlays.css` |  |
 | `duel-` | `race-setup.css` | — |  |
 | `editor-` | `tuner.css` | — | shared tuner workspace: the Preview/Edit container |
@@ -148,7 +148,7 @@ not tabled: they move with every edit and nothing reads them.
 | `input-` | `hud.css` | — | pause input review and its static chart |
 | `ld-` | `loading.css` | — |  |
 | `limits-` | `hud.css` | `helmet-visor.css` |  |
-| `lt-` | `tuner.css` | `components.css`, `hud.css` |  |
+| `lt-` | `tuner.css` | `components.css`, `hud.css`, `touch-controls.css` |  |
 | `mb-` | `menu-destinations.css` | `experience.css`, `menus.css` |  |
 | `menu-` | `menu-destinations.css` | — | title destination headings and groups |
 | `mirror-` | `touch-controls.css` | `hud.css`, `overlays.css` |  |
@@ -159,10 +159,10 @@ not tabled: they move with every edit and nothing reads them.
 | `pad-` | `responsive.css` | — | `.pad-ring`, the phone controller focus ring (below) |
 | `pair-` | `overlays.css` | `race-setup.css` | `.pane-pair` slots (`.pair-side`, `.pair-main`, `.pair-foot-full`) |
 | `pane-` | `overlays.css` | — | `.pane-pair` and its foot variants |
-| `pc-` | `hud.css` | `helmet-visor.css`, `photo-studio.css`, `tuner.css` |  |
+| `pc-` | `hud.css` | `helmet-visor.css`, `photo-studio.css`, `touch-controls.css`, `tuner.css` |  |
 | `photo-` | `photo-studio.css` | `experience.css`, `overlays.css`, `tuner.css`, `watch-transport.css` |  |
 | `player-` | `player-tools.css` | — |  |
-| `pm-` | `settings-controls.css` | `components.css`, `hud.css`, `player-tools.css`, `settings.css`, `tokens.css` |  |
+| `pm-` | `settings-controls.css` | `components.css`, `dialogs.css`, `hud.css`, `player-tools.css`, `settings.css`, `tokens.css` |  |
 | `preset-` | `tuner.css` | `components.css`, `race-setup.css`, `settings-controls.css`, `settings.css` |  |
 | `q-` | `career.css` | `overlays.css` |  |
 | `race-` | `player-tools.css` | — |  |
@@ -240,7 +240,7 @@ missing class, a file that left, or a file that joined.
 
 **Deliberate sharing — one component, re-tuned elsewhere:**
 
-- `.screen` — `carsetup` + `components` + `dialog-platform` + `dialogs` + `experience` + `hud` + `overlays` + `responsive` + `watch-transport`. The full-viewport overlay primitive.
+- `.screen` — `carsetup` + `components` + `dialog-platform` + `dialogs` + `experience` + `hud` + `overlays` + `responsive` + `touch-controls` + `watch-transport`. The full-viewport overlay primitive.
 - `.sheet` — `career` + `career-experience` + `cockpit-preview` + `components` + `dialog-platform` + `dialogs` + `menus` + `overlays` + `race-setup` + `select` + `settings` + `settings-controls` + `tokens`
 - `.sheet-head` — `career` + `carsetup` + `components` + `data` + `dialogs` + `editor` + `overlays` + `photo-studio` + `race-setup` + `screen-arranger` + `select` + `settings`
 - `.sheet-foot` — `appearance-studio` + `career` + `carsetup` + `components` + `dialogs` + `overlays` + `photo-studio` + `race-setup` + `select` + `settings` + `tuner`. The most-shared component class in the project.
@@ -271,7 +271,7 @@ missing class, a file that left, or a file that joined.
 - `.bc-head` — `hud` + `watch-transport`. Timing header button semantics.
 - `.watch-controls-on` — `helmet-visor` + `hud`. Body class for the WATCH transport strip. The HUD stylesheet hides driving instruments and the helmet frame, and the visor stylesheet disables refraction.
 - `.pc-stickwrap` / `.pc-move-wrap` / `.pc-look-wrap` / `.pc-altcol` / `.pc-btn` — `hud` + `photo-studio`. Photo Studio borrows the camera controls, then fits their zoom and anchors around its side or bottom dock while it is open.
-- `.pc-uihidden` — `helmet-visor` + `hud`. Photo-mode HIDE HUD: `hud` clears the driving chrome for an unobstructed frame; `helmet-visor` drops the refraction filter with it.
+- `.pc-uihidden` — `helmet-visor` + `hud` + `touch-controls`. Photo-mode HIDE HUD: `hud` clears the driving chrome for an unobstructed frame; `helmet-visor` drops the refraction filter with it.
 - `.pc-nopanel` — `hud` + `tuner`
 - `.photo-mode` — `photo-studio` + `tuner` + `watch-transport`. Hides playback chrome during composition.
 - `.photo-studio-open` — `experience` + `overlays` + `photo-studio`. Scene-only composition.
@@ -302,11 +302,14 @@ missing class, a file that left, or a file that joined.
 - `.team-tile` — `components` + `select`
 - `.track-row` / `.season-upcoming-row` — `components` + `race-setup` + `select`
 - `.cz-liv-none` — `components` + `race-setup`
+- `.lt-open` — `hud` + `touch-controls`. Lighting tuner open: `hud` clears the race chrome; `touch-controls` restates the `#campicker` hide after that panel's `display:flex` (same layer), as for `.pc-uihidden`.
 - `.lt-tab` — `components` + `tuner`
 - `.adv-sec` — `components` + `photo-studio` + `settings-controls` + `tuner`
 - `.adv-help` — `carsetup` + `components` + `overlays` + `race-setup` + `settings-controls` + `tuner`
 - `.adv-item` — `settings-controls` + `tuner`
-- `.adv-more-btn` — `components` + `settings-controls` + `tuner`
+- `.adv-more-btn` — `components` + `dialogs` + `settings-controls` + `tuner`. `dialogs` holds the one `<summary>` marker rule (#7903 m1).
+- `.cz-sep` — `dialogs` + `race-setup`. `dialogs` holds only the one `<summary>` marker rule (#7903 m1).
+- `.dh-developer-tools` — `data` + `dialogs`. Same: only the marker rule.
 - `.as-note` — `components` + `tuner`
 - `.as-tbtn` — `dialogs` + `overlays` + `settings` + `tuner`. The NOW PLAYING transport square, owned by `tuner`; `settings` restates its size inside Settings over the broad group button rules, the same way the setting-row chevrons are, and `dialogs` / `overlays` keep the pause card's door rules off it.
 - `.opt-btn` — `components` + `settings` + `settings-controls` + `tuner`
@@ -315,7 +318,8 @@ missing class, a file that left, or a file that joined.
 - `.tune-label` — `components` + `race-setup` + `settings` + `settings-controls` + `tuner`
 - `.tune-row` — `garage-experience` + `photo-studio` + `settings` + `settings-controls` + `tuner`
 - `.set-row` — `appearance-studio` + `experience` + `race-setup` + `select` + `settings` + `settings-controls` + `tuner`
-- `.pm-group` / `.pm-group-h` — `components` + `settings` + `settings-controls`. Pause-settings group and its heading.
+- `.pm-group` — `components` + `dialogs` + `settings` + `settings-controls`. Pause-settings group; `dialogs` holds only the `<summary>` marker rule (#7903 m1).
+- `.pm-group-h` — `components` + `settings` + `settings-controls`. Its heading.
 - `.pm-doors` — `components` + `player-tools` + `settings` + `settings-controls`
 - `.pm-groups` — `hud` + `settings` + `settings-controls`
 

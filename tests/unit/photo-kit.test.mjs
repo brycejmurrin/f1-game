@@ -264,3 +264,15 @@ test("pc-fov oninput clamps to 20..110 and rejects non-finite (HUNT-PHOTO #3)", 
   fov.dispatchEvent({ type: "input" });
   assert.equal(G.photoCam.fov, 60);
 });
+
+test("look end() keeps a key the user changed during the look", () => {
+  const PK = load();
+  const live = Object.fromEntries(PK.LOOK_KEYS.map((id, i) => [id, i + 0.5]));
+  const before = structuredClone(live);
+  const session = PK.createLookSession((id) => live[id], (id, v) => { live[id] = v; return true; });
+  session.apply("Noir");
+  live.contrast = 9.9;
+  session.end();
+  assert.equal(live.contrast, 9.9);
+  for (const id of PK.LOOK_KEYS) if (id !== "contrast") assert.equal(live[id], before[id]);
+});

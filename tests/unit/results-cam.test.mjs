@@ -592,7 +592,7 @@ test("orbit redraws are capped at 30 per second even with a 120 Hz tick", () => 
   const { G, api } = liveCam([car]);
   api.onFlag(); api.startOrbit();
   const poses = new Set();
-  for (let i = 0; i < 120; i++) { api.tick(1 / 120); poses.add(G.dbgCam); }   // one simulated second
+  for (let i = 0; i < 120; i++) { api.tick(1 / 120); poses.add(G.dbgCam.eye.join()); }   // one simulated second (dbgCam is pooled: count distinct poses)
   assert.ok(poses.size <= 31, `published ${poses.size} poses in one second`);
   assert.ok(poses.size >= 28, "…and still ~30, not starved");
 });
@@ -737,4 +737,25 @@ test("#5030 highlights re-pose on every rendered frame (the flag and the orbit k
   for (let i = 0; i < 120; i++) camera.tick(1 / 120);
   assert.equal(applies, 120, "one replay pose per rendered frame at 120 Hz, not 30");
   assert.equal(camera.status().phase, "highlights", "1 s into a 4 s clip");
+});
+
+test("publish reuses one pooled dbgCam across live frames (#7678)", () => {
+  const R = boot();
+  const player = { s: 0, x: 0, px: 1, py: 1, pz: 2, head: 0, speed: 40, finPos: 1 };
+  const G = {
+    player, cars: [player], dbgCam: null, netPlay: { active: () => false }, gfx: { isMobile: false },
+    camVantage: () => ({ eye: [0, 4, -10], target: [0, 1, 0], fov: 58 }),
+  };
+  const api = R.create(G);
+  api.onFlag();
+  const cam = G.dbgCam;
+  assert.ok(cam && cam._resultsCam);
+  const before = cam.eye.slice();
+  cam.roll = 0.3; cam.onboard = "cockpit"; cam.cine = true; cam.dof = { focus: 1, blur: 1 };   // what FreeCam decorate() can leave
+  for (let i = 0; i < 120; i++) api.tick(1 / 30);
+  assert.equal(cam.roll, 0); assert.equal(cam.onboard, undefined); assert.equal(cam.cine, undefined); assert.equal(cam.dof, null);
+  assert.equal(api.status().phase, "orbit");
+  assert.equal(G.dbgCam, cam, "same object, refilled in place");
+  assert.notDeepEqual(cam.eye, before, "the orbit moved the pooled eye");
+  assert.ok(cam.eye.every(Number.isFinite) && cam.target.every(Number.isFinite));
 });

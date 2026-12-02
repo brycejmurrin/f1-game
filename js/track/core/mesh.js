@@ -350,7 +350,7 @@ const TrackMesh = (function () {
   }
 
   function* buildKerbSteps(track, out) {
-    // EXTREME kerbProfile's strip hook (js/track/scenery/detail.js attach; it mirrors KW / KH0 / STRIPE_M below).
+    // EXTREME kerbProfile's strip hook (js/track/scenery/detail.js attach; it reads kerbDims and mirrors STRIPE_M below).
     const kp = track._kerb && track._kerb(out);
     const { n, px, py, pz, hw } = track;
     const pal = track.def.palette, ka = pal.kerbA, kb = pal.kerbB;
@@ -367,8 +367,7 @@ const TrackMesh = (function () {
     // look. flat = historic ribbon; sausage = taller crowned block; rumble =
     // corrugated along the lap (sawtooth period ~0.8 m).
     const style = track.def && track.def.kerbStyle;
-    const KW = style === "sausage" ? 1.05 : 0.9;
-    const KH0 = style === "sausage" ? 0.09 : style === "rumble" ? 0.07 : 0.06;
+    const { KW, KH0 } = kerbDims(style);
     // Real kerb stripes are ~1.6 m. A `Math.round(1.6/ds)` node count
     // COLLAPSES to 1 at the ~4 m node grid, so a 1.6 m stripe would render
     // at one node ≈ 4 m (an 8 m red/white period). Colour is per-vertex, so the
@@ -411,8 +410,8 @@ const TrackMesh = (function () {
         const r = [track.rx[k], track.ry[k], track.rz[k]];
         const w = hw[k];
         // two rails; push the smaller offset first so winding matches the road
-        const oA = side > 0 ? w + 0.05 : -(w + 0.05 + KW);
-        const oB = side > 0 ? w + 0.05 + KW : -(w + 0.05);
+        const oA = side > 0 ? w + KERB_GAP : -(w + KERB_GAP + KW);
+        const oB = side > 0 ? w + KERB_GAP + KW : -(w + KERB_GAP);
         const arc = k0 * ds + i * ds;   // monotone along the strip (ds-spaced nodes)
         // latT: 0 at the road-edge rail, 1 at the outer rail (crown / profile).
         const hA = kerbH(arc, side > 0 ? 0 : 1) + bankOffsetAt(track, k, oA);
@@ -538,13 +537,22 @@ const TrackMesh = (function () {
     }
   }
 
+  // The flat kerb ribbon's size per def.kerbStyle: KW its width (m, from hw + KERB_GAP), KH0 its peak height (m). The
+  // one home: buildKerbs lays it and scenery/detail.js's profiled kerbs read it (#7611 A4).
+  const KERB_GAP = 0.05;
+  function kerbDims(style) {
+    return { KW: style === "sausage" ? 1.05 : 0.9, KH0: style === "sausage" ? 0.09 : style === "rumble" ? 0.07 : 0.06 };
+  }
+  // onKerb's painted-kerb bound past hw: the widest style's outer rail, so it holds for every kerbStyle (1.1 m).
+  const KERB_RIDE = KERB_GAP + kerbDims("sausage").KW;
+
   function onKerb(track, s, x) {
     if (!track.kerbR) return 0;
     const n = track.n, L = track.total;
     const k = Math.floor((((s % L) + L) % L) / L * n) % n;
     const hw = track.hw[k], ax = Math.abs(x);
     if (ax < hw - 0.6) return 0;
-    if (ax <= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k])) return 1;
+    if (ax <= hw + KERB_RIDE && (x > 0 ? track.kerbR[k] : track.kerbL[k])) return 1;
     const strip = x > 0 ? track.kerbStripR : track.kerbStripL;
     const o = 4 * k + (x > 0 ? 2 : 0), B = track.kerbStripBand;
     if (strip && strip[k] && ax >= hw + B[o] && ax <= hw + B[o + 1]) return 1;
@@ -564,11 +572,33 @@ const TrackMesh = (function () {
     const strip = x > 0 ? track.kerbStripR : track.kerbStripL, B = track.kerbStripBand;
     if (strip && strip[k] && B && B[4 * k + (x > 0 ? 3 : 1)] > 1.95) {
       const hi = hw + B[4 * k + (x > 0 ? 3 : 1)];
-      return ax >= hi ? hi : ax >= hw + 1.1 && (x > 0 ? track.kerbR[k] : track.kerbL[k]) ? hw + 1.1 : 0;
+      return ax >= hi ? hi : ax >= hw + KERB_RIDE && (x > 0 ? track.kerbR[k] : track.kerbL[k]) ? hw + KERB_RIDE : 0;
     }
     if (onKerb(track, s, sg * (hw + 1.9))) return hw + 1.9;
-    if (onKerb(track, s, sg * (hw + 1.1))) return hw + 1.1;
+    if (onKerb(track, s, sg * (hw + KERB_RIDE))) return hw + KERB_RIDE;
     return 0;
+  }
+
+  // After a painted kerb ends, ease into the grass beside its outer edge.
+  // Preserve shallow grass and the existing lateral ramp along the kerb.
+  function kerbGrassDepth(track, s, x, roadEdge) {
+    const edge = kerbEdge(track, s, x);
+    const ax = Math.abs(x);
+    const taperM = track.def?.kerbEndGrassTaperM;
+    if (edge || !track.kerbR || !Number.isFinite(taperM) || taperM <= 0) return ax - (edge || roadEdge);
+
+    const n = track.n, L = track.total, ds = L / n;
+    const fi = (((s % L) + L) % L) / L * n;
+    const k = Math.floor(fi) % n, along = (fi - Math.floor(fi)) * ds;
+    const taper = Math.min(taperM, ds);
+    const kerbs = x > 0 ? track.kerbR : track.kerbL;
+    const before = (k + n - 1) % n;
+    if (along >= taper || kerbs[k] || !kerbs[before]) return ax - roadEdge;
+
+    const priorWidth = track.hw[before], outer = Math.max(roadEdge, priorWidth + KERB_RIDE);
+    const lateral = M4.smoothEdge(KERB_RIDE / 2, KERB_RIDE, ax - priorWidth);
+    const easing = (1 - M4.smoothEdge(0, taper, along)) * lateral;
+    return ax - lerp(roadEdge, outer, easing);
   }
 
   // The road's ROLL at arc s (radians, signed as banking().roll: + = the
@@ -1660,7 +1690,7 @@ const TrackMesh = (function () {
   // The garages are js/track/scenery/pits.js's, built into the props mesh from
   // the same row the boxes are painted from.
   // buildKerbSteps stays private — it is only ever appended to buildRoad's buffers.
-  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, bankAngle, banking,
+  return { upOf, hash, findCorners, bankingProfile, bankOffsetAt, onKerb, kerbEdge, kerbGrassDepth, kerbDims, KERB_RIDE, bankAngle, banking,
            nodeGrid, buildRoad, buildRoadSteps, buildTerrain, buildTerrainSteps, buildFloor, gridSlot, buildGridBoxes,
            buildPitLane, buildPitLaneSteps, buildPitMarks, buildPitBoxes, pitHatch, buildPitHatch, GRID_SLOTS };
 })();

@@ -1,23 +1,22 @@
 # Labels — the state machine
 
 Source of truth: `.github/labels.json` (name, colour, description); this table adds where each goes and what a
-session does with it. No MCP tool creates or recolours a label: the first `issue_write` that names a new one creates
+session does with it. No agent creates or recolours a label: the first add that names a new one creates
 it in GitHub's default grey; its colour and description come from `.github/labels.json` when Bryce dispatches
 `labels-sync.yml` (its `dry_run` input reports the difference without writing).
 
-**Adding or removing a label** (owner decision 2026-11-11: agents never write with `gh`, whose writes GitHub records
-as Bryce's own click; `bash-guard.sh` refuses them). Use the GitHub MCP `issue_write` (method `update`; a PR is an
-issue), ONE label per call:
-1. Read the live names. A PR: `pull_request_read` method `get` (`labels[].name`); `issue_read` `get_labels` fails on a
-   PR number ("Could not resolve to an Issue"). An issue: `issue_read` method `get_labels`. Shell read for either (a
-   GET, which `bash-guard.sh` allows): `gh api repos/<o>/<r>/issues/<n> --jq '[.labels[].name]'`.
-2. Send that list plus, or minus, the ONE name. The `labels` field REPLACES the whole list, so `github-mcp-guard.sh`
-   reads the live labels itself and refuses any list that differs from them by more or less than one name (a partial
-   list, or a stale one after an Action or Bryce labelled in between: re-read and send again). Two labels are two calls.
-3. Never yours: removing `config-ok`, adding it where the diff touches a PROTECTED path, and removing a `hold` Bryce
-   set (the guard refuses all three; an agent's own `hold` may be removed). A worker never approves its own PR: the
-   orchestrator adds `config-ok` (routine paths) and `ratchet-raise` (D-042), one comment per add naming the files or
-   metrics and why. Where the guard cannot read the live labels (no `gh` token) the call is an "ask".
+**Adding or removing a label** (owner decisions 2026-11-11 and 2026-11-30: agents never use gh porcelain or GraphQL,
+and the GitHub MCP write route is retired; `gh api` REST is the write route, `bash-guard.sh` refuses the rest), ONE
+label per call:
+1. Add: `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` (a PR is an issue). Remove:
+   `gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>`. Read the live names first when the add depends on them:
+   `gh api repos/{o}/{r}/issues/<n> --jq '[.labels[].name]'`.
+2. Never send a whole list (`PUT …/labels`, or `-f labels[]=` on the issue PATCH): `bash-guard.sh` refuses replacing or
+   clearing a label list. Two labels are two calls.
+3. Never yours: `hold`, added or removed, and `config-ok` removed (`bash-guard.sh` refuses them for every session: a
+   gh write reads as Bryce's own click). A worker never approves its own PR: the orchestrator alone adds `config-ok`
+   on a PR that holds no PROTECTED path (D-042) and `ratchet-raise`, one comment per add naming the files or metrics
+   and why; a PROTECTED path is Bryce's own tap.
 
 | label | on | meaning |
 |---|---|---|
@@ -26,7 +25,7 @@ issue), ONE label per call:
 | `blocked` | issue | projection of an open native dependency, or a documented non-issue gate (`references/issues.md`) |
 | `epic` | issue | a parent; the work is in its sub-issues, so never take the epic itself |
 | `needs-decision` | issue, PR | waits on Bryce; the options are in a comment; his own label click or `decision:` comment answers |
-| `priority` | issue, PR | Bryce's one steering word: launched or landed first; his own click, newer than the red run, also lets a PR land over a red deploy tip (`base` row, #5425) |
+| `priority` | issue, PR | Bryce's one steering word (the orchestrator may add it as its own logged act; any other session's `gh api` add is refused, #7854 G1): launched or landed first; his own click, newer than the red run, also lets a PR land over a red deploy tip (`base` row, #5425) |
 | `land` | PR | the owner asks GitHub to land it: `land.yml` posts the `gate` status, then arms auto-merge (`references/land.md`) |
 | `train` | PR | a merge train (`tools/ci/merge-train.mjs`, docs/notes/MERGE-TRAIN-2026-11-18.md): land.yml's `train` job folds up to 10 green `land` PRs onto the tip and opens this PR with `land`; nobody pushes to it or adopts it; it closes itself red or stale and the cars stay at `land` |
 | `hold` | PR | the only veto: do not land; once Bryce has set it, only a later click of his own lifts it, whatever anyone does in between (merge-gate's hold row walks the label events in order); a hold only an agent set is lifted by any removal; adding it turns an existing `gate` red and disables auto-merge |

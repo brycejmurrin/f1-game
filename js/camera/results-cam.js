@@ -79,6 +79,7 @@ const ResultsCam = (function () {
     let phase = "idle";   // idle | chequered | orbit | highlights | done
     let age = 0, orbitYaw = 0, frameAcc = 0;
     let reel = [], reelIdx = 0, clipAge = 0;
+    const _cam = { eye: [0, 0, 0], target: [0, 0, 0], fov: 55, far: 6000, _resultsCam: true };   // publish()'s pooled dbgCam
     let replayApi = null;
     const anchor = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
     const bankScratch = { dy: 0, roll: 0 };
@@ -118,10 +119,11 @@ const ResultsCam = (function () {
     }
     function publish(pose) {
       if (!pose || !pose.eye) return;
-      G.dbgCam = {
-        eye: pose.eye.slice(), target: pose.target.slice(),
-        fov: pose.fov || 55, far: 6000, _resultsCam: true,
-      };
+      // Pooled (#7678): publish runs every live frame; G.dbgCam identity is only compared.
+      const c = _cam;
+      for (let i = 0; i < 3; i++) { c.eye[i] = pose.eye[i]; c.target[i] = pose.target[i]; }
+      c.fov = pose.fov || 55; c.roll = 0; c.onboard = undefined; c.cine = undefined; c.dof = null;   // FreeCam decorate() may write these
+      G.dbgCam = c;
     }
     function subject() {
       const cars = G.cars || [];

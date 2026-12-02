@@ -196,7 +196,7 @@
       dot, cross, mix, clamp, max, min, abs, normalize, length, select, sin, cos, sqrt, acos, sign, fract, smoothstep,
       dFdx, dFdy, exp,
     } = TSL;
-    const { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise } = bag;
+    const { passMaterial, depthAt, TL, sceneT, tagT, viewPosNdc, clipXYW, perspU, ssaoU, ignoise, luma601 } = bag;
     const own = () => {
       const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
       t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -356,7 +356,7 @@
             });
           }
           acc.divAssign(RAYS);
-          acc.assign(acc.div(dot(acc, vec3(0.299, 0.587, 0.114)).add(1.0)));   // firefly soft-clip
+          acc.assign(acc.div(luma601(acc).add(1.0)));   // firefly soft-clip
         });
         return vec4(acc, 1.0);
       })(), key);
@@ -477,7 +477,8 @@
             const zt = float(zDist(uv)).toVar();
             const ct = coc(zt);
             const w = clamp(select(zt.lessThan(z0), ct, min(ct, c0)).sub(c0.mul(rr)).add(1.0), 0.0, 1.0).toVar();
-            acc.addAssign(vec3(src.sample(TL(uv)).rgb).mul(w));
+            // A zero-weight tap adds nothing: skip its colour read (the depth read above decides w). #7941 m2.
+            If(w.greaterThan(0.0), () => { acc.addAssign(vec3(src.sample(TL(uv)).rgb).mul(w)); });
             wsum.addAssign(w);
           }
         });

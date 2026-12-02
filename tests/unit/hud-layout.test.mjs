@@ -1047,7 +1047,7 @@ test("hiddenReason: classes name the reason; the live element has the last word"
     "phone sectors (tilt/touch/buttons) take the same --dock-r-w clearance as limits/damage");
   assert.match(css, /body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, 50% \* var\(--hud-z\)\) \/ var\(--hud-z\)\)/,
     "touch #announce sits in the published dock lane (centred when none is published), not at 10px+sal over TILT's left dock");
-  assert.match(css, /@media \(orientation: portrait\) and \(max-width: 500px\) \{[\s\S]*?body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, 34% \* var\(--hud-z\)\) \/ var\(--hud-z\)\)/,
+  assert.match(css, /@media \(orientation: portrait\) and \(max-width: 500px\) \{[\s\S]*?body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\[data-radio-corner\]\):not\(\.hud-mirror-side\) #announce \{[\s\S]*?left: calc\(var\(--announce-lane-x, max\(34vw, var\(--sal\) \+ var\(--hud-map-x\) \* var\(--hud-z-top, var\(--hud-scale\)\)\)\) \/ var\(--hud-z\)\)/,
     "portrait unpublished-lane fallback pins left past the map column so HUD 150% on 390 clears #minimap");
   assert.doesNotMatch(css, /body:not\(\.desktop\):not\(\.hud-radio-top\):not\(\.hud-prof-broadcast\)[^{]*#announce \{[\s\S]*?left: calc\(10px \+ var\(--sal\)/,
     "the under-map announce park is gone — it sat on BRAKE / BOOST / SHIFT");
@@ -1219,8 +1219,8 @@ test("touch HELMET hides only what the LCD glyph and the buttons carry; ENERGY a
   assert.equal(placed.H.hiddenReason("speed"), null, "a placed SPEED (data-hl-user) shows beside the LCD");
   const rule = TD.match(/body\[data-hl-set="helmet"\]:not\(\.desktop\) :is\(([^)]*)\):not\(\[data-hl-user\]\)\s*\{\s*display:\s*none/);
   assert.ok(rule, "the touch-helmet hide rule exists");
-  // GEAR sits on the wheel LCD — plate-opaque so SPD/G on the mesh does not ghost through.
-  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-opaque\)/,
+  // GEAR sits on the wheel LCD — plate-strong so SPD/G on the mesh does not ghost through.
+  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-strong\)/,
     "helmet GEAR pill masks the LCD underneath");
   assert.deepEqual(rule[1].split(",").map((x) => x.trim()).sort(), ["#hud-aero", "#hud-bb", "#hud-ot"]);
   const D = load3({ classes: ["desktop"], live: false });
@@ -1375,6 +1375,40 @@ test("measured clearance protects instruments and controls without changing save
   assert.equal(tyre.getBoundingClientRect().left, 58, "editing the factory tyre restores its saved spot");
 });
 
+
+test("automatic Strategy clears visible Metrics and returns to its slot when Metrics moves or hides", () => {
+  const strat = fakeEl(), metrics = fakeEl();
+  const rect = (left, top, width, height) =>
+    ({ left, top, right: left + width, bottom: top + height, width, height });
+  const base = rect(124, 119.78, 196.09, 81.11);
+  strat.id = "hud-strat";
+  strat.getBoundingClientRect = () => rect(base.left + (parseFloat(strat.props["--hud-clear-x"]) || 0),
+    base.top + (parseFloat(strat.props["--hud-clear-y"]) || 0), base.width, base.height);
+  let metricsBox = rect(8, 126, 288.67, 110.03);
+  metrics.id = "game-metrics";
+  metrics.hidden = true;
+  metrics.getBoundingClientRect = () => metricsBox;
+  const T = load({}, { phone: true,
+    doc: {
+      querySelector: (sel) => sel === "#hud-strat" ? strat : sel === "#game-metrics" ? metrics : null,
+      querySelectorAll: (sel) => sel.includes("#game-metrics") ? [metrics] : [],
+    },
+    ctx: { window: { innerWidth: 852, innerHeight: 393 } },
+  });
+  const fit = () => { T.H.clearReadouts(); return strat.getBoundingClientRect(); };
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  assert.deepEqual(fit(), base, "hidden Metrics reserves no space");
+  metrics.hidden = false;
+  assert.ok(!overlap(fit(), metricsBox), "left Metrics cannot cover Strategy");
+  metricsBox = rect(8, 126, 414, 135);
+  assert.ok(!overlap(fit(), metricsBox), "a larger Metrics box still clears Strategy");
+  metricsBox = rect(555, 136, 288.67, 110.03);
+  assert.deepEqual(fit(), base, "moving Metrics out of the lane restores Strategy");
+  metricsBox = rect(8, 126, 288.67, 110.03);
+  assert.ok(!overlap(fit(), metricsBox), "moving back reserves the left slot again");
+  metrics.hidden = true;
+  assert.deepEqual(fit(), base, "turning Metrics off removes its temporary clearance");
+});
 
 test("all temporarily corrected readouts restrict transitions to paint properties", () => {
   const block = CSS.match(/:is\(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs\)\s*\{([^}]+)\}/);

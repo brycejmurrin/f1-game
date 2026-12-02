@@ -150,11 +150,12 @@ const SceneryCity = (function () {
           n: opts.wall || [0.14, 0.14, 0.17],
           d: (opts.wall && wl > 0.45) ? opts.wall : [0.46, 0.46, 0.45],
         };
-        neonTower(k, side, dist, w, h, d,
+        const stood = neonTower(k, side, dist, w, h, d,
                   opts.windowCol || opts.window || [1.0, 0.88, 0.55],
                   opts.kind, tone,
                   opts.neon != null ? opts.neon
                                     : (theme === "street_night" ? 0.85 : 0.32));
+        if (!stood && ctx.unnote) ctx.unnote(bldRec);   // every section refused: nothing stands
         return;
       }
       const nightLit = NIGHT && opts.lit !== false;
@@ -406,7 +407,8 @@ const SceneryCity = (function () {
     };
     // neonTowerBody returns early from a dozen refused sections with out._mat still
     // METAL; the wrapper resets it on every path so the next emitter is untextured.
-    const neonTower = (...args) => { neonTowerBody(...args); out._mat = 0; };
+    // Returns whether any geometry shipped, so a refused tower un-notes its building record.
+    const neonTower = (...args) => { const n0 = out.idx.length; neonTowerBody(...args); out._mat = 0; return out.idx.length > n0; };
     const neonTowerBody = (k, side, dist, w, h, d, neon, kind, tone, neonAmt) => {
       const a = anchor(k, side, dist), b = [a.r, a.u, a.t];
       const reach = Math.max(w, d);   // used below for cylinder/dome/drum radii
@@ -588,18 +590,24 @@ const SceneryCity = (function () {
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.92, 1.0, d * 0.9], cap, b);
       } else if (kind === "fin") {                               // slab with proud vertical fins on the face
         if (sec(0, w, h, d, k * 3.7 + side * 1.9) === false) return;   // body rejected -> drop its dependents
-        const fins = Math.max(3, Math.round(w / 4));
+        // The track face spans d along b[2] (body is [w, h, d]; dface above): spread
+        // the fins along d and stand them off the face at w / 2 on b[0].
+        const fins = Math.max(3, Math.round(d / 4));
         for (let i = 0; i < fins; i++) {
-          const fx = (-0.5 + (i + 0.5) / fins) * w, lit = neonOn && hash(k + i * 5.1 + side) < 0.5;
+          const fx = (-0.5 + (i + 0.5) / fins) * d, lit = neonOn && hash(k + i * 5.1 + side) < 0.5;
           // Stood on the anchor (centre 0.47 h, height 0.94 h): centred at
           // 0.5 h the fin's foot hung 0.03 h in the air, up to 1 m on a tall
           // slab, and where d > w it is clear of the body, so nothing held it.
           // On a slope the fin's own ground can fall below the anchor, so its
           // foot reaches down to the terrain under IT (0.3 m embed, as anchor).
-          const fc = vadd(vadd(vadd(a.c, a.u, h * 0.47), b[2], fx), b[0], -side * (d / 2 + 0.2));
+          // Off the face: inner face 0.08 m inside the body, outer 0.62 m out, both
+          // clear of every curtain-wall plane (SceneryFacade: panes 0.05-0.13,
+          // mullions 0.14-0.44, rails 0.19-0.49, neon 0.24-0.57). At 0.5 m deep the
+          // outer face sat 1 cm off the mullions' (#7873 coplanar sweep).
+          const fc = vadd(vadd(vadd(a.c, a.u, h * 0.47), b[2], fx), b[0], -side * (w / 2 + 0.27));
           const fg = terrainYAt(fc[0], fc[2]);
           const drop = fg != null ? Math.max(0, a.c[1] - (fg - 0.3)) : 0;
-          addBox(out, vadd(fc, a.u, -drop / 2), [0.5, h * 0.94 + drop, 0.5], lit ? neon : cap, b);
+          addBox(out, vadd(fc, a.u, -drop / 2), [0.7, h * 0.94 + drop, 0.5], lit ? neon : cap, b);
         }
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.92, 1.0, d * 0.92], cap, b);
       } else if (kind === "antenna") {                           // flat-top tower + mast cluster + beacons

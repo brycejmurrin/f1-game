@@ -63,6 +63,8 @@ function cachingApi() {
         return body;
       },
       forget: (url) => { forgotten.push(url); cache.delete(url); },
+      OPENF1: "https://api.openf1.org/v1",
+      forgetSession(key, paths) { for (const x of paths) this.forget(this.OPENF1 + x + "session_key=" + key); },
       cancelAll() {},
     },
   };
@@ -169,4 +171,12 @@ test("a picker change cancels the abandoned session's queued OpenF1 requests (#7
   assert.equal(cancels, 3, "the in-flight body fetch of 7317 is cancelled");
   pick({ sessionKey: 7318, name: "Race", type: "Race" });
   assert.equal(cancels, 3, "an idle picker change cancels nothing");
+});
+
+test("lapList's WATCH passes the real slot, not the detached .wrap (#7712)", () => {
+  const src = fs.readFileSync(path.join(ROOT, "js/data/real-race-tab.js"), "utf8");
+  assert.match(src, /function lapList\(script, slot\)/);
+  assert.match(src, /lapList\(script, slot\)/, "the caller hands lapList the slot");
+  assert.doesNotMatch(src, /tbody\.parentNode\.parentNode/, "no detachable wrap as the WATCH slot");
+  assert.match(src, /watch\(script, slot, b\.lap, false\)/);
 });

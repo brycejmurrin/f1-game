@@ -85,3 +85,65 @@ test("the strip mask leaves the painted-kerb band and the road edge exactly as b
   }
   assert.equal(b.track.kerbStripR.reduce((m, v) => m + v, 0), 0, "no def.kerbStrips → an empty mask");
 });
+
+test("kerb KW / KH0 have one home: TrackMesh.kerbDims, read by scenery/detail.js (#7611 A4)", async () => {
+  const { ctx } = buildCapturing("monza");
+  const TM = ctx.TrackMesh;
+  assert.equal(typeof TM.kerbDims, "function", "TrackMesh exports kerbDims");
+  assert.deepEqual({ ...TM.kerbDims(undefined) }, { KW: 0.9, KH0: 0.06 });
+  assert.deepEqual({ ...TM.kerbDims("rumble") }, { KW: 0.9, KH0: 0.07 });
+  assert.deepEqual({ ...TM.kerbDims("sausage") }, { KW: 1.05, KH0: 0.09 });
+  // onKerb's painted-kerb bound derives from the widest KW (0.05 gap + 1.05 = the historic 1.1 m).
+  assert.ok(Math.abs(TM.KERB_RIDE - (0.05 + TM.kerbDims("sausage").KW)) < 1e-12, "KERB_RIDE derives from KW");
+  const fs = await import("node:fs");
+  const detail = fs.readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8");
+  assert.match(detail, /TrackMesh\.kerbDims\(/, "detail.js reads the exported kerb size");
+  assert.doesNotMatch(detail, /KW:\s*style/, "detail.js no longer mirrors KW by hand");
+});
+
+test("onKerb's painted-kerb band ends at hw + KERB_RIDE", () => {
+  const { track, ctx } = buildCapturing("monza");
+  const R = ctx.TrackMesh.KERB_RIDE, n = track.n, L = track.total;
+  let k = -1;
+  for (let i = 0; i < n && k < 0; i++) if (track.kerbR[i] && !(track.kerbStripR && track.kerbStripR[i])) k = i;
+  assert.ok(k >= 0, "monza has a plain right kerb node");
+  const s = (k + 0.5) * L / n, hw = track.hw[k];
+  assert.equal(ctx.TrackMesh.onKerb(track, s, hw + R - 1e-3), 1);
+  assert.equal(ctx.TrackMesh.onKerb(track, s, hw + R + 1e-3), 0);
+});
+
+// #7703: "looks like a kerb ⇒ drives like a kerb" on every circuit. tools/track/kerb-inventory.cjs finds
+// each red/white kerb-height element the scenery draws near the road edge and reads Tracks.onKerb where
+// a car centre can reach it. On base 21 drove as grass: silverstone 4 and miami 2 bankedKerbStrip runs,
+// monza 5 raised chicane blocks (hw+3.7..4.7), mexico 7, montreal 2 and interlagos 1 run-off kerb paints.
+const { inventory } = require(path.join(ROOT, "tools/track/kerb-inventory.cjs"));
+for (const id of ["silverstone", "miami", "monza", "mexico", "montreal", "interlagos"]) {
+  test(`${id}: every kerb-looking scenery element drives as kerb (#7703)`, () => {
+    const rows = inventory(id).filter((r) => r.kerbLooking && r.kind.startsWith("scenery"));
+    assert.ok(rows.length > 0, `${id}: the inventory found no kerb-looking scenery`);
+    const bad = rows.filter((r) => r.verdict === "GRASS" || r.verdict === "partial")
+      .map((r) => `${r.source} side=${r.side} ${r.s0}-${r.s1} ${r.lat} onKerb=${r.onKerb}`);
+    assert.deepEqual(bad, [], `${id}: ${bad.length} kerb-looking elements drive as grass`);
+  });
+}
+
+test("a kerbStrips entry's own lateral band replaces the default hw+0.8..1.9 (#7703)", () => {
+  const id = "zandvoort", base = engine().LIST.find((d) => d.id === id);
+  const wide = buildCapturing(id, { kerbStrips: base.kerbStrips.map((z) => [z[0], z[1], z[2], 3, 5]) });
+  const def = buildCapturing(id);
+  const n = def.track.n, L = def.track.total, onKerb = def.ctx.Tracks.onKerb;
+  let checked = 0;
+  for (let k = 0; k < n; k++) {
+    for (const side of [-1, 1]) {
+      if (!(side > 0 ? def.track.kerbStripR : def.track.kerbStripL)[k]) continue;
+      if ((side > 0 ? def.track.kerbR : def.track.kerbL)[k]) continue;   // the painted band reads hw+1.1 either way
+      const s = (k + 0.5) * L / n, hw = def.track.hw[k];
+      assert.equal(onKerb(def.track, s, side * (hw + 1.35)), 1, `default band k=${k}`);
+      assert.equal(onKerb(def.track, s, side * (hw + 4)), 0, `default band ends at 1.9, k=${k}`);
+      assert.equal(onKerb(wide.track, s, side * (hw + 1.35)), 0, `own band starts at 3, k=${k}`);
+      assert.equal(onKerb(wide.track, s, side * (hw + 4)), 1, `own band covers 4, k=${k}`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 20, `${checked} strip nodes checked`);
+});

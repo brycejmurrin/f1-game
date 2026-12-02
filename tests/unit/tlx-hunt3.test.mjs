@@ -1371,7 +1371,7 @@ test("cloud bank misses skip the procedural four-octave noise above the horizon 
   renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
   try {
     for (const cache of [false, true]) for (const Builder of [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder]) {
-      const sky = globalThis.TLXShaders.sky(THREE, TSL, { cache, cacheSize: 64 });
+      const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache, cacheSize: 64 });
       const geo = new THREE.PlaneGeometry(), material = new THREE.MeshBasicNodeMaterial();
       material.fragmentNode = sky.node;
       try {
@@ -1398,7 +1398,7 @@ test("TLX sky gates the azimuth noise on up < 0.51 and the cloud lighting on cov
   const COV = /^if \( \( nodeVar\d+ > 0\.0 \) \)$/;
   try {
     for (const cache of [false, true]) for (const Builder of [THREE.WGSLNodeBuilder, THREE.GLSLNodeBuilder]) {
-      const sky = globalThis.TLXShaders.sky(THREE, TSL, { cache, cacheSize: 64 });
+      const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache, cacheSize: 64 });
       const geo = new THREE.PlaneGeometry(), material = new THREE.MeshBasicNodeMaterial();
       material.fragmentNode = sky.node;
       try {

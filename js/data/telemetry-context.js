@@ -1,14 +1,13 @@
 /* Apex 26 — optional lap context, retained separately from interpolated display samples. */
 const DataTelemetryContext = (function () {
   "use strict";
-  const BASE = "https://api.openf1.org/v1/";
   const number = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
   const at = (r) => Date.parse(r && r.date);
   const rows = (r) => Array.isArray(r) ? r : [];
   function ordered(list) { return rows(list).filter((r) => Number.isFinite(at(r))).slice().sort((a, b) => at(a) - at(b)); }
   function query(endpoint, params, ttl) {
     const q = Object.keys(params).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(params[k])).join("&");
-    const url = BASE + endpoint + "?" + q;
+    const url = F1API.OPENF1 + "/" + endpoint + "?" + q;
     return Promise.resolve().then(() => F1API.request(url, ttl)).then((data) => ({ status: "available", url, rows: rows(data) }),
       (error) => ({ status: error && error.cancelled ? "cancelled" : "unavailable", url, rows: [] }));
   }
@@ -120,11 +119,7 @@ const DataTelemetryContext = (function () {
         try {
           const blob = new Blob([JSON.stringify({ lap: tel.lap, car: tel.nativeCar || tel.car, location: tel.nativeLoc || tel.loc, context }, null, 2)], { type: "application/json" });
           const name = "apex-telemetry-" + tel.sessionKey + "-" + tel.d.num + ".json";
-          if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) await NativeDownload.saveBlob(blob, name);
-          else {
-            const url = URL.createObjectURL(blob), a = document.createElement("a"); a.href = url; a.download = name;
-            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
-          }
+          await DataTabUtils.saveBlob(blob, name);
         } catch (error) { line("Download failed. Try again."); Log.warn("data", "telemetry context download failed", error); }
         finally { save.disabled = false; }
       });

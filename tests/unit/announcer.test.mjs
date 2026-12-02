@@ -1490,3 +1490,13 @@ test("the recorded announcer voices the circuit-length line from the recorded le
   // Every recorded length is voiced (the pack holds many); an unrecorded one stays on the card.
   assert.deepEqual([lengths.length > 10, silent, a.readMs(["9.999 kilometres, 15 corners."])], [true, [], 0]);
 });
+
+test("a cue obeys GameAudio.enabled(), not the stored soundOn: mixer off with soundOn true is silence (#7688)", () => {
+  const { A: An, G, synth, context } = load({ soundOn: true, voices: [V("Daniel", "en-GB")] });
+  context.GameAudio.enabled = () => false;
+  const a = An.create(G);
+  assert.equal(a.play(info(), 1000), false, "G.soundOn is true but the mixer is off");
+  assert.equal(synth.calls.filter((c) => c.m === "speak").length, 0);
+  context.GameAudio.enabled = () => true;
+  assert.equal(a.play(info(), 1000), true, "the same call speaks once the mixer is on");
+});

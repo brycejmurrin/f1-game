@@ -123,7 +123,10 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded for #7642 kerb-edge ramp (Bryce D1 A) changes pre-restart car state: the 90 s lap
 // runs a different order, so survivors (energy, cuts) and the re-grid slot (s, CALLER _prevS) move; same key set,
 // and the other 63 redFlag rows match the old build value for value. DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "8def15a76bfa68f96c1e8c1edba27146e558ea7cc25aa261c167be5ce1c4fa49";
+// DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
+// chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
+// itself and the shorter episode digest are unchanged.
+const DIGEST_REDFLAG = "e526bdbe7a17b927a832b1172a98cfd53b2a1b87154424241ef09790e78a0695";
 const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
@@ -344,4 +347,28 @@ test("SimState reads its car-state lists from CarFields.SNAPSHOT, not a second c
     assert.deepEqual([...SS.STATIC], [...S.STATIC]);
     assert.deepEqual([...SS.RUNTIME], [...S.RUNTIME]);
   } finally { g.close(); }
+});
+
+// ── #7732 member 1: a manual-gearbox rescue lands in the gear of its speed ────────────────────────────────────────
+// rescuePlayer drops the car to 16 m/s (pace-scaled). The gear row's rescue column is CALLER: in a manual gearbox
+// the rescue writes naturalGear(speed), so the car is not left in 6th with gearMult 0 until the player downshifts.
+test("a manual-gearbox rescue sets the gear of its speed, and the car drives away under throttle", async () => {
+  const g = await createGame({ storage: { manual: true, steerMode: "keys" } });
+  try {
+    await g.race("monza");
+    const G = g.G, p = G.player, PC = g.ctx.PhysicsConsts;
+    assert.equal(G.recordControls().gearsManual, true, "the VM drives a manual gearbox");
+    assert.equal(CF.RESETS.find((r) => r.key === "gear").ops.rescue, CF.CALLER, "the gear row's rescue column is CALLER");
+    g.apex.jump(0.3, 70, 0);
+    p.gear = 6; p.x = 9;
+    G.rescuePlayer(p);
+    let want = PC.GEARS;
+    for (let k = 1; k <= PC.GEARS; k++) if (p.speed <= G.vTop() * PC.GEAR_TOP[k - 1] + 0.01) { want = k; break; }
+    assert.ok(want < 6, `16 m/s sits below 6th (natural gear ${want})`);
+    assert.equal(p.gear, want, "gear === naturalGear(speed) after the rescue (base: 6)");
+    const v0 = p.speed;
+    g.apex.setInput({ steer: 0, throttle: true });
+    g.apex.step(1 / 60, 30);
+    assert.ok(p.speed > v0 + 1, `thrust after the rescue: ${v0.toFixed(2)} → ${p.speed.toFixed(2)} m/s`);
+  } finally { g.apex.clearInput(); g.close(); }
 });

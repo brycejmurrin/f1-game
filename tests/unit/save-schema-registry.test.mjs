@@ -305,6 +305,26 @@ test("careerSetup.<flavour>.<slot>.<team> resolves to SetupTune; a malformed slo
   assert.doesNotThrow(() => R.noteWrite("careerSetup.driver.1.haas", "json"));
 });
 
+test("every career save row pins v to SaveMigrate.CAREER_V; careerSetup is a career row (#7338 D-E)", () => {
+  const R = loadRegistry();
+  const ctx = { console, Math, JSON, Object, Array, Number, String, Map, Set, isFinite };
+  vm.createContext(ctx); seedSaveMigrate(ctx);
+  const CAREER_V = vm.runInContext("SaveMigrate.CAREER_V", ctx);
+  assert.equal(R.SECTIONS.career.v, CAREER_V, "the career section");
+  for (const k of ["career.driver.0", "career.myteam.2", "career"]) {
+    const e = R.resolve(k);
+    assert.ok(e, k + " must resolve");
+    assert.equal(e.v, CAREER_V, k + ": a slot row behind CAREER_V mislabels every save it covers");
+    assert.equal(e.owner.split(" ")[0], "js/career/career.js", k + " is owned by Career, not a dev flag");
+  }
+  for (const k of ["careerSetup.driver.0.mercedes", "careerSetup.myteam.2.custom"]) {
+    const f = R.family(k);
+    assert.equal(f.section, "career", k + " belongs to its career slot");
+    assert.deepEqual({ health: f.health, mirror: f.mirror, writerLock: f.writerLock },
+      { health: "Career saves", mirror: "career", writerLock: true }, k + ": family unchanged by the move");
+  }
+});
+
 test("the automatic UI flags (designerCoached, camComfortPref) are registered, typed, and device-local (#2320)", () => {
   const R = loadRegistry();
   R.strict = true;   // an unregistered write would throw

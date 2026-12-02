@@ -9,7 +9,7 @@ const DataRealRace = (function () {
   } = DataRealRaceScript;
   const {
     fetchRaw, forgetRaw, cached, provisional, remember, fetchTraces, packTrace, traceGet, tracePut,
-    traceFits, OPENF1, TRACE_V, TRACE_MAX, CACHE_KEY, CACHE_MAX
+    traceFits, TRACE_V, TRACE_MAX, CACHE_KEY, CACHE_MAX
   } = DataRealRaceFetch;
 
   const DATA_CREDIT = "Timing data: OpenF1 (CC BY-NC-SA 4.0) · pace, stops, flags and the grid are the real ones; the racing is yours.";
@@ -322,7 +322,7 @@ const DataRealRace = (function () {
 
     /** The race lap by lap: one row per lap with what it held and a JUMP IN; a
      *  click on the lap opens its classification (gaps, intervals, lap times, sets). */
-    function lapList(script) {
+    function lapList(script, slot) {
       const book = raceBook(script);
       const wrap = el("div");
       wrap.dataset.hubPart = "lap-list";
@@ -356,7 +356,7 @@ const DataRealRace = (function () {
           const w = el("button", "dh-pill", "WATCH");
           w.type = "button";
           w.setAttribute("aria-label", "Watch the race recreated from lap " + b.lap);
-          w.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); watch(script, tbody.parentNode && tbody.parentNode.parentNode, b.lap, false); });
+          w.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); watch(script, slot, b.lap, false); });
           cell.appendChild(w);
         }
         tr.appendChild(cell);
@@ -463,7 +463,7 @@ const DataRealRace = (function () {
       driveAction.type = "button"; driveAction.disabled = !seatCode;
       driveAction.addEventListener("click", () => jumpIn(script, seatCode)); driveCard.appendChild(driveAction); slot.appendChild(driveCard);
       const story = el("details"); story.appendChild(el("summary", "adv-more-btn", "RACE STORY · EVERY LAP, PASS & PIT STOP"));
-      story.appendChild(lapList(script)); slot.appendChild(story);
+      story.appendChild(lapList(script, slot)); slot.appendChild(story);
 
       const entry = el("details"); entry.appendChild(el("summary", "adv-more-btn", "ENTRY LIST · GRID, TYRES & RESULTS"));
       const table = el("table", "dh-table");
@@ -499,7 +499,7 @@ const DataRealRace = (function () {
       source.appendChild(el("p", null, DATA_CREDIT));
       source.appendChild(el("p", null, "Session " + script.sessionKey + " · " + (script.provenance === "cached" ? "Cached timing" : "Loaded OpenF1 timing") + " · assembled " + (script.fetchedAt && Number.isFinite(Date.parse(script.fetchedAt)) ? new Date(script.fetchedAt).toLocaleString() : "time unavailable for older cache") + ". ≈ gaps include reconstructed untimed laps; these are estimates, not official timing. Normal loads may reuse cached API responses; Refresh requests uncached responses."));
       const link = el("a", null, "OpenF1 session source");
-      link.href = OPENF1 + "/sessions?session_key=" + encodeURIComponent(script.sessionKey); link.target = "_blank"; link.rel = "noopener noreferrer"; source.appendChild(link);
+      link.href = DataRealRaceFetch.OPENF1 + "/sessions?session_key=" + encodeURIComponent(script.sessionKey); link.target = "_blank"; link.rel = "noopener noreferrer"; source.appendChild(link);
       const licence = el("a", null, "CC BY-NC-SA 4.0 licence"); licence.href = "https://creativecommons.org/licenses/by-nc-sa/4.0/"; licence.target = "_blank"; licence.rel = "noopener noreferrer"; source.appendChild(licence);
       const refresh = el("button", "dh-pill", "REFRESH THIS SESSION"); refresh.type = "button";
       const status = el("p", null, ""); status.setAttribute("role", "status");

@@ -323,7 +323,11 @@ jobs:
 
   guards-a:
     name: Structural guards (tooling A)
-    runs-on: ubuntu-latest
+    # RUNNER (2026-12-01, Bryce "Retry Ubicloud for tooling"): the node-suites expression and its rollback
+    # variable APEX_CI_NODE_RUNNER; only this repo's own pull_request, never the train, nightly or a fork. A merge-train
+    # head (train/*, train-next/*) stays hosted too (Bryce 2026-12-01 "Trains on GitHub runners": train #8084 lost
+    # node-suites to a Ubicloud checkout network drop, job 143026943286).
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # 12 cancelled this job at load 6+ with every file passing (2026-10-21); the shards are balanced since #3389.
     # A draft runs two shards and tooling B's tail here (DRAFT PAIRS below), so it gets two shards' worth.
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
@@ -499,7 +503,7 @@ jobs:
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling A; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
     if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -614,7 +618,7 @@ jobs:
 
   guards-c:
     name: Structural guards (tooling C)
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # Same budget as tooling A, two shards' worth on a draft (DRAFT PAIRS, guards-a).
     timeout-minutes: ${{ (inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && 30 || 18 }}
     permissions:
@@ -725,7 +729,7 @@ jobs:
     # DRAFT PAIRS (guards-a): a draft runs this shard in tooling C; this job skips there, so a draft takes two
     # guard runners, not four. Every other event runs it.
     if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     timeout-minutes: 18   # same budget as tooling A
     permissions:
       contents: read
@@ -826,6 +830,8 @@ jobs:
 
   lints:
     name: Workflow and shader lints
+    # Stays GitHub-hosted: install-lint-bins.sh needs apt (glslang-tools, shellcheck), go and cargo; a Ubicloud
+    # apt mirror outage redded Pages run 44835564654 (docs/TESTING.md §CI runners).
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -868,7 +874,7 @@ jobs:
     # (#454 a9a805839: the expected check never appeared).
     name: Pure-node unit suites (${{ matrix.slice }})
     needs: [select]
-    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'train/') && !startsWith(github.head_ref, 'train-next/') && (vars.APEX_CI_NODE_RUNNER || 'ubicloud-standard-4') || 'ubuntu-latest' }}
     # NEVER skipped for any_node=false (2026-09-30, PR #522): a job skipped at
     # the job level never expands its matrix, so the one check it reports is
     # "Pure-node unit suites (${{ matrix.slice }})" and the six REQUIRED names
@@ -888,7 +894,11 @@ jobs:
     # Pages call (`concurrency_key` set) skip the job; a merge interaction in
     # a node slice surfaces at the nightly. With no draft run to reuse, this
     # job no longer asks the ready_for_review reuse question.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft) && (inputs.concurrency_key == '' && (needs.select.outputs.any_node == 'true' || github.event_name != 'pull_request')) }}
+    #
+    # A DRAFT RUNS ITS VM SHARDS (#7837 F8, #8013 m2, 2026-12-01): #7833 and #7824 went red on vm-* at their first
+    # ready run, after SHIP. The plan step keeps a draft's needed vm-a*/vm-b* rows only
+    # (tools/ci/lib/draft-node-slices.mjs); page-a/page-b/slow stay ready-only, and a draft with no vm row skips here.
+    if: ${{ inputs.concurrency_key == '' && (needs.select.outputs.any_node == 'true' || github.event_name != 'pull_request') }}
     # actions:read for base-green.sh (the plan step asks whether the previous
     # tip was gated green). A job that names permissions gets ONLY what it
     # names, hence contents too.
@@ -2084,7 +2094,7 @@ jobs:
   #
   # A PR's event.before is not its comparison base, so the selector uses
   # pull_request.base.sha; pushes (direct or via the Pages call, whose github
-  # context is the caller's push) use event.before, with HEAD~1 as the fallback.
+  # context is the caller's push) use event.before; ci-resolve-before.sh owns the HEAD~1 fallback (branch push or PR only).
   select:
     name: Select specs for this change
     runs-on: ubuntu-latest
@@ -2287,6 +2297,7 @@ jobs:
         id: plan
         env:
           NEEDED_ONLY: ${{ github.event_name == 'pull_request' }}
+          DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
           EVENT: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -2296,10 +2307,12 @@ jobs:
         run: |
           set -u
           FLAG=""; [ "${NEEDED_ONLY:-}" = "true" ] && FLAG="--needed-only"
+          # A draft keeps only its needed vm rows (#8013 m2); every other event passes the plan through unchanged.
+          pick() { GITHUB_OUTPUT="" node tools/ci/pick-unit-slices.mjs "$@" --github-output | node tools/ci/lib/draft-node-slices.mjs "--draft=${DRAFT:-false}"; }
           # Schedule / dispatch: no meaningful diff — run every slice.
           case "$EVENT" in
             schedule|workflow_dispatch)
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
               ;;
           esac
@@ -2318,23 +2331,23 @@ jobs:
               BASE="${PUSH_BEFORE:-}"
             else
               echo "the previous tip ${PUSH_BEFORE:-?} is not known green: every slice runs" >&2
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
             fi
           fi
           case "${BASE}" in
             ""|0000000000000000000000000000000000000000)
               echo "no base SHA — fail-safe --all" >&2
-              node tools/ci/pick-unit-slices.mjs --all --github-output
+              pick --all
               exit 0
               ;;
           esac
           if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
             echo "base $BASE unreachable — fail-safe --all" >&2
-            node tools/ci/pick-unit-slices.mjs --all --github-output
+            pick --all
             exit 0
           fi
-          node tools/ci/pick-unit-slices.mjs --since "$BASE" $FLAG --github-output
+          pick --since "$BASE" $FLAG
 
       # PREVIOUSLY-FAILING SPECS, carried across runs. Fowler's TIA survey
       # records Microsoft's TIA and Google's Testar both re-running the last
@@ -2372,6 +2385,8 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           READY_PR: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && !github.event.pull_request.draft && !startsWith(github.head_ref, 'train/') }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          # #7916 m4: a train PR's manifest names the failed specs of the red trains before it; the step adds them.
+          TRAIN_BODY: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/') && github.event.pull_request.body || '' }}
           CALLED: ${{ inputs.concurrency_key != '' }}
           # The nightly lane (tools/ci/ci-resolve-before.sh): a day's union diff
           # routes ~70 specs, so 60-minute shards and 12 overflow shards, stale

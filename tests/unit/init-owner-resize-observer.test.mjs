@@ -50,3 +50,19 @@ test("a plain canvas still observes itself", () => {
   ctx.CanvasCssSize.create(canvas, {});
   assert.deepEqual(observed, [canvas]);
 });
+
+/* CanvasCssSize.dprBase — the base DPR cap the mirror target shares with the main canvas (#7888 item 3):
+ * the window's ratio (1 when unknown), capped at 1.5 on a mobileTier phone, else 2. */
+function dprBase(mobileTier, ratio) {
+  const ctx = vm.createContext(ratio === undefined ? {} : { devicePixelRatio: ratio });
+  vm.runInContext(read("js/render/shared/canvas-css-size.js") + ";globalThis.CanvasCssSize = CanvasCssSize;", ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
+  return ctx.CanvasCssSize.dprBase(mobileTier);
+}
+
+test("dprBase caps the window ratio at 2 (desktop) or 1.5 (mobileTier); an unknown or bad ratio reads 1", () => {
+  assert.equal(dprBase(false, 3), 2);
+  assert.equal(dprBase(true, 3), 1.5, "iPhone 15 (DPR 3) on the mobile tier");
+  assert.equal(dprBase(false, 1.25), 1.25);
+  assert.equal(dprBase(true, 1), 1);
+  for (const r of [undefined, 0, -2, NaN, "2"]) assert.equal(dprBase(false, r), 1, String(r));
+});

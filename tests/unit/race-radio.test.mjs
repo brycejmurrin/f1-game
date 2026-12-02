@@ -32,7 +32,7 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const get = (n) => vm.runInContext(n, ctx);
@@ -470,6 +470,19 @@ test("a retirement ahead is told once, as the new place — never as a pass on t
   const after = r.said.filter((s) => s.t > 15);
   assert.deepEqual(after.map((s) => s.msg).filter((m) => /P\d/.test(m)).length, 1, JSON.stringify(after));
   assert.match(after[0].msg, /BBB.*P3/);
+});
+
+test("a retirement behind in the tick the player is passed never reads as a rival out ahead (#7746)", () => {
+  const A = car("AAA", 1300, 60), P = car("PLY", 1000, 60, { isPlayer: true, local: true }),
+    D = car("DDD", 900, 60), E = car("EEE", 800, 60);
+  const r = race({ cars: [A, P, D, E] });
+  r.step(0.05, 300);
+  const before = r.said.length;
+  E.prog = P.prog + 40;            // passes the player in one step...
+  D.retired = true; D.dnf = "engine";   // ...as the car behind the player retires
+  r.step(0.05, 400);
+  const after = r.said.slice(before);
+  assert.equal(after.filter((s) => /DDD/.test(s.msg)).length, 0, JSON.stringify(after));
 });
 
 test("a nearby AI mistake triggers engineer + commentary radio lines", () => {
@@ -1092,7 +1105,7 @@ test("a WATCH has no spotter: no 'car left' round a puppet, and a live race stil
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb);
@@ -1131,7 +1144,7 @@ test("trafficSide: the spotter's left/right occupancy reaches the HUD with the s
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb), Sp = vm.runInContext("Spotter", sb);
@@ -1429,7 +1442,7 @@ function loadEngineer() {
   seedLog(ectx);
   ectx.window = ectx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/engineer.js"]) {
+    "js/car/parts.js", "js/physics/tyre-model.js", "js/race/race-control.js", "js/race/engineer.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ectx, { filename: absSrc(f) });
   }
   return vm.runInContext("RaceEngineer", ectx);

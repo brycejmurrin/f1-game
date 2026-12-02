@@ -109,6 +109,7 @@ const ShareCardChips = (function () {
           status.textContent = "Card ready — " + size + ", " + Math.max(1, Math.round(blob.size / 1024)) + " KB.";
         } catch (error) {
           if (mine !== drawing) return;
+          blob = null; img.src = "";
           Log.warn("ui", "share card draw failed: " + (error && error.message));
           status.textContent = error && error.code === "too-large"
             ? "This card is too large to share. Try another size." : "The card could not be drawn on this device.";

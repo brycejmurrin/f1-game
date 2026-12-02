@@ -63,7 +63,8 @@ const CustomTracks = (function () {
    *  shows the chequered fallback flag. "" when unset. */
   function sanitizeCountry(s) {
     if (typeof s !== "string") return "";
-    return s.normalize("NFC").replace(/[^\p{L}\p{N} .'-]/gu, "").replace(/\s+/g, " ").trim().slice(0, LIMITS.country);
+    const t = s.normalize("NFC").replace(/[^\p{L}\p{N} .'-]/gu, "").replace(/\s+/g, " ").trim();
+    return Array.from(t).slice(0, LIMITS.country).join("");
   }
   function sanitizePts(pts) {
     if (!Array.isArray(pts) || pts.length < LIMITS.ptsMin || pts.length > LIMITS.ptsMax) return null;

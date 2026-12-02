@@ -175,11 +175,12 @@ function ensureCareerBody() {
 }
 // Optional garage exterior; its absence never blocks race-session preparation.
 let garageExteriorLoad = null;
+const gxReal = () => typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined";
 function ensureGarageExterior() {
-  if (typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined") return Promise.resolve(true);
+  if (gxReal()) return Promise.resolve(true);
   if (!garageExteriorLoad) garageExteriorLoad = loadBackendScripts(ApexRoster.LAZY_GARAGE_EXTERIOR || [], [], { strict: true,
     ready: (src) => src.endsWith("exterior-geometry.js") ? typeof GarageExteriorGeometry !== "undefined" : typeof GarageExterior !== "undefined" })
-    .then((ok) => { ok = !!ok && typeof GarageExterior !== "undefined" && typeof GarageExteriorGeometry !== "undefined"; if (!ok) garageExteriorLoad = null; return ok; }).catch(() => { garageExteriorLoad = null; return false; });
+    .then((ok) => { ok = !!ok && gxReal(); if (!ok) garageExteriorLoad = null; return ok; }).catch(() => { garageExteriorLoad = null; return false; });
   return garageExteriorLoad;
 }
 // LAZY_CIRCUIT (tools/manifest.cjs): full js/circuits/<id>.js payload. Title
@@ -191,9 +192,9 @@ function circuitResident(def) {
   return !!(typeof Tracks !== "undefined" && Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(def));
 }
 function ensureCircuit(idx) {
-  if (lightFailed) ensureLightPresets();   // a race start (or a circuit pick) after a failed presets fetch: try again
   const def = Tracks.LIST[idx];
   if (!def || circuitResident(def) || def.custom) return Promise.resolve();
+  if (lightFailed) ensureLightPresets();   // a circuit load after a failed presets fetch: try again (#7889: not on a resident pick)
   let p = _circuitLoads.get(def.id);
   if (!p) {
     p = loadBackendScripts([CIRCUITS_DIR + "/" + def.id + ".js"], []).then((ok) => {
@@ -477,6 +478,7 @@ function ensureDataHub(opts) {
         dataHubLoad = null;
         return false;
       }
+      dataHubSlow = [];   // #7889: loaded — a later tap must not hear STILL LOADING
       return true;
     }
     return false;

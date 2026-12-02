@@ -886,7 +886,7 @@ test("hunt fixes: an 'interrupted' resume() never counts as recovered; TLX stops
     "third TLX loss outside race entry stashes ctx-lost notice then reloads (#3536)");
   assert.ok(tlx.includes("GfxEscalation.onReloadBudgetExceeded(n,"), "third loss during race entry routes through GfxEscalation instead of another reload");
   const game = readFileSync(join(ROOT, "js/game.js"), "utf8");
-  assert.match(symbolSource("function endRace(forcedOrder)"), /GfxEscalation\.resetReloadBudget\(\)/);
+  assert.match(symbolSource("function endRace(forcedOrder, quitting)"), /GfxEscalation\.resetReloadBudget\(\)/);
   const cam = readFileSync(join(ROOT, "js/garage/setup-camera.js"), "utf8");
   assert.match(cam, /!document\.querySelector\("dialog\[open\], dialog\.screen:not\(\[hidden\]\)"\)/);
 });
@@ -1485,7 +1485,7 @@ function packRig({ soundOn = true, state = "menu", phase = null } = {}) {
     ensureStaged: (tiers) => staged.push(JSON.stringify(tiers)) }) };
   withM4(ctx); vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const G = { soundOn, state, loadingScreen: { phase: () => phase }, store: { get: (k, d) => (k === "radioVoice" ? true : d), set() {} } };
-  return { v: vm.runInContext("RadioVoice", ctx).create(G), G, staged };
+  return { v: vm.runInContext("RadioVoice", ctx).create(G), G, staged, ctx };
 }
 test("SOUND off: race entry asks for no voice pack; SOUND on mid-race asks once, with the never-muted request", () => {
   const live = packRig();
@@ -1510,4 +1510,22 @@ test("SOUND back on under the loading cover fetches the packs the muted entry sk
   r.G.soundOn = true;
   r.v.soundOn();
   assert.equal(r.staged.length, 1);
+});
+
+test("radio lines and pack fetches obey GameAudio.enabled(), not the stored soundOn alone (#7688)", () => {
+  const rig = packRig();
+  rig.G.soundOn = true;
+  const ga = vm.runInContext("GameAudio", rig.ctx);
+  ga.enabled = () => false;
+  rig.v.prepare();
+  assert.deepEqual(rig.staged, [], "mixer off with soundOn true: no voice pack is fetched");
+  ga.enabled = () => true;
+  rig.v.prepare();
+  assert.equal(rig.staged.length, 1, "mixer on: the packs stage");
+  const l = load({ stored: { radioVoice: true }, voices: [{ name: "A", lang: "en-GB", localService: true }] });
+  const v = l.RV.create(l.G);
+  l.ctx.GameAudio.enabled = () => true;
+  assert.equal(v.say("TYRES AT 50%", 3, "info"), true, "control: mixer on, the line is said");
+  l.ctx.GameAudio.enabled = () => false;
+  assert.equal(v.say("TYRES AT 50%", 3, "info"), false, "say() is silent with the mixer off and soundOn true");
 });

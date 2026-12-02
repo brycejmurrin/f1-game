@@ -521,8 +521,10 @@ test("render republishes listener basis from dbgCam after camVantage (TV directo
   const body = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const renderStart = body.indexOf("function render(");
   const dbgIdx = body.indexOf("if (dbgCam) {", renderStart);
-  const vantIdx = body.indexOf("const vant = camVantage(mode", renderStart);
+  // #7678: the TV director holds its last shot (tvHold) while dbgCam owns the picture; else camVantage.
+  const vantIdx = body.indexOf("const vant = ", renderStart);
   assert.ok(vantIdx > renderStart && vantIdx < dbgIdx, "camVantage runs in render before dbgCam overrides the picture");
+  assert.match(body.slice(vantIdx, body.indexOf("\n", vantIdx)), /camVantage\(mode,/, "the vantage line still calls camVantage(mode, ...)");
   assert.match(body.slice(dbgIdx, dbgIdx + 520),
     /GameCams\.applyFreeCam\(dbgCam, camEye, camTgt\)/,
     "dbgCam must be the last listener-basis write before audio reads it");

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { boot as bootInput, fakePad } from "../helpers/key-binds-rig.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
@@ -30,6 +31,7 @@ function loadDock(insets = {}) {
     getComputedStyle() { return { getPropertyValue(key) { return insets[key] || "0"; } }; },
   };
   vm.createContext(ctx);
+  loadDom(ctx);   // usablePad reads Dom.safeInsets (#7900)
   // The real CssZoom (window.CssZoom IIFE) — dock-layout reads the dock's own zoom through it.
   ctx.document.createElement = () => ({ style: {}, getBoundingClientRect: () => ({ width: 200 }) });
   ctx.document.documentElement.appendChild = () => {};
@@ -236,27 +238,52 @@ function dockWithButton(id, left, top, width, height, existingDock) {
   return { dock, el, reads: () => reads };
 }
 
-test("intentional moves use the side gutters and stop at the reachable part of the safe area", () => {
+test("intentional moves stop with the WHOLE button inside the safe area (#7726)", () => {
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "21px" });
   D.__doc.documentElement.clientWidth = 852; D.__doc.documentElement.clientHeight = 393;
   const { dock, el } = dockWithButton("btn-steer-left", 71, 245, 92, 92);
   const bag = D.normalize({ buttons: { L: { x: -1, y: -1 } } });
   D.apply("buttons", bag, { L: dock });
   let r = el.getBoundingClientRect();
-  assert.equal(r.left, 11, "an intentional outward move reclaims 60px past the automatic anchor");
-  assert.equal(r.right, 103, "44px of steering target remain inside the 59px inset");
-  assert.equal(r.bottom, 393, "the whole target remains physically on the display");
+  assert.equal(r.left, 59, "an outward move stops at the 59px inset, not inside it");
+  assert.equal(r.right, 151, "the whole 92px target stays clear of the inset");
+  assert.equal(r.bottom, 372, "the whole target stays above the 21px bottom inset");
   dock.currentCSSZoom = 2;
   D.apply("buttons", bag, { L: dock });
   r = el.getBoundingClientRect();
-  assert.equal(r.left, 11, "the old translation is unwound at the new zoom");
+  assert.equal(r.left, 59, "the old translation is unwound at the new zoom");
   bag.buttons.L.x = 1;
   D.apply("buttons", bag, { L: dock });
-  assert.equal(el.getBoundingClientRect().right, 841, "the opposite safe-area edge is reachable");
+  assert.equal(el.getBoundingClientRect().right, 793, "the opposite safe-area edge is reachable");
   const small = dockWithButton("btn-boost", 71, 285, 32, 32);
   bag.buttons.L.x = -1;
   D.apply("buttons", bag, { L: small.dock });
   assert.equal(small.el.getBoundingClientRect().left, 59, "an undersized target stays wholly within the safe inset");
+});
+
+test("the opt-in iPhone 15 profile permits edge placement below the left cutout", () => {
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  const root = D.__doc.documentElement;
+  root.clientWidth = 852; root.clientHeight = 393;
+  root.getAttribute = key => key === "data-hud-island" ? "left" : null;
+  const { dock, el } = dockWithButton("btn-steer-left", 71, 272, 92, 92);
+  D.apply("buttons", D.normalize({ buttons: { L: { x: -1, y: -1 } } }), { L: dock });
+  const { left, bottom } = el.getBoundingClientRect();
+  assert.deepEqual([left, bottom], [24, 393]);
+});
+
+test("Bryce's saved dock offsets leave no button under the 59/20 insets at 852x393 (#7726)", () => {
+  const exp = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  D.__doc.documentElement.clientWidth = 852; D.__doc.documentElement.clientHeight = 393;
+  const bag = D.normalize(exp.settings.driving.dockLayout);
+  const left = dockWithButton("btn-steer-left", 71, 272, 112, 103);
+  const right = dockWithButton("btn-throttle", 701, 261, 97, 122);
+  D.apply("buttons", bag, { L: left.dock, R: right.dock });
+  for (const { el } of [left, right]) {
+    const r = el.getBoundingClientRect();
+    assert.ok(r.left >= 59 - 0.5 && r.right <= 793 + 0.5 && r.bottom <= 373 + 0.5, JSON.stringify(r));
+  }
 });
 
 test("a saved pedal pair keeps its spacing when the bottom pedal reaches the viewport edge", () => {
@@ -369,6 +396,7 @@ function bootCreate(opts = {}) {
     vm.runInNewContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx);
   }
   if (!opts.lazyToolbar) installToolbar(ctx);
+  loadDom(ctx);
   vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
   const bag = ctx.DockLayout.normalize({});
   bag.buttons.L = { x: 0, y: 0.35 };
@@ -796,7 +824,7 @@ test("a pointerdown on #dock-right starts a drag while editing, and the move shi
   assert.equal(api.bag().buttons.R.x, 60 / 400, "the final movement can arrive with the release");
 });
 
-test("dragging a customized pedal dock reaches the display edges and keeps individual edits independent", () => {
+test("dragging a customized pedal dock reaches the safe edges and keeps individual edits independent", () => {
   const width = 852, height = 393, sideInset = 59, bottomInset = 20;
   const padW = width - 2 * sideInset, padH = height - bottomInset;
   const pedalOffset = { x: 60 / padW, y: 50 / padH };
@@ -824,8 +852,8 @@ test("dragging a customized pedal dock reaches the display edges and keeps indiv
   }
   function assertPedalBounds({ gas, brake }) {
     const g = gas.getBoundingClientRect(), b = brake.getBoundingClientRect();
-    assert.equal(g.right, width - sideInset - 44 + g.width, "44px of the pedal remain inside the safe area");
-    assert.equal(g.bottom, height, "the pedal reaches the bottom display edge");
+    assert.equal(g.right, width - sideInset, "the whole pedal stays inside the safe area");
+    assert.equal(g.bottom, height - bottomInset, "the pedal reaches the bottom safe edge");
     assert.equal(b.right, g.right, "the pedals share a column");
     assert.equal(g.top - b.bottom, 7, "the gap is preserved");
   }
@@ -1110,6 +1138,7 @@ test("controller directions and Back belong to the editor while its throttle and
     button.scrollIntoView = () => {};
     button.dispatchEvent = dispatch;
   }
+  loadDom(sb);   // MenuNav and Modal read Dom.FOCUSABLE (#7899)
   for (const file of ["js/ui/layers.js", "js/ui/menu-nav.js", "js/ui/modal.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), sb, { filename: absSrc(file) });
   }

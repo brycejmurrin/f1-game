@@ -1104,7 +1104,7 @@ body.hud-hidden #hud-restore::after {
   content: "HUD HIDDEN · TAP EYE";
   position: absolute; right: 0; top: calc(100% + var(--gap) * 0.35);
   white-space: nowrap; padding: calc(var(--gap) * 0.35) calc(var(--gap) * 0.6);
-  background: var(--plate-opaque); border: 1px solid var(--plate-line);
+  background: var(--plate-strong); border: 1px solid var(--plate-line);
   border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-micro);
   animation: hud-hint-out 3.5s forwards;
   pointer-events: none;   /* a faded hint must not be a tap zone that restores the HUD */
@@ -1143,6 +1143,13 @@ body.hud-hidden #hud-restore::after {
      At rgba(8,8,14,0.92) only 8 % of the backdrop came through anyway, so the
      blur cost a per-frame readback to tint an almost-opaque panel. */
 }
+/* The photo / dim-sheet / off-race hides in css/hud.css are normal declarations in an EARLIER layer, so the
+   display:flex above beat them (#7497 row 8). Same hides, restated here after it (same layer, higher
+   specificity wins) — no !important, which hud.css's ratchet forbids. */
+body:has(> .screen.dim:not([hidden])) #campicker,
+body:not(.in-race) #campicker,
+body.pc-uihidden #campicker,
+body.lt-open #campicker { display: none; }
 #campicker button {
   height: var(--chip-h);
   padding: 0 calc(var(--gap) * 2 / 3);

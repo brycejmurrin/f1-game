@@ -6,8 +6,12 @@
  * game.js at its current size, and the grip seam there already takes external
  * scalars (DebrisWorld.marbleGrip). This follows js/race/reliability.js: a
  * small, mostly stateless rules module with an explicit LEVELS scale. The
- * shipped default is "real" (js/data/settings-defaults.js); create(G) seeds
- * from G.raceTyreWear so cold boot matches the store.
+ * shipped default is "real" (js/data/settings-defaults.js); create(env) seeds
+ * from env.raceTyreWear so cold boot matches the store. The stateful half reads
+ * ONLY that env — the narrow getter object js/game.js builds — never the G
+ * façade (#7896): what this module needs from the game is the list below.
+ *   env  raceTyreWear  track  session  lapsTarget  raceWeather  weatherArc
+ *        trackWetness()  aTop()  vTop()  LAT_MAX
  *
  * THE NUMBER THAT MATTERS MOST IS NOT A PHYSICS NUMBER. Lap options are
  * 3/5/10/25/FULL, and a full Monza is 53 laps of ~124 s — 110 minutes. Real
@@ -42,7 +46,7 @@ const TyreModel = (function () {
   // and it lives in js/data/settings-defaults.js, NOT at the call site:
   // store.get's _def() makes SettingsDefaults outrank the fallback argument, so
   // the `store.get("tyreWear", ...)` literal in js/game.js decides nothing.
-  // create(G) seeds `level` from G.raceTyreWear; the G setter also pushes on
+  // create(env) seeds `level` from env.raceTyreWear; game.js's G.raceTyreWear setter also pushes on
   // write. The browser fixtures still pin OFF so a physics baseline measures
   // the driving model rather than this month's default.
   // A set's life is nominal / LEVELS[level] laps — see planLaps().
@@ -242,11 +246,10 @@ const TyreModel = (function () {
   // has to be divided into that scale, the AI's is simply written in it.
   // A FULL TANK EATS TYRES. A heavier car works its rubber harder, which is
   // both true and the thing that makes a strategy MIX — harder rubber early,
-  // softer late (AiStrategy.stintPlan carries the same constant and would believe
-  // it whether or not the sim did, which is the inconsistency this removes).
+  // softer late (AiStrategy.stintPlan reads this constant as its FUEL_WEAR, so
+  // the plan believes exactly what the sim does, #7896).
   // Applied to both load scales, so the player and the field pay it alike.
   const FUEL_LOAD = 0.22;
-  function fuelLoadMul(c, lapsTarget) { return 1 + FUEL_LOAD * fuelFrac(c, lapsTarget); }
 
   const LOAD_AI_BASE = 0.92;
   const LOAD_AI_STYLE = 0.45;   // full spread across the consistency axis
@@ -255,7 +258,7 @@ const TyreModel = (function () {
   // …AND THE AI NEEDS ITS OWN DIVISOR, for the reason the player has LOAD_REF.
   // The three constants above were authored to read ~1.03 for a mid driver, but
   // that is the base and the style term ALONE: the longitudinal term adds to
-  // every lap, and `fuelLoadMul` then multiplies the whole thing by ~1.11 over a
+  // every lap, and `update()` then multiplies the whole thing by ~1.11 over a
   // race. LOAD_REF absorbed that fuel factor for the player when the fuel term
   // landed; nothing absorbed it here, so the field quietly ran a fifth hot and
   // `lifeLaps` stopped meaning what its name says on the AI side only.
@@ -755,15 +758,15 @@ const TyreModel = (function () {
   }
 
   // ── SESSION ───────────────────────────────────────────────────────────────
-  function create(G) {
+  function create(env) {
     Log.info("game", "TyreModel.create");
     const _tT = [0, 0], _axOut = { f: 1, r: 1 };   // update()'s temperature pair and axleSplit's answer, reused
-    // Cold-boot sync: G.raceTyreWear already holds the store / shipped default
+    // Cold-boot sync: env.raceTyreWear already holds the store / shipped default
     // (SettingsDefaults "real"). Starting at "off" left planLaps() on the
     // whole-race branch until the next setter write or gridUp — so the
     // STRATEGY preview on a fresh boot claimed "NO STOP" while the UI said
     // wear was on. The setter still pushes on write; this is the create half.
-    let level = (G && isLevel(G.raceTyreWear)) ? G.raceTyreWear : "off";
+    let level = (env && isLevel(env.raceTyreWear)) ? env.raceTyreWear : "off";
 
     function on() { return LEVELS[level] > 0; }
     function setLevel(v) { if (isLevel(v)) level = v; return level; }
@@ -813,7 +816,7 @@ const TyreModel = (function () {
       c.tyrePhysicalOffset = physical == null ? null : physical - lapsDone(c.tyreLap0);
       // A box BEFORE the line fits mid-lap N: the next crossing reads N+1 but is only a partial lap on this
       // set, so lapsOn would run a lap ahead (replan's loadK, wetLapsToStop, the HUD's laps left).
-      const len = G.track && G.track.total, at = physical == null ? c.s : c.prog - (c._progGift || 0);   // prog when the physical clock has it: a stale s on the grid says nothing
+      const len = env.track && env.track.total, at = physical == null ? c.s : c.prog - (c._progGift || 0);   // prog when the physical clock has it: a stale s on the grid says nothing
       c.tyreLapAdj = (c.lap || 0) >= 1 && len > 0 && (physical == null ? (at || 0) : at - physical * len) > len * 0.5 ? 1 : 0;
       c.tyreFitProg = physical == null ? null : at;   // the exact fit point: lapsLeft's driven distance (#6611 RW7)
       c.tyreStints = (c.tyreStints || 0) + 1;
@@ -865,10 +868,10 @@ const TyreModel = (function () {
      *  the weather flipped, minutes before the road was wet. */
     function tAmb(w) { const t = T_AMBIENT[asRain(w)]; return t == null ? T_AMBIENT.dry : t; }
     function tTrackDelta(w) { const d = T_TRACK_DELTA[asRain(w)]; return d == null ? T_TRACK_DELTA.dry : d; }
-    // The *At forms take the façade's values as arguments: update() runs for every car every step and G is a
-    // dictionary-mode object (a hash probe + getter call per read), so it reads each value once and hands
+    // The *At forms take the env's values as arguments: update() runs for every car every step and each env
+    // read is a getter call, so it reads each value once and hands
     // them down — ambient was read twice per car through trackTemp() (PERF-HUNT-2 S4/S7). Same arithmetic.
-    function ambient() { return ambientAt(G.weatherArc, G.raceWeather); }
+    function ambient() { return ambientAt(env.weatherArc, env.raceWeather); }
     // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
     // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
     // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
@@ -885,7 +888,7 @@ const TyreModel = (function () {
       return tAmb(weather);
     }
     /** Asphalt temperature (°C): ambient plus a weather-keyed surface delta. */
-    function trackTemp() { const arc = G.weatherArc, weather = G.raceWeather; return trackTempAt(arc, weather, ambientAt(arc, weather)); }
+    function trackTemp() { const arc = env.weatherArc, weather = env.raceWeather; return trackTempAt(arc, weather, ambientAt(arc, weather)); }
     function trackTempAt(arc, weather, a) {
       if (arc && arc.dur > 0 && arc.from && arc.to) {
         const f = arcFrac(arc);
@@ -895,7 +898,7 @@ const TyreModel = (function () {
       return a + tTrackDelta(weather);
     }
 
-    function severity() { return severityAt(G.track); }
+    function severity() { return severityAt(env.track); }
     function severityAt(track) {
       const def = track && track.def;
       const v = def && def.tyreSeverity;
@@ -917,7 +920,7 @@ const TyreModel = (function () {
     const WX_CHANGE_S = 3, WX_HYST = 0.002;
     function followWeather(c, dt) {
       if (c.wxMix < 1) c.wxMix = Math.min(1, c.wxMix + (dt > 0 ? dt : 0) / WX_CHANGE_S);
-      const w = G.trackWetness ? G.trackWetness() : wetness(G.raceWeather, G.weatherArc);
+      const w = env.trackWetness ? env.trackWetness() : wetness(env.raceWeather, env.weatherArc);
       const want = bestTread(w), cur = c.tyre ? c.tyre.tread || 0 : -1;
       if (cur === want || (cur >= 0 && weatherGrip(want, w) < weatherGrip(cur, w) + WX_HYST)) return;
       if (cur >= 0) { c.wxPrev = cur; c.wxMix = 0; }
@@ -926,11 +929,11 @@ const TyreModel = (function () {
     function update(c, dt) {
       if (c && c.wxFollow && !c.retired) followWeather(c, dt);
       if (!on() || !c || c.retired || c.finished) return;
-      const track = G.track;
+      const track = env.track;
       if (!track || !(track.total > 0) || !(dt > 0)) return;
       if (!c.tyre) fit(c, classRecord("medium"));
-      const aTop = G.aTop(), arc = G.weatherArc, weather = G.raceWeather;   // one façade read each (see ambientAt)
-      const load = (c.human ? humanLoad(c, G.LAT_MAX) : aiLoad(c, aTop))
+      const aTop = env.aTop(), arc = env.weatherArc, weather = env.raceWeather;   // one env read each (see ambientAt)
+      const load = (c.human ? humanLoad(c, env.LAT_MAX) : aiLoad(c, aTop))
         * (1 + FUEL_LOAD * fuelOf(c));
       c._tyreLoad = load;    // debug/telemetry only — see __apex.tyres()
       // TEMPERATURE FIRST, and on the CLOCK rather than on distance. Heat is a
@@ -941,7 +944,7 @@ const TyreModel = (function () {
       const amb = ambientAt(arc, weather);
       const trk = trackTempAt(arc, weather, amb);
       if (c.tyreTs == null) { c.tyreTs = amb; c.tyreTb = amb; }
-      const vFrac = fin(Math.abs(fin(c.speed, 0)) / Math.max(1, G.vTop()), 0);
+      const vFrac = fin(Math.abs(fin(c.speed, 0)) / Math.max(1, env.vTop()), 0);
       // Graining needs a measured slide, which only human cars have (the same
       // asymmetry the load model documents). An AI car still heats, cools and
       // blisters; it just never grains, and the field is scored on one curve
@@ -956,7 +959,7 @@ const TyreModel = (function () {
       const lapFrac = Math.abs(fin(c.speed, 0)) * dt / track.total;
       if (!(lapFrac > 0)) return;
       const slipMul = 1 + W_SLIP_SPD * clamp(slide, 0, 1);
-      const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, G.lapsTarget, severityAt(track));
+      const dw = lapFrac * load * slipMul * LEVELS[level] / effLifeLapsAt(c.tyre.life, env.lapsTarget, severityAt(track));
       // Finite guard (temperature has one in tempInto): `x + NaN` is NaN and the
       // next tick's `c.tyreWear || 0` reads NaN as 0, so a single bad tick (a
       // NaN accSm through aiLoad) would wipe the set's accumulated wear.
@@ -1001,8 +1004,8 @@ const TyreModel = (function () {
     // fuel formula read a FULL tank for the whole timed lap and the set came
     // off the blankets cold, against a simulated field (QualiModel) that pays
     // for neither.
-    function quali() { return G.session === "quali"; }
-    function fuelOf(c) { return quali() ? 0 : fuelFrac(c, G.lapsTarget); }
+    function quali() { return env.session === "quali"; }
+    function fuelOf(c) { return quali() ? 0 : fuelFrac(c, env.lapsTarget); }
     function fuelAccelMul(c) {
       return on() && c ? 1 / (1 + FUEL_ACCEL * fuelOf(c)) : 1;
     }
@@ -1015,7 +1018,7 @@ const TyreModel = (function () {
     // "80% through the stint" is the thing a driver can act on.
     // Completed laps on this set: a grid set (tyreLap0 0) is not a lap old at the start crossing.
     function physicalLaps(c) {
-      const length = G.track && G.track.total;
+      const length = env.track && env.track.total;
       return c && Number.isFinite(c.prog) && length > 0
         ? Math.floor(Math.max(0, c.prog - (c._progGift || 0)) / length) : null;
     }
@@ -1044,11 +1047,11 @@ const TyreModel = (function () {
       // a whole lap at the next line, 1.8x its life (#6611 RW7). Measure from the exact fit point when it
       // is known for THIS set: then exact = n + tyreLapAdj + (this lap's part) - (the fit lap's part) to float
       // precision; a drop-in that sets tyreLap0 or the age by hand breaks that by whole laps and keeps the old read.
-      const len = G.track && G.track.total, at = len > 0 && Number.isFinite(c.prog) ? Math.max(0, c.prog - (c._progGift || 0)) / len : 0;
+      const len = env.track && env.track.total, at = len > 0 && Number.isFinite(c.prog) ? Math.max(0, c.prog - (c._progGift || 0)) / len : 0;
       const f0 = len > 0 && Number.isFinite(c.tyreFitProg) ? c.tyreFitProg / len : NaN, part = at - Math.floor(at);
       const exact = at - f0, same = Math.abs(exact - (n + (c.tyreLapAdj || 0) + part - (f0 - Math.floor(f0)))) < 1e-6;
       const driven = exact >= 0 && same ? exact : n + part;
-      const life = n >= 1 && w > 0.02 ? driven / w : planLaps(c.tyre.life, G.lapsTarget);
+      const life = n >= 1 && w > 0.02 ? driven / w : planLaps(c.tyre.life, env.lapsTarget);
       return Math.max(0, life * (1 - Math.min(1, w)));
     }
 
@@ -1077,7 +1080,7 @@ const TyreModel = (function () {
         compound: t ? t.id : null,
         code: t ? t.code : null,
         life: t ? t.life : null,
-        lifeLaps: t ? +lifeLaps(t.life, G.lapsTarget).toFixed(2) : null,
+        lifeLaps: t ? +lifeLaps(t.life, env.lapsTarget).toFixed(2) : null,
         wear: +spent(c).toFixed(4),
         wearF: c.tyreWearF != null ? +c.tyreWearF.toFixed(4) : null,
         wearR: c.tyreWearR != null ? +c.tyreWearR.toFixed(4) : null,

@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -115,6 +116,7 @@ function bootMenuNav() {
   const { els, UiLayers } = layerStack(dom, ["overlay"]);
   const layer = els[0];
   const sb = sandbox(dom, { UiLayers });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
   const key = (k, isTrusted = true) => {
     const e = { key: k, isTrusted, altKey: false, ctrlKey: false, metaKey: false, defaultPrevented: false, stopped: false };
@@ -131,8 +133,9 @@ function bootTopModal(ids, extra = {}) {
   const { els, UiLayers } = layerStack(dom, ids);
   const mo = moShim();
   const sb = sandbox(dom, { UiLayers, MutationObserver: mo.MutationObserver, ...extra });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const byId = Object.fromEntries(els.map((el) => [el.id, el]));
   return { dom, sb, TopModal: sb.TopModal, layer: (id) => byId[id], flip: mo.flip, flipAll: mo.flipAll,
     add: (parent, id, o) => control(dom, parent, id, o), focused: () => dom.document.activeElement && dom.document.activeElement.id };
@@ -323,7 +326,7 @@ test("repeated keyboard Escape advances one dialog page at a time", () => {
   const dom = makeDom({ readyState: "loading", tagFor: id => id === "pmsettings" ? "dialog" : "div" });
   const { els, UiLayers } = layerStack(dom, ["pmsettings"]);
   const sb = sandbox(dom, { UiLayers, MutationObserver: moShim().MutationObserver });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const dlg = els[0];
   dlg.hidden = false;
   dlg.setAttribute("data-esc-close", "pm-settings-close");
@@ -380,8 +383,9 @@ test("TopModal.onFocusIn pulls focus back when Tab parks on <body> outside an op
   const { els, UiLayers } = layerStack(dom, ["overlay", "pmsettings"]);
   const mo = moShim();
   const sb = sandbox(dom, { UiLayers, MutationObserver: mo.MutationObserver });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const dlg = els[1];
   assert.equal(dlg.tagName, "DIALOG");
   dlg.hidden = false;
@@ -548,6 +552,8 @@ test("every layer in the shell is a named region or dialog, and #announce is a l
     overlay: "title page is role=main (pinned below), not a region-over-itself",
     "photo-controls": "a toolbar of labelled buttons over the free camera, not a screen",
     "ceremony-podium": "the built podium is checked by podium-beat.test.mjs",
+    "ceremony-cooldown": "named region built by RaceCeremony",
+    "ceremony-parc": "named region built by ParcFerme",
     "hud-arrange-bar": "a named toolbar built by HudArrange, covered by its editor tests",
     "dock-edit-bar": "a named toolbar built by DockToolbar, covered by its editor tests",
     "thumb-trainer": "a named region built by ThumbTrainer on demand, covered by thumb-trainer.test.mjs",
@@ -597,6 +603,14 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
   assert.ok(loadLayerIds().includes("loading"), "#loading is in UiLayers.LAYER_IDS so Escape/anyOpen see it");
   for (const id of loadLayerIds()) {
     if (id === "ceremony-podium") continue;   // podium-beat.test.mjs checks the rendered Continue door
+    if (id === "ceremony-cooldown" || id === "ceremony-parc") {
+      const cooldown = id === "ceremony-cooldown";
+      const owner = read(cooldown ? "js/race/ceremony.js" : "js/race/parc-ferme.js");
+      const button = read(cooldown ? "js/race/cooldown-lap.js" : "js/race/parc-ferme.js");
+      assert.ok(owner.includes(`setAttribute("data-esc-close", "${id}-skip")`));
+      assert.ok(button.includes(`.id = "${id}-skip"`));
+      continue;
+    }
     if (id === "screen-arranger") continue;   // the live dialog's door: appearance-orientation.spec.js
     if (id === "learn") continue; // the on-demand dialog is covered below
     if (id === "dock-edit-bar") continue; // dock-layout.test.mjs drives Back through the live Cancel control.
@@ -832,6 +846,8 @@ test("ScrollFade.SCREENS and AriaState.ROOTS cover every UiLayers layer that scr
     "photo-controls": "no scroll region; its buttons are actions, none carries a selected class",
     "screen-arranger": "mounted on demand, native overflow and native region and step selects",
     "ceremony-podium": "dynamic story and Continue action; no scroll pane or selectable chips",
+    "ceremony-cooldown": "skip action without a scroll pane or selectable chips",
+    "ceremony-parc": "skip action without a scroll pane or selectable chips",
     "hud-arrange-bar": "dynamic toolbar uses native overflow and select state, no selected-class chips",
     "dock-edit-bar": "dynamic toolbar uses native overflow and select state, no selected-class chips",
     "thumb-trainer": "built on demand; fixed panel with no scroll pane, its chips use aria-pressed",

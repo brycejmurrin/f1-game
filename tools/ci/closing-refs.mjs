@@ -19,13 +19,19 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, REPO } from "./github-api.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { getAll } from "./lib/gh-rows.mjs";
 
 const USAGE = "usage: node tools/ci/closing-refs.mjs --pr <n> | --open\n  Lists closing keywords in a PR body that target an OPEN pull request (they would close it on merge).";
 
 // A keyword not glued to a preceding letter/digit/underscore, then a colon and/or whitespace, then the target.
 const KEYWORD = String.raw`(?<![A-Za-z0-9_])(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:\s*|\s+)`;
-const TARGET = String.raw`(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#(\d+)|https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(?:issues|pull)\/(\d+))(?![A-Za-z0-9_])`;
+const TARGET = String.raw`(?:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#(\d+)|https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/(?:issues|pull)\/(\d+)|GH-(\d+))(?![A-Za-z0-9_])`;
 const RE = new RegExp(KEYWORD + TARGET, "gi");
+
+/** Every OPEN pull request, all pages (one page of 100 silently dropped the rest, #7505 R6): { json } | { error }. */
+export const listOpenPulls = (client = api) => {
+  try { return { json: getAll(client, "pulls?state=open") }; } catch (e) { return { error: e.message }; }
+};
 
 /** Every closing-keyword ref in `body` that targets `repo`: [{ lineNo, line, keyword, number, text }]. Pure. */
 export function closingRefs(body, repo = REPO) {
@@ -34,7 +40,7 @@ export function closingRefs(body, repo = REPO) {
     for (const m of line.matchAll(RE)) {
       const target = (m[2] || m[4] || "").toLowerCase();
       if (target && target !== want) continue;   // another repository's issue: not ours to judge
-      out.push({ lineNo: i + 1, line: line.trim(), keyword: m[1], number: Number(m[3] || m[5]), text: m[0] });
+      out.push({ lineNo: i + 1, line: line.trim(), keyword: m[1], number: Number(m[3] || m[5] || m[6]), text: m[0] });
     }
   });
   return out;
@@ -73,7 +79,7 @@ export function checkPr(pr, { getPr = (n) => api(`pulls/${n}`), lookup = ghLooku
   return { ok: o.bad.length === 0, lines: describe(pr, o.bad) };
 }
 
-export function main(argv, { log = console.log, getPr, lookup, listOpen = () => api("pulls?state=open&per_page=100") } = {}) {
+export function main(argv, { log = console.log, getPr, lookup, listOpen = listOpenPulls } = {}) {
   exitIfHelp(argv, USAGE);
   if (argv.includes("--open")) {
     const l = listOpen();

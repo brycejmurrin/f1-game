@@ -8,10 +8,10 @@
   function (api) {
       const { K, out, MAT, n, pyMin, seat, track,
               addBox, addCyl, addPrism, addCone, addFrustum, addMountain, anchor, vadd, onTrack, hash, every,
-              along, runoffApron, bowlSeatWall,
+              along, bowlSeatWall,
               modelGroup, waterField, groundPatch, peak, bush, terrainYAt, hedge, grandstandEx, tower,
               pine, forestEdge,
-              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier } = api;
+              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding } = api;
 
       const sand      = [0.81, 0.75, 0.58];
       const sandDk    = [0.71, 0.65, 0.48];
@@ -25,9 +25,21 @@
       const railRW    = [0.86, 0.20, 0.18];   // red/white armco
       const kerbRed   = [0.80, 0.14, 0.14];
       const kerbWht   = [0.92, 0.92, 0.92];
-      const saferCol  = [0.76, 0.78, 0.80];   // SAFER foam face
-      const gravel    = [0.62, 0.55, 0.42];
       const { bankedKerbStrip } = api;
+      // Corner tyre walls (gap 8) on each corner's OUTSIDE; run-off and the
+      // sources are with RUNOFF further down. [s0, s1, side, cap colour].
+      const CORNER_WALLS = [
+        [0.076, 0.100, -1, [0.88, 0.42, 0.06]],   // Tarzan
+        [0.158, 0.177, -1, [0.92, 0.92, 0.92]],   // Gerlachbocht
+        [0.198, 0.220,  1, [0.88, 0.42, 0.06]],   // Hugenholtz
+        [0.385, 0.408, -1, [0.18, 0.40, 0.65]],   // Scheivlak
+        [0.476, 0.496, -1, [0.18, 0.40, 0.65]],   // T8
+        [0.525, 0.546, -1, [0.18, 0.40, 0.65]],   // T9
+        [0.898, 0.925, -1, [0.86, 0.38, 0.04]],   // Arie Luyendyk
+      ];
+      // A verge bush within 2.5 m of a corner wall's line grew through it.
+      const nearWall = (s, side, gap) => CORNER_WALLS.some(([s0, s1, sd]) =>
+        sd === side && s >= s0 - 0.004 && s <= s1 + 0.004 && gap < 10.5);
 
       for (const [i, s] of [0.30, 0.38, 0.46, 0.54, 0.62, 0.70, 0.78].entries()) {
         // waterField, not one waterSurface box: a 150 m box is rejected WHOLE
@@ -244,6 +256,7 @@
           if (hash(k * 51 + side) > 0.35) continue;   // ~65% density
           const bd = 7 + hash(k * 52 + side) * 12, bp = anchor(k, side, bd).c;
           if (campC.some((c) => Math.hypot(c[0] - bp[0], c[2] - bp[2]) < 22)) continue;
+          if (nearWall(k / n, side, bd)) continue;
           bush(k, side, bd,
                hash(k * 53 + side) < 0.5 ? marramG : marramT);
         }
@@ -670,28 +683,27 @@
         addBox(out, vadd(a.c, a.u, h * 0.5 + 0.15), [7, h, w], [seaCol[0] * tint, seaCol[1] * tint, seaCol[2] * tint], [r2, a.u, t2]);
       }
 
-      runoffApron(K(0.040),  1, 4.5, [16, 0.32, 28], gravel);  // Tarzan outer
-      runoffApron(K(0.055), -1, 5.0, [14, 0.32, 22], gravel);  // Tarzan exit
-      runoffApron(K(0.490), -1, 5.0, [18, 0.32, 30], gravel);  // Scheivlak approach
-      runoffApron(K(0.520),  1, 5.5, [16, 0.32, 28], gravel);  // Scheivlak outer
-      runoffApron(K(0.535), -1, 5.0, [14, 0.32, 24], gravel);  // Scheivlak exit
-
-      bankedKerbStrip(0.190, 0.230, -1, { saferGap: 7.2, kerbRed, kerbWht, saferCol });
+      // Banked kerbs only: the SAFER strips stood on the INSIDE of Hugenholtz
+      // and Luyendyk; each bowl's outside now carries its tyre wall (below).
+      bankedKerbStrip(0.190, 0.230, -1, { safer: false, kerbRed, kerbWht });
       bankedKerbStrip(0.194, 0.225,  1, { safer: false, kerbRed, kerbWht });
-      bankedKerbStrip(0.885, 0.955,  1, { saferGap: 7.5, kerbRed, kerbWht, saferCol });
+      bankedKerbStrip(0.885, 0.955,  1, { safer: false, kerbRed, kerbWht });
       bankedKerbStrip(0.890, 0.950, -1, { safer: false, kerbRed, kerbWht });
 
       // Catch / debris fencing in front of grandstands
       fence(0.00, 0.10, 1,  8.0, 4.2, fenceCol);
-      fence(0.04, 0.09, -1, 8.0, 4.2, fenceCol);
-      fence(0.19, 0.23, 1,  8.0, 4.2, fenceCol);   // Hugenholtz outer-rim GA fence
-      fence(0.48, 0.54, -1, 9.0, 4.0, fenceCol);
+      // Gap 10.5 where a corner barrier (gap 8, below) stands in front.
+      fence(0.04, 0.09, -1, 10.5, 4.2, fenceCol);
+      fence(0.19, 0.23, 1,  10.5, 4.2, fenceCol);  // Hugenholtz outer-rim GA fence
+      fence(0.48, 0.54, -1, 10.5, 4.0, fenceCol);
+      fence(0.38, 0.42, -1, 10.5, 4.4, fenceCol);  // Scheivlak: the FIA fence on the left
       fence(0.86, 0.99, 1,  8.0, 4.4, fenceCol);
       fence(0.94, 1.00, -1, 8.0, 4.2, fenceCol);
       recordBarrier(0.00, 0.10, 1, 8.0);
-      recordBarrier(0.04, 0.09, -1, 8.0);
-      recordBarrier(0.19, 0.23, 1, 8.0);
-      recordBarrier(0.48, 0.54, -1, 9.0);
+      recordBarrier(0.04, 0.09, -1, 10.5);
+      recordBarrier(0.19, 0.23, 1, 10.5);
+      recordBarrier(0.48, 0.54, -1, 10.5);
+      recordBarrier(0.38, 0.42, -1, 10.5);
       recordBarrier(0.86, 0.99, 1, 8.0);
       recordBarrier(0.94, 1.00, -1, 8.0);
 
@@ -700,14 +712,46 @@
       guardrail(0.235, 0.31, -1, 5.0, [0.85, 0.86, 0.88]);
       guardrail(0.36, 0.47, 1,  6.0, [0.85, 0.86, 0.88]);
       guardrail(0.57, 0.66, -1, 5.0, railRW);
+      guardrail(0.326, 0.350, -1, 8.0, [0.85, 0.86, 0.88]);  // T6, behind its gravel
+      guardrail(0.580, 0.600, 1, 7.5, [0.85, 0.86, 0.88]);   // T10
+      guardrail(0.722, 0.743, -1, 7.5, [0.85, 0.86, 0.88]);  // T11
       guardrail(0.68, 0.80, 1,  5.0, [0.85, 0.86, 0.88]);
       guardrail(0.80, 0.86, -1, 5.0, railRW);
 
-      // Tyre walls at corner exits (Tarzan, Hugenholtz, Scheivlak, Luyendyk)
-      tyreWall(0.025, 0.065, 1,  4.6, [0.88, 0.42, 0.06]);
-      tyreWall(0.192, 0.228, -1, 4.8, [0.30, 0.30, 0.32]);
-      tyreWall(0.48,  0.54,  -1, 5.2, [0.18, 0.40, 0.65]);
-      tyreWall(0.90,  0.96,  1,  5.0, [0.86, 0.38, 0.04]);
+      tyreWall(0.025, 0.065, 1,  4.6, [0.88, 0.42, 0.06]);   // main straight, pit side
+
+      // Run-off and barriers on each corner's OUTSIDE, in the real surface.
+      // No sceneryStartFrac: authored = FIA turn frac (def.turns). A right-
+      // hander's outside is side -1. T1 0.086 R (Tarzan), T2 0.1667 R
+      // (Gerlachbocht), T3 0.2084 L (Hugenholtz), T4 0.2505 R, T5 0.2957 L,
+      // T6 0.3368 R, T7 0.3953 R (Scheivlak), T8 0.4845 R, T9 0.5338 R,
+      // T10 0.5889 L, T11 0.7312 R / T12 0.7558 L, T13 0.8327 R, T14 0.9105 R
+      // (Arie Luyendyk). The old walls at Hugenholtz and Luyendyk stood on the
+      // INSIDE, and Tarzan's raised gravel slab sat 200 m before the corner on
+      // the inside (it read as a car park). Real: sand-coloured gravel nearly
+      // everywhere, asphalt at Hugenholtz, a 1 m epoxy-bonded "fake gravel"
+      // border at T11/T12 (autosport.com/f1/news/exclusive-zandvoort-trials-fake-
+      // gravel-trap-solution-for-f1s-dutch-gp/10361014/), tyre walls at Tarzan,
+      // Hugenholtz and Luyendyk (circuitzandvoort.nl/en/corners; research
+      // gallery claude.ai/artifact/LANhZFJSZFmA9cZzLgoinH). Barriers at gap 8
+      // stand in front of the catch fences (10.5); where the dune Armco runs at
+      // gap 5 the run-off stops short of it.
+      const SAND = [0.80, 0.72, 0.54], ASPHALT = [0.38, 0.38, 0.40], EPOXY = [0.62, 0.54, 0.40];
+      const RUNOFF = [
+        // id, s, side, surface, length (m), gap, depth
+        ["tarzan", 0.088, -1, SAND, 90, 1.5, 6], ["gerlachbocht", 0.168, -1, SAND, 60, 1.5, 6],
+        ["hugenholtz", 0.209, 1, ASPHALT, 80, 1.5, 6],
+        ["t4", 0.251, -1, SAND, 50, 1.5, 3], ["t5", 0.296, 1, SAND, 50, 1.5, 3],
+        ["t6", 0.337, -1, SAND, 60, 1.5, 6], ["scheivlak", 0.397, -1, SAND, 90, 1.5, 6],
+        ["t8", 0.486, -1, SAND, 60, 1.5, 6], ["t9", 0.535, -1, SAND, 60, 1.5, 6],
+        ["t10", 0.590, 1, SAND, 50, 1.5, 5.5],
+        ["t11-epoxy", 0.732, -1, EPOXY, 50, 1.5, 1], ["t11", 0.732, -1, SAND, 50, 2.6, 4.4],
+        ["t12-epoxy", 0.757, 1, EPOXY, 44, 1.5, 1], ["t12", 0.757, 1, SAND, 44, 2.6, 2],
+        ["t13", 0.834, -1, SAND, 50, 1.5, 3], ["luyendyk", 0.911, -1, SAND, 90, 1.5, 6],
+      ];
+      for (const [id, s, side, col, len, gap, depth] of RUNOFF)
+        groundPatch(K(s), side, gap, [depth, 0.35, len], col, { id: `zandvoort-runoff-${id}`, samples: 6 });
+      for (const [s0, s1, side, col] of CORNER_WALLS) tyreWall(s0, s1, side, 8, col);
 
       // Billboards / advertising hoardings
       const adCols = [[0.90, 0.20, 0.10], [0.10, 0.45, 0.75], [0.95, 0.55, 0.08],
@@ -721,11 +765,17 @@
           billboard(k, side, 24, 12, 4, adCols[(adI++) % adCols.length]);
         }
       });
+      // Two-tone boards behind Tarzan's tyre wall (gap 8): flat colour with a
+      // light band across each face, no logos or names (#7760 B6).
+      sponsorHoarding(0.074, 0.102, -1, 10, { h: 1.2, step: 9, stripe: true,
+        palette: [[0.96, 0.42, 0.02], [0.10, 0.30, 0.62], [0.86, 0.16, 0.14], [0.12, 0.14, 0.22]] });
 
       // Marshal posts
       for (const s of [0.05, 0.16, 0.29, 0.42, 0.55, 0.66, 0.79, 0.93]) {
         const side = hash(K(s) * 31) < 0.5 ? -1 : 1;
-        marshalPost(K(s), side, 6.5);
+        // Not on a corner's run-off (RUNOFF above): the post would stand in it.
+        if (RUNOFF.some(([, c, sd, , len]) => sd === side && Math.abs(s - c) * n * api.ds <= len / 2 + 6)) continue;
+        marshalPost(K(s), side, 6.5, { style: "watchtower" });   // white tower, orange roof (#7760 B6)
       }
 
       // Start / finish and scoring gantries

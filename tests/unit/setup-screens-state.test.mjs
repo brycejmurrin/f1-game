@@ -156,7 +156,7 @@ function loadCareerUi(careerOpts = {}, uiGlobals = {}) {
   };
   const sb = sandbox(dom, {
     Career,
-    Teams: { LIST: TEAMS, POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+    Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
              // Mirrors js/data/teams.js (see career-legends.test.mjs).
              isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70, craft: 60 }), AXES: ["pace"] },
@@ -704,7 +704,7 @@ function loadSetupUi(opts = {}) {
              getMods: () => ({ speed: 1, accel: 1, cornering: 1, braking: 1 }), playerMods: () => ({ speed: 1, accel: 1, cornering: 1, braking: 1 }), freeBudget: () => 780, CATALOG: [{ id: "aero", label: "AERO", options: [] }, { id: "floor", label: "FLOOR", options: [] }], BUDGET: 780,
              getCost: () => 0, isOptionAvailable: () => true, DEFAULTS: {}, getFactorySetup: () => ({}),
              getVisualTiers: () => ({ _visual: { wheels: { deflector: 0 } } }) },
-    Teams: { LIST: TEAMS, isReal: (t) => !!t && !t.custom && !t.legends }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: { satin: {}, chrome: {} } },
+    Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), isReal: (t) => !!t && !t.custom && !t.legends }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: { satin: {}, chrome: {} } },
     SetupTune: { FIELDS: [], RANGE: {}, get: () => ({ rideR: 60, rideF: 25, brakeBias: 56 }), set() {}, reset() {}, isDefault: () => true, mods: () => null, rake: () => 0 },
     LiveryTex: { NUM_FONT_IDS: ["default", "block"], SPONSOR_PACK_IDS: ["default", "clean"] },
     M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) },
@@ -806,7 +806,7 @@ test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup 
              getMods: () => ({ speed: 1, accel: 1, cornering: 1, braking: 1 }), playerMods: () => ({ speed: 1, accel: 1, cornering: 1, braking: 1 }), freeBudget: () => 780, CATALOG: [], BUDGET: 780,
              getCost: () => 0, isOptionAvailable: () => true, DEFAULTS: {}, getFactorySetup: () => ({}),
              getVisualTiers: () => ({ _visual: { wheels: { deflector: 0 } } }) },
-    Teams: { LIST: TEAMS, isReal: (t) => !!t && !t.custom && !t.legends }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: { satin: {}, chrome: {} } },
+    Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), isReal: (t) => !!t && !t.custom && !t.legends }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: { satin: {}, chrome: {} } },
     SetupTune: { FIELDS: [], RANGE: {}, get: () => ({ rideR: 60, rideF: 25, brakeBias: 56 }), set() {}, reset() {}, isDefault: () => true, mods: () => null, rake: () => 0 },
     LiveryTex: { NUM_FONT_IDS: ["default", "block"], SPONSOR_PACK_IDS: ["default", "clean"] },
     M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) },

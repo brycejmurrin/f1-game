@@ -4,9 +4,8 @@
 const BrakeCue = (function () {
   "use strict";
 
-  // The loop's fixed step (js/physics/consts.js FIXED_DT); the literal is the
-  // fallback for a bare test VM that loads this file without PhysicsConsts.
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
+  const FIXED_DT = PhysicsConsts.FIXED_DT;
 
   const LOOK_LO = 0.7, LOOK_HI = 2.3;   // seconds of lookahead at notch 2 / 10
   const URGENCY_GATE = 0.12;            // below this the corner is already made
@@ -59,9 +58,12 @@ const BrakeCue = (function () {
     const latTarget = grip * bounded(player && player._cueCornering);
     const brakeTarget = grip * bounded(player && player._cueBraking);
     const alpha = 1 - Math.exp(-clamp(dt || 0, 0, 0.1) / 0.6);
-    state.lat = (state.lat == null ? 1 : state.lat) + (latTarget - (state.lat == null ? 1 : state.lat)) * alpha;
-    state.brake = (state.brake == null ? 1 : state.brake) + (brakeTarget - (state.brake == null ? 1 : state.brake)) * alpha;
-    return { lat: (pc.LAT_MAX || 22) * state.lat, brake: (pc.BRAKE || 22) * state.brake, df: clamp(pc.DOWNFORCE || 0, 0, 1) };
+    state.lat ??= 1; state.brake ??= 1;
+    state.lat += (latTarget - state.lat) * alpha; state.brake += (brakeTarget - state.brake) * alpha;
+    // One result object per state, refilled each tick: the cue runs every frame (#7676).
+    const o = state.o || (state.o = {});
+    o.lat = (pc.LAT_MAX || 22) * state.lat; o.brake = (pc.BRAKE || 22) * state.brake; o.df = clamp(pc.DOWNFORCE || 0, 0, 1);
+    return o;
   }
 
   let inst = null;

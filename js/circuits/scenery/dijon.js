@@ -31,7 +31,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["dijon"] =
   function (api) {
-      const { mountain, n, hash, every, anchor, onTrack, terrainYAt,
+      const { mountain, n, hash, every, anchor, onTrack, terrainYAt, groundAt,
         tree, bush, hedge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower,
         billboard, sponsorHoarding, groundPatch, ridge,
@@ -77,7 +77,9 @@
       const ridgeAt = (s, side, dist, ang, len, w, h, col) => {
         const a = anchor(K(s), side, dist);
         const x = a.c[0], z = a.c[2];
-        const gy = terrainYAt(x, z);   // null off the ribbon: 0 - 1.5 floated both ridges ~22 m (#7292)
+        // null off the ribbon: 0 - 1.5 floated both ridges ~22 m (#7292). Raw on purpose:
+        // a landform past the grid, not a foot; groundAt would count 4 (#7874).
+        const gy = terrainYAt(x, z);
         ridge(x, z, (gy != null ? gy : a.c[1]) - 1.5, ang, len, w, h, col);
       };
 
@@ -161,7 +163,7 @@
         if (!spotClear(s, side, dist, 26)) return;
         const a = anchor(K(s), side, dist);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = gy + 0.05;
         const b = [a.r, a.u, a.t];
         const wall = FARMW[Math.floor(h * 4) & 3];
@@ -172,7 +174,7 @@
         const req = !!(opts && opts.required);
         // Barn offset along-track with a clear air gap (half-depths + 2 m).
         const barn = vadd(foot, a.t, (hd + bd) * 0.5 + 2.2);
-        const barnGy = terrainYAt(barn[0], barn[2]);
+        const barnGy = groundAt(barn[0], barn[2]);
         if (barnGy != null) barn[1] = barnGy + 0.05;
         modelGroup(id, {
           center: vadd(foot, a.u, Math.max(hh, bh) * 0.55),
@@ -204,7 +206,7 @@
       {
         const a = anchor(K(0.028), 1, 14);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("dijon-pit-garages", {
@@ -227,7 +229,7 @@
         // 2015 phase-1 priorities: video control room + medical + reception).
         const a = anchor(K(0.0475), 1, 16);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("dijon-race-control", {
@@ -373,7 +375,7 @@
       {
         const a = anchor(K(0.308), 1, 52);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.2);
         const b = [a.r, a.u, a.t];
         modelGroup("dijon-combe-cut", {
@@ -385,11 +387,11 @@
           const benchHeight = 4.6;
           seat.box(stage, foot, [14, benchHeight, 36], LIME, b);
           const b2 = vadd(vadd(foot, a.t, 32), a.r, 8);
-          const g2 = terrainYAt(b2[0], b2[2]);
+          const g2 = groundAt(b2[0], b2[2]);
           if (g2 != null) b2[1] = g2 + 0.08;
           seat.box(stage, b2, [12, 3.8, 28], LIME2, b);
           const b3 = vadd(vadd(foot, a.t, -30), a.r, 5);
-          const g3 = terrainYAt(b3[0], b3[2]);
+          const g3 = groundAt(b3[0], b3[2]);
           if (g3 != null) b3[1] = g3 + 0.08;
           seat.box(stage, b3, [11, 3.2, 24], LIME, b);
           // Bed the spoil ledge into the main bench by 5 cm.
@@ -459,13 +461,13 @@
         if (spotClear(s, side, dist, 26)) {
           const a = anchor(K(s), side, dist);
           const foot = a.c.slice();
-          const gy = terrainYAt(foot[0], foot[2]);
+          const gy = groundAt(foot[0], foot[2]);
           if (gy != null) foot[1] = gy + 0.05;
           const b = [a.r, a.u, a.t];
           const hw = 8 + h * 3, hh = 4.6 + h * 1.4, hd = 7 + h2 * 3;
           const bw = 6 + h2 * 2.5, bh = 3.8, bd = 12 + h * 4;
           const barn = vadd(foot, a.t, (hd + bd) * 0.5 + 2.2);
-          const barnGy = terrainYAt(barn[0], barn[2]);
+          const barnGy = groundAt(barn[0], barn[2]);
           if (barnGy != null) barn[1] = barnGy + 0.05;
           modelGroup("dijon-prenois-ferme", {
             center: vadd(foot, a.u, Math.max(hh, bh) * 0.55),
@@ -580,7 +582,7 @@
         const side = -1;
         const a = anchor(K(0.830), side, 27);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
         const b = [a.r, a.u, a.t];
         modelGroup("dijon-parabolique-bank", {
@@ -752,8 +754,8 @@
       // the distinct silhouettes that hold the middle distance together.
       // Wave-6: fewer sites (each is a seated modelGroup) — keep the ratchet.
       for (const [s, side, dist, seed] of [
-        [0.122,  1,  96,  3], [0.284, -1, 128, 11], [0.478,  1,  92, 19],
-        [0.694,  1, 112, 31], [0.816, -1, 108, 37], [0.038,  1, 118, 47],
+        [0.122,  1,  96,  3], [0.284, -1, 104, 11], [0.478,  1,  92, 19],
+        [0.694,  1, 92, 31], [0.816, -1, 108, 37], [0.038,  1, 118, 47],
       ]) farmstead(s, side, dist, seed);
  
  
@@ -807,11 +809,11 @@
       // Ouche: the tallest horizon of the four, and the one with a defined
       // shoulder rather than a smooth swell.
       // Placed off the lap by anchor() so they follow the circuit's own frame,
-      // and seated on terrainYAt so they rise out of the ground rather than
+      // and seated on the terrain so they rise out of the ground rather than
       // float on it.
       const farHill = (frac, side, dist, w, h, dy) => {
         const a = anchor(K(frac), side, dist).c;
-        const y = terrainYAt(a[0], a[2]);
+        const y = terrainYAt(a[0], a[2]);   // raw on purpose: a 1 km backdrop, past the grid (#7874)
         // snowline ABOVE the summit: the default is 0.62, which put snow and
         // rock on the top 38% of hills this size — dry Burgundy plateau scrub
         // carries neither.

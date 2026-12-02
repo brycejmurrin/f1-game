@@ -87,10 +87,13 @@ fi
 
 # apex-lsp (.mcp.json, tools/mcp/lsp-mcp.mjs) runs TypeScript 7's native
 # `tsc --lsp` from the npm install above: nothing else to fetch, only report it.
-if tsv=$(timeout 5 "$ROOT/node_modules/.bin/tsc" --version 2>/dev/null); then
-  status+=("lsp: tsc ${tsv#Version } (apex-lsp)")
+# up = tsc answers AND the server's entry file exists; down names what is missing (#7070 P1b).
+if ! tsv=$(timeout 5 "$ROOT/node_modules/.bin/tsc" --version 2>/dev/null); then
+  status+=("lsp: apex-lsp down (no node_modules/.bin/tsc — npm install)")
+elif [ ! -f "$ROOT/tools/mcp/lsp-mcp.mjs" ]; then
+  status+=("lsp: apex-lsp down (no tools/mcp/lsp-mcp.mjs, tsc ${tsv#Version })")
 else
-  status+=("lsp: MISSING node_modules/.bin/tsc — npm install")
+  status+=("lsp: apex-lsp up (tsc ${tsv#Version })")
 fi
 
 # ORIENTATION IN THE SAME LINE (2026-09-16): the branch, its distance from

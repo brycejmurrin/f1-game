@@ -417,7 +417,6 @@ const AppearanceOpts = (function () {
   function setCvdMode(v) {
     cvdMode = oneOf(v, CVD_MODES, "off");
     store.set(K_CVD, cvdMode);
-    if (typeof CvdPalette !== "undefined" && CvdPalette.set) CvdPalette.set(cvdMode);
     if (typeof A11yOpts != "undefined") A11yOpts.applyCb();
     applyAll();
     paintRow("pm-cvd", cvdMode);

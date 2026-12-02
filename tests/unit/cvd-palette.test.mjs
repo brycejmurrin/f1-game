@@ -211,7 +211,7 @@ test("CVD inks clear 4.5:1 on the HUD plate and match tokens.css", () => {
 
 test("set persists through AppearanceOpts and paints the tokens", () => {
   const app = read("js/ui/appearance-opts.js");
-  assert.match(app, /function setCvdMode\(v\) \{[\s\S]*?store\.set\(K_CVD, cvdMode\);[\s\S]*?CvdPalette\.set\(cvdMode\)/);
+  assert.match(app, /function setCvdMode\(v\) \{[\s\S]*?store\.set\(K_CVD, cvdMode\);[\s\S]*?applyAll\(\)/);
   const style = new Map();
   const dataset = {};
   const stored = {};

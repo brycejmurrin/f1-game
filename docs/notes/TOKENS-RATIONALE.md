@@ -318,11 +318,11 @@ above either red in LIGHTNESS, the one channel every dichromacy keeps
 Above `:is(#hud, #announce, #game-metrics)` in `css/tokens.css`.
 
 THE RACE CHROME IS DARK IN EVERY THEME. Its plates are dark — literal
-rgb(8 8 14 / …) in css/hud.css, or --plate-opaque — so LIGHT's ink tokens
+rgb(8 8 14 / …) in css/hud.css, or --plate-strong — so LIGHT's ink tokens
 (a white --hud-halo, a mid-grey --dim, dark hairlines, a light --bg used as
-ink on --you) and LIGHT's plates (--plate-opaque at #fbfbfc) must never
+ink on --you) and LIGHT's plates (--plate-strong at #fbfbfc) must never
 reach it. Custom properties resolve where they are DECLARED, so a light
---plate-opaque arrives at #hud already computed from the light --carbon:
+--plate-strong arrives at #hud already computed from the light --carbon:
 restating --text alone (the first cut of this block) left RELATIVE,
 STRATEGY, INPUTS, the MIRROR chip, the blue flag and the broadcast tower at
 ~1.05:1 on a near-white plate, and #announce / #game-metrics (siblings of

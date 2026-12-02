@@ -85,12 +85,88 @@
   let cur = "boot";
   const stack = [];
   const coerce = (n) => (VALID.indexOf(n) >= 0 ? n : "boot");
+  // A generation per scope: each set() (and each push into a new scope) opens a fresh one, so a ledger entry
+  // from an earlier generation of the same name (the previous track's "circuit") reads as stale (#7875).
+  const gen = {};
   const memScope = {
     VALID,
-    set(n) { cur = coerce(n); return cur; },
-    push(n) { n = coerce(n); if (n === cur) return cur; stack.push(cur); cur = n; return cur; },
+    set(n) { cur = coerce(n); gen[cur] = (gen[cur] | 0) + 1; return cur; },
+    push(n) { n = coerce(n); if (n === cur) return cur; stack.push(cur); cur = n; gen[cur] = (gen[cur] | 0) + 1; return cur; },
     pop(n) { if (n !== undefined && coerce(n) !== cur) return cur; cur = stack.length ? stack.pop() : "boot"; return cur; },
     current() { return cur; },
+    generation(n) { return gen[coerce(n === undefined ? cur : n)] | 0; },
+  };
+
+  /** The resource-scope registry (#7335 P2, #7875): ONE owner record for the GPU objects TLX creates.
+   * own(kind, obj, scope?) records obj under a scope (default: the ambient one) and that scope's generation;
+   * drop(obj) forgets it (tlx.js calls it from three's `dispose` event, the point every release helper ends in);
+   * release(scope, opts) drains a scope through the kind's bound releaser (bind; none bound = forget): `staleOnly`
+   * takes only earlier generations, `forget` drops without disposing (a torn-down renderer already freed them).
+   * Objects are held WEAKLY: a census that retains what it measures is a leak, not an instrument. */
+  const entries = new Map();   // scope -> Set of { ref, scope, gen, kind }
+  const meta = new WeakMap();
+  /** @type {Record<string, (o: any) => void> | null} */
+  let releasers = null;
+  const memLedger = {
+    own(kind, obj, scope) {
+      if (Object(obj) !== obj || meta.has(obj)) return obj;
+      const sc = coerce(scope === undefined ? cur : scope);
+      const e = { ref: new WeakRef(obj), scope: sc, gen: gen[sc] | 0, kind: String(kind || "object") };
+      meta.set(obj, e);
+      let set = entries.get(sc);
+      if (!set) entries.set(sc, (set = new Set()));
+      set.add(e);
+      return obj;
+    },
+    drop(obj) {
+      const e = obj ? meta.get(obj) : null;
+      if (!e) return false;
+      meta.delete(obj);
+      const set = entries.get(e.scope);
+      if (set) set.delete(e);
+      return true;
+    },
+    has(obj) { return !!obj && meta.has(obj); },
+    /** Per scope: live (owned, not dropped), stale (from an earlier generation), byKind; collected entries pruned. */
+    census() {
+      const out = {};
+      entries.forEach((set, sc) => {
+        const row = { live: 0, stale: 0, byKind: {} }, now = gen[sc] | 0;
+        set.forEach((e) => {
+          if (!e.ref.deref()) { set.delete(e); return; }
+          row.live++;
+          if (e.gen < now) row.stale++;
+          row.byKind[e.kind] = (row.byKind[e.kind] || 0) + 1;
+        });
+        if (row.live) out[sc] = row;
+      });
+      return out;
+    },
+    release(scope, opts) {
+      const staleOnly = !!(opts && opts.staleOnly), forget = !!(opts && opts.forget);
+      const res = { released: 0, byKind: {} };
+      const scopes = scope == null ? Array.from(entries.keys()) : [coerce(scope)];
+      for (const sc of scopes) {
+        const set = entries.get(sc);
+        if (!set) continue;
+        const now = gen[sc] | 0;
+        for (const e of Array.from(set)) {
+          if (staleOnly && e.gen >= now) continue;
+          const obj = e.ref.deref();
+          set.delete(e);
+          if (!obj) continue;
+          meta.delete(obj);
+          res.released++; res.byKind[e.kind] = (res.byKind[e.kind] || 0) + 1;
+          const fn = !forget && releasers && releasers[e.kind];   // no bound releaser: forget only (the funnel is the backend's)
+          if (fn) { try { fn(obj); } catch (_) { /* best-effort, keep draining */ } }
+        }
+      }
+      return res;
+    },
+    /** three's `dispose` listener: module-level, so a geometry that outlives its backend pins no create() scope. */
+    onDispose(ev) { const o = ev && ev.target; if (!o) return; memLedger.drop(o); o.removeEventListener("dispose", memLedger.onDispose); },
+    /** One live backend binds its per-kind releasers; the returned unbind is a no-op once another bound. */
+    bind(map) { releasers = map || null; return () => { if (releasers === map) releasers = null; }; },
   };
 
   /** Per-scope geometry bytes from the facade's WeakRef registry; one ArrayBuffer counts once (first scope seen). */
@@ -155,6 +231,7 @@
       e.bytes += x.bytes; e.count++;
     }
     if (extra && extra.geoReg) { try { geoByScope(extra.geoReg, out.byScope); } catch (_) { /* a probe, never a throw */ } }
+    try { out.ledger = memLedger.census(); } catch (_) { /* a probe, never a throw */ }
     rows.sort((a, b) => b.bytes - a.bytes);
     out.targets = rows.filter((x) => x.kind === "renderTarget" || x.kind === "rtDepth").slice(0, top > 0 ? top : 16);
     const m = r.info && r.info.memory;
@@ -172,5 +249,5 @@
     return out;
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { memCensus, memScope });
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { memCensus, memScope, memLedger });
 })();

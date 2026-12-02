@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // audit-circuit.cjs — ONE circuit's offline health: every per-circuit audit
 // against its baseline, in one call, no browser.
-// @doc One circuit's offline audits in one call (verify/float/clip/coplanar/props/ground) vs baselines; `--json`, `--checks`.
+// @doc Per-circuit audits (verify/float/clip/coplanar/props/ground/groundAt) vs baselines, one call; `--json`, `--checks`.
 // @skill survey-track
 //
 //   node tools/track/audit-circuit.cjs <trackId>                      # every check, a line each, exit 1 on any FAIL
@@ -22,8 +22,14 @@
 //   ground    tools/track/ground-audit.cjs <id> --json      buried / unsupported / flatCoplanar ≤ tests/data/scenery-audit-baseline.json
 //             Footprint advisories are retained in JSON and shown as WARN;
 //             they do not change the existing baseline verdict or exit code.
+//   groundAt  (in process: verify-track's VM build)         api.groundAt calls whose EVERY sample fell off the
+//             ribbon (modelDiagnostics.groundFallback, #7333) ≤ tests/data/ground-fallback-baseline.json.
+//             The loud form of the silent `gy != null ? gy : a.c[1]` fallback (#7332 row 3): a prop that
+//             took its fallback stands at the caller's guess, not the ground. A count under the cap is a
+//             WARN ("lower the baseline"); the fleet test tests/unit/ground-fallback-baseline.test.mjs
+//             fails it, so the baseline can only fall.
 // A circuit missing from a baseline reads as cap 0 for every check (clip /
-// coplanar / float / ground) — same as each audit's own --gate mode.
+// coplanar / float / ground / groundAt) — same as each audit's own --gate mode.
 
 "use strict";
 
@@ -33,7 +39,8 @@ const path = require("path");
 const { parseArgs } = require("node:util");
 
 const ROOT = path.resolve(__dirname, "../..");
-const ORDER = ["verify", "float", "clip", "coplanar", "props", "ground"];
+const ORDER = ["verify", "float", "clip", "coplanar", "props", "ground", "groundAt"];
+const FALLBACK_BASELINE = "tests/data/ground-fallback-baseline.json";
 const USAGE = "usage: node tools/track/audit-circuit.cjs <trackId> [--json] [--checks " + ORDER.join(",") + "]";
 
 function readJson(rel, fallback) {
@@ -58,6 +65,27 @@ function lastJson(text) {
 // crash with no JSON) still fails.
 function floatOk(r, n, cap) {
   return !r.error && (r.status === 0 || r.status === 1) && n != null && n <= cap;
+}
+
+// groundAt fallbacks: the count against the circuit's cap (missing => 0).
+// Over the cap fails; under it passes with a warning to lower the baseline.
+function fallbackVerdict(n, cap) {
+  if (!Number.isInteger(n)) return { ok: false, warnings: 0, summary: "no modelDiagnostics.groundFallback from the build" };
+  const over = n > cap, slack = n < cap;
+  return { ok: !over, warnings: slack ? 1 : 0,
+    summary: `${n} groundAt fallback(s), baseline ${cap}` +
+      (over ? " — a foot fell off the ribbon: fix its x/z or give it an explicit fallback (docs/SCENERY-API.md §Grounding)"
+        : slack ? ` — lower ${FALLBACK_BASELINE} to ${n}` : "") };
+}
+let _vmTracks = null;
+/** modelDiagnostics.groundFallback of one circuit, built in verify-track's VM with the baked asset pack, as the
+ *  CLI guard and the browser build it (shared across calls; a fresh context gives the same counts). */
+function measureFallback(id) {
+  if (!_vmTracks) _vmTracks = require("./verify-track.cjs").buildContext(null, { quiet: true, assets: true });
+  const def = _vmTracks.LIST.find((d) => d.id === id);
+  if (!def) throw new Error(`no such track: ${id}`);
+  const d = _vmTracks.build(def, {}).modelDiagnostics;
+  return d ? d.groundFallback : null;
 }
 
 const CHECKS = {
@@ -119,6 +147,16 @@ const CHECKS = {
       summary: row ? (over.length ? over.join(", ") : Object.entries(row.counts).map(([k, v]) => `${k} ${v}`).join(", ") + " (within baseline)") +
         `; footprint warnings ${warnings}, unjudged samples ${advisory ? advisory.unknownSamples : "?"} (advisory)` : "no JSON from ground-audit" };
   },
+  groundAt(id) {
+    const t0 = Date.now();
+    const cap = readJson(FALLBACK_BASELINE, {})[id] || 0;
+    let n = null, error = null;
+    // Through module.exports so a test can stub the build (tests/unit/audit-circuit.test.mjs).
+    try { n = module.exports.measureFallback(id); } catch (e) { error = String(e && e.message || e); }
+    const v = fallbackVerdict(n, cap);
+    return { ok: v.ok, ms: Date.now() - t0, fallbacks: n, cap, warnings: v.warnings,
+      summary: error ? `build threw: ${error.slice(0, 160)}` : v.summary };
+  },
 };
 
 function main(argv) {
@@ -153,5 +191,5 @@ function main(argv) {
   return ok ? 0 : 1;
 }
 
+module.exports = { main, CHECKS, ORDER, floatOk, fallbackVerdict, measureFallback, FALLBACK_BASELINE };
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { main, CHECKS, ORDER, floatOk };

@@ -584,7 +584,7 @@ test("manual TV handoff snaps to the player's camera once, including paused and 
 test("WATCH cuts and held frames use subject framing and clear it when normal driving resumes", () => {
   const game = gameSource(), render = symbolSource("function render(dt)");
   const start = render.indexOf("_vantExtra.bankDy = bankDy;");
-  const end = render.indexOf("const vant = camVantage", start);
+  const end = render.indexOf("const vant = ", start);
   assert.ok(start > 0 && end > start);
   const pooled = game.slice(game.indexOf("const _vantExtra ="), game.indexOf("const _camAP ="));
   let watching = false, extra;
@@ -598,6 +598,7 @@ test("WATCH cuts and held frames use subject framing and clear it when normal dr
     camEye: [0, 0, 0], camTgt: [0, 0, 0], gfx: null,
     bankDy: 2, comfort: false, feel: { shake: 0, camRoll: 0, hitStop: 0 }, rpCam: { world: true, x: 10, z: 1000 },
     _vantCarPos: [0, 0], headInterp: (c) => c.head, dt: 1 / 60,
+    camPoseOf: (c) => ({ s: c.s, x: c.x, carPos: [c.px, c.pz], carHead: c.head }),   // snapGameCam frames the drawn pose (#7680)
   });
   vm.runInContext(pooled + "\n" + symbolSource("function snapGameCam("), ctx);
   for (const watch of [false, true, false]) {

@@ -872,3 +872,26 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
   assert.ok(backstop > 0 && backstop <= 2 * perProbe, `the 3 s backstop still re-probes, bounded (${backstop})`);
   assert.ok(vm.runInContext("phoneFitStampSync(1, true), _stampClashRun", ctx) >= 1, "a forced sync always probes");
 });
+
+// #7687: bumpDock read --sar through getComputedStyle once per clash pass.
+test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clash pass", () => {
+  const source = read("js/ui/hud.js");
+  const start = source.indexOf("function phoneFitStampSync("), end = source.indexOf("\nfunction fitHud()", start);
+  let computed = 0, bumps = 0;
+  const root = { style: { getPropertyValue: () => "" }, dataset: {} };
+  const boost = { getBoundingClientRect: () => ({ left: 700, width: 40, height: 40 }) };
+  const ctx = vm.createContext({
+    Math, parseFloat, document: { documentElement: root },
+    getComputedStyle: () => { computed++; return { getPropertyValue: () => "47px" }; },
+    _hudTop: {}, _hudBottom: {}, _fitStamped: false, _fitClearSeq: 0, _fitPending: false, _fitKey: "k",
+    _stampKey: "", _stampWait: 0, _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 3,
+    pickDocks() {}, els: {}, radioPaintedKey: () => "a", _boostOnRightHalf: () => boost, vpW: () => 844,
+    gapPaintedDrop: () => false, gapMirrorDrop: () => false, nudgeAero() {}, _dockR: null,
+    setDockRW() { bumps++; }, phonePaintedClash: () => true, hStyle() {},
+  });
+  loadDom(ctx);   // the real Dom: safeInsets reads this context's getComputedStyle
+  vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext("phoneFitStampSync(1, true)", ctx);
+  assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");
+  assert.equal(computed, 1, "one getComputedStyle for all passes");
+});

@@ -262,7 +262,7 @@ function create(G) {
     const textNode = lab && lab.childNodes ? Array.prototype.find.call(lab.childNodes, (x) => x.nodeType === 3) : null;
     if (!textNode) return;
     const season = G.season;
-    const n = SeasonCal.rounds();
+    const n = SeasonCal.rounds(season);
     const r = (SeasonCal.hasProgress(season) && n) ? Math.min((season.round || 0) + 1, n) : 0;
     // The trailing space is the gap between the label and the sub-line below it
     // (index.html writes it too): without it the visible text reads "SEASONA

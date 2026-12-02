@@ -40,7 +40,10 @@
  *              (the gate saw one when it refused; #5832: workers waited hours on a `no` here). The row's cure is a sync and a push, so a fresh
  *              CI run tests the combination (#5554). A status on an older head is never read (statuses are per
  *              sha); a refusal with no tip merge in the window stays `no` (a sync cannot help); read only when
- *              the head's ci.yml run is green.
+ *              the head's ci.yml run is green. NOT while a merge train can board the PR (open, ready, `land`, no
+ *              `hold`, not armed: lib/merge-status.mjs trainBoardable): the train screen re-tests every car on the
+ *              fold, so the refusal is cured there and a per-PR sync only adds a full CI run to a saturated pool
+ *              (#7837 F4: a dozen such syncs deepened the 2026-12-01 runner starvation). Then it is `no`.
  *   gate-refused  the newest `gate` status on the head (read as for retest-refused, ci and open rows ok) failed its
  *              `gen` or `ratchets` row: the merge onto the tip does not regenerate cleanly or breaks a tree-wide
  *              ceiling (#5832: #5683, #5618, #5778). The cure starts with a sync, so this head's CI tests the
@@ -71,10 +74,11 @@ import { spawnSync } from "node:child_process";
 import { gitRun } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEPLOY } from "./github-api.mjs";
+import { DEPLOY, REPO } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { ciState } from "./pr-board.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
+import { trainBoardable } from "./lib/merge-status.mjs";
 import { ciRecordedBase, localMergeGenCheck, newerTipPaths } from "./merge-gate.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -87,6 +91,7 @@ export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "stale
  * @param {{ behind: boolean, conflict: boolean, unionConflicts?: string[], ci?: string, runStartedAt?: string|null, tipNewestAt?: string|null,
  *   failedJobs?: number|null, jobsError?: string|null, attempt?: number, retryFailedJobs?: number|null,
  *   tip?: { state: string, evidence: string }|null, retest?: { refused: boolean, tipMerges?: number, commits?: string[] }|null,
+ *   boardable?: boolean,
  *   gate?: { refused: boolean, rows: string[] }|null, ciBase?: string, baseMoved?: boolean, baseMoves?: number,
  *   merge?: { rows: string[], evidence: string }|null }} f
  *   unionConflicts = `merge=union` paths whose plain-text merge conflicts (unionTextConflicts()).
@@ -95,7 +100,8 @@ export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "stale
  *   failedJobs = jobs of a `cancelled` newest run that concluded `failure` (null: not read); jobsError = why not.
  *   attempt = the newest run's run_attempt; retryFailedJobs = red jobs across its earlier attempts (green runs only).
  *   retest = gateRetestRefusal() of the head's newest `gate` status, plus tipMerges / commits: the tip merges
- *   merge-gate's retest window still names for this head (null: not read).
+ *   merge-gate's retest window still names for this head (null: not read). boardable = a merge train can board the PR
+ *   (read only when retest refused): retest-refused alone is then `no` (#7837 F4).
  *   gate = gateMergeRefusal() of the same status; ciBase / baseMoved / baseMoves = the newest run's recorded merge base
  *   and whether (how many) first-parent tip commits the head lacks lie past it (#5832).
  *   merge = mergeCrossing() of a local merge onto the tip: the merge-gate rows (gen / ratchets) it FAILs (null: not run
@@ -132,6 +138,9 @@ export function decideSync(f) {
   const gateRows = (f.gate?.rows || []).filter((r) => r === "gen" || r === "ratchets");
   if (f.gate?.refused && gateRows.length) {
     return { verdict: "gate-refused", why: `the gate refused this head on ${gateRows.map((r) => `${r}=FAIL`).join(" ")} (the merge onto the tip): sync and push, so this head's CI tests the combination, then fix what it shows` };
+  }
+  if (f.retest?.refused && f.boardable) {
+    return { verdict: "no", why: "the gate's retest row refused this head, but it is a train car (ready, land, no hold, unarmed): the next train re-tests it on the fold; sync only for a conflict, a stale red or a real red" };
   }
   if (f.retest?.refused) {
     const shown = (f.retest.commits || []).slice(0, 3).map((c) => String(c).slice(0, 8)).join(", ");
@@ -289,7 +298,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (u.error) note0 = `union paths unchecked (${u.error}): a union-conflict cannot be detected`;
     unionConflicts = u.paths;
   }
-  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null;
+  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false;
   let ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
   const addNote = (t) => { note = note ? `${note}; ${t}` : t; };
   if (behind && !offline) {
@@ -345,13 +354,19 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
           const t = newerTipPaths({ cwd: ROOT, tip: tip.out, head: head.out, ciAt: run?.created_at || runStartedAt, ciBase: ciBase || ciRecordedBase(run, request), gitRun: asGate });
           if (t.error) addNote(`the retest window is unreadable (${t.error}): retest-refused cannot be confirmed`);
           retest = { ...retest, tipMerges: t.error ? 0 : t.commits.length, commits: t.error ? [] : t.commits };
+          // #7837 F4: a train car is not synced for retest alone. An unreadable PR keeps the old verdict (sync).
+          const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=open&per_page=10`);
+          const pr = p.error || !Array.isArray(p.json) ? null : p.json.find((x) => x?.base?.ref === DEPLOY);
+          if (p.error) addNote(`PR unreadable (${p.error}): whether a train can board it is unknown`);
+          const labels = (pr?.labels || []).map((l) => l?.name || l);
+          boardable = !!pr && trainBoardable({ draft: pr.draft, land: labels.includes("land"), hold: labels.includes("hold"), armed: !!pr.auto_merge, branch });
         }
       }
       snap?.save();
     }
   } else if (offline) addNote("offline: CI state not read, only a conflict can be detected");
   const tipNewestAt = behind ? readGit(["log", "-1", "--format=%cI", `${head.out}..${tip.out}`]).out || null : null;
-  const facts = { behind, conflict, unionConflicts, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves };
+  const facts = { behind, conflict, unionConflicts, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable };
   let d = decideSync(facts), merge = null;
   // tip-crossed: only a green head nothing else decided, and only when the caller asked (it runs gen:check). The
   // merge is merge-gate's own throw-away worktree (no ci time: its retest row is not this verdict's).

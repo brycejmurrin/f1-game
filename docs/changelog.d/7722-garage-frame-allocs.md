@@ -1,0 +1,1 @@
+Fixed: The garage home camera, departure wheels and retro cockpit telemetry no longer allocate per frame: the home fit and free pane are memoised, the departure timeline is built once per config, and the retro digits come from arithmetic (#7722).

@@ -22,12 +22,14 @@ const RaceControl = (function () {
   // 360 s/lap hard cap.
   // TT, quali and the AI-only harnesses pass no `post` and keep the rules below.
   const POST_FINISH_CAP = 75;
+  // THE "car is out" predicate, finished or retired (#7883 R2); a DSQ alone is not out.
+  function isOut(c) { return !!(c.finished || c.retired); }
   function finishPending(cars, raceT, lapsTarget, raceT0) {
     if (raceT - (raceT0 > 0 ? raceT0 : 0) > 360 * lapsTarget) return false;
     let running = false, pending = false;
     for (let i = 0, n = cars ? cars.length : 0; i < n; i++) {
       const c = cars[i]; if (!c) continue;
-      if (!c.finished && !c.retired) running = true;
+      if (!isOut(c)) running = true;
       if (c.finished && !c.retired && raceT < (c.finishT || 0) + (c.penalty || 0)) pending = true;
     }
     return running && pending;
@@ -42,7 +44,7 @@ const RaceControl = (function () {
       if (!c.human && !c._nHuman) continue;
       anyHuman = true;
       if (c.finished && !c.retired) humanFinished = true;
-      if (!c.finished && !c.retired) allHumansDone = false;
+      if (!isOut(c)) allHumansDone = false;
     }
     // A time penalty is served on the CLOCK (classification sorts finishers by
     // finishT + penalty, game.js endRace), so a finisher carrying one is not
@@ -731,7 +733,7 @@ const RaceControl = (function () {
   // tick does not shift the verdict with its place in cars[]. Live when unstamped.
   const snapProg = (o) => (Number.isFinite(o._snapProg) ? o._snapProg : o.prog);
   const snapSpeed = (o) => (Number.isFinite(o._snapSpeed) ? o._snapSpeed : o.speed);
-  const isOut = (o, skip) => o.finished || o.retired || (skip && skip(o));
+  const outOr = (o, skip) => isOut(o) || (skip && skip(o));
   // THE FORWARD-GAP SEARCH, ONCE PER STEP (#3109 row 12): scored per car against the whole field it was
   // O(n²) a step under the SC. The snapshot is frozen for the step (stamped before beginLineStep), so the
   // first call sorts the field once by snapshot place on the lap and each car walks that ring forward from
@@ -742,7 +744,7 @@ const RaceControl = (function () {
   const RING_EPS = 1e-6;
   let ringCars = null, ringTotal = NaN, ringOk = false;
   const ring = [], ringKey = [];
-  const lapPlace = (p, total) => ((p % total) + total) % total;
+  const lapPlace = (p, total) => M4.wrapMod(p, total);
   function ringFor(cars, total) {
     if (cars !== ringCars) return false;
     if (ringTotal === total) return ringOk;
@@ -761,9 +763,9 @@ const RaceControl = (function () {
     // first car still on track by cumulative prog is. Otherwise that car's
     // forward gap search wrapped to the tail of the field a lap away and it
     // ran SC_CATCH while it should be setting the SC pace.
-    if (leader && isOut(leader, skip)) {
+    if (leader && outOr(leader, skip)) {
       leader = null;
-      for (const o of cars) if (!isOut(o, skip) && (!leader || snapProg(o) > snapProg(leader))) leader = o;
+      for (const o of cars) if (!outOr(o, skip) && (!leader || snapProg(o) > snapProg(leader))) leader = o;
     }
     if (!c || c === leader || !(total > 0)) return SC_PACE;
     let gap = Infinity;
@@ -776,13 +778,13 @@ const RaceControl = (function () {
         const w = ringKey[j] - kc + (lo + m < n ? 0 : total);   // non-decreasing along the walk
         if (w - RING_EPS >= gap) break;
         const o = ring[j];
-        if (o === c || isOut(o, skip)) continue;
+        if (o === c || outOr(o, skip)) continue;
         const d = ((snapProg(o) - c.prog) % total + total) % total;   // forward, on the road
         if (d > 0 && d < gap) gap = d;
       }
     } else {
       for (const o of cars) {
-        if (o === c || isOut(o, skip)) continue;
+        if (o === c || outOr(o, skip)) continue;
         const d = ((snapProg(o) - c.prog) % total + total) % total;   // forward, on the road
         if (d > 0 && d < gap) gap = d;
       }
@@ -808,7 +810,7 @@ const RaceControl = (function () {
     const i = !ranked ? -1 : ranked[c.rank - 1] === c ? c.rank - 1 : ranked.indexOf(c);
     for (let j = i - 1; j >= 0; j--) {
       const o = ranked[j];
-      if (o.finished || o.retired || (fair && fair(o))) continue;
+      if (isOut(o) || (fair && fair(o))) continue;
       const gap = snapProg(o) - c.prog;
       if (!(gap < HOLD_M)) return Infinity;
       return Math.max(0, (snapSpeed(o) || 0) * (gap < HOLD_M / 2 ? 0.9 : 1));
@@ -818,6 +820,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { create, finishDelay, finishPending, flagOut, beginLineStep, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

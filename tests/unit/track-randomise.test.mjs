@@ -125,3 +125,12 @@ test("mutate: point 0 and the start straight stay, 2–3 points move ≤ 60 m, o
   assert.ok(n >= 3, "most variants keep every point (" + n + "/6 compared point by point)");
   assert.equal(TR.mutate([[0, 0], [100, 0], [100, 100]], 1).ok, false, "a loop with no point 300 m from the start cannot move");
 });
+
+test("#7715: designOne judges each candidate with its own seed, the one USE commits", () => {
+  const { TR } = bootEditor();
+  const seen = [];
+  const c = TR.designOne(1234, 0, "MIXED", { tries: 3, base: { seed: 99 }, check: (d) => { seen.push(d.seed); return { ok: true, stats: {} }; }, score: () => 1 });
+  assert.ok(c, "a candidate");
+  assert.equal(seen.at(-1), c.seed, "the accepted check saw the candidate's seed, not the design's old one");
+  assert.ok(!seen.includes(99));
+});

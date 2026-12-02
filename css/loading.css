@@ -88,7 +88,7 @@
   padding: var(--gap) var(--pad);
   border: 1px solid var(--card-line);
   border-radius: var(--r-md);
-  /* --plate-opaque is 74% alpha in the default theme: the title menu read through the card (#7694 row 4). */
+  /* --plate-strong is 74% alpha in the default theme: the title menu read through the card (#7694 row 4). */
   background: var(--surf-1);
   box-shadow: var(--edge), var(--lift-2);
   opacity: 0;
@@ -147,6 +147,8 @@
    the scrim would hide the scene the card is being framed against, and the
    full-screen click-swallow would eat every click meant for the panel. */
 #loading[data-phase="hold"] { background: none; pointer-events: none; }
+/* The docked editor owns the right edge: centre the card in what is left of the screen, not under the dock (#7727). --dock-px is 0 (:root) when no dock is open. */
+#loading[data-phase="hold"] { padding-right: max(var(--safe-r), calc(var(--dock-px) + var(--gap))); }
 /* BUSY and PREP are wait plates only (garage return, shader warm, track build):
    they must not sit above #carsetup (z-index 35) with pointer-events: auto and
    eat the first CLOSE GARAGE / menu tap on a slow SwiftShader frame before

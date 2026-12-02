@@ -10,7 +10,7 @@ const nextFrame = () => new Promise(resolve => {
   const timer = setTimeout(resolve, CAPTURE_RETRY_MS / CAPTURE_RETRY_FRAMES);
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
 });
-// TIME and WEATHER are the engine's own discrete sets (js/race/weather-arc.js VALID, setTimeOfDay): no continuous clock exists.
+// TIME and WEATHER are the engine's own discrete sets (js/race/weather-arc.js IDS, setTimeOfDay): no continuous clock exists.
 const TODS = [["dawn", "Dawn"], ["day", "Day"], ["dusk", "Dusk"], ["night", "Night"], ["default", "Track default"]];
 const WXS = [["dry", "Dry"], ["overcast", "Overcast"], ["fog", "Fog"], ["wet", "Wet"], ["rain", "Rain"], ["storm", "Storm"]];
 let live = null, samplePass = null;
@@ -149,24 +149,7 @@ function create(G, deps) {
     if (typeof deps.ltApply === "function") deps.ltApply();
     else if (typeof LightStore !== "undefined" && LightStore.reapply) LightStore.reapply();
   };
-  // Photo looks belong to the free-camera visit, not to the lighting profile.
-  // Writes stay live-only; the observer restores the exact pre-visit values
-  // whenever FreeCam hides its panel, including Escape and teardown.
-  if (typeof PhotoKit !== "undefined" && typeof LightTune !== "undefined" && LightTune.LT) {
-    const freeRows = G.$("fc-rows"), freeRoot = G.$("freecam");
-    if (freeRows && freeRoot && !G.$("fc-looks")) {
-      const lookSession = PhotoKit.createLookSession((id) => LightTune.LT[id], ltWrite);
-      const lookControls = PhotoKit.mountLookControls(freeRows, lookSession, document);
-      if (lookControls && typeof MutationObserver !== "undefined") {
-        new MutationObserver(() => {
-          if (!freeRoot.hidden) return;
-          if (lookSession.end()) {
-            for (const button of lookControls.children) button.setAttribute("aria-pressed", "false");
-          }
-        }).observe(freeRoot, { attributes: true, attributeFilter: ["hidden"] });
-      }
-    }
-  }
+  // Photo looks mount once, from the PhotoStudio stub (js/ui/photo-studio.js create), before this body loads (#7678).
   const st = { open: false, source: "race", aspect: "wide", highRes: false, samples: 1, grid: "thirds", postcard: false, busy: false, closing: false, metadata: {}, back: null, snapshot: null, borrowed: null, generation: 0, subject: null };
   const lens = { mm: null, focus: null }, offLens = { mm: null, focus: undefined };
   let sceneTap = null, reticleTimer = null, lastFocusAvailable = false;

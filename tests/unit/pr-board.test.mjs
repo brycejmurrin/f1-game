@@ -6,14 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brief, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure,
+  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded,
 } from "../../tools/ci/pr-board.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHA = (n) => String(n).padStart(40, "a");
 
 const base = {
-  draft: false, armed: false, mergeMethod: null, mergeableState: "clean", ci: "success", gate: "passed", fullTier: true,
+  draft: false, armed: false, mergeMethod: null, mergeableState: "clean", ci: "success", ready: "passed", fullTier: true,
 };
 const fullJobs = () => ["CI", "Selected specs (verdict)", "Per-circuit geometry sweeps", "Smoke (page boots, __apex responds)"].map((name) => ({ name, conclusion: "success" }));
 const ctx = () => ({});
@@ -37,8 +37,8 @@ test("suggest: ready PR waits for overall CI success even after guards pass", ()
 });
 
 test("suggest: LAND needs the gate; a pending or absent gate waits", () => {
-  assert.equal(suggest({ ...base, gate: "pending" }, ctx()), "WAIT");
-  assert.equal(suggest({ ...base, gate: "none" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...base, ready: "pending" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...base, ready: "none" }, ctx()), "WAIT");
 });
 
 test("suggest: READY — draft, green, gate passed; there is no ready cap (2026-10-16)", () => {
@@ -54,7 +54,7 @@ test("suggest: a draft waits while ci runs, without the gate, or when the fast t
   const d = { ...base, draft: true };
   assert.equal(suggest({ ...d, ci: "queued" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "in_progress" }, ctx()), "WAIT");
-  assert.equal(suggest({ ...d, gate: "pending" }, ctx()), "WAIT");
+  assert.equal(suggest({ ...d, ready: "pending" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "cancelled" }, ctx()), "WAIT");
   assert.equal(suggest({ ...d, ci: "none" }, ctx()), "WAIT");
 });
@@ -68,8 +68,8 @@ test("suggest: SYNC — dirty, and it outranks FIX and LAND", () => {
 test("suggest: FIX — ci failed on the head, or Structural guards failed", () => {
   assert.equal(suggest({ ...base, ci: "failure" }, ctx()), "FIX");
   assert.equal(suggest({ ...base, ci: "failure", armed: true, mergeMethod: "merge" }, ctx()), "FIX");
-  assert.equal(suggest({ ...base, draft: true, ci: "failure", gate: "failed" }, ctx()), "FIX");
-  assert.equal(suggest({ ...base, ci: "in_progress", gate: "failed" }, ctx()), "FIX");
+  assert.equal(suggest({ ...base, draft: true, ci: "failure", ready: "failed" }, ctx()), "FIX");
+  assert.equal(suggest({ ...base, ci: "in_progress", ready: "failed" }, ctx()), "FIX");
 });
 
 test("suggest: FOREIGN-ARM — armed with squash or rebase (MERGE-COMMIT-ONLY); wins over everything", () => {
@@ -81,7 +81,7 @@ test("suggest: FOREIGN-ARM — armed with squash or rebase (MERGE-COMMIT-ONLY); 
 test("suggest: NONE — armed with MERGE and healthy; never LAND again", () => {
   const armed = { ...base, armed: true, mergeMethod: "merge" };
   assert.equal(suggest(armed, ctx()), "NONE");
-  assert.equal(suggest({ ...armed, ci: "queued", gate: "pending" }, ctx()), "NONE");
+  assert.equal(suggest({ ...armed, ci: "queued", ready: "pending" }, ctx()), "NONE");
   assert.equal(suggest({ ...armed, mergeMethod: "MERGE" }, ctx()), "NONE");
 });
 
@@ -89,7 +89,7 @@ test("suggest (M6): LAND waits on the hold LABEL; a land-labelled PR is NONE (la
   assert.equal(suggest({ ...base, hold: true }, ctx()), "WAIT");
   assert.equal(decide({ ...base, hold: true }).why, "ready and green, but it carries the hold label (the one veto)");
   assert.equal(suggest({ ...base, land: true }), "NONE");
-  assert.equal(decide({ ...base, land: true }).why, "labelled land: land.yml runs the gate and arms it");
+  assert.equal(decide({ ...base, land: true }).why, "labelled land: no merge gate posted on this head yet");
   assert.equal(suggest({ ...base, land: true, ci: "failure" }), "FIX", "a red under land is still work");
   assert.equal(suggest({ ...base, mergeHold: true }), "LAND", "a legacy MERGE-HOLD: body line vetoes nothing (merge-gate ignores it)");
   assert.equal(SUGGESTIONS.includes("ARM"), false);
@@ -150,7 +150,7 @@ test("evaluate: sorts, derives ci/gate/failing jobs, and every green draft is RE
   assert.deepEqual(r.rows.map((x) => x.number), [3, 5, 7, 9]);
   assert.deepEqual(r.rows.map((x) => x.suggest), ["READY", "FIX", "WAIT", "READY"], "every green draft is READY");
   assert.deepEqual(r.rows[1].failing, ["Smoke (2)"]);
-  assert.equal(r.rows[1].gate, "failed");
+  assert.equal(r.rows[1].ready, "failed");
   assert.equal(r.rows[1].mergeMethod, "merge");
 });
 
@@ -158,8 +158,8 @@ test("render: header, one line per PR, a footer; empty board says so", () => {
   const r = evaluate([{ pr: prObj(1, { title: "x".repeat(80) }), runs: [], checkRuns: guard() }]);
   const out = render(r);
   const lines = out.split("\n");
-  assert.match(lines[0], /^PR\s+LANE\s+OWNER\s+LEASE\s+ADOPTED\s+TITLE\s+STATE\s+HEAD\s+MERGEABLE\s+AUTO-MERGE\s+CI\s+FAILING JOBS\s+GATE\s+PLAN\s+SUGGEST$/);
-  assert.match(lines[1], /^#1\s+-\s+-\s+-\s+0\s+x{39}…\s+ready\s+a{39}1\s+clean\s+-\s+none\s+-\s+passed\s+-\s+WAIT$/);
+  assert.match(lines[0], /^PR\s+LANE\s+OWNER\s+LEASE\s+ADOPTED\s+TITLE\s+STATE\s+HEAD\s+MERGEABLE\s+AUTO-MERGE\s+CI\s+FAILING JOBS\s+READY\s+MERGE\s+PLAN\s+SUGGEST$/);
+  assert.match(lines[1], /^#1\s+-\s+-\s+-\s+0\s+x{39}…\s+ready\s+a{39}1\s+clean\s+-\s+none\s+-\s+passed\s+-\s+-\s+WAIT$/);
   assert.match(lines.at(-1), /^pr-board: 1 open PR\(s\)$/);
   const empty = render(evaluate([]));
   assert.match(empty, /no open PRs into claude\/f1-game-project-26h3ng/);
@@ -261,16 +261,46 @@ test("measure --pr on a PR that is closed or targets another base is a bad-args 
   }
 });
 
-test("measure: any API error fails the whole board with the error text", () => {
-  const prs = [prObj(1)];
-  for (const where of ["pulls?", "pulls/1", "head_sha=", "check-runs"]) {
-    const v = measure({ request: fakeApi({ prs, fail: where }).request });
-    assert.equal(v.ok, false, where);
-    assert.match(v.error, /HTTP 500/);
-    assert.deepEqual(v.rows, []);
+test("measure: a failed open-PR LIST read still fails the whole board", () => {
+  const v = measure({ request: fakeApi({ prs: [prObj(1)], fail: "pulls?" }).request });
+  assert.equal(v.ok, false);
+  assert.match(v.error, /HTTP 500/);
+  assert.deepEqual(v.rows, []);
+});
+
+test("measure: one PR's failed read degrades that row only (#7824: jobs HTTP 502 blanked the board)", () => {
+  const green = (id) => [{ id, status: "completed", conclusion: "success" }];
+  const prs = [prObj(1), prObj(2), prObj(3, { draft: true })];
+  const opts = {
+    prs, runsBySha: { [SHA(1)]: green(91), [SHA(2)]: green(92), [SHA(3)]: green(93) },
+    jobsByRun: { 91: fullJobs(), 92: fullJobs() }, checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard(), [SHA(3)]: guard() },
+  };
+  for (const [where, read] of [["pulls/1", "detail"], [`head_sha=${SHA(1)}`, "runs"], [`commits/${SHA(1)}/check-runs`, "check-runs"], ["runs/91/jobs", "jobs"]]) {
+    const v = measure({ request: fakeApi({ ...opts, fail: where }).request });
+    assert.equal(v.ok, true, where);
+    assert.deepEqual(v.rows.map((r) => r.number), [1, 2, 3], `${where}: every row survives`);
+    const r1 = v.rows[0];
+    assert.match(r1.readError, new RegExp(`^${read}: HTTP 500`), where);
+    assert.equal(r1.suggest, "WAIT", `${where}: an unread row is never LAND/READY`);
+    assert.match(r1.why, /read failed/);
+    if (read === "runs") assert.equal(r1.ci, "unknown");
+    if (read === "check-runs") assert.equal(r1.ready, "unknown");
+    assert.deepEqual(v.rows.slice(1).map((r) => [r.suggest, r.readError]), [["LAND", undefined], ["READY", undefined]], where);
+    assert.deepEqual(degraded(v).map((r) => r.number), [1]);
+    assert.match(brief(v), /, 1 degraded \(a read failed\)$/);
+    assert.match(brief(v), /read error: /);
+    assert.match(render(v), /WAIT \(READ-ERROR\)/);
+    assert.match(render(v).split("\n").at(-1), /degraded \(#1/);
   }
-  const jobsFail = fakeApi({ prs, runsBySha: { [SHA(1)]: [{ id: 9, status: "completed", conclusion: "failure" }] }, fail: "/jobs" });
-  assert.match(measure({ request: jobsFail.request }).error, /jobs: HTTP 500/);
+});
+
+test("--alarm never counts a degraded row as stalled, and decide puts readError first", () => {
+  const row = { number: 1, draft: false, ci: "success", ready: "passed", hold: false, ciAt: "2026-01-01T00:00:00Z" };
+  assert.equal(stalled([row]).length, 1);
+  assert.equal(stalled([{ ...row, readError: "jobs: HTTP 502" }]).length, 0);
+  assert.equal(decide({ ...base, readError: "jobs: HTTP 502" }).action, "WAIT");
+  assert.equal(decide({ ...base, draft: true, readError: "runs: HTTP 504" }).action, "WAIT");
+  assert.equal(degraded(evaluate([{ pr: prObj(1) }])).length, 0);
 });
 
 test("measure without a token reports the hint (no request leaves the box)", () => {
@@ -450,14 +480,14 @@ test("pr-snapshot: the ETag store round-trips through artifacts/ and a 304 reuse
 
 test("--brief: one line per PR with the fields an orchestrator acts on, then a tally line", () => {
   const rows = [
-    { number: 7, draft: true, land: false, ci: "success", gate: "passed", suggest: "SYNC", sha: "1234567" + SHA(1), owner: "claude:session_01ABC", title: "garage: works sheet", mergeableState: "dirty", failing: [],
+    { number: 7, draft: true, land: false, ci: "success", ready: "passed", suggest: "SYNC", sha: "1234567" + SHA(1), owner: "claude:session_01ABC", title: "garage: works sheet", mergeableState: "dirty", failing: [],
       why: "merge conflict with the deploy branch", plan: { state: "open", items: 14, open: ["Close #1 as stale", "**now:** hold the sync push until #2 merges"] } },
-    { number: 8, draft: false, land: true, hold: true, ci: "failure", gate: "pending", suggest: "FIX", sha: "7654321" + SHA(2), owner: null, title: "t", mergeableState: "blocked", failing: ["Structural guards"], why: "", plan: { state: "none" } },
+    { number: 8, draft: false, land: true, hold: true, ci: "failure", ready: "pending", suggest: "FIX", sha: "7654321" + SHA(2), owner: null, title: "t", mergeableState: "blocked", failing: ["Structural guards"], why: "", plan: { state: "none" } },
   ];
   const out = brief({ rows }, { sync: { 7: { ok: true, verdict: "conflict" } } }).split("\n");
   assert.equal(out.length, 3);
-  assert.equal(out[0], "#7 draft ci=success gate=passed → SYNC | 1234567 | plan 12/14 | session_01ABC | garage: works sheet | conflict; sync conflict | merge conflict with the deploy branch | now: hold the sync push until #2 merges");
-  assert.equal(out[1], "#8 ready+land ci=failure gate=pending → FIX | 7654321 | plan - | - | t | HOLD; red: Structural guards");
+  assert.equal(out[0], "#7 draft ci=success ready=passed merge=- → SYNC | 1234567 | plan 12/14 | session_01ABC | garage: works sheet | conflict; sync conflict | merge conflict with the deploy branch | now: hold the sync push until #2 merges");
+  assert.equal(out[1], "#8 ready+land ci=failure ready=pending merge=- → FIX | 7654321 | plan - | - | t | HOLD; red: Structural guards");
   assert.equal(out[2], "= pr-board: 2 open (1 SYNC, 1 FIX)");
   assert.equal(brief({ rows: [] }), "= pr-board: 0 open");
   const cli = (...a) => { try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...a], { encoding: "utf8", stdio: "pipe" }); return 0; } catch (e) { return e.status; } };
@@ -501,7 +531,7 @@ test("lease: a parked lease lapses PARK_GRACE_HOURS past its until-time; an unpa
 });
 
 test("measure reads every comment page, so adoptions older than the newest 100 comments still count", () => {
-  const pr = prObj(1, { comments: 150 });
+  const pr = prObj(1, { comments: 102 });
   const page1 = [{ created_at: "2026-11-10T00:00:00Z", body: "adopts PR #1 — claude:s1" }, ...Array.from({ length: 99 }, () => ({ body: "x" }))];
   const page2 = [{ created_at: "2026-11-12T00:00:00Z", body: "adopts PR #1 — claude:s2" }, { created_at: "2026-11-13T00:00:00Z", body: "adopts PR #1 — claude:s3" }];
   const { request: inner } = fakeApi({ prs: [pr], checksBySha: { [SHA(1)]: guard() } });
@@ -512,6 +542,44 @@ test("measure reads every comment page, so adoptions older than the newest 100 c
   const v = measure({ request, only: 1 });
   assert.equal(v.ok, true, v.error);
   assert.deepEqual([v.rows[0].adopted, v.rows[0].churn], [3, true]);
+});
+
+test("measure withholds ownership when a comment page is unavailable, malformed, short, or capped", () => {
+  const body = "```handoff\nhead: aaaa\nowner: cloud:old until 2099-01-01T00:00:00Z\n```";
+  const page1 = [{ created_at: "2026-12-01T04:00:00Z", body: "releases PR #1 — cloud:old" },
+    ...Array.from({ length: 99 }, () => ({ body: "filler" }))];
+  const page2 = [{ created_at: "2026-12-01T05:00:00Z", body: "adopts PR #1 — cloud:new" }];
+  const observe = (page, total = 101) => {
+    const { request } = fakeApi({ prs: [prObj(1, { body, comments: total }), prObj(2, { draft: true })],
+      runsBySha: { [SHA(2)]: [{ id: 92, status: "completed", conclusion: "success" }] },
+      checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard() } });
+    return measure({ request: (qs) => /^issues\/1\/comments\?/.test(qs)
+      ? (qs.endsWith("page=1") ? { json: page1 } : page)
+      : request(qs) });
+  };
+  for (const [page, total, error] of [
+    [{ error: "HTTP 502" }, 101, "comments page 2: HTTP 502"],
+    [{ json: {} }, 101, "comments page 2: malformed comment data"],
+    [{ json: [null] }, 101, "comments page 2: malformed comment data"],
+    [{ json: [{ ...page2[0], created_at: "unknown" }] }, 101, "comments page 2: malformed comment data"],
+    [{ json: [] }, 101, "comments page 2: short page for 101 comments"],
+    [{ json: page2 }, 1001, "comments: 11 pages exceed the 10-page limit"],
+  ]) {
+    const v = observe(page, total);
+    assert.equal(v.ok, true);
+    const [unknown, other] = v.rows;
+    assert.equal(unknown.ownershipReadError, error);
+    assert.deepEqual([unknown.owner, unknown.lease, unknown.adopted, unknown.churn, unknown.adoptedUnleased, unknown.suggest],
+      ["cloud:old", "unknown", null, null, null, "WAIT"]);
+    assert.equal(unknown.why, `ownership unknown (${error}): re-run the board`);
+    assert.equal(brief(v).split("\n")[0].split(" | ")[5], "lease unknown");
+    assert.deepEqual(render(v).split("\n")[1].split(/\s+/).slice(3, 5), ["unknown", "unknown"]);
+    assert.equal(other.suggest, "READY");
+    assert.equal(other.ownershipReadError, undefined);
+  }
+  const recovered = observe({ json: page2 }).rows[0];
+  assert.equal(recovered.ownershipReadError, undefined);
+  assert.deepEqual([recovered.lease, recovered.adopted, recovered.churn, recovered.adoptedUnleased], ["live", 1, false, "cloud:new"]);
 });
 
 test("measure prefetches the per-PR reads in parallel rounds, not 3N sequential GETs (#6501 row 11)", () => {
@@ -531,4 +599,57 @@ test("measure prefetches the per-PR reads in parallel rounds, not 3N sequential 
   // each per-PR path is fetched once: the loop reuses the prefetched memo
   assert.equal(calls.filter((c) => /^pulls\/\d+$/.test(c)).length, 4);
   assert.equal(calls.filter((c) => /check-runs/.test(c)).length, 4);
+});
+
+test("measure --pr a,b reads only those PRs and brief prints one line each (#8055 S2)", () => {
+  const prs = [prObj(1), prObj(2), prObj(3)];
+  const { request, calls } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(2)]: guard(), [SHA(3)]: guard() } });
+  const v = measure({ request, only: [1, 3] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.rows.map((r) => r.number), [1, 3]);
+  assert.deepEqual(calls.filter((c) => /^pulls\/\d+$/.test(c)), ["pulls/1", "pulls/3"], "only the listed PRs are read");
+  const lines = brief(v).split("\n");
+  assert.equal(lines.filter((l) => /^#\d+ /.test(l)).length, 2);
+  assert.equal(lines.at(-1).split(" (")[0], "= pr-board: 2 open");
+});
+
+test("measure --pr a,b skips a closed or merged number instead of failing the board (#8079 review F1)", () => {
+  const prs = [prObj(1), prObj(2, { state: "closed" }), prObj(3)];
+  const { request } = fakeApi({ prs, checksBySha: { [SHA(1)]: guard(), [SHA(3)]: guard() } });
+  const v = measure({ request, only: [1, 2, 3] });
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.rows.map((r) => r.number), [1, 3]);
+  assert.deepEqual(v.skipped, [2]);
+});
+
+test("mergedSince reports the page cap when it stops paging there (#8079 review F2)", () => {
+  const T = "2026-12-01T18:00:00.000Z";
+  const full = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, merged_at: "2026-12-01T19:00:00Z", updated_at: "2026-12-01T19:00:00Z" }));
+  assert.equal(mergedSince(T, { request: () => ({ json: full }), maxPages: 2 }).capped, 2);
+  assert.equal(mergedSince(T, { request: () => ({ json: full.slice(0, 5) }) }).capped, undefined);
+});
+
+test("mergedSince: merged at/after T only, oldest first; stops paging once a page ends before T (#8055 S2)", () => {
+  const T = "2026-12-01T18:00:00.000Z";
+  const row = (n, merged, updated = merged) => ({ number: n, title: `t${n}`, merged_at: merged, updated_at: updated, head: { ref: `b${n}` }, html_url: `u${n}` });
+  const calls = [];
+  const request = (q) => { calls.push(q); return { json: [row(5, "2026-12-01T19:00:00Z"), row(4, null, "2026-12-01T18:30:00Z"), row(3, "2026-12-01T18:10:00Z"), row(2, "2026-12-01T17:00:00Z", "2026-12-01T18:20:00Z"), row(1, "2026-12-01T16:00:00Z")] }; };
+  const m = mergedSince(T, { request });
+  assert.deepEqual(m.prs.map((p) => p.number), [3, 5], "#2 merged before T (updated after it), #4 closed unmerged");
+  assert.deepEqual(Object.keys(m.prs[0]), ["number", "title", "mergedAt", "head", "url"]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0], "pulls?state=closed&base=claude%2Ff1-game-project-26h3ng&sort=updated&direction=desc&per_page=100&page=1");
+  assert.deepEqual(mergedLines(T, m.prs).at(-1), `= merged since ${T}: 2`);
+  assert.equal(mergedSince(T, { request: () => ({ error: "HTTP 500" }) }).error, "closed PR list: HTTP 500");
+  assert.equal(parseSince("2h", Date.parse(T)), "2026-12-01T16:00:00.000Z");
+  assert.equal(parseSince("later"), null);
+});
+
+test("CLI: --pr list and --merged-since usage errors exit 2 before any read", () => {
+  for (const args of [["--pr", "1,x"], ["--merged-since", "soon"], ["--merged-since", "3h", "--brief"]]) {
+    let code = 0;
+    try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...args], { stdio: "pipe", env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } }); }
+    catch (e) { code = e.status; }
+    assert.equal(code, 2, args.join(" "));
+  }
 });

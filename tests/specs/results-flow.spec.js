@@ -241,6 +241,18 @@ test.describe("results-flow — phone landscape acceptance", () => {
     }
   });
 
+  test("Escape advances one ceremony beat per press and leaves results open", async ({ page }) => {
+    await startGp(page);
+    await page.evaluate(() => window.__apex.finishRace({ ceremony: true }));
+    for (const beat of ["cooldown", "parcFerme", "podium"]) {
+      await phase(page, beat);
+      await page.keyboard.press("Escape");
+      await phase(page, NEXT[beat]);
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#results")).toBeVisible();
+  });
+
   test("race again and menu clear old ceremony ownership and overlays", async ({ page }) => {
     await startGp(page); await crossFlag(page); await skipChain(page);
     await page.locator("#res-next").tap();

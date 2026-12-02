@@ -630,6 +630,7 @@ async function precacheAssetLists() {
     "js/render/three/tlx-mem.js",
     "js/render/three/tlx-util.js",
     "js/render/three/tlx-texpool.js",
+    "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx.js",
     // LAZY_RACE — race payload every race needs
@@ -1409,11 +1410,13 @@ async function pooled(items, limit, fn) {
 // when an active worker finds its own generation evicted or unsettled.
 // `onName` learns the target before the first write, so a failed install can
 // clean up after itself (#6625).
+function buildMismatch(msg) { const e = new Error(msg); e.buildMismatch = true; return e; }
+const INSTALL_RETRIES = 2, INSTALL_RETRY_MS = 250;
 async function precacheGeneration(onName) {
   const [name, urls] = await Promise.all([currentCacheName(), precacheAssetLists()]);
   if (onName) onName(name);
   const build = name.slice(CACHE_PREFIX.length);
-  if (urls.shellBuild !== build) throw new Error("Application shell build does not match cache build " + build);
+  if (urls.shellBuild !== build) throw buildMismatch("Application shell build does not match cache build " + build);
   const cache = await openCache(name);
   // GLX is the fallback renderer every device can run: when TLX/WGX are not
   // cached (or fail), an offline boot without it is "graphics unavailable".
@@ -1428,6 +1431,11 @@ async function precacheGeneration(onName) {
   const required = urls.essential.filter((u) => !isShell(u)).concat(urls.optional.filter(isRequiredLazy).map(stampKey));
   await Promise.all(["./", "index.html"].map((u) => cache.put(u, urls.shellResponse())));
   await pooled(required, 6, async (u) => { if (!(await reuseHashed(cache, u)) && !(await reusePinned(cache, u))) await cacheRequiredAsset(cache, u); });
+  // version.json was read twice (the cache name, then the precached copy): a deploy between the reads leaves
+  // this generation holding another build's version.json. Retryable, never settled.
+  const vres = await cache.match("version.json");
+  const vbuild = vres ? Number((await vres.clone().json().catch(() => null) || {}).build) : NaN;
+  if (String(vbuild) !== build) throw buildMismatch("Precached version.json build " + vbuild + " does not match cache build " + build);
   await cache.put(INSTALL_COMPLETE_URL, new Response("complete"));
   invalidateCacheOrder();   // a marker is a rank input (computeCacheOrder)
   // The DEFERRED backends are the one group in `optional` that is NOT pinned
@@ -1516,12 +1524,17 @@ async function dropFailedGeneration(name) {
 self.addEventListener("install", (event) => {
   let target = null;
   event.waitUntil((async () => {
-    try { await precacheGeneration((n) => { target = n; }); } catch (e) {
-      // An essential miss or an unreadable build aborts the install (the old
-      // worker and its cache stay in charge). Say so, then keep the rejection.
-      swLog("warn", "install failed: " + errMsg(e));
-      if (target) { try { await dropFailedGeneration(target); } catch (err) { swLog("warn", "install cleanup: " + errMsg(err)); } }
-      throw e;
+    for (let attempt = 0; ; attempt++) {
+      try { await precacheGeneration((n) => { target = n; }); break; } catch (e) {
+        // An essential miss or an unreadable build aborts the install (the old
+        // worker and its cache stay in charge). Say so, then keep the rejection.
+        swLog("warn", "install failed: " + errMsg(e));
+        if (target) { try { await dropFailedGeneration(target); } catch (err) { swLog("warn", "install cleanup: " + errMsg(err)); } }
+        // A deploy landed between the build reads: re-read it and try again.
+        if (!e.buildMismatch || attempt >= INSTALL_RETRIES) throw e;
+        _cacheNamePromise = null; _cacheNameKnown = null; target = null;
+        await new Promise((r) => setTimeout(r, INSTALL_RETRY_MS));
+      }
     }
     await self.skipWaiting();
   })());

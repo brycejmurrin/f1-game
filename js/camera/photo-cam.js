@@ -90,6 +90,8 @@ function releasePhotoInput() {
 }
 function photoVisibilityChanged() { if (document.hidden) releasePhotoInput(); }
 // Integrate held input into the fly-cam each paused frame and publish dbgCam.
+const _pcFwd = [0, 0, 0], _pcRgt = [0, 0, 0];
+const _photoDbg = { eye: [0, 0, 0], target: [0, 0, 0], fov: 55, far: 2500, fog: 1.0, onboard: undefined, cine: undefined, roll: 0, dof: null };
 function updatePhotoCam(dt) {
   const spd = freeCam && freeCam.isOpen() ? freeCam.speed(photoKeys.boost)   // the panel's SPEED dial
     : (photoKeys.boost ? 95 : 34);                // m/s (Shift = boost)
@@ -102,8 +104,9 @@ function updatePhotoCam(dt) {
   photoMouse.dx = 0; photoMouse.dy = 0;
   photoCam.pitch = Math.max(-1.45, Math.min(1.45, photoCam.pitch));
   const cp = Math.cos(photoCam.pitch), sp = Math.sin(photoCam.pitch);
-  const fwd = [Math.sin(photoCam.yaw) * cp, sp, -Math.cos(photoCam.yaw) * cp];
-  const rgt = [Math.cos(photoCam.yaw), 0, Math.sin(photoCam.yaw)];
+  const fwd = _pcFwd, rgt = _pcRgt;   // pooled (#7678)
+  fwd[0] = Math.sin(photoCam.yaw) * cp; fwd[1] = sp; fwd[2] = -Math.cos(photoCam.yaw) * cp;
+  rgt[0] = Math.cos(photoCam.yaw); rgt[1] = 0; rgt[2] = Math.sin(photoCam.yaw);
   const mf = signedAxis((photoKeys.w ? 1 : 0) - (photoKeys.s ? 1 : 0) - photoMove.y - padInput.moveY - remoteInput.moveY);
   const ms = signedAxis((photoKeys.d ? 1 : 0) - (photoKeys.a ? 1 : 0) + photoMove.x + padInput.moveX + remoteInput.moveX);
   const mvIn = signedAxis((photoKeys.up ? 1 : 0) - (photoKeys.dn ? 1 : 0) + G.photoAlt + padInput.vertical + remoteInput.vertical);
@@ -122,8 +125,12 @@ function updatePhotoCam(dt) {
   // 1100 m on mobile (fog hides the edge); desktop can afford the full vista.
   // fog: 1.0 — the 0.15× default at the dbgCam branch was meant for the dev
   // view() hook; the tuner preview should show the REAL race fog anyway.
-  G.dbgCam = { eye: [e[0], e[1], e[2]], target: [e[0] + fwd[0] * 100, e[1] + fwd[1] * 100, e[2] + fwd[2] * 100],
-             fov: photoCam.fov, far: gfx.isMobile ? 1100 : 2500, fog: 1.0 };   // not 8000 — a huge far plane wrecks depth precision → z-fighting/flicker
+  // POOLED (#7678): one object per photo visit, refilled each paused frame; decorate()'s optional fields reset here.
+  const c = _photoDbg;
+  for (let i = 0; i < 3; i++) { c.eye[i] = e[i]; c.target[i] = e[i] + fwd[i] * 100; }
+  c.fov = photoCam.fov; c.far = gfx.isMobile ? 1100 : 2500; c.fog = 1.0;   // not 8000 — a huge far plane wrecks depth precision → z-fighting/flicker
+  c.onboard = undefined; c.cine = undefined; c.roll = 0; c.dof = null;
+  G.dbgCam = c;
   if (freeCam) freeCam.decorate(G.dbgCam, dt);   // roll, lens, status line — inert unless its panel is open
 }
 function enterPhotoMode(opener = null) {

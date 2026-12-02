@@ -60,7 +60,7 @@ function ySpan(op) {
 }
 
 test("marshalPost styles seat the roof on the wall and chain the pole to the hut", () => {
-  const styles = ["hut", "cabin", "kiosk", "tent", "tower", "bunker", "container"];
+  const styles = ["hut", "cabin", "kiosk", "tent", "tower", "watchtower", "bunker", "container"];
   const models = recordStyles(styles);
   assert.equal(models.size, styles.length, "one model per style");
   for (const style of styles) {
@@ -97,4 +97,16 @@ test("marshalPost styles seat the roof on the wall and chain the pole to the hut
     });
     assert.ok(chained, `${style}: pole AABB touches the hut or brace`);
   }
+});
+
+test("watchtower keeps its cabin and roof under the signal panel's 3.3 m foot", () => {
+  const models = recordStyles(["watchtower"]);
+  const ops = models.get([...models.keys()].find((k) => k.includes("|watchtower|")));
+  const pole = ops.find((o) => o.op === "cyl" && Math.abs(Math.abs(o.c[0]) - 1.12) < 1e-9);
+  const top = Math.max(...ops.filter((o) => o !== pole).map((o) => ySpan(o)[1]));
+  assert.ok(top < 3.3, `watchtower top ${top.toFixed(2)} must stay under the panel foot 3.30 or the panel is hidden`);
+  const cabin = ops.find((o) => o.op === "box" && o.sz[0] === 2.0 && o.sz[2] === 2.0);
+  const legs = ops.filter((o) => o.op === "cyl" && o !== pole && Math.abs(o.c[0]) < 1);
+  assert.equal(legs.length, 4, "four legs");
+  for (const leg of legs) assert.ok(ySpan(leg)[1] > ySpan(cabin)[0], "each leg reaches into the cabin floor");
 });

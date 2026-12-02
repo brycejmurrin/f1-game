@@ -344,7 +344,18 @@ const NetSdp = (function () {
     return fp && ufrag ? { fp, ufrag } : null;
   }
 
+  // Line endings normalised to the CRLF the format requires, with the final
+  // terminator guaranteed (moved here from NetHandshake, #7929).
+  function normaliseSdp(sdp) {
+    const lines = String(sdp || "").split(/\r\n|\n|\r/).filter((l) => l.length);
+    return lines.length ? lines.join("\r\n") + "\r\n" : "";
+  }
+  // The `a=candidate:` lines of a description, in order.
+  function candidateLines(sdp) {
+    return String(sdp || "").match(/^a=candidate:.*$/gmi) || [];
+  }
+
   // VERSION / verify stay module-local (pack/unpack / packChecked only).
-  return { pack, unpack, packChecked, fingerprint, identity };
+  return { pack, unpack, packChecked, fingerprint, identity, normaliseSdp, candidateLines };
 })();
 Object.freeze(NetSdp);

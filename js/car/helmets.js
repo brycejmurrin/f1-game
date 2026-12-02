@@ -442,21 +442,7 @@ const Helmets = (function () {
     return dAz(az, 0) <= (VISOR_AZ + grow * 110) * Math.min(1, 1.55 * Math.sin(Math.PI * f));
   }
   const isVisorEdge = (t, az) => !visorAt(t, az, 0) && visorAt(t, az, 0.020);
-  function isVisor(t, az) {
-    if (t < VISOR_T0 || t > VISOR_T1) return false;
-    // A LENS, not a rectangle: widest across the eyes, closing toward the brow
-    // above and the nose below, which is the shape of the aperture in the
-    // reference lid. A rectangular port reads as a stripe painted round the
-    // head; this one reads as a hole you can see out of.
-    // Full width across the eyes, closing at the brow above and the nose
-    // below: a big aperture, but one that stops before the temples. Pushed
-    // wider it becomes a band wrapping right round the head (measured at
-    // AZ 80 with a 3.2 ramp — the shell read as a helmet wearing a blindfold);
-    // pulled narrower it is a letterbox slot, which is what "dorky" looked
-    // like. The 1.55 ramp holds full width across the middle half.
-    const f = (t - VISOR_T0) / (VISOR_T1 - VISOR_T0);
-    return dAz(az, 0) <= VISOR_AZ * Math.min(1, 1.55 * Math.sin(Math.PI * f));
-  }
+  const isVisor = (t, az) => visorAt(t, az, 0);
 
   /* (t, az) -> { c, glass } for one vertex of the shell: the design's paint,
      or the visor. */

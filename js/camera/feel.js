@@ -200,9 +200,15 @@ const CamFeel = (function () {
   }
   // The key as the current scope sees it: state kept beside a follow (vantage's
   // bend-hang maps) must use it, or the two cameras share it after all.
-  function scopeKey(key) { return _ns + key; }
+  // Prefixed keys memoised per scope: follow() runs for every rig term every frame (#7678).
+  const _nsKeys = Object.create(null);
+  function nsKey(key) {
+    const m = _nsKeys[_ns] || (_nsKeys[_ns] = Object.create(null));
+    return m[key] || (m[key] = _ns + key);
+  }
+  function scopeKey(key) { return _ns ? nsKey(key) : key; }
   function follow(key, target, lambda, dt) {
-    if (_ns) key = _ns + key;
+    if (_ns) key = nsKey(key);
     if (!(dt > 0)) { _fol[key] = target; return target; }
     const cur = _fol[key];
     const next = cur == null || cur !== cur ? target : dampToward(cur, target, lambda, dt);
@@ -210,7 +216,7 @@ const CamFeel = (function () {
     return next;
   }
   function resetFollow(key) {
-    if (key) delete _fol[_ns + key];
+    if (key) delete _fol[scopeKey(key)];
     else for (const k in _fol) delete _fol[k];
   }
 

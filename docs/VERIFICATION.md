@@ -52,6 +52,10 @@ node tools/ci/verify-change.mjs --plan --json               # the same selection
 node tools/ci/verify-change.mjs --fast --json
 ```
 
+Named unit files: `node tools/ci/tooling-fast.mjs <file…> --quiet` (console: FAIL lines, their detail and the
+`= tooling-fast` verdict), never a `for f in …; do node --test $f | grep …; done` loop; a `| tail` or `| grep` after
+`node --test` masks its exit code, so a `not ok` goes unnoticed.
+
 A green `--changed` run is evidence for the changed slice, not that the deploy
 gate will pass (§4). Make ALL source edits first, then verify once: the tests
 serve `js/` and `css/` from the working tree.
@@ -182,7 +186,10 @@ Playwright retries default to **1 under `CI`** when unset (`playwright.config.js
 the change-aware `selected` gate sets `--retries=0` so a flake is news, not a
 doubled bill — except a QUARANTINED spec, which `select-specs.mjs` schedules
 alone in its own leg with `--retries=1` (2026-10-10, R3-CI-HEALTH-4), so one
-quarantined flake cannot red an otherwise green leg. Under `APEX_FAIL_ON_FLAKY=1`
+quarantined flake cannot red an otherwise green leg. That leg's kill timer holds
+both attempts' own timeouts plus setup (`RETRY_SELECTED_JOB_MIN`, 40 min, retry
+legs only; 2026-12-01, PR #7824's 900 s spec was cancelled at 18 min with no
+junit); a retry that still cannot fit is planned as `--retries=0`. Under `APEX_FAIL_ON_FLAKY=1`
 (every browser job in `ci.yml`) a pass-on-retry is a red unless its exact full
 test title matches an unexpired policy in `tests/data/flaky-quarantine.json`;
 the ledger names an accountable owner, evidence, expiry and review criteria.
@@ -224,6 +231,11 @@ is live; verify live `version.json` and the apex SHA with `deploy-research`
 after Pages succeeds. For failure triage: `node tools/ci/ci-watch.mjs --sha <head>`
 and agent `ci-red-triage`; never infer a verdict from a running job with zero
 failures or from a cancelled superseded run.
+
+A stale shrink-only baseline row (a cap or list above today's count, "lower it") fails on a PR and locally, and
+only warns on a merge-train head (`train/*`): each car's own PR run already held it, and no car can lower a row
+from inside a train (#8080). `tools/lib/stale-rows.mjs` owns the rule (`staleStrictIds` for circuit rows,
+`assertNoStale` for the rest). Growth over a cap fails everywhere.
 
 ## 7. Routine status reporting
 

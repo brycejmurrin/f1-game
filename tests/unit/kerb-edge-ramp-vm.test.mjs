@@ -158,3 +158,83 @@ test("a lateral band past 1.9 (synthetic, hw+3.7..4.7): no decel step at its out
     for (const [j, st, lo, hi] of saved) { St[j] = st; B[4 * j + 2] = lo; B[4 * j + 3] = hi; }
   }
 });
+
+// #7703: real lateral bands past 1.9 (def.kerbStrips lo/hi). Monza's raised chicane blocks sit at hw+3.7..4.7, Mexico's
+// run-off kerb paint at hw+1.75..4.9: stepping off a band's outer edge must not step the decel (Tracks.kerbEdge).
+for (const id of ["monza", "mexico"]) {
+  test(`${id}: no decel step at a lateral kerb band's outer edge`, async () => {
+    const h = await createGame({ track: id });
+    try {
+      await h.race(id); h.apex.headless(true); h.apex.go();
+      h.G.cars.forEach((c, i) => { if (!c.isPlayer) h.apex.retire(i, "bench"); });
+      const T = h.G.track, n = T.n, p = h.G.player, B = T.kerbStripBand;
+      let hit = null;
+      for (let i = 0; i < n && !hit; i++) for (const sd of [1, -1]) {
+        const st = sd > 0 ? T.kerbStripR : T.kerbStripL, o = 4 * i + (sd > 0 ? 2 : 0), j = (i + 1) % n;
+        const bar = sd > 0 ? (T.barR ? T.barR[i] : Infinity) : (T.barL ? T.barL[i] : Infinity);
+        if (st[i] && st[j] && B[o + 1] > 1.95 && B[4 * j + (sd > 0 ? 3 : 1)] === B[o + 1] && T.hw[j] === T.hw[i] &&
+            bar > T.hw[i] + B[o + 1] + 1.6) { hit = { i, sd, hi: B[o + 1] }; break; }
+      }
+      assert.ok(hit, `${id} has a reachable lateral band past hw+1.9`);
+      const s = (hit.i + 0.5) / n * T.total, e = T.hw[hit.i] + hit.hi;
+      const dec = (x) => {
+        h.apex.jump(s / T.total, 30, x); p.kerbGripSm = 1;
+        const v0 = p.speed; h.apex.act({ steer: 0, throttle: false, brake: false }, DT, 1);
+        return { d: (v0 - p.speed) / DT, onKerb: p.onKerb, off: p.offroad };
+      };
+      const on = dec(hit.sd * (e - 0.02)), off = dec(hit.sd * (e + 0.02)), deep = dec(hit.sd * (e + 1.55));
+      assert.ok(on.onKerb && !on.off && !off.onKerb && off.off, `the trial straddles the band's outer edge ${JSON.stringify({ on, off, hit })}`);
+      assert.ok(Math.abs(off.d - on.d) < DECEL_STEP_MAX, `${id} node ${hit.i}: decel step ${(off.d - on.d).toFixed(2)} m/s² (bound ${DECEL_STEP_MAX})`);
+      assert.ok(deep.d > off.d + 5, `the ramp still reaches grass drag past the band (${deep.d.toFixed(2)} vs ${off.d.toFixed(2)} m/s²)`);
+    } finally { h.close(); }
+  });
+}
+
+// A car beside the kerb can already be on grass when it passes the kerb's
+// longitudinal end. The lateral exit pins above do not exercise that seam.
+test("Spa: grass drag ramps past the longitudinal end of the right kerb", async () => {
+  const h = await createGame({
+    search: "?seed=42",
+    storage: { drivingHelp: 1, gripSteer: 1, racingLine: 1, tyreWear: "off" },
+    carMeshes: false,
+  });
+  try {
+    const A = h.apex, G = h.G;
+    A.seed(42);
+    await h.race("spa"); A.headless(true); A.go();
+    G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
+    assert.equal(G.ROAD_FOLLOW, 0);
+    assert.equal(G.raceLineAssist, 0);
+    const T = G.track, p = G.player, k = 231, s = k * T.total / T.n, hw = T.hw[k];
+    assert.equal(T.kerbR[k - 1], 1);
+    assert.equal(T.kerbR[k], 0);
+
+    const x = hw + 1.15, coast = { steer: 0, throttle: false, brake: false };
+    function place(arc, lateral) {
+      A.jump(arc / T.total, 30, lateral);
+      p.kerbGripSm = 1;
+      p.offT = 0;
+      p.offCut = false;
+    }
+    function tick() {
+      const s0 = p.s, speed = p.speed;
+      A.act(coast, DT, 1);
+      assert.ok(p.offroad && !p.onKerb && !p.wallT && !p.rescueT, "both sides stay on grass without a wall or rescue");
+      return { s0, decel: (speed - p.speed) / DT };
+    }
+    function sample(arc) {
+      place(arc, x);
+      return tick().decel;
+    }
+    const before = sample(s - 0.02), after = sample(s + 0.02);
+    assert.ok(Math.abs(after - before) < DECEL_STEP_MAX, `kerb-end decel step ${(after - before).toFixed(2)} m/s²`);
+    assert.ok(sample(s + 1.6) - after > 8, "kerb-end taper still reaches full drag for this grass depth");
+
+    place(s - 2, x);
+    const trace = Array.from({ length: 9 }, tick);
+    const crossing = trace.findIndex(({ s0 }) => s0 >= s);
+    assert.ok(crossing > 0, "the coast crosses the end of the kerb");
+    const step = trace[crossing].decel - trace[crossing - 1].decel;
+    assert.ok(Math.abs(step) < DECEL_STEP_MAX, `coasting kerb-end decel step ${step.toFixed(2)} m/s²`);
+  } finally { h.close(); }
+});

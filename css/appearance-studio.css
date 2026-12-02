@@ -182,13 +182,13 @@
   padding: calc(var(--gap) * .5);
   border: 1px solid var(--plate-line);
   border-radius: var(--r-sm);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   color: var(--text);
 }
 #appearance-studio [data-as="profile-row"] > button {
   flex: 1 1 auto;
   min-width: min(100%, 6.5rem);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   color: var(--text);
   border-color: var(--plate-line);
 }
@@ -201,7 +201,7 @@
 #appearance-studio [data-as="preview"] { position: relative; width: 100%; min-height: calc(var(--tap) * 6); aspect-ratio: 4 / 3; padding: calc(var(--pad) * 1.5); overflow: visible; background: var(--studio-scene-image, var(--home-scene-image, var(--carbon))); background-size: cover; background-position: center; display: flex; flex-direction: column; justify-content: center; gap: var(--gap); }
 #appearance-studio [data-as="preview-wrap"][data-shape="phone"] [data-as="preview"] { width: min(100%, calc(var(--tap) * 6)); aspect-ratio: 9 / 16; padding: var(--pad); }
 #appearance-studio [data-as="preview-brand"] { font-family: var(--font-ui); font-size: var(--fs-6); font-style: italic; font-weight: 800; color: var(--red); }
-#appearance-studio [data-as="preview-content"] { max-width: 80%; padding: var(--pad); border: 1px solid var(--plate-line); background: var(--plate-opaque); color: var(--text); }
+#appearance-studio [data-as="preview-content"] { max-width: 80%; padding: var(--pad); border: 1px solid var(--plate-line); background: var(--plate-strong); color: var(--text); }
 #appearance-studio [data-as="preview-wrap"][data-shape="phone"] [data-as="preview-content"] { max-width: 100%; }
 #appearance-studio [data-as="preview-door"] { padding: calc(var(--gap) * var(--preview-density, 1)) var(--gap); margin-block: calc(var(--gap) * .5); border-inline-start: 3px solid var(--red); background: var(--surf-3); font-size: var(--fs-2); font-weight: 700; }
 #appearance-studio [data-as="preview-content"] h3 { margin: 0 0 var(--gap); font-size: var(--fs-4); }
@@ -229,7 +229,7 @@
   #appearance-studio { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); }
   #appearance-studio [data-as="preview-side"] { order: 0; position: sticky; top: 0; padding: var(--pad); }
   #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 auto; }
-  #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #appearance-studio [data-as="preset-list"] button { min-height: var(--tap-paint); min-width: var(--tap-paint); }
 }
 /* UI Fit r6: Settings APPEARANCE studio — phone / high-scale reflow.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
@@ -10,6 +11,7 @@ const ROOT = new URL("../..", import.meta.url);
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
 const CSS_SIZE_SOURCE = await readFile(new URL("js/render/shared/canvas-css-size.js", ROOT), "utf8");
+const CHUNK_BINS_SOURCE = await readFile(new URL("js/render/shared/chunk-bins.js", ROOT), "utf8");
 const MAT4_SOURCE = await readFile(new URL("js/core/mat4.js", ROOT), "utf8");   // envFaceBegin's view matrices (P6)
 const DEFERRED_WEBGPU = MANIFEST.DEFERRED.webgpu;
 const deferredWebgpuSources = await Promise.all(
@@ -459,6 +461,7 @@ function makeGpuHarness(opts = {}) {
   vm.runInContext(`${VERTEX_PACK_SOURCE.replace(/^const\b/gm, "var")}\nwindow.VertexPack = VertexPack;`, context);
   vm.runInContext(`${INST_CELLS_SOURCE.replace(/^const\b/gm, "var")}\nwindow.InstCells = InstCells;`, context);
   vm.runInContext(`${CSS_SIZE_SOURCE.replace(/^const\b/gm, "var")}\nwindow.CanvasCssSize = CanvasCssSize;`, context);
+  vm.runInContext(`${CHUNK_BINS_SOURCE.replace(/^const\b/gm, "var")}\nwindow.ChunkBins = ChunkBins;`, context, { filename: absSrc("js/render/shared/chunk-bins.js") });
   vm.runInContext(`${MAT4_SOURCE.replace(/^const\b/gm, "var")}\nwindow.M4 = M4;`, context);
   // GLX-seam modules (must precede wgx.js). Eval as separate scripts — the
   // WGX_BUNDLE used for source-text pins would redeclare WGSLChunks/Post/Fx.
@@ -4269,14 +4272,53 @@ test("spatial variant fallback retains its successful UBO", async () => {
 });
 
 for (const hidden of [true, false]) test(`queued capture settles on ${hidden ? "hidden" : "recent-visible"} loss`, async () => {
-  const listeners = new Map();
-  const document = { hidden, addEventListener: (type, fn) => listeners.set(type, fn), removeEventListener: (type) => listeners.delete(type) };
-  const h = makeGpuHarness({ document }); const gfx = await h.create();
-  if (!hidden) listeners.get("visibilitychange")();
+  const document = Object.assign(new EventTarget(), { hidden });
+  let reloads = 0;
+  const h = makeGpuHarness({ document, onReload() { reloads++; } }); const gfx = await h.create();
+  if (!hidden) document.dispatchEvent(new Event("visibilitychange"));
   const rejection = assert.rejects(gfx.capturePixels(), /renderer unavailable/);
   h.loseDevice({ reason: "unknown" }); await rejection;
   await assert.rejects(gfx.capturePixels(), /device lost/);
+  if (hidden) {
+    assert.equal(reloads, 0);
+    document.hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(reloads, 1, "a live backend recovers only once when the tab is shown");
+  }
 });
+
+for (const when of ["during boot", "after refusal"]) {
+  test(`abandoned WGX cannot reload its WebGL2 successor after loss ${when}`, async () => {
+    const document = Object.assign(new EventTarget(), { hidden: true });
+    let releaseCompile, enterCompile, reloads = 0;
+    const compiling = new Promise((resolve) => { enterCompile = resolve; });
+    const finishCompile = new Promise((resolve) => { releaseCompile = resolve; });
+    const h = makeGpuHarness({
+      document, watchCss: true, shaderError: true,
+      beforeCompilationInfo() { enterCompile(); return finishCompile; },
+      onReload() { reloads++; },
+    });
+    const pending = h.create();
+    await compiling;
+    if (when === "during boot") {
+      h.loseDevice({ reason: "unknown" });
+      await new Promise(setImmediate);
+    }
+    releaseCompile();
+    assert.equal(await pending, null);
+    assert.ok(h.canvas.getContext("webgl2"), "WebGL2 can take the unclaimed canvas");
+    if (when === "after refusal") {
+      h.loseDevice({ reason: "unknown" });
+      await new Promise(setImmediate);
+    }
+    const pendingListeners = getEventListeners(document, "visibilitychange").length;
+    document.hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    assert.equal(reloads, 0, "the abandoned device must not reload the fallback page");
+    assert.equal(pendingListeners, 0, "the refused boot must release its listeners");
+  });
+}
 
 test("spatial async completion cannot publish onto a replaced device", async () => {
   const h = isolatedPost(); let settle;

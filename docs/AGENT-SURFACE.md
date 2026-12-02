@@ -19,6 +19,22 @@ need → skill (when / don'ts)
              no wrap       → run the tools/ CLI
 ```
 
+## Question → command
+
+The commands sessions hand-rolled most (census #8046, ledgers A–C, 2026-12-01). Each row's rule lives in the file
+named in its last column; this table only points.
+
+| Question | Command | Not this | Home |
+|---|---|---|---|
+| Do these named unit files pass? | `node tools/ci/tooling-fast.mjs <file…> --quiet` | a `for f …; node --test $f \| grep` loop; `\| tail` masks the exit code | `docs/VERIFICATION.md` §2 |
+| Where am I (start or resume)? | `node tools/ci/session-status.mjs --summary --pr [<n>]` | hand-rolled `git status` / `rev-list` / `gh api pulls` reads | skill `steward` §Lane |
+| What state is every open PR in? | `node tools/ci/pr-board.mjs --brief` | `--json \| node -e` | `orchestrator-brief.md` §Before launching |
+| How many jobs passed or failed on a sha? | `node tools/ci/ci-watch.mjs --sha <sha> --once` (`(N jobs, F failed, S skipped)`) | `check-runs \| group_by` | skill `steward` §Red 1 |
+| How deep is the Actions queue? | `node tools/ci/queue-depth.mjs` (informational, never a push hold) | counting runs by hand | `orchestrator-brief.md` §Before launching |
+| Why is this run red? | agent `ci-red-triage` | job-log greps in the main context | skill `steward` §Red 2 |
+| My act was denied: who does it? | the table in skill `steward` `references/denials.md` | re-wording and retrying | skill `steward` §Lane 6 |
+| What must a reporter agent hand back? | the reporter card's last block, §Hand-back (pr-reviewer, session-reader, finding-verifier, surface-reviewer, ci-red-triage); other cards: their Return format | a paraphrased row | `.claude/agents/<name>.md` |
+
 ## Bootstrap (auto-setup)
 
 All configured stdio servers use the shared output gateway: `outputLevel`
@@ -81,7 +97,7 @@ does not discover, install or validate hosted tools.
 **One-time Dashboard (not inventable from git):**
 
 1. Link this repo to environment **Apex 26** ([1e48729d-ccb7-11f1-bec7-b2318963e0b6](https://cursor.com/dashboard/cloud-agents/environments/e/1e48729d-ccb7-11f1-bec7-b2318963e0b6)) — the active Apex 26 environment DAD launches with. **Save** from `.cursor/environment.json` on the ship branch, then **Build** until the newest row is green. Committed `environment.json` wins over personal dashboard JSON; recurring / config-change builds are what new agents boot from (not one-off draft builds from agents).
-2. When starting a Cloud Agent, pick that environment — not a generic default — and pass the model explicitly: `composer-2.5` for routine jobs, Grok 7 for hard ones (confirm its exact Cursor slug at launch), never `default` or Auto. DAD launches follow the same rule. After boot, `cursor-cloud environment-info` should show `source: "Repository"`, `build.resolution: "resolved"`, and a `buildId`; run `npm run test:guards` without `npm install` first.
+2. When starting a Cloud Agent, pick that environment — not a generic default — and pass the model explicitly: `composer-2.5` for routine jobs, `grok-4.7` for hard ones, never `default` or Auto. DAD launches follow the same rule. After boot, `cursor-cloud environment-info` should show `source: "Repository"`, `build.resolution: "resolved"`, and a `buildId`; run `npm run test:guards` without `npm install` first.
 3. **MCP (required for `apex_*` / `browser_*` / `chrome_*` / `debugger_*` in Cloud):** the host
    does **not** attach project `.mcp.json` by itself ([capabilities](https://cursor.com/docs/cloud-agent/capabilities)).
    In [Cloud Agents → Integrations & MCP](https://cursor.com/agents) (team-shared:
@@ -601,9 +617,22 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   image had arrived since #6060): issues filed after that have none, so a worker asks Bryce for the numbers instead.
 - `node tools/ui/phone-shot-diff.mjs --shot <image> [--eval "<js>"]` boots the preset, reaches the screen and reports
   which elements are a different SIZE in the screenshot (screen-wide factor, per-element outliers, score per row; ~2 min).
-- `node tools/ci/pr-board.mjs --brief` is one line per open PR (state, ci, gate, suggestion, owner, the Plan's `now:`).
+- `node tools/ci/pr-board.mjs --brief` is one line per open PR (state, ci, `ready=` the Structural guards check,
+  `merge=` the merge-gate `gate` status with age and measured tip, suggestion, owner, the flags `STALE` /
+  `REFUSED <rows>` / `ARM-RACE`, the Plan's `now:`; #7837).
+- `node tools/ci/land-stall.mjs` is the land stall watchdog: one line per `land` PR unmoved > 60 min, an idle train
+  (none opened > 45 min with >= 2 boardable cars) or a land.yml job queued > 10 min; exit 1 on any (#7837 F3).
 - `sync-pr.mjs` and a local `tooling-fast --changed` verify a sync merge for the paths the MERGE decided
   (`syncMergeScope`), not the branch's whole diff again; CI's selection is unchanged.
+- Small readers (#8055, census #8046; each CLI-only, read-only, its flags and `--json` keys in `--help`):
+  `node tools/ci/gh-comments.mjs --issue <n> [--last K]` (title, state, labels, body, the K newest comments, linked
+  PRs; it pages to the end) and `--since 3h [--decision]` (repo-wide; `--decision`: Bryce's `decision:` comments);
+  `node tools/ci/pr-board.mjs --pr 7949,7958 --brief` and `--merged-since 3h`; `node tools/ci/train-status.mjs
+  [--last]` (the open or last train: cars, CI tally, `gate`, the land.yml screen job's `= merge-train` line, close
+  reason); `node tools/ci/config-paths.mjs --pr <n> | <file>…` (protected / routine / plain, and the `config-ok` the
+  PR needs, by merge-gate's own predicates); `node tools/manifest.cjs --keys | --get CSS [--minus CSS_DEFERRED] [--bytes]`.
+  `tests/unit/cli-help-lint.test.mjs` fails a tools CLI whose `--help` omits a declared flag or its `--json` keys
+  (offenders in `tests/data/cli-help-allowlist.json`, which only shrinks).
 
 ### Read-only UI inspector
 

@@ -31,6 +31,38 @@ test("bootstrap preserves machine-readable smoke evidence separately from consol
   }
 });
 
+test("preflight reports both npm markers consistently before and after the wait", (t) => {
+  const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-preflight-"));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const incomplete = "mcp-preflight: node_modules still incomplete after 1s; continuing (run: npm install)";
+  for (const [name, lock, sharp, finishing, expected] of [
+    ["missing", false, false, false, incomplete],
+    ["lock-only", true, false, false, incomplete],
+    ["sharp-only", false, true, false, incomplete],
+    ["ready", true, true, false, ""],
+    ["finish-at-deadline", false, true, true, "mcp-preflight: node_modules ready after 1s"],
+  ]) {
+    const root = path.join(fixture, name);
+    const deps = path.join(root, "node_modules");
+    fs.mkdirSync(deps, { recursive: true });
+    if (lock) fs.writeFileSync(path.join(deps, ".package-lock.json"), "");
+    if (sharp) fs.mkdirSync(path.join(deps, "sharp"));
+    const r = spawnSync("bash", ["-c", [
+      '. "$1"',
+      'finishing="$2"',
+      'sleep() { if [[ "$finishing" == true ]]; then : > "$ROOT/node_modules/.package-lock.json"; fi; }',
+      'mcp_preflight',
+    ].join("\n"), "preflight-test", path.join(ROOT, "tools/mcp/mcp-preflight.sh"), String(finishing)], {
+      env: { ...process.env, ROOT: root, APEX_MCP_PREFLIGHT_SECS: "1" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(r.status, 0, name + ": " + r.stderr);
+    assert.equal(r.stdout, "", name);
+    assert.equal(r.stderr.trimEnd().split("\n").at(-1), expected, name);
+  }
+});
+
 function run(args, extraEnv = {}) {
   return spawnSync(process.execPath, [SMOKE, ...args], {
     encoding: "utf8",
@@ -97,7 +129,7 @@ test("help names the never-wrap and the write path", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Never wraps test-bg/);
   assert.match(r.stdout, /mcp-smoke\.json/);
-  assert.match(r.stdout, /playwright status only/);
+  assert.match(r.stdout, /tools\/list does not launch a browser/);
 });
 
 test("cloud-agent-install clones chrome-devtools and embeds no key", () => {
@@ -218,7 +250,23 @@ test("judgeSmoke fails on ANY failed step, not only apex-tools", async () => {
   assert.deepEqual(gw.failures, ["launch js-debugger: exited 1 before tools/list answered"]);
   const npm = judgeSmoke({ steps: [okStep], launch: [{ server: "browserstack", pass: false, why: "timeout", backend: "npm-package", note: "x" }], apexTools: true });
   assert.deepEqual(npm.failures, ["launch browserstack: timeout [x; a cold npx cache needs the registry]"]);
+  const missing = { server: "browserstack", pass: false, blocked: "missing_credentials" };
+  assert.equal(judgeSmoke({ steps: [okStep], launch: [okLaunch, missing], apexTools: true }).ok, true);
   assert.equal(judgeSmoke({ steps: [{ server: "apex-tools", status: null }], launch: [], apexTools: false }).failures.length, 2);
+});
+
+test("BrowserStack without bindings is blocked without launching the configured server", (t) => {
+  const dir = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-smoke-browserstack-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, "mcp.json");
+  fs.writeFileSync(config, JSON.stringify({ mcpServers: {
+    browserstack: { command: process.execPath, args: ["-e", "process.exit(4)"] },
+  } }));
+  const r = run(["--json", `--mcp-json=${config}`], { BROWSERSTACK_USERNAME: "", BROWSERSTACK_ACCESS_KEY: "" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const report = JSON.parse(r.stdout);
+  assert.equal(report.launch[0].pass, false);
+  assert.equal(report.launch[0].blocked, "missing_credentials");
 });
 
 test("mcp-smoke exits 1 on a broken CLI step or a broken launch line, and passes the launch lines that work", () => {

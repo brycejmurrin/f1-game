@@ -165,6 +165,21 @@ test("race mix UI reports a refused sample and STOP cancels an active one", asyn
   enabled = true; buttons[0].onclick(); await Promise.resolve(); assert.equal(playing, true); buttons[1].onclick(); assert.equal(playing, false);
   G.soundOn = false; ui.refresh(); assert.equal(buttons[0].disabled, true); assert.ok(stops > 0);
 });
+test("race mix UI writes STOP disabled only on change, not on every store write (#7403 row 16)", () => {
+  const h = host(), panel = h.el("section", "audioset"); let subscriber = null;
+  let playing = false;
+  h.sb.RaceMixAudition = { active: () => playing, start: () => false, stop() {} };
+  const api = h.run("js/ui/race-mix-controls.js", "RaceMixControls"), G = { soundOn: true, store: { subscribe: (fn) => { subscriber = fn; return () => {}; } } };
+  api.create(G, panel);
+  const buttons = panel.querySelectorAll("button"), writes = [];
+  for (const b of buttons) { let v = b.disabled; Object.defineProperty(b, "disabled", { get: () => v, set: (x) => { writes.push(b.id); v = x; } }); }
+  for (let i = 0; i < 5; i++) subscriber("key" + i);
+  assert.ok(!writes.includes("as-mix-stop"), "unchanged STOP is not rewritten");
+  G.soundOn = false; subscriber("sound");
+  assert.ok(!writes.includes("as-mix-stop"), "STOP is not rewritten when unchanged");
+  playing = true; subscriber("play"); subscriber("play2");
+  assert.equal(writes.filter((w) => w === "as-mix-stop").length, 1, "STOP is written exactly once when playing flips");
+});
 test("controller profile UI resets only through Input and refreshes via its device event", async () => {
   const h = host(), panel = h.el("section", "controls"); let profile = { label: "Wheel", saved: true }, resets = 0;
   const input = { controllerProfile: () => profile, resetControllerProfile: () => { resets++; profile.saved = false; } };

@@ -35,7 +35,7 @@ function load() {
     Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console,
     GameStore: { CAREER_V: 1, store: { get: (k, d) => d, set() {} },
       seasonDriverId: (t, i) => t + ":" + i, migrateCareer: (c) => c },
-    Teams: { POINTS: [25], isReal: realIsReal, LIST: [] },
+    Teams: { POINTS: [25], isReal: realIsReal, LIST: [], byId: () => undefined },
     Parts: { getFactorySetup: () => ({}) },
     Tracks: { LIST: [], SEASON: [] },
   });
@@ -89,7 +89,7 @@ test("the tile asks the way the race asks: with the custom team's tier, not the 
     document: dom.document, addEventListener() {}, removeEventListener() {},
     setTimeout: () => 0, clearTimeout() {},
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} }, ScrollFade: { refresh() {} },
-    Career, Teams: { LIST: TEAMS, POINTS: [25], isReal: (t) => !!t && !t.custom && !t.legends },
+    Career, Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25], isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { ...DR, get: (code, tier) => { asked.push([code, tier]); return DR.get(code, tier); } },
     Parts: { CATALOG: [], getCost: () => 0 }, Tracks: { SEASON: [] },
     GameStore: { seasonDriverId: (t, i) => t + ":" + i },

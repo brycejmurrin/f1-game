@@ -44,9 +44,10 @@ he attends may run ONE spec by his explicit grant, detached, under the one-run
 lock and loadavg gate in `tools/ci/test-bg.mjs`. Never an agent's own route:
 
 ```sh
-node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # one spec, log artifacts/logs/spec-<name>.log
+node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js   # one spec, prints the log path for this attempt
+node tools/ci/test-bg.mjs --tail spec-<name>                  # print the tail command for the latest attempt
 node tools/ci/test-bg.mjs --status                            # running / how it ended
-node tools/ci/test-bg.mjs --wait --timeout 45                 # the waiter (a background task): exit 1 red, 124 still running
+node tools/ci/test-bg.mjs --wait --timeout 45                 # exit 1 for red or unverified, 124 while running
 node tools/ci/test-bg.mjs --stop                              # end it (never a PID kill: that orphans the browsers)
 ```
 
@@ -801,8 +802,10 @@ before:
 | `APEX_BROWSER_RUNNER` | `browser-group.yml` `group` (every shard) | `workflow_dispatch` (its only trigger) |
 | `APEX_CI_BROWSER_RUNNER` | `ci.yml` `selected` (every leg: selected, packed, spill, oversize, overbudget) | this repo's own `pull_request` and ci.yml's own dispatch only; the pages.yml train (any event) and the nightly stay on `ubuntu-latest` so a managed-runner outage never blocks a deploy |
 
-The value is ONE `runs-on` label string. The pure Node matrix also has a runner override. On same-repository ready PRs it defaults to `ubicloud-standard-4` (4 vCPU, 16 GB). Set `APEX_CI_NODE_RUNNER=ubuntu-latest` to route these jobs back to GitHub, or clear the override to restore Ubicloud. Fork PRs, the nightly and standalone dispatches use GitHub-hosted runners. Land, the gate, Pages, the
-deploy, the structural guards and the fast tier stay literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
+The value is ONE `runs-on` label string. The pure Node matrix also has a runner override. On same-repository ready PRs it defaults to `ubicloud-standard-4` (4 vCPU, 16 GB). Set `APEX_CI_NODE_RUNNER=ubuntu-latest` to route these jobs back to GitHub, or clear the override to restore Ubicloud. Fork PRs, the nightly and standalone dispatches use GitHub-hosted runners. The four structural guard shards
+(`guards-a`…`guards-d`) read the same expression and variable (2026-12-01). A merge-train head (`train/*`, `train-next/*`) never
+reads it: train #8084 lost a Ubicloud node-suites leg to a checkout network drop (Bryce, 2026-12-01). Land, the gate, Pages, the deploy, the guards
+roll-up and `lints` (apt, go and cargo installs) stay literal `ubuntu-latest`, while `renderer-macos` uses `macos-latest`
 (`tests/unit/ci-runner-variable.test.mjs` pins the list).
 
 **Train stays hosted (2026-11-20).** Pages run 44835564654 redded in mesa-xvfb setup on a Ubicloud leg (no apt mirror

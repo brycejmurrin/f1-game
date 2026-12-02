@@ -14,6 +14,14 @@
     night: false,
     theme: "green",
     lengthKm: 4.3,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/interlagos.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    // Junção-side apex paint (red 0.5 m at 1.8, white 3 m at 3.0; 8 m long). Its twin at 0.6265 −1
+    // K() seats a box on its rounded node and the mask rounds again, so a span is the box ± one 4 m node.
+    // and the 0.7414 pair are 0.18 m boxes that place() buries whole: nothing drawn, no span.
+    kerbStrips: [[0.6629 - 8 / 4285, 0.6629 + 8 / 4285, 1, 1.5, 4.5]],
     tyreSeverity: 0.92,  // Compact layout, moderate measured-era deg; above Japan 0.85 severity scale anchor
     baseHW: 7,
     terrainOuter: 120,
@@ -66,7 +74,7 @@
     // (the engine default is +1 = right). scenery/interlagos.js keys its paddock
     // and main stands off the same side (PIT / STAND).
     pit: { side: -1 },
-    furniture: { tree: "palm",  fol: [0.26, 0.48, 0.20], lamp: "post", lc: [1.0, 0.86, 0.58], sparse: true },  // warm subtropical; sodium-warm posts so night/dusk lights the straights
+    furniture: { tree: "palm",  fol: [0.26, 0.48, 0.20], lamp: "none", lc: [1.0, 0.86, 0.58], sparse: true },  // warm subtropical
     kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["concrete", "sandstone", "terracotta"],  // sun-bleached tropical concrete, not three greys
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,

@@ -21,6 +21,11 @@
     night: false,
     theme: "modern",
     lengthKm: 5.4,
+    // Scenery kerbs past the painted band ([s0, s1, side, lo?, hi?], in js/circuits/scenery/miami.js's
+    // frame, lo..hi m past the road edge): physics reads them as kerb, not grass (#7643, #7703).
+    // Keep the two in step; tools/track/kerb-inventory.cjs and tests/unit/kerb-strip-surface.test.mjs
+    // fail on a drawn kerb with no span here.
+    kerbStrips: [[0.897, 0.923, 1], [0.899, 0.921, -1]],   // bankedKerbStrip (default band)
     // TYRE SEVERITY: what the SURFACE and the speeds do to a tyre, on top of the
     // work the LAYOUT already makes it do (js/physics/tyre-model.js derives that
     // emergently from the forces the car made). Real 2026 rate / the 0.0493 s/lap
@@ -60,7 +65,7 @@
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──
-    // sectors/turns: curated FIA-aligned sector splits + turn apexes as RACING-LAP
+    // sectors/turns: sector splits + turn apexes as RACING-LAP
     // fractions (post startFrac/reverse), never fmap'd — tools/track/rotate-markings.cjs
     // re-seats turns when the start line moves.
     // turns: the OFFICIAL F1/FIA 2026 T1-T19 numbering (F1 live-timing corner
@@ -75,7 +80,12 @@
     // (0.345 / 0.664) do not apply to a lap timed from here.
     sectors: [0.2978, 0.6463],
     turns: [0.0463, 0.0628, 0.0823, 0.1813, 0.2128, 0.2388, 0.2648, 0.2773, 0.3770, 0.4374, 0.5533, 0.5793, 0.5968, 0.6118, 0.6170, 0.6333, 0.8803, 0.9078, 0.9508],
-    barrier: { a: [0.97, 0.32, 0.56], b: [0.08, 0.74, 0.78], c: [0.97, 0.80, 0.22], night: [0.30, 0.10, 0.32], tyre: [0.97, 0.32, 0.56] },  // vice pink/teal + sun gold
+    // vice pink/teal + sun gold. base/wraps/wrapM (#7912 m1): Miami is not a
+    // `street` def, so the engine's panels never read them; scenery/miami.js
+    // passes this object to its concrete wall() runs, which lay 30 m
+    // one-colour sponsor blocks with every third bare concrete.
+    barrier: { a: [0.97, 0.32, 0.56], b: [0.08, 0.74, 0.78], c: [0.97, 0.80, 0.22], night: [0.30, 0.10, 0.32], tyre: [0.97, 0.32, 0.56],
+               base: [0.70, 0.70, 0.72], wraps: [[0.08, 0.62, 0.70], [0.92, 0.30, 0.54], [0.10, 0.16, 0.36], [0.92, 0.30, 0.54]], wrapM: 30 },
     furniture: { tree: "none",  fol: [0.20, 0.48, 0.22], lamp: "post",  lc: [1.0, 0.78, 0.85] },
     kit: { marshal: "kiosk",     rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "portal",     camera: "scaffold",  hoarding: "led" },
     standSet: ["pastel", "teal", "alu"],

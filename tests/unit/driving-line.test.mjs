@@ -413,3 +413,13 @@ test("on banking the ribbon rides the road's own node-to-node LERP, LIFT above i
   const sMid = 10.5 * api.total / n;
   assert.ok(Math.abs(DL.bankOffset(tr, sMid, 3) - (nodeBank(10, 3) + nodeBank(11, 3)) / 2) < 1e-6);
 });
+
+test("draw with no api returns false instead of throwing (#7890)", () => {
+  const DL = load();
+  const gfx = { drawDrivingLine() { return true; } };
+  for (const mode of ["on", "corner"]) {
+    try { DL.setMode && DL.setMode(mode); } catch (e) { /* mode setter optional */ }
+    assert.equal(DL.draw(gfx, null, 0), false);
+    assert.equal(DL.draw(gfx, undefined, 0), false);
+  }
+});

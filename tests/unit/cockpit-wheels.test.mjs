@@ -56,16 +56,13 @@ function loadMesh(extra = {}, gfxExtra = {}) {
 }
 
 test("helmet camera preferences survive reload and only scale helmet vibration", () => {
-  const { opts, store } = loadOpts();
+  const { opts, store } = loadOpts({ "apex26.helmetShake": "soft" });
   opts.setHelmetEye("upright");
-  opts.setHelmetShake("soft");
   opts.setVisorShape("panoramic");
   const saved = loadOpts(Object.fromEntries(store)).opts;
   assert.deepEqual([saved.helmetEye(), saved.shakeScale("helmet"), saved.visorShape()], ["upright", 0.4, "panoramic"]);
-  saved.setHelmetShake("medium");
-  assert.equal(saved.shakeScale("helmet"), 0.7);
-  saved.setHelmetShake("off");
-  assert.equal(saved.shakeScale("helmet"), 0);
+  assert.equal(loadOpts({ "apex26.helmetShake": "medium" }).opts.shakeScale("helmet"), 0.7);
+  assert.equal(loadOpts({ "apex26.helmetShake": "off" }).opts.shakeScale("helmet"), 0);
   assert.equal(saved.shakeScale("cockpit"), 1);
 });
 

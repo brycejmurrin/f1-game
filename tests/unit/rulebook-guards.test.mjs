@@ -16,28 +16,35 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Every file a session loads as instructions or memory. Symlinks (Codex mirrors) and generated twins are skipped. */
+/** Every file a session loads as instructions or memory. Symlinks (.agents/skills mirrors .claude/skills) are skipped. */
 function instructionFiles() {
   const out = [];
   const add = (rel) => { const abs = path.join(ROOT, rel); if (fs.existsSync(abs) && !fs.lstatSync(abs).isSymbolicLink()) out.push(rel); };
-  const walk = (dir) => {
+  const walk = (dir, exts = [".md"], into = out) => {
     const abs = path.join(ROOT, dir);
     if (!fs.existsSync(abs)) return;
     for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
       const rel = path.posix.join(dir, e.name);
       if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) walk(rel);
-      else if (e.name.endsWith(".md")) out.push(rel);
+      if (e.isDirectory()) walk(rel, exts, into);
+      else if (exts.some((x) => e.name.endsWith(x))) into.push(rel);
     }
   };
   // docs/WORKERS.md is a retired stub since 2026-11-03 (the lane contract is skill `steward`), so it is not scanned.
   for (const f of ["AGENTS.md", "CLAUDE.md", ".github/pull_request_template.md", "docs/TESTING.md",
     "docs/VERIFICATION.md"]) add(f);
   for (const d of [".claude/rules", ".claude/skills", ".claude/agents", ".claude/memory"]) walk(d);
-  return out;
+  // Other hosts' rule copies (#7854 P3): Cursor auto-loads .cursor/rules/*.mdc (most are generated twins of
+  // .claude/rules, tools/gen/gen-cursor-rules.mjs), plus .cursor/BUGBOT.md and any future .cursor/skills; Codex reads
+  // .codex/. They join the retired-mechanism scan only: a twin restates its source by design, so counting it in the
+  // one-home tests below would double every rule sentence.
+  const hosts = [];
+  for (const d of [".cursor", ".codex"]) walk(d, [".md", ".mdc"], hosts);
+  return { own: out, hosts };
 }
-const FILES = instructionFiles();
+const { own: FILES, hosts: HOST_FILES } = instructionFiles();
 const text = new Map(FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
+const hostText = new Map(HOST_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
 
 // [id, canonical sentence (regex), home]. Each regex matches the RULE as a sentence, not a tool name or a pointer.
 const CANON = [
@@ -91,13 +98,18 @@ const RETIRED = [
   [/quoted relay/i, "quoted relays as a grant (provenance: Bryce's own label or `decision:` comment, AGENTS.md §Coordination)"],
   [/@parent\b/, "the `@parent` session alias (a question is `needs-decision` plus one comment)"],
   [/\brun-ci\b/, "the `run-ci` label (every draft push gets the fast tier plus a selected shard, plan §4.2)"],
+  // 2026-11-30 (owner decision; .claude/rules/claude-config.md §Hooks, the bash-guard sentence): the GitHub MCP is no
+  // longer a write route for any session; agents write with `gh api` REST. Matches a line that TEACHES a write through
+  // it, not a read tool, a `tools:` list, a settings/hook row or history.
+  [/\bwrites? go (?:by|through|via) (?:the )?(?:GitHub )?MCP|\b(?:by|through|via|with) (?:the )?GitHub MCP\b|GitHub MCP `?(?:create_pull_request|update_pull_request|issue_write|add_issue_comment|actions_run_trigger|run_workflow|cancel_workflow_run|rerun_failed_jobs)|^(?!tools:).*mcp__github__(?:create_|update_|issue_write|add_|actions_run_trigger|merge_|push_)/i,
+    "the GitHub MCP write route (retired 2026-11-30: agents write with `gh api` REST; .claude/rules/claude-config.md §Hooks)"],
 ];
 const HISTORY = /retired|superseded|history|deleted|replaces? the|replace them|no longer|slated for removal|era\b|was \d+ ?min/i;
 
 test("no instruction file teaches a retired mechanism", () => {
   const bad = [];
-  for (const f of FILES) {
-    text.get(f).split("\n").forEach((line, i) => {
+  for (const [f, body] of [...text, ...hostText]) {
+    body.split("\n").forEach((line, i) => {
       for (const [re, why] of RETIRED) {
         if (!re.test(line) || HISTORY.test(line)) continue;
         bad.push(`${f}:${i + 1}: ${line.trim().slice(0, 100)} — ${why}`);
@@ -113,6 +125,11 @@ test("the scan covers the surfaces it claims (a moved tree must not turn this in
     ".claude/skills/steward/references/labels.md"])
     assert.ok(text.has(f), `${f} is not scanned`);
   assert.ok(FILES.length > 50, `only ${FILES.length} instruction files found`);
+  // Other hosts: the hand-written Cursor entry, one generated twin, Bugbot's rules; never a symlink mirror.
+  for (const f of [".cursor/rules/apex-shared.mdc", ".cursor/rules/claude-config.mdc", ".cursor/BUGBOT.md"])
+    assert.ok(hostText.has(f), `${f} is not scanned`);
+  assert.ok(HOST_FILES.length >= 8, `only ${HOST_FILES.length} host rule files found`);
+  assert.ok(![...FILES, ...HOST_FILES].some((f) => f.startsWith(".agents/")), "a symlink mirror is scanned twice");
 });
 
 test("AGENTS.md stays under Codex's native 32 KiB cap", () => {

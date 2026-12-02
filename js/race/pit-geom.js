@@ -277,7 +277,7 @@ var PitGeom = (function () {
     if (!track || !(track.total > 0)) return null;
     const L = track.total;
     const z = (track.def && track.def.pitZone) || {};
-    const wrap = (v) => ((v % L) + L) % L;
+    const wrap = (v) => M4.wrapMod(v, L);
     // THE ENGINE OWNS THE WINDOW NOW, because it is road geometry: tracks.js
     // widens the tarmac across it (pitWiden), so a second copy of the arithmetic
     // here could drift from the road it describes. entryRunM stays as the
@@ -323,15 +323,14 @@ var PitGeom = (function () {
   // inWindow on two bare arcs: roadOf asks it for every AI on every step (laneX), and a zone literal per ask
   // was ~2.5k objects/s of garbage on a 22-car field (perf-debug-e5b2).
   function inSpan(a, b, s, L) {
-    const v = ((s % L) + L) % L;
+    const v = M4.wrapMod(s, L);
     return a <= b ? (v >= a && v <= b) : (v >= a || v <= b);
   }
 
   // Distance travelled INTO the window, 0 at the entry and lenM at the exit.
   // Used for the box test and for the lane's own progress readout.
   function throughM(zone, s, L) {
-    const v = ((s % L) + L) % L;
-    return ((v - zone.sIn) % L + L) % L;
+    return M4.wrapMod(M4.wrapMod(s, L) - zone.sIn, L);
   }
 
   // BOX_M / BOX_S stay module-local: zoneOf reads them; nothing outside this

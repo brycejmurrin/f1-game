@@ -302,7 +302,7 @@ window.DrivingLine = (function () {
   function draw(gfx, api, playerSpeed) {
     if (api) _api = api;
     const dm = drawMode();
-    if (dm === "off" || !gfx || typeof gfx.drawDrivingLine !== "function") return false;
+    if (dm === "off" || !gfx || !api || typeof gfx.drawDrivingLine !== "function") return false;
     ensure(api);
     // One scratch opts, refilled per frame: every backend reads it synchronously.
     _drawOpts.speed = playerSpeed || 0; _drawOpts.cornersOnly = dm === "corner";

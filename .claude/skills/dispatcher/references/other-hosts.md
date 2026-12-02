@@ -1,28 +1,58 @@
-# Orchestrating from Codex or Cursor (no session messaging)
+# Orchestrating independent sessions from Codex or Cursor
 
 Read when the orchestrator is a Codex thread or a Cursor agent, for example because the Claude tokens ran out. Those
-hosts cannot call `create_session`, `send_message` or `list_sessions`, so **GitHub is the whole bus**: the brief is an
-issue comment, the state is the PR's Plan and Hand-off block, and the signals are labels. Facts and sources:
+hosts coordinate independent sessions through GitHub. The issue comment carries the brief, the PR Plan and Hand-off
+block track the work, and labels signal state. Codex can also have native subagents within the current task. Facts and sources:
 `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`. Per-host lane rules: skill `steward`
 [`references/vendors.md`](../../steward/references/vendors.md). Everything else is the same as
 [`orchestrator-brief.md`](orchestrator-brief.md).
 
-## What changes from the Claude flow
+## Contents
 
-| Claude orchestrator | Codex or Cursor orchestrator |
-|---|---|
-| `create_session` launches a worker | **Bryce launches.** No agent starts another agent through his login (`docs/AGENT-SURFACE.md` §Per vendor). Post the brief as an issue comment (a Cursor orchestrator cannot: it hands the text to Bryce, DAD or a Claude lane to post), and he opens a Codex cloud task, a Cursor agent or a Claude session on it. |
-| `send_message` steers a running worker | Codex: a PR comment that starts `orchestrator:` and names the change; the worker reads it when it wakes or at its next checkpoint. Cursor's PR tools work (`CreatePullRequest`, `ManagePullRequest`, `EditPullRequestLabels`), so it can label PRs (e.g. `land`), but it has no issue-write tool and cannot comment on, create or label issues ([`vendors.md`](../../steward/references/vendors.md)). A Cursor orchestrator writes the change for a worker into its own PR's `next:` line or a PR label; issue claims go through Bryce, DAD or a Claude lane. |
-| `list_sessions` / `child-health.mjs` | `node tools/ci/pr-board.mjs --brief`: the LEASE column (`live`, `parked`, `lapsed`) and `churn:` replace the session list. A lapsed lease means the worker is gone: put the PR in the step 3 list for Bryce, who starts a `CONTINUE PR <n>` session (steward §Lane 3). |
-| `subscribe_pr_activity` | steward [`references/host-watch.md`](../../steward/references/host-watch.md) §Codex and Cursor. |
-| Subagent reviewers (`.claude/agents/`) | Per host: steward [`references/vendors.md`](../../steward/references/vendors.md) (Codex: built-ins only, point them at the card; Cursor loads the cards). No hook enforces the subagent rules there, so the prompt states them. |
-| `config-ok` / `ratchet-raise` added by the orchestrator | Not on Codex or Cursor. Their writes come from another GitHub App (`chatgpt-codex-connector` on Codex), which the gate does not count as an agent's. Put the request in the PR's `next:` line for Bryce or a later Claude orchestrator. |
+- Host routes
+- Cross-host requests and ownership
+- Native Codex delegation
+- The brief, as an issue comment
+- The loop, per checkpoint
+
+## Host routes
+
+**Reported** means a host or the repository described the route. **Exposed** means the current Codex host listed the tool. **Exercised** means a recorded call or GitHub event shows the specific action at the cited time. When GitHub omits tool attribution, the host’s receipt identifies the route. Current writes require their own authorization.
+
+| Action | Claude | Cursor | Codex | Grok/DAD |
+| --- | --- | --- | --- | --- |
+| Launch | **Reported.** The Claude orchestrator uses `create_session` into the worker role, in auto mode, with the issue/PR address and a brief. [Claude report] | **Reported.** Bryce or DAD starts a Cursor cloud agent in Apex 26. Use `composer-2.5` for routine work or `grok-4.7` for hard work. Fetch the deploy tip before pinning the source. [DAD report] · [DAD update] | **Reported.** Bryce starts the Cloud task. **Exercised.** The parent used native spawn, READY and message exchange inside it. Give editing children registered worktrees and record the full SHA. [Codex report] · [Native delegation] | **Reported.** Bryce steers DAD in the Grok Bot app. DAD uses Cursor’s CloudAgent API for its Cursor lanes and checks existing claims and work before launch. [DAD report] · [DAD update] |
+| Claim | **Reported.** Through guarded REST, post `claims #<n> — cloud:<session id>` and add `claimed`. Follow Steward on competing claims and recorded releases. [Steward claim and lane] · [Landed REST guard] | **Reported.** A guard dry-run allowed an issue comment. If the issue write is unavailable, put the claim in Hand-off `next:` for DAD or Claude to post. Keep `owner: cursor:<bc id>` on the PR. [DAD report] · [Cursor P4/P5] | **Reported.** Claim an assigned issue through the connector. **Exercised.** Codex posted a P1 canary issue comment and added its request label. Record `owner: codex:<task or thread id>` on the PR. [Canary request] · [P1 label events] · [Codex coordination reply] | **Reported.** Through its connected GitHub account, relay `claims #<n> — cursor:<bc id> (posted by grok:DAD)`. Use `grok:DAD` only for DAD-owned work. The listener respects other lanes’ ownership and checks duplicates. [DAD report] · [DAD update] |
+| Labels | **Reported** for guarded REST one-label writes. Claude-attributed `land` is **exercised** in historical events. Only the Claude orchestrator can apply an otherwise permitted routine `config-ok`; protected config goes to Bryce. [Landed label wording] · [Landed REST guard] · [Claude label events] | **Reported.** `EditPullRequestLabels` on the worker’s own PR. `lane:cursor` is **exercised** in historical Cursor events. A guard dry-run allowed one issue label. If that write is unavailable, relay through DAD. Live issue-label parity remains unverified. [DAD update] · [Cursor label events] · [Cursor P4/P5] | **Exercised.** Connector attribution on `lane:codex` and the P1 label add. Codex also exercised single-label removal after the matching ACK. GitHub recorded the canary removal with no app attribution. Connector `config-ok` and `ratchet-raise` cannot supply the gate’s approval. [Codex lane event] · [P1 label events] · [Codex coordination reply] · [Gate provenance] | **Reported.** DAD labels its own P1 asks and relays Cursor issue labels within its grant. Protected `config-ok` and `ratchet-raise` go to the authorized owner. [DAD report] · [DAD update] |
+| Ready flip | **Exercised.** Run `ship-pr --pr <n>` on the current draft head. After #7845 landed, GitHub records Ready transitions for #7864, #7865, #7867, #7868, #7869, #7871, #7872 and #7881. Claude’s acknowledgement identifies the REST route as `pulls/<n>/ccr/ready_for_review`. If the auto-mode classifier refuses the flip, Claude sends it to Bryce’s Needs list. [Landed ready rule] · [Claude Ready receipts] | **Reported.** On an authorized back half, after the exact-head check, `ManagePullRequest update_pr` with `draft:false`. Its `create_pr` action cannot set `draft:true`; relay draft creation if required. For #7863, Cursor handed off the conditional config question and Claude flipped it ready after confirming the diff touched no config paths. [DAD report] · [Cursor Ready handoff] | **Exercised.** Codex used the connector to mark #7866 ready on the verified head after `ship-pr` passed and Bryce directed the flip. For coordinated landing, give Claude the current `ship-pr` receipt and full head SHA. [Codex Ready receipt] · [Codex Ready handoff] · [Lane split] | **Reported.** Relay the current-head receipt to the authorized landing owner. The P4 worker hands off before Ready and routes any required protected approval to Bryce through Claude. #7863 needed no protected approval. [DAD update] · [Cursor Ready handoff] · [Lane split] |
+| Land | **Reported.** Request `land` after the appropriate ready check and refresh Hand-off. Claude owns cross-host coordination and the train. Actions evaluates `gate` and merges. Claude-attributed label events are **exercised** historically. [Claude report] · [Claude label events] | **Reported** through `EditPullRequestLabels` or `next: land` to DAD after the gate precheck. A historical `land` event is **exercised** with Cursor attribution. P4’s worker does not take this step. [DAD report] · [DAD update] · [Cursor label events] | **Exercised historically.** A `land` event on #6114 has connector provenance. **Exposed.** The connector lists an auto-merge action. Steward assigns arming to GitHub Actions. For this coordinated work, hand the exact head and receipt to Claude and let Actions land it. PR CI, merge `gate`, and Pages are separate observations. [Codex historical land event] · [Lane split] · [#7866 merge] | **Reported.** DAD can apply `land` under its standing grant after the gate precheck. It leaves approved PRs to the Claude-managed train and GitHub Actions. [DAD report] · [Lane split] |
+| Watch CI | **Reported.** `subscribe_pr_activity` on the owned PR. For a live-owned dependency, relay its merge receipt through its owner or the orchestrator. The sentinel handles confirmed ownerless PRs. [Claude report] · [Sentinel] | **Reported.** `subscribe_github_ci` on the branch and `subscribe_github_pr` on the PR. `GetDynamicTools` discovers MCP subscriptions. Inspect the current head when an event wakes the lane. [DAD report] · [DAD update] | **Exercised.** Read the PR head, then run `node tools/ci/ci-watch.mjs --sha <full-sha> --once` at a checkpoint. The audited host exposed no PR-subscription tool. Use the Steward fallback for a longer authorized wait. [Codex report] · [#7866 ready CI] · [Host-watch] | **Reported.** DAD receives deploy CI tip flips and Cursor-run completion events. It reports the red tip through P1 so Claude can route a single fixer. [DAD report] · [DAD update] |
+| Steer | **Reported.** `send_message` to the running worker's session. [Steer routes] | **Reported.** Write the change into the worker PR's Hand-off `next:` line or apply a PR label. Cursor has no issue-write tool. [Steer routes] · [Old steer row] | **Reported.** Post a PR comment that starts `orchestrator:` and names the change. The worker reads it when it wakes or at its next checkpoint. [Steer routes] · [Old steer row] | **Reported.** Relay the steer through DAD. [Steer routes] |
+
+## Cross-host requests and ownership
+
+Use the [P1 route] for an independent-session request. Add `needs-orchestrator` with one comment per request and include a request ID or nonce. Claude’s :19/:49 reply starts with `orchestrator-ack:` and identifies the matching request. The asking host removes its own label once its outstanding requests on that item are acknowledged. A Cursor worker who cannot write the item records the ask in `next:` for DAD or Claude to relay. The [P1 canary] exercised the matching nonce. An ACK for one request leaves later unmatched requests pending.
+
+Use the [Steward lease format] from the first push: `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>`, at most four hours ahead. An expired lease with unknown liveness goes through P1 and waits for explicit release. Keep native child IDs separate from provider owner IDs. [Claude confirmation]
+
+Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and deploy-checkout fast-forward. Its guard dry-runs cover an issue comment and one issue label. The cited Cursor PR label events exercise PR writes. Live issue writes and a fresh Cursor bootstrap remain unverified here. Claude’s guarded REST route and retirement lint landed in #7845 and #7860. [Cursor P4/P5] · [Cursor label events] · [Landed ready rule] · [Landed label wording]
+
+## Native Codex delegation
+
+- Use the existing [role cards](../../../agents/README.md) as briefs. For example, assign `worker` for a scoped implementation,
+  `code-hunter` for one audit slice, and `finding-verifier` to validate a claim. The host controls agent capabilities.
+- Confirm native collaboration is exposed. Give each child the goal, exact checkout and base SHA, owned and forbidden paths,
+  allowed actions, checks, and expected hand-back. Create a separate worktree for each editing child. For read-only work,
+  give the child the relevant source and artifact paths. Keep browser runs, integration, and acceptance with the parent.
+- Use native messages for children in this task. For independent sessions, use the issue or PR and its current lease.
+  Keep the native child ID separate from the PR owner and the provider session ID.
+- Check overlap, leases, gates, and label provenance before taking a cross-session action. Report observations and proposed
+  actions in the current chat when write access or authorization is missing. GitHub Actions owns landing and the release train.
 
 ## The brief, as an issue comment
 
-Post one comment per issue (on Cursor, hand it to Bryce to paste). It is the whole task for whichever host Bryce
-starts. It is [`orchestrator-brief.md`](orchestrator-brief.md) §The brief with its message line replaced, because the
-worker cannot message you. Every line must be checkable on GitHub.
+Post one brief per issue. When Cursor’s issue write is unavailable, use the P1 relay above. Use
+[`orchestrator-brief.md`](orchestrator-brief.md) §The brief and put cross-session messages on GitHub so every line can be checked.
 
 ```text
 BRIEF for any host (Claude, Codex, Cursor). AGENTS.md and skill `steward` bind; this adds only task facts.
@@ -32,20 +62,56 @@ EVIDENCE: <the repro or measurement and its command; JS symbols as apex-lsp call
 STATE: deploy tip <sha> at <time>; open PRs on the same paths (shared, not a blocker: D-033): <list>; decisions already made: <comment URLs>
 DONE WHEN: <the check that proves it, e.g. a named unit test or `verify-track <id>`>
 BRANCH: Claude `claude/<topic>`; Cursor and Codex `cursor/<topic>-<hash>`; draft PR with `Closes #<n>` and `lane:<host>`
-MODEL: Cursor launch: routine = `composer-2.5`, hard = Grok 7 (confirm its exact Cursor slug at launch), never `default` or Auto.
+MODEL: Cursor launch: routine = `composer-2.5`, hard = `grok-4.7`, never `default` or Auto.
 REPORT: only through the PR: Plan ticks, the Hand-off block (`owner:`, `next:`), `needs-decision` plus ONE comment
   (a Cursor worker writes both into `next:`).
-STOP AT: start+<N>k (the form `context-cap.py` reads); at the cap push, refresh the Hand-off block with `owner: none` and stop.
+STOP AT: start+<N>k (the form `context-cap.py` reads); at the cap push, refresh the Hand-off under Steward’s cap procedure and stop.
 ```
 
 ## The loop, per checkpoint
 
 1. `node tools/ci/pr-board.mjs --brief`, then read every PR whose head or labels changed since the last checkpoint.
-2. A red on a live owner's head belongs to the owner. A lapsed lease gets one adoption comment, and Bryce or a Claude
-   session takes it.
+   Triage by its LEASE column (`live`, `parked`, `lapsed`) and its `churn:` line; a `lapsed` lease is a prompt to
+   check ownership (step 2), not proof the owner stopped.
+2. A red on a live owner's head belongs to the owner. Send expired leases with unknown liveness to the orchestrator
+   and wait for a release or the takeover evidence required by steward §Lane 3 before posting an adoption comment.
 3. What needs Bryce goes in ONE list in his chat, first item first, each with its link and the exact `decision:` line.
-4. Arm the next wake (the `subscribe_pr_activity` row of the table), then end the turn. No sleep or shell-poll loops
-   (AGENTS.md rule 13).
+4. Use the Watch CI route above when authorized and available. Record any missing wake in the Hand-off block.
+   Keep one checkpoint per state change (AGENTS.md rule 13).
 
 When Claude tokens return, a Claude orchestrator takes over from GitHub alone. It needs no hand-over message, because
 every brief, lease and decision is already on the issues and PRs.
+
+[Claude report]: https://github.com/brycejmurrin/f1-game/issues/7854
+[DAD report]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7302491288
+[DAD update]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7302646834
+[Codex report]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7302488008
+[Codex coordination reply]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7320598688
+[Claude confirmation]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7302953806
+[Lane split]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7302509083
+[Canary request]: https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302774001
+[P1 canary]: https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990
+[P1 label events]: https://api.github.com/repos/brycejmurrin/f1-game/issues/7858/events?per_page=100
+[Codex lane event]: https://api.github.com/repos/brycejmurrin/f1-game/issues/6334/events?per_page=100&page=1
+[Claude label events]: https://api.github.com/repos/brycejmurrin/f1-game/issues/7856/events?per_page=100
+[Cursor label events]: https://api.github.com/repos/brycejmurrin/f1-game/issues/6127/events?per_page=100
+[Codex historical land event]: https://api.github.com/repos/brycejmurrin/f1-game/issues/6114/events?per_page=100
+[Gate provenance]: https://github.com/brycejmurrin/f1-game/blob/0f303a85bac6d5d76167190fbcdea3ccaab73337/tools/ci/lib/provenance.mjs#L40-L48
+[Cursor P4/P5]: https://github.com/brycejmurrin/f1-game/pull/7863
+[Landed ready rule]: https://github.com/brycejmurrin/f1-game/pull/7845
+[Landed REST guard]: https://github.com/brycejmurrin/f1-game/blob/0f303a85bac6d5d76167190fbcdea3ccaab73337/.claude/hooks/bash-guard.py#L406-L410
+[Steward claim and lane]: ../../steward/SKILL.md#lane--a-launched-session
+[Landed label wording]: https://github.com/brycejmurrin/f1-game/pull/7860
+[Native delegation]: https://github.com/brycejmurrin/f1-game/pull/7841
+[#7866 ready CI]: https://github.com/brycejmurrin/f1-game/actions/runs/46606168165
+[#7866 merge]: https://github.com/brycejmurrin/f1-game/pull/7866
+[P1 route]: https://github.com/brycejmurrin/f1-game/blob/2c1cd98ff1596c69f04acc6592b3442c6be09a1a/.claude/skills/steward/references/vendors.md#L82-L85
+[Steward lease format]: https://github.com/brycejmurrin/f1-game/blob/2c1cd98ff1596c69f04acc6592b3442c6be09a1a/.claude/skills/steward/references/vendors.md#L77-L81
+[Sentinel]: https://github.com/brycejmurrin/f1-game/blob/0f303a85bac6d5d76167190fbcdea3ccaab73337/.claude/skills/dispatcher/references/orchestrator-brief.md#L180-L191
+[Host-watch]: ../../steward/references/host-watch.md
+[Claude Ready receipts]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7305262849
+[Codex Ready receipt]: https://github.com/brycejmurrin/f1-game/pull/7866
+[Codex Ready handoff]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7304709069
+[Cursor Ready handoff]: https://github.com/brycejmurrin/f1-game/pull/7863#issuecomment-7305256862
+[Steer routes]: https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7320822022
+[Old steer row]: https://github.com/brycejmurrin/f1-game/blob/b52360badda3f26aa93ab3d967329fd2baf02973/.claude/skills/dispatcher/references/other-hosts.md#L18

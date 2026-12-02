@@ -451,6 +451,8 @@ const RealReplay = (function () {
     }
     function seekTo(t, highlight) {
       if (!run || !Number.isFinite(t)) return;
+      // An explicit event jump takes precedence over a scrub queued before it.
+      if (highlight) transport?.cancelScrub();
       const T = clamp(t, run.startT, run.duration);
       if (run.reel) {
         // NEXT/PREV names its item: findIndex would land on an earlier one still in its hold, and its skip() rewinds.
@@ -554,7 +556,12 @@ const RealReplay = (function () {
     function cutTo(h) {
       reposition(clamp(h.t - LEAD_S, run.startT, run.duration), h);
     }
-    function skip() { if (!run || !run.reel) return; run.reelIdx++; if (run.reelIdx < run.reel.length) cutTo(run.reel[run.reelIdx]); else finish(); }
+    function skip() {
+      if (!run || !run.reel) return;
+      transport?.cancelScrub();
+      run.reelIdx++;
+      if (run.reelIdx < run.reel.length) cutTo(run.reel[run.reelIdx]); else finish();
+    }
 
     function advanceReel() {
       // A large playback step can exhaust several holds. Consume each once;

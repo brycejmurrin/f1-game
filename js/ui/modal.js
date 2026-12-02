@@ -195,15 +195,13 @@ window.TopModal = (function () {
     return true;
   }
 
-  /* WHAT FOCUS MAY LAND ON. One selector — MenuNav's, once it has loaded (it
-     ships after this file) — and one visibility rule: a control that is
+  /* WHAT FOCUS MAY LAND ON. One selector — Dom.FOCUSABLE (js/ui/dom.js, #7899;
+     it loads before this file) — and one visibility rule: a control that is
      `hidden`, disabled, aria-hidden or has no box is not a landing spot:
      `focus()` on a hidden element (a search-filtered circuit row, a CSS-hidden
      button) is a silent no-op, so the containment below would read as done
      while focus stayed outside the layer. */
-  const FOCUSABLE_FALLBACK = "button:not([disabled]),a[href],input:not([disabled])," +
-    "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
-  const focusableSel = () => (window.MenuNav && window.MenuNav.FOCUSABLE) || FOCUSABLE_FALLBACK;
+  const focusableSel = () => Dom.FOCUSABLE;
   const shown = (el) => (window.UiLayers && window.UiLayers.shown) ? window.UiLayers.shown(el) : !el.hidden;
   const usable = (el) => !!el && !el.disabled &&
     !(el.getAttribute && el.getAttribute("aria-hidden") === "true") && shown(el);
@@ -220,6 +218,7 @@ window.TopModal = (function () {
     // the toolbar and must stay reachable by Tab for keyboard nudging.
     "dock-edit-bar": 1,
     "thumb-trainer": 1,   // its drill is pressed on the race buttons outside the panel
+    "ceremony-cooldown": 1, // keep the cooldown driving controls reachable
   };
   function firstFocusable(layer, skipTexty) {
     for (const el of layer.querySelectorAll(focusableSel())) {

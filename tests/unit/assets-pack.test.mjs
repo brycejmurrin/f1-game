@@ -1137,8 +1137,9 @@ test("packHd: the 512 px tier loads only on a desktop TLX with the feature on, a
 });
 
 test("packHd: a failed hd load retries at 256 px, not at 512 px again", () => {
-  const src = fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8");
-  assert.match(src, /_lastWant === "hd" \? \{ tier: "high" \}/);
+  const { nextTierDown } = assetLoader();   // the retry's pure tier pick (#8014 m1)
+  assert.equal(nextTierDown("albedo-upload", "hd"), "high");
+  assert.equal(nextTierDown("albedo-upload", "high"), null, "any other failure keeps its tier");
 });
 
 test("unload invalidates an in-flight pack upload and frees its partial texture", async () => {

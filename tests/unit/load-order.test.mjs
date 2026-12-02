@@ -178,6 +178,19 @@ test("companion screens load the storage and arrangement owners in dependency or
   }
 });
 
+test("overlay.html script tags equal MANIFEST.OVERLAY_ROSTER: same order, same plain/defer kind", () => {
+  const html = readFileSync(join(ROOT, "overlay.html"), "utf8");
+  const tags = [...html.matchAll(/<script\b([^>]*)\bsrc="([^"]+)"[^>]*><\/script>/g)]
+    .map((m) => ({ file: stripV(m[2]), defer: /\bdefer\b/.test(m[1]) }));
+  assert.deepEqual(tags, MANIFEST.OVERLAY_ROSTER, "run `node tools/gen/gen-shell.mjs`");
+  // render.js boots at parse time and reads <main> above it: never convert the plain scripts to defer.
+  assert.deepEqual(tags.slice(0, 4).map((t) => t.defer), [false, false, false, false]);
+  assert.ok(tags.slice(4).every((t) => t.defer));
+  // the companion tail is ONE constant shared with controller.html
+  for (const list of [MANIFEST.CONTROLLER, MANIFEST.OVERLAY_ROSTER.map((t) => t.file)])
+    assert.deepEqual(list.filter((f) => MANIFEST.COMPANION_TAIL.includes(f)), MANIFEST.COMPANION_TAIL);
+});
+
 test("index.html script sequence equals MANIFEST.FULL", () => {
   assert.deepEqual(scriptSrcs.map(stripV), MANIFEST.FULL);
 });

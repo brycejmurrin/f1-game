@@ -6,6 +6,7 @@
 // allowlist ever leaks — the store is poisoned with garage, save and account
 // keys and the file must not mention one of them. The allowlist's literal
 // defaults are cross-checked against the source files that read them.
+import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -67,6 +68,7 @@ function boot(opts = {}) {
   // Career collect/apply run migrateCareer. Teams is a HARD_EDGES dep of
   // SaveMigrate.remapPoints — load both only when a test exercises the career
   // file, so garage round-trips keep their pre-Teams verbatim customTeam shape.
+  if (opts.career || opts.careerLazy) ctx.Career = careerSlots;
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
     vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
@@ -1479,7 +1481,7 @@ test("a garage file reports the livery rows it could not keep, never drops them 
 
 test("garage import repairs catalog and sibling id collisions and remaps the selected paint", () => {
   const b = boot({ globals: {
-    Teams: { LIST: [{ id: "mclaren" }] },
+    Teams: { LIST: [{ id: "mclaren" }], byId: () => undefined },
     Liveries: { forTeam: () => [{ id: "default" }, { id: "special" }] },
   } });
   const rows = [sound("default", { c1: [1, 0, 1] }), sound("same"), sound("same", { c1: [0, 1, 0] }), sound("unique")];
@@ -1499,7 +1501,7 @@ test("garage import repairs catalog and sibling id collisions and remaps the sel
   assert.equal(JSON.parse(b.disk.get("apex26.livery.mclaren")), "same", "the first previously-resolvable sibling keeps selection");
 
   const reserved = boot({ globals: {
-    Teams: { LIST: [{ id: "mclaren" }] }, Liveries: { forTeam: () => [{ id: "default" }] },
+    Teams: { LIST: [{ id: "mclaren" }], byId: () => undefined }, Liveries: { forTeam: () => [{ id: "default" }] },
   } });
   reserved.loadGarage({ format: "apex26-garage-v1", garage: {
     "livery.mclaren": "default_imported",
@@ -1510,14 +1512,14 @@ test("garage import repairs catalog and sibling id collisions and remaps the sel
   assert.deepEqual(saved.map((l) => l.id), ["default_imported_2", "default_imported"]);
   assert.equal(once.garage["livery.mclaren"], "default_imported", "repair cannot steal a later valid selected id");
   const fresh = boot({ globals: {
-    Teams: { LIST: [{ id: "mclaren" }] }, Liveries: { forTeam: () => [{ id: "default" }] },
+    Teams: { LIST: [{ id: "mclaren" }], byId: () => undefined }, Liveries: { forTeam: () => [{ id: "default" }] },
   } });
   fresh.loadGarage(once);
   assert.deepEqual(fresh.garage().garage, once.garage, "a repaired garage export is a deterministic import fixed point");
 });
 
 test("garage import repairs dangling selections against imported or current custom rows", () => {
-  const globals = { Teams: { LIST: [{ id: "mclaren" }] }, Liveries: { forTeam: () => [{ id: "default" }] } };
+  const globals = { Teams: { LIST: [{ id: "mclaren" }], byId: () => undefined }, Liveries: { forTeam: () => [{ id: "default" }] } };
   const b = boot({ globals, disk: {
     "apex26.livery.custom.mclaren": JSON.stringify([sound("current")]),
   } });
@@ -1543,7 +1545,7 @@ test("garage import repairs dangling selections against imported or current cust
 
 test("duplicate-id repair stays deterministic for a large admitted custom list", () => {
   const b = boot({ globals: {
-    Teams: { LIST: [{ id: "mclaren" }] }, Liveries: { forTeam: () => [{ id: "default" }] },
+    Teams: { LIST: [{ id: "mclaren" }], byId: () => undefined }, Liveries: { forTeam: () => [{ id: "default" }] },
   } });
   const rows = Array.from({ length: 5000 }, () => sound("repeat"));
   const r = b.loadGarage({ format: "apex26-garage-v1", garage: { "livery.custom.mclaren": rows } });

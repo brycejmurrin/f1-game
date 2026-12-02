@@ -230,7 +230,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 
 | File | Global | Loaded | Purpose (header, first sentence) |
 |---|---|---|---|
-| `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). |
+| `dom.js` | `Dom` | tag | Dom: the DOM/format helpers every DOM-built screen shares (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). |
 | `title-fx.js` | `TitleFx` | tag | TitleFx: title-screen motion, wash and the background drawing. |
 | `track-maps.js` | `TrackMaps` | tag | TrackMaps: offline 2D circuit outlines for the track picker. |
 | `flags.js` | `Flags` | tag | national flags as inline SVG, for the circuit picker's flag strip and the hero caption beside a circuit's name. |
@@ -738,6 +738,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-mem.js` | `TLXShaders` | DEFERRED:three | TLXShaders.memCensus: the texture / render-target / buffer byte census for the TLX backend, the three-path answer to GLX.texCensus() (glx.js). |
 | `tlx-util.js` | `TLXUtil` | DEFERRED:three | TLXUtil: module-level helpers carved out of tlx.js (#6821, #6607 row 8): pumpAnimation (three's rAF pump), texStandIn (the 1x1 canvas a released texture… |
 | `tlx-texpool.js` | `TLXTexPool` | DEFERRED:three | TLXTexPool: the retired-texture pool carved out of tlx.js (#6821, #6479 row 10). |
+| `tlx-mirror.js` | `TLXMirror` | DEFERRED:three | TLXMirror: the rear-view mirror TARGET carved out of tlx.js (#7875 PR B, #7335 P3): the render target's shape (A·W14: the scene pass's attachment list, so the… |
 | `tlx-debug.js` | `TLXDebug` | DEFERRED:three | TLXDebug: the __tlx debug surface carved out of tlx.js (#6821, #6479 row 9). create(S) returns the object tlx.js exposes as api.__tlx. |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |
@@ -1517,6 +1518,11 @@ F1API.sessionResult(sessionKey)  -> [{pos, num, laps, points, dnf, dns, dsq, dur
 
 ## js/data/ — the hub and its tabs
 
+`js/data/` holds two unrelated things: the Data Hub feature (the hub shell, its tabs, `api*`, `telemetry-*`) and static
+game tables and defaults no hub tab reads (`teams`, `legends`, `driver-ratings`, `circuit-lore`, `settings-defaults`,
+`garage-defaults`, two `garage-*-motion` files). They stay together on purpose (#7396 D1): a move would edit the
+`tools/manifest.cjs` load-order paths, `tools/carview.html` and every test path for a naming gain only.
+
 WATCH position downloads bypass the raw HTTP cache. Their IndexedDB and
 in-memory caches match the session, lights-out timestamp, requested time window,
 driver roster and timing-completion state. Only completed timing is persisted;
@@ -2233,6 +2239,8 @@ object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-2
 | Track wear, env readback, decal runs (`setTrackWear`, `readEnvCube`, `decalRuns`, `trackPrepareConfig`) | yes | gap | gap |
 | HDR output, post retry, inspector (`hdrOutputActive`, `retryPost`, `inspectorHost`, `photoFocusAvailable`) | yes | gap | gap |
 | Soft-present hold, road LUT, pipeline stats (`holdSoftPresent`, `roadLutReady`, `litPipelineStats`) | gap | gap | yes (WGX-only) |
+| Road drying line (`frame.wetnessGroove`, WeatherArc `grooveX`; #7743, #7611 D3): the road drawn drier on the groove; GLX/WGX road shading reads the one scene-wide `frame.wetness` (D-049, D-058) | yes | gap | gap |
+| Mirror target mips and size cap (`mirrorBegin`; drift, record only, #7335 P4) | `_mirLevels`: cap 3 + glass LOD + mirror-rect ratio; size cap `_mirCapW/_mirCapH` (mirrorHi 2048x1024) | literal 1024x512 clamp (`glx.js` `PST.mirror.begin`), no mip plan | `_mirLevels`: inset LOD + 2; literal 1024x512 clamp. Not ported (D-049) |
 
 Adding or closing a row is a docs edit; closing a GLX gap needs a correctness or
 phone-safety reason (`.claude/rules/render-glx.md`).

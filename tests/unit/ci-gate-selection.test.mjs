@@ -12,6 +12,7 @@ import { report } from "../../tools/ci/ci-coverage.mjs";
 import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep } from "../helpers/ci-workflow.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { draftFilter, DRAFT_SLICES } from "../../tools/ci/lib/draft-node-slices.mjs";
 
 test("every path a ci.yml change filter names still exists", () => {
   // The job filters are `grep -qE` alternations over the changed-file list, and
@@ -103,8 +104,11 @@ test("selection resolves the event-specific base and fails closed when it cannot
   // Base resolution is delegated to ci-select-specs-step.sh -> ci-resolve-before.sh (HEAD~1 fallback).
   assert.match(selectJob, /ci-select-specs-step\.sh/);
   assert.match(selectStep, /ci-resolve-before\.sh/);
-  assert.match(selectStep, /no valid comparison base/);
-  assert.match(selectStep, /comparison base .* is unreachable/);
+  // #7505 R12: the step has no inline HEAD~1 fallback (the helper is committed); the checks live in the resolver.
+  assert.doesNotMatch(selectStep, /rev-parse --verify HEAD~1|if \[ -f tools\/ci\/ci-resolve-before\.sh \]/);
+  const resolver = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../tools/ci/ci-resolve-before.sh"), "utf8");
+  assert.match(resolver, /no valid comparison base/);
+  assert.match(resolver, /comparison base .* is unreachable/);
   assert.match(selectStep, /r\.reason === "unmatched"/);
   assert.doesNotMatch(selectStep, /skip\(\).*exit 0/);
   // The plan is what the runner reads: a JSON matrix plus a run/skip flag.
@@ -298,7 +302,7 @@ test("select plans the node-suites matrix and can skip unused slices (unit-plan 
   // A draft asks for the needed rows only; every other event keeps all six.
   assert.match(String(plan.env.NEEDED_ONLY), /github\.event_name == 'pull_request'/);
   assert.match(plan.run, /FLAG="--needed-only"/);
-  assert.match(plan.run, /pick-unit-slices\.mjs --since "\$BASE" \$FLAG --github-output/);
+  assert.match(plan.run, /\n *pick --since "\$BASE" \$FLAG\n/);
   assert.match(selectJob, /^      any_node: \$\{\{ steps\.plan\.outputs\.any_node \}\}$/m);
   assert.match(selectJob, /^      driving: \$\{\{ steps\.plan\.outputs\.driving \}\}$/m);
   assert.match(selectJob, /^      slices: \$\{\{ steps\.plan\.outputs\.slices \}\}$/m);
@@ -312,11 +316,12 @@ test("select plans the node-suites matrix and can skip unused slices (unit-plan 
   const nodeIf = (node.match(/^    if: (.*)$/m) || [])[1] || "";
   assert.match(nodeIf, /needs\.select\.outputs\.any_node == 'true' \|\| github\.event_name != 'pull_request'/,
     "node-suites may skip at the job level only on a pull request with no needed slice");
-  // Decisions D1/D2 (the CI selection plan, PR #2560 §6): no draft
-  // (run-ci or not) and no Pages call runs the node slices; ready PRs, the
-  // nightly and dispatch do.
-  assert.ok(nodeIf.includes("!(github.event_name == 'pull_request' && github.event.pull_request.draft) &&"),
-    "node-suites skips every draft, every draft, now that drafts otherwise run");
+  // Decisions D1/D2 (the CI selection plan, PR #2560 §6) took node-suites off drafts; #8013 m2 (#7837 F8) brings back
+  // the vm rows a draft's diff selects: the job no longer skips drafts, the plan step filters them.
+  assert.ok(!nodeIf.includes("pull_request.draft"), "node-suites runs a draft's selected vm rows");
+  assert.match(ciWorkflow, /DRAFT: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.draft \}\}/);
+  assert.match(ciWorkflow, /node tools\/ci\/lib\/draft-node-slices\.mjs "--draft=\$\{DRAFT:-false\}"/, "the plan filters a draft's rows");
+  assert.doesNotMatch(plan.run, /node tools\/ci\/pick-unit-slices\.mjs (--all|--since "\$BASE" \$FLAG) --github-output/, "every plan path goes through pick()");
   assert.match(nodeIf, /inputs\.concurrency_key == ''/, "node-suites skips on the Pages call");
   const steps = node.split(/\n      - /).slice(1);
   const setup = steps.filter((st) => /^uses: actions\/checkout@|^uses: \.\/\.github\/actions\/setup-apex|^name: Plan the slices for this diff/.test(st));
@@ -516,4 +521,28 @@ test("the nightly's over-budget pool: schedule-only 12 jobs, PR plans keep the d
   const real = sel.select(undefined, 60, { files: ["tests/helpers/fixtures.js"], overflowShards: 12, staleFirst: true,
     overBudgetShards: sel.NIGHTLY_OVER_BUDGET_SHARDS });
   assert.deepEqual(real.overBudgetSpecs, [], "a whole-suite nightly plan drops no routed spec");
+});
+
+// #8013 m2 (#7837 F8): a draft runs the vm shards its diff selects, nothing else of node-suites.
+const plan = (rows) => ["any_node=true", "driving=false", "reason=matched", `slices=${JSON.stringify(rows)}`].join("\n");
+const rows = (lines) => JSON.parse(lines.find((l) => l.startsWith("slices=")).slice(7));
+const anyNode = (lines) => lines.find((l) => l.startsWith("any_node=")).slice(9);
+
+test("a draft whose diff selects vm-a1/vm-b1 runs them, and only the vm rows", () => {
+  const out = draftFilter(plan([{ slice: "vm-a1", needed: "true" }, { slice: "vm-b1", needed: "true" }, { slice: "page-a", needed: "true" }, { slice: "slow", needed: "true" }]), true);
+  assert.deepEqual(rows(out).map((r) => r.slice), ["vm-a1", "vm-b1"]);
+  assert.equal(anyNode(out), "true");
+  assert.ok(out.includes("driving=false") && out.includes("reason=matched"), "other keys pass through");
+});
+
+test("a draft with no vm row skips the job (any_node=false); an unneeded vm row never runs", () => {
+  const out = draftFilter(plan([{ slice: "page-a", needed: "true" }, { slice: "vm-a2", needed: "false" }]), true);
+  assert.deepEqual(rows(out), []);
+  assert.equal(anyNode(out), "false");
+});
+
+test("a ready PR, push or schedule plan passes through unchanged", () => {
+  const text = plan([{ slice: "page-a", needed: "true" }, { slice: "slow", needed: "false" }]);
+  assert.deepEqual(draftFilter(text, false), text.split("\n"));
+  assert.deepEqual(DRAFT_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2"]);
 });

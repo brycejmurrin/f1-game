@@ -6,6 +6,10 @@ import {spawnSync} from 'node:child_process';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createGateway,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {Server} from '@modelcontextprotocol/sdk/server/index.js';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
+import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {localResource,validateAsset,optimizeAsset} from '../../tools/assets/gltf-check.mjs';
 import {parseCssPlayArgs} from '../../tools/ui/css-play.mjs';
 import {gatewayProfile} from '../../tools/env/configure-chat-mcp.mjs';
@@ -50,6 +54,108 @@ test('gateway serializes calls, blocks conflicting browsers and reconnects relea
     await gateway.call({name:RELEASE});await gateway.call({name:'playwright_official__probe'});assert.equal(connections,6);
     await assert.rejects(gateway.call({name:'no-such-tool'}),/Unknown/);
   }finally{await gateway.close();}
+});
+
+async function memoryUpstream(tools, callTool){
+  const server=new Server({name:'fixture',version:'1'},{capabilities:{tools:{}}});
+  const client=new Client({name:'fixture-client',version:'1'});
+  const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
+  server.setRequestHandler(ListToolsRequestSchema,async()=>({tools}));
+  server.setRequestHandler(CallToolRequestSchema,callTool);
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  return {server,client};
+}
+
+const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
+const probeResult={content:[{type:'text',text:'fixture probe'}]};
+const mockUpstream=()=>({listTools:async()=>({tools:[probeTool]}),callTool:async()=>probeResult,close:async()=>{}});
+
+test('gateway reconnects a terminal read-only client on the next explicit call without replay',async()=>{
+  let connections=0,calls=0,peer;
+  let started;
+  const inFlight=new Promise(resolve=>{started=resolve;});
+  const gateway=await createGateway({connect:async name=>{
+    if(name!=='apex-lsp')return mockUpstream();
+    connections++;
+    const {server,client}=await memoryUpstream([probeTool],async(_request,{signal})=>{
+      calls++;
+      if(calls===1){
+        started();
+        await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      }
+      return probeResult;
+    });
+    peer=server;
+    return client;
+  }});
+  try {
+    await gateway.call({name:'playwright_official__probe'});
+    const read=()=>gateway.call({name:'apex_lsp__probe'});
+    const interrupted=assert.rejects(read(),/Connection closed/);
+    await inFlight;
+    await peer.close();
+    await interrupted;
+    assert.equal(connections,1);
+    assert.equal(calls,1);
+    const reads=await Promise.all([read(),read()]);
+    assert.equal(connections,2);
+    assert.equal(calls,3);
+    for(const result of reads)assert.deepEqual(result.content,probeResult.content);
+    assert((await gateway.call({name:'chrome_devtools__probe'})).isError,'an unrelated browser owner remains in place');
+  } finally {await gateway.close();}
+});
+
+test('gateway keeps a closed apex-tools generation while it owns the browser',async()=>{
+  let connections=0,peer;
+  const gateway=await createGateway({connect:async name=>{
+    if(name!=='apex-tools')return mockUpstream();
+    connections++;
+    const {server,client}=await memoryUpstream([probeTool,{...probeTool,name:'browser',description:'Browser fixture'}],async()=>probeResult);
+    peer=server;
+    return client;
+  }});
+  try {
+    const read=()=>gateway.call({name:'apex_tools__probe'});
+    await read();
+    await peer.close();
+    assert.deepEqual((await gateway.call({name:'apex_tools__browser'})).content,probeResult.content);
+    assert.equal(connections,2,'browser can start after its previously read-only connection closed');
+    await peer.close();
+    await assert.rejects(read(),/Not connected/);
+    assert.equal(connections,2);
+    assert((await gateway.call({name:'chrome_devtools__probe'})).isError);
+    assert(!(await gateway.call({name:RELEASE})).isError);
+    assert.deepEqual((await read()).content,probeResult.content);
+    assert.equal(connections,3);
+  } finally {await gateway.close();}
+});
+
+test('gateway preserves unresolved debugger attachment when the transport closes',async()=>{
+  let connections=0,peer;
+  let started;
+  const inFlight=new Promise(resolve=>{started=resolve;});
+  const gateway=await createGateway({connect:async name=>{
+    if(name!=='js-debugger')return mockUpstream();
+    connections++;
+    const {server,client}=await memoryUpstream([probeTool,{...probeTool,name:'debugger_attach'}],async(_request,{signal})=>{
+      started();
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      return probeResult;
+    });
+    peer=server;
+    return client;
+  }});
+  try {
+    await gateway.call({name:'playwright_official__probe'});
+    const interrupted=assert.rejects(gateway.call({name:'js_debugger__debugger_attach'}),/Connection closed/);
+    await inFlight;
+    await peer.close();
+    await interrupted;
+    await assert.rejects(gateway.call({name:'js_debugger__probe'}),/Not connected/);
+    assert.equal(connections,1);
+    assert((await gateway.call({name:RELEASE})).isError,'release stays guarded until detachment is known');
+  } finally {await gateway.close();}
 });
 
 test('external glTF buffers cannot escape through traversal, scheme or symlinks',async t=>{
@@ -121,7 +227,11 @@ test('texture budgets use dimensions from the validator resource report',async t
 import {doctorWithCatalog} from '../../tools/mcp/doctor-catalog.mjs';
 
 test('caller catalog reaches doctor and the checkout SDK resolves', async () => {
+  const before = Date.now();
   const body = await doctorWithCatalog(root, {hostToolNames: ['apex_tools__apex_status'], full: true});
+  const inspectedAt = Date.parse(body.catalogInspectedAt);
+  assert(inspectedAt >= before && inspectedAt <= Date.now());
+  assert.equal(body.catalogCapturedAt, undefined, 'the caller supplied no capture time');
   assert.equal(body.out.checks.find(c => c.id === 'session.catalog').status, 'pass');
   assert.equal(body.out.checks.find(c => c.id === 'runtime.dependencies').status, 'pass');
 });

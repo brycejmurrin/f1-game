@@ -126,7 +126,7 @@
       });
       // Rank B — broadleaf trees interleaved with pines (oaks, maples, ashes).
       yield;   // paced scenery: a step boundary between complete landmarks (#6401)
-      every(28, (k) => {
+      const plantBroadleaf = (k) => {
         const h = hash(k * 53 + 9);
         const s = k / n;
         if (flyoverClear(s) || curvaGrandeHedge(s)) return;
@@ -135,7 +135,15 @@
         const side = h < 0.5 ? -1 : 1;
         if (!behindWall(s, side, 12 + h * 8)) tree(k, side, 12 + h * 8, 11 + h * 8, h < 0.4 ? LEAF_D : LEAF);
         if (!thin && h > 0.48 && !behindWall(s, -side, 13 + h * 9)) tree(k, -side, 13 + h * 9, 10 + h * 7, LEAF_L);
-      });
+      };
+      // Keep every()'s authored node phase and order, yielding between small groups of trees.
+      const broadleafNodes = [];
+      every(28, (k) => broadleafNodes.push(k));
+      const nodesPerStep = 24;
+      for (let i = 0; i < broadleafNodes.length; i++) {
+        plantBroadleaf(broadleafNodes[i]);
+        if ((i + 1) % nodesPerStep === 0 && i + 1 < broadleafNodes.length) yield;
+      }
       // Rank C — set-back taller pines (deep-park wall). Parabolica inner
       // (s≈0.80–0.96, right-hander infield) used pine() cones that read as
       // stick diamonds from the racing line; stonePine is the park's umbrella.
@@ -739,18 +747,6 @@
         for (const s of [0.794, 0.824, 0.854]) {
           const ap = anchor(K(s), 1, 21.5);
           addBox(out, vadd(ap.c, ap.u, 10.0), [0.22, 1.3, 94], winPar, [ap.r, ap.u, ap.t]);
-        }
-      }
-
-      // 8c. Red/white Italian kerb stripes on start straight (pit-wall side, s=0.0–0.07).
-      {
-        const kerbR = [0.88, 0.16, 0.12], kerbW = [0.94, 0.94, 0.92];
-        for (let i = 0; i < 18; i++) {
-          const sFrac = i * (0.07 / 18);
-          const k = K(sFrac);
-          const a = anchor(k, -1, 4.5);
-          const col = (i % 2 === 0) ? kerbR : kerbW;
-          addBox(out, vadd(a.c, a.u, 0.25), [0.9, 0.5, 3.2], col, [a.r, a.u, a.t]);
         }
       }
 

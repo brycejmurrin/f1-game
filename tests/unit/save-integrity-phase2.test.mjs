@@ -6,6 +6,7 @@
 //   row 11  the career file carries CareerBackup's `records` extra both ways.
 //
 // Run: node --test tests/unit/save-integrity-phase2.test.mjs
+import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -108,7 +109,7 @@ const CAREER_LOAD = ["js/data/teams.js", "js/career/save-migrate.js", "js/core/s
 async function careerVm() {
   const disk = makeDisk();
   const sb = {
-    Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise, isNaN, isFinite, parseInt, parseFloat,
+    Career: careerSlots, Math, Object, Array, Number, JSON, Map, Set, Date, String, Blob, Promise, isNaN, isFinite, parseInt, parseFloat,
     RegExp, Error, TypeError, RangeError, Symbol, WeakMap, queueMicrotask, setTimeout: () => 0, clearTimeout() {},
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     navigator: { userAgent: "node", maxTouchPoints: 0, locks: { request(n, o, cb) { return Promise.resolve(cb({ name: n })); } } },

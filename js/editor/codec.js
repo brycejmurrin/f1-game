@@ -126,7 +126,7 @@ const TrackCodec = (function () {
     for (const k of Object.keys(ZONE_CAPS)) if (zones[k].length) flags |= FLAG[k];
     const name = withName && it.name ? new TextEncoder().encode(String(it.name).slice(0, 48)) : null;
     if (name && name.length) flags |= FLAG.name;
-    const country = withName && it.country ? new TextEncoder().encode(String(it.country).slice(0, 32)) : null;
+    const country = withName && it.country ? new TextEncoder().encode(Array.from(String(it.country)).slice(0, 32).join("")) : null;
     if (country && country.length) flags |= FLAG.country;
     const look = TrackThemes.sanitizeLook(it.look);
     if (look) flags |= FLAG.look;
@@ -220,8 +220,8 @@ const TrackCodec = (function () {
         if (b >> 6 || t >= L.time.length || tr >= L.trees.length || c >= L.crowd.length) return { ok: false, reason: "bounds" };
         design.look = { time: L.time[t], trees: L.trees[tr], crowd: L.crowd[c] };
       }
-      // 32 UTF-16 units can occupy up to 96 UTF-8 bytes.
-      if (flags & FLAG.country) { const n = r.u8(); if (n > 96) return { ok: false, reason: "bounds" }; design.country = new TextDecoder().decode(r.bytes(n)); }
+      // 32 code points can occupy up to 128 UTF-8 bytes (4 per astral letter).
+      if (flags & FLAG.country) { const n = r.u8(); if (n > 128) return { ok: false, reason: "bounds" }; design.country = new TextDecoder().decode(r.bytes(n)); }
       if (flags & FLAG.heights) {
         const heights = [];
         let y = r.zz(), dy = 0;

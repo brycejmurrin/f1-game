@@ -909,7 +909,7 @@ function buildSelect(opts) {
     if (seasonComplete) {
       const done = document.createElement("div");
       done.className = "season-upcoming-head";
-      done.textContent = "ALL " + SeasonCal.rounds() + " ROUNDS COMPLETE";
+      done.textContent = "ALL " + SeasonCal.rounds(G.season) + " ROUNDS COMPLETE";
       bar.appendChild(done);
     }
     const custom = document.createElement("button");
@@ -921,7 +921,7 @@ function buildSelect(opts) {
     bar.appendChild(custom);
     mountToolbar(bar);
     const rnd = (G.season && G.season.round || 0);
-    for (let r = 0; r < SeasonCal.rounds(); r++) {
+    for (let r = 0; r < SeasonCal.rounds(G.season); r++) {
       const t = SeasonCal.track(r);
       if (!t) continue;
       const i = Tracks.LIST.indexOf(t);
@@ -1353,8 +1353,8 @@ function updateTrackPreview() {
   } else if (edit) edit.remove();
   if (G.seasonMode) {
     els.selPreviewRec.textContent = G.season && !SeasonCal.canRace(G.season)
-      ? "Final standings · " + SeasonCal.rounds() + " rounds"
-      : "Round " + ((G.season && G.season.round || 0) + 1) + " of " + SeasonCal.rounds();
+      ? "Final standings · " + SeasonCal.rounds(G.season) + " rounds"
+      : "Round " + ((G.season && G.season.round || 0) + 1) + " of " + SeasonCal.rounds(G.season);
   } else {
     const board = liveBoard(t);
     const rec = board.length ? board[0].t : Infinity;

@@ -10,27 +10,8 @@ fail() { echo "::error::SELECTED GATE FAILED CLOSED: $1"; exit 1; }
 # MODIFIED path in the very diff select-specs reads. Every PR then listed it as a changed infra path
 # (reason=infra on 20 of 20 sampled runs, 2026-11-09), which made the "unmatched" fail-closed branch
 # below unreachable and hid the CSS-only narrowing (docs/notes/TEST-TRUTH-HUNT-2026-11-09.md G2).
-if [ -f tools/ci/ci-resolve-before.sh ]; then
-  BEFORE="$(EVENT="${EVENT:-}" PUSH_BEFORE="${PUSH_BEFORE:-}" PR_BASE="${PR_BASE:-}" CALLED="${CALLED:-false}" bash tools/ci/ci-resolve-before.sh)" \
-    || fail "could not resolve comparison base"
-else
-  case "${EVENT:-}" in
-    push) BEFORE="${PUSH_BEFORE:-}" ;;
-    pull_request) BEFORE="${PR_BASE:-}" ;;
-    *) fail "unsupported event '${EVENT:-}'" ;;
-  esac
-  case "${BEFORE:-}" in
-    ""|0000000000000000000000000000000000000000)
-      if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-        BEFORE="$(git rev-parse HEAD~1)"
-        echo "::warning::no event comparison base; falling back to HEAD~1 ($BEFORE)"
-      else
-        fail "no valid comparison base for ${EVENT:-}"
-      fi
-      ;;
-  esac
-  git cat-file -e "${BEFORE}^{commit}" 2>/dev/null || fail "comparison base $BEFORE is unreachable"
-fi
+BEFORE="$(EVENT="${EVENT:-}" PUSH_BEFORE="${PUSH_BEFORE:-}" PR_BASE="${PR_BASE:-}" CALLED="${CALLED:-false}" bash tools/ci/ci-resolve-before.sh)" \
+  || fail "could not resolve comparison base"
 # THE FRESHEST TIMING RECORD (2026-09-29). spec-timings.yml accumulates every
 # deploy-branch run on bot/spec-timings and the committed file is refreshed
 # only by a hand merge; select-budget.mjs unions this copy in via
@@ -56,9 +37,17 @@ if [ "${READY_PR:-false}" = true ] && [ "${EVENT:-}" = pull_request ] && [ "${CA
 fi
 # Only the release train needs the routes of each first-parent change. All
 # other events keep their existing one-diff comparison.
+# FAILED SPECS RIDE ON (#7916 m4, merge-train.mjs): a train PR's manifest carries the failed spec files of the red
+# trains before it (TRAIN_BODY, data from the event, never interpolated); --must-run-from runs them even when this
+# train's diff does not route them (--failed-from only reorders what the diff routes).
+if [ -n "${TRAIN_BODY:-}" ]; then
+  node --input-type=module -e 'import { trainManifest } from "./tools/ci/merge-train.mjs"; for (const f of trainManifest(process.env.TRAIN_BODY)?.failed || []) console.log(f);' \
+    > .train-failed.txt || { echo "::warning::train manifest failed specs unread; carrying none"; : > .train-failed.txt; }
+  echo "train manifest: $(grep -c . .train-failed.txt || true) failing spec(s) of earlier red trains run on this train"
+fi
 history_args=()
 if [ "${CALLED:-false}" = true ]; then history_args=(--pages-history); fi
-node tools/ci/select-specs.mjs --since "$BEFORE" "${ready_args[@]}" "${history_args[@]}" --failed-from .selected-failed.txt \
+node tools/ci/select-specs.mjs --since "$BEFORE" "${ready_args[@]}" "${history_args[@]}" --failed-from .selected-failed.txt --must-run-from .train-failed.txt \
   ${BUDGET_MIN:+--budget-min "$BUDGET_MIN"} ${OVERFLOW_SHARDS:+--overflow-shards "$OVERFLOW_SHARDS" --stale-first} \
   ${OVER_BUDGET_SHARDS:+--over-budget-shards "$OVER_BUDGET_SHARDS"} --json > sel.json \
   || fail "selector failed"
