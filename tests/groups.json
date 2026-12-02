@@ -768,6 +768,8 @@
     "tests/unit/layers-nav-memo.test.mjs",
     "// Width tiers: --bp-* in tokens.css and their --layout-active media-query copies stay one list; no html[data-layout] writer (gap 20).",
     "tests/unit/layout-tokens.test.mjs",
+    "// BUNDLES table (#7492 P7): every LAZY_* group on the table or the shrink-only hand-written list; need(names) → doors.",
+    "tests/unit/lazy-bundle-table.test.mjs",
     "tests/unit/lazy-bundles-datahub-slow-7889.test.mjs",
     "// getContext TDZ before G exists: gesture listeners and restoreOnEngine must not throw or latch early.",
     "tests/unit/lazy-bundles-getcontext.test.mjs",
