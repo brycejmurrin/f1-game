@@ -1056,3 +1056,16 @@ test("#8168: cancelling the contact that armed the latch undoes it; HOLD and a c
   pedal.fire("pointercancel", { pointerId: 3 });
   assert.equal(Input.throttleLevel(), 0, "HOLD mode releases as before");
 });
+
+test("#8168: a latch armed then slid onto BRAKE is committed; a later cancel of that pointer keeps it", () => {
+  const { Input, pedal, sb, listeners } = boot();
+  const brake = sb.document.getElementById("btn-brake");
+  brake.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 200 });
+  pedal.getBoundingClientRect = () => ({ left: 100, top: 0, width: 100, height: 200 });
+  Input.setThrottleLatch(true);
+  pedal.fire("pointerdown", { pointerId: 7, pointerType: "touch", clientX: 120, clientY: 80 });
+  pedal.fire("pointermove", { pointerId: 7, pointerType: "touch", clientX: 50, clientY: 80 });
+  assert.equal(Input.throttleLatched(), true);
+  (listeners.pointercancel || []).forEach((f) => f({ pointerId: 7 }));
+  assert.equal(Input.throttleLatched(), true, "the contact had already left GAS");
+});

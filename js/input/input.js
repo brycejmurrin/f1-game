@@ -2686,6 +2686,7 @@ const Input = (function () {
       // latch outright rather than toggling it (see holdReleaseAll). A thumb that SLID
       // onto GAS (arrived) holds throttle while it stays and never flips the latch (#6618).
       if (throttleLatch && v && !arrived) { throttleLatched = !throttleLatched; latchArmPid = throttleLatched && pid != null ? pid : null; paintLatch(); }
+      if (!v) latchArmPid = null;   // the contact let go (lift or slide-off): the latch is committed
       btnThrottle = throttleLatch ? throttleLatched || !!arrived : v;
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
     wireHold("btn-brake", function (v) { btnBrake = v; }, function (l) { btnBrakeVal = l; noteTouchDrive(l); }, { button: "brake", sibling: "btn-throttle" });
