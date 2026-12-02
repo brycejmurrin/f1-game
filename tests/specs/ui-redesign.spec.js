@@ -5,15 +5,16 @@ import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
 import { previewMapSettled } from "../../tools/ui/menu-readiness.mjs";
 import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
 import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
-import { addPinPreviousLook } from "../helpers/look-pin.mjs";
+import { pinPreviousLookRedesign } from "../helpers/look-pin.mjs";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 // Shipped HELMET cam + large type change compact HUD geometry. Pin the previous
 // look so this file stays a redesign-fit contract, not a camera-default test.
+const PIN_PREVIOUS_LOOK = pinPreviousLookRedesign();
 
 async function waitReady(page) {
-  await addPinPreviousLook(page);
+  await page.addInitScript(PIN_PREVIOUS_LOOK);
   await page.goto("/");
   // BOOT_MS, not a hand-rolled 20 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
   await page.waitForFunction(() => window.__apex && window.__apex.race,

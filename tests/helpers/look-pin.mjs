@@ -1,51 +1,63 @@
 // @ts-check
-/** pinPreviousLook + seedLocalStorage — one place for boot look pins (#7925 m3). */
+/** pinPreviousLook + seedLocalStorage — one place for boot look pins (#7925 m3).
+ *  Init bodies are fully self-contained so addInitScript can evaluate them in the page. */
 
-const PREFIX = "apex26.";
-
-const DEFAULT_JSON = Object.freeze({
-  textSize: "normal",
-  uiContrast: "off",
-  homeScene: "garage",
-});
-
-const DEFAULT_RAW = Object.freeze({
-  camMode: "3",
-});
-
-/**
- * Init script body: pin TEXT/HOME/cam (and optional hud seeds) before app boot.
- * @param {{ json?: Record<string, unknown>, raw?: Record<string, string>, hudSeed?: boolean, camMode?: boolean }} [extra]
- */
-export function pinPreviousLookInPage(extra = {}) {
-  const json = { ...DEFAULT_JSON, ...(extra.json || {}) };
-  const raw = { ...(extra.camMode === false ? {} : DEFAULT_RAW), ...(extra.raw || {}) };
-  try {
-    if (extra.hudSeed) {
-      if (!localStorage.getItem(PREFIX + "hudLayout")) localStorage.setItem(PREFIX + "hudLayout", '{"v":4}');
-      if (!localStorage.getItem(PREFIX + "hudElements")) localStorage.setItem(PREFIX + "hudElements", '{}');
-    }
-    for (const [k, v] of Object.entries(json)) localStorage.setItem(PREFIX + k, JSON.stringify(v));
-    for (const [k, v] of Object.entries(raw)) localStorage.setItem(PREFIX + k, v);
-  } catch (_) { /* storage off */ }
+/** hud-layout: TEXT/HOME/cam plus default hud layout seeds. */
+export function pinPreviousLookHud() {
+  return () => {
+    try {
+      if (!localStorage.getItem("apex26.hudLayout")) localStorage.setItem("apex26.hudLayout", '{"v":4}');
+      if (!localStorage.getItem("apex26.hudElements")) localStorage.setItem("apex26.hudElements", '{}');
+      localStorage.setItem("apex26.textSize", '"normal"');
+      localStorage.setItem("apex26.uiContrast", '"off"');
+      localStorage.setItem("apex26.homeScene", '"garage"');
+      localStorage.setItem("apex26.camMode", "3");
+    } catch (_) { /* storage off */ }
+  };
 }
 
-/** @param {Parameters<typeof pinPreviousLookInPage>[0]} [extra] */
-export function pinPreviousLook(extra) {
-  return () => pinPreviousLookInPage(extra);
+/** ui-redesign: cockpit look without hud layout seeds. */
+export function pinPreviousLookRedesign() {
+  return () => {
+    try {
+      localStorage.setItem("apex26.textSize", '"normal"');
+      localStorage.setItem("apex26.uiContrast", '"off"');
+      localStorage.setItem("apex26.homeScene", '"garage"');
+      localStorage.setItem("apex26.camMode", "3");
+    } catch (_) { /* storage off */ }
+  };
 }
 
-/** @param {import("@playwright/test").Page} page @param {Parameters<typeof pinPreviousLookInPage>[0]} [extra] */
+/** ui-scale: title/garage fit without cam mode pin. */
+export function pinPreviousLookTitle() {
+  return () => {
+    try {
+      localStorage.setItem("apex26.textSize", '"normal"');
+      localStorage.setItem("apex26.uiContrast", '"off"');
+      localStorage.setItem("apex26.homeScene", '"garage"');
+    } catch (_) { /* storage off */ }
+  };
+}
+
+/** @deprecated Use a named pinPreviousLook* factory; kept for callers that pass extras. */
+export function pinPreviousLook(extra = {}) {
+  if (extra.hudSeed) return pinPreviousLookHud();
+  if (extra.camMode === false) return pinPreviousLookTitle();
+  return pinPreviousLookRedesign();
+}
+
+/** @param {import("@playwright/test").Page} page @param {Parameters<typeof pinPreviousLook>[0]} [extra] */
 export async function addPinPreviousLook(page, extra = {}) {
-  await page.addInitScript(pinPreviousLookInPage, extra);
+  await page.addInitScript(pinPreviousLook(extra));
 }
 
 /** @param {import("@playwright/test").Page} page @param {{ json: object, raw: object }} store */
 export async function seedLocalStorage(page, store) {
   await page.addInitScript(({ json, raw }) => {
     try {
-      for (const [k, v] of Object.entries(json)) localStorage.setItem(PREFIX + k, JSON.stringify(v));
-      for (const [k, v] of Object.entries(raw)) localStorage.setItem(PREFIX + k, v);
+      const p = "apex26.";
+      for (const [k, v] of Object.entries(json)) localStorage.setItem(p + k, JSON.stringify(v));
+      for (const [k, v] of Object.entries(raw)) localStorage.setItem(p + k, v);
     } catch (_) { /* storage off */ }
   }, store);
 }

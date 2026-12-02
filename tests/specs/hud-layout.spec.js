@@ -14,7 +14,7 @@
 // env(safe-area-inset-*) as 0, so a notched phone is otherwise untestable, and
 // the notch is exactly where a 59px inset eats the width these rules assume.
 import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
-import { addPinPreviousLook } from "../helpers/look-pin.mjs";
+import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
@@ -94,6 +94,7 @@ const HUD_LANDSCAPE_ONLY = [".hud-top", ".hud-gaps", "#minimap", "#hud-sectors",
 // also ranks it 0 so select-specs cannot drop it as over-budget overflow.
 // uiContrast "off" here hid a HIGH CONTRAST colour bug (the POS cell); the
 // "POS cell ink follows its plate" test below switches HC on live to cover it.
+const PIN_PREVIOUS_LOOK = pinPreviousLookHud();
 
 /** Two animation frames so sibling style invalidation lands before a sync wait (#2825). */
 async function settlePaint(page) {
@@ -244,7 +245,7 @@ async function waitTouchSectorsClearBoost(page, timeoutMs = 30_000) {
 
 async function race(page, steer, manual, ins, opts) {
   const o = opts || {};
-  await addPinPreviousLook(page, { hudSeed: true });
+  await page.addInitScript(PIN_PREVIOUS_LOOK);
   await page.goto("/");
   // BOOT_MS, not a hand-rolled 15 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
   await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
@@ -1772,7 +1773,7 @@ test.describe("speed readouts", () => {
   // (bahrain-class, 49-54 s on loaded llvmpipe) is waited out by
   // awaitTrackBuild below, not by a clock.
   async function bootCockpitMonza(page) {
-    await addPinPreviousLook(page, { hudSeed: true });
+    await page.addInitScript(PIN_PREVIOUS_LOOK);
     await page.addInitScript(() => {
       try {
         localStorage.setItem("apex26.steerMode", JSON.stringify("tilt"));

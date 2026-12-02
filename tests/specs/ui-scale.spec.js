@@ -23,8 +23,8 @@
 // exactly what the component restructure is about to do. Every check here is
 // relative or a containment test.
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
-import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
-import { addPinPreviousLook } from "../helpers/look-pin.mjs";
+import { LANDSCAPE, PORTRAIT, W844, HOUSE_PORTRAIT } from "../helpers/iphone15.mjs";
+import { pinPreviousLookTitle } from "../helpers/look-pin.mjs";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { readFileSync } from "node:fs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
@@ -86,9 +86,10 @@ const OVERLAY_IDS = ["select", "carsetup", "career", "teampicker", "race-setting
 // Title/garage fit was written against the previous look. Shipped TEXT SIZE
 // is large, HIGH CONTRAST is on, HOME SCENE is photo — pin the old look so
 // 200% UI SIZE is the only enlargement under test.
+const PIN_PREVIOUS_LOOK = pinPreviousLookTitle();
 
 async function boot(page) {
-  await addPinPreviousLook(page, { camMode: false });
+  await page.addInitScript(PIN_PREVIOUS_LOOK);
   await page.goto("/");
   // BOOT_MS, not a hand-rolled 30 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
   await page.waitForFunction(() => window.__apex && window.__apex.race, null, { polling: 100, timeout: BOOT_MS });
@@ -193,7 +194,7 @@ const SHAPES = [["landscape", LANDSCAPE], ["portrait", PORTRAIT]];
 test.describe("UI scale", () => {
   test.use({ hasTouch: true });
   test.beforeEach(async ({ page }) => {
-    await addPinPreviousLook(page, { camMode: false });
+    await page.addInitScript(PIN_PREVIOUS_LOOK);
   });
 
   for (const [shape, viewport] of SHAPES) {
@@ -1200,7 +1201,7 @@ test("UI inspector verifies real scale bindings, persistence and CSS provenance"
   await page.reload(); await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => __apex.headless(true)); await open();
   expect((await snapshot()).controls.find(c => c.selector === "#pm-uiscale").binding.saved.value).toBe(value);
-  for (const viewport of [PORTRAIT, W844]) {
+  for (const viewport of [HOUSE_PORTRAIT, W844]) {
     await page.setViewportSize(viewport); const report = await snapshot();
     expect(report.viewport.width).toBe(viewport.width); expect(report.controls.length).toBeGreaterThan(0);
     expect(report.controls.find(c => c.selector === "#pm-uiscale").binding.status).toBe("matches");
@@ -1253,7 +1254,7 @@ test("UI inspector explains adaptive CSS changes without confusing layout with s
     #row{display:flex;flex-wrap:nowrap;gap:12px}button{min-width:200px;height:50px}
     @media(max-width:500px){#row{flex-direction:column;flex-wrap:wrap}#sheet{max-height:140px}}
     </style><main id="sheet"><div id="row"><button id="first">First action</button><button>Second action</button><button>Third action</button></div></main>`);
-  const report = await inspectResponsive(page, { root: "#sheet", styles: "#row", viewports: [{ width: 1280, height: 800 }, PORTRAIT, W844] });
+  const report = await inspectResponsive(page, { root: "#sheet", styles: "#row", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
   expect(page.viewportSize()).toEqual({ width: 1280, height: 800 });
   expect(report.records.every(r => r.settlement.stable && !r.settlement.truncated)).toBe(true);
   const phone = report.records[1].inspection;
@@ -1282,7 +1283,7 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
   await page.locator("#mb-garage").click();
   await expect(page.locator('#carsetup:not([aria-busy="true"])')).toBeVisible();
-  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, PORTRAIT, W844] });
+  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
   for (const r of report.records) {
     const tab = r.inspection.controls.find(c => c.selector === "#cs-tab-team");
     expect(tab).toBeTruthy();

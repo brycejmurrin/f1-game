@@ -22,7 +22,7 @@
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage } from "../helpers/title-fit.mjs";
-import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
+import { LANDSCAPE, HOUSE_PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { seedLocalStorage } from "../helpers/look-pin.mjs";
 
 const SETTLE_FRAMES = 12;
@@ -161,7 +161,7 @@ test.describe("title fit stale landscape launch 852x393-standalone", () => {
 // now clips or scrolls its own box; the document is exactly the window on the
 // pairing screen, the wheel (?demo) and the menu pad (?demo=menu), both ways up.
 test.describe("Phone controller page — fits without a document scroll", () => {
-  for (const [name, viewport] of [["landscape 844x390", W844], ["portrait 390x844", PORTRAIT]]) {
+  for (const [name, viewport] of [["landscape 844x390", W844], ["portrait 390x844", HOUSE_PORTRAIT]]) {
     test.describe(name, () => {
       test.use({ viewport, hasTouch: true, isMobile: true });
       for (const [screen, url, linked] of [["pairing", "/controller.html", false], ["wheel", "/controller.html?demo", true], ["menu pad", "/controller.html?demo=menu", true]]) {
