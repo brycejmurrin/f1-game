@@ -214,7 +214,7 @@
      and is not sliced here, because the tile has padding around the flag */
   outline: 2px solid transparent;
   outline-offset: 2px;
-  transition: outline-color 0.14s ease;
+  transition: outline-color var(--dur-2) ease;
 }
 #sel-tracks .track-row-meta > svg,
 #sel-preview-flag > svg { display: block; width: 100%; height: 100%; }
@@ -608,7 +608,7 @@
   padding: calc(var(--gap) * 0.45) var(--pad);
   overflow: visible;
   border-radius: 0 0 var(--r-lg) var(--r-lg);
-  background: linear-gradient(to top in oklab, var(--plate-opaque) 60%, transparent);
+  background: linear-gradient(to top in oklab, var(--plate-strong) 60%, transparent);
 }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-preview-meta {
   display: flex; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; gap: var(--gap);
@@ -792,7 +792,7 @@
   margin-top: calc(var(--gap) * 0.15);
   padding: calc(var(--gap) * 0.1) calc(var(--gap) * 0.4) calc(var(--gap) * 0.1) calc(var(--gap) * 0.55);
   border-radius: var(--r-xs);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   box-shadow: inset 3px 0 0 var(--red);
   text-shadow: var(--hud-halo);
   width: max-content; max-width: 100%;

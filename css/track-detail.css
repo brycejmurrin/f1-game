@@ -284,7 +284,7 @@ body[data-hl-set="helmet"]:not(.desktop) :is(#hud-ot, #hud-aero, #hud-bb):not([d
 
 /* The wheel LCD keeps the speed read on COCKPIT (body.cockpit-cam, every
    viewport): its digits project ~16 CSS px at 844×390. HELMET keeps the
-   floating SPEED: its touch GEAR pill (HELMET_TOUCH, plate-opaque) sits on
+   floating SPEED: its touch GEAR pill (HELMET_TOUCH, plate-strong) sits on
    the wheel screen and covers the LCD's speed digits, so hiding the chip
    left the shipped default camera with no speed at all (UI-HUNT-2-HUD). */
 } /* @layer overlays */

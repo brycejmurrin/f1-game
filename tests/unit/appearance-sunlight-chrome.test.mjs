@@ -79,5 +79,5 @@ test("profile name row keeps a readable min width on light plates", () => {
   assert.equal(
     decl(studio, '#appearance-studio [data-as="profile-row"] input, #appearance-studio [data-as="profile-row"] select', "background")
       || decl(studio, /^#appearance-studio \[data-as="profile-row"\] input/, "background"),
-    "var(--plate-opaque)");
+    "var(--plate-strong)");
 });

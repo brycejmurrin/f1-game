@@ -609,8 +609,6 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
 }
 :is(#pmsettings-inner .pm-group) details > summary,
 #rs-body details > summary { list-style: none; }
-:is(#pmsettings-inner .pm-group) details > summary::-webkit-details-marker,
-#rs-body details > summary::-webkit-details-marker { display: none; }
 :is(#pmsettings-inner .pm-group) details > summary::after,
 #rs-body details > summary::after { content: none; }
 :is(#pmsettings-inner .pm-group) details > summary::before,
