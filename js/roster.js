@@ -394,6 +394,7 @@
     "js/audio/tone-model.js",
     "js/audio/ers-layer.js",
     "js/audio/mix-duck.js",
+    "js/audio/cues.js",
     "js/audio/engine.js",
     "js/audio/music-lib.js",
     "js/audio/spotify.js",
@@ -432,6 +433,10 @@
     ],
     [
       "js/audio/mix-duck.js",
+      "js/audio/engine.js"
+    ],
+    [
+      "js/audio/cues.js",
       "js/audio/engine.js"
     ],
     [

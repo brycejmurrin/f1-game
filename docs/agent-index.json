@@ -2453,6 +2453,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/cues.js",
+      "global": "GameAudioCues",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/driving-cues.js",
       "global": "DrivingCues",
       "roster": "LAZY_AUDIO"
