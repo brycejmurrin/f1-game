@@ -1265,3 +1265,33 @@ test("#7385 A10: frameLens caches hud and droplet nodes across repeated presents
   for (let i = 0; i < 100; i++) V.frameLens();
   assert.ok(lookups <= 2, `cached DOM nodes, got ${lookups} getElementById calls over 100 presents`);
 });
+
+test("a paused Helmet FOV change reprojects the glint once, at the new FOV (#8165)", () => {
+  const scene = { ...DAY, sunDir: [0.2, 0.15, -0.968], fov: 62 };
+  const { V } = load({ apex: { visorScene: () => scene } });
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const sunAt = () => { const f = V.lightField(); return f.active && f.count ? [r3(f.sources[0].x), r3(f.sources[0].y)] : null; };   // 0..1 of the frame
+  V.tick(1 / 60, true, 0, false);
+  V.tick(0, true, 0, false);
+  const paints = V.stats().paints, before = sunAt();
+  assert.ok(before, "the sun glint is published in view");
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints, "an unchanged paused view does not repaint");
+  scene.fov = 80;                                   // the world camera's new FOV, pause held
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints + 1, "the paused FOV change repaints without a resume");
+  const want = V.lightMap(scene, 844, 390).sun;
+  assert.deepEqual(sunAt(), [r3(want.x / 844), r3(want.y / 390)], "the glint uses the new FOV's projection");
+  assert.notDeepEqual(sunAt(), before, "the glint moved with the FOV");
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints + 1, "it refreshes once, not every paused frame");
+  // The same holds for a paused tuner offset: every projection slot (eye, tgt, roll) counts, once each.
+  let n = paints + 1;
+  for (const edit of [() => { scene.eye = [0, 1.2, 0]; }, () => { scene.tgt = [0.5, 1, -10]; }, () => { scene.roll = 0.05; }]) {
+    edit();
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, ++n, "a paused camera offset repaints once");
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, n, "and only once");
+  }
+});
