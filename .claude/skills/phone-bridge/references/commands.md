@@ -203,6 +203,8 @@ inside a plan; `plan batch reload path bench` cannot be steps.
   garage → tap `cs-arrival-skip` if shown → screen → snap w 320.
 - `raceSample {track="monza", seconds=10 (1-60)}`: display → geom → call race → when screen race → call go → wait
   3000 → frames → call perf.
+- `soakRestarts {track="monza", cycles=3 (1-5)}`: per cycle call race → when screen race → call go → wait 3000 →
+  call perf → call tlxMem → call texCensus; a rising series across cycles is a leak (#7921).
 - `hudAudit`: geom → display → screen → overlaps {hud-speed + touch buttons} → snap.
 
 `when {visible:"<id>"}` waits for an element to be shown; `visible` true / false is still the page.

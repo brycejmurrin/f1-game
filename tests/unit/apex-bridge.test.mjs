@@ -1179,7 +1179,7 @@ test("#6582 the READ class: listed commands, drive stop/status, and only allow-s
 
 test("#6582 plans: data steps of CMDS only, under the caps; unknown names and bad args refused", () => {
   const { api } = load({ search: "" });
-  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "raceSample", "ttEndGarage"]);
+  assert.deepEqual(Object.keys(api.PLANS).sort(), ["hudAudit", "raceSample", "soakRestarts", "ttEndGarage"]);
   for (const name of Object.keys(api.PLANS)) {
     const [, steps] = api.planSteps(name, {});
     assert.ok(steps.length >= 1 && steps.length <= api.PLAN_STEPS_MAX, name);
@@ -1191,6 +1191,16 @@ test("#6582 plans: data steps of CMDS only, under the caps; unknown names and ba
   }
   assert.deepEqual(plain(api.planSteps("ttEndGarage", {})[1].map((s) => s.cmd)), ["nav", "drive", "when", "tap", "when", "tap", "screen", "snap"]);
   assert.deepEqual(plain(api.planSteps("raceSample", { track: "spa", seconds: 5 })[0]), { track: "spa", seconds: 5 });
+  const soak = api.planSteps("soakRestarts", { track: "spa", cycles: 5 });
+  assert.deepEqual(plain(soak[0]), { track: "spa", cycles: 5 });
+  assert.equal(soak[1].length, 35);
+  assert.equal(soak[1].filter((s) => s.cmd === "call" && s.args.method === "race").length, 5);
+  const cycle = soak[1].slice(0, 7);
+  assert.deepEqual(plain(cycle.map((s) => (s.cmd === "call" ? s.args.method : s.cmd))), ["race", "when", "go", "wait", "perf", "tlxMem", "texCensus"]);
+  for (const s of cycle) if (s.cmd === "call") assert.ok(api.callAllowed(s.args.method), s.args.method);
+  assert.deepEqual(plain(api.planSteps("soakRestarts", {})[0]), { track: "monza", cycles: 3 });
+  assert.throws(() => api.planSteps("soakRestarts", { cycles: 6 }), /1-5/);
+  assert.throws(() => api.planSteps("soakRestarts", { cycles: 0 }), /1-5/);
   assert.throws(() => api.planSteps("eval", {}), /unknown plan: eval/);
   assert.throws(() => api.planSteps("constructor", {}), /unknown plan/);
   assert.throws(() => api.planSteps("raceSample", { track: "../x" }), /track id/);
