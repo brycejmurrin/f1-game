@@ -5,6 +5,11 @@ const CareerRestorePoints = (function () {
   const LIMIT = 3, PROGRESS_BYTES = 128 * 1024, IDENTITY_BYTES = 800000, OPEN_MS = 4000;
   const SNAPSHOT_BYTES = PROGRESS_BYTES + IDENTITY_BYTES;
   const SLOT_RE = /^(driver|myteam)\.[0-2]$/;
+  // A SLOT'S SETUP SHEETS ride with its point (#7937 m3): careerSetup.<f>.<i>.<team> under the career
+  // file's bounds (CareerBackup.sheetValue: team id pattern, 4 KB a sheet, 12 a slot), in their own
+  // budget beside the snapshot's. A point without `setups` (taken before m3) leaves the sheets alone.
+  const SHEET_PREFIX = "careerSetup.", SHEET_TEAM_RE = /^[A-Za-z0-9_-]{1,64}$/, SHEET_CHARS = 4096, SHEETS = 12;
+  const SETUP_BYTES = SHEETS * (SHEET_CHARS + 80) * 2;
   function create(opts) {
     opts = opts || {};
     const store = opts.store || (typeof GameStore !== "undefined" && GameStore.store);
@@ -39,6 +44,34 @@ const CareerRestorePoints = (function () {
       return [...captureHealth].map(([key, value]) => Object.assign({ flavour: key.split(".")[0], slot: +key.split(".")[1] }, value));
     }
     function slotKey(flavour, i) { const key = flavour + "." + i; return SLOT_RE.test(key) ? key : null; }
+    // Every stored sheet key of slot f:i (any value), sorted; null when the store cannot list keys.
+    const pre = (flavour, i) => SHEET_PREFIX + flavour + "." + i + ".";
+    function heldSheets(prefix) {
+      if (!store || typeof store.knownKeys !== "function") return null;
+      return store.knownKeys().filter((k) => k.indexOf(prefix) === 0 && store.get(k, null) != null).sort();
+    }
+    const plainObj = (v) => !!v && typeof v === "object" && !Array.isArray(v) && !Object.hasOwn(v, "__proto__");
+    const sheetOk = (team, v) => SHEET_TEAM_RE.test(team) && plainObj(v) && JSON.stringify(v).length <= SHEET_CHARS;
+    // The slot's sheets as one JSON string ({ <team>: sheet }, teams sorted), or undefined when the point
+    // cannot hold them ALL: the store cannot list keys, or one is out of bounds (team id, 4 KB, past the 12th).
+    // A point without `setups` leaves the sheets alone on restore, so it never removes a sheet it did not keep.
+    function captureSheets(flavour, i) {
+      const prefix = pre(flavour, i), keys = heldSheets(prefix), out = {};
+      if (!keys || keys.length > SHEETS) return undefined;
+      for (const k of keys) {
+        const team = k.slice(prefix.length), v = store.get(k, null);
+        if (!sheetOk(team, v)) return undefined;
+        out[team] = v;
+      }
+      return JSON.stringify(out);
+    }
+    // A stored point's `setups` back as { <team>: sheet }, or null when it is out of bounds.
+    function parseSheets(text) {
+      if (typeof text !== "string" || text.length * 2 > SETUP_BYTES) return null;
+      const v = parse(text), teams = plainObj(v) ? Object.keys(v) : null;
+      return teams && teams.length <= SHEETS && teams.every((t) => sheetOk(t, v[t])) ? v : null;
+    }
+    const sheetRevs = (flavour, i) => (heldSheets(pre(flavour, i)) || []).map((k) => k + "@" + store.keyRevision(k)).join("|");
     function refused(reason) { return { ok: false, durable: false, reason }; }
     function open() {
       if (opening) return opening;
@@ -118,14 +151,15 @@ const CareerRestorePoints = (function () {
         return result;
       };
       if (!json) return finish(refused("invalid-or-too-large"));
+      const setups = captureSheets(flavour, i);
       return finish(await withDb((db, resolve) => {
         let result = null;
         const tx = db.transaction("slots", "readwrite"), os = tx.objectStore("slots"), req = os.get(key);
         req.onsuccess = () => {
           const items = validItems(req.result && req.result.items, flavour, LIMIT - 1, true);
-          if (items[0] && items[0].json === json) { result = { ok: true, durable: true, id: items[0].id, duplicate: true }; return; }
+          if (items[0] && items[0].json === json && items[0].setups === setups) { result = { ok: true, durable: true, id: items[0].id, duplicate: true }; return; }
           const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-          items.unshift({ id, at, reason, json });
+          items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
           os.put({ k: key, items }); result = { ok: true, durable: true, id };
         };
         tx.oncomplete = () => resolve(result || refused("history-write-failed"));
@@ -138,6 +172,7 @@ const CareerRestorePoints = (function () {
       return items.slice(0, LIMIT).filter((x) => {
         if (!remaining || !x || typeof x.id !== "string" || x.id.length > 96 ||
             !Number.isFinite(x.at) || typeof x.json !== "string" || x.json.length * 2 > SNAPSHOT_BYTES ||
+            (x.setups !== undefined && parseSheets(x.setups) === null) ||
             (strict ? clean(parse(x.json), flavour) : parse(x.json)) === null) return false;
         remaining--;
         return true;
@@ -171,7 +206,8 @@ const CareerRestorePoints = (function () {
         const currentDamaged = damaged(current, flavour);
         const token = Object.freeze({ ok: true, flavour, slot: i, id, currentDamaged,
           current: current && !currentDamaged ? summary(JSON.stringify(current)) : null, point: summary(row.json), at: row.at, reason: row.reason });
-        previews.set(token, { key, revision: store.keyRevision(key), raw, session: JSON.stringify(current), json: row.json });
+        previews.set(token, { key, revision: store.keyRevision(key), raw, session: JSON.stringify(current), json: row.json,
+          setups: row.setups, sheets: sheetRevs(flavour, i) });
         return token;
       } catch (_) { return refused("storage-unavailable"); }
     }
@@ -184,8 +220,9 @@ const CareerRestorePoints = (function () {
       try {
         const disk = getDisk();
         if (!disk) return refused("storage-unavailable");
+        // The slot's sheets are pinned with it (#7937 m3): one saved, removed or added since the preview refuses too.
         const unchanged = () => store.keyRevision(p.key) === p.revision && disk.getItem("apex26." + p.key) === p.raw &&
-          JSON.stringify(store.get(p.key, null)) === p.session;
+          JSON.stringify(store.get(p.key, null)) === p.session && sheetRevs(token.flavour, token.slot) === p.sheets;
         if (!unchanged()) return refused("slot-changed");
         // Keep the value being replaced when possible; failure to retain it is
         // explicit and prevents an undo operation from silently losing its undo.
@@ -199,12 +236,28 @@ const CareerRestorePoints = (function () {
         if (!unchanged()) return refused("slot-changed");
         const value = parse(p.json), checked = clean(value, token.flavour);
         if (!checked) return refused("invalid-point");
+        const sheets = p.setups === undefined ? null : parseSheets(p.setups);
+        if (p.setups !== undefined && !sheets) return refused("invalid-point");
         const result = store.write(p.key, JSON.parse(checked));
+        // The point's sheets follow the slot: each written back, every other one of the slot removed.
+        if (result.ok && sheets) {
+          const prefix = pre(token.flavour, token.slot);
+          const writes = Object.keys(sheets).sort().map((team) => [prefix + team, sheets[team]]);
+          for (const k of heldSheets(prefix) || []) if (!Object.hasOwn(sheets, k.slice(prefix.length))) writes.push([k, undefined]);
+          // The career key is written: a sheet the store refuses now is reported by name (sheetsFailed), never silent.
+          const bad = [];
+          for (const [k, v] of writes) {
+            const r = store.write(k, v);
+            if (!r.ok) bad.push(k);
+            if (r.durable === false) { result.durable = false; result.reason = result.reason || r.reason; }
+          }
+          if (bad.length) return Object.assign({}, result, { ok: false, reason: "sheets-partial", sheetsFailed: bad, reloadRequired: true });
+        }
         if (result.ok && opts.onRestored) opts.onRestored(token.flavour, token.slot);
         return Object.assign({}, result, { reloadRequired: result.ok === true }, snapshot && { snapshot });
       } catch (_) { return refused("restore-failed"); }
     }
-    return { capture, list, preview, restore, health, limits: { perSlot: LIMIT, snapshotBytes: SNAPSHOT_BYTES, progressBytes: PROGRESS_BYTES, identityBytes: IDENTITY_BYTES, totalBytes: LIMIT * SNAPSHOT_BYTES * 6 } };
+    return { capture, list, preview, restore, health, limits: { perSlot: LIMIT, snapshotBytes: SNAPSHOT_BYTES, progressBytes: PROGRESS_BYTES, identityBytes: IDENTITY_BYTES, setupBytes: SETUP_BYTES, totalBytes: LIMIT * SNAPSHOT_BYTES * 6 } };   // sheets add at most setupBytes a point
   }
   let instance;
   const current = () => instance || (instance = create());
