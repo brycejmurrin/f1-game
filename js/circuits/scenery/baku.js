@@ -871,9 +871,13 @@
       for (const s of [0.088, 0.2705, 0.434, 0.663]) bakedModel("k_camera_exclusive", K(s), 1, 13, { scale: 3 });
 
       // #7911 member 2: painted run-off behind the street wall on the OUTSIDE of
-      // Baku T1, T16 and T20 (green) (keyed off def.turns, racing frame). Bounded visual estimates:
-      // depth and length are not surveyed. [turn, side, length m]
+      // Baku T1, T16 and T20 (green). def.turns are racing-frame fracs; the wrapped runoffApron wants an
+      // authored node and side, so convert (origin shift, lap mirror, reverse).
+      // Bounded visual estimates: depth and length are not surveyed.
+      // [turn, side (racing frame), length m]
       for (const [t, side, len] of [[1, 1, 40], [16, 1, 36], [20, -1, 40]]) {
-        api.runoffApron(K(api.def.turns[t - 1]), side, 1.8, [6, 0.2, len], [0.10, 0.46, 0.22]);
+        const eng = Math.round(api.def.turns[t - 1] * api.n) % api.n;
+        api.runoffApron(TrackSpace.sceneryNodeToAuthored(api.def, eng, api.n),
+          api.def.reverse ? -side : side, 1.8, [6, 0.2, len], [0.10, 0.46, 0.22]);
       }
     };
