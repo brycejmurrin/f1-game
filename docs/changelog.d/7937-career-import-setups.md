@@ -1,1 +1,1 @@
-Improved: LOAD CAREER FILE now restores each career's own car setups into the slot it lands in, replacing that slot's old setups (#7937).
+Improved: LOAD CAREER FILE now restores each career's own car setups into the slot it lands in, replacing that slot's old setups, and the slot's restore points keep its setups too, so undoing an import brings the old setups back (#7937).

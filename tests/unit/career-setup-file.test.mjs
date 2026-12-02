@@ -13,7 +13,13 @@
 //   (6) m2: the sheets' revisions are pinned with the slot's: a sheet changed after the dry run refuses the
 //       import as a conflict and nothing is written.
 //
-// Restore points (m3) and the GARAGE file (m4) are later steps.
+//   (7) m3: a restore point carries its slot's sheets; importing into slot N and then restoring the
+//       "before-import" point brings back the career AND careerSetup.<f>.<N>.* byte-identical. A point taken
+//       before m3 (no `setups`) leaves the sheets alone; a sheet changed after the preview refuses the restore.
+//   (8) m2: applyWithUndo pins the sheets at its dry run, so a sheet saved during the restore-point await
+//       refuses the import.
+//
+// The GARAGE file (m4) is a later step.
 //
 // Run: node --test tests/unit/career-setup-file.test.mjs
 import { careerSlots } from "../helpers/career-slots.mjs";
@@ -246,4 +252,101 @@ test("(6) a sheet changed after its revision was pinned refuses the import; noth
   const ok = plain(h.CB.apply(Object.assign({}, env, { format: h.CB.FORMAT }), { expectedSheetRevisions: pin }));
   assert.equal(ok.ok, true, ok.reason);
   assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.haas": SHEET });
+});
+
+// A minimal IndexedDB for CareerRestorePoints: one object store, async requests, commit on complete.
+function fakeIdb() {
+  const dbs = new Map();
+  return { dbs, open(name) {
+    if (!dbs.has(name)) dbs.set(name, new Map());
+    const stores = dbs.get(name);
+    const db = {
+      objectStoreNames: { contains: (n) => stores.has(n) }, createObjectStore(n) { stores.set(n, new Map()); }, close() {},
+      transaction(n) {
+        const tx = { oncomplete: null, onerror: null, onabort: null }, rows = stores.get(n);
+        let pending = 0;
+        const req = (fn) => { const r = {}; pending++; setImmediate(() => { r.result = fn(); if (r.onsuccess) r.onsuccess(); if (--pending === 0) setImmediate(() => tx.oncomplete && tx.oncomplete()); }); return r; };
+        tx.objectStore = () => ({ get: (k) => req(() => structuredClone(rows.get(k))), put: (v) => req(() => { rows.set(v.k, structuredClone(v)); return v.k; }) });
+        return tx;
+      },
+    };
+    const r = { result: db };
+    setImmediate(() => { if (r.onupgradeneeded) r.onupgradeneeded(); if (r.onsuccess) r.onsuccess(); });
+    return r;
+  } };
+}
+// boot() plus the real restore points over a fake IndexedDB, installed as the CareerRestorePoints CareerBackup reads.
+async function bootWithPoints(seed) {
+  const h = await boot(seed);
+  vm.runInContext(read("js/career/restore-points.js").replace(/^const\b/gm, "var"), h.ctx, { filename: absSrc("js/career/restore-points.js") });
+  h.idb = fakeIdb();
+  h.points = vm.runInContext("CareerRestorePoints", h.ctx).create({ store: h.store, indexedDB: h.idb, localStorage: h.disk, inCareer: () => false });
+  h.ctx.CareerRestorePoints = h.points;
+  return h;
+}
+const diskOf = (h, prefix) => Object.fromEntries([...h.disk._m.keys()].filter((k) => k.startsWith("apex26." + prefix)).sort().map((k) => [k, h.disk.getItem(k)]));
+
+test("(7) import into slot N, then undo: the career and its careerSetup.<f>.<N>.* sheets come back byte-identical", async () => {
+  const src = await boot(Object.assign({}, CAREERS, { "careerSetup.driver.0.haas": SHEET, "careerSetup.driver.0.ferrari": SHEET }));
+  const row = plain(src.CB.build()).slots.find((r) => r.flavour === "driver" && r.i === 0);
+  const env = { format: src.CB.FORMAT, slots: [Object.assign({}, row, { i: 2 })] };
+
+  const h = await bootWithPoints({ "career.driver.2": CAREERS["career.driver.2"],
+    "careerSetup.driver.2.haas": SHEET_B, "careerSetup.driver.2.mclaren": SHEET_B, "careerSetup.driver.1.haas": SHEET_B });
+  const before = { career: diskOf(h, "career.driver.2"), sheets: diskOf(h, "careerSetup.driver.2."), other: diskOf(h, "careerSetup.driver.1.") };
+  assert.equal(Object.keys(before.sheets).length, 2);
+
+  const r = plain(await h.CB.applyWithUndo(env, { rawText: JSON.stringify(env) }));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(sheetsIn(h, "careerSetup.driver.2."), { "careerSetup.driver.2.ferrari": SHEET, "careerSetup.driver.2.haas": SHEET });
+  assert.notDeepEqual(diskOf(h, "career.driver.2"), before.career);
+
+  const items = (await h.points.list("driver", 2)).items;
+  assert.deepEqual(items.map((x) => x.reason), ["before-import"]);
+  const undo = plain(await h.points.restore(await h.points.preview("driver", 2, items[0].id)));
+  assert.equal(undo.ok, true, undo.reason);
+  assert.equal(undo.durable, true);
+  assert.deepEqual(diskOf(h, "career.driver.2"), before.career, "the career key, byte for byte");
+  assert.deepEqual(diskOf(h, "careerSetup.driver.2."), before.sheets, "the slot's sheets, byte for byte, the file's ferrari gone");
+  assert.deepEqual(diskOf(h, "careerSetup.driver.1."), before.other, "another slot's sheets are untouched");
+  // The undo kept what it replaced: restoring that "before-restore" point brings the import back, sheets included.
+  const redo = (await h.points.list("driver", 2)).items.find((x) => x.reason === "before-restore");
+  assert.equal((await h.points.restore(await h.points.preview("driver", 2, redo.id))).ok, true);
+  assert.deepEqual(sheetsIn(h, "careerSetup.driver.2."), { "careerSetup.driver.2.ferrari": SHEET, "careerSetup.driver.2.haas": SHEET });
+});
+
+test("(7b) a point without setups leaves the sheets alone; a sheet changed after the preview refuses", async () => {
+  const h = await bootWithPoints({ "career.driver.1": CAREERS["career.driver.1"], "careerSetup.driver.1.haas": SHEET_B });
+  const saved = plain(await h.points.capture("driver", 1, CAREERS["career.driver.1"], { reason: "round" }));
+  assert.equal(saved.ok, true, saved.reason);
+  const rows = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.1").items;
+  assert.equal(rows()[0].setups, JSON.stringify({ haas: SHEET_B }), "the point carries the slot's sheets");
+
+  // A sheet saved between preview and restore: refused, nothing written.
+  let token = await h.points.preview("driver", 1, saved.id);
+  h.store.write("careerSetup.driver.1.ferrari", SHEET_C);
+  assert.equal(plain(await h.points.restore(token)).reason, "slot-changed");
+  assert.deepEqual(plain(h.store.get("careerSetup.driver.1.ferrari", null)), SHEET_C);
+
+  // A point taken before m3 has no `setups`: its restore writes the career only.
+  delete rows().find((x) => x.id === saved.id).setups;
+  token = await h.points.preview("driver", 1, saved.id);
+  const r = plain(await h.points.restore(token));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.ferrari": SHEET_C, "careerSetup.driver.1.haas": SHEET_B });
+
+  // An out-of-bounds stored `setups` drops the point like any other invalid row.
+  rows().find((x) => x.id === saved.id).setups = JSON.stringify({ "bad team!": SHEET });
+  assert.equal((await h.points.list("driver", 1)).items.some((x) => x.id === saved.id), false);
+});
+
+test("(8) applyWithUndo pins the sheets at its dry run: one saved during the restore-point await refuses the import", async () => {
+  const data = CAREERS["career.driver.0"];
+  const h = await boot({ "career.driver.1": CAREERS["career.driver.1"], "careerSetup.driver.1.haas": SHEET_B });
+  h.ctx.CareerRestorePoints = { capture: async () => { h.store.write("careerSetup.driver.1.mclaren", SHEET_C); return { ok: true, durable: true }; } };
+  const env = { format: h.CB.FORMAT, slots: [{ flavour: "driver", i: 1, data, setups: { haas: SHEET } }] };
+  const r = plain(await h.CB.applyWithUndo(env, { rawText: JSON.stringify(env) }));
+  assert.deepEqual({ ok: r.ok, reason: r.reason, slot: r.slot }, { ok: false, reason: "conflict", slot: "driver:1" });
+  assert.deepEqual(plain(h.store.get("career.driver.1", null)), plain(CAREERS["career.driver.1"]), "the slot is not written");
+  assert.deepEqual(sheetsIn(h, "careerSetup.driver.1."), { "careerSetup.driver.1.haas": SHEET_B, "careerSetup.driver.1.mclaren": SHEET_C });
 });
