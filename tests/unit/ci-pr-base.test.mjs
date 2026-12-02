@@ -13,6 +13,7 @@ import path from "node:path";
 import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(ROOT, "tools/ci/ci-pr-base.sh");
@@ -21,18 +22,18 @@ const resolver = fs.readFileSync(path.join(ROOT, "tools/ci/ci-resolve-before.sh"
 
 test("a merge checkout answers its first parent; anything else echoes the fallback", () => {
   const dir = mkTmpDir("apex-pr-base-");
-  const g = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const run = (fallback) => cp.spawnSync("bash", [SCRIPT, fallback], { cwd: dir, encoding: "utf8" });
   try {
-    g("init", "-q", "-b", "main"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    fs.writeFileSync(path.join(dir, "a"), "1\n"); g("add", "-A"); g("commit", "-qm", "one");
+    initRepo(dir, { branch: "main" });
+    fs.writeFileSync(path.join(dir, "a"), "1\n"); commitAll(dir, "one");
     const first = g("rev-parse", "HEAD");
     // A plain head checkout: no second parent, so the event's base stands.
     assert.equal(run("fallback-sha").stdout.trim(), "fallback-sha");
     assert.equal(run("").stdout.trim(), "", "an empty fallback stays empty (the caller's fail-safe reads it)");
     // The PR branch, then the base moves on, then GitHub's merge of the two.
-    g("checkout", "-qb", "pr"); fs.writeFileSync(path.join(dir, "b"), "pr\n"); g("add", "-A"); g("commit", "-qm", "pr");
-    g("checkout", "-q", "main"); fs.writeFileSync(path.join(dir, "a"), "2\n"); g("add", "-A"); g("commit", "-qm", "base moved");
+    g("checkout", "-qb", "pr"); fs.writeFileSync(path.join(dir, "b"), "pr\n"); commitAll(dir, "pr");
+    g("checkout", "-q", "main"); fs.writeFileSync(path.join(dir, "a"), "2\n"); commitAll(dir, "base moved");
     const baseTip = g("rev-parse", "HEAD");
     g("merge", "-q", "--no-ff", "-m", "merge", "pr");
     // The stale event base is `first`; the right base is the merge's first parent.
@@ -69,7 +70,7 @@ test("Structural guards ignores ship ceiling raises but still rejects a PR raise
   const scratch = path.join(ROOT, "scratch");
   fs.mkdirSync(scratch, { recursive: true });
   const dir = fs.mkdtempSync(path.join(scratch, "ci-ratchet-base-"));
-  const g = (...args) => cp.execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const ceiling = (lines) => fs.writeFileSync(path.join(dir, "tests/data/ratchets.json"),
     JSON.stringify({ files: { "js/game.js": { lines } } }) + "\n");
   const commit = (message) => { g("add", "-A"); g("commit", "-qm", message); };
@@ -77,7 +78,7 @@ test("Structural guards ignores ship ceiling raises but still rejects a PR raise
     cwd: dir, encoding: "utf8", env: { ...process.env, RATCHET_BASE: base, RATCHET_MODE: mode, EVENT: event },
   });
   try {
-    g("init", "-q", "-b", "main"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    initRepo(dir, { branch: "main" });
     for (const file of ["tools/ci/ci-pr-base.sh", "tools/check/ratchets.mjs"]) {
       fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       fs.copyFileSync(path.join(ROOT, file), path.join(dir, file));

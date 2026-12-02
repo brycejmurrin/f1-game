@@ -38,6 +38,7 @@ import {
   sortById,
   sortImpactMap,
 } from "../../tools/docs/gen-agent-index.mjs";
+import { gitIn } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -214,7 +215,7 @@ test("branches with independent impact pins merge in either order without a gene
   fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
   const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "impact-merge-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...args) => cp.execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const git = gitIn(dir);
   git("init", "-q", "-b", "base");
   git("config", "user.email", "t@example.invalid");
   git("config", "user.name", "t");
