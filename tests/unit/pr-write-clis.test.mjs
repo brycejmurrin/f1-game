@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, openItems } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
-import { main as openPr } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, claimState } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -249,4 +249,34 @@ test("open-pr refuses an older claim by another owner before opening anything", 
   assert.equal(rc, 1);
   assert.deepEqual(calls.filter(([m]) => m === "POST"), [], "no PR, label or comment");
   assert.equal(out[0], "open-pr refused: #42 was claimed first by cloud:session_OTHER c/1 — an older claim wins: stand down (steward §Lane 1); nothing opened");
+});
+
+test("claimState: claim → release → new claim; an owner-named release voids only that owner; a scoped claim blocks no one (#8252)", () => {
+  const c = (body, url) => ({ body, html_url: url });
+  const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A", "1")], 7)), ["cursor:A", [], []]);
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A", "1"), c("releases #7 (orchestrator, 14:21Z)\n\nvoid", "2")], 7)), [null, [], ["cursor:A"]]);
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A"), c("claims #7 — cloud:B"), c("releases #7")], 7)), [null, [], ["cloud:B", "cursor:A"]], "a bare release voids every earlier claim");
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A"), c("releases #7"), c("claims #7 — cloud:B")], 7)), ["cloud:B", [], ["cursor:A"]], "a claim after the release stands");
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A"), c("claims #7 — cloud:B"), c("releases #7 — cursor:A")], 7)), ["cloud:B", [], ["cursor:A"]], "an owner-named release voids only that owner");
+  assert.deepEqual(owners(claimState([c("claims #7 — cursor:A (posted by grok:DAD)\n\nScope: pick 9 only, per the hand-off"), c("claims #7 — cloud:B (remaining members m1, m3)")], 7)), ["cloud:B", ["cursor:A"], []], "pick 9 only blocks no other member");
+  for (const t of ["Scope: members 1, 3 only.", "scoped to m2 and m4 only", "Pick #8 only"]) assert.equal(claimState([c(`claims #7 — x:A\n${t}`)], 7).blocking, null, t);
+  assert.equal(claimState([c("claims #7 — x:A\nScope: member 1 (tracks.js carves), one carve per PR")], 7).blocking.owner, "x:A", "a member named without `only` still blocks");
+  assert.deepEqual(owners(claimState([c("claims #7 — x:A"), c("releases PR #7"), c("releases #70"), c("> releases #7")], 7)), ["x:A", [], []], "a PR hand-back, another issue or a quote releases nothing");
+});
+
+test("open-pr opens past a released claim and posts its own claim", () => {
+  const calls = [];
+  const call = (p, o = {}) => {
+    calls.push([o.method || "GET", p, o.body]);
+    if (/^issues\/\d+$/.test(p)) return { json: { labels: [{ name: "claimed" }] } };
+    if (p.startsWith("issues/42/comments?")) return { json: [{ body: "claims #42 — cursor:OTHER", html_url: "c/1" }, { body: "releases #42 (orchestrator)", html_url: "c/2" }] };
+    if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
+    return { json: [] };
+  };
+  const out = [];
+  const rc = openPr(["--issue", "42", "--title", "T", "--body-file", "b"], { call, branchOf: () => "claude/x", readFile: () => "Closes #42", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" }, log: (l) => out.push(l) });
+  assert.equal(rc, 0, out.join("\n"));
+  assert.deepEqual(calls.filter(([m]) => m === "POST").map(([, p]) => p), ["pulls", "issues/99/labels", "issues/42/comments"]);
+  assert.ok(out.some((l) => /cursor:OTHER c\/1 was released/.test(l)));
 });
