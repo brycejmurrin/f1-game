@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { changeKind, changedSince, readyBrowserExempt } from "../../tools/ci/change-kind.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 test("changeKind classifies docs, css, and code without a pull_request paths filter", () => {
   assert.equal(changeKind([]), "empty");
@@ -54,16 +55,16 @@ test("a git mv keeps the rename source so a js/ file leaving for docs/ still cla
   // Use js/ui/hud.js (already pinned above) — not js/game.js — so this fixture
   // does not raise tree.rawGameReads (source-pin-hygiene).
   const dir = mkTmpDir("apex-change-kind-");
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const src = "js/ui/hud.js";
   const dst = "docs/TESTING.md";
   try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    initRepo(dir);
     fs.mkdirSync(path.join(dir, "js/ui"), { recursive: true });
     fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
     // Body long enough for git's rename detector (same shape as changed-files.test).
     fs.writeFileSync(path.join(dir, src), "// body for rename detection\n".repeat(20));
-    g("add", "-A"); g("commit", "-qm", "base");
+    commitAll(dir, "base");
     g("mv", src, dst);
     g("commit", "-qam", "moved a js/ file into docs/");
     const nameOnly = g("diff", "--name-only", "HEAD~1").split("\n").filter(Boolean);

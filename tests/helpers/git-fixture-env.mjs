@@ -21,7 +21,7 @@
 // The list is git's own (`git rev-parse --local-env-vars`,
 // https://git-scm.com/docs/git-rev-parse#Documentation/git-rev-parse.txt---local-env-vars),
 // unioned with a fallback so a git that cannot answer still scrubs the known set.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import os from "node:os";
 
 const FALLBACK = [
@@ -62,3 +62,28 @@ export function scrubGitLocalEnv() {
 }
 
 scrubGitLocalEnv();
+
+// Fixture repo builders (#7925 m5): one spelling of the `g = (...a) => execFileSync("git", …)` wrapper,
+// the init + identity preamble and the add-all + commit pair that unit tests copied. The scrub above
+// still runs first; these only shorten the calls. A shrink-only count of the inline wrappers they
+// replace lives in tests/unit/git-fixture-env.test.mjs.
+
+/** A git runner bound to `dir`: `g(...args)` returns trimmed stdout and throws on a non-zero exit. */
+export function gitIn(dir) {
+  return (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+}
+
+/** `git init -q [-b branch]` in `dir` with a local identity (t / t@t) and unsigned commits; returns gitIn(dir). */
+export function initRepo(dir, { branch } = {}) {
+  const g = gitIn(dir);
+  g("init", "-q", ...(branch ? ["-b", branch] : []));
+  g("config", "user.email", "t@t"); g("config", "user.name", "t"); g("config", "commit.gpgsign", "false");
+  return g;
+}
+
+/** `git add -A` then `git commit -qm msg` in `dir`; returns the new HEAD sha. */
+export function commitAll(dir, msg) {
+  const g = gitIn(dir);
+  g("add", "-A"); g("commit", "-qm", msg);
+  return g("rev-parse", "HEAD");
+}

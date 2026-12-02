@@ -164,7 +164,7 @@ function loadCamTune(disk = new Map(), hooks = null) {
   const ctx = {
     GameStore: { store },
     Teams: { LIST: [{ id: "mclaren" }, { id: "ferrari" }] },
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v), isObj: (v) => v !== null && typeof v === "object" && !Array.isArray(v) },
     Log: { info() {}, debug() {}, enabled() { return false; } },
   };
   vm.runInNewContext(
@@ -651,7 +651,7 @@ test("persist(which) writes only the named CamTune store", () => {
       get(k, d) { return disk.has(k) ? disk.get(k) : d; },
       set(k, v) { writes.push(k); disk.set(k, JSON.parse(JSON.stringify(v))); return true; },
     } },
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v), isObj: (v) => v !== null && typeof v === "object" && !Array.isArray(v) },
     Log: { info() {}, debug() {}, enabled() { return false; } },
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, "js/camera/offsets.js"), "utf8") + "\nthis.exported = CamTune;", ctx, { filename: absSrc("js/camera/offsets.js") });

@@ -15,6 +15,7 @@ import { select } from "../../tools/ci/select-specs.mjs";
 import { changedPaths, firstParentChanges, PAGES_HISTORY_LIMIT } from "../../tools/lib/changed-files.mjs";
 import { ciWorkflow, pagesWorkflow, selectedJob, shipFilter } from "../helpers/ci-workflow.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 
 test("no workflow demotes the change-aware gate to advisory", () => {
   assert.doesNotMatch(pagesWorkflow, /^\s+advisory:/m);
@@ -24,7 +25,7 @@ test("no workflow demotes the change-aware gate to advisory", () => {
 test("the Pages selector keeps reverted CSS and individually oversized specs from separate merges", (t) => {
   const cwd = mkTmpDir("pages-history-");
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => cp.execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = gitIn(cwd);
   const css = "css/hud.css";
   const spec = "tests/specs/perf-race-entry.spec.js";
   const write = (file, value) => {
@@ -252,8 +253,7 @@ test("pages-publishable.sh: forward-only, and a CDN hiccup cannot wedge deploys"
   // ONLY thing on stdout, by design: the workflow writes it straight into
   // $GITHUB_OUTPUT.
   const dir = mkTmpDir("pages-pub-");
-  const git = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  const git = initRepo(dir);
   const shas = [];
   for (const n of ["A", "B", "C"]) {
     fs.writeFileSync(path.join(dir, "f.txt"), n);
@@ -288,8 +288,7 @@ test("pages-publishable.sh retries the live-sha read 3 times before an unreadabl
   // wait is zeroed, to keep the file fast.
   const dir = mkTmpDir("pages-pub-retry-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  git("init", "-q"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  const git = initRepo(dir);
   const shas = [];
   for (const n of ["A", "B"]) {
     fs.writeFileSync(path.join(dir, "f.txt"), n);
@@ -380,9 +379,9 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   // whatever runs FAKE_RUNS names for the head_sha in the URL.
   const dir = mkTmpDir("pages-reuse-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const git = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const git = gitIn(dir);
   const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
-  git("init", "-q", "-b", "deploy"); git("config", "user.email", "t@t"); git("config", "user.name", "t");
+  initRepo(dir, { branch: "deploy" });
   write("f.txt", "A"); write("g.txt", "A"); git("add", "."); git("commit", "-q", "-m", "A"); const A = git("rev-parse", "HEAD");
   git("checkout", "-q", "-b", "feature");
   write("f.txt", "B"); git("commit", "-q", "-am", "B"); const B = git("rev-parse", "HEAD");

@@ -8,7 +8,7 @@ const DailyChallenge = (function () {
   const WEATHER = ["dry", "dry", "overcast", "wet", "rain", "fog"];
   const TOD = ["default", "dawn", "day", "dusk", "night"];
 
-  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObj = M4.isObj;
 
   // Hash32 primitives only — never Career.hash: a career seed must not move the daily plan.
   function pick(day, field, n) { return Hash32.mix(Hash32.fnv1a("daily:" + day + ":" + field)) % n; }
