@@ -29,3 +29,21 @@ export function seedSaveMigrateGlobal() {
   vm.runInThisContext(SAVE_MIGRATE_EVAL + "\nglobalThis.SaveMigrate = SaveMigrate;", { filename: absSrc("js/career/save-migrate.js") });
   return globalThis.SaveMigrate;
 }
+
+const MAT4_EVAL = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../js/core/mat4.js"),
+  "utf8",
+).replace(/^const\b/gm, "var");
+const SAVE_FILE_EVAL = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../js/career/save-file.js"),
+  "utf8",
+).replace(/^const\b/gm, "var");
+
+/** Evaluate js/career/save-file.js (LAZY_SAVES_DATA; applySettings calls SaveFile.migrate, #7933 m1) into a VM
+ *  context, seeding M4 (isObj) and SaveMigrate first when the host has none, as the page has them. */
+export function seedSaveFile(ctx) {
+  if (vm.runInContext("typeof M4", ctx) === "undefined") vm.runInContext(MAT4_EVAL, ctx, { filename: absSrc("js/core/mat4.js") });
+  if (vm.runInContext("typeof SaveMigrate", ctx) === "undefined") seedSaveMigrate(ctx);
+  vm.runInContext(SAVE_FILE_EVAL, ctx, { filename: absSrc("js/career/save-file.js") });
+  return ctx;
+}
