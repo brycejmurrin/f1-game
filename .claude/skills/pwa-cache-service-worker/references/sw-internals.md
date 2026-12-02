@@ -63,8 +63,11 @@ The guard runs ONCE, at boot.
 **In-session update (`UpdateCheck`, `js/ui/update-check.js`; contract `docs/ARCHITECTURE.md`).** An
 installed iOS PWA usually RESUMES instead of cold-booting, so the boot guard never runs: UpdateCheck
 re-reads `version.json` when the tab is foregrounded (at most every `THROTTLE_MS`, a failed read
-retried after `FAIL_BACKOFF_MS`), shows the UPDATE READY chip (hidden during a race), and `apply()`
-reloads. Stale installed app = compare the PHONE's booted build with the live `version.json`
+retried after `FAIL_BACKOFF_MS`), registers `sw.js?v=<new build>` when it finds one (a new script URL, so
+the new worker installs before the tap even when `sw.js` bytes are unchanged; a controller older than the page
+re-registers the page's build once per throttle window), shows the UPDATE READY chip (menus and results,
+announced on results; hidden at the lights and in a race), and `apply()` reloads (#7918 m7). A runtime put never
+creates a generation newer than the worker's own `?v=` build (`runtimeCache()` in `sw.js`). Stale installed app = compare the PHONE's booted build with the live `version.json`
 (diagnose: workflow.md), never the live meta with the live json.
 The deploy stamps the build (`2000 + commit count`, `pages.yml`) into `version.json` and the meta; the
 committed numbers are not what is live. Live check: `bash tools/ci/pages-live-sha.sh <url>` / **deploy-research**.

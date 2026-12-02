@@ -68,9 +68,12 @@ const UpdateCheck = (function () {
     // but "menu" and the #loading cover stand the chip down and refuse apply().
     const gameState = o.state || null;
     const cover = o.cover || (() => null);
+    // RESULTS SHOWS IT TOO (#7918 m7, #7492 D3 A): a worker that took over on results
+    // refuses lazy loads, and a hidden chip left those doors dead with no reason given.
+    // Countdown and race still hide it; nothing reloads without the player's tap.
     function busy() {
       if (inRace()) return true;
-      if (gameState && gameState() !== "menu") return true;
+      if (gameState && !/^(menu|results)$/.test(gameState())) return true;
       const c = cover();
       return !!(c && !c.hidden);
     }
@@ -87,7 +90,7 @@ const UpdateCheck = (function () {
     let inflight = null;
     let follow = 0;   // once ready: re-render on a slow timer, so the chip follows race start / finish
     let refusedFor = 0;   // the build a refused lazy load was last explained for (once per build)
-    let refusedSaid = 0;  // …and the build whose screen-reader line has been spoken
+    let refusedSaid = "";  // …and the build + line the screen reader has been given
 
     function render() {
       const el = chip();
@@ -96,10 +99,13 @@ const UpdateCheck = (function () {
       // chip over the track is a distraction. It reappears at the next menu.
       el.hidden = !(ready > 0 && !busy());
       if (!el.hidden) el.setAttribute("aria-label", "Update ready: build " + ready + ". Reload to update.");
-      // The spoken line waits for a menu: a radio-priority interruption mid-race is noise.
-      if (!el.hidden && refusedFor === ready && refusedSaid !== ready) {
-        refusedSaid = ready;
-        try { if (typeof LiveRegion !== "undefined") LiveRegion.say(REFUSED_SAY, "save"); } catch (e) { /* announcing never blocks the chip */ }
+      // The spoken line waits for the chip (never mid-race: a radio-priority interruption
+      // is noise). Once per build and line.
+      // On results the chip appears over a ceremony the player is watching: say that too (D3 A).
+      const say = refusedFor === ready ? REFUSED_SAY : gameState && gameState() == "results" && "UPDATE READY";
+      if (!el.hidden && say && refusedSaid != ready + say) {
+        refusedSaid = ready + say;
+        try { LiveRegion.say(say, "save"); } catch (e) { /* no LiveRegion, or it threw: announcing never blocks the chip */ }
       }
     }
 
@@ -122,26 +128,32 @@ const UpdateCheck = (function () {
       if (build > ready) {
         ready = build;
         if (!follow && typeof setInterval === "function") follow = setInterval(render, FOLLOW_MS);
-        try { if (typeof Log !== "undefined") Log.info("game", "update ready: build " + build + " (running " + booted + ")"); } catch (e) { /* logging never blocks the chip */ }
+        try { Log.info("game", "update ready: build " + build + " (running " + booted + ")"); } catch (e) { /* no Log, or it threw: logging never blocks the chip */ }
       }
       render();
       return true;
     }
 
-    // Install the new worker now, not after the chip reload (#6633 L1); once per build.
-    let nudged = 0;
-    const registration = o.registration || (() => {
-      const sw = typeof navigator !== "undefined" && navigator.serviceWorker;
-      return sw && typeof sw.getRegistration === "function" ? sw.getRegistration() : null;
-    });
-    function nudgeWorker(build) {
-      if (!(build > nudged)) return;
-      nudged = build;
-      try {
-        Promise.resolve(registration())
-          .then((r) => (r && typeof r.update === "function" ? r.update() : null))
-          .catch(() => { if (nudged === build) nudged = 0; });   // a failed update() is retried at the next check
-      } catch (e) { /* never blocks the chip */ }
+    // INSTALL THE NEW BUILD'S WORKER WHEN THE CHIP IS READY (#7918 m7, #7492 D1 A). The old
+    // nudge called update() on sw.js?v=<booted>, and a js-only deploy leaves sw.js byte-identical,
+    // so nothing installed until after the reload. Registering sw.js?v=<new> is a new script URL:
+    // the browser installs it now, so the new build is cached before the tap. Once per build.
+    let nudged = 0, reregAt = 0;
+    const register = o.register || ((u) => navigator.serviceWorker.register(u));
+    // A failed register() is forgotten (undo), so the next check or foreground retries it.
+    const registerBuild = (b, undo) => Promise.resolve().then(() => register("sw.js?v=" + b)).catch(undo);
+    function nudgeWorker(b) {
+      if (b > nudged) registerBuild(nudged = b, () => { if (nudged == b) nudged = 0; });
+    }
+    // A REJECTED INSTALL IS RETRIED ON FOREGROUND (#7492 phase 2): the page registers its own
+    // build once per load, and an installed app that resumes from frozen may not cold-launch
+    // for days. When the controller is older than this page, register this page's build again,
+    // once per throttle window.
+    function reregister() {
+      const c = knownActive();
+      if (!(c && c < booted) || now() - reregAt < THROTTLE_MS) return;
+      reregAt = now();
+      registerBuild(booted, () => { reregAt = 0; });
     }
 
     function since() {
@@ -160,7 +172,7 @@ const UpdateCheck = (function () {
       const deadline = new Promise((_, reject) => {
         timer = setTimeout(() => {
           reject(new Error("version.json timed out"));
-          try { if (abort) abort.abort(); } catch (_) { /* abort is best effort */ }
+          try { abort.abort(); } catch (_) { /* no controller, or abort threw: best effort */ }
         }, CHECK_WAIT_MS);
       });
       const read = Promise.resolve()
@@ -256,6 +268,7 @@ const UpdateCheck = (function () {
     function onVisible() {
       if (typeof document !== "undefined" && document.hidden) return;
       newerActive();
+      reregister();
       check(false);
       render();
     }
@@ -273,7 +286,7 @@ const UpdateCheck = (function () {
     // raises the #loading cover, so its hidden flip re-renders at once.
     try {
       const c = cover();
-      if (c && typeof MutationObserver === "function") new MutationObserver(render).observe(c, { attributes: true, attributeFilter: ["hidden"] });
+      if (c) new MutationObserver(render).observe(c, { attributes: true, attributeFilter: ["hidden"] });
     } catch (e) { /* the follow timer still catches up */ }
 
     const api = {
@@ -332,6 +345,6 @@ const UpdateCheck = (function () {
     }
   }
 
-  return { create, listen, blocksLazyLoad, prepareLazyLoad, bootedBuild, controllerBuild, THROTTLE_MS };
+  return { create, listen, blocksLazyLoad, prepareLazyLoad, controllerBuild, THROTTLE_MS };
 })();
 Object.freeze(UpdateCheck);

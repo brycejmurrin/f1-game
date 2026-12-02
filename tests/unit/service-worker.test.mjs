@@ -3184,3 +3184,23 @@ test("the SW's default circuit is the picker's first circuit (#7918 m4)", async 
   assert.equal(/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], first);
   assert.equal(Number.isNaN(Number("meta")), true, "apex26-meta is never read as a build (cacheBuild)");
 });
+
+// #7918 m7 (#7492 phase 2 Done-when): with version.json at N+1 under worker N, no apex26-<N+1>
+// cache is created by a runtime put; the page still gets its response. Its own build's
+// generation (evicted, then re-created and repaired, #6629) is still written.
+test("an old worker that read a newer version.json never creates apex26-<N+1> (#7918 m7)", async () => {
+  for (const [workerBuild, want] of [[321, false], [322, true]]) {
+    const h = createHarness({ workerURL: `${ORIGIN}/sw.js?v=${workerBuild}`, fetchImpl: async (request) => {
+      const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      if (url.pathname.endsWith("/version.json")) return new Response('{"build":322}', { status: 200 });
+      return new Response("fresh", { status: 200 });
+    } });
+    h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+    for (const u of [`${ORIGIN}/assets/sfx.ogg`, `${ORIGIN}/assets/pack/manifest.json`, `${ORIGIN}/js/data/hub.js?v=322`]) {
+      const ev = h.fetchEvent(new Request(u));
+      assert.equal(await (await ev.responsePromise).text(), "fresh", u);
+      await Promise.all(ev.lifetimes);
+    }
+    assert.equal(h.stores.has("apex26-322"), want, `worker ${workerBuild}: apex26-322 ${want ? "is its own" : "is not created"}`);
+  }
+});
