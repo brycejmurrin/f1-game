@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { boot as bootInput, fakePad } from "../helpers/key-binds-rig.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
@@ -30,6 +31,7 @@ function loadDock(insets = {}) {
     getComputedStyle() { return { getPropertyValue(key) { return insets[key] || "0"; } }; },
   };
   vm.createContext(ctx);
+  loadDom(ctx);   // usablePad reads Dom.safeInsets (#7900)
   // The real CssZoom (window.CssZoom IIFE) — dock-layout reads the dock's own zoom through it.
   ctx.document.createElement = () => ({ style: {}, getBoundingClientRect: () => ({ width: 200 }) });
   ctx.document.documentElement.appendChild = () => {};
@@ -323,6 +325,7 @@ function bootCreate(opts = {}) {
     SettingsNav: { onLeave(fn) { leaveSettings = fn; } },
   };
   if (!opts.lazyToolbar) installToolbar(ctx);
+  loadDom(ctx);
   vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
   const bag = ctx.DockLayout.normalize({});
   bag.buttons.L = { x: 0, y: 0.35 };
@@ -895,6 +898,7 @@ test("controller directions and Back belong to the editor while its throttle and
     button.scrollIntoView = () => {};
     button.dispatchEvent = dispatch;
   }
+  loadDom(sb);   // MenuNav and Modal read Dom.FOCUSABLE (#7899)
   for (const file of ["js/ui/layers.js", "js/ui/menu-nav.js", "js/ui/modal.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), sb, { filename: absSrc(file) });
   }

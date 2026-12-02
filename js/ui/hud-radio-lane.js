@@ -8,11 +8,11 @@
 const HudRadioLane = (function () {
   "use strict";
 
-/** G = game.js's façade; deps = hud.js helpers it shares: vpW, vpH, hStyle,
- *  hUnstyle, hToggle, and three getters for what the fit moves — fitKey (the
+/** G = game.js's façade; deps = hud.js helpers it shares: vpW, vpH, write
+ *  (GameHud's Dom.writer() set: hStyle, hUnstyle, hToggle), and three getters for what the fit moves — fitKey (the
  *  live fit key), top (.hud-top) and docks ([left, right], mirror-aware). */
 function create(G, deps) {
-const { vpW, vpH, hStyle, hUnstyle, hToggle, fitKey, top, docks } = deps;
+const { vpW, vpH, fitKey, top, docks } = deps, { hStyle, hUnstyle, hToggle } = deps.write;
 const els = G.els;
 // THE RADIO CARD'S TOP-ROW SLOT: right of the timing tower, left of the cam /
 // pause buttons, in the tower's own row — off the road and clear of the mirror
@@ -83,15 +83,8 @@ function laneRect(el) {
 }
 function laneSafeInsets(root) {
   if (_laneSafe) return _laneSafe;
-  let sal = 0, sar = 0;
-  if (typeof getComputedStyle === "function" && root) {
-    try {
-      const cs = getComputedStyle(root);
-      sal = parseFloat(cs.getPropertyValue("--sal")) || 0;
-      sar = parseFloat(cs.getPropertyValue("--sar")) || 0;
-    } catch (_) { /* mini-dom / detached root */ }
-  }
-  return (_laneSafe = { sal, sar });
+  const sa = root ? Dom.safeInsets(root) : { l: 0, r: 0 };
+  return (_laneSafe = { sal: sa.l, sar: sa.r });
 }
 // A card the player MOVED (MOVE & SIZE / ARRANGE HUD x or y) is out of the slots and the lane:
 // css/hud.css anchors it at a fixed point so the offset is where it sits (body[data-radio-placed]).
@@ -325,7 +318,7 @@ function radioPaintedCollapse(root) {
     if (hitsControl || hit(els.hudSectors) || hit(tower) || hit(gear) || hit(speed) || hit(els.flag) || hit(els.hudLimits) || hit(els.tyre)) {
       hToggle(document.body, "hud-radio-top", false);
       if (document.body.removeAttribute) document.body.removeAttribute("data-radio-corner");
-      const salPx = (() => { try { return parseFloat(getComputedStyle(root).getPropertyValue("--sal")) || 0; } catch (_) { return 0; } })();
+      const salPx = Dom.safeInsets(root).l;
       hStyle(root, "--announce-lane-x", (salPx + RADIO_TOP_GAP).toFixed(1) + "px");
       hStyle(root, "--announce-lane-shift", "0%");
       hStyle(root, "--announce-lane-w", "0px");

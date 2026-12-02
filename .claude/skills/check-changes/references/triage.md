@@ -15,8 +15,7 @@ left alive: `node tools/ci/remote-group.mjs --watch <run-id>`). Read the shard l
 not the exit code:
 
 ```sh
-node tools/ci/ci-watch.mjs --once --failures-only    # this HEAD's red/cancelled jobs and their failing step
-gh run view <run-id> --log-failed | grep -aE 'x FAIL|! retry|= FAILURES|= slowest|= run ' | head
+node tools/ci/ci-watch.mjs --pr <n> --once --failures-only --tests --tail 40   # each red job: failing step, test titles, log tail
 #   per-test 78.0s-style durations; `while setting up "context"` = load
 ```
 

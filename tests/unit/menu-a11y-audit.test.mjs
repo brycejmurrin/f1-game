@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -115,6 +116,7 @@ function bootMenuNav() {
   const { els, UiLayers } = layerStack(dom, ["overlay"]);
   const layer = els[0];
   const sb = sandbox(dom, { UiLayers });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
   const key = (k, isTrusted = true) => {
     const e = { key: k, isTrusted, altKey: false, ctrlKey: false, metaKey: false, defaultPrevented: false, stopped: false };
@@ -131,8 +133,9 @@ function bootTopModal(ids, extra = {}) {
   const { els, UiLayers } = layerStack(dom, ids);
   const mo = moShim();
   const sb = sandbox(dom, { UiLayers, MutationObserver: mo.MutationObserver, ...extra });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const byId = Object.fromEntries(els.map((el) => [el.id, el]));
   return { dom, sb, TopModal: sb.TopModal, layer: (id) => byId[id], flip: mo.flip, flipAll: mo.flipAll,
     add: (parent, id, o) => control(dom, parent, id, o), focused: () => dom.document.activeElement && dom.document.activeElement.id };
@@ -323,7 +326,7 @@ test("repeated keyboard Escape advances one dialog page at a time", () => {
   const dom = makeDom({ readyState: "loading", tagFor: id => id === "pmsettings" ? "dialog" : "div" });
   const { els, UiLayers } = layerStack(dom, ["pmsettings"]);
   const sb = sandbox(dom, { UiLayers, MutationObserver: moShim().MutationObserver });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const dlg = els[0];
   dlg.hidden = false;
   dlg.setAttribute("data-esc-close", "pm-settings-close");
@@ -380,8 +383,9 @@ test("TopModal.onFocusIn pulls focus back when Tab parks on <body> outside an op
   const { els, UiLayers } = layerStack(dom, ["overlay", "pmsettings"]);
   const mo = moShim();
   const sb = sandbox(dom, { UiLayers, MutationObserver: mo.MutationObserver });
+  loadDom(sb);
   vm.runInNewContext(src("js/ui/menu-nav.js"), sb, { filename: absSrc("js/ui/menu-nav.js") });
-  vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
+  loadDom(sb); vm.runInNewContext(src("js/ui/modal.js"), sb, { filename: absSrc("js/ui/modal.js") });
   const dlg = els[1];
   assert.equal(dlg.tagName, "DIALOG");
   dlg.hidden = false;

@@ -245,12 +245,10 @@ const Quali = (function () {
     // A stub without G.pace (unit VMs) reads as PACE 1: today's model.
     function paceNow() { return G.pace ? G.pace.vScale : 1; }
 
-    // The difficulty row the driven AI reads (game.js falls back to normal the same way).
-    function diffRow() { return PhysicsConsts.DIFF[G.difficulty] || PhysicsConsts.DIFF.normal; }
     // Its corner authority as the driven AI is charged it: skill × the level's `corner` (ctx.diffCorner; a stub row, 1).
-    function cornerFor(skill) { const dc = diffRow().corner; return skill * (dc > 0 ? dc : 1); }
+    function cornerFor(skill) { const dc = PhysicsConsts.diffRow(G.difficulty).corner; return skill * (dc > 0 ? dc : 1); }
     // ...capped as the driven AI is (AiDrive.diffCorner).
-    function cornerCeil() { const dc = diffRow().corner; return dc > 1 ? dc : 1; }
+    function cornerCeil() { const dc = PhysicsConsts.diffRow(G.difficulty).corner; return dc > 1 ? dc : 1; }
     // ...and its wing: AiDrive scales lateral grip by aeroGrip(aeroLoad), so corner speed goes with its root. A HUMAN
     // reads the SEAT's wing (the AI's there; a human pays for wing in top speed, #5791): no setup slider buys grid
     // places and the sheet ignores which seat is the player (career.spec); not the neutral wing (#5786).
@@ -265,7 +263,7 @@ const Quali = (function () {
     // AiDrive.paceTrim (vmax, corners) as game.js drives the AI (#5330); a human reads its seat's; tier-less (referencePole's synthetic car), 1.
     function carLap(c, track, grip, raw) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
-      const free = G.vTop() * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * diffRow().ai * k);
+      const free = G.vTop() * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
       const t = lapTime(track, free, grip, { pace: paceNow(), free, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
       return raw ? t : calibFor(track) * t;
     }

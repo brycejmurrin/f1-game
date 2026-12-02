@@ -1,5 +1,5 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
-   (el / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop). Pure functions over `document` — no game state,
+   (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
    no G. Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. */
 const Dom = (function () {
@@ -13,6 +13,47 @@ const Dom = (function () {
     if (cls) e.className = cls;
     if (text != null) e.textContent = String(text);
     return e;
+  }
+
+  // A props-and-children builder: `props` are element properties, except `attrs`,
+  // whose entries go through setAttribute; `kids` are appended in order. The one
+  // home of the fold builders screen-looks.js and title-layout.js each copied (#7923).
+  function h(tag, props, kids) {
+    const e = document.createElement(tag);
+    for (const k in props || {}) {
+      if (k === "attrs") { for (const a in props.attrs) e.setAttribute(a, props.attrs[a]); } else e[k] = props[k];
+    }
+    for (const c of kids || []) e.appendChild(c);
+    return e;
+  }
+
+  // THE RACE HUD'S WRITE-CACHED SETTERS (#7923 member 1, carved out of js/ui/hud.js): the panel ticks ~10 Hz
+  // but most fields hold steady, so each setter remembers what it last wrote per element and skips an equal
+  // rewrite. writer() is one set with its own caches; GameHud builds one per instance and hands it to
+  // HudReadouts.sectors and HudRadioLane as `write`. Housed here, not in its own file: the boot script budget
+  // (boot-load-budget, eagerScripts) has no room for one more eager script.
+  function writer() {
+    const txt = new WeakMap();   // el -> last textContent
+    const sty = new WeakMap();   // el -> { prop: lastVal }; remove through hUnstyle, or an equal rewrite is skipped
+    const cls = new WeakMap();   // el -> last className
+    const tog = new WeakMap();   // el -> { cls: lastBool }
+    // .data, not a node swap: no :empty / root :has() re-run (docs/notes/PERF-P2-HTEXT-2026-10-18.md)
+    function hText(el, v) { if (!el) return; if (txt.get(el) !== v) { txt.set(el, v); const t = el.firstChild; if (t && t.nodeType === 3 && !t.nextSibling && typeof v === "string" && v !== "") t.data = v; else el.textContent = v; } }
+    function hStyle(el, prop, v) { if (!el) return; let m = sty.get(el); if (!m) { m = {}; sty.set(el, m); }
+      if (m[prop] !== v) { m[prop] = v; if (prop.charCodeAt(0) === 45) el.style.setProperty(prop, v); else el.style[prop] = v; } }
+    function hUnstyle(el, prop) { if (!el) return; const m = sty.get(el); if (m) delete m[prop]; if (el.style && el.style.removeProperty) el.style.removeProperty(prop); }
+    function hClass(el, v) { if (!el) return; if (cls.get(el) !== v) { cls.set(el, v); el.className = v; } }
+    function hToggle(el, c, on) { if (!el) return; let m = tog.get(el); if (!m) { m = {}; tog.set(el, m); } if (m[c] !== on) { m[c] = on; el.classList.toggle(c, on); } }
+    function hAttr(el, name, value) { if (!el) return; const v = String(value); if (el.getAttribute(name) !== v) el.setAttribute(name, v); }
+    // Compare the actual DOM so an external edit is repaired on the next tick.
+    // Avoid repeated attribute mutations; hidden writes feed the visibility observer.
+    function hHidden(el, on) { if (el && el.hidden !== !!on) el.hidden = !!on; }
+    function hData(el, name, value) {
+      if (!el || !el.dataset) return;
+      if (value === null) { if (name in el.dataset) delete el.dataset[name]; }
+      else { const v = String(value); if (el.dataset[name] !== v) el.dataset[name] = v; }
+    }
+    return { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData };
   }
 
   // A closed fold's summary line: `bits` is [[key, label], …]; each pair becomes
@@ -71,6 +112,34 @@ const Dom = (function () {
     return !!(b && b.classList && b.classList.contains("desktop"));
   }
 
-  return { el, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop };
+  // THE SAFE-AREA INSETS, read one way (#7900). css/tokens.css publishes the notch and home-bar
+  // insets as --sal/--sar/--sat/--sab on :root; every HUD, dock and overlay fit reads them here.
+  // Returns { l, r, t, b } in CSS px from `root`'s computed style (default the page root). A value
+  // that does not parse ("env(...)" in a bare engine, no getComputedStyle, a detached root that
+  // throws) reads `fallback` (default 0); a caller that must tell "unreadable" from 0 passes NaN.
+  // No clamp: a caller that wants >= 0 applies it (hud-layout's screenBounds does).
+  function safeInsets(root, fallback = 0) {
+    let cs = null;
+    try {
+      const el = root || (typeof document !== "undefined" ? document.documentElement : null);
+      cs = el && typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+    } catch (_) { cs = null; /* mini-dom / detached root */ }
+    const read = (name) => {
+      let v = NaN;
+      try { v = cs && cs.getPropertyValue ? parseFloat(cs.getPropertyValue(name)) : NaN; } catch (_) { v = NaN; }
+      return Number.isFinite(v) ? v : fallback;
+    };
+    return { l: read("--sal"), r: read("--sar"), t: read("--sat"), b: read("--sab") };
+  }
+
+  // WHAT KEYBOARD AND PAD FOCUS MAY LAND ON — the one selector (#7899). MenuNav walks it,
+  // Modal contains focus with it, the pad's lesson-frame walk and A-button seam read it;
+  // each caller then drops what is disabled, aria-hidden or has no box. `summary` is a real
+  // control: the fold headers on DISPLAY / STEERING / MUSIC open with Enter or the pad's A.
+  // Pinned by tests/unit/focusable-selector-pin.test.mjs.
+  const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
+    "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE };
 })();
 Object.freeze(Dom);

@@ -381,14 +381,7 @@ const ScreenLooks = (function () {
   }
 
   // ── fold building ───────────────────────────────────────────────────────
-  function el(tag, props, kids) {
-    const e = doc.createElement(tag);
-    for (const k in props || {}) {
-      if (k === "attrs") { for (const a in props.attrs) e.setAttribute(a, props.attrs[a]); } else e[k] = props[k];
-    }
-    for (const c of kids || []) e.appendChild(c);
-    return e;
-  }
+  const el = (tag, props, kids) => Dom.h(tag, props, kids);   // js/ui/dom.js, read at call time
   // Column splits are a share of the panel. Scale knobs are relative to their device default.
   const rangeTxt = (n, v) => (n.token === "pct" ? v : Math.round(v * 10000 / shipDef(n)) / 100) + "%";
   /** A PEEK toggle and its polite status line, mounted into `host` for screen `id`. */

@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT } from "../../tools/ci/brief.mjs";
-import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived } from "../../tools/ci/lib/roles.mjs";
+import { main, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts } from "../../tools/ci/brief.mjs";
+import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 
 const SPEC = {
@@ -20,7 +20,8 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
-  assert.equal(b.split("\n")[0], "ISSUE 6400 for orchestrator session_017Yzwxzch8ixiVZuLUxQGt6. AGENTS.md and skill `steward` bind; this brief adds only task facts.");
+  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.");
+  assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
   assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+150k");
@@ -123,7 +124,7 @@ test("main: render refuses a duplicate launch, dup and lint exit codes, a missin
   const run = (argv, pulls = []) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read, listOpen: () => ({ json: pulls }) }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
-  assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {children:true} and pass it)");
+  assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
   assert.equal(lineOf(out, "STOP AT:"), "STOP AT: start+150k");
   [rc, out] = run(["render", "--spec", "spec.json"], [{ number: 9, body: "Closes https://github.com/brycejmurrin/f1-game/issues/6400" }]);
   assert.equal(rc, 1);
@@ -155,7 +156,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   for (const [kind, spec] of Object.entries(KIND_SPECS)) {
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
-    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for orchestrator ${SPEC.orchestrator}. AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`);
+    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("W") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
@@ -200,8 +201,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
-  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message session_id ${SPEC.orchestrator})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["merged"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: merged (send_message session_id ${SPEC.orchestrator})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${ORCH_ADDRESS})`);
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["merged"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: merged (send_message to ${ORCH_ADDRESS})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
@@ -271,7 +272,7 @@ test("rotation block: parse, validate, newest wins; the handoff skill's own exam
   const { blocks, problems } = parseOrchestratorBlocks([block("session_old", "2026-11-26T01:00:00Z"), block("session_new", "2026-11-27T01:00:00Z", "trig_c")], roles);
   assert.deepEqual(problems, []);
   assert.equal(blocks.length, 2);
-  assert.deepEqual(blocks[1], { session: "session_new", account: "acct", envRole: "orchestrator", triggers: ["trig_c"], at: "2026-11-27T01:00:00Z", index: 1 });
+  assert.deepEqual(blocks[1], { session: "session_new", account: "acct", envRole: "orchestrator", triggers: ["trig_c"], at: "2026-11-27T01:00:00Z", lineage: null, watch: [], predecessor: "", index: 1 });
   assert.equal(newestBlock(blocks).session, "session_new");
   const bad = parseOrchestratorBlocks(["```orchestrator\nsession: nope\nenv-role: " + FAKE_ID + "\ntriggers: x\nat: soon\n```"], roles).problems;
   assert.deepEqual(bad, ["block 0: missing account:", 'block 0: session "nope" is not a session_… id',
@@ -295,6 +296,8 @@ test("reaper: an enabled trigger bound to an archived session gives exactly one 
   const acts = reapActs({ blocks, triggers, sessions });
   assert.deepEqual(acts.map((a) => a.line), ["disable trig_dead (FULL) — bound to archived session session_arch"]);
   assert.equal(isArchived({ archived: true }), true);
+  assert.equal(isArchived({ session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }), true, "the live list_sessions shape (#8019)");
+  assert.equal(isArchived({ session_status: "SESSION_STATUS_IDLE", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }), false, "completed is not archived");
 });
 
 test("reaper: a recurring trigger on a live predecessor is reaped; with no block only the archived rule applies", () => {
@@ -307,7 +310,77 @@ test("reaper: a recurring trigger on a live predecessor is reaped; with no block
   const files = { t: JSON.stringify(triggers), b: JSON.stringify([{ body: blocks.length ? block("session_new", "2026-11-27T01:00:00Z") : "" }]), s: JSON.stringify({ data: sessions }) };
   assert.equal(main(["reap", "--triggers", "t", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
   assert.deepEqual(out, ["disable trig_old (LIGHT) — recurring, bound to session_old, not the newest orchestrator block's session_new",
-    "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
+    "lineage unknown (the newest block has no lineage: line)", "= brief reap — 1 trigger(s) to disable (update_trigger enabled:false; log each act)"]);
+});
+
+// ── one address, lineage, rotation contract (#8019 A1, A2, B1) ──
+const fullBlock = (session, at, extra = "") => `\`\`\`orchestrator\nsession: ${session}\naccount: acct\nenv-role: orchestrator\ntriggers: trig_a\n${extra}at: ${at}\n\`\`\`\n`;
+
+test("lint refuses a literal orchestrator session on the address or MESSAGE ME line; elsewhere it is data", () => {
+  const b = splitLaunch(renderBrief(SPEC)).brief;
+  assert.deepEqual(lintBrief(b), []);
+  const literal = b.replace(`(send_message to ${ORCH_ADDRESS})`, "(send_message session_id session_017YzwxwuLgCPdFKWcWqqGc5)");
+  assert.deepEqual(lintBrief(literal), [`no literal orchestrator session (session_017YzwxwuLgCPdFKWcWqqGc5): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`]);
+  const head = b.replace(`for the orchestrator (${ORCH_ADDRESS})`, "for orchestrator session_017YzwxwuLgCPdFKWcWqqGc5");
+  assert.equal(lintBrief(head).length, 1, "the address line too");
+  assert.deepEqual(lintBrief(b.replace("STATE:", "STATE: owner session_017Yzwxabcdef1 holds #12;").replace(/^STOP AT/m, "STATE: x\nSTOP AT")), [], "an id in STATE is evidence, not an address");
+});
+
+test("orchestrator: the newest block's session, from a saved file or #1780 over the API (walking back from the last page)", () => {
+  const texts = [fullBlock("session_old", "2026-12-01T10:22:30Z", "lineage: 5/8\n"), "chat", fullBlock("session_new", "2026-12-01T16:41Z", "lineage: 6/8\nwatch: #7971, #7958\npredecessor: session_old (trig_x disabled)\n")];
+  const out = [];
+  assert.equal(main(["orchestrator", "--blocks", "b"], { log: (l) => out.push(l), read: () => JSON.stringify(texts.map((body) => ({ body }))) }), 0);
+  assert.equal(out[0], "session_new", "line 1 is the id alone, for a script");
+  assert.equal(out[1], "= brief orchestrator session_new — block at 2026-12-01T16:41Z; lineage 6/8 — fresh root due (skill handoff, Orchestrator ending)");
+  assert.equal(out[2], "needs: start a fresh orchestrator from claude.ai: lineage 6/8 (at 8 the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780");
+  const calls = [];
+  const api = (p) => { calls.push(p); return p === `issues/${ORCH_ISSUE}` ? { json: { comments: 250 } } : { json: p.endsWith("page=3") ? [{ body: "no block" }] : [{ body: texts[2] }] }; };
+  assert.deepEqual(fetchBoardTexts({ api, newestOnly: true }).texts, [texts[2], "no block"]);
+  assert.deepEqual(calls, [`issues/${ORCH_ISSUE}`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=3`, `issues/${ORCH_ISSUE}/comments?per_page=100&page=2`], "stops at the first page holding a block");
+  const out2 = [];
+  assert.equal(main(["orchestrator"], { log: (l) => out2.push(l), api: () => ({ error: "no token" }) }), 3);
+  assert.equal(main(["orchestrator", "--blocks", "b"], { log: () => {}, read: () => "no blocks here" }), 1);
+});
+
+test("rotation block: lineage and watch parse; a real 2026-12-01 block with notes keeps its trigger ids; depth 6 renders the fresh-root Needs line", () => {
+  const { blocks, problems } = parseOrchestratorBlocks(fullBlock("session_s", "2026-12-01T16:41Z", "lineage: 6/8\nwatch: #7971, #7958\npredecessor: session_p\n"));
+  assert.deepEqual(problems, []);
+  assert.deepEqual([blocks[0].lineage, blocks[0].watch, blocks[0].predecessor], [{ depth: 6, cap: 8 }, [7971, 7958], "session_p"]);
+  assert.equal(FRESH_ROOT_AT, 6);
+  assert.equal(freshRootNeed(blocks[0]), "start a fresh orchestrator from claude.ai: lineage 6/8 (at 8 the platform refuses create_session, create_trigger and send_later); its prompt links the newest hand-off on #1780");
+  assert.equal(freshRootNeed({ lineage: { depth: 5, cap: 8 } }), null);
+  assert.equal(freshRootNeed({ lineage: null }), null, "no lineage line: unknown, no Needs line");
+  assert.equal(lineageLine({ lineage: { depth: 2, cap: 8 } }), "lineage 2/8");
+  const real = "```orchestrator\nsession: session_017YzwxwuLgCPdFKWcWqqGc5\naccount: brycejmurrin\nenv-role: orchestrator (fresh lineage, depth 0; started by Bryce from claude.ai)\ntriggers: trig_01VyfDa2VbPiUNec1ZbpN12p (:19 FULL), trig_01PrVns7ExDMeYiks6X2jy39 (:49 LIGHT)\nat: 2026-12-01T16:41Z\n```";
+  const r = parseOrchestratorBlocks(real, loadRoles());
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.blocks[0].triggers, ["trig_01VyfDa2VbPiUNec1ZbpN12p", "trig_01PrVns7ExDMeYiks6X2jy39"]);
+  assert.deepEqual(parseOrchestratorBlocks(fullBlock("session_s", "2026-12-01T16:41Z").replace("triggers: trig_a", "triggers: none — routines next")).blocks[0].triggers, [], "a first block before the routines exist");
+  assert.deepEqual(parseOrchestratorBlocks(fullBlock("session_s", "2026-12-01T16:41Z", "lineage: deep\nwatch: soon\n")).problems,
+    ['block 0: lineage "deep" is not <n>/8', 'block 0: watch "soon" lists no #n (write `watch: none` when empty)']);
+});
+
+test("lineage: live sessions under ANY orchestrator in the chain, across a broken parent chain (a fresh root)", () => {
+  // root R → A → B (archived predecessors), then Bryce starts fresh root F: F has no parent, so children:true on F sees only f1.
+  const texts = [fullBlock("session_A", "2026-12-01T08:00:00Z", "predecessor: session_R\n"), fullBlock("session_B", "2026-12-01T10:00:00Z"), fullBlock("session_F", "2026-12-01T16:41:00Z")];
+  const sessions = [
+    { id: "session_R", status: "archived" }, { id: "session_A", parent_session_id: "session_R", status: "archived" },
+    { id: "session_B", parent_session_id: "session_A", status_bucket: "working" }, { id: "session_F", status_bucket: "working" },
+    { id: "session_r1", parent_session_id: "session_R", status_bucket: "review_ready", title: "PR 7908" },
+    { id: "session_a1", parent_session_id: "session_A", status_bucket: "SESSION_STATUS_BUCKET_WORKING", title: "ISSUE 7971" },
+    { id: "session_a2", parent_session_id: "session_A", session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" },
+    { id: "session_b1", parent_session_id: "session_B", status_bucket: "blocked" },
+    { id: "session_f1", parent_session_id: "session_F", status_bucket: "working" },
+    { id: "session_x", parent_session_id: "session_other", status_bucket: "working" },
+  ];
+  const rows = lineageSessions({ blocks: parseOrchestratorBlocks(texts).blocks, sessions });
+  assert.deepEqual(rows.map((r) => [r.id, r.current, r.bucket]), [["session_r1", false, "review_ready"], ["session_a1", false, "working"], ["session_b1", false, "blocked"], ["session_f1", true, "working"]]);
+  const out = [];
+  const files = { b: JSON.stringify(texts), s: JSON.stringify({ data: sessions }) };
+  assert.equal(main(["lineage", "--blocks", "b", "--sessions", "s"], { log: (l) => out.push(l), read: (f) => files[f] }), 0);
+  assert.equal(out.at(-1), "= brief lineage — 4 live session(s) under the block chain, 3 under a predecessor (message them as the newest block's session_F)");
+  assert.equal(out[0], "ORPHAN session_r1 review_ready parent session_R — PR 7908");
+  assert.equal(main(["lineage", "--blocks", "b"], { log: () => {}, read: (f) => files[f] }), 2, "--sessions is required");
 });
 
 test("a string where a list is expected is a usage error naming the field, never a TypeError (#8055, #8046 addendum)", () => {

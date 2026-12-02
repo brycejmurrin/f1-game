@@ -1,0 +1,1 @@
+Fixed: Long grandstands now sit on the ground along their whole length on hilly circuits instead of hovering at one end, and trackside kit buildings sample the ground on their own side of the track (#7887).

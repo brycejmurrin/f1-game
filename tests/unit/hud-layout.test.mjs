@@ -1341,6 +1341,40 @@ test("measured clearance protects instruments and controls without changing save
 });
 
 
+test("automatic Strategy clears visible Metrics and returns to its slot when Metrics moves or hides", () => {
+  const strat = fakeEl(), metrics = fakeEl();
+  const rect = (left, top, width, height) =>
+    ({ left, top, right: left + width, bottom: top + height, width, height });
+  const base = rect(124, 119.78, 196.09, 81.11);
+  strat.id = "hud-strat";
+  strat.getBoundingClientRect = () => rect(base.left + (parseFloat(strat.props["--hud-clear-x"]) || 0),
+    base.top + (parseFloat(strat.props["--hud-clear-y"]) || 0), base.width, base.height);
+  let metricsBox = rect(8, 126, 288.67, 110.03);
+  metrics.id = "game-metrics";
+  metrics.hidden = true;
+  metrics.getBoundingClientRect = () => metricsBox;
+  const T = load({}, { phone: true,
+    doc: {
+      querySelector: (sel) => sel === "#hud-strat" ? strat : sel === "#game-metrics" ? metrics : null,
+      querySelectorAll: (sel) => sel.includes("#game-metrics") ? [metrics] : [],
+    },
+    ctx: { window: { innerWidth: 852, innerHeight: 393 } },
+  });
+  const fit = () => { T.H.clearReadouts(); return strat.getBoundingClientRect(); };
+  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  assert.deepEqual(fit(), base, "hidden Metrics reserves no space");
+  metrics.hidden = false;
+  assert.ok(!overlap(fit(), metricsBox), "left Metrics cannot cover Strategy");
+  metricsBox = rect(8, 126, 414, 135);
+  assert.ok(!overlap(fit(), metricsBox), "a larger Metrics box still clears Strategy");
+  metricsBox = rect(555, 136, 288.67, 110.03);
+  assert.deepEqual(fit(), base, "moving Metrics out of the lane restores Strategy");
+  metricsBox = rect(8, 126, 288.67, 110.03);
+  assert.ok(!overlap(fit(), metricsBox), "moving back reserves the left slot again");
+  metrics.hidden = true;
+  assert.deepEqual(fit(), base, "turning Metrics off removes its temporary clearance");
+});
+
 test("all temporarily corrected readouts restrict transitions to paint properties", () => {
   const block = CSS.match(/:is\(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs\)\s*\{([^}]+)\}/);
   assert.ok(block, "an unconditional rule covers every measured clearance target");
