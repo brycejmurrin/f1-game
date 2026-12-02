@@ -584,6 +584,8 @@ function poisonedCareerMoney(raw, flavour) {
       || !Object.prototype.hasOwnProperty.call(raw, "money")) return false;
   return careerRowReason(flavour, { money: raw.money }) === "nan-money";
 }
+// A slot's own setup sheet (#7937 m1; the save registry's careerSetup.* row) rides with that slot.
+const CAREER_SHEET_RE = /^careerSetup\.(driver|myteam)\.([0-2])\.([A-Za-z0-9_-]{1,64})$/;
 // Clean-room fix 70: the season save, licence badges and daily history travel in the career
 // file too, under CareerBackup's envelope names, so a player with no career still backs them up.
 // `records` is CareerBackup's pass-through extra (#6478 row 11).
@@ -607,6 +609,9 @@ function collectCareer() {
       if (!c) continue;
       out[k] = c;
       n++;
+      // Its setup sheets ride right after it (#7937 m1).
+      const sheets = typeof CareerBackup !== "undefined" ? CareerBackup.slotSheets(f, i, c.seed) : null;
+      for (const team of Object.keys(sheets || {})) out["careerSetup." + f + "." + i + "." + team] = sheets[team];
     }
   }
   let live = null;
@@ -666,8 +671,17 @@ async function applyCareer(file, revisions) {
   const slots = [];
   let skipped = 0, liveSlot;
   const skippedSlots = new Set();
+  const sheets = {};   // "f:i" → { team: sheet } (#7937 m1)
   for (const k of Object.keys(bag)) {
-    if (!isCareerKey(k)) { skipped++; continue; }
+    const sheet = CAREER_SHEET_RE.exec(k);
+    if (!sheet && !isCareerKey(k)) { skipped++; continue; }
+    if (sheet) {
+      const id = sheet[1] + ":" + sheet[2], v = CareerBackup.sheetValue(sheet[3], bag[k]);
+      const row = sheets[id] || (sheets[id] = {});
+      if (v === undefined || Object.keys(row).length >= CareerBackup.SHEETS_PER_SLOT) skipped++;
+      else row[sheet[3]] = v;
+      continue;
+    }
     if (k === "careerSlot") {
       if (typeof bag[k] === "string" && /^(driver|myteam):[0-2]$/.test(bag[k])) liveSlot = bag[k];
       else skipped++;
@@ -681,6 +695,10 @@ async function applyCareer(file, revisions) {
     const c = migrateSlot(bag[k]);
     if (!c) { skip(); continue; }
     slots.push({ flavour: match[1], i: Number(match[2]), data: c });
+  }
+  for (const id of Object.keys(sheets)) {   // a sheet whose slot this file does not import is skipped
+    const row = slots.find((s) => s.flavour + ":" + s.i === id), n = Object.keys(sheets[id]).length;
+    if (row && n) row.setups = sheets[id]; else skipped += n;
   }
   // Never point the device at a slot this file's own row was skipped for.
   if (liveSlot != null && skippedSlots.has(liveSlot)) { liveSlot = undefined; skipped++; }
