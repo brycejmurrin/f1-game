@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -703,11 +704,12 @@ test("screen arrangement cancels a captured drag, isolates rotated drafts and re
     if (tag === "dialog") Object.assign(el, {showModal(){}, close(){}, setPointerCapture(){}});
     return el;
   };
-  vm.runInNewContext(read("js/ui/screen-arranger.js"), {
+  const arrangerCtx = loadDom({
     window:win, document:dom.document, innerWidth:1000, innerHeight:500,
     MutationObserver:class { observe(){} disconnect(){} },
     requestAnimationFrame:fn => { frames++; frame = fn; return 1; }, cancelAnimationFrame:() => { frame = null; }
   });
+  vm.runInContext(read("js/ui/screen-arranger.js"), arrangerCtx, { filename: absSrc("js/ui/screen-arranger.js") });
   function open() {
     assert.equal(win.ScreenArranger.open("career", invoker), true);
     return dom.document.querySelector("#screen-arranger");
@@ -860,12 +862,13 @@ test("the arranger browses tabs, disclosures and scrollable regions without invo
     if (tag === "dialog") Object.assign(el, {showModal(){}, close(){}});
     return el;
   };
-  vm.runInNewContext(read("js/ui/screen-arranger.js"), {
+  const arrangerCtx = loadDom({
     window:win, document:dom.document, innerWidth:390, innerHeight:844,
     getComputedStyle:() => ({overflowY:"auto"}),
     MutationObserver:class { constructor(fn){changed=fn;} observe(){} disconnect(){} },
     requestAnimationFrame:fn => {repaint=fn; return 1;}, cancelAnimationFrame(){}
-  }, { filename: absSrc("js/ui/screen-arranger.js") });
+  });
+  vm.runInContext(read("js/ui/screen-arranger.js"), arrangerCtx, { filename: absSrc("js/ui/screen-arranger.js") });
   assert.equal(win.ScreenArranger.open("datahub", first), true);
   const dialog = dom.document.querySelector("#screen-arranger");
   const button = name => dialog.querySelectorAll("button").find(el => el.textContent === name);
@@ -963,10 +966,11 @@ test("photo joystick Diameter measures the real disc and preserves its label and
     if (tag === "dialog") Object.assign(el, { showModal(){}, close(){} });
     return el;
   };
-  vm.runInNewContext(read("js/ui/screen-arranger.js"), {
+  const arrangerCtx = loadDom({
     window:win, document:dom.document, innerWidth:1000, innerHeight:500,
     MutationObserver: class { observe(){} disconnect(){} }, requestAnimationFrame: () => 1, cancelAnimationFrame(){}
-  }, { filename: absSrc("js/ui/screen-arranger.js") });
+  });
+  vm.runInContext(read("js/ui/screen-arranger.js"), arrangerCtx, { filename: absSrc("js/ui/screen-arranger.js") });
   button.getClientRects = () => [{width:44, height:44}];
   assert.ok(win.ScreenArranger.open("photo-controls", button));
   const dialog = dom.document.querySelector("#screen-arranger");
