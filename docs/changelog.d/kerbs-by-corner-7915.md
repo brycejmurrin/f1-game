@@ -1,0 +1,1 @@
+Improved: Red Bull Ring, Spa, Monza, Catalunya and Silverstone now run a raised sausage kerb behind chosen corner exits while the apex keeps its flat kerb; riding a sausage shakes the car harder but never stops it like a wall (#7915).

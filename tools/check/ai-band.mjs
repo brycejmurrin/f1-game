@@ -60,11 +60,7 @@ const SETTLE = 10;          // ignore standing-start chaos (band itself waits un
 const DEAD_M = 40;          // proposed dead-zone half-width for reporting (Slice 5 tunes)
 const SAMPLE_EVERY = 4;     // frames (~15 Hz at 60 Hz phys — light)
 
-function median(a) {
-  if (!a.length) return null;
-  const s = a.slice().sort((x, y) => x - y);
-  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
-}
+import { median } from "../lib/stats.mjs";
 
 async function measure(seed) {
   // Force catch-up: the ship default is scripted (band never fires), which

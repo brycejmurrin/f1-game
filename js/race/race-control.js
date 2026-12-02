@@ -75,9 +75,10 @@ const RaceControl = (function () {
   // Motion owners integrate independently, but the flag follows the CLOCK,
   // never roster order. Keep lap clocks immediate; settle finishes and their
   // presentation after every owner has reported its crossings for this step.
-  let lineCars = null;
+  let lineCars = null, flagFell = false;   // a car took the flag this step (#8139)
   const lineEntries = [];
-  function beginLineStep(cars) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; }   // ring*: scQueueFrac's per-step order
+  function beginLineStep(cars) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; flagFell = false; }
+  function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
   function settleLine(e) {
     const { c, cross, time, target, cars } = e;
     // Temporary AI motion cannot declare a connected owner finished or raise the flag.
@@ -86,7 +87,9 @@ const RaceControl = (function () {
       // The pit machine can still fit a set while a flagged car clears its
       // box. Freeze sporting compliance once, at this car's actual flag.
       if (!c.finished && typeof SportingRegs !== "undefined") c.compoundShortAtFinish = SportingRegs.compoundShort(c.tyreLog);
-      c.finished = true; c.finishT = time;
+      // …and the published stints (#8147).
+      if (!c.finished) c.stintsAtFlag = c.tyreLog ? c.tyreLog.length : 0;
+      c.finished = true; c.finishT = time; flagFell = true;
     }
   }
   function deferLine(c, cross, newS, callback) {
@@ -328,6 +331,10 @@ const RaceControl = (function () {
     // rolling in mid-race is neutralised until it eases back to rain, capped
     // at SC_ROLL_S). null = no storm now.
     let stormSince = null, stormAtStart = false, stormLastT = 0;
+    // #8171: easing cue waits until the aggregate level leaves the safety car.
+    // SC is that level; wxR is a cue owed once the storm hold has let go.
+    const SC = 3;
+    let wxR = 0;
     // Last state broadcast to a guest, so only CHANGES are sent.
     let sent = "";
     const savedCaution = port.readCaution();
@@ -336,7 +343,7 @@ const RaceControl = (function () {
     function reset() {
       caution = blank(); replayOwned = false;
       held = 0; heldCause = ""; holdOwned = false;
-      scriptHeld = 0; scriptCause = ""; wxHeld = 0; stormSince = null; stormAtStart = false; stormLastT = 0;
+      scriptHeld = 0; scriptCause = ""; wxHeld = 0; wxR = 0; stormSince = null; stormAtStart = false; stormLastT = 0;
       queryT = 0;
       if (port.stoppedReset) port.stoppedReset();
       stopQueryT = 0; stopPic = null; stopOwned = false;
@@ -565,7 +572,7 @@ const RaceControl = (function () {
     // The host's word, off the wire: every field is coerced, because info()
     // runs sinceT.toFixed() for the HUD every frame and a single CAUTION with
     // `sinceT: "x"` would throw there until LoopHealth killed the loop.
-    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    const num = (v) => (Number.isFinite(v) ? v : 0);
     function apply(d) {
       if (!d || typeof d !== "object") return false;
       replayOwned = d.replay === true;   // an ordinary apply releases recorded ownership
@@ -637,15 +644,26 @@ const RaceControl = (function () {
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
       if (stormSince != null && t < stormLastT - 0.5) stormSince -= stormLastT - t;
       stormLastT = t;
-      if (!S || !S.is(port.raceWeather)) {
+      const storm = S && S.is(port.raceWeather);
+      // rehold() is the hold rule (#6628): an owned storm hold steps down now.
+      // A hazard or script hold that still carries the SC leaves the level, and
+      // this cue follows that result on the tick the level actually leaves it.
+      let fire = wxR && caution.level < SC;
+      if (!storm) {
         if (stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
         stormSince = null;
-        if (wxHeld) { wxHeld = 0; rehold(); port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
-        return;
+        if (wxHeld) {
+          const b = caution.level;
+          wxHeld = 0; rehold();
+          fire = caution.level < b && caution.level < SC;
+          wxR = !fire && caution.level >= SC ? 1 : 0;
+        }
       }
+      if (fire) { wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+      if (!storm) return;
       if (stormSince == null) {
         stormSince = t; stormAtStart = t < 2;
-        wxHeld = 3; rehold();
+        wxHeld = 3; wxR = 0; rehold();
         Log.info("race", "storm SC deployed start=" + stormAtStart + " raceT=" + t.toFixed(1));
         port.announce(stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
@@ -820,6 +838,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

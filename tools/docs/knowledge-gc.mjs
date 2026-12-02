@@ -61,6 +61,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const DAYS = 21;
@@ -449,6 +450,6 @@ function main(argv) {
   return set.size ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error(`knowledge-gc: ${e.message}`); process.exitCode = 2; }
 }

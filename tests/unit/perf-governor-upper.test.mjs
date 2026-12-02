@@ -140,8 +140,28 @@ test("extras come back, last, once the load is gone", () => {
   assert.equal(r.on(), 7);
 });
 
+test("GPU timer arms only once the upper ladder has a live consumer", () => {
+  const r = rig("extreme", { tlx: true, gpu: () => 6 });
+  assert.equal(r.timerOn(), false, "init and menu arm do not turn the timer on without tick()");
+  r.run(() => 16.7, 1);
+  assert.equal(r.timerOn(), true, "first race tick is the consumer for ULTRA / EXTREME on TLX");
+});
+
+test("GPU timer: tierHold pins the ladder and drops the timestamp consumer", () => {
+  const r = rig("extreme", { tlx: true, gpu: () => 6 });
+  r.run(() => 16.7, 2);
+  assert.equal(r.timerOn(), true);
+  r.PerfGov.setTierHold(true);
+  assert.equal(r.timerOn(), false, "non-governed EXTREME must not keep timestamps running");
+  r.run(extrasCost, 400);
+  assert.equal(r.timerOn(), false, "ticks under tierHold still have no consumer");
+  r.PerfGov.setTierHold(false);
+  assert.equal(r.timerOn(), true, "releasing the hold restores the consumer");
+});
+
 test("GPU timer: a CPU-bound frame (GPU well under the frame) sheds no GPU extra", () => {
   const r = rig("extreme", { tlx: true, gpu: () => 6 });
+  r.run(() => 16.7, 1);
   assert.equal(r.timerOn(), true, "ULTRA / EXTREME on TLX switches the timer on");
   r.run(extrasCost, 1500);
   assert.equal(r.PerfGov.extrasShed(), 0);
@@ -151,6 +171,7 @@ test("GPU timer: a CPU-bound frame (GPU well under the frame) sheds no GPU extra
 test("GPU timer: a capped display with a busy GPU does not get its extras back", () => {
   let gpu = 30;
   const r = rig("extreme", { tlx: true, gpu: () => gpu });
+  r.run(() => 16.7, 1);
   r.run(extrasCost, 3000);
   const shed = r.PerfGov.extrasShed();
   assert.ok(shed > 0);
@@ -197,7 +218,8 @@ test("a supersampling ceiling (maxRenderScale 1.5) is where the restore climb re
 });
 
 test("setTierHold pins the upper ladder too (measurement pin)", () => {
-  const r = rig("extreme", { tlx: true });
+  const r = rig("extreme", { tlx: true, gpu: () => 5 });
+  r.run(() => 16.7, 1);
   r.PerfGov.setTierHold(true);
   r.run(extrasCost, 3000);
   assert.equal(r.PerfGov.extrasShed(), 0);

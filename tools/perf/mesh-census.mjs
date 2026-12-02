@@ -23,7 +23,7 @@
 // optional --json / --md artifacts. Aggregation helpers: mesh-census-lib.mjs.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { startStaticServer, launchChromium, shutdown } from "../lib/harness.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
@@ -31,6 +31,7 @@ import {
   aggregateRows, tableRows, formatBandTable, recommend, passKeyTotals, passTotalsFromKeys,
   groupTotals, formatGroups,
 } from "./mesh-census-lib.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
@@ -695,7 +696,6 @@ function buildMarkdown(results, summary) {
   return lines.join("\n");
 }
 
-const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) {
+if (isMain(import.meta.url)) {
   main().catch((e) => { console.error(e && e.stack || e); shutdown(); process.exit(2); });
 }

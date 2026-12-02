@@ -161,6 +161,15 @@ function _gpuMs() {
     return v > 0 && Number.isFinite(v) ? v : -1;
   } catch (_) { return -1; }
 }
+// Timestamp queries cost only while the upper ladder will read them (#7948 m2).
+let _gpuTimerArmed = false;
+function _gpuTimerConsumer() { return !!_xq() && !_tierHold && _live; }
+function _syncGpuTimer() {
+  const want = _gpuTimerConsumer();
+  if (want === _gpuTimerArmed) return;
+  _gpuTimerArmed = want;
+  try { if (_gfx && _gfx.gpuTimer) _gfx.gpuTimer(want); } catch (_) { /* timing is optional */ }
+}
 // A 60 FPS target on a 144 Hz display permits 16.7 ms of draw work.
 function _targetMs() { return typeof RenderRate !== "undefined" && RenderRate.targetBudgetMs ? +RenderRate.targetBudgetMs() || 0 : 0; }
 function _drawBudgetMs() { return Math.max(_floorMs, _targetMs()); }
@@ -340,7 +349,8 @@ function init(gfx) {
   _syncPresetDpr();
   _phoneSlowLatch = false;
   _xShed = 0; _xFutile = false;
-  try { if (_xq()) gfx.gpuTimer(true); } catch (_) { /* timing is optional */ }
+  _gpuTimerArmed = false;
+  _syncGpuTimer();
   // Two strikes: the phone was killed twice, so boot with the smallest backing store too (TLX reads this after create; GLX has no capDpr).
   _dprCapped = _crashStrikes >= 2 && !!gfx && !!gfx.isMobile && typeof gfx.capDpr === "function";
   if (_dprCapped) gfx.capDpr(1);
@@ -376,7 +386,7 @@ function sentinelArm(on) {
             _computeBound = false; _cheapSeen = false; _floorMinMs = 16.7; _floorShadowMs = 16.7; _phoneSlowLatch = false; _tierClimbTried = false;
             _downHold = 0; _upBackoff = UP_BACKOFF_MIN;
             if (_dprBoostWant && _gfx && _gfx.setDprBoost) _gfx.setDprBoost(_dprBoostWant);
-  } else _live = false;   // §2au verdicts are race-local too
+  } else { _live = false; _syncGpuTimer(); }   // §2au verdicts are race-local too
   if (!_gfx || !_gfx.isMobile) return;
   if (on) {
     _raceTicked = false;
@@ -465,6 +475,7 @@ function tick(dtMs, drawn) {
   }
   // Why: docs/GOVERNOR-RATIONALE.md §gov-25.
   _live = true;
+  _syncGpuTimer();
   // A zero / negative / NaN interval is a stamp artefact (pause -> resume: lastFrame is set in a handler, so the next rAF stamp can be earlier), not a frame: fed to the EMA and the derived floor it drags the floor under every healthy frame and trips a spurious step-down (then a revert). The history above already skips it.
   if (!(dtMs > 0)) return;
   const stepMs = Number.isFinite(dtMs) ? Math.min(dtMs, COOL_STEP_MAX_MS) : 16.7;
@@ -822,6 +833,7 @@ return {
   tierHold: () => _tierHold,
   setTierHold: (on) => {
     _tierHold = !!on;
+    _syncGpuTimer();
     if (_pendingVerify && _pendingVerify.kind === "tier") _pendingVerify = null;
     if (_live) _govCoolMs = Math.max(_govCoolMs, VERIFY_COOL);
   },

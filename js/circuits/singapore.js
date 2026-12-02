@@ -157,7 +157,7 @@
     // block bare. The engine dims wraps to 45 % at night, so the bare block is
     // near-white: by night it reads as the old floodlit grey.
     barrier: { a: [0.92, 0.93, 0.96], b: [0.10, 0.34, 0.74], c: [0.90, 0.12, 0.18], night: [0.52, 0.54, 0.58], tyre: [0.10, 0.34, 0.74],
-               base: [0.96, 0.97, 0.99], wraps: [[0.12, 0.38, 0.86], [0.92, 0.14, 0.20], [0.98, 0.98, 1.00], [0.92, 0.14, 0.20]], wrapM: 30 },  // white/blue + flag red; night = floodlit grey concrete (the near-black navy vanished against the road at night)
+               base: [0.96, 0.97, 0.99], wraps: [[0.12, 0.38, 0.86], [0.92, 0.14, 0.20], [0.98, 0.98, 1.00], [0.92, 0.14, 0.20]], wrapM: 30, fence: 3.5 },  // white/blue + flag red; night = floodlit grey concrete (the near-black navy vanished against the road at night)
     furniture: { tree: "palm",  fol: [0.16, 0.46, 0.20], lamp: "arm",   lc: [0.85, 0.95, 1.0] },
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "truss",      camera: "scaffold",  hoarding: "led" },
     standSet: ["scaffold", "teal", "darkSteel"],

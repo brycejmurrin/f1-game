@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["vegas"] =
   function (api) {
       const { K, lapBounds, out, MAT, seat, pyMin, place, backdrop, addBox, addCyl,
-        addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, fence, wall, guardrail, tyreWall, hash,
+        addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, wall, guardrail, tyreWall, hash,
         cityFront, modelGroup, overheadSpan, waterSurface, circuitKit, broadcastCompound, cameraTower,
         bakedModel, terrainYAt, foundation } = api;
 
@@ -172,23 +172,13 @@
       const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
       const sl = (f) => (((f + SL) % 1) + 1) % 1;
 
-      fence(0.0, 0.07, 1, 1.4, 3.6, [0.55, 0.56, 0.60]);             // pit/paddock straight
-      fence(0.83, 0.91, -1, 1.4, 3.6, [0.55, 0.56, 0.60]);          // neon final straight
+      // The debris fence is the engine's (def.barrier.fence, #8183); no scenery fence runs here.
       guardrail(sl(0.080), sl(0.112), 1, 1.0, [0.80, 0.80, 0.84]);  // T3-T5 (racing 0.087-0.109): bare 0.16-0.21 landed on T1
       guardrail(sl(0.295), sl(0.335), -1, 1.0, [0.80, 0.80, 0.84]); // T8-T9 approach (racing 0.33-0.34); same span the bare 0.45-0.49 reached
       // Tyre walls use sceneryRange (authored + _sceneryShift). Pass sl() so
       // the Sphere chicane stack sits at racing T7/T8, not mid-Koval.
       tyreWall(sl(0.305), sl(0.345), -1, 1.2, MAGENTA);             // Sphere chicane apex
       tyreWall(sl(0.955), sl(0.985), 1, 1.2, CYAN);                // Harmon chicane apex
-      // The -1 (pit side) fence and hoarding stop at the pit complex's
-      // window (.1210-.1923) and resume after it: the 2.4 m hoarding's 0.35 m
-      // thickness straddled the keep-out's 2.5 m edge and stood in the
-      // platform band — docs/research/STREET-PIT-LANES-PLAN-2026-09.md §4.
-      for (const [s0, s1, side] of [
-        [0.07, 0.30,  1], [0.30, 0.50,  1], [0.50, 0.72,  1], [0.72, 0.99,  1],
-        [0.00, 0.121, -1], [0.192, 0.25, -1], [0.25, 0.48, -1], [0.48, 0.70, -1], [0.70, 0.83, -1],
-        [0.91, 0.99, -1],
-      ]) fence(s0, s1, side, 3.4, 3.6, [0.55, 0.56, 0.60]);
       // Lit hoarding band on the barrier top — continuous neon advertising.
       for (const [s0, s1, side] of [
         [0.00, 0.32,  1], [0.34, 0.64,  1], [0.66, 0.98,  1],
@@ -913,5 +903,16 @@
           thickness: 1.4, depth: 1.8, span: span * 0.96,
           color: MAGENTA, required: true,
         });
+      }
+
+      // #7911 member 2: painted run-off behind the street wall on the OUTSIDE of
+      // Vegas T1, T3 and T14 (blue/teal). def.turns are racing-frame fracs; the wrapped runoffApron wants an
+      // authored node and side, so convert (origin shift, lap mirror, reverse).
+      // Bounded visual estimates: depth and length are not surveyed.
+      // [turn, side (racing frame), length m]
+      for (const [t, side, len] of [[1, 1, 44], [3, -1, 36], [14, 1, 36]]) {
+        const eng = Math.round(api.def.turns[t - 1] * api.n) % api.n;
+        api.runoffApron(TrackSpace.sceneryNodeToAuthored(api.def, eng, api.n),
+          api.def.reverse ? -side : side, 1.8, [6, 0.2, len], [0.10, 0.50, 0.62]);
       }
     };

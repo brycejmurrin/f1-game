@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { DebugSession } from "./js-debugger-session.mjs";
 import { nodeTest } from "./js-debugger-node.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const str = (description, maxLength = 4000) => ({ type: "string", minLength: 1, maxLength, description });
 const integer = (description, minimum = 1, maximum = 1000000) => ({ type: "integer", minimum, maximum, description });
@@ -218,7 +219,7 @@ export async function serve() {
   }
   await Promise.allSettled(work); await cleanup();
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--help")) process.stdout.write("node tools/mcp/js-debugger-mcp.mjs [--help | --list-tools]\nStdio MCP; attaches to an existing loopback Chrome. No browser launch.\n");
   else if (process.argv.includes("--list-tools")) process.stdout.write(JSON.stringify(TOOLS, null, 2) + "\n");
   else serve().catch(e => { process.stderr.write(e.message + "\n"); process.exitCode = 1; });

@@ -19,9 +19,10 @@
 //   node tools/check/dup-functions.mjs       # scan, exit 1 on any hit
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { walkDir, ROOTS } from "./dup-keys.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PARSE = { ecmaVersion: "latest", loc: true };
@@ -64,7 +65,7 @@ export function scanTree(root = ROOT, roots = ROOTS) {
   return hits;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.includes("--help") || args.includes("-h")) {
     console.log("usage: node tools/check/dup-functions.mjs   # exit 1 when a scope declares one function name twice");

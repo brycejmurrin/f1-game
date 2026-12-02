@@ -5,6 +5,7 @@
 import { BRYCE_WINDOWS } from "../../lib/bryce-phone.mjs";
 import { STATIONS } from "./garage-camera-catalog.mjs";
 import { assertSafePathToken } from "../../lib/output-paths.mjs";
+import { escapeHtml } from "../../lib/screenshot-gallery.cjs";
 
 const phoneView = [BRYCE_WINDOWS.standalone.width, BRYCE_WINDOWS.standalone.height];
 const D = Math.PI / 180;
@@ -187,7 +188,7 @@ export function parseArgs(argv) {
   return result;
 }
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = escapeHtml;
 
 /** Gallery HTML: one section per light; rows = part·angle, columns = colour × variant. */
 export function sheetHtml(groups, manifest, { title = "design matrix", phone = false } = {}) {

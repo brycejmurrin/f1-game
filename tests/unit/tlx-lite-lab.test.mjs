@@ -32,6 +32,8 @@ function boot(search) {
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   });
   ctx.window = ctx;
+  // create()'s one bound-backend spelling (#7926 member 2), over whatever renderer the case installs.
+  ctx.isWebGPU = () => !!(ctx.renderer && ctx.renderer.backend && ctx.renderer.backend.isWebGPUBackend);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/three/tlx-util.js"), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-util.js") });
   vm.runInContext(TLX_SRC, ctx, { filename: absSrc("js/render/three/tlx.js") });
   vm.runInContext(SH_SRC, ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });

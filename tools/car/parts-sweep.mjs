@@ -40,6 +40,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -1021,6 +1022,6 @@ if (!isMainThread && workerData && workerData.role === WORKER_ROLE) {
     if (msg.done) { parentPort.close(); return; }
     parentPort.postMessage({ cat: msg.cat, rows: sweep({ cats: [msg.cat], M, vis: workerData.vis, teamId: workerData.teamId }) });
   });
-} else if (isMainThread && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+} else if (isMainThread && isMain(import.meta.url)) {
   main();
 }

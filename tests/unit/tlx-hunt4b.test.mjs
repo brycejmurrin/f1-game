@@ -260,6 +260,7 @@ async function mirrorRig(t, ls = {}) {
     const fx = { updateFrame() {}, releaseTexture: (tex) => { hooks.fx.push(tex); } };
     const lit = { updateFrame() {} }, drawList = { n: 0 }, _mirVP = new Float32Array(16), _kidsMir = [];
     const _softBlit = false, _envActive = false, mirrorWarmGate = () => false;
+    const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const resetRecs = () => {}, _kidsBegin = () => {}, _poolShow = () => {}, _hideUndrawnInstanced = () => {}, pinSkyMaterial = () => {}, softOutRT = () => null;
     let _mirDead = false, _mirErr, _mirEye, _mirCull, _mirFog, _mirUsed, _dMatUsed, _fxMatUsed, _gpuLastOperation;
     let _instStamp = 0, _poolBatch = 0, _mirFails = 0, _mirFlip = true, _mirGlass = 0;
@@ -467,7 +468,7 @@ async function postRig(t, { ls = {}, samples = 0, ssrTag = false, temporal = fal
   let graph, post;
   try {
     shaders.post = (...args) => (graph = makeGraph(...args));
-    post = withStore(ls, () => shaders.postChain(THREE, TSL, { renderer, isMobile: !temporal, traa: temporal, hdrPeak: temporal ? 2 : 1,
+    post = withStore(ls, () => shaders.postChain(THREE, TSL, { renderer, tagDiscard: ls["apex26.tlxTagDiscard"] !== "0", isMobile: !temporal, traa: temporal, hdrPeak: temporal ? 2 : 1,
       chunks: shaders.chunks(THREE, TSL), shadow: null, viz: null, ssrTag, softDest,
       wantSpatialUpscale, getPresentSize: () => ({ width: 320, height: 180 }), sceneSamples: samples }));
   } finally {
@@ -515,6 +516,7 @@ test("a WebGPU garage photo draws once into a readable target after a race", asy
     const sandbox = {
       _captureSource: "post", _captureDraw: false, _softBlit: soft, _blitRT: garage, post: { captureTarget: () => race },
       ownGL: null, renderer: { backend: {}, setRenderTarget(rt) { target = rt; }, readRenderTargetPixelsAsync() {} },
+      _xr: { paint: () => false },   // no eyes latched: the flat path (tlx-xr.js, #7875 PR B3)
       _readLdr: async rt => { assert.equal(rt, garage); return {w: 1, h: 1, data: [41, 52, 63, 255]}; },
       isWebGPU: () => true, pinSkyMaterial() {}, _gpuLastOperation: "", _ensureBlitRT: () => garage,
       _queueSoftBlit() { blits++; }, _renderTimed() { draws.push(target); }, scene: {}, camera: {}, W: 1, H: 1,
@@ -824,6 +826,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     const _instPerPass = true, skipBatches = () => false, _instRegistry = [], _mirOf = () => null;
     const _instRootOn = false, instRoot = null, _instAdd = (m) => scene.add(m), _instRemove = (m) => scene.remove(m), _instShow = () => {};   // #3104 F3 helpers: the scene.add arm
     const fx = null, vizMat = null, softGpu = () => SOFT, softwareGL = SOFT, softContent = () => false;
+    const isWebGPU = () => !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};
     const warmPlusOn = () => true, casterWarmOn = warmPlusOn, wantMirrorWarm = () => true, softOutRT = () => null;
     const I = new THREE.Matrix4().toArray();

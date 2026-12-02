@@ -67,6 +67,7 @@ function createHarness(opts = {}) {
     disk: store,
     sandbox,
     storageEvent(key) { listeners.get("storage")({ key }); },
+    pagehide() { listeners.get("pagehide")?.(); },
   };
 }
 
@@ -81,6 +82,19 @@ function driveLap(IG, n, lapTime) {
   }
   return IG.finishLap(lapTime);
 }
+
+test("pagehide saves a completed input ghost before the idle write runs", () => {
+  const session = createHarness({ deferWrites: true });
+  session.InputGhost.setTrack("monza");
+  assert.equal(driveLap(session.InputGhost, 60, 42), true);
+  assert.equal(session.disk.has("apex26.inputGhost.v1"), false);
+  session.pagehide();
+
+  const { InputGhost } = createHarness({ store: session.disk });
+  InputGhost.setTrack("monza");
+  assert.equal(InputGhost.bestTime(), 42);
+  assert.equal(InputGhost.steps(), 60);
+});
 
 test("InputGhost records fixed-timestep inputs with seed and version", () => {
   const { InputGhost: IG } = createHarness();

@@ -316,7 +316,6 @@ var GameAudio = (function () {
   let idleGainRamped = false;          // the sample voice's one-time fade-in (see setEngine)
   let rateFresh = false;               // true until the first setEngine after a sample-voice start
   let lastGearSeen = NaN;              // gear handed to the previous setEngine (skip-shift snap)
-  let cueT = 0, cueFired = 0, cueU = 0; // braking-cue: next blip due, blips emitted, live urgency
 
   let engBuf = null, samplesReady = false;
   // engBuf is ONLY the loop window (loopWindow below); engLoop is its loop in
@@ -416,6 +415,8 @@ var GameAudio = (function () {
     context: () => ctx, master: () => master, enabled, engineRunning: () => engineOn,
     sfxOk, clamp01, now, resumeRejected,
   });
+  const cues = GameAudioCues.create({ blip, sfxOk, now });
+  const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
   const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
   // Duck holds, the −8 dB SFX dip and the selective focus bus: js/audio/mix-duck.js.
   // GameAudio keeps the public methods; the host is the live context and buses.
@@ -899,7 +900,7 @@ var GameAudio = (function () {
     // The braking-cue gates hold `now()` stamps from the closed clock too: left in
     // place, the new near-0 clock stays under them and BRAKE CUE is mute for
     // as long as the old context had run (#6886 row 3).
-    cueT = 0; driveCueT = 0;   // signal.resetContext() is createCtx's (once per rebuild)
+    cues.reset();   // signal.resetContext() is createCtx's (once per rebuild)
     dbgAnalyser = null;    // ctx-bound; stopEngine() nulls it but this path inlines its own
                             // teardown, so without this a stale analyser on the closed ctx would
                             // survive and centroidHz() would read a dead node (latent: only
@@ -2989,60 +2990,6 @@ var GameAudio = (function () {
     blip(660, "square", 0.08, 0.004, 0.05);
   }
 
-  // BRAKE CUE: same click every time — the SIGNAL is the pulse rate, not pitch
-  // (docs/research/DRIVING-CONTROLS-RESEARCH.md, Forza BDA). `urgency` drives
-  // the RATE, so every level shares the voice: one 520 Hz click, whatever the
-  // urgency.
-  //
-  // Forza's wording is the spec — "at its fastest speed, players may need to
-  // fully engage the brakes, while a slower rate may mean you only need to let
-  // up on the throttle a little" — so the interval closes from 0.4 s at the
-  // foot of the ramp to 0.07 s at the top, where it stops reading as separate
-  // clicks. A pitch ramp is what that research explicitly warns against,
-  // because it conflates "a corner is coming" with "how much car you need".
-  //
-  // Built as a blip train and not a held tone: a sustained node has to be torn
-  // down on pause, on rebuildCtx() and on every mode change, and all three
-  // failures are silent. A train that simply stops being scheduled cannot leak
-  // a stuck tone into a paused game.
-  //
-  // u <= 0 stands the layer down AND resets the clock, so no backlog is banked
-  // while the player is on the pace — the overrun crackle above learned that
-  // the hard way (`if (t > overrunT) overrunT = t`).
-  function assistPlaybackQuiet() {
-    return typeof RealRace !== "undefined" && RealRace.isWatch && RealRace.isWatch();
-  }
-  function brakeCue(urgency) {
-    cueU = urgency > 0 ? Math.min(urgency, 1) : 0;
-    if (!cueU || !sfxOk() || assistPlaybackQuiet()) { cueT = now(); return; }
-    const t = now();
-    if (t < cueT) return;
-    blip(520, "square", 0.07, 0.003, 0.045);
-    cueFired++;
-    cueT = t + (0.4 + (0.07 - 0.4) * cueU);
-  }
-
-  // Assist-gated AUDIO DRIVING CUES (js/audio/driving-cues.js). Distinct from
-  // brakeCue's 520 Hz square train — a softer triangle so two assists on at
-  // once do not read as one confused beep. Own clock (driveCueT).
-  let driveCueT = 0, driveCueFired = 0, cornerCallFired = 0;
-  function driveBrakeTone(urgency) {
-    const u = urgency > 0 ? Math.min(urgency, 1) : 0;
-    if (!u || !sfxOk() || assistPlaybackQuiet()) { driveCueT = now(); return; }
-    const t = now();
-    if (t < driveCueT) return;
-    blip(380, "triangle", 0.09, 0.004, 0.06);
-    driveCueFired++;
-    driveCueT = t + (0.45 + (0.09 - 0.45) * u);
-  }
-  // +k = LEFT turn (AGENTS.md). Two pitches, never speech / announce.
-  function cornerCall(side) {
-    if (!sfxOk() || assistPlaybackQuiet()) return;
-    const left = side === "L" || side === 1 || side === "left";
-    blip(left ? 620 : 480, "sine", 0.11, 0.005, 0.10);
-    cornerCallFired++;
-  }
-
   function uiSelect() {
     if (!uiOk()) return;
     blip(880, "square", 0.13, 0.005, 0.09);
@@ -3292,13 +3239,8 @@ var GameAudio = (function () {
     // The braking cue has no persistent node to read (see brakeCue), so this is
     // the only way to assert the layer: blips emitted, the live urgency, and
     // when the next one is due against the clock it is scheduled on.
-    brakeCueState() { return { fired: cueFired, urgency: +cueU.toFixed(3), nextAt: +cueT.toFixed(3), now: +now().toFixed(3) }; },
-    driveCueState() {
-      return {
-        brakeFired: driveCueFired, callFired: cornerCallFired,
-        nextAt: +driveCueT.toFixed(3), now: +now().toFixed(3),
-      };
-    },
+    brakeCueState: cues.brakeCueState,
+    driveCueState: cues.driveCueState,
     // Same shape for the other one-shots the tune reaches: wastegate dumps
     // (and how long the engine has been under load, which arms them) and the
     // gear-shift crack with the level the SHIFT trim gave the last one.

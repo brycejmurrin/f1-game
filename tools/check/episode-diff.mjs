@@ -30,7 +30,7 @@
 // other on lap 1.
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -149,7 +149,7 @@ export async function episodeLeaks({ track = "monza", seed = 42, episodes = 3, s
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const flag = (name, def) => {
     const i = argv.indexOf("--" + name);

@@ -29,7 +29,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["zolder"] =
   function (api) {
-      const { n, hash, every, anchor, onTrack, terrainYAt,
+      const { n, hash, every, anchor, onTrack, terrainYAt, groundAt,
         pine, tree, bush, forestEdge,
         building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower,
@@ -73,7 +73,7 @@
       const seatMotorhome = (k, side, gap, w, h, d, opts) => {
         const a = anchor(k, side, gap + w / 2);
         if (!a || onTrack(a.c[0], a.c[2], 6)) return;
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         if (gy != null && Math.abs(a.c[1] - gy) > 0.28) return;
         motorhome(k, side, gap, w, h, d, opts);
       };
@@ -84,7 +84,7 @@
         const dist = gap + w / 2;
         const p = anchor(kk, side, dist);
         if (!p || onTrack(p.c[0], p.c[2], 6)) return;
-        const gy = terrainYAt(p.c[0], p.c[2]);
+        const gy = groundAt(p.c[0], p.c[2]);
         const lift = gy != null ? Math.max(0.04, gy - p.c[1] + 0.06) : 0.06;
         const b = [p.r, p.u, p.t];
         modelGroup(`zolder-pit-office-${kk}-${gap}`, {
@@ -111,7 +111,7 @@
         const shell = opts.shell || CONCRETE;
         const b = [a.r, a.u, a.t];
         // Seat plinth a touch above terrain so risers do not bury 0.2 m.
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         const dy = gy != null ? (gy - a.c[1] + 0.21) : 0.21;
         stage._mat = MAT.CONCRETE;
         addBox(stage, vadd(vadd(a.c, a.r, side * (depth * 0.48)), a.u, dy + h * 0.40),
@@ -443,7 +443,7 @@
         const kk = K(s);
         const a = anchor(kk, 1, 14 + 4);
         if (!a || onTrack(a.c[0], a.c[2], 6)) continue;
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         if (gy != null && Math.abs(a.c[1] - gy) > 0.35) continue;
         building(kk, 1, 14, 8, 4.4 + (h > 0.7 ? 1.2 : 0), 8.5,
           { wall: h < 0.55 ? WHITE : GREY });
@@ -525,7 +525,7 @@
         const a = anchor(K(sl(0.018)), -1, 58);
         if (a && !onTrack(a.c[0], a.c[2], 12)) {
           const b = [a.r, a.u, a.t];
-          const gy = terrainYAt(a.c[0], a.c[2]);
+          const gy = groundAt(a.c[0], a.c[2]);
           const dy = gy != null ? (gy - a.c[1]) : 0;
           modelGroup("zolder-sf-museum", {
             center: vadd(a.c, a.u, dy + 3.2),
@@ -559,7 +559,7 @@
         const a = anchor(K(sl(0.028)), 1, 46);
         if (a && !onTrack(a.c[0], a.c[2], 8)) {
           const b = [a.r, a.u, a.t];
-          const gy = terrainYAt(a.c[0], a.c[2]);
+          const gy = groundAt(a.c[0], a.c[2]);
           const dy = gy != null ? Math.max(0, gy - a.c[1]) + 0.10 : 0.10;
           const POLE = [0.92, 0.92, 0.90];
           const CAPS = [
@@ -683,7 +683,7 @@
         const a = anchor(K(0.4338), 1, 72);
         if (a && !onTrack(a.c[0], a.c[2], 8)) {
           const b = [a.r, a.u, a.t];
-          const gy = terrainYAt(a.c[0], a.c[2]);
+          const gy = groundAt(a.c[0], a.c[2]);
           const dy = gy != null ? (gy - a.c[1]) : 0;
           modelGroup("zolder-sterrenwacht", {
             center: vadd(a.c, a.u, dy + 4.0),
@@ -720,8 +720,8 @@
       {
         const a = anchor(K(0.4725), -1, 62);
         if (a) {
-          const ty = terrainYAt ? terrainYAt(a.c[0], a.c[2]) : null;
-          const y = ty == null ? a.c[1] : ty;   // null off the ribbon (#7292)
+          // Off the ribbon the anchor's height is the floor (#7292).
+          const y = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
           ridge(a.c[0], a.c[2], y, Math.atan2(a.t[2], a.t[0]), 74, 18, 5.0, SAND_DUSK);
         }
       }
@@ -965,8 +965,10 @@
       {
         const a = anchor(K(0.140), -1, 280);
         if (a) {
-          const ty = terrainYAt ? terrainYAt(a.c[0], a.c[2]) : null;
-          const y = ty == null ? a.c[1] : ty;   // null off the ribbon (#7292)
+          // Raw on purpose: a 280 m backdrop past the terrain grid, not a foot;
+          // groundAt would count its miss (#7874). Null off the ribbon (#7292).
+          const ty = terrainYAt(a.c[0], a.c[2]);
+          const y = ty == null ? a.c[1] : ty;
           mountain(a.c[0], a.c[2], y - 2, 120, 42, {
             rough: 0.28,
             forest: [0.18, 0.28, 0.16],

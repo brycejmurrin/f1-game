@@ -15,8 +15,9 @@
  */
 import { execSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { Lsp, callTool } from "./lsp-mcp.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -61,7 +62,7 @@ export async function run({ lsp = new Lsp({ idleMs: 0 }) } = {}) {
   return rows;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--help")) { process.stdout.write("node tools/mcp/lsp-eval.mjs [--json]\n"); process.exit(0); }
   const rows = await run();
   if (process.argv.includes("--json")) process.stdout.write(JSON.stringify(rows, null, 2) + "\n");

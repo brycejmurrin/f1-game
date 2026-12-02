@@ -15,6 +15,8 @@
 //    walks a 5/10/15 m curvature stride with 3-facet posts (detail 2 unchanged).
 //  * 2026-12-02 (#8104): monaco detail0 props 268739 -> 267605, detail2 739583 -> 647718 — the debris fence is
 //    mounted on the street wall's top (no base plates, posts from the cap); measured, not widened.
+//  * 2026-12-02 (#8189): monaco detail0 props 267605 -> 263064 — the detail-0 wall-top fence fuses its sheets into
+//    the soup and stands a post every >= 20 m (lod-census red on #8183); measured, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.

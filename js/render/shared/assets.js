@@ -152,7 +152,7 @@ const Assets = (function () {
   // hitch: WGX vegas night, a 3726 ms rAF gap 9 s into the driven window
   // (3657 ms of long task, getError 3505 ms in the CPU profile; run
   // 39451254370), and 1113 ms on TLX-WebGPU at monaco (run 39449331814).
-  // The shipped strips are 8-bit RGBA, non-interlaced, untagged PNGs (IHDR,
+  // The shipped strips are 8-bit RGBA (albedo) or RGB (normal), non-interlaced, untagged PNGs (IHDR,
   // IDAT, IEND only), so their stored bytes ARE the straight, un-colour-managed
   // values the readback recovers: inflate the IDAT stream with the browser's
   // DecompressionStream and undo the five scanline filters (PNG spec §9).
@@ -186,28 +186,40 @@ const Assets = (function () {
     await wrote;
     return n === needed ? out : out.subarray(0, n);
   }
+  // Undo one row's filter: raw[s..s+stride) after filter byte ft into out[o..),
+  // u the unfiltered row above in out (-1 for none), bpp bytes a pixel.
+  function _unfilterRow(raw, s, ft, out, o, u, stride, bpp) {
+    if (ft === 0 || (ft === 2 && u < 0)) { out.set(raw.subarray(s, s + stride), o); return; }
+    if (ft === 1) {
+      for (let x = 0; x < stride; x++) out[o + x] = raw[s + x] + (x >= bpp ? out[o + x - bpp] : 0);
+    } else if (ft === 2) {
+      for (let x = 0; x < stride; x++) out[o + x] = raw[s + x] + out[u + x];
+    } else if (ft === 3) {
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? out[o + x - bpp] : 0, b = u >= 0 ? out[u + x] : 0;
+        out[o + x] = raw[s + x] + ((a + b) >> 1);
+      }
+    } else if (ft === 4) {
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? out[o + x - bpp] : 0, b = u >= 0 ? out[u + x] : 0, c = x >= bpp && u >= 0 ? out[u + x - bpp] : 0;
+        const p = a + b - c, pa = p > a ? p - a : a - p, pb = p > b ? p - b : b - p, pc = p > c ? p - c : c - p;
+        out[o + x] = raw[s + x] + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+      }
+    } else throw new Error("png filter " + ft);
+  }
   // Undo the filters of rows [r0, r1): raw is the inflated stream (a filter
-  // byte + stride bytes per row), out the unfiltered image, 4 bytes a pixel.
-  function _unfilterRows(raw, out, stride, r0, r1) {
+  // byte + w*ch bytes per row), out the unfiltered image, 4 bytes a pixel.
+  // RGB (ch 3, the normal strips since #7885) unfilters into `ring`, two rows
+  // (a filter reads only the row above), and widens into out with alpha 255 —
+  // the bytes the RGBA bake stored, so every backend samples what it did.
+  function _unfilterRows(raw, ring, out, w, ch, r0, r1) {
+    const sr = w * ch;
     for (let r = r0; r < r1; r++) {
-      const ft = raw[r * (stride + 1)], s = r * (stride + 1) + 1, o = r * stride, u = o - stride;
-      if (ft === 0 || (ft === 2 && r === 0)) { out.set(raw.subarray(s, s + stride), o); continue; }
-      if (ft === 1) {
-        for (let x = 0; x < stride; x++) out[o + x] = raw[s + x] + (x >= 4 ? out[o + x - 4] : 0);
-      } else if (ft === 2) {
-        for (let x = 0; x < stride; x++) out[o + x] = raw[s + x] + out[u + x];
-      } else if (ft === 3) {
-        for (let x = 0; x < stride; x++) {
-          const a = x >= 4 ? out[o + x - 4] : 0, b = r ? out[u + x] : 0;
-          out[o + x] = raw[s + x] + ((a + b) >> 1);
-        }
-      } else if (ft === 4) {
-        for (let x = 0; x < stride; x++) {
-          const a = x >= 4 ? out[o + x - 4] : 0, b = r ? out[u + x] : 0, c = x >= 4 && r ? out[u + x - 4] : 0;
-          const p = a + b - c, pa = p > a ? p - a : a - p, pb = p > b ? p - b : b - p, pc = p > c ? p - c : c - p;
-          out[o + x] = raw[s + x] + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
-        }
-      } else throw new Error("png filter " + ft);
+      const s = r * (sr + 1), o = ring ? (r & 1) * sr : r * sr;
+      _unfilterRow(raw, s + 1, raw[s], ring || out, o, !r ? -1 : ring ? ((r - 1) & 1) * sr : o - sr, sr, ch);
+      if (ring) for (let x = 0, d = r * w * 4; x < sr; x += 3, d += 4) {
+        out[d] = ring[o + x]; out[d + 1] = ring[o + x + 1]; out[d + 2] = ring[o + x + 2]; out[d + 3] = 255;
+      }
     }
   }
   async function _decodeStripBytes(blob, size, present, check) {
@@ -217,7 +229,7 @@ const Assets = (function () {
     const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
     for (let i = 0; i < 8; i++) if (png[i] !== SIG[i]) return null;
     const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
-    let w = 0, h = 0, ok = false;
+    let w = 0, h = 0, ok = false, ch = 4;
     const idat = [];
     for (let p = 8; p + 8 <= png.length;) {
       const len = dv.getUint32(p), d = p + 8;
@@ -225,8 +237,10 @@ const Assets = (function () {
       if (d + len > png.length) return null;
       if (type === "IHDR") {
         w = dv.getUint32(d); h = dv.getUint32(d + 4);
-        // 8-bit RGBA, deflate, adaptive filtering, no interlace: the bake's format.
-        ok = png[d + 8] === 8 && png[d + 9] === 6 && png[d + 10] === 0 && png[d + 11] === 0 && png[d + 12] === 0;
+        // 8-bit RGBA or RGB (the normal strips, #7885), deflate, adaptive
+        // filtering, no interlace: the bake's formats.
+        ch = png[d + 9] === 2 ? 3 : 4;
+        ok = png[d + 8] === 8 && (ch < 4 || png[d + 9] === 6) && png[d + 10] === 0 && png[d + 11] === 0 && png[d + 12] === 0;
       } else if (type === "IDAT") idat.push(png.subarray(d, d + len));
       else if (type === "IEND") break;
       // A critical chunk this reader does not know (PLTE…), or a colour tag
@@ -237,17 +251,21 @@ const Assets = (function () {
     let last = -1;
     for (let i = 0; i < MAT_LAYERS; i++) if (present[i]) last = i;
     if (!ok || w !== size || !idat.length || last < 0 || h < (last + 1) * size) return null;
-    const raw = await _inflate(idat, (last + 1) * size * (w * 4 + 1));
+    const raw = await _inflate(idat, (last + 1) * size * (w * ch + 1));
     check();
     const stride = w * 4, rows = (last + 1) * size;
-    if (raw.length < rows * (stride + 1)) return null;
+    if (raw.length < rows * (w * ch + 1)) return null;
     const pix = new Uint8Array(rows * stride);
+    const ring = ch < 4 && new Uint8Array(6 * w);   // RGB: two rows of w*3
     const out = new Array(MAT_LAYERS);
+    // The contiguous decode behind the views (layer i at page i): TLX takes it
+    // as its DataArrayTexture's data instead of copying 17 pages (#7885 m3).
+    out.packPix = pix;
     // One layer's rows per task. A row's filter reads the row above it, so the
     // layers unfilter in order, up to the last one the pack asks for.
     for (let i = 0; i <= last; i++) {
       if (i) { await _yieldDecode(); check(); }
-      _unfilterRows(raw, pix, stride, i * size, (i + 1) * size);
+      _unfilterRows(raw, ring, pix, w, ch, i * size, (i + 1) * size);
       if (present[i]) out[i] = pix.subarray(i * size * stride, (i + 1) * size * stride);
     }
     return out;
@@ -265,20 +283,9 @@ const Assets = (function () {
     if (!bytes) try { bytes = await _decodeStripBytes(blob, size, present, check); }
     catch (error) { if (error === DECODE_CANCELED) throw error; bytes = null; }
     if (bytes) return bytes;
-    const out = new Array(MAT_LAYERS);
     try {
-      let n = 0;
-      for (let i = 0; i < MAT_LAYERS; i++) {
-        if (!present[i]) continue;
-        check();
-        if (n++) await _yieldDecode();
-        check();
-        out[i] = await createImageBitmap(blob, 0, i * size, size, size, BITMAP_OPTS);
-        check();
-      }
-      return out;
+      return await _crop(blob, size, present, check);
     } catch (error) {
-      _releaseStrip(out);
       if (error === DECODE_CANCELED) throw error;
       check();
       // The cropping overload of createImageBitmap has a patchy history on
@@ -288,25 +295,32 @@ const Assets = (function () {
       // backing store is premultiplied (and colour-managed) in every engine,
       // so a drawImage crop quantises or darkens every low-alpha layer.
       const full = await createImageBitmap(blob, BITMAP_OPTS);
-      const alt = new Array(MAT_LAYERS);
       try {
         check();
-        let n = 0;
-        for (let i = 0; i < MAT_LAYERS; i++) {
-          if (!present[i]) continue;
-          check();
-          if (n++) await _yieldDecode();
-          check();
-          alt[i] = await createImageBitmap(full, 0, i * size, size, size, BITMAP_OPTS);
-          check();
-        }
-        return alt;
-      } catch (e) {
-        _releaseStrip(alt);
-        throw e;
+        return await _crop(full, size, present, check);
       } finally {
         if (full.close) { try { full.close(); } catch { /* already closed/detached: nothing left to free */ } }
       }
+    }
+  }
+  // One ImageBitmap per present layer, cropped from src (a Blob or a decoded
+  // strip), a task each; on any failure the layers made so far are released.
+  async function _crop(src, size, present, check) {
+    const out = new Array(MAT_LAYERS);
+    try {
+      let n = 0;
+      for (let i = 0; i < MAT_LAYERS; i++) {
+        if (!present[i]) continue;
+        check();
+        if (n++) await _yieldDecode();
+        check();
+        out[i] = await createImageBitmap(src, 0, i * size, size, size, BITMAP_OPTS);
+        check();
+      }
+      return out;
+    } catch (error) {
+      _releaseStrip(out);
+      throw error;
     }
   }
 
@@ -356,6 +370,15 @@ const Assets = (function () {
     } catch (_) { /* harness */ }
     return false;
   }
+  // A layer already in bytes (the strip decoder's views, ImageData), else null. isView, not instanceof: another realm.
+  const _rawOf = (img) => (ArrayBuffer.isView(img) && img.BYTES_PER_ELEMENT === 1) ? img
+    : (typeof ImageData !== "undefined" && img instanceof ImageData) ? img.data : null;
+  // Drain the private scratch context's error flags (bounded): true when any was set.
+  function _glErrors(gl) {
+    let failed = false;
+    if (typeof gl.getError === "function") for (let i = 0; i < 16 && gl.getError(); i++) failed = true;
+    return failed;
+  }
   // The ONE layer classifier for readLayerBytes(Async): raws = [index, bytes]
   // for a layer already in bytes (a Uint8 view — ArrayBuffer.isView, not
   // instanceof, a layer may come from another realm — or ImageData) that fills
@@ -368,8 +391,7 @@ const Assets = (function () {
     for (let i = 0; i < n; i++) {
       const img = images[i];
       if (!img) continue;
-      const raw = (ArrayBuffer.isView(img) && img.BYTES_PER_ELEMENT === 1) ? img
-        : (typeof ImageData !== "undefined" && img instanceof ImageData) ? img.data : null;
+      const raw = _rawOf(img);
       if (raw) { if (raw.length >= page) raws.push([i, raw]); } else pending.push(i);
     }
     return { raws, pending };
@@ -387,14 +409,7 @@ const Assets = (function () {
     // One operation-local view, not one per layer. The session scratch context
     // must not retain the destination buffer after upload/unload.
     const view = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    const scratchErrors = () => {
-      let failed = false;
-      if (typeof gl.getError === "function") {
-        for (let i = 0; i < 16 && gl.getError(); i++) failed = true;
-      }
-      return failed;
-    };
-    scratchErrors();   // this context is private: stale flags are not this copy's errors
+    _glErrors(gl);   // this context is private: stale flags are not this copy's errors
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     for (const i of pending) {
@@ -412,7 +427,7 @@ const Assets = (function () {
       // GL failures usually set flags rather than throw. Publish only a valid
       // copy, or consumers skip their fallback and upload stale/unchanged bytes.
       // Drain after throws/incomplete FBOs too, so the next layer can recover.
-      const failed = scratchErrors() || gl.isContextLost();
+      const failed = _glErrors(gl) || gl.isContextLost();
       if (copied && !failed) done.push(i);
     }
     return done.sort((a, b) => a - b);
@@ -472,13 +487,6 @@ const Assets = (function () {
     // This context belongs only to Assets (_ensureScratchGl creates its own
     // canvas). Drain stale scratch errors before each transaction; GL failures
     // generally set flags instead of throwing, including allocation failures.
-    const scratchErrors = () => {
-      let failed = false;
-      if (typeof gl.getError === "function") {
-        for (let i = 0; i < 16 && gl.getError(); i++) failed = true;
-      }
-      return failed;
-    };
     const slots = [];   // { i, pbo }: layer i's own readback buffer
     let sync = null;
     const freeAll = () => {
@@ -488,7 +496,7 @@ const Assets = (function () {
     };
     const queueLayer = (i, checked) => {
       let pbo = null;
-      if (checked) scratchErrors();
+      if (checked) _glErrors(gl);
       try {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, images[i]);
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
@@ -502,7 +510,7 @@ const Assets = (function () {
         gl.bufferData(gl.PIXEL_PACK_BUFFER, page, gl.STREAM_READ);
         gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, 0);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        if (checked && (scratchErrors() || gl.isContextLost())) throw new Error("readPixels");
+        if (checked && (_glErrors(gl) || gl.isContextLost())) throw new Error("readPixels");
         slots.push({ i, pbo });
       } catch (_) {
         // Own allocations even before the queue accepts them. Fallback reads
@@ -513,14 +521,14 @@ const Assets = (function () {
       }
     };
     try {
-      scratchErrors();
+      _glErrors(gl);
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       for (const i of pending) queueLayer(i, false);
       // getError is a GPU round trip. Check the whole batch, then retry with
       // per-layer checks ONLY on failure while every source image is alive.
       // Successful siblings still ship; a failed layer falls back exactly once.
-      if (scratchErrors() || gl.isContextLost()) {
+      if (_glErrors(gl) || gl.isContextLost()) {
         const retry = slots.splice(0);
         for (const { pbo } of retry) { try { gl.deleteBuffer(pbo); } catch (_) { /* lost */ } }
         for (const { i } of retry) queueLayer(i, true);
@@ -545,7 +553,7 @@ const Assets = (function () {
           waited += POLL_MS; setTimeout(poll, POLL_MS); return;
         }
         if (r === gl.ALREADY_SIGNALED || r === gl.CONDITION_SATISFIED) {
-          scratchErrors();
+          _glErrors(gl);
           let failed = false;
           for (const { i, pbo } of slots) {
             try {
@@ -557,14 +565,14 @@ const Assets = (function () {
           // Do not publish any copy until the batch is known to be valid.
           // A failed batch is uncommon: reread its slots individually there,
           // preserving good siblings without taxing every successful upload.
-          failed = scratchErrors() || gl.isContextLost() || failed;
+          failed = _glErrors(gl) || gl.isContextLost() || failed;
           for (const { i, pbo } of slots) {
             if (failed) {
-              scratchErrors();
+              _glErrors(gl);
               try {
                 gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo);
                 gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, view, i * page, page);
-                if (scratchErrors() || gl.isContextLost()) continue;
+                if (_glErrors(gl) || gl.isContextLost()) continue;
               } catch (_) { continue; }
             }
             done.push(i);

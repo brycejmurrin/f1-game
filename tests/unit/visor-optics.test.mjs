@@ -1275,6 +1275,37 @@ test("photo visor light strokes the port outline only for a HELMET photo; captur
   assert.equal(V.capturePort({ width: 0, height: 0, getContext: () => g }), false);
 });
 
+// #8172: a Helmet NARROW photo drew whichever port the last rendered camera left behind (the Standard
+// 72 px slot after a Chase frame, the 54.72 px slit after a Helmet frame). The aperture is the saved setting's.
+test("#8172 photo port and rim follow the saved visor shape, not the previously rendered camera", () => {
+  const shot = (V, calls) => {
+    const g = ctx2d(calls), canvas = { width: 1920, height: 1080, getContext: () => g }, paths = [];
+    g.stroke = (p) => { if (p && p.d) paths.push(p.d); };
+    g.fill = (p) => { if (p && p.d) paths.push(p.d); };
+    const G = { camEye: DAY.eye, camTgt: DAY.tgt, camFov: DAY.fov, camRoll: 0, frame: { ...DAY, sunDir: [.15, .15, -1] } };
+    V.captureLight(canvas, G, { level: "strong", beams: "medium", style: "classic", helmet: true });
+    assert.equal(V.capturePort(canvas), true);
+    return paths;
+  };
+  const narrow = load({ apex: { visorScene: () => DAY } });
+  narrow.live.shape = "slit";
+  const slitEdge = narrow.V.portPath(1920, 1080, 0, "slit");
+  narrow.live.helmet = false;
+  narrow.V.tick(1 / 60, true, 0, false);                      // a Chase frame: no helmet seat, the port is never sized
+  const afterChase = shot(narrow.V, narrow.calls);
+  narrow.live.helmet = true;
+  narrow.V.tick(1 / 60, true, 0, false);                      // a driving Helmet frame
+  const afterHelmet = shot(narrow.V, narrow.calls);
+  assert.deepEqual(afterChase, afterHelmet, "the same saved shot gives the same aperture after either camera");
+  assert.ok(afterChase.some((d) => d.endsWith(slitEdge)), "the photo bezel is the NARROW port");
+  // A shape changed while another camera rendered: the photo follows the setting, not the last helmet frame.
+  const changed = load({ apex: { visorScene: () => DAY } });
+  changed.V.tick(1 / 60, true, 0, false);                     // helmet frame at STANDARD
+  changed.live.shape = "slit"; changed.live.helmet = false;
+  changed.V.tick(1 / 60, true, 0, false);                     // then Chase
+  assert.deepEqual(shot(changed.V, changed.calls), afterHelmet);
+});
+
 test("#7385 A8: lightMap pools glint records instead of allocating per paint", () => {
   const { V } = load();
   const scene = { ...NIGHT, lights: new Float32Array(lamp(0, -40)) };
@@ -1299,4 +1330,34 @@ test("#7385 A10: frameLens caches hud and droplet nodes across repeated presents
   lookups = 0;
   for (let i = 0; i < 100; i++) V.frameLens();
   assert.ok(lookups <= 2, `cached DOM nodes, got ${lookups} getElementById calls over 100 presents`);
+});
+
+test("a paused Helmet FOV change reprojects the glint once, at the new FOV (#8165)", () => {
+  const scene = { ...DAY, sunDir: [0.2, 0.15, -0.968], fov: 62 };
+  const { V } = load({ apex: { visorScene: () => scene } });
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const sunAt = () => { const f = V.lightField(); return f.active && f.count ? [r3(f.sources[0].x), r3(f.sources[0].y)] : null; };   // 0..1 of the frame
+  V.tick(1 / 60, true, 0, false);
+  V.tick(0, true, 0, false);
+  const paints = V.stats().paints, before = sunAt();
+  assert.ok(before, "the sun glint is published in view");
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints, "an unchanged paused view does not repaint");
+  scene.fov = 80;                                   // the world camera's new FOV, pause held
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints + 1, "the paused FOV change repaints without a resume");
+  const want = V.lightMap(scene, 844, 390).sun;
+  assert.deepEqual(sunAt(), [r3(want.x / 844), r3(want.y / 390)], "the glint uses the new FOV's projection");
+  assert.notDeepEqual(sunAt(), before, "the glint moved with the FOV");
+  V.tick(0, true, 0, false);
+  assert.equal(V.stats().paints, paints + 1, "it refreshes once, not every paused frame");
+  // The same holds for a paused tuner offset: every projection slot (eye, tgt, roll) counts, once each.
+  let n = paints + 1;
+  for (const edit of [() => { scene.eye = [0, 1.2, 0]; }, () => { scene.tgt = [0.5, 1, -10]; }, () => { scene.roll = 0.05; }]) {
+    edit();
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, ++n, "a paused camera offset repaints once");
+    V.tick(0, true, 0, false);
+    assert.equal(V.stats().paints, n, "and only once");
+  }
 });

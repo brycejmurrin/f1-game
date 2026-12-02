@@ -1683,8 +1683,7 @@
     // whose composite reads the tag always has it. Single-sample targets only (an
     // MSAA tag has already been resolved by the time depthEnd runs). WebGPU: the
     // storeOp hint of vendored patch 17 (A-P2W, discardHint). apex26.tlxTagDiscard="0" always keeps it.
-    let _tagDiscard = true;
-    try { _tagDiscard = localStorage.getItem("apex26.tlxTagDiscard") !== "0"; } catch (_) { /* no storage: on */ }
+    const _tagDiscard = ctx.tagDiscard !== false;   // create()'s one read (TLXUtil.tagDiscardOn), shared with the shadow system
     let _tagKeep = true, _tagDiscards = 0, _invTag = null, _invBoth = null;
     const isGpu = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);
     let _gpuArmed = false;   // A-P2W: depthBegin put patch 17's hint on sceneRT

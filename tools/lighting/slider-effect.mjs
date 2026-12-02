@@ -30,6 +30,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -596,7 +597,7 @@ export async function main(argv = process.argv.slice(2), root = ROOT) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main().then((code) => { process.exitCode = code; }).catch((e) => {
     process.stderr.write(String(e.message || e) + "\n");
     process.exitCode = 2;

@@ -753,19 +753,26 @@
         const slopeBias = float(U.shadowTexel).mul(1.5).mul(sqrt(cosTheta.mul(cosTheta).oneMinus()).div(cosTheta));
         const bias0 = clamp(slopeBias, 0.0005, 0.004).add(U.shadowBias.mul(0.5)).mul(U.shadowRange.div(80.0)).toVar();
         const d = 0.75 / (SHX.csmSize || 2048);
-        // (weight, shadow) of one cascade; weight 0 outside it
+        // (weight, shadow) of one cascade; weight 0 outside it. The valid map and the distance feather need no
+        // projection, so they gate it (#7942 m2): a fragment past the feather or on an unbuilt cascade skips the VP
+        // multiply and divide. Same weight expression, same taps, so the result is unchanged.
         const cascade = (vp, tex, half, biasK, on, fade) => {
           const out = vec2(0.0, 1.0).toVar();
-          const lc = vp.mul(vec4(wp, 1.0));
-          const sc = lc.xyz.div(lc.w).mul(0.5).add(0.5).toVar();
-          If(on.greaterThan(0.5).and(sc.z.lessThan(1.0)), () => {
-            const ef = smoothstep(vec2(0.0), vec2(0.03), sc.xy).mul(smoothstep(vec2(0.97), vec2(1.0), sc.xy).oneMinus());
-            const w = smoothstep(half.mul(fade[0]), half.mul(fade[1]), aDistAt(half, fade)).oneMinus().mul(ef.x.mul(ef.y)).toVar();
-            If(w.greaterThan(0.0), () => {
-              const z = sc.z.sub(bias0.mul(biasK)).toVar();
-              const T = shadowMapNode(tex);
-              const tap = (px, py) => T.sample(flipUV(sc.xy.add(vec2(px * d, py * d)))).compare(z);
-              out.assign(vec2(w, tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(0.25)));
+          If(on.greaterThan(0.5), () => {
+            const wd = smoothstep(half.mul(fade[0]), half.mul(fade[1]), aDistAt(half, fade)).oneMinus().toVar();
+            If(wd.greaterThan(0.0), () => {
+              const lc = vp.mul(vec4(wp, 1.0));
+              const sc = lc.xyz.div(lc.w).mul(0.5).add(0.5).toVar();
+              If(sc.z.lessThan(1.0), () => {
+                const ef = smoothstep(vec2(0.0), vec2(0.03), sc.xy).mul(smoothstep(vec2(0.97), vec2(1.0), sc.xy).oneMinus());
+                const w = wd.mul(ef.x.mul(ef.y)).toVar();
+                If(w.greaterThan(0.0), () => {
+                  const z = sc.z.sub(bias0.mul(biasK)).toVar();
+                  const T = shadowMapNode(tex);
+                  const tap = (px, py) => T.sample(flipUV(sc.xy.add(vec2(px * d, py * d)))).compare(z);
+                  out.assign(vec2(w, tap(-1, -1).add(tap(1, -1)).add(tap(-1, 1)).add(tap(1, 1)).mul(0.25)));
+                });
+              });
             });
           });
           return out;
@@ -2470,8 +2477,11 @@
         const _fetch = (row, col) => textureLoad(LG_TEX.lamp, ivec2(float(col), row));
         const LGeo = PC ? ((i, r, grid) => select(grid, _fetch(r, 3), U.lampGeo.element(i)))
                         : ((i) => U.lampGeo.element(i));
-        const LPos = PC ? ((i, r, grid) => select(grid, _fetch(r, 0).xyz, U.lampPos.element(i)))
-                        : ((i) => U.lampPos.element(i));
+        // Texel 0 carries the radius in .w (setLampGrid packs L[o + 6] there, the same value as texel 3's .x), so the
+        // range reject below needs one fetch per lamp and the cone texel is read only for an accepted lamp (#7942 m1).
+        // The uniform route keeps its vec3 position and reads the radius from lampGeo, as before.
+        const LPosR = PC ? ((i, r, grid) => select(grid, _fetch(r, 0), vec4(U.lampPos.element(i), U.lampGeo.element(i).x)))
+                         : null;
         const LCol = PC ? ((i, r, grid) => select(grid, _fetch(r, 1).xyz, U.lampCol.element(i)))
                         : ((i) => U.lampCol.element(i));
         // xyz = beam aim; w = LIVE-ONLY: the bake leaves this lamp out, so no step-aside.
@@ -2498,12 +2508,14 @@
           const grid = PC ? (spill ? PC.use.and(spill.not()) : PC.use) : null;
           const slot = spill ? select(spill, int(U.numLights.sub(U.brakeSpillCount).add(float(i).sub(cellCount))), i) : i;
           const row = lampRow ? lampRow(i, grid) : null;
-          const geo = LGeo(slot, row, grid);
-          const LP = LPos(slot, row, grid).sub(wp).toVar();
-          const rad = geo.x;
+          const pr = LPosR ? LPosR(slot, row, grid).toVar() : null;
+          const geoU = LPosR ? null : LGeo(slot);
+          const LP = (pr ? pr.xyz : U.lampPos.element(slot)).sub(wp).toVar();
+          const rad = pr ? pr.w : geoU.x;
           // Range-reject on the SQUARED distance before the root (GLX glsl-lit.js):
           // the tests differ only within an ulp of rad, where att == 0 anyway.
           If(dot(LP, LP).lessThan(rad.mul(rad)), () => {
+            const geo = pr ? LGeo(slot, row, grid).toVar() : geoU;
             const dist = length(LP).toVar();
             const Ld = LP.div(max(dist, 1e-3)).toVar();
             const dn = dist.div(rad);
@@ -3169,8 +3181,9 @@
         const ph = U.time.mul(5.5).add(positionGeometry.x.mul(1.9)).add(positionGeometry.z.mul(1.9));
         const wave = sin(ph).mul(0.085).add(sin(ph.mul(2.17).add(1.3)).mul(0.045)).mul(fw);
         off.assign(nL.mul(wave));
-      }).ElseIf(mid.equal(6.0).and(mfr.greaterThan(0.002)), () => {
-        // FOLIAGE sway
+      }).ElseIf(mid.equal(6.0).and(mfr.greaterThan(0.002)).and(U.wind.z.notEqual(0.0)), () => {
+        // FOLIAGE sway. Every term scales with spd (amp, flutter), so exactly still air is the static path: no gust or
+        // flutter sines (#7943 m2). Flags above keep their ripple at any wind (#4556).
         const w = clamp(mfr.div(0.45), 0.0, 1.0);
         const spd = U.wind.z;
         const along = p.x.mul(U.wind.x).add(p.z.mul(U.wind.y));          // metres downwind
@@ -3214,26 +3227,30 @@
       const mfr = clamp(matA.sub(mid), 0.0, 1.0).toVar();
       const off = vec3(0.0).toVar();
       If(mid.equal(7.0).and(mfr.greaterThan(0.01)), () => {
-        const neg = mfr.greaterThan(0.18);
-        const f = select(neg, float(-1.0), float(1.0));
-        const part = floor(mfr.sub(select(neg, float(0.2), float(0.0))).sub(0.02).div(0.06).add(0.5));
-        const upper = clamp(part, 0.0, 1.0), arm = clamp(part.sub(1.0), 0.0, 1.0);
-        const ax = attribute("iM0", "vec4").xyz, ay = attribute("iM1", "vec4").xyz, az = attribute("iM2", "vec4").xyz;
-        const o = attribute("iM3", "vec4").xyz;
-        const t = U.time;
-        const hs = fract(sin(dot(o.xz, vec2(12.9898, 78.233))).mul(43758.5453));
-        const near = float(1.0).sub(smoothstep(25.0, 110.0, length(o.sub(cameraPosition)))).mul(0.65);
-        const e = clamp(CU.excite.add(near), 0.0, 1.0);
-        // the wave: a narrow crest sweeping the venue every ~19 s; a figure stands as it passes
-        const crest = sin(o.x.mul(0.045).add(o.z.mul(0.032)).sub(t.mul(0.33)));
-        const wave = smoothstep(0.86, 0.985, crest);
-        const stand = max(wave, e.mul(smoothstep(0.55, 0.9, hs)).mul(smoothstep(0.2, 0.7, sin(t.mul(0.7).add(hs.mul(19.0))))));
-        const bob = sin(t.mul(hs.mul(0.9).add(1.2)).add(hs.mul(6.283))).mul(0.012)
-          .add(abs(sin(t.mul(hs.mul(2.0).add(6.0)).add(hs.mul(11.0)))).mul(0.045).mul(e));
-        const dy = upper.mul(bob.add(stand.mul(0.26))).add(arm.mul(stand.mul(0.22).add(e.mul(0.06).mul(sin(t.mul(9.0).add(hs.mul(5.0)))))));
-        const dx = upper.mul(f).mul(e.mul(0.05).add(sin(t.mul(0.5).add(hs.mul(13.0))).mul(0.012)));
-        const dz = upper.mul(sin(t.mul(0.8).add(hs.mul(7.0))).mul(0.02).mul(e.add(1.0)));
-        off.assign(ax.mul(dx).add(ay.mul(dy)).add(az.mul(dz)));
+        const neg = mfr.greaterThan(0.18).toVar();
+        const part = floor(mfr.sub(select(neg, float(0.2), float(0.0))).sub(0.02).div(0.06).add(0.5)).toVar();
+        // Seated legs (part 0) never move: upper and arm are both 0, so the offset is 0. Skip the hash, wave, bob
+        // and stand maths for them (#7943 m1); torso / head and arms take the same maths as before.
+        If(part.greaterThan(0.5), () => {
+          const f = select(neg, float(-1.0), float(1.0));
+          const upper = clamp(part, 0.0, 1.0), arm = clamp(part.sub(1.0), 0.0, 1.0);
+          const ax = attribute("iM0", "vec4").xyz, ay = attribute("iM1", "vec4").xyz, az = attribute("iM2", "vec4").xyz;
+          const o = attribute("iM3", "vec4").xyz;
+          const t = U.time;
+          const hs = fract(sin(dot(o.xz, vec2(12.9898, 78.233))).mul(43758.5453));
+          const near = float(1.0).sub(smoothstep(25.0, 110.0, length(o.sub(cameraPosition)))).mul(0.65);
+          const e = clamp(CU.excite.add(near), 0.0, 1.0);
+          // the wave: a narrow crest sweeping the venue every ~19 s; a figure stands as it passes
+          const crest = sin(o.x.mul(0.045).add(o.z.mul(0.032)).sub(t.mul(0.33)));
+          const wave = smoothstep(0.86, 0.985, crest);
+          const stand = max(wave, e.mul(smoothstep(0.55, 0.9, hs)).mul(smoothstep(0.2, 0.7, sin(t.mul(0.7).add(hs.mul(19.0))))));
+          const bob = sin(t.mul(hs.mul(0.9).add(1.2)).add(hs.mul(6.283))).mul(0.012)
+            .add(abs(sin(t.mul(hs.mul(2.0).add(6.0)).add(hs.mul(11.0)))).mul(0.045).mul(e));
+          const dy = upper.mul(bob.add(stand.mul(0.26))).add(arm.mul(stand.mul(0.22).add(e.mul(0.06).mul(sin(t.mul(9.0).add(hs.mul(5.0)))))));
+          const dx = upper.mul(f).mul(e.mul(0.05).add(sin(t.mul(0.5).add(hs.mul(13.0))).mul(0.012)));
+          const dz = upper.mul(sin(t.mul(0.8).add(hs.mul(7.0))).mul(0.02).mul(e.add(1.0)));
+          off.assign(ax.mul(dx).add(ay.mul(dy)).add(az.mul(dz)));
+        });
       });
       return p.add(off);
     })();

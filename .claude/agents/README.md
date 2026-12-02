@@ -61,6 +61,7 @@ The brief's `SUBAGENTS:` line (skill `dispatcher` `references/orchestrator-brief
 | surveyor | `track-surveyor` per circuit |
 | deploy-red fixer | `ci-red-triage`, `verify-agent --base <tip>` |
 | agent-surface editor | `surface-reviewer` over the touched units |
+| agent-surface audit (the set) | `session-reader` (how sessions behave) + `surface-reviewer` (each claim one unit makes about another) |
 
 ## Enforcement — what actually stops an agent
 

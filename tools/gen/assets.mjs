@@ -37,6 +37,7 @@ import zlib from "node:zlib";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { isMain } from "../lib/is-main.mjs";
 
 let _synthModels = null;
 async function getSynthModels() {
@@ -1941,5 +1942,5 @@ async function main() {
 // Only when RUN, not when imported. tools/car/trace-logo.mjs reuses decodePNG and
 // tools/car/crest-sweep.mjs reuses encodePNG rather than adding a third copy of
 // each to the tree (there is already a second decoder in import-models.mjs).
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+if (isMain(import.meta.url))
   main().catch((e) => fail(e && e.stack ? e.stack : String(e)));

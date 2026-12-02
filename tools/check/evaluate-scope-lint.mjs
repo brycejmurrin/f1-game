@@ -39,6 +39,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import * as eslintScope from "eslint-scope";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TESTS = path.join(ROOT, "tests");
@@ -140,7 +141,7 @@ export function lintAll() {
   return out;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const rows = lintAll();
   if (process.argv.includes("--json")) { console.log(JSON.stringify(rows, null, 2)); process.exit(0); }
   if (!rows.length) { console.log("✓ no page.evaluate callback closes over a Node-side binding"); process.exit(0); }

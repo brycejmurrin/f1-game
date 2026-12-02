@@ -40,6 +40,8 @@ import { fileURLToPath } from "node:url";
 // that landed in one of three writers would have shipped a pack whose models
 // disagreed about their own layout.
 import { writeAX26 } from "./assets.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { walkSource } from "../lib/walk-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PACK = process.env.APEX_PACK_DIR ? path.resolve(process.env.APEX_PACK_DIR)
@@ -342,14 +344,7 @@ function importFile(file, opts) {
 }
 
 
-function walkDir(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walkDir(p, out);
-    else if (/\.(glb|gltf)$/i.test(e.name)) out.push(p);
-  }
-  return out;
-}
+const walkDir = (dir) => walkSource(dir, { match: (name) => /\.(glb|gltf)$/i.test(name) });
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 
@@ -416,5 +411,4 @@ export function importExitCode(rows) {
   return list.length && list.every((r) => r.skipped) ? 2 : 0;
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) process.exitCode = main();
+if (isMain(import.meta.url)) process.exitCode = main();

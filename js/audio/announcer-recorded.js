@@ -27,7 +27,7 @@ var RecordedAnnouncer = (() => {
     function play(lines, budgetMs, landLast, options) {
       stop();
       const p = pack();
-      if (!p || !G.soundOn) return false;
+      if (!p || !RadioVoice.canSpeak({ soundOn: G.soundOn })) return false;
       const id = G.radio.recordedPack ? G.radio.recordedPack("announcer") : G.radio.recordedVoice("announcer"), gen = generation;
       const end = budgetMs > 0 ? Date.now() + budgetMs : Infinity;
       live = true;
@@ -38,7 +38,8 @@ var RecordedAnnouncer = (() => {
         if (gen !== generation) return false;
         // Explicit editor/settings auditions may run over a paused race.
         // Automatic introductions and results reads still end on pause.
-        if (G.soundOn && G.radio.volume() > 0 && (!G.paused || (options && options.allowPaused === true)) && !(typeof document !== "undefined" && document.hidden)) return true;
+        if (RadioVoice.canSpeak({ soundOn: G.soundOn, volume: G.radio.volume(), paused: G.paused,
+          allowPaused: !!options && options.allowPaused === true, hidden: typeof document !== "undefined" && document.hidden })) return true;
         stop(); return false;
       };
       const ready = p.load ? p.load(id) : Promise.resolve(p.ready(id));

@@ -12,6 +12,8 @@ import { parseArgs } from "node:util";
 import { parseDocument } from "yaml";
 import { resolveChromium, executableFile, browserCacheResolution } from "../lib/chromium-path.mjs";
 import { analyzeSessionCatalog, reconcilePluginState } from "../lib/session-contracts.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { splitFrontmatter } from "../lib/frontmatter.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -100,9 +102,9 @@ export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion 
       const file = path.join(dir, "SKILL.md");
       try {
         const text = read(file);
-        const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-        if (!match) throw new Error("Missing YAML frontmatter");
-        const doc = parseDocument(match[1], { uniqueKeys: true });
+        const split = splitFrontmatter(text);
+        if (!split.matched) throw new Error("Missing YAML frontmatter");
+        const doc = parseDocument(split.fm, { uniqueKeys: true });
         if (doc.errors.length) {
           add(`skills.${name}.yaml`, "fail", "Invalid skill YAML frontmatter", { codes: doc.errors.map((e) => e.code) });
         } else {
@@ -220,4 +222,4 @@ export function doctorMain(argv = process.argv.slice(2)) {
   }
   return result.ok ? 0 : 1;
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = doctorMain();
+if (isMain(import.meta.url)) process.exitCode = doctorMain();
