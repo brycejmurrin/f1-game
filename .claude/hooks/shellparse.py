@@ -46,14 +46,15 @@ class Word:
 
 
 class Cmd:
-    __slots__ = ("raw", "argv", "prog", "assigns", "redirs", "heredocs", "pipe", "nested", "words")
+    __slots__ = ("raw", "argv", "prog", "assigns", "redirs", "heredocs", "heredoc_literal", "pipe", "nested", "words")
 
     def __repr__(self):
         return "Cmd(%r)" % (self.argv,)
 
 
 class Lexer:
-    """Tokens: ("w", Word) | ("op", str) | ("redir", op, fd). Heredoc bodies land on the redir as a 4th item."""
+    """Tokens: ("w", Word) | ("op", str) | ("redir", op, fd). Heredoc bodies land on the redir as a 4th item, and a 5th
+    says whether the delimiter was quoted (`<<'EOF'`: the body is literal text, no expansion)."""
 
     def __init__(self, s, depth=0):
         if depth > 12:
@@ -200,6 +201,7 @@ class Lexer:
             text = "".join(w.text)
             if want_delim is not None:
                 want_delim[3] = text            # a heredoc delimiter: quotes already removed
+                want_delim[4] = w.quoted        # any quote in it makes the body literal (bash(1) §Here Documents)
                 pending.append(want_delim)
                 want_delim = None
             else:
@@ -288,7 +290,7 @@ class Lexer:
                     self.heredoc_bodies(pending)
                 continue
             if op in REDIR:
-                tok = ["redir", op, fd, None]
+                tok = ["redir", op, fd, None, False]
                 toks.append(tok)
                 if op in ("<<", "<<-"):
                     want_delim = tok
@@ -423,16 +425,18 @@ def _build(toks, out, depth, nested, pipe=None):
             c.prog = os.path.basename(c.argv[0].lstrip("\\")) if c.argv else ""
             c.redirs = [(op, tgt) for op, tgt in cur["redirs"]]
             c.heredocs = [body for op, body in cur.get("bodies", [])]
+            c.heredoc_literal = list(cur.get("literal", []))   # parallel to heredocs; False for a here-string
             c.pipe, c.nested = here[0], nested
             out.append(c)
             for w, _ in ws:
                 for st in w.subs:
                     _build(st, out, depth + 1, True, pipe)
         cur.clear()
-        cur.update(words=[], redirs=[], bodies=[])
+        cur.update(words=[], redirs=[], bodies=[], literal=[])
         state["skip"] = False
 
     cur["bodies"] = []
+    cur["literal"] = []
     i = 0
     while i < len(toks):
         t = toks[i]
@@ -453,6 +457,7 @@ def _build(toks, out, depth, nested, pipe=None):
             op, tgt = t[1], None
             if op in ("<<", "<<-"):
                 cur["bodies"].append((op, t[3] or ""))
+                cur["literal"].append(bool(t[4]))
                 cur["redirs"].append((op, ""))
                 i += 1
                 continue
@@ -463,6 +468,7 @@ def _build(toks, out, depth, nested, pipe=None):
                     _build(st, out, depth + 1, True, pipe)
                 if op == "<<<":
                     cur["bodies"].append((op, tgt))
+                    cur["literal"].append(False)
                 i += 2
             else:
                 i += 1

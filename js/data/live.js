@@ -217,8 +217,7 @@ const DataLive = (function () {
         const ttl = 0;
         // A batch any request of which fell back to a stale cache copy is not
         // an update: it must not stamp "updated <now>" (hunt #5694 B2).
-        const staleApi = typeof F1API.staleMark === "function" && typeof F1API.staleSince === "function" ? F1API : null;
-        const staleMark = staleApi ? staleApi.staleMark() : 0;
+        const stale = DataTabUtils.staleTracker();
         const feed = liveFeedRequests(F1API, meta.sessionKey, liveState, phase);
         const positionReq = feed.position;
         const intervalReq = feed.interval;
@@ -232,7 +231,7 @@ const DataLive = (function () {
           paintPhase();
           dataEl.setAttribute("aria-busy", "false");
           const failed = batch.filter((x) => !x.ok);
-          const staleAt = staleApi ? staleApi.staleSince(staleMark) : null;
+          const staleAt = stale.since();
           if ((batch[1].ok || batch[3].ok) && staleAt == null) liveState.okAt = Date.now();
           const gate = failed.find((x) => DataTabUtils.liveLockout(x.error));
           if (failed.length === batch.length || gate) {
@@ -363,10 +362,7 @@ const DataLive = (function () {
         body.appendChild(emptyMsg(NO_LIVE_MSG));
         return;
       }
-      const byNum = {};
-      (drivers || []).forEach(d => {
-        if (d && d.num != null) byNum[d.num] = d;
-      });
+      const byNum = DataTabUtils.driverIndex(drivers);
 
       const sec = el("div", "dh-livecard");
       const head = el("div", "dh-class-head");
@@ -417,7 +413,7 @@ const DataLive = (function () {
 
           const mainInfo = el("div", "dh-cons-main");
           mainInfo.appendChild(el("span", "dh-pos", p.pos != null ? p.pos : "—"));
-          const chip = el("span", "dh-codechip", d.code || (p.num != null ? "#" + p.num : "—"));
+          const chip = el("span", "dh-codechip", DataTabUtils.driverLabel(d, p.num));
           const col = DataTabUtils.teamShade(DataTabUtils.driverColor(d, findTeam, null), findTeam(d.team));
           chip.style.background = cssColor(col);
           chip.style.color = textColorOn(col);

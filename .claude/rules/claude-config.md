@@ -42,7 +42,8 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   agent setting `APEX_GH_OWNER_WRITE`, and the `gh api` REST writes that would read as Bryce's own act (adding or
   removing `config-ok` / `hold` (but the orchestrator adds `config-ok` where the PR holds no PROTECTED path, D-042),
   replacing a label list, a `decision:` body, merge / auto-merge, refs, contents,
-  settings, and any `/actions/` write but the orchestrator's re-run or dispatch); other `gh api` REST writes pass,
+  settings, and any `/actions/` write but the orchestrator's re-run, dispatch or `-X POST …/runs/<id>/cancel`, Bryce
+  2026-12-01; never force-cancel); other `gh api` REST writes pass,
   the agents' write route since the GitHub MCP retired (owner decision 2026-11-30); and for a subagent (payload `agent_id`) a browser run or a write to a guard file. It exports `APEX_SUBAGENT=1`
   into a subagent's interpreter commands, and `launchChromium` (`tools/lib/harness.mjs`) refuses under it.
   `mcp-browser-guard.sh` judges an MCP call on its name and input (`apex_eval {vm:true}`, `debugger_node_test`,

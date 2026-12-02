@@ -159,10 +159,7 @@
       fract, floor, dot, mix, smoothstep, clamp, pow, exp,
       abs, max, min, normalize, length, sin, atan, step,
     } = TSL;
-    // DESCENDING smoothstep (edge0 > edge1 reads 1 below `hi`, 0 above `lo`) written as the ascending builtin
-    // flipped: GLSL ES 3.00 leaves smoothstep undefined for edge0 >= edge1 (#5699 row 8). Same value wherever
-    // the descending form was defined. tests/unit/tlx-hunt3.test.mjs refuses a literal descending call.
-    const smoothstepDown = (hi, lo, x) => smoothstep(lo, hi, x).oneMinus();
+    const { smoothstepDown } = ctx.chunks;   // tsl-chunks: the one declaration (#7926)
     // The 0..1 image uv of the scene pass: screenUV, or (fixed targets, #2655)
     // the fragment over the LOGICAL scene size (tsl-viewport.js).
     const imageUV = (ctx && ctx.vp && ctx.sceneView) ? ctx.vp.uv(ctx.sceneView) : screenUV;

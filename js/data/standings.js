@@ -16,6 +16,12 @@ const DataStandings = (function () {
     // codeless entry must not throw and blank the whole STANDINGS tab.
     const abbr = (d) => d.code || (d.name ? d.name.slice(0, 3).toUpperCase() : "—");
 
+    // Points gap to the leader, or null: tied on points is no gap, not "−0".
+    function gapSpan(leaderPts, s) {
+      if (leaderPts === null || s.pos === 1 || !(leaderPts > s.points)) return null;
+      return el("span", "dh-gap", `−${leaderPts - s.points}`);
+    }
+
     function posText(pos) { return pos != null ? pos : "—"; }
 
     // `tag` labels a table that is not this year's ("LAST SEASON · 2025 FINAL").
@@ -37,9 +43,8 @@ const DataStandings = (function () {
         row.appendChild(el("span", "dh-name", s.name || "—"));
         if (s.wins > 0) row.appendChild(el("span", "dh-wins", `${s.wins}W`));
         row.appendChild(el("span", "dh-pts", s.points));
-        if (leaderPts !== null && s.pos !== 1 && leaderPts > s.points) {   // tied on points: no gap, not "−0"
-          row.appendChild(el("span", "dh-gap", `−${leaderPts - s.points}`));
-        }
+        const gap = gapSpan(leaderPts, s);
+        if (gap) row.appendChild(gap);
         sec.appendChild(row);
       }
       return sec;
@@ -97,9 +102,8 @@ const DataStandings = (function () {
         mainInfo.appendChild(el("span", "dh-name", s.name || "—"));
         if (s.wins > 0) mainInfo.appendChild(el("span", "dh-wins", `${s.wins}W`));
         mainInfo.appendChild(el("span", "dh-pts", s.points));
-        if (leaderPts !== null && s.pos !== 1 && leaderPts > s.points) {   // tied on points: no gap, not "−0"
-          mainInfo.appendChild(el("span", "dh-gap", `−${leaderPts - s.points}`));
-        }
+        const gap = gapSpan(leaderPts, s);
+        if (gap) mainInfo.appendChild(gap);
         row.appendChild(mainInfo);
 
         const myDrivers = teamDrivers[s.name] || [];

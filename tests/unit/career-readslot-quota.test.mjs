@@ -153,6 +153,8 @@ test("an empty pointed slot still repoints to the fallback (unchanged behaviour)
   const { Career } = load({ disk });
   Career.load();
   assert.equal(Career.data().money, 250);
+  assert.equal(disk.get("apex26.careerSlot"), JSON.stringify("driver:0"), "a plain load() never repoints (#7338 C)");
+  Career.persistMigrations();   // the boot step does
   assert.equal(disk.get("apex26.careerSlot"), JSON.stringify("driver:1"));
 });
 

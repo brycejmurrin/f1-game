@@ -377,7 +377,7 @@ interface PitSession {
   selectNext(c: CarState, id: string): boolean;
   serviceCar(c: CarState): void;
 }
-/** The session-bound half of TyreModel — TyreModel.create(G)'s return. */
+/** The session-bound half of TyreModel — TyreModel.create(env)'s return. */
 interface TyreSession {
   fit(c: CarState, record: unknown): void;
   update(c: CarState, dt: number): void;
@@ -892,7 +892,7 @@ interface GameModuleFactory<TApi = Record<string, unknown>> {
    declared here fails the surface test. NOT here, deliberately: AgentRaster
    (the AgentRaster.create call in js/agent/agentview.js hands it a bespoke bag, not the ctx) and
    NetSession (js/net/session.js takes {transport}) — same `create()` spelling,
-   different contract. */
+   different contract; TyreModel (create(env), below, #7896). */
 declare const AeroZones: GameModuleFactory;
 // js/editor/custom-tracks.js — create(G, { load, door? }): the TRACK DESIGNER door + its lazy bundle.
 declare const CustomTracks: GameModuleFactory;
@@ -917,7 +917,6 @@ declare const CarFx: GameModuleFactory;
 declare const PlayerForces: GameModuleFactory;
 declare const BrakeCue: GameModuleFactory;
 declare const DrivingCues: GameModuleFactory;
-declare const TyreModel: GameModuleFactory;
 declare const SoakRun: GameModuleFactory;
 declare const BenchRun: GameModuleFactory;
 declare const PitLane: GameModuleFactory;
@@ -959,6 +958,11 @@ declare const RaceControl: GameModuleFactory;
 // `interface WeatherArc` above is the arc OBJECT it hands back on G.weatherArc;
 // TypeScript keeps the two in separate declaration spaces.
 declare const WeatherArc: GameModuleFactory;
+// js/physics/tyre-model.js — create(env): NOT the ctx (#7896). game.js builds this narrow
+// getter list at the call site; the module reads nothing else from the game.
+type TyreEnv = Pick<GameCtx, "raceTyreWear" | "track" | "session" | "lapsTarget" | "raceWeather"
+  | "weatherArc" | "trackWetness" | "aTop" | "vTop" | "LAT_MAX">;
+declare const TyreModel: { create(env: TyreEnv): Record<string, unknown> };
 declare const StartLights: GameModuleFactory;
 declare const MarshalPanels: GameModuleFactory;
 declare const DailyChallenge: GameModuleFactory;

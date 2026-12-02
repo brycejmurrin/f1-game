@@ -684,7 +684,7 @@ test("lit shader: extras off compiles the seam-less program; on adds exactly the
   // the car decals take the cascades too (tsl-lit.js decalShadow -> csmFar): +2 depth maps, none with extras off
   const decalFrag = (shadow) => {
     const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, shadow });
-    const fx = globalThis.TLXShaders.fx(THREE, THREE.TSL, { lit });
+    const fx = globalThis.TLXShaders.fx(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), lit });
     const g = new THREE.BufferGeometry();
     for (const [n, k] of [["position", 3], ["normal", 3], ["uv", 2]]) g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
     const b = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, fx.decalMaterialFor(new THREE.DataTexture(new Uint8Array(4), 1, 1), 0)), renderer);

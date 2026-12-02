@@ -225,7 +225,7 @@ const DataTelemetry = (function () {
           // reach the pit entry, which spurs off the circuit, stretches the map's
           // x/y bounds and rescales everything — the same track, drawn as a
           // different shape in one session than the other.
-          const loc = DataTelemetryModel.clipLocations(dropStrays(res[1] || []), ms, ms + dur * 1000);
+          const loc = DataTelemetryModel.clipLocations(DataTelemetryModel.dropStrays(res[1] || []), ms, ms + dur * 1000);
           return { d: d, lap: lap, car: DataTelemetryModel.clipCar(res[0], dur), loc: loc,
                    nativeCar: res[0], nativeLoc: res[1], stints: res[2] || [], pits: res[3] || [] };
         });
@@ -431,9 +431,6 @@ const DataTelemetry = (function () {
     return { loadTelemetry, closeTelemPopup };
   }
 
-  // Retain the established diagnostic surface for existing callers and probes.
-  const { dropStrays, locBounds, gapLimitMs, isGap, locAt, cumDist } = DataTelemetryModel;
-  return { create, _dropStrays: dropStrays, _locBounds: locBounds,
-           _gapLimitMs: gapLimitMs, _isGap: isGap, _locAt: locAt, _cumDist: cumDist };
+  return { create };
 })();
 Object.freeze(DataTelemetry);

@@ -13,10 +13,23 @@ const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
 function stepShares(id) {
   const h = buildContext({ assets: false });
   const T = h.sandbox.TrackScenery, orig = T[id];
-  const grow = [];
+  const grow = [], broadleafTreeCalls = [];
   let syncCalls = 0;
   T[id] = function (api, stepped) {
     if (!stepped) syncCalls++;
+    let inBroadleafRank = false, treeCalls = 0;
+    if (id === "monza") {
+      const { every, tree } = api;
+      api.every = (meters, callback) => {
+        // The 28 m broadleaf rank ends when the 36 m set-back pine rank begins.
+        if (meters === 28 || meters === 36) inBroadleafRank = meters === 28;
+        return every(meters, callback);
+      };
+      api.tree = (...args) => {
+        if (inBroadleafRank) treeCalls++;
+        return tree(...args);
+      };
+    }
     const it = orig(api, true);
     assert.equal(typeof (it && it.next), "function", `${id}: scenery(api, true) returns a step iterator`);
     return (function* () {
@@ -24,6 +37,8 @@ function stepShares(id) {
       for (;;) {
         r = it.next();
         grow.push(api.out.pos.length - last); last = api.out.pos.length;
+        if (treeCalls) broadleafTreeCalls.push(treeCalls);
+        treeCalls = 0;
         if (r.done) return;
         yield;
       }
@@ -32,7 +47,7 @@ function stepShares(id) {
   h.Tracks.build(h.Tracks.LIST.find((d) => d.id === id));
   assert.equal(syncCalls, 0, "the engine asks for steps");
   const total = grow.reduce((a, b) => a + b, 0);
-  return { steps: grow.length, maxShare: Math.max(...grow) / total, total };
+  return { steps: grow.length, maxShare: Math.max(...grow) / total, total, broadleafTreeCalls };
 }
 
 for (const id of ["monaco", "monza"]) {
@@ -40,6 +55,10 @@ for (const id of ["monaco", "monza"]) {
     const r = stepShares(id);
     assert.ok(r.total > 100000, `${id} emitted its scenery (${r.total} floats)`);
     assert.ok(r.steps >= 12, `${id}: ${r.steps} steps (the tip: 1)`);
+    if (id === "monza") {
+      assert.ok(r.broadleafTreeCalls.length > 1, "Monza plants its broadleaf trees across multiple steps");
+      assert.ok(Math.max(...r.broadleafTreeCalls) <= 48, "up to two broadleaf trees per node and 24 nodes per step");
+    }
     assert.ok(r.maxShare <= 0.35, `${id}: largest step ${(r.maxShare * 100).toFixed(1)}% of the closure's vertices`);
   });
 }

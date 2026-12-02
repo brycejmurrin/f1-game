@@ -346,7 +346,7 @@ class N {
  add(b){return this.op(b,(a,b)=>a+b);}sub(b){return this.op(b,(a,b)=>a-b);}mul(b){return this.op(b,(a,b)=>a*b);}div(b){return this.op(b,(a,b)=>a/b);}negate(){return this.mul(-1);}oneMinus(){return new N(1).sub(this);}equal(b){return this.op(b,(a,b)=>a===b);}notEqual(b){return this.op(b,(a,b)=>a!==b);}lessThan(b){return this.op(b,(a,b)=>a<b);}and(b){return this.op(b,(a,b)=>a&&b);}or(b){return this.op(b,(a,b)=>a||b);}toVar(){return new N(this.v);}assign(b){this.v=b.v.slice();}
 }
 const vector=(...args)=>new N(args.flatMap(x=>x instanceof N?x.v:[x]));
-const support={vec2:vector,vec3:vector,dot:(a,b)=>new N(a.mul(b).v.reduce((a,b)=>a+b)),max:(a,b)=>a.op(b,Math.max),clamp:(a,lo,hi)=>a.op(lo,Math.max).op(hi,Math.min),exp2:a=>new N(a.v.map(x=>2**x)),select:(cond,a,b)=>cond.v[0]?a:b,If:(cond,yes)=>{if(cond.v[0])yes();return{Else(no){if(!cond.v[0])no();}};}};
+const support={vec2:vector,vec3:vector,dot:(a,b)=>new N(a.mul(b).v.reduce((a,b)=>a+b)),luma601:(c)=>new N(c.mul(vector(.299,.587,.114)).v.reduce((a,b)=>a+b)),luma709:(c)=>new N(c.mul(vector(.2126,.7152,.0722)).v.reduce((a,b)=>a+b)),max:(a,b)=>a.op(b,Math.max),clamp:(a,lo,hi)=>a.op(lo,Math.max).op(hi,Math.min),exp2:a=>new N(a.v.map(x=>2**x)),select:(cond,a,b)=>cond.v[0]?a:b,If:(cond,yes)=>{if(cond.v[0])yes();return{Else(no){if(!cond.v[0])no();}};}};
 const src=readFileSync(new URL("../../js/render/three/tsl-post.js", import.meta.url), "utf8");
 const ca=src.slice(src.indexOf('    const caScene ='),src.indexOf('\n\n    // The post-ACES'));
 for(const strength of [0,1e-8,.001,.2])for(const uv of [[0,0],[.5,.5],[.97,.33]]){

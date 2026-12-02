@@ -15,13 +15,14 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      A subagent also never writes the .claude/allow-* hatches or a guard file.
   3. the commit gate stays reachable: no `git commit --no-verify` / `-n`, no core.hooksPath write or `-c` override.
   4. no `gh run cancel`, `gh pr merge`, `gh pr ready` (global flags such as `-R` included) or their REST / GraphQL
-     forms through `gh api`, for every session.
+     forms through `gh api`, for every session; one exception: the orchestrator cancels a run with
+     `gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` (Bryce 2026-12-01). Never force-cancel.
   5. GitHub writes from a shell go through `gh api` REST only (owner decision 2026-11-30, the GitHub MCP is retired;
      it replaces the 2026-11-11 MCP-only rule). A gh write carries no app marker, so the gate reads it as Bryce's
      own act; refused therefore: adding or removing `config-ok` / `hold` (one exception: the orchestrator ADDS
      `config-ok` on a PR whose files hold no PROTECTED config path, D-042, Bryce 2026-12-01), replacing a whole label list, a comment or
      body starting `decision:`, merge / auto-merge, refs, contents and repo settings, and every /actions/ write but
-     the orchestrator's rerun-failed-jobs / workflow dispatch. Also refused: every gh porcelain subcommand that is
+     the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
 
@@ -335,11 +336,19 @@ def rule_commit(cmds):
 
 # --- 4. no cancel, merge or ready flip from a shell -----------------------------------------------------------
 # Owner request 2026-11-18: only the ORCHESTRATOR (skill steward §CI) acts on runs. Since the GitHub MCP retired
-# (2026-11-30) it re-runs failed jobs and dispatches through `gh api` REST (rest_write below); a cancel stays refused
-# from a shell for every session.
-ORCH_CI = ("Only the orchestrator acts on runs: `gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs` or "
+# (2026-11-30) it re-runs failed jobs and dispatches through `gh api` REST (rest_write below). Bryce 2026-12-01 ~08:45Z
+# ("Edit the guard to cancel"): the orchestrator also cancels a run through that REST form, `-X POST …/cancel` only;
+# `gh run cancel`, force-cancel, the GraphQL mutation and curl stay refused for every session, and workers never cancel.
+ORCH_CI = ("Only the orchestrator acts on runs: `gh api -X POST repos/{o}/{r}/actions/runs/<id>/rerun-failed-jobs`, "
+           "`gh api -X POST repos/{o}/{r}/actions/runs/<id>/cancel` or "
            "`gh api repos/{o}/{r}/actions/workflows/<file>/dispatches -f ref=<branch> -f 'inputs[k]=v'`, each act logged in "
-           "one comment (skill `steward` §CI); workers never, and no session cancels from a shell.")
+           "one comment (skill `steward` §CI); workers never, and nobody force-cancels or uses `gh run cancel`.")
+
+
+def orch_cancel(paths, method):
+    """The one cancel a shell may send: the orchestrator's explicit REST `-X POST …/actions/runs/<id>/cancel`."""
+    return method == "POST" and is_orchestrator() and \
+        any(re.fullmatch(r"/?repos/[^/]+/[^/]+/actions/runs/\d+/cancel", p) for p in paths)
 
 
 def rule_gh(cmds):
@@ -368,8 +377,9 @@ def rule_gh(cmds):
                         method = x[9:].upper()
                     elif x.startswith("-X") and len(x) > 2:
                         method = x[2:].upper()
-                if any(re.search(r"actions/runs/[^/]+/(force-)?cancel\b", p) for p in paths):
-                    refuse("cancelling an Actions run through the API (…/actions/runs/<id>/cancel) from a shell: never. " + ORCH_CI)
+                if any(re.search(r"actions/runs/[^/]+/(force-)?cancel\b", p) for p in paths) and not orch_cancel(paths, method):
+                    refuse("cancelling an Actions run through the API (…/actions/runs/<id>/cancel) from a shell: the "
+                           "orchestrator's explicit `-X POST` only, never force-cancel. " + ORCH_CI)
                 if method == "PUT" and any(re.search(r"pulls/\d+/merge\b", p) for p in paths):
                     refuse("no session merges (AGENTS.md §Coordination): the REST merge is the same act as gh pr merge; add the 'land' label.")
                 if "graphql" in paths[:1]:
@@ -388,8 +398,7 @@ def rule_gh(cmds):
 # GitHub MCP is retired, so REST writes pass except the ones rest_write() names; porcelain writes stay refused.
 GH_ANY = {"auth", "browse", "completion", "config", "help", "licenses", "search", "status", "version", "preview", "co"}
 GH_READS = {
-    "pr": {"view", "list", "diff", "checks", "status", "checkout"},
-    "issue": {"view", "list", "status"},
+    "pr": set(), "issue": set(),   # every pr/issue read is GraphQL, refused in cloud sessions: GH_GRAPHQL_READS
     "run": {"view", "list", "watch", "download"},
     "workflow": {"view", "list"},
     "release": {"view", "list", "download", "verify", "verify-asset"},
@@ -401,8 +410,17 @@ GH_READS = {
     "attestation": {"verify", "download", "inspect", "trusted-root"}, "agent-task": {"list", "view"},
     "extension": {"list", "search", "browse"}, "alias": {"list"},
 }
+# #8056 P2: `gh pr …` / `gh issue …` reads go through GraphQL, which GitHub refuses for this token in a cloud session,
+# so the call fails after the fact. Refuse them up front with the REST form that works.
+GH_GRAPHQL_READS = {
+    "pr": "`gh api repos/{o}/{r}/pulls/<n>` (view), `gh api 'repos/{o}/{r}/pulls?state=open&per_page=100'` (list), "
+          "`gh api repos/{o}/{r}/pulls/<n>/files` (diff: add -H 'Accept: application/vnd.github.diff' to pulls/<n>), "
+          "`gh api repos/{o}/{r}/commits/<sha>/check-runs` (checks), or `node tools/ci/pr-board.mjs --json` (the board)",
+    "issue": "`gh api repos/{o}/{r}/issues/<n>` (view), `gh api repos/{o}/{r}/issues/<n>/comments` (comments), "
+             "`gh api 'repos/{o}/{r}/issues?state=open&per_page=100'` (list)",
+}
 GH_NESTED = {("repo", "autolink"), ("repo", "deploy-key")}   # `gh repo autolink list` reads, the rest write
-MCP_FOR = {
+REST_FOR = {
     "label": "labels: ONE name at a time, `gh api -X POST repos/{o}/{r}/issues/<n>/labels -f 'labels[]=<name>'` or "
              "`gh api -X DELETE repos/{o}/{r}/issues/<n>/labels/<name>` (never config-ok or hold)",
     "comment": "a comment: `gh api repos/{o}/{r}/issues/<n>/comments -F body=@<file>` (issue or PR)",
@@ -420,7 +438,7 @@ API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F"
 
 
 def gh_refuse(what, kind):
-    refuse("%s writes to GitHub with the owner's gh token. %s Instead, %s." % (what, GH_HOW, MCP_FOR.get(kind, MCP_FOR["pr"])))
+    refuse("%s writes to GitHub with the owner's gh token. %s Instead, %s." % (what, GH_HOW, REST_FOR.get(kind, REST_FOR["pr"])))
 
 
 def gh_api_parse(argv_after_api):
@@ -478,6 +496,9 @@ def graphql_text(fields, inp):
 # writes stay refused (GraphQL is refused upstream anyway).
 OWNER_ONLY_LABELS = {"config-ok", "hold"}
 REST_HOW = ("gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: ")
+BODY_CURE = ("Cure: write the body with the Write tool FIRST (its own call), then post it with a literal absolute path, "
+             "`gh api repos/{o}/{r}/issues/<n>/comments -F body=@/abs/path/body.md`, one post per call; or, in the same "
+             "command, `cat > /abs/path/body.md <<'EOF'` … `EOF` before the gh call (a quoted delimiter, not piped into it).")
 
 
 SUBAGENT = False   # set by main() from the payload's agent_id
@@ -524,24 +545,119 @@ def protected_files_of(path):
     return [x for x in prot.splitlines() if x.strip()]
 
 
+# #8056 P1: the hook judges a command BEFORE it runs, so `-F body=@F` where F is written by the same command does not
+# exist yet. WRITTEN maps the absolute path of each file an EARLIER command of this call writes from a heredoc
+# (`cat > F <<'EOF'`, not in the gh call's own pipeline) to that body, so the guard judges the text the post will send.
+# CWD expands `$PWD` / `${PWD}`; UNREAD names why the last body could not be read, for the refusal.
+WRITTEN, CWD, MOVED, UNREAD = {}, None, False, ""
+
+
+def local_path(p):
+    """The absolute path a shell would open for `p`: $PWD / ${PWD} expanded (None after a `cd` in this call), relative
+    paths against the hook's cwd. None when it holds any other expansion, which the guard cannot evaluate."""
+    if MOVED and not p.startswith("/"):
+        return None                          # a cd / pushd / popd earlier in this call moved $PWD and the relative base
+    p = re.sub(r"\$\{PWD\}|\$PWD\b", lambda _: CWD or os.getcwd(), p)
+    if re.search(r"[$`~]", p):
+        return None
+    return os.path.normpath(os.path.join(CWD or os.getcwd(), p))
+
+
+def read_file(p):
+    """The text of @file `p`: a same-command heredoc first, then the file on disk; None (and UNREAD set) if neither."""
+    global UNREAD
+    path = local_path(p)
+    if path is None:
+        UNREAD = ("%s holds an expansion the guard cannot evaluate (only $PWD is expanded), or is relative after a cd "
+                  "in the same call" % p)
+        return None
+    try:
+        disk = open(path, encoding="utf8").read()
+    except OSError:
+        disk = None
+    if path in WRITTEN:
+        if WRITTEN[path] is None:
+            UNREAD = ("%s is written by an unquoted heredoc that expands $, ` or \\ when it runs; quote its delimiter "
+                      "(<<'EOF') so the text is literal" % p)
+            return None
+        # the heredoc may not run (`false && cat …`, `cat … || gh …`): an existing file's text is judged too
+        return [WRITTEN[path]] + ([disk] if disk is not None else [])
+    if disk is None:
+        UNREAD = "%s does not exist yet when the hook runs (it judges the command before any part of it runs)" % p
+    return disk
+
+
+def set_written(cmds, i):
+    """Point field_values at what cmds[:i] wrote, for the gh call cmds[i]."""
+    global WRITTEN, MOVED
+    MOVED = any(x.prog in ("cd", "pushd", "popd") for x in cmds[:i])
+    WRITTEN = heredoc_writes(cmds, i)
+
+
+# Programs that write no file without an output redirect; any other program (cp, mv, tee, sed, a shell, an
+# interpreter …) or any other output redirect in the call means the heredoc is not the last word on F, so none is read.
+QUIET = {"cat", "true", "false", ":", "echo", "printf", "mkdir", "ls", "test", "[", "sleep", "date", "wc", "head"}
+
+
+def heredoc_writes(cmds, upto):
+    """{abs path: body or None} for each `cat > F <<EOF` among cmds[:upto] outside cmds[upto]'s pipeline. None marks
+    an unquoted heredoc whose body would expand ($, `, \\): its text is not knowable here. Empty (the file on disk is
+    judged, as before) when any command of the call could also write: a program outside QUIET, or an output redirect
+    that is not one of these heredoc cats' own."""
+    out, me = {}, cmds[upto]
+    for c in cmds:
+        outs = [t for op, t in c.redirs if op not in ("<", "<<", "<<-", "<<<") and t not in ("/dev/null", "&1", "&2")
+                and not re.fullmatch(r"&?\d", t or "")]
+        is_cat = c.prog == "cat" and c.argv == ["cat"] and len(c.heredocs) == 1 and len(outs) == 1
+        # gh counts only as `gh api` with no --output: `gh release download -O F`, `gh run download` write files
+        gh_quiet = c.prog == "gh" and (gh_split(c.argv) or [""])[0] == "api" and \
+            not any(x in ("-o", "--output") or x.startswith("--output=") for x in c.argv)
+        if (c.prog not in QUIET and not gh_quiet) or (outs and not is_cat):
+            return {}
+    for c in cmds[:upto]:
+        if c.prog != "cat" or c.argv != ["cat"] or c.pipe == me.pipe or len(c.heredocs) != 1:
+            continue
+        tgt = [t for op, t in c.redirs if op in (">", ">|", "1>")]
+        lit = (getattr(c, "heredoc_literal", None) or [False])[0]
+        if len(tgt) != 1 or not [op for op, _ in c.redirs if op in ("<<", "<<-")]:
+            continue
+        path = local_path(tgt[0])
+        if path is not None:
+            body = c.heredocs[0] + "\n"
+            out[path] = body if lit or not re.search(r"[$`\\]", body) else None
+    return out
+
+
 def field_values(fields, inp, key):
     """The values of `key` (and `key[]`) among -f/-F fields and an --input JSON body; None when one cannot be read."""
+    global UNREAD
     out = []
     for flag, kv in fields:
         k, _, v = kv.partition("=")
         if k.rstrip("[]") != key:
             continue
         if flag in ("-F", "--field") and v.startswith("@"):
-            try:
-                v = open(v[1:], encoding="utf8").read()
-            except OSError:
+            v = read_file(v[1:])
+            if v is None:
                 return None
-        out.append(v)
+        out.extend(v if isinstance(v, list) else [v])
     if inp is not None:
-        try:
-            body = json.load(open(inp, encoding="utf8")) if inp != "-" else None
-        except Exception:
+        if inp == "-":
+            UNREAD = "--input - reads stdin, which the guard cannot see"
             return None
+        texts = read_file(inp)
+        texts = texts if isinstance(texts, list) else [texts]
+        try:
+            bodies = [json.loads(t) for t in texts] if None not in texts else None
+        except Exception:
+            UNREAD = "--input %s is not JSON" % inp
+            return None
+        if bodies is None:
+            return None
+        for body in bodies[1:]:              # every candidate text of the file is judged
+            val = body.get(key) if isinstance(body, dict) else None
+            out.extend(val if isinstance(val, list) else [] if val is None else [val])
+        body = bodies[0]
         if body is None:
             return None
         val = body.get(key) if isinstance(body, dict) else None
@@ -555,7 +671,7 @@ def rest_write(path, method, fields, inp):
     if re.search(r"/actions/", p):
         if not is_orchestrator():
             gh_refuse("gh api %s %s" % (method, p), "run")
-        if re.search(r"/actions/runs/\d+/rerun-failed-jobs$", p):
+        if re.search(r"/actions/runs/\d+/(rerun-failed-jobs|cancel)$", p):
             return
         wf = re.search(r"/actions/workflows/([^/]+)/dispatches$", p)
         refs = field_values(fields, inp, "ref") or []
@@ -563,7 +679,7 @@ def rest_write(path, method, fields, inp):
         # the same dispatch rule as github-mcp-guard.sh: ci.yml on any ref, any named workflow on the deploy branch
         if wf and not wf.group(1).isdigit() and (wf.group(1).lower() in ("ci.yml", "ci.yaml") or ref == "claude/f1-game-project-26h3ng"):
             return
-        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, or dispatches ci.yml (any ref) or a named workflow on "
+        refuse(REST_HOW + "the orchestrator only re-runs failed jobs, cancels a run, or dispatches ci.yml (any ref) or a named workflow on "
                "the deploy branch, through the API (%s %s)." % (method, p))
     if re.search(r"/pulls/\d+/ccr/auto_merge\b", p) or re.search(r"/pulls/\d+/merge\b", p):
         refuse(REST_HOW + "no session merges or arms (AGENTS.md §Coordination): add the 'land' label; land.yml arms auto-merge.")
@@ -579,7 +695,7 @@ def rest_write(path, method, fields, inp):
             refuse(REST_HOW + "'%s' is removed only by Bryce's own click (a gh write reads as his act)." % name)
         names = field_values(fields, inp, "labels")
         if names is None:
-            refuse(REST_HOW + "a label write whose labels this guard cannot read (a missing file or stdin) is refused (fail closed).")
+            refuse(REST_HOW + "a label write whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
         bad = sorted(set(names) & OWNER_ONLY_LABELS)
         if bad == ["config-ok"] and method in (None, "POST") and not name and is_orchestrator():
             # D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the orchestrator adds config-ok where the
@@ -600,7 +716,7 @@ def rest_write(path, method, fields, inp):
     if re.search(r"/comments\b", p) or re.search(r"/issues/\d+$|/pulls/\d+$|/issues$|/pulls$", p):
         bodies = field_values(fields, inp, "body")
         if bodies is None:
-            refuse(REST_HOW + "a body this guard cannot read (a missing file or stdin) is refused (fail closed); pass it with -F body=@file.")
+            refuse(REST_HOW + "a body this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
         if any(re.match(r"\s*decision\s*:", b, re.I) for b in bodies):
             refuse(REST_HOW + "a comment starting 'decision:' with the gh token reads as Bryce's own decision. Relay one as "
                    "'Relayed decision (from Bryce, <time>): …' instead.")
@@ -630,6 +746,9 @@ def gh_write(c):
         if (w[2] if len(w) > 2 else "") != "list":
             gh_refuse("gh %s %s %s" % (group, verb, w[2] if len(w) > 2 else ""), "pr")
         return
+    if group in GH_GRAPHQL_READS and verb and verb in {"view", "list", "status", "checks", "diff", "checkout"}:
+        refuse("gh %s %s reads through GraphQL, which GitHub refuses for this token in a cloud session, so it would "
+               "fail after it runs. Read with REST instead: %s." % (group, verb, GH_GRAPHQL_READS[group]))
     reads = GH_READS.get(group)
     if reads is not None and (verb in reads or not verb):
         return                               # a read, or a bare group that prints its usage
@@ -685,6 +804,7 @@ def rule_gh_write(cmds):
                    "Bryce sets it, in his own shell or the environment's settings. An agent never sets it; ask on the PR "
                    "with needs-decision instead." % OWNER_OPT_IN)
         if c.prog == "gh":
+            set_written(cmds, cmds.index(c))
             gh_write(c)
         elif c.prog in ("curl", "wget"):
             http_write(c)
@@ -724,7 +844,8 @@ def main():
         refuse("bash-guard could not tokenise this command (%s), so it cannot tell what would run and refuses it (fail "
                "closed). Fix the quoting, or put the script in a file under scratch/ and run that." % e)
     sub = isinstance(d.get("agent_id"), str) and d.get("agent_id").strip() != ""
-    global SUBAGENT
+    global SUBAGENT, CWD
+    CWD = d.get("cwd") if isinstance(d.get("cwd"), str) and os.path.isabs(d.get("cwd")) else os.getcwd()
     SUBAGENT = sub
     rule_kill(cmds)
     if sub:

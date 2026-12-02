@@ -551,7 +551,7 @@ const CarDraw = (function () {
     // next one at the same size. Through freeTexture that leaned on TLX's shared retire pool: an entry
     // evicted by other frees, or one retired before its first draw (three creates a GPU texture on a
     // texture's first update), made a fresh GPU allocation on the edit (garage-livery-churn). The
-    // dropped draft handle is parked here and re-filled in place (refillTexture, TLX only) by the next
+    // dropped draft handle is parked here and re-filled in place (refillTexture: TLX, GLX) by the next
     // draft mint; spares left when the draft closes are freed by the next non-draft lookup.
     const _draftSpare = [], DRAFT_SPARE_MAX = 2;
     const isDraftKey = (key) => key.indexOf(":" + DRAFT_TAG) > 0;

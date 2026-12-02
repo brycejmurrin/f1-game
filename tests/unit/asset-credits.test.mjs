@@ -3,6 +3,7 @@
 // (tests/data/asset-credits-unknown.json). Audit W13, 2026-11-10.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,5 +57,5 @@ test("every audio file under assets/ has a CREDITS row with source, author and l
   const added = unknown.filter((f) => !baseline.includes(f));
   assert.deepEqual(added, [], "new audio with an unknown source or licence: credit it, do not grow the baseline");
   const stale = baseline.filter((f) => !unknown.includes(f));
-  assert.deepEqual(stale, [], "these are credited (or gone) now: shrink tests/data/asset-credits-unknown.json");
+  assertNoStale(stale, "these are credited (or gone) now: shrink tests/data/asset-credits-unknown.json");
 });
