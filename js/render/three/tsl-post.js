@@ -305,11 +305,12 @@
         });
         return res;
     }
-    // Contact shadows: short view-space march toward the sun (SSAO_FS), folded into ao. Shared by the SSAO term and
+    // Contact shadows: short view-space march toward the sun (SSAO_FS), folded into ao. Both marches gate on
+    // sunVS.z < 0: their fade `front` is 0 for sunVS.z >= 0, so the old 0.05 band marched for nothing (#7939 m2). Shared by the SSAO term and
     // GTAO (tsl-gi.js); the SSAO term builds it in the same place and order it always did.
     function contactShadowT(P, N, ao) {
           if (CSL) { contactLongT(P, N, ao); return; }
-          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.05)), () => {
+          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.0)), () => {
             const sh = float(1.0).toVar();
             Loop({ start: int(1), end: int(6), type: "int", condition: "<" }, ({ i }) => {
               const q = P.add(ssaoU.sunVS.mul(float(i).mul(0.04))).toVar();
@@ -335,7 +336,7 @@
     // for noise the AO blur averages. Bounded: STEPS depth taps per pixel, fixed here at graph build.
     function contactLongT(P, N, ao) {
           const C = contactLong;
-          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.05)), () => {
+          If(ssaoU.contact.greaterThan(0.0).and(ssaoU.sunVS.z.lessThan(0.0)), () => {
             const sh = float(1.0).toVar();
             const jit = ignoise(screenCoordinate.xy).mul(0.75).add(0.25).toVar();
             const aboveBias = float(0.05).add(max(P.z.negate().sub(6.0), 0.0).mul(0.01)).toVar();
@@ -877,13 +878,18 @@
         // Gate ported exactly from COMPOSITE_FS (js/render/glx/shaders/glsl-post.js):
         // car-paint pixels only march when the CAR reflection knob is live,
         // and the free top-UV compare runs before the depth fetch (generated
-        // GLSL short-circuits, so operand order is cost order).
+        // GLSL short-circuits, so operand order is cost order). The receiver
+        // depth is read once, only past the free gates, and reused for P
+        // (#7939 m1: an eligible non-sky pixel read it twice).
+        const ssrD = float(1.0).toVar();
         If(C.ssrOk.greaterThan(0.5)
           .and(roadPx.mul(C.reflect).greaterThan(0.001)
             .or(carPx.greaterThan(0.3).and(C.carReflect.greaterThan(0.001))))
-          .and(vUV.y.lessThan(C.ssrTopUV))            // sky/horizon seam gate
-          .and(depthAt(vUV).lessThan(0.9999)), () => {
-          const P = vec3(ssrViewPos(vUV)).toVar();
+          .and(vUV.y.lessThan(C.ssrTopUV)), () => {    // sky/horizon seam gate
+          ssrD.assign(depthAt(vUV));
+        });
+        If(ssrD.lessThan(0.9999), () => {
+          const P = vec3(viewPosNdc(C, vUV, ssrD.mul(2.0).sub(1.0))).toVar();
           // A shorter road range bounds low-tier work; paint keeps its own mask.
           const roadFar = select(C.ssrQuality.greaterThan(1.5), vec2(-12.0, -42.0),
             select(C.ssrQuality.greaterThan(0.5), vec2(-18.0, -60.0), vec2(-22.0, -78.0))).toVar();
