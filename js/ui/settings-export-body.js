@@ -897,7 +897,7 @@ function create(G) {
       try {
         tick();
         let file = make();
-        if (file && typeof file.then === "function") file = await file;   // CAREER FILE waits for CareerBackup
+        if (file && typeof file.then === "function") file = await file;   // the Garage file waits for mirror recovery
         await download(file, name(file));
         const n = file.changed ? `${file.changed.length} changed` : `${file.count} keys`;
         flash(b, label, `SAVED (${n}${file.dropped ? `, ${file.dropped.length} DROPPED` : ""})`, file.dropped ? 3200 : undefined);
@@ -911,6 +911,27 @@ function create(G) {
       }
     };
     return b;
+  };
+  const careerSaveBtn = (id, title) => {
+    const label = "SAVE CAREER FILE";
+    const button = saveBtn(id, label, title, collectCareer, () => `apex26-career-${stamp()}.json`);
+    if (typeof CareerBackup !== "undefined") CareerBackup.prepareExportButton?.(button);
+    else {
+      const save = button.onclick;
+      const retry = () => { button.disabled = false; button.textContent = label + " — RETRY PREPARATION"; };
+      const prepare = () => {
+        if (button.disabled) return;
+        button.disabled = true; button.textContent = label + " — PREPARING BACKUP…";
+        careerReady().then((ok) => {
+          if (!ok || typeof CareerBackup === "undefined") { retry(); return; }
+          button.onclick = save; button.disabled = false; button.textContent = label;
+          CareerBackup.prepareExportButton(button);
+        }, retry);
+      };
+      button.onclick = prepare;
+      prepare();
+    }
+    return button;
   };
   const loadBtn = (id, label, title, apply, what, snapshot, maxBytes) => {
     const b = document.createElement("button");
@@ -982,7 +1003,6 @@ function create(G) {
   function mount() {
     const host = document.getElementById("pm-panel-files");
     if (!host || document.getElementById("pm-settings-file")) return;
-    careerReady();   // warm CareerBackup before the first CAREER FILE tap
     if (!leaveSubscribed && typeof SettingsNav !== "undefined" && SettingsNav.onLeave) {
       SettingsNav.onLeave((page) => { if (page === "files") { disarm(); clearReview(); ++pickVersion; } });
       leaveSubscribed = true;
@@ -1138,8 +1158,7 @@ function create(G) {
       saveBtn("pm-garage-save", "SAVE GARAGE FILE", "Parts, setups, liveries and your team. Career progress and settings are excluded.",
         garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
-      saveBtn("pm-career-save", "SAVE CAREER FILE", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded.",
-        () => careerReady().then(collectCareer), () => `apex26-career-${stamp()}.json`));
+      careerSaveBtn("pm-career-save", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded."));
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
@@ -1245,9 +1264,7 @@ function create(G) {
     wrap.id = "cr-career-file";
     wrap.className = "sel-edit-row";
     wrap.append(
-      saveBtn("cr-career-save", "SAVE CAREER FILE",
-        "All six career slots and which one is live. Settings, garage builds and accounts stay out.",
-        collectCareer, () => `apex26-career-${stamp()}.json`),
+      careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
         applyCareer, "CAREER SAVES", careerRevisions,

@@ -331,6 +331,7 @@ function create(G) {
       }).catch((e) => announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "EXPORT CANCELLED" : "EXPORT FAILED"))
         .finally(() => { exp.disabled = false; });
     };
+    CareerBackup.prepareExportButton?.(exp);
     return exp;
   }
 

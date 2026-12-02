@@ -257,8 +257,37 @@ const CareerBackup = (function () {
     return { ok: true, name: name };
   }
 
+  function exportBlock() {
+    const mirror = store()?.mirror;
+    if (!mirror) return null;    // store consumers without a recovery layer
+    if (!mirror.settled) return "preparing";
+    return mirror.inventoryKnown && !mirror.careerRestoreBlocked ? null : "recovery-unavailable";
+  }
+
+  function prepareExportButton(button) {
+    const reason = exportBlock();
+    if (!reason) return;
+    const label = button.textContent;
+    const paint = (blocked, message) => {
+      button.disabled = blocked;
+      button.textContent = blocked ? label + " — " + message : label;
+    };
+    const unavailable = () => paint(true, "RECOVERY UNAVAILABLE — RELOAD");
+    if (reason !== "preparing") { unavailable(); return; }
+    // The download must run on a fresh tap after recovery, including in Safari.
+    paint(true, "PREPARING BACKUP…");
+    const timer = setTimeout(() => paint(true, "RECOVERY STILL PENDING"), 8000);
+    store().mirror.ready.then(() => {
+      clearTimeout(timer);
+      if (exportBlock()) unavailable();
+      else paint(false);
+    }, () => { clearTimeout(timer); unavailable(); });
+  }
+
   // async: a sync throw becomes a rejection, so EXPORT's .finally re-enables (#6544 r3).
   async function exportAll() {
+    const blocked = exportBlock();
+    if (blocked) return { ok: false, reason: blocked };
     const skipped = [];
     const envelope = build(skipped);
     // Preserve raw future careers for recovery, but never download extras that
@@ -1145,6 +1174,7 @@ const CareerBackup = (function () {
     serialize: serialize,
     download: download,
     exportAll: exportAll,
+    prepareExportButton: prepareExportButton,
     validate: validate,
     recoveryEnvelope: recoveryEnvelope,
     apply: apply,

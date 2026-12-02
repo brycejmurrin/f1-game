@@ -468,7 +468,7 @@ const GameStore = (function () {
   const MIRROR_RETRY_MS = 2000;     // one automatic retry; a later write/pagehide retries retained failures again
   const LEGACY_AUTHORED = /^apex26\.(?:customTeam|customLogo|(?:parts|setup|setupPresets)\.[A-Za-z0-9_-]{1,64}|livery\.(?:custom\.)?[A-Za-z0-9_-]{1,64})$/;
   const AUTHORED_ROW_BYTES = 512 * 1024, AUTHORED_TOTAL_BYTES = 2 * 1024 * 1024, AUTHORED_KEYS = 96;
-  const mirror = { supported: false, restored: 0, flushed: 0, failed: 0, pending: 0, inFlight: 0, settled: false, inventoryKnown: false, skipped: 0, authoredBytes: 0, authoredKeys: 0, limitReason: null, ready: null };
+  const mirror = { supported: false, restored: 0, flushed: 0, failed: 0, pending: 0, inFlight: 0, settled: false, inventoryKnown: false, careerRestoreBlocked: false, skipped: 0, authoredBytes: 0, authoredKeys: 0, limitReason: null, ready: null };
   let _mirrorHandle = null;
   let _mirrorDb = null;             // memoised open (a failure is never memoised)
   let _mirrorPending = new Map();   // full key -> { v: JSON string or null for a delete, lsOk }
@@ -741,7 +741,18 @@ const GameStore = (function () {
       const restored = [];
       let authoredTotal = 0, authoredCount = 0, cut = false;
       for (const row of rows) {
-        if (!row || typeof row.k !== "string" || !mirrorKey(row.k) || !careerWriteStatus(row.k).ok) continue;
+        if (!row || typeof row.k !== "string" || !mirrorKey(row.k)) continue;
+        if (!careerWriteStatus(row.k).ok) {
+          // A read-only tab can back up a complete primary, but a mirror-only
+          // slot or a refused newer write might still need this writer.
+          if (typeof row.v === "string" && !mirror.careerRestoreBlocked) {
+            try {
+              const primary = localStorage.getItem(row.k);
+              mirror.careerRestoreBlocked = primary === null || (row.lsOk === false && primary !== row.v);
+            } catch (_) { mirror.careerRestoreBlocked = true; }
+          }
+          continue;
+        }
         if (epoch !== _foreignEpoch) { if (!_mirrorPending.has(row.k)) mirrorQueue(row.k, null, true); continue; }
         if ((foreignKeys.get(row.k) || 0) !== (_foreignKeys.get(row.k) || 0)) continue;
         _mirrorKnown.add(row.k);
@@ -779,7 +790,12 @@ const GameStore = (function () {
         let landed = true;
         try { if (tombstone) localStorage.removeItem(row.k); else localStorage.setItem(row.k, row.v); } catch (e) { landed = false; }
         if (!landed) {
-          if (!newer) continue;             // still no room: the mirror keeps it for next time
+          if (!newer) {
+            // The mirror keeps this row for next boot. Until it can be read
+            // from the live save store, a Career backup may leave it out.
+            if (careerKey(row.k) || row.k === "apex26.season") mirror.careerRestoreBlocked = true;
+            continue;
+          }
           // Still no room, but the session must run on the newer value, not the
           // stale disk copy: serve it from the cache; the row stays lsOk:false.
           try { store._cache.set(row.k, tombstone ? undefined : parseStored(row.v, row.k)); } catch (e) { continue; }

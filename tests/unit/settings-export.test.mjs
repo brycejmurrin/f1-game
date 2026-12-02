@@ -21,6 +21,7 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -72,7 +73,7 @@ function boot(opts = {}) {
   if (opts.career || opts.careerLazy) ctx.Career = careerSlots;
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
-    vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
+    if (!opts.realStore) vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
     vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   }
@@ -84,8 +85,9 @@ function boot(opts = {}) {
     sb.ensureBackupCalls = 0;
     // The inject lands a macrotask later, the way a <script> does.
     sb.CareerUI = { ensureBackup() {
-      sb.ensureBackupCalls++;
+      const attempt = ++sb.ensureBackupCalls;
       return new Promise((resolve) => setImmediate(() => {
+        if (opts.failCareerLoadOnce && attempt === 1) { resolve(false); return; }
         if (vm.runInContext("typeof CareerBackup", ctx) === "undefined")
           vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
         resolve(true);
@@ -3031,4 +3033,111 @@ test("SettingsExportBody._data exposes the data internals, frozen, without creat
   assert.equal(d.same({ a: 1 }, { a: 2 }), false);
   assert.equal(d.saveCap("no-such-format"), Infinity);
   assert.equal(d.restoreSummary({ applied: 2 }), "Restore result: preferences (2 applied).");
+});
+
+
+function careerExportRecoveryUI({ hasMirror = true, writerBlocked = false, primaryComplete = false, denyWrites = false } = {}) {
+  const backup = JSON.parse(read("tests/data/save-fixtures/career-backup-v1.json"));
+  const first = { ...backup.slots[0].data, money: 110 };
+  const recovered = { ...first, money: 240, seed: 240 };
+  const saved = [];
+  const open = {}, all = {};
+  const db = { objectStoreNames: { contains: () => true }, close() {}, transaction: () => ({
+    objectStore: () => ({ getAll: () => all }),
+  }) };
+  const disk = { "apex26.career.driver.0": JSON.stringify(first) };
+  const recoveryRows = {
+    "apex26.career.driver.1": JSON.stringify(recovered),
+    "apex26.careerSetup.driver.1.haas": JSON.stringify({ seed: 240, brakeBias: 60 }),
+  };
+  if (primaryComplete) Object.assign(disk, recoveryRows);
+  const ui = bootImportUI({ career: true, realStore: true, disk, denyWrites,
+    globals: { navigator: writerBlocked ? {} : undefined, indexedDB: hasMirror ? { open: () => open } : undefined,
+      NativeDownload: { viable: () => true, saveBlob(blob) { saved.push(blob); return Promise.resolve(); } } },
+  });
+  ui.dom.body.appendChild(ui.SettingsExport.careerRow());
+  const exp = vm.runInContext(`(() => {
+    const G = { soundOn: false }, announce = () => {};
+    const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+    let armedDelete;
+    ${fnSource(read("js/career/career-ui.js"), "function exportAllButton()")}
+    return exportAllButton();
+  })()`, ui.sb, { filename: absSrc("js/career/career-ui.js") });
+  ui.dom.body.appendChild(exp);
+  return { ...ui, saved, buttons: [ui.dom.byId("pm-career-save"), ui.dom.byId("cr-career-save"), exp],
+    open() { open.result = db; open.onsuccess(); },
+    fail() { all.onerror(); },
+    finish() {
+      all.result = Object.entries(recoveryRows).map(([k, v]) => ({ k, v, lsOk: true }));
+      all.onsuccess();
+    },
+  };
+}
+
+test("Career backup waits outside the tap handler for a complete mirror recovery", async () => {
+  const ui = careerExportRecoveryUI();
+  const event = { stopPropagation() {} };
+  const clickAll = () => ui.buttons.map((b) => b.onclick(event));
+  assert.ok(ui.buttons.every((b) => b.disabled && /PREPARING/.test(b.textContent)));
+  await Promise.all(clickAll());
+  assert.equal(ui.saved.length, 0);
+  ui.open(); await new Promise(setImmediate);
+  ui.flushTimers();
+  assert.ok(ui.buttons.every((b) => b.disabled && /RECOVERY STILL PENDING/.test(b.textContent)));
+  ui.finish();
+  await ui.GameStore.store.mirror.ready;
+  assert.ok(ui.buttons.every((b) => !b.disabled));
+  assert.equal(ui.saved.length, 0, "settling recovery must not resume the refused tap");
+  const clicks = clickAll();
+  assert.equal(ui.saved.length, 3, "fresh taps hand off the download before an await");
+  clickAll(); // all three have a download in flight
+  assert.equal(ui.saved.length, 3);
+  const [settings, modes, backup] = await Promise.all(ui.saved.map(async (b) => JSON.parse(await b.text())));
+  for (const file of [settings, modes]) {
+    assert.equal(file.careers["career.driver.1"]?.money, 240);
+    assert.equal(file.careers["careerSetup.driver.1.haas"]?.brakeBias, 60);
+  }
+  const slot = backup.slots.find((row) => row.flavour === "driver" && row.i === 1);
+  assert.equal(slot.data?.money, 240);
+  assert.equal(slot.setups?.haas?.brakeBias, 60);
+  await Promise.all(clicks);
+});
+
+test("Career backup refuses incomplete recovery and allows an independent complete primary", async () => {
+  for (const options of [{ writerBlocked: true }, {}, { denyWrites: true }, { hasMirror: false }, { writerBlocked: true, primaryComplete: true }]) {
+    const ui = careerExportRecoveryUI(options);
+    if (options.hasMirror !== false) {
+      await new Promise(setImmediate);
+      ui.open(); await new Promise(setImmediate);
+      if (options.writerBlocked || options.denyWrites) ui.finish(); else ui.fail();
+    }
+    await ui.GameStore.store.mirror.ready;
+    const available = options.hasMirror === false || !!options.primaryComplete;
+    assert.ok(ui.buttons.every((b) => b.disabled === !available));
+    const result = await vm.runInContext("CareerBackup.exportAll()", ui.sb);
+    assert.equal(result.ok, available);
+    assert.equal(ui.saved.length, available ? 1 : 0);
+    if (!available) assert.ok(ui.buttons.every((b) => /RECOVERY UNAVAILABLE/.test(b.textContent)));
+  }
+});
+
+
+test("Career File retries a failed bundle load before a fresh download tap", async () => {
+  let downloads = 0;
+  const ui = bootImportUI({ careerLazy: true, failCareerLoadOnce: true, globals: {
+    NativeDownload: { viable: () => true, saveBlob: () => { downloads++; return Promise.resolve(); } },
+  } });
+  const save = ui.dom.byId("pm-career-save");
+  assert.equal(save.disabled, true);
+  await new Promise(setImmediate);
+  assert.match(save.textContent, /RETRY PREPARATION/);
+  assert.equal(save.disabled, false);
+  save.onclick(); save.onclick();
+  await new Promise(setImmediate);
+  assert.equal(ui.sb.ensureBackupCalls, 2);
+  assert.equal(save.textContent, "SAVE CAREER FILE");
+  assert.equal(downloads, 0);
+  const click = save.onclick();
+  assert.equal(downloads, 1, "download starts within the fresh tap handler");
+  await click;
 });
