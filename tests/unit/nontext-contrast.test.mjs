@@ -354,7 +354,7 @@ test("every team's --accent-ink is READABLE on that team's --accent, and is the 
  *
  * LIGHT (opt-in) and SUNLIGHT (which ships LIGHT + HIGH CONTRAST) re-point the
  * surface ladder on :root. Custom properties resolve where they are DECLARED,
- * so a light --plate-opaque reached #hud already computed from the light
+ * so a light --plate-strong reached #hud already computed from the light
  * --carbon (#fbfbfc), and #announce / #game-metrics — siblings of #hud — took
  * the light --text / --dim straight onto their dark plates. Measured before
  * the one scope in css/tokens.css: RELATIVE / STRATEGY / INPUTS / the MIRROR
@@ -527,7 +527,7 @@ test("anti-vacuity: the scope as it shipped before fails LIGHT the way it was re
   const keep = (id, n) => id === "#hud" && INK_ONLY.has(n);
   const rows = Object.fromEntries(measure(["light"], { keep }).map((r) => [r.what, r.r]));
   // RELATIVE / STRATEGY / INPUTS left this check in design pass 3a: their plate is --hud-strip-bg now, built
-  // from the fixed --look-hud-bg, so no theme can lighten it (it was --plate-opaque, ~1.05:1 under LIGHT).
+  // from the fixed --look-hud-bg, so no theme can lighten it (it was --plate-strong, ~1.05:1 under LIGHT).
   assert.ok(rows["radio card words"] < 1.6, `the radio card without the scope measures ${rows["radio card words"].toFixed(2)}:1; expected the shipped 1.03-1.49:1`);
   assert.ok(rows["metrics panel"] < 1.6, `the metrics panel without the scope measures ${rows["metrics panel"].toFixed(2)}:1; expected the shipped ~1.46:1`);
 });

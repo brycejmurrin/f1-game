@@ -1184,8 +1184,8 @@ test("touch HELMET hides only what the LCD glyph and the buttons carry; ENERGY a
   assert.equal(placed.H.hiddenReason("speed"), null, "a placed SPEED (data-hl-user) shows beside the LCD");
   const rule = TD.match(/body\[data-hl-set="helmet"\]:not\(\.desktop\) :is\(([^)]*)\):not\(\[data-hl-user\]\)\s*\{\s*display:\s*none/);
   assert.ok(rule, "the touch-helmet hide rule exists");
-  // GEAR sits on the wheel LCD — plate-opaque so SPD/G on the mesh does not ghost through.
-  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-opaque\)/,
+  // GEAR sits on the wheel LCD — plate-strong so SPD/G on the mesh does not ghost through.
+  assert.match(CSS, /body\[data-hl-set="helmet"\] #hud-gearbox[\s\S]*?background:\s*var\(--plate-strong\)/,
     "helmet GEAR pill masks the LCD underneath");
   assert.deepEqual(rule[1].split(",").map((x) => x.trim()).sort(), ["#hud-aero", "#hud-bb", "#hud-ot"]);
   const D = load3({ classes: ["desktop"], live: false });

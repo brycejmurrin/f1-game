@@ -883,7 +883,7 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   const sel = css("css/select.css");
   assert.equal(decl(sel, "#sel-preview-gp", "color"), "var(--text)",
     "GP title is ink, not brand red (~2.6:1 on the still)");
-  assert.equal(decl(sel, "#sel-preview-gp", "background"), "var(--plate-opaque)",
+  assert.equal(decl(sel, "#sel-preview-gp", "background"), "var(--plate-strong)",
     "GP subtitle sits on a plate so Imola sunset / Bahrain sand stay ≥4.5:1");
   assert.equal(decl(sel, "#sel-preview-gp", "text-shadow"), "var(--hud-halo)");
   assert.equal(decl(sel, "#sel-tracks .track-row.active", "background"), "transparent");
@@ -2279,9 +2279,9 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   // chip hidden, tall CLOSE stays in the footer. ID-only so vs-* stay owned by
   // overlays.css for component-inventory.
   const vsDlg = css("css/dialogs.css");
-  assert.equal(decl(vsDlg, /#vsfriend :is\(#vs-code-host/, "background"), "var(--plate-opaque)",
+  assert.equal(decl(vsDlg, /#vsfriend :is\(#vs-code-host/, "background"), "var(--plate-strong)",
     "NEW CODE is a plate secondary — HOST keeps the sole red on the hub");
-  assert.equal(decl(vsDlg, /#vsfriend :is\(#vs-share-invite/, "background"), "var(--plate-opaque)",
+  assert.equal(decl(vsDlg, /#vsfriend :is\(#vs-share-invite/, "background"), "var(--plate-strong)",
     "SHARE LINK is secondary until the room owns START");
   assert.equal(decl(vsDlg, /#vsfriend :is\(#vs-code-in.*\)::placeholder/, "word-break"), "normal",
     "code placeholder never wraps mid-word");
@@ -2417,7 +2417,7 @@ test("neutral buttons share the settings tab-header plate", () => {
   assert.equal(decl(tokens, /:root/, "--plate"), "color-mix(in oklab, var(--carbon) 62%, transparent)");
   assert.equal(decl(tokens, /:root/, "--plate-line"), "rgba(255, 255, 255, 0.16)");
   assert.match(decl(tokens, /:root/, "--plate-on") || "", /^color-mix\(in oklab, var\(--red\) 18%/);
-  assert.equal(decl(components, ".bigbtn.alt", "background"), "var(--plate-opaque)");
+  assert.equal(decl(components, ".bigbtn.alt", "background"), "var(--plate-strong)");
   assert.equal(decl(menus, ".sel-chip", "background"), "var(--plate)");
   assert.equal(decl(menus, ".sel-chip.active", "background"), "var(--plate-on)");
   assert.equal(decl(menus, "#race-settings .sel-chip.active", "background"), null,
@@ -2471,7 +2471,7 @@ test("neutral buttons share the settings tab-header plate", () => {
   assert.equal(decl(menus, ".track-row.active .track-row-name", "color"), "var(--text)");
   const settings = css("css/settings.css");
   for (const selector of ["#pmsettings-inner .pm-doors button", "#learn .pm-doors button"]) {
-    assert.equal(doorDecl(settings, selector, "background"), "var(--plate-opaque)");
+    assert.equal(doorDecl(settings, selector, "background"), "var(--plate-strong)");
   }
 });
 
@@ -2654,7 +2654,9 @@ test("root view-transition fades the old snapshot out before the new fades in", 
   };
   const oldDur = parseMs(decl(tokens, "::view-transition-old(root)", "animation-duration"));
   const newDelay = parseMs(decl(tokens, "::view-transition-new(root)", "animation-delay"));
-  const newDur = parseMs(decl(tokens, "::view-transition-new(root)", "animation-duration"));
+  // animation-duration reads --dur-2 (#7902 m3); resolve it from its :root declaration.
+  const durTok = (v) => (/^var\(--dur-2\)$/.test(String(v).trim()) ? (readCssSource("css/tokens.css").match(/--dur-2:\s*([^;]+);/) || [])[1] : v);
+  const newDur = parseMs(durTok(decl(tokens, "::view-transition-new(root)", "animation-duration")));
   assert.ok(oldDur > 0 && oldDur <= 120, `old fade must be short, got ${oldDur}ms`);
   assert.ok(newDelay >= oldDur, `new must wait until old is gone (${newDelay}ms delay vs ${oldDur}ms old)`);
   assert.ok(newDur > 0, "new still fades in after the delay");

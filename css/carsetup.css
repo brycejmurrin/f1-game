@@ -1321,13 +1321,12 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
    to decide a group is a set of toggles, and a disclosure already states itself
    with aria-expanded. Two competing state attributes on one button is worse for
    a screen reader than either alone. */
-#cs-cam, #cs-photo {
-  /* 1 1 auto: when ACTIVE AERO wraps under them (a phone), the pair fills the row to the chip's width. */
-  flex: 1 1 auto; width: auto; margin: 0;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
+/* ONE chip chrome for the three top-level chips (#7901 m2): CAMERA, PHOTO and ACTIVE AERO read as one row. Each keeps
+   only what differs (flex / justify / type / lit state) in its own rule below. */
+:is(#cs-cam, #cs-photo, #cs-aero) {
+  display: flex; align-items: center; gap: 6px; margin: 0;
   padding: 0 10px; border-radius: var(--r-sm);
-  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
-  background: var(--plate-opaque); color: color-mix(in oklab, var(--text) 62%, transparent);
+  background: var(--plate-strong);
   border: 1px solid var(--card-line);
   /* no backdrop-filter: these chips sit over the garage's LIVE turntable
      canvas (renderSetupPreview spins the car every frame), so a blur here
@@ -1339,16 +1338,24 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
      --cs-chrome-h on #cs-stack (#5202). */
   height: var(--cs-chrome-h); min-height: 0;
 }
+#cs-cam, #cs-photo {
+  /* 1 1 auto: when ACTIVE AERO wraps under them (a phone), the pair fills the row to the chip's width. */
+  flex: 1 1 auto; width: auto;
+  justify-content: center;
+  font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
+  color: color-mix(in oklab, var(--text) 62%, transparent);
+}
 /* Gated per the tokens.css policy: a tap sticks :hover on iOS. */
 @media (hover: hover) and (pointer: fine) {
-  #cs-cam:hover, #cs-photo:hover { color: var(--ink-on-accent); border-color: rgba(255,255,255,0.3); }
+  :is(#cs-cam, #cs-photo, #cs-aero):hover { border-color: rgba(255,255,255,0.3); }
+  #cs-cam:hover, #cs-photo:hover { color: var(--ink-on-accent); }
 }
 body:not(.desktop) #cs-photo {
   /* Match #cs-cam painted height only — a min-width: var(--tap) bar squeezed
      CAMERA off-screen on the landscape toolbar (garage-aero.spec.js). */
   min-width: 0;
 }
-.cs-cam-caret { font-size: var(--fs-micro); line-height: 1; transition: transform 0.15s ease; }
+.cs-cam-caret { font-size: var(--fs-micro); line-height: 1; transition: transform var(--dur-2-slow) ease; }
 #cs-cam[aria-expanded="true"] {
   background: rgba(0,204,136,0.18); color: #0c8;
   border-color: rgba(0,204,136,0.4);
@@ -1502,23 +1509,10 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
    gap/type) so the two top-level buttons read as one pair. */
 #cs-aero {
   flex: 1 0 auto; max-width: 100%; flex-wrap: nowrap;
-  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px;
-  width: max-content; margin: 0;
-  padding: 0 10px; border-radius: var(--r-sm);
-  background: var(--plate-opaque);
-  border: 1px solid var(--card-line);
-  /* no backdrop-filter: these chips sit over the garage's LIVE turntable
-     canvas (renderSetupPreview spins the car every frame), so a blur here
-     makes the compositor re-snapshot and re-blur the backdrop every frame
-     on the screen you sit on longest outside a race. Same call hud.css and
-     overlays.css already make over the race canvas; the tinted bg, raised
-     a little to compensate, carries the look. */
-  /* The same fixed height as #cs-cam / #cs-photo (#5202). line-height 1.1: the stacked label + value of the
-     < 820px layout fit inside it at TEXT SIZE large. */
-  height: var(--cs-chrome-h); min-height: 0; line-height: 1.1;
-}
-@media (hover: hover) and (pointer: fine) {
-  #cs-aero:hover { border-color: rgba(255,255,255,0.3); }
+  flex-direction: row; justify-content: space-between;
+  width: max-content;
+  /* line-height 1.1: the stacked label + value of the < 820px layout fit inside the shared chip height at TEXT SIZE large. */
+  line-height: 1.1;
 }
 /* Label never shrinks away: flex 0 1 + overflow:ellipsis on BOTH spans used to
    ellipsize "ACTIVE AERO" to nothing while CORNER/STRAIGHT MODE kept the room. */
@@ -1579,7 +1573,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
   flex: 0 0 auto; width: auto; margin: 0;
   font-size: var(--vb-fs, var(--fs-micro)); font-weight: 800; letter-spacing: var(--ls-4);
   padding: var(--vb-pad, 5px 9px); border-radius: var(--r-sm);
-  background: var(--plate-opaque); color: var(--text);
+  background: var(--plate-strong); color: var(--text);
   border: 1px solid var(--card-line);
   /* no backdrop-filter: these chips sit over the garage's LIVE turntable
      canvas (renderSetupPreview spins the car every frame), so a blur here

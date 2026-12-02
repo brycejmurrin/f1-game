@@ -1051,7 +1051,7 @@ body.hud-hidden #hud-restore::after {
   content: "HUD HIDDEN · TAP EYE";
   position: absolute; right: 0; top: calc(100% + var(--gap) * 0.35);
   white-space: nowrap; padding: calc(var(--gap) * 0.35) calc(var(--gap) * 0.6);
-  background: var(--plate-opaque); border: 1px solid var(--plate-line);
+  background: var(--plate-strong); border: 1px solid var(--plate-line);
   border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-micro);
   animation: hud-hint-out 3.5s forwards;
   pointer-events: none;   /* a faded hint must not be a tap zone that restores the HUD */
