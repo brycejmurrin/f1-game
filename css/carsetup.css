@@ -1795,7 +1795,7 @@ body:not(.desktop) #carsetup #cs-customize {
 /* ONE header row on a short sheet: the readout wraps BESIDE FREE BUILD instead
    of pushing the button onto a line of its own. Measured on the landscape
    iPhone (734x343): header 84 -> 57px, #cs-options 88 -> 115px. */
-#cs-inner[data-density="compact"] #cs-budget-row { flex-wrap: nowrap; }
+#cs-inner[data-density="compact"] #cs-budget-row { flex-basis: max-content; max-width: 100%; flex-wrap: nowrap; }
 #cs-inner[data-density="compact"] #cs-budget-row #cs-budget { flex: 1 1 0; min-width: 0; }
 #cs-inner[data-density="compact"] #cs-stats-inner { padding: 1px calc(var(--gap) * 1.1); }
 #cs-inner[data-density="compact"] .cs-stat-row { min-height: 15px; }

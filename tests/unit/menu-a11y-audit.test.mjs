@@ -552,6 +552,8 @@ test("every layer in the shell is a named region or dialog, and #announce is a l
     overlay: "title page is role=main (pinned below), not a region-over-itself",
     "photo-controls": "a toolbar of labelled buttons over the free camera, not a screen",
     "ceremony-podium": "the built podium is checked by podium-beat.test.mjs",
+    "ceremony-cooldown": "named region built by RaceCeremony",
+    "ceremony-parc": "named region built by ParcFerme",
     "hud-arrange-bar": "a named toolbar built by HudArrange, covered by its editor tests",
     "dock-edit-bar": "a named toolbar built by DockToolbar, covered by its editor tests",
     "thumb-trainer": "a named region built by ThumbTrainer on demand, covered by thumb-trainer.test.mjs",
@@ -601,6 +603,14 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
   assert.ok(loadLayerIds().includes("loading"), "#loading is in UiLayers.LAYER_IDS so Escape/anyOpen see it");
   for (const id of loadLayerIds()) {
     if (id === "ceremony-podium") continue;   // podium-beat.test.mjs checks the rendered Continue door
+    if (id === "ceremony-cooldown" || id === "ceremony-parc") {
+      const cooldown = id === "ceremony-cooldown";
+      const owner = read(cooldown ? "js/race/ceremony.js" : "js/race/parc-ferme.js");
+      const button = read(cooldown ? "js/race/cooldown-lap.js" : "js/race/parc-ferme.js");
+      assert.ok(owner.includes(`setAttribute("data-esc-close", "${id}-skip")`));
+      assert.ok(button.includes(`.id = "${id}-skip"`));
+      continue;
+    }
     if (id === "screen-arranger") continue;   // the live dialog's door: appearance-orientation.spec.js
     if (id === "learn") continue; // the on-demand dialog is covered below
     if (id === "dock-edit-bar") continue; // dock-layout.test.mjs drives Back through the live Cancel control.
@@ -836,6 +846,8 @@ test("ScrollFade.SCREENS and AriaState.ROOTS cover every UiLayers layer that scr
     "photo-controls": "no scroll region; its buttons are actions, none carries a selected class",
     "screen-arranger": "mounted on demand, native overflow and native region and step selects",
     "ceremony-podium": "dynamic story and Continue action; no scroll pane or selectable chips",
+    "ceremony-cooldown": "skip action without a scroll pane or selectable chips",
+    "ceremony-parc": "skip action without a scroll pane or selectable chips",
     "hud-arrange-bar": "dynamic toolbar uses native overflow and select state, no selected-class chips",
     "dock-edit-bar": "dynamic toolbar uses native overflow and select state, no selected-class chips",
     "thumb-trainer": "built on demand; fixed panel with no scroll pane, its chips use aria-pressed",
