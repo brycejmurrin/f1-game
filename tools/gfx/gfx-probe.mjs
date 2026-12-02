@@ -36,6 +36,70 @@ import { presentationDeadline, presentationDiagnostics, acquirePresentationResou
 import { loadAllModels } from "../shot/capture-fallbacks.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+const DIAG_STAGE_RECEIPT_SCHEMA = 1;
+
+class GfxStageReceipt {
+  constructor({ arm, outPath, chromium, adapter = null, extra = {} }) {
+    this.arm = arm;
+    this.outPath = outPath;
+    this.chromium = chromium;
+    this.adapter = adapter;
+    this.extra = extra;
+    this.stages = [];
+    this.lastCompletedStage = null;
+    this.exitStatus = null;
+    this.startedAt = new Date().toISOString();
+    this.finishedAt = null;
+    mkdirSync(dirname(outPath), { recursive: true });
+    this.flush();
+  }
+  setChromiumVersion(version) {
+    this.chromium = { ...this.chromium, version: version ?? null };
+    this.flush();
+  }
+  setAdapter(adapter) {
+    this.adapter = adapter;
+    this.flush();
+  }
+  complete(stage, detail = {}) {
+    this.stages.push({ stage, at: new Date().toISOString(), ok: true, ...detail });
+    this.lastCompletedStage = stage;
+    return this.flush();
+  }
+  recordFailure(stage, error, detail = {}) {
+    this.stages.push({
+      stage, at: new Date().toISOString(), ok: false,
+      error: String(error?.message || error).slice(0, 500), ...detail,
+    });
+    return this.flush();
+  }
+  recordDeadline(stage, label) {
+    return this.recordFailure(stage, `presentation wall deadline exceeded: ${label}`, { deadline: true });
+  }
+  finish(exitStatus) {
+    this.exitStatus = exitStatus;
+    this.finishedAt = new Date().toISOString();
+    return this.flush();
+  }
+  snapshot() {
+    return {
+      schemaVersion: DIAG_STAGE_RECEIPT_SCHEMA,
+      arm: this.arm,
+      chromium: this.chromium,
+      adapter: this.adapter,
+      lastCompletedStage: this.lastCompletedStage,
+      exitStatus: this.exitStatus,
+      startedAt: this.startedAt,
+      finishedAt: this.finishedAt,
+      stages: this.stages,
+      ...this.extra,
+    };
+  }
+  flush() {
+    writeFileSync(this.outPath, JSON.stringify(this.snapshot(), null, 2) + "\n");
+    return this.snapshot();
+  }
+}
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 " +
@@ -206,6 +270,15 @@ async function runProbeAttempt(attemptNum) {
   let frameStats = null;
   let latestDiagnostics = null;
   let phase = "launch";
+  let attemptExit = 1;
+  const stageReceipt = new GfxStageReceipt({
+    arm: "gfx-probe",
+    outPath: join(opts.outDir, "stage-receipt.json"),
+    chromium: { source: "tools/lib/harness.mjs#launchChromium", executable: null, version: null },
+    extra: { backend: opts.backend, track: opts.track, presentMs: opts.presentMs },
+  });
+  stageReceipt.complete("attempt-start", { attempt: attemptNum });
+  const markStage = (name, detail = {}) => { phase = name; stageReceipt.complete(name, detail); };
   const bounded = presentationDeadline(opts.presentMs);
   const retryStep = (label, fn, settings) => retryProbeStep(label, () => bounded(label, fn), {
     ...settings, wait: (ms) => bounded("retry delay", () => sleep(ms)),
@@ -215,6 +288,7 @@ async function runProbeAttempt(attemptNum) {
   try {
     const srv = await acquirePresentationResource(bounded, "static server", () => startStaticServer(ROOT),
       (lateServer) => lateServer.close());
+    markStage("static-server", { url: srv.url });
     log("attempt", `${attemptNum}/${opts.retries} — server ${srv.url}`);
 
     let launchOptions;
@@ -241,6 +315,7 @@ async function runProbeAttempt(attemptNum) {
       ...launchOptions,
       ...(launchEnv ? { env: launchEnv } : {}),
     }), (lateBrowser) => lateBrowser.close());
+    markStage("browser-launch", { args: launchOptions.args?.length, lavapipe: opts.lavapipe, hardware: opts.hardware });
     const viewport = opts.iphone
       ? { width: 844, height: 390 }
       : (() => {
@@ -309,16 +384,21 @@ async function runProbeAttempt(attemptNum) {
 
     const url = srv.url + "index.html";
     await retryStep("goto", () => page.goto(url, { waitUntil: "domcontentloaded", timeout: 90000 }));
+    markStage("goto");
 
     await retryStep("boot", () => page.waitForFunction(
       () => window.__apex,
       null, { polling: 100, timeout: 90000 },
     ));
+    markStage("boot");
 
     const hardwareAdapter = opts.hardware
       ? await retryStep("hardware-adapter", () => requireHardwareWebGpu(page), { attempts: 1 })
       : null;
-    if (hardwareAdapter) log("hardware-adapter", "verified identifiable non-fallback adapter", hardwareAdapter);
+    if (hardwareAdapter) {
+      stageReceipt.setAdapter(hardwareAdapter);
+      log("hardware-adapter", "verified identifiable non-fallback adapter", hardwareAdapter);
+    }
 
     log("assets", "loadModels start");
     await loadAllModels(page, { log: (line) => log("assets", line) });
@@ -330,6 +410,7 @@ async function runProbeAttempt(attemptNum) {
       __apex.go();
     }, { id: opts.track, tod: opts.tod, weather: opts.weather });
     log("race", `started track=${opts.track}` + (opts.tod ? ` tod=${opts.tod}` : "") + (opts.weather ? ` weather=${opts.weather}` : ""));
+    markStage("race-start");
     if (opts.tune.length) {
       const tune = {};
       for (const kv of opts.tune) { const i = kv.indexOf("="); if (i > 0) tune[kv.slice(0, i)] = parseFloat(kv.slice(i + 1)); }
@@ -341,6 +422,7 @@ async function runProbeAttempt(attemptNum) {
       () => { try { return !!__apex.info().track; } catch { return false; } },
       null, { polling: 100, timeout: 180000 },
     ), { attempts: 2, delayMs: 4000 });
+    markStage("track-ready");
 
     await bounded("scene settle", () => sleep(2000));
 
@@ -423,6 +505,7 @@ async function runProbeAttempt(attemptNum) {
         // compare two runs.
         return { el: which, maxLuma: max, meanLuma: +(mean / 3).toFixed(1), w: g.width, h: g.height };
       }, opts.presentMs), { attempts: 2, delayMs: 2000 });
+      markStage("soft-present", { ...frameStats, firstPresentComplete: true });
       // putImageData keeps mutating #game — Playwright's locator screenshot
       // waits for "stability" and times out. Dump the 2D bitmap instead.
       const canvasB64 = await page.evaluate(() => {
@@ -520,6 +603,7 @@ async function runProbeAttempt(attemptNum) {
           await GLX.awaitSoftPresent(15000);
         }
       }));
+      markStage("soft-present", { path: "glx", firstPresentComplete: true });
       // Same overlay the WGX/TLX path reads. HeadlessChrome GLX blits onto
       // #game-soft; locator("#game").screenshot() is the uncomposited GPU
       // canvas (black gap this tool exists to catch).
@@ -678,15 +762,24 @@ async function runProbeAttempt(attemptNum) {
     const presentation = { ok: true, diagnostics: latestDiagnostics,
       boundary: "renderer display completion; not physical scanout" };
     writeFileSync(join(opts.outDir, "presentation.json"), JSON.stringify(presentation, null, 2));
-    return { ...payload, hardwareAdapter, frame: frameStats, presentation };
+    stageReceipt.setAdapter(hardwareAdapter || payload.backendState || (payload.hasGpu ? { hasGpu: true } : { hasGpu: false }));
+    markStage("artifacts", { backend: payload.backend, softPresent: payload.softPresent });
+    attemptExit = 0;
+    return { ...payload, hardwareAdapter, frame: frameStats, presentation, stageReceiptPath: stageReceipt.outPath };
   } catch (error) {
     // A blocked page cannot supply a timeout snapshot; retain the last milestone.
     try { latestDiagnostics = await presentationDeadline(1000)("failure diagnostics", () => browser?.contexts()[0]?.pages()[0]?.evaluate(presentationDiagnostics)); } catch (_) { /* retain milestone */ }
-    error.presentation = { ok: false, phase, diagnostics: latestDiagnostics, error: String(error.message || error) };
+    const message = String(error.message || error);
+    if (/presentation wall deadline exceeded/.test(message)) stageReceipt.recordDeadline(phase, message.replace(/^presentation wall deadline exceeded:\s*/, ""));
+    else stageReceipt.recordFailure(phase, error);
+    attemptExit = 1;
+    error.presentation = { ok: false, phase, diagnostics: latestDiagnostics, error: message };
     writeFileSync(join(opts.outDir, "presentation.json"), JSON.stringify(error.presentation, null, 2));
     writeFileSync(join(opts.outDir, "console.txt"), consoleLines.join("\n"));
     throw error;
   } finally {
+    markStage("shutdown", { attemptExit });
+    stageReceipt.finish(attemptExit);
     // Harness shutdown force-reaps owned BrowserServer processes after its
     // bounded graceful close, drains servers, and invalidates pending launches.
     // Keep ownership until that path finishes rather than swallowing close timeouts.

@@ -44,7 +44,7 @@ function make(cars) {
 function replayAudio() {
   const sb = { console, Log: { info() {} } }; sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/rivals.js", "js/camera/replay-buf.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js", "js/audio/rivals.js", "js/camera/replay-buf.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   const { ReplayBuf, RivalAudio } = vm.runInContext("({ ReplayBuf, RivalAudio })", ctx);
   const me = car({ s: 100 }), rival = car({ s: 110, finished: false, dnf: "mechanical", finishT: 17 });
@@ -387,7 +387,7 @@ const CHASE_PAN_FIXTURES = [
   { lat: -2, arc: 50, pan: 0.85 * (-2 / 53) },
 ];
 
-const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/engine.js"]
+const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"]
   .map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n").replace(/^const\b/gm, "var");
 
 function bootRivalPanEngine(basisRef) {
@@ -554,7 +554,7 @@ function passByRig(search) {
   if (search != null) sb.location = { search };
   sb.window = sb;
   const vctx = vm.createContext(sb);
-  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/rivals.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js", "js/audio/rivals.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), vctx, { filename: absSrc(file) });
   const RivalAudio = vm.runInContext("RivalAudio", vctx);
   const calls = { n: 0 };

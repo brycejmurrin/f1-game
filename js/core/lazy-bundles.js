@@ -278,11 +278,18 @@ const TRACK_BUILD_FILES = ApexRoster.LAZY_TRACK_BUILD || [];
 const TRACK_BUILD_EDGES = ApexRoster.LAZY_TRACK_BUILD_EDGES || [];
 const trackBuildLoaded = new Set();
 let trackBuildLoad = null;
+// A miss fails this load. FlybySeq is on the bundle (#7965): the frame loop
+// calls it the moment a track is up, so a half-loaded toolkit must not report ready.
+const TRACK_BUILD_READY = {
+  "js/track/scenery/build-props.js": () => typeof TrackBuildProps !== "undefined" && !!TrackBuildProps,
+  "js/track/scenery/models.js": () => typeof TrackModels !== "undefined" && !!TrackModels,
+  "js/track/core/hidden-faces.js": () => typeof TrackHiddenFaces !== "undefined" && !!TrackHiddenFaces,
+  "js/track/scenery/graph.js": () => typeof TrackGraph !== "undefined" && !!TrackGraph,
+  "js/camera/flyby-seq.js": () => typeof FlybySeq !== "undefined" && !!FlybySeq,
+};
 function trackBuildResident() {
-  return typeof TrackBuildProps !== "undefined" && !!TrackBuildProps &&
-    typeof TrackModels !== "undefined" && !!TrackModels &&
-    typeof TrackHiddenFaces !== "undefined" && !!TrackHiddenFaces &&
-    typeof TrackGraph !== "undefined" && !!TrackGraph;
+  for (const src of Object.keys(TRACK_BUILD_READY)) if (!TRACK_BUILD_READY[src]()) return false;
+  return true;
 }
 function ensureTrackBuild() {
   if (trackBuildResident() && (!TRACK_BUILD_FILES.length || TRACK_BUILD_FILES.every((f) => trackBuildLoaded.has(f)))) {
@@ -298,13 +305,7 @@ function ensureTrackBuild() {
   }
   trackBuildLoad = loadBackendScripts(TRACK_BUILD_FILES, TRACK_BUILD_EDGES, {
     strict: true, loaded: trackBuildLoaded,
-    ready: (src) => {
-      if (src === "js/track/scenery/build-props.js") return typeof TrackBuildProps !== "undefined" && !!TrackBuildProps;
-      if (src === "js/track/scenery/models.js") return typeof TrackModels !== "undefined" && !!TrackModels;
-      if (src === "js/track/core/hidden-faces.js") return typeof TrackHiddenFaces !== "undefined" && !!TrackHiddenFaces;
-      if (src === "js/track/scenery/graph.js") return typeof TrackGraph !== "undefined" && !!TrackGraph;
-      return true;
-    },
+    ready: (src) => !TRACK_BUILD_READY[src] || TRACK_BUILD_READY[src](),
   }).then((ok) => {
     if (!ok || !trackBuildResident()) {
       Log.warn("track", "the track-build bundle did not load");
@@ -726,11 +727,11 @@ function restoreOnEngine() {
   audioRestored = true;
   try {
     GameAudio.setEnabled(!!G.soundOn);
-    GameAudio.setMusicVolume(store.get("volMusic", 0.7));
-    GameAudio.setSfxVolume(store.get("volSfx", 0.4));
+    GameAudio.setMusicVolume(store.get("volMusic"));
+    GameAudio.setSfxVolume(store.get("volSfx"));
     if (GameAudio.setRadioFocusDb) GameAudio.setRadioFocusDb(store.get("radioFocusDb", 0));
     const radio = G.radio;
-    if (radio && radio.setVolume) radio.setVolume(store.get("volRadio", 0.8));
+    radio?.setVolume?.(store.get("volRadio"));
   } catch (e) { Log.warn("audio", "early level restore failed: " + (e && e.message)); }
   // EVERYTHING ELSE BOOT SAID TO THE STUB. PlatformSession.firstGesture ran
   // GameAudio.init() + startMusic(-1) on the noop (the gesture is what pulls

@@ -2474,10 +2474,10 @@ async function startRaceBody() {
   }
   if (stale()) return false;
   rlap("scenery");
-  let sessionOk = await ensureRaceSession(); while (!sessionOk && !stale() && await LoadingScreen.failed() === "retry") sessionOk = await ensureRaceSession(); if (stale()) return false;   // #2625 RETRY re-runs the load, BACK falls through; LAZY_RACE_SESSION — pit/radio/reliability before grid/pits + AudioPanel
+  let sessionOk = await ensureRaceSession(); const a = LoadingScreen.failed; while (!sessionOk && !stale() && await a() === "retry") sessionOk = await ensureRaceSession(); if (sessionOk) { let rs; do rs = await lazyBundles.ensureResultsSheet(); while (!rs && !stale() && await a() === "retry"); sessionOk = rs } if (stale()) return false;   // #2625 RETRY re-runs the load, BACK falls through; the results sheet uses the same card
   if (!sessionOk) { loadingScreen.stop(); quitToMenu(); announce("RACE MODULES FAILED TO LOAD — RETRY", 3, "info"); return false; }   // the stubs have no retirements or pit stops, and TT data would be lost silently
-  await Promise.all([ensureAudio(), lazyBundles.ensureResultsSheet()]); if (stale()) return false;   // LAZY_AUDIO + LAZY_RESULTS_SHEET before startEngine / sync buildResults at the flag
-  if (Career.inCareer() && !(await ensureCareerBody())) { if (stale()) return false; loadingScreen.stop(); quitToMenu(); announce("CAREER MODULES FAILED TO LOAD — RETRY", 3, "info"); return false; }   // LAZY_CAREER: era legality, AI setups and winter development; a silent skip would race the wrong rules
+  await ensureAudio(); if (stale()) return false;   // LAZY_AUDIO before startEngine; a failed results sheet already quit above
+  if (Career.inCareer() && !(await ensureCareerBody()) && (stale() || (loadingScreen.stop(), quitToMenu(), announce("CAREER MODULES FAILED TO LOAD — RETRY", 3, "info"), 1))) return false;   // LAZY_CAREER: era legality, AI setups and winter development; a silent skip would race the wrong rules
   if (!window.LightPresets) { await ensureLightPresets(); if (stale()) return false; }   // LAZY_RACE presets before the first applyRaceSettings: a late landing re-lit the race mid-session (false = default lighting; logged)
   radioVoice.prepare();   // the recorded voices download over the loading screen, not under the first line
   // Completed seasons are readable, never raceable (also guarded by award()).
@@ -2727,7 +2727,7 @@ const _customTrackStarts = new WeakSet();
 // Perf hunt 7: startRaceBody awaited the race-session, lighting and audio bundles one after another, and only once
 // startRace's scenery prep resolved (TLX census 40838027433: `resets` 4.4 s). All three are memoised; start them together.
 // LAZY_AUDIO only from the RACE tap: #1135 keeps its eval off the title, which the menu prep also serves.
-function kickRaceBundles(audio) { if (typeof setupCam !== "undefined" && setupCam.prewarmExterior) setupCam.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) if (p && p.catch) p.catch(() => false); }
+function kickRaceBundles(audio) { setupCam?.prewarmExterior(); for (const p of [ensureRaceSession(), ensureLightPresets(), ensureGarageData(), lazyBundles.ensureResultsSheet(), audio && ensureAudio()]) p?.catch?.(() => 0); }
 function startRace() {
   pendingFinishQuit = false; titleVisit++; ttGarageDoor(false);
   if (setupTrialSession && !setupTrialSession.pending()) { setupTrialSession.cancel(); SetupTrials.invalidate("Session restarted"); }
@@ -5552,7 +5552,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   c.onKerb = Tracks.onKerb(track, c.s, c.x) > 0;
   c.inPitLane = Math.abs(c.x) > hw && Tracks.inPitLane(track, c.s, c.x);
   c.offroad = Math.abs(c.x) > hw && !c.onKerb && !c.inPitLane;
-  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp((Math.abs(c.x) - (Tracks.kerbEdge(track, c.s, c.x) || hw)) / 1.5, 0, 1)) : 1;   // the ramp starts at a laid kerb's outer edge (Tracks.kerbEdge: painted hw+1.1, banked strip hw+1.9, a def's lateral band), not under it: no one-tick μ/drag step (#7642, #7643, #7703)
+  const surfaceMu = c.offroad ? lerp(1, OFF_GRIP, clamp(Tracks.kerbGrassDepth(track, c.s, c.x, hw) / 1.5, 0, 1)) : 1;
   const roadBrake = BRAKE * trMul * (c.human ? mods.braking : 1) * (gmC / gm0);
   // Rolling resistance and pedal braking share a budget below tarmac braking.
   // Reserve drag first so a throttle-on excursion still slows; the remaining
@@ -5571,9 +5571,8 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // Suppress auto-throttle while wallT > 0 (just bounced off a wall) so the car
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
-  const onThrottle = c.human
-    ? (inp ? !!inp.throttle : ((autoThrottle() && !wallPinned) || Input.throttle()))
-    : true;
+  const onThrottle = !c.human || (inp ? !!inp.throttle
+    : (autoThrottle() && !wallPinned) || Input.throttle());
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
   // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)

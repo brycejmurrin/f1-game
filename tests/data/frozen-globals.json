@@ -79,6 +79,7 @@
     "FrameLights",
     "Frustum",
     "GameAudioMix",
+    "GameAudioCues",
     "GameAudioRadioFx",
     "GameAudioSignal",
     "GameAudioSoundtrack",
@@ -228,7 +229,9 @@
     "TLXCarSurf",
     "TLXUtil",
     "TLXTexPool",
-    "TLXDebug"
+    "TLXDebug",
+    "TLXMirror",
+    "TLXMatPack"
   ],
   "mutable": [
     "GLX",

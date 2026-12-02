@@ -52,7 +52,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 
 ## Roles
 
-Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`). One standing role is launched by
+Most launches are an issue or a PR (`ISSUE n`, `CONTINUE PR n`, `DEPLOY-RED`, `TASK <slug>`). One standing role is launched by
 judgement, not by an issue:
 
 | Role | Launch when | Never when | Brief |
@@ -95,7 +95,7 @@ orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a 
 MESSAGE ME line. Exits: the tool's header.
 
 ```text
-<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
+<ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
 ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
@@ -141,6 +141,9 @@ LAUNCH: (create_session metadata; not part of the sent text)
   fixer only if none exists. Then post ONE comment on the Board issue (#1780) starting `tip-red:` (red sha, failing
   test, fixing PR) and send it to every live worker session; when the fix lands, one `tip-green:` comment and message.
   Five workers each archived the same aged note while #6406 fixed it (2026-11-25). After a shared cure lands, each PR syncs once [4, 5].
+- **Board markers** (#1780, one comment each, first word the marker): `tip-red:` / `tip-green:` (above), and `hold-all:`
+  (the rule: every host pushes and re-runs nothing) until a later `hold-lifted:`. The newest of a pair stands;
+  `prepush-live-run.mjs` warns on a push under it (never blocks) and `brief.mjs render` prints `TIP: paused`.
 - What needs Bryce goes in ONE list, first line first, each entry a link and the exact `decision:` line or label
   [8, 10]. Worker status does not go to Bryce.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run [17]; run
@@ -252,7 +255,7 @@ train, a retired predecessor's) is subscribed by the sentinel and never by the o
   lists and tip filled in:
 
 ```text
-TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.
+TASK pr-sentinel for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
 ROLE: pr-sentinel (read-only watcher)
 ASK (Bryce's words, 2026-11-30 ~10:35Z, about a session that subscribes to PRs and messages the orchestrator and workers): "go ahead, launch the sentinel"

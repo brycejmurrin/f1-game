@@ -76,6 +76,9 @@ const TrackBuildClient = (function () {
     return _cold && enabled();
   }
   const use = (inSession) => !!inSession || cold();
+  // Preference half, split off the worker RPC (#7668 row 23). Lab parse and the
+  // settings row stay in this file (no new module). Flat names below are these.
+  const prefs = { enabled, set, cold, use };
   function initUI() {
     if (typeof SettingRow === "undefined" || !document.getElementById("pm-buildworker")) return;
     SettingRow.wire("pm-buildworker", { values: SettingRow.labels(["off", "on"]), read: () => (enabled() ? "on" : "off"), write: (v) => set(v === "on") });
@@ -507,6 +510,6 @@ const TrackBuildClient = (function () {
 
   // KEY / defaultOn stay local (enabled() reads storage + cores); tests pin
   // enabled/set/spawn/idleWarm and hardcode the localStorage string.
-  return { enabled, set, spawn, idleWarm, build, previewMap, replay, busy, cold, use };
+  return { prefs, ...prefs, spawn, idleWarm, build, previewMap, replay, busy };
 })();
 if (typeof window !== "undefined") window.TrackBuildClient = TrackBuildClient;

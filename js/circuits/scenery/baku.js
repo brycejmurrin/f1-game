@@ -12,7 +12,7 @@
         gantry, marshalPost, billboard,
         palm, anchor, along, onTrack, addBox, addCyl, addCone, addPrism,
         addFrustum, ferrisWheel, vadd, hash, cityFront,
-        circuitKit, plane, cypress, terrace, terrainYAt,
+        plane, cypress, terrace, terrainYAt,
         bakedModel } = api;
 
       const SAND        = [0.62, 0.50, 0.34];        // Old-City sandstone
@@ -58,12 +58,13 @@
 
       // The pit building is the engine's row of bays (TrackPit, STREET mode);
       // the kit one was a no-op under `pitBuilt` and a dead required spec.
-      if (circuitKit) {
-        circuitKit.pedestrianBridge({
-          id: "kit:baku:finish-bridge", frac: 0.91,
-          clearance: 7.2, thickness: 0.9, depth: 3.2, required: true,
-        });
-      }
+      // The finish footbridge in Baku's maroon (#7913 m1): the kit's
+      // pedestrianBridge takes the theme's neutral shell colour, so it is the
+      // same span (frac, clearance, thickness, depth) laid directly.
+      api.overheadSpan({
+        id: "baku-finish-bridge", frac: 0.91, clearance: 7.2, minimumClearance: 4.8,
+        thickness: 0.9, depth: 3.2, color: [0.46, 0.10, 0.16], required: true,
+      });
 
       // The +1 (pit side) walls, fences and armco stop at the pit complex's
       // window (.9203-.0261) and resume after it: at 1.8-2.2 m they survive

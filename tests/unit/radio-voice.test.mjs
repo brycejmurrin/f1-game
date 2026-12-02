@@ -64,7 +64,7 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
-  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
+  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
   return { RV, G, synth, saved, ctx };
 }
 const { RV } = load();
@@ -1283,7 +1283,7 @@ test("race mix audition stops only the preview generation it started", () => {
 // hide-time suspend). Every other squelch test injects window.RadioSquelchCtx
 // and so never took that path; these load the REAL engine.js beside it.
 const ENGINE_FILES = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js",
-  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/engine.js"];
+  "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"];
 async function loadWithEngine({ mobile = false } = {}) {
   const { createRequire } = await import("node:module");
   const fakeAudio = createRequire(import.meta.url)("./fake-audio-vm.cjs");
@@ -1307,7 +1307,7 @@ async function loadWithEngine({ mobile = false } = {}) {
   const RV = vm.runInContext("RadioVoice", ctx);
   GameAudio.init();
   const saved = new Map([["radioVoice", true]]);
-  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
+  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
   return { GameAudio, RV, G, made: audio.made, sb };
 }
 

@@ -43,6 +43,7 @@ function fixture() {
 test("before the body lands: the rows are wired and the per-frame reads answer 'no practice'", () => {
   const { coach, wired, saved, G } = fixture();
   assert.deepEqual([...wired.keys()].sort(), ["pm-coach", "pm-drill", "pm-pit-choice"]);
+  assert.equal(wired.get("pm-pit-choice").values[0][0], "auto");
   assert.equal(wired.get("pm-drill").values.length, 14, "the full GOAL list, as the body wired it");
   assert.equal(coach.retry(), false, "RECOVER rescues: no checkpoint to restore");
   assert.equal(coach.practiceActive(), false);

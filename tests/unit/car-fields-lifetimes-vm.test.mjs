@@ -123,12 +123,15 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_REDFLAG re-recorded for #7642 kerb-edge ramp (Bryce D1 A) changes pre-restart car state: the 90 s lap
 // runs a different order, so survivors (energy, cuts) and the re-grid slot (s, CALLER _prevS) move; same key set,
 // and the other 63 redFlag rows match the old build value for value. DIGEST_EPISODE unchanged.
+// DIGEST_REDFLAG re-recorded for #7798 (clear-air lane homing during the 90 s lap before the restart). DIGEST_EPISODE unchanged.
 // DIGEST_REDFLAG re-recorded after the AI corridor synchronized rival acceleration. Its 90 s Monza field now
 // chooses passes from tick-start observations, changing the race state that reaches the flag. The reset contract
 // itself and the shorter episode digest are unchanged.
-// DIGEST_REDFLAG re-recorded for #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176): the 90 s Monza field reaches the
-// flag in a different state; grid, rescue and episode digests are unchanged.
-const DIGEST_REDFLAG = "1f5fc83b1ab75820cb2bf5862dc729db696aee90a8ccbcd2ff7c5700518cf60d";
+// Merge of those two (train #8126 + #7798): both change the 90 s lap, so the hash is the combined field.
+// DIGEST_EPISODE unchanged.
+// Re-recorded on the sync of #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176) onto f73f2079 (APEX_PRINT_DIGEST=1): the 90 s
+// Monza field reaches the flag in a different state; DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "b8674de147132284396c0f1b08aba9b23ac615730ad2c6390c5539050bbde39a";
 const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),

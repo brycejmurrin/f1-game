@@ -103,6 +103,17 @@ const DockLayout = (function () {
   }
 
   const ISLAND_KEY = "hudIslandLayout";
+  const GUIDE_KEY = "hudCutoutGuide";
+  function cutoutGuide(root, id) {
+    const guides = SettingsExport.CUTOUT_GUIDES;
+    const [mode, , width, height, inset, depth, length] = guides.find(([key]) => key === id) || guides[0];
+    root.setAttribute("data-hud-cutout-guide", mode);
+    if (mode === "safe") return;
+    root.style.setProperty("--cutout-inset", inset / width * 100 + "vw");
+    root.style.setProperty("--cutout-depth", depth / width * 100 + "vw");
+    root.style.setProperty("--cutout-length", length / height * 100 + "svh");
+  }
+
   const ISLAND_TELEMETRY = new Set(["tyre", "damage", "sectors", "limits"]);
   const ISLAND_MAP_GROUP = new Set(["map", "gaps", "flag", "announce"]);
   // iPhone 15 at 852 × 393 CSS px, with 4px beyond the estimated idle cutout.
@@ -534,11 +545,17 @@ const DockLayout = (function () {
       for (const side of SIDES) if (d[side]) ro.observe(d[side]);
     }
 
+    function syncGuide() {
+      if (typeof SettingsExport !== "undefined") cutoutGuide(document.documentElement, store?.get(GUIDE_KEY, "iphone15"));
+    }
+    syncGuide();
+
     // Re-apply when the player switches STEERING INPUT (store.set notifies
     // `{ key }` singular; bulk restore may also send `{ keys }`).
     if (store && store.subscribe) {
       store.subscribe((change) => {
         if (!change) return;
+        if (change.key === GUIDE_KEY || change.keys?.includes(GUIDE_KEY)) syncGuide();
         if (change.key === SHAPE_KEY || (Array.isArray(change.keys) && change.keys.includes(SHAPE_KEY))) {
           const v = shapeOf(store.get(SHAPE_KEY, null));
           if (v !== shape) setShape(v);

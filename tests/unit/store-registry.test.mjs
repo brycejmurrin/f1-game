@@ -221,7 +221,7 @@ const WRITERLESS = new Set(`backgroundMotion breakBarriers c1Pileup career debri
 // probes (null) beside the real default, but the scan cannot tell a probe from
 // drift. Remove a name when its call sites agree.
 const MIXED_DEFAULTS = new Set(["adaptiveButtons", "autoThrottle", "careerSlot", "gripSteer", "hudProfile", "pace",
-  "throttleLatch", "tyreWear", "volMusic", "volSfx"]);
+  "throttleLatch", "tyreWear", "volRadio"]);   // volMusic and volSfx settled (#7934 PR A); volRadio: announcer/race-radio/captions/race-mix-audition still pass 0.8 — drop it when they read RadioVoice.volume()
 
 const inv = inventory();
 const listDefaults = (keys) => keys.map((k) => `  apex26.${k}:\n    ` + inv.defaults.get(k).join("\n    ")).join("\n");

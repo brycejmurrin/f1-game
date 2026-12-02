@@ -519,7 +519,9 @@ test("hex text field accepts a full #rrggbb and rejects junk", () => {
 });
 
 test("appearance keys are registered for settings export/import", () => {
-  for (const k of ["uiTheme", "menuAccent", "hudAccent", "menuAccentHex", "hudAccentHex", "cvdMode", "textSize"]) {
+  const appearanceKeys = ["uiTheme", "menuAccent", "hudAccent", "menuAccentHex", "hudAccentHex", "cvdMode", "textSize"];
+  assert.equal(appearanceKeys.length, 7, "the table of appearance export keys must stay complete");
+  for (const k of appearanceKeys) {
     assert.match(EXPORT, new RegExp(`k:\\s*"${k}"[\\s\\S]*?group:\\s*"appearance"`),
       `settings-export must carry ${k} in the appearance group`);
   }

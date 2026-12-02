@@ -25,6 +25,7 @@
     tyreSeverity: 0.85,  // Belgium hards 0.042 s/lap at Spa 2026 (F1 Chronicle) — ÷ 0.0493
     sunAzimBias: 0.44,   // afternoon sun swings SW over the Ardennes ridge — long shadows down the Kemmel straight
     baseHW: 8,
+    kerbEndGrassTaperM: 2, // Ease the grass drag step when a car leaves the outer edge of a painted kerb.
     sceneryCoordinates: "racing",
     terrainOuter: 90,
     // Spread the distant floor join beyond the middle foreground forest ranks.

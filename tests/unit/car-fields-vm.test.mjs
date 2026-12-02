@@ -172,7 +172,6 @@ test("control: the old KEYED-store predeclare leaves every car in dictionary mod
   const g = await boot({ patch: () => keyed });
   try {
     const fast = nativeFast();
-    if (!fast) return;   // natives unavailable on this runtime
     assert.equal(g.G.cars.filter((c) => fast(c)).length, 0, "keyed stores no longer normalize the cars: if V8 changed, retire this control");
   } finally { g.close(); }
 });

@@ -863,15 +863,19 @@ function seasonOf(marks) {
   Career.engage(true);
   const career = Career.data();
   const me = "haas:1";
+  const SEASON_ROUNDS = 6;
+  const FINISH_ORDER = 8;
 
   const mk = (id, seat) => ({ team: { id }, seat, retired: false, cuts: 0, penalty: 0, gridPos: 5 });
-  for (let r = 0; r < 6; r++) {
+  for (let r = 0; r < SEASON_ROUNDS; r++) {
     career.season.round = r + 1;
     const player = Object.assign(mk("haas", 1), marks);
     const order = [mk("apex", 0), mk("apex", 1), player, mk("vega", 0), mk("vega", 1),
                    mk("haas", 0), mk("vega", 0), mk("apex", 0)];
+    assert.equal(order.length, FINISH_ORDER, "settleRound expects a classified grid of eight");
     Career.settleRound(order, player);
   }
+  assert.equal(career.results.length, SEASON_ROUNDS, "each round appends one results row");
   const before = JSON.stringify(career.dev);
   const summary = Career.rollover().summary;
   return { Career, career, me, before, summary, dev: career.dev };

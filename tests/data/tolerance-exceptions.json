@@ -28,8 +28,8 @@
     },
     {
       "file": "tests/unit/ai-field-spread-vm.test.mjs",
-      "line": "s.mateGapPct.mean <= 1.5",
-      "reason": "Bryce's own `decision: A` on #7155 (comment 7210067221, 2026-11-27): the PACE-scaled wall and side-rub scrubs (#7147) put monza seed 1 at a 1.47 % teammate gap, so the bound moves 1.4 -> 1.5, still inside the 0.67-1.49 % band the test header measured before #6575. His call accepting the new physics, not an agent widening."
+      "line": "mean <= 1.5",
+      "reason": "Bryce's own `decision: A` on #7155 (comment 7210067221, 2026-11-27): the PACE-scaled wall and side-rub scrubs (#7147) put monza seed 1 at a 1.47 % teammate gap, so the bound moves 1.4 -> 1.5, still inside the 0.67-1.49 % band the test header measured before #6575. His call accepting the new physics, not an agent widening. #7798 decision (a) keeps this same 1.5 ceiling and judges the mean of eight 10-lap races, so one seed no longer decides it."
     },
     {
       "file": "tests/unit/player-dynamics-vm.test.mjs",
@@ -40,6 +40,21 @@
       "file": "tests/unit/trail-brake-turnin.test.mjs",
       "line": "mPin.turnIn_coast.yaw * 0.96",
       "reason": "Bryce pick A (#8151) accepted the trail-brake rotation change at DOWNFORCE 1.3; retune tracked in #8153. Trail-brake lower bound 1.02 -> 0.96; Bryce approved this row by AskUserQuestion 2026-12-02 05:33:52Z, recorded on #8151 (issuecomment-7336209358)."
+    },
+    {
+      "file": "tests/unit/ai-difficulty-pace-vm.test.mjs",
+      "line": "got.normal > got.hard + 0.013",
+      "reason": "Bryce pick A (#8151, c7334290176) accepted DOWNFORCE 1.3; retune tracked in #8153. AI HARD->NORMAL gap floor 1.8 % -> 1.3 % (measured 1.38 %); AI pace unchanged. Bryce accepted this as a tolerance exception by AskUserQuestion 2026-12-02 ~06:36Z, recorded on #8151 (issuecomment-7337199133)."
+    },
+    {
+      "file": "tests/unit/race-settings-vm.test.mjs",
+      "line": "ref.wet < ref.dry * 1.03",
+      "reason": "Bryce pick A (#8151, c7334290176) accepted DOWNFORCE 1.3; retune tracked in #8153. Wet pole ceiling 2 % -> 3 % of the dry lap (measured 2.78 %); the rain ceiling stays 2 %. Bryce accepted this as a tolerance exception by AskUserQuestion 2026-12-02 ~06:36Z, recorded on #8151 (issuecomment-7337199133)."
+    },
+    {
+      "file": "tests/unit/drill-grip-vm.test.mjs",
+      "line": "A.trail.value > A.vline.value + 4.9",
+      "reason": "Bryce pick A (#8151, c7334290176) accepted DOWNFORCE 1.3; retune tracked in #8153. Trail-brake margin over the V-line 5 -> 4.9 (measured exactly 5.0, e.g. 47.1 vs 42.1). Bryce accepted this as a tolerance exception by AskUserQuestion 2026-12-02 ~06:36Z, recorded on #8151 (issuecomment-7337199133)."
     }
   ]
 }

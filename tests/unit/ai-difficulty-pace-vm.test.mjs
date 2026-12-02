@@ -88,6 +88,7 @@ for (const track of Object.keys(BANDS)) {
     // flying lap reads 1.8-2.3 % there (AI1, 2026-11-25), so a step is 1.8 %+ (2.05 / 2.06 % measured; it was 3 % with NORMAL at +9 %).
     assert.ok(got.hard < 1.02, `HARD within 2 % of a strong player — ${msg}`);
     assert.ok(got.normal < 1.045 && got.easy < 1.095, `NORMAL / EASY inside #6565's target ceilings — ${msg}`);
-    assert.ok(got.normal > got.hard + 0.018 && got.easy > got.normal + 0.03, `levels 1.8 % / 3 %+ apart — ${msg}`);
+    // DOWNFORCE 1.3 (#8151, Bryce pick A) reads HARD->NORMAL 1.38 %: Bryce accepted that gap (c7337199133); retune in #8153.
+    assert.ok(got.normal > got.hard + 0.013 && got.easy > got.normal + 0.03, `levels 1.3 % / 3 %+ apart — ${msg}`);
   });
 }

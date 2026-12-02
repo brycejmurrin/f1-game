@@ -20,6 +20,7 @@ seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334): new 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const TLX = read("js/render/three/tlx.js");
+const MATPACK = read("js/render/three/tlx-matpack.js");
 const CORE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);
 
 const mk = () => new Proxy(function () {}, {
@@ -184,6 +185,7 @@ test("TLX-03: the DPR cap follows mobileTier (1.5 phone, 2 desktop); only RESOLU
 });
 
 test("TLX-09: the pack DataArrayTexture drops its CPU copy after the first upload", () => {
+  const TLX = MATPACK;   // createTextureArray moved to tlx-matpack.js (#7875 PR B2)
   const i = TLX.indexOf("t.onUpdate = (tex) => { tex.onUpdate = null; tex.image = { data: null");
   assert.notEqual(i, -1);
   const t = new CORE.DataArrayTexture(new Uint8Array(2 * 2 * 4 * 3), 2, 2, 3);

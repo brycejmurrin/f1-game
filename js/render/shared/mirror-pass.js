@@ -297,18 +297,22 @@ const MirrorPass = (function () {
     // mirror, and #hud-mirror is not in the headset — the pass would be a whole
     // world render (+25 % of the stereo pair's prop triangles) nobody sees.
     const xrOn = () => typeof XrBoot !== "undefined" && !!XrBoot.comfort && XrBoot.comfort();
+    // The guards both second passes share: a gfx with mirrorBegin, alive, in the
+    // race (or the countdown when countOk), a track, no debug camera, HUD up.
+    function secondPassOk(countOk) {
+      const g = G.gfx;
+      if (!g || typeof g.mirrorBegin !== "function" || _dead) return false;
+      if (G.state !== "race" && !(countOk && G.state === "count")) return false;
+      if (!G.track || G.dbgCam) return false;
+      return !document.body.classList.contains("hud-hidden");
+    }
     function wanted(preparing) {
       if (mode === "off" || xrOn()) return false;
       if (bcOn()) return false;   // a WATCH: the TV picture has no mirror (T-CAM is one of the director's shots); the PiP owns the target
-      const g = G.gfx;
-      if (!g || typeof g.mirrorBegin !== "function") return false;
-      if (G.state !== "race" && !(preparing && G.state === "count")) return false;
-      if (!G.player || !G.track || G.dbgCam) return false;
-      if (document.body.classList.contains("hud-hidden")) return false;
+      if (!secondPassOk(preparing) || !G.player) return false;
       if (typeof CamFeel !== "undefined" ? CamFeel.shouldLookBack(camId(),
             !!(typeof Input !== "undefined" && Input.lookingBack && Input.lookingBack()))
           : (typeof Input !== "undefined" && Input.lookingBack && Input.lookingBack())) return false;
-      if (_dead) return false;
       if (mode === "on") return true;
       return !!ONBOARD[camId()] && !softGpu();
     }
@@ -317,10 +321,7 @@ const MirrorPass = (function () {
     // camera, the HUD up; AUTO skips a software renderer (a second world pass).
     function pipWanted() {
       if (pipMode === "off" || !_sub || _sub.retired || !bcOn() || xrOn()) return false;
-      const g = G.gfx;
-      if (!g || typeof g.mirrorBegin !== "function" || _dead) return false;
-      if (G.state !== "race" || !G.track || G.dbgCam) return false;
-      if (document.body.classList.contains("hud-hidden")) return false;
+      if (!secondPassOk(false)) return false;
       return pipMode === "on" || !softGpu();
     }
 

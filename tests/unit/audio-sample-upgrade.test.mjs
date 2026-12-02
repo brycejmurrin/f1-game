@@ -24,7 +24,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC_PATH = process.env.APEX_AUDIO_SRC || path.join(ROOT, "js/audio/engine.js");
-const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js"].map((file) =>
+const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8"))
   .concat(fs.readFileSync(SRC_PATH, "utf8")).join("\n").replace(/^const\b/gm, "var");
 
@@ -70,6 +70,7 @@ function boot(extra = {}) {
     fetch: () => new Promise((res) => held.push(() => res({ ok: true, status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))),
   };
   Object.assign(sb, extra);
+  sb.GameStore = { store: { raw: (k) => sb.localStorage.getItem("apex26." + k) } };   // soundtrack.js reads musicStream through GameStore
   sb.window = sb;
   const vctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/core/mat4.js") });

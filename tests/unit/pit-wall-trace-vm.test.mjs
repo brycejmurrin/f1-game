@@ -62,11 +62,15 @@ const digest = (o) => crypto.createHash("sha256").update(JSON.stringify(o)).dige
 
 // Blessed on the tip. A phase 9/10 PR that changes one names the intended diff in its body.
 const GOLDEN = {
-  // All four re-blessed for #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176): speed-keyed downforce moves lap pace and pit timing.
+  // All four re-blessed on the sync of #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176) onto f73f2079 (PIT_TRACE_PRINT=1):
+  // speed-keyed downforce moves lap pace and pit timing; red flag reads the same as #8151 before the sync.
   // Tick-start rival acceleration changes passing traffic and the 480 s pit timing for LEC, PIA and OCO.
-  dry: "9df4f5be89fab2a2",
-  wet: "f04c7b187094318c",
-  "safety car": "debc163d14cfca89",
+  // #7798 homing on that tree (PIT_TRACE_PRINT=1): dry and wet moved, safety car and red flag held.
+  // dry c5dc4eff149e5bac → a9e57c688d51c3d1: at 480 s LEC SM/1 → S/0 and PIA M/0 → MS/1.
+  // wet f57cab077cfcb06c → 43e34a0fa7346453: the 480 s fitted row is still all inters, so an earlier checkpoint moved.
+  dry: "0f5f51886b70a335",
+  wet: "1367abf8906f2f72",
+  "safety car": "e59965c46b46b731",
   "red flag": "37494a58a8bfa080",
 };
 

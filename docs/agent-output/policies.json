@@ -556,6 +556,26 @@
       "presentation": "native",
       "preserve": "Every DEAD child and every PARK/RELAUNCH/NONE row with its cause and reset; exit 1 when a PR has a dead owner; read-only"
     },
+    "tools/ci/gh-body.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "each changed body line as `- was` / `+ now`, the refusal with every candidate line on 0 or 2+ matches, the #n updated line; exit 0 written or dry-run, 1 refused, 3 API error"
+    },
+    "tools/ci/gh-post.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the posted comment URL (or the --dry-run body) and any refusal line; exit 0 posted, 1 refused, 3 API error"
+    },
+    "tools/ci/lib/write-guard.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: OWNER_ONLY_LABELS, bodyRefusal / labelRefusal, withFooter, parseArgs, sessionOwner for the PR write CLIs; no CLI output"
+    },
+    "tools/ci/open-pr.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "one line per act (opened or already-open PR, lane label, claim comment, claimed label), the stand-down refusal and the PR URL last; exit 0, 1 refused, 3 API error"
+    },
     "tools/ci/orch-restore.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -954,7 +974,7 @@
     "tools/ci/ship-pr.mjs": {
       "action": "keep-native",
       "presentation": "native",
-      "preserve": "ready-gate's own exit code and its = ready-gate line; the two next calls printed only on exit 0"
+      "preserve": "ready-gate's own exit code and its = ready-gate line; the two gh api calls printed only on exit 0, or with --apply one line per act (flip, land) and exit 3 when one fails"
     },
     "tools/ci/spec-staleness.mjs": {
       "action": "keep-native",

@@ -938,8 +938,8 @@ test("TLX AO and god-ray blurs cannot share a node-program cache key", () => {
 test("TLX material-map ownership keeps placeholders and reports pack state", () => {
   // Placeholders are always bound so nodes stay complete; materialMapState must
   // key off owned pack textures, and unload must dispose those without killing
-  // the placeholders (GLX deleteTexture parity).
-  const tlx = read("js/render/three/tlx.js");
+  // the placeholders (GLX deleteTexture parity). The pack lives in tlx-matpack.js (#7875 PR B2).
+  const tlx = read("js/render/three/tlx-matpack.js");
   assert.match(tlx, /matPlaceAlbedo/);
   assert.match(tlx, /matOwnedAlbedo/);
   assert.match(tlx, /albedo: !!matOwnedAlbedo/);
@@ -952,10 +952,10 @@ test("TLX material-map ownership keeps placeholders and reports pack state", () 
 });
 
 test("TLX rejects partial material readbacks so Assets can retry", () => {
-  const tlx = read("js/render/three/tlx.js");
+  const tlx = read("js/render/three/tlx-matpack.js");
   const at = tlx.indexOf("function readbackTextureLayers(size, images, n, data)");
   assert.ok(at > 0, "TLX material readback helper moved");
-  const body = tlx.slice(at, tlx.indexOf("\n      }", at));
+  const body = tlx.slice(at, tlx.indexOf("\n    }", at));
   assert.match(body, /const expected = \[\]/);
   assert.match(body, /filled === expected\.length \? filled : 0/,
     "a missing layer must reject the whole array instead of binding a zero-filled page");
@@ -6075,9 +6075,9 @@ test("the geometry mirror sweep caches bounds before it frees, and never runs on
 // createTextureArray, so the compiled program is a repeat-wrapped
 // `textureSample`. Sabotage-proven: delete any one placeholder line, red.
 test("TLX placeholder material arrays carry the pack's sampling state (WGSL access mode is compiled in)", () => {
-  const src = code("js/render/three/tlx.js");
+  const src = code("js/render/three/tlx-matpack.js");   // the material pack, carved from tlx.js (#7875 PR B2)
   const greyAt = src.indexOf("const grey = (v) =>");
-  assert.ok(greyAt > 0, "tlx.js no longer builds the placeholder arrays with grey() — re-anchor this pin");
+  assert.ok(greyAt > 0, "tlx-matpack.js no longer builds the placeholder arrays with grey() — re-anchor this pin");
   const placeholder = src.slice(greyAt, src.indexOf("matPlaceAlbedo = grey(", greyAt));
   const packAt = src.indexOf("createTextureArray(size, images, layers) {");
   assert.ok(packAt > 0, "createTextureArray moved — re-anchor this pin");
