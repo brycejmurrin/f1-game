@@ -2209,6 +2209,8 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
   align-items: flex-start;
 }
 #hud-damage[data-col-compact] [data-dmg-text] { min-width: 0; overflow-wrap: anywhere; }
+#hud-damage[data-hl-width] { box-sizing: border-box; }
+#hud-damage[data-hl-width] [data-dmg-text] { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
 #hud-damage[hidden] { display: none; }
 /* THE RIGHT COLUMN IS A STACK: sectors, LIMITS, the INPUTS trace, this chip,
    and on desktop RELATIVE under them. A lower piece reserves a higher piece's

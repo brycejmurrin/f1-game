@@ -17,6 +17,7 @@ import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-arrange.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
+const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 const POLICY = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const ROW = fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8");
 
@@ -174,6 +175,7 @@ function editor(pieceId = "piece", options = {}) {
     documentElement: { clientWidth: options.layoutWidth || 0, clientHeight: options.layoutHeight || 0 },
     getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)), querySelectorAll: () => [],
     addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
+  if (options.island) doc.documentElement.getAttribute = key => key === "data-hud-island" ? options.island : null;
   for (const id of [pieceId, ...Object.keys(options.references || {}), 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
   ids.get('rotate-device').setAttribute('aria-hidden', 'true');
   const values = new Map();
@@ -227,6 +229,7 @@ function editor(pieceId = "piece", options = {}) {
     requestAnimationFrame: fn => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: n => frames.delete(n),
     MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} } };
   vm.createContext(ctx); vm.runInContext(ROW, ctx); ctx.SettingRow = ctx.window.SettingRow;
+  if (options.island) vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
   loadDom(ctx);
   loadUiShape(ctx);
   loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, 'var'), ctx);
@@ -398,6 +401,30 @@ test("Fit with no map or tower leaves the expanded preview as it found it", () =
   assert.ok(fit, "the Fit button exists");
   fit.onclick();
   assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
+});
+
+test("Notch right fits an Edge space readout to the right gutter above the island", () => {
+  const e = editor("sectors", {
+    island: "right", phone: true, width: 852, height: 393, layoutWidth: 852, layoutHeight: 393,
+    insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
+    on: ["pos", "lap", "time", "best", "delta", "sectors"],
+    rect: { left: 710, top: 71, width: 50, height: 52 },
+    references: {
+      map: { left: 24, top: 8, width: 160, height: 160 },
+      tower: { left: 376, top: 4, width: 240, height: 42 },
+    },
+  });
+  e.api.setEditing(true);
+  const map = e.ids.get("map"), sectors = e.ids.get("sectors"), fit = e.ids.get("hud-arrange-fit");
+  const mapBefore = map.getBoundingClientRect();
+  fit.onclick();
+  assert.equal(sectors.getBoundingClientRect().right, 789);
+  e.ids.get("hud-arrange-edge").onclick();
+  fit.onclick();
+  const placed = sectors.getBoundingClientRect();
+  assert.equal(placed.right, 840);
+  assert.ok(placed.bottom <= 130);
+  assert.deepEqual(map.getBoundingClientRect(), mapBefore);
 });
 
 test('editor: keyboard entry selects a readout, focuses the selector and moves with arrows', () => {

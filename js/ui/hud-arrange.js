@@ -141,7 +141,7 @@ const HudArrange = (() => {
     const history = [], sections = {};
     let editSide = "off", initial = {}, visibilityDraft = {}, undo, edgeToggle;
     let toolPanel, toolSection = "place", referencePick, referenceAction, referenceChoices = [];
-    let locks = {}, lockButton, previewButton, sampleUndo = [];
+    let locks = {}, lockButton, previewButton, phonePresetButton, sampleUndo = [];
     const geometryButtons = [];
     function visibility(id) {
       const state = HudLayout.visibility(id);
@@ -458,7 +458,8 @@ const HudArrange = (() => {
         setExpandedPreview(!sampleUndo.length);
         after();
       }, "hud-arrange-expanded-preview");
-      for (const control of [lockButton, fitButton, previewButton]) fitting.appendChild(control);
+      phonePresetButton = mk("Phone preset", "Phone preset: apply the aligned iPhone 15 Helmet HUD to the selected layout", applyPhoneHud, "hud-arrange-phone-preset");
+      for (const control of [lockButton, fitButton, previewButton, phonePresetButton]) fitting.appendChild(control);
       toolPanel.appendChild(hintEl);
       bar.hidden = true;
       document.body.appendChild(bar);
@@ -548,6 +549,7 @@ const HudArrange = (() => {
       lockButton.disabled = !cur;
       lockButton.setAttribute("aria-pressed", String(locked(selected)));
       previewButton.setAttribute("aria-pressed", String(!!sampleUndo.length));
+      phonePresetButton.hidden = !canApplyPhoneHud();
       const painted = rects || rectsNow();
       paintReferences(painted);
       placeBar(painted);
@@ -734,6 +736,23 @@ const HudArrange = (() => {
       after(labelOf(selected) + (locked(selected) ? " locked for this edit." : " unlocked."));
     }
 
+    function canApplyPhoneHud() {
+      return context.set === "helmet" && context.profile === "standard" && !Dom.isDesktop() &&
+        typeof HudLayoutEditor !== "undefined";
+    }
+
+    function applyPhoneHud() {
+      if (!canApplyPhoneHud()) return;
+      flush(); drag = null; pinch = null; pointers.clear(); remember();
+      const layout = { ...layoutSnapshot() };
+      for (const [id, entry] of Object.entries(HudLayoutEditor.phoneHelmetPreset(editSide))) {
+        if (!locked(id)) layout[id] = entry;
+      }
+      HudLayout.restoreSnapshot(context.set, context.profile, layout);
+      dropIfUnchanged();
+      after("Aligned phone HUD loaded for " + (editSide === "off" ? "Shared" : "Notch " + editSide) + ".");
+    }
+
     function placeForFit(id, rect, zone, obstacles, alignRight) {
       const ratio = [1, .9, .8].find(s => fitBox((rect.r - rect.l) * s, (rect.b - rect.t) * s, zone, obstacles, alignRight));
       if (!ratio) return null;
@@ -774,6 +793,8 @@ const HudArrange = (() => {
         top: { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t), r: tower.l - FIT_GAP, b: Math.min(safe.bottom, h * .28) },
         right: { l: Math.max(safe.left, w * .55), t: safe.top, r: right, b: Math.min(safe.bottom, h * .55) },
       };
+      const aboveIsland = document.documentElement.getAttribute?.("data-hud-island") === "right" && DockLayout.islandHudBand(w);
+      const edgeZone = aboveIsland && { ...zones.right, r: aboveIsland.right, b: Math.min(zones.right.b, aboveIsland.bottom) };
       remember();
       const skipped = [];
       let count = 0;
@@ -781,7 +802,8 @@ const HudArrange = (() => {
         const rect = boxes.get(id);
         if (!rect || locked(id)) continue;
         const obstacles = [...boxes.values()].filter(o => o.id !== id);
-        const placed = placeForFit(id, rect, zones[zone], obstacles, zone === "right");
+        const placed = (zone === "right" && edgeZone && current(id).edge && placeForFit(id, rect, edgeZone, obstacles, true))
+          || placeForFit(id, rect, zones[zone], obstacles, zone === "right");
         if (placed) { boxes.set(id, placed); count++; }
         else skipped.push(labelOf(id));
       }
