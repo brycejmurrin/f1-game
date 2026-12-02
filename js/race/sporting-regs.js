@@ -322,7 +322,8 @@ const SportingRegs = (function () {
   // The one writer of a time penalty: every source adds through addPenalty, so
   // `c.penalty` stays the sum every reader (classification, saves, the wire)
   // already uses, and `c.penaltyWhy` names each distinct reason once, joined by
-  // "; " (the results sheet and the radio show it). `kind` is one of PENALTY_KINDS.
+  // "; " (the results sheet and the radio show it); a second false start after a
+  // red-flag re-grid is listed again. `kind` is one of PENALTY_KINDS.
   // Track limits (ISC App. L Ch. IV; 2026 Penalty Guidelines): a time penalty on
   // the 4th strike and on each one after it.
   const TRACK_LIMITS_PEN_S = 5, TRACK_LIMITS_STRIKES = 4;
@@ -330,8 +331,9 @@ const SportingRegs = (function () {
   function addPenalty(c, kind, sec, why) {
     if (!PENALTY_KINDS.includes(kind)) throw Error("addPenalty: " + kind);
     c.penalty = (c.penalty || 0) + sec;   // `|| 0`: a stub car without the field must not NaN the total
+    // A reason is named once, except a false start: one per start (a red-flag re-grid can earn another).
     const w = c.penaltyWhy;
-    if (why && !(w && w.includes(why))) c.penaltyWhy = w ? w + "; " + why : why;
+    if (why && !(w && w.includes(why) && kind !== "false-start")) c.penaltyWhy = w ? w + "; " + why : why;
     return c.penalty;
   }
 

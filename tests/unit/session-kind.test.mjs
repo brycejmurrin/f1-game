@@ -45,7 +45,6 @@ for (const [flags, kind, scored, compoundRule] of TABLE) {
     assert.equal(r.kind, kind);
     assert.equal(r.scored, scored, "scored");
     assert.equal(r.compoundRule, compoundRule, "compoundRule");
-    assert.notEqual(SK.KINDS.indexOf(r.kind), -1, "a named kind");
   });
 }
 

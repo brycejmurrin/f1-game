@@ -41,6 +41,13 @@ test("reasons accumulate once each, in order", () => {
   assert.equal(c.penaltyWhy, "track limits; ignoring blue flags");
 });
 
+test("a false start is listed once per start: a red-flag re-grid can earn a second", () => {
+  const c = { penalty: 0, penaltyWhy: null };
+  SR.addPenalty(c, "false-start", 5, "false start");
+  SR.addPenalty(c, "false-start", 5, "false start");
+  assert.equal(c.penaltyWhy, "false start; false start");
+});
+
 test("an unknown kind throws; every kind is named", () => {
   assert.throws(() => SR.addPenalty({ penalty: 0 }, "speeding", 5, "x"), /addPenalty: speeding/);
   assert.deepEqual([...SR.PENALTY_KINDS], ["track-limits", "caution-pass", "blue-flags", "false-start", "suspended-race"]);
