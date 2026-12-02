@@ -68,7 +68,8 @@ const GOLDEN = {
   // #7798 homing on that tree (PIT_TRACE_PRINT=1): dry and wet moved, safety car and red flag held.
   // dry c5dc4eff149e5bac → a9e57c688d51c3d1: at 480 s LEC SM/1 → S/0 and PIA M/0 → MS/1.
   // wet f57cab077cfcb06c → 43e34a0fa7346453: the 480 s fitted row is still all inters, so an earlier checkpoint moved.
-  dry: "0f5f51886b70a335",
+  // #8151 39a1c712 (no AI yield to a car alongside that queues on it): dry 0f5f51886b70a335 → 86493e3cfe9e88d4; wet, safety car, red flag held.
+  dry: "86493e3cfe9e88d4",
   wet: "1367abf8906f2f72",
   "safety car": "e59965c46b46b731",
   "red flag": "37494a58a8bfa080",

@@ -131,7 +131,8 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // DIGEST_EPISODE unchanged.
 // Re-recorded on the sync of #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176) onto f73f2079 (APEX_PRINT_DIGEST=1): the 90 s
 // Monza field reaches the flag in a different state; DIGEST_EPISODE unchanged.
-const DIGEST_REDFLAG = "b8674de147132284396c0f1b08aba9b23ac615730ad2c6390c5539050bbde39a";
+// Re-recorded for #8151 39a1c712 (no AI yield to a car alongside that queues on it): the 90 s Monza field moves; DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "bacee9c792456801426408a5a4413864a98110a3912206c574b1455baed390b8";
 const DIGEST_EPISODE = "2eec1c47015bf1774ab27494b3296d83751740982b5d2e1bcc17f8b8572432a6";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
