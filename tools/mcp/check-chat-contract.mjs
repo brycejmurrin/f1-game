@@ -3,10 +3,11 @@
 // @skill mcp-probe
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import { isMain } from "../lib/is-main.mjs";
 export function normalizeHostName(name){return name.replace(/^mcp__codex_apps__f1_cloud_mcp_/,'').replace(/^f1_gateway_browser_release$/,RELEASE);}
 export function checkCatalog(tools,host=[]){
   const names=tools.map(t=>t.name),set=new Set(names),errors=[];
@@ -32,4 +33,4 @@ async function main(argv=process.argv.slice(2)){
     console.log(JSON.stringify(report,null,2));if(!report.ok)process.exitCode=1;
   }finally{await client.close();await transport.close();}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(isMain(import.meta.url))main().catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -723,6 +723,8 @@ test('git hook docs-only branch runs knowledge-retention: a 41 KB note is refuse
  try{
   fs.mkdirSync(path.join(r.dir,'tools/docs'),{recursive:true});
   fs.copyFileSync(path.join(ROOT,'tools/docs/knowledge-gc.mjs'),path.join(r.dir,'tools/docs/knowledge-gc.mjs'));
+  fs.mkdirSync(path.join(r.dir,'tools/lib'),{recursive:true});
+  fs.copyFileSync(path.join(ROOT,'tools/lib/is-main.mjs'),path.join(r.dir,'tools/lib/is-main.mjs'));
   r.put('tests/unit/knowledge-retention.test.mjs',[
    'import {test} from "node:test";import assert from "node:assert/strict";',
    'import {scan} from "../../tools/docs/knowledge-gc.mjs";',

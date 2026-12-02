@@ -51,6 +51,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { paintStackAt } from "./crest-sweep.mjs";
 import { loadAtlas } from "./livery-contrast.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GRID = 128;          // samples across the region's LONG axis
@@ -248,4 +249,4 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (isMain(import.meta.url)) await main();

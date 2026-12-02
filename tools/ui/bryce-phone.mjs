@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags, makeFlags } from "../lib/cli-args.mjs";
 import { brycePhone, openBrycePhone, readBackInPage, mismatches } from "../lib/bryce-phone.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const USAGE = `usage: node tools/ui/bryce-phone.mjs [--window standalone|portrait|safari|safari-short|w844] [--dpr N] [--ui-scale P] [--profile live|legacy] [--no-profile] [--json]
@@ -69,7 +70,7 @@ async function measure(flags, opts) {
   } finally { await browser.close().catch(() => {}); await srv.close?.(); shutdown?.(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   strictFlags(argv, KNOWN, USAGE);
   try {

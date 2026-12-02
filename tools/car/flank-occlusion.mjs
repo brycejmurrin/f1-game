@@ -33,6 +33,7 @@ import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/flank-occlusion.mjs") ? process.argv.slice(2) : [], "Usage: node tools/car/flank-occlusion.mjs [options]\nRay-tests cover-flank stations against the real car mesh + wheels from a garage camera; reports what is hidden.\n--help prints this and exits 0.");
 import { loadParts } from "./parts-sweep.mjs";
 import { makeFlags, runCli } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 // js/car/car-draw.js WHEELS. Rear tyres are the wide ones and the ones that matter here.
 const WHEELS = [
@@ -236,4 +237,4 @@ async function main() {
   console.log("  (# = hidden. rows run crease -> sidepod, columns FRONT -> REAR)");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await runCli(main);
+if (isMain(import.meta.url)) await runCli(main);

@@ -41,6 +41,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { FIT, loadCar, buildCar, analyse } from "./lib/fit-geom.mjs";
 import { gaps, penetration, zfight, openEdges } from "./lib/fit-checks.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const CHECKS = Object.freeze(["GAP", "PENETRATION", "ZFIGHT", "OPEN"]);
@@ -216,4 +217,4 @@ function main() {
   if (bad) process.exitCode = 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

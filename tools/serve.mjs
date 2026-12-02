@@ -14,6 +14,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { startStaticServer } from "./lib/harness.mjs";
+import { isMain } from "./lib/is-main.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const USAGE = "usage: node tools/serve.mjs [--port 3456] [--host 127.0.0.1]";
@@ -40,7 +41,7 @@ export async function serve({ port = 3456, host = "127.0.0.1", root = ROOT } = {
   return startStaticServer(root, { port, host });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const a = parseServeArgs(process.argv.slice(2));
   if (a.error) { console.error(`serve: ${a.error}\n${USAGE}`); process.exit(2); }
   if (a.help) { console.log(USAGE); process.exit(0); }

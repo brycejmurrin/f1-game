@@ -109,7 +109,7 @@ import { TARGETS, CAM_ALIAS, STATIONS, FIELD_STATIONS } from "./lib/garage-camer
 // busy box, and on this container the same two-shot walk measured 240.9 s and
 // 286.4 s on consecutive teams. The loadavg is read once and warned about for
 // the same reason — see AGENTS.md §Verification.
-import { screenshotCard, renderGallery } from "../lib/screenshot-gallery.cjs";
+import { screenshotCard, renderGallery, escapeHtml } from "../lib/screenshot-gallery.cjs";
 import vm from "node:vm";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync, renameSync, existsSync, rmSync, statSync, realpathSync, watch as fsWatch } from "node:fs";
@@ -800,7 +800,7 @@ function loadavg1() {
 }
 
 // ── labels and sheets ───────────────────────────────────────────────────────
-const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = escapeHtml;
 const BAR = 34;
 
 /** Burn a two-line caption bar UNDER the frame. sharp cannot read and write the

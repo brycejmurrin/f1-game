@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
+import { isMain } from "../lib/is-main.mjs";
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const require=createRequire(import.meta.url);
 const GATEWAY=path.join(ROOT,'tools/mcp/chat-gateway.mjs');
@@ -74,4 +75,4 @@ export async function main(argv=process.argv.slice(2)){
     child.once('close',()=>{child=null;if(stopping)return finish();if(++restarts>5){save('failed');try{fs.rmdirSync(lock);}catch{}process.exit(1);}save('restarting');timer=setTimeout(launch,Math.min(30000,1000*2**restarts));});
   };launch();
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(isMain(import.meta.url))main().catch(e=>{console.error(e.message);process.exitCode=1;});

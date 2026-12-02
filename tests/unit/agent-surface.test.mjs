@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
+import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DOC = path.join(ROOT, "docs/AGENT-SURFACE.md");
@@ -261,9 +262,9 @@ const SKILL_KEYS = new Set([
   "license", "compatibility", "metadata",
 ]);
 const frontmatterKeys = (text) => {
-  const m = /^---\n([\s\S]*?)\n---/.exec(text);
-  assert.ok(m, "missing YAML frontmatter");
-  return m[1].split("\n").filter((l) => /^[A-Za-z_-]+\s*:/.test(l)).map((l) => l.split(":")[0].trim());
+  const split = splitFrontmatter(text);
+  assert.ok(split.matched, "missing YAML frontmatter");
+  return split.fm.split("\n").filter((l) => /^[A-Za-z_-]+\s*:/.test(l)).map((l) => l.split(":")[0].trim());
 };
 
 // A `tools:` entry names a whole MCP server as `mcp__<server>__*` or one tool by its full name;
@@ -272,7 +273,7 @@ const frontmatterKeys = (text) => {
 test("every MCP entry in an agent's tools: is mcp__<server>__* or a full tool name", () => {
   const bad = [];
   for (const f of fs.readdirSync(path.join(ROOT, ".claude/agents")).filter((n) => n.endsWith(".md") && n !== "README.md")) {
-    const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(ROOT, ".claude/agents", f), "utf8"))?.[1] || "";
+    const { fm } = splitFrontmatter(fs.readFileSync(path.join(ROOT, ".claude/agents", f), "utf8"));
     const tools = (fm.match(/^tools:\s*(.*)$/m)?.[1] || "").split(/[,\s]+/).filter(Boolean);
     for (const t of tools) if (t.startsWith("mcp__") && !/^mcp__[A-Za-z0-9_-]+__(\*|[A-Za-z0-9_]+)$/.test(t)) bad.push(`${f}: ${t}`);
     for (const k of ["readonly", "is_background", "memory"]) if (new RegExp(`^${k}:`, "m").test(fm)) bad.push(`${f}: ${k}: (undocumented or retired key)`);
@@ -320,7 +321,7 @@ test("every skill with agent: names an existing subagent or a builtin, and forks
   const forked = [];
   const userOnly = [];
   for (const d of fs.readdirSync(SKILLS).filter((n) => fs.existsSync(path.join(SKILLS, n, "SKILL.md")))) {
-    const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(SKILLS, d, "SKILL.md"), "utf8"))[1];
+    const { fm } = splitFrontmatter(fs.readFileSync(path.join(SKILLS, d, "SKILL.md"), "utf8"));
     const agent = /^agent:\s*(\S+)\s*$/m.exec(fm)?.[1];
     const fork = /^context:\s*fork\s*$/m.test(fm);
     if (agent) assert.ok(agents.has(agent) || BUILTIN_AGENTS.has(agent), `${d}: agent: ${agent} is neither .claude/agents/${agent}.md nor a builtin`);
