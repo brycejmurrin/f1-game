@@ -2,8 +2,7 @@
 // #7813 REPRO: WebGL2 shader-link diagnostics for TLX specs on CI llvmpipe. Diagnostics only: nothing here is
 // asserted. The lines go to console.warn with a "[7813]" tag, so a failed test's page-console attachment
 // (tests/helpers/fixtures.js) prints them:
-//   link-call     a big program's link (source sizes, fs/vs order as attached)
-//   link-done     the first LINK_STATUS read of a big program: ms since its link call (three polls
+//   link-done     the first LINK_STATUS read of a program over 500 ms (or not true): ms since its link call (three polls
 //                 COMPLETION_STATUS each frame under KHR_parallel_shader_compile, so this is ~the compile time)
 //   LINK_STATUS   any read that is not true: the program and shader info logs and isContextLost()
 //   contextlost   when the context went, relative to the lines above
@@ -13,32 +12,27 @@ export async function armLinkDiag(page) {
   await page.addInitScript(() => {
     const P = WebGL2RenderingContext.prototype, t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
     const say = (...a) => { try { console.warn("[7813]", ...a); } catch (_) {} };
-    const BIG = 20000, started = new WeakMap();
+    const started = new WeakMap();
     const shaders = (gl, prog) => (gl.getAttachedShaders(prog) || []).map((s) => ({
       type: gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER ? "fs" : "vs",
       len: (gl.getShaderSource(s) || "").length, ok: gl.getShaderParameter(s, gl.COMPILE_STATUS),
       log: (gl.getShaderInfoLog(s) || "").slice(0, 600),
     }));
+    // JS-only bookkeeping here: NO GL call after linkProgram. Run 46902397830 went green with a getAttachedShaders /
+    // getShaderSource read here (a sync GPU round trip after every link) while the uninstrumented spec of run
+    // 46894952057 went red, so a GL read at link time may mask the defect. GL is touched only once a link failed.
     const link = P.linkProgram;
-    P.linkProgram = function (prog) {
-      const a = performance.now();
-      link.call(this, prog);
-      try {
-        // source sizes only: a status read here would force the parallel compile to finish synchronously
-        const lens = (this.getAttachedShaders(prog) || []).map((s) => (this.getShaderSource(s) || "").length);
-        const d = Math.round(performance.now() - a);
-        if (lens.some((n) => n > BIG) || d > 200) {
-          started.set(prog, a);
-          say(`link-call t=${ms()} ${d}ms src`, JSON.stringify(lens));
-        }
-      } catch (_) {}
-    };
+    P.linkProgram = function (prog) { started.set(prog, performance.now()); return link.call(this, prog); };
     const gpp = P.getProgramParameter;
     P.getProgramParameter = function (prog, pname) {
       const r = gpp.call(this, prog, pname);
       if (pname === this.LINK_STATUS) {
         const a = started.get(prog);
-        if (a != null) { started.delete(prog); say(`link-done t=${ms()} after ${Math.round(performance.now() - a)}ms status=${r}`); }
+        if (a != null) {
+          started.delete(prog);
+          const d = Math.round(performance.now() - a);
+          if (d > 500 || r !== true) say(`link-done t=${ms()} after ${d}ms status=${r}`);
+        }
         if (r !== true) {
           try {
             say(`LINK_STATUS=${r} t=${ms()} lost=${this.isContextLost()}`,
