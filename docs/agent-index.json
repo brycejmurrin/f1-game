@@ -1402,6 +1402,7 @@
         "tests/specs/data-lifecycle.spec.js",
         "tests/specs/dev-tools-dom.spec.js",
         "tests/specs/gpu-capture.spec.js",
+        "tests/specs/hd-delivery.spec.js",
         "tests/specs/headless-api.spec.js",
         "tests/specs/logging.spec.js",
         "tests/specs/map-hooks.spec.js",

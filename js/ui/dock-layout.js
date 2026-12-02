@@ -106,12 +106,19 @@ const DockLayout = (function () {
   const GUIDE_KEY = "hudCutoutGuide";
   function cutoutGuide(root, id) {
     const guides = SettingsExport.CUTOUT_GUIDES;
-    const [mode, , width, height, inset, depth, length] = guides.find(([key]) => key === id) || guides[0];
-    root.setAttribute("data-hud-cutout-guide", mode);
-    if (mode === "safe") return;
-    root.style.setProperty("--cutout-inset", inset / width * 100 + "vw");
-    root.style.setProperty("--cutout-depth", depth / width * 100 + "vw");
-    root.style.setProperty("--cutout-length", length / height * 100 + "svh");
+    const [mode, , width, , inset, depth, length] = guides.find(([key]) => key === id) || guides[0];
+    const vw = root.clientWidth || (typeof window !== "undefined" ? window.innerWidth : width);
+  // Without the catalog viewport width, the physical display origin is unknown.
+    const paint = mode === "safe" || vw !== width ? "safe" : mode;
+    root.setAttribute("data-hud-cutout-guide", paint);
+    root.style.removeProperty("--cutout-inset");
+    root.style.removeProperty("--cutout-depth");
+    root.style.removeProperty("--cutout-length");
+    if (paint === "safe") return;
+    const scale = 100 / width;
+    root.style.setProperty("--cutout-inset", inset * scale + "vw");
+    root.style.setProperty("--cutout-depth", depth * scale + "vw");
+    root.style.setProperty("--cutout-length", length * scale + "vw");
   }
 
   const ISLAND_TELEMETRY = new Set(["tyre", "damage", "sectors", "limits"]);
@@ -280,15 +287,39 @@ const DockLayout = (function () {
       el.style[property] = individual ? tx + "px " + ty + "px" : "translate(" + tx.toFixed(1) + "px, " + ty.toFixed(1) + "px)";
     }
   }
-  function clearLeftCutout(el, g) {
-    let shift = 0;
+  function clearLeftCutout(el, g, pad) {
+    const home = translations.get(el) || ZERO;
+    const rightLimit = pad.island?.right ?? (pad.vw - pad.sar);
+    let need = 0;
+    const band = [];
     for (const button of Object.values(g.controls)) {
       if (!button.range) continue;
       const r = button.el.getBoundingClientRect();
-      if (r.top < ISLAND_EDGE.bottom && r.bottom > ISLAND_EDGE.top) shift = Math.max(shift, ISLAND_EDGE.left - r.left);
+      if (r.top >= ISLAND_EDGE.bottom || r.bottom <= ISLAND_EDGE.top) continue;
+      const gap = ISLAND_EDGE.left - r.left;
+      if (gap > 0) { need = Math.max(need, gap); band.push(button); }
     }
-    const home = translations.get(el) || ZERO;
-    if (shift > 0) translate(el, home.x + shift / g.z, home.y, false);
+    if (need <= 0) return;
+    let maxGroup = Infinity;
+    for (const button of Object.values(g.controls)) {
+      if (!button.range) continue;
+      const r = button.el.getBoundingClientRect();
+      maxGroup = Math.min(maxGroup, rightLimit - r.right);
+    }
+    const groupShift = Math.max(0, Math.min(need, maxGroup));
+    if (groupShift > 0) translate(el, home.x + groupShift / g.z, home.y, false);
+    let left = need - groupShift;
+    for (const button of band) {
+      if (left <= 0) break;
+      const r = button.el.getBoundingClientRect();
+      const gap = ISLAND_EDGE.left - r.left;
+      if (gap <= 0) continue;
+      const pos = translations.get(button.el) || ZERO;
+      const extra = Math.min(gap, left, rightLimit - r.right);
+      if (extra <= 0) continue;
+      translate(button.el, pos.x + extra / button.z, pos.y, true);
+      left -= extra;
+    }
   }
   // A gesture passes geometry measured at touchdown. Repaint without further
   // layout reads; normal paints re-evaluate bounds after a rotation or refit.
@@ -325,7 +356,7 @@ const DockLayout = (function () {
           : withinRange(value, side, pad, b.range, p);
         translate(b.el, q.x * sx / b.z, q.y * sy / b.z, true);
       }
-      if (pad.island?.leftCutout && g && inboard(side) > 0) clearLeftCutout(el, g);
+      if (pad.island?.leftCutout && g && inboard(side) > 0) clearLeftCutout(el, g, pad);
     }
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
@@ -663,6 +694,6 @@ const DockLayout = (function () {
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
     clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
-    islandSide, islandBounds, islandWidget,
+    islandSide, islandBounds, islandWidget, cutoutGuide,
   });
 })();
