@@ -357,6 +357,8 @@
     "tests/unit/cvd-palette.test.mjs",
     "tests/unit/daily-intro-session-late.test.mjs",
     "tests/unit/data-api-status.test.mjs",
+    "// #7932 PR B: the shared bracket search in telemetry-model pinned at its edges.",
+    "tests/unit/data-bracket-7932.test.mjs",
     "// Data Hub EXPORT zip: mock OpenF1 → hand-rolled ZIP, CRC-32, empty/fail. ~0.3 s.",
     "tests/unit/data-export.test.mjs",
     "tests/unit/data-hardening-4477.test.mjs",
