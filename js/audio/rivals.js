@@ -100,14 +100,6 @@ var RivalAudio = (() => {
     param.setTargetAtTime(target, t, tau);
     param._apexPassTgt = target;
   }
-  function noiseBuffer(ctx) {
-    const sr = ctx.sampleRate || 44100;
-    const n = Math.max(1, sr | 0);
-    const buf = ctx.createBuffer(1, n, sr);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-    return buf;
-  }
   const slots = Array.from({ length: SLOTS },
     () => ({ lat: 0, arc: 0, wx: null, wz: null, rev: 0, approach: 0, relativeSpeed: 0, dist: 0, voice: "", slot: 0, car: null, net: false, key: -1 }));
   const _wScratch = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };
@@ -139,7 +131,7 @@ var RivalAudio = (() => {
     const dest = bus || ctx.destination;
     outDest = dest;
     idled = false;
-    const noise = noiseBuffer(ctx);
+    const noise = GameAudioSignal.noiseBuffer(ctx);
     voices = [];
     for (let i = 0; i < SLOTS; i++) {
       const src = ctx.createBufferSource();

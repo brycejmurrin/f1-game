@@ -279,10 +279,10 @@ test("DRS zone labels name an S/F wrap with arrow markers", () => {
     trackMapsDrs: () => [{ a: 0.93, b: 0.1, wrap: true }],
   });
   h.LIST[0].lengthKm = 5.771;
-  const menus = h.menus;
-  assert.equal(menus.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
-  assert.equal(menus.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
-  const html = menus.drsZoneRangeHtml({ a: 0.93, b: 0.09, wrap: true }, 5771);
+  const tm = realMaps();
+  assert.equal(tm.drsZoneWraps({ a: 0.5, b: 0.4 }), true);
+  assert.equal(tm.drsZoneWraps({ a: 0.2, b: 0.8 }), false);
+  const html = tm.drsZoneRangeHtml({ a: 0.93, b: 0.09, wrap: true }, 5771);
   assert.match(html, /5367 m.*S\/F.*519 m/);
   assert.match(html, /crossing start\/finish/);
   h.menus.openTrackDetail();

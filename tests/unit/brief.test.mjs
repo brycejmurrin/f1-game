@@ -20,7 +20,7 @@ const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWi
 
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
-  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). AGENTS.md and skill `steward` bind; this brief adds only task facts.");
+  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.");
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
@@ -156,7 +156,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   for (const [kind, spec] of Object.entries(KIND_SPECS)) {
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
-    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). AGENTS.md and skill \`steward\` bind; this brief adds only task facts.`);
+    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("W") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);

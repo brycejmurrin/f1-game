@@ -4951,6 +4951,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-matpack.js",
+      "global": "TLXMatPack",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-mem.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"

@@ -507,6 +507,13 @@ test("cancel/reopen and session replacement discard stale WATCH completions", as
   assert.equal(second.launches.length, 0);
 });
 
+function evalHub(ctx) {
+  // Mirror the lazy Data Hub roster: tab-utils binds before the Hub.
+  for (const f of ["js/data/tab-utils.js", "js/data/hub.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  }
+}
+
 test("the hub cancels pending WATCH immediately when year or Grand Prix changes", () => {
   const dom = makeDom();
   let deps, cancellations = 0, repaints = 0;
@@ -518,7 +525,7 @@ test("the hub cancels pending WATCH immediately when year or Grand Prix changes"
     DataTelemetry: { create: () => ({}) }, DataExport: { create: () => ({}) },
     DataRealRace: { create: (d) => { deps = d; return { cancel: () => { cancellations++; } }; } },
   });
-  vm.runInContext(fs.readFileSync(new URL("../../js/data/hub.js", import.meta.url), "utf8"), ctx);
+  evalHub(ctx);
   const picker = deps.buildPicker(() => { repaints++; });
   const years = picker.children[0].children;
   const otherYear = years.find((button) => Number(button.text) !== deps.sel.year);
@@ -568,7 +575,7 @@ function hubWatchHarness() {
     }) },
   });
   seedLog(ctx);
-  vm.runInContext(fs.readFileSync(new URL("../../js/data/hub.js", import.meta.url), "utf8"), ctx);
+  evalHub(ctx);
   const hub = vm.runInContext("DataHub", ctx);
   hub.init(root);
   const panel = find(root, (node) => node.id === "dh-panel")[0];
@@ -983,7 +990,7 @@ test("session picker cancels owned WATCH requests before selecting and repaintin
     DataLive: { create: () => ({}) }, DataTelemetry: { create: () => ({}) }, DataExport: { create: () => ({}) },
     DataRealRace: { create: (d) => { deps = d; return { cancel: () => order.push(["cancel", deps.sel.sessionKey]) }; } },
   });
-  vm.runInContext(fs.readFileSync(new URL("../../js/data/hub.js", import.meta.url), "utf8"), ctx);
+  evalHub(ctx);
   const picker = deps.buildPicker((m) => order.push(["paint", m.sessionKey]));
   for (let i = 0; i < 10; i++) await Promise.resolve();
   const session = find(picker, (n) => n.tag === "select")[1];

@@ -121,5 +121,6 @@ const TLXMirror = (function () {
       mipState: (rt) => ({ mips: rt ? levelsNow(rt, rt.width, rt.height) : 0, mipCap, mipFull: mipFull(), glassLod }),
     };
   }
-  return Object.freeze({ create });
+  return { create };
 })();
+Object.freeze(TLXMirror);

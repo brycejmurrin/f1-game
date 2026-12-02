@@ -117,9 +117,7 @@ test("the topical browser groups are a DISJOINT partition of the specs", () => {
 });
 
 // Specs a group runs through its own `cmd` rather than its `files` list. This list may only SHRINK (#7474).
-const SPECS_RUN_BY_CMD = new Map([
-  ["material-shimmer.spec.js", "test:shimmer (APEX_SHIMMER=1 cmd)"],
-]);
+const SPECS_RUN_BY_CMD = new Map([]);
 
 test("every spec on disk belongs to some tests/groups.json group", () => {
   // A spec no group names is never selected by any change: it rots green. Globs expand the same

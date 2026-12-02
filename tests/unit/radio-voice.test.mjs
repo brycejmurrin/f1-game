@@ -64,7 +64,7 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
-  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
+  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
   return { RV, G, synth, saved, ctx };
 }
 const { RV } = load();
@@ -1307,7 +1307,7 @@ async function loadWithEngine({ mobile = false } = {}) {
   const RV = vm.runInContext("RadioVoice", ctx);
   GameAudio.init();
   const saved = new Map([["radioVoice", true]]);
-  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
+  const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
   return { GameAudio, RV, G, made: audio.made, sb };
 }
 

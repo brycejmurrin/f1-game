@@ -283,14 +283,14 @@ test("nextAction: the flip and the land label are gh api REST lines, never the r
   assert.equal(nextAction("passed", 0), null);
 });
 
-test("ship-pr: runs ready-gate; a pass prints the MCP flip and the land label call, a refusal prints neither; nothing is flipped itself", async () => {
+test("ship-pr: runs ready-gate; a pass prints the REST flip and the land label call, a refusal prints neither; nothing is flipped itself", async () => {
   const { main: ship, nextCalls } = await import("../../tools/ci/ship-pr.mjs");
   const out = [], seen = [];
   const go = (argv, code) => { out.length = 0; return [ship(argv, { run: (a) => (seen.push(a), code), log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ error: "offline" }) }), out.join("\n")]; };
   let [rc, text] = go(["--pr", "7"], 0);
   assert.equal(rc, 0);
   assert.deepEqual(seen.at(-1), ["--pr", "7"]);
-  const parts = ["update_pull_request", "pullNumber=7", "draft:false", "a later push: re-run ship-pr", "10 min", 'issue_write  method=update  owner/repo=brycejmurrin/f1-game  issue_number=7  labels=<the live list from issue_read get_labels, plus "land">'];
+  const parts = ["gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review", "a later push: re-run ship-pr", "10 min", "gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'"];
   assert.deepEqual(parts.filter((x) => !text.includes(x)), [], "both calls, the re-run note and the receipt-age note are printed");
   [rc, text] = go(["--pr", "7"], 1);
   assert.equal(rc, 1);
@@ -303,19 +303,20 @@ test("ship-pr: runs ready-gate; a pass prints the MCP flip and the land label ca
 test("ship-pr on plan-open prints the exact Plan edit: each open line, its ticked and struck forms, the now: fold and a missing land: line (retro 2026-11-25 item 7)", async () => {
   const { main: ship, planEdit, LAND_LINE } = await import("../../tools/ci/ship-pr.mjs");
   const body = ["## Goal", "x", "## Plan", "- [x] tests green — abc", "- [ ] **now:** wire the alarm", "  * [ ] docs row", "- [ ] ~~old~~ — dropped", "## Verified", "- [ ] not a plan item"].join("\n");
-  const lines = planEdit(body, "0123456789abcdef");
-  const EV = "01234567: <evidence: the verdict line, test or run that proves it>";
+  const lines = planEdit(body, "0123456789abcdef", 7);
+  const EV = "'01234567: <evidence: the verdict line, test or run that proves it>'";
+  const GB = "node tools/ci/gh-body.mjs --pr 7";
   assert.deepEqual(lines, [
-    "Plan edit (2 open of 4): replace each line below in the PR body (GitHub MCP update_pull_request body=…), then re-run ship-pr.",
+    "Plan edit (2 open of 4): run ONE gh-body line per item below (it edits that one body line), then re-run ship-pr.",
     "  was:    - [ ] **now:** wire the alarm",
-    `  tick:   - [x] **now:** wire the alarm — ${EV}`,
-    "  strike: - [ ] ~~**now:** wire the alarm~~ — dropped: <why>",
+    `  tick:   ${GB} --tick 'wire the alarm' --evidence ${EV}`,
+    `  strike: ${GB} --drop 'wire the alarm' --why '<why>'`,
     `  or fold what is left into the land: line: ${LAND_LINE} (after: wire the alarm)`,
     "  was:      * [ ] docs row",
-    `  tick:     * [x] docs row — ${EV}`,
-    "  strike:   * [ ] ~~docs row~~ — dropped: <why>",
-    `  add as the LAST Plan item (it never blocks): ${LAND_LINE}`,
-  ], "each open line as it stands with its own indent and bullet, its ticked / struck forms, the now: fold, a missing land: line; nothing outside ## Plan");
+    `  tick:   ${GB} --tick 'docs row' --evidence ${EV}`,
+    `  strike: ${GB} --drop 'docs row' --why '<why>'`,
+    `  add as the LAST Plan item (it never blocks): ${GB} --append '${LAND_LINE}'`,
+  ], "each open line as it stands, its gh-body tick / strike commands, the now: fold, a missing land: line; nothing outside ## Plan");
   const withLand = body.replace("## Verified", "- [ ] land: ready → land → gate\n## Verified");
   assert.equal(planEdit(withLand, "s").filter((l) => l.startsWith("  add as the LAST")).length, 0, "a Plan with a land: line is not told to add one");
   assert.deepEqual(planEdit("## Plan\n- [x] done — s\n- [ ] land: go", "s"), [], "a closed Plan needs no edit");

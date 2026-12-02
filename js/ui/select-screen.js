@@ -1399,9 +1399,6 @@ function closeTrackDetail() {
 }
 return {
   buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt,
-  drsZoneWraps: (z) => TrackMaps.drsZoneWraps(z),
-  drsZoneLapMetre: (f, len) => TrackMaps.drsZoneLapMetre(f, len),
-  drsZoneRangeHtml: (z, len) => TrackMaps.drsZoneRangeHtml(z, len),
   showCtxLostNotice, restoreMenuAfterGraphicsReset,
 };
 }
