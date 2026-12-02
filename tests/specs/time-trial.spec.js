@@ -2,7 +2,7 @@
 // Time Trial mode: ghost recording, ghost delta HUD, sector-split announces,
 // and the TT results panel. Uses __apex.tt() to enter TT mode programmatically.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS, test as journeyTest } from "../helpers/fixtures.js";
+import { BOOT_MS, test as journeyTest, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { saveSharedCard } from "../helpers/share-card.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
@@ -309,8 +309,7 @@ test.describe("Time Trial — daily picker flow", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("title DAILY stages its picker without arming a discarded free-play scene", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.locator("#mb-daily").click();
     await expect(page.locator("#select")).toBeVisible();
     expect(await page.evaluate(() => window.__apex.info().state)).toBe("menu");
@@ -324,8 +323,7 @@ test.describe("Time Trial — daily picker flow", () => {
     ["Daily Open", '[data-filter="daily-open"]'],
   ]) {
     test(`${name} selects the daily plan but leaves NEXT and RACE! in control`, async ({ page }) => {
-      await page.goto("/");
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page);
       await page.locator("#mb-tt").click();
       await expect(page.locator("#select")).toBeVisible();
       await page.locator(selector).click();

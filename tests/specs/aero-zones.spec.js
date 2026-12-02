@@ -25,7 +25,7 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import fs from "node:fs";
 
 const LANDSCAPE = { width: 844, height: 390 };
@@ -336,8 +336,7 @@ test.describe("active aero — downforce traded for top speed", () => {
     // backwards. A big wing has more drag to shed AND more downforce to lose.
     const rows = [];
     for (const aero of ["minimal", "medium", "ground_effect"]) {
-      await page.goto("/");
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page);
       const teamId = await page.evaluate(() => window.__apex.teams()[0].id);
       await page.evaluate(([a, id]) => {
         const key = "apex26.parts." + id;

@@ -2,7 +2,7 @@
 // gpu-capture.spec.js — __apex.gpuCapture Spector / webgl-lint toggle (#2964).
 // Off by default; enable returns JSON capture summary or lint findings on
 // SwiftShader (GLX WebGL2). Does not touch gfx.js / tlx.js.
-import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
+import { test, expect, TRACK_MS, bootApex } from "../helpers/fixtures.js";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -13,8 +13,7 @@ async function bootGlx(page) {
     try { localStorage.setItem("apex26.gfxBackend", "webgl2"); } catch (_) { /* private */ }
     try { localStorage.removeItem("apex26.gpuCapture"); } catch (_) { /* private */ }
   });
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 test.describe("GPU capture hooks", () => {
