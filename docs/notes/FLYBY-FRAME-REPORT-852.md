@@ -42,4 +42,9 @@ Twelve circuit means stay below the base, at the same shots as the 852 tip
 jerez −0.4, monza −0.2, miami −0.2, paul_ricard −0.2, kyalami −0.2,
 donington −0.2, buddh −0.2, abudhabi −0.1, sochi −0.1, anderstorp −0.1.
 They are on-road eyes and landmark trades whose cover is already past the
-report's size ramp.
+report's size ramp. Issue #7965's done-when (no circuit mean below that base)
+is not met.
+
+The review fix stores a landmark's sight mix on the judgement before
+`judgeMoveG` yields. A drained `planShot` (what this report runs) already
+mixed that same camera, so these means do not move.

@@ -1684,6 +1684,13 @@ const FlybySeq = (function () {
       if (f.vis < w.vis) w.vis = f.vis;
       if (f.cover != null && (w.cover == null || f.cover < w.cover)) w.cover = f.cover;
       if (f.inside) w.inside = true;
+      // A landmark's ground, on THIS camera, before the yield. _fe/_ft are
+      // scratch: menuFinish solves turn-first in the gap and frameAt would
+      // leave that camera here for frameGround to read (#7965).
+      if (subj.box && !coarse && j === es.length - 1) {
+        const gFov = shot.fov ? (shot.fov[0] + shot.fov[1]) / 2 : 50;
+        w.sight = FlybySight.mix(track, FlybySight.camera(_fe, _ft, gFov));
+      }
       yield;
     }
     w.cost += w.mixCost;
@@ -1819,12 +1826,13 @@ const FlybySeq = (function () {
     return Math.max(0, 2 - j.cover * 100) * 4;
   }
   // Ground and sky the way the report scores them (0.5 a point over 70 / 65),
-  // for a landmark frame() did not mix. The eye and target are the judgement
-  // just made (_fe/_ft). Full mix: a coarse one missed a lawn frame and the
-  // bigger stand won. Only the screened few pay for it.
-  function frameGround(track, shot) {
-    const fov = shot.fov ? (shot.fov[0] + shot.fov[1]) / 2 : 50;
-    const m = FlybySight.mix(track, FlybySight.camera(_fe, _ft, fov));
+  // for a landmark frame() did not mix. The mix is the one judgeMoveG stored
+  // on the judgement (w.sight) before it yielded. Full mix: a coarse one
+  // missed a lawn frame and the bigger stand won. Only the screened few pay
+  // for it.
+  function frameGround(j) {
+    const m = j && j.sight;
+    if (!m) return 0;
     return Math.max(0, m.ground * 100 - 70) * 0.5 + Math.max(0, m.sky * 100 - 65) * 0.5;
   }
   /** A whole-circuit look raised until `eye` looks down at it no steeper than
@@ -2000,7 +2008,7 @@ const FlybySeq = (function () {
             for (let m = 0; m < Math.min(FRAME_SCREEN, sketched.length); m++) {
               const c = sketched[m], j = yield* judgeMoveG(track, shot, c.ey, c.lk, null, onRoad, subj, SCREEN_AT, false, cands[c.i].fovK, false, round === 1);
               const loss = lapLoss(ref, j, cands[c.i], LAP_LOSS, false) + subjectFlag(j, subj.box);
-              const ground = subj.box ? frameGround(track, shot) : 0;
+              const ground = subj.box ? frameGround(j) : 0;
               screened.push({ i: c.i, cost: Math.max(j.cost + loss, c.cost) + ground + c.i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) });
             }
             screened.sort((a, b) => a.cost - b.cost);
@@ -2013,7 +2021,7 @@ const FlybySeq = (function () {
               const f = finish(c), j = yield* judgeMoveG(track, shot, f.pe.eye, f.look, f.pe.prof, onRoad, subj, FRAME_AT, false, cands[i].fovK, round === 1, round === 1);
               tried.push(j);
               const loss = lapLoss(ref, j, cands[i], LAP_LOSS, false) + subjectFlag(j, subj.box);
-              const ground = subj.box ? frameGround(track, shot) : 0;
+              const ground = subj.box ? frameGround(j) : 0;
               const cost = j.cost + i * FRAME_TIE * 0.2 + (j.ok ? 0 : FRAME_MISS) + (f.fast ? FRAME_FAST : 0) + loss + ground;
               if (cost < bestCost) { bestCost = cost; fin = f; framing = i; fovK = cands[i].fovK; best = j; picked = cands[i]; }
               if (j.ok && !subj.lap) break;

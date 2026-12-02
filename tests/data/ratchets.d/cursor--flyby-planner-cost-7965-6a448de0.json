@@ -1,6 +1,7 @@
 {
   "tree": {
-    "eagerCodeBytes": -52934,
-    "eagerScripts": -1
+    "eagerCodeBytes": -52966,
+    "eagerScripts": -1,
+    "typeofGuards": -3
   }
 }
