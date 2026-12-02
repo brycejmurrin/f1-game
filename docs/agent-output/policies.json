@@ -741,6 +741,11 @@
       "presentation": "native",
       "preserve": "Library: handoffLease / leaseState / ownerEvents / adoptedUnleased over a PR body and its comments; no CLI output"
     },
+    "tools/ci/lib/conclusions.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
+    },
     "tools/ci/lib/deploy-tip.mjs": {
       "action": "keep-native",
       "presentation": "native",

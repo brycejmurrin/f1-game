@@ -79,6 +79,7 @@ import { api as sharedApi, request as sharedRequest, REPO, DEPLOY } from "./gith
 import { failingTests } from "./tip-alarm.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { loadQuarantine, QUARANTINE } from "../../tests/helpers/flaky-policy.mjs";
+import { FAILED_JOB } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export { REPO, DEPLOY };
@@ -137,7 +138,7 @@ export function latestPerWorkflow(runs) {
 export function verdict(runs, jobsByRun) {
   const live = runs.filter((r) => r.status !== "completed");
   const jobs = runs.flatMap((r) => jobsByRun[r.id] || []);
-  const failed = jobs.filter((j) => j.conclusion === "failure" || j.conclusion === "timed_out");
+  const failed = jobs.filter((j) => FAILED_JOB.has(j.conclusion));
   const skipped = jobs.filter((j) => j.conclusion === "skipped").length;
   const tail = `(${jobs.length} jobs, ${failed.length} failed, ${skipped} skipped)`;
   if (!runs.length) return { done: false, state: "none", line: "no workflow run yet" };
@@ -174,7 +175,7 @@ export function newJobEvents(jobs, seen, wf) {
     seen.add(j.id);
     if (j.conclusion === "skipped") continue;
     const bad = j.conclusion !== "success";
-    const step = bad ? (j.steps || []).find((s) => s.conclusion === "failure" || s.conclusion === "timed_out") : null;
+    const step = bad ? (j.steps || []).find((s) => FAILED_JOB.has(s.conclusion)) : null;
     out.push({ job: j, bad, line: `${wf} › ${j.name} → ${j.conclusion}${step ? ` — step "${step.name}"` : ""}${bad ? ` ${j.html_url}` : ""}` });
   }
   return out;
@@ -277,7 +278,7 @@ export function waitingJobs(sha, { since = null, request = api, now = Date.now, 
   return 0;
 }
 
-export const wantsAnnotations = (job) => job.conclusion === "failure" || job.conclusion === "timed_out";
+export const wantsAnnotations = (job) => FAILED_JOB.has(job.conclusion);
 
 /** `--pr N`'s one line (#8052 R2): number, head, state, mergeable_state, labels, title. Pure over the REST pull. */
 export function prLine(pr) {
@@ -341,7 +342,7 @@ export function jobLog(jobId, req = sharedRequest) {
 export function inheritedNotes({ job, annos = [], baseRun = null, baseJobs = null, quarantine = [] }) {
   const out = [];
   const same = Array.isArray(baseJobs) ? baseJobs.find((b) => b.name === job.name) : null;
-  if (baseRun && same && (same.conclusion === "failure" || same.conclusion === "timed_out")) {
+  if (baseRun && same && FAILED_JOB.has(same.conclusion)) {
     out.push(`    base red since ${String(baseRun.head_sha).slice(0, 7)} — the deploy tip's run #${baseRun.id} has "${job.name}" ${same.conclusion} too: likely inherited, not this PR's`);
   }
   const text = `${job.name}\n${annos.join("\n")}`;

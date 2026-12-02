@@ -60,6 +60,7 @@ import { specsOf } from "./select-specs.mjs";
 import { expandScript } from "../gen/gen-test-groups.mjs";
 import { GROUP_RECORD_TITLE, GROUP_PLAN_TITLE, groupRecordLine, passedSpecFiles } from "./dropped-group-runs.mjs";
 import { inBuckets, loadDb, median, TIMINGS_FILE } from "./spec-timings.mjs";
+import { FAILED_JOB } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const REPO = "brycejmurrin/f1-game";
@@ -295,7 +296,7 @@ const QUEUE_JOB = "Check browser queue capacity";
 /** Terminal verdict with the admission job reported separately from the shards. */
 export function groupVerdict(run, jobs) {
   const shards = (jobs || []).filter((j) => j.name !== "Plan shards" && j.name !== QUEUE_JOB);
-  const bad = (jobs || []).filter((j) => j.conclusion === "failure" || j.conclusion === "timed_out");
+  const bad = (jobs || []).filter((j) => FAILED_JOB.has(j.conclusion));
   const done = shards.filter((j) => j.status === "completed").length;
   const tail = `(${done}/${shards.length} shards done, ${bad.length} failed)`;
   if (run.status !== "completed") return { done: false, line: `running ${tail}`, code: 124 };
@@ -343,7 +344,7 @@ async function watch(runId, { interval, deadline }) {
       if (job.conclusion === "skipped") continue;
       const mins = job.started_at && job.completed_at ? ` in ${((Date.parse(job.completed_at) - Date.parse(job.started_at)) / 60000).toFixed(1)} min` : "";
       say(`${job.name} → ${job.conclusion}${mins}`);
-      if (job.conclusion === "failure" || job.conclusion === "timed_out") {
+      if (FAILED_JOB.has(job.conclusion)) {
         const log = api("GET", `actions/jobs/${job.id}/logs`, null, { raw: true });
         const lines = job.name === QUEUE_JOB
           ? (log.text || "").split("\n").filter((line) => line.includes("= optional work deferred"))
