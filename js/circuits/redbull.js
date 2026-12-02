@@ -60,7 +60,7 @@
     sectors: [0.29, 0.62],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.3, 0.62])
     turns: [0.0849, 0.2332, 0.3032, 0.4907, 0.6026, 0.6754, 0.7164, 0.7323, 0.8526, 0.9058],
     furniture: { tree: "fir",   fol: [0.17, 0.40, 0.22], lamp: "none" },  // lush emerald alpine spruce
-    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",   tyre: "stack",   board: "banner",    gantry: "portal",     camera: "monopole",  hoarding: "banner",
+    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",   tyre: "tecpro",   board: "banner",    gantry: "portal",     camera: "monopole",  hoarding: "banner",
            runoff: [{ turn: 1, stack: "scenery" }, { turn: 3, stack: "scenery" }, { turn: 4, stack: "scenery" }] },
     // kit.runoff (#7769): asphalt run-off outside T1, T3 Remus and T4 Schlossgold; the tyre walls at the
     // back of it are scenery/redbull.js's, so the engine's 2.2 m corner box stays off these three.

@@ -82,7 +82,7 @@
     sectors: [0.32, 0.703],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.32, 0.68])
     turns: [0.1198, 0.1392, 0.1890, 0.2104, 0.2339, 0.2754, 0.2968, 0.3930, 0.4213, 0.4753, 0.4988, 0.5472, 0.6537, 0.6820, 0.8549, 0.9275, 0.9364, 0.9511],
     furniture: { tree: "broad", fol: [0.24, 0.46, 0.24], lamp: "none" },  // mixed Japanese hill forest
-    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "stack",   board: "banner",    gantry: "truss",      camera: "lattice",   hoarding: "banner" },
+    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "tecpro",   board: "banner",    gantry: "truss",      camera: "lattice",   hoarding: "banner" },
     standSet: ["navy", "orange", "steel"],  // Honda crown orange; navy no longer clashes with Silverstone
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.

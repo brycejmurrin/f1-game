@@ -80,7 +80,7 @@
     sectors: [0.322, 0.666],  // ~1/3 and ~2/3, each snapped to the nearest straight (2026-10-04) — not FIA-published splits
     turns: [0.1582, 0.1823, 0.2261, 0.3448, 0.4325, 0.4841, 0.5254, 0.5451, 0.6088, 0.7266, 0.7549, 0.8057, 0.8581, 0.9226],
     furniture: { tree: "stonePine",   fol: [0.16, 0.32, 0.17], lamp: "none",  lc: [0.96, 0.96, 1.0], sparse: true },  // thin Catalan umbrella pine
-    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "leaning",   tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "leaning",   tyre: "tecpro",   board: "monopole",  gantry: "portal",     camera: "lattice",   hoarding: "panel" },
     standSet: ["pastel", "concrete", "terracotta"],  // bleached white render, warm Catalan trim
     // cityStyle: neon / dayPal name TrackSceneryData.NC / .DC colours
     cityStyle: { neon: ["gold", "red", "white", "orange"], bias: 0.14, fh: [8, 18], bh: [14, 30],

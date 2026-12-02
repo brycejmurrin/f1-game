@@ -85,7 +85,7 @@
     // apex of Lesmo 1, until 2026-10-04 — board 7 stood on Lesmo 1's exit.
     turns: [0.0962, 0.1022, 0.1918, 0.3057, 0.3122, 0.3692, 0.4321, 0.6177, 0.6309, 0.6497, 0.8387],
     furniture: { tree: "stonePine", fol: [0.16, 0.34, 0.17], lamp: "none" },  // deep royal-park canopy
-    kit: { marshal: "hut",       rail: "armco",       fence: "leaning",   tyre: "stack",   board: "arched",    gantry: "truss",      camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "hut",       rail: "armco",       fence: "leaning",   tyre: "tecpro",   board: "arched",    gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["crimson", "concrete", "steel"],  // tifosi red + old park concrete
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.

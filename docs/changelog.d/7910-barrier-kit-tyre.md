@@ -1,0 +1,1 @@
+Fixed: Corner barriers at Silverstone, Interlagos, Spa, Suzuka, Monza, Barcelona, Imola, Zandvoort, Shanghai and the Red Bull Ring are now TecPro blocks instead of bare tyre stacks, and every circuit's generic corner barriers follow its barrier kit (#7910).

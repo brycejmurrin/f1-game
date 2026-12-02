@@ -58,7 +58,7 @@
     turns: [0.0377, 0.0879, 0.1019, 0.1285, 0.1883, 0.2326, 0.3028, 0.3634, 0.4099, 0.4291, 0.5192, 0.5332, 0.5643, 0.8227, 0.8331, 0.8907],
     barrier: { a: [0.90, 0.12, 0.14], b: [0.95, 0.95, 0.96], c: [0.97, 0.80, 0.12], night: [0.22, 0.10, 0.13], tyre: [0.90, 0.12, 0.14] },  // China red/white + gold
     furniture: { tree: "broad", fol: [0.24, 0.42, 0.22], lamp: "none",  lc: [0.90, 0.96, 1.0] },
-    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "stack",   board: "monopole",  gantry: "truss",      camera: "monopole",  hoarding: "panel" },
+    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "panelled",  tyre: "tecpro",   board: "monopole",  gantry: "truss",      camera: "monopole",  hoarding: "panel" },
     standSet: ["crimson", "alu", "darkSteel"],  // China red against modern steel
     // Marsh campus, not megacity wall — lower back-row + neon bias
     // cityStyle: neon / dayPal name TrackSceneryData.NC / .DC colours
