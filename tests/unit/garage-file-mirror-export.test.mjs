@@ -42,7 +42,7 @@ function database() {
   return { kv, open() { const r = { result: db }; queueMicrotask(() => { if (r.onupgradeneeded) r.onupgradeneeded(); if (r.onsuccess) r.onsuccess(); }); return r; } };
 }
 
-const FILES = ["js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/data/teams.js", "js/car/liveries.js",
+const FILES = ["js/data/settings-defaults.js", "js/data/garage-defaults.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
   "js/car/custom-liveries.js", "js/physics/consts.js", "js/garage/setup-tune.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
 
 // A page boot: store.js first (its mirror restore starts at eval), then the Saves & Data modules.

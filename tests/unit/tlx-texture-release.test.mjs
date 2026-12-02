@@ -79,7 +79,7 @@ test("phone AI atlases snapshot before scratch reuse on STANDARD and HIGH, inclu
         get height() { return height; }, set height(v) { height = v; generation++; } };
     } };
     const ctx = vm.createContext(withTlxUtil({ document, GLX: { isMobile, mobileTier }, console: { log() {}, warn() {}, error() {}, info() {} } }));
-    for (const file of ["js/core/log.js", "js/data/teams.js", "js/car/liveries.js", "js/car/crest-paths.js",
+    for (const file of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js", "js/car/crest-paths.js",
       "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
       vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
     const painter = vm.runInContext("LiveryTex", ctx), copies = new Map(); let uploads = 0;

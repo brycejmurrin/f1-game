@@ -1008,6 +1008,17 @@ const Assets = (function () {
 
   function modelSync(id) { return _models[id] || null; }
 
+  // Decoded models handed over by another copy of this module (the page posts the
+  // circuit's set to the build worker, #7885 member 4): the worker's model() then
+  // answers them resident and fetches only what the page did not hold. A resident
+  // model is never replaced; a malformed record is skipped and fetched as before.
+  function seedModels(map) {
+    for (const id in map || {}) {
+      const r = map[id];
+      if (!_models[id] && r && ArrayBuffer.isView(r.pos) && ArrayBuffer.isView(r.idx)) _models[id] = r;
+    }
+  }
+
   // Ids of pack models a scenery closure's SOURCE names as a quoted literal
   // ("kenney_ind_building-a"). Every bakedModel caller spells its ids that way
   // (the circuit files are data, served unminified), so scanning the closure's
@@ -1137,7 +1148,7 @@ const Assets = (function () {
   }
 
   return { init, supported, manifest, load, retry, pickTier, nextTierDown, followQuality, unload, adopt, state, readLayerBytes, readLayerBytesAsync, _classifyLayers,
-           model, modelSync, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, matScale, mipCount };
+           model, modelSync, seedModels, models, modelIds, loadModels, loadModelsFor, modelsReady, env, credits, MAT_LAYERS, matScale, mipCount };
 })();
 
 // No-build global export.
