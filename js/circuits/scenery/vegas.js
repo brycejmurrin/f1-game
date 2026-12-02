@@ -914,4 +914,11 @@
           color: MAGENTA, required: true,
         });
       }
+
+      // #7911 member 2: painted run-off behind the street wall on the OUTSIDE of
+      // Vegas T1, T3 and T14 (blue/teal) (keyed off def.turns, racing frame). Bounded visual estimates:
+      // depth and length are not surveyed. [turn, side, length m]
+      for (const [t, side, len] of [[1, 1, 44], [3, -1, 36], [14, 1, 36]]) {
+        api.runoffApron(K(api.def.turns[t - 1]), side, 1.8, [6, 0.2, len], [0.10, 0.50, 0.62]);
+      }
     };

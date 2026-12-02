@@ -1189,4 +1189,11 @@
       for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", K(s), -1, 95, { scale: 2.4 });
       for (const [s, side] of [[0.10, 1], [0.18, 1], [0.34, -1], [0.62, 1], [0.86, 1]])
         bakedModel("k_camera_exclusive", K(s), side, 13, { scale: 3 });
+
+      // #7911 member 2: painted run-off behind the street wall on the OUTSIDE of
+      // Singapore T1, T7, T14 and T19 (green) (keyed off def.turns, racing frame). Bounded visual estimates:
+      // depth and length are not surveyed. [turn, side, length m]
+      for (const [t, side, len] of [[1, 1, 36], [7, 1, 36], [14, -1, 36], [19, 1, 36]]) {
+        api.runoffApron(K(api.def.turns[t - 1]), side, 2.0, [6, 0.2, len], [0.10, 0.46, 0.22]);
+      }
     };
