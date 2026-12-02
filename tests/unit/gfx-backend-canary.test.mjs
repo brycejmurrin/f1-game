@@ -7354,6 +7354,33 @@ test("TLX mirror composite warm holds its destination and real texture across aw
 });
 
 
+// #7813: the FXAA fold grades the inset in a pre-pass (tlx-post.js gradeMirror) into its own RGBA8 target; the mirror
+// warm compiles that program too, keyed on that target, so the first mirror frame on the fold path builds nothing.
+test("TLX mirror warm also compiles the fold's grade pre-pass on its own target and restores both texture nodes", async () => {
+  let target = "mirrorWorld";
+  const realTex = {}, previousTex = {}, previousGrade = {}, gradeRT = { name: "grade" }, viz = null, _mirFold = true;
+  const P = { mirror: { mat: {}, tex: { value: previousTex }, grade: { mat: {}, tex: { value: previousGrade } } },
+    fxaa: { mirTex: {} } };
+  const quad = { material: null, camera: {} }, ctx = { softDest: () => "present" };
+  const setQuadMat = (m) => { quad.material = m; };
+  const mirGradeTarget = () => gradeRT;
+  const compiled = [];
+  const renderer = {
+    getRenderTarget: () => target, setRenderTarget: v => { target = v; },
+    compileAsync: async q => {
+      await Promise.resolve();
+      const G = q.material === P.mirror.grade.mat;
+      compiled.push([G ? "grade" : "mirror", target, G ? P.mirror.grade.tex.value : P.mirror.tex.value]);
+    },
+  };
+  const warm = eval("(async function(tex){" + fnBody(code("js/render/three/tlx-post.js"), "warmMirror") + "})");
+  await warm(realTex);
+  assert.deepEqual(compiled, [["mirror", "present", realTex], ["grade", gradeRT, realTex]]);
+  assert.equal(target, "mirrorWorld");
+  assert.equal(P.mirror.tex.value, previousTex);
+  assert.equal(P.mirror.grade.tex.value, previousGrade);
+});
+
 test("TLX mirror honours software readback backpressure and resumes when the read finishes", () => {
   let _softBlit = true, _softReadPending = true, opened = 0;
   const _mirDead = false, _warmPending = null, _envActive = false, lit = {};
