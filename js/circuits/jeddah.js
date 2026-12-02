@@ -40,10 +40,15 @@
       { kind: "foliage", s0: 0.05, s1: 0.66, side: 1 },
       { kind: "foliage", s0: 0, s1: 1, side: -1 },
     ],
+    // A street, not a park (#7912 m3): the verge between kerb and wall and the
+    // ground behind it is Corniche pavement, so the terrain and the road's
+    // outer edge columns lay MAT.CONCRETE (singapore/monaco precedent) and
+    // pal.grass is a warm concrete grey, not the old brown "lawn".
+    terrainMat: "CONCRETE",
     lengthKm: 6.2,
     tyreSeverity: 0.90,  // Fresh street surface vs Bahrain abrasive (Isola); high speed but lower abrasiveness
     baseHW: 6,
-    pal: { horizon: [0.10, 0.08, 0.16], zenith: [0.05, 0.05, 0.15], sunColor: [0.65, 0.68, 0.82], ambientSky: [0.22, 0.22, 0.32], ambientGround: [0.20, 0.18, 0.24], fogColor: [0.08, 0.08, 0.14], fogDensity: 0.0018, runoff: [0.25, 0.24, 0.22], grass: [0.2, 0.18, 0.14] },
+    pal: { horizon: [0.10, 0.08, 0.16], zenith: [0.05, 0.05, 0.15], sunColor: [0.65, 0.68, 0.82], ambientSky: [0.22, 0.22, 0.32], ambientGround: [0.20, 0.18, 0.24], fogColor: [0.08, 0.08, 0.14], fogDensity: 0.0018, runoff: [0.25, 0.24, 0.22], grass: [0.29, 0.28, 0.27] },
     bankZones: [
       { frac: 0.1825, angleDeg: 3.0, widthM: 90 },
       { frac: 0.2662, angleDeg: 3.0, widthM: 160 },
