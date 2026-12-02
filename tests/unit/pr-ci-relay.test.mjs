@@ -1,0 +1,140 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { parse } from "yaml";
+import { DEPLOY, REPO } from "../../tools/ci/github-api.mjs";
+import { relay } from "../../tools/ci/pr-ci-relay.mjs";
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+const NOW = Date.parse("2026-12-02T00:00:00Z");
+const inbox = "issues/7854/comments";
+const marker = "<!-- pr-ci-relay:20:1 -->";
+const repo = { full_name: REPO };
+const run = {
+  id: 20, run_attempt: 1, name: "CI", path: ".github/workflows/ci.yml", event: "pull_request", repository: repo,
+  head_sha: HEAD, head_branch: "cursor/example", head_repository: repo, pull_requests: [{ number: 42 }],
+  status: "completed", conclusion: "failure", updated_at: "2026-12-01T23:55:00Z",
+};
+const body = (owner = "codex:thread", until = "2026-12-02T03:30:00Z", head = HEAD) =>
+  `\`\`\`handoff\r\nhead: ${head}\r\nowner: ${owner} until ${until}\r\nnext: repair\r\n\`\`\``;
+const pull = {
+  number: 42, state: "open", draft: true, base: { ref: DEPLOY, repo }, head: { sha: HEAD, ref: run.head_branch, repo },
+  body: body(), labels: [],
+};
+const botComment = (text) => ({ body: text, user: { login: "github-actions[bot]" } });
+
+test("only eligible jobs share the issue writer's concurrency group", () => {
+  const workflow = parse(readFileSync(new URL("../../.github/workflows/pr-ci-relay.yml", import.meta.url), "utf8"));
+  assert.equal(workflow.concurrency, undefined);
+  const job = workflow.jobs.relay;
+  assert.match(job.if, /workflow_run\.event == 'pull_request'/);
+  assert.match(job.if, /\["failure","cancelled"\]/);
+  assert.deepEqual(job.concurrency, { group: "pr-ci-relay", "cancel-in-progress": false });
+});
+
+function fixture({ event = run, pr = pull, refresh, comments = [], history = [], related = [], events = { 20: event },
+  onHistoryRead = () => {} } = {}) {
+  const posted = [];
+  let pullReads = 0;
+  const get = (path, options) => {
+    if (options?.method === "POST") {
+      assert.equal(path, inbox);
+      assert.deepEqual(options.retries, []);
+      posted.push(options.body.body);
+      comments.push(botComment(options.body.body));
+      return { id: 999 };
+    }
+    if (/^actions\/runs\/\d+$/.test(path)) return events[path.split("/").at(-1)];
+    if (path.startsWith("actions/workflows/ci.yml/runs?")) {
+      assert.match(path, new RegExp(`head_sha=${HEAD}&event=pull_request&per_page=30`));
+      return { workflow_runs: related };
+    }
+    if (path === "pulls/42") { pullReads++; return (pullReads > 1 && refresh) || pr; }
+    if (path.startsWith("pulls?")) return [pr];
+    if (path.startsWith(`${inbox}?`)) {
+      const page = Number(new URLSearchParams(path.split("?")[1]).get("page"));
+      return comments.slice((page - 1) * 100, page * 100);
+    }
+    if (path === "issues/42/comments?per_page=100&page=1") {
+      onHistoryRead();
+      return history;
+    }
+    throw new Error(`Unhandled fixture read ${path}`);
+  };
+  const check = (args) => relay({ runId: 20, attempt: 1, get, clock: () => NOW, ...args });
+  return { check, posted };
+}
+
+test("exact leased PR failure previews then posts one attributed receipt across pagination and replay", () => {
+  // An outside comment with the marker is insufficient to suppress a real receipt.
+  const comments = Array.from({ length: 100 }, () => ({ body: marker, user: { login: "someone" } }));
+  const { check, posted } = fixture({ comments });
+  const [preview] = check();
+  assert.equal(preview.action, "would-post");
+  assert.match(preview.body, /^GitHub Actions → Codex: PR CI relay for #42/m);
+  assert.match(preview.body, new RegExp(HEAD));
+  assert.match(preview.body, /\*\*failure\*\* \(attempt 1\)/);
+  assert.match(preview.body, /https:\/\/github\.com\/brycejmurrin\/f1-game\/actions\/runs\/20/);
+  assert.equal(posted.length, 0);
+  assert.equal(check({ apply: true })[0].comment, 999);
+  assert.equal(check({ apply: true })[0].reason, "receipt already posted");
+  assert.deepEqual(posted, [preview.body]);
+});
+
+test("refuses moved heads, closed or held PRs, expired or wrong leases, and unleased adoptions", () => {
+  const unsuitable = [
+    { pr: { ...pull, head: { ...pull.head, sha: OLD } } },
+    { pr: { ...pull, body: body(undefined, undefined, OLD) } },
+    { pr: { ...pull, state: "closed" } },
+    { pr: { ...pull, labels: [{ name: "hold" }] } },
+    { pr: { ...pull, body: body("codex:thread", "2026-12-01T23:59:00Z") } },
+    { pr: { ...pull, body: body("cloud:thread") } },
+    { history: [{ body: "adopts PR #42 — codex:new-thread", created_at: run.updated_at }] },
+    { history: [{ body: "releases PR #42", created_at: run.updated_at }] },
+  ];
+  for (const options of unsuitable) assert.equal(fixture(options).check({ apply: true })[0].action, "skip");
+  const { check, posted } = fixture({ refresh: { ...pull, body: body("cursor:new-owner") } });
+  assert.match(check({ apply: true })[0].reason, /lease changed before posting/);
+  assert.equal(posted.length, 0);
+});
+
+test("live Cursor custody is addressed to DAD", () => {
+  const { check } = fixture({ pr: { ...pull, body: body("cursor:worker") } });
+  assert.match(check()[0].body, /^GitHub Actions → Grok\/DAD:/);
+});
+
+test("lease expiry during the final lookup prevents posting", () => {
+  let now = NOW - 1;
+  let reads = 0;
+  const { check, posted } = fixture({
+    pr: { ...pull, body: body("codex:thread", new Date(NOW).toISOString()) },
+    onHistoryRead: () => { if (++reads === 2) now = NOW + 1; },
+  });
+  assert.match(check({ apply: true, clock: () => now })[0].reason, /lease changed before posting/);
+  assert.equal(posted.length, 0);
+});
+
+test("ignores ambiguous events, attempts that moved, successful runs and designed cancellations", () => {
+  for (const event of [
+    { ...run, pull_requests: [] }, { ...run, pull_requests: [{ number: 42 }, { number: 43 }] },
+    { ...run, run_attempt: 2 }, { ...run, conclusion: "success" }, { ...run, event: "push" },
+  ]) assert.equal(fixture({ event }).check()[0].action, "skip");
+  const event = { ...run, conclusion: "cancelled" };
+  const related = [{ ...run, id: 21, status: "queued", conclusion: null }];
+  assert.match(fixture({ event, related }).check()[0].reason, /superseded/);
+  assert.equal(fixture({ event, related: [{ ...related[0], pull_requests: [{ number: 43 }] }] }).check()[0].action, "would-post");
+});
+
+test("catch-up filters by current head and recent completion time", () => {
+  const related = [
+    { ...run, id: 19, updated_at: "2026-12-01T21:59:59Z" },
+    run,
+    { ...run, id: 21, head_sha: OLD },
+    { ...run, id: 22, updated_at: "2026-12-02T00:00:01Z" },
+    { ...run, id: 23, conclusion: "success" },
+  ];
+  const { check, posted } = fixture({ related });
+  assert.deepEqual(check({ sweep: true }).map(({ action, run }) => [action, run]), [["would-post", 20]]);
+  assert.equal(posted.length, 0);
+});

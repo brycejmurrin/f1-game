@@ -1,14 +1,13 @@
 /* Apex 26 — optional lap context, retained separately from interpolated display samples. */
 const DataTelemetryContext = (function () {
   "use strict";
-  const BASE = "https://api.openf1.org/v1/";
   const number = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
   const at = (r) => Date.parse(r && r.date);
   const rows = (r) => Array.isArray(r) ? r : [];
   function ordered(list) { return rows(list).filter((r) => Number.isFinite(at(r))).slice().sort((a, b) => at(a) - at(b)); }
   function query(endpoint, params, ttl) {
     const q = Object.keys(params).map((k) => encodeURIComponent(k) + "=" + encodeURIComponent(params[k])).join("&");
-    const url = BASE + endpoint + "?" + q;
+    const url = F1API.OPENF1 + "/" + endpoint + "?" + q;
     return Promise.resolve().then(() => F1API.request(url, ttl)).then((data) => ({ status: "available", url, rows: rows(data) }),
       (error) => ({ status: error && error.cancelled ? "cancelled" : "unavailable", url, rows: [] }));
   }

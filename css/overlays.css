@@ -1103,7 +1103,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   left: calc(var(--sal) + var(--gap)); bottom: calc(var(--sab) + var(--gap));
   min-height: var(--tap); padding: 0 var(--gap);
   border-radius: var(--r-md);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-3);
 }
 /* Live Home docks ANIMATE BACKGROUND at the same bottom-left corner
@@ -1164,7 +1164,7 @@ body[data-shape="wide"]:not([data-density="compact"]) #overlay[data-home-scene]:
   right: calc(var(--sar) + var(--gap)); bottom: calc(var(--sab) + var(--gap));
   min-height: var(--tap); padding: 0 var(--gap);
   border-radius: var(--r-md);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-3);
 }
 #install-chip[hidden] { display: none; }
@@ -1622,7 +1622,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
   margin-inline: auto; width: max-content; max-width: var(--safe-w); max-height: max(52px, 35svh);
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: calc(var(--gap) / 3);
   padding: calc(var(--gap) / 3); overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-  background: var(--plate-opaque); color: var(--text); border-radius: var(--r-md);
+  background: var(--plate-strong); color: var(--text); border-radius: var(--r-md);
 }
 #dock-edit-bar :is(button, select) {
   min-height: 44px; min-width: 44px; max-width: 100%; padding-inline: var(--gap);

@@ -2,9 +2,8 @@
 const IncidentSim = (function () {
   "use strict";
 
-  // The loop's fixed step (js/physics/consts.js FIXED_DT); the literal is the
-  // fallback for a bare test VM that loads this file without PhysicsConsts.
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
+  const FIXED_DT = PhysicsConsts.FIXED_DT;
 
   const _boundary = {}, _boundaryPost = {};
 
@@ -58,7 +57,7 @@ const IncidentSim = (function () {
   const RETAIN_MAX = 0.71;
   const RETAIN_FLOOR = 0.43;
   // The game's reverse crawl cap (js/physics/consts.js); the literal is the
-  // bare-test-VM fallback, like FIXED_DT above.
+  // bare-test-VM fallback.
   const REVERSE_MAX = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.REVERSE_MAX) || -5;
   const INVERT_UP_Y = 0.40;
 

@@ -44,7 +44,8 @@
 // tool writes it (orch-restore.mjs ORCH_WRITES): on 2026-12-01 the prompts named scratch/orch helpers that existed in one
 // container only, and every successor rebuilt them by hand. A brace list (`scratch/orch/{a,b}`) is expanded; a bare
 // directory (`scratch/orch/`) passes when a tracked file lives under it.
-// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage, 3 cannot judge (no token / API error / bad file).
+// Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
+// list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,10 +99,28 @@ export function predictSteps(owned = []) {
   return out;
 }
 
+/** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report"]);
+/** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
+ *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
+export function specShapeProblems(s) {
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["spec must be a JSON object"];
+  const p = [];
+  for (const k of LIST_FIELDS) {
+    if (s[k] == null) continue;
+    if (!Array.isArray(s[k])) p.push(`${k} must be a list of strings (got ${typeof s[k]}${typeof s[k] === "string" ? ` "${s[k].slice(0, 40)}"` : ""}); e.g. "${k}": [${k === "humanSteps" ? "" : '"…"'}]`);
+    else if (s[k].some((x) => typeof x !== "string")) p.push(`${k} must be a list of strings (an item is not a string)`);
+  }
+  if (s.tip != null && (typeof s.tip !== "object" || Array.isArray(s.tip))) p.push('tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }');
+  return p;
+}
+
 /** Validate a spec; returns the problems (empty = good). Pure. */
 export function specProblems(s, roles = loadRoles()) {
   const p = [];
   if (!s || typeof s !== "object") return ["spec is not an object"];
+  const shape = specShapeProblems(s);
+  if (shape.length) return shape;
   if (!KINDS.includes(s.kind)) p.push(`kind must be one of ${KINDS.join(" | ")}`);
   if (s.kind === "TASK") { if (!SLUG_RE.test(String(specId(s) ?? ""))) p.push("a TASK needs a slug ([a-z0-9-]+) in slug or number"); }
   else if (s.kind === "DEPLOY-RED") { if (!/^\d{1,12}$/.test(String(s.number ?? ""))) p.push("number must be the red run's id"); }
@@ -354,6 +373,8 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!specFile) { log(USAGE); return 2; }
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
+    const shape = specShapeProblems(spec);
+    if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     const p = specProblems(spec);
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     if (!rest.includes("--no-dup")) {

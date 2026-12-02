@@ -54,4 +54,37 @@ body[data-helmet-cam][data-visor-bend-active]:not([data-visor-folded], [data-vis
     &[data-helmet-visor-refraction="strong"] :is(#game, #game-soft) { filter: url(#visor-bend-strong); }
   }
 }
+
+/* Reserve the long timing values on the landscape phone HUD. Explicit
+   MOVE & SIZE widths still own their cards. */
+body[data-density="compact"][data-shape="wide"][data-hl-set="helmet"]:not(.desktop, .hud-prof-minimal, .hud-prof-broadcast) {
+  .hud-gaps[data-hl-v4]:not([data-hl-width]) {
+    min-inline-size: 9em; white-space: nowrap;
+  }
+  #hud-sectors[data-hl-v4]:not([data-hl-width]) {
+    box-sizing: border-box; min-inline-size: 6.85em;
+  }
+  #hud-sectors[data-hl-v4] .sec-val { margin-inline-start: auto; white-space: nowrap; }
+  #hud-limits[data-hl-v4] {
+    font-variant-numeric: tabular-nums; letter-spacing: 0;
+  }
+  #hud-limits[data-hl-v4]:not([data-hl-width]) { white-space: nowrap; }
+  #hud-limits[data-hl-v4] .limits-dots {
+    font-size: .88em; letter-spacing: .02em;
+  }
+
+  /* Give suspension its own row inside the height of the car diagram. This
+     keeps a full damage warning narrow while the sector and penalty chips grow. */
+  #hud-damage[data-hl-v4] svg { height: 2.5em; }
+  #hud-damage[data-hl-v4] [data-dmg-text] { white-space: pre-line; line-height: 1.15; }
+
+  #announce[data-hl-v4]:is([data-hl-seed], [data-hl-edge]):not([data-hl-width], [data-lane-collapsed]) {
+    --hl-max-width: 18.5em;
+  }
+  #announce[data-hl-v4] #announce-body {
+    gap: 0; padding-block: .13em; line-height: 1.1;
+  }
+  #announce[data-hl-v4]:is([data-kind="comm"], [data-kind="coach"], [data-kind="practice"]) #announce-text { -webkit-line-clamp: 2; }
+}
+
 }

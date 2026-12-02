@@ -66,3 +66,36 @@ test("queue fixture detects the live-neighbour speed regression", async () => {
   const forward = await orderedPair(false, true), reverse = await orderedPair(true, true);
   assert.notDeepEqual(reverse, forward, "negative control must expose an update-order bias");
 });
+
+test("a braking rival cannot open a passing lane by updating earlier in the field step", async () => {
+  const g = await createGame({ track: "spa", search: "?seed=1", storage: { tyreWear: "off", reliability: "off" } });
+  try {
+    await g.race("spa", "day", "dry", { laps: 5 });
+    const { apex, G } = g;
+    apex.headless(true);
+    const field = G.cars, initialOrder = [...field], player = G.player;
+    function passSide(playerFirst, gap) {
+      field.splice(0, field.length, ...initialOrder);
+      apex.reset(0.08, 49, -2.8, 1);
+      apex.go();
+      G.raceT = 30;
+      const [subjectIdx, blockerIdx] = apex.rivals([
+        { dProg: gap, dx: 2.8, speed: 40 },
+        { dProg: gap + 12.5, dx: 2.8, speed: 36 },
+      ]);
+      const subject = field[subjectIdx], blocker = field[blockerIdx];
+      blocker.tierV = 0.7;
+      const firstPair = playerFirst ? [player, subject] : [subject, player];
+      const rest = initialOrder.filter(c => c !== player && c !== subject && c !== blocker);
+      field.splice(0, field.length, ...firstPair, blocker, ...rest);
+      apex.act({ steer: 0, throttle: false, brake: true }, 1 / 60, 1);
+      assert.equal(subject.passOf, blocker, "the subject committed to a pass");
+      assert.ok(player.corridorAccel < 0, "the rival braked during this step");
+      return subject.passSide;
+    }
+    assert.deepEqual([passSide(true, 17.5), passSide(false, 17.5)], [1, 1],
+      "the approaching rival blocks the left lane in either update order");
+    assert.deepEqual([passSide(true, 35), passSide(false, 35)], [-1, -1],
+      "with the rival safely behind, the left lane stays open");
+  } finally { g.close(); }
+});

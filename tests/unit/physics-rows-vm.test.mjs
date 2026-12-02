@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const require = createRequire(import.meta.url);
 const { neutralMods, withMods } = require("./neutral-mods-vm.cjs");
@@ -60,7 +61,7 @@ test("a lap counted under a takeover resets the player's sector clock and keeps 
     active: () => true, rapierReady: () => true, worldGen: () => 1,
     promoteCarDynamic: () => true, demoteCarKinematic: () => {}, carBodyPose: () => pose,
   };
-  const ctx = vm.createContext({
+  const ctx = vm.createContext({ PhysicsConsts,
     Math, JSON, Object, Array, String, Number, Map, Set, Uint8Array, isNaN, isFinite, console,
     DebrisWorld, Tracks: { sample: () => {}, wallAt: () => 8 },
   });

@@ -183,8 +183,8 @@ it("garage sheet chrome is opaque, themed, and hides a redundant BACK", () => {
     "the aero chip hugs its labels instead of stretching the car band");
   assert.match(css, /#cs-bar \{[^}]*align-items:\s*center/s,
     "CAMERA and ACTIVE AERO share one vertical centre on the bar");
-  assert.match(css, /#cs-aero \{[^}]*align-items:\s*center/s,
-    "aero chip centres its label+value like CAMERA, not baseline");
+  assert.match(css, /:is\(#cs-cam, #cs-photo, #cs-aero\) \{[^}]*align-items:\s*center/s,
+    "aero chip centres its label+value like CAMERA, not baseline (the shared chip chrome rule, #7901 m2)");
   assert.match(css, /#cs-aero \{[^}]*flex:\s*1\s+0\s+auto/s,
     "aero chip does not shrink under the bar; it grows so a wrapped bar keeps one right edge (#5202)");
   assert.match(css, /\.cs-aero-lbl \{[^}]*flex:\s*0\s+0\s+auto/s,

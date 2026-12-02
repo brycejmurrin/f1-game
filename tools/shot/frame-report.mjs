@@ -59,6 +59,12 @@ import { readBlob, shotErrors } from "../gen/bake-flyby.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 
+/** The top-level keys each --json mode prints, as --help names them (#8055 S5; the census guessed `pairs`/`worst`). */
+export const JSON_KEYS = Object.freeze({
+  track: ["track", "bootMs", "analyseMs", "aspect", "raster", "legend", "thresholds", "frames", "cuts"],
+  fleet: ["kind", "version", "createdAt", "head", "shots", "sampling", "args", "tracks", "wallMs"],
+  diff: ["minDelta", "totals", "tracks"],
+});
 const KNOWN = ["--track", "--u", "--frames", "--shots", "--pose", "--subject", "--json", "--out",
                "--thumb", "--aspect", "--range", "--res", "--quiet",
                "--fleet", "--tracks", "--worst", "--diff", "--min-delta",
@@ -431,7 +437,12 @@ async function main() {
   node tools/shot/frame-report.mjs --fleet [--tracks monza,spa] [--worst 20]
   node tools/shot/frame-report.mjs --diff a.json b.json [--min-delta N]
 
-Accepts: ${KNOWN.filter((k) => k.startsWith("--")).join(" ")}`);
+Accepts: ${KNOWN.filter((k) => k.startsWith("--")).join(" ")}
+
+--json keys: the top level of each mode (#8055 S5)
+  --track: { ${JSON_KEYS.track.join(", ")} }   (frames[]: u, shot, pos + the frame's scores and flags)
+  --fleet: { ${JSON_KEYS.fleet.join(", ")} }   (tracks: { <id>: { frames, meanScore } | { error } })
+  --diff:  { ${JSON_KEYS.diff.join(", ")} }`);
     return;
   }
   if (F.has("--diff")) return diff(F, argv);

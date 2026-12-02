@@ -1861,6 +1861,27 @@ export const TOOLS = [
     { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
 ];
 
+/** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
+ *  (only on `line` when one is given). Throws when the file does not name it. Pure over lsp.textLines. */
+export function fileScopedSymbol(lsp, a) {
+  const leaf = a.symbol.split(".").at(-1), esc = leaf.replace(/[$]/g, "\\$");
+  if (!fs.existsSync(path.join(lsp.root, a.file))) throw Error(`no file ${a.file} in the workspace`);
+  const lines = lsp.textLines(a.file);
+  // Strong first (function/class/const/let/var), then weak (method shorthand `name(…) {`, key `name:`, `name =`), then a
+  // use: a bare call `name(x);` at a line start is not a declaration (#8079 review F5).
+  const strong = new RegExp(`\\b(?:function\\*?|class|const|let|var)\\s+(${esc})\\b`, "g");
+  const weak = new RegExp(`(?:^\\s*(?:async\\s+)?|[{,]\\s*)(${esc})\\b(?=\\s*(?:\\([^)]*\\)\\s*\\{|=(?!=)|:|$|[,;]))`, "g");
+  const use = new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, "g");
+  const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
+  for (const re of [strong, weak, use]) for (const i of rows) {
+    const ln = lines[i] || "";
+    // A use inside a comment or string is not code (`// Alpha.ping in a comment`): take the first one that is.
+    const m = [...ln.matchAll(re)].find((x) => !inCommentOrString(ln, x.index + x[0].lastIndexOf(leaf)));
+    if (m) { const { symbol, ...rest } = a; return { ...rest, line: i + 1, column: (m.index + m[0].lastIndexOf(leaf)) + 1 }; }
+  }
+  throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
+}
+
 export async function callTool(lsp, name, a = {}) {
   try {
     const tool = TOOLS.find(t => t.name === name);
@@ -1878,7 +1899,9 @@ export async function callTool(lsp, name, a = {}) {
     if (a.file && name !== "lsp_diagnostics" && !sourceLanguage(a.file))
       throw Error(`unsupported language: ${a.file}; navigation supports JavaScript (.js/.mjs/.cjs) and TypeScript (.ts/.mts/.cts)`);
     if (a.symbol !== undefined && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(a.symbol)) throw Error("symbol must be Name or Head.member");
-    if (a.symbol && a.file) throw Error(`pass symbol or file+line, not both${["lsp_references", "lsp_callers"].includes(name) ? "; use path to filter result files" : ""}`);
+    // symbol + file (#8055 S7): a file-scoped lookup, not an error. Anchor on the symbol's declaration in that file
+    // (else its first use there; on `line` when given) and answer as file+line+column.
+    if (a.symbol && a.file && name !== "lsp_outline") a = fileScopedSymbol(lsp, a);
     if ((a.line !== undefined || a.column !== undefined) && !a.file) throw Error("line and column need file");
     if (!["lsp_symbols", "lsp_diagnostics", "lsp_outline"].includes(name) && !a.file && !a.symbol) throw Error("pass symbol (Name or Head.member) or file+line[+column]");
     if (a.file && a.line == null && !["lsp_diagnostics", "lsp_outline"].includes(name)) throw Error("file needs line");

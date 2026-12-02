@@ -225,6 +225,10 @@ test("A-W2: the lit program reads a widened colour as vec3 and a Float32 mat as 
 
 // ── A-H5 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 const TLX = read("js/render/three/tlx.js");
+// The mirror target's shape and mip rules (tlx-mirror.js, carved from tlx.js in #7875 PR B), evaluated INSIDE each
+// rig so it reads that rig's localStorage / DevFlags stand-ins, as TLX.create's instance reads the page's.
+const MIR_SRC = read("js/render/three/tlx-mirror.js");
+const MIRROR = `const TLXMirror = (function () { ${MIR_SRC}\nreturn TLXMirror; })();`;
 const tslice = (from, to) => {
   const a = TLX.indexOf(from), b = TLX.indexOf(to, a);
   assert.ok(a > 0 && b > a, `tlx.js block "${from.trim()}" moved — check this test, not the code`);
@@ -246,7 +250,8 @@ async function mirrorRig(t, ls = {}) {
   await renderer.init();
   t.after(() => renderer.dispose());
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
-  const mk = new Function("THREE", "localStorage", "hooks", "renderer", "scene", `"use strict";
+  const mk = new Function("THREE", "TSL", "localStorage", "hooks", "renderer", "scene", `"use strict";
+    ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirActive = false, _warmPending = null, _mirRenders = 0;
     let _mirReleaseWait = null, _mirReady = false, _mirFreeze = false, _litSharedFor = null;
     const W = 1280, H = 720, presentW = 1280, presentH = 720;
@@ -267,8 +272,8 @@ async function mirrorRig(t, ls = {}) {
     const backend = { ${tslice("        mirrorBegin(frame, w, h, rearView) {", "        // THE COCKPIT'S LIVE GLASS (gfx.js; GLX post.js")} };
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
       busy(active, warm) { _mirActive = active; _warmPending = warm; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
-      glass(lod = Infinity) { _mirGlassSeen = true; _mirGlassLod = Math.max(_mirGlassLod, lod); } };`);
-  const M = mk(THREE, { getItem: (k) => (k in ls ? ls[k] : null) }, hooks, renderer, scene);
+      glass(lod = Infinity) { _mt.glassDrawn(); _mt.noteGlass(lod, lod < Infinity); } };`);
+  const M = mk(THREE, TSL, { getItem: (k) => (k in ls ? ls[k] : null) }, hooks, renderer, scene);
   // One mirror frame: mirrorBegin's prepareMirrorTarget(w, h), then mirrorEnd's render into the target.
   const frame = (w, h) => {
     M.prepareMirrorTarget(w, h);
@@ -429,9 +434,10 @@ test("mirror resize invalidates the old image until the resized target renders",
 });
 
 test("A-H5: tlx.js wiring — the glass latch in drawMirrorGlass, mirrorState reports the levels", () => {
-  assert.match(TLX, /_mirGlass\+\+;\s*_mirGlassSeen = true;/);
-  assert.match(TLX, /mips: mirRT \? _mirLevelsNow\(mirRT\.width, mirRT\.height\) : 0, mipCap: _mirMipCap/);
-  assert.match(TLX, /localStorage\.getItem\("apex26\.tlxMirMips"\)/);
+  assert.match(TLX, /_mirGlass\+\+;\s*_mt\.glassDrawn\(\);/);
+  assert.match(TLX, /recCulled: _mirRecCulled,\s*\.\.\._mt\.mipState\(mirRT\) \};/);
+  assert.match(TLX, /_mt\.noteGlass\(l, !!\(pa && ua\)\);/);
+  assert.match(MIR_SRC, /localStorage\.getItem\("apex26\.tlxMirMips"\)/);
 });
 
 // ── A-P1 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -812,6 +818,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
   const VPm = new Float32Array(new THREE.Matrix4().elements);
   shadowSys.shadowBegin(VPm); shadowSys.castShadow({ geo: g }, new Float32Array(new THREE.Matrix4().elements)); shadowSys.shadowEnd();
   const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "Log", "SOFT", "NOENV", `"use strict";
+    ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirUsed = false, _glassProbeGeo = null;
     const W = 320, H = 180, presentW = 320, presentH = 180, wantSpatialUpscale = () => false;
     const _instPerPass = true, skipBatches = () => false, _instRegistry = [], _mirOf = () => null;
@@ -1170,9 +1177,9 @@ test("A-P2: discardAttachments acts only on the FBO three has bound; the mirror 
   h.renderer.backend.state.bindFramebuffer(h.gl.FRAMEBUFFER, null);   // setRenderTarget(null) alone binds nothing until the next render
   assert.equal(h.post.discardAttachments(rt, [h.gl.DEPTH_ATTACHMENT]), false, "another FBO bound: no guess");
   assert.equal(h.post.discardAttachments(rt, []), false);
-  assert.match(TLX, /renderer\.render\(scene, mirCam\);\s*\} finally \{ if \(mrt\) _mirMrtArm\(false, prevMrt\); if \(hinted\) post\.discardHintOff\(mirRT\); \}\s*\n[^\n]*\n[^\n]*\n\s*if \(hinted \|\| \(post && post\.discardAttachments && post\.discardAttachments\(mirRT, _mirInv\(mrt\)\)\)\) _mirDiscards\+\+;/,
+  assert.match(TLX, /renderer\.render\(scene, mirCam\);\s*\} finally \{ if \(mrt\) _mirMrtArm\(false, prevMrt\); if \(hinted\) post\.discardHintOff\(mirRT\); \}\s*\n[^\n]*\n[^\n]*\n\s*if \(hinted \|\| \(post && post\.discardAttachments && post\.discardAttachments\(mirRT, _mt\.inv\(mrt\)\)\)\) _mirDiscards\+\+;/,
     "tlx.js: the mirror discards right after its render, before anything else binds");
-  assert.match(TLX, /return mrt \? _mirInvDT : _mirInvD;/, "tag only when the mirror target carries one");
+  assert.match(MIR_SRC, /return mrt \? invDT : invD;/, "tag only when the mirror target carries one");
 });
 
 // ── A-P2W (#3681): the WebGPU twin — vendored three patch 17 reads rt.apexDiscardColor / apexDiscardDepth at

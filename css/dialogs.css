@@ -49,7 +49,7 @@
   display: flex; align-items: center; justify-content: center;
   border-radius: 50%;
   border: 1px solid var(--card-line);
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   font-family: var(--font-hud); font-weight: 800;
   font-size: calc(var(--fs-micro) / var(--hud-scale));
   letter-spacing: var(--ls-4); color: var(--dim);
@@ -379,12 +379,12 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
   margin: 0;
 }
 #pausemenu .sheet-body.stack > button:not(#pm-resume):not(#pm-quit) {
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   color: var(--text);
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
 }
 #pausemenu .bigbtn.alt {
-  background: var(--plate-opaque);
+  background: var(--plate-strong);
   color: var(--text);
   border-color: color-mix(in oklab, var(--steel) 42%, transparent);
 }
@@ -531,7 +531,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
 @layer overlays {
   /* Plate secondaries — split lists stay under the 230-char prelude ceiling. */
   #vsfriend :is(#vs-code-host, #vs-code-share, #vs-code-copy) {
-    background: var(--plate-opaque);
+    background: var(--plate-strong);
     color: var(--text);
     border: 1px solid color-mix(in oklab, var(--steel) 42%, transparent);
     font-weight: 600;
@@ -539,7 +539,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
     box-shadow: none;
   }
   #vsfriend :is(#vs-share-invite, #vs-copy-invite, #vs-share-answer, #vs-copy-answer) {
-    background: var(--plate-opaque);
+    background: var(--plate-strong);
     color: var(--text);
     border: 1px solid color-mix(in oklab, var(--steel) 42%, transparent);
     font-weight: 600;
@@ -547,7 +547,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
     box-shadow: none;
   }
   #vsfriend :is(#vs-scan-answer, #vs-scan-invite) {
-    background: var(--plate-opaque);
+    background: var(--plate-strong);
     color: var(--text);
     border: 1px solid color-mix(in oklab, var(--steel) 42%, transparent);
     font-weight: 600;
@@ -721,4 +721,11 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
   #vsfriend #vsfriend-inner[data-density="compact"]:not([data-shape="tall"]) > .sheet-foot::before {
     display: none;
   }
+/* ONE disclosure-marker rule (#7903 m1; here, not components.css: that sheet is first-paint blocking and at its byte ceiling): the legacy WebKit triangle off for every <summary> a sheet restyles as a
+   button or row (the native marker would double the chip's own caret). Three media-gated copies stay beside their
+   layout (experience.css, garage-experience.css, watch-transport.css): hoisting them here would drop the marker
+   outside their query. tests/unit/css-disclosure-one-rule-7903.test.mjs holds the count. */
+:is(#cg-body > details, #cr-funds, .sheet-head > .dh-developer-tools, #pm-throttle-compare, #pm-files-included,
+  #pmsettings-inner .pm-group details, #rs-body details) > summary::-webkit-details-marker { display: none; }
+#customize summary.cz-sep::-webkit-details-marker, .adv-more-btn::-webkit-details-marker { display: none; }
 } /* @layer overlays */

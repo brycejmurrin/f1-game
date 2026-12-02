@@ -96,7 +96,7 @@
   body { background: radial-gradient(120% 80% at 50% -20%, color-mix(in oklab, var(--red) 16%, transparent), transparent 60%), var(--bg); }
   /* :not(.bigbtn): this sheet is unlayered, so a plain `button` rule here
      would beat the game's .bigbtn layer and turn CONNECT into a plate. */
-  button:not(.bigbtn) { font: inherit; color: var(--text); background: var(--plate-opaque); border: 1px solid var(--plate-line);
+  button:not(.bigbtn) { font: inherit; color: var(--text); background: var(--plate-strong); border: 1px solid var(--plate-line);
            border-radius: var(--r-md); padding: 10px 14px; touch-action: none; box-shadow: var(--edge); }
   button:disabled { opacity: .55; }
   /* PAIRING SCREEN — portrait or landscape, a short column, dressed like a
@@ -181,7 +181,7 @@
   #b-center { flex: 1 1 0; min-width: 64px; padding: 0 8px; font-weight: 800; font-size: 13px; letter-spacing: .1em; color: var(--dim); border-radius: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #phone-input-options label { flex: none; display: flex; align-items: center; }
   /* 16px: iOS zooms the page on a focused control under 16px. Unlayered, so it beats the coarse-pointer --tap-paint height. */
-  #steering-mode { height: 44px; min-height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-opaque); border: 1px solid var(--plate-line); border-radius: 10px; }
+  #steering-mode { height: 44px; min-height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong); border: 1px solid var(--plate-line); border-radius: 10px; }
   #pad-status { flex: 0 1 26%; min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 10px; line-height: 1.15; overflow: hidden; }
   #input-health { min-width: 0; display: flex; align-items: center; gap: 6px; color: var(--warn); font-weight: 700; }
   #input-health::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
@@ -224,7 +224,7 @@
   }
   #utility-options button {
     min-width: 52px; min-height: 44px; border-radius: 50%; padding: 0 6px;
-    font: 800 13px/1 var(--font-ui); background: var(--plate-opaque); pointer-events: auto;
+    font: 800 13px/1 var(--font-ui); background: var(--plate-strong); pointer-events: auto;
   }
   #utility-options button:nth-child(2) { align-self: flex-start; }
   #utility-options [data-aimed] { outline: 3px solid var(--team-c); }
@@ -245,7 +245,7 @@
   .lay-row { display: grid; grid-template-columns: 64px repeat(3, 1fr); align-items: center; gap: 6px; }
   .lay-row span { font-weight: 800; font-size: 13px; letter-spacing: .08em; }
   .lay-row button { padding: 0 4px; font-size: 11px; }
-  #layout-sheet button[aria-pressed="true"] { border-color: var(--red); background: color-mix(in oklab, var(--red) 22%, var(--plate-opaque)); color: var(--text); }
+  #layout-sheet button[aria-pressed="true"] { border-color: var(--red); background: color-mix(in oklab, var(--red) 22%, var(--plate-strong)); color: var(--text); }
   /* MOVE & SIZE (PhonePadPage.layout arrange): a placed control is offset by
      `translate` and sized by `scale` (inline, from apex26.padLayout place) on
      top of its grid slot. While arranging every control is outlined, a drag
@@ -253,13 +253,13 @@
      pad sends nothing: the stage swallows the pointers in the capture phase. */
   .placed { position: relative; z-index: 2; }
   body.arranging :is(#ctl button, #ctl .pedal, #screen) { outline: 2px dashed color-mix(in oklab, var(--text) 45%, transparent); outline-offset: -2px; }
-  body.arranging .clash { outline: 3px solid var(--bad); background-color: color-mix(in oklab, var(--bad) 18%, var(--plate-opaque)); }
+  body.arranging .clash { outline: 3px solid var(--bad); background-color: color-mix(in oklab, var(--bad) 18%, var(--plate-strong)); }
   body.arranging .picked { outline: 3px solid var(--red) !important; z-index: 3; }
   body.arranging #ctl { touch-action: none; }
   #arrange-bar { position: fixed; z-index: 6; top: calc(4px + var(--sat)); left: calc(4px + var(--sal)); right: calc(4px + var(--sar));
     margin-inline: auto; width: max-content; max-width: calc(100% - 8px - var(--sal) - var(--sar)); max-height: 46dvh;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 4px; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
-    touch-action: pan-y; border-radius: 12px; background: var(--plate-opaque); border: 1px solid var(--plate-line); }
+    touch-action: pan-y; border-radius: 12px; background: var(--plate-strong); border: 1px solid var(--plate-line); }
   #arrange-bar[data-bottom] { top: auto; bottom: calc(4px + var(--sab)); }
   #arrange-bar[hidden], #arr-tools[hidden] { display: none; }
   #arrange-bar :is(button,select) { min-width: 44px; min-height: 44px; padding: 0 8px; font-weight: 700; font-size: 14px; touch-action: manipulation; }
@@ -282,7 +282,7 @@
   #lay-arrange { border-color: var(--red); }
   /* TOUCH STRIP steering: its own row under the wheel only while chosen ([hidden] otherwise, so no row and no gap). */
   #steering-strip { grid-column: 1 / -1; height: 44px; line-height: 42px; text-align: center; font-size: 11px; letter-spacing: .08em;
-                    border: 1px solid var(--team-c); border-radius: 8px; background: var(--plate-opaque); position: relative; z-index: 1; }
+                    border: 1px solid var(--team-c); border-radius: 8px; background: var(--plate-strong); position: relative; z-index: 1; }
   #steering-strip:focus-visible { outline: 2px solid var(--team-c); outline-offset: 1px; }
   /* The rim sits BEHIND opaque controls and shows only in the gaps, so its
      turn reads as the wheel moving, never as the face bending. */
@@ -291,16 +291,16 @@
          transition: transform 60ms linear; }
   #rim svg { width: 100%; height: 100%; display: block; overflow: visible; }
   #rim .body { fill: url(#carbon); stroke: var(--plate-line); stroke-width: 3; }
-  #rim .grip { fill: var(--plate-opaque); stroke: var(--plate-line); stroke-width: 3; }
+  #rim .grip { fill: var(--plate-strong); stroke: var(--plate-line); stroke-width: 3; }
   #rim .accent { fill: none; stroke: var(--team-c); stroke-width: 4; opacity: .8; }
   .grip { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   /* The left grip: UP over DN, each half the column — the game's shift dock. */
-  .shift, .tap { flex: 1 1 0; min-height: 48px; border-radius: 22px; background: var(--plate-opaque);
+  .shift, .tap { flex: 1 1 0; min-height: 48px; border-radius: 22px; background: var(--plate-strong);
             border: 2px solid var(--plate-line); font-weight: 800; font-size: 26px; line-height: 1; color: var(--text);
             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
   #shift-flick { display: none; flex: 1 1 0; min-width: 44px; min-height: 96px; grid-row: 1 / -1;
     flex-direction: column; align-items: stretch; justify-content: space-between; text-align: center;
-    touch-action: none; user-select: none; border: 2px solid var(--plate-line); border-radius: 22px; background: var(--plate-opaque); }
+    touch-action: none; user-select: none; border: 2px solid var(--plate-line); border-radius: 22px; background: var(--plate-strong); }
   #shift-flick small { font-weight: 700; font-size: 12px; letter-spacing: .08em; color: var(--dim); }
   #shift-flick button { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--text); font-weight: 800; }
   #shift-flick.on { border-color: var(--team-c); }
@@ -425,7 +425,7 @@
               background: color-mix(in oklab, var(--bg) 70%, #000); box-shadow: inset 0 3px 10px rgba(0,0,0,.6); pointer-events: none; }
   #dpad-nub { position: absolute; inset: 6%; border-radius: 50%; transition: transform 140ms cubic-bezier(.3,1.6,.5,1);
               background: repeating-radial-gradient(circle at 50% 50%, transparent 0 5px, color-mix(in oklab, var(--text) 5%, transparent) 5px 6px),
-                          radial-gradient(circle at 40% 30%, var(--plate-hover), var(--plate-opaque) 70%), var(--surf-3);
+                          radial-gradient(circle at 40% 30%, var(--plate-hover), var(--plate-strong) 70%), var(--surf-3);
               border: 1px solid var(--plate-line); box-shadow: var(--edge), 0 6px 14px rgba(0,0,0,.45); }
   #dpad.on #dpad-nub { transition: none; border-color: var(--red); box-shadow: 0 0 0 3px color-mix(in oklab, var(--red) 30%, transparent), 0 6px 14px rgba(0,0,0,.45); }
   #mp-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(6px, 2.4vh, 14px); text-align: center; min-width: 0; width: 100%; }
@@ -434,7 +434,7 @@
               padding-bottom: 6px; border-bottom: 3px solid var(--red); }
   #mp-sub { font-size: var(--fs-1); letter-spacing: var(--ls-4); text-transform: uppercase; color: var(--dim); }
   #b-pause-menu { width: 100%; min-height: clamp(44px, 13vh, 64px); padding: 0 14px; font-weight: 700; font-size: clamp(12px, 3.2vh, var(--fs-4));
-                  letter-spacing: var(--ls-3); border-radius: var(--r-md); background: var(--plate-opaque); border: 1px solid var(--plate-line); color: var(--text);
+                  letter-spacing: var(--ls-3); border-radius: var(--r-md); background: var(--plate-strong); border: 1px solid var(--plate-line); color: var(--text);
                   display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--edge); }
   #b-pause-menu svg { width: 1.2em; height: 1.2em; fill: currentColor; }
   #b-pause-menu.on { background: var(--plate-press); border-color: var(--red); }
@@ -442,9 +442,9 @@
      launcher and steering pick hide with the wheel in a menu. */
   #mp-options { display: flex; gap: 8px; width: 100%; }
   #mp-options label { flex: none; display: flex; }
-  #steering-mode-menu { height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-opaque); border: 1px solid var(--plate-line); border-radius: 10px; }
+  #steering-mode-menu { height: 44px; padding: 0 6px; font: 700 16px/1 var(--font-ui); color: var(--text); background: var(--plate-strong); border: 1px solid var(--plate-line); border-radius: 10px; }
   #b-layout-menu { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 10px; font-weight: 700; font-size: 13px; letter-spacing: .1em;
-                   border-radius: 10px; background: var(--plate-opaque); border: 1px solid var(--plate-line); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                   border-radius: 10px; background: var(--plate-strong); border: 1px solid var(--plate-line); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.camera-pad #mp-options { display: none; }
   /* A over B, on the diagonal a thumb sweeps. SELECT is the game's primary:
      the red gradient every confirm wears. BACK is a plate, smaller and up and
@@ -458,7 +458,7 @@
   #b-navSelect { width: 58%; aspect-ratio: 1; right: 0; bottom: 4%; border: none; background: var(--grad-primary);
                  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(0,0,0,.32), 0 2px 4px rgba(0,0,0,.45), 0 6px 22px color-mix(in oklab, var(--red) 46%, transparent); }
   #b-navSelect small { color: var(--text); opacity: .85; }
-  #b-navBack { width: 42%; aspect-ratio: 1; left: 2%; top: 4%; background: var(--plate-opaque); border: 1px solid var(--plate-line); box-shadow: var(--edge), 0 6px 16px rgba(0,0,0,.35); }
+  #b-navBack { width: 42%; aspect-ratio: 1; left: 2%; top: 4%; background: var(--plate-strong); border: 1px solid var(--plate-line); box-shadow: var(--edge), 0 6px 16px rgba(0,0,0,.35); }
   #b-navBack small { color: var(--dim); }
   #ab button.on { transform: scale(.94); }
   #b-navSelect.on { background: var(--grad-primary-hot); }
@@ -505,7 +505,7 @@
      16vh (62px at 390) since the pad bar gave back its row (#5801). */
   #keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .grip-keys button, #keys button { padding: 0; min-height: clamp(48px, 16vh, 88px); font-weight: 800; font-size: clamp(12px, 3.6vh, 20px); letter-spacing: .08em; border-radius: 14px;
-                 background: var(--plate-opaque); border: 1px solid var(--plate-line); color: var(--text); }
+                 background: var(--plate-strong); border: 1px solid var(--plate-line); color: var(--text); }
   .grip-keys button.on, #keys button.on, #b-center.on { border-color: var(--team-c); color: var(--team-c); }
   #link { min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* touch-action is NOT inherited: body's `none` does not reach the pedal

@@ -630,6 +630,15 @@ The native PNG sizes are 1179 × 2556 and 2556 × 1179 respectively. Choose `--w
   `node tools/ci/gh-post.mjs --pr|--issue <n>` posts stdin with the footer once; `node tools/ci/open-pr.mjs --issue
   <n> --title … --body-file <f>` opens the draft PR, `lane:claude` and the claim; `node tools/ci/ship-pr.mjs --pr <n>
   --apply` flips ready and adds `land` after ready-gate exits 0.
+- Small readers (#8055, census #8046; each CLI-only, read-only, its flags and `--json` keys in `--help`):
+  `node tools/ci/gh-comments.mjs --issue <n> [--last K]` (title, state, labels, body, the K newest comments, linked
+  PRs; it pages to the end) and `--since 3h [--decision]` (repo-wide; `--decision`: Bryce's `decision:` comments);
+  `node tools/ci/pr-board.mjs --pr 7949,7958 --brief` and `--merged-since 3h`; `node tools/ci/train-status.mjs
+  [--last]` (the open or last train: cars, CI tally, `gate`, the land.yml screen job's `= merge-train` line, close
+  reason); `node tools/ci/config-paths.mjs --pr <n> | <file>…` (protected / routine / plain, and the `config-ok` the
+  PR needs, by merge-gate's own predicates); `node tools/manifest.cjs --keys | --get CSS [--minus CSS_DEFERRED] [--bytes]`.
+  `tests/unit/cli-help-lint.test.mjs` fails a tools CLI whose `--help` omits a declared flag or its `--json` keys
+  (offenders in `tests/data/cli-help-allowlist.json`, which only shrinks).
 
 ### Read-only UI inspector
 
