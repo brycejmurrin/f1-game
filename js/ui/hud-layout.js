@@ -866,7 +866,7 @@ const HudLayout = (function () {
     for (const [n, d, txt] of put) { if (d != null) n.data = d; else n.textContent = txt; }
     return { left: Math.min(r.left, w.left), top: Math.min(r.top, w.top), right: Math.max(r.right, w.right), bottom: Math.max(r.bottom, w.bottom) };
   }
-  const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam";   // + #pausebtn by id
+  const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam, #hud-pit, #hud-pit-actions > button";   // + #pausebtn by id
   /** The painted rects keepUser keeps a saved piece off (ARRANGE's Bring Into View uses the same list). */
   function ctrlRects() {
     const out = [], n = Array.from(doc.querySelectorAll(KEEP_CTRL));
@@ -952,7 +952,7 @@ const HudLayout = (function () {
         && mapBox.top < r.bottom - 0.5 && mapBox.bottom > r.top + 0.5;
     });
     const blocks = [];
-    for (const el of doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn, #pausebtn, #btn-cam, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
+    for (const el of doc.querySelectorAll(KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
       if (autoMap && el === mapEl) continue;
       if ((el.id === "hud-tyre" || el.id === "hud-gearbox") && seedReadout(el)) continue;
       const r = box(el); if (r) blocks.push(r);

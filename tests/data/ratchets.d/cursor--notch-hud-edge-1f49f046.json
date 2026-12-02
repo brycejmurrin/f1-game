@@ -1,15 +1,19 @@
 {
   "files": {
     "css/hud.css": {
-      "codeLines": 2,
-      "lines": 2
+      "codeLines": 13,
+      "lines": 16
     },
     "js/ui/hud-layout.js": {
       "lines": 1
+    },
+    "js/ui/hud.js": {
+      "codeLines": 2,
+      "lines": 2
     }
   },
   "tree": {
-    "eagerCodeBytes": 856,
-    "typeofGuards": 1
+    "eagerCodeBytes": 3278,
+    "typeofGuards": 2
   }
 }

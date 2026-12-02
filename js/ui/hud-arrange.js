@@ -6,9 +6,15 @@ const HudArrange = (() => {
   const TOUCH_CARRIED = ["ot", "aero", "bb"];
   const MIN_CLASH = 3; // px of overlap on BOTH axes before a pair is a clash (touching is not)
   const FIT_GAP = 6;
-  const FIT_ZONES = {
-    left: ["flag", "announce"], top: ["gaps"], right: ["sectors", "tyre", "damage", "limits"],
-  };
+  const FIT_GROUPS = [
+    ["left", ["flag", "announce"]], ["top", ["gaps"]],
+    ["right", ["sectors", "limits"]], ["right", ["tyre", "damage"]],
+  ];
+  const CONTROL_REFERENCES = [
+    ["#pedals", "Brake / Gas edge", ["#btn-brake", "#btn-throttle"]],
+    ["#steering", "Steering edge", ["#btn-steer-left", "#btn-steer-right"]],
+    ["#race-menu", "Pause / Camera edge", ["#pausebtn", "#btn-cam"]],
+  ];
   const T = 44;        // every toolbar control's touch target, CSS px — fixed chrome, never scaled (#5198)
   const BAR_H = T + 2 * 2 + 2 * 2;   // the one-row strip: 44 px controls + 2 px padding + 2 px border, each side = 52
   const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
@@ -76,6 +82,11 @@ const HudArrange = (() => {
   function fits(rect, zone, obstacles, gap = FIT_GAP) {
     return rect.l >= zone.l && rect.r <= zone.r && rect.t >= zone.t && rect.b <= zone.b && obstacles.every(o =>
       rect.r + gap <= o.l || rect.l >= o.r + gap || rect.b + gap <= o.t || rect.t >= o.b + gap);
+  }
+
+  function envelope(rects) {
+    return { l: Math.min(...rects.map(r => r.l)), t: Math.min(...rects.map(r => r.t)),
+      r: Math.max(...rects.map(r => r.r)), b: Math.max(...rects.map(r => r.b)) };
   }
 
   /** Fit a measured footprint along the requested edge, with extra columns inward on the right. */
@@ -213,6 +224,13 @@ const HudArrange = (() => {
 
     const elOf = (id) => { const row = ELEMENTS.find((e) => e[0] === id); return row ? document.querySelector(row[2]) : null; };
     const labelOf = (id) => { const row = ELEMENTS.find((e) => e[0] === id); return row ? row[1] : id; };
+    function controlReference(id, rects) {
+      const entry = CONTROL_REFERENCES.find(row => row[0] === id);
+      const boxes = entry && rects.filter(r => entry[2].includes(r.id));
+      if (!boxes?.length) return null;
+      const { l, t, r, b } = envelope(boxes);
+      return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+    }
     const visible = (el) => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return !!(r.width && r.height); };
     const idAt = (t) => {
       if (!t || !t.closest) return null;
@@ -439,9 +457,9 @@ const HudArrange = (() => {
         alignment.appendChild(el);
         return el;
       };
-      referencePick = referenceSelect("hud-arrange-reference", "Reference HUD element");
+      referencePick = referenceSelect("hud-arrange-reference", "Reference HUD element or control edge");
       appendOption(referencePick, "", "Reference");
-      referencePick.onchange = () => { referenceAction.disabled = referencePick.disabled || !referencePick.value; };
+      referencePick.onchange = paintReferenceActions;
       referenceAction = referenceSelect("hud-arrange-reference-action", "Align or match to reference");
       for (const [value, label] of [["", "Choose action"], ...REFERENCE_ACTIONS]) {
         appendOption(referenceAction, value, label);
@@ -456,6 +474,7 @@ const HudArrange = (() => {
       const fitButton = mk("Fit around my controls", "Fit around my controls", fitAroundControls, "hud-arrange-fit");
       previewButton = mk("Expanded preview", "Expanded preview of race HUD panels", () => {
         setExpandedPreview(!sampleUndo.length);
+        if (sampleUndo.length) { expanded = false; move.focus(); }
         after();
       }, "hud-arrange-expanded-preview");
       phonePresetButton = mk("Phone preset", "Phone preset: apply the aligned iPhone 15 Helmet HUD to the selected layout", applyPhoneHud, "hud-arrange-phone-preset");
@@ -474,16 +493,23 @@ const HudArrange = (() => {
     function paintReferences(rects) {
       if (!expanded || toolSection !== "align") return;
       const choices = rects.filter(({ id }) => id !== selected && id[0] !== "#").map(({ id }) => id);
+      for (const [id] of CONTROL_REFERENCES) if (controlReference(id, rects)) choices.push(id);
       if (choices.length !== referenceChoices.length || choices.some((id, i) => id !== referenceChoices[i])) {
         const previous = referencePick.value;
         referencePick.textContent = "";
         appendOption(referencePick, "", "Reference");
-        for (const id of choices) appendOption(referencePick, id, labelOf(id));
+        for (const id of choices) appendOption(referencePick, id, CONTROL_REFERENCES.find(row => row[0] === id)?.[1] || labelOf(id));
         referencePick.value = choices.includes(previous) ? previous : "";
         referenceChoices = choices;
       }
       referencePick.disabled = locked(selected) || !choices.length || !rects.some(({ id }) => id === selected);
+      paintReferenceActions();
+    }
+    function paintReferenceActions() {
       referenceAction.disabled = referencePick.disabled || !referencePick.value;
+      for (const option of referenceAction.children) {
+        option.disabled = referencePick.value.startsWith("#") && (option.value === "width" || option.value === "height");
+      }
     }
     /* Dock the strip to an edge away from the selected widget (#5198); see barSlot. */
     function placeBar(rects) {
@@ -535,6 +561,8 @@ const HudArrange = (() => {
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
+      move.textContent = expanded ? "Hide tools" : sampleUndo.length ? "Show tools" : "Tools";
+      move.setAttribute("aria-label", move.textContent === "Tools" ? "Layout tools" : move.textContent);
       move.setAttribute("aria-expanded", String(expanded));
       toolPanel.hidden = !expanded;
       for (const [key, { trigger, panel }] of Object.entries(sections)) {
@@ -576,7 +604,7 @@ const HudArrange = (() => {
         if (!visible(el)) continue;
         out.push(readBox(id, el));
       }
-      const ctl = document.querySelectorAll("#hud-dock .touchbtn:not([hidden]), #pausebtn, #btn-cam");
+      const ctl = document.querySelectorAll("#hud-dock .touchbtn:not([hidden]), #pausebtn, #btn-cam, #hud-pit, #hud-pit-actions > button");
       for (let i = 0; i < ctl.length; i++) {
         const el = ctl[i];
         if (!visible(el)) continue;
@@ -711,21 +739,24 @@ const HudArrange = (() => {
       if (!action || !selected || locked(selected) || !reference || reference === selected) return;
       flush();
       const element = elOf(selected), target = elOf(reference);
-      if (!visible(element) || !visible(target)) {
-        after("Choose two visible HUD elements.");
+      const control = reference.startsWith("#") ? controlReference(reference, rectsNow()) : null;
+      if (control && (action === "width" || action === "height")) return;
+      if (!visible(element) || (!control && !visible(target))) {
+        after("Choose a visible reference.");
         return;
       }
-      const edit = orig => referenceEdit(action, orig, element.getBoundingClientRect(), target.getBoundingClientRect(), ...layoutWH());
+      const label = CONTROL_REFERENCES.find(row => row[0] === reference)?.[1] || labelOf(reference);
+      const edit = orig => referenceEdit(action, orig, element.getBoundingClientRect(), control || target.getBoundingClientRect(), ...layoutWH());
       const currentValues = current(selected);
       if (Object.entries(edit(currentValues)).every(([key, value]) => currentValues[key] === value)) {
-        after("Already matches " + labelOf(reference) + ".");
+        after("Already matches " + label + ".");
         return;
       }
       remember();
       const orig = dragOrig(selected);
       HudLayout.set(selected, edit(orig), context.set, context.profile, true);
       dropIfUnchanged();
-      after("Updated using " + labelOf(reference) + ".");
+      after("Updated using " + label + ".");
     }
 
     function toggleLock() {
@@ -773,12 +804,47 @@ const HudArrange = (() => {
       return null;
     }
 
+    function fitLane(axis, rect, { w, h, map, tower, pedalRight, island, above }) {
+      const edge = current(rect.id).edge && island !== "safe";
+      const box = { left: rect.l, right: rect.r, top: rect.t, bottom: rect.b };
+      const safe = HudLayout.screenBounds(w, h, 4, edge ? box : null);
+      if (edge && island === "left") DockLayout.islandWidget(rect.id, box, safe, island, w, document, true, true);
+      if (axis === "left") return { l: Math.max(safe.left, map.l), t: map.b + FIT_GAP,
+        r: Math.min(safe.right, Math.max(map.r, w * .34)), b: Math.min(safe.bottom, h * .8) };
+      if (axis === "top") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t),
+        r: Math.min(safe.right, tower.l - FIT_GAP), b: Math.min(safe.bottom, h * .28) };
+      const band = edge && island === "right" && above && DockLayout.islandHudBand(w);
+      return { l: Math.max(safe.left, w * .55), t: safe.top,
+        r: band ? band.right : Math.min(safe.right, pedalRight), b: Math.min(safe.bottom, band ? band.bottom : h * .55) };
+    }
+
+    function placeStack(axis, stack, obstacles, geometry) {
+      const hull = envelope(stack);
+      // Every member keeps its own edge permission and its position within the stack.
+      const ranges = stack.map(rect => {
+        const lane = fitLane(axis, rect, geometry);
+        return { l: lane.l + hull.l - rect.l, t: lane.t + hull.t - rect.t,
+          r: lane.r + hull.r - rect.r, b: lane.b + hull.b - rect.b };
+      });
+      const zone = { l: Math.max(...ranges.map(r => r.l)), t: Math.max(...ranges.map(r => r.t)),
+        r: Math.min(...ranges.map(r => r.r)), b: Math.min(...ranges.map(r => r.b)) };
+      const goal = fitBox(hull.r - hull.l, hull.b - hull.t, zone, obstacles, axis === "right");
+      if (!goal) return null;
+      const dx = goal.l - hull.l, dy = goal.t - hull.t;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return stack;
+      const before = layoutSnapshot();
+      for (const { id } of stack) HudLayout.set(id, dragTo(dragOrig(id), dx, dy, geometry.w, geometry.h), context.set, context.profile, true);
+      const painted = stack.map(({ id }) => readBox(id, elOf(id)));
+      if (fits(envelope(painted), { l: zone.l - 1, t: zone.t - 1, r: zone.r + 1, b: zone.b + 1 }, obstacles, FIT_GAP - 1)) return painted;
+      HudLayout.restoreSnapshot(context.set, context.profile, before);
+      return null;
+    }
+
     function fitAroundControls() {
       flush(); drag = null; pinch = null; pointers.clear();
       const previewWasOn = !!sampleUndo.length;
       setExpandedPreview(true);
       const [w, h] = layoutWH();
-      const safe = HudLayout.screenBounds(w, h, 4);
       const boxes = new Map(rectsNow().filter(r => visibility(r.id)?.value !== "off").map(r => [r.id, r]));
       const map = boxes.get("map"), tower = boxes.get("tower");
       if (!map || !tower) {
@@ -787,25 +853,45 @@ const HudArrange = (() => {
         return;
       }
       const pedals = [boxes.get("#btn-brake"), boxes.get("#btn-throttle")].filter(Boolean);
-      const right = pedals.length ? Math.min(safe.right, Math.max(...pedals.map(r => r.r))) : safe.right;
-      const zones = {
-        left: { l: Math.max(safe.left, map.l), t: map.b + FIT_GAP, r: Math.min(safe.right, Math.max(map.r, w * .34)), b: Math.min(safe.bottom, h * .8) },
-        top: { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t), r: tower.l - FIT_GAP, b: Math.min(safe.bottom, h * .28) },
-        right: { l: Math.max(safe.left, w * .55), t: safe.top, r: right, b: Math.min(safe.bottom, h * .55) },
+      const island = document.documentElement.getAttribute?.("data-hud-island");
+      const geometry = { w, h, map, tower, island, pedalRight: pedals.length ? envelope(pedals).r : w };
+      const above = { ...geometry, above: true };
+      const stock = (island === "left" || island === "right") && canApplyPhoneHud() ? HudLayoutEditor.phoneHelmetPreset(editSide) : {};
+      const matchesStock = id => {
+        const value = current(id);
+        return stock[id] && Object.entries(stock[id]).every(([key, expected]) => value[key] === expected);
       };
-      const aboveIsland = document.documentElement.getAttribute?.("data-hud-island") === "right" && DockLayout.islandHudBand(w);
-      const edgeZone = aboveIsland && { ...zones.right, r: aboveIsland.right, b: Math.min(zones.right.b, aboveIsland.bottom) };
+      const stockMap = !stock.map || matchesStock("map"), stockTower = !stock.tower || matchesStock("tower");
+      const stockPedals = island !== "left" || !pedals.length || Math.abs(geometry.pedalRight - DockLayout.islandHudBand(w).right) < 1;
       remember();
       const skipped = [];
       let count = 0;
-      for (const [zone, ids] of Object.entries(FIT_ZONES)) for (const id of ids) {
-        const rect = boxes.get(id);
-        if (!rect || locked(id)) continue;
-        const obstacles = [...boxes.values()].filter(o => o.id !== id);
-        const placed = (zone === "right" && edgeZone && current(id).edge && placeForFit(id, rect, edgeZone, obstacles, true))
-          || placeForFit(id, rect, zones[zone], obstacles, zone === "right");
-        if (placed) { boxes.set(id, placed); count++; }
-        else skipped.push(labelOf(id));
+      for (const [axis, ids] of FIT_GROUPS) {
+        const stack = ids.filter(id => !locked(id)).map(id => boxes.get(id)).filter(Boolean);
+        if (!stack.length) continue;
+        const others = [...boxes.values()].filter(o => !stack.includes(o));
+        const overlaps = clashes([...stack, ...others]).some(([id]) => stack.some(r => r.id === id));
+        const railsMatch = axis === "right" ? stockPedals : stockMap && (axis === "left" || stockTower);
+        if (railsMatch && !overlaps && stack.every(({ id }) => matchesStock(id))) {
+          count += stack.length;
+          continue;
+        }
+        const fitAbove = axis === "right" && island === "right" && stack.every(({ id }) => current(id).edge);
+        const placedStack = stack.length > 1 && !clashes(stack).length &&
+          ((fitAbove && placeStack(axis, stack, others, above)) || placeStack(axis, stack, others, geometry));
+        if (placedStack) {
+          for (const rect of placedStack) boxes.set(rect.id, rect);
+          count += stack.length;
+          continue;
+        }
+        for (const rect of stack) {
+          const obstacles = [...boxes.values()].filter(o => o.id !== rect.id);
+          const aboveRoom = axis === "right" && island === "right" && current(rect.id).edge;
+          const placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
+            || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right");
+          if (placed) { boxes.set(rect.id, placed); count++; }
+          else skipped.push(labelOf(rect.id));
+        }
       }
       dropIfUnchanged();
       const result = count ? count + (count === 1 ? " panel fits." : " panels fit.") : "No panels fit these zones.";
@@ -936,25 +1022,71 @@ const HudArrange = (() => {
         });
         el.textContent = value;
       };
+      const sampleRows = (el, rows) => {
+        if (!el) return;
+        show(el);
+        attr(el, "data-col-compact", null);
+        for (const child of [...el.children]) {
+          const hidden = child.hidden;
+          child.hidden = true;
+          sampleUndo.push(() => { if (child.hidden) child.hidden = hidden; });
+        }
+        for (const [attributes, cells] of rows) {
+          const row = document.createElement("div");
+          for (const [key, value] of Object.entries(attributes)) row.setAttribute(key, value);
+          for (const [tag, value, key] of cells) {
+            const cell = document.createElement(tag);
+            if (key) cell.setAttribute("data-k", key);
+            if (tag === "b" && (attributes["data-k"] === "loss" || attributes["data-k"] === "next")) {
+              cell.style.maxWidth = "24ch";
+              cell.style.overflowWrap = "anywhere";
+            }
+            cell.textContent = value;
+            row.appendChild(cell);
+          }
+          el.appendChild(row);
+          sampleUndo.push(() => { if (row.parentNode === el) el.removeChild(row); });
+        }
+      };
       attr(document.body, "data-hud-expanded-preview", "");
       const delta = q("#hud-delta"), gaps = elOf("gaps"), tyres = elOf("tyre"), damage = elOf("damage");
       const limits = elOf("limits"), flag = elOf("flag"), radio = elOf("announce");
       for (const el of [delta, gaps, tyres, damage, limits, flag, radio]) show(el);
       attr(delta, "data-pending", null);
+      attr(delta, "data-sign", "slow");
+      attr(delta, "data-ref", "best");
       attr(gaps, "data-empty", null);
-      attr(tyres, "data-plan", "now");
-      attr(flag, "data-flag", "vsc");
+      attr(q("#hud-gap-ahead"), "data-pit", "P12");
+      attr(q("#hud-gap-behind"), "data-pit", "IN");
+      attr(tyres, "data-plan", "soon");
+      attr(flag, "data-flag-cue", "vsc");
+      if (flag) {
+        const style = (flag.getAttribute("class") || "").replace(/\bflag-(?:vsc|sc|red|blue)\b/g, "");
+        attr(flag, "class", (style + " flag-vsc").trim());
+      }
       attr(radio, "data-kind", "warning");
       attr(radio, "data-lane-collapsed", null);
       attr(q('#hud-damage [data-part="fwL"]'), "data-lvl", "3");
       for (const [selector, value] of [
         ["#hud-pos", "22/22"], ["#hud-lap", "78/78"], ["#hud-time", "10:00.00"],
-        ["#hud-best", "2:59.99"], ["#hud-delta-n", "+99.999"], ["#hud-gap-ahead", "▲ NOR 12.8s P12"],
+        ["#hud-best", "2:59.99"], ["#hud-delta-n", "+12.456"], ["#hud-gap-ahead", "▲ NOR 12.8s"],
         ["#hud-gap-behind", "▼ PIA 99.9s"], ["#hud-tyre-code", "S"], ["#hud-plan", "BOX NEXT LAP"],
         ["#hud-damage [data-dmg-text]", "FW L 100%\nSUSP"], ["#hud-limits .limits-dots", "●●●● +105s"],
         ["#hud-flag", "VIRTUAL SAFETY CAR"], ["#announce-num", "3"], ["#announce-who", "RACE CONTROL"],
         ["#announce-text", "VSC. SLOW DOWN.\nHOLD POSITION."],
       ]) text(q(selector), value);
+      sampleRows(elOf("rel"), [
+        [{ "data-lap": "up" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
+        [{}, ["P12", "NOR", "−0.824", "M", ""]],
+        [{ "data-self": "", "data-col-row": "" }, ["P13", "YOU", "·", "S", ""]],
+        [{}, ["P14", "PIA", "+1.296", "PIT", ""]],
+        [{ "data-lap": "down" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
+      ].map(([attributes, cells]) => [{ role: "listitem", ...attributes },
+        cells.map((value, i) => ["span", value, ["pos", "code", "gap", "tyre", "lap"][i]])]));
+      sampleRows(elOf("strat"), [
+        ["tyre", "TYRES", "S 5 L"], ["loss", "PIT LOSS", "15 s · EST WINDOW +4 s · CAUTION"],
+        ["next", "NEXT", "L12 H · EST TYRES SHORT OF L12"], ["uc", "▲ UNDERCUT", "NOR"], ["cov", "▼ COVER", "PIA"],
+      ].map(([key, label, value]) => [{ "data-k": key }, [["span", label], ["b", value]]]));
       const sectorValues = document.querySelectorAll("#hud-sectors .sec-val");
       for (const el of sectorValues) text(el, "▲1:01.980");
       const sectors = elOf("sectors");
@@ -1008,7 +1140,8 @@ const HudArrange = (() => {
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
         document.body.setAttribute("data-hud-arrange", "1");
-        selectIsland("off");
+        const side = document.documentElement.getAttribute?.("data-hud-island");
+        selectIsland(side === "left" || side === "right" ? side : "off");
         HudLayout.apply?.();
         ghosts();
         // OVERTAKE / AERO / BRAKE BIAS are carried by the touch buttons: no box to arrange on touch (#5256).

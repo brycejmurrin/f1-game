@@ -2314,3 +2314,14 @@ test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDes
   assert.ok(clear, "clearReadouts is present");
   assert.match(clear[0], /!Dom\.isDesktop\(doc\)/, "clearReadouts broadcast map path keys off Dom");
 });
+
+test("visible pit cues and controls reserve room against movable HUD panels", () => {
+  const pit = { left: 260, top: 256, right: 400, bottom: 290, width: 140, height: 34 };
+  const work = { left: 260, top: 296, right: 410, bottom: 340, width: 150, height: 44 };
+  const cue = { hidden: false, getBoundingClientRect: () => pit };
+  const button = { hidden: true, getBoundingClientRect: () => work };
+  const { H } = load({}, { doc: { querySelectorAll: sel => sel.includes("#hud-pit") ? [cue, button] : [] } });
+  assert.deepEqual([...H.ctrlRects()], [pit]);
+  button.hidden = false;
+  assert.deepEqual([...H.ctrlRects()], [pit, work]);
+});

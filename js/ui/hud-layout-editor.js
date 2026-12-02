@@ -287,7 +287,7 @@ const HudLayoutEditor = (() => {
     tower: { x: 7.71225, y: 0, s: 63.82815 },
     map: { x: -5.2887323, y: 0, s: 135.9375, edge: true },
     gaps: { x: -0.1338065, y: 0, s: 76, width: 12.9, textSize: 95 },
-    flag: { x: -37.6633, y: 21.63, s: 84, width: 21.67694, edge: true },
+    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
     announce: { x: -47.1901474, y: 29.75965, s: 64, edge: true },
     tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
     // Reserve a two-line damage slot level with the Limits chip on the iPhone 15.

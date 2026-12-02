@@ -118,7 +118,9 @@ test("create: inert without a document or HudLayout; the pure API is frozen", ()
 // Exercise the real editor listeners with a tiny DOM and a controllable frame queue.
 function editor(pieceId = "piece", options = {}) {
   const ids = new Map(), listeners = {}, frames = new Map(), writes = [], observers = [];
-  let frame = 0, set = 'chase', profile = 'standard', dirty = false;
+  const movable = [pieceId, ...Object.keys(options.movable || {})];
+  const controlIds = Object.keys(options.controls || {});
+  let frame = 0, set = options.phonePreset ? 'helmet' : 'chase', profile = 'standard', dirty = false;
   const stats = { saves: 0, rects: 0 };   // storage writes; layout reads of the piece (each one a forced layout on a phone)
   class El {
     constructor(tag = 'div') { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.listeners = {}; this.hidden = false; this.style = { removeProperty(k) { delete this[k]; }, setProperty(k,v) { this[k]=v; }, getPropertyValue(k) { return this[k] || ""; } }; this.isConnected = true; }
@@ -136,16 +138,16 @@ function editor(pieceId = "piece", options = {}) {
     closest(sel) { return sel === "#" + pieceId && this.id === pieceId ? this : null; }
     getBoundingClientRect() {
       if (this.id === pieceId) stats.rects++;
-      const reference = options.references?.[this.id];
+      const reference = options.references?.[this.id] || options.controls?.[this.id];
       if (reference) return { ...reference, right: reference.left + reference.width, bottom: reference.top + reference.height };
       if (this.id === 'hud-arrange-bar') {
         const left = parseFloat(this.style.left) || 0, top = parseFloat(this.style.top) || 0;
         return { left, top, right: left + this.offsetWidth, bottom: top + this.offsetHeight, width: this.offsetWidth, height: this.offsetHeight };
       }
-      if (this.id === pieceId) {
-        const base = options.rect || { left: 10, top: 10, width: 20, height: 20 };
+      if (movable.includes(this.id)) {
+        const base = options.movable?.[this.id] || options.rect || { left: 10, top: 10, width: 20, height: 20 };
         if (!this.hasAttribute('data-hl-v4')) return { ...base, right: base.left + base.width, bottom: base.top + base.height };
-        const current = get(pieceId);
+        const current = get(this.id);
         const anchor = options.manualAnchor || (pieceId === 'announce'
           ? { left: viewport.innerWidth / 2, top: viewport.innerHeight / 4 }
           : base);
@@ -173,34 +175,48 @@ function editor(pieceId = "piece", options = {}) {
   const body = new El(); body.dataset = {};
   const doc = { body, createElement: tag => new El(tag), activeElement: null,
     documentElement: { clientWidth: options.layoutWidth || 0, clientHeight: options.layoutHeight || 0 },
-    getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)), querySelectorAll: () => [],
+    getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)),
+    querySelectorAll: selector => selector.startsWith("#hud-dock") ? controlIds.map(id => ids.get(id)) : [],
     addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
   if (options.island) doc.documentElement.getAttribute = key => key === "data-hud-island" ? options.island : null;
-  for (const id of [pieceId, ...Object.keys(options.references || {}), 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
+  const widgets = [...movable, ...Object.keys(options.references || {})];
+  for (const id of [...widgets, ...controlIds, 'hud', 'overlay', 'pmsettings', 'pausemenu', 'pm-hud-details', 'pm-hud-details-sum', 'rotate-device']) { const e = new El(); e.id = id; body.appendChild(e); }
   ids.get('rotate-device').setAttribute('aria-hidden', 'true');
   const values = new Map();
-  const key = (sn = set, pn = profile) => sn + ':' + pn;
-  const get = (id, sn, pn) => ({ x: 0, y: 0, s: 100, ...values.get(key(sn, pn)) });
-  const layout = { ELEMENTS: [[pieceId, 'Piece', '#' + pieceId], ...Object.keys(options.references || {}).map(id => [id, id, '#' + id])], shown: () => set, profile: () => profile, get,
+  const key = (sn = set, pn = profile, id = pieceId) => sn + ':' + pn + ':' + id;
+  const get = (id, sn, pn) => ({ x: 0, y: 0, s: 100, ...values.get(key(sn, pn, id)) });
+  for (const [id, entry] of Object.entries(options.phonePreset || {})) {
+    values.set(key(set, profile, id), entry);
+    ids.get(id).setAttribute('data-hl-v4', '');
+  }
+  const layout = { ELEMENTS: widgets.map(id => [id, id === pieceId ? 'Piece' : id, '#' + id]), shown: () => set, profile: () => profile, get,
     set(id, v, sn, pn, live, paintOnly) {
       writes.push({ id, v: { ...v }, sn, pn, live: !!live, paintOnly: !!paintOnly });
       if (live) dirty = true; else { stats.saves++; dirty = false; }
       const stored = options.snap ? Object.fromEntries(Object.entries(v).map(([k,n]) => [k, Math.round(n)])) : v;
-      values.set(key(sn, pn), { ...get(id, sn, pn), ...stored });
-      const el = ids.get(pieceId);
+      values.set(key(sn, pn, id), { ...get(id, sn, pn), ...stored });
+      const el = ids.get(id);
       el.setAttribute('data-hl-user', '');
       el.setAttribute('data-hl-v4', '');
       if (id === 'map') { el.style.removeProperty('--hud-clear-x'); el.style.removeProperty('--hud-clear-y'); }
       return get(id, sn, pn);
     }, commit() { if (!dirty) return false; dirty = false; stats.saves++; return true; }, resetEl(id, sn, pn) {
-      values.delete(key(sn,pn));
+      values.delete(key(sn, pn, id));
       ids.get(id).removeAttribute('data-hl-user');
       ids.get(id).removeAttribute('data-hl-v4');
       dirty = false;
     }, arrangeSnapshot(sn, pn) {
+      if (options.movable) return Object.fromEntries(movable.filter(id => values.has(key(sn, pn, id))).map(id => [id, get(id, sn, pn)]));
       const entry = values.get(key(sn, pn));
       return entry ? {...entry} : null;
     }, restoreSnapshot(sn, pn, snapshot) {
+      if (options.movable) {
+        for (const id of movable) {
+          if (snapshot?.[id]) this.set(id, snapshot[id], sn, pn, true);
+          else this.resetEl(id, sn, pn);
+        }
+        return;
+      }
       if (!snapshot) this.resetEl(pieceId, sn, pn);
       else this.set(pieceId, snapshot, sn, pn, true);
     }, endArrangeDraft(accept, sn, pn, initial) {
@@ -228,6 +244,7 @@ function editor(pieceId = "piece", options = {}) {
     HudLayout: layout, M4: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)) }, Log: { info() {} },
     requestAnimationFrame: fn => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: n => frames.delete(n),
     MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} } };
+  if (options.phonePreset) ctx.HudLayoutEditor = { phoneHelmetPreset: () => options.phonePreset };
   vm.createContext(ctx); vm.runInContext(ROW, ctx); ctx.SettingRow = ctx.window.SettingRow;
   if (options.island) vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
   loadDom(ctx);
@@ -281,6 +298,31 @@ test("reference tools align one axis, match painted size and undo each edit inde
   assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
   e.ids.get("hud-arrange-done").onclick();
   assert.equal(e.stats.saves, 1);
+});
+
+test("visible control groups are position references and offer no size match", () => {
+  const e = editor("piece", { layoutWidth: 852, layoutHeight: 393, controls: {
+    "btn-brake": { left: 739, top: 138, width: 97, height: 121 },
+    "btn-throttle": { left: 739, top: 263, width: 97, height: 121 },
+    "btn-steer-left": { left: 16, top: 270, width: 112, height: 104 },
+    pausebtn: { left: 791, top: 8, width: 45, height: 44 },
+    "hud-pit": { left: 330, top: 230, width: 192, height: 24 },
+  } });
+  e.api.setEditing(true);
+  e.ids.get("hud-arrange-move").onclick();
+  e.ids.get("hud-arrange-reference-tools").onclick();
+  const reference = e.ids.get("hud-arrange-reference"), action = e.ids.get("hud-arrange-reference-action");
+  assert.deepEqual(reference.children.map(({ value }) => value), ["", "#pedals", "#steering", "#race-menu"]);
+  reference.value = "#pedals";
+  reference.onchange();
+  assert.ok(action.children.find(({ value }) => value === "width").disabled);
+  action.value = "width";
+  action.onchange();
+  assert.equal(e.writes.length, 0);
+  action.value = "right";
+  action.onchange();
+  assert.equal(e.ids.get("piece").getBoundingClientRect().right, 836);
+  assert.ok(e.writes.every(({ id }) => id === "piece"));
 });
 
 test('editor: exit flushes the final drag once into its original camera/style and clears its frame', () => {
@@ -372,6 +414,34 @@ test("expanded preview restores paint after a toggle and when leaving Arrange", 
   assert.equal(e.stats.saves, 0);
 });
 
+test("expanded preview opens a compact view and restores real suffixes and panel rows", () => {
+  const e = editor("rel", { references: { strat: { left: 40, top: 175, width: 80, height: 30 } } });
+  const ahead = e.doc.createElement("div");
+  ahead.id = "hud-gap-ahead";
+  ahead.textContent = "▲ NOR 0.8s";
+  ahead.setAttribute("data-pit", "IN");
+  e.doc.body.appendChild(ahead);
+  const player = e.doc.createElement("div");
+  const rel = e.ids.get("rel"), strat = e.ids.get("strat");
+  rel.appendChild(player);
+  e.api.setEditing(true);
+  const tools = e.ids.get("hud-arrange-move"), preview = e.ids.get("hud-arrange-expanded-preview");
+  tools.onclick();
+  preview.onclick();
+  assert.equal(tools.textContent, "Show tools");
+  assert.equal(e.doc.activeElement, tools);
+  assert.equal(ahead.getAttribute("data-pit"), "P12");
+  assert.equal(ahead.textContent, "▲ NOR 12.8s");
+  assert.equal(rel.children.filter(el => !el.hidden).length, 5);
+  assert.equal(strat.children.filter(el => !el.hidden).length, 5);
+  tools.onclick();
+  preview.onclick();
+  assert.deepEqual(rel.children, [player]);
+  assert.equal(player.hidden, false);
+  assert.equal(ahead.getAttribute("data-pit"), "IN");
+  assert.equal(ahead.textContent, "▲ NOR 0.8s");
+});
+
 test("expanded preview keeps a HUD write made while it was up", () => {
   const e = editor();
   const lap = e.doc.createElement("div");
@@ -415,6 +485,7 @@ test("Notch right fits an Edge space readout to the right gutter above the islan
     },
   });
   e.api.setEditing(true);
+  assert.equal(e.ids.get("hud-arrange-notch-guide").value, "right");
   const map = e.ids.get("map"), sectors = e.ids.get("sectors"), fit = e.ids.get("hud-arrange-fit");
   const mapBefore = map.getBoundingClientRect();
   fit.onclick();
@@ -425,6 +496,60 @@ test("Notch right fits an Edge space readout to the right gutter above the islan
   assert.equal(placed.right, 836);
   assert.ok(placed.bottom <= 130);
   assert.deepEqual(map.getBoundingClientRect(), mapBefore);
+});
+
+test("Fit moves Sectors and Limits together to the notch-left pedal edge and Undo restores both", () => {
+  const e = editor("sectors", {
+    island: "left", phone: true, width: 852, height: 393, layoutWidth: 852, layoutHeight: 393,
+    insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
+    on: ["pos", "lap", "time", "best", "delta", "sectors", "limits"],
+    rect: { left: 728, top: 120, width: 92, height: 40 },
+    movable: { limits: { left: 728, top: 163, width: 92, height: 19 } },
+    references: { map: { left: 56, top: 8, width: 174, height: 174 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+    controls: { "btn-brake": { left: 739, top: 138, width: 97, height: 121 } },
+  });
+  e.api.setEditing(true);
+  assert.equal(e.ids.get("hud-arrange-notch-guide").value, "left");
+  const pick = e.ids.get("hud-arrange-element"), edge = e.ids.get("hud-arrange-edge");
+  edge.onclick();
+  pick.value = "limits";
+  pick.onchange();
+  edge.onclick();
+  const sectors = e.ids.get("sectors"), limits = e.ids.get("limits");
+  const before = [sectors.getBoundingClientRect(), limits.getBoundingClientRect()];
+  e.ids.get("hud-arrange-fit").onclick();
+  const a = sectors.getBoundingClientRect(), b = limits.getBoundingClientRect();
+  assert.equal(a.right, 836);
+  assert.equal(b.right, a.right);
+  assert.equal(b.top - a.bottom, 3);
+  assert.ok(b.bottom < 138);
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.deepEqual([sectors.getBoundingClientRect(), limits.getBoundingClientRect()], before);
+});
+
+test("Fit preserves stock notch banks, follows edited pedals and honors safe mode", () => {
+  for (const [island, pedalRight, expected] of [["left", 836, 836], ["right", 800, 836], ["left", 804, 804], ["safe", 836, 789]]) {
+    const e = editor("sectors", {
+      island, phone: true, width: 852, height: 393, layoutWidth: 852, layoutHeight: 393,
+      insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
+      on: ["pos", "lap", "time", "best", "delta", "sectors", "limits"],
+      rect: { left: 744, top: 55, width: 92, height: 53 },
+      movable: { limits: { left: 744, top: 111, width: 92, height: 14 } },
+      phonePreset: { sectors: { x: 0, y: 0, s: 100, edge: true }, limits: { x: 0, y: 0, s: 100, edge: true } },
+      references: { map: { left: 56, top: 8, width: 174, height: 174 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+      controls: { pausebtn: { left: 791, top: 8, width: 45, height: 44 },
+        "btn-brake": { left: pedalRight - 97, top: 138, width: 97, height: 121 } },
+    });
+    e.api.setEditing(true);
+    e.ids.get("hud-arrange-fit").onclick();
+    const sectors = e.ids.get("sectors"), limits = e.ids.get("limits");
+    assert.equal(sectors.getBoundingClientRect().right, expected);
+    assert.equal(limits.getBoundingClientRect().right, sectors.getBoundingClientRect().right);
+    if (expected === 836) {
+      assert.equal(e.writes.length, 0);
+      assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+    }
+  }
 });
 
 test('editor: keyboard entry selects a readout, focuses the selector and moves with arrows', () => {
