@@ -338,10 +338,12 @@ const TrackDetail = (function () {
         upOf: TrackMesh.upOf, bankOffsetAt: TrackMesh.bankOffsetAt, MAT: TrackGeom.MAT };
       const k = kerb = { idx: out.idx, i0: out.idx.length, i1: out.idx.length, prof: { pos: [], nrm: [], col: [], mat: [], trk: [], idx: [] } };
       // Called after each flat strip lands: the same strip, profiled, into the drawn-only buffer.
-      return (k0, k1, side) => {
+      // A def.kerbs corner (#7915) passes its own style: that strip takes its dims and profile.
+      return (k0, k1, side, style) => {
         k.i1 = out.idx.length;
         if (k.prof.failed) return;
-        try { kerbRibbon(track, k0, k1, side, k.prof, c); }
+        const cs = style && style !== c.style ? { ...c, ...TrackMesh.kerbDims(style), style } : c;
+        try { kerbRibbon(track, k0, k1, side, k.prof, cs); }
         catch (e) { k.prof.failed = true; Log.warn("track", "kerbProfile failed, flat kerbs: " + ((e && e.message) || e)); }
       };
     };

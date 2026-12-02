@@ -59,6 +59,9 @@
     // re-seats turns when the start line moves.
     sectors: [0.29, 0.62],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.3, 0.62])
     turns: [0.0849, 0.2332, 0.3032, 0.4907, 0.6026, 0.6754, 0.7164, 0.7323, 0.8526, 0.9058],
+    // kerbs (#7915): per-corner kerb style; the apex keeps its flat kerb (TrackMesh.kerbTurnSpans).
+    // Red Bull Ring: sausage kerbs behind the exits of T1 (Niki Lauda), T9 and T10 (Rindt).
+    kerbs: [{ turn: 1, side: "exit", style: "sausage" }, { turn: 9, side: "exit", style: "sausage" }, { turn: 10, side: "exit", style: "sausage" }],
     furniture: { tree: "fir",   fol: [0.17, 0.40, 0.22], lamp: "none" },  // lush emerald alpine spruce
     kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",   tyre: "stack",   board: "banner",    gantry: "portal",     camera: "monopole",  hoarding: "banner",
            runoff: [{ turn: 1, stack: "scenery" }, { turn: 3, stack: "scenery" }, { turn: 4, stack: "scenery" }] },
