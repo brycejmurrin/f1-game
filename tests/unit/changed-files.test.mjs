@@ -16,6 +16,7 @@ import { parseNameStatusZ, changedPaths, changedWithUntracked, resolveDeployBase
 import { changedVsDeploy, changedHeader } from "../../tools/ci/tooling-fast.mjs";
 import { pick } from "../../tools/ci/pick-unit-slices.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 test("parseNameStatusZ reads plain statuses and both ends of R and C records", () => {
   const z = (...f) => f.join("\0") + "\0";
@@ -29,12 +30,12 @@ test("parseNameStatusZ reads plain statuses and both ends of R and C records", (
 
 test("a real rename lists its source, and the circuit rules fire on it", () => {
   const dir = mkTmpDir("apex-rename-");
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    initRepo(dir);
     fs.mkdirSync(path.join(dir, "js/circuits"), { recursive: true }); fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
     fs.writeFileSync(path.join(dir, "js/circuits/cota.js"), "// a circuit with enough body to be detected as a rename\n".repeat(20));
-    g("add", "-A"); g("commit", "-qm", "base");
+    commitAll(dir, "base");
     g("mv", "js/circuits/cota.js", "docs/PHYSICS.md");
     g("commit", "-qam", "moved out of js/circuits");
     const withRenames = g("diff", "--name-only", "HEAD~1").split("\n");
@@ -54,12 +55,12 @@ test("a real rename lists its source, and the circuit rules fire on it", () => {
 // was invisible to `git diff <base>` until `git add`.
 test("deploy base: origin, else the local branch, else null; untracked files count as changed", () => {
   const dir = mkTmpDir("apex-deploy-base-");
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   try {
-    g("init", "-q", "-b", "work"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); g("add", "-A"); g("commit", "-qm", "base");
+    initRepo(dir, { branch: "work" });
+    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); commitAll(dir, "base");
     const baseSha = g("rev-parse", "HEAD");
-    fs.writeFileSync(path.join(dir, "b.js"), "2\n"); g("add", "-A"); g("commit", "-qm", "two");
+    fs.writeFileSync(path.join(dir, "b.js"), "2\n"); commitAll(dir, "two");
     fs.writeFileSync(path.join(dir, "new.js"), "untracked\n");
     fs.writeFileSync(path.join(dir, ".gitignore"), "ignored.js\n"); fs.writeFileSync(path.join(dir, "ignored.js"), "x\n");
 

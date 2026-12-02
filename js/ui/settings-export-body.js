@@ -360,18 +360,17 @@ function applySettings(file, G) {
   if (!file || file.format !== FORMAT) return { ok: false, reason: `not an ${FORMAT} file`, applied: 0, skipped: 0 };
   // A file is player input: a non-object `settings` or group is "nothing here",
   // never a value to assign into (strict mode throws on a primitive, #2191).
-  const isPlain = (o) => o !== null && typeof o === "object" && !Array.isArray(o);
-  const groups = isPlain(file.settings) ? Object.assign({}, file.settings) : {};
+  const groups = isObj(file.settings) ? Object.assign({}, file.settings) : {};
   // Legacy: REDUCE MOTION lived under appearance before ACCESSIBILITY.
-  if (isPlain(groups.appearance) && Object.prototype.hasOwnProperty.call(groups.appearance, "motion")
-      && (groups.a11y == null || isPlain(groups.a11y))
+  if (isObj(groups.appearance) && Object.prototype.hasOwnProperty.call(groups.appearance, "motion")
+      && (groups.a11y == null || isObj(groups.a11y))
       && !(groups.a11y && Object.prototype.hasOwnProperty.call(groups.a11y, "motion"))) {
     groups.a11y = Object.assign({}, groups.a11y, { motion: groups.appearance.motion });
   }
   // Old changes-only files can carry the line-speed flag in the predictive slider row.
   const oldCue = groups.steering?.brakeCue;
   if (oldCue === "on" || oldCue === "off") {
-    if ((groups.driving == null || isPlain(groups.driving)) && !Object.hasOwn(groups.driving || {}, "lineBrakeCue")) {
+    if ((groups.driving == null || isObj(groups.driving)) && !Object.hasOwn(groups.driving || {}, "lineBrakeCue")) {
       groups.driving = { ...groups.driving, lineBrakeCue: oldCue };
     }
     groups.steering = { ...groups.steering };
@@ -380,12 +379,12 @@ function applySettings(file, G) {
   // A STEERING SHEET FROM AN OLDER SCHEMA (#5004): the boot migration never runs over imported values (this
   // device is already at STEER_SCHEMA), so the file's own version runs the same ladder here first: a v2 PACE 3
   // is 0.750 of ground speed there and would read as 0.527 on today's grid.
-  if (isPlain(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
+  if (isObj(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
     groups.steering = SteerTuning.migrateValues(groups.steering.steerSchema, groups.steering);
   }
   // A FILE FROM THE OTHER KIND OF DEVICE (#5005): a desktop's renderer, quality and resolution pinned on the
   // phone boot desktop graphics. Every perDevice row stays this device's own; the receipt counts them skipped.
-  const device = isPlain(file.device) ? file.device : null;
+  const device = isObj(file.device) ? file.device : null;
   const here = thisDesktop(G), there = device?.desktop;
   // A file that does not say which kind of device saved it (no or a broken `device` block: hand-built, older)
   // is treated as the other kind on a page that knows its own: pinning its resolution and renderer here is
@@ -408,7 +407,7 @@ function applySettings(file, G) {
     // back: an older number would re-run migrations that have already run.
     if (row.info) continue;
     const g = groups[row.group];
-    if (!isPlain(g) || !Object.prototype.hasOwnProperty.call(g, row.k)) continue;
+    if (!isObj(g) || !Object.prototype.hasOwnProperty.call(g, row.k)) continue;
     // An unset (null) value is nothing to keep out, so it is not a skip either.
     const profile = row.k === "touchButtonProfiles" || row.k === "phoneButtonProfiles";
     if (row.noImport || (profile ? !profileMatches : crossDevice && (row.perDevice || row.deviceBound))) {
@@ -444,7 +443,7 @@ function applySettings(file, G) {
   // Earlier files shared one response across both surfaces. Only copy a
   // validated Touch write, so the same device and unset rules apply to Phone.
   if ((file.buttonResponseSchema === undefined || file.buttonResponseSchema === 1) &&
-      isPlain(groups.driving) && !Object.hasOwn(groups.driving, "phoneButtonProfiles")) {
+      isObj(groups.driving) && !Object.hasOwn(groups.driving, "phoneButtonProfiles")) {
     const touch = writes.find(([row]) => row.k === "touchButtonProfiles");
     if (touch) {
       const phone = SPEC.find(row => row.k === "phoneButtonProfiles");

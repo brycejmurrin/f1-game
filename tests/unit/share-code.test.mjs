@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = "js/ui/share-code.js";
 const j = (v) => JSON.parse(JSON.stringify(v));
@@ -70,6 +71,7 @@ function harness(opts = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/custom-liveries.js"), "utf8"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
   // ShareCode's livery sanitiser is SettingsExport._core.cleanLivery (#7052): load the real one.
   sandbox.Log = { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false };
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/settings-export.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, SRC), "utf8"), ctx, { filename: absSrc(SRC) });
   const ShareCode = sandbox.module.exports || vm.runInContext("ShareCode", ctx);
@@ -631,7 +633,8 @@ test("UNDO of a setup code on an empty store leaves the key absent, not pinned t
   sandbox.Log = { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
-  for (const f of ["js/data/garage-defaults.js", "js/core/hash32.js", "js/core/mat4.js", "js/career/save-migrate.js", "js/core/store.js"]) {
+  ensureM4(ctx);
+  for (const f of ["js/data/garage-defaults.js", "js/core/hash32.js", "js/career/save-migrate.js", "js/core/store.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   }
   const store = vm.runInContext("GameStore.store", ctx);

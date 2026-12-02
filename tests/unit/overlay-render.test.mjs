@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const source = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -85,6 +86,7 @@ test("#5885: the tower fits the whole 22-car field, the player's P22 row include
 test("every team plate meets 4.5:1, and so does the overlay's own text", () => {
   const { Render } = load();
   const ctx = vm.createContext({ Math, Object, Array });
+  ensureM4(ctx);
   vm.runInContext(source("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
   const teams = vm.runInContext("Teams.LIST", ctx);
   const css = (c) => "rgb(" + c.slice(0, 3).map((v) => Math.round(v * 255)).join(",") + ")";

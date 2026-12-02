@@ -115,7 +115,13 @@ for (const id of ["spa", "monaco"]) {
     assert.deepEqual(stats.mismatches, [], "records differ from the redraw capture");
     assert.ok(stats.calls > 100 && stats.records > 1000, `premise: ${id} captures foliage (${stats.calls} calls)`);
     const index = track._lightOccluders;
-    assert.ok(index && index.boxes.length % STRIDE === 0 && index.boxes.length > 0, "the index is built");
+    assert.ok(index && index.boxes.length % STRIDE === 0 && index.boxes.length > 0, "the build keeps the occluder boxes");
+    // #7885 member 5: the build no longer bins them (race entry); the first reader does.
+    assert.equal(index.cells, null, "the cells are not binned during the build");
+    const bins = G.lightBinSteps(index.boxes);
+    assert.equal(bins.next().done, false, "premise: the binning yields, so a reader can spread it over frames");
+    assert.equal(G.lightIndexReady(index), index, "lightIndexReady bins it to the end, in place");
+    assert.ok(index.cells && index.bounds && index.stamp.length === index.boxes.length / STRIDE, "binned in place");
     const old = oldIndex(index);
     let blocked = 0;
     for (const [eye, dx, dy, dz, maxT] of rays(index.bounds, 3000)) {
@@ -131,6 +137,25 @@ for (const id of ["spa", "monaco"]) {
     }
   });
 }
+
+test("a deferred index answers lightBlocked exactly as an eagerly binned one, and survives a structured clone", () => {
+  const records = [];
+  G.lightBox(records, {}, [0, 2, 10], [8, 4, 1]);
+  G.lightBox(records, {}, [40, 2, -30], [600, 3, 600]);   // a wide slab: the always-tested list
+  const eager = { _lightOccluders: G.lightIndex(records) };
+  const deferred = () => ({ boxes: G.lightIndex(records).boxes, cells: null, large: null, bounds: null, stamp: null, generation: 0, queries: 0, tests: 0 });
+  const lazy = { _lightOccluders: deferred() };
+  const cloned = structuredClone({ _lightOccluders: deferred() });
+  assert.equal(lazy._lightOccluders.cells, null, "premise: deferred");
+  for (const [eye, dx, dy, dz, maxT] of [[[0, 2, 0], 0, 0, 1, Infinity], [[0, 2, 0], 0, 0, 5, 1], [[0, 10, 10], 0, -1, 0, Infinity],
+    [[3, 2, 7], 0, 0, -1, Infinity], [[100, 2, 0], 0, 0, -1, 200], [[100, 9, 0], 0, 1, 0, Infinity]]) {
+    const want = G.lightBlocked(eager, eye, dx, dy, dz, maxT);
+    assert.equal(G.lightBlocked(lazy, eye, dx, dy, dz, maxT), want, `ray from ${eye}`);
+    assert.equal(G.lightBlocked(cloned, eye, dx, dy, dz, maxT), want, `cloned, ray from ${eye}`);
+  }
+  assert.deepEqual([...lazy._lightOccluders.bounds], [...eager._lightOccluders.bounds]);
+  assert.equal(G.lightBlocked({ _lightOccluders: { boxes: new Float32Array(0), cells: null } }, [0, 0, 0], 0, 0, 1, Infinity), false, "no boxes: never blocked");
+});
 
 test("records from a plain array (the VisorOptics test path) and from TrackModels.lightRecords index alike", () => {
   const acc = TM.lightRecords();

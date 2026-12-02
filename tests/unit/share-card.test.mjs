@@ -6,6 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -112,6 +113,7 @@ test("Daily Challenge exposes a delivery hook built from its canonical result", 
       async deliver(...args) { delivered.push(args); return "downloaded"; },
     },
   });
+  ensureM4(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/daily-challenge.js"), "utf8"), ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const Daily = vm.runInContext("DailyChallenge", ctx);
   const disk = new Map(), G = {

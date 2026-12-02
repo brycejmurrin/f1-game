@@ -31,12 +31,14 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
   const c = vm.createContext({ console, Math, Object, Array, Number, String, JSON });
+  ensureM4(c);
   vm.runInContext(readFileSync(join(ROOT, "js/data/teams.js"), "utf8"), c, { filename: absSrc("js/data/teams.js") });
   return vm.runInContext("Teams.isReal", c);
 })();
@@ -111,9 +113,11 @@ function loadHarness(options = {}) {
   vm.runInContext(src("js/data/driver-ratings.js"), ctx, { filename: absSrc("js/data/driver-ratings.js") });
   vm.runInContext(src("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
   vm.runInContext(src("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
+  ensureM4(ctx);
   vm.runInContext(src("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   // The MY TEAM identity is shape-gated by the GARAGE file's garageValue.
   if (options.settingsExport !== false) {
+    ensureM4(ctx);
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }

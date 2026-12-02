@@ -13,11 +13,12 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
+import { nodeRun } from "../helpers/node-run.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CHECK = path.join(ROOT, "tools/check/offline-precache-check.cjs");
 const src = fs.readFileSync(CHECK, "utf8");
-const run = (...args) => spawnSync(process.execPath, [CHECK, ...args], { cwd: ROOT, encoding: "utf8", timeout: 20000 });
+const run = (...args) => nodeRun(CHECK, args, {}, { timeout: 20000 });
 
 test("the check waits for SETTLED, which sw.js writes after the scenery pools (COMPLETE lands before them)", () => {
   const waits = [...src.matchAll(/c\.match\("(__apex_install_\w+__)"\)/g)].map((m) => m[1]);

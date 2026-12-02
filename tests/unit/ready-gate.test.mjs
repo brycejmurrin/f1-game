@@ -14,6 +14,7 @@ import {
   GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D, GUARDS_JOB, guardsVerdict, newestByName, localVerdict, evaluate, shaPrefixMatch,
   stampReadySha, planHash, planVerdict, withPlan, memoryVerdict, withMemory, resolveSha, verdictLine, mergeableProblem, draftProblem, main,
 } from "../../tools/ci/ready-gate.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const TMP = path.join(ROOT, "artifacts", "tmp");
@@ -84,15 +85,15 @@ test("localVerdict: a bare-sha stamp matches the tip by prefix; the suite log mu
 test("a tree stamp agrees with the tip once exactly the verified edits are committed (work-tree-id)", async () => {
   const { workTreeId, commitTreeId } = await import("../../tools/lib/work-tree-id.mjs");
   const dir = fs.mkdtempSync(path.join(TMP, "ready-gate-tree-"));
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); g("add", "-A"); g("commit", "-qm", "base");
+    initRepo(dir);
+    fs.writeFileSync(path.join(dir, "a.js"), "1\n"); commitAll(dir, "base");
     assert.equal(workTreeId(dir), commitTreeId("HEAD", dir), "a clean tree is HEAD's tree");
     fs.writeFileSync(path.join(dir, "a.js"), "2\n"); fs.writeFileSync(path.join(dir, "new.test.mjs"), "x\n");
     const dirty = workTreeId(dir);
     assert.notEqual(dirty, commitTreeId("HEAD", dir));
-    g("add", "-A"); g("commit", "-qm", "the verified edits");
+    commitAll(dir, "the verified edits");
     const tip = g("rev-parse", "HEAD");
     assert.equal(commitTreeId("HEAD", dir), dirty, "commit exactly what was verified and the gate's comparison agrees");
     const s = stamp("rg-real-tree-", { sha: tip, tree: dirty });
