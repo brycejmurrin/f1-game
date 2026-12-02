@@ -95,7 +95,7 @@
     // Silverstone: sausage kerbs behind the exits of Village (T3) and Vale (T16).
     kerbs: [{ turn: 3, side: "exit", style: "sausage" }, { turn: 16, side: "exit", style: "sausage" }],
     furniture: { tree: "broad", fol: [0.28, 0.45, 0.22], lamp: "none", treeCrown: "vase" },  // English oak copses, mid-green. 22% of "broad" crowns turn autumn gold/rust (build-props.js plantTree); set furniture.autumn: 0 once PR #2075 lands. Every other species costs +2.6% props tris (over the ratchet).
-    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "stack",   board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "tecpro",  board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["navy", "steel", "alu"],  // Silverstone blue
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.
