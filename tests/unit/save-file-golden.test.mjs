@@ -209,7 +209,10 @@ test("garage-v1 fixture: apply on an empty device, collectGarage gives the same 
   const h = await boot();
   const r = h.garage(file);
   assert.deepEqual({ ok: r.ok, applied: r.applied, skipped: r.skipped, failed: r.failed }, { ok: true, applied: 7, skipped: 0, failed: 0 });
-  assert.deepEqual(plain(h.SE.collectGarage()).garage, file.garage);
+  // #7937 m4: the garage WRITER no longer carries careerSetup.* (the career file does); the reader still loads it.
+  const written = Object.fromEntries(Object.entries(file.garage).filter(([k]) => !k.startsWith("careerSetup.")));
+  assert.deepEqual(plain(h.SE.collectGarage()).garage, written);
+  assert.deepEqual(JSON.parse(h.disk.get("apex26.careerSetup.haas")), file.garage["careerSetup.haas"]);
 });
 
 test("career-v1 fixture: six slots and the live pointer round-trip through LOAD CAREER FILE", async () => {

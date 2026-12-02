@@ -475,7 +475,7 @@ function applyGarage(file) {
   const prepared = {};
   let applied = 0, skipped = 0, failed = 0, droppedLiveries = 0, remappedLiveries = 0;
   for (const k of Object.keys(g)) {
-    if (!isGarageKey(k)) { skipped++; continue; }
+    if (!isGarageKey(k) && !(k.startsWith("careerSetup.") && isGarageKey("setup." + k.slice(12)))) { skipped++; continue; }   // pre-m4 file
     const v = garageValue(k, g[k]);
     if (v === undefined) { skipped++; continue; }
     if (k.indexOf("livery.custom.") === 0 && Array.isArray(g[k])) droppedLiveries += g[k].length - v.length;
