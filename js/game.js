@@ -4326,7 +4326,7 @@ function syncRotateBlocker(moveFocus) {
   if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
-    const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
+    const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
     els.pausemenu.hidden = hide;

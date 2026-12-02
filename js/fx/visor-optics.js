@@ -306,7 +306,10 @@ const VisorOptics = (function () {
       if (rec.age >= 0 && rec.x === x && rec.y === y && rec.z === z) { slot = rec; break; }
       if (rec.age < oldest.age) oldest = rec;
     }
-    if (!slot) { slot = oldest; slot.x = x; slot.y = y; slot.z = z; slot.value = raw; }
+    if (!slot) {
+      if (raw <= 0) return raw;
+      slot = oldest; slot.x = x; slot.y = y; slot.z = z; slot.value = raw;
+    }
     const v = raw <= 0 || raw >= 1 || !(dt > 0) ? raw : slot.value + (raw - slot.value) * (1 - Math.exp(-Math.min(dt, 0.1) * 30));
     slot.value = v; slot.age = _coverageEpoch;
     return v;
@@ -1298,6 +1301,10 @@ const VisorOptics = (function () {
   // camBasis / projectDir / LEVEL / FRINGE stay module-private: lightMap + tick
   // close over them; no js/ or test reader used the public VisorOptics.* forms.
   function peekGlintPool(i) { return _glintOutPool[i | 0]; }
-  return { bind, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG, peekGlintPool };
+  function peekCoverage(x, y, z) {
+    for (const rec of _coverage) if (rec.age >= 0 && rec.x === x && rec.y === y && rec.z === z) return rec.value;
+    return null;
+  }
+  return { bind, setCockpitOccluder, tick, clear, captureLight, capturePort, captureSnapshot, lightField, frameLens, folded, stats, blendMode, lightMap, sunFacing, lampAdapt, portPath, portBox, portImage, tintRGB, BEAMS, MAX_GLINTS, sceneFromG, peekGlintPool, peekCoverage };
 })();
 Object.freeze(VisorOptics);
