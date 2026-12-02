@@ -274,6 +274,13 @@ const SceneryStructures = (function () {
       const fTag = `fence|${side}|${gap}|${postKey}|${meshKey}`;
       const ends = fenceEnds.get(fTag) || fenceEnds.set(fTag, new Map()).get(fTag);
       let firstSheet = true;
+      // A strided WALL-TOP fence (detail 0, every phone; #8189): its plain mesh
+      // sheets fuse into the props soup (the same spans, so the same seams) and
+      // its posts stand at least POST_M apart, not one per sheet: Jeddah's
+      // lap-long fence was 2,560 instances (+77 % of the circuit's phone census).
+      const bake = !!(strideAt && mountY) && st === "mesh" && !hiF;
+      const POST_M = 20;
+      let sinceP = Infinity;
       along(s0, s1, strideAt || 5, (k, spacing, shift) => {
         const p0 = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "fence", p0.c[0], p0.c[2], roadMargin, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
@@ -294,11 +301,14 @@ const SceneryStructures = (function () {
         const foot = base ? 0.05 : 0.4;   // a wall-top post seats 5 cm into the cap
         const postPlace = { o: vadd(p.c, p.u, -foot - extra),
                             r: p.r, u: p.u, t: p.t, s: [1, h + foot + extra, 1] };
-        ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
+        const i = (k - fk0 + n) % n;
+        const isLast = fFull ? i + Math.round((spacing + 2 * (shift || 0)) / ds) >= n : i + Math.round((spacing + 2 * (shift || 0)) / ds) > fEnd;
+        sinceP += spacing;
+        if (!bake || firstSheet || isLast || sinceP >= POST_M) { sinceP = 0; ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
           (rec) => {
             rec.cyl([0, 0, 0], 0.13, 1, postCol, postSeg);
           },
-          { kind: "fence", k, side });
+          { kind: "fence", k, side }); }
         if (hiF) ctx.instance(crankKey, { o: vadd(p.c, p.u, h), r: p.r, u: p.u, t: p.t },
           (rec) => {
             const d = -side;
@@ -326,10 +336,8 @@ const SceneryStructures = (function () {
         // starts. Everywhere else it keeps the mirrored half stride: a seam that
         // does not overlap is not shortened into a gap (pr-reviewer, #8189).
         const pvM = spacing - 2 * (shift || 0), nxM = spacing + 2 * (shift || 0);
-        const i = (k - fk0 + n) % n;
         const proj = (a, b) => (b[0] - a[0]) * p.t[0] + (b[1] - a[1]) * p.t[1] + (b[2] - a[2]) * p.t[2];
         let back = pvM / 2, fwd = nxM / 2;
-        const isLast = fFull ? i + Math.round(nxM / ds) >= n : i + Math.round(nxM / ds) > fEnd;
         if (firstSheet) {
           for (let d = 1, D = Math.round(pvM / ds); d <= D; d++) {
             const e = ends.get((k - d + n) % n);
@@ -347,6 +355,14 @@ const SceneryStructures = (function () {
         if (firstSheet) ends.set(k, Object.assign(ends.get(k) || {}, { back }));
         if (isLast) ends.set(k, Object.assign(ends.get(k) || {}, { fwd }));
         firstSheet = false;
+        // A baked sheet stands on the cap (seated 5 cm, as the posts): with a post
+        // only every POST_M it is its own support, so it runs cap to top.
+        if (bake) {
+          ctx.instance(`${meshKey}|cap`, span,
+            (rec) => { rec.box([0, (h - foot) / 2, 0], [0.05, h + foot, 1], meshCol); },
+            { kind: "fence", k, side }, { soup: true });
+          return;
+        }
         ctx.instance(meshKey, span,
           (rec) => {
             if (hiF) {

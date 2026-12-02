@@ -102,7 +102,8 @@ for (const id of ["monaco", "baku"]) {
     const t = build(id);
     const panels = t.graph.nodes.filter((nd) => nd.meta && nd.meta.kind === "streetBarrier");
     const posts = t.graph.nodes.filter((nd) => /^fence-post\|/.test(nd.model) && nd.meta && nd.meta.kind === "fence");
-    assert.ok(posts.length > 300, `${id}: ${posts.length} fence posts`);
+    // #8189: at detail 0 a post stands every >= 20 m, not one per sheet (Monaco 227).
+    assert.ok(posts.length > 200, `${id}: ${posts.length} fence posts`);
     assert.equal(t.graph.nodes.filter((nd) => /^fence-plate\|/.test(nd.model)).length, 0, `${id}: base plates on a wall top`);
     const off = [];
     for (const p of posts) {
@@ -194,7 +195,8 @@ for (const id of ["singapore", "jeddah", "vegas"]) {
     const t = build(id);
     assert.ok(t.def.barrier.fence > 2.1, `${id}: barrier.fence ${t.def.barrier.fence}`);
     const posts = t.graph.nodes.filter((nd) => /^fence-post\|/.test(nd.model) && nd.meta && nd.meta.kind === "fence");
-    assert.ok(posts.length > 300, `${id}: ${posts.length} fence posts`);
+    // #8189: at detail 0 a post stands every >= 20 m, not one per sheet (Monaco 227).
+    assert.ok(posts.length > 200, `${id}: ${posts.length} fence posts`);
   });
 }
 for (const id of ["singapore", "jeddah", "vegas"]) {
