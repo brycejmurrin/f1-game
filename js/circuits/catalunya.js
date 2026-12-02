@@ -83,7 +83,7 @@
     // Catalunya: sausage kerbs behind the exits of T10 (La Caixa) and T14.
     kerbs: [{ turn: 10, side: "exit", style: "sausage" }, { turn: 14, side: "exit", style: "sausage" }],
     furniture: { tree: "stonePine",   fol: [0.16, 0.32, 0.17], lamp: "none",  lc: [0.96, 0.96, 1.0], sparse: true },  // thin Catalan umbrella pine
-    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "leaning",   tyre: "stack",   board: "monopole",  gantry: "portal",     camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "kiosk",     rail: "wArmco",      fence: "leaning",   tyre: "tecpro",  board: "monopole",  gantry: "portal",     camera: "lattice",   hoarding: "panel" },
     standSet: ["pastel", "concrete", "terracotta"],  // bleached white render, warm Catalan trim
     // cityStyle: neon / dayPal name TrackSceneryData.NC / .DC colours
     cityStyle: { neon: ["gold", "red", "white", "orange"], bias: 0.14, fh: [8, 18], bh: [14, 30],
