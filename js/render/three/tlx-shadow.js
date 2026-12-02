@@ -415,6 +415,7 @@
 
   function shadowSys(THREE, TSL, ctx) {
     const renderer = ctx.renderer;
+    const _colorDiscardOn = ctx.tagDiscard !== false;   // A-P2W: create()'s one read of apex26.tlxTagDiscard (#7926)
     // Keyed on the DEVICE, not the memory tier — js/render/glx/shadow.js's rule,
     // for its reasons: GRAPHICS: HIGH on a phone must not 4x the snap-cache
     // redraw cost (terrain + road + the whole city into the map, roughly every
@@ -508,11 +509,8 @@
       // A-P2W (vendored patch 17): WebGPU never writes this colour (depthMat.colorWrite) and
       // its blocker reads the depth texture, so the R8 store is never fetched — discard it
       // on every pass. apex26.tlxTagDiscard="0" keeps it (the WebGL2 leg's A-P2 is endPass).
-      if (renderer.backend && renderer.backend.isWebGPUBackend && _colorDiscardOn()) rt.apexDiscardColor = 1;
+      if (renderer.backend && renderer.backend.isWebGPUBackend && _colorDiscardOn) rt.apexDiscardColor = 1;
       return rt;
-    }
-    function _colorDiscardOn() {
-      try { return localStorage.getItem("apex26.tlxTagDiscard") !== "0"; } catch (_) { return true; }
     }
 
     const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
