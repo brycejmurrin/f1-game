@@ -706,6 +706,7 @@ const VisorOptics = (function () {
 
   function _helmet() { return typeof document !== "undefined" && !!document.body && document.body.hasAttribute("data-helmet-cam"); }
   function _opt(name, dflt) { return typeof CockpitOpts !== "undefined" && typeof CockpitOpts[name] === "function" ? CockpitOpts[name]() : dflt; }
+  const _savedShape = () => _opt("visorShape", "standard");   // the setting itself; _shape is the last helmet frame's (#8172)
   // VISOR BEAMS: CockpitOpts.visorBeams() is the 0..2 slider factor; a level word (a stub, an old URL) maps through BEAMS.
   function _beams() {
     const v = _opt("visorBeams", 1);
@@ -780,7 +781,7 @@ const VisorOptics = (function () {
     const box = bw > 0 && bh > 0;
     const w = Math.max(1, box ? bw : window.innerWidth | 0), h = Math.max(1, box ? bh : window.innerHeight | 0);
     const lightW = Math.ceil(w / 2), lightH = Math.ceil(h / 2);
-    const shape = _opt("visorShape", "standard");
+    const shape = _savedShape();
     const resized = w !== _w || h !== _h;
     const geometryChanged = shape !== _shape || resized;
     if (shape !== _shape) {
@@ -1229,7 +1230,7 @@ const VisorOptics = (function () {
     // The rim sheen and fringe trace the helmet's eye port: a photo from the HELMET seat only
     // (opts.helmet). Any other angle gets the glints and beams with no port outline (#6397).
     // The SAVED shape, never _shape: that is the last helmet frame's, stale after a Chase frame (#8172).
-    const base = Math.min(w, h), shape = opts.shape || _opt("visorShape", "standard");
+    const base = Math.min(w, h), shape = opts.shape || _savedShape();
     const paths = opts.helmet && typeof Path2D === "function" ? { rim: new Path2D(portPath(w, h, base * .03, shape)),
       out: new Path2D(portPath(w, h, base * .006, shape)), inn: new Path2D(portPath(w, h, base * .014, shape)) } : null;
     g.save();
@@ -1241,7 +1242,7 @@ const VisorOptics = (function () {
   function capturePort(canvas, opts = {}) {
     const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
     if (!g || !w || !h || typeof Path2D !== "function") return false;
-    const shape = opts.shape || _opt("visorShape", "standard"), soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
+    const shape = opts.shape || _savedShape(), soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
     const frame = "M-400,-400H" + (w + 400) + "V" + (h + 400) + "H-400Z";
     g.save();
     try {
