@@ -47,6 +47,8 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { maskNonCode } from "../lib/js-strip.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../manifest.cjs");
@@ -82,48 +84,14 @@ export function defaultFiles(root = ROOT) {
   for (const rel of rostered) {
     if (data.has(rel)) continue;
     if (rel === MANIFEST.PATHS.GAME
-        || SPEED_READ.test(stripNonCode(fs.readFileSync(path.join(root, rel), "utf8")))) files.push(rel);
+        || SPEED_READ.test(maskNonCode(fs.readFileSync(path.join(root, rel), "utf8")))) files.push(rel);
   }
   return files;
 }
 
 // ── source hygiene ────────────────────────────────────────────────────────────
-// Blank out comments and string/template bodies IN PLACE, so byte offsets (and
-// therefore line numbers) are preserved and a commented-out threshold or a
-// message like "speed > 15" cannot be mistaken for code.
-export function stripNonCode(src) {
-  const out = src.split("");
-  const blank = (from, to) => {
-    for (let i = from; i < to && i < out.length; i++) if (out[i] !== "\n") out[i] = " ";
-  };
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i], d = src[i + 1];
-    if (c === "/" && d === "/") {
-      let j = i + 2;
-      while (j < src.length && src[j] !== "\n") j++;
-      blank(i, j); i = j; continue;
-    }
-    if (c === "/" && d === "*") {
-      let j = src.indexOf("*/", i + 2);
-      j = j === -1 ? src.length : j + 2;
-      blank(i, j); i = j; continue;
-    }
-    if (c === '"' || c === "'" || c === "`") {
-      let j = i + 1;
-      while (j < src.length) {
-        if (src[j] === "\\") { j += 2; continue; }
-        if (src[j] === c) { j++; break; }
-        if (c !== "`" && src[j] === "\n") break;   // unterminated — bail at EOL
-        j++;
-      }
-      blank(i + 1, j - 1 >= i + 1 ? j - 1 : i + 1);
-      i = j; continue;
-    }
-    i++;
-  }
-  return out.join("");
-}
+// stripNonCode is maskNonCode (tools/lib/js-strip.mjs): comments and string bodies blanked in place, offsets kept.
+export { maskNonCode as stripNonCode };
 
 // ── the matcher ───────────────────────────────────────────────────────────────
 const SPEED = /\.speed\b/g;
@@ -205,7 +173,7 @@ function openParens(before) {
 export function speedLiteralViolations(files) {
   const hits = [];
   for (const [file, raw] of files) {
-    const src = stripNonCode(raw);
+    const src = maskNonCode(raw);
     const { fwd: CMP_NUM, back: NUM_CMP } = fileMatchers(src);
     const lines = raw.split("\n");
     const starts = [0];
@@ -270,7 +238,7 @@ export function readFiles(list = defaultFiles(), root = ROOT) {
   return new Map(list.map((f) => [f, fs.readFileSync(path.join(root, f), "utf8")]));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   exitIfHelp(args, `usage: node tools/check/vstd-lint.mjs [file-or-dir ...]
   Lists every .speed-vs-literal comparison in js/ (default scope) or the given files/dirs (non-recursive).

@@ -29,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCrests, paintAt } from "./crest-sweep.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { RecCtx } = loadCrests();
@@ -51,7 +52,7 @@ export function loadAtlas() {
   };
   sb.globalThis = sb;
   vm.createContext(sb);
-  for (const f of ["js/core/log.js", "js/data/teams.js", "js/car/liveries.js",
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
                    "js/car/crest-paths.js", "js/car/livery-design.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: f });
   const grab = (n) => vm.runInContext(n, sb);
@@ -139,7 +140,7 @@ export function pickTeams(A, only) {
   return A.Teams.LIST.filter((t) => ids.includes(t.id));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
     console.log("usage: node tools/car/livery-contrast.mjs [--team=<id>] [--json]\n  Scores every paint panel with >= 15 % area share for contrast (no browser, ~2 min for the grid; a glyph is crest-marks.test.mjs).");
     process.exit(0);

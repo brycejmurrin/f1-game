@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
 import sharp from 'sharp';
 import { BRYCE_WINDOWS } from '../lib/bryce-phone.mjs';
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const TEMPLATE=path.join(ROOT,'examples/visor-lab');
@@ -139,4 +140,4 @@ async function main(){
  else{if(!v.a||!v.b||!v.id)throw Error('--add requires --a, --b and --id');await addPair({gallery,id:v.id,title:v.title,a:v.a,b:v.b,aLabel:v['a-label'],bLabel:v['b-label'],selection:selectionFields(v),note:v.note});}
  console.log('A/B gallery:',path.join(gallery,'comparisons.html'));
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(e=>{console.error(e.stack||e);process.exitCode=1;});
+if(isMain(import.meta.url))main().catch(e=>{console.error(e.stack||e);process.exitCode=1;});

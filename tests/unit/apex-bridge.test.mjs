@@ -7,6 +7,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const SRC = fs.readFileSync(new URL("../../js/agent/apex-bridge.js", import.meta.url), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -50,6 +51,7 @@ function load({ search = "?apex=1&bridge=42", tok = "", apex = {}, gh = fakeGitH
     ...extra,
   });
   loadDom(ctx);
+  ensureM4(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/agent/apex-bridge.js") });
   return { api: vm.runInContext("ApexBridge", ctx), gh, store, ctx };
 }
@@ -1951,6 +1953,7 @@ test("#7491: gpuCapture turned on over the link ends with the link; one stored b
     loadDom(ctx);
     vm.runInContext(GPU_SRC, ctx, { filename: absSrc("js/agent/apex-gpu-capture.js") });
     apex.gpuCapture = vm.runInContext("ApexGpuCapture.api", ctx);
+    ensureM4(ctx);
     vm.runInContext(SRC, ctx, { filename: absSrc("js/agent/apex-bridge.js") });
     const api = vm.runInContext("ApexBridge", ctx);
     await flush();

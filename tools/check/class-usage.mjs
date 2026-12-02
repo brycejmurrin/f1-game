@@ -33,6 +33,7 @@ exitIfHelp(process.argv[1]?.endsWith("/class-usage.mjs") ? process.argv.slice(2)
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NAME = /^-?[_a-zA-Z][\w-]*$/;
@@ -208,7 +209,7 @@ export function unexplained(root = ROOT) {
   return sweep(root).undef.filter((u) => !u.queried && !(u.cls in KNOWN));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const { defined, applied, undef } = sweep();
   console.log(`defined ${defined.size}  applied ${applied.size}  applied-but-undefined ${undef.length}`);
   for (const u of undef) {

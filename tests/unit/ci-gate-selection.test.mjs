@@ -13,6 +13,7 @@ import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep } from ".
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { draftFilter, DRAFT_SLICES } from "../../tools/ci/lib/draft-node-slices.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 test("every path a ci.yml change filter names still exists", () => {
   // The job filters are `grep -qE` alternations over the changed-file list, and
@@ -126,14 +127,14 @@ test("the base resolver: a Pages call with no usable base selects everything, ne
   const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
   const script = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../tools/ci/ci-resolve-before.sh");
   const dir = mkTmpDir("apex-resolve-");
-  const g = (...a) => cp.execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   const resolve = (env) => cp.spawnSync("bash", [script],
     { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } });
   try {
-    g("init", "-q", "-b", "main"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
-    fs.writeFileSync(path.join(dir, "a"), "1\n"); g("add", "-A"); g("commit", "-qm", "one");
+    initRepo(dir, { branch: "main" });
+    fs.writeFileSync(path.join(dir, "a"), "1\n"); commitAll(dir, "one");
     const first = g("rev-parse", "HEAD");
-    fs.writeFileSync(path.join(dir, "a"), "2\n"); g("add", "-A"); g("commit", "-qm", "two");
+    fs.writeFileSync(path.join(dir, "a"), "2\n"); commitAll(dir, "two");
     const bogus = "1234567890123456789012345678901234567890";
 
     // The Pages call: empty, all-zero and unreachable bases all mean "everything".
@@ -435,7 +436,7 @@ test("XR filter executes renderer, lazy-roster and emulated-spec changes while s
   fs.mkdirSync(root, { recursive: true });
   const dir = fs.mkdtempSync(path.join(root.pathname, "xr-filter-"));
   try {
-    const git = (...args) => cp.execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const git = gitIn(dir);
     const write = (file, body) => {
       const dest = path.join(dir, file);
       fs.mkdirSync(path.dirname(dest), { recursive: true });

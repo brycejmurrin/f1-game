@@ -68,6 +68,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import * as espree from "espree";
 import * as eslintScope from "eslint-scope";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -695,6 +696,5 @@ function main() {
   }
 }
 
-const invokedDirectly = process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invokedDirectly = isMain(import.meta.url);
 if (invokedDirectly) main();

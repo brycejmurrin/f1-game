@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { read, boot, bootUi, fakePad, plain, rawPad, setBtn } from "../helpers/key-binds-rig.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 test("malformed imported binding slots cannot stop Controls initialization", () => {
   for (const kind of ["keys", "pad"]) {
@@ -21,6 +22,7 @@ test("malformed imported binding slots cannot stop Controls initialization", () 
     const sb = { GameStore: { store }, navigator: { userAgent: "test" } };
     sb.window = sb;
     const ctx = vm.createContext(sb);
+    ensureM4(ctx);
     vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
     loadDom(ctx);
     vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)

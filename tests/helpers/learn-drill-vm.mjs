@@ -8,14 +8,11 @@
  *
  * Writer: `node tests/helpers/learn-drill-vm.mjs --write` re-runs the 20 calibration runs into
  * tests/data/learn-drill-refs.json (tiers derived by deriveAeroTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 export const DUTIES = Array.from({ length: 20 }, (_, k) => +(1 - k * 0.05).toFixed(2));
 
 const floor1 = (v) => Math.floor(v * 10 + 1e-9) / 10;
@@ -31,11 +28,7 @@ export function deriveAeroTiers(runs) {
 }
 
 export async function aeroDrill(opts = {}) {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ storage: { dirtyAir: "classic", ...(opts.storage || {}) } });
-  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js"]) {
-    vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
-  }
+  const g = await bootLazy({ storage: { dirtyAir: "classic", ...(opts.storage || {}) } }, ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js"]);
   vm.runInContext("LearnDoor.defineDrills()", g.ctx);
   const G = g.G;
   const reopened = [];
@@ -67,7 +60,7 @@ export async function aeroDrill(opts = {}) {
   return { g, G, host, reopened, drive, retry: () => host.retry(), close: () => g.close() };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await aeroDrill();
   const runs = [];
   try {
@@ -78,14 +71,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes(
       runs.push({ duty, closed: +r.value.toFixed(2), clean: r.clean, reason: r.reason });
     }
   } finally { run.close(); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.aero = {
+  const refs = writeRefs("aero", {
     how: "node tests/helpers/learn-drill-vm.mjs --write: 20 runs of the Monza Aero drill (24 m start, Classic dirty air), one boot, RETRY between runs, throttle duty 1.00 down to 0.05, no steering",
     metric: "metres closed = start gap - nearest gap reached (js/learn-drills/aero.js scoreAero)",
     rule: "bronze = median of the 20; silver = furthest before dropping out of the wake; gold = shortest clean finish (clean required); floored to 0.1 m",
     runs,
     tiers: deriveAeroTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.aero.tiers));
 }

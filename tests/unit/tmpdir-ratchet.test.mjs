@@ -2,7 +2,8 @@
  *
  * tests/helpers/tmp-dir.mjs mkTmpDir() puts a dir under artifacts/tmp and removes it at process exit
  * (AGENTS.md: regenerable output goes in artifacts/ or scratch/, never /tmp). A tests/unit file that
- * calls mkdtempSync and reads the OS temp dir fails here unless it is:
+ * calls mkdtempSync or the async mkdtemp and reads the OS temp dir, or joins a path under it, fails
+ * here unless it is:
  *   - ALLOWED: it needs a dir outside the repo (dropped-group-runs copies a tool out to prove it has no
  *     repo imports; git-fixture-env builds fixture repos that must not nest inside a repo; f1-dev-tools
  *     points a symlink at a dir outside artifacts/ and scratch/ to prove the escape is refused;
@@ -28,9 +29,10 @@ const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "data", "tmpdir
 const OFFENDERS = DATA.offenders;
 
 // Built from pieces so this file does not match itself.
-const MKDTEMP = new RegExp("\\bmkdtempSync" + "\\(");
+const MKDTEMP = new RegExp("\\bmkdtemp(?:Sync)?" + "\\(");
 const TMPDIR = new RegExp("\\btmpdir" + "\\(\\)");
-const offends = (src) => MKDTEMP.test(src) && TMPDIR.test(src);
+const JOIN_TMP = new RegExp("\\b(?:join|resolve)\\([^)]*\\btmpdir" + "\\(\\)");
+const offends = (src) => (MKDTEMP.test(src) && TMPDIR.test(src)) || JOIN_TMP.test(src);
 
 function scan() {
   return fs.readdirSync(UNIT)
@@ -39,8 +41,12 @@ function scan() {
     .sort();
 }
 
-test("the pattern needs both mkdtempSync( and tmpdir()", () => {
+test("the pattern needs mkdtemp(Sync)( and tmpdir(), or a path joined under tmpdir()", () => {
   assert.equal(offends('fs.mkdtempSync(path.join(os.tmp' + 'dir(), "x-"))'), true);
+  assert.equal(offends('await fs.mkdtemp' + '(path.join(os.tmp' + 'dir(), "x-"))'), true);
+  assert.equal(offends('path.join(os.tmp' + 'dir(), `cache-${process.pid}`)'), true);
+  assert.equal(offends('resolve(tmp' + 'dir(), "x")'), true);
+  assert.equal(offends('spawn(cmd, args, { cwd: tmp' + 'dir() })'), false);
   assert.equal(offends('mkdtempSync(join(tmp' + 'dir(), "x-"))'), true);
   assert.equal(offends('mkTmpDir("x-")'), false);
   assert.equal(offends('fs.mkdtemp' + 'Sync(path.join(ROOT, "scratch", "x-"))'), false);

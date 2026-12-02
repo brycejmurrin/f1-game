@@ -23,7 +23,7 @@
 // text), 2 for a bad argument or a missing file.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 // layout-audit's geometry run writes here whatever --out says.
 export const DEFAULT_DIR = "artifacts/layout-audit";
@@ -150,7 +150,7 @@ function main() {
   console.log(argv.includes("--json") ? JSON.stringify({ lines: r.lines, ...(r.data ? { data: r.data } : {}) }) : r.lines.join("\n"));
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try {
     main();
   } catch (e) {

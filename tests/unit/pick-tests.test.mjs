@@ -13,6 +13,7 @@ import { ALWAYS_RULES, DEPLOY_BRANCH, RULES, SPECIFIC_RULES, SPEC_OWNER_REASON, 
 import { pickAll } from "../../tools/ci/select-specs.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -73,13 +74,13 @@ test("a file no rule claims reports 'unmatched', not an empty success", () => {
 
 test("a rename lists its source so directory rules still fire", () => {
   const dir = mkTmpDir("apex-pick-rename-");
-  const g = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+  const g = gitIn(dir);
   try {
-    g("init", "-q"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+    initRepo(dir);
     fs.mkdirSync(path.join(dir, "js/circuits"), { recursive: true });
     fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
     fs.writeFileSync(path.join(dir, "js/circuits/cota.js"), "// circuit body for rename detection\n".repeat(20));
-    g("add", "-A"); g("commit", "-qm", "base");
+    commitAll(dir, "base");
     g("mv", "js/circuits/cota.js", "docs/PHYSICS.md");
     g("commit", "-qam", "moved out of js/circuits");
     const paths = changedPaths(["HEAD~1"], { cwd: dir });

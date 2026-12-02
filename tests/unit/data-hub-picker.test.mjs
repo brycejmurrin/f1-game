@@ -1087,7 +1087,17 @@ test("RESULTS with the meetings load failing says so instead of 'no classificati
   h.pending.splice(i, 1)[0].reject(new Error("offline")); await h.flush(); await h.flush();
   assert.equal(/No classification/i.test(h.content().textContent), false);
   assert.equal(/Couldn't load results/.test(h.content().textContent), true);
-  h.DataHub.close();
+  const h2 = harness({ latest: null });
+  h2.DataHub.open("results"); await h2.flush(); await h2.settle("latestSession"); await h2.settle("meetings");
+  h2.pending.splice(h2.pending.findIndex((p) => p.name.startsWith("sessions")), 1)[0].reject(new Error("offline"));
+  await h2.flush(); await h2.flush();
+  let resolveSessions;
+  h2.api.sessionsForMeeting = () => new Promise((res) => { resolveSessions = () => res([]); });
+  h2.content().querySelector(".dh-retry").dispatch("click"); await h2.flush();
+  const pendingCopy = h2.content().textContent;
+  resolveSessions(); await h2.drain();
+  assert.match(pendingCopy, /LOADING/, "#8164: retry must show loading while the session list is pending");
+  h.DataHub.close(); h2.DataHub.close();
 });
 
 test("an OpenF1 404 'No results found' is held for 10 min at most, even under a week-long TTL", async () => {

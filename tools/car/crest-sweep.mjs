@@ -27,6 +27,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // Byte-identical to liverytex's css(), so a palette colour can be matched
@@ -317,7 +318,7 @@ export function loadCrests() {
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  for (const f of ["js/core/log.js", "js/data/teams.js", "js/car/liveries.js",
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/data/teams.js", "js/car/liveries.js",
                    "js/car/crest-paths.js", "js/car/livery-design.js", "js/car/livery-graphics.js", "js/car/crest-draw.js", "js/car/liverytex.js"])
     vm.runInContext(read(f), sandbox, { filename: f });
   // Every one of these files is `const X = (function(){...})()` at script level,
@@ -428,4 +429,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

@@ -7,14 +7,11 @@
  *
  * Writer: `node tests/helpers/taper-drill-vm.mjs --write` re-runs the PRESS_AT calibration runs into
  * tests/data/learn-drill-refs.json "taper" (tiers by deriveTaperTiers below). */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 /** BOOST press times, seconds after the start: early to late down the 400 m straight. */
 export const PRESS_AT = Array.from({ length: 10 }, (_, k) => +(k * 0.5).toFixed(1));
 
@@ -31,11 +28,7 @@ export function deriveTaperTiers(runs) {
 }
 
 export async function taperDrill() {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({});
-  for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/taper.js"]) {
-    vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
-  }
+  const g = await bootLazy({}, ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/taper.js"]);
   const G = g.G;
   const reopened = [];
   const host = vm.runInContext("DrillRegistry", g.ctx).create(G, {
@@ -81,17 +74,15 @@ export async function calibrate() {
   return runs;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const runs = await calibrate();
   if (!process.argv.includes("--write")) { console.log(JSON.stringify(runs, null, 1)); process.exit(0); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.taper = {
+  const refs = writeRefs("taper", {
     how: "node tests/helpers/taper-drill-vm.mjs --write: 10 runs of the Monza Taper Hunt (20 m past the line at 0.42 vTop, 1.0 Apex MJ store, 400 m to the gate), one boot, a warm-up run, then RETRY before each run, full throttle, no steering, BOOST pressed once at 0.0 to 4.5 s",
     metric: "speed bought = 3.6 x the integral of DEPLOY_A x taper while deploying, dash km/h (js/learn-drills/taper.js score); straight time from RaceInsights' taper goal",
     rule: "over the clean runs: gold = the least speed bought among the fastest runs; silver = their median; bronze = their lowest; floored to 0.1 km/h",
     runs,
     tiers: deriveTaperTiers(runs),
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(refs.taper.tiers));
 }

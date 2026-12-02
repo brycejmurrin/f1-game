@@ -25,6 +25,7 @@ import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -369,9 +370,11 @@ function bootSettingsExport() {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  ensureM4(ctx);
   vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
   // The livery.custom.* door hands rows to CustomLiveries.normalizeImported.
   vm.runInContext(read("js/car/custom-liveries.js"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
+  ensureM4(ctx);
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
   const SettingsExport = vm.runInContext("SettingsExport", ctx);

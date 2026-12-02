@@ -18,7 +18,7 @@ const CareerBackup = (function () {
     if (typeof GameStore !== "undefined" && GameStore.migrateCareer) return GameStore.migrateCareer(c);
     return null;
   }
-  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  const isObj = M4.isObj;
   function log(level, msg) {
     if (typeof Log !== "undefined" && Log[level]) Log[level]("game", msg);
   }
@@ -147,6 +147,27 @@ const CareerBackup = (function () {
       n++;
     }
     return n ? out : null;
+  }
+
+  // IMPORT RE-KEYS THE SHEETS (#7937 m2): a row's `setups` land at careerSetup.<f>.<dst>.<team> for the
+  // DESTINATION slot, and every other careerSetup.<f>.<dst>.* key goes, so the slot holds exactly the
+  // file's sheets. Their revisions are pinned beside the slot's (applyWithUndo pins them at the dry run):
+  // a sheet saved, removed or added meanwhile refuses the import as a conflict, like the slot itself.
+  /** { writes, removes, revs } for slot f:i, or null when a pinned sheet moved since `pinned` was taken. */
+  function sheetPlan(s, f, i, setups, pinned) {
+    const prefix = SHEET_PREFIX + f + "." + i + ".";
+    const incoming = {};
+    if (isObj(setups)) for (const team of Object.keys(setups)) {
+      const v = sheetValue(team, setups[team]);
+      if (v !== undefined) incoming[prefix + team] = v;
+    }
+    const held = s && typeof s.knownKeys === "function"
+      ? s.knownKeys().filter((k) => k.indexOf(prefix) === 0 && s.get(k, null) != null) : [];
+    const keys = Array.from(new Set(held.concat(Object.keys(incoming)))).sort();
+    const revs = {};
+    for (const k of keys) revs[k] = s && s.keyRevision ? s.keyRevision(k) : null;
+    if (pinned && (Object.keys(pinned).length !== keys.length || keys.some((k) => !own(pinned, k) || pinned[k] !== revs[k]))) return null;
+    return { writes: Object.keys(incoming).sort().map((k) => [k, incoming[k]]), removes: held.filter((k) => !own(incoming, k)).sort(), revs };
   }
 
   // A stored slot that is not an object (a primitive or an array) cannot be a
@@ -902,6 +923,9 @@ const CareerBackup = (function () {
     const dry = applyCore(envelope, o, DRY);
     if (!dry.ok) return dry;
     const s = store(), expected = Object.assign({}, o.expectedRevisions);
+    // The sheets' revisions as the dry run saw them, pinned with the slot's (#7937 m2).
+    const expectedSheets = Object.assign({}, o.expectedSheetRevisions);
+    for (const step of dry.plan) if (!own(expectedSheets, step.id)) expectedSheets[step.id] = step.sheets.revs;
     const foreign = { all: false, keys: new Set() };
     const unsubscribe = s && s.subscribe ? s.subscribe((ch) => {
       if (!ch || !ch.foreign) return;
@@ -929,7 +953,7 @@ const CareerBackup = (function () {
           if (refused) return refused;
         }
       }
-      return applyCore(envelope, Object.assign(o, { expectedRevisions: expected }), UNDO_READY);
+      return applyCore(envelope, Object.assign(o, { expectedRevisions: expected, expectedSheetRevisions: expectedSheets }), UNDO_READY);
     } finally {
       if (unsubscribe) unsubscribe();
     }
@@ -958,11 +982,12 @@ const CareerBackup = (function () {
     if (selected != null && o.expectedSelectionRevision != null && s && s.keyRevision
         && o.expectedSelectionRevision !== s.keyRevision("careerSlot")) return { ok: false, reason: "conflict" };
     const expected = o.expectedRevisions || {};
+    const expectedSheets = o.expectedSheetRevisions || {};
     const written = [];
     let failed = 0;
     const issues = [], applied = [];
-    const recordWrite = (key, result) => {
-      if (result && result.ok !== false) applied.push(key);
+    const recordWrite = (key, result, removed) => {
+      if (result && result.ok !== false && !removed) applied.push(key);
       if (!result || result.ok === false || result.durable === false) {
         failed++;
         issues.push({ key, reason: (result && result.reason) || "write-failed", rejected: !result || result.ok === false });
@@ -1004,7 +1029,9 @@ const CareerBackup = (function () {
         if (data && f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = CareerTeamIdentity.sanitize(data.myTeamIdentity || envelope.myTeam || CareerTeamIdentity.capture(s));
       } catch (_) { data = null; }
       if (!data) { reject(id, "migrate-failed"); continue; }
-      plan.push({ f: f, i: idx, data, id: id });
+      const sheets = sheetPlan(s, f, idx, row.setups, own(expectedSheets, id) ? expectedSheets[id] : null);
+      if (!sheets) return { ok: false, reason: "conflict", slot: id };
+      plan.push({ f: f, i: idx, data, id: id, setups: row.setups, sheets });
     }
 
     // Two valid histories can exceed the byte budget when combined. Check the
@@ -1032,7 +1059,7 @@ const CareerBackup = (function () {
       if (exp != null && revisionOf(step.f, step.i) !== exp) {
         return { ok: false, reason: "conflict", slot: id, written: written };
       }
-      if (liveConflict(step.f, step.i)) {
+      if (liveConflict(step.f, step.i) || !sheetPlan(s, step.f, step.i, step.setups, step.sheets.revs)) {
         return { ok: false, reason: "conflict", slot: id, written: written };
       }
       const result = writeSlotValue(step.f, step.i, step.data, exp, true);
@@ -1041,6 +1068,11 @@ const CareerBackup = (function () {
       }
       recordWrite(Career.slotKey(step.f, step.i), result);
       written.push(id);
+      // The slot is written: its sheets follow, the file's in, every other one out.
+      // `applied` counts the file's keys; a removed leftover only reports a failed removal.
+      const put = (k, v) => recordWrite(k, typeof s.write === "function" ? s.write(k, v) : { ok: true, durable: s.set(k, v) !== false }, v === undefined);
+      for (const [k, v] of step.sheets.writes) put(k, v);
+      for (const k of step.sheets.removes) put(k, undefined);
     }
 
     // The legacy all-careers file also restores its selected slot. Preflight

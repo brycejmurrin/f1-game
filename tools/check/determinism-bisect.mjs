@@ -17,7 +17,8 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, captureStepState } = require("../lib/game-vm.cjs");
@@ -219,8 +220,7 @@ async function main() {
 
 export { captureStepState, ROOT };
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-if (isMain) {
+if (isMain(import.meta.url)) {
   main().catch((e) => {
     console.error("FAIL:", e && e.stack || e);
     process.exit(1);

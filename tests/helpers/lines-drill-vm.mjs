@@ -10,21 +10,16 @@
  * (track.def.turns) and a fixed half-width, steered by PD on the car's lateral offset; it brakes to a fixed entry
  * speed and lifts when it runs wide of its own path. It reads only what a player sees. Writer:
  * `node tests/helpers/lines-drill-vm.mjs --write` re-runs the reference runs into tests/data/learn-drill-refs.json. */
-import { readFileSync, writeFileSync } from "node:fs";
 import vm from "node:vm";
-import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { REFS, bootLazy, writeRefs } from "./drill-boot.mjs";
+import { isMain } from "../../tools/lib/is-main.mjs";
 
-const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const REFS = ROOT + "tests/data/learn-drill-refs.json";
+export { REFS };
 export const DRIVER = Object.freeze({ entry: 45, kp: 0.6, kd: 0.5, look: 15, lift: 1.5, turnIn: 140, trackOut: 300, hw: 8 });
 const LAZY = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js", "js/learn-drills/lines.js"];
 
 export async function linesDrill(opts = {}) {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
-  const g = await createGame({ storage: { ...(opts.storage || {}) } });
-  for (const rel of LAZY) vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
+  const g = await bootLazy({ storage: { ...(opts.storage || {}) } }, LAZY);
   vm.runInContext("LearnDoor.defineDrills()", g.ctx);
   const G = g.G, LD = vm.runInContext("LinesDrill", g.ctx);
   const host = vm.runInContext("DrillRegistry", g.ctx).create(G, {
@@ -72,7 +67,7 @@ export function refRun(LD) {
   return { variant: r.variant, counted: r.counted, miss: n(r.miss), vMin: n(r.vMin), vExit: n(r.vExit), gateS: n(r.gateS) };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
+if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const run = await linesDrill();
   const runs = [];
   try {
@@ -83,15 +78,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes(
       runs.push(refRun(run.LD));
     }
   } finally { run.close(); }
-  const refs = JSON.parse(readFileSync(REFS, "utf8"));
-  refs.lines = {
+  const refs = writeRefs("lines", {
     how: "node tests/helpers/lines-drill-vm.mjs --write: one boot, one run per cone (EARLY, GEOMETRIC, LATE) by the helper's pursuit driver (DRIVER), RETRY between runs",
     metric: "per run: cone miss (m), minimum speed and exit speed at +320 m (m/s), time to the +650 m gate (s) (js/learn-drills/lines.js score)",
     rule: "the medal is a stage, not a threshold: bronze = all three cones within 1.5 m; silver = plus the right answer (the fastest gate); gold = plus a later run on the winner within 0.5 m that beats its best gate. These runs prove each cone is reachable within 1.5 m and that LATE exits faster than EARLY",
     driver: { ...DRIVER },
     runs,
     tiers: { bronze: 1, silver: 2, gold: 3, goldClean: true },
-  };
-  writeFileSync(REFS, JSON.stringify(refs, null, 2) + "\n");
+  });
   console.log(JSON.stringify(runs));
 }

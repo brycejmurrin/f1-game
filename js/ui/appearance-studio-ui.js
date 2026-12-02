@@ -53,7 +53,7 @@ const AppearanceStudioBody = (function () {
     { id: "drafting", name: "DRAFTING", note: "Blueprint-blue surfaces, ruled borders and cyan controls", paletteOnly: true, values: { uiTheme: "drafting", menuAccent: "cyan" } },
   ]);
   const clone = (v) => JSON.parse(JSON.stringify(v));
-  const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const isObject = M4.isObj;
   function normalizeSnapshot(input) {
     const src = isObject(input) ? input : {}, out = {};
     for (const k of VISUAL_KEYS) {

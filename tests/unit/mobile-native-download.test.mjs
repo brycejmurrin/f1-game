@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NATIVE_SRC = readFileSync(join(ROOT, "js/core/native.js"), "utf8");
@@ -236,7 +237,7 @@ test("career export awaits native I/O and never retries a failed or cancelled sh
     const { sandbox, writes } = loadNative({ capacitor: true });
     sandbox.Blob = Blob;
     sandbox.document.createElement = () => { assert.fail("a native failure must not fall back to an anchor"); };
-    const ctx = vm.createContext(sandbox);
+    const ctx = ensureM4(vm.createContext(sandbox));
     vm.runInContext(source.replace(/^const\b/gm, "var"), ctx);
     const error = new Error(stage === "cancel" ? "Share canceled" : stage + " failed");
     let fail, attempts = 0, settled = false;
@@ -347,7 +348,7 @@ test("SettingsExport.download awaits the real native helper and surfaces write/s
     const held = new Promise((resolve, fail) => { reject = () => fail(error); });
     sandbox.Capacitor.Plugins[stage === "write" ? "Filesystem" : "Share"][stage === "write" ? "writeFile" : "share"] = () => held;
     sandbox.Blob = Blob;
-    const ctx = vm.createContext(sandbox);
+    const ctx = ensureM4(vm.createContext(sandbox));
     const config = "js/ui/settings-export.js";
     vm.runInContext(readFileSync(join(ROOT, config), "utf8"), ctx, { filename: absSrc(config) });
     vm.runInContext("const { FORMAT, SETTINGS_MAX_BYTES, GARAGE_FORMAT, GARAGE_MAX_BYTES, CAREER_FORMAT } = SettingsExport._core;\n" + download, ctx, { filename: absSrc("js/ui/settings-export-body.js") });

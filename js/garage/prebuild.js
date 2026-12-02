@@ -342,10 +342,17 @@ const GaragePrebuild = (function () {
       }
       el.hidden = false;
       const first = !cover;
-      cover = { el, gen: -1, seen: false };
+      cover = { el, gen: -1, seen: false, at: now() };
       if (first) requestAnimationFrame(coverTick);
     }
-    function coverDown() { if (cover) cover.el.hidden = true; cover = null; }
+    // coveredMs (#7908): tap → the cover dropped over a DRAWN frame, so a cold garage's whole covered window is on record.
+    // A garage the curtain HOLDS shows the plate, never a bare black canvas (#7908, Bryce's A, 2026-12-02): a pit visit opens uncovered over the race frame,
+    // and a TLX warm there (or any later re-veil) raises it; it drops on the next drawn frame as on a tap.
+    function holdCover() { if (!cover && G.setupPreviewOn) coverUp(); }
+    function coverDown() {
+      if (cover && firstFrame && firstFrame.coveredMs === null) { firstFrame.coveredMs = ms(now() - cover.at); Log.info("game", `garage cover down ${firstFrame.coveredMs} ms after the tap`); }
+      if (cover) cover.el.hidden = true; cover = null;
+    }
     // "On screen": the first frame drew (timed() recorded it), the canvas is not veiled, and a
     // soft-present backend has SHOWN the blit that frame submitted. A garage closed first drops it too.
     function coverTick() {
@@ -372,15 +379,15 @@ const GaragePrebuild = (function () {
     function timed(fn) {
       return function (dt, hold) {
         const t = now(), ok = fn(dt, hold);
-        if (ok && G.setupPreviewOn) coverFrame();
         if (open && G.setupPreviewOn) {
           open.work += now() - t; open.calls++;
           if (ok) {
-            firstFrame = { from: open.from, visit: open.visit, tapMs: ms(now() - open.at), workMs: ms(open.work), calls: open.calls, prebuilt: open.prebuilt };
+            firstFrame = { from: open.from, visit: open.visit, tapMs: ms(now() - open.at), workMs: ms(open.work), calls: open.calls, prebuilt: open.prebuilt, coveredMs: cover ? null : 0 };
             open = null;
             Log.info("game", `garage first frame ${firstFrame.tapMs} ms after the tap (${firstFrame.workMs} ms in ${firstFrame.calls} frame call(s), prebuilt ${firstFrame.prebuilt})`);
           }
         }
+        if (ok && G.setupPreviewOn) coverFrame();   // after firstFrame: a native present drops the cover now and stamps coveredMs
         return ok;
       };
     }
@@ -413,7 +420,7 @@ const GaragePrebuild = (function () {
     }
     // RACE SETTINGS moved its circuit, weather or hour: key the drive-out's exterior on it now (#5660).
     const prewarmExterior = () => { if (cam.prewarmExterior) cam.prewarmExterior(); };
-    _instance = { run, start, stop, markOpen, timed, state, setEnabled, release, prewarmExterior };
+    _instance = { run, start, stop, markOpen, timed, holdCover, state, setEnabled, release, prewarmExterior };
     return _instance;
   }
   // The page's one instance, for __apex.garagePrebuild() (the MirrorPass.instance() idiom: no G member).

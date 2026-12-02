@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import * as espree from "espree";
 import { parseArgs } from "node:util";
+import { isMain } from "../lib/is-main.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -291,4 +292,4 @@ try {
 process.exit(failures ? 1 : 0);
 
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
+if (isMain(import.meta.url)) await main();

@@ -23,7 +23,7 @@ import { raceGate } from "../lib/census-entry.mjs";
 import { driver } from "../gfx/live-frame-census.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 export function parseArgs(argv) {
   const o = { track: "monza", tod: null, lap: 100, cam: "helmet", lavapipe: true, go: false, cpu: false, wxFlip: null, camFlip: null, finish: false, ls: [], json: "artifacts/perf/first-race-census.json" };
@@ -243,4 +243,4 @@ async function main() {
   if (exitCode) process.exitCode = exitCode;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main().catch((e) => { console.error(e); process.exit(1); });
+if (isMain(import.meta.url)) main().catch((e) => { console.error(e); process.exit(1); });

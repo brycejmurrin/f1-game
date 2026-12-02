@@ -13,8 +13,9 @@ import fs from "node:fs";
 import path from "node:path";
 import inspector from "node:inspector";
 import { createRequire } from "node:module";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
@@ -69,7 +70,7 @@ export async function census() {
   return { rows, definitionOnly };
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta.url)) {
   exitIfHelp(process.argv.slice(2), USAGE);
   const { rows, definitionOnly } = await census();
   const prior = fs.existsSync(DATA) ? JSON.parse(fs.readFileSync(DATA, "utf8")) : null;

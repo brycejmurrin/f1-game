@@ -24,6 +24,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const DIR = path.join(ROOT, "scratch/browser-http");
@@ -217,7 +218,7 @@ export async function bringUp(opts, io = DEFAULT_IO) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseUpArgs(process.argv.slice(2));
   if (opts.help) { console.log(USAGE); process.exit(0); }
   if (opts.error) { console.error(`phone-browser: ${opts.error}\n${USAGE}`); process.exit(2); }
