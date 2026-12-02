@@ -553,11 +553,14 @@ const InputGhost = (function () {
     try {
       const writes = new Map(pending);
       const result = saveStore(storeForWrite());
+      lastSave = { durable: !!result.durable, reason: result.durable ? "saved" : "quota or storage unavailable" };
       if (result.durable) {
         for (const [id, snap] of writes) if (pending.get(id) === snap) pending.delete(id);
       }
-    } catch { /* best effort */ }
+    } catch { lastSave = { durable: false, reason: "storage failed" }; }
   }
+  // Reload can leave before the idle writer or another in-game pause runs.
+  if (typeof window !== "undefined") window.addEventListener?.("pagehide", flush);
 
   return {
     STORE_KEY, MAX_LAP_S,

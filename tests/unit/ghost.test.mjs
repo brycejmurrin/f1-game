@@ -474,6 +474,31 @@ test("a foreign site-data clear cancels pending PBs instead of recreating the gh
   assert.equal(store.getItem("apex26.ghost.v1"), null, "the cancelled callback leaves cleared storage clear");
 });
 
+test("reload keeps the faster and unrelated ghosts saved before a queued storage event", () => {
+  const initial = createHarness({ deferWrites: true });
+  initial.Ghost.setTrack("monza");
+  initial.Ghost.startLap();
+  for (let i = 0; i < 12; i++) initial.Ghost.record(i, i * 10, 0);
+  assert.equal(initial.Ghost.finishLap(40), true);
+
+  const other = createHarness();
+  for (const [track, time] of [["monza", 35], ["spa", 60]]) {
+    other.Ghost.setTrack(track);
+    other.Ghost.startLap();
+    for (let i = 0; i < 12; i++) other.Ghost.record(i, i * 10, 0);
+    assert.equal(other.Ghost.finishLap(time), true);
+  }
+  initial.store.setItem("apex26.ghost.v1", other.store.getItem("apex26.ghost.v1"));
+  // Reload runs the flush while this document's storage event is still queued.
+  initial.Ghost.flush();
+
+  const { Ghost } = createHarness({ disk: Object.fromEntries(initial.disk) });
+  Ghost.setTrack("monza");
+  assert.equal(Ghost.bestTime(), 35);
+  Ghost.setTrack("spa");
+  assert.equal(Ghost.bestTime(), 60);
+});
+
 test("clearing one ghost cancels its pending PB before a foreign merge", () => {
   const trace = { time: 60, t: [0, 1, 2, 3, 4, 5, 6, 7], s: [0, 10, 20, 30, 40, 50, 60, 70],
     x: [0, 0, 0, 0, 0, 0, 0, 0], _used: 1 };
