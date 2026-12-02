@@ -37,23 +37,25 @@ const MenuSheetGate = (function () {
    *  hidden, and treating that as open parked warm/garage forever (review F4).
    *  openSettings() unhides the sheet synchronously on the click, so the door
    *  bridge is unnecessary for the player path. */
-  function open(doc) {
+  function shown(id, doc) {
     try {
       const d = doc || (typeof document !== "undefined" ? document : null);
-      if (!d || typeof d.getElementById !== "function") return false;
-      const pm = d.getElementById("pmsettings");
-      return !!(pm && !pm.hidden);
-    } catch (_) { /* detached */ }
-    return false;
+      const el = d && typeof d.getElementById === "function" ? d.getElementById(id) : null;
+      return !!(el && !el.hidden);
+    } catch (_) { return false; /* detached */ }
   }
+  const open = (doc) => shown("pmsettings", doc);
+  // #carsetup up: a warm started now veils the drawn bay (render()'s garage veil; flake #8238/#8240).
+  // Not part of open(): watch() parks on Settings only.
+  const garageOpen = (doc) => shown("carsetup", doc);
 
   function slice(ms) {
     const wait = ms == null ? 32 : ms;
     return new Promise((r) => setTimeout(r, wait));
   }
 
-  /** Resolves true once `idleMs` has passed without input AND no sheet is open.
-   *  While a sheet is open, yields (does not burn the idle clock) so menuFinish
+  /** Resolves true once `idleMs` has passed without input AND no sheet (Settings
+   *  or the garage) is open. While one is open, yields (does not burn the idle clock) so menuFinish
    *  and GaragePrebuild wait instead of compiling on top of the interaction. */
   async function idle(current, idleMs, inputAt, sliceFn) {
     const pause = sliceFn || (() => slice(32));
@@ -62,7 +64,7 @@ const MenuSheetGate = (function () {
     let deferred = false;
     for (;;) {
       if (!current()) return false;
-      if (open()) {
+      if (open() || garageOpen()) {
         if (!deferred) { deferred = true; mark("apex:menu-prep:deferred"); }
         await pause();
         continue;
@@ -133,6 +135,6 @@ const MenuSheetGate = (function () {
     };
   }
 
-  return { open, slice, idle, parkWarm, resumeWarm, parkedWarm, watch };
+  return { open, garageOpen, slice, idle, parkWarm, resumeWarm, parkedWarm, watch };
 })();
 Object.freeze(MenuSheetGate);
