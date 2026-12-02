@@ -1018,6 +1018,7 @@ const DEFERRED = {
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
+    "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
     "js/render/three/tlx.js",
   ],
