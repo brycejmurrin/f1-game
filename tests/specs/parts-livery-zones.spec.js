@@ -8,17 +8,9 @@
 import { test, expect, clickLive } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay, presentAndPause } from "../helpers/shared-page.js";
 import { LANDSCAPE } from "../helpers/iphone15.mjs";
+import { reveal } from "../helpers/garage-ui.js";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
-
-// One car area at a time: open the area that holds a control before acting on it.
-async function reveal(page, sel) {
-  await page.evaluate((s) => {
-    const pane = document.querySelector(s)?.closest('[role="tabpanel"]');
-    if (pane && pane.hidden) document.getElementById(pane.getAttribute("aria-labelledby")).click();
-  }, sel);
-  return page.locator(sel);
-}
 
 async function openLiveryEditor(page, wheels, manualPreview = false) {
   await page.evaluate(() => __apex.renderScale(0.5));

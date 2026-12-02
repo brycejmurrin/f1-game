@@ -113,6 +113,7 @@ import { makeVmTest } from "./vm-page.js";
 // Opt-in V8 coverage (APEX_JS_COVERAGE=1); both are no-ops otherwise.
 import { COVERAGE, startCoverage, stopCoverage } from "./js-coverage.js";
 import { syncFactoryMcLarenSeat } from "./factory-seat.js";
+import { ensureLive } from "./shared-page.js";
 
 /* APEX_VM_PAGE=1 swaps the BACKEND, not the specs: `test` then comes from
  * tests/helpers/vm-page.js and the same spec file runs under
@@ -562,14 +563,6 @@ const pwSharedTest = pwTest.extend({
     });
   },
 });
-
-/** Navigate only if the app is not already live on the shared page. */
-async function ensureLive(page) {
-  const live = await page.evaluate(() => window.__apex != null).catch(() => false);
-  if (live) return;
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
-}
 
 /* The two exported entry points. Under Playwright they ARE `pwTest` /
  * `pwSharedTest`, unchanged; under APEX_VM_PAGE=1 they are the game-vm
