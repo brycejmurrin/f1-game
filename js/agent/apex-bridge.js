@@ -316,10 +316,18 @@ const ApexBridge = (function () {
     // screen. gap > 0 in portrait = the black strip is back (screen bottom minus #game's painted bottom, CSS px).
     const bottom = (e) => { try { return e && e.getBoundingClientRect ? r2(e.getBoundingClientRect().bottom) : null; } catch (_) { return null; } };
     const shells = d.querySelectorAll ? d.querySelectorAll(".screen:not([hidden])") : [];
-    const game = d.getElementById("game"), shell = shells.length ? shells[shells.length - 1] : null;   // last in DOM ~ topmost
+    // The title (#overlay, not a .screen: it hides with [hidden]) and the rotate blocker (#rotate-device, shown by CSS
+    // display, z-system above everything) are shells too: without them the title read shellId null and the blocker
+    // never showed (#8149). Topmost wins: blocker, then the last open .screen, then the title.
+    const game = d.getElementById("game"), overlay = d.getElementById("overlay"), rotate = d.getElementById("rotate-device");
+    const titleUp = !!(overlay && !overlay.hidden);
+    let rotateUp = false;
+    try { rotateUp = !!rotate && getComputedStyle(rotate).display !== "none"; } catch (_) { rotateUp = false; }
+    const shell = rotateUp ? rotate : shells.length ? shells[shells.length - 1] : titleUp ? overlay : null;   // last in DOM ~ topmost
     const sh = sc ? (mq("(orientation: portrait)") ? Math.max(sc.width, sc.height) : Math.min(sc.width, sc.height)) : null;
     out.fill = { fillH: v("--vp-fill-h"), screenH: sh, innerH: window.innerHeight, gameBottom: bottom(game),
       shellBottom: bottom(shell), shellId: shell ? shell.id || null : null,
+      title: titleUp, rotate: rotateUp,
       gap: sh != null && game ? r2(sh - bottom(game)) : null };
     return out;
   }
