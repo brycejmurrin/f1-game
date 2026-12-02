@@ -689,6 +689,7 @@
     "// #6564: the shipped QUALIFYING grid default, its headless tier fallback; VM, ~10 s.",
     "tests/unit/grid-default-vm.test.mjs",
     "tests/unit/group-junit-per-process.test.mjs",
+    "tests/unit/guards-record.test.mjs",
     "tests/unit/harness-display.test.mjs",
     "// #6795 rows 4 and 6: OVERALL SPEED and CAR WEIGHT help lines in index.html. ~0.05 s.",
     "tests/unit/help-copy-6795.test.mjs",

@@ -30,6 +30,7 @@ import { api, REPO } from "./github-api.mjs";
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { TOOLING_FAST_FILES, TIMINGS_FILE, CI_SHARDS, applyFileShard, scheduleLongestFirst } from "./tooling-fast.mjs";
+import { GUARDS_A_JOB } from "./lib/guards-record.mjs";
 
 // Anchor to the repo root: `process.cwd()` broke absolute PASS paths when the
 // tool was run from a subdirectory (keys missed the committed timings table).
@@ -46,7 +47,7 @@ export const USAGE = `usage: node tools/ci/tooling-timings.mjs [--runs N] [--wri
 export const KNOWN_FLAGS = ["--runs", "--write", "--branch", "--log"];
 
 /** ci.yml guards-a..d (four since 2026-10-24, B2). A run older than that has no tooling D; it still counts if its own shards all passed. */
-export const GUARD_JOBS = ["Structural guards (tooling A)", "Structural guards (tooling B)", "Structural guards (tooling C)", "Structural guards (tooling D)"];
+export const GUARD_JOBS = [GUARDS_A_JOB, "Structural guards (tooling B)", "Structural guards (tooling C)", "Structural guards (tooling D)"];
 export const CI_JOBS = 4;   // ci.yml: tooling-fast.mjs --jobs=4 on a 4-vCPU ubuntu-latest
 
 const PASS_RE = /\[tooling-fast\] PASS\s+\d+\/\d+ (\S+) duration=([\d.]+)(ms|s)\b/g;
