@@ -1240,6 +1240,37 @@ test("photo visor light strokes the port outline only for a HELMET photo; captur
   assert.equal(V.capturePort({ width: 0, height: 0, getContext: () => g }), false);
 });
 
+// #8172: a Helmet NARROW photo drew whichever port the last rendered camera left behind (the Standard
+// 72 px slot after a Chase frame, the 54.72 px slit after a Helmet frame). The aperture is the saved setting's.
+test("#8172 photo port and rim follow the saved visor shape, not the previously rendered camera", () => {
+  const shot = (V, calls) => {
+    const g = ctx2d(calls), canvas = { width: 1920, height: 1080, getContext: () => g }, paths = [];
+    g.stroke = (p) => { if (p && p.d) paths.push(p.d); };
+    g.fill = (p) => { if (p && p.d) paths.push(p.d); };
+    const G = { camEye: DAY.eye, camTgt: DAY.tgt, camFov: DAY.fov, camRoll: 0, frame: { ...DAY, sunDir: [.15, .15, -1] } };
+    V.captureLight(canvas, G, { level: "strong", beams: "medium", style: "classic", helmet: true });
+    assert.equal(V.capturePort(canvas), true);
+    return paths;
+  };
+  const narrow = load({ apex: { visorScene: () => DAY } });
+  narrow.live.shape = "slit";
+  const slitEdge = narrow.V.portPath(1920, 1080, 0, "slit");
+  narrow.live.helmet = false;
+  narrow.V.tick(1 / 60, true, 0, false);                      // a Chase frame: no helmet seat, the port is never sized
+  const afterChase = shot(narrow.V, narrow.calls);
+  narrow.live.helmet = true;
+  narrow.V.tick(1 / 60, true, 0, false);                      // a driving Helmet frame
+  const afterHelmet = shot(narrow.V, narrow.calls);
+  assert.deepEqual(afterChase, afterHelmet, "the same saved shot gives the same aperture after either camera");
+  assert.ok(afterChase.some((d) => d.endsWith(slitEdge)), "the photo bezel is the NARROW port");
+  // A shape changed while another camera rendered: the photo follows the setting, not the last helmet frame.
+  const changed = load({ apex: { visorScene: () => DAY } });
+  changed.V.tick(1 / 60, true, 0, false);                     // helmet frame at STANDARD
+  changed.live.shape = "slit"; changed.live.helmet = false;
+  changed.V.tick(1 / 60, true, 0, false);                     // then Chase
+  assert.deepEqual(shot(changed.V, changed.calls), afterHelmet);
+});
+
 test("#7385 A8: lightMap pools glint records instead of allocating per paint", () => {
   const { V } = load();
   const scene = { ...NIGHT, lights: new Float32Array(lamp(0, -40)) };

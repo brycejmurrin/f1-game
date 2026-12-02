@@ -1228,7 +1228,8 @@ const VisorOptics = (function () {
       bloom: snapshot.bloom, glare: snapshot.glare, visibilitySamples: 9 });
     // The rim sheen and fringe trace the helmet's eye port: a photo from the HELMET seat only
     // (opts.helmet). Any other angle gets the glints and beams with no port outline (#6397).
-    const base = Math.min(w, h), shape = opts.shape || _shape;
+    // The SAVED shape, never _shape: that is the last helmet frame's, stale after a Chase frame (#8172).
+    const base = Math.min(w, h), shape = opts.shape || _opt("visorShape", "standard");
     const paths = opts.helmet && typeof Path2D === "function" ? { rim: new Path2D(portPath(w, h, base * .03, shape)),
       out: new Path2D(portPath(w, h, base * .006, shape)), inn: new Path2D(portPath(w, h, base * .014, shape)) } : null;
     g.save();
@@ -1240,7 +1241,7 @@ const VisorOptics = (function () {
   function capturePort(canvas, opts = {}) {
     const g = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
     if (!g || !w || !h || typeof Path2D !== "function") return false;
-    const shape = opts.shape || _shape, soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
+    const shape = opts.shape || _opt("visorShape", "standard"), soft = Math.max(4, w * 0.02), sharp = Math.max(1.2, w * 0.004);
     const frame = "M-400,-400H" + (w + 400) + "V" + (h + 400) + "H-400Z";
     g.save();
     try {
