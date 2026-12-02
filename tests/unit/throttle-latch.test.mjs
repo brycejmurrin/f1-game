@@ -289,10 +289,10 @@ test("the LAST FINGER LIFTING keeps the latch (touchend has touches.length 0 on 
   h.Input.setThrottleLatch(true);
   h.tap();
   assert.equal(h.Input.throttleLatched(), true);
-  (h.listeners.touchend || []).forEach((f) => f({ touches: { length: 0 } }));
+  (h.listeners.touchend || []).forEach((f) => f({ type: "touchend", touches: { length: 0 } }));
   assert.equal(h.Input.throttleLatched(), true, "lifting the thumb off GAS is what LATCH is for");
   assert.ok(h.Input.throttle() > 0.99, "still full throttle");
-  (h.listeners.touchcancel || []).forEach((f) => f({ touches: { length: 0 } }));
+  (h.listeners.touchcancel || []).forEach((f) => f({ type: "touchcancel", touches: { length: 0 } }));
   assert.equal(h.Input.throttleLatched(), true, "a touchcancel net releases the held buttons, not the latch");
   h.blur();
   assert.equal(h.Input.throttleLatched(), false, "…but a blur still drops it");
@@ -1012,4 +1012,47 @@ test("focused brake supports held keys, assistive pulses and concurrent touch", 
   let end;
   sb.setTimeout = f => { end = f; };
   b.fire("click", { detail: 0 }); assert.equal(Input.braking(), true); end(); assert.equal(Input.braking(), false);
+});
+
+test("#8163: two BOOST toggles before the next consume stay two edges, drained one per consume, capped at 8", () => {
+  const { Input, sb } = boot(), button = sb.document.getElementById("btn-boost");
+  button.fire("pointerdown", { pointerType: "touch", button: 0 });
+  button.fire("pointerdown", { pointerType: "touch", button: 0 });
+  assert.equal(Input.consumeBoostToggle(), true);
+  assert.equal(Input.consumeBoostToggle(), true, "the second tap is not merged into the first");
+  assert.equal(Input.consumeBoostToggle(), false);
+  for (let i = 0; i < 12; i++) button.fire("pointerdown", { pointerType: "touch", button: 0 });
+  let n = 0; while (Input.consumeBoostToggle()) n++;
+  assert.equal(n, 8, "the queue is capped");
+  button.fire("pointerdown", { pointerType: "touch", button: 0 });
+  Input.clearDriveEdges();
+  assert.equal(Input.consumeBoostToggle(), false, "grid presses are still spent at lights-out");
+});
+
+test("#8168: cancelling the contact that armed the latch undoes it; HOLD and a committed latch are unchanged", () => {
+  for (const how of ["pointercancel", "touchcancel"]) {
+    const h = boot(), { Input, pedal, listeners } = h;
+    Input.setThrottleLatch(true);
+    pedal.fire("pointerdown", { pointerId: 7, pointerType: "touch" });
+    assert.equal(Input.throttleLevel(), 1);
+    if (how === "pointercancel") {
+      (listeners.pointercancel || []).forEach((f) => f({ pointerId: 7 }));
+      pedal.fire("pointercancel", { pointerId: 7 });
+    } else (listeners.touchcancel || []).forEach((f) => f({ type: "touchcancel", touches: { length: 0 } }));
+    assert.equal(Input.throttleLatched(), false, how + " undoes the fresh latch");
+    assert.equal(Input.throttleLevel(), 0, "throttle 0 within a tick");
+    // control: a committed latch (pointerup seen) survives a later cancel
+    pedal.fire("pointerdown", { pointerId: 8, pointerType: "touch" });
+    (listeners.pointerup || []).forEach((f) => f({ pointerId: 8 }));
+    pedal.fire("pointerup", { pointerId: 8 });
+    assert.equal(Input.throttleLatched(), true);
+    (listeners.pointercancel || []).forEach((f) => f({ pointerId: 8 }));
+    (listeners.touchcancel || []).forEach((f) => f({ type: "touchcancel", touches: { length: 0 } }));
+    assert.equal(Input.throttleLatched(), true, "a committed latch stays");
+  }
+  const { Input, pedal, listeners } = boot();
+  pedal.fire("pointerdown", { pointerId: 3, pointerType: "touch" });
+  (listeners.pointercancel || []).forEach((f) => f({ pointerId: 3 }));
+  pedal.fire("pointercancel", { pointerId: 3 });
+  assert.equal(Input.throttleLevel(), 0, "HOLD mode releases as before");
 });
