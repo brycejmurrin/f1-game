@@ -1675,7 +1675,7 @@ test("trainRatchetBase: a stacked train diffs against its parent train's head, s
     assert.equal(prBase, r.base);
     assert.ok(bytes(merge) - bytes(prBase) > ABSORB, "the old base sees both trains: the red of #8238 reproduces");
     const body = trainBody({ base: parent.head, cars: stacked.cars, onto: 8237 });
-    const isAncestor = (a, b) => spawnSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: r.dir }).status === 0;
+    const isAncestor = (a, b) => gitIn(r.dir)(["merge-base", "--is-ancestor", a, b]).status === 0;
     const ref = `${TRAIN_PREFIX}20261202T0953-8196-on8237`;
     const picked = trainRatchetBase({ ref, body, base: prBase, isAncestor });
     assert.equal(picked, parent.head);
