@@ -200,9 +200,12 @@ export function summarisePaint(raw, { tapMin = TAP_PAINT_MIN, textMin = TEXT_PAI
 
 /**
  * Pure: the safe-area insets `measurePaintInPage` takes for a layout-audit viewport entry. An owner cell's preset
- * (seedOwnerProfile) wins; else the entry's 4th element `{ t, r, b, l }`; else none (a desktop cell).
+ * (seedOwnerProfile) wins; else the entry's 4th element `{ t, r, b, l }`; else none (a desktop cell). `safe` is the
+ * `--safe=` override `{ t, r, b, l }` the CSS tokens already take: it beats the owner preset, so the CDP override and
+ * the paint verdicts read the same insets the CSS does (#8149).
  */
-export function paintInsets(vpEntry, owner = null) {
+export function paintInsets(vpEntry, owner = null, safe = null) {
+  if (safe) return { top: safe.t || 0, right: safe.r || 0, bottom: safe.b || 0, left: safe.l || 0 };
   if (owner && owner.insets) return owner.insets;
   const i = vpEntry && vpEntry[3];
   if (!i) return null;

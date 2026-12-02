@@ -71,6 +71,10 @@ const KERB_OFF = 0.45;                 // the drop off the kerb, as a share of t
 const KERB_RIDGE_M = 0.35;             // m per shiver sample (a new jitter every ridge ridden)
 const KERB_SHIVER_H = 0.004;           // m of heave jitter at full speed
 const KERB_SHIVER_R = 0.004;           // rad of roll jitter at full speed
+// A SAUSAGE kerb (def.kerbs exits, #7915) is the one kerb that should feel undrivable: the strike and the shiver
+// scale by KERB_SAUSAGE, still capped by ROLL_LIM and HEAVE_MAX. Cosmetic like the rest: grip and speed stay the
+// painted kerb's (game.js kerbGripSm), so a sausage unsettles the picture, never stops the car like a wall.
+const KERB_SAUSAGE = 1.8;
 
 const ZERO = Object.freeze({ pitch: 0, roll: 0, heave: 0 });
 const clamp = M4.clamp;                       // shared scalar helper (js/core/mat4.js)
@@ -90,6 +94,13 @@ function crit(s, to, omega, dt, e) {
 function ridge(i) {
   const h = Math.sin(i * 12.9898) * 43758.5453;
   return 2 * (h - Math.floor(h)) - 1;
+}
+
+// The kerb under car `c` scales its strike: KERB_SAUSAGE on a sausage, else 1 (the surface read, Tracks.kerbStyleAt).
+function kerbScale(c) {
+  const t = G && G.track;
+  // kerbStyL is set only by Tracks.build on a def with kerbs rows, so Tracks is there whenever it is.
+  return t && t.kerbStyL && Tracks.kerbStyleAt(t, c.s || 0, c.x || 0) === "sausage" ? KERB_SAUSAGE : 1;
 }
 
 function seed(c) {
@@ -138,8 +149,10 @@ function update(c, groundY, dt, ygV, dfFrac, vFrac) {
   if (c.onKerb) s.kerbM = KERB_HOLD_M;
   else if (wasOn) s.kerbM = Math.max(0, s.kerbM - spd * dtc);
   const onKerb = s.kerbM > 0;
+  // Read per frame, never stored on the car (tests/unit/car-fields-lifetimes-vm.test.mjs pins the car's field set).
+  const kx = (onKerb || wasOn) && vF > 0 ? kerbScale(c) : 1;
   if (onKerb !== wasOn && vF > 0) {
-    const kick = (onKerb ? 1 : -KERB_OFF) * vF;
+    const kick = (onKerb ? 1 : -KERB_OFF) * vF * kx;
     s.z.v += KERB_HEAVE_V * kick;
     s.r.v += KERB_ROLL_V * kick * ((c.x || 0) < 0 ? -1 : 1);
   }
@@ -185,8 +198,8 @@ function update(c, groundY, dt, ygV, dfFrac, vFrac) {
   if (onKerb && vF > 0) {
     s.sh = (s.sh + spd * dtc) % 1e4;               // metres ridden; wrapped, the hash does not care
     const i = Math.floor(s.sh / KERB_RIDGE_M);
-    shH = KERB_SHIVER_H * vF * ridge(i);
-    shR = KERB_SHIVER_R * vF * ridge(i + 7919);
+    shH = KERB_SHIVER_H * vF * kx * ridge(i);
+    shR = KERB_SHIVER_R * vF * kx * ridge(i + 7919);
   }
 
   // c.baClear: the floor's clearance at its lowest point, m, after the plank stop (never under PLANK_STOP).
