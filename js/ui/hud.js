@@ -633,7 +633,7 @@ function phoneFitStampSync(scale, force) {
     const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
     const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : zTop;
     const z = Math.min(zTop, live) || 1;
-    if (sarPx === null) try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { sarPx = 0; }
+    if (sarPx === null) sarPx = Dom.safeInsets(root).r;
     const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
     const need = Math.min(
       Math.max(0, (vpW() - br.left) / z - 10 - sarPx / z + DOCK_AIR / z),
@@ -923,7 +923,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // ~1.0. --sar is a registered length on a device (announceLane reads it the same way); where it is
   // not readable (a bare engine, the unit fixtures: "env(...)") the plate's own edge is still measured.
   let sarTok = null;
-  try { const v = parseFloat(getComputedStyle(root).getPropertyValue("--sar")); if (Number.isFinite(v) && v >= 0) sarTok = v; } catch (_) { /* mini-dom / detached root */ }
+  { const v = Dom.safeInsets(root, NaN).r; if (Number.isFinite(v) && v >= 0) sarTok = v; }
   const sarM = sarTok != null ? sarTok : (scR && scR.width ? Math.max(0, vpW() - scR.right - 10 * sz) : null);
   const sal = salM != null ? salM : (sarM != null ? sarM : 0);
   const sar = sarM != null ? sarM : (salM != null ? salM : 0);
@@ -985,8 +985,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   const capLong = capFor(leftFor(wLong)), capShort = capFor(leftFor(wShort));
   const capNo = capFor(leftN);
   if (canon) { _gapTight = capLong < scale; _gapDrop = _gapTight && capShort < scale; }
-  let satPx = 0;
-  try { satPx = parseFloat(getComputedStyle(root).getPropertyValue("--sat")) || 0; } catch (_) { /* mini-dom / detached root */ }
+  const satPx = Dom.safeInsets(root).t;
   // HUD chrome fits around independently sized camera/pause controls: the larger of the
   // zoom clearing one sideways and the zoom clearing it from above (not the measured zoom's row).
   let capChrome = Infinity;
@@ -1205,8 +1204,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   if (dockH) {
     // Controls own their space: race text, panels and HUD zoom never change this budget.
     const barR = hudDockEl ? hudDockEl.getBoundingClientRect() : null;
-    let sat = 0, sab = 0;
-    try { const cs = getComputedStyle(root); sat = parseFloat(cs.getPropertyValue("--sat")) || 0; sab = parseFloat(cs.getPropertyValue("--sab")) || 0; } catch (_) { /* mini-dom */ }
+    const { t: sat, b: sab } = Dom.safeInsets(root);
     const controlsRoom = vpH() - sat - sab - 4 * FIT_AIR;
     // Dock and CAM/PAUSE share one effective size. Solve their joint height
     // budget so increasing BUTTON SIZE can plateau, never shrink the pedals.
@@ -1314,8 +1312,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
         const r = el.getBoundingClientRect();
         if (r.width && r.height) ceilY = Math.max(ceilY, r.bottom + FIT_AIR);
       }
-      let sabPx = 0;
-      try { sabPx = parseFloat(getComputedStyle(root).getPropertyValue("--sab")) || 0; } catch (_) { /* */ }
+      const sabPx = Dom.safeInsets(root).b;
       // #5061 BUTTON SIZE: the stack and TYRES stand on the steer row, between the side buttons (1 px air).
       const mid = vpW() / 2, phoneBtns = document.body.classList.contains("steer-buttons") && vpW() < 744;
       let lo = mid, hi = mid, row = 0, capSide = Infinity;
@@ -1440,8 +1437,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     }
     return left;
   };
-  let sarPx = 0;
-  try { sarPx = parseFloat(getComputedStyle(root).getPropertyValue("--sar")) || 0; } catch (_) { /* */ }
+  const sarPx = Dom.safeInsets(root).r;
   // Air is SCREEN px converted into the plate's zoom space (+AIR/z). Subtracting
   // AIR before dividing shrank the inset (tilt @150% S3×BOOST). Zoomed +8 was
   // only ~4px at z≈0.5 and failed CI workers=2. Keep 8px — more shoved S3 into

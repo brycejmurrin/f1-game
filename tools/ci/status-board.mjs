@@ -23,6 +23,11 @@
  * and whether the deployed sha contains it). Read-only on GitHub: `gh api` GETs only (Pages runs, merged PRs, batch
  * issues, changelog fragments, compare). The page is a view; GitHub is the record.
  *
+ * Playbook size (#8019 D2): state.json `playbook: {comment, bytes}` (orch-restore.mjs writes it) names the living-playbook
+ * mirror on #1780; collect() re-reads that comment's size, and the page and stderr warn when it is over
+ * PLAYBOOK_MAX_BYTES (8 KB): stable rules belong in skill dispatcher references/orchestrator-brief.md, the mirror keeps
+ * dated state only (a 35 KB mirror started each successor near 560k context on 2026-12-01).
+ *
  * Exits: 0 written; 2 bad usage or no state.json.
  */
 import { execFileSync } from "node:child_process";
@@ -33,6 +38,14 @@ import { FRESH_ROOT_AT } from "./lib/roles.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = "claude/f1-game-project-26h3ng";
+
+/** The living-playbook mirror's ceiling (#8019 D2; orch-restore.mjs MIRROR_MAX_BYTES). */
+export const PLAYBOOK_MAX_BYTES = 8192;
+/** The over-size warning for state.playbook, else "". Pure. */
+export function playbookWarning(playbook, max = PLAYBOOK_MAX_BYTES) {
+  const b = Number(playbook?.bytes) || 0;
+  return b > max ? `Playbook mirror is ${Math.round(b / 102.4) / 10} KB, over ${max / 1024} KB: move stable rules to skill dispatcher references/orchestrator-brief.md, keep the newest 24 h of dated state` : "";
+}
 
 /** HTML-escape any value (titles, notes and session names are untrusted text). */
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -367,6 +380,7 @@ ${scr && scr.url ? `<div class="shots"><a class="btn" href="${safeUrl(scr.url)}"
 <li>Orchestrator <span class="mono">${esc(state.orchestrator)}</span> · ${orchHealth(state, sessions)} · <a href="${safeUrl(state.rotation)}">rotation block</a> · <a href="${safeUrl(state.handoff)}">hand-off and playbook</a></li>
 ${(state.routines || []).map((r) => `<li>${esc(r.what)} ${esc(r.when)} · <span class="mono">${esc(r.id)}</span></li>`).join("")}
 ${(state.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
+${playbookWarning(state.playbook) ? `<li class="warn"><b>${esc(playbookWarning(state.playbook))}</b></li>` : ""}
 </ul>
 </div></footer>
 `;
@@ -402,6 +416,10 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
   const batches = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
     .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
 
+  if (state.playbook?.comment) {
+    const c = gh(`repos/${REPO}/issues/comments/${Number(state.playbook.comment)}`);
+    if (c?.body != null) state.playbook = { ...state.playbook, bytes: Buffer.byteLength(String(c.body)) };
+  }
   const cachePath = path.join(dir, "try-cache.json");
   const cache = readJson(cachePath, {});
   const deployedSha = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&status=success&per_page=1`)?.workflow_runs?.[0]?.head_sha || null;
@@ -438,6 +456,8 @@ export function main(argv) {
   const model = collect(dir);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, renderBoard(model));
+  const pw = playbookWarning(model.state.playbook);
+  if (pw) console.error(`status-board: warning: ${pw}`);
   console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   return 0;
 }

@@ -27,7 +27,7 @@ Endings by audience (steps 1–2 are shared):
   7 of 7 rotations ran at 607–777k): write the handoff as a comment on the orchestration tracking issue or PR (open
   PRs, live sessions, decisions pending, Bryce's grants quoted with their times, held items, the full task list, the
   status-page URL the successor republishes to, and the PR sentinel's session with its watch list; dispatcher
-  `references/orchestrator-brief.md` §Status page, §PR sentinel). Then, in order (#8019 A2, B1, B2):
+  `references/orchestrator-brief.md` §Status page, §PR sentinel); at most 4 KB, linking the playbook mirror and Needs instead of pasting them, and naming scratch/ paths only a tracked tool writes (`node tools/ci/brief.mjs lint --routine <file>` on it and on each routine prompt; dispatcher §Durable state). Then, in order (#8019 A2, B1, B2):
   1. **Sessions.** List the lineage, not your children: save `list_sessions {mine:true}` and run
      `node tools/ci/brief.mjs lineage --sessions <file>` (every live session under ANY orchestrator in the block chain;
      `children:true` loses them at each rotation). Workers need no re-point: their briefs name the session
@@ -59,6 +59,12 @@ Endings by audience (steps 1–2 are shared):
   predecessor: session_01ExamplePredecessor
   at: 2026-11-27T07:00:00Z
   ```
+
+  The successor's first act is `node tools/ci/orch-restore.mjs` (its scratch/orch/ from GitHub), never a hand rebuild.
+  **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
+  stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window (the successor, not it,
+  disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
+  archived by the successor, its unread messages forwarded first.
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; six workers died on one at 2026-11-18
   22:32–23:37Z and two lost uncommitted work, #5844): do step 1 and refresh the Hand-off block NOW, before the
   next call, then end without arming a check-in; every wake re-hits the wall. Long waits: AGENTS.md rule 12.

@@ -78,10 +78,8 @@ export function shardEvidence(junitIn, startedIn) {
 /** The specs the select job PLANNED: the union of every `shards` row's space-separated `specs`. `null` when no plan
  *  was handed in (pure callers, an older workflow); `{ error }` when one was handed in and cannot be read, which the
  *  verdict fails closed on rather than reading as "nothing planned" (#5403).
- *  A row with `circuits` set (the circuit lane, APEX_CIRCUITS) is left out: there a per-circuit loop spec
- *  (select-specs CIRCUIT_FILTERED_TESTS, e.g. tracks-walls-a / -b, each half of the roster) legitimately collects zero
- *  tests when the scoped circuit is in the other half. Such a row is still held by the per-shard rule (a started shard
- *  with no testcase is red), and Playwright fails a run whose specs collect nothing at all. */
+ *  The selector excludes roster specs that collect zero tests for a scoped circuit.
+ *  Every file that remains in the plan needs evidence, including in circuit-scoped rows. */
 export function plannedSpecs(shardsJson) {
   const raw = String(shardsJson ?? "").trim();
   if (!raw) return null;
@@ -91,7 +89,6 @@ export function plannedSpecs(shardsJson) {
   const out = new Set();
   for (const r of rows) {
     if (!r || typeof r.specs !== "string") return { error: "a plan row (SHARDS) has no `specs` string" };
-    if (String(r.circuits || "").trim()) continue;
     for (const s of r.specs.split(/\s+/)) if (s) out.add(s.replace(/^\.\//, ""));
   }
   return { specs: [...out].sort() };

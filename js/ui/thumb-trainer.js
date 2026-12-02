@@ -248,10 +248,9 @@ const ThumbTrainer = (function () {
     // Size the panel to the free screen between the real buttons: the column between the two docks, or the band above
     // them when a dock layout leaves the middle too narrow. The sketch takes what the bar and timeline leave.
     function place() {
-      const panel = nodes["tt-panel"], de = document.documentElement, cs = getComputedStyle(de);
-      const inset = k => parseFloat(cs.getPropertyValue(k)) || 0;
+      const panel = nodes["tt-panel"], de = document.documentElement;
       const vw = de.clientWidth || innerWidth, vh = de.clientHeight || innerHeight, gap = parseFloat(css("--gap")) || 8;
-      const sal = inset("--sal"), sar = inset("--sar"), sat = inset("--sat"), sab = inset("--sab");
+      const { l: sal, r: sar, t: sat, b: sab } = Dom.safeInsets(de);
       const boxes = Array.from(document.querySelectorAll("#hud-dock .touchbtn")).filter(b => !b.hidden)
         .map(b => b.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
       const lefts = boxes.filter(r => r.left + r.width / 2 < vw / 2), rights = boxes.filter(r => r.left + r.width / 2 >= vw / 2);
