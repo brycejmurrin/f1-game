@@ -164,7 +164,7 @@ test("the aligned phone HUD presets reserve damage height and have independent n
   const preset = ctx.HudLayoutEditor.phoneHelmetPreset;
   const left = preset("left"), right = preset("right");
   assert.ok(left.map.x > right.map.x && left.gaps.x > right.gaps.x);
-  assert.ok(left.sectors.x > right.sectors.x);
+  assert.equal(left.sectors.x, right.sectors.x);
   assert.equal(left.map.y, left.gaps.y);
   assert.equal(left.damage.minHeight, right.damage.minHeight);
   H.restoreSnapshot("helmet", "standard", right);
@@ -862,7 +862,7 @@ test("on Notch right a placed map can use the left gutter and expanded telemetry
   const map = els["#minimap"], sectors = els["#hud-sectors"];
   H.keepUser(852, 393);
   assert.equal(map.getBoundingClientRect().left, 24);
-  assert.equal(sectors.getBoundingClientRect().right, 840);
+  assert.equal(sectors.getBoundingClientRect().right, 836);
   height = 70;
   H.keepUser(852, 393);
   assert.ok(sectors.getBoundingClientRect().right <= 800, "an expanded readout that reaches the island moves inside it");
@@ -873,7 +873,7 @@ test("on Notch right a placed map can use the left gutter and expanded telemetry
   viewport.width = 852;
   piece("#hud-damage", 652, 65, 64, () => 24);
   H.keepUser(852, 393);
-  assert.equal(els["#hud-damage"].getBoundingClientRect().right, 728, "the shared layout gets the orientation offset");
+  assert.equal(els["#hud-damage"].getBoundingClientRect().right, 724, "the shared layout gets the orientation offset");
   written.hudLayout = { v: 4, byIsland: { right: { standard: { [H.shown()]: {} } } } };
   H.keepUser(852, 393);
   assert.equal(els["#hud-damage"].getBoundingClientRect().right, 716, "an explicitly saved side layout keeps its authored position");

@@ -422,7 +422,7 @@ test("Notch right fits an Edge space readout to the right gutter above the islan
   e.ids.get("hud-arrange-edge").onclick();
   fit.onclick();
   const placed = sectors.getBoundingClientRect();
-  assert.equal(placed.right, 840);
+  assert.equal(placed.right, 836);
   assert.ok(placed.bottom <= 130);
   assert.deepEqual(map.getBoundingClientRect(), mapBefore);
 });

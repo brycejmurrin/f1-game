@@ -317,8 +317,8 @@ const HudLayoutEditor = (() => {
   function phoneHelmetPreset(side) {
     const helmet = Object.fromEntries(Object.entries(PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
     if (side === "left" || side === "right") {
-      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -12);
-      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], side === "left" ? 16 : 12);
+      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
     }
     return helmet;
   }
@@ -330,14 +330,15 @@ const HudLayoutEditor = (() => {
     const helmet = { ...standard?.helmet, ...phoneHelmetPreset() };
     const dock = DockLayout.load(store);
     dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
+    const leftButtons = { ...dock.buttons, R: { ...PHONE_BUTTONS.R, x: PHONE_BUTTONS.R.x - 8 / 734 } };
     // Shift steering to the map gutter and keep its Shared height on the 734 × 373 px pad.
     const rightButtons = {
       ...dock.buttons,
-      L: { x: PHONE_BUTTONS.L.x - 12 / 734, y: PHONE_BUTTONS.L.y + 12 / 373 },
+      L: { x: PHONE_BUTTONS.L.x - 8 / 734, y: PHONE_BUTTONS.L.y + 12 / 373 },
     };
     const byIsland = { ...layout?.byIsland };
     dock.byIsland ||= {};
-    for (const [side, sideButtons] of [["left", dock.buttons], ["right", rightButtons]]) {
+    for (const [side, sideButtons] of [["left", leftButtons], ["right", rightButtons]]) {
       const bank = byIsland[side];
       if (!bank?.standard?.helmet) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...phoneHelmetPreset(side) } } };
       (dock.byIsland[side] ||= {}).buttons ??= sideButtons;
