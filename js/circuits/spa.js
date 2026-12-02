@@ -85,7 +85,7 @@
     // bakedPines ON (#6037): pack pine_lod0 has a real crown again (foliage ≥ wood); recovers #5782's
     // Spa instanced-batch win. The crown gate in baked-model-instancing.test.mjs keeps the flag honest.
     furniture: { tree: "fir", fol: [0.14, 0.31, 0.21], lamp: "none", bakedPines: true },  // shared authored/forest pine registry
-    kit: { marshal: "cabin",     rail: "doubleArmco", fence: "leaning",   tyre: "tecpro",   board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "cabin",     rail: "doubleArmco", fence: "leaning",   tyre: "tecpro",  board: "panel",     gantry: "truss",      camera: "lattice",   hoarding: "panel" },
     standSet: ["darkSteel", "steel", "concrete"],
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.

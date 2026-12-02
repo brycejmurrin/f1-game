@@ -75,7 +75,7 @@
     // and main stands off the same side (PIT / STAND).
     pit: { side: -1 },
     furniture: { tree: "palm",  fol: [0.26, 0.48, 0.20], lamp: "none", lc: [1.0, 0.86, 0.58], sparse: true },  // warm subtropical
-    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "tecpro",   board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "cabin",     rail: "armco",       fence: "mesh",      tyre: "tecpro",  board: "panel",     gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["concrete", "sandstone", "terracotta"],  // sun-bleached tropical concrete, not three greys
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.

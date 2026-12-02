@@ -81,7 +81,7 @@
     // 115 m before Tosa, and circuit-corner-anchors pins (T7 - S1) * L = 115.
     turns: [0.0788, 0.1529, 0.1639, 0.1844, 0.2804, 0.2969, 0.35812372, 0.4392, 0.4834, 0.5204, 0.5674, 0.5904, 0.5999, 0.69293924, 0.6984, 0.8169, 0.8529, 0.8799, 0.9459],
     furniture: { tree: "cypress", fol: [0.24, 0.41, 0.21], lamp: "none" },  // columnar spires
-    kit: { marshal: "cabin",     rail: "doubleArmco", fence: "leaning",   tyre: "tecpro",   board: "arched",    gantry: "box",        camera: "lattice",   hoarding: "panel" },
+    kit: { marshal: "cabin",     rail: "doubleArmco", fence: "leaning",   tyre: "tecpro",  board: "arched",    gantry: "box",        camera: "lattice",   hoarding: "panel" },
     standSet: ["crimson", "sandstone", "concrete"],  // Ferrari red over Imola's stone-and-terracotta town
     // Real centreline: OSM trace (bacinger/f1-circuits, ODbL) — [x,z] metres,
     // recentred, one lap, open loop. tools/track/import-circuit-path.mjs regenerates it.
