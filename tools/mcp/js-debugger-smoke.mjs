@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import { chromiumPath } from "../lib/chromium-path.mjs";
 import { acquireLock, releaseLock } from "./apex-tools-mcp.mjs";
 import { debuggerRequest } from "./js-debugger-http.mjs";
+import { DiagStageReceipt } from "./js-debugger-session.mjs";
 
 if (process.argv.includes("--help")) {
   process.stdout.write("node tools/mcp/js-debugger-smoke.mjs\nParent only. One native Chromium, debugger MCP stdio and CDP, no GPU test.\n"); process.exit(0);
@@ -19,8 +20,28 @@ if (process.argv.includes("--help")) {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const out = path.join(ROOT, "artifacts/js-debugger");
 await mkdir(out, { recursive: true });
+let stage = "acquire-lock";
+let exitStatus = 1;
+let receipt;
 const busy = acquireLock("js-debugger-smoke");
-if (busy) throw Error(JSON.stringify(busy));
+if (busy) {
+  receipt = new DiagStageReceipt({
+    arm: "js-debugger-smoke",
+    outPath: path.join(out, "stage-receipt.json"),
+    chromium: { source: "tools/lib/chromium-path.mjs#chromiumPath", executable: chromiumPath() || null, version: null },
+    adapter: { kind: "none", gpuClaim: false },
+  });
+  receipt.recordFailure(stage, busy.reason || JSON.stringify(busy));
+  receipt.finish(2);
+  throw Error(JSON.stringify(busy));
+}
+receipt = new DiagStageReceipt({
+  arm: "js-debugger-smoke",
+  outPath: path.join(out, "stage-receipt.json"),
+  chromium: { source: "tools/lib/chromium-path.mjs#chromiumPath", executable: chromiumPath() || null, version: null },
+  adapter: { kind: "none", gpuClaim: false },
+});
+receipt.complete("acquire-lock");
 const source = `window.fixtureEvents = [];
 window.fixture = function outer() {
   const obj = {value: 41, get tricky() { window.getterReads++; return 99; }};
@@ -49,9 +70,12 @@ async function stopChild(child, stop) {
   await exit;
 }
 try {
+  stage = "fixture-server";
   server.listen(0, "127.0.0.1"); await once(server, "listening");
+  receipt.complete("fixture-server", { port: server.address().port });
   const url = `http://127.0.0.1:${server.address().port}`;
   const profile = await mkdtemp(path.join(out, "chrome-"));
+  stage = "chrome-launch";
   chrome = spawn(chromiumPath(), ["--headless=new", "--no-sandbox", "--disable-dev-shm-usage", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   const browserWs = await new Promise((resolve, reject) => {
     let stderr = "";
@@ -65,7 +89,10 @@ try {
   });
   const endpoint = `http://${new URL(browserWs).host}`;
   browser = await chromium.connectOverCDP(endpoint);
+  receipt.setChromiumVersion(browser.version());
+  receipt.complete("chrome-launch", { endpoint });
   const page = browser.contexts()[0].pages()[0]; await page.goto(url);
+  stage = "mcp-init";
   function startMcp() {
     mcp = spawn(process.execPath, ["tools/mcp/js-debugger-mcp.mjs"], { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"] });
     mcp.stderr.on("data", b => process.stderr.write(b));
@@ -99,8 +126,12 @@ try {
   const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "native-smoke", version: "1" } });
   check("stdio initialize and tool discovery", () => assert.equal(init.serverInfo.name, "js-debugger-mcp"));
   assert.equal((await rpc("tools/list")).tools.length, 23);
+  receipt.complete("mcp-init", { server: init.serverInfo?.name });
+  stage = "cdp-attach";
   const target = (await call("debugger_targets", { endpoint })).targets.find(t => t.url === url + "/"); assert.ok(target);
   await call("debugger_attach", { endpoint, targetId: target.id });
+  receipt.complete("cdp-attach", { targetId: target.id });
+  stage = "breakpoint-work";
   const script = (await call("debugger_scripts", { filter: "fixture.js" })).scripts[0]; assert.ok(script);
   const src = await call("debugger_source", { scriptId: script.scriptId, startLine: 3, count: 3 });
   check("parsed scripts and one-based source excerpts", () => assert.match(src.source, /5:   answer = inner/));
@@ -274,6 +305,8 @@ try {
   const eofExit = once(mcp, "exit"); mcp.stdin.end(); assert.equal((await eofExit)[0], 0); mcp = null;
   check("MCP stdin closure cleans up a paused session", () => {});
   assert.equal(await page.evaluate(() => window.finalResult), 42);
+  receipt.complete("breakpoint-work", { checks: checks.length });
+  stage = "http-daemon";
   // The shell fallback must keep its CDP session after each short-lived caller exits.
   httpDaemon = spawn("bash", ["tools/mcp/js-debugger-mcp.sh", "serve-http"], {
     cwd: ROOT, env: { ...process.env, APEX_DEBUGGER_PORT: "0" }, stdio: ["ignore", "pipe", "pipe"],
@@ -318,6 +351,8 @@ try {
   await shellCall("debugger_control", { action: "resume", pauseToken: state.pause.token });
   await httpUntil(s => s.operations.at(-1).status === "completed");
   check("separate shell commands step and resume native execution", () => {});
+  receipt.complete("http-daemon");
+  stage = "stdio-mcp-resume";
   await shellCall("debugger_run", { expression: "window.wrapperResult = fixture()" }); await httpUntil(s => s.paused);
   const daemonExit = once(httpDaemon, "exit"); httpDaemon.kill("SIGTERM"); assert.equal((await daemonExit)[0], 0); httpDaemon = null;
   assert.equal(await page.evaluate(() => window.wrapperResult), 42);
@@ -329,9 +364,15 @@ try {
   check("lost target reads detached: target gone", () => {});
   assert.match((await call("debugger_state")).detached, /^target gone/);
   check("target closure clears session", () => {});
-  const receipt = { passed: checks.length, checks, browserVersion: browser.version(), protocol: "MCP stdio + persistent HTTP shell wrapper + native CDP", gpuClaim: false };
-  await writeFile(path.join(out, "smoke.json"), JSON.stringify(receipt, null, 2) + "\n");
-  process.stdout.write(JSON.stringify(receipt, null, 2) + "\n");
+  stage = "teardown";
+  const summary = { passed: checks.length, checks, browserVersion: browser.version(), protocol: "MCP stdio + persistent HTTP shell wrapper + native CDP", gpuClaim: false };
+  await writeFile(path.join(out, "smoke.json"), JSON.stringify(summary, null, 2) + "\n");
+  receipt.complete("teardown", { passed: checks.length });
+  exitStatus = 0;
+  process.stdout.write(JSON.stringify({ ...summary, stageReceipt: receipt.snapshot() }, null, 2) + "\n");
+} catch (error) {
+  receipt?.recordFailure(stage, error);
+  throw error;
 } finally {
   try {
     await stopChild(httpDaemon, child => child.kill("SIGTERM"));
@@ -342,5 +383,6 @@ try {
     await stopChild(chrome, child => child.kill("SIGTERM"));
     await new Promise(resolve => server.close(resolve));
     releaseLock();
+    receipt?.finish(exitStatus);
   }
 }
