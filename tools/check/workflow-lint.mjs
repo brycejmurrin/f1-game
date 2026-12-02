@@ -20,8 +20,8 @@ exitIfHelp(process.argv[1]?.endsWith("/workflow-lint.mjs") ? process.argv.slice(
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { ROOT, requireBins, resolveBin, skipLine, versionOf } from "../lib/lint-bins.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const run = (cmd, args, cwd) => spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 << 20 });
 
@@ -63,7 +63,7 @@ export function lintWorkflows({ dir = ".github/workflows", useRepoConfig = true 
   return results;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const di = argv.indexOf("--dir");
   const dirArg = di >= 0 ? argv[di + 1] : null;

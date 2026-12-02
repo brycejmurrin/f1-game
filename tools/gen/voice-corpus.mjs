@@ -17,8 +17,8 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 const require = createRequire(import.meta.url);
 const USAGE = "usage: node tools/gen/voice-corpus.mjs [out.json] [laps]   (~10 min at 3 laps; WRITES out.json, default tools/gen/voice-corpus.json)";
 const TRACKS = [["monza", "day", "clear"], ["spa", "day", "rain"], ["monaco", "day", "clear"], ["silverstone", "dusk", "mixed"], ["bahrain", "night", "clear"], ["singapore", "night", "rain"]];
@@ -99,6 +99,6 @@ async function main(argv) {
   console.log("wrote", out);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { await main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exitCode = /unknown argument/.test(e.message) ? 2 : 1; }
 }

@@ -105,9 +105,7 @@ export function emit(rel, content, argv = process.argv.slice(2)) {
   return 0;
 }
 
-export function isMain(metaUrl) {
-  return !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(metaUrl);
-}
+export { isMain } from "../lib/is-main.mjs";
 
 /**
  * Bring a BUILD PRODUCT up to date: a generated file that is gitignored and built

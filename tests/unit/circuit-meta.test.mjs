@@ -91,7 +91,7 @@ for (const mode of ["module root", "alternate root"]) {
       source("first");
       let builders;
       if (mode === "module root") {
-        for (const file of ["tools/gen/ensure-built.mjs", "tools/gen/gen-circuit-meta.mjs", "tools/gen/gen-lib.mjs", "tools/lib/generated-paths.mjs"]) {
+        for (const file of ["tools/gen/ensure-built.mjs", "tools/gen/gen-circuit-meta.mjs", "tools/gen/gen-lib.mjs", "tools/lib/generated-paths.mjs", "tools/lib/is-main.mjs"]) {
           put(file, readFileSync(join(ROOT, file), "utf8"));
         }
         builders = await import(pathToFileURL(join(dir, "tools/gen/ensure-built.mjs")).href);

@@ -37,6 +37,7 @@ exitIfHelp(process.argv[1]?.endsWith("/shell-ids.mjs") ? process.argv.slice(2) :
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -217,4 +218,4 @@ function main() {
   process.exitCode = (r.missing.length || r.duplicates.length) ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

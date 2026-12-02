@@ -26,6 +26,8 @@ import { fileURLToPath } from "node:url";
 import { CSS_SOURCES } from "../lib/css-source.mjs";
 import { wallAt } from "./boot-wall.mjs";
 import { stripJs } from "../lib/js-strip.mjs";
+import { isMain } from "../lib/is-main.mjs";
+import { walkSource } from "../lib/walk-source.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -48,14 +50,7 @@ export function shellNodes() {
     .matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)/g)].filter((m) => m[1] !== "script" && m[1] !== "link").length;
 }
 
-function walkJs(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) walkJs(p, out);
-    else if (e.name.endsWith(".js")) out.push(p);
-  }
-  return out;
-}
+const walkJs = (dir) => walkSource(dir, { match: (name) => name.endsWith(".js") });
 
 /** Brace-match each catch body, so a nested block does not end it early.
  *  A body with a comment in it is allowed — it says why it swallows. */
@@ -445,7 +440,7 @@ export const gWrites = async () => (await gWriteReport()).length;
 /** file -> count, for a failure message that says WHERE. */
 export const byFile = (rows) => rows.reduce((m, r) => (m[r.file] = (m[r.file] || 0) + 1, m), {});
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--offenders")) {
     // The breakdown behind a failed CSS ratchet: the number says a sheet drifted,
     // this says which one and what it wrote.

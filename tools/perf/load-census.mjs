@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp, parseFlags } from "../lib/cli-args.mjs";
 import { strippedBytes } from "../lib/js-strip.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = `usage: node tools/perf/load-census.mjs [--json] [--files]
@@ -112,7 +113,7 @@ export function summary(c) {
     lazyRaw: lazy.reduce((a, g) => a + g.raw, 0), lazyGz: lazy.reduce((a, g) => a + g.gz, 0), groups: c.groups.length };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   exitIfHelp(argv, USAGE);
   parseFlags(argv, ["--json", "--files"]);

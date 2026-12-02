@@ -38,10 +38,11 @@ import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harne
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
-const IS_MAIN = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const IS_MAIN = !!isMain(import.meta.url);
 
 // ONE shape function for both routes: installed as window.__shape in the page
 // (Playwright serialises its source), called directly in the VM.

@@ -4,12 +4,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import validator from 'gltf-validator';
 import {assertOutputDir} from '../lib/output-paths.mjs';
 import {NodeIO} from '@gltf-transform/core';
 import {dedup,prune} from '@gltf-transform/functions';
+import { isMain } from "../lib/is-main.mjs";
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 export async function localResource(directory,uri){
   let decoded;try{decoded=decodeURIComponent(uri);}catch{throw new Error('Malformed resource URI');}
@@ -69,4 +70,4 @@ export async function main(argv=process.argv.slice(2)){
   if(values.out){await fs.mkdir(path.dirname(values.out),{recursive:true});await fs.writeFile(values.out,JSON.stringify(result,null,2));}
   console.log(JSON.stringify({ok:result.ok,report:values.out||null,...(!values.out?{details:result}:{})}));if(!result.ok)process.exitCode=1;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+if(isMain(import.meta.url))main().catch(e=>{console.error(e.message);process.exitCode=1;});

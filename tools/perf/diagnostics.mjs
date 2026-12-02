@@ -10,6 +10,7 @@ import { resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
+import { isMain } from "../lib/is-main.mjs";
 const { CIRCUITS } = createRequire(import.meta.url)('../manifest.cjs');
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const DIAGNOSTIC_JOB_KINDS = ['memory_census', 'gpu_memory_census', 'renderer_probe', 'vm_lifecycle'];
@@ -230,6 +231,6 @@ async function run(kind, args) {
   console.log(JSON.stringify({ ok: result.exit === 0 && !stopReason, kind, resultFile: relative(ROOT, plan.resultFile), manifest: relative(ROOT, resolve(plan.outDir, 'run.json')), stopReason, evidence: plan.evidence }));
   process.exitCode = stopReason ? 2 : result.exit ?? 2;
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   try { await run(process.argv[2], JSON.parse(process.argv[3] || '{}')); } catch (e) { console.error(e.message); process.exitCode = 2; }
 }

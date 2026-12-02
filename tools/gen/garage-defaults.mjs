@@ -23,6 +23,7 @@ exitIfHelp(process.argv[1]?.endsWith("/garage-defaults.mjs") ? process.argv.slic
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TARGET = "js/data/garage-defaults.js";
@@ -143,4 +144,4 @@ function main() {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url)) main();

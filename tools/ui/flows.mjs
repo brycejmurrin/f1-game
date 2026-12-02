@@ -17,6 +17,7 @@ import {
   classifyBack, classifyPersist, classifySearch, classifyRotate, classifyDpad, pageErrorRow, row, summarize, toMarkdown,
   diffRows, formatDiff, environmentMismatch, readReport, pacificStamp, ROTATE_SCREENS, DPAD_SCREENS,
 } from "./flows/core.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -94,6 +95,6 @@ export async function main(argv = process.argv.slice(2)) {
   } finally { if (browser) await browser.close().catch(() => {}); await shutdown(); releaseLock(); }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   main().then((code) => { process.exitCode = code; }).catch((e) => { console.error(e.message); process.exitCode = e.exitCode || 1; });
 }

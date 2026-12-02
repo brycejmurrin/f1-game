@@ -38,6 +38,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CliArgError, makeFlags, runCli } from "../lib/cli-args.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const MUTANTS = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/mutants.json"), "utf8")).mutants;
@@ -207,6 +208,6 @@ export function runFidelity(args, { needles = needleReport, mutate = withMutant,
   return failed ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   runCli(async () => { process.exitCode = runFidelity(process.argv.slice(2)); });
 }

@@ -3,13 +3,14 @@
 // @skill mcp-probe
 import path from 'node:path';
 import fs from 'node:fs';
-import {fileURLToPath, pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {hostToolNamesSchema, doctorWithCatalog} from './doctor-catalog.mjs';
+import { isMain } from "../lib/is-main.mjs";
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
 export const RELEASE = 'f1_gateway_browser_release';
 // These apex-tools refusals happen before a harness/browser is launched. Runtime
@@ -106,7 +107,7 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
   server.setRequestHandler(CallToolRequestSchema,request=>call(request.params));
   return {server,catalog,call,close:async()=>{await Promise.allSettled([...clients.values()].map(async p=>(await p).close()));clients.clear();owner=null;}};
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+if(isMain(import.meta.url)){
   if(process.argv.includes('--help'))console.log('Usage: node tools/mcp/chat-gateway.mjs\nStdio protocol only. Launch through the existing private tunnel; no new public listener or credential.');
   else{
     const gateway=await createGateway();let stopping=false;

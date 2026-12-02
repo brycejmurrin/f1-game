@@ -760,8 +760,8 @@ var Announcer = (function () {
       // MASTER SOUND gates this like everything else. speechSynthesis is not in
       // the WebAudio graph, so nothing else silences it — a player who turned
       // sound off and then heard a voice would have found a bug, not a feature.
-      if (!audioOn()) return false;
-      if (typeof document !== "undefined" && document.hidden) return false;   // a hidden tab: speechSynthesis would speak unseen (and iOS synthesis then breaks until reload)
+      // A hidden tab too: speechSynthesis would speak unseen (and iOS synthesis then breaks until reload).
+      if (!RadioVoice.canSpeak({ soundOn: audioOn(), hidden: typeof document !== "undefined" && document.hidden })) return false;
       const parts = (Array.isArray(lines) ? lines : [lines])
         .map((l) => { const t = String(l == null ? "" : l); return RadioVoice.speakable ? RadioVoice.speakable(t) : t; })
         .filter(Boolean);
@@ -862,7 +862,7 @@ var Announcer = (function () {
        *  loading screen stretches a real race's flyby to it (flyMsFor), so the
        *  race-so-far read is said in full rather than fitted down to 24 s. */
       readMs(info) {
-        if (!on || !audioOn()) return 0;
+        if (!RadioVoice.canSpeak({ soundOn: audioOn(), enabled: on })) return 0;
         try {
           const tune = (G.radio && G.radio.tuneFor && G.radio.tuneFor(CHANNEL)) || { rate: 1 };
           const lines = script(factsFor(info), 0, tune.rate || 1);

@@ -37,9 +37,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { pathToFileURL } from "node:url";
 import * as espree from "espree";
 import { ROOT, requireBins, resolveBin, skipLine, versionOf } from "../lib/lint-bins.mjs";
+import { isMain } from "../lib/is-main.mjs";
 
 const OUT = path.join(ROOT, "artifacts/shader-validate");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -155,7 +155,7 @@ export function validateTree({ strictNaga = false } = {}) {
   return { rows, tools };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const { rows, tools } = validateTree({ strictNaga: argv.includes("--strict-naga") });
   if (argv.includes("--json")) console.log(JSON.stringify({ tools, rows }, null, 2));
