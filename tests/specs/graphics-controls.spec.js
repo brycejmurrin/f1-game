@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
+import { LANDSCAPE } from "../helpers/iphone15.mjs";
 
 async function boot(page) {
   await page.goto("/");
@@ -36,7 +37,7 @@ test("desktop frame rate changes immediately and the graphics check returns to S
 });
 
 test.describe("phone graphics", () => {
-  test.use(uiTestOptions({ touch: true, viewport: { width: 852, height: 393 } }));
+  test.use(uiTestOptions({ touch: true, viewport: LANDSCAPE }));
   test("offers the graphics check without a desktop frame rate control", async ({ page }) => {
     await boot(page);
     await openGraphics(page);

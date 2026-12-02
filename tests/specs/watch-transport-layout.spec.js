@@ -7,14 +7,15 @@
 // sits above the bar inside the safe area; JUMP TO EVENT shares its row with the
 // picker (it used to wrap onto a row of its own, 70 % of an 844×390 screen).
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
+import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 
 // A: the Home Screen app, C: the Safari tab (toolbar showing), plus the two cells the
 // spec always had. Insets are injected after boot: headless reports env() as 0.
 const CELLS = [
   { name: "932x430", width: 932, height: 430, sal: 0, sar: 0, sab: 0 },
-  { name: "844x390", width: 844, height: 390, sal: 0, sar: 0, sab: 0 },
-  { name: "A-852x393-insets", width: 852, height: 393, sal: 59, sar: 59, sab: BRYCE_WINDOWS.standalone.insets.bottom },
+  { name: "844x390", width: W844.width, height: W844.height, sal: 0, sar: 0, sab: 0 },
+  { name: "A-852x393-insets", width: LANDSCAPE.width, height: LANDSCAPE.height, sal: 59, sar: 59, sab: BRYCE_WINDOWS.standalone.insets.bottom },
   { name: "C-852x283-insets", width: 852, height: 283, sal: 59, sar: 59, sab: BRYCE_WINDOWS["safari-short"].insets.bottom },
 ];
 

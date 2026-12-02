@@ -22,18 +22,10 @@
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { GEOS, profiles, sweep, settleInPage, measureInPage, judge, judgeStored, judgeFloor, judgeLabels, liveStore, LIVE_TITLE, staleLaunchInPage, firstFlagsInPage } from "../helpers/title-fit.mjs";
+import { LANDSCAPE, HOUSE_PORTRAIT, W844 } from "../helpers/iphone15.mjs";
+import { seedLocalStorage } from "../helpers/look-pin.mjs";
 
 const SETTLE_FRAMES = 12;
-
-/** @param {import("@playwright/test").Page} page @param {{ json: object, raw: object }} store */
-async function seed(page, store) {
-  await page.addInitScript(({ json, raw }) => {
-    try {
-      for (const [k, v] of Object.entries(json)) localStorage.setItem("apex26." + k, JSON.stringify(v));
-      for (const [k, v] of Object.entries(raw)) localStorage.setItem("apex26." + k, v);
-    } catch (_) { /* storage off */ }
-  }, store);
-}
 
 /** @param {import("@playwright/test").Page} page @param {{ top: number, left: number, bottom: number, right: number }} insets */
 async function insets(page, insets) {
@@ -71,7 +63,7 @@ for (const geo of GEOS) {
       test(`boots ${prof.name} without a scroll${prof.sweep ? ", then every stored layout" : ""}`, async ({ page }) => {
         test.setTimeout(prof.sweep ? 420_000 : 150_000);
         await insets(page, geo.insets);
-        await seed(page, prof.store);
+        await seedLocalStorage(page, prof.store);
         await bootTitle(page);
         const sal = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--sal").trim());
         expect(sal, "the CDP insets reached env(safe-area-inset-left)").toBe(`${geo.insets.left}px`);
@@ -143,7 +135,7 @@ test.describe("title fit stale landscape launch 852x393-standalone", () => {
       test.setTimeout(150_000);
       const prof = profiles().find((p) => p.name === "export");
       await insets(page, geo.insets);
-      await seed(page, prof.store);
+      await seedLocalStorage(page, prof.store);
       await page.addInitScript(firstFlagsInPage);
       await page.addInitScript(staleLaunchInPage, { w: geo.h, h: geo.w, vv: stale.vv });
       await bootTitle(page);
@@ -169,7 +161,7 @@ test.describe("title fit stale landscape launch 852x393-standalone", () => {
 // now clips or scrolls its own box; the document is exactly the window on the
 // pairing screen, the wheel (?demo) and the menu pad (?demo=menu), both ways up.
 test.describe("Phone controller page — fits without a document scroll", () => {
-  for (const [name, viewport] of [["landscape 844x390", { width: 844, height: 390 }], ["portrait 390x844", { width: 390, height: 844 }]]) {
+  for (const [name, viewport] of [["landscape 844x390", W844], ["portrait 390x844", HOUSE_PORTRAIT]]) {
     test.describe(name, () => {
       test.use({ viewport, hasTouch: true, isMobile: true });
       for (const [screen, url, linked] of [["pairing", "/controller.html", false], ["wheel", "/controller.html?demo", true], ["menu pad", "/controller.html?demo=menu", true]]) {
@@ -217,7 +209,7 @@ test.describe("title fit at a small UI SIZE 852x393-standalone", () => {
         test.setTimeout(150_000);
         const prof = profiles().find((p) => p.name === name);
         await insets(page, geo.insets);
-        await seed(page, { json: { ...prof.store.json, uiScale: ui }, raw: prof.store.raw });
+        await seedLocalStorage(page, { json: { ...prof.store.json, uiScale: ui }, raw: prof.store.raw });
         await bootTitle(page);
         await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
         const { frames, m } = await measure(page);
@@ -363,7 +355,7 @@ test.describe("title layout controls 852x393-standalone", () => {
 // TRACK DESIGNER → its RACE button). TopModal's shield exempts automation
 // (navigator.webdriver), so this page reports a player's browser.
 test.describe("Title doors — a fast double tap is one tap", () => {
-  test.use({ ...uiTestOptions({ touch: true, viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 }) });
+  test.use({ ...uiTestOptions({ touch: true, viewport: W844, deviceScaleFactor: 1 }) });
   const DOORS = ["mb-race", "mb-settings", "mb-vs", "mb-season", "mb-designer"];
 
   async function openLayers(page) {
@@ -501,7 +493,7 @@ for (const geo of LIVE_GEOS) {
 }
 
 test("Wheel Layout keeps keyboard focus inside and Escape returns to the wheel", async ({ page }) => {
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.goto("/controller.html?demo=wheel");
   const opener = page.getByRole("button", { name: "Wheel layout", exact: true });
   await opener.click();

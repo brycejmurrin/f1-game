@@ -7,8 +7,9 @@
 // START, CAR, LIVERY, create.
 import { test, expect, clickLive } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay, presentAndPause } from "../helpers/shared-page.js";
+import { LANDSCAPE } from "../helpers/iphone15.mjs";
 
-test.use({ viewport: { width: 852, height: 393 }, hasTouch: true });
+test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 // One car area at a time: open the area that holds a control before acting on it.
 async function reveal(page, sel) {

@@ -13,7 +13,8 @@
 // Safe-area insets are injected rather than emulated: headless Chromium reports
 // env(safe-area-inset-*) as 0, so a notched phone is otherwise untestable, and
 // the notch is exactly where a 59px inset eats the width these rules assume.
-import { LANDSCAPE } from "../helpers/iphone15.mjs";
+import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
+import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
@@ -93,16 +94,7 @@ const HUD_LANDSCAPE_ONLY = [".hud-top", ".hud-gaps", "#minimap", "#hud-sectors",
 // also ranks it 0 so select-specs cannot drop it as over-budget overflow.
 // uiContrast "off" here hid a HIGH CONTRAST colour bug (the POS cell); the
 // "POS cell ink follows its plate" test below switches HC on live to cover it.
-const PIN_PREVIOUS_LOOK = () => {
-  try {
-    if (!localStorage.getItem("apex26.hudLayout")) localStorage.setItem("apex26.hudLayout", '{"v":4}');
-    if (!localStorage.getItem("apex26.hudElements")) localStorage.setItem("apex26.hudElements", '{}');
-    localStorage.setItem("apex26.textSize", '"normal"');
-    localStorage.setItem("apex26.uiContrast", '"off"');
-    localStorage.setItem("apex26.homeScene", '"garage"');
-    localStorage.setItem("apex26.camMode", "3");
-  } catch (_) {}
-};
+const PIN_PREVIOUS_LOOK = pinPreviousLookHud();
 
 /** Two animation frames so sibling style invalidation lands before a sync wait (#2825). */
 async function settlePaint(page) {
@@ -1182,7 +1174,7 @@ test.describe("moved sector plate above the pedals (iPhone 15, BUTTON SIZE 237)"
 // tether, without regressing the buttons/touch cases above.
 test.describe("tilt steer high HUD scale", () => {
   test.setTimeout(300_000);
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  test.use({ viewport: W844, hasTouch: true });
   test("sector plate clears BOOST (phone landscape, 150%)", async ({ page }) => {
     const v = { name: "phone-landscape", w: 844, h: 390, sal: 47, sar: 47, sat: 0, sab: 21 };
     await race(page, "tilt", false, v, { hudScale: 150, btnScale: 150 });
@@ -1253,7 +1245,7 @@ async function enableOptIns(page) {
 // stack must not steal that chip.
 test.describe("broadcast phoneL status stack", () => {
   test.setTimeout(300_000);
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  test.use({ viewport: W844, hasTouch: true });
   for (const hudScale of [100, 150]) {
     test(`HUD ${hudScale}%: announce/flag/limits/tyre/rel clear each other and touch controls`, async ({ page }) => {
       const v = { name: "phone-landscape", w: 844, h: 390, sal: 47, sar: 47, sat: 0, sab: 21 };
@@ -1321,7 +1313,7 @@ test.describe("broadcast phoneL status stack", () => {
 
 test.describe("opt-in readouts vs touch controls", () => {
   test.setTimeout(300_000);
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  test.use({ viewport: W844, hasTouch: true });
   test("RELATIVE clears left steer / BRAKE; INPUTS clears right dock (buttons 150%)", async ({ page }) => {
     const v = { name: "phone-landscape", w: 844, h: 390, sal: 47, sar: 47, sat: 0, sab: 21 };
     await race(page, "buttons", false, v, { hudScale: 150, btnScale: 150, cam: "cockpit" });
@@ -1598,7 +1590,7 @@ test.describe("track-limits chip", () => {
 // probe flips it live and reads the computed ink against the computed plate.
 test.describe("POS cell ink follows its plate", () => {
   test.setTimeout(300_000);
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  test.use({ viewport: W844, hasTouch: true });
   test("HIGH CONTRAST on/off x broadcast/standard x rank flash up/down/none", async ({ page }) => {
     await race(page, "buttons", false, { sal: 0, sar: 0, sat: 0, sab: 0 });
     const rows = await page.evaluate(() => {
@@ -1843,12 +1835,12 @@ test.describe("speed readouts", () => {
 
 
 test.describe("unrestricted manual widgets", () => {
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  test.use({ viewport: W844, hasTouch: true });
   test.setTimeout(300_000);
   // #3267: a live switch to the BROADCAST style paints that style's own layout set; the tower
   // must land on screen and the map must carry the move once (hud-survey lead05).
   test("a live switch to BROADCAST keeps the tower on screen and moves the map once", async ({ page }) => {
-    await page.setViewportSize({ width: 844, height: 390 });
+    await page.setViewportSize(W844);
     await page.goto("/");
     await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
@@ -1958,7 +1950,7 @@ test.describe("unrestricted manual widgets", () => {
     });
     expect(cameraParents).toEqual({ seeded: true, automatic: true, manualAgain: "hud", seedAgain: false });
     await page.setViewportSize({ width: 390, height: 844 }); await check();
-    await page.setViewportSize({ width: 844, height: 390 }); await check();
+    await page.setViewportSize(W844); await check();
     await page.reload(); await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
     expect(await page.evaluate(() => localStorage.getItem("apex26.hudLayout"))).toBe(saved);
   });
