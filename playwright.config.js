@@ -102,7 +102,7 @@ const RENDER_SPECS = [
   "parts-liveries", "parts-livery-designs",
   "appearance-orientation", "ui-audit", "ui-button-touch", "ui-scale", "menu-survey", "menu-keyboard", "photo-studio",
   "webgl-probes", "camera", "smoke", "season", "time-trial",
-  "material-shimmer", "instanced-draw",
+  "instanced-draw",
   "menu-baseline", "track-designer",
 ].map((n) => `**/${n}.spec.js`);
 

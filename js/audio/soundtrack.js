@@ -37,7 +37,7 @@ var GameAudioSoundtrack = (function () {
     // when no media element is available); anything else streams.
     function streamMusic() {
       let o = null;
-      try { o = localStorage.getItem("apex26.musicStream"); } catch (e) { /* storage blocked: default */ }
+      try { o = GameStore.store.raw("musicStream"); } catch (e) { /* no store yet, or storage blocked: default */ }
       return o !== "0";
     }
     // ONE element per AudioContext: createMediaElementSource binds an element to

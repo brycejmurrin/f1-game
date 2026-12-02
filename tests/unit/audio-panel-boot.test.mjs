@@ -37,7 +37,7 @@ function boot({ soundOn, musicEnabled, raceRadio, data = {}, extra = {} }) {
   });
   const wired = new Map();
   const SettingRow = { wire(id, o) { wired.set(id, o); return null; }, paint() {}, optionDisabled() {}, disable() {}, labels: (l) => l.map((v) => [v, v]) };
-  const store = { get: (k, d) => (k in data ? data[k] : d), set: (k, v) => { data[k] = v; }, subscribe: () => () => {} };
+  const store = { get: (k, d) => (k in data ? data[k] : { volMusic: 0.7, volSfx: 0.4, volRadio: 0.8 }[k] ?? d), set: (k, v) => { data[k] = v; }, subscribe: () => () => {} };
   const $ = (id) => { const e = dom.byId(id); e.closest = () => e; return e; };
   const G = { $, els: { soundbtn: dom.byId("soundbtn") }, store, soundOn, musicEnabled, state: "menu", raceRadio };
   const sb = { Math, JSON, Object, Array, String, Number, console, document: dom.document, window: null, GameAudio, SettingRow, G,

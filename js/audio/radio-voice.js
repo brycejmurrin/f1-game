@@ -260,7 +260,7 @@ var RadioVoice = (function () {
     out.atClose = secs;
     return out;
   }
-  function isMobile() {
+  function lowTierDevice() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
   }
 
@@ -360,7 +360,7 @@ var RadioVoice = (function () {
     const pack = typeof VoicePack !== "undefined" && typeof GameAudio !== "undefined" ? VoicePack.create(G) : null;
     if (!api && !pack) { Log.info("audio", "RadioVoice: no speechSynthesis — the radio stays written"); return inert(); }
     let enabled = !!G.store.get("radioVoice", false);
-    let volume = G.store.get("volRadio", 0.8);
+    let volume = G.store.get("volRadio");
     // ONE store key holding all three channels, not nine flat ones: the repo
     // guards that a key means exactly one type (store-key-types), and a channel
     // is naturally a record. Absent keys and absent channels both mean "the
@@ -463,7 +463,7 @@ var RadioVoice = (function () {
       poolCtx = ctx;
       poolDest = dest;
       noiseBuf = null;
-      const n = isMobile() ? 1 : SQUELCH_POOL;
+      const n = lowTierDevice() ? 1 : SQUELCH_POOL;
       for (let i = 0; i < n; i++) {
         const filt = ctx.createBiquadFilter();
         filt.type = "bandpass";
@@ -523,7 +523,7 @@ var RadioVoice = (function () {
       stopSquelch(false);
       const q = squelchPlan({
         enabled, soundOn: !!G.soundOn, volume, speaker: p.speaker, kind: activeKind,
-        state: G.state, preRace: !!p.preRace, paused: !!G.paused, mobile: isMobile(),
+        state: G.state, preRace: !!p.preRace, paused: !!G.paused, mobile: lowTierDevice(),
         text: p.text, secs: p.secs, seed: hashSeed(p.text),
       });
       q.events = q.play ? ["open", "close"] : [];

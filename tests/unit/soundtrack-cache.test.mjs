@@ -78,6 +78,7 @@ test("switching from a streamed upload to a decoded track releases the previous 
   }
   const { A, mediaEls, sandbox } = boot({ Audio, mediaSource: true });
   sandbox.localStorage = { getItem: (k) => (k === "apex26.musicStream" ? "0" : null) };
+  sandbox.GameStore = { store: { raw: (k) => sandbox.localStorage.getItem("apex26." + k) } };
   A.init(); await flush();
   A.addTracks([{ id: "user:stream", name: "stream", url: "blob:stream" }]);
   assert.ok(A.playTrackId("user:stream"));

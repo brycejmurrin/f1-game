@@ -118,8 +118,9 @@ export const VARIANTS = [
 // typical cost (was a 79.7 s mean, now a 7.5 s p75), which is the right input for "how many fit"; it is the wrong
 // input for choosing the per-test TIMEOUT, which has to clear the slowest spec
 // rather than the average one. At 120 s it did not: physics-fixes' Monaco test
-// measures 124.2 s and albert-park-foundation 110.1 s on an idle box
-// (2026-09-04), so the gate failed specs that pass. Read a timeout row here
+// measures 124.2 s on an idle box (2026-09-04), so the gate failed specs that
+// pass; albert-park-foundation is ADAPTED now (2/2 under the VM twin in 4.5 s;
+// twinned-specs.mjs). Read a timeout row here
 // against the SLOWEST spec you might select, never against secPerTest.
 
 /** Statically resolvable number (slice bounds, Math.ceil(n/2) shard sizes). */

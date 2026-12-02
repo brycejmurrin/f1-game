@@ -9,6 +9,10 @@ const TrackGraph = (function () {
 
   const NODE_COLOR = "@node";
   const WHITE = [1, 1, 1];
+  // Designer placements the theme build counts as instance batches (track-themes-build).
+  // A short run of one variant is under MODEL_INST_MIN_SAVED; folding it grows the
+  // soup and leaves the instance count flat, which that check rejects.
+  const FOLD_KEEP = { pine: 1, marshalPost: 1 };
   const colourOf = (op, place) =>
     op.col === NODE_COLOR ? (place.col || WHITE) : op.col;
 
@@ -65,7 +69,7 @@ const TrackGraph = (function () {
     // geometry per key plus [x, y, z, yaw, scale] records, and batches() turns
     // those into one instanced batch per key — the same record shape the
     // backends already upload for the primitive models above.
-    const meshes = new Map();   // key -> { key, geo, verts, tris, places: [], tinted }
+      const meshes = new Map();   // key -> { key, geo, verts, tris, places: [], tinted }
 
     function recorder(ops) {
       // undefined = "inherit whatever out._mat holds at replay time". out._mat is
@@ -353,6 +357,8 @@ const TrackGraph = (function () {
           inst: skipFuse,
           meta: meta || null,
           matInherit: inheritHit,
+          // 1 = unguarded replay, 2 = roundNormals. 0 = the guarded props emitters.
+          emitKind: (out && out._emitKind) | 0,
         });
         if (prefer && !skipFuse) {
           out._replayVerdicts = verd; out._vIdx = 0;
@@ -378,6 +384,18 @@ const TrackGraph = (function () {
       return landed;
     }
 
+    // Referenced-vertex count of a pack mesh, without the compacted copy meshModel
+    // builds. The unique count matches meshModel's `verts` (first-use of each
+    // index); unreferenced accessor verts do not count. tris is the index count.
+    function meshCensus(mesh) {
+      const si = mesh.idx, nv = mesh.pos.length / 3, seen = new Uint8Array(nv);
+      let n = 0;
+      for (let i = 0; i < si.length; i++) {
+        const v = si[i];
+        if (!seen[v]) { seen[v] = 1; n++; }
+      }
+      return { verts: n, tris: si.length / 3 };
+    }
     // Register a pack mesh once per key: a COMPACTED copy (only the vertices its
     // indices reference, remapped in first-use order — an imported kit shares
     // one accessor across primitives and can carry 3x unreferenced vertices),
@@ -438,6 +456,71 @@ const TrackGraph = (function () {
         }
         out.push({ model: "mesh:" + m.key, geo: m.geo, verts: m.verts, count, matrices, colors });
       }
+    }
+
+    // #7686 m2 / #7385 S1. skipFuse withholds every full placement, so one or two
+    // copies of a small model become their own batch. Pack meshes already refuse
+    // that (MODEL_INST_MIN_SAVED, passed in). The count is not known per
+    // placement, so this runs once the build has finished: a batch that saves
+    // fewer than `minSaved` vertices is replayed into the soup and leaves
+    // batches({instancedOnly}). A node in two parts (a split model) folds when
+    // either part's batch is under the line — half a placement cannot instance.
+    // pine and marshalPost do not fold (FOLD_KEEP): the designer plants a handful
+    // of one variant, and track-themes-build counts those as instance batches.
+    // Absorb and lights
+    // already ran on the withhold pass; the caller replays with `_geomOnly` so
+    // this pass writes triangles only. Returns how many placements folded.
+    function foldSmall(emitFor, out, minSaved) {
+      if (!out || !(minSaved > 0)) return 0;
+      const savedMat = out._mat, savedAt = out._matAt;
+      let folded = 0;
+      try {
+        for (;;) {
+          const drop = [];
+          const seen = new Set();
+          const byPart = new Map();
+          for (const node of nodes) {
+            if (!node.inst) continue;
+            const m = models.get(node.model);
+            if (!m) continue;
+            const variant = variantOf(node);
+            const split = splitOf(m);
+            for (const part of split ? [split.colored, split.fixed] : [m]) {
+              let variants = byPart.get(part);
+              if (!variants) byPart.set(part, (variants = new Map()));
+              let list = variants.get(variant);
+              if (!list) variants.set(variant, (list = []));
+              list.push(node);
+            }
+          }
+          for (const [part, variants] of byPart) for (const list of variants.values()) {
+            if ((list.length - 1) * part.verts >= minSaved) continue;
+            for (const node of list) {
+              if (node.meta && FOLD_KEEP[node.meta.kind]) continue;
+              if (!seen.has(node)) { seen.add(node); drop.push(node); }
+            }
+          }
+          if (!drop.length) break;
+          for (const node of drop) {
+            node.inst = false;
+            folded++;
+            const m = models.get(node.model);
+            const emit = emitFor ? emitFor(node, node.emitKind | 0) : null;
+            if (!m || !emit) continue;
+            out._dryRun = false;
+            out._absorbOnly = false;
+            out._replayVerdicts = null;
+            out._recVerdicts = null;
+            out._geomOnly = true;
+            replay(m, node, emit, out);
+          }
+        }
+      } finally {
+        out._geomOnly = false;
+        out._mat = savedMat;
+        out._matAt = savedAt;
+      }
+      return folded;
     }
 
     // Plain, this answers "what COULD be instanced" — a capability report, which
@@ -559,7 +642,7 @@ const TrackGraph = (function () {
       };
     }
 
-    return { models, nodes, meshes, model, instance, replay, bake, batches, stats, meshModel, meshPlace };
+    return { models, nodes, meshes, model, instance, replay, bake, batches, stats, meshModel, meshPlace, meshCensus, foldSmall };
   }
 
   return { create, xform, NODE_COLOR, SWAY_FRAC };

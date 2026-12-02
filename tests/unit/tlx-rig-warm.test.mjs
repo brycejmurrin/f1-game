@@ -340,7 +340,7 @@ test("finishes on demand: the 60-85 tint branch lives in its own lit graph, pick
   assert.ok(lsrc.includes("if (fx) If(matU.carFinish.greaterThan(0.5).and(finishId.greaterThanEqual(60.0)).and(finishId.lessThanEqual(85.0))"),
     "buildFragment builds the 60-85 block only into the fx graph");
   // The geometry flag and the draw-site choice (tlx.js).
-  const geoSrc = tslice("      function buildGeometry(data) {", "      /** Read the raw");
+  const geoSrc = tslice("      function buildGeometry(data) {", "      // CSS-box observation is shared");   // the pack readback that followed moved to tlx-matpack.js (#7875 PR B2)
   const flag = new Function("data", `const g = { userData: {} };
     ${geoSrc.slice(geoSrc.indexOf("const ids = data.mat;"), geoSrc.indexOf("return _regGeo"))} return !!g.userData.tlxFx;`);
   assert.equal(flag({ mat: [20, 20, 59.6, 21] }), true, "59.6 rounds to 60: a 60-85 id");

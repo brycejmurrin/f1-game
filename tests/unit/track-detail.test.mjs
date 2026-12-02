@@ -13,6 +13,8 @@
 //    debris fence (def.barrier.fence; its detail-2 form adds cables, overhang and crank per span) and the 1.1 m
 //    wrapped Armco; measured on the tip with #7636, not widened. #7768: detail0 293917 -> 268739, the detail-0 fence
 //    walks a 5/10/15 m curvature stride with 3-facet posts (detail 2 unchanged).
+//  * 2026-12-02 (#8104): monaco detail0 props 268739 -> 267605, detail2 739583 -> 647718 — the debris fence is
+//    mounted on the street wall's top (no base plates, posts from the cap); measured, not widened.
 //  * Detail 2 adds no zero-area triangle; its drawn road (with the profiled kerbs) is what a later re-chunk draws
 //    (track.roadDrawGeo), crowd3d seats figures, treesHi stamps the pack's LOD0 trees, and Monaco's street panels
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.

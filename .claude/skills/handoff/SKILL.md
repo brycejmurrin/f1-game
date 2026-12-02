@@ -102,6 +102,4 @@ Endings by audience (steps 1–2 are shared):
 4. Under ~25 lines. Link the PR for detail instead of pasting it. The PR body's
    Hand-off block is the one hand-off a lane leaves behind.
 
-A hunt or survey session ends by filing: its ranked findings become `ready` issues (one per finding) or ONE tracking
-issue before the session ends; findings left in branch notes are lost (the UI hunts left 12 and 17 bugs there). Give
-every hunt an id nothing else carries and a `docs/notes/` index entry linking its reports.
+A hunt or survey session ends one way: skill `steward` `references/labels.md` §Hunt and survey output (issues, never a docs PR).

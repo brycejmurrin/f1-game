@@ -257,24 +257,33 @@ const SceneryStructures = (function () {
       // opts.strideAt(k) -> metres (#7704 street debris fence, detail 0): along()'s
       // variable stride, long on straights and 5 m in corners.
       const strideAt = opts && typeof opts.strideAt === "function" ? opts.strideAt : null;
+      // opts.mountY(k, side) (#8104 street debris fence): the top of the wall the fence
+      // is MOUNTED on, world Y at node k on `side`. Posts and mesh start there, not on the
+      // ground (anchor() sinks 0.3 m for grounded props): no footing, no base
+      // plate. The on-road guard's margin shrinks to the wall's own line.
+      const mountY = opts && typeof opts.mountY === "function" ? opts.mountY : null;
+      const base = mountY ? 1 : 0;
+      const roadMargin = base ? Math.min(0.5, Math.max(0, gap - 0.2)) : 0.5;
       along(s0, s1, strideAt || 5, (k, spacing, shift) => {
-        const p = anchor(k, side, gap);
-        if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
+        const p0 = anchor(k, side, gap);
+        if (SceneryGuards.refuseOnRoad(ctx, "fence", p0.c[0], p0.c[2], roadMargin, () => `fence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
+        const p = mountY ? Object.assign({}, p0, { c: [p0.c[0], mountY(k, side), p0.c[2]] }) : p0;
         const place = { o: p.c, r: p.r, u: p.u, t: p.t };
         // Keep the rail/panel on its authored line, but carry a raised verge
         // down to the rendered ground. anchor's fast lookup intentionally
         // omits the wide floor slab: extrapolating the road there left six
         // Singapore posts (and their attached mesh) above the shoreline.
-        const terrain = Tracks.terrainY(track, p.c[0], p.c[2]);
+        const terrain = base ? NaN : Tracks.terrainY(track, p.c[0], p.c[2]);
         const ground = Number.isFinite(terrain) ? terrain
           : track.surface && track.surface.floorY;
         const uy = p.u[1];
-        const extra = Number.isFinite(ground) && Number.isFinite(uy) && uy > 0.1
+        const extra = !base && Number.isFinite(ground) && Number.isFinite(uy) && uy > 0.1
           ? Math.max(0, (p.c[1] - ground) / uy - 0.4) : 0;
-        const postPlace = { o: vadd(p.c, p.u, -0.4 - extra),
-                            r: p.r, u: p.u, t: p.t, s: [1, h + 0.4 + extra, 1] };
+        const foot = base ? 0.05 : 0.4;   // a wall-top post seats 5 cm into the cap
+        const postPlace = { o: vadd(p.c, p.u, -foot - extra),
+                            r: p.r, u: p.u, t: p.t, s: [1, h + foot + extra, 1] };
         ctx.instance(postKey, postPlace,                                       // grounded footing; top unchanged
           (rec) => {
             rec.cyl([0, 0, 0], 0.13, 1, postCol, postSeg);
@@ -290,7 +299,7 @@ const SceneryStructures = (function () {
           { kind: "fence", k, side });
         // Base plate + anchor bolts: their own instance, on the ground the post foot reaches (-0.4 - extra when it was lowered)
         // (the crank model is shared across posts, so the per-post drop cannot live in it).
-        if (hiF) ctx.instance(plateKey, { o: vadd(p.c, p.u, extra > 0 ? -0.4 - extra : 0), r: p.r, u: p.u, t: p.t },
+        if (hiF && !base) ctx.instance(plateKey, { o: vadd(p.c, p.u, extra > 0 ? -0.4 - extra : 0), r: p.r, u: p.u, t: p.t },
           (rec) => {
             rec.box([0, 0.02, 0], [0.46, 0.04, 0.46], postCol);   // base plate on the ground
             for (const [bx, bz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]])

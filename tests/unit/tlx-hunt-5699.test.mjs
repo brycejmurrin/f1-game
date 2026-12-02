@@ -17,12 +17,14 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
+// Row 3's readback moved to tlx-matpack.js with the material pack (#7875 PR B2).
+const MATPACK = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-matpack.js"), "utf8");
 
-function load(decls, globals = {}) {
+function load(decls, globals = {}, from = TLX, rel = "js/render/three/tlx.js") {
   const ctx = vm.createContext(Object.assign({ Uint8Array, ArrayBuffer, Set }, globals));
-  const src = decls.map((d) => fnSource(TLX, d)).join("\n");
+  const src = decls.map((d) => fnSource(from, d)).join("\n");
   vm.runInContext(src + "\n;globalThis.__fns = { " + decls.map((d) => /function\s+(\w+)/.exec(d)[1]).join(", ") + " };", ctx,
-    { filename: absSrc("js/render/three/tlx.js") });
+    { filename: absSrc(rel) });
   return ctx.__fns;
 }
 
@@ -130,7 +132,7 @@ test("row 3: no 2d context for an undone layer returns 0, not the partial count"
   const fns = load(["function readbackTextureLayers(size, images, n, data) {", "function fill2dLayer(c2d, size, img, i, data) {"], {
     Assets: { readLayerBytes: () => [0] },          // the WebGL2 readback wrote layer 0 only
     OffscreenCanvas: class { getContext() { return null; } },
-  });
+  }, MATPACK, "js/render/three/tlx-matpack.js");
   const data = new Uint8Array(size * size * 4 * 3);
   assert.equal(fns.readbackTextureLayers(size, [{}, {}, {}], 3, data), 0);
 });
@@ -144,7 +146,7 @@ test("row 3: every layer written still returns the full count", () => {
         return { clearRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8Array(w * h * 4).fill(7) }) };
       }
     },
-  });
+  }, MATPACK, "js/render/three/tlx-matpack.js");
   const data = new Uint8Array(size * size * 4 * 3);
   assert.equal(fns.readbackTextureLayers(size, [{}, {}, {}], 3, data), 3);
   assert.equal(data[size * size * 4], 7, "layer 1 came through the 2d round-trip");

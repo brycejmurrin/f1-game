@@ -2,6 +2,44 @@
 const DataTabUtils = (function () {
   "use strict";
 
+  const TEAM_KEYS = [
+    ["racing bulls", "RB"], ["rb f1", "RB"], ["visa", "RB"],
+    ["red bull", "RBR"],
+    ["mercedes", "MER"],
+    ["ferrari", "FER"],
+    ["mclaren", "MCL"],
+    ["alpine", "ALP"],
+    ["haas", "HAA"],
+    ["williams", "WIL"],
+    ["audi", "AUD"], ["sauber", "AUD"],
+    ["aston", "AMR"],
+    ["cadillac", "CAD"]
+  ];
+
+  function findTeam(apiName) {
+    if (!apiName || typeof Teams === "undefined" || !Teams.LIST) return null;
+    const n = String(apiName).toLowerCase();
+    for (let i = 0; i < TEAM_KEYS.length; i++) {
+      if (n.indexOf(TEAM_KEYS[i][0]) !== -1) {
+        for (let j = 0; j < Teams.LIST.length; j++) {
+          if (Teams.LIST[j].short === TEAM_KEYS[i][1]) return Teams.LIST[j];
+        }
+      }
+    }
+    return null;
+  }
+
+  function cssColor(c) {
+    if (!c) return "rgb(128,128,128)"; // fallback grey
+    return "rgb(" + Math.round(c[0] * 255) + "," + Math.round(c[1] * 255) + "," + Math.round(c[2] * 255) + ")";
+  }
+
+  function textColorOn(c) {
+    if (!c) return "#fff";
+    const lum = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+    return lum > 0.55 ? "#0a0a0f" : "#fff";
+  }
+
   // Callers choose their existing missing-team fallback (LIVE: null;
   // TELEMETRY: gray). OpenF1's unprefixed six-digit color takes precedence.
   function driverColor(d, findTeam, fallback) {
@@ -91,6 +129,6 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
-  return { driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
+  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
 })();
 Object.freeze(DataTabUtils);

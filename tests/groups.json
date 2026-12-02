@@ -1046,6 +1046,7 @@
     "tests/unit/pr-board-owner-gone.test.mjs",
     "tests/unit/pr-board.test.mjs",
     "tests/unit/pr-ci-relay.test.mjs",
+    "tests/unit/pr-write-clis.test.mjs",
     "// test-coverage-audit answers \"is this file in SOME topical group\"; this one",
     "// answers the question that actually bites, \"does the pre-push gate RUN it\" —",
     "// #2889 slice 1: commit-gate verdict cache (artifacts/pre-commit-guards.ok),",
@@ -1212,6 +1213,8 @@
     "tests/unit/scenery-engine-order.test.mjs",
     "tests/unit/scenery-ground-at.test.mjs",
     "tests/unit/scenery-guards.test.mjs",
+    "// #8030: a graph batch under MODEL_INST_MIN_SAVED folds back into the soup; meshCensus counts referenced verts without compacting. VM graph, < 1 s.",
+    "tests/unit/scenery-inst-min-saving.test.mjs",
     "tests/unit/scenery-kits.test.mjs",
     "tests/unit/scenery-landed-bookkeeping.test.mjs",
     "// sceneryOriginDelta == the inline _sceneryShift || 0 on every built def (Gardener carve #6497 pin). Track-build VM, ~0.5 s.",
@@ -1472,6 +1475,7 @@
     "// failure mode is a STALE key, which returns the wrong material and shows",
     "// up only on screen. Fuzzes the real lifted source over every field.",
     "tests/unit/tlx-mat-key-memo.test.mjs",
+    "tests/unit/tlx-matpack.test.mjs",
     "// TLXShaders.memScope ledger and memCensus byScope (#6958): per-lifetime-scope bytes, read-only.",
     "tests/unit/tlx-mem-scope.test.mjs",
     "// TLXShaders.memCensus: texture / render-target / buffer bytes on the three path (the GLX.texCensus twin); arithmetic and shape, no GPU.",
@@ -2888,7 +2892,7 @@
       "kind": "node"
     },
     "test:shimmer": {
-      "cmd": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/specs/material-shimmer.spec.js",
+      "cmd": "APEX_SHIMMER=1 node tools/ci/run-playwright.mjs tests/manual/material-shimmer.spec.js",
       "kind": "command"
     },
     "test:shipped-defaults": {

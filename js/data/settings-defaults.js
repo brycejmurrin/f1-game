@@ -22,6 +22,7 @@ const SettingsDefaults = (function () {
     "spotter": false,
     "sound": false,
     "music": false,
+    "volRadio": 0.8,
     // DISPLAY / METRICS (raw lane — bare strings, not JSON)
     "debris": "0",
     "gfxGodrays": "1",

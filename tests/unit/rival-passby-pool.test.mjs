@@ -72,6 +72,7 @@ function load() {
   const ctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8"), ctx, { filename: absSrc("js/audio/signal.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8"), ctx, { filename: absSrc("js/audio/rivals.js") });
   const RivalAudio = vm.runInContext("RivalAudio", ctx);
   return { RivalAudio, AudioContext: sb.AudioContext, created: count.created };
