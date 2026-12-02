@@ -152,7 +152,12 @@
     // physical apex positions are unchanged — only which corner you meet first.
     sectors: [0.331, 0.68],   // timing lines snapped onto straights, |k| < 0.0035 (was [0.34, 0.68])
     turns: [0.0628, 0.0815, 0.0913, 0.1206, 0.1817, 0.2706, 0.3407, 0.3839, 0.4254, 0.5175, 0.5412, 0.5575, 0.6007, 0.7107, 0.7604, 0.8582, 0.8712, 0.9299, 0.9495],
-    barrier: { a: [0.92, 0.93, 0.96], b: [0.10, 0.34, 0.74], c: [0.90, 0.12, 0.18], night: [0.52, 0.54, 0.58], tyre: [0.10, 0.34, 0.74] },  // white/blue + flag red; night = floodlit grey concrete (the near-black navy vanished against the road at night)
+    // Street edge (#7912 m1, monaco/baku precedent): concrete blocks in long
+    // one-colour sponsor wraps (Marina Bay blue, flag red, white), every third
+    // block bare. The engine dims wraps to 45 % at night, so the bare block is
+    // near-white: by night it reads as the old floodlit grey.
+    barrier: { a: [0.92, 0.93, 0.96], b: [0.10, 0.34, 0.74], c: [0.90, 0.12, 0.18], night: [0.52, 0.54, 0.58], tyre: [0.10, 0.34, 0.74],
+               base: [0.96, 0.97, 0.99], wraps: [[0.12, 0.38, 0.86], [0.92, 0.14, 0.20], [0.98, 0.98, 1.00], [0.92, 0.14, 0.20]], wrapM: 30 },  // white/blue + flag red; night = floodlit grey concrete (the near-black navy vanished against the road at night)
     furniture: { tree: "palm",  fol: [0.16, 0.46, 0.20], lamp: "arm",   lc: [0.85, 0.95, 1.0] },
     kit: { marshal: "hut",       rail: "armco",       fence: "chainlink", tyre: "tecpro",  board: "led",       gantry: "truss",      camera: "scaffold",  hoarding: "led" },
     standSet: ["scaffold", "teal", "darkSteel"],
