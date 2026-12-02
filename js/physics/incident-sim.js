@@ -188,7 +188,7 @@ const IncidentSim = (function () {
       if (_incidents.length >= MAX_INCIDENTS) { _rejected.incidentCap++; continue; }
       let idxs = [...set].filter((i) => {
         if (_owned.has(i)) { _rejected.ownershipFilter++; return false; }
-        if (!cars[i] || cars[i].finished || cars[i].retired) { _rejected.eligibilityFilter++; return false; }
+        if (!cars[i] || RaceControl.isOut(cars[i])) { _rejected.eligibilityFilter++; return false; }
         return true;
       });
       if (!idxs.length) continue;
@@ -202,7 +202,7 @@ const IncidentSim = (function () {
     for (const [i, sev] of wallCand) {
       if (!_r2) { _rejected.disabledKind++; continue; }
       if (_owned.has(i)) { _rejected.ownershipFilter++; continue; }
-      if (!cars[i] || cars[i].finished || cars[i].retired) { _rejected.eligibilityFilter++; continue; }
+      if (!cars[i] || RaceControl.isOut(cars[i])) { _rejected.eligibilityFilter++; continue; }
       if (_incidents.length >= MAX_INCIDENTS) { _rejected.incidentCap++; continue; }
       startIncident("r2", [i], sev, dt);
     }
@@ -223,7 +223,7 @@ const IncidentSim = (function () {
     const promoted = [];
     for (const i of idxs) {
       const c = cars[i];
-      if (!c || _owned.has(i) || c.finished || c.retired) continue;
+      if (!c || _owned.has(i) || RaceControl.isOut(c)) continue;
       // One budget across clusters, walls and earlier windows. Count every denied
       // eligible attempt; failed promotions leave room for the next candidate.
       if (_owned.size >= MAX_TAKEOVER) { _rejected.takeoverCap++; continue; }
@@ -296,7 +296,7 @@ const IncidentSim = (function () {
           finishCar(inc, i);
           continue;
         }
-        if (c.retired || c.finished) { handbackCar(inc, i, true); continue; }
+        if (RaceControl.isOut(c)) { handbackCar(inc, i, true); continue; }
         let /** @type {ReturnType<typeof DebrisWorld.carBodyPose> | null} */ pose = null;
         try { pose = DebrisWorld.carBodyPose(i); } catch { pose = null; }
         if (!pose || !fin(pose.x) || !fin(pose.z) || !fin(pose.qw)) { handbackCar(inc, i, true); continue; }
