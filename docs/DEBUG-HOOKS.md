@@ -2124,11 +2124,14 @@ typed `{ok:false, error:"bad_mode"}`.
 ### `curtain() → {visible, owner, why, heldMs, cover}`
 THE CURTAIN (js/ui/loading-screen.js, #7908): the one writer of `#game` /
 `#game-soft` visibility. `visible` is whether it lets the canvas show; `owner`
-(`menu`, `intro`, `garage`, `render`, `home`) and `why` (`veil`, `warming`, or the
-reveal key `frame`, `preview`, `entry`) name the last caller, and `heldMs` how
+(`menu`, `intro`, `garage`, `render`, `home`) and `why` (`veil`, `warming`, a garage
+refusal `pack`, `bay-cap`, `present`, `drive-out`, or the reveal key `frame`,
+`preview`, `entry`) name the last caller, and `heldMs` how
 long the canvas has been veiled. `cover` names the DOM cover over a held canvas
 (`loading:<phase>`, `garage-cold`) or `null`: a held canvas with no cover is the
-black window #7700 was. Read-only.
+black window #7700 was. A garage visit (not a pit stop) stays held under
+`garage-cold` until its first drawn frame, and any held garage (a pit visit's
+TLX warm included) raises that plate. Read-only.
 
 ### `garagePrebuild() → {enabled, ready, garageReady, garageWarm, key, running, kind, blockers, programsWarm, room, previewMeshes, last, firstFrame} | null`
 The GARAGE pre-build (js/garage/prebuild.js): the setup garage's car, room and
@@ -2141,9 +2144,11 @@ what the title draws (`none` | `garage` | `studio` | `track`) and picks the step
 `save-data`, `title-intro`, `world-warm`, `home-unpainted`, …). `last` is the last
 run: `{want, kind, result: "ready"|"superseded"|"pending", ms, carMs, roomMs,
 frameMs}`. `firstFrame` is the last GARAGE visit's `{from, visit, tapMs, workMs, calls,
-prebuilt}` — tap to the first garage frame that drew, the before/after measure.
+prebuilt, coveredMs}` — tap to the first garage frame that drew, the before/after
+measure; `coveredMs` is tap to the cold cover dropping over a shown frame (`null`
+while it is up, `0` for a pit visit, which opens uncovered).
 `previewMeshes` is the six-slot LRU's size (never above 6). The log carries the
-same numbers: `garage prewarm …` and `garage first frame …` (channel `game`).
+same numbers: `garage prewarm …`, `garage first frame …` and `garage cover down …` (channel `game`).
 
 ### `garagePrewarm(on?) → boolean | null`
 The TITLE garage pre-build's A/B switch (js/garage/prebuild.js): no argument

@@ -59,7 +59,7 @@ function dirtyExitFixture(from) {
   const ui = vm.runInContext('SetupUI.create(G)', context);
   const routes = [];
   Object.assign(context, { $: G.$, setupCam: { cancelArrival() {}, skipPitOut: () => false, startPitOut: (done) => done() }, garageReturn: from, soundOn: false,
-    loadingScreen: { phase: () => '', busy() {}, stop() {} }, setupPreviewOn: true, recomputePlayerMods() {},
+    loadingScreen: { phase: () => '', busy() {}, stop() {} }, setupPreviewOn: true, _menuGate: { garageCold: true }, recomputePlayerMods() {},
     buildSelect() {}, els: G.els, netLobby: { roomChanged: () => routes.push('vsfriend') },
     careerUi: { openHub: () => routes.push('career') }, raceSettings: { openRaceSettings: () => routes.push('select') },
     closePitWork() { context.leaveGarage(); routes.push('pit'); },
