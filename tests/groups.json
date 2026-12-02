@@ -1175,6 +1175,8 @@
     "tests/unit/res-scale-census.test.mjs",
     "// Results cam (js/camera/results-cam.js): chequered→orbit, highlights reel, results early-return pin. ~0.05 s.",
     "tests/unit/results-cam.test.mjs",
+    "// #8169: Escape on TT Results presses res-garage over data-esc=none; without the door it stays swallowed. ~0.05 s.",
+    "tests/unit/results-escape-door.test.mjs",
     "// LAZY_RESULTS_SHEET boot stub: manifest roster, prefetch on GameResults.create.",
     "tests/unit/results-sheet-lazy.test.mjs",
     "// #4931 ResultsStory.summary: a classified retiree keeps its podium tile and points. ~0.05 s.",
