@@ -715,6 +715,7 @@
         "tests/unit/apex-tools-mcp-occupancy.test.mjs",
         "tests/unit/apex-tools-mcp-surface.test.mjs",
         "tests/unit/apex-tools-mcp.test.mjs",
+        "tests/unit/assets-classify-layers.test.mjs",
         "tests/unit/assets-pack.test.mjs",
         "tests/unit/assets-verify-material-md5.test.mjs",
         "tests/unit/bash-guard-hardening.test.mjs",
