@@ -2748,6 +2748,7 @@
         "tests/unit/net-rendezvous.test.mjs",
         "tests/unit/net-roster.test.mjs",
         "tests/unit/net-sdp.test.mjs",
+        "tests/unit/net-seat-allocation.test.mjs",
         "tests/unit/net-session.test.mjs",
         "tests/unit/net-snapshot.test.mjs",
         "tests/unit/net-start-arming.test.mjs",
