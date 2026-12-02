@@ -352,7 +352,9 @@ test("A-P2: no discard with another FBO bound, and none without a WebGL backend"
 });
 
 test("A-P2W: on WebGPU every shadow map hints its unread R8 colour discard (vendored patch 17); tlxTagDiscard=0 keeps it", () => {
-  for (const [ls, want] of [[null, 1], ["0", undefined]]) {
+  // #7926: create() reads the key once (TLXUtil.tagDiscardOn) and hands it in as ctx.tagDiscard; the storage stub still
+  // answers the old way, so a module that re-read the key itself would pass only the first row.
+  for (const [ls, want, handed] of [[null, 1, true], ["0", undefined, false], [null, undefined, false], ["0", 1, true]]) {
     const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true };
     const ctx = vm.createContext({ window: {}, localStorage: { getItem: (k) => (k === "apex26.tlxTagDiscard" ? ls : null) }, Log: { warn() {} },
       Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
@@ -361,10 +363,10 @@ test("A-P2W: on WebGPU every shadow map hints its unread R8 colour discard (vend
     const made = [], base = mk();
     function RT() { const o = { texture: {} }; made.push(o); return new Proxy(o, { get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : mk()) }); }
     const T = new Proxy(base, { get: (t, k) => (k === "RenderTarget" ? RT : base[k]) });
-    ctx.window.TLXShaders.shadowSys(T, mk(), { renderer, isMobile: true, softwareGL: false });
+    ctx.window.TLXShaders.shadowSys(T, mk(), { renderer, isMobile: true, softwareGL: false, tagDiscard: handed });
     const sun = made.find((rt) => rt.texture && rt.texture.name === "TLXSunShadow.color");
     assert.ok(sun, "the sun map was built");
-    assert.equal(sun.apexDiscardColor, want, ls === "0" ? "switch off: stored" : "bit 0 = the R8 colour");
+    assert.equal(sun.apexDiscardColor, want, handed ? "bit 0 = the R8 colour" : "switch off: stored");
     assert.equal(sun.apexDiscardDepth, undefined, "the depth IS the shadow map: never discarded");
   }
 });

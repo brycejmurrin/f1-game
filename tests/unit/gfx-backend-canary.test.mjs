@@ -2834,7 +2834,7 @@ test("TLX WebGPU remaps the RASTER projection with Z01, but hands post the GL in
     assert.deepEqual(actual, expected);
   }
   assert.match(tlx, /remapClipDepth\(_projGpu, frame\.proj\)/);
-  assert.match(fnBody(tlx, "begin"), /renderer\.backend\.isWebGPUBackend/);
+  assert.match(fnBody(tlx, "begin"), /isWebGPU\(\)/);   // the bound backend, through its one spelling (#7926)
 
   // Post is the OTHER convention, and the split is real, not an oversight.
   // This test used to assert `_mul4Col(_invProjGpu, frame.invProj, Z01INV)` —
@@ -5570,7 +5570,7 @@ test("the hand-made WebGL2 context still matches three's own attribute set", () 
   // only receives the FXAA quad; a 4x multisampled default framebuffer there
   // was ~75 MB at 1080p of resolve bought for nothing.
   assert.match(ctx[1], /antialias:\s*false/, "context AA must track the renderer's forceWebGL path (off)");
-  assert.match(tlx, /antialias:\s*forceWebGL\s*\?\s*false\s*:\s*!_liteGpu\b/,
+  assert.match(tlx, /antialias:\s*forceWebGL\s*\?\s*false\s*:\s*!_tier\.lite\b/,
     "the WebGL2 path asks for no canvas MSAA; lite WebGPU (phone / WebKit / software) must not ask for MSAA 4");
 });
 
@@ -5915,9 +5915,9 @@ test("the attribute packer proves its precondition instead of assuming it", () =
   // refuse while the road draws.
   assert.match(tlxSrc, /_pk\(THREE, data\.mat, verts, 1, "id", fmt24\)/,
     "tlx.js buildGeometry must pass fmt24 to every _pk call — the non-chunked meshes refused on Metal too");
-  assert.match(tlxSrc, /const fmt24 = !!\(renderer\.backend && renderer\.backend\.isWebGPUBackend\);/,
+  assert.match(tlxSrc, /const fmt24 = isWebGPU\(\);/,
     "buildGeometry's fmt24 must read the live backend");
-  assert.match(tlxSrc, /TLXShaders\.chunked\(THREE, \{\s*isWebGPU: \(\) => !!\(renderer\.backend && renderer\.backend\.isWebGPUBackend\),\s*releaseGeometry,(?:\s*\w+,)*\s*\}\)/,
+  assert.match(tlxSrc, /TLXShaders\.chunked\(THREE, \{\s*isWebGPU,\s*releaseGeometry,(?:\s*\w+,)*\s*\}\)/,
     "tlx.js must hand the chunked factory its format rule and geometry-owner release callback");
 });
 
@@ -6474,6 +6474,7 @@ test("TLX defers resize during compilation and applies the latest requested size
   const fixedActive = () => false;       // apex26.tlxFixedTargets off
   const sceneView = null;                // no viewport helper when fixed targets are off
   const buildPost = () => post;
+  const isWebGPU = () => false;        // tlx.js's one bound-backend spelling (#7926 member 2): the WebGL2 leg
   const src = code("js/render/three/tlx.js");
   const applyResize =eval("(function(){" + fnBody(src, "applyResize") + "})");
   const resize = eval("(function(){" + fnBody(src, "resize") + "})");

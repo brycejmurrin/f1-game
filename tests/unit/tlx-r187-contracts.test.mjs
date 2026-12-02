@@ -68,7 +68,7 @@ async function boot(pin) {
   const AsyncFunction = (async () => {}).constructor;
   const run = new AsyncFunction("THREE", "canvas", "_glPin", "forceWebGL0", "_latchWebKitGL", "Log", `"use strict";
     let forceWebGL = forceWebGL0;
-    const checkInit = () => {}, _liteGpu = false, isMobile = false, isWebKit = false, pumpAnimation = () => null, _adapterTexMax = 0;   // #7804: no limits ask
+    const checkInit = () => {}, _tier = { lite: false }, isMobile = false, isWebKit = false, pumpAnimation = () => null, _adapterTexMax = 0;   // #7804: no limits ask
     const disposeKeepingContext = (r) => { try { const p = r && r.dispose(); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
     ${BOOT}
     return { renderer, forceWebGL, ownGL, initSwapGL: _initSwapGL };`);
@@ -159,7 +159,7 @@ test("r187's WebGPU vertex-layout key reads every attribute's array; a released 
 
 test("releaseGeoMirrors keeps the arrays on the WebGPU backend, before it touches any of them", () => {
   const body = code(fnSource(TLX, "function releaseGeoMirrors(g) {"));
-  const gate = body.indexOf("renderer.backend.isWebGPUBackend");
+  const gate = body.indexOf("isWebGPU()");   // tlx.js's one bound-backend spelling (#7926 member 2)
   assert.ok(gate > 0, "the WebGPU gate is gone");
   assert.ok(gate < body.indexOf("computeBoundingSphere()") && gate < body.indexOf("a.array = null"));
 });
@@ -231,6 +231,7 @@ function sweepRig(renderer) {
   const run = new Function("THREE", "renderer", "_mirrorLedger", `"use strict";
     const _mirrorStat = { sweeps: 0, geos: 0, freedMB: 0, drains: 0, chunks: 0, carSh: 0 };
     let _carMirrorAt = 0; const _carShReg = [];
+    ${fnSource(TLX, "function isWebGPU() {")}
     ${fnSource(TLX, "function releaseGeoMirrors(g) {")}
     ${fnSource(TLX, "function sweepCarShadowMirrors(now) {")}
     return { sweep: sweepCarShadowMirrors, reg: (g) => _carShReg.push(new WeakRef(g)), stat: _mirrorStat };`);
@@ -335,6 +336,7 @@ test("#7435 R22: releaseGeoMirrors keeps a Stream attribute's array and still fr
   const data = new Map();
   const backend = { isWebGPUBackend: false, get: (a) => (data.has(a) ? data.get(a) : (data.set(a, { buffer: {} }), data.get(a))) };
   const release = new Function("THREE", "renderer", "_mirrorLedger", `"use strict";
+    ${fnSource(TLX, "function isWebGPU() {")}
     ${fnSource(TLX, "function releaseGeoMirrors(g) {")}
     return releaseGeoMirrors;`)(THREE, { backend }, { note() {} });
   const g = new THREE.BufferGeometry();

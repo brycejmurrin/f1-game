@@ -247,7 +247,8 @@ const STRIP = {
   // → #7682 palm fronds run radial, clear the terrain and seed on dist, crank plate its own instance: 286248 / 267852.
   // → #8029 the Ste-Devote yellow gantry: 286284 / 267884.
   // → #8104 the debris fence mounts on the street wall's top (no base plates), on the tip carrying #8029: 286260 / 267628.
-  monaco: { before: 286260, after: 267628 },
+  // → #8189 the detail-0 wall-top fence bakes its mesh sheets and stands a post every 20 m: 281490 / 263064.
+  monaco: { before: 281490, after: 263064 },
   // ship 342395/315326 → tip +156 emitted (tyre footings / LED legs / etc.)
   // → fix-top-counts 342563/315709 (mist wedges lifted off the ditch bank,
   // banking tiers abut, moss band out of the lower tier; ground-audit)

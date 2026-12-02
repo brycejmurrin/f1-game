@@ -88,7 +88,7 @@ function casterRig() {
   // A renderer METHOD (`name(args) {` in the returned object), lifted as a function of the same body.
   const method = (sig) => lift(tlx.replace("        " + sig + " {", "function m_" + sig + " {"), "m_" + sig.slice(0, sig.indexOf("(")));
   const h = new Function("THREE", "TLXShaders", "_pk", "Log", "recs", `
-    const renderer = { backend: { isWebGPUBackend: true } }, _regGeo = (g) => g;
+    const renderer = { backend: { isWebGPUBackend: true } }, _regGeo = (g) => g, isWebGPU = () => true;
     let _capture = null, _casterWarned = false, _mirGlass = 0;
     const _mt = { glassDrawn() {}, bounded: () => true, noteGlass() {} };   // the glass LOD latch (tlx-mirror.js)
     const _coOn = true, _drawMatMode = 0, vizMat = null, lit = {}, skipBatches = () => false, poolModelMat = (m) => m;
