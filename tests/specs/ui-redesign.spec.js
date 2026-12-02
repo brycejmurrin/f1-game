@@ -4,22 +4,16 @@
 import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
 import { previewMapSettled } from "../../tools/ui/menu-readiness.mjs";
 import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
+import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
+import { addPinPreviousLook } from "../helpers/look-pin.mjs";
 
-test.use({ viewport: { width: 852, height: 393 }, hasTouch: true });
+test.use({ viewport: LANDSCAPE, hasTouch: true });
 
 // Shipped HELMET cam + large type change compact HUD geometry. Pin the previous
 // look so this file stays a redesign-fit contract, not a camera-default test.
-const PIN_PREVIOUS_LOOK = () => {
-  try {
-    localStorage.setItem("apex26.textSize", '"normal"');
-    localStorage.setItem("apex26.uiContrast", '"off"');
-    localStorage.setItem("apex26.homeScene", '"garage"');
-    localStorage.setItem("apex26.camMode", "3");
-  } catch (_) {}
-};
 
 async function waitReady(page) {
-  await page.addInitScript(PIN_PREVIOUS_LOOK);
+  await addPinPreviousLook(page);
   await page.goto("/");
   // BOOT_MS, not a hand-rolled 20 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
   await page.waitForFunction(() => window.__apex && window.__apex.race,
@@ -273,7 +267,7 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
 
   // Compact-wide garage: 852×393 is over --pair-at 400 but under --compact-at
   // 480, so without the compact stack the rail/list split still fires.
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.evaluate(() => {
     const input = /** @type {HTMLInputElement} */ (document.getElementById("sel-track-search"));
     input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -398,7 +392,7 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
   expect(endTab.labelled).toBe("cs-tab-livery");
 
   // Settings: at 200%, the grouped index keeps every door visible in landscape.
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.evaluate(() => {
     document.getElementById("cs-back").click();
     document.getElementById("sel-back").click();
@@ -559,7 +553,7 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
   // Lighting tuner is race-only (`pm-lighting` is disabled on the title). Open
   // it from pause → settings → MORE at 200% on the short landscape sheet.
   await page.waitForSelector("#pausebtn:not([hidden])", { timeout: 10_000 });
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.evaluate(() => {
     if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
   });
@@ -862,7 +856,7 @@ test("Career guide contents rail and standings leftover height", async ({ page }
 
   // Standings is season-gated on the title. Unhide and open: the body is the
   // one pane scroller and must not carry a zoom-blind 55svh cap.
-  await page.setViewportSize({ width: 852, height: 393 });
+  await page.setViewportSize(LANDSCAPE);
   await page.evaluate(() => {
     document.getElementById("mb-standings").hidden = false;
     document.getElementById("mb-standings").click();
@@ -1057,7 +1051,7 @@ test("settings offers concise throttle help and separate backup actions", async 
 });
 
 test.describe("team picker on a landscape phone (isMobile)", () => {
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: W844, hasTouch: true, isMobile: true });
 
   test("team picker tiles grow to their wrapped text instead of spilling", async ({ page }) => {
     // The picker tiles wrap their driver pairing (css/select.css); implicit auto
@@ -1152,7 +1146,7 @@ test("data hub constructor names stay readable in phone landscape", async ({ pag
   const cons = teams.map(([team], i) => ({ position: String(i + 1), points: String(580 - i * 80), wins: String(4 - i), Constructor: { name: team } }));
   await page.route("**/driverstandings.json*", (r) => r.fulfill({ contentType: "application/json", body: standings("DriverStandings", drivers) }));
   await page.route("**/constructorstandings.json*", (r) => r.fulfill({ contentType: "application/json", body: standings("ConstructorStandings", cons) }));
-  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize(W844);
   await waitReady(page);
   await page.click("#mb-data");
   await page.waitForSelector("#datahub:not([hidden])");
@@ -1168,7 +1162,7 @@ test("data hub constructor names stay readable in phone landscape", async ({ pag
 
 test.describe("phone emulation (isMobile)", () => {
   // The phone the sweep emulated (inspect --touch): a mobile, touch context.
-  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: W844, hasTouch: true, isMobile: true });
 
 test("compact VS Friend CLOSE keeps its skewed corners inside the head-parked foot", async ({ page }) => {
   // .bigbtn is skewX(-6deg): its painted corners overhang the box by

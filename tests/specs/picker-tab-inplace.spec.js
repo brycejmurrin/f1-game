@@ -3,8 +3,9 @@
 // no page-wide view transition (the crossfade read as a flash), the filter bar
 // keeps its buttons and focus, and no track preparation is started by the tab.
 import { test, expect, BOOT_MS, RACE_BUILD_MS } from "../helpers/fixtures.js";
+import { LANDSCAPE } from "../helpers/iphone15.mjs";
 
-test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, reducedMotion: "no-preference" });
+test.use({ viewport: LANDSCAPE, hasTouch: true, reducedMotion: "no-preference" });
 
 test("circuit tabs swap the strip in place: no view transition, same bar, focus kept", async ({ page }) => {
   await page.addInitScript(() => {
