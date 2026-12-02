@@ -105,6 +105,7 @@ Shared harnesses and helpers other tools load: the browser+server harness, the t
 | **lib/impact-map.mjs** | Authored impact-map pins for change-aware spec selection and the generated test index. | — |
 | **lib/is-main.mjs** | One entry-point test for tools/: argv[1] and the module resolve to the same real file (symlinks followed). | — |
 | **lib/js-strip.mjs** | Dependency-free JS comment/whitespace stripper; the boot wall's eagerCodeBytes ratchet measures its output. | — |
+| **lib/junit.mjs** | One reader for Playwright junit.xml: `<testcase>` walk, XML attribute decoding, spec-path normalisation. | — |
 | **lib/lint-bins.mjs** | Locates the pinned lint binaries (actionlint, zizmor, glslang, naga, shellcheck) and defines what an absent one means. | — |
 | **lib/mem-census.mjs** | Page-side memory census (track WeakRefs, decoded audio, render objects, forced GC) for the CLI and its spec. | — |
 | **lib/node-compile-cache.cjs** | NODE_COMPILE_CACHE env for tooling-fast / run-group child processes (off under coverage). | — |
