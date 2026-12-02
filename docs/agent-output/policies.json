@@ -1696,6 +1696,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/lint-cache.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: cachedResult / linterVersion / cacheRoot, a content-sha-keyed disk cache of linter results; no CLI output"
+    },
     "tools/lib/stats.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
