@@ -756,12 +756,17 @@ const HudArrange = (() => {
 
     function fitAroundControls() {
       flush(); drag = null; pinch = null; pointers.clear();
+      const previewWasOn = !!sampleUndo.length;
       setExpandedPreview(true);
       const [w, h] = layoutWH();
       const safe = HudLayout.screenBounds(w, h, 4);
       const boxes = new Map(rectsNow().filter(r => visibility(r.id)?.value !== "off").map(r => [r.id, r]));
       const map = boxes.get("map"), tower = boxes.get("tower");
-      if (!map || !tower) { after("Show the track map and timing tower before fitting."); return; }
+      if (!map || !tower) {
+        if (!previewWasOn) setExpandedPreview(false);
+        after("Show the track map and timing tower before fitting.");
+        return;
+      }
       const pedals = [boxes.get("#btn-brake"), boxes.get("#btn-throttle")].filter(Boolean);
       const right = pedals.length ? Math.min(safe.right, Math.max(...pedals.map(r => r.r))) : safe.right;
       const zones = {
@@ -890,7 +895,7 @@ const HudArrange = (() => {
         if (!el) return;
         const old = el.getAttribute(key);
         const write = v => { if (v === null) el.removeAttribute(key); else el.setAttribute(key, v); };
-        sampleUndo.push(() => write(old));
+        sampleUndo.push(() => { if (el.getAttribute(key) === value) write(old); });
         write(value);
       };
       const show = el => {
@@ -903,7 +908,10 @@ const HudArrange = (() => {
         if (!el) return;
         const nodes = el.childNodes && [...el.childNodes];
         const old = el.textContent;
-        sampleUndo.push(() => { if (nodes) el.replaceChildren(...nodes); else el.textContent = old; });
+        sampleUndo.push(() => {
+          if (el.textContent !== value) return;
+          if (nodes) el.replaceChildren(...nodes); else el.textContent = old;
+        });
         el.textContent = value;
       };
       attr(document.body, "data-hud-expanded-preview", "");

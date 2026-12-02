@@ -369,6 +369,30 @@ test("expanded preview restores paint after a toggle and when leaving Arrange", 
   assert.equal(e.stats.saves, 0);
 });
 
+test("expanded preview keeps a HUD write made while it was up", () => {
+  const e = editor();
+  const lap = e.doc.createElement("div");
+  lap.id = "hud-lap"; lap.textContent = "2/5";
+  e.doc.body.appendChild(lap);
+  e.api.setEditing(true);
+  const button = e.ids.get("hud-arrange-expanded-preview");
+  button.onclick();
+  assert.equal(lap.textContent, "78/78");
+  lap.textContent = "3/5";
+  button.onclick();
+  assert.equal(lap.textContent, "3/5", "the live write wins over the captured text");
+  assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
+});
+
+test("Fit with no map or tower leaves the expanded preview as it found it", () => {
+  const e = editor();
+  e.api.setEditing(true);
+  const fit = e.ids.get("hud-arrange-fit");
+  assert.ok(fit, "the Fit button exists");
+  fit.onclick();
+  assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
+});
+
 test('editor: keyboard entry selects a readout, focuses the selector and moves with arrows', () => {
   const e = editor(); e.api.setEditing(true);
   assert.equal(e.api.selected(), 'piece'); assert.equal(e.doc.activeElement.id, 'hud-arrange-element');
