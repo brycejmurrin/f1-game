@@ -140,6 +140,9 @@ LAUNCH: (create_session metadata; not part of the sent text)
   fixer only if none exists. Then post ONE comment on the Board issue (#1780) starting `tip-red:` (red sha, failing
   test, fixing PR) and send it to every live worker session; when the fix lands, one `tip-green:` comment and message.
   Five workers each archived the same aged note while #6406 fixed it (2026-11-25). After a shared cure lands, each PR syncs once [4, 5].
+- **Board markers** (#1780, one comment each, first word the marker): `tip-red:` / `tip-green:` (above), and `hold-all:`
+  (the rule: every host pushes and re-runs nothing) until a later `hold-lifted:`. The newest of a pair stands;
+  `prepush-live-run.mjs` warns on a push under it (never blocks) and `brief.mjs render` prints `TIP: paused`.
 - What needs Bryce goes in ONE list, first line first, each entry a link and the exact `decision:` line or label
   [8, 10]. Worker status does not go to Bryce.
 - Never tell a worker to cancel or dispatch a run, or re-run one beyond its owner's one `ci-rerun.mjs` re-run [17]; run
