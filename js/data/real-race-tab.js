@@ -268,15 +268,20 @@ const DataRealRace = (function () {
     }
 
     /** WATCH / HIGHLIGHTS: the positions first (if not yet), then the replay in the DRIVE AS seat. */
-    function watch(script, slot, fromLap, reel) {
-      const myGen = bodyGen, seat = seatCode, camera = watchCamera;
+    function watch(script, slot, fromLap, reel, followSeat) {
+      const myGen = bodyGen;
+      const seat = followSeat != null ? followSeat : seatCode;
+      const camera = watchCamera;
       const go = (tr) => {
         if (myGen !== bodyGen || (slot && slot.isConnected === false)) return false;
         if (isOpen && !isOpen()) return false;   // the positions landed after the hub closed (or a JUMP IN left it): nothing to watch from
         Log.info("data", "real replay " + script.sessionKey + (reel ? " highlights" : " from " + fromLap) + " follow=" + seat);
         const ok = launchRace(script, { seat, laps: script.laps, startLap: fromLap, watch: true, camera, reel: !!reel, traces: tr, intro: true });   // intro: the pre-race card and announcer (js/race/real-race.js launch)
-        // Only a launch that happened moves JUMP IN's lap: a refused one leaves the picked lap and its labels (hunt #5694 B6).
-        if (ok) startLap = fromLap;
+        // Only a launch that happened moves JUMP IN's lap and seat: a refused one leaves them alone (hunt #5694 B6).
+        if (ok) {
+          startLap = fromLap;
+          if (followSeat != null) seatCode = followSeat;
+        }
         return ok;
       };
       if (traceFits(traces, script)) return go(traces);
@@ -314,8 +319,7 @@ const DataRealRace = (function () {
       action.addEventListener("click", () => {
         if (!comparison || !comparison.available) return;
         const seated = picks.map((p) => script.drivers.find((d) => d.num === +p.value.split(":")[0])).find((d) => d && (!seats || seats.has(d.num)));
-        if (seated) seatCode = seated.code;
-        watch(script, slot, comparison.startLap, false);
+        watch(script, slot, comparison.startLap, false, seated ? seated.code : null);
       });
       refresh(); return card;
     }
@@ -350,7 +354,7 @@ const DataRealRace = (function () {
         const go = el("button", "dh-pill", b.lap === 1 ? "START" : "JUMP IN");
         go.type = "button";
         go.setAttribute("aria-label", (b.lap === 1 ? "START" : "JUMP IN") + " at lap " + b.lap);
-        go.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); startLap = b.lap; jumpIn(script, seatCode); });
+        go.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); jumpIn(script, seatCode, b.lap); });
         cell.appendChild(go);
         if (script.t0 && typeof RealRace !== "undefined" && RealRace.replay) {
           const w = el("button", "dh-pill", "WATCH");
@@ -487,7 +491,7 @@ const DataRealRace = (function () {
         go.type = "button";
         go.disabled = !seated;
         go.setAttribute("aria-label", seated ? "JUMP IN — race as " + d.name : d.name + ": " + NO_SEAT_MSG);
-        if (seated) go.addEventListener("click", () => { seatCode = d.code; jumpIn(script, d.code); });
+        if (seated) go.addEventListener("click", () => jumpIn(script, d.code));
         cell.appendChild(go);
         tr.appendChild(cell);
         tbody.appendChild(tr);
@@ -516,10 +520,13 @@ const DataRealRace = (function () {
       source.appendChild(refresh); source.appendChild(status); slot.appendChild(source);
     }
 
-    function jumpIn(script, code) {
-      Log.info("data", "real race jump in " + script.sessionKey + " as " + code + " laps=" + simLaps(script) + " from=" + startLap);
+    function jumpIn(script, code, lap) {
+      const fromLap = lap != null ? lap : startLap;
+      Log.info("data", "real race jump in " + script.sessionKey + " as " + code + " laps=" + simLaps(script) + " from=" + fromLap);
       const tr = traceFits(traces, script) ? traces : null;
-      return launchRace(script, { seat: code, laps: simLaps(script), startLap, traces: tr, intro: true });   // intro: the pre-race card and announcer, as RACE! has
+      const ok = launchRace(script, { seat: code, laps: simLaps(script), startLap: fromLap, traces: tr, intro: true });   // intro: the pre-race card and announcer, as RACE! has
+      if (ok) { startLap = fromLap; seatCode = code; if (driveAction) driveAction.textContent = "JUMP IN AS " + seatCode + " · L" + startLap; }
+      return ok;
     }
 
     return { loadRealRace, scriptFor, jumpIn, watch, loadTraces, cancel,
