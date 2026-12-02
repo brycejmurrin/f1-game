@@ -463,6 +463,33 @@ test("geom reads the device's own geometry: insets, viewport units, the zoom sel
   assert.equal(bare.ok, true);
   assert.equal(bare.value.insets, null);
   assert.equal(bare.value.zoom, null);
+  assert.equal(v.fill.gameBottom, null, "no #game: the fill read is null, never a guess");
+});
+
+test("geom.fill (#8113): a portrait iOS 26 Home Screen app reports the strip between #game and the screen bottom", async () => {
+  // The WebKit 301108 shape: screen 393x852, layout viewport short by the top inset (59), #game painted to 793.
+  const game = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 393, bottom: 793, width: 393, height: 793 }) };
+  const html = { clientWidth: 393, clientHeight: 793, dataset: {} };
+  const body = { appendChild: () => {}, getAttribute: () => null, classList: { contains: () => false } };
+  const vars = { "--vp-fill-h": "min(100lvh, calc(100% + env(safe-area-inset-top, 0px)))" };
+  const b = load({ search: "", extra: {
+    window: { __apex: {}, devicePixelRatio: 3, innerWidth: 393, innerHeight: 793 },
+    document: { documentElement: html, body, createElement: () => ({ style: {}, appendChild() {}, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }) }),
+      getElementById: (id) => (id === "game" ? game : null), querySelector: () => null,
+      querySelectorAll: () => [{ id: "select", getBoundingClientRect: () => ({ bottom: 793 }) }, { id: "pausemenu", getBoundingClientRect: () => ({ bottom: 852 }) }] },
+    getComputedStyle: () => ({ paddingLeft: "0px", getPropertyValue: (n) => vars[n] || "" }),
+    matchMedia: (q) => ({ matches: q === "(orientation: portrait)" || q === "(display-mode: standalone)" }),
+    screen: { width: 393, height: 852, availWidth: 393, availHeight: 852 },
+  } });
+  const r = await b.api.handle({ cmd: "geom" });
+  assert.equal(r.ok, true);
+  const f = r.value.fill;
+  assert.equal(f.screenH, 852);
+  assert.equal(f.gameBottom, 793);
+  assert.equal(f.gap, 59, "the strip is the top inset: the bug the standalone --vp-fill-h cures");
+  assert.equal(f.shellId, "pausemenu", "the last open shell in DOM order (the topmost), not the first");
+  assert.equal(f.shellBottom, 852);
+  assert.equal(f.fillH, vars["--vp-fill-h"], "the token the fixed layers resolve, as the page computes it");
 });
 
 // UI NAVIGATION (#6383): a mini DOM that plays the TIME TRIAL route the way the game's own handlers do. Every screen

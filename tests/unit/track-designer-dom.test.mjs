@@ -318,9 +318,10 @@ test("the terrain material knob: desert and alpine presets name it, shipped defs
   assert.equal(b.T.defFields("oasis").terrainMat, "SAND");
   assert.equal(b.T.defFields("desertnight").terrainMat, "SAND");
   assert.equal("terrainMat" in b.T.defFields("parkland"), false);
-  // Shipped circuits that name their ground: Vegas's desert lots, Sakhir's sand
-  // and gravel infield, Singapore's, Monaco's and Baku's paved verges (#7704).
-  const SHIPPED = { vegas: "SAND", bahrain: "SAND", singapore: "CONCRETE", monaco: "CONCRETE", baku: "CONCRETE" };
+  // Shipped circuits that name their ground: Sakhir's sand and gravel infield,
+  // the paved street verges of Singapore, Monaco, Baku (#7704), Jeddah and
+  // Vegas (#7912).
+  const SHIPPED = { bahrain: "SAND", vegas: "CONCRETE", jeddah: "CONCRETE", singapore: "CONCRETE", monaco: "CONCRETE", baku: "CONCRETE" };
   for (const t of b.Tracks.LIST) if (!t.custom) assert.equal(t.terrainMat, SHIPPED[t.id], t.id + " terrainMat");
   const def =b.ctx.TrackDef.fromRaw(Object.assign({ id: "t", name: "T", gp: "T", country: "", lengthKm: 4, path: { len: 4000, pts: [[0, 0], [100, 0], [100, 100], [0, 100]] }, baseHW: 7, theme: "green", pal: {}, terrainMat: "SNOW" }));
   assert.equal(def.terrainMat, "SNOW");

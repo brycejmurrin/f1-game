@@ -73,7 +73,7 @@ export const TRAIN_LABEL = "train";
  *  are the default lane the cap can bind, and the 41 trains since the screen (2026-11-20..25) fit a per-car red rate
  *  of about 0.105, optimum ~9 cars per shot, ~11–12 once the base-moved fragment reds are re-snapped. Note
  *  docs/notes/MERGE-TRAIN-2026-11-18.md §Cap). */
-export const TRAIN_MAX = 12;
+export const TRAIN_MAX = 20;
 /** How far back closed trains count for the bisect (hours). */
 export const HISTORY_H = 24;
 /** The manifest in a train PR body: one JSON object, `{"base":sha,"cars":[{"pr":n,"head":sha,"ref":branch}]}`. */
@@ -678,7 +678,9 @@ export function trainRow({ manifest, head, headRef, tip, verify, carGate, carPul
  * screenAccept): a forged file can only leave cars out; the train's own gate still measures everything. */
 
 /** Screen wall-clock budget: a car the budget did not reach is "not screened" and waits for the next run. */
-export const SCREEN_BUDGET_MS = 16 * 60_000;   // 12 until #6528: the 9-car screen of 2026-11-25 01:37Z took 653 s (~70 s a car); TRAIN_MAX 12 needs ~14 min
+// 16 min until TRAIN_MAX 20 (Bryce "Bigger trains", 2026-12-01 ~22:22Z): the 9-car screen of 2026-11-25 01:37Z took 653 s
+// (~70 s a car), so 75 s a car is the budget: 25 min for 20; land.yml's train-screen job allows 33 for npm ci and upload.
+export const SCREEN_BUDGET_MS = TRAIN_MAX * 75_000;
 const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
