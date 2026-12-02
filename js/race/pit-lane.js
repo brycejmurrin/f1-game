@@ -992,7 +992,11 @@ var PitLane = (function () {
         }
         return;
       }
-      if (st === "out") return;                       // serviced; drive away
+      if (st === "out") {
+        // The timing line can clear the pit-in invalidation before the limiter releases (#8162).
+        if (tt() && c.human) c.incidentInvalidLap = true;
+        return;
+      }
       // NO BUTTON: the driver commits by holding the line into the pits. Only
       // the local player — an AI car is armed by its own strategy (think), and
       // a networked rival is integrated by its owner, so neither steers itself

@@ -100,6 +100,61 @@ test("TT: the box holds for the decision, serves nothing, and offers END SESSION
   assert.equal(G.timeTrial, true);
 });
 
+test("a Time Trial pit-limited out-lap stays ineligible until the next lap (#8162)", async () => {
+  const game = await createGame({ track: ID, search: "?seed=26", storage: { team: 0 }, carMeshes: false });
+  try {
+    const { apex: a, G } = game;
+    const oldCars = G.cars;
+    assert.ok(a.tt(ID, "day"));
+    assert.ok(await game.settle(() => G.cars !== oldCars && G.state === "count", 4000));
+    a.go();
+    const p = G.player, L = G.track.total, q = a.pit();
+    const box = (p.s + q.boxM - q.atM - 1) / L;
+    assert.equal(p.team.id, "mercedes", "this pit box precedes the line");
+    a.jump(box, 0, 0);
+    a.jump(box, 0, a.pit().laneX);
+    a.aim(0);
+    p.lap = 1; p.lapTime = 95; p.prog = p.s;
+    a.pit({ arm: true });
+    game.step(1);
+    assert.equal(p.pitState, "box");
+    assert.equal(p.incidentInvalidLap, true, "the pit-in lap is invalid");
+    for (let i = 0; i < 840 && p.lap === 1; i++) {
+      a.aim(0);
+      a.setInput({ throttle: true, steer: Math.min(1, Math.max(-1, (a.pit().laneX - p.x) * 0.5)) });
+      game.step(1);
+    }
+    assert.equal(p.lap, 2, "driving out of the box crosses the timing line");
+    assert.equal(p.pitState, "out");
+    assert.equal(G.pits.held(p), true, "the new lap starts under the limiter");
+    game.step(1);
+    assert.equal(p.incidentInvalidLap, true, "the serviced car still invalidates the new lap inside the window");
+    a.clearInput();
+    // Seed the rest of the lap but use normal physics for the line crossing.
+    a.jump(0.10, 40, 0, { keepLap: true });
+    a.aim(0);
+    game.step(1);
+    assert.equal(p.pitState, "none");
+    assert.equal(p.incidentInvalidLap, true, "leaving the limiter does not restore eligibility");
+    const finishAt = seconds => {
+      a.jump((L - 0.01) / L, 40, 0, { keepLap: true });
+      a.aim(0);
+      p.lapTime = seconds;
+      game.step(1);
+    };
+    finishAt(101);
+    assert.equal(p.lap, 3);
+    assert.equal(G.ttLaps.length, 0, "neither the pit-in lap nor the out-lap sets a time");
+    assert.equal(p.best, Infinity);
+    assert.equal(p.incidentInvalidLap, false, "the next clean lap can earn a record");
+    finishAt(110);
+    assert.equal(p.lap, 4);
+    assert.equal(G.ttLaps.length, 1);
+    assert.ok(p.best >= 110 && p.best < 111, `following clean lap was timed at ${p.best}`);
+    assert.equal(G.ttLaps[0], p.best);
+  } finally { game.close(); }
+});
+
 test("TT: END SESSION is visible in the box and returns to the garage before results", async () => {
   const a = await freshTT();
   const G = g.G, p = G.player;
