@@ -144,10 +144,10 @@ not tabled: they move with every edit and nothing reads them.
 | `fb-` | `tuner.css` | — |  |
 | `flag-` | `hud.css` | — |  |
 | `hud-` | `hud.css` | `helmet-visor.css`, `overlays.css`, `responsive.css`, `tokens.css`, `touch-controls.css`, `watch-transport.css` |  |
-| `in-` | `overlays.css` | `hud.css`, `loading.css`, `tokens.css`, `touch-controls.css` |  |
+| `in-` | `touch-controls.css` | `hud.css`, `loading.css`, `overlays.css`, `tokens.css` |  |
 | `input-` | `hud.css` | — | pause input review and its static chart |
 | `ld-` | `loading.css` | — |  |
-| `limits-` | `hud.css` | — |  |
+| `limits-` | `hud.css` | `helmet-visor.css` |  |
 | `lt-` | `tuner.css` | `components.css`, `hud.css`, `touch-controls.css` |  |
 | `mb-` | `menu-destinations.css` | `experience.css`, `menus.css` |  |
 | `menu-` | `menu-destinations.css` | — | title destination headings and groups |
@@ -170,7 +170,7 @@ not tabled: they move with every edit and nothing reads them.
 | `rotate-` | `overlays.css` | — |  |
 | `save-` | `save-health.css` | — |  |
 | `season-` | `race-setup.css` | `components.css`, `select.css` |  |
-| `sec-` | `hud.css` | — |  |
+| `sec-` | `hud.css` | `helmet-visor.css` |  |
 | `sel-` | `editor.css` | `career-experience.css`, `career.css`, `carsetup.css`, `components.css`, `overlays.css`, `race-setup.css`, `select.css`, `tokens.css`, `track-detail.css` |  |
 | `session-` | `race-setup.css` | — | `.session-summary` (below) |
 | `set-` | `settings-controls.css` | `appearance-studio.css`, `experience.css`, `race-setup.css`, `select.css`, `settings.css`, `tuner.css` |  |
@@ -256,7 +256,8 @@ missing class, a file that left, or a file that joined.
 - `.build-tag` — `dialogs` + `menus`. The footer version tag: styled in `menus`, overridden by the pause card's compact-density selector in `dialogs`.
 - `.hud-box` / `.hud-value` — `hud` + `overlays` + `tokens` + `touch-controls`
 - `.hud-label` — `hud` + `overlays` + `touch-controls`
-- `.hud-gaps` — `hud` + `overlays`
+- `.hud-gaps` — `helmet-visor` + `hud` + `overlays`
+- `.hud-prof-broadcast` / `.hud-prof-minimal` / `.limits-dots` / `.sec-val` — `helmet-visor` + `hud`
 - `.hud-bottom` — `hud` + `touch-controls`
 - `.hud-unit` — `hud` + `touch-controls`
 - `.hud-energy-label` — `hud` + `touch-controls`. The ERS bar's label: styled in `hud`; the ≤740 px touch layout keeps it on one line so the value stays inside the bar (clean-room fix 49).

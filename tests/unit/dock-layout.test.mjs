@@ -77,6 +77,30 @@ test("usablePad reads the layout viewport (documentElement.client*), never the v
   lastWin.visualViewport.height = 0;
 });
 
+test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknown devices", () => {
+  const pad = { vw: 852, vh: 393, sal: 59, sar: 59, sab: 20 };
+  const bounds = ({ orientation, userAgent = "iPhone", island = "iphone15", arranging = false }) => {
+    const win = { innerWidth: pad.vw, innerHeight: pad.vh, devicePixelRatio: 3, navigator: { userAgent }, screen: { orientation } };
+    const doc = { documentElement: {}, body: { hasAttribute: () => arranging } };
+    return DL.islandBounds(DL.islandSide(win, doc, island), pad);
+  };
+  const right = { type: "landscape-secondary", angle: 270 }, left = { type: "landscape-primary", angle: 90 };
+  const rightBounds = { left: 24, right: 800, bottom: 393, leftCutout: false };
+  const leftBounds = { left: 24, right: 828, bottom: 393, leftCutout: true };
+  assert.deepEqual({ ...bounds({ orientation: right }) }, rightBounds);
+  assert.deepEqual({ ...bounds({ orientation: left }) }, leftBounds);
+  assert.deepEqual({ ...bounds({ orientation: left, island: "island-left" }) }, leftBounds);
+  assert.deepEqual({ ...bounds({ orientation: right, island: "island-right" }) }, rightBounds);
+  for (const island of ["safe", "island-left"]) {
+    assert.deepEqual({ ...bounds({ orientation: right, island }) }, { left: 59, right: 793, bottom: 373 });
+  }
+  assert.deepEqual({ ...bounds({ orientation: { type: "landscape-secondary", angle: 90 } }) }, { left: 59, right: 793, bottom: 373 });
+  assert.deepEqual({ ...bounds({ userAgent: "Android", orientation: { type: "landscape-primary", angle: 90 } }) },
+    { left: 59, right: 793, bottom: 373 });
+  assert.equal(bounds({ island: "off" }), null);
+  assert.equal(bounds({ arranging: true }), null);
+});
+
 test("clampXY accepts signed offsets while bounding malformed imports", () => {
   const c = DL.clampXY({ x: 2, y: -2 });
   assert.equal(c.x, DL.MAX);
@@ -169,11 +193,37 @@ test("switching scheme applies that scheme's offsets only", () => {
   assert.equal(left.style.transform, "", "tilt default clears the buttons offset");
 });
 
+test("notch layouts normalize separately and paint only for their resolved side", () => {
+  const store = memStore({ dockLayout: {
+    buttons: { L: { x: 0.2 } },
+    byIsland: {
+      left: { buttons: { L: { x: 0.4 }, controls: { "btn-throttle": { width: 200, bogus: true } } } },
+      right: { tilt: { R: { x: 0.6 } } },
+      safe: { buttons: { L: { x: 0.8 } } },
+    },
+  } });
+  const bag = DL.load(store);
+  assert.equal(bag.byIsland.left.buttons.controls["btn-throttle"].width, 175);
+  assert.equal(bag.byIsland.left.buttons.controls["btn-throttle"].bogus, undefined);
+  assert.equal(bag.byIsland.right.buttons, undefined);
+  assert.equal(bag.byIsland.safe, undefined);
+  DL.save(store, bag);
+  const loaded = DL.load(store), docks = { L: dockEl(), R: dockEl() };
+  DL.apply("buttons", loaded, docks, null, "left");
+  assert.equal(docks.L.style.transform, "translate(160.0px, 0.0px)");
+  DL.apply("buttons", loaded, docks, null, "right");
+  assert.equal(docks.L.style.transform, "translate(80.0px, 0.0px)", "the missing right buttons scheme uses shared offsets");
+  DL.apply("buttons", loaded, docks, null, "safe");
+  assert.equal(docks.L.style.transform, "translate(80.0px, 0.0px)");
+  DL.apply("tilt", loaded, docks, null, "right");
+  assert.equal(docks.R.style.transform, "translate(-240.0px, 0.0px)");
+});
+
 // Layout geometry, including a change to the effective zoom between paints.
 // Homes and sizes are screen coordinates; CSS translations scale with zoom.
-function dockWithButton(id, left, top, width, height) {
+function dockWithButton(id, left, top, width, height, existingDock) {
   const style = () => ({ removeProperty(k) { delete this[k]; } });
-  const dock = { style: style(), currentCSSZoom: 1 };
+  const dock = existingDock ?? { style: style(), currentCSSZoom: 1 };
   const el = { id, style: style(), get currentCSSZoom() { return dock.currentCSSZoom; } };
   let reads = 0;
   const numbers = s => (s?.match(/-?[\d.]+px/g) || []).map(parseFloat);
@@ -211,6 +261,17 @@ test("intentional moves stop with the WHOLE button inside the safe area (#7726)"
   assert.equal(small.el.getBoundingClientRect().left, 59, "an undersized target stays wholly within the safe inset");
 });
 
+test("the opt-in iPhone 15 profile permits edge placement below the left cutout", () => {
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  const root = D.__doc.documentElement;
+  root.clientWidth = 852; root.clientHeight = 393;
+  root.getAttribute = key => key === "data-hud-island" ? "left" : null;
+  const { dock, el } = dockWithButton("btn-steer-left", 71, 272, 92, 92);
+  D.apply("buttons", D.normalize({ buttons: { L: { x: -1, y: -1 } } }), { L: dock });
+  const { left, bottom } = el.getBoundingClientRect();
+  assert.deepEqual([left, bottom], [24, 393]);
+});
+
 test("Bryce's saved dock offsets leave no button under the 59/20 insets at 852x393 (#7726)", () => {
   const exp = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
@@ -229,7 +290,7 @@ test("a saved pedal pair keeps its spacing when the bottom pedal reaches the vie
   const D = loadDock(), viewport = D.__doc.documentElement;
   viewport.clientWidth = 852; viewport.clientHeight = 393;
   const { dock, el: gas } = dockWithButton("btn-throttle", 740, 260, 97, 122);
-  const { el: brake } = dockWithButton("btn-brake", 740, 131, 97, 122);
+  const { el: brake } = dockWithButton("btn-brake", 740, 131, 97, 122, dock);
   const group = { classList: { contains: name => name === "dock-grp" }, children: [brake, gas] };
   gas.parentElement = brake.parentElement = group;
   dock.querySelectorAll = () => group.children;
@@ -239,7 +300,7 @@ test("a saved pedal pair keeps its spacing when the bottom pedal reaches the vie
   D.apply("buttons", bag, { R: dock });
   assert.equal(gas.getBoundingClientRect().bottom, 393);
   assert.ok(Math.abs(gas.getBoundingClientRect().top - brake.getBoundingClientRect().bottom - 7) < .5);
-  const { el: boost } = dockWithButton("btn-boost", 654, 131, 76, 76);
+  const { el: boost } = dockWithButton("btn-boost", 654, 131, 76, 76, dock);
   dock.querySelectorAll = () => [brake, gas, boost];
   bag.buttons.controls["btn-boost"] = { x: -.037, y: -.097 };
   D.apply("buttons", bag, { R: dock });
@@ -306,7 +367,8 @@ function bootCreate(opts = {}) {
     window: { innerWidth: 400, innerHeight: 800, addEventListener(t, fn) { winL[t] = fn; } },
     document: {
       documentElement: {},
-      body: { setAttribute(k, v) { bodyAttrs[k] = v; }, removeAttribute(k) { delete bodyAttrs[k]; }, appendChild(n) { made.push(n); } },
+      body: { getAttribute(k) { return bodyAttrs[k] ?? null; }, setAttribute(k, v) { bodyAttrs[k] = v; },
+        removeAttribute(k) { delete bodyAttrs[k]; }, appendChild(n) { made.push(n); } },
       // The REPOSITION toolbar is a div of buttons found by [data-k=…].
       createElement(tag) {
         const kids = [], attrs = new Map();
@@ -422,6 +484,87 @@ test("dock tools open compact and keep Done available in both states", () => {
   control("done").onclick();
   api.setEditing(true);
   assert.equal(control("shape").hidden, true);
+});
+
+test("notch preset flips keep independent drafts and save only on Done", () => {
+  const { api, made, sets } = bootCreate({ saved: {
+    buttons: { controls: { "btn-throttle": { width: 105 } } },
+  } });
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "left");
+  assert.equal(field("notch").getAttribute("data-notch-guide"), "left");
+  assert.equal(api.bag().byIsland, undefined, "flipping alone makes no override");
+  choose("target", "btn-throttle"); choose("width", "125");
+  choose("notch", "right"); choose("width", "75");
+  choose("notch", "left");
+  assert.equal(field("width").value, "125");
+  assert.equal(sets.length, 0);
+  field("done").onclick();
+  assert.equal(sets.length, 1);
+  const saved = sets[0][1];
+  assert.equal(saved.buttons.controls["btn-throttle"].width, 105);
+  assert.equal(saved.byIsland.left.buttons.controls["btn-throttle"].width, 125);
+  assert.equal(saved.byIsland.right.buttons.controls["btn-throttle"].width, 75);
+
+  api.setEditing(true);
+  field("tools").onclick();
+  choose("notch", "right");
+  field("resetPreset").onclick();
+  assert.equal(api.bag().byIsland.right, undefined);
+  field("undo").onclick();
+  assert.equal(api.bag().byIsland.right.buttons.controls["btn-throttle"].width, 75);
+  field("resetPreset").onclick();
+  field("cancel").onclick();
+  assert.equal(sets.length, 1);
+  assert.equal(api.bag().byIsland.right.buttons.controls["btn-throttle"].width, 75);
+});
+
+test("HUD Arrange previews the same touch preset without storing it", () => {
+  const { ctx, observers, els, sets } = bootCreate({ saved: {
+    buttons: { L: { x: 0.2 } },
+    byIsland: { left: { buttons: { L: { x: 0.4 } } } },
+  } });
+  const body = ctx.document.body, dock = els["dock-left"];
+  body.setAttribute("data-hud-edit-island", "left");
+  observers.get(body)();
+  assert.equal(dock.style.transform, "translate(160.0px, 0.0px)");
+  body.removeAttribute("data-hud-edit-island");
+  observers.get(body)();
+  assert.equal(dock.style.transform, "translate(80.0px, 0.0px)");
+  assert.equal(sets.length, 0);
+});
+
+test("match size and align a button against a reference within the active notch draft", () => {
+  const { api, els, made, bodyAttrs, sets } = bootCreate();
+  function button(id, left, top, width, height) {
+    return { id, setAttribute() {}, removeAttribute() {},
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }) };
+  }
+  els["btn-throttle"] = button("btn-throttle", 220, 440, 80, 40);
+  els["btn-brake"] = button("btn-brake", 220, 400, 120, 50);
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("notch", "right");
+  assert.equal(bodyAttrs["data-hud-edit-island"], "right", "HUD uses the same preview side");
+  choose("target", "btn-throttle");
+  choose("reference", "btn-brake");
+  choose("alignTool", "size");
+  const buttonPrefs = () => api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"];
+  assert.deepEqual({ ...buttonPrefs() }, { width: 150, height: 125 });
+  field("undo").onclick();
+  assert.equal(buttonPrefs(), undefined, "match size is one reversible edit");
+  choose("alignTool", "top");
+  assert.equal(buttonPrefs().y, 0.05);
+  assert.equal(sets.length, 0);
+  field("done").onclick();
+  assert.equal(bodyAttrs["data-hud-edit-island"], undefined);
+  assert.equal(sets[0][1].byIsland.right.buttons.controls["btn-throttle"].y, 0.05);
 });
 
 test("independent Gas and Brake edits retain the other settings when a button is reset", () => {
@@ -648,6 +791,72 @@ test("a pointerdown on #dock-right starts a drag while editing, and the move shi
   docL.pointermove(ev({ clientX: 260, clientY: 700 }));   // 40 px toward the centre
   docL.pointerup(ev({ clientX: 240, clientY: 700 }));
   assert.equal(api.bag().buttons.R.x, 60 / 400, "the final movement can arrive with the release");
+});
+
+test("dragging a customized pedal dock reaches the safe edges and keeps individual edits independent", () => {
+  const width = 852, height = 393, sideInset = 59, bottomInset = 20;
+  const padW = width - 2 * sideInset, padH = height - bottomInset;
+  const pedalOffset = { x: 60 / padW, y: 50 / padH };
+  const controls = { "btn-brake": { ...pedalOffset }, "btn-throttle": { ...pedalOffset } };
+  function boot(saved) {
+    const rig = bootCreate({ saved });
+    const viewport = rig.ctx.document.documentElement;
+    viewport.clientWidth = width;
+    viewport.clientHeight = height;
+    const insets = { "--sal": sideInset, "--sar": sideInset, "--sab": bottomInset };
+    rig.ctx.getComputedStyle = () => ({ getPropertyValue: key => (insets[key] ?? 0) + "px" });
+    const { dock, el: gas } = dockWithButton("btn-throttle", 740, 260, 97, 122);
+    const { el: brake } = dockWithButton("btn-brake", 740, 131, 97, 122, dock);
+    dock.querySelectorAll = () => [gas, brake];
+    dock.contains = el => el === gas || el === brake;
+    rig.els["dock-left"].contains = () => false;
+    rig.els["dock-right"] = dock;
+    for (const el of [gas, brake]) {
+      el.closest = () => el;
+      el.setAttribute = el.removeAttribute = () => {};
+      rig.els[el.id] = el;
+    }
+    rig.api.apply();
+    return { ...rig, gas, brake };
+  }
+  function assertPedalBounds({ gas, brake }) {
+    const g = gas.getBoundingClientRect(), b = brake.getBoundingClientRect();
+    assert.equal(g.right, width - sideInset, "the whole pedal stays inside the safe area");
+    assert.equal(g.bottom, height - bottomInset, "the pedal reaches the bottom safe edge");
+    assert.equal(b.right, g.right, "the pedals share a column");
+    assert.equal(g.top - b.bottom, 7, "the gap is preserved");
+  }
+  const rig = boot({ buttons: { controls } });
+  const { api, docL, gas, made, sets, store } = rig;
+  api.setEditing(true);
+  const pointer = (target, clientX, clientY) => ({
+    target, pointerId: 1, pointerType: "touch", clientX, clientY, preventDefault() {},
+  });
+  docL.pointerdown(pointer(gas, 730, 270));
+  docL.pointermove(pointer(gas, 805, 340));
+  docL.pointerup(pointer(gas, 805, 340));
+  assertPedalBounds(rig);
+  assert.equal(sets.length, 0, "the move is staged until Done");
+  made[0].querySelector("[data-k=done]").onclick();
+  assert.equal(sets.length, 1, "Done saves the move once");
+  const saved = store.get("dockLayout");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.buttons.controls)), controls, "individual offsets are preserved");
+  const reopened = boot(saved);
+  assertPedalBounds(reopened);
+  reopened.api.setEditing(true);
+  const beforeGas = reopened.gas.getBoundingClientRect(), beforeBrake = reopened.brake.getBoundingClientRect();
+  const down = pointer(reopened.gas, width - sideInset - 22, beforeGas.top + 16);
+  reopened.docL.pointerdown(down);
+  reopened.docL.pointerup(down);
+  assert.equal(reopened.made[0].querySelector("[data-k=target]").value, "btn-throttle", "tapping selects only Gas");
+  const inward = pointer(reopened.gas, down.clientX - 10, down.clientY);
+  reopened.docL.pointerdown(down);
+  reopened.docL.pointermove(inward);
+  reopened.docL.pointerup(inward);
+  const movedGas = reopened.gas.getBoundingClientRect();
+  assert.equal(movedGas.right, beforeGas.right - 10, "Gas moves inward by the 10px drag");
+  assert.equal(movedGas.bottom, beforeGas.bottom, "the horizontal drag keeps its vertical placement");
+  assert.deepEqual(reopened.brake.getBoundingClientRect(), beforeBrake, "Brake stays fixed");
 });
 
 test("DONE mid-drag persists the dragged offset (hunt 2026-11-02)", () => {

@@ -200,7 +200,9 @@ function radioTopSlot(root, bcast) {
   // Clearance belongs to the previous lane. Measure this lane before applying
   // its new correction, or a stale translated card can falsely collapse it.
   const ann = document.getElementById("announce");
-  hUnstyle(ann, "--hud-clear-x"); hUnstyle(ann, "--hud-clear-y");
+  if (!ann?.hasAttribute?.("data-hl-edge")) {
+    hUnstyle(ann, "--hud-clear-x"); hUnstyle(ann, "--hud-clear-y");
+  }
   hUnstyle(ann, "--announce-lane-w");
   // Every profile, including BROADCAST, can use the tower's free radio slots.
   const placed = radioPlaced();

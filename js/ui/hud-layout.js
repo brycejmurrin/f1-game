@@ -180,6 +180,7 @@ const HudLayout = (function () {
   function normEl(v, fallback = DEF, allowCard = true) {
     const o = v && typeof v === "object" ? v : {};
     const result = { x: num(o.x, "x", fallback.x), y: num(o.y, "y", fallback.y), s: num(o.s, "s", fallback.s) };
+    if (o.edge === true) result.edge = true;
     if (allowCard && ("width" in o || "minHeight" in o || "textSize" in o)) {
       for (const key of cardKeys) {
         const value = num(o[key], key, fallback[key]);
@@ -188,8 +189,8 @@ const HudLayout = (function () {
     }
     return result;
   }
-  const isDefEl = (e) => e.x === 0 && e.y === 0 && e.s === 100;
-  const sameEl = (a, b) => a.x === b.x && a.y === b.y && a.s === b.s && cardKeys.every(key => a[key] === b[key]);
+  const isDefEl = (e) => e.x === 0 && e.y === 0 && e.s === 100 && !e.edge;
+  const sameEl = (a, b) => a.x === b.x && a.y === b.y && a.s === b.s && !!a.edge === !!b.edge && cardKeys.every(key => a[key] === b[key]);
   const isSet = (s) => SETS.indexOf(s) >= 0;
   const isProf = (p) => PROFILES.indexOf(p) >= 0;
   /** A touch screen (no body.desktop — js/ui/platform-session.js keeps it live). */
@@ -222,10 +223,22 @@ const HudLayout = (function () {
   // ARRANGE's in-gesture layout (#5031): painted by apply(), saved once by commit() when the finger lifts.
   // A write by anyone else (a settings import) since the draft began wins over it.
   let draft = null, draftBase = null;
-  function stored() {
+  function rawLayout() {
     const raw = store ? store.get(KEY, null) : null;
     if (draft && raw !== draftBase) draft = null;
-    return reseed(migrate(draft || (raw?.v === 4 ? raw : { v: 4, standard: phoneStandard() })));
+    return draft || (raw?.v === 4 ? raw : { v: 4, standard: phoneStandard() });
+  }
+  function islandSlot() {
+    const side = doc?.body?.getAttribute?.("data-hud-edit-island") ?? doc?.documentElement?.getAttribute?.("data-hud-island");
+    return side === "left" || side === "right" ? side : "";
+  }
+  function stored() {
+    const raw = rawLayout(), st = migrate(raw), bank = raw.byIsland?.[islandSlot()];
+    for (const pn of PROFILES) for (const sn of SETS) {
+      const own = bank?.[pn]?.[sn];
+      if (own && typeof own === "object" && !Array.isArray(own)) st[pn][sn] = normSet(own, sn, pn);
+    }
+    return reseed(st);
   }
   function reseed(st) {
     const ps = phoneStandard();
@@ -248,23 +261,31 @@ const HudLayout = (function () {
     const p = isProf(pn) ? pn : shownProf(), st = stored();
     return Object.fromEntries(SETS.map((sn) => [sn, effective(st, sn, p)]));
   }
-  function save(st, live) {
-    const out = { v: 4 };
-    for (const pn of PROFILES) {
-      const p = normProf(st[pn], pn);
-      if (!emptyProf(p)) out[pn] = p;
+  function persist(out) {
+    const st = migrate(out);
+    const atFactory = !out.byIsland && PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
+    store?.set(KEY, atFactory ? null : out);
+  }
+  function save(st, live, sn, pn) {
+    const raw = rawLayout(), side = islandSlot(), out = { v: 4, ...raw };
+    if (side) {
+      const bank = raw.byIsland?.[side];
+      out.byIsland = { ...raw.byIsland, [side]: { ...bank, [pn]: { ...bank?.[pn], [sn]: normSet(st[pn][sn], sn, pn) } } };
+    } else for (const profile of PROFILES) {
+      const p = normProf(st[profile], profile);
+      if (emptyProf(p)) delete out[profile];
+      else out[profile] = p;
     }
     draft = live ? out : null;
     if (live) draftBase = store ? store.get(KEY, null) : null;
-    if (store && !live) {
-      const atFactory = PROFILES.every(pn => SETS.every(sn => matchesFactory(st[pn][sn], pn, sn)));
-      store.set(KEY, atFactory ? null : out);
-    }
+    else persist(out);
   }
   /** Save the live edits set(…, live) painted; false when there were none. */
   function commit() {
+    rawLayout();  // Drop a draft superseded by a settings import.
     if (!draft) return false;
-    save(stored());
+    const out = draft;
+    draft = null; persist(out);
     return true;
   }
   // Leaving or backgrounding the page mid-gesture keeps what is on screen.
@@ -369,6 +390,8 @@ const HudLayout = (function () {
       if (st[pn][sn][id]) el.setAttribute("data-hl-user", "");
       else if (el.hasAttribute("data-hl-user")) el.removeAttribute("data-hl-user");
       const entry = st[pn][sn][id];
+      if (entry?.edge) el.setAttribute("data-hl-edge", "");
+      else el.removeAttribute("data-hl-edge");
       if (cardSizing(id)) {
         if (entry?.width != null) el.setAttribute("data-hl-width", "");
         else el.removeAttribute("data-hl-width");
@@ -428,14 +451,24 @@ const HudLayout = (function () {
     if (!doc || typeof window === "undefined" || !vp()[0]) return;
     packPhone(...vp());
   }
-  function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE) {
+  function screenBounds(W = vp()[0], H = vp()[1], gap = EDGE, edgeRect) {
     const sa = doc && doc.documentElement ? Dom.safeInsets(doc.documentElement) : { l: 0, r: 0, t: 0, b: 0 };
     const inset = (side) => Math.max(0, sa[side]);
     const vv = typeof window !== "undefined" && window.visualViewport;
     const x = vv && vv.width > 0 ? vv.offsetLeft || 0 : 0, y = vv && vv.height > 0 ? vv.offsetTop || 0 : 0;
-    return { left: Math.max(x, inset("l")) + gap, top: Math.max(y, inset("t")) + gap,
-      right: Math.min(W - inset("r"), x + (vv && vv.width > 0 ? vv.width : W)) - gap,
+    const viewRight = Math.min(W, x + (vv && vv.width > 0 ? vv.width : W));
+    const bounds = { left: Math.max(x, inset("l")) + gap, top: Math.max(y, inset("t")) + gap,
+      right: Math.min(W - inset("r"), viewRight) - gap,
       bottom: Math.min(H - inset("b"), y + (vv && vv.height > 0 ? vv.height : H)) - gap };
+    if (edgeRect) {
+      // An opt-in widget may use the side gutters, with a 44px strip (or its
+      // whole width if smaller) inside the safe area. Top and bottom stay safe.
+      const width = edgeRect.right - edgeRect.left;
+      const overlap = Math.min(width, 44, Math.max(0, bounds.right - bounds.left));
+      bounds.left = Math.max(x + gap, bounds.left + overlap - width);
+      bounds.right = Math.min(viewRight - gap, bounds.right - overlap + width);
+    }
+    return bounds;
   }
   function clampAxis(lo, hi, min, max) {
     if (hi - lo > max - min) return min - lo;     // bigger than the available screen: pin its start
@@ -851,21 +884,26 @@ const HudLayout = (function () {
   function keepUser(W = vp()[0], H = vp()[1], only) {
     if (!doc || !doc.querySelectorAll) return;
     const editing = !!(doc.body && doc.body.hasAttribute && doc.body.hasAttribute("data-hud-arrange"));
+    const island = doc.documentElement?.getAttribute?.("data-hud-island");
     let obs = null;
     for (const [id, , sel] of ELEMENTS) {
-      if (id === "announce") continue;   // the radio lane owns the card's --hud-clear (js/ui/hud-radio-lane.js)
       const el = doc.querySelector(sel);
       if (!el || !el.style || (only && el !== only)) continue;
       if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
+      const edge = el.hasAttribute("data-hl-edge");
+      if (id === "announce" && !edge) continue;   // ordinary radio placement belongs to HudRadioLane
       if (editing || !fixedReadout(el) || el.hidden) continue;
       const r = maxRect(id, el), area = (r.right - r.left) * (r.bottom - r.top);
       if (!(area > 0)) continue;
       // PARKED is a choice: a piece saved mostly off the screen stays there (unrestricted placement, hud-layout.spec).
       if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) continue;
       if (!obs) obs = ctrlRects();
-      const k = keepClear(r, screenBounds(W, H, 0), obs);   // the safe area itself: no further than needed
-      if (!k.dx && !k.dy) continue;
-      el.style.setProperty("--hud-clear-x", k.dx + "px"); el.style.setProperty("--hud-clear-y", k.dy + "px");
+      const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
+      const push = island === "left" || island === "right" ? DockLayout.islandWidget(id, r, bounds, island, W, doc) : 0;
+      const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
+      const k = keepClear(target, bounds, obs), dx = push + k.dx;
+      if (!dx && !k.dy) continue;
+      el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", k.dy + "px");
       el.setAttribute("data-hl-keep", "");
     }
   }
@@ -1049,7 +1087,7 @@ const HudLayout = (function () {
       if (typeof window === "undefined" || !vp()[0]) return;
       for (const e of es) if (fixedReadout(e.target)) keepUser(...vp(), e.target);
     });
-    for (const [id, , sel] of ELEMENTS) { const el = id !== "announce" && doc.querySelector(sel); if (el) keepObs.observe(el, { box: "border-box" }); }
+    for (const [, , sel] of ELEMENTS) { const el = doc.querySelector(sel); if (el) keepObs.observe(el, { box: "border-box" }); }
   }
 
   /** Force the rear-view on when the player places it in MOVE & SIZE.
@@ -1091,11 +1129,13 @@ const HudLayout = (function () {
     const sn = setArg(setName), p = profArg(pn);
     const st = stored();
     const previous = effective(st, sn, p)[id];
-    if (!v || typeof v !== "object" || Array.isArray(v)
-        || !Object.keys(v).some(k => (["x", "y", "s"].includes(k) || (cardSizing(id) && Object.hasOwn(cardFields, k))) && Number.isFinite(num(v[k], k, NaN)))) return previous;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return previous;
+    const carriesGeometry = Object.keys(v).some(k => (["x", "y", "s"].includes(k) ||
+      (cardSizing(id) && Object.hasOwn(cardFields, k))) && Number.isFinite(num(v[k], k, NaN)));
+    if (typeof v.edge !== "boolean" && !carriesGeometry) return previous;
     const e = normEl(Object.assign({}, previous, v), previous, cardSizing(id));
     st[p][sn][id] = e;
-    save(st, live);
+    save(st, live, sn, p);
     apply(!!(live && paintOnly && bodyAttr("data-hud-arrange")));
     // A place on MIRROR (data-hl-user) cures the soft hide — same contract as
     // the touch-cockpit chips / SPEED wheel-LCD rule.
@@ -1111,27 +1151,27 @@ const HudLayout = (function () {
     const entry = factorySet(p, sn)[id];
     if (entry) st[p][sn][id] = normEl(entry);
     else delete st[p][sn][id];
-    save(st, live); apply();
+    save(st, live, sn, p); apply();
     return entry ? normEl(entry) : shippedEl(id, sn, p);
   }
   function resetSet(setName, pn, live) {
     const st = stored();
     const p = profArg(pn), sn = setArg(setName);
     st[p][sn] = normSet(factorySet(p, sn), sn, p);
-    save(st, live); apply();
+    save(st, live, sn, p); apply();
   }
 
   // Sparse snapshots preserve automatic placement, including on a different handset.
   function arrangeSnapshot(setName, pn) { return stored()[profArg(pn)][setArg(setName)]; }
   function restoreSnapshot(setName, pn, snapshot) {
-    const st = stored();
-    st[profArg(pn)][setArg(setName)] = snapshot;
-    save(st, true);
+    const st = stored(), sn = setArg(setName), p = profArg(pn);
+    st[p][sn] = snapshot;
+    save(st, true, sn, p);
     apply();
   }
-  function endArrangeDraft(accept, setName, pn, original) {
+  function endArrangeDraft(accept, setName, pn, original, otherEdits) {
     const snapshot = arrangeSnapshot(setName, pn);
-    if (accept && draft && JSON.stringify(original) !== JSON.stringify(snapshot)) {
+    if (accept && draft && (otherEdits || JSON.stringify(original) !== JSON.stringify(snapshot))) {
       commit();
       if (snapshot.mirror && !sameEl(snapshot.mirror, original.mirror || DEF)) revealMirror();
     } else {
@@ -1162,7 +1202,7 @@ const HudLayout = (function () {
     if (!lay) return false;
     const st = stored();
     st[p][sn] = Object.fromEntries(IDS.filter((id) => factorySet(p, sn)[id] || !sameEl(lay[id], shippedEl(id, sn, p))).map((id) => [id, lay[id]]));
-    save(st); apply();
+    save(st, false, sn, p); apply();
     return true;
   }
   /** The preset id set `setName` of style `pn` matches now, or "custom". */
