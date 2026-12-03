@@ -12,7 +12,7 @@ Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0` (merge of #8322, 202
 
 **Not re-reported.** Closed plans #6456, #7408, #7404, and the still-open tooling lines on #7151 (one VM loader, one gh transport, one deploy-branch constant, `flag()` / `cli-args`, DOM and storage fakes, chromium launch path). Also #7408.19 (`ps` / `/proc` parsers), #7408.21 (`median`), #7408.8–11 and #7408.18–25. `makeStorage` copies and hand-rolled `flag()` in `tools/perf` and `tools/desktop` were still live and stayed off this list.
 
-**Slices with no returned hunter.** `tools/check`, `tools/shot`, `tools/track` were launched and had not reported when this note was written. #7408 already planned those three; this note does not repeat that plan.
+**Late returns.** `tools/check`, `tools/shot`, and `tools/track` reported after the first push. Rows 13–16 are the new copies confirmed from those reports. `flag()` readers, the #7408.10 boot-and-race helper, and the #7408.9 source walks in those reports are not repeated.
 
 **Collides.** Open-PR search for these filenames hit only #8305 (`guards-record`), which edits `tests/groups.json` and two CI unit tests, not the files below.
 
@@ -140,6 +140,46 @@ Only rows confirmed on this tree are ranked.
 - Risk: med. `tools/hooks/` is on `PROTECTED_CONFIG_PATH` (`merge-gate.mjs:143`). Bryce's own `config-ok` tap. The `git -C` inside the hook is the hook's own command, not a new one.
 - Collides: none found.
 
+### 13. Two `captureContextOptions`, two contracts
+
+- What/where: `tools/shot/capture-options.mjs:89` returns `{ viewport, deviceScaleFactor }` from width, height, and dpr. `tools/shot/capture-runtime.mjs:84` returns `{ viewport }` unless `compositorRecording`, then adds a 320×180 `recordVideo`. Same export name.
+- Hurts: an import of the wrong module drops DPR or starts a video recording.
+- Payoff: one name means one contract.
+- Shape: rename the runtime helper to `playwrightContextOptions`. Leave the capture-options function as the viewport and DPR builder.
+- Pin first: an import test that `capture-runtime.mjs` does not export `captureContextOptions`.
+- Risk: low.
+- Collides: none found.
+
+### 14. One ESTree walker, seven copies
+
+- What/where: `function each(node, fn)` with the same `SKIP_KEYS` set at `tools/check/vm-filename-lint.mjs:35` (the only export), `tools/check/vm-portable.mjs:132`, `tools/check/wait-polling-lint.mjs:51`, `tools/check/cross-file-paths.mjs:51`, `tools/check/html-sink-lint.mjs:62`, `tools/check/i18n-lint.mjs:38`, `tools/check/reject-lint.mjs:73`. The first two bodies were read; they match. The other five are the same declaration.
+- Hurts: a key that must be skipped (`loc` already is) gets added in one lint and not the others, so one lint walks into ranges and another does not.
+- Payoff: one `each` in `tools/lib`, imported by the seven lints.
+- Shape: move the exported function out of `vm-filename-lint.mjs`. Do not fold this into the filesystem walker from #7408.9.
+- Pin first: `node --test tests/unit/vm-filename-lint.test.mjs` and one lint test per file after the import swap.
+- Risk: low.
+- Collides: none found.
+
+### 15. Committed circuit path parsed twice
+
+- What/where: the same `path: { len, pts }` regex in `tools/track/startline-snap.cjs:162` `loadCommitted` (sync, returns the point array) and `tools/track/import-circuit-path.mjs:139` `loadCommitted` (async, returns `{ len, pts }`). `signedArea` is the same shoelace at `tools/track/track-accuracy-validator.mjs:5` and `tools/track/import-circuit-path.mjs:117`.
+- Hurts: a path-key format change breaks one tool's self-check and not the other's. The two `loadCommitted` results are not the same shape.
+- Payoff: one trace reader and one shoelace.
+- Shape: one `loadCommittedTraces` that can return either shape through a named option. `signedArea` lives next to it. Keep both return shapes.
+- Pin first: `import-circuit-path --self-check` and a startline-snap read of one circuit's `pts`.
+- Risk: med. The return shapes differ on purpose.
+- Collides: none found.
+
+### 16. CDP shot budget copied
+
+- What/where: `tools/shot/probe-page.mjs:675` `shotTimeoutMs` and `tools/shot/hud-survey.mjs:377` `shotTimeoutMs`. Both return 180000 when width times height exceeds 1.5e6, else 60000. The probe-page comment names the hud-survey copy.
+- Hurts: a budget change for large sheets lands in one capture path.
+- Payoff: hud-survey imports the probe-page helper.
+- Shape: delete the local function. Keep the Number() guards that probe-page already has.
+- Pin first: a unit test of the threshold at 1920×1080 and at a phone size.
+- Risk: low.
+- Collides: none found.
+
 ## Confirmed, lower rank
 
 - `tools/gfx/gfx-probe.mjs:41` `GfxStageReceipt` and `tools/gfx/gpu-census.mjs:36` `GpuCensusStageReceipt` construct the same stage log. Low risk to share. Pin the receipt JSON fixtures.
@@ -157,4 +197,4 @@ Only rows confirmed on this tree are ranked.
 
 Re-measure-by: 2027-01-02
 
-Tools used: lsp 60 · grep 218 · read 305 · subagents 15
+Tools used: lsp 61 · grep 302 · read 369 · subagents 18
