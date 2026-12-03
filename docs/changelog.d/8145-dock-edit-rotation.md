@@ -1,0 +1,1 @@
+Fixed: Rotating the phone while Reposition Touch Controls is open no longer reopens Pause and discards an unsaved dock layout draft (#8145).

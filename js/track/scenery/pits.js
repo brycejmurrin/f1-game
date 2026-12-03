@@ -62,7 +62,7 @@ const SceneryPits = (function () {
     const { n, total: L, px, py, pz, rx, ry, rz, tx, ty, tz, hw } = track;
     const ds = L / n, sd = p.side, o = p.off;
     const wrap = (v) => ((v % L) + L) % L;
-    const kOf = (s) => ((Math.round(wrap(s) / ds) % n) + n) % n;
+    const kOf = (s) => M4.wrapIndex(wrap(s) / ds, n);
     // A world point at node k, lateral offset `lat` (signed, +right) and
     // height y above the (banked) road plane there.
     const at = (k, lat, y) => {
