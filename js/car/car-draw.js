@@ -1039,7 +1039,7 @@ const CarDraw = (function () {
     // camera, culled; the mirror's prepareRace pulls what it shows), so only those are owed under the cover. A car
     // behind the player keeps its body and LOD steps now and hands its atlas upload and caster to this queue,
     // drained one piece a frame under the lights (game.js tickBody → drainDeferredCarWarm), in grid order; the
-    // lights hold ~5 s for ≤ 22 pieces, and whatever is left still builds on its first draw, as before.
+    // lights hold ~5 s for ≤ 22 pieces; what a green that skips them leaves drains in race frames (quiet window, #8210).
     const _deferredCarWarm = [];
     // SKIP a piece whose kind last cost more than the budget left (hunt 2026-11-24 #4: a 27-39 ms caster ran whole
     // on a 4 ms race frame) until a quiet window (below). `first` (the lights) runs a call's first piece anyway, and
