@@ -315,6 +315,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `photo-studio-ui.js` | `PhotoStudioBody` | LAZY_UI_PRESETS | PhotoStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
 | `save-health.js` | `SaveHealth` | LAZY_SAVES_DATA | SaveHealth — on-demand measurements and cache-only cleanup. |
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
+| `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |

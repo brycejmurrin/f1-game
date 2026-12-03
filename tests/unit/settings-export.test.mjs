@@ -148,7 +148,7 @@ function bootImportUI(opts = {}) {
       const before = opens;
       button.click();
       if (opens === before) return false;
-      const picker = dom.document.querySelector("input");
+      const picker = [...dom.document.querySelectorAll("input")].find((el) => el.type === "file");   // not SAVE FILE's checkboxes
       picker.files = [opts.fileReader ? { pending: promise } : { text: () => promise }]; picker.onchange();
       if (confirm) promise.then(() => {
         if (button.textContent === "APPLY SETTINGS FILE") button.click();
@@ -391,7 +391,8 @@ test("backup action navigation exposes one section without exporting or importin
       assert.equal(b.dom.byId("pm-files-show-" + id).getAttribute("aria-controls"), "pm-files-" + id);
     }
   }
-  assert.equal(b.dom.document.querySelector("input"), null, "navigation must not launch a file chooser");
+  // SAVE FILE's section checkboxes are inputs too (#7933 m5): only a file chooser counts.
+  assert.equal([...b.dom.document.querySelectorAll("input")].some((el) => el.type === "file"), false, "navigation must not launch a file chooser");
   assert.equal(b.reloads(), 0);
   assert.deepEqual([...b.disk], before);
   assert.ok(host.children.some((el) => el.getAttribute("data-help") === "keep" && /accounts are excluded/.test(el.textContent)), "backup exclusions stay visible outside optional help");
@@ -423,7 +424,7 @@ test("Saves & Data offers keyboard tab navigation and arrangeable actions only i
     assert.equal(pane.hidden, false);
     for (const region of visible) assert.ok(pane.querySelector(regions[region].selector), region + " in " + to);
   }
-  assert.equal(dom.document.querySelector("input"), null);
+  assert.equal([...dom.document.querySelectorAll("input")].some((el) => el.type === "file"), false);   // SAVE FILE's checkboxes are inputs
   assert.equal(b.reloads(), 0);
 });
 
@@ -582,7 +583,9 @@ for (const outcome of ["success", "failure", "cancelled"]) test(`native backup w
   await button.onclick();
   assert.equal(calls, 1, "another tap cannot start a duplicate export");
   assert.equal(saved.blob.type, "application/json");
-  assert.equal(JSON.parse(await saved.blob.text()).format, "apex26-settings-v1");
+  const savedFile = JSON.parse(await saved.blob.text());   // SaveFile.write builds every file (#7933 m6)
+  assert.equal(savedFile.format, "apex26-save");
+  assert.ok(savedFile.sections.settings, "the settings file's section rides the envelope");
   assert.match(saved.name, /\.json$/);
   finish();
   await pending;
@@ -600,7 +603,9 @@ test("browser backup retains its download anchor and re-enables the button", asy
   } });
   await b.dom.byId("pm-settings-all").onclick();
   assert.equal(urls.length, 1);
-  assert.equal(JSON.parse(await urls[0].text()).format, "apex26-settings-v1");
+  const savedFile = JSON.parse(await urls[0].text());   // SaveFile.write builds every file (#7933 m6)
+  assert.equal(savedFile.format, "apex26-save");
+  assert.ok(savedFile.sections.settings, "the settings file's section rides the envelope");
   assert.match(b.dom.byId("pm-settings-all").textContent, /SAVED/);
   assert.equal(b.dom.byId("pm-settings-all").disabled, false);
 });
@@ -2075,7 +2080,7 @@ test("M6: the SPEC resMode default is UiScale.defaultResMode() when scale.js shi
 function pickerFile(b, button, file) {
   button.click();
   if (button !== b.button) button.click();
-  const picker = b.dom.document.querySelector("input");
+  const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
   picker.files = [file]; picker.onchange();
 }
 
@@ -2308,7 +2313,7 @@ test("Saves and Data exposes independent garage and career loaders without dupli
     const button = b.dom.byId(id);
     button.click(); assert.ok(button.textContent.includes("OVERWRITE " + scope));
     button.click();
-    const picker = b.dom.document.querySelector("input");
+    const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
     picker.files = [{ text: () => Promise.resolve(JSON.stringify({ format, settings: { audio: { volMusic: 0.2 } } })) }];
     picker.onchange(); await Promise.resolve();
     assert.equal(b.disk.has("apex26.volMusic"), false, "domain loaders refuse settings files");
@@ -3060,4 +3065,98 @@ test("SettingsExportBody._data exposes the data internals, frozen, without creat
   assert.equal(d.same({ a: 1 }, { a: 2 }), false);
   assert.equal(d.saveCap("no-such-format"), Infinity);
   assert.equal(d.restoreSummary({ applied: 2 }), "Restore result: preferences (2 applied).");
+});
+
+// #7933 m4: ONE LOAD FILE (js/ui/save-file-ui.js) reads any save file, previews each section, and applies only
+// the ticked ones.
+async function loadFileReview(b, file) {
+  const button = b.dom.byId("pm-file-load");
+  button.click();
+  const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
+  picker.files = [{ text: () => Promise.resolve(JSON.stringify(file)) }]; picker.onchange();
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  return button;
+}
+test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads", async () => {
+  const b = bootImportUI();
+  const button = await loadFileReview(b, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.2 } } });
+  assert.equal(button.textContent, "APPLY FILE");
+  assert.equal(b.dom.byId("pm-file-preview").hidden, false);
+  assert.ok(b.dom.byId("pm-file-settings").checked);
+  assert.equal(b.dom.byId("pm-restore-result").textContent, "Review this file: Settings — 1 preference (changed only).");
+  assert.equal(b.disk.has("apex26.volMusic"), false, "nothing is written before APPLY FILE");
+  button.click();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.2");
+  assert.equal(button.textContent, "LOAD FILE — 1 APPLIED, RELOADING…");
+  assert.equal(b.dom.byId("pm-file-preview").hidden, true, "the preview clears with the review");
+  b.flushReloads(); assert.equal(b.reloads(), 1);
+});
+test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recovery file goes to RECOVER SLOT", async () => {
+  const b = bootImportUI();
+  const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: {
+    settings: { v: 1, data: { audio: { volMusic: 0.3 } } }, garage: { v: 1, data: { team: "haas" } } } });
+  b.dom.byId("pm-file-garage").checked = false;
+  button.click();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.3");
+  assert.equal(b.disk.has("apex26.team"), false, "the unticked garage section is never written");
+  const d = bootImportUI();
+  const again = await loadFileReview(d, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.4 } } });
+  d.dom.byId("pm-restore-cancel").click();
+  assert.equal(again.textContent, "LOAD FILE");
+  assert.equal(d.dom.byId("pm-file-preview").hidden, true);
+  assert.equal(d.disk.has("apex26.volMusic"), false, "a cancelled review writes nothing");
+  const c = bootImportUI();
+  const rec = await loadFileReview(c, { format: "apex26-recovery-v1", career: { money: 5 } });
+  assert.equal(rec.textContent, "LOAD FILE — USE RECOVER SLOT IN CAREER MODES");
+  assert.equal(c.dom.byId("pm-file-preview").hidden, true);
+});
+
+// #7933 m5: ONE SAVE FILE writes the apex26-save envelope with the ticked sections only, and LOAD FILE reads it back.
+test("SAVE FILE: an unticked section is never written; the file loads back through LOAD FILE", async () => {
+  const urls = [];
+  const globals = { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() { throw new Error("browser must not use native sharing"); } } };
+  const b = bootImportUI({ globals });
+  b.disk.set("apex26.volMusic", "0.25");
+  const button = b.dom.byId("pm-file-save");
+  assert.ok(b.dom.byId("pm-file-save-career").checked, "every section starts ticked");
+  b.dom.byId("pm-file-save-career").checked = false;
+  b.dom.byId("pm-file-save-garage").checked = false;
+  await button.onclick();
+  assert.equal(urls.length, 1);
+  const file = JSON.parse(await urls[0].text());
+  assert.equal(file.format, "apex26-save");
+  assert.equal(file.v, 1);
+  assert.ok(file.sections.settings, "the ticked settings section is written");
+  assert.equal(file.sections.career, undefined);
+  assert.equal(file.sections.garage, undefined);
+  const parts = Object.keys(file.sections).length;
+  assert.equal(button.textContent, `SAVE FILE — SAVED (${parts} PART${parts === 1 ? "" : "S"})`);
+  assert.equal(button.disabled, false);
+  for (const id of ["settings", "progress", "garage", "career"]) b.dom.byId("pm-file-save-" + id).checked = false;
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — NOTHING SELECTED");
+  assert.equal(urls.length, 1, "nothing ticked downloads nothing");
+  const c = bootImportUI();
+  const load = await loadFileReview(c, file);
+  assert.equal(load.textContent, "APPLY FILE");
+  load.click();
+  assert.equal(c.disk.get("apex26.volMusic"), "0.25");
+});
+test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE CAREER FILE does (#8218)", async () => {
+  const urls = [];
+  const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() {} } } });
+  let status = { pending: true, known: false, reason: null };
+  b.GameStore.store.recoveryStatus = () => status;
+  const button = b.dom.byId("pm-file-save");
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — CAREER BACKUP PREPARING — TRY AGAIN");
+  status = { pending: false, known: false, reason: "unreadable" };
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — CAREER NOT READY — UNTICK IT");
+  assert.equal(urls.length, 0, "no partial backup is ever downloaded");
+  b.dom.byId("pm-file-save-career").checked = false;
+  await button.onclick();
+  assert.equal(urls.length, 1, "without the career section the file saves");
 });

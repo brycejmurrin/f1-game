@@ -527,8 +527,9 @@ test("screenAccept: a car rides only when the screen measured it green at this v
 test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the tip; a red car is left out and the fold stays put", () => {
   const r = repo();
   try {
-    const seen = [], out = [];
-    const check = ({ cwd }) => {
+    const seen = [], out = [], changed = [];
+    const check = ({ cwd, changed: ch }) => {
+      changed.push(ch);
       seen.push({ head: spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim(), files: fs.readdirSync(cwd).filter((f) => f.endsWith(".txt")).sort() });
       return fs.existsSync(path.join(cwd, "d.txt")) ? { ok: false, evidence: "over a ratchet on the merge result: d.txt" } : { ok: true, evidence: "hold" };
     };
@@ -546,6 +547,7 @@ test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the t
     assert.deepEqual(out, [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
     assert.deepEqual(seen, [{ head: r.base, files: ["a.txt", "b.txt", "c.txt"] }, { head: r.base, files: ["a.txt", "b.txt", "c.txt", "d.txt"] }], "car 2 is measured on top of car 1");
     assert.equal(built, 2, "gen runs before each check (the built files are not in the tree)");
+    assert.deepEqual(changed, [["c.txt"], ["d.txt"]], "#8353 row 5: each check hears the paths that car adds to the fold");
     assert.equal(r.g("show", `${f.head}:c.txt`), "one");
     assert.equal(fs.existsSync(path.join(r.dir, "artifacts", "merge-train", "screen-wt")), false, "the worktree is removed");
     // the build reads the screen's verdicts back and folds the very same train with no PR code
@@ -574,7 +576,8 @@ test("main --build --screen-file: a missing or invalid screen opens no train; a 
     assert.deepEqual(writes, []);
     // --screen while a train is open AND one is stacked on it (#6584) writes a skip and measures nothing
     const stacked = `refs/heads/train-next/${sha("e")}-4-6`;
-    const open = (p) => (p.startsWith("pulls?state=open") ? { json: [{ number: 9, head: { ref: `${TRAIN_PREFIX}x`, sha: sha("e") } }] }
+    // a train with a manifest and no verdict yet (its car unread, no CI read) is not certain to close (#8353 row 3)
+    const open = (p) => (p.startsWith("pulls?state=open") ? { json: [{ number: 9, head: { ref: `${TRAIN_PREFIX}x`, sha: sha("e") }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: sha("a"), cars: [{ pr: 4, head: sha("4") }] }) }] }
       : p.startsWith("git/matching-refs/heads/train-next/") ? { json: [{ ref: stacked, object: { sha: sha("f") } }] } : { error: `unexpected ${p}` });
     const code = await screenMain({ out: path.join(dir, "s.json"), request: open, log: () => {}, check: () => assert.fail("no screen while a train is stacked"), gen: () => assert.fail("no gen") });
     assert.equal(code, 0);
@@ -859,6 +862,43 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
   };
   return { root, dir, remote, g, rg, base, heads, N, state, writes, opened, request, screen, screenFile, stacks, build, merge, rm: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
+
+test("EARLY SCREEN (#8353 row 3): a train certain to close is screened past, so the build opens the next train in the run that closes it", async () => {
+  const okGate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const screen = (f, logs = []) => screenMain({ out: f.screenFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: okGate });
+  // no stack: a running train is screened ON (stacked on its head); a red one is screened PAST, onto the tip
+  let f = stackFixture();
+  try {
+    assert.equal(await screen(f), 0);
+    assert.deepEqual(readScreen(fs.readFileSync(f.screenFile, "utf8")).stack, { pr: 100, head: f.N.head }, "still running: stacked as before");
+    f.state.ci = "failure";
+    const logs = [];
+    assert.equal(await screen(f, logs), 0);
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ tip: sc.tip, stack: sc.stack, rebase: sc.rebase }, { tip: f.base, stack: undefined, rebase: undefined });
+    assert.deepEqual(sc.cars.map((c) => c.pr), [1, 2, 3, 4, 5], "the fold onto the tip, the closing train's cars included");
+    const early = "  train #100 is certain to close (red: CI failure on the train head): the screen measures the fold the next train needs, onto the tip";
+    assert.deepEqual(logs.filter((l) => l === early), [early], logs.join("\n"));
+    const r = await f.build();
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    const closed = "= merge-train closed #100 (red): CI failure on the train head";
+    assert.deepEqual(r.logs.filter((l) => l === closed), [closed], r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train opened #200 — cars=#1,#2,#3,#4,#5 ");
+  } finally { f.rm(); }
+  // a stack on it: the screen measures the stack's rebase onto the tip, and the build rebases it in the same run
+  f = stackFixture();
+  try {
+    f.screen([3, 4]);
+    await f.build();
+    const [[ref]] = f.stacks();
+    f.state.ci = "failure";
+    assert.equal(await screen(f), 0);
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ tip: sc.tip, rebase: sc.rebase, cars: sc.cars.map((c) => c.pr) }, { tip: f.base, rebase: ref, cars: [3, 4] });
+    const r = await f.build();
+    assert.equal(r.logs.at(-1), "= merge-train opened #201 — rebased #3,#4 (the train under it closed unmerged (red, stale or by hand))", r.logs.join("\n"));
+  } finally { f.rm(); }
+});
 
 test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land PR while N runs; once N merges THAT PR is promoted (no new PR, no new run)", async () => {
   const f = stackFixture();
@@ -1636,7 +1676,7 @@ test("train-shrink: a stale-baseline row is no car red, unless the same signatur
   assert.equal(classifyRed({ fails: new Map(), tipNames: () => [] }), null, "no tooling block read: the red stands");
 });
 
-test("train-shrink: a halved cap bounds only the red train's cars; the rest of the queue boards at full size", async () => {
+test("train-shrink: a halved cap bounds only the red train's cars; the rest of the queue boards the stacked train (split bisect)", async () => {
   const { bisectAccept } = await import("../../tools/ci/merge-train.mjs");
   const acc = bisectAccept({ suspects: new Set([1, 2, 3, 4, 5, 6]), cap: 3 });
   const took = Array.from({ length: 12 }, (_, i) => i + 1).filter((pr) => acc({ car: { pr } }).ok);
@@ -1658,11 +1698,32 @@ test("train-shrink: a halved cap bounds only the red train's cars; the rest of t
     assert.equal(r.error, undefined, r.error);
     const aboard = r.cars.map((c) => c.pr);
     assert.equal(r.cap, 1, "a red train of 2 halves its own cars to 1");
-    assert.equal(aboard.filter((n) => n === 3 || n === 4).length, 1, "one of the red train's cars rides");
-    assert.deepEqual(aboard.filter((n) => ![3, 4].includes(n)).sort(), [1, 2, 5], "every car that never rode the red train boards");
+    assert.equal(aboard.length, 1, JSON.stringify(aboard));
+    assert.ok([3, 4].includes(aboard[0]), "one of the red train's cars rides");
+    // SPLIT BISECT (#8353 row 4): the bisect train carries only suspects; every other car rides the train stacked on it
+    assert.deepEqual(r.dropped.filter((d) => d.why.startsWith("parallel: ")).map((d) => d.pr).sort(), [1, 2, 5], JSON.stringify(r.dropped));
     assert.ok(r.dropped.some((d) => [3, 4].includes(d.pr) && d.why.includes("it rode the red train")), JSON.stringify(r.dropped));
     const s = await planTrain({ request, cwd: f.dir, now, carGate: ok, bisect: false });
     assert.deepEqual(s.cars.map((c) => c.pr).sort(), [1, 2, 3, 4, 5], "the screen measures every car; the build applies the cap");
+  } finally { f.rm(); }
+});
+
+test("split bisect (#8353 row 4): a bisect with no suspect left to board folds the other cars as one mixed train", async () => {
+  const f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    // a red train of ONE car: that car is excluded until its head changes, so no suspect can board
+    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-3" }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [{ pr: 3, head: f.heads[3], ref: "car-3" }] }) };
+    const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    const logs = [];
+    const r = await planTrain({ request, cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l) });
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual(r.cars.map((c) => c.pr).sort(), [1, 2, 4, 5], "the others never wait on a bisect that cannot run");
+    const mixed = "  split bisect: no suspect boards, so the other cars fold as one mixed train";
+    assert.deepEqual(logs.filter((l) => l === mixed), [mixed], logs.join("\n"));
   } finally { f.rm(); }
 });
 
