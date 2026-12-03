@@ -10,18 +10,69 @@ const InstCells = (function () {
   // ON by default; apex26.instCellCache=0 is the escape hatch (GLX parity).
   let _enabled = true;
   try { if (localStorage.getItem("apex26.instCellCache") === "0") _enabled = false; } catch (_) { /* no storage */ }
+  let groupCache = null;
+  try {
+    const labs = new URLSearchParams(location.search).get("lab");
+    if (labs && labs.split(",").includes("instCellGroups")) groupCache = new WeakMap();
+  } catch (_) { /* no URL in the VM runners */ }
+  const GROUP_SIZE = 8;
 
   function enabled() { return _enabled; }
 
+  function bounds(cells, start, end) {
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (let i = start; i < end; i++) {
+      const cell = cells[i];
+      for (let axis = 0; axis < 3; axis++) {
+        mn[axis] = Math.min(mn[axis], cell.mn[axis]);
+        mx[axis] = Math.max(mx[axis], cell.mx[axis]);
+      }
+    }
+    return { start, end, mn, mx, check: false };
+  }
+
+  function horizontalSpan(box) {
+    return Math.max(box.mx[0] - box.mn[0], box.mx[2] - box.mn[2]);
+  }
+
+  function groupsFor(cells) {
+    const cached = groupCache.get(cells);
+    if (cached !== undefined) return cached;
+    const limit = horizontalSpan(bounds(cells, 0, cells.length)) * 0.5;
+    const groups = [];
+    let covered = 0;
+    for (let start = 0; start < cells.length; start += GROUP_SIZE) {
+      const group = bounds(cells, start, Math.min(start + GROUP_SIZE, cells.length));
+      // A dispersed window adds a parent check ahead of nearly every leaf.
+      // Keep those windows flat, and use grouping only if it covers most cells.
+      group.check = group.end - start === GROUP_SIZE && horizontalSpan(group) < limit;
+      if (group.check) covered += GROUP_SIZE;
+      groups.push(group);
+    }
+    const selected = covered * 2 > cells.length ? groups : null;
+    groupCache.set(cells, selected);
+    return selected;
+  }
+
   /** Fill ks[0..kN) with indices of cells whose AABB survives the frustum and optional radial/fog budget. Returns kN. */
-  function collectVisible(planes, cells, ks, aabbInFrustum, eye, cd, fog) {
+  function collectVisible(planes, cells, ks, aabbInFrustum, eye, cd, fog, allowGroups = false) {
     const radial = !!eye && (cd > 0 || !!(fog && fog[0] > 0));
+    const groups = groupCache && allowGroups && cells.length >= GROUP_SIZE * 4 ? groupsFor(cells) : null;
     let kN = 0;
-    for (let ci = 0, cn = cells.length; ci < cn; ci++) {
-      const c = cells[ci];
-      if (!aabbInFrustum(planes, c.mn, c.mx)) continue;
-      if (radial && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
-      ks[kN++] = ci;
+    for (let gi = 0, gn = groups ? groups.length : 1; gi < gn; gi++) {
+      const group = groups && groups[gi];
+      if (group && group.check) {
+        if (!aabbInFrustum(planes, group.mn, group.mx)) continue;
+        if (radial && Frustum.radialCulled(group.mn, group.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
+      }
+      // Never reorder the survivors. The resident instance bytes, prefix
+      // reuse and dropped-head reuse all depend on their original order.
+      for (let ci = group ? group.start : 0, cn = group ? group.end : cells.length; ci < cn; ci++) {
+        const c = cells[ci];
+        if (!aabbInFrustum(planes, c.mn, c.mx)) continue;
+        if (radial && Frustum.radialCulled(c.mn, c.mx, eye[0], eye[1], eye[2], cd, fog)) continue;
+        ks[kN++] = ci;
+      }
     }
     return kN;
   }

@@ -670,7 +670,7 @@ test("opt-in liveness cancels obsolete init/model waits without canceling indepe
       bridge = this;
       const me = this;
       this.ctx = vm.createContext({ performance, importScripts() {},
-        Tracks: { LIST: ["a", "b", "c"].map(id => ({ id })),
+        Tracks: { LIST: ["a", "b", "c"].map(id => ({ id })), circuitPayloadResident: () => true,
           build(def) { built.push(def.id); return {}; } },
         Assets: { modelsReady() { return new Promise(resolve => gates.set(me.currentId, resolve)); } },
         postMessage(data) { queueMicrotask(() => me.onmessage({ data })); },
@@ -935,4 +935,42 @@ test("a built circuit transfers the same buffers after number arrays are left un
   const again = w.ctx.transferables(msg);
   assert.equal(again.length, expect.size);
   for (const b of again) assert.ok(expect.has(b));
+});
+
+// ONE CIRCUIT PER BUILD (#7918 m8, #7492 P6): the worker inits with the picker stubs, never every
+// js/circuits/ file, and each build posts its own circuit's URL — the world stays byte-identical.
+test("the worker inits without the circuit files and builds 3 circuits byte-identical from one file each", async () => {
+  const { T, page } = pageWithWorker();
+  await page.Assets.loadModels();   // the page holds the pack, as a player's does (the worker's answer is refused otherwise)
+  const init = [];
+  const Real = page.Worker;
+  page.Worker = class extends Real { postMessage(m) { if (m.type === "init") init.push(...m.files); super.postMessage(m); } };
+  for (const id of ["monza", "vegas", "spa"]) {
+    const def = T.LIST.find((d) => d.id === id);
+    const a = recorder(), tA = T.build(def, { gfx: a.gfx, chunkRibbons: true, retainGraph: false });
+    const b = recorder();
+    const msg = await page.TrackBuildClient.build(MANIFEST.CIRCUITS.indexOf(id), def, { chunkRibbons: true, retainGraph: false }, b.gfx, MANIFEST.sceneryPath(id));
+    assert.ok(msg, id + ": the worker answered a world");
+    const tB = await page.TrackBuildClient.replay(msg, def, b.gfx);
+    assert.deepEqual(b.log, a.log, id + ": every upload, in order, byte-identical");
+    assert.deepEqual(physics(tB), physics(tA), id + ": the physics arrays match");
+  }
+  const rel = init.map((u) => u.replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, ""));
+  assert.deepEqual(rel.filter((f) => f.startsWith("js/circuits/")), [], "no circuit file at init");
+  assert.equal(rel.filter((f) => f === "js/track/circuit-meta.js").length, 1, "the picker stubs stand in for them, once");
+});
+
+test("a meta-only worker previews a circuit from its one posted file", async () => {
+  const meta = vmFiles.filter((f) => !f.startsWith("js/circuits/"));
+  meta.splice(vmFiles.findIndex((f) => f.startsWith("js/circuits/")), 0, "js/track/circuit-meta.js");
+  const w = spawnWorker();
+  await w.send({ type: "init", files: meta.map((f) => "http://x/" + f + "?v=1") });
+  const idx = MANIFEST.CIRCUITS.indexOf("suzuka");
+  assert.ok(vm.runInContext("Tracks", w.ctx).LIST[idx]._metaOnly, "premise: the worker holds a stub");
+  await w.send({ type: "preview", seq: 7, idx, id: "suzuka", circuit: "http://x/" + MANIFEST.circuitPath("suzuka") + "?v=1" });
+  const msg = w.posted.at(-1);
+  assert.equal(msg.type, "preview", msg.message);
+  assert.ok(msg.track && msg.track.n > 100, "the hydrated def answers a centreline");
+  const def = Tracks.LIST.find((d) => d.id === "suzuka"), cl = Tracks.buildCenterline(def, { line: false, banking: false });
+  assert.equal(msg.track.total, cl.total, "the same centreline as the page's full def");
 });

@@ -188,10 +188,10 @@ const LobbyCodes = (function () {
 
     async function scan(kind) {
       const e = els();
-      if (!e.scan || !e.scanVideo) return { ok: false, error: "no_ui" };
+      if (!e.scan || !e.scanVideo) return NetBytes.ERR(NetBytes.CODE.NO_UI);
       if (!NetScan.supported()) {
         say("This browser cannot use the camera — paste the code instead.", true);
-        return { ok: false, error: "unsupported" };
+        return NetBytes.ERR(NetBytes.CODE.UNSUPPORTED);
       }
       stopScan();
       const gen = scannerGeneration;
@@ -229,10 +229,10 @@ const LobbyCodes = (function () {
       catch (err) {
         if (!current()) return cancelledResult();
         say("Could not read the clipboard — paste into the box instead.", true);
-        return { ok: false, error: "denied" };
+        return NetBytes.ERR(NetBytes.CODE.DENIED);
       }
       if (!current()) return cancelledResult();
-      if (!codeFrom(text)) { say("There is no code on the clipboard.", true); return { ok: false, error: "empty" }; }
+      if (!codeFrom(text)) { say("There is no code on the clipboard.", true); return NetBytes.ERR(NetBytes.CODE.EMPTY); }
       return deliver(kind, text);
     }
 

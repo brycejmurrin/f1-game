@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NATIVE_SRC = readFileSync(join(ROOT, "js/core/native.js"), "utf8");
@@ -351,6 +352,7 @@ test("SettingsExport.download awaits the real native helper and surfaces write/s
     const ctx = ensureM4(vm.createContext(sandbox));
     const config = "js/ui/settings-export.js";
     vm.runInContext(readFileSync(join(ROOT, config), "utf8"), ctx, { filename: absSrc(config) });
+    seedSaveFile(ctx);   // download hands every file to SaveFile.write (#7933 m6)
     vm.runInContext("const { FORMAT, SETTINGS_MAX_BYTES, GARAGE_FORMAT, GARAGE_MAX_BYTES, CAREER_FORMAT } = SettingsExport._core;\n" + download, ctx, { filename: absSrc("js/ui/settings-export-body.js") });
     let settled = false;
     const result = sandbox.download({ format: "apex26-settings-v1", settings: {} }, "settings.json");

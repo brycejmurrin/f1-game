@@ -3,11 +3,11 @@
 // Tests only: nothing in js/ changes. Each legacy file goes through the door the game uses today, in one
 // node VM over a fake localStorage with the REAL GameStore, SaveMigrate, CareerBackup and SettingsExport:
 //
-//   settings-v1       SettingsExport.applySettings            (SAVES & DATA › LOAD SETTINGS FILE)
-//   garage-v1         SettingsExport.applyGarage              (LOAD GARAGE FILE)
-//   career-v1         SettingsExport.applyCareer              (SAVES & DATA › LOAD CAREER FILE)
+//   settings-v1       SaveFile.applyDoor("settings")          (SAVES & DATA › LOAD SETTINGS FILE; #7933 m3)
+//   garage-v1         SaveFile.applyDoor("garage")            (LOAD GARAGE FILE)
+//   career-v1         SaveFile.applyDoor("career")            (SAVES & DATA › LOAD CAREER FILE)
 //   career-backup-v1  CareerBackup.validate → applyWithUndo   (CAREER MODES › RESTORE … SAVES)
-//   recovery-v1       CareerBackup.recoveryEnvelope → apply   (CAREER MODES › RECOVER SLOT)
+//   recovery-v1       SaveFile.read → apply({target})          (CAREER MODES › RECOVER SLOT)
 //
 // Fixtures: Bryce's three phone exports (tests/data/settings-live-export-*.json, byte-verbatim and never
 // rewritten: #6602 P6, pinned by sha256 below) and the synthetic legacy files in tests/data/save-fixtures/
@@ -83,6 +83,7 @@ async function boot({ desktop = false } = {}) {
   await vm.runInContext("GameStore.store.careerWriter.ready", ctx);
   const SE = vm.runInContext("SettingsExport", ctx);
   const CB = vm.runInContext("CareerBackup", ctx);
+  const SF = vm.runInContext("SaveFile", ctx);
   const store = vm.runInContext("GameStore.store", ctx);
   assert.equal(store.careerWriteStatus().ok, true, "the harness owns the career writer");
   const G = { gfx: { isMobile: !desktop }, soundOn: false };
@@ -94,24 +95,20 @@ async function boot({ desktop = false } = {}) {
     ctx, { filename: absSrc("js/ui/settings-export-body.js") });
   const slot = (f, i) => { const s = disk.get("apex26.career." + f + "." + i); return s == null ? null : JSON.parse(s); };
   return {
-    disk, saved, SE, CB, store, G, slot, download,
+    disk, saved, SE, CB, SF, store, G, slot, download,
     core: vm.runInContext("SettingsExport._core", ctx),
     CAREER_V: vm.runInContext("SaveMigrate.CAREER_V", ctx),
     SPEC: vm.runInContext("SettingsExport.SPEC", ctx),
-    // Each door, exactly as the UI calls it.
-    settings: (file) => plain(SE.applySettings(file, G)),
-    garage: (file) => plain(SE.applyGarage(file)),
-    careerFile: async (file) => plain(await SE.applyCareer(file)),
+    // Each door, exactly as the UI calls it: SAVES & DATA and RECOVER SLOT read through SaveFile (#7933 m3).
+    settings: (file) => plain(SF.applyDoor("settings", file, { G })),
+    garage: (file) => plain(SF.applyDoor("garage", file)),
+    careerFile: async (file) => plain(await SF.applyDoor("career", file)),
     backup: async (file, text) => {
       const v = CB.validate(file, text);
       if (!v.ok) return plain(v);
       return plain(await CB.applyWithUndo(v.envelope, { otherFlavourConfirmed: true, rawText: text }));
     },
-    recovery: async (file, target, text) => {
-      const v = CB.recoveryEnvelope(file, target, text);
-      if (!v.ok) return plain(v);
-      return plain(await CB.applyWithUndo(v.envelope, { flavours: [target.flavour], otherFlavourConfirmed: true, rawText: text, recovery: true }));
-    },
+    recovery: async (file, target, text) => plain(await SF.apply(SF.read(text == null ? file : text), { only: ["career"], target, rawText: text })),
     seedCareers(file) {
       for (const [k, v] of Object.entries(file.careers)) store.set(k, v);
     },
@@ -305,7 +302,7 @@ const OUTCOMES = [
   { id: "settings/primitive-group", today: "skipped", p4: "skipped",
     probe: async () => { const f = SETTINGS_BASE(); const n = Object.keys(f.settings.audio).length; f.settings.audio = 5; const r = (await boot()).settings(f);
       return r.ok && r.applied === 194 - n ? "skipped" : "applied"; } },
-  { id: "settings/oversize-at-apply", today: "applied", p4: "refused",   // the 8 MiB cap lives in the picker, not applySettings
+  { id: "settings/oversize-at-apply", today: "refused", p4: "refused",   // SaveFile.read owns the 8 MiB cap (#7933 m3)
     probe: async () => { const f = SETTINGS_BASE(); f.padding = OVERSIZE(8 * 1024 * 1024); return (await boot()).settings(f).ok ? "applied" : "refused"; } },
   // garage-v1 (row policy, no version)
   { id: "garage/wrong-format", today: "refused", p4: "refused",
@@ -316,7 +313,7 @@ const OUTCOMES = [
   { id: "garage/primitive-row", today: "skipped", p4: "skipped",
     probe: async () => { const f = fixture("garage-v1.json"); f.garage["parts.haas"] = 5; const h = await boot(); const r = h.garage(f);
       return r.ok && r.skipped === 1 && r.applied === 6 && !h.disk.has("apex26.parts.haas") ? "skipped" : "applied"; } },
-  { id: "garage/oversize-at-apply", today: "applied", p4: "refused",     // the 1 MiB cap lives in the picker
+  { id: "garage/oversize-at-apply", today: "refused", p4: "refused",     // same, 1 MiB
     probe: async () => { const f = fixture("garage-v1.json"); f.padding = OVERSIZE(1024 * 1024); return (await boot()).garage(f).ok ? "applied" : "refused"; } },
   // career-v1 (per-slot policy)
   { id: "career-file/bad-slot", today: "skipped", p4: "skipped", probe: () => careerOutcome(slotMut(fixture("career-v1.json"), "career.driver.1", bad)) },
@@ -329,21 +326,17 @@ const OUTCOMES = [
   { id: "career-backup/newer-version-slot", today: "skipped", p4: "skipped", probe: () => backupOutcome(rowMut(fixture("career-backup-v1.json"), 1, newer)) },
   { id: "career-backup/primitive-slot", today: "skipped", p4: "skipped", probe: () => backupOutcome(rowMut(fixture("career-backup-v1.json"), 1, prim)) },
   { id: "career-backup/oversize", today: "refused", p4: "refused", probe: () => backupOutcome(rowMut(fixture("career-backup-v1.json"), 1, big)) },
-  // recovery-v1 (one slot: a bad row refuses the file)
-  { id: "recovery/bad-slot", today: "refused", p4: "skipped", probe: () => recoveryOutcome(recMut(bad)) },
-  { id: "recovery/newer-version-slot", today: "refused", p4: "skipped", probe: () => recoveryOutcome(recMut(newer)) },
-  { id: "recovery/primitive-slot", today: "refused", p4: "skipped", probe: () => recoveryOutcome(recMut(prim)) },
+  // recovery-v1 (one slot: since #7933 m3 a bad career row is skipped and named, the rest of the file restores)
+  { id: "recovery/bad-slot", today: "skipped", p4: "skipped", probe: () => recoveryOutcome(recMut(bad)) },
+  { id: "recovery/newer-version-slot", today: "skipped", p4: "skipped", probe: () => recoveryOutcome(recMut(newer)) },
+  { id: "recovery/primitive-slot", today: "skipped", p4: "skipped", probe: () => recoveryOutcome(recMut(prim)) },
   { id: "recovery/oversize", today: "refused", p4: "refused", probe: () => recoveryOutcome(recMut(big)) },
 ];
 
 // Today ≠ P4. A phase that fixes one removes it here and flips its OUTCOMES row in the same commit.
-const KNOWN_DIVERGENT = [
-  "settings/oversize-at-apply",       // SaveFile.read (phase 5) owns every cap; today only the file picker checks 8 MiB
-  "garage/oversize-at-apply",         // same, 1 MiB
-  "recovery/bad-slot",                // recovery restores ONE slot, so a bad row refuses the whole file (recoveryEnvelope)
-  "recovery/newer-version-slot",      // "unsupported-version"; P4/D2(a): skipped and reported as "needs a newer game"
-  "recovery/primitive-slot",          // "slot-not-object"
-];
+// #7933 m3 (SaveFile.apply, phase 6) flipped the last five: the reader owns every cap, and RECOVER SLOT skips a
+// bad career row instead of refusing the file.
+const KNOWN_DIVERGENT = [];
 
 for (const o of OUTCOMES) {
   test(`known outcome ${o.id}: today ${o.today} (P4 target ${o.p4})`, async () => {
@@ -376,12 +369,105 @@ test("save-side caps: every file format checks its load cap on SAVE (#6478-8)", 
   const h = await boot();
   const SETTINGS_MAX = h.core.SETTINGS_MAX_BYTES, GARAGE_MAX = h.core.GARAGE_MAX_BYTES;
   assert.deepEqual([SETTINGS_MAX, GARAGE_MAX, h.CB.MAX_BYTES], [8 * 1024 * 1024, 1024 * 1024, 5 * 1024 * 1024], "load caps (#6602 §2)");
-  await assert.rejects(h.download({ format: "apex26-settings-v1", padding: OVERSIZE(SETTINGS_MAX) }, "s.json"), RangeError);
-  await assert.rejects(h.download({ format: "apex26-garage-v1", garage: {}, padding: OVERSIZE(GARAGE_MAX) }, "g.json"), RangeError);
-  await assert.rejects(h.download({ format: "apex26-career-v1", careers: {}, padding: OVERSIZE(h.CB.MAX_BYTES) }, "c.json"), RangeError);
+  // #7933 m6: each button's file is SaveFile.write's envelope; a section over its load cap refuses the whole file.
+  await assert.rejects(h.download({ format: "apex26-settings-v1", settings: { audio: { pad: OVERSIZE(SETTINGS_MAX) } } }, "s.json"), RangeError);
+  await assert.rejects(h.download({ format: "apex26-settings-v1", settings: { audio: { volMusic: 0.2 } }, ttlb: { pad: OVERSIZE(SETTINGS_MAX) } }, "p.json"), RangeError,
+    "an oversize progress section refuses the settings file, never a silent partial");
+  await assert.rejects(h.download({ format: "apex26-garage-v1", garage: { pad: OVERSIZE(GARAGE_MAX) } }, "g.json"), RangeError);
+  await assert.rejects(h.download({ format: "apex26-career-v1", careers: {}, season: { pad: OVERSIZE(h.CB.MAX_BYTES) } }, "c.json"), RangeError);
   await h.download({ format: "apex26-garage-v1", garage: {} }, "small.json");
   assert.deepEqual(h.saved.map((s) => s.name), ["small.json"], "only the file that fits its load cap saves");
   h.store.set("badges", { pad: OVERSIZE(h.CB.MAX_BYTES) });
   const r = plain(await h.CB.exportAll());
   assert.equal(r.ok, false, "CareerBackup.exportAll refuses a backup over its own load cap");
+});
+
+// ── #7933 m3: SaveFile.apply, the one policy over the per-section writers ───
+const diskOf = (h) => Object.fromEntries([...h.disk].filter(([k]) => !k.startsWith("apex26.__")).sort());
+
+test("apply: an apex26-save envelope applies settings, garage and career; a bad slot is skipped and named", async () => {
+  const h = await boot();
+  const career = fixture("career-v1.json");
+  const careerData = Object.assign({}, career.careers, { "career.driver.1": { ...career.careers["career.driver.1"], v: 99 } });
+  const file = { format: "apex26-save", v: 1, kind: "backup", sections: {
+    settings: { v: 1, mode: "changes", data: { audio: { volMusic: 0.2 } } },
+    garage: { v: 1, data: fixture("garage-v1.json").garage },
+    career: { v: h.CAREER_V, data: careerData } } };
+  const r = plain(await h.SF.apply(h.SF.read(JSON.stringify(file)), { G: h.G }));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.rows, [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
+  assert.deepEqual(Object.keys(r.sections).sort(), ["career", "garage", "settings"]);
+  assert.equal(h.disk.get("apex26.volMusic"), "0.2");
+  assert.ok(h.disk.has("apex26.parts.haas"), "the garage section applied");
+  assert.equal(h.slot("driver", 1), null, "the newer-build slot is never written (D2)");
+  assert.equal(h.slot("driver", 0).money, career.careers["career.driver.0"].money, "the rest of the career applied");
+});
+
+test("apply: `only` keeps a door to its own sections", async () => {
+  const h = await boot();
+  const file = { format: "apex26-save", v: 1, sections: { settings: { v: 1, data: { audio: { volMusic: 0.3 } } },
+    garage: { v: 1, data: fixture("garage-v1.json").garage } } };
+  const r = plain(h.SF.apply(h.SF.read(file), { G: h.G, only: ["garage"] }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(Object.keys(r.sections), ["garage"]);
+  assert.equal(h.disk.has("apex26.volMusic"), false);
+});
+
+test("doors: each SAVES & DATA door takes its own legacy format and the envelope, nothing else", async () => {
+  const h = await boot();
+  assert.equal((await h.careerFile(fixture("career-backup-v1.json"))).reason, "not an apex26-career-v1 file");
+  assert.equal(h.garage(fixture("career-v1.json")).reason, "not an apex26-garage-v1 file");
+  assert.equal(h.settings({ format: "apex26-save", v: 1, sections: { garage: { v: 1, data: {} } } }).reason, "not an apex26-settings-v1 file");
+  const env = h.settings({ format: "apex26-save", v: 1, sections: { settings: { v: 1, data: { audio: { volMusic: 0.4 } } } } });
+  assert.equal(env.ok, true);
+  assert.equal(h.disk.get("apex26.volMusic"), "0.4");
+});
+
+test("doors: an older steering sheet is migrated once, the same as the direct applier", async () => {
+  const file = { format: "apex26-settings-v1", mode: "changes", settings: { steering: { steerSchema: 2, steerPace: 3 } } };
+  const a = await boot(), b = await boot();
+  a.SE.applySettings(plain(file), a.G);
+  b.settings(plain(file));
+  assert.deepEqual(diskOf(b), diskOf(a));
+});
+
+test("recovery: a bad career row is skipped and named; a standalone season in the file still restores", async () => {
+  const h = await boot();
+  const file = { ...fixture("recovery-v1.json"), season: { round: 3 } };
+  file.career = { ...file.career, money: "abc" };
+  const plan = plain(h.SF.recovery(JSON.stringify(file), { flavour: "driver", i: 1 }));
+  assert.equal(plan.ok, true, plan.reason);
+  assert.deepEqual(plan.skipped, [{ section: "career", key: "career", reason: "nan-money" }]);
+  assert.deepEqual(plan.envelope.slots, [], "no slot is staged");
+  assert.deepEqual(plan.envelope.season, { round: 3 });
+  const r = await h.recovery(file, { flavour: "driver", i: 1 }, JSON.stringify(file));
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(h.slot("driver", 1), null);
+  assert.equal(JSON.parse(h.disk.get("apex26.season")).round, 3);
+});
+
+// #7933 m4: LOAD FILE previews every legacy format before it writes anything.
+test("preview: every legacy format and Bryce's live export preview their sections; recovery names its door", async () => {
+  const h = await boot();
+  const pv = (f) => plain(h.SF.preview(h.SF.read(JSON.stringify(f))));
+  const names = (f) => pv(f).sections.map((s) => s.name);
+  assert.deepEqual(names(JSON.parse(read(brycePath("2026-11-26")))), ["settings", "progress"]);
+  assert.deepEqual(names(fixture("garage-v1.json")), ["garage"]);
+  const career = pv(fixture("career-v1.json")).sections[0];
+  assert.deepEqual([career.name, career.count, career.text], ["career", 6, "6 career slots + badges"]);
+  assert.deepEqual(names(fixture("career-backup-v1.json")), ["career"]);
+  assert.equal(pv(fixture("career-backup-v1.json")).door, null);
+  assert.equal(pv({ ...fixture("career-backup-v1.json"), myTeam: {} }).door, "team-identity");
+  assert.equal(pv(fixture("recovery-v1.json")).door, "recovery");
+  const bad = pv(slotMut(fixture("career-v1.json"), "career.driver.1", newer));
+  assert.equal(bad.sections[0].count, 5);
+  assert.deepEqual(bad.skipped, [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
+});
+
+test("LOAD FILE applies a career-backup-v1 file through the career writer, the same six slots", async () => {
+  const file = fixture("career-backup-v1.json");
+  const h = await boot();
+  const r = plain(await h.SF.apply(h.SF.read(JSON.stringify(file)), { G: h.G, only: ["career"] }));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(plain(h.CB.build()).slots.map((s) => s.data && s.data.money), file.slots.map((s) => s.data && s.data.money));
 });

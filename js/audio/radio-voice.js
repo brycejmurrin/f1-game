@@ -28,41 +28,84 @@ var RadioVoice = (function () {
   // alone. iOS is NOT that case — it returns a PARTIAL list (the preinstalled
   // voices; downloaded ones are missing, bugs.webkit.org/show_bug.cgi?id=290497)
   // — so there each channel gets its own voice from VOICE_LADDER below.
-  // THE DEFAULT VOICE PER CHANNEL, when the player has not picked one. The old
-  // default was the first three voices of the alphabetised English list, which
-  // on an iPhone is Aaron / Albert / Arthur — Albert being one of Apple's
-  // novelty voices — so race control could come out of a joke voice. Each
-  // channel now walks its own ladder, like js/audio/announcer.js PREFERRED, and
-  // a voice one channel took is skipped by the next (control, then coach, then
-  // radio), so the three stay three voices wherever the list allows.
+  // THE DEFAULT VOICE PER CHANNEL, when the player has not picked one: ONE
+  // ladder table for all four channels (#7934 m3), each rung a predicate over a
+  // {name, lang} voice, first match wins. The old default was the first three
+  // voices of the alphabetised English list, which on an iPhone is Aaron /
+  // Albert / Arthur — Albert being one of Apple's novelty voices — so race
+  // control could come out of a joke voice.
+  //
+  // THE THREE RACE CHANNELS CASCADE: a voice one took is skipped by the next
+  // (control, then coach, then radio), so the three stay three voices wherever
+  // the list allows, and a novelty voice is never a default while any other is
+  // listed.
   //   control: flat, official, British — Race Control reads like the FIA.
   //   coach:   calm and explanatory — a clear US/AU voice.
   //   radio:   the race engineer, quick — a second British/Irish/AU male.
+  // THE ANNOUNCER walks its own ladder alone (it never speaks over a race line,
+  // so it shares voices freely) and returns null when nothing English is
+  // listed: js/audio/announcer.js then lets the platform choose.
   // Names cover Apple (iOS/macOS preinstalled), Google (Chrome) and Microsoft
-  // (Edge/Windows) English voices.
+  // (Edge/Windows) English voices. tests/data/voice-ladder-golden.json pins the
+  // pick of every channel on each platform's list.
   const NOVELTY = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|jester|junior|kathy|organ|pipe organ|ralph|superstar|trinoids|whisper|wobble|zarvox|fred|grandma|grandpa)\b/i;
+  const byName = (re) => (v) => re.test(v.name || "");
+  const byNameOrLang = (re) => (v) => re.test(v.name || "") || re.test(v.lang || "");
+  const GB = (v) => /^en[-_]?GB/i.test(v.lang || "");
   const VOICE_LADDER = Object.freeze({
-    control: [/^daniel\b/i, /^google uk english male/i, /\b(ryan|george)\b/i, /^(arthur|oliver|malcolm)\b/i, /^en[-_]gb/i],
-    coach: [/^samantha\b/i, /^google us english/i, /\b(aria|jenny|zira)\b/i, /^(karen|moira|tessa|nicky|ava|allison|susan)\b/i, /^en[-_](us|au)/i],
-    radio: [/^(arthur|oliver|gordon|aaron|rishi|tom|evan|nathan)\b/i, /^google uk english/i, /\b(thomas|guy|david|mark)\b/i, /^daniel\b/i, /^en[-_](gb|ie|au|in)/i],
+    control: Object.freeze([byName(/^daniel\b/i), byName(/^google uk english male/i), byName(/\b(ryan|george)\b/i), byName(/^(arthur|oliver|malcolm)\b/i), byNameOrLang(/^en[-_]gb/i)]),
+    coach: Object.freeze([byName(/^samantha\b/i), byName(/^google us english/i), byName(/\b(aria|jenny|zira)\b/i), byName(/^(karen|moira|tessa|nicky|ava|allison|susan)\b/i), byNameOrLang(/^en[-_](us|au)/i)]),
+    radio: Object.freeze([byName(/^(arthur|oliver|gordon|aaron|rishi|tom|evan|nathan)\b/i), byName(/^google uk english/i), byName(/\b(thomas|guy|david|mark)\b/i), byName(/^daniel\b/i), byNameOrLang(/^en[-_](gb|ie|au|in)/i)]),
+    // DANIEL, by name, and the chain behind him. The request was "the Daniel
+    // voice or the British guy": Daniel is Apple's en-GB male and exists only on
+    // macOS/iOS, so on every other platform the name is worthless and the
+    // LANGUAGE is what carries the character. A player's explicit pick in
+    // settings always outranks the whole list.
+    announcer: Object.freeze([
+      // APPLE'S DOWNLOADABLE VARIANTS OF THE SAME VOICE. The compact "Daniel" is
+      // what ships; Enhanced and Premium are the same character at a quality the
+      // compact one cannot reach, and a player who has downloaded one should
+      // hear it rather than the version that happens to sort first.
+      (v) => /^daniel\b/i.test(v.name) && /\((enhanced|premium)\)/i.test(v.name),
+      // MICROSOFT'S NEURAL VOICES — the top quality tier of the curated
+      // cross-platform list (readium/speech), and en-GB male is Ryan or Thomas.
+      // "Online" is in the NAME, which is exactly why these were unreachable
+      // while this channel inherited the radio's localService filter.
+      (v) => /\b(ryan|thomas)\b/i.test(v.name) && /\(natural\)/i.test(v.name) && GB(v),
+      (v) => /\(natural\)/i.test(v.name) && GB(v) && !/\b(sonia|libby|maisie)\b/i.test(v.name),
+      byName(/^google uk english male/i),   // Chrome's own, also remote
+      (v) => /^daniel\b/i.test(v.name) && GB(v),
+      byName(/^daniel\b/i),
+      byName(/^(arthur|oliver|george|malcolm)\b/i),   // other en-GB males across platforms
+      (v) => GB(v) && !/female/i.test(v.name),
+      GB,
+      (v) => /^en/i.test(v.lang || ""),
+    ]),
   });
   const LADDER_ORDER = ["control", "coach", "radio"];
-  function ladderHit(rung, v) { return rung.test(v.name || "") || (rung.source.startsWith("^en") && rung.test(v.lang || "")); }
+  /** First voice in `pool` (not in `taken`) that a rung of `channel`'s ladder
+   *  matches, rung order first; null when no rung matches. */
+  function ladderVoice(channel, pool, taken) {
+    const all = (Array.isArray(pool) ? pool : []).filter(Boolean);
+    for (const rung of VOICE_LADDER[channel] || []) {
+      const hit = all.find((v) => !(taken && taken.has(v)) && rung(v));
+      if (hit) return hit;
+    }
+    return null;
+  }
   /** Pure over the list (the test hands it any platform's voices): the voice a
-   *  channel gets with no stored pick. Never a novelty voice while any other is
-   *  listed; null only for an empty list. */
+   *  channel gets with no stored pick. A race channel never gets a novelty
+   *  voice while any other is listed; the announcer's own ladder sees the whole
+   *  list. Null only for an empty list. */
   function pickChannelVoice(speaker, list) {
     const all = (Array.isArray(list) ? list : []).filter(Boolean);
     if (!all.length) return null;
     const plain = all.filter((v) => !NOVELTY.test(v.name || ""));
     const pool = plain.length ? plain : all;
+    if (LADDER_ORDER.indexOf(speaker) < 0) return ladderVoice(speaker, all) || pool[0];
     const taken = new Set();
-    const order = LADDER_ORDER.indexOf(speaker) >= 0 ? LADDER_ORDER : [speaker];
-    for (const sp of order) {
-      const ladder = VOICE_LADDER[sp] || [];
-      let hit = null;
-      for (const rung of ladder) { hit = pool.find((v) => !taken.has(v) && ladderHit(rung, v)); if (hit) break; }
-      if (!hit) hit = pool.find((v) => !taken.has(v)) || pool[0];
+    for (const sp of LADDER_ORDER) {
+      const hit = ladderVoice(sp, pool, taken) || pool.find((v) => !taken.has(v)) || pool[0];
       if (sp === speaker) return hit;
       taken.add(hit);
     }
@@ -120,7 +163,7 @@ var RadioVoice = (function () {
    * so `localService` was not filtering out the risky voices; it was filtering
    * out the good ones and leaving whatever low-quality local voice survived.
    * On Chrome and Edge desktop that emptied the list outright, and the
-   * announcer's whole preference chain (js/audio/announcer.js PREFERRED) matched
+   * announcer's whole preference chain (VOICE_LADDER.announcer) matched
    * nothing at all. */
   const REMOTE_OK = Object.freeze({ announcer: true });
   /* EVERY RACE CHANNEL HAS A RECORDED VOICE (js/audio/voice-pack.js), and with
@@ -661,9 +704,6 @@ var RadioVoice = (function () {
         const hit = v.find((x) => x && x.name === want);
         if (hit) return hit;
       }
-      if (speaker === "announcer" && typeof Announcer !== "undefined") {
-        const pick = Announcer.pickVoice(v, want); if (pick) return v.find(x => x.name === pick.name) || null;
-      }
       return pickChannelVoice(speaker, v);
     }
     function clearDeadline() { if (deadline != null) { clearTimeout(deadline); deadline = null; } }
@@ -1102,7 +1142,7 @@ var RadioVoice = (function () {
 
   // hashSeed / PACK_STOP_TAIL_S stay module-local (speakPack deadline +
   // radioBand/squelchPlan seeds); no outside caller reaches for them.
-  return { create, inert, plan, canSpeak, pickChannelVoice, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
+  return { create, inert, plan, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
            PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S, WORDS_PER_S,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
            radioBand, squelchPlan, RADIO_LO, RADIO_HI, SQUELCH_MS_MIN, SQUELCH_MS_MAX };

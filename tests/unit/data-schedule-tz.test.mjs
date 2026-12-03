@@ -12,7 +12,9 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const SRC = readFileSync(new URL("../../js/data/schedule.js", import.meta.url), "utf8");
+// schedule.js reads RACE_MS from DataTabUtils at eval (#7932), so tab-utils rides ahead of it.
+const SRC = readFileSync(new URL("../../js/data/tab-utils.js", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../../js/data/schedule.js", import.meta.url), "utf8");
 const API_SRC = readFileSync(new URL("../../js/data/api.js", import.meta.url), "utf8");
 const ctx = vm.createContext({ I18n: i18nStub() });
 vm.runInContext(SRC + ";globalThis.DataSchedule = DataSchedule;", ctx, { filename: absSrc("js/data/schedule.js") });

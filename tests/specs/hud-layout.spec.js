@@ -850,6 +850,7 @@ test.describe("HUD editing drafts and explicit recovery", () => {
     }));
     expect(before.rect.x > before.bounds.right || before.rect.y + before.rect.height < before.bounds.top).toBe(true);
     await page.locator("#hud-arrange-move").click();
+    await page.locator("#hud-arrange-section").selectOption("fit");
     await page.locator("#hud-arrange-recover").tap();
     const recovered = await page.evaluate(() => ({
       value: HudLayout.get("sectors"), all: HudLayout.all()[HudLayout.shown()],

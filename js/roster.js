@@ -358,6 +358,7 @@
     "js/race/ceremony.js",
     "js/race/stopped-cars.js",
     "js/race/retired-card.js",
+    "js/race/race-insights.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js"
   ],
@@ -503,6 +504,7 @@
     "js/data/real-race-script.js",
     "js/data/real-race-fetch.js",
     "js/data/real-race-tab.js",
+    "js/data/session-select.js",
     "js/data/hub.js"
   ],
     LAZY_DATA_EDGES: [
@@ -580,6 +582,10 @@
     ],
     [
       "js/data/real-race-tab.js",
+      "js/data/hub.js"
+    ],
+    [
+      "js/data/session-select.js",
       "js/data/hub.js"
     ],
     [
@@ -986,6 +992,7 @@
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",
     "js/career/save-file.js",
+    "js/ui/save-file-ui.js",
     "js/ui/settings-export-body.js"
   ],
     LAZY_SAVES_DATA_EDGES: [
@@ -1014,6 +1021,10 @@
     "js/render/three/tsl-surface.js"
   ],
     LAZY_GFX_HI_EDGES: [],
+    LAZY_PACK_DECODE: [
+    "js/render/shared/pack-decode.js"
+  ],
+    LAZY_PACK_DECODE_EDGES: [],
     LAZY_TRACK_BUILD: [
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",

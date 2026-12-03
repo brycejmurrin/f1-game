@@ -47,7 +47,7 @@ const DrivingCoach = (function () {
     function setPracticeGoal(mode) {
       const b = body();
       if (b) return b.setPracticeGoal(mode);
-      if (!(typeof RaceInsights !== "undefined" && Object.hasOwn(RaceInsights.DRILLS, mode))) return false;
+      if (!Object.hasOwn(MasteryStore.DRILLS, mode)) return false;
       goal = mode; paint(); return true;
     }
     const call = (name, none) => (...args) => { const b = body(); return b ? b[name](...args) : none; };

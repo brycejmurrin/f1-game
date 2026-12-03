@@ -85,6 +85,8 @@ function assetLoader(overrides = {}, { gfxHi = false } = {}) {
   vm.createContext(sandbox);
   seedLog(sandbox);
   if (gfxHi) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/gfx-hi.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/gfx-hi.js") });
+  // PackDecode (LAZY_PACK_DECODE, #8014 m2) resident, as after its door resolved on the page.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   return sandbox.Assets;
 }

@@ -157,7 +157,7 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   // radioTopSlot re-lit hud-radio-top and cleared data-lane-collapsed.
   // fitHud runs its cap pass and its paint pass through fitPass: the fit is both.
   const fitBody = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("\nfunction ", hud.indexOf("function fitPass") + 1));
-  const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root)");
+  const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root, false)");
   assert.ok(paintCollapse > 0, "fitHud runs the painted announce collapse");
   assert.equal(fitBody.indexOf("radioTopSlot(", paintCollapse), -1,
     "no radioTopSlot after painted announce collapse (undoes the collapse)");

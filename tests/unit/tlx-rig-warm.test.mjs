@@ -148,6 +148,26 @@ test("A·W50: a double-sided pair compiles both windings (the race also draws th
     "the DoubleSide pair on both signs, a one-sided pair on the sign it was drawn with");
 });
 
+test("merged rig captures compile each geometry, material and winding once in the job", async (t) => {
+  const h = await rig(t), mesh = { geo: geo(RIG_LAYOUT) }, other = { geo: geo(RIG_LAYOUT) };
+  const first = h.R.warmDraws(() => { h.R.draw(mesh, I, CAB); h.R.draw(mesh, I, FX); });
+  const joined = h.R.warmDraws(() => {
+    h.R.draw(mesh, MIRRORED, CAB);
+    h.R.draw(mesh, I, CAB);
+    h.R.draw(mesh, I, FX);
+    h.R.draw(mesh, MIRRORED, FX);
+    h.R.draw(other, I, FX);
+  });
+  h.R.mats.get(CAB).side = THREE.DoubleSide;
+  h.R.present();
+  assert.deepEqual(await Promise.all([first, joined]), [true, true]);
+  assert.deepEqual(h.compiles.map(({ geo, mat, sx }) => [geo === mesh.geo ? "mesh" : "other", mat === h.R.mats.get(CAB) ? "cab" : "fx", sx]),
+    [["mesh", "cab", 1], ["mesh", "cab", -1], ["mesh", "fx", 1], ["mesh", "fx", -1], ["other", "fx", 1]]);
+  assert.equal(h.R.stages.rig.probes, 5, "the rig census reports the actual probe count");
+  assert.equal(await h.R.warmDraws(() => h.R.draw(mesh, MIRRORED, CAB)), true);
+  assert.equal(h.R.present(), true, "each captured sign of the completed pair is marked done");
+});
+
 test("a second warmDraws over pairs already compiled resolves at once and holds no present", async (t) => {
   const h = await rig(t);
   const g = { geo: geo(RIG_LAYOUT) };

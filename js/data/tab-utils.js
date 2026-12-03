@@ -1,4 +1,4 @@
-/* Apex 26 — shared Data Hub driver colors, lane identity counts and the OpenF1 live-window test. */
+/* Apex 26 — shared Data Hub driver colors, lane identity counts, the OpenF1 live-window test and the hub's DOM helpers. */
 const DataTabUtils = (function () {
   "use strict";
 
@@ -110,6 +110,12 @@ const DataTabUtils = (function () {
     return { since: function () { return api ? api.staleSince(mark) : null; } };
   }
 
+  // OpenF1's live window pad (30 min either side of a session, https://openf1.org/ FAQ) and the
+  // length a race is allowed when no end is known (4 h, red flags included): live.js sessionStatus
+  // and schedule.js NEXT read these one copies (#7932 member 3).
+  const LIVE_PAD_MS = 30 * 60 * 1000;
+  const RACE_MS = 4 * 3600 * 1000;
+
   // A second lane with the same car number shows its session; one lane does not.
   function sessionSuffix(counts, num, sessionLabel) {
     return counts && counts[num] > 1 && sessionLabel ? " " + sessionLabel : "";
@@ -129,6 +135,53 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
-  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
+  // THE HUB'S DOM HELPERS (#7932 member 1, moved from hub.js). Dom.el resolves per call: Dom
+  // (js/ui/dom.js) is in the eager shell, and test harnesses that never paint need no stub.
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return I18n.date(d, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+
+  function teamChip(code, teamName) {
+    const t = findTeam(teamName);
+    const chip = Dom.el("span", "dh-codechip", code || "—");
+    const col = t ? t.color : null;
+    chip.style.background = cssColor(col);
+    chip.style.color = textColorOn(col);
+    return chip;
+  }
+
+  // role=status: the load / error state is announced to a screen reader
+  // (polite live region) instead of the tab silently going blank.
+  function spinner() {
+    const w = Dom.el("div", "dh-loading");
+    w.setAttribute("role", "status");
+    w.appendChild(Dom.el("div", "dh-spinner"));
+    w.appendChild(Dom.el("div", "dh-loading-text", "LOADING"));
+    return w;
+  }
+
+  // OpenF1's live window refused the session read (ensureSession fell back to
+  // the cached picker): the card above a session tab says why, keyed on
+  // err.status (liveLockout), not on the server's wording.
+  function lockoutBlock() {
+    const w = Dom.el("div", "dh-error");
+    w.setAttribute("role", "status");
+    w.dataset.reason = "live-auth";
+    const titleEl = Dom.el("div", "dh-error-msg", LOCKOUT_TITLE);
+    titleEl.dataset.role = "title";
+    w.appendChild(titleEl);
+    w.appendChild(Dom.el("div", "dh-error-msg", LOCKOUT_MSG));
+    return w;
+  }
+
+  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG,
+    clear, fmtDateTime, teamChip, spinner, lockoutBlock };
 })();
 Object.freeze(DataTabUtils);

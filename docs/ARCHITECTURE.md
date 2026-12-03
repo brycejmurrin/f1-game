@@ -138,6 +138,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
+| `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the material strips' own bytes, no GPU (#8014 m2, #7489 P9b). |
 
 **`js/perf/`**
 
@@ -183,7 +184,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `garage-defaults.js` | `GarageDefaults` | tag | GarageDefaults: the SHIPPED DEFAULT garage (parts, liveries, setups, team/driver) in one file, as data. |
 | `garage-entrance-motion.js` | `GarageEntranceMotionData` | LAZY_RACE | Blender evaluated entrance curves. |
 | `garage-departure-motion.js` | `GarageDepartureMotion` | LAZY_RACE_SESSION | Blender-authored departure transforms. |
-| `tab-utils.js` | `DataTabUtils` | LAZY_DATA | shared Data Hub driver colors, lane identity counts and the OpenF1 live-window test. |
+| `tab-utils.js` | `DataTabUtils` | LAZY_DATA | shared Data Hub driver colors, lane identity counts, the OpenF1 live-window test and the hub's DOM helpers. |
 | `api-transport.js` | `F1Transport` | LAZY_DATA | paced API transport: bounded bodies, cache, timeouts, retries and cancellation. |
 | `api.js` | `F1API` | LAZY_DATA | F1API: Jolpica + OpenF1 endpoint mapping and session cache policy. |
 | `telemetry-context.js` | `DataTelemetryContext` | LAZY_DATA | optional lap context, retained separately from interpolated display samples. |
@@ -202,6 +203,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `real-race-script.js` | `DataRealRaceScript` | LAZY_DATA | pure OpenF1 race-script builder. |
 | `real-race-fetch.js` | `DataRealRaceFetch` | LAZY_DATA | real-race session cache and position traces. |
 | `real-race-tab.js` | `DataRealRace` | LAZY_DATA | DATA HUB RACE IT tab. |
+| `session-select.js` | `DataSessionSelect` | LAZY_DATA | Data Hub session picker and the shared YEAR / GP / SESSION selection. |
 | `hub.js` | `DataHub` | LAZY_DATA | DataHub: F1 data overlay (#datahub). |
 | `circuit-lore.js` | `CircuitLore` | LAZY_AUDIO | CIRCUIT LORE: the thing about each circuit a broadcast would say. |
 
@@ -314,6 +316,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `photo-studio-ui.js` | `PhotoStudioBody` | LAZY_UI_PRESETS | PhotoStudioBody — LAZY_UI_PRESETS (#4978 row 5). |
 | `save-health.js` | `SaveHealth` | LAZY_SAVES_DATA | SaveHealth — on-demand measurements and cache-only cleanup. |
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
+| `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
@@ -377,7 +380,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `session-stub.js` | `—` | tag | race-session stub for the title script wall. |
 | `session-entry.js` | `SessionEntry` | tag | One owner for the asynchronous gap before a race or qualifying sheet commits. |
 | `session-phys.js` | `SessionPhys` | tag | SESSION PHYS (SessionPhys): the physics keys a comparable session records, shared by SessionRecords and setup trials. |
-| `race-insights.js` | `RaceInsights` | tag | Measured stint/energy advice, unscored drills and ordered race explanations. |
+| `mastery-store.js` | `MasteryStore` | tag | MASTERY STORE (#7883 R7): the drill catalogue and the circuitMastery save — its keys, the legacy-key migration, the read and the banked best. |
 | `driving-coach-boot.js` | `DrivingCoach` | tag | DRIVING COACH boot façade (FULL, #4748). game.js still makes `DrivingCoach.create(G)` at eval, calls update / retry / practiceActive every frame of a race,… |
 | `setup-trial-session.js` | `SetupTrialSession` | tag | Fresh solo setup trials use normal race construction; never restore a world checkpoint. |
 | `storm.js` | `Storm` | tag | STORM (⛈): the weather above RAIN. |
@@ -425,6 +428,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ceremony.js` | `RaceCeremony` | LAZY_RACE_SESSION | RaceCeremony: post-flag ceremony state machine (cooldown → parc fermé → podium → results). |
 | `stopped-cars.js` | `StoppedCars` | LAZY_RACE_SESSION | STOPPED CARS (StoppedCars): race control's second hazard source (audit W34, 2026-11-10). |
 | `retired-card.js` | `RetiredCard` | LAZY_RACE_SESSION | Solo post-finish shortcut. |
+| `race-insights.js` | `RaceInsights` | LAZY_RACE_SESSION | Measured stint/energy advice, unscored drills and ordered race explanations. |
 | `driving-coach.js` | `DrivingCoachBody` | LAZY_RACE_SESSION | Read-only driving feedback and explicitly unscored solo practice: the BODY (DrivingCoachBody, LAZY_RACE_SESSION, #4748). |
 | `tv-graphics.js` | `TvGraphics` | LAZY_REAL_RACE | broadcast-profile lower thirds, battle bar and fastest-lap banner. |
 | `replay-broadcast.js` | `ReplayBroadcast` | LAZY_REAL_RACE | REPLAY BROADCAST (ReplayBroadcast.create(G, replay)) The TV view of a REAL RACE WATCH / HIGHLIGHTS run: a timing tower down the left (position, team colour,… |
@@ -1538,12 +1542,15 @@ after reopening. Legacy entries without coverage metadata are downloaded once
 more rather than potentially truncating a newly completed race.
 
 `hub.js` (`DataHub`, was `data.js`) is the DOM overlay (`#datahub` in
-index.html) and the shared session plumbing; each tab is its own module
+index.html) and the tab shell; each tab is its own module
 exposing `create(ctx) -> { load<Tab>, … }`, instantiated once by the shell
 with exactly the helpers it needs (`el`/`clear`/`spinner`/`emptyMsg` DOM
 builders, `ensureSession`/`buildPicker`/`invalidateOther` session plumbing,
-`COMPOUND`, `findTeam`/`cssColor`, message constants). All use the `F1API`
-global directly and load before hub.js.
+`COMPOUND`, `findTeam`/`cssColor`, message constants). The DOM helpers
+(`clear`, `fmtDateTime`, `teamChip`, `spinner`, `lockoutBlock`) live once in
+`DataTabUtils` (tab-utils.js); the session picker and the shared `sel`
+selection live in `DataSessionSelect` (session-select.js), which hub.js
+creates once (#7932). All use the `F1API` global directly and load before hub.js.
 
 | File | Global | Tab |
 |---|---|---|
@@ -2247,6 +2254,7 @@ object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-2
 | HDR output, post retry, inspector (`hdrOutputActive`, `retryPost`, `inspectorHost`, `photoFocusAvailable`) | yes | gap | gap |
 | Soft-present hold, road LUT, pipeline stats (`holdSoftPresent`, `roadLutReady`, `litPipelineStats`) | gap | gap | yes (WGX-only) |
 | Road drying line (`frame.wetnessGroove`, WeatherArc `grooveX`; #7743, #7611 D3): the road drawn drier on the groove; GLX/WGX road shading reads the one scene-wide `frame.wetness` (D-049, D-058) | yes | gap | gap |
+| Facade surface id (#7875 m4, #6515): a day wall mass's `mat` = CONCRETE/BRICK/STONE + `SceneryCity.FACADE_FRAC` (0.25), built at EXTREME `propsHi` on a def with `cityStyle.facadeHd` (Monaco); TLX's desktop detail program (`ctx.detail`, desktop WebGPU) lays a storey x bay window grid on it (`tsl-lit.js` `FACADE_HD`, `lit.facadeHd`). No interior mapping yet | detail program only; TLX WebGL2 and phones round to the wall layer | rounds to the wall layer (D-058) | rounds to the wall layer (D-049) |
 | Mirror target mips and size cap (`mirrorBegin`; drift, record only, #7335 P4) | `_mirLevels`: cap 3 + glass LOD + mirror-rect ratio; size cap `_mirCapW/_mirCapH` (mirrorHi 2048x1024) | literal 1024x512 clamp (`glx.js` `PST.mirror.begin`), no mip plan | `_mirLevels`: inset LOD + 2; literal 1024x512 clamp. Not ported (D-049) |
 
 Adding or closing a row is a docs edit; closing a GLX gap needs a correctness or

@@ -27,7 +27,8 @@ function fixture() {
   const ins = { update() {}, reset() {}, summary: () => ({}), journal: () => [], forecast: () => null, network: () => null,
     startDrill: () => true, attempts: () => [], mastery: () => null };
   const ctx = vm.createContext({
-    RaceInsights: { create: () => ins, DRILLS: { free: "Free practice", corner: "Drive through the next corner" }, needsRivals: () => false },
+    RaceInsights: { create: () => ins },   // the drill catalogue is MasteryStore's (#7883 R7)
+    MasteryStore: { DRILLS: { free: "Free practice", corner: "Drive through the next corner" }, needsRivals: () => false },
     SettingRow: { wire: (row, o) => { if (row) wired.set(row.id, o); }, paint: (row, v) => { if (row) painted.set(row.id, v); }, disable() {} },
     LazyBundles: { live: () => ({ ensureRaceSession: () => { ensures++; return new Promise((r) => { land = r; }); } }) },
     Ghost: { timeAt: () => null, bestTime: () => 60 }, PhysicsConsts: { BRAKE: 22, REVISION: "t" },
@@ -35,6 +36,7 @@ function fixture() {
   vm.runInContext(read("js/race/driving-coach-boot.js"), ctx, { filename: absSrc("js/race/driving-coach-boot.js") });
   const coach = vm.runInContext("DrivingCoach", ctx).create(G);
   vm.runInContext(read("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });   // FULL: SimState reads CarFields.SNAPSHOT
+  vm.runInContext(read("js/race/lap-record.js"), ctx, { filename: absSrc("js/race/lap-record.js") });   // FULL: SimState's sectorValid part (#7931)
   vm.runInContext(read("js/core/sim-state.js"), ctx, { filename: absSrc("js/core/sim-state.js") });   // LAZY_RACE_SESSION order: the registry (#6860) lands before the body
   const evalBody = () => vm.runInContext(read("js/race/driving-coach.js"), ctx, { filename: absSrc("js/race/driving-coach.js") });
   return { ctx, G, coach, nodes, saved, wired, painted, evalBody, ensures: () => ensures, land: (ok) => land(ok) };

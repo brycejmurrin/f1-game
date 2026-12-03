@@ -193,6 +193,69 @@ for (const language of ["WGSL", "GLSL"]) test(`TRAA resolve and copy compile (${
   }
 });
 
+for (const language of ["WGSL", "GLSL"]) test(`#7948 m1: the TRAA copy folds the graded mirror inset (${language}); capture and release keep the overlay path`, async () => {
+  const fake = makeFakeGL(64, 32);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const materials = [], targets = [], passes = [];
+  try {
+    await renderer.init();
+    renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+    const ldr = new THREE.RenderTarget(64, 32); targets.push(ldr);
+    const graded = new THREE.RenderTarget(16, 8); targets.push(graded);
+    const { uniform } = THREE.TSL;
+    const mirrorU = { rect: uniform(new THREE.Vector4(4, 2, 16, 8)), hdr: uniform(1), flip: uniform(1) };
+    const mk = (extra) => A.taa(THREE, THREE.TSL, { ...extra,
+      runPass: (m, t) => passes.push([m.name, t]), ownRT: (rt) => { targets.push(rt); return rt; },
+      trackMaterial: (m) => materials.push(m), ldrTex: ldr.texture, depthTex: new THREE.DepthTexture(64, 32) });
+    const plain = mk({});
+    assert.equal(plain.mirror(graded.texture), false, "built without mirrorU: no fold, the host keeps its overlay");
+    const aa = mk({ mirrorU });
+    const P = persp(1, 2, 0.1, 1000), v = viewProj([0, 2, 0], [0, 2, -10], P);
+    const F = { invVP: v.inv, viewProj: v.vp, eye: [0, 2, 0] };
+    assert.equal(aa.mirror(graded.texture), true);
+    aa.release();
+    assert.equal(aa.state().mirFold, false, "a release before the first resolve (no history yet) still drops the graded target");
+    assert.equal(aa.mirror(graded.texture), true);
+    assert.equal(aa.state().mirFold, true);
+    passes.length = 0;
+    aa.resolve(F, 64, 32, null, true);
+    assert.deepEqual(passes.map((p) => p[0]), ["tlx-post-traa", "tlx-post-traa-out"], "still two draws: the fold adds none");
+    passes.length = 0;
+    aa.copyLast(null);
+    assert.equal(aa.state().mirFold, true, "a capture copy restores the fold afterwards");
+    assert.equal(aa.mirror(null), false, "no mirror this frame: the fold is off");
+    assert.equal(aa.state().mirFold, false);
+    aa.mirror(graded.texture); aa.release();
+    assert.equal(aa.state().mirFold, false, "release drops the graded target");
+    // The shader: one gradient tap of the mirror, inside one inset guard; the copy tap stays outside it.
+    const outs = materials.filter((m) => m.name === "tlx-post-traa-out");
+    const Builder = language === "WGSL" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
+    const src = outs.map((mat) => {
+      const b = new Builder(new THREE.QuadMesh(mat), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader;
+    });
+    const grad = language === "WGSL" ? "textureSampleGrad" : "textureGrad";
+    assert.equal((src[0].match(new RegExp(`\\b${grad}\\(`, "g")) || []).length, 0, "the plain copy is unchanged");
+    const shader = src[1];
+    const sampler = new RegExp(`${grad}\\(\\s*\\w+\\s*,\\s*(\\w+)`).exec(shader)?.[1];
+    if (language === "WGSL") assert.ok(sampler && new RegExp(`var\\s+${sampler}\\s*:\\s*sampler\\b`).test(shader), "the cold placeholder declares the gradient sampler");
+    assert.equal((shader.match(new RegExp(`\\b${grad}\\(`, "g")) || []).length, 1, "one explicit-gradient mirror tap");
+    assert.doesNotMatch(shader, /\b(?:dpdx|dpdy|dFdx|dFdy)\s*\(/, "no lazy derivatives inside the varying guard");
+    const guards = shader.split("\n").filter((l) => /\bif\s*\(/.test(l) && />=/.test(l));
+    assert.equal(guards.length, 1, "one inset guard");
+    assert.equal((guards[0].match(/>=/g) || []).length, 2, "inclusive left/top");
+    assert.equal((guards[0].match(/<(?!=)/g) || []).length, 2, "exclusive right/bottom");
+    const head = shader.slice(0, shader.indexOf(guards[0]));
+    assert.match(head, /\b(?:textureSample|textureLoad|texture|texelFetch)\s*\(/, "the history copy tap runs before the guard (uniform control flow)");
+    plain.dispose(); aa.dispose();
+  } finally {
+    for (const m of materials) m.dispose();
+    for (const rt of targets) rt.dispose();
+    renderer.dispose();
+  }
+});
+
 test("#7386 A1: TAA idle for SHED_FRAMES presents releases both history targets; the next resolve re-allocates and resets", async () => {
   const post = fs.readFileSync(new URL("../../js/render/three/tlx-post.js", import.meta.url), "utf8");
   const SHED_FRAMES = Number(/const SHED_FRAMES = (\d+)/.exec(post)[1]);
@@ -380,6 +443,67 @@ for (const language of ["WGSL", "GLSL"]) test(`TRAA with the velocity attachment
   } finally {
     for (const m of materials) m.dispose();
     for (const rt of targets) rt.dispose();
+    renderer.dispose();
+  }
+});
+
+test("TRAA early rejection lab guards existing filtered reads without replacing the history targets", async () => {
+  const fake = makeFakeGL(64, 32);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const ldr = new THREE.RenderTarget(64, 32);
+  const vel = new THREE.RenderTarget(64, 32, { type: THREE.HalfFloatType, format: THREE.RGFormat });
+  const depth = new THREE.DepthTexture(64, 32);
+  const targets = [], materials = [], controllers = [];
+  const previousLocation = window.location;
+  try {
+    await renderer.init();
+    renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+    const build = (Builder, mat) => {
+      const b = new Builder(new THREE.QuadMesh(mat), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader;
+    };
+    for (const velocity of [false, true]) {
+      for (const lab of [false, true]) {
+        window.location = new URL(lab ? "https://example.test/?lab=other,traaRejectEarly" : "https://example.test/");
+        const firstMaterial = materials.length;
+        const aa = A.taa(THREE, THREE.TSL, {
+          ldrTex: ldr.texture, depthTex: depth, velTex: velocity ? vel.texture : null,
+          runPass() {}, ownRT(rt) { targets.push(rt); return rt; },
+          trackMaterial(mat) { materials.push(mat); },
+        });
+        controllers.push(aa);
+        const resolveMat = materials.slice(firstMaterial).find((mat) => mat.name === "tlx-post-traa");
+        assert.ok(resolveMat);
+        assert.equal(aa.state().rejectEarly, lab);
+        const { vp, inv } = viewProj([0, 2, 0], [0, 2, -10], persp(1, 2, 0.1, 1000));
+        const history = aa.resolve({ eye: [0, 2, 0], viewProj: vp, invVP: inv }, 64, 32, null, true);
+        assert.equal(aa.state().resets, 1);
+        assert.equal(history.texture.format, THREE.RGBAFormat, "history retains view depth in alpha");
+        assert.equal(history.texture.type, THREE.HalfFloatType);
+        const wgsl = build(THREE.WGSLNodeBuilder, resolveMat);
+        const level0Depths = wgsl.split("\n").filter((line) => line.includes("textureSampleLevel("))
+          .map((line) => line.search(/\S/));
+        const implicitReads = wgsl.match(/\btextureSample\(/g)?.length || 0;
+        assert.equal(implicitReads, lab ? 1 : velocity ? 11 : 10);
+        if (lab) {
+          // One optional velocity read after the reset gate, one history read after
+          // projection acceptance, and eight neighboring reads after depth acceptance.
+          assert.deepEqual(level0Depths, [...(velocity ? [2] : []), 3, ...Array(8).fill(4)]);
+          const glsl = build(THREE.GLSLNodeBuilder, resolveMat);
+          assert.equal(glsl.match(/\btextureLod\(/g)?.length, velocity ? 10 : 9);
+        } else {
+          assert.deepEqual(level0Depths, []);
+        }
+      }
+    }
+  } finally {
+    if (previousLocation === undefined) delete window.location;
+    else window.location = previousLocation;
+    for (const aa of controllers) aa.dispose();
+    for (const mat of materials) mat.dispose();
+    for (const rt of [ldr, vel, ...targets]) rt.dispose();
+    depth.dispose();
     renderer.dispose();
   }
 });

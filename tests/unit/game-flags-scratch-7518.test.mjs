@@ -31,7 +31,7 @@ test("introBuild: a rejected joined menu build still reaches the stepped rebuild
     menuKey: (i) => "k" + i, buildKey: (i) => "b" + i, entrySettings: () => "s",
     _menuGate: { prep: { building: true, want: 3, bkey: "b3", step }, generation: 0, ready: "", track: null, warm: 0 },
     loadingInfo: () => ({}), introCover() {}, ensureScenery: async () => {}, awaitIntroWarm: async () => true,
-    RaceEntryProfile: { afterPaint: async () => {}, spanAsync: (_n, f) => f(), mark() {} },
+    RaceEntryProfile: { afterPaint: async () => {}, spanAsync: (_n, f) => f(), mark() {}, noteFallback() {} },
     loadTrackStepped: async () => { calls.load++; return false; },
     quitToMenu: () => { calls.quit++; }, announce: (t) => calls.announce.push(t),
     Log: { warn() {}, info() {} }, afterGarageOut() {}, clearTimeout() {},

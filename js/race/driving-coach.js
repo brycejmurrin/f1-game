@@ -189,7 +189,7 @@ const DrivingCoachBody = (function () {
         total: counts.reduce((n, row) => n + row.count, 0),
         turns: Array.from(spots, ([turn, count]) => ({ turn, count })).sort((a, b) => b.count - a.count || a.turn - b.turn),
         suggest: repeated ? { id: repeated.id, label: repeated.label, count: repeated.count, mode: TRAINS[repeated.id],
-          goal: RaceInsights.DRILLS[TRAINS[repeated.id]],
+          goal: MasteryStore.DRILLS[TRAINS[repeated.id]],
           goalLabel: (GOALS.find(g => g[0] === TRAINS[repeated.id]) || [, TRAINS[repeated.id]])[1] } : null };
     }
     function clearCandidate() { candidate = ""; held = 0; }
@@ -400,7 +400,7 @@ const DrivingCoachBody = (function () {
       log.push({ id, turn, time: G.raceT, lap: G.player.lap }); if (log.length > 200) log.shift();
       quiet = 8; clearCandidate(); edge = null;
     }
-    const goal = () => RaceInsights.DRILLS[drillMode].toUpperCase();
+    const goal = () => MasteryStore.DRILLS[drillMode].toUpperCase();
     // G.practice, NOT G.timeTrial: a checkpoint is safe in any session the
     // player has declared UNSCORED, and a Time Trial is simply always one
     // (G.practice derives it). The other two clauses are NOT session-type
@@ -700,7 +700,7 @@ const DrivingCoachBody = (function () {
     }
     function setPracticeGoal(mode) {
       if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Practice goal changed");
-      if (!Object.hasOwn(RaceInsights.DRILLS, mode)) return false;
+      if (!Object.hasOwn(MasteryStore.DRILLS, mode)) return false;
       drillMode = mode; paint(); return true;
     }
     // ARM PRACTICE in a session that is not a Time Trial. Declaring the session

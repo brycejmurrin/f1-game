@@ -61,14 +61,14 @@ test("DrivingCoach.update runs once per G._s8Stamp", () => {
         update() { insightTicks++; }, reset() {}, summary: () => ({}), journal: () => [],
         forecast: () => null, network: () => null, startDrill: () => true, attempts: () => [], mastery: () => null,
       }),
-      DRILLS: { free: "Free practice" },
     },
+    MasteryStore: { DRILLS: { free: "Free practice" } },   // the drill catalogue (#7883 R7)
     SettingRow: { paint() {}, disable() {}, wire() {} },
     Ghost: { timeAt: () => null, bestTime: () => 60 },
     IncidentSim: { reset() {} }, DebrisWorld: { reset() {} },
     PhysicsConsts: { BRAKE: 22, REVISION: "test" },
   });
-  for (const f of ["js/race/car-fields.js", "js/core/sim-state.js", "js/race/driving-coach-boot.js", "js/race/driving-coach.js"])   // CarFields (FULL: the car-state lists), the registry (#6860), the FULL façade, then its lazy body (#4748)
+  for (const f of ["js/race/car-fields.js", "js/race/lap-record.js", "js/core/sim-state.js", "js/race/driving-coach-boot.js", "js/race/driving-coach.js"])   // CarFields (FULL: the car-state lists), the registry (#6860), the FULL façade, then its lazy body (#4748)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const coach = vm.runInContext("DrivingCoach", ctx).create(G);
   // insights.update fires when elapsed crosses 0.1 s — one 0.12 s tick trips it once.
@@ -126,7 +126,7 @@ test("RaceRadio.update runs once per G._s8Stamp", () => {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-control.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const RR = vm.runInContext("RaceRadio", ctx);
