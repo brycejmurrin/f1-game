@@ -577,11 +577,13 @@ jobs:
             [ "$code" != 4 ] || break   # trusted transport observed quota; leave later heads for the sweep
             if [ -n "$VALIDATED_TIP" ]; then break; fi
           done 3< <(jq -c '.[]' <<<"$PRS")
-          echo "selected=$(jq -c 'map({number,head})' <<<"$rows")" >> "$GITHUB_OUTPUT"
-          # #8353 row 9: a land-gate leg only for a row the trusted rows passed. post settles a refused (2), waiting (3) or
-          # failed row from the trusted line alone, so a leg there ran npm ci and merge-gate for nothing (6 of 11 sampled).
-          echo "gated=$(jq -c 'map(select(.code == 0) | {number,head})' <<<"$rows")" >> "$GITHUB_OUTPUT"
-          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+          # #8353 row 9: a land-gate leg (`gated`) only for a row the trusted rows passed. post settles a refused (2), waiting
+          # (3) or failed row from the trusted line alone, so a leg there ran npm ci and merge-gate for nothing (6 of 11 sampled).
+          {
+            echo "selected=$(jq -c 'map({number,head})' <<<"$rows")"
+            echo "gated=$(jq -c 'map(select(.code == 0) | {number,head})' <<<"$rows")"
+            echo "rows=$rows"
+          } >> "$GITHUB_OUTPUT"
 
   # THE GATE: merge-gate.mjs --check, one fresh runner per PR. The merge result's own scripts run here, so the token
   # is read-only, no secret is referenced, and the verdict leaves only as an artifact that `post` cross-checks. No
