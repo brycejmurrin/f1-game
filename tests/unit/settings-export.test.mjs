@@ -3105,3 +3105,36 @@ test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recov
   assert.equal(rec.textContent, "LOAD FILE — USE RECOVER SLOT IN CAREER MODES");
   assert.equal(c.dom.byId("pm-file-preview").hidden, true);
 });
+
+// #7933 m5: ONE SAVE FILE writes the apex26-save envelope with the ticked sections only, and LOAD FILE reads it back.
+test("SAVE FILE: an unticked section is never written; the file loads back through LOAD FILE", async () => {
+  const urls = [];
+  const globals = { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() { throw new Error("browser must not use native sharing"); } } };
+  const b = bootImportUI({ globals });
+  b.disk.set("apex26.volMusic", "0.25");
+  const button = b.dom.byId("pm-file-save");
+  assert.ok(b.dom.byId("pm-file-save-career").checked, "every section starts ticked");
+  b.dom.byId("pm-file-save-career").checked = false;
+  b.dom.byId("pm-file-save-garage").checked = false;
+  await button.onclick();
+  assert.equal(urls.length, 1);
+  const file = JSON.parse(await urls[0].text());
+  assert.equal(file.format, "apex26-save");
+  assert.equal(file.v, 1);
+  assert.ok(file.sections.settings, "the ticked settings section is written");
+  assert.equal(file.sections.career, undefined);
+  assert.equal(file.sections.garage, undefined);
+  const parts = Object.keys(file.sections).length;
+  assert.equal(button.textContent, `SAVE FILE — SAVED (${parts} PART${parts === 1 ? "" : "S"})`);
+  assert.equal(button.disabled, false);
+  for (const id of ["settings", "progress", "garage", "career"]) b.dom.byId("pm-file-save-" + id).checked = false;
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — NOTHING SELECTED");
+  assert.equal(urls.length, 1, "nothing ticked downloads nothing");
+  const c = bootImportUI();
+  const load = await loadFileReview(c, file);
+  assert.equal(load.textContent, "APPLY FILE");
+  load.click();
+  assert.equal(c.disk.get("apex26.volMusic"), "0.25");
+});

@@ -861,6 +861,7 @@ function create(G) {
   const flash = (b, label, msg, ms) => { unflash(b); b.textContent = `${label} — ${msg}`; flashT.set(b, setTimeout(() => { flashT.delete(b); b.textContent = label; }, ms || 1800)); };
   const disarm = () => { if (armed) { armed.el.textContent = armed.label; armed = null; } clearTimeout(armT); };
 
+  const saveFail = (e) => e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE" : typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED";
   const saveBtn = (id, label, title, make, name) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -878,8 +879,7 @@ function create(G) {
         flash(b, label, `SAVED (${n}${file.dropped ? `, ${file.dropped.length} DROPPED` : ""})`, file.dropped ? 3200 : undefined);
         Log.info("ui", "file saved", { id, n });
       } catch (e) {
-        flash(b, label, e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE"
-          : typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED");
+        flash(b, label, saveFail(e));
         Log.warn("ui", "file save failed", e && e.message);
       } finally {
         b.disabled = false;
@@ -1100,7 +1100,9 @@ function create(G) {
       if (inventory.open) inventoryText.textContent = "Changed settings backup: " + settingsScope(collect("changes", G)) +
         ". All settings backup: " + settingsScope(collect("all", G)) + ".";
     });
-    sections[0].append(saveHelp, inventory,
+    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
+      get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
+    sections[0].append(saveHelp, inventory, ...SaveFileUI.saveButton(fileUi),
       saveBtn("pm-settings-share-preferences", "SHARE CHANGED PREFERENCES", "Changed preferences only, without progress or leaderboards.",
         () => collect("preferences", G), () => `apex26-preferences-${stamp()}.json`),
       saveBtn("pm-settings-changed", "SAVE CHANGED SETTINGS",
@@ -1134,8 +1136,6 @@ function create(G) {
       (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS", null, SETTINGS_MAX_BYTES);
     cancel.onclick = () => { clearReview(); receipt("Restore cancelled."); settingsLoad.focus(); };
     result.hidden = !result.textContent;
-    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions,   // SaveFileUI (#7933 m4)
-      get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
     sections[1].append(restoreHelp, ...SaveFileUI.button(fileUi, cancel), settingsLoad, cancel,
       groupHead("GARAGE FILE"),
       loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",

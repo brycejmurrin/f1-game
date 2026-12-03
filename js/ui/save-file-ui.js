@@ -4,7 +4,8 @@
    points first. A recovery or old team-identity backup is sent to its CAREER MODES door instead.
    Lives beside the SAVES & DATA body (LAZY_SAVES_DATA): button(ui, cancel) takes the body's live helpers
    (pick, flash, receipt, review state …) so the arm / review / reload rules stay the body's one copy.
-   It also owns careerReady (moved from the body). Needs SaveFile and Log at call time. */
+   It also owns careerReady (moved from the body) and SAVE FILE, the apex26-save writer's button (#7933 m5).
+   Needs SaveFile and Log at call time. */
 const SaveFileUI = (function () {
 "use strict";
 
@@ -85,5 +86,53 @@ function button(ui, cancel) {
   return [b, box];
 }
 
-return Object.freeze({ button, careerReady, LABEL });
+// ONE SAVE FILE (#6602 P6, phase 8; #7933 m5): the apex26-save v1 envelope, a checkbox per section (all ticked).
+// SaveFile.write builds it from the collectors' own files; an unticked section is never collected. The body's
+// download() writes it (NativeDownload on the phone, an anchor elsewhere).
+const SAVE_LABEL = "SAVE FILE";
+const SAVE_SECTIONS = Object.freeze([["settings", "Settings"], ["progress", "Progress and time-trial boards"],
+  ["garage", "Garage"], ["career", "Career saves"]]);
+function saveButton(ui) {
+  const label = SAVE_LABEL, b = document.createElement("button"), box = document.createElement("div");
+  b.id = "pm-file-save"; b.type = "button"; b.textContent = label;
+  b.title = "One file with every part you tick: settings, progress, garage and career saves.";
+  box.id = "pm-file-save-parts"; box.className = "adv-help";
+  const ticks = SAVE_SECTIONS.map(([name, text]) => {
+    const row = document.createElement("label"), tick = document.createElement("input");
+    tick.type = "checkbox"; tick.checked = true; tick.name = name; tick.id = "pm-file-save-" + name;
+    row.append(tick, " " + text);
+    box.append(row);
+    return tick;
+  });
+  const { flash } = ui;
+  b.onclick = async () => {
+    if (b.disabled) return;
+    ui.disarm(); ui.unflash(b);
+    const only = ticks.filter((t) => t.checked).map((t) => t.name);
+    if (!only.length) { flash(b, label, "NOTHING SELECTED", 2200); return; }
+    b.disabled = true; b.textContent = `${label} — SAVING…`;
+    try {
+      ui.tick();
+      const has = (n) => only.includes(n);
+      const files = {};
+      if (has("settings") || has("progress")) files.settings = ui.collect("all", ui.G);
+      if (has("garage")) files.garage = await ui.garageExport();
+      if (has("career")) files.career = await careerReady().then(ui.collectCareer);
+      const w = SaveFile.write(files, { only });
+      if (!w.ok) { flash(b, label, w.reason === "too-large" ? "TOO LARGE TO RESTORE" : "NOTHING TO SAVE", 3200); return; }
+      await ui.download(w.file, `apex26-save-${ui.stamp()}.json`);
+      const n = Object.keys(w.file.sections).length;
+      flash(b, label, `SAVED (${n} PART${n === 1 ? "" : "S"}${w.skipped.length ? `, ${w.skipped.length} SKIPPED` : ""})`, w.skipped.length ? 3200 : undefined);
+      Log.info("ui", "file saved", { id: b.id, n });
+    } catch (e) {
+      flash(b, label, ui.saveFail(e));
+      Log.warn("ui", "file save failed", e && e.message);
+    } finally {
+      b.disabled = false;
+    }
+  };
+  return [b, box];
+}
+
+return Object.freeze({ button, saveButton, careerReady, LABEL, SAVE_LABEL });
 })();

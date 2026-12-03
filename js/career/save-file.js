@@ -381,6 +381,42 @@ const SaveFile = (function () {
     return { sections: out, skipped: rd.skipped.slice(), door };
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
-    FILE_CAP, SECTION_CAP, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
+  // ── THE WRITER (#6602 P6, phase 8; #7933 m5) ────────────────────────────
+  // write(files, { only, exportedAt, build }) → { ok: true, file, bytes, skipped } | { ok: false, reason, skipped }
+  // The settings file's `device` rides the envelope (apply keeps device-specific preferences local by it).
+  // ONE builder of the apex26-save v1 envelope. `files` are the collectors' own files (settings, garage, career:
+  // their legacy formats); each runs through its legacy READER above, so read(write(x)) gives exactly the sections
+  // read(x) gives. `only` keeps the ticked sections. Save-side caps (#6478 row 8: never save what cannot be loaded
+  // back): a section over its SECTION_CAP is left out and named in the file's `skipped`; a file over ENVELOPE_CAP,
+  // measured as the download writes it (one-space indent), is refused.
+  const SAVE_INDENT = 1;
+  function write(files, opts) {
+    const o = opts || {}, want = (n) => !Array.isArray(o.only) || o.only.includes(n);
+    const sections = {}, skipped = [];
+    let device = null;   // the settings file's: apply keeps device-specific preferences local by it
+    for (const f of Object.values(isObj(files) ? files : {})) {
+      if (!isObj(f) || typeof f.format !== "string" || !has(LEGACY, f.format) || f.format === "apex26-recovery-v1") continue;
+      const got = LEGACY[f.format](f, skipped);
+      if (!device && isObj(f.device) && (want("settings") || want("progress"))) device = f.device;
+      for (const name of Object.keys(got.sections)) {
+        if (!want(name) || has(sections, name)) continue;
+        if (jsonBytes(got.sections[name].data) > SECTION_CAP[name]) { skipped.push({ section: name, key: null, reason: "too-large" }); continue; }
+        sections[name] = got.sections[name];
+      }
+    }
+    const rows = skipped.filter((r) => want(r.section));
+    if (!Object.keys(sections).length) return { ok: false, reason: "nothing-to-save", skipped: rows };
+    const file = { format: FORMAT, v: V, kind: "backup", exportedAt: str(o.exportedAt) || new Date().toISOString() };
+    if (str(o.build)) file.build = o.build;
+    if (device) file.device = device;
+    file.sections = sections;
+    if (rows.length) file.skipped = rows;
+    let bytes;
+    try { bytes = byteSize(JSON.stringify(file, null, SAVE_INDENT)); } catch (_) { bytes = Infinity; }
+    if (bytes > ENVELOPE_CAP) return { ok: false, reason: "too-large", skipped: rows };
+    return { ok: true, file, bytes, skipped: rows };
+  }
+
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
+    FILE_CAP, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();
