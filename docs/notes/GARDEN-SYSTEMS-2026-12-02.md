@@ -9,7 +9,8 @@ Read-only. No behaviour change. Deploy tip `a5a27ba0cf4625cabe6f68a56f191f9c4ab6
 
 Ranked rows were re-read on that tip (apex-lsp plus the cited lines). Rows a
 subagent marked PLAUSIBLE, and rows already on an open batch, stay out of the
-checklist.
+checklist. Bug hunt #8328 (`source:hunt`) covers the neighbouring files; its
+rows are defects and are not repeated here.
 
 ## Census
 
@@ -55,7 +56,7 @@ checklist.
 - **Player impact:** ENTER VR can be hidden or a boot can ask the headset again after a stored answer, which is the bfcache case those comments name.
 - **Shape:** one `XrCaps.probe({ timeout, force })` owned by eager `xr-boot.js` (it has to run before the lazy bundle). `detect` and `XrSession.probe` consume that result. `storeVrCaps` stays the only `apex26.xrCaps` writer (`apex-xr.js:42` already delegates).
 - **Pin first:** a unit with one mock `isSessionSupported`: a seeded `apex26.xrCaps` makes zero live calls; an empty cache makes one call; a hang returns `null` and does not store `0`.
-- **Risk:** med (boot and bfcache). **Collides:** no open PR touches `js/xr/`. Open batch **#7926** is the presenting-state mirror, not this probe.
+- **Risk:** med (boot and bfcache). **Collides:** no open PR touches `js/xr/`. Open batch **#7926** is the presenting-state mirror, not this probe. Hunt **#8328** also names `xr-session.js` and `xr-ui.js` for a stuck ENTER label (`isPresenting` vs `_running`), a different row.
 - **Verified:** CONFIRMED. `lsp_references` files:true: `XrSession.probe` = 4 refs / 2 files; `ApexXR.detect` = 7 refs / 3 files; `XrBoot.probeVr` = 3 refs / 1 file (internal). Bodies read.
 
 ### 3. `rtc()` is still one closure after the loopback peel
@@ -115,7 +116,7 @@ checklist.
 - **Player impact:** a blocked Web Share on the daily card has no "tap again" path the other result cards have.
 - **Shape:** one `deliverCard(blob, file, { title, text, url, retry })` both call. Daily keeps its own title and its current `retry` value until someone chooses otherwise. Do not route daily through the preview dialog.
 - **Pin first:** `daily-challenge` share path and `share-card-chips` blocked-share test, snapshotting `retry` on each call.
-- **Risk:** med (share UX if `retry` is flipped). **Collides:** no open PR touches `daily-challenge.js` or `js/share/`.
+- **Risk:** med (share UX if `retry` is flipped). **Collides:** no open PR touches `daily-challenge.js` or `js/share/`. Hunt **#8328** names `share-card-chips.js:145` for the deliver return value, a different row on the same file.
 - **Verified:** CONFIRMED. `lsp_callers ShareCard.render` files:true = 2 uses (daily-challenge, share-card-chips). Both deliver calls read.
 
 ## Seen, not ranked
