@@ -195,7 +195,125 @@ const LandmarkKit = (function () {
       ]);
     }
 
-    return { roof, facade, tower, stadiumSection, arch, canopy };
+    // ── Farm buildings (#7874 m3, Bryce `decision: rows 4 B`) ──────────────
+    // A farm form's `center` is its FOOT: the centre of the base on the ground
+    // (the circuit seats it with groundAt). `basis` is [r, u, t]; the body
+    // rises along u. Offsets are [r, u, t] metres from the foot, applied in
+    // that order and skipping zero axes, so a migrated hand-rolled call keeps
+    // its exact floating-point sums (graph parity). `mat` / `roof.mat` /
+    // `door.mat` / `silo.mat` set `stage._mat` before that part; a form that
+    // set any resets it to 0 when done. A silo's cone cap is still the
+    // caller's: the kit's primitives carry no cone.
+    const UP = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const axes = (spec) => (Array.isArray(spec.basis) && spec.basis.length === 3 &&
+      spec.basis.every((axis) => finiteVector(axis, 3))) ? spec.basis : UP;
+    const along = (p0, axis, s) => [p0[0] + axis[0] * s, p0[1] + axis[1] * s, p0[2] + axis[2] * s];
+    function offsetFrom(foot, b, off) {
+      let q = foot;
+      if (!off) return q;
+      for (let i = 0; i < 3; i++) if (off[i]) q = along(q, b[i], off[i]);
+      return q;
+    }
+    const validOffset = (off) => off === undefined || finiteVector(off, 3);
+    const positive = (size) => finiteVector(size, 3) && size.every((v) => v > 0);
+    function useMat(stage, mat, state) {
+      if (mat === undefined) return;
+      stage._mat = mat;
+      state.touched = true;
+    }
+
+    // Body + gable roof (+ door, + silo shaft). roof:false is a flat-topped
+    // shed. roof.size defaults to the body footprint +0.3 m with a 1.4 m rise.
+    function barnParts(stage, spec, state, bodies) {
+      const b = axes(spec), foot = spec.center, size = spec.size;
+      const roof = spec.roof === false ? null : (spec.roof || {});
+      if (bodies !== "roof") {
+        useMat(stage, spec.mat, state);
+        if (!emit(p.box, [stage, along(foot, b[1], size[1] / 2), size, spec.color, spec.basis])) return false;
+      }
+      if (bodies === "body") return true;
+      if (roof) {
+        useMat(stage, roof.mat, state);
+        const rs = roof.size || [size[0] + 0.3, 1.4, size[2] + 0.3];
+        if (!emit(p.prism, [stage, along(foot, b[1], size[1]), rs,
+          roof.color || spec.color, spec.basis])) return false;
+      }
+      if (bodies === "roof") return true;
+      if (spec.door) {
+        const d = spec.door;
+        useMat(stage, d.mat, state);
+        if (!emit(p.box, [stage, offsetFrom(foot, b, d.offset), d.size, d.color, spec.basis])) return false;
+      }
+      if (spec.silo && !siloPart(stage, foot, b, spec.silo, spec.basis, state)) return false;
+      return true;
+    }
+    function siloPart(stage, foot, b, s, basis, state) {
+      useMat(stage, s.mat, state);
+      return emit(p.cylinder, [stage, offsetFrom(foot, b, s.offset), s.radius, s.height,
+        s.color, s.segments || 10, basis]);
+    }
+    function validBarn(spec) {
+      if (!spec || !validOffset(spec.door && spec.door.offset) ||
+          !validOffset(spec.silo && spec.silo.offset)) return false;
+      if (spec.door && !positive(spec.door.size)) return false;
+      if (spec.silo && !(spec.silo.radius > 0 && spec.silo.height > 0)) return false;
+      if (spec.roof && spec.roof.size !== undefined && !positive(spec.roof.size)) return false;
+      return true;
+    }
+    function finish(stage, state, ok) {
+      if (state.touched) stage._mat = 0;
+      return ok;
+    }
+
+    function barn(stage, spec) {
+      if (!ready(stage, spec) || !validBarn(spec)) return false;
+      const state = { touched: false };
+      return finish(stage, state, barnParts(stage, spec, state));
+    }
+
+    // House + barn, each a barn spec with its own seated foot. Both bodies
+    // first, then both roofs, then any door/silo — so one material switch per
+    // course (the Burgundy farmstead's emission order).
+    function farmstead(stage, spec) {
+      if (!validStage(stage) || !spec || !Array.isArray(spec.buildings)) return false;
+      const parts = spec.buildings;
+      if (parts.length < 1 || parts.length > 4) return false;
+      const full = parts.map((part) => Object.assign({ basis: spec.basis }, part));
+      if (!full.every((part) => validSpec(part) && validBarn(part))) return false;
+      const state = { touched: false };
+      for (const part of full)
+        if (!barnParts(stage, Object.assign({}, part, { mat: part.mat !== undefined ? part.mat : spec.mat }), state, "body"))
+          return finish(stage, state, false);
+      for (const part of full) {
+        const roof = part.roof === false ? false :
+          Object.assign({ mat: spec.roofMat }, part.roof || {});
+        if (roof === false) continue;
+        if (!barnParts(stage, Object.assign({}, part, { roof }), state, "roof"))
+          return finish(stage, state, false);
+      }
+      for (const part of full) {
+        const tail = Object.assign({}, part, { roof: false });
+        if (tail.door) {
+          useMat(stage, tail.door.mat, state);
+          if (!emit(p.box, [stage, offsetFrom(tail.center, axes(tail), tail.door.offset),
+            tail.door.size, tail.door.color, tail.basis])) return finish(stage, state, false);
+        }
+        if (tail.silo && !siloPart(stage, tail.center, axes(tail), tail.silo, tail.basis, state))
+          return finish(stage, state, false);
+      }
+      return finish(stage, state, true);
+    }
+
+    // A free-standing silo shaft; `center` is its foot.
+    function silo(stage, spec) {
+      if (!validStage(stage) || !spec || !finiteVector(spec.center, 3) ||
+          !(spec.radius > 0 && spec.height > 0)) return false;
+      const state = { touched: false };
+      return finish(stage, state,
+        siloPart(stage, spec.center, axes(spec), spec, spec.basis, state));
+    }
+
+    return { roof, facade, tower, stadiumSection, arch, canopy, barn, farmstead, silo };
   }
 
   return { create, finiteVector, boundedCount };
