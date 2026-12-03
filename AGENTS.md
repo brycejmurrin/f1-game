@@ -74,7 +74,7 @@ generated picker roster `js/track/circuit-meta.js`; a circuit's full def hydrate
 
 ## Critical conventions
 Code conventions load with the files they govern (`.claude/rules/`, by `paths:`). Regenerable output goes in
-`artifacts/` or `scratch/`, never `/tmp`. Times are Pacific. iPhone 15 reference: 852×393 CSS px landscape, 3×. See `tests/data/phone-windows.json` for all windows.
+`artifacts/` or `scratch/`, never `/tmp`. Times are Pacific. iPhone 15 reference: 852×393 CSS px landscape, 3×; all windows: `tests/data/phone-windows.json`.
 
 ## Physics
 Full reference `docs/PHYSICS.md`. `PACE` is a ground-speed scale, not a cap: compare speeds through
@@ -95,8 +95,9 @@ with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, o
 GitHub is the only state store; comments are the only inter-agent record. GitHub lands PRs; no session merges or
 arms: the `land` label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label;
 once Bryce has set it, only a later click of his own lifts it (an agent's hold: any removal). Bryce steers with his
-own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing. A
-question for Bryce is the `needs-decision` label plus one comment; never a question to the user at the end of a turn.
+own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing
+(relays: steward §Lane 6). A worker asks by `needs-decision` + one comment, never at turn end; an orchestrator by
+AskUserQuestion while he is on, else Needs.
 A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
 reports after (tick a Plan line, re-request a gate, close a duplicate, archive a finished session, message workers);
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs

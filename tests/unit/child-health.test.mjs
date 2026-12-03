@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { classifyChild, deadOwnedPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, deadOwnedPrs, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -93,7 +93,7 @@ test("deadOwnedPrs: PARK, RELAUNCH, NONE for land, and live or foreign owners sk
     "= child-health: 3 children, 2 dead, 3 PRs with a dead owner",
     "DEAD session_quotaAAAA quota resets 5am (UTC) — worker session_quotaAAAA",
     "DEAD session_failedBBBB failed — worker session_failedBBBB",
-    "NONE     #5768 owner session_failedBBBB (failed) → land PR: never re-owned (steward §After land)",
+    "NONE     #5768 owner session_failedBBBB (failed) → land PR inside its lease: never re-owned (steward §After land)",
     "RELAUNCH #5778 owner session_quotaAAAA (quota) → launch CONTINUE PR 5778 on another model (or after 5am (UTC))",
     "PARK     #5786 owner session_quotaAAAA (quota) → add needs-owner, then launch CONTINUE PR 5786 on another model (or after 5am (UTC))",
   ]);
@@ -165,4 +165,47 @@ test("--blocks: the children are the lineage's live sessions, a predecessor's wo
   const rows = [{ id: "session_old", status: "archived" }, { id: "session_w1", parent_session_id: "session_old", status_bucket: "failed" },
     { id: "session_w2", parent_session_id: "session_new", status_bucket: "working" }, { id: "session_z", parent_session_id: "session_elsewhere", status_bucket: "failed" }];
   assert.deepEqual(lineageRows(rows, blocks).map((r) => r.id), ["session_w1", "session_w2"]);
+});
+
+test("LAND-RED (#8075 row 1): a lapsed land PR with a refused gate or red CI is flagged; inside its lease, green, or foreign it is not", () => {
+  const past = new Date(Date.now() - 2 * 3600e3).toISOString();
+  const future = new Date(Date.now() + 2 * 3600e3).toISOString();
+  const live = classifyChild(row("session_aliveCCCC", "WORKING"));
+  const dead = classifyChild(row("session_failedBBBB", "FAILED"), { is_error: true, result: "boom" });
+  const prs = [
+    pr(1, `landing claude:session_failedBBBB until ${past}`, ["land"]),
+    pr(2, `landing claude:session_aliveCCCC until ${past}`, ["land"]),
+    pr(3, `landing claude:session_failedBBBB until ${future}`, ["land"]),
+    pr(4, `landing claude:session_failedBBBB until ${past}`, ["land"]),
+    pr(5, `landing cursor:bc-9 until ${past}`, ["land"]),
+    pr(6, "landing claude:session_failedBBBB", ["land"]),
+    pr(7, `claude:session_failedBBBB until ${past}`),
+  ];
+  assert.deepEqual(lapsedLandPrs(prs).map((p) => p.number), [1, 2, 4]);
+  const board = [
+    { number: 1, ci: "success", failing: [], merge: { state: "refused", rows: ["retest"] } },
+    { number: 2, ci: "failure", failing: ["Unit tests"], merge: { state: "none", rows: [] } },
+    { number: 3, ci: "failure", failing: [], merge: { state: "refused", rows: [] } },
+    { number: 4, ci: "success", failing: [], merge: { state: "passed", rows: [] } },
+    { number: 5, ci: "failure", failing: [], merge: { state: "refused", rows: [] } },
+  ];
+  assert.equal(boardRed(board[3]), null);
+  const out = landRedPrs([live, dead], prs, board);
+  assert.deepEqual(out.map((r) => [r.pr, r.act, r.red]), [[1, "RELAUNCH", "gate refused (retest)"], [2, "NUDGE", "ci failure; red: Unit tests"]]);
+  assert.equal(landRedLines(out)[0], `LAND-RED #1 owner landing claude:session_failedBBBB lapsed (until ${past}) · gate refused (retest) → RELAUNCH: launch CONTINUE PR 1 (steward §After land)`);
+});
+
+test("CLI: --board feeds LAND-RED offline and its rows set exit 1", () => {
+  const dir = path.resolve("artifacts/tmp/child-health-test");
+  fs.mkdirSync(dir, { recursive: true });
+  const past = new Date(Date.now() - 3600e3).toISOString();
+  fs.writeFileSync(path.join(dir, "kids2.txt"), SESSIONS);
+  fs.writeFileSync(path.join(dir, "prs2.json"), JSON.stringify([pr(9, `landing claude:session_aliveCCCC until ${past}`, ["land"])]));
+  fs.writeFileSync(path.join(dir, "board.json"), JSON.stringify({ rows: [{ number: 9, ci: "failure", failing: [], merge: { state: "none" } }] }));
+  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids2.txt"), "--prs", path.join(dir, "prs2.json")];
+  const withBoard = spawnSync(process.execPath, [...args, "--board", path.join(dir, "board.json")], { encoding: "utf8" });
+  assert.equal(withBoard.status, 1, withBoard.stderr);
+  assert.equal(withBoard.stdout.trim().split("\n").pop(), `LAND-RED #9 owner landing claude:session_aliveCCCC lapsed (until ${past}) · ci failure → NUDGE: send_message session_aliveCCCC: its land PR #9 is red past its until-time`);
+  const without = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(without.status, 0, "--prs without --board skips LAND-RED");
 });
