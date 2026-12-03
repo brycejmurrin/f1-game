@@ -88,16 +88,25 @@ function sceneryOnce(url) {
 // js/circuits/ file. A build or preview names its circuit's file; the first import hydrates the stub in
 // place, as the page's ensureCircuit does, so Tracks.LIST indexes and the def stay the page's.
 // A resident def returns null: no await, so no extra turn before the build.
+// One promise per circuit id (#8426 review F4): two builds of one circuit share the import AND the hydrate,
+// in post order. A file that pushes no path for the id rejects (#8426 review F2): the build answers an error
+// and the page builds in steps, never a stub-def world. The rejection stays memoised: no re-import.
+const _circuitFlight = new Map();
 function circuitOnce(m) {
   const def = m.circuit ? Tracks.LIST[m.idx] : null;
   if (!def || def.id !== m.id || Tracks.circuitPayloadResident(def)) return null;
-  return sceneryOnce(m.circuit).then(() => {
+  let p = _circuitFlight.get(m.id);
+  if (p) return p;
+  p = sceneryOnce(m.circuit).then(() => {
     const all = self.TrackDefs || [];
     for (let i = all.length - 1; i >= 0; i--) {
       const d = all[i];
-      if (d && d.id === m.id && d.path && d.path.pts && d.path.pts.length) { Tracks.hydrate(d); return; }
+      if (d && d.id === m.id && d.path && d.path.pts && d.path.pts.length) { Tracks.hydrate(d); break; }
     }
+    if (!Tracks.circuitPayloadResident(Tracks.LIST[m.idx])) throw new Error("circuit file pushed no path for " + m.id);
   });
+  _circuitFlight.set(m.id, p);
+  return p;
 }
 
 // Relative URLs resolve against the PAGE (init's `base`), not this script:
@@ -214,6 +223,7 @@ async function build(m, job) {
   if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
   const def = Tracks.LIST[m.idx];
   if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
+  if (def._metaOnly) throw new Error("worker holds only the picker stub for " + m.id + " (no circuit file posted)");
   adoptTeam(m.team);
   // treesHi's tree models ride the same wait (TrackDetail.modelHint; "" below EXTREME).
   const src = scenerySrc(def) + (typeof TrackDetail !== "undefined" ? TrackDetail.modelHint(m.detailFeatures) : "");
