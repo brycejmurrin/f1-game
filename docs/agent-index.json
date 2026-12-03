@@ -5558,6 +5558,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/photo-library.js",
+      "global": "PhotoLibrary",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/photo-studio-ui.js",
       "global": "PhotoStudioBody",
       "roster": "LAZY_UI_PRESETS"

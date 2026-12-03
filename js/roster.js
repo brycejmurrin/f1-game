@@ -961,6 +961,7 @@
     "js/ui/layout-presets.js",
     "js/ui/appearance-arrangement-picker.js",
     "js/ui/appearance-studio-ui.js",
+    "js/ui/photo-library.js",
     "js/ui/photo-studio-ui.js"
   ],
     LAZY_UI_PRESETS_EDGES: [

@@ -7616,7 +7616,7 @@ function render(dt) {
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
   M4.lookAtTo(_mView, camEye, camTgt, _camUp);
-  if (typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling) PhotoStudioBody.sampling.project(_mProj, _mView, gfx.width, gfx.height);
+  { const _ps = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null; if (_ps) _ps.project(_mProj, _mView, gfx.width, gfx.height); }
   M4.mulTo(_mVP, _mProj, _mView);
   // inv VP: sky rays always; god-rays when live. inv Proj: post AND TLX's
   // main-view reconstruction, even after tier 4 sheds all view-space post.
@@ -8574,11 +8574,11 @@ function tickBody(now) {
   let dt = Math.max(0, Math.min((now - lastFrame) / 1000, 1 / 4));   // clamp big gaps (tab resume) and a non-monotonic rAF stamp
   const _dtMs = now - lastFrame;
   lastFrame = now;
-  const photoSample = typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling;
+  const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
   if (photoSample && !netPlay.active()) {
     // Keep gamepad Back available while the sampled scene is frozen.
     Input.poll();
-    if (PhotoStudioBody.sampling === photoSample && photoSample.pump) render(0);
+    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0);
     return;
   }
   // Adaptive resolution: only govern while actively rendering a race. RenderRate.drew(): an interval after a skipped rAF carries no draw, so it is not evidence.
