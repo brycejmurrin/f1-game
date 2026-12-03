@@ -15,7 +15,7 @@
  *
  * Env (CI): BEHIND_SHIP_HEAD, BEHIND_SHIP_SHIP override CLI defaults.
  */
-import { spawnSync } from "node:child_process";
+import { gitRun } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,8 +24,8 @@ export const SHIP = "claude/f1-game-project-26h3ng";
 export const WARN_BEHIND = 10;
 
 const defaultGit = (...args) => {
-  const r = spawnSync("git", args, { cwd: ROOT, encoding: "utf8" });
-  return { status: r.status ?? 1, stdout: (r.stdout || "").trim(), stderr: (r.stderr || "").trim() };
+  const r = gitRun(args, { cwd: ROOT });
+  return { status: r.code ?? 1, stdout: r.out, stderr: r.err };
 };
 
 /**

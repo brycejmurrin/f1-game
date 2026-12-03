@@ -17,7 +17,8 @@
  * `check` exits 0 on a fresh green match for the current staged tree and
  * prints `guards: cache hit <tree>`.
  */
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { gitOut, gitRun } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -30,14 +31,7 @@ export const OK_REL = "artifacts/pre-commit-guards.ok";
 /** Match bash-guard's `find … -mmin -10` window. */
 export const FRESH_MS = 10 * 60 * 1000;
 
-function git(cwd, args, opts = {}) {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...opts,
-  }).trim();
-}
+const git = (cwd, args, opts = {}) => gitOut(args, { cwd, ...opts });
 
 /** Current index tree hash (`git write-tree`). */
 export function writeTree(cwd = ROOT) {
@@ -50,13 +44,9 @@ export function writeTree(cwd = ROOT) {
  * `.claude/memory/*` the same way.
  */
 export function unstagedTracked(cwd = ROOT) {
-  const out = spawnSync("git", ["diff", "--name-only"], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  if (out.status !== 0) throw new Error("Cannot inspect unstaged tracked changes");
-  return out.stdout
+  const out = gitRun(["diff", "--name-only"], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  if (out.code !== 0) throw new Error("Cannot inspect unstaged tracked changes");
+  return out.out
     .split("\n")
     .map((s) => s.trim())
     .filter((f) => f && !f.startsWith(".claude/memory/"));
