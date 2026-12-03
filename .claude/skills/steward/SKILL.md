@@ -36,7 +36,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
    Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays, up to 24 h past its
-   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR past its until-time reads `lapsed`, #7837 F2). Sync a PR only as its live owner, as the last
+   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR or an `owner: landing …` lease past its until-time reads `lapsed`, #7837 F2, #8075). Sync a PR only as its live owner, as the last
    step before `land`; sweeps skip parked PRs.
 4. **Already fixed** on the deploy tip: comment the evidence (sha and the repro you ran), close the issue as completed.
    No PR, no question.
@@ -133,7 +133,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    a ready PR only gets the label; Hand-off `owner:` only, else refused). Without `--apply` it prints the two calls:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<id>`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
+4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it the lease reads `lapsed` and `child-health` flags a red gate or CI as `LAND-RED`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by

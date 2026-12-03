@@ -77,7 +77,7 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
 
 - **Owner format** (SKILL.md §Lane 3), the same for every host: the Hand-off fence holds `head:`, `next:` and
   `owner: <host>:<id> until <ISO UTC>`, host `cloud` | `cursor` | `codex` | `grok`, at most 4 h ahead; at `land` it
-  reads `owner: landing <host>:<id>`, a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
+  reads `owner: landing <host>:<id> until <ISO UTC>` (lapsed past it), a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
   all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
 - **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
 - **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
