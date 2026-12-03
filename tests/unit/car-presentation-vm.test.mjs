@@ -453,6 +453,37 @@ test("drainDeferredCarWarm skips a piece whose last measured cost exceeds the bu
   assert.equal(r.v.carDraw.drainDeferredCarWarm(4, true), left - crew - 1, "under the lights the first piece of a frame still runs, so the countdown drains");
   assert.equal(r.warns(), "[]");
 });
+// #8210: a skip must not strand a piece. After a green that skips the lights every call is a race frame (first
+// unset); with both kinds measured over the 4 ms budget (the fake clock charges 20-30 ms a piece) the old rule took
+// nothing ever again, and each piece built on its first draw mid-race. A quiet window (8 empty race frames) takes ONE
+// piece alone in its frame, so the queue drains in a bounded number of frames and no frame runs two heavy pieces.
+test("drainDeferredCarWarm drains an over-budget kind in quiet windows after a lights-skipping green (#8210)", async () => {
+  const r = warmRig();
+  r.v.field((c, i) => 3000 - 9 * i); r.v.G.cars.forEach((c, i) => { c.gridPos = i + 1; });
+  assert.equal(await r.v.carDraw.warmCarAssetsAsync(() => true, 8, { deferRear: true }), true);
+  const casters = () => r.v.rec.builds.filter((b) => b.kind === "sh").length;
+  const now = () => r.v.ctx.performance.now();
+  // The probe drain (#8205's shape): measure both kinds heavy, an atlas (20 ms) and a caster (30 ms).
+  let left = r.v.carDraw.drainDeferredCarWarm(4, true), guard = 0;
+  while ((casters() === 0 || r.got.uploads === 0) && left > 0 && guard++ < 50) left = r.v.carDraw.drainDeferredCarWarm(4, true);
+  assert.ok(casters() > 0 && r.got.uploads > 0 && left > 1, "both kinds measured over budget, pieces still queued (" + left + ")");
+  r.v.ctx.PitCrewAnim = { warm: () => {} };
+  const QUIET = 8, start = left;
+  let frames = 0, taken = 0, maxFrameMs = 0, emptyRun = 0, maxEmptyRun = 0;
+  while (left > 0 && frames < 1000) {
+    const t = now(), n = r.v.carDraw.drainDeferredCarWarm(4);
+    frames++; maxFrameMs = Math.max(maxFrameMs, now() - t);
+    if (n < left) { taken++; emptyRun = 0; }
+    else { assert.equal(now(), t, "a frame outside a window spends nothing"); maxEmptyRun = Math.max(maxEmptyRun, ++emptyRun); }
+    left = n;
+  }
+  assert.equal(left, 0, "the race frames drained every over-budget piece");
+  assert.ok(frames <= start * (QUIET + 1), "bounded: " + frames + " frames for " + start + " pieces (≤ " + (QUIET + 1) + " a piece)");
+  assert.ok(maxFrameMs <= 30, "no frame ran more than one heavy piece, cheap cache hits may ride along (" + maxFrameMs + " ms on the fake clock)");
+  assert.equal(maxEmptyRun, QUIET, "each window opens after exactly " + QUIET + " empty race frames");
+  assert.ok(taken > 1, "drained over several windows (" + taken + " frames took a piece)");
+  assert.equal(r.warns(), "[]");
+});
 test("warmCarAssetsAsync stops when current() goes false; carWarmSlice=0 is today's single task", async () => {
   {
     const r = warmRig();
