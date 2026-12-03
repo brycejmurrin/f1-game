@@ -4,7 +4,7 @@
 // randomised design passes the WYSIWYG validator, SAVE appends it to
 // Tracks.LIST as a custom entry, RACE hands it to the ordinary picker flow,
 // __apex.race() builds and drives it, and a reload resolves the stored id.
-import { test, expect, BOOT_MS, RACE_BUILD_MS, awaitTrackBuild, clickLive } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, RACE_BUILD_MS, awaitTrackBuild, clickLive, collectPageErrors } from "../helpers/fixtures.js";
 
 /** __apex.race(id) on a loaded CI runner — stall-aware build wait, not TRACK_MS. */
 async function raceAndBuild(page, id) {
@@ -112,8 +112,7 @@ test.describe("Touch designer workspace", () => {
 const WORKSPACE_VIEWPORTS = [{ ...LANDSCAPE, scale: 1 }, { width: 390, height: 844, scale: 1 }, { width: 734, height: 343, scale: 1 }, { ...LANDSCAPE, scale: 1.5 }, { width: 1280, height: 800, scale: 2 }, { width: 1920, height: 937, scale: 2 }, { width: 1920, height: 1080, scale: 2 }];
 for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserves controls and scroll across modes and library at ${viewport.width}x${viewport.height}@${viewport.scale}`, async ({ page }, testInfo) => {
   test.slow();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  const errors = collectPageErrors(page);
   await bootClean(page); await openDesigner(page); await randomiseGreen(page, 7);
   await page.setViewportSize(viewport);
   const root = page.locator("#trackdesigner"), rail = root.locator(".td-rail");
@@ -1023,7 +1022,7 @@ test.describe("Track designer", () => {
 
 for (const [size, viewport] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]]) test(`designer workspace authors bridges, water and landscapes on ${size}`, async ({ page }, testInfo) => {
   test.slow();
-  const errors = []; page.on("pageerror", (e) => errors.push(String(e)));
+  const errors = collectPageErrors(page, { whole: true });
   await bootClean(page); await openDesigner(page); await randomiseGreen(page, 7);
   await page.setViewportSize(viewport);
   const mode = (id) => page.locator('#trackdesigner [data-mode="' + id + '"]');
