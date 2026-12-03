@@ -341,10 +341,12 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
     assert.ok(s.permissions.ask.includes(rule), `ask must hold ${rule}`);
   assert.ok(s.permissions.allow.includes("Bash"), "bare Bash stays allowed");
   // Bare Bash makes a Bash(...) allow dead in the default mode, but auto mode drops broad allows (bare Bash) and keeps
-  // narrow ones, so ONE narrow entry lives: the REST ready flip the auto-mode classifier refused (Bryce 2026-12-01
-  // "Add the allow rule"). bash-guard and the ready-gate still judge the flip.
+  // narrow ones, so TWO narrow entries live, each one an act the auto-mode classifier refused and Bryce then granted:
+  // the REST ready flip (2026-12-01 "Add the allow rule") and closing an issue (2026-12-03 "Add standing rule", after
+  // the #7914 close). bash-guard and the ready-gate still judge both.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
-    ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)"], "the one narrow Bash(...) allow: the ready flip");
+    ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
+      "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)"], "the narrow Bash(...) allows: the ready flip and an issue close");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });

@@ -21,9 +21,15 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import { createRequire } from "node:module";
+import { fnSource } from "../helpers/fn-source.mjs";
+import { GAME_PATH } from "../helpers/game-source.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
+const ENTRY_REL = "js/game" + ".js";
 const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
 
 const flush = async (n = 20) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
@@ -118,4 +124,219 @@ test("solo quali: after SIMULATE the sheet has a MENU exit (one press) and Escap
   await flush(10);
   assert.equal(g.sandbox.__apex.info().state, "menu");
   assert.equal(q.classList.contains("q-done"), false, "the sheet is closed and reset");
+});
+
+// #8216: qualifying must not commit the scene when quali-sheet.js or results-sheet.js
+// 404s. The loading card offers Retry / Back. A superseded start's Back does not
+// quit over the newer screen. These cases fail on the tree before the gate.
+const ROOT_JS = GAME_PATH.slice(0, GAME_PATH.lastIndexOf("/js/"));
+
+function nodeEl() {
+  const e = { children: [], listeners: {}, textContent: "", hidden: false, dataset: {}, className: "", parent: null, removed: false };
+  e.classList = { remove() {}, add() {}, contains: () => false, toggle: () => false };
+  e.appendChild = (c) => { e.children.push(c); c.parent = e; };
+  e.remove = () => {
+    e.removed = true;
+    if (!e.parent) return;
+    const i = e.parent.children.indexOf(e);
+    if (i >= 0) e.parent.children.splice(i, 1);
+  };
+  e.toggleAttribute = () => {};
+  e.setAttribute = () => {};
+  e.addEventListener = (t, f) => { e.listeners[t] = f; };
+  return e;
+}
+
+function qualiEntrySource() {
+  const src = fs.readFileSync(GAME_PATH, "utf8");
+  const flag = src.match(/^const qualiPacedBuild = .*$/m)[0];
+  return flag + "\n" + fnSource(src, "function openQuali(fresh, netDone)") + "\n" + fnSource(src, "async function openQualiBody(");
+}
+
+function bootQuali({ mode, fails, warm, paced }) {
+  const log = [], loads = { n: 0 };
+  const map = {};
+  for (const id of ["loading", "ld-gp", "ld-text", "quali", "q-back"]) map[id] = nodeEl();
+  map.loading.hidden = false;
+  map.quali.hidden = true;
+  const ctx = vm.createContext({
+    console, Promise, setTimeout, clearTimeout, queueMicrotask, URLSearchParams,
+    performance: { now: () => 0, mark() {} },
+    localStorage: { getItem() { return null; } },
+    navigator: { userAgent: "Mozilla/5.0 apex-game-vm" },
+    location: { search: paced ? "?lab=qualiPacedBuild" : "", hostname: "example.com" },
+    Log: { warn() {}, info() {}, error() {}, debug() {} },
+    Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true },
+    DataHub: { init() {} },
+    ApexRoster: {
+      DEFERRED: {}, DEFERRED_EDGES: [], LAZY_AGENT: [], LAZY_EDGES: [], LAZY_RACE: [],
+      LAZY_DATA: [], LAZY_DATA_EDGES: [], LAZY_REAL_RACE: [], LAZY_CAREER: [],
+      SCENERY_DIR: "js/circuits/scenery",
+      LAZY_RESULTS_SHEET: ["js/ui/results-sheet.js", "js/ui/quali-sheet.js"],
+      LAZY_RESULTS_SHEET_EDGES: [],
+    },
+    document: {
+      getElementById: (id) => map[id] || null,
+      createElement: () => nodeEl(),
+      head: { appendChild() {} },
+    },
+  });
+  ctx.window = ctx;
+  ctx.addEventListener = () => {};
+  ctx.ScriptLoader = {
+    retryMs: [],
+    create: () => ({ load() {
+      const fail = ++loads.n <= fails;
+      if (!(fail && mode === "quali")) ctx.QualiSheet = {};
+      else delete ctx.QualiSheet;
+      if (!(fail && mode === "results")) ctx.GameResultsSheet = { row() { return {}; } };
+      else delete ctx.GameResultsSheet;
+      return Promise.resolve(!fail);
+    } }),
+  };
+  const read = (rel) => fs.readFileSync(ROOT_JS + "/" + rel, "utf8");
+  vm.runInContext(read("js/ui/loading-card.js") + "\n" + read("js/ui/loading-screen.js") + "\nthis.LoadingScreen = LoadingScreen;", ctx, { filename: absSrc("js/ui/loading-screen.js") });
+  vm.runInContext(read("js/ui/results-boot.js") + "\nthis.GameResults = GameResults;", ctx, { filename: absSrc("js/ui/results-boot.js") });
+  vm.runInContext(read("js/core/lazy-bundles.js") + "\nthis.LazyBundles = LazyBundles;", ctx, { filename: absSrc("js/core/lazy-bundles.js") });
+  ctx.lazyBundles = ctx.LazyBundles.create({
+    els: { datahub: {} }, loadBackendScripts: () => Promise.resolve(true),
+    applyLightTuneIfReady() {}, onAudioReady() {}, getContext: () => null,
+  });
+  vm.runInContext(read("js/race/session-entry.js") + "\nthis.SessionEntry = SessionEntry;", ctx, { filename: absSrc("js/race/session-entry.js") });
+  ctx.sessionEntry = ctx.SessionEntry.create();
+  vm.runInContext(qualiEntrySource(), ctx, { filename: absSrc(ENTRY_REL) });
+  ctx.entrySettings = () => "monza";
+  ctx.trackIdx = 0;
+  ctx.state = "menu";
+  ctx._menuGate = { generation: 0 };
+  ctx.flybyBuildTimer = null;
+  ctx.gfxContextLost = () => false;
+  let worldReady = false;
+  ctx.builtWorldFits = () => worldReady;
+  ctx.loadTrackStepped = async () => { log.push("stepped"); worldReady = true; };
+  ctx.loadingScreen = { phase: () => "card", building() {}, stop() { log.push("stop"); map.loading.hidden = true; } };
+  ctx.ensureScenery = async () => true;
+  ctx.qualiNet = { clearPeers() {}, arm() {}, refreshQualiGate() {} };
+  ctx.setState = () => { log.push("setState"); };
+  ctx.soundOn = false;
+  ctx.closeRaceSheets = () => {};
+  ctx.els = { hud: { hidden: false }, lights: { hidden: false } };
+  ctx.quali = { clear() {}, simulate() {}, begin() {}, rows: () => [{ pos: 1 }] };
+  ctx.loadTrack = () => log.push("loadTrack");
+  ctx.makeCars = () => log.push("makeCars");
+  ctx.$ = (id) => map[id];
+  ctx.qualiSheet = {
+    open() { log.push("open"); map.quali.hidden = false; },
+    close() { log.push("close"); map.quali.hidden = true; },
+  };
+  ctx.quitToMenu = () => log.push("quit");
+  ctx.announce = (m) => log.push(m);
+  ctx.session = "menu";
+  if (warm) { ctx.QualiSheet = {}; ctx.GameResultsSheet = { row() { return {}; } }; }
+  const cardRows = () => map["ld-text"].children.filter((c) => c.children && c.children.length && !c.removed);
+  async function untilRows(n) {
+    for (let i = 0; i < 40 && cardRows().length < n; i++) await new Promise((r) => setImmediate(r));
+    return cardRows();
+  }
+  return { ctx, log, loads, map, untilRows, cardRows, open: (fresh) => ctx.openQuali(fresh) };
+}
+
+const FAIL_LOG = ["stop", "close", "quit", "QUALIFYING FAILED TO LOAD — RETRY"];
+const OPEN_LOG = ["setState", "loadTrack", "makeCars", "stop", "open"];
+const RETRY_BACK = ["Retry", "Back to menu"];
+const saw = (log, item) => log.some((row) => row === item);
+
+test("#8216 both partial loads keep Retry and Back across a repeated Retry, and Back does not open the roster", async () => {
+  for (const mode of ["quali", "results"]) {
+    const h = bootQuali({ mode, fails: 99 });
+    const pending = h.open(false);
+    const first = (await h.untilRows(1))[0];
+    assert.ok(first, mode + " offered no Retry/Back");
+    assert.deepEqual(first.children.map((b) => b.textContent), RETRY_BACK);
+    assert.equal(h.map.loading.hidden, false);
+    assert.equal(h.ctx.els.hud.hidden, false);
+    assert.equal(saw(h.log, "setState"), false);
+    first.children[0].listeners.click();
+    const again = (await h.untilRows(1))[0];
+    assert.ok(again, mode + " Retry left no Retry/Back");
+    assert.deepEqual(again.children.map((b) => b.textContent), RETRY_BACK);
+    assert.equal(h.loads.n, 2);
+    assert.equal(saw(h.log, "setState"), false);
+    assert.equal(h.map.quali.hidden, true);
+    again.children[1].listeners.click();
+    assert.equal(await pending, false);
+    assert.deepEqual(h.log, FAIL_LOG);
+  }
+});
+
+test("#8216 Retry opens the roster after either partial load starts succeeding", async () => {
+  for (const mode of ["quali", "results"]) {
+    const h = bootQuali({ mode, fails: 1 });
+    const pending = h.open(false);
+    const row = (await h.untilRows(1))[0];
+    assert.ok(row, mode + " offered no Retry/Back");
+    assert.deepEqual(row.children.map((b) => b.textContent), RETRY_BACK);
+    row.children[0].listeners.click();
+    await pending;
+    assert.equal(h.loads.n, 2);
+    assert.deepEqual(h.log, OPEN_LOG);
+    assert.equal(h.map.quali.hidden, false);
+    assert.equal(saw(h.log, "quit"), false);
+  }
+});
+
+test("#8216 a superseded qualifying start's Retry does not reload, and its Back does not quit or commit the next screen", async () => {
+  const h = bootQuali({ mode: "quali", fails: 99 });
+  let settings = "monza";
+  h.ctx.entrySettings = () => settings;
+  const first = h.open(false);
+  const rowA = (await h.untilRows(1))[0];
+  assert.ok(rowA, "the first start offered no Retry/Back");
+  assert.deepEqual(rowA.children.map((b) => b.textContent), RETRY_BACK);
+  settings = "spa";
+  const second = h.open(false);
+  const both = await h.untilRows(2);
+  assert.equal(both.length, 2);
+  const loadsAtPrompt = h.loads.n;
+  both[0].children[0].listeners.click();
+  assert.equal(await first, false);
+  assert.equal(h.loads.n, loadsAtPrompt);
+  assert.equal(saw(h.log, "quit"), false);
+  assert.equal(saw(h.log, "setState"), false);
+  const live = h.cardRows();
+  assert.equal(live.length, 1);
+  assert.deepEqual(live[0].children.map((b) => b.textContent), RETRY_BACK);
+  assert.equal(h.map.loading.hidden, false);
+  assert.equal(h.ctx.els.hud.hidden, false);
+  live[0].children[1].listeners.click();
+  assert.equal(await second, false);
+  assert.deepEqual(h.log, FAIL_LOG);
+  assert.equal(h.map.quali.hidden, true);
+});
+
+test("#8216 a healthy bundle opens the roster, and a warm one does not fetch again", async () => {
+  const cold = bootQuali({ mode: "quali", fails: 0 });
+  await cold.open(false);
+  assert.equal(cold.loads.n, 1);
+  assert.deepEqual(cold.log, OPEN_LOG);
+  assert.equal(cold.map.quali.hidden, false);
+  const warm = bootQuali({ mode: "quali", fails: 0, warm: true });
+  await warm.open(false);
+  assert.equal(warm.loads.n, 0);
+  assert.deepEqual(warm.log, OPEN_LOG);
+  assert.equal(warm.map.quali.hidden, false);
+});
+
+test("paced qualifying keeps the world untouched on a partial bundle failure and honors Retry and Back", async () => {
+  for (const choice of ["Retry", "Back to menu"]) {
+    const h = bootQuali({ mode: "results", fails: 1, paced: true });
+    const pending = h.open(false);
+    const row = (await h.untilRows(1))[0];
+    assert.deepEqual(row?.children.map((button) => button.textContent), RETRY_BACK);
+    assert.deepEqual(h.log, []);
+    assert.equal(h.map.quali.hidden, true);
+    row.children.find((button) => button.textContent === choice).listeners.click();
+    await pending;
+    assert.deepEqual(h.log, choice === "Retry" ? ["stepped", ...OPEN_LOG] : FAIL_LOG);
+  }
 });

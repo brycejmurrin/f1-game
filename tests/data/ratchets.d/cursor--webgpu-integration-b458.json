@@ -1,8 +1,8 @@
 {
   "files": {
     "js/game.js": {
-      "codeLines": 15,
-      "lines": 7
+      "codeLines": 26,
+      "lines": 23
     },
     "js/render/three/tlx-post.js": {
       "lines": 35
@@ -19,9 +19,9 @@
     }
   },
   "tree": {
-    "assertPins": 3,
+    "assertPins": 4,
     "assertPinsAll": 5,
-    "eagerCodeBytes": 2919,
+    "eagerCodeBytes": 3176,
     "vmSrcLoads": -1
   }
 }

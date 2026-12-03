@@ -1,0 +1,1 @@
+Fixed: Save Career File and Export All Career Saves stay closed until browser storage has finished opening, and explain when a complete backup cannot be prepared, so a career kept only in the backup copy is not left out (#8218).

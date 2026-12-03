@@ -104,7 +104,7 @@ classification() {
         .concat(cars.filter((c) => !c.finished && !c.retired && !c.dsq).sort(byProg),
                 cars.filter((c) => c.retired && !c.dsq).sort(byProg), cars.filter((c) => c.dsq));
     const done = (c) => Math.max(0, (c.lap || 0) - 1);
-    const clock = (c) => (c.finished && Number.isFinite(c.finishT) ? c.finishT + (c.penalty || 0) : null);
+    const clock = (c) => (c.finished && Number.isFinite(c.finishT) ? RaceControl.classifiedT(c) : null);
     const lead = order[0];
     return { final, state: G.state, lapsTarget: G.lapsTarget, rows: order.map((c, i) => {
       const t = clock(c), lt = clock(lead), down = done(lead) - done(c);

@@ -1665,9 +1665,10 @@ function speakHud(player, cars, timeTrial) {
   }
   if (!els.flag) return;
   const cn = G.cautionInfo ? G.cautionInfo() : null;
-  const caution = !!(cn && (cn.level > 0 || cn.owed > 0));
-  const txt = !caution ? "" : cn.level === 1 ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")
-    : cn.level === 2 ? "VSC" : cn.level === 4 ? "RED FLAG" : cn.level === 3 ? "SAFETY CAR" : "";
+  const { LEVEL, LABEL } = RaceControl;
+  const caution = !!(cn && (cn.level > LEVEL.GREEN || cn.owed > 0));
+  const txt = !caution ? "" : cn.level === LEVEL.YELLOW ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")
+    : cn.level > LEVEL.YELLOW ? LABEL[cn.level] || "" : "";
   if (caution) {
     if (txt !== _flagSaid) { _flagSaid = txt; if (txt) sayFlag(cn); }
   } else _flagSaid = "";
@@ -1720,7 +1721,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     // Safety Car / red flag (B7.2.2c) and LOW GRIP (B7.2.2d) close it; a
     // yellow or VSC flying on lap 1 must not be named as the reason.
     otReason = pitHeld ? "pit-lane"
-      : caution && caution.level >= 3 ? "caution"
+      : caution && caution.level >= RaceControl.LEVEL.SC ? "caution"
       : caution && caution.lowGrip ? "low-grip"
       : leader && leader.lap > 1 ? "race-control"
       : leader ? "opening-lap" : "waiting-for-leader";
@@ -2106,7 +2107,7 @@ function updateHud(force, dtMs) {
       // level text only, so the countdown never re-reads the flag.
       const owe = owed ? "LET " + (cn.owedCode || "THE CAR") + (cn.owed > 1 ? " +" + (cn.owed - 1) : "") + " BY " + Math.ceil(cn.owedT) + "s" : "";
       hText(els.flag, owe ? (txt === "SAFETY CAR" ? "SC" : txt) + (txt ? " \u00b7 " : "") + owe : txt);
-      hClass(els.flag, cn.level === 4 ? "flag-red" : cn.level === 3 ? "flag-sc" : cn.level === 2 ? "flag-vsc" : "flag-yellow");
+      hClass(els.flag, RaceControl.isRed(cn.level) ? "flag-red" : RaceControl.isSC(cn.level) ? "flag-sc" : cn.level === RaceControl.LEVEL.VSC ? "flag-vsc" : "flag-yellow");
     }
     if (blueCar) {
       hText(els.flag, "BLUE FLAG " + (blueCar.code || ""));
@@ -2134,9 +2135,11 @@ function updateHud(force, dtMs) {
 // of overwriting it. Once per change of the chip's text, never per HUD tick;
 // spelled out in full words because "VSC" and "S2" are glyphs to the eye and
 // noise to a voice.
+const SAID = ["", "YELLOW FLAG", "VIRTUAL SAFETY CAR", "SAFETY CAR", "RED FLAG"];   // by level; unknown says nothing (#7930 m5)
 function sayFlag(cn, words) {
-  const said = "RACE CONTROL: " + (words ? words : cn.level === 1 ? "YELLOW FLAG" + (cn.sector >= 0 ? ", SECTOR " + (cn.sector + 1) : "")
-    : cn.level === 2 ? "VIRTUAL SAFETY CAR" : cn.level === 4 ? "RED FLAG" : "SAFETY CAR");
+  const named = words || SAID[cn.level] && SAID[cn.level] + (cn.level === RaceControl.LEVEL.YELLOW && cn.sector >= 0 ? ", SECTOR " + (cn.sector + 1) : "");
+  if (!named) return;
+  const said = "RACE CONTROL: " + named;
   if (typeof LiveRegion !== "undefined") LiveRegion.say(said, "flag");
   else if (els.announceLive) els.announceLive.textContent = said;
 }

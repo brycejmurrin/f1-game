@@ -1926,7 +1926,7 @@ function raceArmedSentinel() { return state === "race" || state === "count"; }
 // a frame every third one (~20 fps cover animation) instead of 8 ms then a frame — Tracks.buildPaced's pace note.
 // The menu picker's build (no cover: a tap is answered mid-build) keeps the default.
 const RACE_BUILD_PACE = { budgetMs: 16, rafEvery: 3 };
-async function loadTrackStepped(idx, live) {
+async function loadTrackStepped(idx, live, beforeReplace) {
   // LAZY_CIRCUIT + LAZY_TRACK_BUILD: path/pal/sectors and the build toolkit land
   // via ensureScenery before any build. Callers (flyby / startRace / intro)
   // already await ensureScenery; these gates cover a direct stepped load and
@@ -1935,12 +1935,19 @@ async function loadTrackStepped(idx, live) {
   await Promise.all([ensureCircuit(idx), ensureTrackBuild()]);
   if (!live()) return false;
   const def = Tracks.LIST[idx], sessionDark = sessionDarkFor(def), wantSlots = fieldSize();
-  if (builtWorldFits(def)) { loadTrack(idx); return true; }
+  if (builtWorldFits(def)) {
+    const ready = beforeReplace?.();
+    if (ready && (!(await ready) || !live())) return false;
+    loadTrack(idx); return true;
+  }
   const prevId = builtTrackId;
   try { if (raceArmedSentinel()) PerfGov.sentinelArm(true); } catch (_) { /* governor absent in a stub */ }
   let built = null;
   try {
-    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; } dropTrackWorld(); // a mid-warm free only queues the road depth caster; render paints nothing until that warm settles
+    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; }
+    const ready = beforeReplace?.();
+    if (ready && (!(await ready) || !live())) return false;
+    dropTrackWorld(); // a mid-warm free only queues the road depth caster; render paints nothing until that warm settles
     // apex26.buildWorker (default ON when multi-core): off the main thread for
     // IN-SESSION track switches only (state race/count). Cold race entry from
     // the menu stays on the paced build — quiet A/B showed worker+replay
@@ -1961,7 +1968,8 @@ async function loadTrackStepped(idx, live) {
     try { if (!raceArmedSentinel()) PerfGov.sentinelArm(false); } catch (_) { /* as above */ }
   }
   if (!built) return false;
-  if (track !== null || !live()) { freeTrackMeshes(built); return false; }
+  const ready = beforeReplace?.();
+  if ((ready && !(await ready)) || track !== null || !live()) { freeTrackMeshes(built); return false; }
   _loadTrackBody(idx, def, built, prevId, { sessionDark, wantSlots });
   return true;
 }
@@ -2260,7 +2268,11 @@ function scheduleFlybyTrack(settle) {
   // The stepped loader releases it after that warm settles.
   if (!(gfx.warming && gfx.warming()) && state === "menu" && track && Tracks.LIST[trackIdx] && builtTrackId !== Tracks.LIST[trackIdx].id) dropTrackWorld();
   const want = trackIdx;
-  const prep = _menuGate.prep = { want, tod: raceTimeOfDay, weather: raceWeather, key: menuKey(want), bkey: buildKey(want), building: false, owner: null, step: null };
+  const prep = _menuGate.prep = {
+    want, tod: raceTimeOfDay, weather: raceWeather, key: menuKey(want), bkey: buildKey(want), building: false, step: null,
+    owner: /** @type {(() => boolean) | null} */ (null),
+    beforeReplace: /** @type {Promise<boolean> | null} */ (null),
+  };
   const current = prep.current = () => generation === _menuGate.generation && state === "menu" &&
     !setupPreviewOn && trackIdx === want && raceTimeOfDay === prep.tod && raceWeather === prep.weather &&
     (!els.select.hidden || !$("race-settings").hidden || (uiExperience && uiExperience.wantsTrack()) || (typeof titleWarm !== "undefined" && titleWarm.wants()));
@@ -2284,7 +2296,7 @@ function scheduleFlybyTrack(settle) {
       // world built sooner. The warms (menuFinish) still wait for idle: they block.
       // `owner`: RACE! (introBuild) joined this build, and its liveness rules from then on.
       prep.building = true;
-      prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current())).finally(() => { prep.building = false; });
+      prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
@@ -9005,32 +9017,51 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // RACE SETTINGS — js/race/race-settings.js (RaceSettings.create above).
 
 // ── qualifying ───────────────────────────────────────────────────────────────
-// Qualifying opens with a simulated field. Experiment: hand off a live selector build under the loading card.
+// The sheet opens BEFORE the session with the field already simulated, so the
+// player can see what they have to beat and choose whether to drive it or take
+// the simulated time. `q-done` flips the foot from DRIVE/SIMULATE to TO THE GRID.
+// Latched and caught like startRace, but never re-thrown: none of its callers
+// await it, so a rejection reached the global error overlay with the settings
+// screen already hidden and NO menu under it. The menu is where it lands.
 const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
   const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
   const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
+  // The scenery may download first: cover it as startRaceCovered does, or the
+  // screen sits blank between RACE settings and the sheet.
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
-  // Only a new request clears peers, before any await that can receive their results.
+  // Peer times clear in prepare (a NEW request only): a rival's one-shot QUALI
+  // that lands during the scenery load must survive to the sheet.
   return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return paced ? null : ensureScenery(idx); },
-    async (current) => {
-      if (paced) {
-        const live = () => current() && valid() && state === "menu" && !gfxContextLost();
-        const p = _menuGate.prep;
-        if (p?.step && p.building && !p.owner && p.want === idx && p.bkey === buildKey(idx)) p.owner = live;
-        clearTimeout(flybyBuildTimer); _menuGate.generation++;
-        await ensureScenery(idx);
-        if (p?.owner === live) await p.step.catch(() => false);
-        if (live() && !builtWorldFits(Tracks.LIST[idx])) await loadTrackStepped(idx, live);
-        if (!current()) return false;
-        if (!live() || !builtWorldFits(Tracks.LIST[idx])) throw new Error("qualifying track preparation interrupted");
-      }
-      return openQualiBody(fresh, netDone);
-    }, valid,
+    (current) => openQualiBody(fresh, netDone, () => !current() || !valid(), paced), valid,
     (e) => { if (e) Log.error("game", "openQuali failed", e); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); })   // armed so the quit cancels the lobby (friendQualifying would gate every later quali save)
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }
-function openQualiBody(fresh, netDone) {
+async function openQualiBody(fresh, netDone, stale, paced) {
+  const idx = trackIdx, bundle = () => lazyBundles.need(["qualiSheet"]);
+  const first = bundle(), live = () => !stale() && state === "menu" && !gfxContextLost();
+  let joined;
+  if (paced) {
+    const p = _menuGate.prep;
+    if (p?.step && p.building && !p.owner && p.want === idx && p.bkey === buildKey(idx)) {
+      // Keep the selector's in-flight slices, but hold world publication behind the sheet gate (#8216).
+      p.owner = live;
+      p.beforeReplace = first.catch(() => false);
+      joined = p.step;
+    }
+    clearTimeout(flybyBuildTimer); _menuGate.generation++;
+  }
+  let sheets = await first;
+  while (!sheets && !stale() && await LoadingScreen.failed() === "retry" && !stale()) sheets = await bundle();
+  if (stale()) return false;
+  if (!sheets) { loadingScreen.stop(); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); announce("QUALIFYING FAILED TO LOAD — RETRY", 3, "info"); return false; }
+  if (paced) {
+    await ensureScenery(idx);
+    if (joined) await joined.catch(() => false);
+    if (live() && !builtWorldFits(Tracks.LIST[idx])) await loadTrackStepped(idx, live);
+    if (stale()) return false;
+    if (!live() || !builtWorldFits(Tracks.LIST[idx])) throw new Error("qualifying track preparation interrupted");
+  }
   session = "quali";
   // Reached from race settings this is already "menu"; reached from the results
   // screen it would still say "results". No race is running while the sheet is

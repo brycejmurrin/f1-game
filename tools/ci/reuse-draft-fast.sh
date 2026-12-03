@@ -91,23 +91,15 @@ attempt="${hit#* }"; hit="${hit%% *}"
 # browser legs. Any browser reuse needs separate evidence of executed jobs
 # for the same plan and base (tools/ci/reuse-draft-selected.mjs).
 jobs_json="$(gh api "repos/$REPO/actions/runs/$hit/jobs?per_page=100" 2>/dev/null)" || no "jobs API failed"
-job="$(printf '%s' "$jobs_json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let jobs = []; try { jobs = JSON.parse(s).jobs || []; } catch (_) {}
-    const a = jobs.filter((j) => j.name === "Structural guards (tooling A)");
-    if (a.length === 1 && a[0].conclusion === "success") process.stdout.write(String(a[0].id || ""));
-  });')" || job=""
+# The job name, the record line and its parser live in tools/ci/lib/guards-record.mjs (#7408 row 2). This reader
+# matches the job name EXACTLY (no `ci / ` strip): a draft's own ci.yml run is never a called workflow.
+GUARDS_RECORD="$(dirname "${BASH_SOURCE[0]}")/lib/guards-record.mjs"
+job="$(printf '%s' "$jobs_json" | node "$GUARDS_RECORD" job)" || job=""
 [ -n "$job" ] || no "ci.yml run $hit concluded success but its tooling A shard did not run and pass (a skip-only run) — run the fast tier"
 annotations_json="$(gh api "repos/$REPO/check-runs/$job/annotations?per_page=100" 2>/dev/null)" || no "annotations API failed"
-record="$(printf '%s' "$annotations_json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let rows = []; try { rows = JSON.parse(s); } catch (_) {}
-    const r = (Array.isArray(rows) ? rows : []).find((a) => a && a.title === "apex-guards");
-    const m = r && /^mode=(full|changed|unknown) base=([0-9a-f]{40}|none)(?: tree=(?:[0-9a-f]{40}|none))?$/.exec(String(r.message || "").trim());
-    if (m) process.stdout.write(`${m[1]} ${m[2]}`);
-  });')" || record=""
+record="$(printf '%s' "$annotations_json" | node "$GUARDS_RECORD" record)" || record=""
 [ -n "$record" ] || no "ci.yml run $hit has no readable guards record — run the fast tier"
-mode="${record%% *}"; drafted="${record#* }"
+read -r mode drafted _tree <<< "$record"
 [ "$drafted" = "$BASE" ] || no "draft run $hit tested base $drafted, this run tests $BASE — merge-dependent checks must re-run"
 say "reuse-draft-fast: reusing ci.yml run $hit for head $HEAD on base $BASE (guards $mode)"
 echo "reuse=true"

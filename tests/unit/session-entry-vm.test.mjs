@@ -411,6 +411,11 @@ test("paced qualifying adopts the matching selector build and reuses the residen
   const h = await createGame({ carMeshes: false, search: "?seed=1&lab=qualiPacedBuild" });
   try {
     const tracks = h.sandbox.Tracks, sync = tracks.build;
+    const bundles = vm.runInContext("LazyBundles.live()", h.ctx), need = bundles.need;
+    let showSheets;
+    const sheetGate = new Promise((resolve) => { showSheets = resolve; });
+    bundles.need = (names, opts) => names.includes("qualiSheet")
+      ? sheetGate.then(() => need(names, opts)) : need(names, opts);
     h.G.trackIdx = tracks.LIST.findIndex((t) => t.id === "monza");
     const doc = h.sandbox.document;
     doc.getElementById("race-settings").hidden = false;
@@ -437,6 +442,10 @@ test("paced qualifying adopts the matching selector build and reuses the residen
     assert.equal(doc.getElementById("quali").hidden, true);
     h.made.QualiNet.onPeerQuali({ driverId: "rival:0", t: 80 });
     release();
+    await tick();
+    assert.equal(h.G.track, null, "the selector cannot publish before the qualifying bundle is ready");
+    assert.equal(doc.getElementById("quali").hidden, true);
+    showSheets();
     await entry;
     assert.equal(doc.getElementById("quali").hidden, false);
     assert.equal(doc.getElementById("loading").hidden, true);

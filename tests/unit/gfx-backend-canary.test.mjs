@@ -7009,7 +7009,7 @@ test("selector retains a different circuit during compilation, then releases it 
   // LAZY_CIRCUIT + LAZY_TRACK_BUILD: stepped loader awaits both before buildPaced.
   const ensureCircuit = async () => {};
   const ensureTrackBuild = async () => true;
-  const loadTrackStepped = eval("(async function(idx, live){" + fnBody(src, "loadTrackStepped") + "})");
+  const loadTrackStepped = eval("(" + fnSource(src, "async function loadTrackStepped(") + ")");
   const ensureScenery = async () => {}, menuSlice = async () => {}, menuFinish = async () => {}, garagePrewarm = async () => {};
   const kickRaceBundles = () => {};
   const menuIdle = () => { throw new Error("the stepped build must not wait for menu idle"); };

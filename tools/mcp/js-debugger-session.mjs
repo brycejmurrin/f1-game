@@ -141,7 +141,7 @@ function operationResult(result, id) {
     root: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../.."), tool: `debugger-operation-${id}`,
   });
   return { truncated: true, originalCharacters: size, artifact,
-    note: "Use output_read with artifact.path for the original response without repeating execution.",
+    note: 'Read the saved JSON with output_read {artifact: artifact.path, format:"page"}.',
     result: { type: result.result?.type, subtype: result.result?.subtype, description: clip(result.result?.description, 200) },
     hadException: !!result.exceptionDetails };
 }
