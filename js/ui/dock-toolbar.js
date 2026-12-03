@@ -17,7 +17,7 @@ const DockToolbar = (() => {
     const byId = new Map(controls.filter(Boolean).map(node => [node.id, node]));
     let target = "all", reference = "", section = "size", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
-    let editBar = null, doneBtn = null, toolsButton = null, notch, expanded = false, visible = false;
+    let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, notch, expanded = false, visible = false;
     let initial, current;
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
@@ -58,27 +58,33 @@ const DockToolbar = (() => {
     const alignments = {
       left: ["left", "x"], right: ["right", "x"], top: ["top", "y"], bottom: ["bottom", "y"],
     };
+    const alignmentTolerance = 0.5; // CSS px, to ignore subpixel differences in painted controls.
     function alignOrMatch(action) {
       const selected = byId.get(target), anchor = byId.get(reference);
       if (!available(selected) || !available(anchor) || selected === anchor) return;
       const a = selected.getBoundingClientRect(), b = anchor.getBoundingClientRect();
       if (!(a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0)) return;
+      const changes = {};
       if (action === "width" || action === "height" || action === "size") {
-        const prefs = record(target);
+        const prefs = getScheme().controls?.[target];
         for (const axis of action === "size" ? ["width", "height"] : [action]) {
-          const pct = (prefs[axis] || 100) * b[axis] / a[axis];
-          prefs[axis] = Math.min(175, Math.max(50, pct));
+          const previous = prefs?.[axis] || 100;
+          const next = Math.min(175, Math.max(50, previous * b[axis] / a[axis]));
+          if (Math.abs(next - previous) * a[axis] / previous >= alignmentTolerance) changes[axis] = next;
         }
       } else {
         const edge = alignments[action];
         if (!edge) return;
         const [property, axis] = edge, delta = b[property] - a[property];
-        if (!delta) return;
+        if (Math.abs(delta) < alignmentTolerance) return;
         const d = docks(), side = d.L?.contains(selected) ? "L" : "R", pad = measurePad(d);
-        const pos = boundedControlXY(null, side, pad, target, true);
-        pos[axis] += axis === "x" ? delta * inboard(side) / pad.w : -delta / pad.h;
-        Object.assign(record(target), boundedControlXY(pos, side, pad, target));
+        const previous = boundedControlXY(null, side, pad, target, true);
+        const pixelsPerUnit = axis === "x" ? inboard(side) * pad.w : -pad.h;
+        const bounded = boundedControlXY({ ...previous, [axis]: previous[axis] + delta / pixelsPerUnit }, side, pad, target);
+        if (Math.abs((bounded[axis] - previous[axis]) * pixelsPerUnit) >= alignmentTolerance) changes[axis] = bounded[axis];
       }
+      if (!Object.keys(changes).length) return;
+      Object.assign(record(target), changes);
       commitLayout();
     }
     function stepSize(dir) {
@@ -106,6 +112,7 @@ const DockToolbar = (() => {
       if (!editBar) return;
       toolsButton.setAttribute("aria-expanded", String(expanded));
       toolsButton.textContent = expanded ? "Hide tools" : "Tools";
+      toolsPanel.hidden = !expanded;
       const field = key => editBar.querySelector("[data-k=" + key + "]");
       const scheme = getScheme();
       const options = field("target").options || [];
@@ -191,6 +198,10 @@ const DockToolbar = (() => {
       editBar.setAttribute("role", "toolbar");
       editBar.setAttribute("aria-label", "Arrange touch controls");
       editBar.setAttribute("data-esc-close", "dock-edit-cancel");
+      const header = document.createElement("div");
+      header.id = "dock-edit-header";
+      editBar.appendChild(header);
+      let row = header;
       const mk = (k, label, aria, onclick) => {
         const b = document.createElement("button");
         b.type = "button";
@@ -198,10 +209,11 @@ const DockToolbar = (() => {
         b.textContent = label;
         if (aria) b.setAttribute("aria-label", aria);
         b.onclick = onclick;
-        editBar.appendChild(b);
+        row.appendChild(b);
         return b;
       };
       toolsButton = mk("tools", "Tools", "", () => { expanded = !expanded; paintBar(); });
+      toolsButton.setAttribute("aria-controls", "dock-edit-tools");
       if (switchToHud) mk("switch", "Apply → HUD", "Apply → HUD. Save touch control edits and arrange HUD panels", async () => {
         const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
         const active = () => visible && generation === focusGeneration;
@@ -220,7 +232,7 @@ const DockToolbar = (() => {
           option.value = value; option.textContent = text; option.disabled = disabled; sel.appendChild(option);
         }
         sel.onchange = () => change(sel.value);
-        editBar.appendChild(sel);
+        row.appendChild(sel);
         return sel;
       }
       notch = select("notch", "Layout and cutout side",
@@ -236,6 +248,11 @@ const DockToolbar = (() => {
       mk("cancel", "Cancel", "Discard touch layout edits", () => close(false)).id = "dock-edit-cancel";
       doneBtn = mk("done", "Apply", "Apply touch control edits", () => close());
       doneBtn.id = "dock-edit-done";
+      toolsPanel = document.createElement("div");
+      toolsPanel.id = "dock-edit-tools";
+      toolsPanel.className = "scroll-y";
+      editBar.appendChild(toolsPanel);
+      row = toolsPanel;
       for (const [name, label] of [["size", "Size & shape"], ["align", "Align"], ["presets", "Presets"]]) {
         mk(name + "Tools", label, "", () => { section = name; paintBar(); });
       }
@@ -274,7 +291,7 @@ const DockToolbar = (() => {
       const size = document.createElement("span");
       size.dataset.k = "size";
       size.setAttribute("aria-live", "polite");
-      editBar.appendChild(size);
+      toolsPanel.appendChild(size);
       mk("bigger", "+", "Bigger buttons", () => stepSize(1));
       const shapes = [["", "Mixed shapes", true], ...SHAPES.map(([value, label]) => [value, "Shape · " + label.toLowerCase()])];
       select("shape", "Button shape", shapes, value => {
@@ -453,7 +470,7 @@ const DockToolbar = (() => {
       if (!labels[id]) return;
       if (target === id && !expand) return;
       target = id;
-      if (expand) { expanded = true; section = "size"; }
+      if (expand && !expanded) { expanded = true; section = "size"; }
       paintBar();
     }
     // A subset uses the ordinary per-button records. Constrain one shared movement

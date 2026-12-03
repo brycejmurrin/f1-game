@@ -458,7 +458,11 @@ function bootCreate(opts = {}) {
           removeAttribute(k) { attrs.delete(k); },
           click() { this.onclick?.(); },
           appendChild(c) { kids.push(c); },
-          querySelector(sel) { const k = /data-k=(\w+)/.exec(sel); return k ? kids.find((c) => c.dataset.k === k[1]) || null : null; } };
+          contains(el) { return this === el || kids.some(child => child.contains(el)); },
+          querySelector(sel) {
+            const k = /data-k=(\w+)/.exec(sel);
+            return k ? kids.find(c => c.dataset.k === k[1]) || kids.map(c => c.querySelector(sel)).find(Boolean) || null : null;
+          } };
       },
       addEventListener(t, fn) { docL[t] = fn; },
     },
@@ -605,11 +609,17 @@ test("dock tools open compact and keep Done available in both states", () => {
   const { api, made } = bootCreate();
   api.setEditing(true);
   const bar = made[0], control = key => bar.querySelector("[data-k=" + key + "]");
+  const [header, tools] = bar.children;
+  assert.ok(header.children.includes(control("done")) && header.children.includes(control("cancel")));
+  assert.equal(control("tools").getAttribute("aria-controls"), tools.id);
+  assert.equal(tools.hidden, true);
   assert.equal(control("tools").textContent, "Tools");
   assert.equal(Boolean(control("target").hidden), false);
   assert.equal(Boolean(control("cancel").hidden), false);
   for (const key of ["size", "shape", "smaller", "bigger"]) assert.equal(control(key).hidden, true);
   control("tools").onclick();
+  assert.equal(tools.hidden, false);
+  assert.ok(tools.children.includes(control("shape")));
   assert.equal(control("shape").hidden, false);
   assert.equal(Boolean(control("done").hidden), false);
   control("done").onclick();
@@ -742,6 +752,66 @@ test("match size and align a button against a reference within the active notch 
   field("done").onclick();
   assert.equal(bodyAttrs["data-hud-edit-island"], undefined);
   assert.equal(sets[0][1].byIsland.right.buttons.controls["btn-throttle"].y, 0.05);
+});
+
+test("matched and fully clamped alignments preserve an inherited notch layout", () => {
+  for (const [action, brakeTop, brakeWidth, controls] of [
+    ["width", 55, 80, {}],
+    ["width", 55, 100, { "btn-throttle": { width: 175 } }],
+    ["top", -15, 80, {}],
+  ]) {
+    const { api, els, made, sets } = bootCreate({ saved: { buttons: { controls } } });
+    const { dock, el: gas } = dockWithButton("btn-throttle", 220, 0, 80, 40);
+    const { el: brake } = dockWithButton("btn-brake", 220, brakeTop, brakeWidth, 40, dock);
+    for (const el of [gas, brake]) {
+      el.setAttribute = el.removeAttribute = () => {};
+      els[el.id] = el;
+    }
+    dock.querySelectorAll = () => [gas, brake];
+    els["dock-left"].contains = () => false;
+    els["dock-right"] = dock;
+    api.setEditing(true);
+    const field = key => made[0].querySelector("[data-k=" + key + "]");
+    const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+    field("tools").onclick();
+    choose("notch", "right");
+    choose("target", "btn-throttle");
+    field("alignTools").onclick();
+    choose("reference", "btn-brake");
+    choose("alignTool", action);
+    field("applyAlignment").onclick();
+    assert.equal(api.bag().byIsland?.right, undefined, action + " leaves the notch inherited");
+    assert.equal(field("undo").disabled, true, action + " creates no Undo entry");
+    field("done").onclick();
+    assert.equal(sets.length, 0, action + " leaves the saved layout alone");
+  }
+});
+
+test("selecting another button keeps Align open and clears self-references", () => {
+  const { api, els, made, docL } = bootCreate();
+  for (const id of ["btn-throttle", "btn-brake", "btn-boost"]) {
+    els[id] = { id, closest() { return this; }, setAttribute() {}, removeAttribute() {} };
+  }
+  els["dock-left"].contains = () => false;
+  els["dock-right"].contains = el => el === els["btn-brake"];
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("target", "btn-throttle");
+  field("alignTools").onclick();
+  choose("reference", "btn-brake");
+  choose("alignTool", "width");
+  docL.keydown({ target: els["btn-boost"], key: "Enter", preventDefault() {}, stopImmediatePropagation() {} });
+  assert.equal(field("target").value, "btn-boost");
+  assert.equal(field("alignTools").getAttribute("aria-pressed"), "true");
+  assert.equal(field("reference").value, "btn-brake");
+  const tap = { target: els["btn-brake"], pointerId: 1, clientX: 300, clientY: 500, preventDefault() {} };
+  docL.pointerdown(tap); docL.pointerup(tap);
+  assert.equal(field("target").value, "btn-brake");
+  assert.equal(field("alignTools").getAttribute("aria-pressed"), "true");
+  assert.equal(field("reference").value, "");
+  assert.equal(field("applyAlignment").disabled, true);
 });
 
 test("independent Gas and Brake edits retain the other settings when a button is reset", () => {
@@ -1317,7 +1387,6 @@ test("controller directions and Back belong to the editor while its throttle and
   sb.document.getElementById = id => lookup[id] ?? null;
   sb.document.documentElement = { clientWidth: 400, clientHeight: 800, dataset: {} };
   sb.getComputedStyle = () => ({ visibility: "visible", zIndex: "0" });
-  bar.contains = el => bar.children.includes(el);
   bar.querySelectorAll = () => [tools, done];
   bar.getBoundingClientRect = () => ({ left: 0, right: 180, top: 0, bottom: 44, width: 180, height: 44 });
   settings.getBoundingClientRect = () => ({ width: 400, height: 800 });

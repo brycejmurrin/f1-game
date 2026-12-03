@@ -33,6 +33,7 @@ function rig({ paused = true, top = null } = {}) {
   const doors = { "ga-close": { click: () => clicks.push("ga-close") }, "ps-close": { click: () => clicks.push("ps-close") }, "sp-close": { click: () => clicks.push("sp-close") } };
   doors["screen-arranger-cancel"] = { click: () => clicks.push("screen-arranger-cancel") };
   doors["dock-edit-cancel"] = { click: () => clicks.push("dock-edit-cancel") };
+  doors["hud-arrange-cancel"] = { click: () => clicks.push("hud-arrange-cancel") };
   const ctx = {
     G: { paused }, els,
     UiLayers: { top: () => (top === "pausemenu" ? els.pausemenu : top === "pmsettings" ? els.pmsettings : top) },
@@ -54,16 +55,20 @@ for (const [layer, door] of [["garrival", "ga-close"], ["photo-studio", "ps-clos
   });
 }
 
-test("P and gamepad Start cancel either layout editor at Home or in a paused race", () => {
-  for (const [id, door] of [["screen-arranger", "screen-arranger-cancel"], ["dock-edit-bar", "dock-edit-cancel"]]) {
+for (const [id, door] of [
+  ["screen-arranger", "screen-arranger-cancel"],
+  ["dock-edit-bar", "dock-edit-cancel"],
+  ["hud-arrange-bar", "hud-arrange-cancel"],
+]) {
+  test(`P and gamepad Start cancel #${id} at Home or in a paused race`, () => {
     for (const paused of [false, true]) {
       const r = rig({ paused, top: { id, dataset: { escClose: door } } });
       r.fn();
       assert.deepEqual(r.clicks, [door]);
       assert.deepEqual(r.toggles, [], id + " keeps race state");
     }
-  }
-});
+  });
+}
 
 test("the pause menu itself on top: the key resumes, as before", () => {
   const r = rig({ top: "pausemenu" });

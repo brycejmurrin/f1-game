@@ -83,6 +83,11 @@ const HudArrange = (() => {
       rect.r + gap <= o.l || rect.l >= o.r + gap || rect.b + gap <= o.t || rect.t >= o.b + gap);
   }
 
+  // Transforms round to subpixels. Allow 1 px of rounding and keep a 5 px gutter.
+  function fitsPainted(rect, zone, obstacles) {
+    return fits(rect, { l: zone.l - 1, t: zone.t - 1, r: zone.r + 1, b: zone.b + 1 }, obstacles, FIT_GAP - 1);
+  }
+
   function envelope(rects) {
     return { l: Math.min(...rects.map(r => r.l)), t: Math.min(...rects.map(r => r.t)),
       r: Math.max(...rects.map(r => r.r)), b: Math.max(...rects.map(r => r.b)) };
@@ -152,7 +157,7 @@ const HudArrange = (() => {
     const history = [], sections = {};
     let editSide = "off", initial = {}, visibilityDraft = {}, undo, edgeToggle;
     let toolPanel, toolSection = "place", referencePick, referenceAction, applyAlignment, referenceChoices = [];
-    let locks = {}, lockButton, previewButton, sampleUndo = [];
+    let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [];
     const geometryButtons = [];
     function visibility(id) {
       const state = HudLayout.visibility(id);
@@ -332,6 +337,12 @@ const HudArrange = (() => {
         header.appendChild(switchButton);
       }
       header.appendChild(move);
+      endPreview = mk("End preview", "End preview of expanded HUD panels", () => {
+        setExpandedPreview(false);
+        after();
+        move.focus();
+      }, "hud-arrange-end-preview");
+      header.appendChild(endPreview);
       header.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
       const apply = mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done");
       apply.style.background = "var(--text,#fff)";
@@ -485,9 +496,10 @@ const HudArrange = (() => {
       lockButton = mk("Lock panel", "Lock panel position and size for this edit", toggleLock, "hud-arrange-lock");
       const fitButton = mk("Fit around my controls", "Fit around my controls", fitAroundControls, "hud-arrange-fit");
       previewButton = mk("Expanded preview", "Expanded preview of race HUD panels", () => {
-        setExpandedPreview(!sampleUndo.length);
-        if (sampleUndo.length) { expanded = false; move.focus(); }
+        setExpandedPreview(true);
+        expanded = false;
         after();
+        endPreview.focus();
       }, "hud-arrange-expanded-preview");
       for (const control of [lockButton, fitButton, previewButton]) fitting.appendChild(control);
       const presets = row(sections.presets.panel, "hud-arrange-presets");
@@ -568,12 +580,11 @@ const HudArrange = (() => {
       const vis = selected && visibility(selected);
       const off = vis && vis.value === "off";
       const overlaps = clash?.length ? "Overlap (" + clash.length + ") · " + clash.slice(0, 2).map(p => p.map(labelOf).join(" × ")).join(", ") : "";
-      const status = message || (overlaps ? overlaps
-        : off ? "hidden in the race \u00b7 SHOW brings it back"
+      const status = message || (!overlaps && (off ? "hidden in the race \u00b7 SHOW brings it back"
         : vis && vis.value === "mixed" ? "some tower readouts are hidden"
         : selected && !vis ? "shown automatically with race events"
-        : "");
-      hintEl.textContent = sampleUndo.length ? ["Expanded sample", status, message && overlaps].filter(Boolean).join(" · ") : status;
+        : ""));
+      hintEl.textContent = [sampleUndo.length && "Expanded sample", status, overlaps].filter(Boolean).join(" · ");
       hintEl.hidden = !hintEl.textContent;
       if (visibilityRow) {
         SettingRow.paint(visibilityRow, vis ? vis.value : "", vis ? vis.choices : []);
@@ -597,7 +608,8 @@ const HudArrange = (() => {
       for (const button of geometryButtons) button.disabled = edgeToggle.disabled;
       lockButton.disabled = !cur;
       lockButton.setAttribute("aria-pressed", String(locked(selected)));
-      previewButton.setAttribute("aria-pressed", String(!!sampleUndo.length));
+      previewButton.hidden = !!sampleUndo.length;
+      endPreview.hidden = !sampleUndo.length;
       if (switchButton) switchButton.hidden = Dom.isDesktop();
       const painted = rects || rectsNow();
       paintReferences(painted);
@@ -795,22 +807,25 @@ const HudArrange = (() => {
 
     function applyPhoneHud() {
       if (!canApplyPhoneHud()) return;
-      flush(); drag = null; pinch = null; pointers.clear(); remember();
-      const layout = { ...layoutSnapshot() };
-      for (const [id, entry] of Object.entries(HudLayoutEditor.phoneHelmetPreset(editSide))) {
-        if (!locked(id)) layout[id] = entry;
+      flush(); drag = null; pinch = null; pointers.clear();
+      const placements = Object.fromEntries(Object.entries(HudLayoutEditor.phoneHelmetPreset(editSide)).filter(([id]) => !locked(id)));
+      if (!Object.keys(placements).length) {
+        after("Unlock a panel to use the iPhone HUD preset.");
+        return;
       }
-      HudLayout.restoreSnapshot(context.set, context.profile, layout);
+      remember();
+      const changed = HudLayout.stagePlacements(placements, context.set, context.profile);
       dropIfUnchanged();
-      after("Aligned phone HUD loaded for " + (editSide === "off" ? "Shared" : "Notch " + editSide) + ".");
+      after(changed ? "iPhone HUD staged for " + (editSide === "off" ? "Shared" : "Notch " + editSide) + "." : "This layout already matches the iPhone HUD preset.");
     }
 
     function placeForFit(id, rect, zone, obstacles, alignRight) {
-      const ratio = [1, .9, .8].find(s => fitBox((rect.r - rect.l) * s, (rect.b - rect.t) * s, zone, obstacles, alignRight));
+      const width = rect.r - rect.l, height = rect.b - rect.t;
+      const originalGoal = fitBox(width, height, zone, obstacles, alignRight);
+      if (originalGoal && Math.abs(originalGoal.l - rect.l) < 1 && fitsPainted(rect, zone, obstacles)) return rect;
+      const ratio = originalGoal ? 1 : [.9, .8].find(s => fitBox(width * s, height * s, zone, obstacles, alignRight));
       if (!ratio) return null;
       const el = elOf(id), before = layoutSnapshot();
-      const originalGoal = fitBox(rect.r - rect.l, rect.b - rect.t, zone, obstacles, alignRight);
-      if (originalGoal && Math.abs(originalGoal.l - rect.l) < 1 && Math.abs(originalGoal.t - rect.t) < 1) return rect;
       let origin = dragOrig(id);
       if (ratio !== 1) origin = HudLayout.set(id, { s: origin.s * ratio }, context.set, context.profile, true);
       const measured = readBox(id, el);
@@ -818,8 +833,7 @@ const HudArrange = (() => {
       if (goal) {
         HudLayout.set(id, dragTo(origin, goal.l - measured.l, goal.t - measured.t, ...layoutWH()), context.set, context.profile, true);
         const painted = readBox(id, el);
-        // CSS transforms round to subpixels. Preserve a 5 px gutter at minimum.
-        if (fits(painted, { l: zone.l - 1, t: zone.t - 1, r: zone.r + 1, b: zone.b + 1 }, obstacles, FIT_GAP - 1)) return painted;
+        if (fitsPainted(painted, zone, obstacles)) return painted;
       }
       HudLayout.restoreSnapshot(context.set, context.profile, before);
       return null;
@@ -852,11 +866,11 @@ const HudArrange = (() => {
       const goal = fitBox(hull.r - hull.l, hull.b - hull.t, zone, obstacles, axis === "right");
       if (!goal) return null;
       const dx = goal.l - hull.l, dy = goal.t - hull.t;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return stack;
+      if (Math.abs(dx) < 1 && fitsPainted(hull, zone, obstacles)) return stack;
       const before = layoutSnapshot();
       for (const { id } of stack) HudLayout.set(id, dragTo(dragOrig(id), dx, dy, geometry.w, geometry.h), context.set, context.profile, true);
       const painted = stack.map(({ id }) => readBox(id, elOf(id)));
-      if (fits(envelope(painted), { l: zone.l - 1, t: zone.t - 1, r: zone.r + 1, b: zone.b + 1 }, obstacles, FIT_GAP - 1)) return painted;
+      if (fitsPainted(envelope(painted), zone, obstacles)) return painted;
       HudLayout.restoreSnapshot(context.set, context.profile, before);
       return null;
     }
@@ -895,7 +909,7 @@ const HudArrange = (() => {
       ];
       remember();
       const skipped = [];
-      let count = 0;
+      let count = 0, moved = 0;
       for (const [axis, ids] of groups) {
         const stack = ids.filter(id => !locked(id)).map(id => boxes.get(id)).filter(Boolean);
         if (!stack.length) continue;
@@ -912,6 +926,7 @@ const HudArrange = (() => {
         if (placedStack) {
           for (const rect of placedStack) boxes.set(rect.id, rect);
           count += stack.length;
+          if (placedStack !== stack) moved += stack.length;
           continue;
         }
         for (const rect of stack) {
@@ -919,14 +934,19 @@ const HudArrange = (() => {
           const aboveRoom = axis === "right" && island === "right" && current(rect.id).edge;
           const placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
             || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right");
-          if (placed) { boxes.set(rect.id, placed); count++; }
+          if (placed) {
+            boxes.set(rect.id, placed); count++;
+            if (placed !== rect) moved++;
+          }
           else skipped.push(labelOf(rect.id));
         }
       }
       dropIfUnchanged();
       setExpandedPreview(previewWasOn);
-      const result = count ? count + (count === 1 ? " panel fits." : " panels fit.") : "No panels fit these zones.";
-      after(skipped.length ? result + " No room for " + skipped.join(", ") + "." : result);
+      const result = moved ? moved + (moved === 1 ? " panel adjusted." : " panels adjusted.")
+        : count ? "Panels already fit." : "";
+      const blocked = skipped.length ? "No room for " + skipped.join(", ") + "." : "";
+      after([result, blocked].filter(Boolean).join(" ") || "No visible, unlocked panels to fit.");
     }
 
     // Recovery is an explicit move, never an automatic placement constraint.
