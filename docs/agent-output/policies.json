@@ -781,6 +781,11 @@
       "presentation": "native",
       "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE line each, then = land-stall; exit 1 on a stall, 3 API"
     },
+    "tools/ci/leg-early-exit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One leg-early-exit line, or a ::error title=Stopped before the spec:: naming the failed job; exit 1 stops the leg, 0 runs it"
+    },
     "tools/ci/live-run-check.mjs": {
       "action": "keep-native",
       "presentation": "native",

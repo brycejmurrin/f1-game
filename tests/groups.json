@@ -252,6 +252,7 @@
     "tests/unit/ci-gpu-census.test.mjs",
     "// CI guards born 2026-10-15: ci-rerun.mjs refuses a superseded/live/green/re-run run; ci-cancel-on-close.yml spares CI from a later reopening. Pure, no network or browser.",
     "tests/unit/ci-guard-tools.test.mjs",
+    "tests/unit/ci-leg-early-exit.test.mjs",
     "tests/unit/ci-pages-train.test.mjs",
     "tests/unit/ci-pr-base.test.mjs",
     "tests/unit/ci-runner-variable.test.mjs",

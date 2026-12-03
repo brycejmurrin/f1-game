@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+/**
+ * @doc A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red.
+ * @section runner
+ * @skill steward
+ *
+ *   node tools/ci/leg-early-exit.mjs            # in a `selected` leg: exit 1 with a ::error:: when the run is already red
+ *   node tools/ci/leg-early-exit.mjs --dry-run  # print the verdict, always exit 0
+ *
+ * WHY (CI review 2026-12-03 row 8, PR #8353). Failed PR runs spent about 520 runner-hours a week, 44% of it after the
+ * first red, and in 16 of 21 sampled failed runs every browser leg was green: the legs ran to the end of a run whose
+ * verdict a guard or node job had already decided. `selected` deliberately has no `needs: guards` (ci.yml, the comment
+ * on the job: the queue hop cost more than the 4-in-100 red runs), so the edge is not added here either. Each leg
+ * reads this run's jobs instead, once before its setup and once just before its spec, and stops when one of them has
+ * already FAILED.
+ *
+ * THE LEG FAILS, IT NEVER PASSES. A leg that skipped its spec and reported success would be a green with no
+ * execution behind it: a re-run of the failed jobs would then re-run the guard alone and could turn the run green
+ * with these legs never run. A failed leg is re-run with the rest, and the run was red anyway (selected-verdict and
+ * ci-verdict both need `guards`). The ::error:: names the job that stopped it, so triage reads the cause, not the leg.
+ *
+ * Only this run's attempt is read (`attempts/<n>/jobs`), so a re-run attempt is never stopped by the attempt before
+ * it. Only failure / timed_out stop a leg (lib/conclusions.mjs FAILED_JOB): a cancelled or still-running job never
+ * does. Every lookup problem is "carry on" (the cost of a wrong carry-on is today's behaviour: the leg runs).
+ * Needs `gh` with GH_TOKEN (actions:read), GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT.
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { FAILED_JOB } from "./lib/conclusions.mjs";
+
+/** The non-browser jobs whose red decides the run before any browser leg can (ci.yml job names; a Pages call's
+ *  `ci / ` prefix is stripped). Prefixes, so the shards and matrix rows match too. */
+export const STOP_ON = Object.freeze(["Structural guards", "Pure-node unit suites", "Per-circuit geometry sweeps", "Parts option-resolution census", "Workflow and shader lints"]);
+const PER_PAGE = 100;
+const MAX_PAGES = 5;
+
+const strip = (name) => String(name || "").replace(/^ci \/ /, "");
+
+/** The first job of `jobs` that is one of STOP_ON and has failed, or null. Pure. */
+export function upstreamRed(jobs) {
+  for (const j of jobs || []) {
+    const name = strip(j && j.name);
+    if (!STOP_ON.some((p) => name === p || name.startsWith(`${p} (`))) continue;
+    if (j.status === "completed" && FAILED_JOB.has(String(j.conclusion || ""))) return { name, conclusion: j.conclusion, url: j.html_url || "" };
+  }
+  return null;
+}
+
+/** This attempt's jobs, or null when a page could not be read. */
+function jobsOfThisAttempt(env) {
+  const { GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = env;
+  if (!repo || !run) return null;
+  const out = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const r = spawnSync("gh", ["api", `repos/${repo}/actions/runs/${run}/attempts/${attempt || 1}/jobs?per_page=${PER_PAGE}&page=${page}`],
+      { encoding: "utf8", maxBuffer: 32 << 20 });
+    if (r.status !== 0) return null;
+    let jobs;
+    try { jobs = JSON.parse(r.stdout).jobs || []; } catch { return null; }
+    out.push(...jobs);
+    if (jobs.length < PER_PAGE) break;
+  }
+  return out;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log("usage: node tools/ci/leg-early-exit.mjs [--dry-run]\n  exit 1 (::error::) when a guard, node-suite or sweep job of this run attempt has failed; else exit 0.");
+    process.exit(0);
+  }
+  const jobs = jobsOfThisAttempt(process.env);
+  if (!jobs) { console.log("leg-early-exit: could not read this run's jobs — the leg runs"); process.exit(0); }
+  const red = upstreamRed(jobs);
+  if (!red) { console.log(`leg-early-exit: no guard, node-suite or sweep job has failed (${jobs.length} jobs read) — the leg runs`); process.exit(0); }
+  console.log(`::error title=Stopped before the spec::${red.name} concluded ${red.conclusion}, so this run is already red; this browser leg stops instead of running its spec (tools/ci/leg-early-exit.mjs). Fix that job first. ${red.url}`);
+  process.exit(argv.includes("--dry-run") ? 0 : 1);
+}
