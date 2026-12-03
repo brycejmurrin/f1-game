@@ -2790,6 +2790,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/car/decal-cache.js",
+      "global": "DecalCache",
+      "roster": "LAZY_DECAL_CACHE"
+    },
+    {
       "path": "js/car/field-lod.js",
       "global": "FieldLod",
       "roster": "tag"

@@ -1025,6 +1025,10 @@
     "js/render/shared/pack-decode.js"
   ],
     LAZY_PACK_DECODE_EDGES: [],
+    LAZY_DECAL_CACHE: [
+    "js/car/decal-cache.js"
+  ],
+    LAZY_DECAL_CACHE_EDGES: [],
     LAZY_TRACK_BUILD: [
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",
