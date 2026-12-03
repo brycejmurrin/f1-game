@@ -53,6 +53,7 @@ function boot(values, shape = "wide", { lazy = true } = {}) {
   const loadLazy = () => { if (vm.runInContext("typeof LayoutPresets", context) === "undefined") vm.runInContext(presetsSrc, context, { filename: absSrc(PRESETS) }); };
   context.SettingsNav = { presets: () => { loads.push(1); loadLazy(); return Promise.resolve(true); } };
   ensureM4(context);
+  vm.runInContext(read("js/data/settings-defaults.js"), context, { filename: absSrc("js/data/settings-defaults.js") });   // boot: the schema tags (#7924 m5)
   vm.runInContext(studioSrc, context, { filename: absSrc(STUDIO) });
   if (lazy) loadLazy();
   const lp = () => vm.runInContext("typeof LayoutPresets === 'undefined' ? null : LayoutPresets", context);

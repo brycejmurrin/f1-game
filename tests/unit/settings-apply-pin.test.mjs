@@ -47,6 +47,7 @@ function boot(p) {
     scaleDeps: { $: (id) => dom.byId(id), els: {}, store, gfx: {} } });
   context.window.document = context.document; context.window.UiShape = undefined;
   loadUiShape(context);
+  vm.runInContext(rd("js/data/settings-defaults.js"), context, { filename: absSrc("js/data/settings-defaults.js") });   // boot: the schema tags (#7924 m5)
   vm.runInContext(rd("js/ui/scale.js"), context, { filename: absSrc("js/ui/scale.js") });
   vm.runInContext("const uiScale = UiScale.create(scaleDeps);", context);
   ensureM4(context);
