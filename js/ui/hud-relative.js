@@ -100,6 +100,9 @@ const HudRelative = (function () {
     return true;
   }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("rel");
+  const compact = () => typeof HudElements !== "undefined" && !!HudElements.compactRelative?.();
+  // A detail preference is separate from the rows temporarily dropped to clear a control.
+  const inDetail = (i, nearest) => !nearest || (i > 0 && i < ROWS - 1);
   /** The same team-colour memo js/ui/hud.js teamCss keeps on the team entry. */
   function teamCss(G, t) {
     if (!t || !G.cssCol) return "";
@@ -121,8 +124,9 @@ const HudRelative = (function () {
     if (root.hidden) root.hidden = false;
     select(cars, player, track.total, rows);
     const vFloor = Math.max(player.speed || 0, (G.vTop ? G.vTop() : PaceMath.V_FALLBACK) * 0.26);
+    const nearest = compact();
     for (let i = 0; i < ROWS; i++) {
-      const r = rows[i], dom = built[i], c = last[i], car = r.car;
+      const r = rows[i], dom = built[i], c = last[i], car = inDetail(i, nearest) ? r.car : null;
       if (!car) { if (!dom.el.hidden) dom.el.hidden = true; c.who = null; smWho[i] = null; continue; }
       if (dom.el.hidden && !dropped[i]) dom.el.hidden = false;
       // Write only when the displayed value changes: gap spelling includes
@@ -157,7 +161,7 @@ const HudRelative = (function () {
     // first (never the player's row) so we never paint a half-row over BRAKE.
     // fitRows forces layout (getBoundingClientRect x passes); the tick is 10 Hz, so
     // run it only when something that decides the fit moved (bug-hunt 2 P9).
-    const key = fitKey();
+    const key = fitKey(nearest);
     if (key !== fitSeen) fitRows();
     // The age is a 1 Hz net for layout the key cannot see. It is READ-ONLY (audit4
     // UB6): compare the boxes fitRows decides from with the ones the last fit left;
@@ -194,11 +198,11 @@ const HudRelative = (function () {
     }
     return k;
   }
-  function fitKey() {
+  function fitKey(nearest) {
     // Off (the default) the card is hidden and fits nothing: the rows, viewport, scale and body
     // class are skipped, and refit() no longer adds a second pass per phone tick (perf hunt 6).
     if (!isOn()) return "off" + clearSig();
-    let k = "";
+    let k = (nearest ?? compact()) ? "near" : "full";
     for (let i = 0; i < ROWS; i++) k += rows[i].car ? "1" : "0";
     const w = doc.defaultView || (typeof window !== "undefined" ? window : null);
     // GameHud's cached viewport: a live innerWidth read after the tick's writes
@@ -236,11 +240,12 @@ const HudRelative = (function () {
   }
   function fitRowsNow() {
     if (!root || !built) return;
-    fitSeen = fitKey(); fitAge = 0;
+    const nearest = compact();
+    fitSeen = fitKey(nearest); fitAge = 0;
     // Phone clearance is an output, never the next layout's input. Restore
     // natural rows and CSS positioning before either pointer-kind path.
     for (let i = 0; i < ROWS; i++) {
-      const hidden = !rows[i].car;
+      const hidden = !rows[i].car || !inDetail(i, nearest);
       dropped[i] = false;
       if (built[i].el.hidden !== hidden) built[i].el.hidden = hidden;
     }
