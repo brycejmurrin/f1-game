@@ -52,9 +52,9 @@ test("pr-board: a `land` row the old board printed `gate=passed → NONE` now sh
   const SHA = "a".repeat(40);
   const pr = { number: 7780, title: "t", draft: false, head: { sha: SHA, ref: "claude/x" }, labels: [{ name: "land" }], body: "", auto_merge: null };
   const guards = [{ name: "Structural guards", status: "completed", conclusion: "success", head_sha: SHA }];
-  const fullJobs = ["CI", "Selected specs (verdict)", "Per-circuit geometry sweeps", "Smoke (page boots, __apex responds)"].map((name) => ({ name, conclusion: "success" }));
-  const runs = [{ id: 1, path: ".github/workflows/ci.yml", status: "completed", conclusion: "success" }];
-  const r = evaluate([{ pr, runs, jobs: fullJobs, jobsRunId: 1, checkRuns: guards, statuses: [st("failure", REFUSED, 240)] }], { now: NOW, deployTip: TIP });
+  const runs = [{ id: 1, path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", check_suite_id: 10 }];
+  const ciCheck = { id: 2, name: "CI", status: "completed", conclusion: "success", app: { slug: "github-actions" }, check_suite: { id: 10 }, head_sha: SHA };
+  const r = evaluate([{ pr, runs, checkRuns: [...guards, ciCheck], statuses: [st("failure", REFUSED, 240)] }], { now: NOW, deployTip: TIP });
   const row = r.rows[0];
   assert.equal(row.ready, "passed");
   assert.equal(row.merge.state, "refused");

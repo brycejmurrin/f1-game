@@ -17,9 +17,11 @@
  *   FOREIGN-ARM  auto-merge armed with a method other than MERGE (squash, rebase)
  *   SYNC         mergeable_state dirty (merge conflict with the deploy branch)
  *   FIX          ci.yml failed on the head, or the Structural guards check failed
- *   RETRIGGER    labelled `land`, not armed, no ci.yml run live on the head and no full-tier job evidence: the ready
- *                flip started no ready run, so every train screen discards it ("no CI credit") and NONE hid it for 16 h
- *                (#8259, #8263; CI review #8353 row 1) → start the ready run (re-flip or a fresh push)
+ *   RETRIGGER    labelled `land`, not armed, no ci.yml run live on the head and no CI credit: merge-gate's own ci row
+ *                (ciVerdict: a successful `CI` check-run from ci.yml on the head; a draft run posts only `CI (draft
+ *                fast tier)`) fails, so every train screen discards it ("no CI credit") and NONE hid it for 16 h
+ *                (#8259, #8263; CI review #8353 row 1) → start the ready run (re-flip or a fresh push). Not
+ *                fullTier: a docs-only ready run has a green `CI` and no browser legs, and trains take it.
  *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges. NONE is not
  *                "fine": --brief flags the MERGE gate STALE (passed/waiting > 45 min, or measured on a moved tip),
  *                REFUSED <rows>, ARM-RACE (passed, unarmed > 5 min) or CLEAN-UNARMED (passed, clean, unarmed > 30 min or
@@ -93,6 +95,7 @@ import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { staleGateTrain } from "./land-stall.mjs";
+import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -163,6 +166,12 @@ export function ciState(runs) {
   return { state, runId: newest.id ?? null };
 }
 
+/** The check-suite ids of the ci.yml runs on a head (merge-gate ciSuitesFor's pin), or null when none carries one. */
+function ciSuites(runs) {
+  const ids = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true)).map((r) => r.check_suite_id).filter((x) => x != null);
+  return ids.length ? new Set(ids) : null;
+}
+
 /** ready-gate.mjs's planVerdict says open: the same rule `ready-gate --pr` exits 1 on. */
 const planOpen = (row) => !!(row.plan && row.plan.state === "open");
 
@@ -186,8 +195,8 @@ export function decide(row) {
   const gateOk = row.ready === "passed";
   if (!row.draft) {
     if (row.armed) return { action: "NONE", why: "armed (MERGE): the ruleset merges when CI and gate are green" };
-    if (row.land && row.ci !== "queued" && row.ci !== "in_progress" && row.fullTier !== true) {
-      return { action: "RETRIGGER", why: `labelled land, ci ${row.ci} with no full-tier job evidence on the head: no train boards it (no CI credit); start the ready run (ccr/convert_to_draft then ccr/ready_for_review, or a fresh push)` };
+    if (row.land && row.ci !== "queued" && row.ci !== "in_progress" && row.ciCredit === false) {
+      return { action: "RETRIGGER", why: `labelled land, ci ${row.ci}, no CI credit (merge gate ci row: ${row.ciCreditWhy || "no CI check-run"}): no train boards it; start the ready run (ccr/convert_to_draft then ccr/ready_for_review, or a fresh push)` };
     }
     if (row.land) return { action: "NONE", why: landWhy(row) };
     if (row.ci !== "success") return { action: "WAIT", why: `ready, ci ${row.ci}: the full tier is not green on the head` };
@@ -242,6 +251,10 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     const unread = it.unread || {};
     const ci = unread.runs ? { state: "unknown", runId: null } : ciState(it.runs);
     const gate = unread.checks ? { state: "unknown", evidence: "check-runs unread" } : guardsVerdict(it.checkRuns || []);
+    // The train's CI credit, by merge-gate's own ci row (ciVerdict pinned to ci.yml's suites on the head). Unread
+    // check-runs or runs leave it null: never RETRIGGER on what was not read.
+    const credit = unread.checks || unread.runs ? null
+      : ciVerdict(it.checkRuns || [], REQUIRED_CHECK, CI_APP, ciSuites(it.runs));
     const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const handoff = handoffLease(pr.body);
     const ownershipReadError = it.comments?.error;
@@ -260,6 +273,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
       fullTier: ci.state === "success" && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
+      ciCredit: credit ? credit.ok : null,
+      ciCreditWhy: credit ? credit.evidence : null,
       failing,
       ready: gate.state,
       readyEvidence: gate.evidence,
