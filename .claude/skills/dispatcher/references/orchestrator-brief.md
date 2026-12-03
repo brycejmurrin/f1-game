@@ -48,7 +48,11 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints its
   id; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
 - One Claude Link window per wave: ONE hands-off bridge `drive` run (#6425) for every pending device check, one ask to
-  Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing; memory `phone-checks-via-claude-link.md`).
+  Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing). Bryce, 2026-11-24 ~21:50Z, "I want to use Claude
+  connect for any phone checks", and ~00:44Z next day, "I can't leave my game session on phone to come back and tell
+  you anything": one bridge issue per device, ONE link and every physical step up front, never a mid-run report from
+  him; read the outcome with bridge commands and post each PR's `device check:` comment yourself (only the tactile
+  part is his); the Safari tab or desktop window stays in front, or its frame numbers are void (skill `phone-bridge`).
 - A TAKEOVER brief states evidence, not a verdict: the lease line, the newest commit trailer and comment time on the
   PR, never "the owner cannot be reached" [11]. Post the adoption comment yourself before launching.
 
@@ -79,6 +83,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 9. **Nothing new** at 30+ open batches (the D-059 intake pause).
 
 Bryce's explicit ask overrides the list for that wave; name his words and time in the brief's ASK line.
+
+Bryce, 2026-11-25 ~00:35Z: read-only roles "don't rely on the merge queue". Rows 4-8 wait only on their own counts and
+the D-059 pause, never "until the queue drains"; a worker waits only on a real code dependency (name the PR and
+launch at its merge), and overlap in the same lines is a coordination note in its brief (D-033), not a wait.
 
 ## The brief
 
@@ -126,6 +134,12 @@ LAUNCH: (create_session metadata; not part of the sent text)
 
 ## While workers run
 
+- **Task list** (Bryce, 2026-11-20 ~07:14Z and 2026-11-25 ~05:27Z: "always have a task list of full plan"): at start,
+  before any other work, build the FULL plan with TaskCreate from the hand-off, the Board and a PR and session
+  survey: one task per stream (each blocked PR chain, the landing set, the batch workers, the taps Bryce owes, upkeep),
+  each with its owning session and next trigger. Update it in the same turn as any merge, launch, archive, decision or
+  tap; it is what survives a compaction. Each cycle read every live worker unprompted (the watchdog below): archive
+  the done or merged, nudge one whose blocker cleared, relaunch one at its cap.
 - Each cycle, and on every child-session event, run the quota watchdog `tools/ci/child-health.mjs` (#5844; usage in
   its header): save `list_sessions {mine:true}` and pass `--blocks` with #1780's comments saved from
   `gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>'` (every page), so it reads every live session
@@ -162,7 +176,7 @@ LAUNCH: (create_session metadata; not part of the sent text)
 
 ## Standing routines
 
-Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` tasks bound to your own session, initiation
+Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a half-hour light check): two `create_trigger` tasks bound to your own session, initiation
 `human_request`; a successor re-creates both and disables the old ones (`update_trigger enabled:false`), never deletes.
 Before `create_trigger`, read your lineage depth with `get_session` (`lineage.depth` against its `limit`): at the limit
 the platform refuses, so print ONE paste-in prompt for Bryce instead of retrying (`docs/plans/2026-10-19-fleet-redesign.md`
@@ -229,7 +243,9 @@ is a cache of it.
 - **Stable rules from the 2026-11-30 playbook:** bodies go through a file written in an EARLIER call (`-F
   body=@<abs file>`) and the API path is spelled literally (a `$VAR` in it is refused); a hook or classifier refusal is
   final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
-  `AskUserQuestion` only while he is active in the session; his answer reaches the worker only as a reply on the
+  `AskUserQuestion` only while he is active in the session (Bryce, 2026-11-24 ~22:27Z: "always use ask user question
+  tool to notify me if you need something"): 1-4 questions, each standing alone, your pick first and marked
+  "(Recommended)", never for status; his answer reaches the worker only as a reply on the
   PR or issue starting `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6, the one relay form).
 
 ## Cross-host requests
