@@ -1466,7 +1466,9 @@ function bridgePress() {
     PointerEvent: function (type, o) { Object.assign(this, init(type, o)); },
     MouseEvent: function (type, o) { Object.assign(this, init(type, o)); },
   };
-  return vm.runInNewContext(m[0] + "; press", ctx);
+  // Named and offset so V8 attributes the snippet to press()'s real lines in the bridge (coverage, breakpoints).
+  const lineOffset = src.slice(0, m.index).split("\n").length - 1;
+  return vm.runInNewContext(m[0] + "; press", ctx, { filename: absSrc("js/agent/apex-bridge.js"), lineOffset });
 }
 
 test("a bridge tap through press() selects a .touchbtn in dock edit mode, and the button never fires (#8396)", () => {
