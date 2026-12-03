@@ -51,6 +51,7 @@
     "DataRealRaceScript",
     "DataResults",
     "DataSchedule",
+    "DataSessionSelect",
     "DataStandings",
     "DataTabUtils",
     "DataTelemetry",
