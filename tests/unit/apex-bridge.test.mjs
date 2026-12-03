@@ -543,9 +543,18 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     if (id) els.set(id, n);
     return n;
   };
-  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup"]) els.get(s).hidden = s !== id; };
+  const DOORS = { "mb-season": "select", "mb-learn": "learn", "mb-data": "datahub", "mb-watch": "datahub", "mb-photo": "photo-studio",
+    "mb-help": "howtoplay", "mb-garage": "carsetup", "mb-settings": "pmsettings" };
+  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup", "season-setup", ...new Set(Object.values(DOORS))]) els.get(s).hidden = s !== id; };
   const overlay = el("overlay", { tag: "DIV" });
-  for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-career", "mb-vs"]) el(id, { parent: overlay });
+  for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-career", "mb-vs", ...Object.keys(DOORS)]) el(id, { parent: overlay });
+  for (const sc of new Set([...Object.values(DOORS), "season-setup"])) if (sc !== "carsetup" && sc !== "select") el(sc, { tag: "DIALOG", hidden: true });
+  const pm = els.get("pmsettings"), panels = [];
+  for (const [door, panel, parent] of [["pm-open-display", "pm-panel-display"], ["pm-open-controls", "pm-panel-controls"], ["pm-audio", "audioset"], ["pm-advanced", "advanced", "pm-panel-controls"]]) {
+    const host = parent ? els.get(parent) : pm, d = el(door, { parent: host }), p = el(panel, { parent: pm, tag: "DIV", hidden: true });
+    panels.push(p);
+    d.onclick = () => setTimeout(() => { for (const q of panels) q.hidden = q !== p && !(parent && q.id === parent); }, 20);
+  }
   const select = el("select", { tag: "DIV", hidden: true });
   const strip = el("sel-tracks", { parent: select, tag: "DIV" });
   ["spa", "monza"].forEach((t, i) => {
@@ -553,7 +562,8 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     r.dataset.trackIdx = String(i);
     r.onclick = () => { for (const c of strip.children) c.setAttribute("aria-pressed", c === r ? "true" : "false"); game.door.readyFor = { trackId: t, tod: game.door.want.tod, weather: game.door.want.weather }; };
   });
-  for (const id of ["sel-go", "sel-car", "sel-back"]) el(id, { parent: select });
+  for (const id of ["sel-go", "sel-car", "sel-back", "sel-customise"]) el(id, { parent: select });
+  els.get("sel-customise").onclick = () => setTimeout(() => { els.get("season-setup").hidden = false; }, 20);   // over #select, which stays up
   const rs = el("race-settings", { tag: "DIALOG", hidden: true });
   const row = (name, values, key) => {
     const sel = el("rs-" + name + "-sel", { parent: rs, tag: "SELECT" });
@@ -570,6 +580,7 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
   el("rs-cancel", { parent: rs });
   const cs = el("carsetup", { tag: "DIV", hidden: true });
   const done = el("cs-done", { parent: cs });
+  for (const [door, sc] of Object.entries(DOORS)) els.get(door).onclick = () => setTimeout(() => show(sc), 30);
   els.get("mb-tt").onclick = () => setTimeout(() => show("select"), 30);   // the title's View Transition lands later
   els.get("mb-daily").onclick = () => { strip.children[1].onclick(); show("select"); };
   els.get("sel-go").onclick = () => show("race-settings");
@@ -659,6 +670,34 @@ test("nav garage entry goes through YOUR CAR and the garage's DONE; daily pins i
   const rd = await bd.api.handle({ cmd: "nav", args: { entry: "daily" } });
   assert.deepEqual(plain(rd.value.steps.map((s) => s.step)), ["mb-daily", "sel-go", "rs-go"]);
   assert.equal(rd.value.door.built, "monza");
+});
+
+test("nav {to}: a title door per mode waits for its screen; settings tabs open their panel; bad routes refused (#7921 m3)", async () => {
+  const want = { season: "season", learn: "learn", data: "datahub", watch: "datahub", studio: "studio", help: "help", garage: "garage", settings: "settings" };
+  for (const [to, screen] of Object.entries(want)) {
+    const dom = menuDom();
+    const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+    const r = await b.api.handle({ cmd: "nav", args: { to } });
+    assert.equal(r.ok, true, to + ": " + JSON.stringify(r));
+    assert.equal(r.value.ok, true, to);
+    assert.equal(r.value.screen, screen, to);
+    assert.equal(r.value.to, to);
+    assert.equal("flow" in r.value, false, "a route reply names no flow");
+    if (to === "season") assert.deepEqual(plain(r.value.steps.map((x) => x.step + ">" + x.screen)), ["mb-season>select", "sel-customise>season"], "SEASON SETUP opens over its picker");
+  }
+  for (const [tab, panel] of [["display", "pm-panel-display"], ["audio", "audioset"], ["advanced", "advanced"]]) {
+    const dom = menuDom();
+    const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+    const r = await b.api.handle({ cmd: "nav", args: { to: "settings", tab } });
+    assert.equal(r.value.ok, true, tab + ": " + JSON.stringify(r.value.steps));
+    assert.equal(dom.els.get(panel).hidden, false, tab);
+    assert.equal(r.value.tab, tab);
+  }
+  const dom = menuDom();
+  const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+  for (const args of [{ to: "career" }, { to: "settings", tab: "files" }, { to: "season", tab: "display" }, { to: "season", track: "spa" }, { to: "data", flow: "race" }])
+    assert.equal((await b.api.handle({ cmd: "nav", args })).ok, false, JSON.stringify(args));
+  assert.equal(dom.log.length, 0, "a refused route presses nothing");
 });
 
 test("nav refuses a bad route up front and reports where a route stopped", async () => {
