@@ -39,40 +39,23 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import circuitFeatures from "../lib/circuit-features.cjs";
+import geoTrace from "../lib/geo-trace.cjs";
 
 const SOURCE = "https://raw.githubusercontent.com/bacinger/f1-circuits/master/f1-circuits.geojson";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CIRCUITS = path.join(ROOT, "js/circuits");
-const R = 6378137;
+const { projector, segmentNearest } = geoTrace;
 
-// Circuits already in the game — game id → upstream feature id. Mirrors
-// CIRCUIT_MAP in tests/specs/f1-track-accuracy.spec.js; used only by --self-check.
-const COMMITTED = {
-  abudhabi: "ae-2009", albert_park: "au-1953", bahrain: "bh-2002",
-  baku: "az-2016", cota: "us-2012", hungaroring: "hu-1986",
-  imola: "it-1953", interlagos: "br-1940", jeddah: "sa-2021",
-  madrid: "es-2026", mexico: "mx-1962", miami: "us-2022",
-  monaco: "mc-1929", monza: "it-1922", montreal: "ca-1978",
-  qatar: "qa-2004", redbull: "at-1969", shanghai: "cn-2004",
-  silverstone: "gb-1948", singapore: "sg-2008", spa: "be-1925",
-  suzuka: "jp-1962", vegas: "us-2023", zandvoort: "nl-1948",
-};
+// Circuits already in the game — game id → upstream feature id, from the one
+// owner (tools/lib/circuit-features.cjs); used only by --self-check.
+const { CALENDAR: COMMITTED, CLASSICS } = circuitFeatures;
 
 // Circuits whose committed trace was deliberately hand-edited away from the
 // upstream digitisation (Baku's old-town section is up to 45 m off). The bar
 // for these is their MEASURED drift, so further drift fails; re-import (or a
 // new edit) lowers or raises it with a reason.
 const HAND_TUNED = { baku: 15 };
-
-// The retired / off-calendar circuits upstream carries that the game does not.
-const CLASSICS = {
-  hockenheim: "de-1932", nurburgring: "de-1927", catalunya: "es-1991",
-  sepang: "my-1999", istanbul: "tr-2005", paul_ricard: "fr-1969",
-  portimao: "pt-2008", sochi: "ru-2014", mugello: "it-1914",
-  magny_cours: "fr-1960", estoril: "pt-1972", kyalami: "za-1961",
-  watkins_glen: "us-1956", indianapolis: "us-1909", buenos_aires: "ar-1952",
-  jacarepagua: "br-1977",
-};
 
 /* ---------- projection ---------- */
 
@@ -81,24 +64,10 @@ export function project(coords) {
   if (!Array.isArray(coords) || coords.length < 3 || coords.length > 100000
       || !coords.every((p) => Array.isArray(p) && p.length >= 2 && p.slice(0, 2).every(Number.isFinite)))
     throw new Error("Circuit coordinates must contain 3..100000 finite lon/lat pairs");
-  const n = coords.length;
-  let lon0 = 0, lat0 = 0;
-  for (const [lon, lat] of coords) { lon0 += lon; lat0 += lat; }
-  lon0 /= n; lat0 /= n;
-  const kx = (Math.PI / 180) * R * Math.cos((lat0 * Math.PI) / 180);
-  const kz = (Math.PI / 180) * R;
-
-  let pts = coords.map(([lon, lat]) => [-(lon - lon0) * kx, (lat - lat0) * kz]);
-  // Upstream rings are closed (last vertex repeats the first). def.path is
-  // an OPEN loop — the Catmull-Rom pass closes it — so drop the duplicate.
-  const last = pts[pts.length - 1];
-  if (Math.hypot(last[0] - pts[0][0], last[1] - pts[0][1]) < 1) pts = pts.slice(0, -1);
-
-  // Recentre on the bounding box, matching the committed traces.
-  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
-  const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
-  const cz = (Math.max(...zs) + Math.min(...zs)) / 2;
-  pts = pts.map(([x, z]) => [round1(x - cx), round1(z - cz)]);
+  // Shared with startline-snap (tools/lib/geo-trace.cjs): mean-centred,
+  // x mirrored, closing duplicate dropped (def.path is an OPEN loop — the
+  // Catmull-Rom pass closes it), recentred on the bounding box.
+  const { pts } = projector(coords);
 
   let len = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -106,11 +75,6 @@ export function project(coords) {
     len += Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
   return { len: Math.round(len), pts };
-}
-
-function round1(v) {
-  const r = Math.round(v * 10) / 10;
-  return Object.is(r, -0) ? 0 : r;
 }
 
 // Signed area in projected space. Positive = counter-clockwise on screen.
@@ -181,11 +145,7 @@ export function meanError(a, b) {
   return best;
 }
 
-function segDist(p, a, b) {
-  const vx = b[0] - a[0], vz = b[1] - a[1], l2 = vx * vx + vz * vz;
-  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / l2)) : 0;
-  return Math.hypot(p[0] - a[0] - t * vx, p[1] - a[1] - t * vz);
-}
+const segDist = (p, a, b) => segmentNearest(p, a, b).d;
 function toPolyline(p, pts) {
   let d = Infinity;
   for (let i = 0; i < pts.length; i++) d = Math.min(d, segDist(p, pts[i], pts[(i + 1) % pts.length]));
@@ -203,10 +163,7 @@ function polylineError(a, b) {
     for (const p of a) {
       let bd = Infinity, bq = null;
       for (let i = 0; i < B.length; i++) {
-        const u = B[i], v = B[(i + 1) % B.length];
-        const vx = v[0] - u[0], vz = v[1] - u[1], l2 = vx * vx + vz * vz;
-        const t = l2 ? Math.max(0, Math.min(1, ((p[0] - u[0]) * vx + (p[1] - u[1]) * vz) / l2)) : 0;
-        const q = [u[0] + t * vx, u[1] + t * vz], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+        const { q, d } = segmentNearest(p, B[i], B[(i + 1) % B.length]);
         if (d < bd) { bd = d; bq = q; }
       }
       rx += p[0] - bq[0]; rz += p[1] - bq[1];
