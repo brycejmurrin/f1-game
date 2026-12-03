@@ -26,7 +26,10 @@ const WallEndFace = (function () {
   // Called by WallClamp.apply BEFORE the lateral pin, with the limits at the new
   // s. Returns true when it held the car at the face (c.s restored, speed scrubbed).
   function apply(c, track, lim, dt) {
-    if (!c.human || c._prevS == null) return false;
+    // Player or AI, when the previous s is finite (#8343). AI advances s after
+    // this call, so a normal step has ds ≈ 0 and the travel test declines; a
+    // shove leaves _prevS behind and meets the same FACE_DROP hold.
+    if (!Number.isFinite(c._prevS)) return false;
     let ds = c.s - c._prevS;
     const L = track.total;
     if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L;
