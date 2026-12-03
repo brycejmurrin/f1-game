@@ -1,0 +1,38 @@
+# CODE-HUNT-RACE — 2026-12-02
+
+Kind: incident · Re-measure-by: 2027-03-03
+
+Summary: Six confirmed race, AI, and track bugs. The highest is a storm safety car that redeploys when race control changes hands.
+
+Static bug hunt (read-only). Slice: `js/race`, `js/track`, `js/circuits`, AI racecraft, race control.
+
+Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0`
+
+Only rows checked against the current tree are ranked. Eight read-only hunters covered sub-slices; the lead re-read every ranked site.
+
+## Ranked
+
+| # | What / where | Mechanism | Player impact | Fix sketch | Test | Risk | Collides |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | `js/race/race-control.js:666` (`stormTick`), `js/net/netplay.js:1434` (`ownsRaceControl`), `js/race/race-control.js:578` (`apply`) | `stormTick` runs only after `ownsRaceControl()` (`!active \|\| role === "host"`). `stormSince` is set only there. A guest never ticks it. When the room goes inactive the survivor owns race control with `stormSince` still null, so a storm still in `raceWeather` is a new deployment: `wxHeld = 3` and a full `SC_ROLL_S` / `SC_START_S` window. `apply` copies level and counts only, so `capHoldT` does not survive the same handoff. | A friend race that loses the host during a storm gives the remaining driver a second safety car, or brings back a flag the host had already capped. | Carry `stormSince`, `wxHeld`, and `capHoldT` on the CAUTION snapshot. The first owned tick seeds them. A null clock is a new storm only when this peer has owned the race since the storm began. | `race-control.test.mjs`: apply a green CAUTION, storm weather still set, flip `ownsRaceControl` on. Level stays 0 when the host window has already elapsed. A second case: `capHoldT > 0` on the snapshot suppresses the same hazard picture. | A stale snapshot can hold the safety car after the storm has eased. Seed elapsed time, and let `rehold` drop it. | #8278 and #8282 both edit `js/race/race-control.js` |
+| 2 | `js/race/sporting-regs.js:296` (`createBlueFlagWatch` `tick`) | `!lapper` calls `reset()`, which clears `pen` and `hold`. `blueFlagCar` widens a held lapper to `BLUE_KEEP_S` (1.6 s). One tick outside that returns null and the 8 s penalty latch starts over, so `addPenalty` can fire again for the same spell. | A driver being lapped can take +5 s twice when the gap flickers around 1.6 s. | Keep `pen` latched until that car is ahead on `prog`. A new lapper still starts a new episode. | `sporting-regs.test.mjs`: 8 s hold, one null tick, 8 s hold, one `addPenalty`. | A genuine second lapper must still be allowed to penalise. Key the latch on car identity. | #8282 edits `tests/unit/sporting-regs.test.mjs` |
+| 3 | `js/physics/ai-corridor.js:103` (`planAllows`), call at `js/game.js:5904` | `choose` stamps `plan.of`. `planAllows` is true for any other blocker, and `AiDrive.otPull` (`js/physics/ai-drive.js:751`) then returns a lateral pull with no new `choose`. A side-0 verdict covers only the car it was scored against. | An AI car pulls toward a passing lane that was never scored for the car now ahead, rubs, and goes into dig-out. | When `plan.of !== blocker`, skip the pull until `choose` has run for that blocker. | `ai-corridor.test.mjs`: after a side-0 plan vs car A, `planAllows(plan, B)` does not authorise `otPull` until `choose(..., B)`. | The previous bug was a side-0 plan blocking every later car. Re-score the new blocker. Keep the old veto off other cars. | #8278 edits `js/game.js` |
+| 4 | `js/race/pit-lane.js:455` (`approachV`), latch `js/race/pit-lane.js:1039`, `inLane` `js/race/pit-lane.js:514` | `toBox < 0` (past the box centre) makes `approachV` return `Infinity`, so the pit limiter is the only cap. The stop latch still accepts `boxAt + 2*BOX_TOL` when speed is under `BOX_SPEED_FRAC`. The early return at line 1011 covers `pitState === "none"` only. A car that is already `"lane"` in that past-centre band stays at the limit, misses the box, and is limited until it leaves the window (`js/race/pit-lane.js:953`). State then clears. The AI plan stays armed for the next lap. | An AI that reaches its box already past the centre does the rest of the pit lane at the limit and skips the stop. It tries again next lap. It does not stay limited on the racing line. | While `pitState === "lane"` and the car is still inside the latch, return `CRAWL_V` past the centre. Keep a car that is already past the whole latch on the "come round again" path. | `pit-lane-vm.test.mjs`: `pitState: "lane"`, `throughM` in `(boxAt, boxAt+2*BOX_TOL]`, assert `approachV` is finite and a slow car latches. | A car at the limit that has already passed the box should still miss the stop. The envelope is for the car that can still stop. | #8282 edits `js/race/pit-lane.js` |
+| 5 | `js/physics/debris-world.js:329` (`demoteCarKinematic`), caller `js/physics/incident-sim.js:418` | `_dynCars.delete(i)` runs before `setBodyType(Kinematic)`. On throw the catch returns false and does not put `i` back. `handbackCar` ignores the false return. The mirror stays Dynamic and is no longer in the owned set. | Only when `setBodyType` throws. A car just handed back from a crash can keep a live dynamic body that the kinematic pose no longer owns. | Call `setBodyType` first. Delete the index only after it succeeds. | A unit that stubs `setBodyType` to throw and asserts the index is still owned, or the body was removed. | The success path should stay one demote and one kinematic pose. | none open on these files |
+| 6 | `js/circuits/jacarepagua.js:56` (`bankZones` turn 5), bound at `js/track/core/mesh.js:218` | `turn` is 1-based into `def.turns`. Turn 5 is `turns[4]` = 0.3460. The comment calls it the lagoon sweep and "frac 0.47". 0.47 is not an apex. The later apex 0.7535 is turn 6. The zone is 4.5° over `widthM` 200. | Banking sits on the opening complex. The lagoon sweep at 0.7535 stays flat. Grip and the AI line through that corner are wrong. Historic circuit. | Re-seat the zone on the lagoon apex after a survey, and correct the comment. | A bank-centre check: the zone's apex is within 60 m of the corner the comment names. | Pointing the bank at turn 6 without a survey can bank the other wrong corner. | none open |
+
+## Known, still live, not re-filed
+
+- #8171: storm easing can announce the safety car in while debris holds level 3. `stormTick` still has that cue (`js/race/race-control.js:653`).
+- #7798: an AI fanned in traffic keeps that lane. `adaptLane` still homes slowly in clear air.
+- #7931 already owns the `SimState` `sectorValid` part. `js/race/lap-retry.js:29` documents the gap. A retry can time a fragment sector.
+- `KNOWN_START_REDS` in `tests/unit/track-validate-fleet.test.mjs`: `magny_cours` (`startFrac` 0.99), `mosport`, `mont_tremblant`. The start-line judge is still red. The grid and the pit exit sit short of a straight.
+- Defect ledger: AI brake-by-`excess/pace` overshoots at OVERALL SPEED 1.34. Still the open decision in `AiDrive.brakeDecision`.
+- `StoppedCars` going quiet after 60 s (`STOP_RECOVER`) is the comment in `js/race/stopped-cars.js:42`. A car the marshals have had must not neutralise the race for good.
+- Track-limits `penaltyWhy` dedupe, and `failureSample >= risk` surviving, are pinned by unit tests.
+
+## Checked and left out
+
+`hazards()` counts sleeping shards, cones, and panels. It does not count cars, so it does not double-count a stopped car. A missed pit stop clears `pitState` at the window exit. It is a skipped stop, which is row 4, not a car limited for the rest of the race. The n–z centreline kink and Shanghai fold figures came from a hunter run of `verify-track` and were not re-measured here, so they are not ranked.
+
+Tools used: lsp 105 · grep 107 · read 128 · subagents 8
