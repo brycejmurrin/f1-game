@@ -460,8 +460,9 @@ const SaveFile = (function () {
   // ── SEED EMULATION (#6602 phase 9; #7933 m6) ────────────────────────────
   // toStorage(readResult, rawKeys) → { ok, reason?, json: {k: v}, raw: {k: v} }: the store keys a file's
   // settings section boots as (k after the `apex26.` prefix). PURE. `rawKeys` names the raw-lane rows (the settings
-  // SPEC's `lane: "raw"` keys); an unset (null) row is left out, as writePreferences removes it. The
-  // steering sheet is stamped current exactly as apply() does, so a seed never runs the ladder twice.
+  // SPEC's `lane: "raw"` keys); an unset (null) row is left out, as writePreferences removes it. When
+  // SteerTuning is loaded, the steering sheet is migrated and stamped current as apply() does (the ladder runs
+  // once); without it (the phone tools' VM) the sheet keeps its own steerSchema and the boot migrates it.
   function toStorage(rd, rawKeys) {
     const out = { ok: true, json: {}, raw: {} };
     if (!rd || !rd.ok) return Object.assign(out, { ok: false, reason: (rd && rd.reason) || "not-read" });

@@ -93,7 +93,8 @@ export function ownerStore({ root = ROOT, exportJson = null, specSource = null, 
   const spec = specSource ?? fs.readFileSync(root + "js/ui/settings-export.js", "utf8");
   const rawKeys = [...spec.matchAll(/k: "([^"]+)", lane: "raw"/g)].map((m) => m[1]);
   const SaveFile = saveFileModule(root);
-  const rd = SaveFile.read(exp);
+  // A raw appearance snapshot (phone-appearance-*.json) carries no `format`: it is a settings file's body.
+  const rd = SaveFile.read(exp && exp.format == null && exp.settings ? { format: "apex26-settings-v1", ...exp } : exp);
   const st = SaveFile.toStorage(rd, rawKeys);
   if (!st.ok) throw new Error(`bryce-phone: ${file || "exportJson"} is not a loadable save file (${st.reason})`);
   return { store: { json: { ...st.json }, raw: { ...st.raw } }, userAgent: rd.device?.userAgent || null, exportedAt: rd.exportedAt || null };

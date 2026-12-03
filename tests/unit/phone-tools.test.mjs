@@ -235,3 +235,11 @@ test("phone windows: one record, the measured Safari tab, read by bryce-phone, t
   const heights = [...GEOS.filter((g) => g.w === 852).map((g) => g.h), ...VIEWPORTS.filter((e) => e[1].viewport.width === 852).map((e) => e[1].viewport.height)];
   assert.deepEqual(heights.filter((h) => h === 344), [], "no guessed Safari height");
 });
+
+test("ownerStore seeds every settings export in tests/data, the format-less appearance snapshot too (#7933 m6)", () => {
+  const files = fs.readdirSync(path.join(ROOT, "tests/data")).filter((n) => /^(settings-.*export.*|phone-appearance-.*)\.json$/.test(n));
+  for (const n of files) {
+    const o = ownerStore({ file: "tests/data/" + n });
+    assert.ok(Object.keys(storeEntries(o.store)).length > 0, n + " seeds its preferences");
+  }
+});
