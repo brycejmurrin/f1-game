@@ -420,9 +420,9 @@ const PlayerForces = (function () {
     // the grip reserve that hid it: the rear slid past the front and the nose
     // snapped to the apex (rear slip 18.2°, yaw +29 % on the shipped seat).
     // While the pedal is in, an extra yaw damp engages as the rear's slip angle
-    // runs past the front's (0 at equal slip, full 1° beyond), so the car
-    // pushes wide instead of spinning in. A braked TURN-IN keeps |αR| ≤ |αF|
-    // and is untouched (trail-brake rotation stays). Own state only: the two
+    // runs past the front's (0 up to 0.35° beyond, full at 1°), so the car
+    // pushes wide instead of spinning in. A braked TURN-IN stays inside that
+    // 0.35° and keeps its rotation (see ONSET below). Own state only: the two
     // axles' slip angles, never the road's curvature (PHYSICS.md §Curvature
     // channels). Applied implicitly (÷(1 + D·dt)) so a stiff gain cannot flip
     // the yaw rate's sign; exactly 1 when off (coast, throttle, straight line).

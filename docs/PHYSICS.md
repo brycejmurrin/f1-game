@@ -128,11 +128,13 @@ gates only the pedal's share, so the load moving forward still unloads the
 rear. With factory parts at ×1.0 (§Parts parity) no car had the grip reserve
 that hid it, and a mid-corner stamp slid the rear past the front (shipped seat
 18.2° and yaw +29 %, pin 14.5° and +16 %). While the pedal is in, an extra yaw
-damp engages as the rear's slip angle runs past the front's (0 at equal slip,
-full 1° beyond, gain 80/s per `YAW_DAMP`, applied implicitly so it cannot flip
-the yaw rate's sign), and the car pushes wide instead: 7.4° / 7.5° and −4 %
+damp engages as the rear's slip angle runs past the front's (0 up to 0.35°
+beyond, full at 1°, gain 80/s per `YAW_DAMP`, applied implicitly so it cannot
+flip the yaw rate's sign), and the car pushes wide instead
 (`trail-brake-turnin.test.mjs`: rear ≤ 8°, yaw rise ≤ 15 % on every seat). A
-braked turn-in keeps |αR| ≤ |αF| and keeps its rotation. It reads only the
+braked turn-in stays inside that 0.35° and keeps its rotation: at DOWNFORCE 1.3
+an onset at equal slip clamped a full-pedal turn-in to 0.964× a coast; the
+0.35° onset reads 1.049× (#8153). It reads only the
 axles' own slip angles, never the road. Engine braking — the coast
 part of a deceleration, `brakeMix` ramps the pedal's share in from coast drag
 to 1.5× it — and the THROTTLE charge the driven rear only: the undriven front
