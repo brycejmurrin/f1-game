@@ -31,9 +31,11 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - Group at launch: at most 3 small `ready` issues of one area or the same files become one `batch` issue
   (`## Members`, `## Merge order`; `tools/ci/lib/gh-rows.mjs` `batchMembers`), one worker, one PR, about 400 changed lines at most
   (Bryce's `decision: B1`, PR #6377); unrelated issues stay one PR each.
-- Adopt only a lapsed or handed-back lease, never a parked one (skill `steward` §Lane 3). `pr-board.mjs --brief`
-  prints `lease …` and `churn: adopted Nx`; a `land` PR whose until-time passed reads `lease lapsed` (#7837 F2): check
-  its owner with `list_sessions` (archived → adopt or `CONTINUE PR`); a churn PR (3+ adopters) gets one worker that stays until `land`.
+- Adopt only a lapsed or handed-back lease, never a parked one while its label stands (skill `steward` §Lane 3).
+  `pr-board.mjs --brief` prints `lease …` and `churn: adopted Nx`. A `land` PR is re-owned only on a red check, a
+  failed or REFUSED `gate`, a conflict or a red train car (steward §After land); `lease lapsed` (#7837 F2) with an
+  archived owner alone is `WATCH #n` to the PR sentinel, never a `CONTINUE PR` (15 of 59 adoptions in 22 h were green
+  queued `land` PRs, #8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
 - Re-verify on the deploy tip first; a worker closes an already-fixed issue with evidence and opens no PR.
 - A hunt, survey or plan issue is a STAGING issue: close it once every row is handed off, not when built; parked rows go to the rolling decisions and device-checks issues (D-059).
 - Filed issues: one type, `area:*`, `source:*`; a hunt or Gardener reports as a `tracking` issue (steward labels.md).

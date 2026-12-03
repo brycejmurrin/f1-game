@@ -35,14 +35,18 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    comment, write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
-   Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays, up to 24 h past its
-   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR past its until-time reads `lapsed`, #7837 F2). Sync a PR only as its live owner, as the last
+   Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays
+   (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; past 24 h over its until-time a park and a `land` PR read `lapsed`,
+   #7837 F2, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
+   removal (Bryce's answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last
    step before `land`; sweeps skip parked PRs.
 4. **Already fixed** on the deploy tip: comment the evidence (sha and the repro you ran), close the issue as completed.
    No PR, no question.
 5. **Cap.** The brief's `STOP AT` (`start+<N>k` is a budget above your first turn's context; the worker brief
-   `tools/ci/worker-prompt.md`, its `Caps:` paragraph) and $10 soft (cost): finish the unit, push, refresh Plan and Hand-off, add
-   `needs-owner`, end (skill `handoff`). Nothing archives you for cost; keeping the soft cap is yours.
+   `tools/ci/worker-prompt.md`, its `Caps:` paragraph) and $10 soft (cost): finish the unit, push, refresh Plan and Hand-off,
+   then by what `next:` is. Work left: release (`owner: released <host>:<id>`, comment `releases PR #<n>`), add
+   `needs-owner`, end (skill `handoff`). Only a wait (CI, a train, Bryce, another PR): no release and no `needs-owner`;
+   park (§Lane 3) or, at `land`, `owner: landing` (§Land 4). Nothing archives you for cost; keeping the soft cap is yours.
 6. **Ask = `needs-decision` plus ONE comment** with the options, your pick and the exact line to paste
    (`decision: <option>`), posted when the question is first predictable, not after CI confirms it; then keep working
    on what does not depend on it. No question to the user at the end of a turn, no `AskUserQuestion`. Bryce answers with his own label
@@ -144,9 +148,9 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 Before `land`, the subscribed owner fixes a red on its own head (§Red); after it, the owner is gone (§Land 4). The
 orchestrator session (skill `dispatcher`; the dispatch Action retired 2026-11-25, #6536) re-owns only a silent owner:
 a PR idle past its window gets `needs-owner` and one `CONTINUE PR #<n>` launch; a green `released` PR that needs only
-the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned while its lease holds; once its
-until-time has passed (`lease lapsed`, #7837 F2) and its owner session is archived or dead, it is re-owned like any
-PR (a live owner past its until-time is nudged, not replaced). "Live" is an ancestry test against the live `apex-sha`
+the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session. A `land` PR is re-owned only on
+a red check, a failed or REFUSED `gate`, a conflict or a red train car, whatever its lease reads (`lapsed` and an
+archived owner included: the owner left at `land` by design); else it is WATCHed by the PR sentinel. "Live" is an ancestry test against the live `apex-sha`
 (agent `deploy-research`; skill `check`), never a green PR.
 
 ## CI — the orchestrator only
