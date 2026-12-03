@@ -543,12 +543,12 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     if (id) els.set(id, n);
     return n;
   };
-  const DOORS = { "mb-season": "season-setup", "mb-learn": "learn", "mb-data": "datahub", "mb-watch": "datahub", "mb-photo": "photo-studio",
+  const DOORS = { "mb-season": "select", "mb-learn": "learn", "mb-data": "datahub", "mb-watch": "datahub", "mb-photo": "photo-studio",
     "mb-help": "howtoplay", "mb-garage": "carsetup", "mb-settings": "pmsettings" };
-  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup", ...new Set(Object.values(DOORS))]) els.get(s).hidden = s !== id; };
+  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup", "season-setup", ...new Set(Object.values(DOORS))]) els.get(s).hidden = s !== id; };
   const overlay = el("overlay", { tag: "DIV" });
   for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-career", "mb-vs", ...Object.keys(DOORS)]) el(id, { parent: overlay });
-  for (const sc of new Set(Object.values(DOORS))) if (sc !== "carsetup") el(sc, { tag: "DIALOG", hidden: true });
+  for (const sc of new Set([...Object.values(DOORS), "season-setup"])) if (sc !== "carsetup" && sc !== "select") el(sc, { tag: "DIALOG", hidden: true });
   const pm = els.get("pmsettings"), panels = [];
   for (const [door, panel, parent] of [["pm-open-display", "pm-panel-display"], ["pm-open-controls", "pm-panel-controls"], ["pm-audio", "audioset"], ["pm-advanced", "advanced", "pm-panel-controls"]]) {
     const host = parent ? els.get(parent) : pm, d = el(door, { parent: host }), p = el(panel, { parent: pm, tag: "DIV", hidden: true });
@@ -562,7 +562,8 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     r.dataset.trackIdx = String(i);
     r.onclick = () => { for (const c of strip.children) c.setAttribute("aria-pressed", c === r ? "true" : "false"); game.door.readyFor = { trackId: t, tod: game.door.want.tod, weather: game.door.want.weather }; };
   });
-  for (const id of ["sel-go", "sel-car", "sel-back"]) el(id, { parent: select });
+  for (const id of ["sel-go", "sel-car", "sel-back", "sel-customise"]) el(id, { parent: select });
+  els.get("sel-customise").onclick = () => setTimeout(() => { els.get("season-setup").hidden = false; }, 20);   // over #select, which stays up
   const rs = el("race-settings", { tag: "DIALOG", hidden: true });
   const row = (name, values, key) => {
     const sel = el("rs-" + name + "-sel", { parent: rs, tag: "SELECT" });
@@ -681,7 +682,8 @@ test("nav {to}: a title door per mode waits for its screen; settings tabs open t
     assert.equal(r.value.ok, true, to);
     assert.equal(r.value.screen, screen, to);
     assert.equal(r.value.to, to);
-    assert.equal("flow" in plain(r.value), false, "a route reply names no flow");
+    assert.equal("flow" in r.value, false, "a route reply names no flow");
+    if (to === "season") assert.deepEqual(plain(r.value.steps.map((x) => x.step + ">" + x.screen)), ["mb-season>select", "sel-customise>season"], "SEASON SETUP opens over its picker");
   }
   for (const [tab, panel] of [["display", "pm-panel-display"], ["audio", "audioset"], ["advanced", "advanced"]]) {
     const dom = menuDom();

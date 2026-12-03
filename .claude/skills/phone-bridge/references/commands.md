@@ -101,11 +101,12 @@ haptics, tilt permission and fullscreen behave as before the first real touch. `
 door: `built` (the circuit id built), `dark`, `readyFor` (the circuit, tod and weather the menu prep readied) and
 `want` (the session asked for) and `driveOut`; `readyFor` ≠ the asked tod / weather is the wrong world.
 
-Every other title door: `{"cmd":"nav","args":{"to":"season"}}` taps that door and waits for its screen (`season`,
-`learn`, `datahub` (DATA HUB and WATCH), `studio` (PHOTO STUDIO), `help`, `garage`, `settings`). With `to:"settings"`,
+Every other title door: `{"cmd":"nav","args":{"to":"season"}}` taps that door and waits for its screen (`season`:
+the SEASON door opens its circuit picker, then CUSTOMISE SEASON opens SEASON SETUP over it; `learn`, `datahub` (DATA HUB and WATCH), `studio` (PHOTO STUDIO), `help`, `garage`, `settings`). With `to:"settings"`,
 `tab` opens one settings page: `controls driving display appearance a11y audio graphics visual progress credits
 advanced` (ADVANCED goes through CONTROLS). SAVES & DATA is a denied door and has no tab. `to` takes no flow, track,
-weather, tod, entry or go. The route table is `ROUTES` / `TABS` in `js/agent/apex-bridge.js`.
+weather, tod, entry or go. The route table is `ROUTES` / `TABS` in `js/agent/apex-bridge.js`. `screen` now names these
+screens too: SETTINGS opened from pause reads `settings`, not `pause`.
 
 #5835 drive-out world, all three entries (one comment each; Bryce on the title screen first, a `reload` between):
 

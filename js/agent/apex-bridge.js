@@ -541,7 +541,7 @@ const ApexBridge = (function () {
   const CONTROLS = 'button,a,summary,input,select,label,[role],[data-track-idx],[tabindex]';
   // Topmost first: the first visible one names the screen; none = the race itself (info().state).
   const SCREENS = [["results", "results"], ["pausemenu", "pause"], ["quali", "quali"], ["race-settings", "setup"],
-    ["loading", "loading"], ["carsetup", "garage"], ["select", "select"], ["pmsettings", "settings"], ["season-setup", "season"],
+    ["loading", "loading"], ["carsetup", "garage"], ["season-setup", "season"], ["select", "select"], ["pmsettings", "settings"],
     ["datahub", "datahub"], ["learn", "learn"], ["photo-studio", "studio"], ["howtoplay", "help"], ["overlay", "title"]];
   const NAV_STEP_MS = 20000, NAV_GO_MS = 60000;
   const byId = (id) => (typeof document !== "undefined" && document.getElementById ? document.getElementById(id) : null);
@@ -811,8 +811,11 @@ const ApexBridge = (function () {
   const FLOWS = { tt: "mb-tt", race: "mb-race" };
   // ROUTES (#6582 unit 6, #7921 m3): `nav {to}` opens one title door and waits for its screen; `to:"settings"` with
   // `tab` then opens that settings page (its hub door, then its panel). SAVES & DATA is a TAP_DENY door: not a tab here.
-  const ROUTES = { season: ["mb-season", "season"], learn: ["mb-learn", "learn"], data: ["mb-data", "datahub"], watch: ["mb-watch", "datahub"],
-    studio: ["mb-photo", "studio"], help: ["mb-help", "help"], garage: ["mb-garage", "garage"], settings: ["mb-settings", "settings"] };
+  // Each route is its [door id, screen] steps: SEASON's door opens its circuit picker (js/ui/title-flow.js), and
+  // SEASON SETUP opens over it from CUSTOMISE (js/ui/select-screen.js `sel-customise`).
+  const ROUTES = { season: [["mb-season", "select"], ["sel-customise", "season"]], learn: [["mb-learn", "learn"]], data: [["mb-data", "datahub"]],
+    watch: [["mb-watch", "datahub"]], studio: [["mb-photo", "studio"]], help: [["mb-help", "help"]], garage: [["mb-garage", "garage"]],
+    settings: [["mb-settings", "settings"]] };
   const TABS = ["controls", "driving", "display", "appearance", "a11y", "audio", "graphics", "visual", "progress", "credits", "advanced"];
   function tabSteps(tab) {   // [door id, panel id] pairs, as js/ui/settings-tabs.js routes names them
     if (tab === "audio") return [["pm-audio", "audioset"]];
@@ -823,8 +826,7 @@ const ApexBridge = (function () {
     if (!own(ROUTES, a.to)) throw new Error("nav.to must be one of " + Object.keys(ROUTES).join(", "));
     if (a.tab != null && (a.to !== "settings" || !TABS.includes(a.tab))) throw new Error("nav.tab takes to:\"settings\" and one of " + TABS.join(", "));
     for (const k of ["flow", "entry", "track", "weather", "tod", "go"]) if (a[k] != null) throw new Error("nav.to takes no " + k);
-    const [door, screen] = ROUTES[a.to];
-    if (!(await step(door, () => tapEl({ id: door }), screen))) return done(false);
+    for (const [door, screen] of ROUTES[a.to]) if (!(await step(door, () => tapEl({ id: door }), screen))) return done(false);
     for (const [id, panel] of a.tab != null ? tabSteps(a.tab) : []) if (!(await step(id, () => tapEl({ id }), () => shown(byId(panel))))) return done(false);
     return done(true);
   }
@@ -848,9 +850,10 @@ const ApexBridge = (function () {
       steps.push(Object.assign({ step: name, ok, screen: screenNow(), ms: Date.now() - s0 }, out != null && out !== true ? { value: out } : {}));
       return ok;
     };
-    const done = (ok) => ({ ok, flow, entry, screen: screenNow(), state: gameState(), ms: Date.now() - t0, steps, door: door() });
+    const done = (ok) => Object.assign({ ok }, isRoute ? Object.assign({ to: a.to }, a.tab != null ? { tab: a.tab } : {}) : { flow, entry },
+      { screen: screenNow(), state: gameState(), ms: Date.now() - t0, steps, door: door() });
     if (screenNow() !== "title") throw new Error("nav starts on the title screen (now " + screenNow() + ")");
-    if (isRoute) return route(a, step, (ok) => Object.assign(done(ok), { flow: undefined, entry: undefined, to: a.to }, a.tab != null ? { tab: a.tab } : {}));
+    if (isRoute) return route(a, step, done);
     const go = [
       () => step(entry === "daily" ? "mb-daily" : FLOWS[flow], () => tapEl({ id: entry === "daily" ? "mb-daily" : FLOWS[flow] }), "select"),
     ];
