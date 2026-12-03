@@ -220,7 +220,7 @@ const DesignerProfile = (function () {
       if (drag && drag.id === ev.pointerId) { drag = null; liveH = null; render(); notifyIdle(); }
     }
     function onKey(ev) {
-      const k = ev.key, n = ticks.length;
+      const k = ev.key, n = ticks.length || nodeH.length;
       // [ ] walk the points; Tab is left to the browser so focus can leave the
       // strip (a captured Tab cycled points forever: a keyboard trap).
       if (k === "[" || k === "]") {
@@ -265,7 +265,7 @@ const DesignerProfile = (function () {
 
     const KEYS = "[ ] pick a point · Up/Down set height (Shift ×5) · Delete or Enter flattens · Escape clears";
     function label() {
-      const n = ticks.length;
+      const n = ticks.length || nodeH.length;
       if (sel >= 0 && sel < n) {
         const h = (liveH && liveH[sel] != null) ? liveH[sel] : (nodeH[sel] || 0);
         const g = (span >= 0 && span !== sel) ? (" Span " + (sel + 1) + "–" + (span + 1) + " (" + groupOf(sel, span).length + " points).") : "";
