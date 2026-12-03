@@ -24,6 +24,7 @@ const Particles = (function () {
   let _spr, _spawnSpr = 0;    // Uint8: 1 = spray/mist (fades out at the lens)
   let _n = 0;                 // live count
   let _mobile = false;        // gfx.mobileTier at init — the spray plume shrinks with the pool
+  let _rainHi = 0;            // 1 = APEX rainHi (#7919 A5a), a boot snapshot at init: never on the mobile tier
 
   // ONE-FRAME FLARES: additive discs drawn in THIS frame's additive batch and
   // dropped after it. Not pool particles — a pooled disc outlives its frame
@@ -68,6 +69,8 @@ const Particles = (function () {
     _gfx = gfx;
     // Tight pool on the mobile memory tier: fewer live quads, same behaviour.
     _mobile = !!(gfx && gfx.mobileTier);
+    _rainHi = 0;
+    try { if (!_mobile && globalThis.GfxQuality.feature("rainHi") === true) _rainHi = 1; } catch (_) { /* no GfxQuality: off */ }
     MAX = _mobile ? 96 : 256;
     FLARE_MAX = (_mobile ? 24 : 48) + LAMP_RESERVE;
     _fl = new Float32Array(FLARE_MAX * 8);
@@ -612,12 +615,12 @@ const Particles = (function () {
     const LT = _lt();
     const tone = Math.round(_rainTone * 100);
     const shown = _rainShown();
-    const wind = LT.rainWind != null ? LT.rainWind : 0;
-    const rainSpeed = LT.rainSpeed != null ? LT.rainSpeed : 1;
-    const opacity = LT.rainOpacity != null ? LT.rainOpacity : 1;
-    const shearW = LT.rainShearWind != null ? LT.rainShearWind : 0.9;
-    const shearL = LT.rainShearLen != null ? LT.rainShearLen : 2;
-    const dir = LT.windDir != null ? LT.windDir : 35;
+    const wind = LT.rainWind ?? 0;
+    const rainSpeed = LT.rainSpeed ?? 1;
+    const opacity = LT.rainOpacity ?? 1;
+    const shearW = LT.rainShearWind ?? 0.9;
+    const shearL = LT.rainShearLen ?? 2;
+    const dir = LT.windDir ?? 35;
     // Same inequality the old concatenated key had for these finite numbers:
     // a parked eye with stable knobs does not dirty; any one slot change does.
     if (cx !== _rainCellX || cy !== _rainCellY || cz !== _rainCellZ
@@ -642,16 +645,16 @@ const Particles = (function () {
 
   function rainSeed(drizzle) {
     const LT = _lt();
-    const dzCount = LT.drizzleCount != null ? LT.drizzleCount : 0.3;
+    const dzCount = LT.drizzleCount ?? 0.3;
     const dzLen   = LT.drizzleLen   != null ? LT.drizzleLen   : 0.5;
-    const dzSpeed = LT.drizzleSpeed != null ? LT.drizzleSpeed : 0.6;
+    const dzSpeed = LT.drizzleSpeed ?? 0.6;
     // TIERED, like the pool (MAX 96 vs 256): every shown drop is six CPU-written
     // vertices a frame. LT.rainCount is 450-650 across the wet presets. The
     // mobileTier cap is the seed-time half of the gate; the governor half is
     // per frame in rainUpdate (_rainShown), because the shed level moves long
     // after a shower is seeded.
     const wetCap = (_gfx && _gfx.mobileTier) ? 140 : 1000;
-    const base = LT.rainCount != null ? LT.rainCount : 360;
+    const base = LT.rainCount ?? 360;
     // STORM (js/race/storm.js RAIN_K, set through rainIntensity): more, faster,
     // longer, denser streaks than RAIN. Never the drizzle tier.
     const hk = drizzle ? null : _rainK;
@@ -669,8 +672,8 @@ const Particles = (function () {
     for (let i = 0; i < count; i++) {
       _rainScatter(i);
       // 6.5-9.5 m/s is terminal velocity for 1.5-4 mm drops; the knobs scale it.
-      _rspd[i] = (6.5 + Math.random() * 3.0) * (LT.rainSpeed != null ? LT.rainSpeed : 1) * (hk ? hk.speed : 1);
-      _rlen[i] = (0.75 + Math.random() * 0.5) * (LT.rainStreak != null ? LT.rainStreak : 1) * (hk ? hk.len : 1);
+      _rspd[i] = (6.5 + Math.random() * 3.0) * (LT.rainSpeed ?? 1) * (hk ? hk.speed : 1);
+      _rlen[i] = (0.75 + Math.random() * 0.5) * (LT.rainStreak ?? 1) * (hk ? hk.len : 1);
       _ralpha[i] = (0.16 + Math.random() * 0.34) * (hk ? hk.alpha : 1);
     }
     _rainLastShown = count;
@@ -709,12 +712,12 @@ const Particles = (function () {
     // their seeded tier. Apply the hardware cap AFTER density, so mobile and
     // desktop stay continuous when an arc settles into static drizzle.
     const rate = typeof raining === "number" ? _clamp01(Number.isFinite(raining) ? raining : 0) : null;
-    const dz = _clamp01(LT.drizzleCount != null ? LT.drizzleCount : 0.3);
+    const dz = _clamp01(LT.drizzleCount ?? 0.3);
     const density = rate == null ? 1 : rate <= 0.5 ? 2 * rate * dz : dz + 2 * (rate - 0.5) * (1 - dz);
     _rainTone = rate == null ? (raining ? 1 : 0) : _clamp01(2 * rate - 1);
     _rainAmount = rate == null ? 1 : _clamp01(density * _rainBudget / _rainN);
     const shape = rate == null ? (_rainDrizzle ? 0 : 1) : _rainTone;
-    const dzSpeed = LT.drizzleSpeed != null ? LT.drizzleSpeed : 0.6, dzLen = LT.drizzleLen != null ? LT.drizzleLen : 0.5;
+    const dzSpeed = LT.drizzleSpeed ?? 0.6, dzLen = LT.drizzleLen ?? 0.5;
     _rainSpeedScale = dzSpeed + (1 - dzSpeed) * shape; _rainLenScale = dzLen + (1 - dzLen) * shape;
     _rainFed = true;
     if (cut || camera !== _rainCamera) { _rainEyeOk = false; _dirty = true; }
@@ -733,8 +736,8 @@ const Particles = (function () {
     if (_rainAcc >= 1 / 30) { _rainAcc -= 1 / 30; if (_rainAcc > 1 / 30) _rainAcc = 0; _dirty = true; }
     // Horizontal drift along WIND DIRECTION, as a fraction of the fall speed
     // (RAIN WIND 0.18 = a ~10° slant); the trees lean the same way.
-    const wd = (LT.windDir != null ? LT.windDir : 35) * (Math.PI / 180);
-    const wk = LT.rainWind != null ? LT.rainWind : 0.18;
+    const wd = (LT.windDir ?? 35) * (Math.PI / 180);
+    const wk = LT.rainWind ?? 0.18;
     _windX = Math.cos(wd) * wk; _windZ = Math.sin(wd) * wk;
     const wind = typeof Wind !== "undefined" && Wind.state ? Wind.state() : null;
     if (wind && wind.on) { _windX = wind.wx / 8 * wk / 0.18; _windZ = wind.wz / 8 * wk / 0.18; }
@@ -767,13 +770,16 @@ const Particles = (function () {
   function rainFill(out, p) {
     if (!_rainN || !_rainOn || !_rainEyeOk) return p;
     const LT = _lt();
+    // APEX rainHi: each streak 1.6x wider, 1.3x longer and denser; the drop count, wetCap and MAX are untouched. Off,
+    // both factors are exactly 1, so the streaks are byte-identical to today's (tests/unit/apex-tier.test.mjs).
+    const hiW = 1 + 0.6 * _rainHi, hiK = 1 + 0.3 * _rainHi;
     // The overlay's per-drop range was 0.16..0.50 (mean 0.33) under a batch
     // alpha of 0.25 (storm) / 0.16 (drizzle); the same mean brightness here.
-    const alphaMul = (0.16 + 0.09 * _rainTone) / 0.33 * (LT.rainOpacity != null ? LT.rainOpacity : 1);
+    const alphaMul = (0.16 + 0.09 * _rainTone) / 0.33 * (LT.rainOpacity ?? 1) * hiK;
     // RAIN SPEED SLANT / STRETCH: how much of the camera's velocity reaches the
     // streak's direction and its length. Shipped 0.9 / 2.0 = the physical 1:1.
-    const shearW = (LT.rainShearWind != null ? LT.rainShearWind : 0.9) / 0.9;
-    const shearL = (LT.rainShearLen != null ? LT.rainShearLen : 2.0) / 2.0;
+    const shearW = (LT.rainShearWind ?? 0.9) / 0.9;
+    const shearL = (LT.rainShearLen ?? 2.0) / 2.0;
     const cvx = _camVel[0] * shearW, cvy = _camVel[1] * shearW, cvz = _camVel[2] * shearW;
     const camSpeed = len3(_camVel[0], _camVel[1], _camVel[2]) * shearL;
     const ex = _rainEye[0], ey = _rainEye[1], ez = _rainEye[2];
@@ -793,8 +799,8 @@ const Particles = (function () {
       const rl = len3(rx, ry, rz);
       if (rl < 1e-6) continue;                                  // streak points at the eye
       rx /= rl; ry /= rl; rz /= rl;
-      const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * _rlen[i] * _rainLenScale * (s + camSpeed));
-      const halfW = 0.014 + dist * 0.0022;                      // ~1 px floor at distance (62° fov, 1080p: 1 px ≈ 0.0011 m per m)
+      const halfLen = Math.min(3.0, 0.5 * RAIN_EXPO * hiK * _rlen[i] * _rainLenScale * (s + camSpeed));
+      const halfW = (0.014 + dist * 0.0022) * hiW;               // ~1 px floor at distance (62° fov, 1080p: 1 px ≈ 0.0011 m per m)
       const a = _ralpha[i] * alphaMul * _clamp01((dist - 0.4) / 1.6);   // fade the drops right at the lens
       if (a <= 0.004) continue;
       // TypedArray OOB stores are silent no-ops — refuse rather than corrupt.
