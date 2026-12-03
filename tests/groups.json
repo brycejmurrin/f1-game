@@ -1243,6 +1243,8 @@
     "// The garage LIVE atlas on a LAZY_CIRCUIT stub: paintLive skips the map instead of",
     "// throwing, and ctxKey re-keys on hydration. VM, ~0.3 s.",
     "tests/unit/scene-live.test.mjs",
+    "// #8015 m2: the light-cue tables ride the lazy scene-moods.js; the eager index matches, the identity until it lands, one ask.",
+    "tests/unit/scene-mood-lazy.test.mjs",
     "tests/unit/scenery-api-contract.test.mjs",
     "tests/unit/scenery-batch-key.test.mjs",
     "tests/unit/scenery-build-props-verdicts.test.mjs",

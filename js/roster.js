@@ -320,6 +320,7 @@
     "js/garage/entrance-motion.js",
     "js/lighting/presets.js",
     "js/garage/garage-data.js",
+    "js/garage/scene-moods.js",
     "js/garage/arrival-rows.js",
     "js/garage/hi-prims.js"
   ],

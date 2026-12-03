@@ -1180,6 +1180,7 @@ const LAZY_RACE = [
   "js/garage/entrance-motion.js",
   "js/lighting/presets.js",
   "js/garage/garage-data.js",
+  "js/garage/scene-moods.js",    // GarageSceneMoods: the Blender LIGHT CUE tables + sampler (#8015 m2); ids/labels eager in scene.js
   "js/garage/arrival-rows.js",   // the GARAGE ENTER & LEAVE tuner's extra rows (#5660: off the boot wall)
   "js/garage/hi-prims.js",       // GarageHiPrims: EXTREME garage/crew dense primitives (garageHi / crewHi); absent = today's room
 ];
