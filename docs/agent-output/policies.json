@@ -1696,6 +1696,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/junit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: testcases / normaliseSpec / unescapeXml / attr / testcaseCount over Playwright junit XML; no CLI output"
+    },
     "tools/lib/stats.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
