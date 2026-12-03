@@ -2743,6 +2743,23 @@ test("rain restarts (pause/resume, weather flips) reuse one 4 s loop buffer inst
   assert.equal(rainBufs(), 1, "three rain starts generated the 4 s buffer once");
 });
 
+test("a thrown rain fade stops the captured loop so the next start does not stack a second bed", () => {
+  const { GameAudio: A } = boot();
+  A.init(); A.startEngine();
+  const rainSources = () => [...live].filter((n) => n.kind === "src" && n.loop && n.buffer && n.buffer.length === SR * 4);
+  A.startRain(0.1);
+  const first = rainSources();
+  assert.equal(first.length, 1, "precondition: one rain loop");
+  const gain = first[0].connections[0].connections[0].connections[0].gain;
+  gain.setTargetAtTime = (value) => { if (value === 0) throw new Error("fade failed"); };
+  A.stopRain();
+  A.startRain(0.1);
+  const left = rainSources();
+  assert.equal(left.length, 1, "a thrown fade leaves exactly one live rain source");
+  assert.equal(left[0] === first[0], false, "the restart built a fresh source");
+  assert.notEqual(first[0].stopAt, null, "the captured source was stopped");
+});
+
 // ── audio idle (ON by default since #5053; ?lab=noAudioIdle is the off switch) ─
 // The rival pass-by pool, the crowd bed + cheers and the ERS layer looped through
 // menus at gain 0. With idle on, stopEngine() unplugs their output gains from

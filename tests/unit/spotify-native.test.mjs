@@ -46,11 +46,15 @@ function loadSpotify(opts = {}) {
       getItem: () => null, setItem: () => {}, removeItem: () => {},
     },
     Log: { info() {}, warn() {} },
-    Capacitor: {
+  };
+  if (opts.fetch) sandbox.fetch = opts.fetch;
+  if (opts.native !== false) {
+    sandbox.Capacitor = {
       isNativePlatform: () => true,
       getPlatform: () => "android",
-    },
-  };
+    };
+  }
+  if (opts.globals) Object.assign(sandbox, opts.globals);
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   seedStore(ctx);
@@ -62,4 +66,68 @@ test("Spotify available() is false under Capacitor even with a client id", () =>
   const sp = loadSpotify();
   assert.equal(sp.available(), false);
   assert.equal(sp.status().state, "off");
+});
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+// Race end stops Spotify, then the soundtrack calls start() again before the
+// player-state event or the remote poll. That start must send play.
+test("stop() then a synchronous start() sends play before the player-state event", async () => {
+  const calls = [];
+  const audio = { backend: null };
+  audio.GameAudio = {
+    setMusicBackend(b) { audio.backend = b; },
+    musicBackend() { return audio.backend; },
+    setSessionType() {},
+  };
+  const playing = {
+    is_playing: true,
+    item: { name: "Race Night", artists: [{ name: "Pit" }], duration_ms: 180000, album: { images: [] } },
+    progress_ms: 1000,
+    shuffle_state: false,
+    repeat_state: "off",
+    device: { id: "dev-1", name: "Phone", volume_percent: 40, supports_volume: true },
+  };
+  const SpotifyMusic = loadSpotify({
+    native: false,
+    disk: [
+      ["apex26.spotify.clientId", "client-1"],
+      ["apex26.spotify.token", JSON.stringify({
+        access_token: "live", refresh_token: "r", expires_at: Date.now() + 3600000,
+        scope: "streaming user-modify-playback-state",
+      })],
+      ["apex26.spotify.device", "dev-1"],
+    ],
+    globals: { GameAudio: audio.GameAudio },
+    fetch(url, opts) {
+      const method = (opts && opts.method) || "GET";
+      const u = String(url);
+      calls.push(method + " " + u);
+      if (method === "GET" && u.includes("/me/player/devices")) {
+        return Promise.resolve(jsonResponse({ devices: [{ id: "dev-1", is_active: true, name: "Phone" }] }));
+      }
+      if (method === "GET" && u.includes("/me/playlists")) return Promise.resolve(jsonResponse({ items: [] }));
+      if (method === "GET" && u.includes("/me/player")) return Promise.resolve(jsonResponse(playing));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    },
+  });
+  await SpotifyMusic.connect();
+  for (let i = 0; i < 20 && !SpotifyMusic.status().track; i++) await Promise.resolve();
+  assert.equal(SpotifyMusic.status().track, "Race Night — Pit", "precondition: a track is already playing");
+  calls.length = 0;
+  audio.backend.start();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(calls.some((c) => c.startsWith("PUT ") && c.includes("/me/player/play")), false,
+    "precondition: start() while playing sends no play");
+  calls.length = 0;
+  audio.backend.stop();
+  audio.backend.start();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  const plays = calls.filter((c) => c.startsWith("PUT ") && c.includes("/me/player/play"));
+  assert.equal(plays.length, 1, "stop() then synchronous start() must send play");
 });
