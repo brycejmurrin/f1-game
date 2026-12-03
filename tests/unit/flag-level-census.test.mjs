@@ -47,7 +47,6 @@ const BASELINE = {
   "js/audio/panel": 1,
   "js/game": 5,
   "js/input/phone-pad-page": 1,
-  "js/physics/ai-strategy": 2,
   "js/race/driving-coach": 2,
   "js/race/race-insights": 4,
 };

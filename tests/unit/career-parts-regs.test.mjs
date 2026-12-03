@@ -5,6 +5,9 @@
  *   ownership goes through Parts.ownId (brakes Sport owns as "sport_brakes");
  *   fitted ids, share codes and presets keep the plain id. An old save's bare
  *   "sport" keeps everything it unlocked (SaveMigrate grants the new key too).
+ * #8421 — that grant ran on every load, so suspension Sport bought after the
+ *   split turned into free brakes Sport on reload. It is now owed once, by the
+ *   v2->v3 rung; a current save never gains the key.
  * #5047 — rolloverTeams rounded with Math.round, so +1 stuck while -1 decayed and
  *   the documented ±8 was unreachable (the decay reached +4 but only -3). Now it
  *   rounds half toward zero: ±1 decays to 0 and the reach is ±3 both ways.
@@ -80,7 +83,8 @@ test("#5043 researching brakes Sport leaves suspension Sport locked, and the rev
 
 test("#5043 an old save keeps what its bare \"sport\" unlocked; the remap is idempotent", () => {
   const { Parts, SaveMigrate } = load();
-  const old = { v: SaveMigrate.CAREER_V, flavour: "driver", team: "haas", owned: ["sport", "stock"], fitted: { brakes: "sport", suspension: "sport" },
+  // v2: the last schema before the #8421 rung; only a save that old owes the grant.
+  const old = { v: 2, flavour: "driver", team: "haas", owned: ["sport", "stock"], fitted: { brakes: "sport", suspension: "sport" },
     aiParts: { ferrari: { owned: ["sport", "mystery"], fitted: null } } };
   const c = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(old)));
   const owned = new Set(c.owned);
@@ -95,6 +99,38 @@ test("#5043 an old save keeps what its bare \"sport\" unlocked; the remap is ide
   const fresh = SaveMigrate.migrateCareer({ v: SaveMigrate.CAREER_V, flavour: "driver", team: "haas", owned: ["sport_brakes"], fitted: {} });
   assert.deepEqual([...fresh.owned], ["sport_brakes"]);
   assert.equal(Parts.isOptionAvailable(opt(Parts, "suspension", "sport"), null, new Set(fresh.owned)), false);
+});
+
+test("#8421 suspension Sport bought on a current save does not grant brakes Sport on reload", () => {
+  const { Career, Parts, SaveMigrate } = load();
+  Career.start({ flavour: "driver", teamId: "haas", seed: 3 });
+  Career.engage(true);
+  Career.freeMoney(true);
+  assert.equal(Career.research(opt(Parts, "suspension", "sport")), true, "research suspension Sport");
+  const saved = JSON.parse(JSON.stringify(Career.data()));
+  assert.deepEqual([new Set(saved.owned).has("sport"), new Set(saved.owned).has("sport_brakes")], [true, false], "bought: " + saved.owned.join(","));
+  let c = saved;
+  for (let i = 0; i < 3; i++) {
+    c = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(c)));
+    assert.equal(new Set(c.owned).has("sport_brakes"), false, `reload ${i + 1} granted brakes Sport: ` + c.owned.join(","));
+    assert.equal(Parts.isOptionAvailable(opt(Parts, "brakes", "sport"), null, new Set(c.owned)), false, `brakes Sport stays locked after reload ${i + 1}`);
+    assert.equal("splitGrant" in c, false, "no pending flag on a current save");
+  }
+  // An AI bag on a current save does not gain the key either.
+  const ai = SaveMigrate.migrateCareer({ v: SaveMigrate.CAREER_V, flavour: "driver", team: "haas", owned: [], fitted: {},
+    aiParts: { ferrari: { owned: ["sport"], fitted: null } } });
+  assert.deepEqual([...ai.aiParts.ferrari.owned], ["sport"]);
+});
+
+test("#8421 a v2 save read before Parts loads keeps its pending grant", () => {
+  const ctx = vm.createContext({ Math, JSON, Object, Array, String, Number, isNaN, isFinite, Set, Map, Error,
+    Teams: { LIST: [{ id: "haas", drivers: [{}, {}] }] } });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/save-migrate.js"), "utf8"), ctx, { filename: absSrc("js/career/save-migrate.js") });
+  const c = vm.runInContext("SaveMigrate", ctx).migrateCareer({ v: 2, flavour: "driver", team: "haas", owned: ["sport"], fitted: {} });
+  assert.equal(c.splitGrant, true, "the grant waits for the catalog instead of being lost");
+  const { SaveMigrate } = load();
+  const later = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(c)));
+  assert.deepEqual([new Set(later.owned).has("sport_brakes"), later.splitGrant], [true, undefined], later.owned.join(","));
 });
 
 test("#5047 tdevStep rounds symmetrically: +n and -n decay alike", () => {

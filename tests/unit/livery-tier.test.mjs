@@ -135,8 +135,9 @@ test("photo mode routes every drawn car through the lazy full-tier picker", () =
 });
 
 test("desktop player hi-res atlas upload is deferred off boot and garage-open", () => {
-  // Apex Perf condition: no synchronous 26.7 MB upload on garage open.
-  const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
+  // Apex Perf condition: no synchronous 26.7 MB upload on garage open. The scheduler is lazy js/car/decal-cache.js
+  // (#8015 m1) behind car-draw's stub of the same name.
+  const src = ["js/car/car-draw.js", "js/car/decal-cache.js"].map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n");
   assert.match(src, /function schedulePlayerHiRes\(/,
     "car-draw must own a deferred hi-res scheduler");
   assert.match(src, /requestIdleCallback/,
@@ -173,6 +174,8 @@ function decalRig(opts = {}) {
   const src = fs.readFileSync(path.join(ROOT, "js/car/car-draw.js"), "utf8");
   const body = src.slice(src.indexOf("    // ── decals ──"), src.indexOf("    function carDecalNum("));
   // The car's-own-paint one-liners the decal section reads (#5037), from the same source.
+  // The deferred 2048 upgrade (LAZY_DECAL_CACHE) evaluates inside the rig, so it sees the rig's idle queue.
+  const decalCacheSrc = fs.readFileSync(path.join(ROOT, "js/car/decal-cache.js"), "utf8");
   const paintHelpers = ["PEER_TAG", "FACTORY_TAG", "livOf", "kid", "livTag"].map((n) => src.match(new RegExp("    (?:const " + n + " =|function " + n + "\\().*\\n"))[0]).join("");
   const built = [], freed = [], idle = [], hiLiveries = [];
   const live = { id: "std" };   // the livery the garage has selected NOW
@@ -191,6 +194,7 @@ function decalRig(opts = {}) {
     const DECAL_TEX_CACHE_MAX = 36;
     const _decalTeams = [], _decalNums = [], _decalMats = [], _decalSetup = [];
     let _decalCount = 0;
+    ${decalCacheSrc}
     ${paintHelpers}
     ${body}
     return {
@@ -213,7 +217,7 @@ function decalRig(opts = {}) {
         const n = idle.length;
         for (let i = 0; i < n; i++) idle.shift()({ didTimeout: !!didTimeout, timeRemaining: () => 0 });
       },
-      hiResDone: () => _hiResDone.size,
+      hiResDone: () => (_hi ? _hi.done.size : 0),
       invalidate(teamId) { invalidateDecalTextures(teamId); },
     };`);
   const api = make(G, LiveryTex, { resolveLivery: () => ({ id: live.id }) }, { warn() {} },

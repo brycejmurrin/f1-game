@@ -178,6 +178,7 @@ const AppearanceStudio = (function () {
     if (b) return b.applySnapshot(value, options);
     const next = normalizeSnapshot(value), before = snapshot(), keys = options.scope === "screen" ? (SCREEN_KEYS.home || VISUAL_KEYS) : VISUAL_KEYS;
     let durable = true;
+    if (options.prelude) options.prelude();   // syncShape's shapes write (#7924 m4); the body batches it with the keys
     try {
       for (const k of keys) {
         if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;

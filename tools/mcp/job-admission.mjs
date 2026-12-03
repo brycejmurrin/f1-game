@@ -25,11 +25,88 @@ export function publishJobFileOnce(file, meta) {
   finally { fs.rmSync(temporary, { force: true }); }
 }
 
+/** A shell exit code, undefined when absent, or null when incomplete or unreadable. */
+export function readJobExitReceipt(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return null;
+    // Three digits plus optional CRLF, and one byte to detect oversized input.
+    const bytes = Buffer.alloc(6);
+    const n = fs.readSync(fd, bytes);
+    const match = /^(0|[1-9][0-9]{0,2})(?:\r?\n)?$/.exec(bytes.toString("utf8", 0, n));
+    return match && Number(match[1]) <= 255 ? Number(match[1]) : null;
+  } catch (e) { return e.code === "ENOENT" && fd === undefined ? undefined : null; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+/** Null means no cancellation marker. Undefined is unreadable, so cleanup remains unproven. */
+export function readJobCancellation(file) {
+  try {
+    const marker = JSON.parse(fs.readFileSync(file, "utf8"));
+    return marker?.state === "cancelled" ? marker : undefined;
+  } catch (e) { return e.code === "ENOENT" ? null : undefined; }
+}
+
+function cleanupSnapshot(cleanup) {
+  if (!Array.isArray(cleanup?.pids) || !cleanup.pids.every(validPid)) return null;
+  if (cleanup.identities != null && !Array.isArray(cleanup.identities)) return null;
+  const pids = new Set(cleanup.pids), births = new Map();
+  for (const identity of cleanup.identities || []) {
+    if (!pids.has(identity?.pid) || births.has(identity.pid)) return null;
+    births.set(identity.pid, identity.birth);
+  }
+  return { pids, births };
+}
+
+const validPid = (pid) => Number.isSafeInteger(pid) && pid > 0;
+const validBirth = (birth) => typeof birth === "string" && (
+  /^proc:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]+$/i.test(birth) ||
+  /^ps-utc-v1:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-3][0-9] (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-6][0-9] [0-9]{4}$/.test(birth)
+);
+
+/** A malformed durable identity cannot authorize either process reuse or a signal. */
+export function compareJobBirth(recorded, current) {
+  return validBirth(recorded) && validBirth(current) ? compareBirth(recorded, current) : "unknown";
+}
+
+function inspectCleanup({ pids, births }, { isAlive = alive, birthOf = processBirth } = {}) {
+  const owned = [], unknown = [];
+  for (const pid of pids) {
+    if (!isAlive(pid)) continue;
+    const recorded = births.get(pid), current = birthOf(pid);
+    const comparison = compareJobBirth(recorded, current);
+    if (comparison === "same") owned.push(pid);
+    if (comparison === "unknown") unknown.push(pid);
+  }
+  return { owned, unknown };
+}
+
+export function jobCleanupProcesses(cleanup) {
+  const snapshot = cleanupSnapshot(cleanup);
+  return snapshot ? inspectCleanup(snapshot) : null;
+}
+
+/** Observe a pending cancellation without sending signals. Completion is monotonic: after the
+ *  initial marker, both this observer and the explicit canceller only publish complete snapshots. */
+export function jobCleanupStatus(file, checks) {
+  const marker = readJobCancellation(file);
+  if (marker === null) return null;
+  const snapshot = cleanupSnapshot(marker?.cleanup);
+  if (!snapshot) return "pending";
+  if (marker.cleanup.complete === true) return "complete";
+  const { owned, unknown } = inspectCleanup(snapshot, checks);
+  if (owned.length || unknown.length) return "pending";
+  try {
+    publishJobManifest(file, { ...marker, cleanup: { ...marker.cleanup, complete: true, survivors: [] } });
+    return "complete";
+  } catch { return "pending"; }
+}
+
 export function jobOwnerGone(owner, processBirth) {
   if (!owner || !Number.isInteger(owner.pid) || owner.pid <= 0) return false;
   if (!alive(owner.pid)) return true;
-  const current = processBirth(owner.pid);
-  return Boolean(owner.birth && current && owner.birth.split(":", 1)[0] === current.split(":", 1)[0] && owner.birth !== current);
+  return compareJobBirth(owner.birth, processBirth(owner.pid)) === "different";
 }
 
 // Immutable epochs avoid stale-lock unlink races: only the latest live owner
@@ -105,25 +182,32 @@ export function compareBirth(recorded, current) {
 
 // ── The one-browser lock (scratch/apex-browser.lock): owner stamp with start time, staleness, race-safe reaping.
 const isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v);
-const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
 /** The payload acquire writes: pid + its birth, so a reused PID never reads as the holder. */
 export const lockPayload = (tool, pid = process.pid) => ({ pid, birth: processBirth(pid), since: Date.now(), tool, token: randomUUID() });
 
-/** {held:false} | {held:false, stale:true, pid, text} | {held:true, pid, since, tool, birth} | {held:true, error}.
- *  Stale only when the owner is dead, or alive with a different start time than the one stamped. A legacy lock
- *  with no birth falls back to liveness alone. */
-export function readLock(lockPath, { alive = pidAlive, birthOf = processBirth } = {}) {
+/** Stale only when the owner and every recorded cleanup process are proven gone or reused.
+ *  A legacy lock with no birth falls back to liveness alone. */
+export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBirth } = {}) {
   let text;
   try { text = fs.readFileSync(lockPath, "utf8"); }
   catch (e) { return e.code === "ENOENT" ? { held: false } : { held: true, stale: false, error: "unreadable" }; }
   let raw;
   try { raw = JSON.parse(text); } catch { return { held: true, stale: false, error: "unreadable" }; }
-  if (!isObject(raw) || !Number.isInteger(Number(raw.pid)) || Number(raw.pid) <= 0) return { held: true, stale: false, error: "invalid owner" };
+  if (!isObject(raw) || !validPid(Number(raw.pid))) return { held: true, stale: false, error: "invalid owner" };
   const pid = Number(raw.pid);
-  if (!alive(pid)) return { held: false, stale: true, pid, text };
-  if (raw.birth && compareBirth(raw.birth, birthOf(pid)) === "different") return { held: false, stale: true, pid, text, reused: true };
-  return { held: true, pid, since: raw.since || null, tool: raw.tool || null, birth: raw.birth || null };
+  const held = { held: true, pid, since: raw.since || null, tool: raw.tool || null, birth: raw.birth || null };
+  const ownerAlive = isAlive(pid);
+  const reused = ownerAlive && compareJobBirth(raw.birth, birthOf(pid)) === "different";
+  if (ownerAlive && !reused) return held;
+  if (raw.cleanup !== undefined) {
+    const snapshot = Array.isArray(raw.cleanup)
+      ? cleanupSnapshot({ pids: raw.cleanup.map((identity) => identity?.pid), identities: raw.cleanup }) : null;
+    if (!snapshot) return { ...held, cleanupPending: true, error: "invalid cleanup snapshot" };
+    const { owned, unknown } = inspectCleanup(snapshot, { isAlive, birthOf });
+    if (owned.length || unknown.length) return { ...held, cleanupPending: true };
+  }
+  return { held: false, stale: true, pid, text, ...(reused ? { reused: true } : {}) };
 }
 
 /** Remove a stale lock without ever removing a fresh one: move it aside atomically, then confirm the moved bytes are

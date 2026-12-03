@@ -70,7 +70,11 @@ async function boot(seed = {}) {
 }
 
 // Six careers from the legacy career-v1 fixture, stored as the game stores them.
-const CAREERS = fixture("career-v1.json").careers;
+// #8421: the fixture's slots are v2; a v2 slot climbs the v2->v3 rung and, with no Parts catalog in this
+// VM, keeps the owed split grant pending. CAREERS is the same slots as CURRENT (v3) saves, which round-trip as-is.
+const lift = (s, extra) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 3, ...extra } : s);
+const liftAll = (o, extra) => Object.fromEntries(Object.entries(o).map(([k, s]) => [k, lift(s, extra)]));
+const CAREERS = liftAll(fixture("career-v1.json").careers, {});
 const SHEET = { arbF: 6, arbR: 5, ride: 3, rake: 2, bias: 56, seed: 110 };
 const SHEET_B = { arbF: 2, arbR: 9, ride: 1, rake: 4, bias: 52, seed: 120 };
 const SHEET_C = Object.assign({}, SHEET, { seed: 120 });
@@ -117,14 +121,15 @@ test("(2) KEEP: no sheets → the same bytes as before, and the legacy fixtures 
   const a = await boot();
   const r = plain(await a.SE.applyCareer(v1));
   assert.deepEqual({ ok: r.ok, applied: r.applied, skipped: r.skipped, failed: r.failed }, { ok: true, applied: 8, skipped: 0, failed: 0 });
-  assert.equal(JSON.stringify(plain(a.SE.collectCareer()).careers), JSON.stringify(v1.careers));
+  assert.equal(JSON.stringify(plain(a.SE.collectCareer()).careers), JSON.stringify(liftAll(v1.careers, { splitGrant: true })));
 
   // career-backup-v1 through RESTORE … SAVES.
   const v1b = fixture("career-backup-v1.json");
   const b = await boot();
   const rb = plain(await b.CB.applyWithUndo(v1b, { rawText: JSON.stringify(v1b), otherFlavourConfirmed: true }));
   assert.equal(rb.ok, true, rb.reason);
-  assert.equal(JSON.stringify(plain(b.CB.build()).slots), JSON.stringify(v1b.slots));
+  assert.equal(JSON.stringify(plain(b.CB.build()).slots),
+    JSON.stringify(v1b.slots.map((r) => ({ ...r, data: lift(r.data, { splitGrant: true }) }))));
 });
 
 test("(2b) a file WITH sheets validates clean and its slots and sheets round-trip", async () => {

@@ -35,9 +35,9 @@ createInterface({input:process.stdin}).on('line',line=>{
 });
 process.stderr.write('PRIVATE RAW OUTPUT SHOULD NEVER BE LOGGED');
 `;
-function harness(t, code = fixture) {
+function harness(t, code = fixture, server = 'fixture', nodeArgs = []) {
   const root = mkTmpDir('output-gateway-');
-  const child = spawn(process.execPath, [gateway, '--server', 'fixture', '--', process.execPath, '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [...nodeArgs, gateway, '--server', server, '--', process.execPath, '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   const messages = [], waiters = []; let stderr = '';
   child.stderr.on('data', b => { stderr += b; });
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
@@ -203,6 +203,85 @@ test('cancellation while discovering schemas never dispatches the cancelled acti
   h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'cancel-me' } });
   assert.equal((await cancelled).error.code, -32800);
   assert.equal((await h.call('next', 'echo', { outputLevel: 'full' })).result.structuredContent.calls, 1);
+});
+
+test('concurrent cold calls share cursor requests and preserve typed request IDs', async t => {
+  const code = fixture.replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list') send({jsonrpc:'2.0',method:'catalog-page',params:{cursor:m.params?.cursor}});
+ if(m.method==='tools/list') return`);
+  const h = harness(t, code);
+  const all = await Promise.all([
+    h.call(0, 'echo', { value: 'numeric', outputLevel: 'full' }),
+    h.call('0', 'echo', { value: 'string', outputLevel: 'full' }),
+    h.call('second', 'collision', { outputLevel: 'native', __outputLevel: 'full' }),
+  ]);
+  assert.deepEqual(all.map(reply => [reply.id, reply.result.structuredContent.args]), [
+    [0, { value: 'numeric' }], ['0', { value: 'string' }], ['second', { outputLevel: 'native' }],
+  ]);
+  assert.deepEqual(h.messages.filter(m => m.method === 'catalog-page').map(m => m.params.cursor), [undefined, 'second']);
+});
+
+test('cyclic upstream catalogs return an error without retrying a cursor or forwarding the tool call', async t => {
+  const code = fixture.replace("let calls=0;", "let calls=0, pages=0;").replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list') {
+   send({jsonrpc:'2.0',method:'catalog-page',params:{cursor:m.params?.cursor}});
+   if(++pages<=4) send({jsonrpc:'2.0',id:m.id,result:{tools:[],nextCursor:''}});
+   return;
+ }
+ if(m.method==='tools/list') return`);
+  const h = harness(t, code);
+  const result = await h.call('cycle', 'echo', {});
+  assert.deepEqual(result.error, { code: -32000, message: 'Upstream tools/list returned a repeated cursor' });
+  assert.deepEqual(h.messages.filter(m => m.method === 'catalog-page').map(m => m.params.cursor), [undefined, '']);
+});
+
+test('resuming at the last page does not mark earlier native schemas or retrieval names discovered', async t => {
+  const code = fixture.replace("name:'plain'", "name:'output_read'")
+    .replace("properties:{value:{type:'string'}},additionalProperties:false", "properties:{value:{type:'string'},outputLevel:{type:'string'}},additionalProperties:false");
+  const h = harness(t, code);
+  const tail = (await h.request('direct-final', 'tools/list', { cursor: 'second' })).result;
+  assert.deepEqual(tail.tools.map(tool => tool.name), ['collision', 'failure']);
+  const reply = await h.call('native-key', 'echo', { outputLevel: 'native value', _outputLevel: 'full' });
+  assert.deepEqual(reply.result.structuredContent.args, { outputLevel: 'native value' });
+  const visited = (await h.request('complete', 'tools/list', { cursor: 'second' })).result;
+  assert.equal(visited.tools.at(-1).name, '_output_read');
+});
+
+test('late discovery replies after a catalog change stay private and cannot replace the new schema', async t => {
+  const code = fixture.replace('let calls=0;', 'let calls=0, firstPage;').replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list' && !firstPage) {
+   firstPage={jsonrpc:'2.0',id:m.id,result:{tools:JSON.parse(JSON.stringify(tools.slice(0,2))),nextCursor:'second'}};
+   return send({jsonrpc:'2.0',method:'catalog-held'});
+ }
+ if(m.method==='change-held') {
+   tools[0].inputSchema.properties.outputLevel={type:'string'};
+   send({jsonrpc:'2.0',method:'notifications/tools/list_changed'});
+   send(firstPage);
+   return send({jsonrpc:'2.0',method:'late-page-sent'});
+ }
+ if(m.method==='tools/list') return`);
+  const h = harness(t, code);
+  const stale = h.call('stale', 'echo', { outputLevel: 'full' });
+  await h.wait(m => m.method === 'catalog-held');
+  h.send({ jsonrpc: '2.0', method: 'change-held' });
+  assert.equal((await stale).error.code, -32000);
+  await h.wait(m => m.method === 'late-page-sent');
+  assert.ok(h.messages.every(m => !String(m.id).startsWith('output-gateway:')));
+  const updated = await h.call('updated', 'echo', { outputLevel: 'native value', _outputLevel: 'full' });
+  assert.deepEqual(updated.result.structuredContent.args, { outputLevel: 'native value' });
+});
+
+test('discovery timeout permits a fresh request and keeps a delayed internal response private', async t => {
+  const fasterDeadline = "const set=globalThis.setTimeout; globalThis.setTimeout=(fn,ms,...args)=>set(fn,ms>=19000&&ms<=20000?60:ms,...args);";
+  const code = fixture.replace('let calls=0;', 'let calls=0, pages=0;').replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list' && ++pages===1) return setTimeout(()=>{
+   send({jsonrpc:'2.0',id:m.id,result:{tools:[],nextCursor:'stale'}});
+   send({jsonrpc:'2.0',method:'timed-page-sent'});
+ },170);
+ if(m.method==='tools/list') return`);
+  const h = harness(t, code, 'fixture', ['--import', `data:text/javascript,${encodeURIComponent(fasterDeadline)}`]);
+  const timed = await h.call('deadline', 'echo', {});
+  assert.deepEqual(timed.error, { code: -32000, message: 'Upstream tools/list discovery timed out' });
+  const fresh = await h.call('fresh', 'echo', { outputLevel: 'full' });
+  assert.equal(fresh.result.structuredContent.calls, 1);
+  await h.wait(m => m.method === 'timed-page-sent');
+  assert.ok(h.messages.every(m => !String(m.id).startsWith('output-gateway:')));
 });
 
 test('original retrieval restores saved image blocks without executing the action again', async t => {
@@ -372,6 +451,22 @@ test('retrieval tool name avoids upstream names regardless of pagination order',
   assert.equal(read.result.structuredContent.bytes, 10);
   const upstream = (await h.call('original-name', 'output_read', { outputLevel: 'full' })).result;
   assert.equal(upstream.structuredContent.calls, 2);
+});
+
+test('Apex help describes the wrapper retrieval route without shadowing an upstream name', async t => {
+  const apex = fixture.replace("const tools=[", "const tools=[{name:'apex_help',inputSchema:{type:'object',properties:{tool:{type:'string'}}}},");
+  const normal = harness(t, apex, 'apex-tools');
+  const help = (await normal.call('retrieve-help', 'apex_help', { tool: 'output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.equal(help.tool, 'output_read');
+  assert.deepEqual(help.inputSchema.properties.format.enum, ['page', 'collection', 'original']);
+  assert.equal((await normal.call('echo', 'echo', { outputLevel: 'full' })).result.structuredContent.calls, 1);
+
+  const collision = harness(t, apex.replace("name:'failure'", "name:'output_read'"), 'apex-tools');
+  const upstream = (await collision.call('native-help', 'apex_help', { tool: 'output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.deepEqual(upstream.args, { tool: 'output_read' });
+  const renamed = (await collision.call('renamed-help', 'apex_help', { tool: '_output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.equal(renamed.tool, '_output_read');
+  assert.deepEqual(renamed.inputSchema, help.inputSchema);
 });
 
 test('unexpected root exit cleans the owned grandchild before gateway completion', { skip: process.platform === 'win32' }, async t => {

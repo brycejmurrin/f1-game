@@ -71,12 +71,14 @@ test("T7: targets lists worker/service_worker rows on request, attach accepts th
     assert.deepEqual((await t(endpoint, "service_worker")).map(x => [x.id, x.type]), [["sw", "service_worker"]]);
     assert.deepEqual((await t(endpoint, "all")).map(x => x.id), ["p", "sw", "w"]);
     await assert.rejects(t(endpoint, "browser"), /targetType/);
-    const c = new FakeCdp();
-    const s = new DebugSession({ open: async () => c });
-    await s.attach(endpoint, "w"); assert.equal(s.state().target.type, "worker");
-    await s.detach(); await s.attach(endpoint, "sw"); assert.equal(s.state().target.id, "sw");
-    const r = await callTool(s, "debugger_targets", { endpoint, targetType: "worker" });
-    assert.deepEqual(r.structuredContent.targets.map(x => x.id), ["w"]);
+    const s = new DebugSession({ open: async () => new FakeCdp() });
+    try {
+      const worker = await s.attach(endpoint, "w"); assert.equal(worker.connected, true); assert.equal(worker.target.type, "worker");
+      await s.detach();
+      const serviceWorker = await s.attach(endpoint, "sw"); assert.equal(serviceWorker.connected, true); assert.equal(serviceWorker.target.id, "sw");
+      const r = await callTool(s, "debugger_targets", { endpoint, targetType: "worker" });
+      assert.deepEqual(r.structuredContent.targets.map(x => x.id), ["w"]);
+    } finally { await s.detach(); }
   } finally { srv.close(); }
 });
 test("T8: a run pending across a reload/navigation (or a lost target) fails as aborted instead of staying pending", async () => {
@@ -116,19 +118,24 @@ test("T9: Cdp keeps a timed-out call's id so the late response reaches the handl
   socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify({ id: 1, result: { result: { value: 9 } } }) }));
   assert.deepEqual(got, [null, { result: { value: 9 } }]); assert.equal(c.pending.size, 0);
 });
-test("T10: state reports pageUnresponsive when a long run blocks Runtime.evaluate; cancel terminates the script", async () => {
+test("T10: state reports pageUnresponsive and distinguishes a termination request from its result", async () => {
   const { s, c } = await attached();
+  let ended;
   c.send = async function (method, params, timeout) {
     this.calls.push({ method, params, timeout });
     if (method === "Runtime.evaluate" && params.expression === "1") throw Error("Runtime.evaluate response timed out");
-    if (method === "Runtime.evaluate") return new Promise(() => {});
+    if (method === "Runtime.evaluate") return new Promise((_, reject) => { ended = reject; });
     return {};
   };
   s.run("for(;;){}"); s.operations.get(1).startedAt -= 5000;
   const st = (await callTool(s, "debugger_state")).structuredContent;
   assert.equal(st.pageUnresponsive, true); assert.match(st.pageNote, /cancel/);
-  const cancelled = await callTool(s, "debugger_control", { action: "cancel" });
-  assert.equal(c.calls.at(-1).method, "Runtime.terminateExecution"); assert.equal(cancelled.isError, false);
+  const requested = await callTool(s, "debugger_control", { action: "cancel" });
+  assert.equal(c.calls.at(-1).method, "Runtime.terminateExecution"); assert.equal(requested.isError, false);
+  assert.equal(s.operations.get(1).status, "pending");
+  assert.equal(s.operations.get(1).cancelRequested, true);
+  ended(Error("Execution was terminated"));
+  await new Promise(setImmediate);
   assert.equal(s.operations.get(1).status, "cancelled");
   s.run("quick()"); // fresh pending op younger than 2 s is not probed
   c.send = async () => { throw Error("must not probe"); };

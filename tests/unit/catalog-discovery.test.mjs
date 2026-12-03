@@ -4,8 +4,24 @@ import fs from "node:fs";
 import { discoverCatalog, carFilterArgv, validateCarFilters } from "../../tools/mcp/catalog-discovery.mjs";
 import { loadParts, catalogRows, sweep, sweepParallel } from "../../tools/car/parts-sweep.mjs";
 import { TARGETS, CAM_ALIAS, STATIONS, FIELD_STATIONS } from "../../tools/shot/lib/garage-camera-catalog.mjs";
+import { MISSIONS } from "../../tools/ui/explorer/catalog.mjs";
 
 const M = loadParts();
+test("guided UI missions expose paged goals and plan IDs without replay steps", () => {
+  const args = { section: "missions", limit: 1 };
+  let page = discoverCatalog(args);
+  assert.equal(page.planTool, "apex_ui_mission_plan");
+  assert.equal(page.total, MISSIONS.length);
+  assert.equal(page.browser, false);
+  const rows = [...page.rows];
+  while (page.nextOffset !== null && rows.length < MISSIONS.length + 1) {
+    page = discoverCatalog({ ...args, offset: page.nextOffset });
+    rows.push(...page.rows);
+  }
+  assert.deepEqual(rows, MISSIONS.map(({ id, goal, actions, oracle }) => ({ id, goal, actionCount: actions.length, oracleType: oracle.type })));
+  assert.deepEqual(discoverCatalog({ ...args, filter: "WET MONACO" }).rows.map(row => row.id), ["first-race"]);
+  assert.throws(() => discoverCatalog({ ...args, team: "haas" }));
+});
 test("all cosmetic part styles are exposed with canonical ids and useful camera stations", () => {
   const result = discoverCatalog({ section: "liveries", filter: "Shape", limit: 100 });
   for (const [field, category] of Object.entries(M.Car3D.PART_STYLE_FIELDS)) {

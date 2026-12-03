@@ -37,7 +37,7 @@
 var RaceRadio = (function () {
   "use strict";
 
-  const LV = RaceControl.LEVEL;   // flag levels by name (#7930 m5); eval-time read, HARD_EDGES pins race-control first
+  const LV = RaceControl.LEVEL;   // flag levels by name (#7930 m5); eval-time read: race-control.js is FULL and race-radio.js lazy, so FULL loads first
   const CHAT = Object.freeze(["off", "key", "normal", "chatty"]);
   const COMM = Object.freeze(["off", "tv", "on"]);
   // Minimum seconds between two engineer lines, by chatter level. Tier 5 ignores it.
