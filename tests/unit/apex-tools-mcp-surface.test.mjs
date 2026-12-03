@@ -426,6 +426,43 @@ test('saved UI diffs are browser free, reject incompatible or oversized evidence
     let b = JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text);
     assert.equal(b.ok, true); assert.equal(b.browser, false);
     assert.equal(b.comparisons[0].changedTotal, 1); assert.equal(b.comparisons[0].issues.length, 100); assert.equal(b.comparisons[0].totals.issues, 101);
+    save('after', { ...report, viewport: { height: 390, width: 844 }, controls: [{ binding: { status: 'unmapped' }, value: 'one', selector: '#a' }] });
+    b = JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text);
+    assert.equal(b.ok, true);
+    assert.equal(b.comparisons[0].changedTotal, 0);
+    assert.equal(b.comparisons[0].viewportChanged, false);
+
+    const large = (letter, largeDiagnostics = false) => ({ provenance: report.provenance,
+      records: [{ width: 844, height: 390 }, { width: 390, height: 844 }].map(viewport => ({
+        phase: 'forward', requestedViewport: viewport, inspection: {
+          viewport, controls: Array.from({ length: 100 }, (_, i) => ({
+            selector: `#control-${i}`, name: letter.repeat(512), description: letter.repeat(512), value: letter.repeat(512),
+            ...(i === 0 ? { box: { x: letter === 'a' ? 0 : 8 } } : {}),
+          })), issues: letter === 'a' ? [] : [{ kind: 'test' }],
+        },
+      })),
+      errors: largeDiagnostics ? Array.from({ length: 10 }, () => ({ kind: 'pageerror',
+        details: Array.from({ length: 40 }, () => Array(4).fill(letter.repeat(512))),
+      })) : [],
+    });
+    save('before', large('a')); save('after', large('b', true));
+    const compact = handler({ before: './'.repeat(256 * 1024) + 'before', after: 'after' }).content[0].text;
+    b = JSON.parse(compact);
+    assert.equal(b.ok, true);
+    assert.equal(b.truncated, true);
+    assert.ok(Buffer.byteLength(compact) <= 512 * 1024);
+    assert.equal(b.beforeFile, 'before');
+    assert.equal(b.afterFile, 'after');
+    assert.deepEqual(b.comparisons.map(({ index, viewport, changedTotal, totals, truncated }) =>
+      ({ index, viewport, changedTotal, totals, truncated })), [
+      { index: 0, viewport: { width: 844, height: 390 }, changedTotal: 100, totals: { added: 0, removed: 0, layout: 1, layoutContexts: 0, issues: 1 }, truncated: true },
+      { index: 1, viewport: { width: 390, height: 844 }, changedTotal: 100, totals: { added: 0, removed: 0, layout: 1, layoutContexts: 0, issues: 1 }, truncated: true },
+    ]);
+    assert.ok(b.comparisons.every(c => !Object.hasOwn(c, 'changed')));
+    assert.equal(b.afterDiagnostics.pageErrors, 10);
+    assert.equal(b.afterDiagnostics.truncated, true);
+
+    save('before', report);
     save('after', { ...report, viewport: { width: 1280, height: 800 } });
     assert.equal(JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text).error, 'incompatible_inspections');
     save('after', { invalid: true });
@@ -464,6 +501,8 @@ test('garage plan uses canonical frame/paint/team selectors and explicit budgets
   const finishPlan = JSON.parse(gloss.stdout);
   assert.equal(finishPlan.browser, false); assert.equal(finishPlan.planOnly, true);
   assert.equal(finishPlan.plan.shotCount, 2); assert.equal(finishPlan.withinBudget, true);
+  const help = JSON.parse(callCli('apex_help', { tool: 'apex_garage_plan' }).stdout);
+  assert.deepEqual(help.inputSchema.dependentRequired, { field: ['options'], options: ['field'] });
 });
 
 test('canonical catalog and car filters integrate with the published MCP schemas', () => {
@@ -481,6 +520,20 @@ test('canonical catalog and car filters integrate with the published MCP schemas
     assert.ok(b.argv.includes('--cats=fuel')); assert.ok(b.argv.includes('--team=haas'));
     assert.equal(callCli(name, { ...args, team: 'invented', dryRun: true }).status, 1);
   }
+});
+
+test('named circuit locations are discoverable through the paged browser-free catalog', () => {
+  const args = { section: 'locations', track: 'bahrain', limit: 1 };
+  const first = JSON.parse(callCli('apex_catalog', args).stdout);
+  assert.equal(first.ok, true);
+  assert.equal(first.browser, false);
+  assert.equal(first.rows[0].track, 'bahrain');
+  assert.equal(first.nextOffset, 1);
+  const second = JSON.parse(callCli('apex_catalog', { ...args, offset: first.nextOffset }).stdout);
+  assert.notEqual(second.rows[0].id, first.rows[0].id);
+  const filtered = JSON.parse(callCli('apex_catalog', { ...args, filter: 'sakhir tower' }).stdout);
+  assert.equal(filtered.rows[0].id, 'bahrain/sakhir-tower');
+  assert.equal(callCli('apex_catalog', { section: 'locations' }).status, 1);
 });
 
 test('the four diagnostics job kinds stay on apex_job_start (the apex_diagnostics wrap left 2026-11-03)', async () => {

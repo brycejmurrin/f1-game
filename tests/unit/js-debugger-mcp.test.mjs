@@ -406,6 +406,24 @@ test("T4: setting a breakpoint at an owned location removes the old CDP breakpoi
   await assert.rejects(s.setBreakpoint(frame.url, 4, 3, "x === 3"), /old condition may still be armed/);
   assert.equal(s.breakpoints.get("same").condition, "x === 2", "a failed remove must not claim the new condition");
 });
+test("temporary collection refuses occupied or repeated positions before touching existing breakpoints", async () => {
+  const { s, c } = await attached();
+  const picked = await s.setBreakpoint(frame.url, 7, 1, "speed > 100");
+  const other = { url: frame.url, line: 8, expression: "speed" };
+  const before = c.calls.length;
+  const occupied = await callTool(s, "debugger_collect", {
+    logpoints: [other, { ...other, line: 7 }], trigger: "simulate()",
+  });
+  assert.equal(occupied.isError, true);
+  assert.deepEqual([...s.breakpoints.keys()], [picked.id]);
+  const duplicate = await callTool(s, "debugger_collect", {
+    logpoints: [other, { ...other, column: 1, expression: "gear" }], trigger: "simulate()",
+  });
+  assert.equal(duplicate.isError, true);
+  assert.equal(s.logpoints.size, 0);
+  assert.equal(c.calls.length, before, "invalid collections must neither install probes nor run their trigger");
+  assert.equal(s.breakpoints.get(picked.id).condition, "speed > 100");
+});
 test("A1: logpoint condition never pauses, records into a page ring, and read/clear go through Runtime.evaluate", async () => {
   const { s, c } = await attached();
   const r = await callTool(s, "debugger_logpoint", { url: frame.url, line: 4, expression: "speed * 2" });
@@ -499,6 +517,63 @@ test("W25a: debugger_profile start/stop cpu returns bounded summary", async () =
     ["Profiler.enable", "Profiler.setSamplingInterval", "Profiler.start", "Profiler.stop", "Profiler.disable"],
   );
   await s.detach();
+});
+
+for (const kind of ["cpu", "heap"]) {
+  const stop = kind === "cpu" ? "Profiler.stop" : "HeapProfiler.stopSampling";
+  const disable = kind === "cpu" ? "Profiler.disable" : "HeapProfiler.disable";
+  test(`debugger_profile keeps a failed ${kind} stop recoverable when disable also fails`, async t => {
+    const { s, c } = await attached();
+    t.after(() => s.detach());
+    let failing = true;
+    c.reply = async method => {
+      if (failing && method === stop) throw Error("injected stop failure");
+      if (failing && method === disable) throw Error("injected disable failure");
+      if (method === stop) return { profile: kind === "cpu" ? fixtureCpuProfile() : { head: {} } };
+      return {};
+    };
+    assert.equal((await callTool(s, "debugger_profile", { action: "start", kind })).isError, false);
+    const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.stopped, undefined);
+    assert.deepEqual(c.calls.slice(-2).map(call => call.method), [stop, disable]);
+    const pending = (await callTool(s, "debugger_profile", { action: "status" })).structuredContent.profiling;
+    assert.equal(pending.kind, kind);
+    assert.equal(pending.cleanupPending, true);
+    assert.equal((await callTool(s, "debugger_state", {})).structuredContent.profiling.cleanupPending, true);
+    failing = false;
+    const retried = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(retried.isError, false);
+    assert.equal(retried.structuredContent.kind, kind);
+    assert.equal(s.state().profiling, null);
+  });
+
+  test(`debugger_profile disables ${kind} profiling before inspecting a malformed profile`, async t => {
+    const { s, c } = await attached();
+    t.after(() => s.detach());
+    c.reply = async () => ({});
+    assert.equal((await callTool(s, "debugger_profile", { action: "start", kind })).isError, false);
+    const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.summary, undefined);
+    assert.deepEqual(c.calls.slice(-2).map(call => call.method), [stop, disable]);
+    assert.equal(s.state().profiling, null);
+  });
+}
+
+test("debugger_profile clears a failed stop after disable acknowledges cleanup", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  c.reply = async method => {
+    if (method === "Profiler.stop") throw Error("injected stop failure");
+    return {};
+  };
+  assert.equal((await callTool(s, "debugger_profile", { action: "start" })).isError, false);
+  const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+  assert.equal(failed.isError, true);
+  assert.equal(failed.structuredContent.error, "injected stop failure");
+  assert.equal(c.calls.at(-1).method, "Profiler.disable");
+  assert.equal(s.state().profiling, null);
 });
 
 test("W25a: debugger_profile refuses while paused; hitch uses evaluate", async () => {

@@ -91,6 +91,39 @@ test("exception log keeps bounded first-line descriptions and per-message counts
   assert.equal(result.entries[0].message, "x".repeat(300));
 });
 
+test("exception logging keeps auto-resuming after a failed stop and retries CDP", async t => {
+  const { session, cdp } = await attached(t);
+  const send = cdp.send.bind(cdp);
+  let stopAttempts = 0, acknowledge;
+  cdp.send = async (method, params) => {
+    if (method === "Debugger.setPauseOnExceptions" && params.state === "none") {
+      if (++stopAttempts === 1) throw Error("injected stop rejection");
+      if (stopAttempts === 2) return new Promise(resolve => { acknowledge = resolve; });
+    }
+    return send(method, params);
+  };
+  await tool(session, "debugger_exception_log", { action: "start" });
+  const refused = await callTool(session, "debugger_exception_log", { action: "stop" });
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.stopped, undefined);
+  throwRemote(cdp, { type: "string", value: "after failed stop" });
+  assert.equal(session.pause, null);
+  assert.equal((await tool(session, "debugger_exception_log", { action: "read" })).total, 1);
+
+  const stopping = callTool(session, "debugger_exception_log", { action: "stop" });
+  assert.equal(stopAttempts, 2);
+  throwRemote(cdp, { type: "string", value: "during retry" });
+  assert.equal(session.pause, null);
+  assert.equal(cdp.calls.filter(c => c.method === "Debugger.resume").length, 2);
+  acknowledge({});
+  const stopped = await stopping;
+  assert.equal(stopped.isError, false);
+  assert.equal(stopped.structuredContent.active, false);
+  assert.equal(stopped.structuredContent.stopped, true);
+  assert.deepEqual(stopped.structuredContent.entries.map(entry => entry.message), ["after failed stop", "during retry"]);
+  assert.equal(session.exceptionLog, null);
+});
+
 test("listener counts include custom event types named after inherited object properties", async t => {
   const { session, cdp } = await attached(t);
   cdp.listenerTypes = ["constructor", "toString", "__proto__", "__proto__", "click"];

@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { DebugSession } from "./js-debugger-session.mjs";
 import { nodeTest } from "./js-debugger-node.mjs";
+import { DEBUGGER_RESULT_BYTES } from "./js-debugger-workflow.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const str = (description, maxLength = 4000) => ({ type: "string", minLength: 1, maxLength, description });
@@ -33,7 +34,8 @@ export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
   def("debugger_attach", "Attach a target by id: a local page, worker, service worker or Node process. One session at a time. A Node --inspect-brk process is released and stops at Break on start (set breakpoints, then resume). Warns when another client already holds the target. endpoint may be omitted (last used, else the shared debug-chrome.mjs browser).", { endpoint, targetId: str("Target id from debugger_targets") }, ["targetId"]),
   def("debugger_detach", "Remove owned breakpoints, reset exception pauses, resume, disable and detach. Reports cleanup failures; never closes the browser."),
-  def("debugger_state", "Read current pause/stack/scopes and operation results. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict.", {}, [], true),
+  def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict.",
+    { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER) }, [], true),
   def("debugger_incident", "Save the latest exception-log entry, current Apex state and a JPEG of the attached local page under scratch/debug-incidents. Call after an exception while the page is running; the screenshot is later than the failing frame. Never launches a browser.", {}, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
@@ -68,7 +70,7 @@ export const TOOLS = [
       executionTimeoutMs: integer("Trigger response deadline including time spent paused (default 600000). Check the operation's terminal state after resume before detaching.", 1000, 600000),
       maxLocals: integer("Variables per frame (default 40)", 1, 100), resume: { type: "boolean", description: "Resume after reading and remove these breakpoints" },
       keep: { type: "boolean", description: "Keep the breakpoints (default: keep unless resume)" } }, ["breakpoints"]),
-  def("debugger_collect", "WORKFLOW, one call on a running page/Node target: set logpoints, run a trigger, wait, read hit counts plus recorded values, then remove the logpoints (keep:true leaves them).",
+  def("debugger_collect", "WORKFLOW, one call on a running page/Node target: set logpoints, run a trigger, wait, read hit counts plus recorded values, then remove the logpoints (keep:true leaves them). Large collections save their values for output_read.",
     { logpoints: arr(obj({ ...location, expression: str("Expression recorded per hit, e.g. `({speed, gear})`", 1000) }, ["url", "line", "expression"]), 10, "Logpoints"),
       trigger: str("Expression run after the logpoints are set; without one, collect for waitMs", 16000), awaitPromise: { type: "boolean", description: "Await a returned Promise (default true)" },
       waitMs: integer("Max wait for the trigger, or the collection window (default 2000)", 50, 30000), limit: integer("Newest values per logpoint (default 20)", 1, 100), keep: { type: "boolean" } }, ["logpoints"]),
@@ -141,7 +143,7 @@ export async function callTool(session, name, args = {}) {
     const a = args;
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
-      debugger_detach: () => session.detach(), debugger_state: () => session.stateWithHealth(), debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
+      debugger_detach: () => session.detach(), debugger_state: () => session.stateWithHealth(undefined, a.operationId), debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints(a),
       debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => session.listeners(a), debugger_instances: () => session.instances(a),
       debugger_source: () => session.source(a.scriptId, a.startLine ?? 1, a.count ?? 40, { url: a.url, endLine: a.endLine }),
@@ -165,7 +167,7 @@ export async function callTool(session, name, args = {}) {
       if ((changesSession || name === "debugger_detach") && session.toolBusy === owner) session.toolBusy = false;
     }
     const serialized = JSON.stringify(body);
-    if (Buffer.byteLength(serialized, "utf8") > 128000) throw Error("Result exceeds 128KB; narrow the request. The debugger action may already have completed.");
+    if (Buffer.byteLength(serialized, "utf8") > DEBUGGER_RESULT_BYTES) throw Error("Result exceeds 128KB; narrow the request. The debugger action may already have completed.");
     const content = [{ type: "text", text: serialized }];
     if (name === "debugger_incident" && body.ok) {
       for (const [file, mimeType] of [[body.screenshot, "image/jpeg"], [body.report, "application/json"]])

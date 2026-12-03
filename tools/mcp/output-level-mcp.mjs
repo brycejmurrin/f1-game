@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
+import { apexBrowserRunnerCanCancel, EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
+import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, reapStaleLock } from './job-admission.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
 // tool (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md: the per-tool prose was 56-68 % of each
@@ -135,6 +137,35 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   const pending = new Map(), internal = new Map(), schemas = new Map();
   let retrievalName = 'output_read', stopping = false, stderrBytes = 0, discoveryComplete = false;
   let stderrArtifact, stderrFd, retentionError = false;
+  const ownsLocalBrowser = Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, server) && !process.env[EXTERNAL_BROWSER_ENDPOINTS[server]];
+  const browserLockPath = path.resolve(root, process.env.APEX_BROWSER_LOCK || 'scratch/apex-browser.lock');
+  let browserLease, browserEpoch = 0;
+  function reserveBrowser() {
+    if (browserLease) return true;
+    fs.mkdirSync(path.dirname(browserLockPath), { recursive: true });
+    reapStaleLock(browserLockPath);
+    const payload = lockPayload(server);
+    if (!publishJobFileOnce(browserLockPath, payload)) return false;
+    browserLease = payload.token;
+    return true;
+  }
+  function finishBrowserLease(survivors = []) {
+    if (!browserLease) return;
+    try {
+      // The live holder is the only wrapper allowed to unlink its reservation.
+      const holder = JSON.parse(fs.readFileSync(browserLockPath, 'utf8'));
+      if (holder.token === browserLease) {
+        if (survivors.length) {
+          const cleanup = survivors.map(pid => ({pid, birth: processBirth(pid)}));
+          publishJobManifest(browserLockPath, {...holder, cleanup});
+        } else fs.unlinkSync(browserLockPath);
+      }
+      browserLease = undefined;
+    } catch (error) {
+      if (error.code === 'ENOENT') browserLease = undefined;
+      else process.stderr.write('output-level-mcp: browser reservation could not be updated\n');
+    }
+  }
   const cancelled = new Set(), discovering = new Set();
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
   const upstream = message => child.stdin.writable && child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -181,13 +212,19 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     if (message.method === 'notifications/cancelled') {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
-      if (pending.get(id)?.name === 'apex_job_status') pending.delete(id);
+      // These Apex handlers suppress the reply after the child observes abort.
+      const tool = pending.get(id)?.name;
+      if (server === 'apex-tools' && (tool === 'apex_job_status' || apexBrowserRunnerCanCancel(tool))) pending.delete(id);
     }
     if (message.method === 'tools/call') {
       const name = message.params?.name;
       try {
         if (own(message, 'id')) discovering.add(key(message.id));
         await findSchema(name);
+        const args = message.params?.arguments;
+        const helpTarget = server === 'apex-tools' && name === 'apex_help' ? args?.tool : undefined;
+        // Check every unseen upstream page for a native tool with this name before handling help locally.
+        if (helpTarget === retrievalName && !discoveryComplete) await findSchema(retrievalName);
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
         if (name === retrievalName) {
@@ -212,13 +249,27 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           return;
         }
         const parameter = schemas.get(name)?.parameter ?? 'outputLevel';
-        const args = message.params?.arguments;
         const level = validateOutputLevel(args?.[parameter]);
+        if (helpTarget === retrievalName && Object.keys(args).every(k => k === 'tool' || k === parameter)) {
+          const { name: tool, description, inputSchema } = retrieval();
+          const body = { ok: true, tool, description, inputSchema };
+          const result = presentMcpResult({ content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body },
+            { root, tool: `${server}/${name}`, level });
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
+          return;
+        }
         if (args && own(args, parameter)) {
           const forwarded = { ...args }; delete forwarded[parameter];
           message = { ...message, params: { ...message.params, arguments: forwarded } };
         }
-        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name });
+        const closesBrowser = server === 'playwright-official' && name === 'browser_close';
+        const browserCall = ownsLocalBrowser && schemas.has(name) && (!closesBrowser || !!browserLease);
+        if (browserCall && !reserveBrowser()) {
+          if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text: 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.'}]}});
+          return;
+        }
+        const epoch = browserCall ? ++browserEpoch : undefined;
+        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser });
       } catch (e) { discovering.delete(key(message.id)); cancelled.delete(key(message.id)); error(message, -32602, e.message); return; }
     } else if ((message.method === 'tools/list' || message.method === 'initialize') && own(message, 'id')) pending.set(key(message.id), { method: message.method });
     upstream(message);
@@ -230,6 +281,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (internalRequest) { internal.delete(key(message.id)); internalRequest.resolve(message); return; }
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
+      if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError &&
+          ![...pending.values()].some(other => other.epoch !== undefined)) finishBrowserLease();
       if (request && own(message, 'result')) {
         if (request.method === 'initialize') {
           const upstreamText = typeof message.result?.instructions === 'string' && message.result.instructions ? message.result.instructions : SERVER_PREFACES[server] ?? '';
@@ -283,6 +336,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     hostLines.close(); process.stdin.destroy();
   });
   void processTree.done.then(({ exitCode, signal, error, cleanupError, survivors }) => {
+    if (!cleanupError || survivors?.length) finishBrowserLease(survivors);
     for (const request of internal.values()) request.reject(new Error('Upstream server exited'));
     internal.clear();
     if (stderrFd !== undefined) { try { fs.closeSync(stderrFd); } catch {} }

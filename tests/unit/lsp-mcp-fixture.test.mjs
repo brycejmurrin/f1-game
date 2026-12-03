@@ -132,18 +132,27 @@ test("fixture workspace: callers, outline, body, paging, concise, diagnostics ne
     assert.match(r.t, /src\/b\.js:3:\d+ {2}\[use\] \(useIt\) {2}return Alpha\.ping/, "rows name the enclosing function");
     r = await text("lsp_references", { symbol: "Alpha.ping", format: "concise", limit: 1, offset: 1 });
     assert.match(r.t, /\nsrc\/\w\.js:\d+:\d+ {2}\[\w+\] \([^)]+\)\n… \d+ more \(offset: 2/, r.t);
+    for (const [name, rows] of [["lsp_references", 5], ["lsp_callers", 2]]) {
+      const full = await text(name, { symbol: "Alpha.ping" });
+      r = await text(name, { symbol: "Alpha.ping", limit: 1, offset: 99999 });
+      assert.equal(r.err, false, r.t);
+      assert.deepEqual(r.t.split("\n").filter(Boolean), [full.t.split("\n")[0], `offset 99999 is past the last of ${rows} rows`]);
+    }
 
     r = await text("lsp_outline", { symbol: "Alpha" });
     assert.match(r.t, /Alpha {2}:2 {2}IIFE module: 1 exported, 1 internal\n {2}\[export\] ping {2}function {2}:4 {2}function ping\(x\) \{\n {2}… 1 internal/, r.t);
     r = await text("lsp_outline", { file: "src/a.js", all: true });
     assert.match(r.t, /SECRET {2}\w+ {2}:3/);
+    const fullOutline = await text("lsp_outline", { file: "src/a.js" });
+    r = await text("lsp_outline", { file: "src/a.js", limit: 1, offset: 99999 });
+    assert.deepEqual(r, { err: false, t: `src/a.js\noffset 99999 is past the last of ${fullOutline.t.split("\n").length - 1} rows` });
 
     r = await text("lsp_definition", { symbol: "Alpha.ping", body: true });
     assert.match(r.t, /\n\nsrc\/a\.js:\n {5}4 {4}function ping\(x\) \{\n {5}5 {6}return x \+ SECRET;\n {5}6 {4}\}$/, r.t);
 
     // Unchanged from HEAD: the pre-existing unknown name is hidden unless all: true.
     r = await text("lsp_diagnostics", { file: "src/b.js" });
-    assert.match(r.t, /^0 new since HEAD in src\/b\.js \(1 pre-existing hidden/, r.t);
+    assert.equal(r.err, false, r.t);
     // An edit that misspells a member and passes an extra argument (JS parameters are optional
     // to the checker, so too FEW is never an error): only the new ones show.
     w("src/b.js", fs.readFileSync(path.join(dir, "src/b.js"), "utf8") + "const typo = Alpha.pin(4);\nconst arity = Alpha.ping(1, 2);\n");
@@ -156,6 +165,96 @@ test("fixture workspace: callers, outline, body, paging, concise, diagnostics ne
     // The pragma never leaks: an ordinary query afterwards sees the disk text.
     r = await text("lsp_definition", { symbol: "Alpha.ping" });
     assert.match(r.t, /src\/a\.js:4:\d+ {2}\[def\] function ping/);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("diagnostic delta skips compiler startup only for a proven unchanged project", async () => {
+  const { dir, w, git } = lspFixture("lsp-clean-delta-");
+  w(".gitignore", "src/local.js\n");
+  w("jsconfig.json", jsconfig());
+  w("src/a.js", "const old = UnknownAtHead;\n");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+  let prepared = 0;
+  lsp.prepare = async () => { prepared++; throw Error("compiler fallback selected"); };
+  try {
+    const clean = await callTool(lsp, "lsp_diagnostics", { file: "src/a.js" });
+    assert.equal(clean.isError, false);
+    assert.equal(clean.content[0].text, "0 new since HEAD in src/a.js (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)");
+    assert.equal(prepared, 0);
+    await assert.rejects(lsp.diagnose("src/a.js", true), /compiler fallback selected/);
+    w("src/local.js", "const local = 1;\n");
+    await assert.rejects(lsp.diagnose("src/a.js"), /compiler fallback selected/);
+    fs.unlinkSync(path.join(dir, "src/local.js"));
+    git("update-index", "--assume-unchanged", "src/a.js");
+    w("src/a.js", "const current = UnknownNow;\n");
+    await assert.rejects(lsp.diagnose("src/a.js"), /compiler fallback selected/);
+    assert.equal(prepared, 3);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("failed alias expansion is a retryable error in both callers and references", async () => {
+  const { dir, w } = lspFixture("lsp-alias-retry-");
+  const decl = "src/a.js", other = "src/b.js";
+  w(decl, "function ping() {}\n");
+  w(other, "function consumer() { ping(); }\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: decl, idleMs: 0 });
+  const loc = (file, character) => ({ uri: lsp.uriOf(file), range: { start: { line: 0, character } } });
+  lsp.mtimes.set(decl, "a"); lsp.mtimes.set(other, "b");
+  lsp.ensureOpen = () => 1;
+  lsp.at = async () => ({ p: { file: decl, line0: 0, col0: 9 }, result: [loc(decl, 9)] });
+  let failed = true;
+  lsp.request = async method => {
+    if (failed && method === "textDocument/references") throw Error("fixture hop failed");
+    return method === "textDocument/references" ? [loc(decl, 9), loc(other, 22)] : [];
+  };
+  try {
+    for (const name of ["lsp_references", "lsp_callers"]) {
+      const r = await callTool(lsp, name, { file: decl, line: 1, column: 10 });
+      assert.equal(r.isError, true);
+      assert.equal(r.content[0].text, "Alias traversal incomplete at src/a.js:1:10; retry this LSP query (fixture hop failed)");
+    }
+    failed = false;
+    for (const name of ["lsp_references", "lsp_callers"]) {
+      const r = await callTool(lsp, name, { file: decl, line: 1, column: 10 });
+      assert.equal(r.isError, false, r.content[0].text);
+      const hits = r.content[0].text.split("\n").slice(1).map(row => row.trim().split(/\s+/, 1)[0].split(":", 2).join(":"));
+      assert.deepEqual(hits.filter(fileLine => fileLine === `${other}:1`), [`${other}:1`], r.content[0].text);
+    }
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("ES module outlines separate exports, re-exports and private object keys", { timeout: 60000 }, async () => {
+  const { dir, w } = lspFixture("lsp-module-outline-");
+  w("jsconfig.json", jsconfig());
+  w("src/a.js", "const Anchor = {};\n");
+  w("fixtures/private.mjs", "export const original = 1;\n");
+  w("fixtures/module.mjs", "const details = { hidden: 1 };\nexport async function run() { return details.hidden; }\nexport { original as shared } from './private.mjs';\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+  try {
+    const args = { file: "fixtures/module.mjs", format: "concise" };
+    const readOutline = async all => {
+      const result = await callTool(lsp, "lsp_outline", { ...args, all });
+      assert.equal(result.isError, false, result.content[0].text);
+      return result.content[0].text.split("\n").slice(2).map(row => row.trim().split(/\s+/));
+    };
+    const exports = [["[export]", "run", "function", ":2"], ["[re-export]", "shared", "variable", ":3"]];
+    assert.deepEqual(await readOutline(false), [...exports, ["…", "all:", "true", "lists", "internal", "declarations"]]);
+    const fullOutline = await readOutline(true);
+    assert.deepEqual(fullOutline.slice(0, 2), exports);
+    assert.deepEqual(fullOutline.slice(2).map(([name]) => name), ["details", "hidden"]);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("an unresolved window factory and a known missing object member have distinct errors", async () => {
+  const { dir, w } = lspFixture("lsp-dynamic-window-");
+  w("src/a.js", "window.Runtime = Factory.create();\nwindow.Literal = { present: 1 };\nwindow.Runtime = null;\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+  try {
+    lsp.scan(true);
+    await assert.rejects(lsp.textFallback(["Runtime", "race"], "textDocument/definition"),
+      /cannot verify member race; unresolved values at src\/a\.js:1 \(Factory\.create\(\)\)/);
+    await assert.rejects(lsp.textFallback(["Literal", "race"], "textDocument/definition"), /window\.Literal .* has no member race/);
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

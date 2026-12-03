@@ -1,8 +1,31 @@
 // @doc Batched debugger workflows: break-and-inspect, logpoint collect, and the scope-locals reader they share.
 // One call replaces the set-breakpoint → run → state → properties → resume round trips
 // (CDP: Debugger.setBreakpointByUrl, Debugger.paused, Runtime.getProperties).
+import { fileURLToPath } from "node:url";
+import { saveOutputArtifact } from "../agent/output.mjs";
+
 const clip = (s, max = 2000) => String(s ?? "").slice(0, max);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+export const DEBUGGER_RESULT_BYTES = 128000;
+
+function retainCollection(body, probes, keep) {
+  const serialized = JSON.stringify(body);
+  // Cleanup replies include each breakpoint ID and may add a 200-character error.
+  // A JSON-escaped code unit can take up to six bytes.
+  const cleanupBytes = keep ? 0 : probes.reduce((bytes, { breakpointId }) =>
+    bytes + Buffer.byteLength(JSON.stringify(breakpointId ?? null), "utf8") + 1210, 64);
+  if (Buffer.byteLength(serialized, "utf8") + cleanupBytes <= DEBUGGER_RESULT_BYTES) return body;
+  let artifact;
+  try {
+    artifact = saveOutputArtifact(serialized, {
+      root: fileURLToPath(new URL("../..", import.meta.url)), tool: "debugger-collect",
+    });
+  } catch (e) {
+    throw Error(`Could not retain collection output (${clip(e.message, 300)}). Logpoints are still armed. Read them individually with debugger_logpoint_read before removing them.`);
+  }
+  return { ...body, logpoints: body.logpoints.map(({ values, ...row }) => ({ ...row, values: [], valuesInArtifact: values.length })),
+    truncated: true, artifact, note: 'Read the saved JSON with output_read {artifact: artifact.path, format:"page"}.' };
+}
 
 /** One-line value for a Runtime.RemoteObject: primitives by value, objects by V8 preview or description. */
 function valueSummary(v) {
@@ -127,39 +150,78 @@ export function workflowMethods() {
       }
       return body;
     },
-    async dropAll(set) {
+    async dropAll(set, checkAttachment) {
       const removed = [], removeErrors = [];
       for (const b of set) {
-        const bp = this.breakpoints.get(b.id); if (!bp) continue;
-        try { await this.dropBreakpoint(bp); removed.push(b.id); } catch (e) { removeErrors.push(`${b.id}: ${clip(e.message, 200)}`); }
+        try {
+          checkAttachment?.();
+          const bp = this.breakpoints.get(b.id);
+          if (!bp || (b.logpoint && bp.logpoint !== b.logpoint)) continue;
+          await this.dropBreakpoint(bp); removed.push(b.id);
+        } catch (e) { removeErrors.push(`${b.id}: ${clip(e.message, 200)}`); }
       }
       return { removed, ...(removeErrors.length ? { removeErrors } : {}) };
     },
     // debugger_collect: logpoints + trigger + wait + read + remove in one call (page must run).
     async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }) {
-      this.connected(); this.notPaused();
-      const set = [];
-      for (const lp of logpoints) set.push(await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
-        maxHits: Math.max(limit, 1), maxChars: 200 }));
-      let op = null;
-      const started = Date.now();
-      if (trigger) {
-        const { operationId } = this.run(trigger, awaitPromise, Math.max(waitMs, 1000));
-        op = this.operations.get(operationId);
-        while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) await sleep(25);
-      } else await sleep(waitMs);
-      if (this.pause) {
-        return { paused: true, note: "A breakpoint or exception paused the page during collection; logpoints left in place. Inspect debugger_state, resume, then debugger_logpoint_read.",
-          logpoints: set.map(s => ({ id: s.id, breakpointId: s.breakpointId })) };
+      const client = this.connected(), generation = this.attachGeneration;
+      this.notPaused();
+      const requested = new Set();
+      for (const { url, line, column = 1 } of logpoints) {
+        const position = JSON.stringify([url, line, column]);
+        const location = `${clip(url, 300)}:${line}:${column}`;
+        if (requested.has(position)) throw Error(`Collection needs distinct logpoint positions. Repeated position ${location}.`);
+        if (this.breakpointAt(url, line, column)) throw Error(`Collection would replace an existing breakpoint at ${location}. Choose a different position.`);
+        requested.add(position);
       }
-      const read = await this.readLogpoints({ limit });
-      const mine = new Set(set.map(s => s.id));
-      const body = { waitedMs: Date.now() - started,
-        ...(op ? { operation: { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) } } : {}),
-        logpoints: read.logpoints.filter(l => mine.has(l.id)).map(l => ({ id: l.id, url: l.url, line: l.line, expression: l.expression,
-          resolved: set.find(s => s.id === l.id)?.locations?.map(p => p.line) ?? [], hits: l.hits, values: l.items.map(x => x.v),
-          ...(set.find(s => s.id === l.id)?.warning ? { warning: set.find(s => s.id === l.id).warning } : {}) })) };
-      if (!keep) Object.assign(body, await this.dropAll(set.map(s => ({ id: s.breakpointId }))));
+      const set = [];
+      const current = () => this.assertAttachment(client, generation);
+      const dropMine = () => this.dropAll(set.map(s => ({ id: s.breakpointId, logpoint: s.id })), current);
+      let body;
+      try {
+        for (const lp of logpoints) {
+          current();
+          set.push(await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
+            maxHits: Math.max(limit, 1), maxChars: 200 }));
+        }
+        current();
+        let op = null;
+        const started = Date.now();
+        if (trigger) {
+          const { operationId } = this.run(trigger, awaitPromise, Math.max(waitMs, 1000));
+          op = this.operations.get(operationId);
+          while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) {
+            await sleep(25);
+            current();
+          }
+        } else await sleep(waitMs);
+        current();
+        if (this.pause) {
+          return { paused: true, note: "A breakpoint or exception paused the page during collection; logpoints left in place. Inspect debugger_state, resume, then debugger_logpoint_read.",
+            logpoints: set.map(s => ({ id: s.id, breakpointId: s.breakpointId })) };
+        }
+        const read = await this.readLogpoints({ limit });
+        current();
+        const mine = new Map(set.map(s => [s.id, s]));
+        body = { waitedMs: Date.now() - started,
+          ...(op ? { operation: { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) } } : {}),
+          logpoints: read.logpoints.filter(l => mine.has(l.id)).map(l => ({ id: l.id, url: l.url, line: l.line, expression: l.expression,
+            resolved: mine.get(l.id).locations?.map(p => p.line) ?? [], hits: l.hits, values: l.items.map(x => x.v),
+            ...(mine.get(l.id).warning ? { warning: mine.get(l.id).warning } : {}) })) };
+      } catch (e) {
+        current();
+        if (!keep && !this.pause) await dropMine();
+        current();
+        const remaining = set.filter(s => this.breakpoints.get(s.breakpointId)?.logpoint === s.id);
+        if (remaining.length) {
+          const ids = remaining.map(s => `${s.id} (${s.breakpointId})`).join(", ");
+          throw Error(`${clip(e.message, 500)}. Logpoints still armed. Remove them with debugger_remove_breakpoint or debugger_detach. ${ids}`);
+        }
+        throw e;
+      }
+      // Persist a large snapshot before removing the logpoints and their page-side rings.
+      body = retainCollection(body, set, keep);
+      if (!keep) Object.assign(body, await dropMine());
       return body;
     },
   };

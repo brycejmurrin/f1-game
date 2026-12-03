@@ -39,7 +39,9 @@ import { processTree, killTreeAndWait, alive } from "../lib/process-tree.mjs";
 export { processTree, killTreeAndWait } from "../lib/process-tree.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticsJobSpec } from "./diagnostics-tools.mjs";
 import { carFilterArgv } from "./catalog-discovery.mjs";
-import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareBirth } from "./job-admission.mjs";
+import { apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
+import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
+  readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus } from "./job-admission.mjs";
 
 /** An MCP image block for a PNG: a 640-px JPEG thumbnail, so an agent sees the
  *  frame in the result instead of spending a Read on it. */
@@ -402,11 +404,11 @@ export function createExtras(ctx) {
     if (!LIST_RE.test(s) || s.startsWith("-")) throw Object.assign(new Error(what), { refuse: refuse("bad_args", `${what} must be ids, commas and * only`, "e.g. settings,garage") });
     return s;
   };
-  /** kind → {argv, browser}. Every flag is fixed here; callers pick values only. */
+  /** kind → argv and environment. Every flag is fixed here; callers pick values only. */
   function jobPlan(kind, a) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
-      case "survey_track": return { browser: true, argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
+      case "survey_track": return { argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
       case "shot_survey": {
         let tracks, designsAbs;
         try {
@@ -445,7 +447,7 @@ export function createExtras(ctx) {
           ...(Array.isArray(a.fracs) && a.fracs.length ? ["--fracs", a.fracs.join(",")] : []),
           ...(a.planArgs && Object.keys(a.planArgs).length ? ["--plan-json", JSON.stringify(a.planArgs)] : []),
         );
-        return { browser: true, argv };
+        return { argv };
       }
       // apex_hud_shot / apex_hud_survey route here by default (host MCP calls
       // die at ~60-120 s; a cell is ~2 min). The server builds and pins the
@@ -460,7 +462,7 @@ export function createExtras(ctx) {
             refuse: refuse("bad_args", `${kind} jobs start from apex_${kind} (its default route)`, `Call apex_${kind}; it returns a jobId unless async:false.`),
           });
         }
-        return { browser: true, argv };
+        return { argv };
       }
       // Profiler (tools/perf/profile.mjs): a browser job, started by apex_job_start or the direct apex_profile tool (both
       // guarded as browser tools). The argv is built from typed fields.
@@ -477,28 +479,28 @@ export function createExtras(ctx) {
           if (!REF_RE.test(base) || base.startsWith("-")) throw Object.assign(new Error("base"), { refuse: refuse("bad_args", "base must be a git ref, not a flag", 'e.g. {"kind":"profile","base":"origin/main"}.') });
           argv.push("--base", base);
         }
-        return { browser: true, argv };
+        return { argv };
       }
       case "ui_gallery": {
         const s = list(a.screens, "screens"), v = list(a.viewports, "viewports");
-        return { browser: true, argv: nodeArgv("ui/layout-audit.mjs", "--gallery", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : [])) };
+        return { argv: nodeArgv("ui/layout-audit.mjs", "--gallery", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : [])) };
       }
       case "ui_matrix": {
         const s = list(a.screens, "screens"), v = list(a.viewports, "viewports"), sc = list(a.scale, "scale");
-        return { browser: true, argv: nodeArgv("ui/layout-audit.mjs", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : []), ...(sc ? [`--scale=${sc}`] : [])) };
+        return { argv: nodeArgv("ui/layout-audit.mjs", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : []), ...(sc ? [`--scale=${sc}`] : [])) };
       }
       case "flicker_gate": {
         const site = list(a.site, "site");
-        return { browser: true, argv: nodeArgv("shot/flicker-gate.mjs", "--out", path.join(ROOT, "artifacts", "flicker-gate"), ...(site ? site.split(",").flatMap((x) => ["--site", x]) : [])) };
+        return { argv: nodeArgv("shot/flicker-gate.mjs", "--out", path.join(ROOT, "artifacts", "flicker-gate"), ...(site ? site.split(",").flatMap((x) => ["--site", x]) : [])) };
       }
-      case "frame_fleet": return { browser: false, argv: nodeArgv("shot/frame-report.mjs", "--fleet") };
+      case "frame_fleet": return { argv: nodeArgv("shot/frame-report.mjs", "--fleet") };
       case "parts_sweep": {
-        try { return { browser: false, argv: nodeArgv("car/parts-sweep.mjs", "--json", ...carFilterArgv(a)) }; }
+        try { return { argv: nodeArgv("car/parts-sweep.mjs", "--json", ...carFilterArgv(a)) }; }
         catch (e) { throw Object.assign(e, { refuse: refuse("bad_args", e.message, "Use canonical category and team ids from apex_catalog.") }); }
       }
       case "livery_contrast": {
         const t = list(a.team, "team");
-        return { browser: false, argv: nodeArgv("car/livery-contrast.mjs", "--json", ...(t ? [`--team=${t}`] : [])) };
+        return { argv: nodeArgv("car/livery-contrast.mjs", "--json", ...(t ? [`--team=${t}`] : [])) };
       }
       // The sync apex_verify_change_fast outran both the host's ~180 s cap and its own 600 s (a two-commit diff, 2026-10-10).
       // Pinned exactly like the sync tool: --fast --json, never --wait.
@@ -506,16 +508,16 @@ export function createExtras(ctx) {
         if (a.since != null && (typeof a.since !== "string" || a.since.startsWith("-"))) {
           throw Object.assign(new Error("since"), { refuse: refuse("bad_args", "since must be a git ref, not a flag", 'e.g. {"since":"HEAD~2"}.') });
         }
-        return { browser: false, argv: nodeArgv("ci/verify-change.mjs", "--fast", "--json", ...(a.since ? ["--since", String(a.since)] : []), ...(a.staged ? ["--staged"] : [])) };
+        return { argv: nodeArgv("ci/verify-change.mjs", "--fast", "--json", ...(a.since ? ["--since", String(a.since)] : []), ...(a.staged ? ["--staged"] : [])) };
       }
-      case "verify_all": return { browser: false, argv: nodeArgv("track/verify-track.cjs", "--all", "--quiet") };
-      case "float_all": return { browser: false, argv: nodeArgv("track/float-audit.cjs", "--all") };
+      case "verify_all": return { argv: nodeArgv("track/verify-track.cjs", "--all", "--quiet") };
+      case "float_all": return { argv: nodeArgv("track/float-audit.cjs", "--all") };
       // Every circuit built twice (~4 s each): 52 outran apex_graph_parity's
       // 180 s cap at ~46 (2026-10-05). BASE goes by env, never argv.
       case "graph_parity_all": {
         const base = String(a.base || "");
         if (!REF_RE.test(base) || base.startsWith("-")) throw Object.assign(new Error("base"), { refuse: refuse("bad_args", "graph_parity_all needs base: a git ref", 'e.g. {"kind":"graph_parity_all","base":"HEAD~1"} — never omit it (a clean tree passes vacuously).') });
-        return { browser: false, argv: nodeArgv("track/graph-parity.cjs", "--all"), env: { BASE: base } };
+        return { argv: nodeArgv("track/graph-parity.cjs", "--all"), env: { BASE: base } };
       }
       default: throw Object.assign(new Error("kind"), { refuse: refuse("bad_args", `unknown job kind ${kind}`, `One of: ${JOB_KINDS.join(", ")}.`) });
     }
@@ -531,13 +533,14 @@ export function createExtras(ctx) {
   const callCli = process.argv[2] === "call";
   const jobManifestPath = (id) => path.join(JOB_DIR, `${id}.json`);
   const jobCancelPath = (id) => path.join(JOB_DIR, `${id}.cancelled`);
+  const jobExitPath = (id) => path.join(JOB_DIR, `${id}.exit`);
   const publishManifest = (id, meta) => publishJobManifest(jobManifestPath(id), meta);
   const writeJobManifest = (j) => {
     reconcileCancellation(j);
     try {
       publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
-        birth: j.birth || null, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
+        birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
       return true;
@@ -546,35 +549,21 @@ export function createExtras(ctx) {
   const readJobManifest = (id) => {
     try { return JSON.parse(fs.readFileSync(jobManifestPath(id), "utf8")); } catch { return null; }
   };
-  const readCancellation = (id) => {
-    try { return JSON.parse(fs.readFileSync(jobCancelPath(id), "utf8")); } catch { return null; }
-  };
+  const readCancellation = (id) => readJobCancellation(jobCancelPath(id));
   // A marker is authoritative across one-shot and persistent owners. Terminal
   // cancellation does not mean its descendants have finished shutting down.
   const cleanupPending = (j) => {
-    const marker = readCancellation(j.id);
-    return Boolean(marker?.cleanup && !marker.cleanup.complete);
+    const cleanup = jobCleanupStatus(jobCancelPath(j.id));
+    return cleanup === "pending" || (cleanup === null && j.state === "cancelled");
   };
   const ownerGone = (owner) => jobOwnerGone(owner, processBirth);
   const takeAdmission = () => {
     if (failedAdmissionRelease) { failedAdmissionRelease(); failedAdmissionRelease = null; }
     return takeJobAdmission(path.join(JOB_DIR, ".admission"), { pid: process.pid, birth: processBirth(process.pid) }, processBirth);
   };
-  const ownedCleanup = (cleanup) => {
-    const owned = [], unknown = [];
-    for (const pid of cleanup.pids || []) {
-      if (!alive(pid)) continue;
-      const recorded = cleanup.identities?.find((identity) => identity.pid === pid)?.birth;
-      const current = processBirth(pid);
-      if (!recorded || !current || recorded.split(":", 1)[0] !== current.split(":", 1)[0]) unknown.push(pid);
-      // Missing or incompatible schemes cannot establish ownership or death.
-      else if (recorded === current) owned.push(pid); // same-scheme mismatch: original is gone
-    }
-    return { owned, unknown };
-  };
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
-    if (!j.browser || j.lockReleased) return;
+    if (!j.browser || j.lockReleased || jobs.get(j.id) !== j) return;
     if (!cleanupPending(j)) {
       if (j.cleanupWatcher) { clearInterval(j.cleanupWatcher); j.cleanupWatcher = null; }
       j.lockReleased = true; releaseLock(); return;
@@ -595,7 +584,10 @@ export function createExtras(ctx) {
     if (cancelled) Object.assign(j, { state: "cancelled", exit: cancelled.exit ?? j.exit, ended: cancelled.ended ?? j.ended });
     return j;
   };
-  const exitFileFor = (log) => log.replace(/\.log$/, ".exit");
+  const diskExitReceipt = (meta) => {
+    const file = jobExitPath(meta.id);
+    return confined(file, { mayBeMissing: true }) ? readJobExitReceipt(file) : null;
+  };
   const refreshDiskJob = (meta) => {
     reconcileCancellation(meta);
     if (meta?.state === "starting") {
@@ -607,16 +599,13 @@ export function createExtras(ctx) {
     // The one-shot caller may die before its exit handler runs. The wrapper's
     // .exit is authoritative even when its orphaned shell remains a zombie:
     // kill(pid, 0) reports that zombie as alive and otherwise pins two slots.
-    let exit = meta.exit;
-    let recordedExit = false;
-    try {
-      const exitAbs = typeof meta.log === "string" ? confined(exitFileFor(meta.log), { mayBeMissing: true }) : null;
-      const code = exitAbs ? Number(fs.readFileSync(exitAbs, "utf8")) : NaN;
-      if (Number.isInteger(code)) { exit = code; recordedExit = true; }
-    } catch { /* no exit file: a job from before the wrapper, or the sh itself was killed */ }
+    const receipt = diskExitReceipt(meta);
+    let exit = receipt ?? meta.exit;
     // A live PID whose start differs from the launch record is a reused PID: the job is gone.
-    if (!recordedExit && alive(meta.pid) && compareBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
-    if (exit == null) try {
+    if (receipt == null && alive(meta.pid) && compareJobBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
+    // Only pre-receipt manifests can fall back to the log; a modern wrapper can
+    // die after its child printed a success line but before the child's verdict exists.
+    if (exit == null && !meta.exitReceipt && receipt === undefined) try {
       const text = fs.readFileSync(confined(meta.log), "utf8");
       const last = text.trim().split("\n").filter(Boolean).pop() || "";
       if (/"ok"\s*:\s*true/.test(last)) exit = 0;
@@ -649,12 +638,12 @@ export function createExtras(ctx) {
         if (m.id !== f.slice(0, -5) || !["done", "failed", "cancelled"].includes(m.state) || cleanupPending(m)) continue;
         // Only files under artifacts/ or scratch/ are ever removed or read.
         const logAbs = confined(m.log) || "";
-        const exitAbs = typeof m.log === "string" ? confined(exitFileFor(m.log)) || "" : "";
+        const exitAbs = confined(jobExitPath(m.id));
         if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
           for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
           continue;
         }
-        if (m.state === "failed" && logAbs && !fs.existsSync(exitAbs)) {
+        if (m.state === "failed" && !m.exitReceipt && logAbs && diskExitReceipt(m) === undefined) {
           const o = ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
           if (o && o.ok === true) { m.state = "done"; m.exit = 0; publishJobManifest(mf, m); }
         }
@@ -748,9 +737,10 @@ export function createExtras(ctx) {
     const kind = String(args.kind || "");
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
+    const browser = apexJobUsesBrowser(kind);
     const est = estimateLayoutJobMs(kind, plan.argv);
     if (args.dryRun) {
-      return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser: plan.browser, ...(est || {}) });
+      return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser, ...(est || {}) });
     }
     if (mockMode()) return toolResult({ ok: true, mock: true, kind, argv: plan.argv, env: plan.env, ...(est || {}) });
     let admission;
@@ -775,7 +765,7 @@ export function createExtras(ctx) {
         const who = [...memRunning, ...diskRunning].map((j) => `${j.id} (${j.kind}, ${Math.round((Date.now() - (j.started || Date.now())) / 1000)}s)`).join(", ");
         return refuse("jobs_busy", `${memRunning.length + diskRunning.length} jobs already running: ${who}`, "At most 2 run at once. apex_job_status {jobId} to watch one; apex_job_cancel {jobId} to free a slot.");
       }
-      if (plan.browser) { const took = acquireLock(`apex_job:${kind}`); if (took) return took; browserLocked = true; }
+      if (browser) { const took = acquireLock(`apex_job:${kind}`); if (took) return took; browserLocked = true; }
       fs.mkdirSync(JOB_DIR, { recursive: true });
       for (let attempt = 0; attempt < 8; attempt++) {
         id = `${kind}-${Date.now().toString(36)}-${process.pid}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -796,7 +786,7 @@ export function createExtras(ctx) {
       }
       started = Date.now();
       fs.writeFileSync(manifestFd, JSON.stringify({ id, kind, state: "starting", exit: null, pid: null,
-        owner: { pid: process.pid, birth: processBirth(process.pid) }, browser: plan.browser, started, ended: null,
+        owner: { pid: process.pid, birth: processBirth(process.pid) }, exitReceipt: true, browser, started, ended: null,
         argv: plan.argv, log: path.relative(ROOT, log), stderr: path.relative(ROOT, err) }));
       fs.closeSync(manifestFd); manifestFd = undefined;
     } catch (e) { return spawnFailed(e); }
@@ -806,8 +796,14 @@ export function createExtras(ctx) {
     }
     try {
       const env = plan.env ? { ...process.env, ...plan.env } : process.env;
-      const exitFile = exitFileFor(log);
-      child = spawnJob("/bin/sh", ["-c", 'read -r gate || exit 125; [ "$gate" = go ] || exit 125; "$@"; c=$?; printf %s "$c" > "$APEX_JOB_EXIT_FILE"; exit $c', "sh", ...plan.argv],
+      const exitFile = jobExitPath(id);
+      const script = [
+        'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
+        '"$@"; c=$?',
+        'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
+        'exit "$c"',
+      ].join("; ");
+      child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
         { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile }, stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
@@ -816,7 +812,7 @@ export function createExtras(ctx) {
     try { child.unref(); } catch { /* */ }
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
-    const j = { id, kind, argv: plan.argv, browser: plan.browser, child, pid: child.pid, birth, state: "running", exit: null, started, ended: null, log, err };
+    const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err };
     jobs.set(id, j);
     // The wrapper waits on stdin until running publication succeeds. If the
     // owner dies in the spawn/publication window, EOF prevents any workload.
@@ -919,40 +915,48 @@ export function createExtras(ctx) {
       // Signal the root's tree only while the root is provably the process jobStart launched (birth recorded
       // at launch). An unproven root with no earlier cleanup record is refused; a reused PID is never signalled.
       const prior = readCancellation(j.id);
-      const rootPid = j.child?.pid || j.pid;
-      const root = Number.isInteger(rootPid) && rootPid > 0 && alive(rootPid) ? compareBirth(j.birth, processBirth(rootPid)) : "gone";
-      if (root === "unknown" && !prior) {
-        return refuse("job_identity_unknown", `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
-          "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+      const unknownCleanup = () => refuse("job_cleanup_unknown", `job ${j.id} has no readable cleanup snapshot; nothing was signalled`,
+        "Inspect the durable cancellation marker and its process identities before retrying.");
+      if (prior === undefined || (prior === null && j.state === "cancelled")) return unknownCleanup();
+      if (prior === null) {
+        const rootPid = j.child?.pid || j.pid;
+        const root = Number.isInteger(rootPid) && rootPid > 0 && alive(rootPid) ? compareJobBirth(j.birth, processBirth(rootPid)) : "gone";
+        if (root === "unknown") {
+          return refuse("job_identity_unknown", `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
+            "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+        }
+        const tree = root === "same" ? processTree(rootPid) : [];
+        const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities: tree.map((pid) => ({ pid, birth: processBirth(pid) })), complete: false } };
+        // First canceller wins; a peer canceller reads the complete marker or none (#5695).
+        publishJobFileOnce(jobCancelPath(j.id), marker);
       }
-      const tree = [...new Set([...(prior?.cleanup?.pids || []), ...(root === "same" ? processTree(rootPid) : [])])];
-      const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities: tree.map((pid) => ({ pid, birth: processBirth(pid) })), complete: false } };
-      // First canceller wins; a peer canceller reads the complete marker or none (#5695).
-      publishJobFileOnce(jobCancelPath(j.id), marker);
-      j.cancelTree = readCancellation(j.id)?.cleanup?.pids || tree;
       reconcileCancellation(j);
       const cancellation = readCancellation(j.id);
-      const cleanup = cancellation.cleanup || { pids: j.cancelTree };
-      const { owned, unknown } = ownedCleanup(cleanup);
-      const left = owned.length ? await killJobTree(owned) : { survivors: [] };
-      const remaining = [...new Set([...left.survivors, ...unknown])];
-      survivors = remaining.length;
-      const finished = { ...cancellation, cleanup: { ...cleanup, complete: survivors === 0, survivors: remaining } };
-      // Atomic replacement prevents other owners observing a truncated marker.
-      publishJobManifest(jobCancelPath(j.id), finished);
+      const cleanup = cancellation?.cleanup;
+      const candidates = jobCleanupProcesses(cleanup);
+      if (!candidates) return unknownCleanup();
+      const { owned, unknown } = candidates;
+      if (cleanup.complete === true) survivors = 0;
+      else {
+        const left = owned.length ? await killJobTree(owned) : { survivors: [] };
+        survivors = new Set([...left.survivors, ...unknown]).size;
+        // Incomplete attempts leave the original snapshot intact. In particular,
+        // a delayed canceller cannot undo another owner's durable completion.
+        if (survivors === 0) publishJobManifest(jobCancelPath(j.id), { ...cancellation, cleanup: { ...cleanup, complete: true, survivors: [] } });
+      }
       j.ended = Date.now();
       writeJobManifest(j);
       if (survivors === 0) releaseJobLock(j);
-    }
+    } else if (j.state === "cancelled") survivors = 0;
     return toolResult({ ok: survivors == null || survivors === 0, ...jobView(j), survivors });
   }
   process.on("exit", () => {
     // Durable jobs outlive one-shot `call`; only the long-lived serve process reaps them.
     if (!callCli) {
       for (const j of jobs.values()) if (jobActive(j)) {
-        const cleanup = readCancellation(j.id)?.cleanup;
-        if (cleanup) {
-          for (const pid of ownedCleanup(cleanup).owned) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+        const cancelled = readCancellation(j.id);
+        if (cancelled !== null || j.state === "cancelled") {
+          for (const pid of jobCleanupProcesses(cancelled?.cleanup)?.owned || []) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
         } else {
           try { process.kill(-j.child.pid, "SIGKILL"); } catch { /* gone */ }
         }
@@ -998,6 +1002,7 @@ export function createExtras(ctx) {
       ...(scale != null ? [`--scale=${scale}`] : []));
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv });
     if (mockMode()) return toolResult({ ok: true, mock: true, argv });
+    if (signal?.aborted) return refuse("cancelled", "UI fit was cancelled before launch.", "Retry with a new request when ready.");
     const took = acquireLock("apex_ui_fit"); if (took) return took;
     try {
       const r = await runSpawn(argv, { timeoutMs: 180000, signal });
@@ -1029,6 +1034,7 @@ export function createExtras(ctx) {
     const argv = nodeArgv("ui/layout-audit.mjs", `--screen=${u.screen}`, `--viewport=${u.viewport}`, `--out=${outDir}`, "--force");
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv });
     if (mockMode()) return toolResult({ ok: true, mock: true, argv });
+    if (signal?.aborted) return refuse("cancelled", "UI shot was cancelled before launch.", "Retry with a new request when ready.");
     const took = acquireLock("apex_ui_shot"); if (took) return took;
     try {
       const r = await runSpawn(argv, { timeoutMs: 180000, signal });

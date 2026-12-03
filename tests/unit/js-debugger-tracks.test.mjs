@@ -71,12 +71,14 @@ test("T7: targets lists worker/service_worker rows on request, attach accepts th
     assert.deepEqual((await t(endpoint, "service_worker")).map(x => [x.id, x.type]), [["sw", "service_worker"]]);
     assert.deepEqual((await t(endpoint, "all")).map(x => x.id), ["p", "sw", "w"]);
     await assert.rejects(t(endpoint, "browser"), /targetType/);
-    const c = new FakeCdp();
-    const s = new DebugSession({ open: async () => c });
-    await s.attach(endpoint, "w"); assert.equal(s.state().target.type, "worker");
-    await s.detach(); await s.attach(endpoint, "sw"); assert.equal(s.state().target.id, "sw");
-    const r = await callTool(s, "debugger_targets", { endpoint, targetType: "worker" });
-    assert.deepEqual(r.structuredContent.targets.map(x => x.id), ["w"]);
+    const s = new DebugSession({ open: async () => new FakeCdp() });
+    try {
+      const worker = await s.attach(endpoint, "w"); assert.equal(worker.connected, true); assert.equal(worker.target.type, "worker");
+      await s.detach();
+      const serviceWorker = await s.attach(endpoint, "sw"); assert.equal(serviceWorker.connected, true); assert.equal(serviceWorker.target.id, "sw");
+      const r = await callTool(s, "debugger_targets", { endpoint, targetType: "worker" });
+      assert.deepEqual(r.structuredContent.targets.map(x => x.id), ["w"]);
+    } finally { await s.detach(); }
   } finally { srv.close(); }
 });
 test("T8: a run pending across a reload/navigation (or a lost target) fails as aborted instead of staying pending", async () => {

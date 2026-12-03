@@ -26,7 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
-import { emptyPlaywright, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
+import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
@@ -70,7 +70,7 @@ const KNOWN_GAP = {
   playwrightMcpStdio:
     "Cursor .mcp.json playwright-official (@playwright/mcp) is another browser and does not answer :3712/healthz",
   hostPlaywrightMcp:
-    "Playwright MCP browser_* / @playwright/mcp Chromium does not take apex-browser.lock; occupancy refuses on a Chromium with a playwright-mcp user-data-dir (the launched browser), reports but allows the idle @playwright/mcp server. Cursor --mcp-config JSON is ignored.",
+    "Managed browser MCP wrappers reserve apex-browser.lock for their launched browsers. Occupancy also detects live marked or isolated Playwright Chromium and allows idle MCP servers. Cursor --mcp-config JSON is ignored.",
   outsideLock: ["layout-audit", "cdmcp-*", "raw node tools/shot/apex-eval.mjs", "playwright-mcp"],
 };
 
@@ -217,12 +217,12 @@ function daemonPort() {
 }
 
 function playwrightLive() {
-  // APEX_MCP_PS: canned `ps -eo pid,args` for occupancy unit tests so a live
+  // APEX_MCP_PS: canned process table for occupancy unit tests so a live
   // host Playwright MCP on Cloud does not poison lock/daemon cases.
   if (process.env.APEX_MCP_PS != null) {
     return scanPlaywrightLines(process.env.APEX_MCP_PS);
   }
-  const r = spawnSync("ps", ["-eo", "pid,args"], { encoding: "utf8", timeout: 5000 });
+  const r = spawnSync("ps", ["-eo", PLAYWRIGHT_PS_COLUMNS], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0) return emptyPlaywright();
   return scanPlaywrightLines(r.stdout);
 }
@@ -530,7 +530,7 @@ const CATALOG = [
     name: "apex_catalog",
     week: 8,
     kind: "tree",
-    description: "Tree — every valid track/camera/UI id the apex_* tools accept. Turn and scenery targets for apex_shot_survey.location: `node tools/shot/shot-survey.mjs --list-locations --track <id>`. Read-only, no browser.",
+    description: "Tree — every valid track/camera/UI id the apex_* tools accept. Use section:locations with a track for paged turn and scenery targets accepted by apex_shot_survey.location. Read-only, no browser.",
     inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
   {
@@ -2061,8 +2061,12 @@ function mockSuccess(name, argv, env = {}) {
   });
 }
 
-export function statusNext(lock, playwright, loadavg) {
+export function statusNext(lock, playwright, loadavg, browserJob = null) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
+  if (browserJob) {
+    return { action: "wait", tool: "apex_job_status", reason: `browser job ${browserJob.jobId} is active`,
+      hint: `Use apex_job_status {"jobId":"${browserJob.jobId}","wait":10} to observe completion.` };
+  }
   if (lock?.held) {
     return {
       action: "wait",
@@ -2118,6 +2122,7 @@ async function handleCatalog(args = {}) {
     try { return toolResult(discoverCatalog(args)); }
     catch (e) { return refuse('bad_args', e.message, 'Use canonical catalog ids and bounded pagination.'); }
   }
+  if (args.track !== undefined) return refuse('bad_args', 'track is only supported for section locations', 'Pass section:locations with a canonical circuit id.');
   if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv: ["apex_catalog"], note: "read-only; no browser" });
   const enumOf = (tool, prop) => CATALOG.find((t) => t.name === tool)?.inputSchema?.properties?.[prop]?.enum || [];
   let ui = { screens: [], viewports: [] };
@@ -2202,6 +2207,7 @@ function handleStatus(args = {}) {
       ok: true,
       mock: true,
       lock,
+      browserJob: null,
       chromeDaemon: { up: false, port: null },
       testBg: { recorded: false, running: [] },
       playwright,
@@ -2213,6 +2219,8 @@ function handleStatus(args = {}) {
     });
   }
   const chromePort = daemonPort();
+  const job = extras().runningBrowserJob();
+  const browserJob = job ? { jobId: job.id, kind: job.kind } : null;
   const lock = lockInfo();
   const playwright = playwrightLive();
   const loadavg = os.loadavg();
@@ -2220,6 +2228,7 @@ function handleStatus(args = {}) {
   return toolResult({
     ok: true,
     lock,
+    browserJob,
     chromeDaemon: { up: chromePort != null, port: chromePort },
     debugChrome: { up: debugEndpoint != null, endpoint: debugEndpoint },
     testBg: testBgStatus(),
@@ -2229,7 +2238,7 @@ function handleStatus(args = {}) {
     sessions: sessionsInfo(),
     next: debugEndpoint ? { action: "attach", tool: "js-debugger", reason: `shared debug Chromium up at ${debugEndpoint}`,
       hint: "js-debugger / browser-use / APEX_PW_CDP / APEX_CDT_BROWSER_URL attach to it; browser apex_* tools refuse until apex_debug_chrome {action:\"stop\"}." }
-      : statusNext(lock, playwright, loadavg),
+      : statusNext(lock, playwright, loadavg, browserJob),
     knownGap: KNOWN_GAP,
   });
 }
@@ -2780,7 +2789,7 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
-    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object") } },
+    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object"), browserJob: S(["object", "null"]) } },
   apex_catalog: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tracks: S("array"), cams: S("array"), tods: S("array"),
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },

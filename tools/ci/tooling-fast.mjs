@@ -572,8 +572,8 @@ export function autoJobs({ busy, load1 } = {}) {
 async function probeAutoJobs() {
   let busy = null;
   try {
-    const { scanPlaywrightLines } = await import("./playwright-occupancy.mjs");
-    busy = scanPlaywrightLines(execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" })).busy;
+    const { PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } = await import("./playwright-occupancy.mjs");
+    busy = scanPlaywrightLines(execFileSync("ps", ["-eo", PLAYWRIGHT_PS_COLUMNS], { encoding: "utf8" })).busy;
   } catch (_) { /* no ps: stay serial */ }
   return autoJobs({ busy, load1: os.loadavg()[0] });
 }

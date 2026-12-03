@@ -1931,6 +1931,11 @@
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-job-browser-policy.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Browser job kinds, cancellable runner names and configured external browser endpoints used in shared admission."
+    },
     "tools/mcp/apex-report.js": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -2995,6 +3000,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One line per image (file, pixel size, window, px per CSS px), failed downloads with their status, the = issue-shots line."
+    },
+    "tools/ui/layout-audit-timings.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Atomic receipt path, elapsed milliseconds, active/completed/failed phase distinctions and best-effort persistence."
     },
     "tools/ui/layout-audit.mjs": {
       "action": "artifact-first",

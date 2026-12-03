@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import vm from "node:vm";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { readOutputArtifact } from "../../tools/agent/output.mjs";
+import { Cdp } from "../../tools/mcp/js-debugger-cdp.mjs";
+import { callTool } from "../../tools/mcp/js-debugger-mcp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
+import { frame } from "../helpers/js-debugger-rig.mjs";
 
 const target = { type: "page", id: "t", url: "about:blank", title: "fixture",
   webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/t" };
@@ -32,6 +35,73 @@ class DelayedCleanupCdp extends DelayedDisconnectCdp {
     return {};
   }
 }
+
+class MemorySocket extends EventTarget {
+  readyState = 1; calls = []; hold = () => false;
+  message(body) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(body) })); }
+  send(data) {
+    const request = JSON.parse(data);
+    this.calls.push(request);
+    if (!this.hold(request)) this.message({ id: request.id, result: {} });
+  }
+  close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
+}
+
+test("a pending run preflight cannot evaluate on a target being detached", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  t.after(() => socket.close());
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  await session.attach(endpoint, "t");
+  socket.message({ method: "Debugger.paused", params: { reason: "other", callFrames: [frame] } });
+  socket.hold = request => ["Debugger.evaluateOnCallFrame", "Runtime.releaseObjectGroup"].includes(request.method);
+  const expression = "fixtureMarker()";
+  const run = callTool(session, "debugger_run", { expression });
+  const probe = socket.calls.find(request => request.method === "Debugger.evaluateOnCallFrame");
+  assert.ok(probe);
+  const detach = callTool(session, "debugger_detach");
+  await turn();
+  assert.ok(socket.calls.some(request => request.method === "Runtime.releaseObjectGroup"), "detach cleanup is in flight");
+  socket.message({ method: "Debugger.resumed", params: {} });
+  socket.message({ id: probe.id, error: { message: "Invalid call frame" } });
+  const refused = await run;
+  for (const request of socket.calls.filter(r => r.method === "Runtime.releaseObjectGroup")) socket.message({ id: request.id, result: {} });
+  assert.equal((await detach).isError, false);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.operationId, undefined);
+  assert.ok(!socket.calls.some(request => request.params.expression === expression));
+});
+
+test("an attach whose registry call was interrupted cannot report a connected target", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  t.after(() => socket.close());
+  socket.hold = request => request.method === "Runtime.evaluate" && request.params.expression.includes("Object.defineProperty");
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  const attaching = callTool(session, "debugger_attach", { endpoint, targetId: "t" });
+  await turn();
+  assert.ok(socket.calls.some(socket.hold), "attach registration is in flight");
+  assert.equal((await callTool(session, "debugger_detach")).isError, false);
+  const result = await attaching;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.connected, undefined);
+  assert.equal(session.state().connected, false);
+});
+
+test("a new run cannot start while the previous target is detaching", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  t.after(() => socket.close());
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  await session.attach(endpoint, "t");
+  socket.hold = request => request.method === "Runtime.releaseObjectGroup";
+  const detach = callTool(session, "debugger_detach");
+  await turn();
+  assert.ok(socket.calls.some(socket.hold), "detach cleanup is in flight");
+  const refused = await callTool(session, "debugger_run", { expression: "fixtureMarker()" });
+  for (const request of socket.calls.filter(socket.hold)) socket.message({ id: request.id, result: {} });
+  assert.equal((await detach).isError, false);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.operationId, undefined);
+  assert.ok(!socket.calls.some(request => request.params.expression === "fixtureMarker()"));
+});
 
 test("detach invalidates an attach pending in discovery", async () => {
   const discovery = deferred(); let opens = 0;
@@ -117,6 +187,117 @@ async function attachedPage() {
   await session.attach(endpoint, "t"); return { session, client };
 }
 
+for (const failure of ["install", "read"]) {
+  test(`collection rolls back its temporary logpoints after a failed ${failure}`, async t => {
+    const { session, client } = await attachedPage();
+    t.after(() => session.detach());
+    const url = "http://127.0.0.1:3456/app.js";
+    const existing = await session.setLogpoint({ url, line: 3, expression: "3" });
+    const send = client.send.bind(client);
+    client.send = async (method, params = {}) => {
+      if (failure === "install" && method === "Debugger.setBreakpointByUrl" && params.lineNumber === 1) throw Error("injected install failure");
+      if (failure === "read" && method === "Runtime.evaluate" && params.expression.includes("L.items.slice")) throw Error("injected read failure");
+      return send(method, params);
+    };
+    const result = await callTool(session, "debugger_collect", {
+      logpoints: [{ url, line: 1, expression: "1" }, { url, line: 2, expression: "2" }], waitMs: 50,
+    });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error, `injected ${failure} failure`);
+    const removed = client.calls.filter(request => request.method === "Debugger.removeBreakpoint").map(request => request.params.breakpointId);
+    assert.deepEqual(removed, failure === "install" ? ["bp2"] : ["bp2", "bp3"]);
+    assert.deepEqual([...session.breakpoints.keys()], [existing.breakpointId]);
+    assert.deepEqual(client.rings(), [existing.id]);
+    assert.deepEqual([...session.logpointRings], [existing.id]);
+  });
+}
+
+for (const keep of [false, true]) {
+  test(`failed collection leaves still-armed logpoints readable with keep ${keep}`, async t => {
+    const { session, client } = await attachedPage();
+    t.after(() => session.detach());
+    const send = client.send.bind(client);
+    let removeAttempts = 0, failRead = true;
+    client.send = async (method, params = {}) => {
+      if (failRead && method === "Runtime.evaluate" && params.expression.includes("L.items.slice")) throw Error("injected read failure");
+      if (method === "Debugger.removeBreakpoint" && ++removeAttempts === 1) throw Error("injected remove failure");
+      return send(method, params);
+    };
+    const result = await callTool(session, "debugger_collect", {
+      logpoints: [{ url: "http://127.0.0.1:3456/app.js", line: 1, expression: "1" }], waitMs: 50, keep,
+    });
+    assert.equal(result.isError, true);
+    assert.equal(removeAttempts, keep ? 0 : 1);
+    assert.deepEqual(client.rings(), ["lp1"]);
+    assert.ok(session.breakpoints.has("bp1"));
+    failRead = false;
+    const read = await callTool(session, "debugger_logpoint_read", { id: "lp1" });
+    assert.equal(read.isError, false);
+    assert.equal(read.structuredContent.logpoints[0].breakpointId, "bp1");
+    assert.equal(read.structuredContent.logpoints[0].hits, 1);
+  });
+}
+
+test("collection preserves logpoints when its trigger pauses the session", async t => {
+  const { session, client } = await attachedPage();
+  t.after(() => session.detach());
+  const send = client.send.bind(client);
+  client.send = async (method, params = {}) => {
+    if (method === "Runtime.evaluate" && params.expression === "fixtureMarker()") {
+      client.emit("Debugger.paused", { reason: "other", callFrames: [frame] });
+      return {};
+    }
+    return send(method, params);
+  };
+  const result = await callTool(session, "debugger_collect", {
+    logpoints: [{ url: "http://127.0.0.1:3456/app.js", line: 1, expression: "1" }], trigger: "fixtureMarker()", waitMs: 50,
+  });
+  assert.equal(result.isError, false);
+  assert.equal(result.structuredContent.paused, true);
+  assert.deepEqual(result.structuredContent.logpoints, [{ id: "lp1", breakpointId: "bp1" }]);
+  assert.deepEqual(client.rings(), ["lp1"]);
+  assert.ok(!client.calls.some(request => request.method === "Debugger.removeBreakpoint"));
+});
+
+test("an oversized collection retains all Unicode values before removing its rings", async t => {
+  const { session, client } = await attachedPage();
+  const dir = "artifacts/agent-output";
+  const previous = new Set(existsSync(dir) ? readdirSync(dir) : []);
+  let artifact;
+  t.after(async () => {
+    await session.detach();
+    if (artifact) rmSync(artifact, { force: true });
+  });
+  const send = client.send.bind(client);
+  const value = "🧪".repeat(80);
+  client.send = async (method, params = {}) => {
+    if (method === "Runtime.evaluate" && params.expression.includes("L.items.slice")) {
+      const items = Array.from({ length: 100 }, (_, i) => ({ i: i + 1, v: value }));
+      const rings = Object.fromEntries([...session.logpoints.keys()].map(id => [id, { hits: 100, retained: 100, items }]));
+      return { result: { value: rings } };
+    }
+    if (method === "Debugger.removeBreakpoint" && !artifact) {
+      const name = readdirSync(dir).find(file => file.startsWith("debugger-collect-") && !previous.has(file));
+      assert.ok(name, "an artifact exists before the first ring is removed");
+      artifact = `${dir}/${name}`;
+    }
+    return send(method, params);
+  };
+  const logpoints = Array.from({ length: 6 }, (_, index) => ({ url: "http://127.0.0.1:3456/app.js", line: index + 1, expression: "1" }));
+  const result = await callTool(session, "debugger_collect", { logpoints, waitMs: 50, limit: 100 });
+  assert.equal(result.isError, false);
+  const body = result.structuredContent;
+  assert.equal(body.truncated, true);
+  assert.equal(body.artifact.path, artifact);
+  assert.equal(body.removed.length, logpoints.length);
+  assert.equal(client.rings().length, 0);
+  assert.ok(body.logpoints.every(row => row.values.length === 0 && row.valuesInArtifact === 100));
+  const retained = JSON.parse(readFileSync(artifact, "utf8"));
+  assert.equal(retained.logpoints.length, logpoints.length);
+  for (const row of retained.logpoints) assert.deepEqual(row.values, Array(100).fill(value));
+  assert.ok(readOutputArtifact({ artifact, limit: 128 }).nextOffset > 0);
+});
+
 test("removing hit logpoints deletes each page ring and bounds repeated set/remove ownership", async () => {
   const { session, client } = await attachedPage();
   for (let i = 0; i < 25; i++) {
@@ -154,6 +335,42 @@ test("detach drops the previous target's operations (B10)", async () => {
   await session.detach();
   assert.equal(session.state().operations.length, 0, "stale operations survived detach");
   assert.deepEqual(session.operations.size, 0);
+});
+
+test("debugger_state selects one retained operation result without rerunning it", async t => {
+  const { session, client } = await attachedPage();
+  t.after(() => session.detach());
+  const first = session.run("10 + 20"); await turn();
+  const latest = session.run("5 + 6"); await turn();
+
+  const usual = (await callTool(session, "debugger_state")).structuredContent.operations;
+  assert.equal(usual[0].id, first.operationId);
+  assert.equal(usual[0].result, undefined);
+  assert.equal(usual[1].result.result.value, 11);
+  const selected = await callTool(session, "debugger_state", { operationId: first.operationId });
+  assert.equal(selected.isError, false);
+  const rows = selected.structuredContent.operations;
+  assert.equal(rows[0].result.result.value, 30);
+  assert.equal(rows[1].id, latest.operationId);
+  assert.equal(rows[1].result, undefined);
+  assert.equal(client.calls.filter(c => c.params.expression === "10 + 20").length, 1);
+});
+
+test("debugger_state rejects unknown, expired, and invalid operation IDs", async t => {
+  const { session } = await attachedPage();
+  t.after(() => session.detach());
+  const expired = session.run("1").operationId; await turn();
+  const unknown = await callTool(session, "debugger_state", { operationId: expired + 100 });
+  assert.equal(unknown.isError, true);
+  assert.equal(unknown.structuredContent.operations, undefined);
+  for (let i = 0; i < 10; i++) { session.run("2"); await turn(); }
+  const stale = await callTool(session, "debugger_state", { operationId: expired });
+  assert.equal(stale.isError, true);
+  const state = await callTool(session, "debugger_state");
+  assert.deepEqual(state.structuredContent.operations.map(row => row.id), Array.from({ length: 10 }, (_, i) => expired + i + 1));
+  const invalid = await callTool(session, "debugger_state", { operationId: 0 });
+  assert.equal(invalid.isError, true);
+  assert.equal(invalid.structuredContent.operations, undefined);
 });
 
 test("large operation values and exceptions remain retrievable after newer runs and bounded state eviction", async () => {

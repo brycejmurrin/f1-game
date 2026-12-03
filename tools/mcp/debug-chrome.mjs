@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { chromiumPath } from "../lib/chromium-path.mjs";
 import { BRYCE_DPR, BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 import { liveSpecRun } from "../ci/test-bg.mjs";
-import { readLock, reapStaleLock, processBirth, compareBirth } from "./job-admission.mjs";
+import { readLock, reapStaleLock, processBirth, compareJobBirth, readJobExitReceipt, jobCleanupStatus } from "./job-admission.mjs";
+import { alive as processAlive } from "../lib/process-tree.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -49,26 +50,31 @@ export function refusal({ load = os.loadavg()[0], live = liveRun() } = {}) {
 }
 // One browser at a time, the apex-tools way: the browser lock (unless the apex_debug_chrome call that spawned this
 // CLI holds it: lock pid === our parent) and any running browser job from artifacts/logs/apex-jobs/.
-export function browserOccupant({ lockPath = LOCK_PATH, jobDir = JOB_DIR, ppid = process.ppid, alive = pidAlive, birthOf = processBirth } = {}) {
+export function browserOccupant({ lockPath = LOCK_PATH, jobDir = JOB_DIR, ppid = process.ppid, alive = processAlive, birthOf = processBirth } = {}) {
   reapStaleLock(lockPath, { alive, birthOf });
   const lock = readLock(lockPath, { alive, birthOf });
+  if (lock.cleanupPending) return `the browser lock (scratch/apex-browser.lock) is held for cleanup from pid ${lock.pid}`;
   if (lock.held && lock.pid !== ppid) return `the browser lock (scratch/apex-browser.lock) is held by pid ${lock.pid ?? "?"}${lock.tool ? ` (${lock.tool})` : ""}`;
   let files = [];
   try { files = readdirSync(jobDir).filter(f => f.endsWith(".json") && JOB_ID_RE.test(f.slice(0, -5))); } catch { return null; }
   for (const f of files) {
     let m;
     try { m = JSON.parse(readFileSync(path.join(jobDir, f), "utf8")); } catch { continue; }
-    if (!m || m.id !== f.slice(0, -5) || m.browser !== true || !["running", "starting"].includes(m.state)) continue;
-    if (existsSync(path.join(jobDir, `${m.id}.exit`))) continue;
+    if (!m || m.id !== f.slice(0, -5) || m.browser !== true) continue;
+    const cleanup = jobCleanupStatus(path.join(jobDir, `${m.id}.cancelled`), { isAlive: alive, birthOf });
+    if (cleanup === "pending" || (cleanup === null && m.state === "cancelled")) {
+      return `browser job ${m.id} cleanup is pending; apex_job_status / apex_job_cancel it first`;
+    }
+    if (cleanup === "complete" || !["running", "starting"].includes(m.state)) continue;
+    if (m.state === "running" && readJobExitReceipt(path.join(jobDir, `${m.id}.exit`)) != null) continue;
     const pid = Number(m.state === "starting" ? m.owner?.pid : m.pid);
     if (!Number.isInteger(pid) || pid <= 0 || !alive(pid)) continue;
     const birth = m.state === "starting" ? m.owner?.birth : m.birth;
-    if (compareBirth(birth, birthOf(pid)) === "different") continue;
+    if (compareJobBirth(birth, birthOf(pid)) === "different") continue;
     return `browser job ${m.id} is running (pid ${pid}); apex_job_status / apex_job_cancel it first`;
   }
   return null;
 }
-function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } }
 function liveRun() {
   try { return liveSpecRun(); } catch (_) { return null; }
 }

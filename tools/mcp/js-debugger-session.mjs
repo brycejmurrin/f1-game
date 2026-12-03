@@ -156,7 +156,7 @@ export class DebugSession {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
     this.cdp = null; this.pause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
-    this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0;
+    this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
     this.profiling = null; this.generation = randomUUID();
@@ -171,7 +171,17 @@ export class DebugSession {
     for (const o of this.operations.values()) if (["pending", "paused", "unknown"].includes(o.status)) Object.assign(o, { status, error: reason });
   }
   markOperations(from, to) { for (const o of this.operations.values()) if (o.status === from) o.status = to; }
-  connected() { if (!this.cdp || this.cdp.closed) throw Error("Attach a target first"); return this.cdp; }
+  connected() {
+    const client = this.cdp;
+    if (!client || client.closed) throw Error("Attach a target first");
+    this.assertAttachment(client, this.attachGeneration);
+    return client;
+  }
+  assertAttachment(client, generation) {
+    if (this.cdp !== client || client.closed || this.attachGeneration !== generation || this.clientGeneration !== generation) {
+      throw Error("Debugger attachment changed during the request. Read debugger_state again.");
+    }
+  }
   paused(token) {
     this.connected();
     if (!this.pause || this.pause.token !== token) throw Error("Stale or missing pauseToken; read debugger_state again");
@@ -203,20 +213,25 @@ export class DebugSession {
     bp.locations.push(p);
     if (bp.locations.length > 5) bp.locations.shift();
   }
-  // Only the latest operation carries its result: tool responses used to re-send
-  // all ten stored results on every call. Older rows keep id/status.
-  state(withResults = false) {
+  // Only one operation carries its result. Other rows retain status and artifact references.
+  state(withResults = false, operationId) {
     const ops = [...this.operations.values()];
+    if (operationId !== undefined && !this.operations.has(operationId)) {
+      throw Error(`Operation ${operationId} is not retained. Read debugger_state without operationId for available IDs.`);
+    }
+    const detailedId = withResults ? operationId ?? ops.at(-1)?.id : undefined;
     return { connected: !!this.cdp && !this.cdp.closed, target: this.target || null,
       ...(this.lost && !this.cdp ? { detached: `target gone: ${this.lost}` } : {}),
       paused: !!this.pause, pause: this.pause,
-      profiling: this.profiling ? { kind: this.profiling.kind, startedAt: this.profiling.startedAt } : null,
+      profiling: this.profiling ? { kind: this.profiling.kind, startedAt: this.profiling.startedAt,
+        ...(this.profiling.cleanupPending ? { cleanupPending: true } : {}) } : null,
       breakpointCount: this.breakpoints.size, breakpoints: [...this.breakpoints.values()].slice(0, 20).map(b => ({ ...b, url: clip(b.url, 300) })),
-      operations: withResults ? ops.map((o, i) => i === ops.length - 1 ? o : { id: o.id, status: o.status, ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}) }) : ops.map(o => ({ id: o.id, status: o.status, ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}) })) };
+      operations: ops.map(o => o.id === detailedId ? o : { id: o.id, status: o.status,
+        ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}) }) };
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
-  async stateWithHealth(probeMs = 1500) {
-    const st = this.state(true), now = Date.now();
+  async stateWithHealth(probeMs = 1500, operationId) {
+    const st = this.state(true, operationId), now = Date.now();
     if (st.connected && !st.paused && [...this.operations.values()].some(o => o.status === "pending" && now - o.startedAt > 2000)) {
       try { await this.cdp.send("Runtime.evaluate", { expression: "1", silent: true }, probeMs); st.pageUnresponsive = false; }
       catch { st.pageUnresponsive = true; st.pageNote = `Page did not answer Runtime.evaluate within ${probeMs} ms: a long loop is running. Wait, or debugger_control {action:"cancel"} (terminateExecution); chunk long loops.`; }
@@ -292,7 +307,7 @@ export class DebugSession {
 
       const ws = localUrl(target.webSocketDebuggerUrl, true), origin = localUrl(endpoint);
       if (ws.host !== origin.host) throw Error("Target WebSocket must use the discovery host and port");
-      client = await this.open(ws.href); current(); this.cdp = client;
+      client = await this.open(ws.href); current(); this.cdp = client; this.clientGeneration = attachGeneration;
       this.lastEndpoint = endpoint;   // stored only after a successful connect
       this.lost = null; this.target = { id: target.id, type: target.type, url: clip(target.url, 1000), title: clip(target.title, 200) };
       this.generation = randomUUID(); this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
@@ -353,17 +368,24 @@ export class DebugSession {
       // A Node process started with --inspect-brk waits for this; it then stops at "Break on start",
       // so breakpoints can be set before the first user statement. Harmless when not waiting.
       if (target.type === "node") await client.send("Runtime.runIfWaitingForDebugger", {}, 2000).catch(() => {});
-      const st = this.state();
-      if (target.type === "node") st.note = "Node target: started with --inspect-brk it now stops at Break on start (cause start); set breakpoints, then resume. Node waits for this client to detach before it exits.";
+      current();
+      this.assertAttachment(client, attachGeneration);
+      let others = [];
       try {
         const r = await client.send("Runtime.evaluate", { expression: registerExpression(this.generation, process.pid), returnByValue: true, silent: true }, 2000);
-        const others = (r.result?.value || []).filter(o => o.gen !== this.generation && Number.isInteger(o.pid) && o.pid !== process.pid && pidAlive(o.pid));
-        if (others.length) st.warning = `Another js-debugger session (pid ${others.map(o => o.pid).join(", ")}) is attached to this target. Pauses are shared: a pause with cause 'unowned' is theirs, and your resume releases it. Coordinate, or detach one.`;
+        others = (r.result?.value || []).filter(o => o.gen !== this.generation && Number.isInteger(o.pid) && o.pid !== process.pid && pidAlive(o.pid));
       } catch {}
+      current();
+      this.assertAttachment(client, attachGeneration);
+      const st = this.state();
+      if (target.type === "node") st.note = "Node target: started with --inspect-brk it now stops at Break on start (cause start); set breakpoints, then resume. Node waits for this client to detach before it exits.";
+      if (others.length) st.warning = `Another js-debugger session (pid ${others.map(o => o.pid).join(", ")}) is attached to this target. Pauses are shared: a pause with cause 'unowned' is theirs, and your resume releases it. Coordinate, or detach one.`;
       return st;
     } catch (e) {
-      client?.close();
-      if (this.cdp === client || this.attachGeneration === attachGeneration) { this.cdp = null; this.target = null; }
+      const attaching = this.attachGeneration === attachGeneration;
+      // If a concurrent detach still holds this client, it owns the cleanup and close.
+      if (attaching || this.cdp !== client) client?.close();
+      if (attaching) { this.cdp = null; this.target = null; }
       // Measured 2026-10-19: a url-less worker that never ran answers no command, direct or via Target.attachToTarget.
       if (/timed out/.test(e.message) && this.lastAttachType && this.lastAttachType !== "page") throw Error(`${e.message}. The ${this.lastAttachType} target accepted the socket but answered nothing: it is not running JavaScript (a worker still loading lists url "", a stopped service worker). List again; wake it from the page first.`);
       throw e;
@@ -462,24 +484,32 @@ export class DebugSession {
   // Remove the CDP breakpoint behind `bp` by id even when it never resolved (T4): an
   // unresolved URL breakpoint is still armed in Chrome with its old condition.
   async dropBreakpoint(bp) {
-    await this.connected().send("Debugger.removeBreakpoint", { breakpointId: bp.id });
+    const client = this.connected(), generation = this.attachGeneration;
+    await client.send("Debugger.removeBreakpoint", { breakpointId: bp.id });
+    this.assertAttachment(client, generation);
     this.breakpoints.delete(bp.id); this.logpoints.delete(bp.logpoint);
     if (bp.logpoint) {
       const expression = `(function(id){var R=globalThis.__apexDbgLog;if(!R)return false;delete R[id];if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${JSON.stringify(bp.logpoint)})`;
       try {
-        const result = await this.connected().send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000);
+        const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000);
         if (result?.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "page evaluation failed");
         this.logpointRings.delete(bp.logpoint);
       } catch {}
     }
   }
+  breakpointAt(url, line, column = 1) {
+    return [...this.breakpoints.values()].find(b => b.url === url && b.line === line && b.column === column);
+  }
   async setBreakpoint(url, line, column = 1, condition = "", extra = {}) {
-    const same = [...this.breakpoints.values()].find(b => b.url === url && b.line === line && b.column === column);
+    const client = this.connected(), generation = this.attachGeneration;
+    const same = this.breakpointAt(url, line, column);
     if (same) await this.dropBreakpoint(same).catch(e => { throw Error(`Cannot replace breakpoint ${same.id} (old condition may still be armed): ${e.message}`); });
+    this.assertAttachment(client, generation);
     if (this.breakpoints.size >= 100) throw Error("Breakpoint limit 100 reached; remove unused breakpoints");
     const spec = breakpointTarget(url, this.target);
-    const r = await this.connected().send("Debugger.setBreakpointByUrl", { ...spec, lineNumber: line - 1,
+    const r = await client.send("Debugger.setBreakpointByUrl", { ...spec, lineNumber: line - 1,
       columnNumber: column - 1, condition });
+    this.assertAttachment(client, generation);
     const bp = { id: r.breakpointId, url, ...(spec.urlRegex ? { urlRegex: spec.urlRegex } : spec.url !== url ? { resolvedUrl: spec.url } : {}),
       line, column, condition: clip(condition, 300), locations: [], ...extra };
     this.breakpoints.set(bp.id, bp);
@@ -549,16 +579,20 @@ export class DebugSession {
   // probed with resume, which V8 refuses when the thread is not paused.
   async verifyPause() {
     const pause = this.pause; if (!pause) return;
+    const client = this.connected(), generation = this.attachGeneration;
     const frame = pause.frames[0];
     try {
-      if (frame) await this.connected().send("Debugger.evaluateOnCallFrame", { callFrameId: frame.callFrameId, expression: "0", throwOnSideEffect: true, silent: true }, 1500);
-      else await this.connected().send("Debugger.resume", {}, 1500);
+      if (frame) await client.send("Debugger.evaluateOnCallFrame", { callFrameId: frame.callFrameId, expression: "0", throwOnSideEffect: true, silent: true }, 1500);
+      else await client.send("Debugger.resume", {}, 1500);
     } catch (e) {
+      this.assertAttachment(client, generation);
       if (this.pause === pause && /call frame|not paused|while paused|invalid/i.test(e.message)) { this.resetPause(); this.markOperations("paused", "pending"); }
     }
   }
   async runTool(expression, awaitPromise, timeoutMs) {
+    const client = this.connected(), generation = this.attachGeneration;
     if (this.pause) await this.verifyPause();
+    this.assertAttachment(client, generation);
     return this.run(expression, awaitPromise, timeoutMs);
   }
   run(expression, awaitPromise = false, timeoutMs = 600000) {

@@ -49,36 +49,47 @@ export function traceMethods() {
   return {
     notPaused() { if (this.pause) throw Error("Page is paused: resume first (this tool evaluates on the running page)"); },
     async setLogpoint({ url, line, column = 1, expression, maxHits = 100, maxChars = 200 }) {
-      this.connected(); this.notPaused();
+      const cdp = this.connected(), generation = this.attachGeneration;
+      this.notPaused();
       const id = `lp${++this.logpointSequence}`;
       const bp = await this.setBreakpoint(url, line, column, logpointCondition(id, expression, maxHits, maxChars), { logpoint: id });
+      this.assertAttachment(cdp, generation);
       this.logpoints.set(id, { id, breakpointId: bp.id, url, line, column, expression: clip(expression, 300), maxHits, maxChars });
       return { id, breakpointId: bp.id, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}),
         note: "Never pauses. Read with debugger_logpoint_read; remove with debugger_remove_breakpoint {id:breakpointId}. Ring lives in the page and is lost on reload." };
     },
     async readLogpoints({ id, clear = false, limit = 50 } = {}) {
-      this.connected(); this.notPaused();
+      const cdp = this.connected(), generation = this.attachGeneration;
+      this.notPaused();
       const ids = id ? [id] : [...this.logpoints.keys()];
       if (id && !this.logpoints.has(id)) throw Error("Unknown logpoint id; set one with debugger_logpoint");
       const expr = `(function(ids,clear,limit){var R=globalThis.${RING}||{},o={};ids.forEach(function(k){var L=R[k];`
         + `o[k]=L?{hits:L.n,retained:L.items.length,items:L.items.slice(-limit)}:{hits:0,retained:0,items:[]};if(clear&&L){L.n=0;L.items.length=0}});return o})(${JSON.stringify(ids)},${!!clear},${limit})`;
-      const r = await this.cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, silent: true }, 5000);
+      const r = await cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, silent: true }, 5000);
+      this.assertAttachment(cdp, generation);
       if (r.exceptionDetails) throw Error(`Logpoint read failed: ${clip(r.exceptionDetails.text)}`);
       return { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...r.result.value[k] })), cleared: !!clear };
     },
     async exceptionLogControl({ action, state = "all", max = 100 }) {
-      this.connected();
+      const cdp = this.connected(), generation = this.attachGeneration;
       if (action === "start") {
         if (!["all", "uncaught"].includes(state)) throw Error("state must be all (caught+uncaught) or uncaught");
         this.exceptionLog = { state, max, total: 0, counts: Object.create(null), entries: [] };
-        await this.cdp.send("Debugger.setPauseOnExceptions", { state });
+        await cdp.send("Debugger.setPauseOnExceptions", { state });
         return { started: true, state, max, note: "Exception pauses are recorded and auto-resumed. Do not rely on debugger_exceptions pauses while this runs." };
       }
       const log = this.exceptionLog;
       if (!log) { if (action === "stop") return { stopped: true, active: false }; throw Error("Exception log is not running; call with action:start"); }
+      if (action === "stop") {
+        // Exceptions can still arrive while CDP is armed. Keep recording and auto-resuming
+        // until the remote mode change is acknowledged, so a failed stop remains retryable.
+        await cdp.send("Debugger.setPauseOnExceptions", { state: "none" });
+        this.assertAttachment(cdp, generation);
+        this.exceptionLog = null;
+      }
       const body = { active: true, state: log.state, total: log.total, retained: log.entries.length, counts: log.counts, entries: log.entries };
       if (action === "clear") { Object.assign(log, { total: 0, counts: Object.create(null), entries: [] }); return { ...body, cleared: true }; }
-      if (action === "stop") { this.exceptionLog = null; await this.cdp.send("Debugger.setPauseOnExceptions", { state: "none" }); return { ...body, active: false, stopped: true }; }
+      if (action === "stop") return { ...body, active: false, stopped: true };
       return body;
     },
     async listeners({ target = "window", detail = 0 }) {
@@ -278,6 +289,10 @@ function saveProfileArtifact(kind, body, root = fileURLToPath(new URL("../..", i
 
 const PROFILE_ACTIONS = ["start", "stop", "status", "hitch"];
 const PROFILE_KINDS = ["cpu", "heap"];
+const PROFILE_COMMANDS = {
+  cpu: { stop: "Profiler.stop", disable: "Profiler.disable" },
+  heap: { stop: "HeapProfiler.stopSampling", disable: "HeapProfiler.disable" },
+};
 
 /**
  * Mixin for DebugSession: realtime CDP Profiler / HeapProfiler / rAF hitch windows.
@@ -295,7 +310,7 @@ export function profileMethods() {
       if (!PROFILE_KINDS.includes(kind)) {
         throw Error(`Invalid kind; use ${PROFILE_KINDS.join("|")}`);
       }
-      const cdp = this.connected();
+      const cdp = this.connected(), generation = this.attachGeneration;
       if (this.pause && action !== "status") {
         throw Error("Resume before profiling; Profiler/HeapProfiler need a running page (debugger_control {action:\"resume\"})");
       }
@@ -303,7 +318,8 @@ export function profileMethods() {
         return {
           ok: true,
           profiling: this.profiling
-            ? { kind: this.profiling.kind, startedAt: this.profiling.startedAt, intervalUs: this.profiling.intervalUs }
+            ? { kind: this.profiling.kind, startedAt: this.profiling.startedAt, intervalUs: this.profiling.intervalUs,
+              ...(this.profiling.cleanupPending ? { cleanupPending: true } : {}) }
             : null,
         };
       }
@@ -330,15 +346,19 @@ export function profileMethods() {
         const interval = Math.max(100, Math.min(100000, intervalUs | 0));
         if (kind === "cpu") {
           await cdp.send("Profiler.enable", {}, 5000);
+          this.assertAttachment(cdp, generation);
           await cdp.send("Profiler.setSamplingInterval", { interval }, 5000);
+          this.assertAttachment(cdp, generation);
           await cdp.send("Profiler.start", {}, 5000);
         } else {
           await cdp.send("HeapProfiler.enable", {}, 5000);
+          this.assertAttachment(cdp, generation);
           // Allocation sampling counts garbage too (#6505): without the two flags only the survivors of the window
           // are reported, and a hot short-lived allocator (heap numbers, scratch arrays) never shows up.
           await cdp.send("HeapProfiler.startSampling", { samplingInterval: Math.max(1000, interval * 32),
             includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }, 5000);
         }
+        this.assertAttachment(cdp, generation);
         this.profiling = { kind, startedAt: Date.now(), intervalUs: interval };
         return {
           ok: true, started: true, kind, intervalUs: interval,
@@ -346,34 +366,34 @@ export function profileMethods() {
         };
       }
       // stop
-      if (!this.profiling) throw Error("No active profile; start one first");
-      if (this.profiling.kind !== kind && kind) {
-        // Allow stop without matching kind: use the active kind.
-        kind = this.profiling.kind;
-      }
-      const startedAt = this.profiling.startedAt;
-      let summary, artifact, raw;
+      const active = this.profiling;
+      if (!active) throw Error("No active profile; start one first");
+      // Allow stop without matching kind: use the active kind.
+      kind = active.kind;
+      const commands = PROFILE_COMMANDS[kind];
+      let raw, stopError, cleanupError;
       try {
-        if (kind === "cpu") {
-          const { profile } = await cdp.send("Profiler.stop", {}, 60000);
-          raw = profile;
-          summary = summarizeCpuProfile(profile, { top });
-          summary.hitches = hitchWindowsFromCpuProfile(profile, { thresholdMs, maxWindows });
-          try { await cdp.send("Profiler.disable", {}, 2000); } catch { /* ignore */ }
-        } else {
-          const { profile } = await cdp.send("HeapProfiler.stopSampling", {}, 60000);
-          raw = profile;
-          summary = summarizeHeapSample(profile, { top });
-          try { await cdp.send("HeapProfiler.disable", {}, 2000); } catch { /* ignore */ }
-        }
-      } finally {
-        this.profiling = null;
+        raw = (await cdp.send(commands.stop, {}, 60000))?.profile;
+      } catch (e) { stopError = e; }
+      // Disable against the original client even when stop fails. Do this before parsing
+      // or saving the profile, since a bad profile body must not prevent CDP cleanup.
+      try { await cdp.send(commands.disable, {}, 2000); } catch (e) { cleanupError = e; }
+      if (this.profiling === active) {
+        if (stopError && cleanupError) active.cleanupPending = true;
+        else this.profiling = null;
       }
-      if (save && raw) artifact = saveProfileArtifact(kind, raw);
+      if (stopError) {
+        if (!cleanupError) throw stopError;
+        throw Error(`${clip(stopError.message, 500)}. Profiler cleanup unconfirmed (${clip(cleanupError.message, 300)}). Retry debugger_profile stop or detach.`);
+      }
+      const summary = kind === "cpu" ? summarizeCpuProfile(raw, { top }) : summarizeHeapSample(raw, { top });
+      if (kind === "cpu") summary.hitches = hitchWindowsFromCpuProfile(raw, { thresholdMs, maxWindows });
+      const artifact = save && raw ? saveProfileArtifact(kind, raw) : null;
       return {
         ok: true, stopped: true, kind,
-        elapsedMs: Date.now() - startedAt,
+        elapsedMs: Date.now() - active.startedAt,
         summary,
+        ...(cleanupError ? { cleanupWarning: `${commands.disable}: ${clip(cleanupError.message, 300)}` } : {}),
         ...(artifact ? { artifact } : {}),
         note: artifact
           ? "Open artifact in Chrome DevTools → Performance/Memory; reply carries the bounded summary only."
@@ -383,18 +403,12 @@ export function profileMethods() {
 
     /** Best-effort stop used by detach so a wedged profile cannot block the next attach. */
     async stopProfilingQuiet() {
-      if (!this.profiling || !this.cdp || this.cdp.closed) { this.profiling = null; return; }
-      const kind = this.profiling.kind;
+      const cdp = this.cdp, active = this.profiling;
       this.profiling = null;
-      try {
-        if (kind === "cpu") {
-          await this.cdp.send("Profiler.stop", {}, 2000).catch(() => {});
-          await this.cdp.send("Profiler.disable", {}, 1000).catch(() => {});
-        } else {
-          await this.cdp.send("HeapProfiler.stopSampling", {}, 2000).catch(() => {});
-          await this.cdp.send("HeapProfiler.disable", {}, 1000).catch(() => {});
-        }
-      } catch { /* detach reports its own cleanup */ }
+      if (!active || !cdp || cdp.closed) return;
+      const commands = PROFILE_COMMANDS[active.kind];
+      await cdp.send(commands.stop, {}, 2000).catch(() => {});
+      await cdp.send(commands.disable, {}, 1000).catch(() => {});
     },
   };
 }

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { settleLayout, compareSweepPaths } from "./transitions.mjs";
 import { collectCssEvidence } from "./css-evidence.mjs";
 import { captureAuditEnvironment, joinAuditFindings } from "./audit-evidence.mjs";
@@ -316,20 +317,23 @@ export async function inspectSettled(page, { root, styles, source = null, audits
 export function diffInspections(before, after) {
   const index = report => new Map(report.controls.map(c => [c.selector, c]));
   const a = index(before), b = index(after), changed = [], layout = [];
-  const semantics = c => { const { box, reachability, layout, layoutAncestors, ...rest } = c; return rest; };
+  const controlLayout = ({ box, reachability, layout, layoutAncestors }) => ({ box, reachability, layout, layoutAncestors });
+  const semantics = ({ box, reachability, layout, layoutAncestors, ...rest }) => rest;
   for (const [selector, control] of b) if (a.has(selector)) {
-    if (JSON.stringify(semantics(a.get(selector))) !== JSON.stringify(semantics(control))) changed.push({ selector, before: semantics(a.get(selector)), after: semantics(control) });
-    if (JSON.stringify([a.get(selector).box, a.get(selector).reachability, a.get(selector).layout, a.get(selector).layoutAncestors]) !== JSON.stringify([control.box, control.reachability, control.layout, control.layoutAncestors])) layout.push(selector);
+    const previous = a.get(selector);
+    const oldSemantics = semantics(previous), newSemantics = semantics(control);
+    if (!isDeepStrictEqual(oldSemantics, newSemantics)) changed.push({ selector, before: oldSemantics, after: newSemantics });
+    if (!isDeepStrictEqual(controlLayout(previous), controlLayout(control))) layout.push(selector);
   }
   const contexts = new Map((before.layoutContexts || []).map(c => [c.selector, c]));
-  const layoutContexts = (after.layoutContexts || []).filter(c => JSON.stringify(contexts.get(c.selector)) !== JSON.stringify(c)).map(c => c.selector);
+  const layoutContexts = (after.layoutContexts || []).filter(c => !isDeepStrictEqual(contexts.get(c.selector), c)).map(c => c.selector);
   layoutContexts.push(...[...contexts.keys()].filter(k => !(after.layoutContexts || []).some(c => c.selector === k)));
   return { added: [...b.keys()].filter(k => !a.has(k)), removed: [...a.keys()].filter(k => !b.has(k)), changed: changed.slice(0, 100), changedTotal: changed.length, truncated: changed.length > 100, layout,
     layoutContexts,
-    feedbackChanged: JSON.stringify(before.feedback || []) !== JSON.stringify(after.feedback || []),
-    viewportChanged: JSON.stringify(before.viewport) !== JSON.stringify(after.viewport), environmentChanged: JSON.stringify(before.adaptive) !== JSON.stringify(after.adaptive),
-    focusChanged: JSON.stringify(before.focus) !== JSON.stringify(after.focus), rootsChanged: JSON.stringify(before.roots) !== JSON.stringify(after.roots),
-    viewsChanged: JSON.stringify(before.views) !== JSON.stringify(after.views), issues: after.issues };
+    feedbackChanged: !isDeepStrictEqual(before.feedback || [], after.feedback || []),
+    viewportChanged: !isDeepStrictEqual(before.viewport, after.viewport), environmentChanged: !isDeepStrictEqual(before.adaptive, after.adaptive),
+    focusChanged: !isDeepStrictEqual(before.focus, after.focus), rootsChanged: !isDeepStrictEqual(before.roots, after.roots),
+    viewsChanged: !isDeepStrictEqual(before.views, after.views), issues: after.issues };
 }
 
 /** Explicit viewport mutation only. Reuse the current tab/state; never guess a screen's opener or change saved settings. */

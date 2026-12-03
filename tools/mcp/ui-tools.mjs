@@ -3,6 +3,7 @@
 // Protocol: https://modelcontextprotocol.io/specification/2025-06-18/server/tools
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { listScreenIds } from '../ui/menu-screens.mjs';
 import { diffInspections } from '../ui/explorer/inspector.mjs';
 import { MISSIONS } from '../ui/explorer/catalog.mjs';
@@ -82,12 +83,30 @@ export function summarizeUIInspection(report) {
   }), limitation: 'Probe completion is not a UI pass. Issues are advisories; unavailable and unmapped bindings are unknown. Catalog setup does not establish player navigation.' };
 }
 
+function compactDiagnostics(diagnostics) {
+  if (!diagnostics) return undefined;
+  const { errorSamples, requestSamples, ...counts } = diagnostics;
+  return { ...counts, truncated: counts.truncated || !!(errorSamples?.length || requestSamples?.length) };
+}
+
+function compactComparison(comparison) {
+  const { index, viewport, changedTotal, totals, feedbackChanged, viewportChanged, environmentChanged,
+    focusChanged, rootsChanged, viewsChanged } = comparison;
+  const dimensions = Object.fromEntries(['width', 'height', 'textScale']
+    .filter(key => Number.isFinite(viewport?.[key])).map(key => [key, viewport[key]]));
+  return { index, viewport: Object.keys(dimensions).length ? dimensions : null, changedTotal, totals,
+    feedbackChanged, viewportChanged, environmentChanged, focusChanged, rootsChanged, viewsChanged, truncated: true };
+}
+
 export function createUITools(ctx) {
   const { ROOT, assertSafeOut, toolResult, refuse, runSpawn, occupancyRefuse, mockMode } = ctx;
   const compactResult = body => {
     if (Buffer.byteLength(JSON.stringify(body)) <= 512 * 1024) return toolResult(body);
-    return toolResult({ ok: true, browser: body.browser, truncated: true, report: body.report, beforeFile: body.beforeFile, afterFile: body.afterFile,
-      diagnostics: body.diagnostics, beforeDiagnostics: body.before?.diagnostics, afterDiagnostics: body.after?.diagnostics,
+    const relative = file => file === undefined ? undefined : path.relative(ROOT, path.resolve(ROOT, file));
+    return toolResult({ ok: true, browser: body.browser, truncated: true, report: body.report,
+      beforeFile: relative(body.beforeFile), afterFile: relative(body.afterFile),
+      diagnostics: compactDiagnostics(body.diagnostics), beforeDiagnostics: compactDiagnostics(body.before?.diagnostics),
+      afterDiagnostics: compactDiagnostics(body.after?.diagnostics), comparisons: body.comparisons?.map(compactComparison),
       limitation: 'Inspection details exceed the 512 KiB MCP budget. Read the saved inspection artifacts; this is not a correctness verdict.' });
   };
   const read = raw => {
@@ -140,7 +159,8 @@ export function createUITools(ctx) {
         const before = read(args.before), after = read(args.after);
         const a = inspections(before), b = inspections(after);
         if (before.provenance?.screen !== after.provenance?.screen) return refuse('incompatible_inspections', 'Catalog screens differ.', 'Compare the same screen.');
-        const comparable = a.length === b.length && a.every((r, n) => JSON.stringify(r.requestedViewport || r.inspection.viewport) === JSON.stringify(b[n].requestedViewport || b[n].inspection.viewport) && r.phase === b[n].phase);
+        const comparable = a.length === b.length && a.every((r, n) => r.phase === b[n].phase && isDeepStrictEqual(
+          r.requestedViewport || r.inspection.viewport, b[n].requestedViewport || b[n].inspection.viewport));
         if (!comparable) return refuse('incompatible_inspections', 'Record counts, viewport sequence, or phases differ.', 'Compare inspections made with the same viewport sequence and roundtrip setting.');
         return compactResult({ ok: true, browser: false, beforeFile: args.before, afterFile: args.after, comparisons: a.map((r, n) => ({ index: n,
           viewport: r.requestedViewport || r.inspection.viewport || null,

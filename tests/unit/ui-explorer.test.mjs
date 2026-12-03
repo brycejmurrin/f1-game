@@ -270,6 +270,37 @@ test("inspector diffs separate semantic changes from movement and include runtim
   assert.equal(diffInspections(before, adapted).environmentChanged, true);
 });
 
+test("inspector diffs ignore nested object key order and preserve array order", async () => {
+  const { diffInspections } = await import("../../tools/ui/explorer/inspector.mjs");
+  const control = { selector: "#size", binding: { status: "mapped", options: [100, 150] }, box: { x: 0, y: 8 }, layoutAncestors: ["#sheet", "#menu"] };
+  const before = {
+    controls: [control], viewport: { width: 844, height: 390 }, adaptive: { scale: 1, safe: { top: 0, left: 8 } },
+    feedback: [{ severity: "info", text: "Ready" }, { text: "Next" }],
+    layoutContexts: [{ selector: "#sheet", box: { x: 0, width: 400 } }],
+    focus: { selector: "#size", role: "slider" }, roots: [{ selector: "#sheet", visible: true }],
+    views: [{ name: "settings", active: true }], issues: [],
+  };
+  const reordered = {
+    controls: [{ layoutAncestors: control.layoutAncestors, box: { y: 8, x: 0 }, binding: { options: [100, 150], status: "mapped" }, selector: "#size" }],
+    viewport: { height: 390, width: 844 }, adaptive: { safe: { left: 8, top: 0 }, scale: 1 },
+    feedback: [{ text: "Ready", severity: "info" }, { text: "Next" }],
+    layoutContexts: [{ box: { width: 400, x: 0 }, selector: "#sheet" }],
+    focus: { role: "slider", selector: "#size" }, roots: [{ visible: true, selector: "#sheet" }],
+    views: [{ active: true, name: "settings" }], issues: [],
+  };
+  assert.deepEqual(diffInspections(before, reordered), diffInspections(before, before));
+
+  reordered.controls[0].binding.options.reverse();
+  reordered.controls[0].layoutAncestors = ["#menu", "#sheet"];
+  reordered.feedback.reverse();
+  reordered.viewport.width = 800;
+  const changed = diffInspections(before, reordered);
+  assert.deepEqual(changed.changed.map(row => row.selector), ["#size"]);
+  assert.deepEqual(changed.layout, ["#size"]);
+  assert.equal(changed.feedbackChanged, true);
+  assert.equal(changed.viewportChanged, true);
+});
+
 test("responsive inspection validates before mutation and restores viewport even on failure", async () => {
   const { inspectResponsive } = await import("../../tools/ui/explorer/inspector.mjs");
   const changes = [], original = { width: 1280, height: 800 }; let current = original, fail = false;

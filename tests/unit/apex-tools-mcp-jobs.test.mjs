@@ -235,10 +235,18 @@ test("job exit code survives the parent (disk-only status) and a huge result is 
       + 'console.log(JSON.stringify({ ok: true, counts: { total: 4000 }, cells: big }));\n');
     fs.writeFileSync(path.join(fake, "tools/track/graph-parity.cjs"), 'console.log("all within caps - exit 0");\n');
     fs.writeFileSync(path.join(fake, "tools/track/float-audit.cjs"), 'console.log("nope"); process.exit(3);\n');
+    const bin = path.join(fake, "bin"), trace = path.join(fake, "receipt-trace");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, "mv"), `#!/bin/sh
+[ ! -e "$3" ] && [ -s "$2" ] && [ "\${2%/*}" = "\${3%/*}" ] || exit 1
+printf '%s\t%s\n' "$2" "$(cat "$2")" >> "$APEX_RECEIPT_TRACE"
+exec /bin/mv "$@"
+`, { mode: 0o700 });
     const toolResult = (body, { isError = false } = {}) => ({ content: [{ type: "text", text: JSON.stringify(body) }], ...(isError || body.ok === false ? { isError: true } : {}) });
     const refuse = (error, message, fix) => toolResult({ ok: false, error, message, fix });
     const mk = () => createExtras({ ROOT: fake, toolResult, refuse, acquireLock: () => null, releaseLock() {}, occupancyRefuse: () => null,
-      assertSafeOut: (p) => p, knownCircuits: () => ["monza"], runSpawn: null, splitOut, log() {}, mockMode: () => false });
+      assertSafeOut: (p) => p, knownCircuits: () => ["monza"], runSpawn: null, splitOut, log() {}, mockMode: () => false,
+      spawnJob: (command, args, options) => spawn(command, args, { ...options, env: { ...options.env, PATH: `${bin}:${options.env.PATH}`, APEX_RECEIPT_TRACE: trace } }) });
     const body = (r) => JSON.parse(r.content[0].text);
     const first = mk();
     const settle = async (x, jobId) => {
@@ -257,6 +265,9 @@ test("job exit code survives the parent (disk-only status) and a huge result is 
     const dir = path.join(fake, "artifacts/logs/apex-jobs");
     assert.equal(fs.readFileSync(path.join(dir, `${ok.jobId}.exit`), "utf8"), "0");
     assert.equal(fs.readFileSync(path.join(dir, `${bad.jobId}.exit`), "utf8"), "3");
+    const published = fs.readFileSync(trace, "utf8").trim().split("\n").map((line) => line.split("\t"));
+    assert.deepEqual(published.map(([, code]) => code).sort(), ["0", "0", "3"], "only complete sibling receipts reach rename");
+    for (const [staged] of published) assert.equal(fs.existsSync(staged), false, "rename consumes the staged receipt");
 
     // The parent "died" with the manifest still running: a fresh process judges by the exit file, not the log.
     for (const id of [ok.jobId, bad.jobId]) {

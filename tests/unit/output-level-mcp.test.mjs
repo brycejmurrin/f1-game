@@ -35,9 +35,9 @@ createInterface({input:process.stdin}).on('line',line=>{
 });
 process.stderr.write('PRIVATE RAW OUTPUT SHOULD NEVER BE LOGGED');
 `;
-function harness(t, code = fixture) {
+function harness(t, code = fixture, server = 'fixture') {
   const root = mkTmpDir('output-gateway-');
-  const child = spawn(process.execPath, [gateway, '--server', 'fixture', '--', process.execPath, '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [gateway, '--server', server, '--', process.execPath, '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   const messages = [], waiters = []; let stderr = '';
   child.stderr.on('data', b => { stderr += b; });
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
@@ -372,6 +372,22 @@ test('retrieval tool name avoids upstream names regardless of pagination order',
   assert.equal(read.result.structuredContent.bytes, 10);
   const upstream = (await h.call('original-name', 'output_read', { outputLevel: 'full' })).result;
   assert.equal(upstream.structuredContent.calls, 2);
+});
+
+test('Apex help describes the wrapper retrieval route without shadowing an upstream name', async t => {
+  const apex = fixture.replace("const tools=[", "const tools=[{name:'apex_help',inputSchema:{type:'object',properties:{tool:{type:'string'}}}},");
+  const normal = harness(t, apex, 'apex-tools');
+  const help = (await normal.call('retrieve-help', 'apex_help', { tool: 'output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.equal(help.tool, 'output_read');
+  assert.deepEqual(help.inputSchema.properties.format.enum, ['page', 'collection', 'original']);
+  assert.equal((await normal.call('echo', 'echo', { outputLevel: 'full' })).result.structuredContent.calls, 1);
+
+  const collision = harness(t, apex.replace("name:'failure'", "name:'output_read'"), 'apex-tools');
+  const upstream = (await collision.call('native-help', 'apex_help', { tool: 'output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.deepEqual(upstream.args, { tool: 'output_read' });
+  const renamed = (await collision.call('renamed-help', 'apex_help', { tool: '_output_read', outputLevel: 'full' })).result.structuredContent;
+  assert.equal(renamed.tool, '_output_read');
+  assert.deepEqual(renamed.inputSchema, help.inputSchema);
 });
 
 test('unexpected root exit cleans the owned grandchild before gateway completion', { skip: process.platform === 'win32' }, async t => {

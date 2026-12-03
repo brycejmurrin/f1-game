@@ -202,11 +202,17 @@ test("tsc --lsp starts on the first call, exits when idle, and restarts on deman
     assert.equal(lsp.proc, null, "nothing spawned before a tool call");
     const first = await callTool(lsp, "lsp_symbols", { query: "GameHud" });
     assert.match(first.content[0].text, /js\/ui\/hud\.js/);
+    const source = lsp.textOf("js/ui/hud.js");
+    assert.ok(lsp.lexicalRefs("js/ui/hud.js").size > 0);
+    const memberIndex = lsp._memberIndex = new Map();
     const pid = lsp.proc.pid;
     await new Promise(r => lsp.proc.once("exit", r));
     assert.equal(lsp.ready, null, "idle exit resets the client");
+    assert.equal(lsp.lines.size, 0, "idle exit releases source, AST and lexical caches");
+    assert.equal(lsp._memberIndex, memberIndex, "the compact member index can be reused");
     const again = await callTool(lsp, "lsp_symbols", { query: "GameHud" });
-    assert.match(again.content[0].text, /js\/ui\/hud\.js/);
+    assert.equal(again.content[0].text, first.content[0].text);
+    assert.notEqual(lsp.textOf("js/ui/hud.js"), source);
     assert.notEqual(lsp.proc.pid, pid);
   } finally { lsp.stop(); }
 });
@@ -400,4 +406,43 @@ test("fileScopedSymbol: a declaration beats a bare call above it; method shortha
   assert.deepEqual(at("go(1);\nfunction go(x) { return x; }"), { file: "package.json", line: 2, column: 10 });
   assert.deepEqual(at("go(1);\nconst o = {\n  go(x) { return x; },\n};"), { file: "package.json", line: 3, column: 3 });
   assert.deepEqual(at("go(1);\nif (go === 2) go(3);"), { file: "package.json", line: 1, column: 1 }, "no declaration: the first use");
+});
+
+test("fileScopedSymbol resolves the exact receiver and keeps the requested member line", () => {
+  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+    { symbol: "Alpha.ping", file: "package.json", ...options });
+  assert.deepEqual(at("const ping = 1;\nBeta.ping(); Alpha.ping();"), { file: "package.json", line: 2, column: 20 });
+  assert.deepEqual(at("/*\nAlpha.ping();\n*/\nAlpha?.\n  ping();", { line: 5 }), { file: "package.json", line: 5, column: 3 });
+  assert.throws(() => at("Beta.ping(); Bag . Alpha.ping();"), /Alpha\.ping does not appear/);
+  assert.throws(() => at("Alpha.ping();\nBeta.ping();", { line: 2 }), /Alpha\.ping does not appear .* at line 2/);
+});
+
+test("workspace symbol aliases do not hide an out-of-range page message", async () => {
+  const location = { uri: "file:///workspace/symbols.js", range: { start: { line: 1, character: 0 } } };
+  const lsp = { prepare: async () => {}, symbols: async () => [
+    { name: "clamp", location }, { name: "clamp", location: { ...location, range: { start: { line: 2, character: 0 } } } },
+  ], rel: () => "fixtures/symbols.js", tag: (_file, line) => line === 1 ? "def" : "alias", armIdle() {} };
+  const result = await callTool(lsp, "lsp_symbols", { query: "clamp", limit: 3, offset: 99999 });
+  assert.equal(result.isError, false);
+  assert.deepEqual(result.content[0].text.split("\n"), ["offset 99999 is past the last of 1 row for clamp",
+    "+ 1 alias (const x = Y.x / destructuring) — 1 of clamp, e.g. fixtures/symbols.js:3:1"]);
+});
+
+test("reference ownership excludes callbacks that start after the reference on the same line", async () => {
+  const lsp = new Lsp();
+  const range = (start, end) => ({ start: { line: 0, character: start }, end: { line: 0, character: end } });
+  lsp.outlineOf = async () => [{ name: "Factory.create() callback", kind: 12, range: range(22, 40), selectionRange: range(22, 22) }];
+  assert.equal(await lsp.where("fixture.js", 0, 4), "top level");
+  assert.equal(await lsp.where("fixture.js", 0, 30), "Factory.create() callback");
+  assert.equal(await lsp.where("fixture.js", 0, 40), "top level");
+});
+
+test("scoped supplemental reference patterns skip out-of-scope file analysis", () => {
+  const lsp = new Lsp();
+  lsp.mtimes.set("fixtures/in.js", "a"); lsp.mtimes.set("fixtures/out.js", "b");
+  const reads = [];
+  lsp.textOf = file => { reads.push(file); return { text: "Head.create()" }; };
+  lsp.astOf = () => null;
+  assert.deepEqual(lsp.patternRows("Head", "create", "fixtures/in.js"), { rows: [], others: [] });
+  assert.deepEqual(reads, ["fixtures/in.js"]);
 });
