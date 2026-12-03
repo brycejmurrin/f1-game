@@ -1,7 +1,7 @@
 /* Live touch layout toolbar, loaded on the first edit. */
 const DockToolbar = (() => {
   "use strict";
-  function create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide, resetEditSide, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close }) {
+  function create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide, resetEditSide, hasOwnNotch, hasOtherNotch, copyNotchLayout, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close, switchToHud }) {
     const { $ } = G;
     const { sizeStep, SHAPES } = DockLayout;
     const labels = {
@@ -15,7 +15,7 @@ const DockToolbar = (() => {
     const controls = [$("btn-steer-left"), $("btn-steer-right"), $("btn-throttle"), $("btn-brake"),
       $("btn-boost"), $("btn-ot"), $("btn-aero"), $("shift-up"), $("shift-down")];
     const byId = new Map(controls.filter(Boolean).map(node => [node.id, node]));
-    let target = "all", reference = "", shown = null, opener = null, preview = null;
+    let target = "all", reference = "", section = "size", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
     let editBar = null, doneBtn = null, toolsButton = null, notch, expanded = false, visible = false;
     let initial, current;
@@ -105,7 +105,7 @@ const DockToolbar = (() => {
     function paintBar() {
       if (!editBar) return;
       toolsButton.setAttribute("aria-expanded", String(expanded));
-      toolsButton.textContent = expanded ? "Hide tools" : "Size & shape";
+      toolsButton.textContent = expanded ? "Hide tools" : "Tools";
       const field = key => editBar.querySelector("[data-k=" + key + "]");
       const scheme = getScheme();
       const options = field("target").options || [];
@@ -116,23 +116,38 @@ const DockToolbar = (() => {
       }
       if (Array.from(options).some(option => option.value === target && option.hidden)) target = "all";
       const ids = targetButtons();
-      for (const k of ["smaller", "size", "bigger", "shape", "target"]) field(k).hidden = !expanded;
+      const canAlign = !!labels[target];
+      const own = inNotchPreset() && hasOwnNotch?.(), other = inNotchPreset() && hasOtherNotch?.();
+      if ((section === "align" && !canAlign) || (section === "presets" && !own && !other)) section = "size";
+      for (const [name, available] of [["size", true], ["align", canAlign], ["presets", own || other]]) {
+        const tab = field(name + "Tools");
+        tab.hidden = !expanded || !available;
+        tab.setAttribute("aria-pressed", String(section === name));
+      }
+      const sizing = expanded && section === "size";
+      const aligning = expanded && section === "align";
+      const presets = expanded && section === "presets";
+      for (const k of ["smaller", "size", "bigger", "shape"]) field(k).hidden = !sizing;
       field("undo").hidden = !expanded;
       field("undo").disabled = !history.length;
-      field("cancel").hidden = !expanded;
-      field("gap").hidden = !expanded || target !== "steer";
-      field("layout").hidden = !expanded || target !== "drive";
-      field("reset").hidden = !expanded || target === "all";
-      field("resetPreset").hidden = !expanded || !inNotchPreset();
+      field("gap").hidden = !sizing || target !== "steer";
+      field("layout").hidden = !sizing || target !== "drive";
+      field("reset").hidden = !sizing || target === "all";
+      field("resetPreset").hidden = !presets || !own;
+      const copy = field("copyPreset"), otherSide = notch.value === "left" ? "right" : "left";
+      copy.textContent = "Copy Notch " + otherSide;
+      copy.hidden = !presets || !other;
       field("target").value = target;
       const referenceSelect = field("reference"), alignTool = field("alignTool");
-      referenceSelect.hidden = alignTool.hidden = !expanded || !labels[target];
+      referenceSelect.hidden = alignTool.hidden = field("applyAlignment").hidden = !aligning;
       for (const option of referenceSelect.options || []) {
         option.hidden = !!option.value && (option.value === target || !available(byId.get(option.value)));
       }
       if (reference === target || !available(byId.get(reference))) reference = "";
       referenceSelect.value = reference;
+      if (!reference) alignTool.value = "";
       alignTool.disabled = !reference;
+      field("applyAlignment").disabled = !reference || !alignTool.value;
       const gap = field("gap"), value = scheme.gap == null ? "" : String(scheme.gap);
       if (gap.options && !Array.from(gap.options).some(option => option.value === value)) {
         const option = document.createElement("option");
@@ -146,7 +161,7 @@ const DockToolbar = (() => {
       };
       for (const axis of ["width", "height"]) {
         const selector = field(axis);
-        selector.hidden = !expanded || !ids.length;
+        selector.hidden = !sizing || !ids.length;
         const pct = same(axis, 100);
         const value = pct == null ? "" : String(pct);
         if (selector.options && !Array.from(selector.options).some(option => option.value === value)) {
@@ -162,7 +177,7 @@ const DockToolbar = (() => {
       field("shape").value = useGlobal ? getShape() : buttonShape || "";
       for (const id of Object.keys(labels)) {
         const el = byId.get(id);
-        if (el && visible && ids.includes(id)) el.setAttribute("data-dock-selected", "");
+        if (visible && available(el) && (target === "all" || ids.includes(id))) el.setAttribute("data-dock-selected", "");
         else el?.removeAttribute("data-dock-selected");
       }
     }
@@ -174,7 +189,7 @@ const DockToolbar = (() => {
       editBar = document.createElement("div");
       editBar.id = "dock-edit-bar";
       editBar.setAttribute("role", "toolbar");
-      editBar.setAttribute("aria-label", "Touch controls");
+      editBar.setAttribute("aria-label", "Arrange touch controls");
       editBar.setAttribute("data-esc-close", "dock-edit-cancel");
       const mk = (k, label, aria, onclick) => {
         const b = document.createElement("button");
@@ -186,11 +201,20 @@ const DockToolbar = (() => {
         editBar.appendChild(b);
         return b;
       };
-      toolsButton = mk("tools", "Size & shape", "", () => { expanded = !expanded; paintBar(); });
+      toolsButton = mk("tools", "Tools", "", () => { expanded = !expanded; paintBar(); });
+      if (switchToHud) mk("switch", "Apply → HUD", "Apply → HUD. Save touch control edits and arrange HUD panels", async () => {
+        const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
+        const active = () => visible && generation === focusGeneration;
+        button.disabled = true;
+        const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
+        button.disabled = false;
+        if (!switched && active()) G.announce?.("Could not open HUD tools. Tap Apply → HUD to retry.", 3, "coach");
+      });
       function select(key, aria, choices, change) {
         const sel = document.createElement("select");
         sel.dataset.k = key;
         sel.setAttribute("aria-label", aria);
+        sel.setAttribute("data-arrows", "own");
         for (const [value, text, disabled = false] of choices) {
           const option = document.createElement("option");
           option.value = value; option.textContent = text; option.disabled = disabled; sel.appendChild(option);
@@ -199,18 +223,22 @@ const DockToolbar = (() => {
         editBar.appendChild(sel);
         return sel;
       }
-      notch = select("notch", "Touch layout preset and cutout side",
+      notch = select("notch", "Layout and cutout side",
         [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
           cancelDrag();
           selectPreset(side);
           current = snapshot();
           paintBar();
         });
-      doneBtn = mk("done", "Done", "Done repositioning touch controls", () => close());
-      doneBtn.id = "dock-edit-done";
       select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
         target = value; paintBar();
       });
+      mk("cancel", "Cancel", "Discard touch layout edits", () => close(false)).id = "dock-edit-cancel";
+      doneBtn = mk("done", "Apply", "Apply touch control edits", () => close());
+      doneBtn.id = "dock-edit-done";
+      for (const [name, label] of [["size", "Size & shape"], ["align", "Align"], ["presets", "Presets"]]) {
+        mk(name + "Tools", label, "", () => { section = name; paintBar(); });
+      }
       select("reference", "Reference button", [["", "Reference button"], ...Object.entries(labels)], value => {
         reference = value; paintBar();
       });
@@ -218,10 +246,8 @@ const DockToolbar = (() => {
         ["", "Align or match"], ["left", "Align left edges"], ["right", "Align right edges"],
         ["top", "Align top edges"], ["bottom", "Align bottom edges"], ["width", "Match width"],
         ["height", "Match height"], ["size", "Match size"],
-      ], action => {
-        alignOrMatch(action);
-        alignTool.value = "";
-      });
+      ], paintBar);
+      mk("applyAlignment", "Apply alignment", "", () => alignOrMatch(alignTool.value));
       select("gap", "Distance between steering arrows", [["", "Arrow gap: Auto"], ...[0, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80].map(px => [String(px), "Arrow gap: " + px + " px"])], value => {
         const scheme = getScheme(true);
         if (value === "") delete scheme.gap; else scheme.gap = Number(value);
@@ -242,7 +268,6 @@ const DockToolbar = (() => {
         });
       }
       mk("undo", "Undo", "Undo last touch layout edit", () => { if (history.length) restore(history.pop()); });
-      mk("cancel", "Cancel", "Discard touch layout edits", () => close(false)).id = "dock-edit-cancel";
       mk("smaller", "−", "Smaller buttons", () => stepSize(-1));
       // The readout is text, not a control: a disabled button paints see-through
       // over the timing tower (measured 844x390), so it is an opaque span.
@@ -257,7 +282,8 @@ const DockToolbar = (() => {
         for (const id of targetButtons()) record(id).shape = value;
         commitLayout();
       });
-      mk("resetPreset", "Use shared layout", "Reset this notch preset to the shared touch layout", resetEditSide);
+      mk("copyPreset", "Copy Notch left", "", copyNotchLayout);
+      mk("resetPreset", "Use Shared buttons", "Use Shared buttons for this notch layout", resetEditSide);
       mk("reset", "Reset selection", "", () => {
         const scheme = getScheme(true);
         for (const id of targetButtons()) if (scheme.controls) delete scheme.controls[id];
@@ -381,7 +407,7 @@ const DockToolbar = (() => {
       if (saved) restoreLayout(saved);
       repaintDock();
     }
-    function show(on, restore) {
+    function show(on, restore, entry) {
       const generation = ++focusGeneration;
       if (!on) {
         drag = null;
@@ -394,9 +420,10 @@ const DockToolbar = (() => {
       }
       visible = on;
       if (on) {
-        opener = document.activeElement; history.length = 0; target = "all"; reference = ""; expanded = false;
+        opener = entry?.opener || document.activeElement; history.length = 0; target = "all"; reference = ""; section = "size"; expanded = false;
         ensureDone();
-        selectPreset("off");
+        const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
+        selectPreset(side === "left" || side === "right" ? side : "off");
         initial = current = snapshot();
         hideDialogs();
       }
@@ -426,7 +453,7 @@ const DockToolbar = (() => {
       if (!labels[id]) return;
       if (target === id && !expand) return;
       target = id;
-      if (expand) expanded = true;
+      if (expand) { expanded = true; section = "size"; }
       paintBar();
     }
     // A subset uses the ordinary per-button records. Constrain one shared movement

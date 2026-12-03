@@ -382,7 +382,7 @@ const DockLayout = (function () {
   function create(G, uiScale, previewControls) {
     Log.info("ui", "DockLayout.create");
     const { $, store } = G;
-    let toolbar = null, pending = null;
+    let toolbar = null, toolbarLoad = null, pending = null;
     let bag = load(store);
     let editing = false, editSide = "";
 
@@ -431,6 +431,13 @@ const DockLayout = (function () {
       document.body.setAttribute("data-hud-edit-island", side);
       paint(null, true);
     }
+    const otherNotch = () => editSide && bag.byIsland?.[editSide === "left" ? "right" : "left"]?.[schemeOf()];
+    function copyNotchLayout() {
+      const source = otherNotch(), scheme = schemeOf();
+      if (!source) return;
+      (bag.byIsland[editSide] ||= {})[scheme] = normalize({ [scheme]: source }, true)[scheme];
+      commitLayout();
+    }
     function commitLayout() {
       if (editing) toolbar.remember();
       else save(store, bag);
@@ -447,22 +454,35 @@ const DockLayout = (function () {
       if (page === "controls") cancelPending();
     });
 
+    function readyTouch() {
+      if (typeof DockToolbar !== "undefined") return Promise.resolve(true);
+      if (typeof ScriptLoader === "undefined") return Promise.resolve(false);
+      return toolbarLoad ||= ScriptLoader.create().load(["js/ui/dock-toolbar.js"], [], { strict: true })
+        .catch(() => false).then(ok => {
+          toolbarLoad = null;
+          return ok && typeof DockToolbar !== "undefined";
+        });
+    }
+
     // restore=false when something else opened a dialog while we were editing:
     // stacking SETTINGS back on top of it would show two.
-    function setEditing(on, restore, accept = restore !== false) {
+    function setEditing(on, restore, accept = restore !== false, entry) {
       if (on && !toolbar) {
         if (typeof DockToolbar !== "undefined") {
           toolbar = DockToolbar.create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide,
             resetEditSide: () => { delete bag.byIsland?.[editSide]?.[schemeOf()]; commitLayout(); },
+            hasOwnNotch: () => !!bag.byIsland?.[editSide]?.[schemeOf()],
+            hasOtherNotch: () => !!otherNotch(), copyNotchLayout,
             docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock: paint, getShape: () => shape, setShape, record,
             refreshScale: () => { uiScale?.applyHudScale(); uiScale?.applyBtnScale(); },
             readLayout: () => normalize(bag), restoreLayout: value => { bag = normalize(value); paint(); },
-            close: (accept, restore = true) => setEditing(false, restore, accept) });
+            close: (accept, restore = true) => setEditing(false, restore, accept),
+            switchToHud: arrange && ((readEntry, active) => arrange.switchMode("hud", readEntry, active)) });
         } else {
           if (pending || typeof ScriptLoader === "undefined") return;
           const door = $("pm-dock-reposition"), origin = [$("pmsettings"), $("pausemenu")].find(el => el && !el.hidden);
           const controlPage = origin === $("pmsettings") ? $("pm-panel-controls") : null;
-          const request = ScriptLoader.create().load(["js/ui/dock-toolbar.js"], [], { strict: true });
+          const request = readyTouch();
           pending = request;
           door?.setAttribute("aria-busy", "true");
           request.catch(() => false).then(ok => {
@@ -472,7 +492,7 @@ const DockLayout = (function () {
             if (!ok || typeof DockToolbar === "undefined") {
               Log.warn("ui", "The touch layout editor could not load.");
               G.announce?.("Could not open the touch editor. Tap Reposition Touch Controls to retry.", 3, "coach");
-            } else setEditing(true);
+            } else setEditing(true, undefined, true, entry);
           });
           return;
         }
@@ -492,7 +512,7 @@ const DockLayout = (function () {
         else document.body.removeAttribute("data-dock-edit");
         if (was && !editing) document.body.removeAttribute("data-hud-edit-island");
       }
-      if (editing !== was) toolbar?.show(editing, restore);
+      if (editing !== was) toolbar?.show(editing, restore, entry);
       paint(null, was && !editing);
     }
 
@@ -510,7 +530,7 @@ const DockLayout = (function () {
       const tip = document.createElement("p");
       tip.className = "adv-help";
       tip.id = "pm-dock-reposition-help";
-      tip.textContent = "Drag a group, or tap a button to edit it on its own. In Size & shape, choose Steering buttons for arrow spacing or Driving buttons for layout. Select Gas + Brake or Race actions to move, size and shape that set together. Width and Height change the footprint independently. Size scales the whole control. Undo reverses one edit, Cancel restores this session, and Done keeps it. With a button focused, arrow keys move it 2 px. Hold Shift for 16 px. Reset Dock Layout restores the current steering mode.";
+      tip.textContent = "Choose a group or button, then drag it into place. Use Tools to resize, align or reset the selection.";
       const reset = document.createElement("button");
       reset.id = "pm-dock-reset";
       reset.type = "button";
@@ -528,8 +548,11 @@ const DockLayout = (function () {
       host.insertBefore(tip, btn.nextSibling);
       host.insertBefore(reset, tip.nextSibling);
     })();
-    // ARRANGE HUD goes under them (or in the HUD details fold); its editor is lazy (arrangeDoor).
-    arrangeDoor(G, () => HudArrange.create(G));
+    const arrange = arrangeDoor(G, switchToButtons => HudArrange.create(G, { previewControls, switchToButtons }), {
+      ready: readyTouch,
+      open: entry => setEditing(true, undefined, true, entry),
+      apply: () => setEditing(false),
+    });
 
     // BUTTON SHAPE row, injected under BUTTON OPACITY (the shell's node count is
     // at its ceiling, so new SETTINGS chrome is built here, like REPOSITION).
@@ -670,7 +693,7 @@ const DockLayout = (function () {
   /** ARRANGE HUD's pause-card door (create() opens it). js/ui/hud-arrange.js is LAZY_UI_PRESETS: the first
    *  tap loads it with the HUD customization policy, calls make() (HudArrange.create(G)) once and opens the editor; a failed load logs and
    *  the next tap retries. */
-  function arrangeDoor(G, make) {
+  function arrangeDoor(G, make, touch) {
     const { $ } = G;
     if (typeof document === "undefined" || $("pm-hud-arrange")) return null;
     const hudHost = $("pm-hud-details");
@@ -685,29 +708,74 @@ const DockLayout = (function () {
     const tip = document.createElement("p");
     tip.className = "adv-help";
     tip.id = "pm-hud-arrange-help";
-    tip.textContent = "Choose a readout to show, hide, move or resize. AUTO follows the camera and HUD style. Drag to move; pinch or use − / + to size. Red outlines mark overlaps. Positions are saved per HUD STYLE and camera set.";
-    let editor = null, load = null;
+    tip.textContent = "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.";
+    let editor = null, load = null, pendingDoor = null;
     const ready = () => typeof HudArrange !== "undefined" ? Promise.resolve(true)
       : typeof ScriptLoader === "undefined" ? Promise.resolve(false)
       : ScriptLoader.create().load(typeof RetiredCard === "undefined" ? ["js/ui/hud-arrange.js", "js/race/retired-card.js"] : ["js/ui/hud-arrange.js"], [], { strict: true });
-    btn.onclick = () => {
-      if (editor) { editor.setEditing(!editor.isEditing()); return; }
-      if (load) return;
-      btn.setAttribute("aria-busy", "true");
-      const origin = [$("pmsettings"), $("pausemenu")].find(el => el && !el.hidden);
+    async function switchMode(mode, readEntry, active) {
+      const loaded = await (mode === "hud" ? loadHud() : touch.ready());
+      if (!loaded || !active()) return false;
+      const entry = readEntry();
+      if (mode === "hud") {
+        touch.apply();
+        editor.setEditing(true, undefined, true, entry);
+      } else {
+        editor.setEditing(false);
+        touch.open(entry);
+      }
+      return true;
+    }
+    function loadHud() {
+      if (editor) return Promise.resolve(editor);
+      if (load) return load;
       const policy = typeof HudLayout !== "undefined" && HudLayout.ensureEditor ? HudLayout.ensureEditor() : true;
-      load = Promise.all([ready(), policy]).catch(() => [false]).then(results => {
-        const ok = results.every(Boolean);
+      return load = Promise.all([ready(), policy]).catch(() => [false]).then(results => {
         load = null;
-        btn.removeAttribute("aria-busy");
-        editor = ok && typeof HudArrange !== "undefined" ? make() : null;
-        if (editor) { if (!origin?.hidden) editor.setEditing(true); }
-        else Log.warn("ui", "the ARRANGE HUD editor did not load — the next tap retries");
+        editor = results.every(Boolean) && typeof HudArrange !== "undefined"
+          ? make(touch && ((readEntry, active) => switchMode("buttons", readEntry, active))) : null;
+        if (!editor) Log.warn("ui", "the ARRANGE HUD editor did not load — the next tap retries");
+        return editor;
       });
-    };
+    }
+    function cancelDoorOpen() {
+      pendingDoor?.door.removeAttribute("aria-busy");
+      pendingDoor = null;
+    }
+    if (typeof SettingsNav !== "undefined") SettingsNav.onLeave(cancelDoorOpen);
+    if (typeof MutationObserver !== "undefined") {
+      const observer = new MutationObserver(records => {
+        if (pendingDoor && records.some(record => record.target === pendingDoor.origin)) cancelDoorOpen();
+      });
+      for (const origin of [$("pmsettings"), $("pausemenu")]) {
+        if (origin) observer.observe(origin, { attributes: true, attributeFilter: ["hidden"] });
+      }
+    }
+    function openHud(door) {
+      if (editor) { editor.setEditing(!editor.isEditing(), undefined, true, { opener: door }); return; }
+      if (pendingDoor) return;
+      door.setAttribute("aria-busy", "true");
+      const origin = [$("pmsettings"), $("pausemenu")].find(el => el && !el.hidden);
+      const request = pendingDoor = { door, origin };
+      loadHud().then(next => {
+        if (pendingDoor !== request) return;
+        cancelDoorOpen();
+        if (next && !origin?.hidden && !door.closest?.("[hidden]")) next.setEditing(true, undefined, true, { opener: door });
+      });
+    }
+    btn.onclick = () => openHud(btn);
     host.insertBefore(btn, anchor.nextSibling);
     host.insertBefore(tip, btn.nextSibling);
-    return btn;
+    const display = $("pm-open-display");
+    if (touch && display?.parentNode) {
+      const arrange = document.createElement("button");
+      arrange.id = "pm-arrange-layout";
+      arrange.type = "button";
+      arrange.textContent = "ARRANGE HUD & CONTROLS";
+      arrange.onclick = () => openHud(arrange);
+      display.parentNode.insertBefore(arrange, display.nextSibling);
+    }
+    return touch ? { switchMode } : btn;
   }
 
   return Object.freeze({

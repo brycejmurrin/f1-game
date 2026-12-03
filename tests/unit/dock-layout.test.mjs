@@ -605,7 +605,9 @@ test("dock tools open compact and keep Done available in both states", () => {
   const { api, made } = bootCreate();
   api.setEditing(true);
   const bar = made[0], control = key => bar.querySelector("[data-k=" + key + "]");
-  assert.equal(control("tools").textContent, "Size & shape");
+  assert.equal(control("tools").textContent, "Tools");
+  assert.equal(Boolean(control("target").hidden), false);
+  assert.equal(Boolean(control("cancel").hidden), false);
   for (const key of ["size", "shape", "smaller", "bigger"]) assert.equal(control(key).hidden, true);
   control("tools").onclick();
   assert.equal(control("shape").hidden, false);
@@ -613,6 +615,47 @@ test("dock tools open compact and keep Done available in both states", () => {
   control("done").onclick();
   api.setEditing(true);
   assert.equal(control("shape").hidden, true);
+});
+
+test("all buttons shows the same selection outlines for Shared and both notch layouts", () => {
+  const { api, ctx, els, made } = bootCreate();
+  for (const id of ["btn-brake", "btn-throttle"]) els[id] = Object.assign(ctx.document.createElement("button"), { id });
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  for (const side of ["off", "left", "right"]) {
+    field("notch").value = side; field("notch").onchange();
+    assert.deepEqual(["btn-brake", "btn-throttle"].map(id => els[id].getAttribute("data-dock-selected")), ["", ""], side);
+  }
+  els["btn-brake"].hidden = true;
+  field("notch").value = "off"; field("notch").onchange();
+  assert.equal(els["btn-brake"].getAttribute("data-dock-selected"), null);
+});
+
+test("copy other notch is a reversible edit in the current bank and steering scheme", () => {
+  const { api, made, sets } = bootCreate({ saved: {
+    buttons: { controls: { "btn-throttle": { width: 105 } } },
+    byIsland: { left: { buttons: { R: { x: 0.12 }, controls: { "btn-brake": { width: 85 } } } } },
+  } });
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  field("tools").onclick();
+  const choose = side => { field("notch").value = side; field("notch").onchange(); };
+  choose("left");
+  assert.equal(field("copyPreset").hidden, true, "there is no saved Right layout");
+  choose("right");
+  field("presetsTools").onclick();
+  assert.equal(field("copyPreset").hidden, false);
+  assert.equal(field("copyPreset").textContent, "Copy Notch left");
+  field("copyPreset").onclick();
+  assert.deepEqual(api.bag().byIsland.right.buttons, api.bag().byIsland.left.buttons);
+  assert.equal(sets.length, 0, "copy remains a draft");
+  field("undo").onclick();
+  assert.equal(api.bag().byIsland.right, undefined, "undo restores inheritance");
+  field("copyPreset").onclick();
+  field("done").onclick();
+  assert.equal(sets.length, 1);
+  assert.equal(api.bag().buttons.controls["btn-throttle"].width, 105, "Shared buttons are untouched");
+  assert.deepEqual(api.bag().byIsland.right.buttons, api.bag().byIsland.left.buttons);
 });
 
 test("notch preset flips keep independent drafts and save only on Done", () => {
@@ -641,6 +684,7 @@ test("notch preset flips keep independent drafts and save only on Done", () => {
   api.setEditing(true);
   field("tools").onclick();
   choose("notch", "right");
+  field("presetsTools").onclick();
   field("resetPreset").onclick();
   assert.equal(api.bag().byIsland.right, undefined);
   field("undo").onclick();
@@ -682,13 +726,17 @@ test("match size and align a button against a reference within the active notch 
   choose("notch", "right");
   assert.equal(bodyAttrs["data-hud-edit-island"], "right", "HUD uses the same preview side");
   choose("target", "btn-throttle");
+  field("alignTools").onclick();
   choose("reference", "btn-brake");
   choose("alignTool", "size");
   const buttonPrefs = () => api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"];
+  assert.equal(buttonPrefs(), undefined, "choosing an action does not change the draft");
+  field("applyAlignment").onclick();
   assert.deepEqual({ ...buttonPrefs() }, { width: 150, height: 125 });
   field("undo").onclick();
   assert.equal(buttonPrefs(), undefined, "match size is one reversible edit");
   choose("alignTool", "top");
+  field("applyAlignment").onclick();
   assert.equal(buttonPrefs().y, 0.05);
   assert.equal(sets.length, 0);
   field("done").onclick();

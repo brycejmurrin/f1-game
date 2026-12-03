@@ -1615,19 +1615,32 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
 #hud-dock #dock-left[data-drive-layout="stack"],
 .mirror-controls #hud-dock #dock-right[data-drive-layout="stack"] { align-items: flex-start; }
 
-/* Off the driving surface until expanded. The editor can scroll on a short
-   landscape viewport without swallowing the controls that the player moves. */
+/* Keep the editor inside the safe area. The collapsed controls can use two
+   complete rows on short phones; the expanded tools scroll over the HUD. */
 #dock-edit-bar:not([hidden]) {
+  --dock-tool-height: 46px;
   position: fixed; z-index: var(--z-dock-edit); top: var(--safe-t); left: var(--safe-l); right: var(--safe-r);
-  margin-inline: auto; width: max-content; max-width: var(--safe-w); max-height: max(52px, 35svh);
+  box-sizing: border-box; margin-inline: auto; width: max-content; max-width: var(--safe-w);
+  max-height: min(max(52px, 35svh), calc(100svh - var(--safe-t) - var(--safe-b)));
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: calc(var(--gap) / 3);
   padding: calc(var(--gap) / 3); overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
   background: var(--plate-strong); color: var(--text); border-radius: var(--r-md);
 }
+#dock-edit-bar:not([hidden]):has([data-k="tools"][aria-expanded="false"]) {
+  max-height: min(max(calc(2 * var(--dock-tool-height) + var(--gap)), 35svh), calc(100svh - var(--safe-t) - var(--safe-b)));
+}
 #dock-edit-bar :is(button, select) {
-  min-height: 44px; min-width: 44px; max-width: 100%; padding-inline: var(--gap);
+  box-sizing: border-box; min-height: var(--dock-tool-height); min-width: 44px; max-width: 100%;
+  padding: 0 calc(var(--gap) * 0.75);
   font: inherit; font-weight: 700; color: var(--text); background: var(--surf-1);
   border: 1px solid var(--card-line); border-radius: var(--r-md);
+}
+#dock-edit-bar select:is([data-k="notch"], [data-k="target"]) {
+  height: var(--dock-tool-height); font-size: max(16px, var(--fs-micro));
+}
+#dock-edit-bar #dock-edit-done {
+  background: var(--text);
+  color: var(--bg);
 }
 #dock-edit-bar [data-k="size"] { padding-inline: calc(var(--gap) / 3); font-variant-numeric: tabular-nums; }
 body[data-dock-edit] [data-dock-selected] { outline: 2px solid var(--hud-ink-light); outline-offset: -2px; }
