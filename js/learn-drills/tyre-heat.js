@@ -25,7 +25,7 @@ const TyreHeatDrill = (function () {
   const T_LO = 50, T_HI = 150;  // the strip's temperature axis, °C
   // Medal tiers in % of the run with the surface in its window: the VM-derived tiers
   // (tests/data/learn-drill-refs.json "tyre-heat"; regenerate with node tests/helpers/tyre-heat-drill-vm.mjs --write).
-  const MEDALS = Object.freeze({ bronze: 56, silver: 85.7, gold: 90.3, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 55.5, silver: 84.8, gold: 90.3, goldClean: true });
 
   /** The window for this set: {opt, lo, hi, blister} in °C (TyreModel's own optTemp, T_WINDOW and BLIST_OVER). */
   function windowOf(c) {
