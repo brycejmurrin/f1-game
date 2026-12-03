@@ -156,10 +156,14 @@ export async function callTool(session, name, args = {}) {
     // debugger_node_test owns its own processes and sockets, so it runs beside the attached session.
     const changesSession = !["debugger_targets", "debugger_state", "debugger_scripts", "debugger_detach", "debugger_node_test"].includes(name);
     if (changesSession && session.toolBusy) throw Error("Another debugger command is in progress; inspect state or retry after its response");
+    const owner = changesSession ? Symbol(name) : session.toolBusy;
     let body;
-    if (changesSession) session.toolBusy = true;
+    if (changesSession) session.toolBusy = owner;
     try { body = await routes[name](); }
-    finally { if (changesSession || name === "debugger_detach") session.toolBusy = false; }
+    finally {
+      // A command can finish after a detach and reattach. Release only the gate it held or detached.
+      if ((changesSession || name === "debugger_detach") && session.toolBusy === owner) session.toolBusy = false;
+    }
     const serialized = JSON.stringify(body);
     if (Buffer.byteLength(serialized, "utf8") > 128000) throw Error("Result exceeds 128KB; narrow the request. The debugger action may already have completed.");
     const content = [{ type: "text", text: serialized }];
