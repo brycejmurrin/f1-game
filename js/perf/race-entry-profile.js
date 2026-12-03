@@ -40,6 +40,8 @@ const RaceEntryProfile = (() => {
   let progressSink = null;
   /** True from beginUi until startRace commits — keeps the window armed through flyby/handoff. */
   let menuEntrySession = false;
+  /** RACE!'s own warm (compileVerdict): noted unarmed by an intro that runs before its window opens, adopted by the next begin(). */
+  let pendingFallback = null, winFallback = null;
   /** Where each gfx.warm ran (menu / loading / race) — filled by TLX (#3279). */
   const warmHistory = [];
   const MAX_WARMS = 8;
@@ -176,13 +178,17 @@ const RaceEntryProfile = (() => {
   }
 
   // COMPILE BELONGS TO P2, NEVER P3 (#6609 step 9, #7918 m5). RACE! may WAIT on the menu's warm; starting one
-  // is the fallback, named here: "unbuilt" (introBuild: no menu world), "unwarmed" (introWarm: built, never
-  // warmed) or "race" (startRaceBody's warm:request). raceWarms counts the warms TLX ran inside the entry window
-  // (noteWarm's where loading|race); waitMs sums the Shaders spans. held: P2 owned every compile.
+  // is the fallback (noteFallback): "unbuilt" (introBuild: no menu world), "unwarmed" (introWarm: built, never
+  // warmed) or "race" (startRaceBody's warm:request). Most routes run their intro BEFORE the window opens
+  // (runSession's begin), so the note is sticky, not a mark. raceWarms counts the warms TLX ran inside the
+  // window (noteWarm's where loading|race); waitMs sums the Shaders spans. held: P2 owned every compile.
+  function noteFallback(reason) {
+    if (armed) { winFallback = winFallback || reason; pushMark("warm:fallback:" + reason); }
+    else pendingFallback = pendingFallback || reason;
+  }
   function compileVerdict(snap) {
     const marks = (snap && snap.marks) || [], names = marks.map((m) => m && m.n);
-    const has = (n) => names.indexOf(n) >= 0;
-    const fallback = has("introBuild:start") ? "unbuilt" : has("warm:fallback:unwarmed") ? "unwarmed" : has("warm:request") ? "race" : null;
+    const fallback = (snap && snap.fallback) || null;
     const raceWarms = names.filter((n) => n === "warm:where:loading" || n === "warm:where:race").length;
     const waitMs = stagesFromSnapshot({ marks }).filter((r) => r.n === "awaitIntroWarm" && r.ms != null).reduce((a, r) => a + r.ms, 0);
     return { fallback, raceWarms, waitMs: +waitMs.toFixed(2), held: !fallback && raceWarms === 0 };
@@ -239,6 +245,7 @@ const RaceEntryProfile = (() => {
     endAfterReady = 0;
     winT0 = now(); winT1 = winT0;
     lapT0 = winT0;
+    winFallback = pendingFallback; pendingFallback = null;
     armed = true;
     armIntroBudget(tag);
     armObserver();
@@ -252,6 +259,7 @@ const RaceEntryProfile = (() => {
    *  sawReady / endAfterReady (that left armed() true forever). */
   function beginUi(tag) {
     if (armed) { mark("ui:tap"); return; }
+    pendingFallback = null;   // this tap's intro runs armed: a note an abandoned intro left is not its
     menuEntrySession = true;
     begin(tag || "uiStart");
     uiPending = true;
@@ -375,7 +383,7 @@ const RaceEntryProfile = (() => {
   function requestWarm(gfx, alreadyWarmed) {
     // Bare gfx.warm() — flyby-intro pins this call shape. TLX _resolveWarmWhere
     // tags loading (menuEntrySession) vs race (armed) vs menu (idle) itself.
-    if (gfx && gfx.warm && !alreadyWarmed) { mark("warm:request"); gfx.warm(); }
+    if (gfx && gfx.warm && !alreadyWarmed) { mark("warm:request"); noteFallback("race"); gfx.warm(); }
     else mark(alreadyWarmed ? "warm:skipped-menu" : "warm:noop");
   }
 
@@ -466,13 +474,14 @@ const RaceEntryProfile = (() => {
       budgetMs: introBudgetMs,
       budgetLeftMs: introBudgetT0 ? +introBudgetLeft().toFixed(2) : null,
       warmHistory: warmHistory.slice(),
+      fallback: winFallback,
     };
   }
 
   return {
     begin, beginUi, continueWindow, afterPaint, end, lap, mark, notePresent, tickFrame,
     requestWarm, noteWarm, raiseHandoff, span, spanAsync, afterPresent, runSession, clearMenuEntrySession,
-    snapshot, stageTable, diffStages, stagesFromSnapshot, compileVerdict,
+    snapshot, stageTable, diffStages, stagesFromSnapshot, compileVerdict, noteFallback,
     introBudgetLeft, setProgressSink, softwareRaster, stallHandoffCover, readbackCover, bindGame,
     legs: () => legs.slice(),
     warmHistory: () => warmHistory.slice(),

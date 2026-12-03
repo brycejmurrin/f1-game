@@ -683,34 +683,55 @@ test("stallHandoffCover reads game state and loading phase through bindGame, nev
 });
 
 // COMPILE IN P2, NEVER P3 (#6609 step 9, #7918 m5): RACE! may wait on the menu's warm; a warm it starts is the
-// fallback, named by compileVerdict and carried on raceEntryStages().compile.
-test("compileVerdict: a menu-warmed entry holds P2; each fallback route is named", () => {
+// fallback, noted by the intro (noteFallback) and carried on raceEntryStages().compile.
+test("compileVerdict: a menu-warmed entry holds P2; a warm inside the window does not", () => {
   const P = load();
-  const v = (names) => ({ ...P.compileVerdict({ marks: names.map((n, i) => ({ n, t: i * 10 })) }) });   // out of the VM realm
+  const v = (names, fallback = null) => ({ ...P.compileVerdict({ fallback, marks: names.map((n, i) => ({ n, t: i * 10 })) }) });   // out of the VM realm
   assert.deepEqual(v(["entry:race", "introGarage:start", "warm:skipped-menu", "introGarage:end"]),
     { fallback: null, raceWarms: 0, waitMs: 0, held: true });
-  assert.equal(v(["entry:race", "introBuild:start", "awaitIntroWarm:start", "awaitIntroWarm:end", "introBuild:end"]).fallback, "unbuilt");
-  assert.equal(v(["entry:race", "warm:fallback:unwarmed", "introWarm:start", "introWarm:end"]).fallback, "unwarmed");
-  assert.equal(v(["entry:race", "warm:request"]).fallback, "race");
+  assert.deepEqual(v(["entry:race"], "unbuilt"), { fallback: "unbuilt", raceWarms: 0, waitMs: 0, held: false });
   const leak = v(["entry:race", "warm:where:loading", "warm:where:race"]);
   assert.equal(leak.raceWarms, 2);
-  assert.equal(leak.held, false, "a warm that ran inside the entry window is P3 compile, fallback or not");
+  assert.equal(leak.held, false, "a warm that ran inside the entry window is P3 compile, noted or not");
   // Shaders: the time RACE! spent waiting on a warm (awaitIntroWarm spans, summed).
   assert.equal(v(["awaitIntroWarm:start", "awaitIntroWarm:end", "x", "awaitIntroWarm:start", "awaitIntroWarm:end"]).waitMs, 20);
   assert.deepEqual({ ...P.compileVerdict(null) }, { fallback: null, raceWarms: 0, waitMs: 0, held: true });
 });
 
-test("stageTable carries the compile verdict; game.js marks introWarm's cold fallback", () => {
+test("noteFallback survives the window opening AFTER the intro (startRaceFromSheet, real race, designer)", () => {
   let t = 1000;
   const P = load({ performance: { now: () => t } });
-  P.beginUi("race");
-  P.mark("warm:fallback:unwarmed");
-  P.noteWarm({ where: "loading" });
+  P.noteFallback("unwarmed");             // introWarm, unarmed: no beginUi on these routes
+  t = 1050; P.continueWindow("startRace");  // runSession: not a UI handoff, so begin()
+  P.noteFallback("race");                 // the first note wins
   t = 1100;
   const c = P.stageTable().compile;
-  assert.equal(c.fallback, "unwarmed");
-  assert.equal(c.raceWarms, 1);
+  assert.equal(c.fallback, "unwarmed", "the note made before begin() reaches the verdict");
   assert.equal(c.held, false);
-  assert.match(symbolSource("function introWarm(go)"), /if \(cold\) \{ RaceEntryProfile\.mark\("warm:fallback:unwarmed"\)/,
-    "the cold branch (built, never warmed) names RACE!'s warm as the fallback");
+  P.end(); P.begin("startRace");
+  assert.equal(P.stageTable().compile.fallback, null, "adopted once: the next window starts clean");
+});
+
+test("the START tap's window owns its notes; an abandoned intro's note does not leak into it", () => {
+  const P = load();
+  P.noteFallback("unbuilt");   // an intro cancelled before any window opened
+  P.beginUi("race");
+  assert.equal(P.stageTable().compile.fallback, null);
+  P.noteFallback("unwarmed");
+  const c = P.stageTable().compile;
+  assert.equal(c.fallback, "unwarmed");
+  assert.ok(P.snapshot().marks.some((m) => m.n === "warm:fallback:unwarmed"), "armed: also a mark on the timeline");
+});
+
+test("startRaceBody's warm request is the race fallback; game.js notes the intro fallbacks", () => {
+  const P = load();
+  P.begin("startRace");
+  let warmed = 0;
+  P.requestWarm({ warm: () => warmed++ }, false);
+  assert.equal(warmed, 1);
+  assert.equal(P.stageTable().compile.fallback, "race");
+  assert.match(symbolSource("function introWarm(go)"), /if \(cold\) \{ RaceEntryProfile\.noteFallback\("unwarmed"\)/,
+    "the cold branch (built, never warmed) notes RACE!'s warm");
+  assert.match(symbolSource("function introBuild(go)"), /RaceEntryProfile\.noteFallback\("unbuilt"\)/,
+    "a RACE! with no menu world notes its build and warm");
 });
