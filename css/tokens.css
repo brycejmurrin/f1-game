@@ -601,16 +601,13 @@
 
      They are TOKENS because there were seventeen hand-written gradients across
      the stylesheets and no two primary surfaces used the same one. */
-  /* LARGE FILLS ARE DARKER THAN THE INK. #e10600 is the brand, and it stays the
-     brand for text, rules, ticks and 1px rings — small marks need every bit of
-     that luminance to read. Spread across a 340px button it is a different
-     thing: a big saturated red field on near-black glares, blooms on an OLED,
-     and drags the eye off whatever the button is sitting next to. Knocking ~14%
-     of the lightness out for FILLS ONLY keeps the hue exactly and calms the
-     area, and white on it still measures over 5:1.
-     Derived with color-mix rather than a second hex so there is still one red:
-     change --red and the fills follow. */
+  /* ONE RED, TWO DERIVED USES. --red stays the brand for rules, ticks and 1px
+     rings. A big saturated red FILL on near-black glares and blooms on an OLED:
+     --red-fill knocks ~14% lightness out (white on it is over 5:1). Small red
+     TEXT is 3.27:1 on the sheet plate: --red-ink mixes it toward --text to clear
+     4.5:1 in every theme (#8334). color-mix, so changing --red moves all three. */
   --red-fill: color-mix(in oklab, var(--red) 90%, #1a0008);
+  --red-ink: color-mix(in srgb, var(--red) 55%, var(--text));
   --grad-primary:     linear-gradient(135deg in oklab,
                         color-mix(in oklab, var(--red-fill) 76%, #fff) 0%,
                         color-mix(in oklab, var(--red-fill) 74%, #000) 100%);

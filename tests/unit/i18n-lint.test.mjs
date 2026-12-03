@@ -198,7 +198,20 @@ test("ship locales/en.json has no dead keys and includes remaining hud aria keys
     "hud.aero.auto",
     "hud.aero.none",
     "hud.aero.straight",
-    "hud.aero.manual",
+    // #8334 rows 3, 4, 7, 8: names that were missing or invisible to the catalog.
+    "hud.aero.inZone",
+    "hud.aero.zoneAhead",
+    "hud.aero.corner",
+    "hud.overtake.restart",
+    "hud.inputs.left",
+    "hud.inputs.right",
+    "hud.inputs.centre",
+    "settings.a11y.title",
+    "settings.a11y.motion",
+    "settings.a11y.focus",
+    "settings.a11y.cbCues",
+    "settings.a11y.holdThrottle",
+    "settings.a11y.holdLookback",
   ]) {
     assert.equal(typeof have[k], "string", k);
   }

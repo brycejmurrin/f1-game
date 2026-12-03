@@ -1344,6 +1344,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   justify-content: center;
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
   color: color-mix(in oklab, var(--text) 62%, transparent);
+  background: color-mix(in srgb, var(--plate-strong) 50%, var(--bg));
 }
 /* Gated per the tokens.css policy: a tap sticks :hover on iOS. */
 @media (hover: hover) and (pointer: fine) {
@@ -1357,7 +1358,7 @@ body:not(.desktop) #cs-photo {
 }
 .cs-cam-caret { font-size: var(--fs-micro); line-height: 1; transition: transform var(--dur-2-slow) ease; }
 #cs-cam[aria-expanded="true"] {
-  background: rgba(0,204,136,0.18); color: #0c8;
+  background: #0c8; color: #04202e;
   border-color: rgba(0,204,136,0.4);
 }
 #cs-cam[aria-expanded="true"] .cs-cam-caret { transform: rotate(180deg); }
