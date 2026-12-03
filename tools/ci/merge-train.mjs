@@ -148,7 +148,7 @@ export function trainResult(body) {
     const j = JSON.parse(m[1]);
     if (j?.outcome !== "red" && j?.outcome !== "stale") return null;
     const failed = cleanFailed(j.failed);
-    const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: cleanSig(j.sig) } : {};
+    const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: j.cause === "quarantine" ? cleanFailed(j.sig) : cleanSig(j.sig) } : {};
     return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...cause };
   } catch { return null; }
 }
@@ -972,7 +972,7 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [] }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -982,6 +982,8 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
   const merged = manifest.cars.filter((c) => cars.get(c.pr)?.merged_at);
   if (merged.length) return { close: true, outcome: "stale", why: `car${merged.length > 1 ? "s" : ""} ${merged.map((c) => `#${c.pr}`).join(" ")} merged outside the train: the rest ride the next fold onto the tip`, outside: true };
   if (ciConclusion && !["success", "cancelled"].includes(ciConclusion)) return { close: true, outcome: "red", why: `CI ${ciConclusion} on the train head` };
+  // FAIL-FAST (#8075 row 5): a failed job no quarantined spec explains, while the run is still in progress.
+  if (!ciConclusion && early && ciRun && ciRun.status !== "completed") return { close: true, outcome: "red", why: `CI run ${ciRun.id} on the train head, still running, has a failed job: ${early.name} (${early.conclusion}; ${early.why})`, early: true };
   if (ciConclusion !== "success" && ciRun?.status === "completed") {
     if (ciRun.conclusion === "cancelled") {
       if (!cancellation?.jobs) {
@@ -1064,7 +1066,7 @@ export function redOnRedTip(d, tip, cause = null) {
  * So does a red whose every failed job failed in a set-up step (infraOnly: checkout, set up job, cache; no test ran).
  * A spec failure, a job with no tooling block, or a failure it cannot read keeps the red. The same stale-baseline
  * signature twice in a row counts as the cars' red (a car that keeps tripping its own row is bisected as before). */
-export const RED_CAUSES = new Set(["tip", "stale-baseline", "infra"]);
+export const RED_CAUSES = new Set(["tip", "stale-baseline", "infra", "quarantine"]);
 /** A failed step no car's code runs in (#8084, 2026-12-01 22:09Z: a network drop in actions/checkout, no test ran). */
 export const INFRA_STEP = /^set up job$|\bcheckout\b|setup-node|\bapt\b|apt-cached-install|\bcache\b|^download\b|^initialize containers$/i;
 /** Every failed job of a red run failed in an INFRA_STEP (`jobs`: the run's jobs with their `steps`). Pure. */
@@ -1072,6 +1074,52 @@ export function infraOnly(jobs) {
   const bad = (jobs || []).filter((j) => ["failure", "timed_out"].includes(j?.conclusion));
   return bad.length > 0 && bad.every((j) => { const st = (j.steps || []).find((x) => ["failure", "timed_out"].includes(x?.conclusion)); return Boolean(st) && INFRA_STEP.test(String(st.name || "").trim()); });
 }
+
+/* FAIL-FAST AND QUARANTINE (#8075 rows 4–5, merge-train-throughput 2026-12-03). A train whose run already has a failed
+ * job waited for the slowest browser leg before the build closed it; now the build closes it red as soon as a failed
+ * job is not one a quarantined spec could explain (failFastJob). And a red whose failed specs are all quarantined
+ * (tests/data/flaky-quarantine.json, rows not past `expires`) with no unit failure is no car's red (quarantineCause). */
+
+/** The spec paths of the active quarantine rows (`expires` ≥ `today`, inclusive UTC) in the flaky-quarantine JSON
+ *  `json`. Every unreadable or invalid row is left out (fail closed: nothing it names is excused). Pure. */
+export function activeQuarantine(json, today) {
+  const rows = Array.isArray(json?.quarantine) ? json.quarantine : [];
+  return new Set(rows.filter((r) => SPEC_FILE.test(String(r?.spec || "")) && /^\d{4}-\d\d-\d\d$/.test(String(r?.expires || "")) && String(r.expires) >= today).map((r) => r.spec));
+}
+/** The deploy checkout's quarantine (the build runs deploy-branch code, never a car's) → Set; empty when unreadable. */
+export function readQuarantine({ cwd = ROOT, now = Date.now() } = {}) {
+  try { return activeQuarantine(JSON.parse(fs.readFileSync(path.join(cwd, "tests/data/flaky-quarantine.json"), "utf8")), new Date(now).toISOString().slice(0, 10)); } catch { return new Set(); }
+}
+/** Does a job's log name a quarantined spec (its tests/specs path or its file name)? Pure. */
+const mentionsQuarantined = (text, quarantine) => [...quarantine].some((s) => String(text || "").includes(s.slice("tests/".length)) || String(text || "").includes(path.basename(s)));
+
+/** FAIL-FAST: the first failed job of a run still in progress that no quarantined spec can explain — a set-up step
+ *  failure (infraOnly), a unit failure in its tooling-fast block, or a log that names no quarantined spec. A job whose
+ *  log is unreadable or names a quarantined spec waits for the run to end (its retries decide). `jobs`: the run's
+ *  latest-attempt jobs; `jobLog(id)` → text. → { name, conclusion, why } | null. */
+export function failFastJob({ jobs, jobLog, quarantine }) {
+  for (const j of jobs || []) {
+    if (!RED_CONCLUSIONS.has(j?.conclusion) || j.conclusion === "cancelled") continue;
+    if (infraOnly([j])) return { name: j.name, conclusion: j.conclusion, why: "a set-up step failed" };
+    const text = jobLog(j.id);
+    if (!text) continue;
+    if (toolingFails(text).size) return { name: j.name, conclusion: j.conclusion, why: "a unit test failed" };
+    if (!mentionsQuarantined(text, quarantine)) return { name: j.name, conclusion: j.conclusion, why: "its log names no quarantined spec" };
+  }
+  return null;
+}
+
+/** QUARANTINE-AWARE CAUSE: every failed spec of the red run (`specs`, its junit) is quarantined, and no failed job
+ *  (`logs`: each one's log text) has a unit failure or names no quarantined spec. The same signature twice in a row
+ *  is the cars' red after all (as classifyRed's stale-baseline). → { cause: "quarantine", sig, why } | null. Pure. */
+export function quarantineCause({ specs = [], logs = [], quarantine, prev = null }) {
+  const sig = cleanFailed(specs);
+  if (!sig.length || sig.length !== specs.length || !sig.every((s) => quarantine.has(s))) return null;
+  if (!logs.length || logs.some((t) => !t || toolingFails(t).size || !mentionsQuarantined(t, quarantine))) return null;
+  if (prev?.cause === "quarantine" && JSON.stringify(prev.sig || []) === JSON.stringify(sig)) return null;
+  return { cause: "quarantine", sig, why: `every failed spec is quarantined in tests/data/flaky-quarantine.json (${sig.join(", ")})` };
+}
+
 const SIG_MAX = 20;
 /** A failure signature from untrusted text: unit-test paths only, unique, sorted, capped. Pure. */
 export const cleanSig = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter((f) => /^tests\/unit\/[\w./-]+\.test\.mjs$/.test(f) && !f.includes("..")))].sort().slice(0, SIG_MAX);
@@ -1522,7 +1570,7 @@ export function ghJobLog(id, { spawn = spawnSync } = {}) {
 /** NOT THE CARS' RED, the reads behind classifyRed: the red run's failed jobs (at most 6) and their tooling blocks, the
  *  newest closed train, and the failing tests on the base (tipCheck = runTipGate with the failed files). Never throws;
  *  null keeps the red. */
-function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobLog, log }) {
+function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobLog, log, quarantine = () => new Set() }) {
   try {
     let run = ciRun;
     if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
@@ -1532,14 +1580,24 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
     if (j.error || !bad.length) return null;
     if (infraOnly(bad)) { const c = { cause: "infra", sig: [], why: `every failed job failed in a set-up step (${bad.map((b) => b.name).slice(0, 3).join(", ")}): no test ran` }; log(`  red run ${run.id}: ${c.why}`); return c; }
     if (bad.length > 6) return null;
+    let prevRead = false, prev = null;
+    const prevTrain = () => {
+      if (!prevRead) { prevRead = true; const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 }); prev = closed.error ? null : pastTrains(closed.rows).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null; }
+      return prev;
+    };
+    const logs = bad.map((b) => jobLog(b.id));
+    if (specs.length) { // QUARANTINE-AWARE CAUSE (#8075 row 4): a red only quarantined specs explain
+      const q = quarantineCause({ specs, logs, quarantine: quarantine(), prev: prevTrain() });
+      log(q ? `  red run ${run.id}: ${q.why}` : `  red run ${run.id}: a failed spec is not quarantined, or a failed job is not a quarantined spec's`);
+      return q;
+    }
     const fails = new Map();
-    for (const b of bad) {
-      const f = toolingFails(jobLog(b.id));
+    for (const text of logs) {
+      const f = toolingFails(text);
       if (!f.size) return null;
       for (const [k, v] of f) fails.set(k, v);
     }
-    const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
-    const prev = closed.error ? null : pastTrains(closed.rows).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+    prevTrain();
     const tipNames = (tests) => { const g = tipCheck({ sha: base, base: DEPLOY, root: cwd, tests }); return g?.error ? null : g.state === "code-red" ? g.jobs || [] : []; };
     const c = classifyRed({ fails, specs, prev, tipNames });
     log(c ? `  red run ${run.id}: ${c.why}` : `  red run ${run.id}: a car's red (${[...fails.keys()].join(" ")})`);
@@ -1547,7 +1605,7 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
   } catch (e) { log(`  (red cause unread: ${String(e?.message || e).split("\n")[0]}; the red stands)`); return null; }
 }
 
-export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog } = {}) {
+export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
   if (argv.includes("--help") || argv.includes("-h") || !(argv.includes("--plan") || argv.includes("--build") || argv.includes("--screen"))) { log(USAGE); return argv.includes("--help") || argv.includes("-h") ? 0 : 1; }
   const i = argv.indexOf("--max");
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;
@@ -1555,6 +1613,8 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
   const argOf = (k) => { const j = argv.indexOf(k); return j >= 0 ? argv[j + 1] || "" : null; };
   if (argv.includes("--screen") && !build) return screenMain({ argv, out: argOf("--out"), request, cwd, log, now, max });
   const screenFile = argOf("--screen-file");
+  let q = null;
+  const quarantine = () => (q ??= readQuarantineOf({ cwd, now }));
   let running = null, runNoteOf = "";
   if (build) {
     const open = listPulls(request, "open");
@@ -1580,10 +1640,15 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
           if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
         }
       }
+      let early = null;
+      if (!ciConclusion && ciRun?.id && ciRun.status !== "completed") {
+        const jr = request(`actions/runs/${ciRun.id}/jobs?filter=latest&per_page=100`);
+        if (!jr.error) { try { early = failFastJob({ jobs: jr.json?.jobs || [], jobLog, quarantine: quarantine() }); } catch (e) { log(`  (fail-fast read of run ${ciRun.id} failed: ${String(e?.message || e).split("\n")[0]}; the train waits for its run)`); } }
+      }
       const g = gateStatus(t.head.sha, request);
       const orphan = unlabeledTrain(t, now);
       let d = orphan ? { close: true, outcome: "stale", why: orphan }
-        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
       if (!d.close) {
         if (d.unreadable) log(`  train #${t.number}: ${d.why}`);
         if (!running) { running = t; runNoteOf = runNote; }
@@ -1605,8 +1670,9 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       // FAILED SPECS RIDE ON: a red close records the train run's failed spec files for the trains after it.
       let failed = d.outcome === "red" ? redRunFailed({ request, sha: t.head.sha, ciRun, runFailed, log }) : [];
       if (d.outcome === "red" && m) { // NOT THE CARS' RED: a tip-carried test or a stale baseline row halves nothing
-        const c = redCauseOf({ request, sha: t.head.sha, ciRun, base: m.base, specs: failed, cwd, now, tipCheck, jobLog, log });
-        if (c) { d = redOnRedTip(d, null, c); failed = []; }
+        const c = redCauseOf({ request, sha: t.head.sha, ciRun, base: m.base, specs: failed, cwd, now, tipCheck, jobLog, log, quarantine });
+        // A quarantined red keeps its specs riding: the next train runs them again (a car's red recurs there).
+        if (c) { d = redOnRedTip(d, null, c); if (c.cause !== "quarantine") failed = []; }
       }
       const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {

@@ -1684,3 +1684,92 @@ test("train-shrink: a red whose only failed step is set-up (checkout, no test ra
   assert.deepEqual([past[0].outcome, past[0].cause], ["stale", "infra"]);
   assert.equal(trainHistory(past, { now: Date.parse("2026-12-01T22:30:00Z") }).cap, TRAIN_MAX);
 });
+
+// ---- merge-train-throughput: fail-fast close (#8075 row 5), quarantine-aware cause (#8075 row 4) ------------------
+
+const QX = "tests/specs/track-switch-memory.spec.js";
+const QFILE = { quarantine: [{ spec: QX, expires: "2026-12-05" }, { spec: ["tests", "specs", "expired.spec.js"].join("/"), expires: "2026-12-01" }, { spec: "../x.spec.js", expires: "2099-01-01" }, { expires: "2099-01-01" }] };
+const QUNIT = LOG([`FAIL  2/9 ${UT("tools-runnable")} duration=2s exit=1`, "  | not ok 1 - the tool runs"]);
+const QSPEC = LOG(["  1) [chromium] › specs/track-switch-memory.spec.js:12:3 › loading circuits one after another", "Error: monaco: heap grew"]);
+
+test("activeQuarantine / failFastJob / quarantineCause: only rows not past expires excuse a spec; a job a quarantined spec cannot explain fails fast", async () => {
+  const { activeQuarantine, failFastJob, quarantineCause } = await import("../../tools/ci/merge-train.mjs");
+  const q = activeQuarantine(QFILE, "2026-12-03");
+  assert.deepEqual([...q], [QX], "expired, invalid and spec-less rows excuse nothing");
+  assert.equal(activeQuarantine(QFILE, "2026-12-06").size, 0, "expires is inclusive, then blocks again");
+  const job = (id, conclusion, step = "Run tests") => ({ id, name: `job ${id}`, conclusion, steps: [{ name: step, conclusion }] });
+  const logs = { 1: QUNIT, 2: QSPEC, 3: "Error: lint failed", 4: "" };
+  const ff = (jobs) => failFastJob({ jobs, jobLog: (id) => logs[id], quarantine: q });
+  assert.deepEqual(ff([job(9, "success"), job(1, "failure")]), { name: "job 1", conclusion: "failure", why: "a unit test failed" });
+  assert.equal(ff([job(2, "failure")]), null, "a job failing on a quarantined spec waits for the run (its retry decides)");
+  assert.deepEqual(ff([job(2, "failure"), job(3, "timed_out")]), { name: "job 3", conclusion: "timed_out", why: "its log names no quarantined spec" });
+  assert.equal(ff([job(4, "failure")]), null, "an unreadable log waits");
+  assert.deepEqual(ff([job(5, "failure", "Run actions/checkout@v4")]).why, "a set-up step failed");
+  assert.equal(ff([job(6, "cancelled"), { id: 7, conclusion: null }]), null, "no failed job yet");
+  // The cause: every failed spec quarantined and every failed job a quarantined spec's.
+  const c = quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: q });
+  assert.deepEqual(c, { cause: "quarantine", sig: [QX], why: `every failed spec is quarantined in tests/data/flaky-quarantine.json (${QX})` });
+  assert.equal(quarantineCause({ specs: [QX, "tests/specs/smoke.spec.js"], logs: [QSPEC], quarantine: q }), null, "one spec not quarantined: the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC, QUNIT], quarantine: q }), null, "a unit failure too: the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC, "Error: lint failed"], quarantine: q }), null, "a job no quarantined spec explains");
+  assert.equal(quarantineCause({ specs: [QX], logs: [], quarantine: q }), null, "no job evidence");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: q, prev: { cause: "quarantine", sig: [QX] } }), null, "the same signature twice in a row is the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: new Set() }), null, "an unread quarantine excuses nothing");
+  // Its result round-trips through the close mark with the spec signature (cleanSig would drop a spec path).
+  assert.deepEqual(trainResult(`<!-- merge-train-result ${JSON.stringify({ outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] })} -->`), { outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] });
+});
+
+test("trainDisposition fail-fast: a failed job in a run still in progress closes red now; a completed or missing run does not use it", () => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r" }] };
+  const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);
+  const early = { name: "Structural guards (tooling B)", conclusion: "failure", why: "a unit test failed" };
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" }, early }),
+    { close: true, outcome: "red", why: "CI run 7 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed)", early: true });
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" } }), { close: false }, "no failed job: wait");
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", early }), { close: false }, "no run in hand: wait");
+  const moved = new Map([[5, { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] }]]);
+  assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "", gate: "", ciRun: { id: 7, status: "in_progress" }, early }).outcome, "stale", "a moved car is stale first, never charged");
+});
+
+const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const train = { number: 90, head: { sha: sha("e"), ref: "train/x-5" }, body: renderManifest(m) };
+  const writes = [];
+  let opens = 0;
+  const request = (p, o) => {
+    if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
+    if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
+    if (p.startsWith("pulls?state=closed")) return { json: [] };
+    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+    if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: checkRun ? [checkRun] : [] } };
+    if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [run] } };
+    if (p.startsWith(`actions/runs/${run.id}/jobs`)) return { json: { jobs } };
+    if (p.includes("/statuses")) return { json: [] };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    return { error: `unexpected ${p}` };
+  };
+  return main(["--build"], { request, log: () => {}, now: Date.parse("2026-12-03T09:00:00Z"), tipCheck: () => ({ state: "green", jobs: [] }), runFailed: () => failed,
+    jobLog: (id) => logs[id] || "", readQuarantineOf: () => new Set([QX]) }).then(() => writes);
+};
+
+test("main --build fail-fast (#8075 row 5): a unit failure in a running train run closes the train red at once; a quarantined spec's failure waits", async () => {
+  const job = (id, name) => ({ id, name, conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] });
+  const red = await ffBuild({ run: { id: 77, status: "in_progress" }, jobs: [job(1, "Structural guards (tooling B)"), { id: 2, name: "Selected specs", conclusion: null, status: "in_progress" }], logs: { 1: QUNIT } });
+  const close = red.find((w) => w.p === "pulls/90");
+  assert.equal(close?.body.state, "closed");
+  const r = trainResult(close.body.body);
+  assert.equal(r.outcome, "red");
+  assert.match(r.why, /^CI run 77 on the train head, still running, has a failed job: Structural guards \(tooling B\) \(failure; a unit test failed\)/);
+  const wait = await ffBuild({ run: { id: 77, status: "in_progress" }, jobs: [job(2, "Selected specs (change-aware gate)")], logs: { 2: QSPEC } });
+  assert.equal(wait.find((w) => w.p === "pulls/90"), undefined, "a failure a quarantined spec may explain waits for the run to end");
+});
+
+test("main --build quarantine-aware cause (#8075 row 4): a red whose failed specs are all quarantined closes stale with a cause; its specs keep riding", async () => {
+  const job = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
+  const w = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job], logs: { 2: QSPEC }, failed: [QX] });
+  const r = trainResult(w.find((x) => x.p === "pulls/90").body.body);
+  assert.deepEqual([r.outcome, r.cause, r.sig, r.failed], ["stale", "quarantine", [QX], [QX]]);
+  assert.match(r.why, /not the cars' red, no bisect$/);
+  const carRed = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job], logs: { 2: QSPEC }, failed: [QX, "tests/specs/smoke.spec.js"] });
+  assert.equal(trainResult(carRed.find((x) => x.p === "pulls/90").body.body).outcome, "red", "a spec outside the quarantine is the cars' red");
+});
