@@ -20,7 +20,7 @@ const ctx = () => ({});
 
 test("defaults come from github-api", () => {
   assert.equal(DEPLOY, "claude/f1-game-project-26h3ng");
-  assert.deepEqual([...SUGGESTIONS].sort(), ["FIX", "FOREIGN-ARM", "LAND", "NONE", "READY", "SYNC", "WAIT"]);
+  assert.deepEqual([...SUGGESTIONS].sort(), ["FIX", "FOREIGN-ARM", "LAND", "NONE", "READY", "RETRIGGER", "SYNC", "WAIT"]);
 });
 
 test("suggest: LAND — ready, not armed, no land label, gate passed, overall CI succeeded", () => {
@@ -93,6 +93,19 @@ test("suggest (M6): LAND waits on the hold LABEL; a land-labelled PR is NONE (la
   assert.equal(suggest({ ...base, land: true, ci: "failure" }), "FIX", "a red under land is still work");
   assert.equal(suggest({ ...base, mergeHold: true }), "LAND", "a legacy MERGE-HOLD: body line vetoes nothing (merge-gate ignores it)");
   assert.equal(SUGGESTIONS.includes("ARM"), false);
+});
+
+test("suggest (#8353 row 1): a `land` row with no ready-tier CI on its head is RETRIGGER, not NONE", () => {
+  // #8259 and #8263: flipped ready, no ci.yml run started, only the draft-tier run; NONE hid them for 16 h.
+  const land = { ...base, land: true };
+  assert.equal(suggest({ ...land, fullTier: false }), "RETRIGGER", "draft-tier green only");
+  assert.match(decide({ ...land, fullTier: false }).why, /^labelled land, ci success with no full-tier job evidence on the head: no train boards it/);
+  assert.equal(suggest({ ...land, ci: "none", fullTier: false }), "RETRIGGER", "no run on the head at all");
+  assert.equal(suggest({ ...land, ci: "cancelled", fullTier: false }), "RETRIGGER");
+  assert.equal(suggest({ ...land, ci: "in_progress", fullTier: false }), "NONE", "a live run is the ready run: wait for it");
+  assert.equal(suggest({ ...land, ci: "queued", fullTier: false }), "NONE");
+  assert.equal(suggest({ ...land, fullTier: false, armed: true, mergeMethod: "merge" }), "NONE", "armed: the ruleset merges");
+  assert.equal(suggest({ ...land, fullTier: false, ci: "failure" }), "FIX", "a red is still FIX first");
 });
 
 test("hasMergeHold: a line STARTING with MERGE-HOLD:, outside comments, is the only veto", () => {

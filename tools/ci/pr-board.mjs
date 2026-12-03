@@ -17,10 +17,14 @@
  *   FOREIGN-ARM  auto-merge armed with a method other than MERGE (squash, rebase)
  *   SYNC         mergeable_state dirty (merge conflict with the deploy branch)
  *   FIX          ci.yml failed on the head, or the Structural guards check failed
+ *   RETRIGGER    labelled `land`, not armed, no ci.yml run live on the head and no full-tier job evidence: the ready
+ *                flip started no ready run, so every train screen discards it ("no CI credit") and NONE hid it for 16 h
+ *                (#8259, #8263; CI review #8353 row 1) → start the ready run (re-flip or a fresh push)
  *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges. NONE is not
  *                "fine": --brief flags the MERGE gate STALE (passed/waiting > 45 min, or measured on a moved tip),
  *                REFUSED <rows>, ARM-RACE (passed, unarmed > 5 min) or CLEAN-UNARMED (passed, clean, unarmed > 30 min or
- *                on a moved tip) on these rows (#7837: 34 hid behind NONE)
+ *                on a moved tip) or STALE-GATE #<t> (the gate names train #<t>, no longer open; land-stall.mjs) on
+ *                these rows (#7837: 34 hid behind NONE)
  *   LAND         ready, Structural guards passed, ci.yml completed with success on
  *                the head plus full-tier job evidence, no `hold` label, Plan
  *                closed, no `land` label yet → add `land`
@@ -88,6 +92,7 @@ import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { staleGateTrain } from "./land-stall.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -130,7 +135,7 @@ export function ageLabel(at, now = Date.now()) {
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
 
-export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "WAIT", "NONE"];
+export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "RETRIGGER", "WAIT", "NONE"];
 const LIVE = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 const BAD_JOB = RED;
 
@@ -181,6 +186,9 @@ export function decide(row) {
   const gateOk = row.ready === "passed";
   if (!row.draft) {
     if (row.armed) return { action: "NONE", why: "armed (MERGE): the ruleset merges when CI and gate are green" };
+    if (row.land && row.ci !== "queued" && row.ci !== "in_progress" && row.fullTier !== true) {
+      return { action: "RETRIGGER", why: `labelled land, ci ${row.ci} with no full-tier job evidence on the head: no train boards it (no CI credit); start the ready run (ccr/convert_to_draft then ccr/ready_for_review, or a fresh push)` };
+    }
     if (row.land) return { action: "NONE", why: landWhy(row) };
     if (row.ci !== "success") return { action: "WAIT", why: `ready, ci ${row.ci}: the full tier is not green on the head` };
     if (row.fullTier !== true) return { action: "WAIT", why: "ready, no successful full-tier job evidence on this CI run" };
@@ -225,8 +233,9 @@ export function fullTierPassed(jobs = []) {
  * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
+ *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag).
  */
-export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
+export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
@@ -271,6 +280,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
     row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;
     row.boardable = trainBoardable(row);
     row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
+    row.staleGateTrain = row.land && !row.draft ? staleGateTrain(row.merge, openTrains) : null;
+    if (row.staleGateTrain != null) row.mergeFlags.push(`STALE-GATE #${row.staleGateTrain} (train closed; nothing re-gates it)`);
     const d = decide(row);
     rows.push({ ...row, suggest: d.action, why: d.why });
   }
@@ -448,7 +459,9 @@ export function measure(opts = {}) {
       statuses: st.error ? [] : st.json, ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
   snap.save();
-  const result = evaluate(items, { deployTip });
+  // The open trains come from the full list, even under --pr, so a gate naming a closed train is flagged STALE-GATE.
+  const openTrains = new Set((list.json || []).filter((p) => String(p.head?.ref || "").startsWith("train/")).map((p) => p.number));
+  const result = evaluate(items, { deployTip, openTrains });
   return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
@@ -569,7 +582,7 @@ STALE > 45 min or a moved tip, REFUSED <rows>, ARM-RACE passed but unarmed > 5 m
 unarmed > 30 min or on a moved tip),
 the legacy fleet-status report on pre-2026-10-27 PRs, the lane:<host> label (LANE)
 and the Hand-off block's owner (OWNER), its lease (LEASE: live|parked|lapsed|open|landing|released, from \`owner: <id> until <ISO>\`),
-the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
+the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM RETRIGGER WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
 Each SYNC/FIX row also prints needs-sync.mjs's verdict (= sync needed: conflict|union-conflict|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no; git fetch, no writes; no local merge, so tip-crossed needs needs-sync.mjs itself).
 --alarm prints only the stall alarm: PRs ready > ${ALARM_HOURS} h, green, no hold label, no push
 (\`= alarm none|<n> stalled\`; exit 1 when any). Requests go through tools/lib/pr-snapshot.mjs (ETag cache).
