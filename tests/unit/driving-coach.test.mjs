@@ -34,7 +34,8 @@ function fixture({ realInsights = false } = {}) {
   const ins = { update() {}, reset() {}, summary: () => ({}), journal: () => [], forecast: () => null, network: () => null,
     startDrill: () => true, attempts: () => [], mastery: () => null, brakingRef: () => '100 km/h' };
   const ctx = vm.createContext({
-    RaceInsights: { create: () => ins, DRILLS: { free: 'Free practice', sector: 'Finish this sector cleanly',
+    // MasteryStore (#7883 R7) owns the drill catalogue the coach body names goals from.
+    RaceInsights: { create: () => ins }, MasteryStore: { DRILLS: { free: 'Free practice', sector: 'Finish this sector cleanly',
       corner: 'Drive through the next corner', braking: 'Brake to a controlled stop', trail: 'Release the brake into a turn',
       slalom: 'Six clean direction changes', start: 'Start', slipstream: 'Slipstream', defend: 'Defend' } },
     // A reference lap of 60 s that reaches each apex at an even 20 s: the
@@ -44,6 +45,7 @@ function fixture({ realInsights = false } = {}) {
     IncidentSim: { reset() {} }, DebrisWorld: { reset() {} },
     PhysicsConsts: { BRAKE: 22, REVISION: 'test' }
   });
+  if (realInsights) vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });
   if (realInsights) vm.runInContext(readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), ctx);
   // Shell order (#4748): the FULL façade, then the LAZY_RACE_SESSION body it creates.
   // LAZY_RACE_SESSION loads the SimState registry (js/core/sim-state.js, #6860) before the body that captures through it.
@@ -58,7 +60,7 @@ function fixture({ realInsights = false } = {}) {
     for (let t = 0; t < seconds - 1e-9; t += .05) { G.raceT += .05; coach.update(.05); }
   };
   const enable = () => coach.toggle();
-  return { coach, G, c, ctx, ins: coach.insights, nodes, saved, announcements, tick, enable, drills: vm.runInContext('RaceInsights.DRILLS', ctx) };
+  return { coach, G, c, ctx, ins: coach.insights, nodes, saved, announcements, tick, enable, drills: vm.runInContext('MasteryStore.DRILLS', ctx) };
 }
 const braking = { brakeDemand: 1, throttleDemand: 1, axEstSm: -21.7, axFrac: .64, steerAngle: .1 };   // full brake, dry: the measured plateau
 const rear = { rearUtil: .97, frontUtil: .6, slipRear: .12 };

@@ -1090,6 +1090,7 @@
     "tests/unit/prepush-live-run.test.mjs",
     "// #5081: a worker select-preview carries _sceneryShift; the garage exterior dresses as the full build.",
     "tests/unit/preview-scenery-shift.test.mjs",
+    "tests/unit/probe-init-tlx-batches.test.mjs",
     "// Nightly process dashboard reducer (tools/ci/process-dashboard.mjs): fixture",
     "// percentiles, tier walls, push-to-live, time-ratchet skip; jobs page at 30 +",
     "// 502 retry (#2233 / W18f). No network, < 0.2 s.",

@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["singapore"] =
   function (api) {
-      const { K, out, MAT, def, n, place, groundUnder, terrainYAt,
+      const { K, out, MAT, def, n, place, groundUnder, terrainYAt, groundAt,
               building, billboard, anchor, every, onTrack, addBox, addCyl, addCone,
               addPrism, addFrustum, addPyramid, grandstandEx, sponsorHoarding,
               gantry, marshalPost, palm, bush, ds, recordBarrier, seat,
@@ -160,9 +160,9 @@
       {
         const k    = K(0.18);
         const a0   = anchor(k, 1, 150);
-        const gy0  = terrainYAt(a0.c[0], a0.c[2]);
+        const gy0  = groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] });
         const a    = {
-          c: [a0.c[0], (gy0 == null ? a0.c[1] : gy0), a0.c[2]],
+          c: [a0.c[0], gy0, a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const wall = [0.82, 0.84, 0.90];
@@ -266,6 +266,7 @@
           const latOff = (idx - (rowB ? 2 : 2.5)) * 17;
           const depOff = rowB ? (idx % 2) * 10 : 0;
           const a    = anchor(k, 1, rowDist + depOff + latOff);
+          // Raw on purpose (#7874): keeping a's height on a miss is the design (9 misses).
           const gy   = terrainYAt(a.c[0], a.c[2]);
           const c    = [a.c[0], (gy == null ? a.c[1] : gy), a.c[2]];
           const b    = [a.r, a.u, a.t];
@@ -322,6 +323,7 @@
           // audit). A strip the land covers is never seen — skip it.
           const c0  = vadd(a.c, a.t, (i - 4) * 11);
           const c   = [c0[0], pyMin - 0.82 - 0.14, c0[2]];
+          // Raw on purpose (#7874): a probe for quay land over the strip; a miss means water (50 misses).
           const g   = terrainYAt(c[0], c[2]);
           if (g != null && g > c[1] + 0.2) continue;
           const hue = (i + Math.round(s * 17)) % 4;
@@ -452,6 +454,7 @@
         const SPIKE = [0.78, 0.80, 0.84];
         for (let i = 0; i < 2; i++) {
           const a0 = anchor(k, -1, 44 + i * DOME_SEP);
+          // Raw on purpose (#7874): keeping a0's height on a miss is the design (1 miss).
           const gy = terrainYAt(a0.c[0], a0.c[2]);
           const a  = {
             c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
@@ -481,9 +484,9 @@
           }, { required: true });
         }
         const ta0 = anchor(k, -1, 26);
-        const tgy = terrainYAt(ta0.c[0], ta0.c[2]);
+        const tgy = groundAt(ta0.c[0], ta0.c[2], { fallback: ta0.c[1] });
         const ta  = {
-          c: [ta0.c[0], (tgy == null ? ta0.c[1] : tgy), ta0.c[2]],
+          c: [ta0.c[0], tgy, ta0.c[2]],
           r: ta0.r, u: ta0.u, t: ta0.t,
         };
         seat.box(out, ta.c, [40, 0.5, 55], [0.30, 0.28, 0.24], [ta.r, ta.u, ta.t]);
@@ -653,6 +656,7 @@
       {
         const k = K(0.86);
         const a0 = anchor(k, 1, 58);
+        // Raw on purpose (#7874): keeping a0's height on a miss is the design (1 miss).
         const gy = terrainYAt(a0.c[0], a0.c[2]);
         const a  = {
           c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
@@ -763,9 +767,9 @@
         const SAGE_D = [0.32, 0.40, 0.34];
         const GLASS = [0.55, 0.78, 0.88];
         const a0 = anchor(K(0.01), -1, 38);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
+        const gy = groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] });
         const a  = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], gy, a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         if (!onTrack(a.c[0], a.c[2], 22)) {
@@ -1061,9 +1065,9 @@
         // Dist 38 puts the plinth on the quay inside the waterBand's 42 m
         // inner edge (same clearance idiom as the bay reflection strips).
         const a0 = anchor(K(0.58), 1, 38);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
+        const gy = groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] });
         const a  = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], gy, a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         if (!onTrack(a.c[0], a.c[2], 12)) {

@@ -38,7 +38,7 @@ import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captu
   captureExtension, applyCaptureProfile } from "./capture-options.mjs";
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
-import { loadAllModels } from "./capture-fallbacks.mjs";
+import { loadAllModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -246,6 +246,18 @@ async function handle(op) {
   throw new Error("unknown op: send shot | eval | track | sheet | diff | status");
 }
 
+// What this session's frames lack against a player's page (capture-fallbacks.mjs), on the ready line, and on stderr
+// when the prop batches are skipped: those frames show stands as bare slabs (#8420).
+async function sessionCaptureState(trackId) {
+  let state;
+  try { state = await page.evaluate(readCaptureFallbacks, trackId); } catch (e) { state = { tlx: false, err: String((e && e.message) || e) }; }
+  const sum = summarizeCaptureFallbacks(state);
+  console.error(formatCaptureFallbacks(sum));
+  const warn = skipBatchesWarning(sum);
+  if (warn) console.error(warn);
+  return sum;
+}
+
 (async () => {
   const id = String(flag("--track", "monza"));
   const srv = await startStaticServer(ROOT, options.cacheAssets ? { immutableAssets: { namespace: randomUUID() } } : {});
@@ -260,7 +272,9 @@ async function handle(op) {
     if (designs) await page.addInitScript(items => {
       localStorage.setItem('apex26.customTracks', JSON.stringify({ v: 1, items }));
     }, designs.designs);
-    await installProbeInit(page, { backend: String(flag("--backend", "three")), tlxForceGL: options.gpu === "llvmpipe" });
+    // tlxBatches (#8420): on a software adapter TLX/WebGPU skips every TrackGraph prop batch (skipBatches), so a
+    // look check filed stands with no crowd, fence or tecpro as a renderer defect. A player's GPU draws them.
+    await installProbeInit(page, { backend: String(flag("--backend", "three")), tlxForceGL: options.gpu === "llvmpipe", tlxBatches: true });
     const url = new URL(srv.snapshotUrl || srv.url);
     if (options.seed != null) url.searchParams.set("seed", options.seed);
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: BOOT_MS });
@@ -271,7 +285,8 @@ async function handle(op) {
     await loadAllModels(page);
     const buildMs = await buildTrack(id);
     await page.evaluate(() => window.__apex.headless(true));
-    send({ ready: true, track, out: outDir, bootMs: Date.now() - started, buildMs, profile: options.profile, diagnostics });
+    const captureState = await sessionCaptureState(id);
+    send({ ready: true, track, out: outDir, bootMs: Date.now() - started, buildMs, profile: options.profile, diagnostics, captureState });
   } catch (e) {
     send({ ready: false, error: String(e.message || e) });
     await closeSession();
