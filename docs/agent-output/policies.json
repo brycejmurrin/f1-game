@@ -1651,6 +1651,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/is-main.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/js-strip.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

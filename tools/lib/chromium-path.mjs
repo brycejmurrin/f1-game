@@ -36,15 +36,15 @@
  * Returns `undefined` when nothing is installed anywhere, which is the right
  * answer for a dev box that lets Playwright manage its own browser.
  */
-import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const require = createRequire(import.meta.url);
 export const SYSTEM_CHROMIUM_PATHS = [
-  "/opt/pw-browsers/chromium", "/opt/google/chrome/chrome",
+  "/opt/pw-browsers/chromium", "/opt/google/chrome/chrome", "/usr/lib/chromium/chromium",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ];
 const SYSTEM_CHROMIUM_COMMANDS = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"];
@@ -54,15 +54,27 @@ export function executableFile(file) {
   catch { return false; }
 }
 
+function nativeExecutable(file) {
+  if (!executableFile(file)) return false;
+  let fd;
+  try {
+    fd = openSync(file, "r");
+    const header = Buffer.alloc(2);
+    return readSync(fd, header, 0, 2, 0) === 2 && header.toString() !== "#!";
+  } catch { return false; }
+  finally { if (fd !== undefined) closeSync(fd); }
+}
+
 /** Inspect PATH and conventional locations without running a browser. */
-export function systemChromium({ env = process.env, paths = SYSTEM_CHROMIUM_PATHS } = {}) {
+export function systemChromium({ env = process.env, paths = SYSTEM_CHROMIUM_PATHS, nativeOnly = false } = {}) {
+  const usable = nativeOnly ? nativeExecutable : executableFile;
   for (const dir of (env.PATH || "").split(path.delimiter).filter(Boolean)) {
     for (const name of SYSTEM_CHROMIUM_COMMANDS) {
       const exe = path.resolve(dir, name);
-      if (executableFile(exe)) return { path: exe, source: `PATH:${name}` };
+      if (usable(exe)) return { path: exe, source: `PATH:${name}` };
     }
   }
-  for (const exe of paths) if (executableFile(exe)) return { path: exe, source: "system" };
+  for (const exe of paths) if (usable(exe)) return { path: exe, source: "system" };
   return undefined;
 }
 
@@ -179,10 +191,10 @@ export function normalizeBrowserFlavor(flavor = "auto") {
   return flavor;
 }
 
-export function resolveChromium({ env = process.env, roots = browserRoots(env), systemPaths = SYSTEM_CHROMIUM_PATHS, browserFlavor = "auto" } = {}) {
+export function resolveChromium({ env = process.env, roots = browserRoots(env), systemPaths = SYSTEM_CHROMIUM_PATHS, browserFlavor = "auto", nativeOnly = false } = {}) {
   const flavor = normalizeBrowserFlavor(browserFlavor);
   for (const key of ["PW_CHROMIUM", "CHROME"]) {
-    if (env[key]) return { path: env[key], source: `env:${key}` };
+    if (env[key] && (!nativeOnly || executableFile(env[key]))) return { path: env[key], source: `env:${key}` };
   }
   const shellRev = browsersJsonRevision("chromium-headless-shell") || browsersJsonRevision("chromium");
   if (flavor === "shell") return resolveShell(roots, shellRev);
@@ -206,18 +218,29 @@ export function resolveChromium({ env = process.env, roots = browserRoots(env), 
     const shell = resolveShell(roots, shellRev);
     if (shell) return shell;
   }
-  return systemChromium({ env, paths: systemPaths });
+  return systemChromium({ env, paths: systemPaths, nativeOnly });
 }
 
 /** The path alone — what launchOptions.executablePath takes. */
 export const chromiumPath = (opts) => resolveChromium(opts)?.path;
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** FULL Playwright Chromium for the GPU tools (gpu-census, gpu-game-check): never the headless shell, which has
+ *  no GPU process, and never a system Chrome off PATH (a CI runner's google-chrome is not the build under test).
+ *  An explicit APEX_CHROMIUM wins; null lets the caller take `channel: "chromium"`. */
+export function fullChromiumPath({ env = process.env, ...opts } = {}) {
+  if (env.APEX_CHROMIUM && executableFile(env.APEX_CHROMIUM)) return env.APEX_CHROMIUM;
+  const r = resolveChromium({ env, ...opts, browserFlavor: "chromium" });
+  return r && !/^(PATH:|system$)/.test(r.source) ? r.path : null;
+}
+
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
+  const nativeOnly = args.includes("--native");
+  if (nativeOnly) args.splice(args.indexOf("--native"), 1);
   const flavorArg = args.find((a) => a.startsWith("--flavor="));
   const flag = args.find((a) => a !== flavorArg);
   if (["--help", "-h"].includes(flag)) {
-    console.log("Usage: node tools/lib/chromium-path.mjs [--path|--cache-path] [--flavor=auto|chromium|shell]\nRead-only executable/cache discovery; never launches a browser.");
+    console.log("Usage: node tools/lib/chromium-path.mjs [--path|--cache-path] [--flavor=auto|chromium|shell] [--native]\nRead-only executable/cache discovery. --native skips system shell wrappers during automatic discovery.");
     process.exit(0);
   }
   if (args.length > (flavorArg ? 2 : 1) || (flag && !["--path", "--cache-path"].includes(flag))) {
@@ -227,7 +250,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const cache = browserCachePath(); if (cache) console.log(cache); process.exit(cache ? 0 : 1);
   }
   let r;
-  try { r = resolveChromium({ browserFlavor: flavorArg ? flavorArg.slice("--flavor=".length) : "auto" }); }
+  try { r = resolveChromium({ browserFlavor: flavorArg ? flavorArg.slice("--flavor=".length) : "auto", nativeOnly }); }
   catch (err) { console.error(err.message); process.exit(2); }
   if (flag === "--path") { if (r) console.log(r.path); process.exit(r ? 0 : 1); }
   console.log(`browsers.json chromium revision: ${browsersJsonRevision("chromium") || "(playwright-core not installed)"}`);
