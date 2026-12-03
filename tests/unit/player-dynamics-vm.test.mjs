@@ -140,9 +140,8 @@ test("lifting off near the limit rotates the car (lift-off oversteer)", () => {
 });
 
 test("trail braking into a corner rotates the car more than coasting in", () => {
-  // ACCEPTED CHANGE (#8151, Bryce's pick A 2026-12-02): DOWNFORCE 1.3 reads 0.965 here (was > 1.02); pinned
-  // at the measurement until #8153's retune restores out-rotation.
-  assert.ok(m.turnIn_brake.yaw > m.turnIn_coast.yaw * 0.96, `brake ${m.turnIn_brake.yaw} vs coast ${m.turnIn_coast.yaw} (#8153)`);
+  // #8151 (DOWNFORCE 1.3) read 0.965 here; #8153's brake over-rotation onset (0.5°) restores 1.069.
+  assert.ok(m.turnIn_brake.yaw > m.turnIn_coast.yaw * 1.02, `brake ${m.turnIn_brake.yaw} vs coast ${m.turnIn_coast.yaw} (#8153)`);
   // A straight-line stop charges both axles the same (BRAKE_STAB is idle with
   // the rear unloaded); turning in on the brakes the rear's pedal share eases
   // as it nears its limit and the front carries more of the circle.

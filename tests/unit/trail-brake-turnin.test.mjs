@@ -105,11 +105,10 @@ function assertMidCorner(m, seat, { absRear = true } = {}) {
 
 test("pin seat: braked turn-in ≥ 0.6× coast; still rotates more than coasting", () => {
   assertTurnIn(mPin, "pin");
-  // ACCEPTED CHANGE (#8151, Bryce's pick A 2026-12-02): at DOWNFORCE 1.3 this bench point (55 m/s, lock 0.75)
-  // reads brake/coast 0.965 (was > 1.02). Pinned at the measured value so it cannot slip further; #8153
-  // restores out-rotation (> 1.02) with a tune-physics retune.
-  assert.ok(mPin.turnIn_brake.yaw > mPin.turnIn_coast.yaw * 0.96,
-    `pin trail-brake fell below its #8151 measurement (${mPin.turnIn_brake.yaw} vs ${mPin.turnIn_coast.yaw}; #8153)`);
+  // #8151 (DOWNFORCE 1.3) dropped this bench point (55 m/s, lock 0.75) to 0.965; #8153 restored it (1.069)
+  // by moving the brake over-rotation damp's onset to 0.5° of αR − αF (js/physics/player-forces.js).
+  assert.ok(mPin.turnIn_brake.yaw > mPin.turnIn_coast.yaw * 1.02,
+    `pin trail-brake must out-rotate a coast (${mPin.turnIn_brake.yaw} vs ${mPin.turnIn_coast.yaw}; #8153)`);
 });
 
 test("shipped seat: braked turn-in ≥ 0.6× coast (was −0.224 vs 1.037)", () => {
