@@ -342,10 +342,10 @@ function cssRules() {
 const subjectHas = (sel, id) => new RegExp((id[0] === "." ? "\\" + id : "#" + id) + "(?![\\w-])").test(splitTop(sel, /[\s>+~]/).pop());
 const displayOf = (body) => (body.match(/(?:^|[;\s])display\s*:\s*([^;}]+)/) || [])[1]?.trim();
 /** Every plain hide of #id (or .class) beats every non-`none` display rule that could reach #id. */
-function assertPlainHidesWin(id) {
+function assertPlainHidesWin(id, conditional) {
   const rules = cssRules().filter((r) => subjectHas(r.sel, id) && displayOf(r.body));
   const hides = rules.filter((r) => /^none\b/.test(displayOf(r.body)));
-  const shows = rules.filter((r) => !/^none\b/.test(displayOf(r.body)));
+  const shows = rules.filter((r) => !/^none\b/.test(displayOf(r.body)) && !conditional?.(r));
   for (const s of shows) {
     assert.doesNotMatch(displayOf(s.body), /!important/, `${s.file} ${s.sel}: an !important display on #${id}`);
     const li = LAYER_ORDER.indexOf(s.layer);
@@ -365,13 +365,15 @@ test("F-13 slice 1: one spectator rule hides both sector and track-limit cluster
   assert.equal(bc.length, 1);
 });
 
-test("F-13 slice 2: #hud-delta hides in plain display:none, and nothing could beat it", () => {
-  const { hides } = assertPlainHidesWin("hud-delta");
-  for (const sel of ["#hud-delta[hidden]", "body:not(.desktop) #hud-delta[data-pending]"]) {
-    const h = hides.find((r) => r.sel === sel);
-    assert.ok(h, sel + " still hides");
-    assert.doesNotMatch(h.body, /!important/, sel + " needs no !important");
-  }
+test("F-13 slice 2: Delta hides when disabled and reserves space only for the aligned notch tower", () => {
+  const pending = "body:not(.desktop) #hud-delta[data-pending]:not([hidden])";
+  const { hides } = assertPlainHidesWin("hud-delta", r => r.sel === pending);
+  assert.ok(hides.some(r => r.sel === "#hud-delta[hidden]"));
+  const rules = hudCssRules();
+  assert.equal(displayOf(rules.find(r => r.sel === pending)?.body || ""), "var(--hud-delta-pending-display, none)");
+  const reserve = rules.filter(r => /--hud-delta-pending-display:\s*block/.test(r.body));
+  assert.equal(reserve.length, 1);
+  assert.equal(reserve[0].sel, ':root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"]:not([data-hud-hide~="delta"]) .hud-top[data-hl-v4]');
 });
 
 test("F-13 slice 3: #hud-aero and #hud-bb hide in ONE plain rule for every reason", () => {
