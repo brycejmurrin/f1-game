@@ -204,8 +204,10 @@ const RaceControl = (function () {
     // so it sorts at its lap count behind every finisher there (stable sort), and
     // never past the flag: the leader takes it.
     const flagLap = fin.length ? Math.max(...fin.map((c) => c.lap || 0)) : Infinity;
+    const flagged = flagOut(cars);
     const lapsAt = (c) => (c.finished ? (c.lap || 0)
-      : c.retired ? Math.min(c.lap || 0, flagLap) : (c.lap || 0) + 1);
+      : c.retired ? Math.min(c.lap || 0, flagLap)
+      : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     const ref = fin.length ? fin : run.length ? run : out.filter((c) => !c.dsq);
     const winDone = ref.length ? Math.max(...ref.map((c) => c.lap || 0)) - 1 : 0;
