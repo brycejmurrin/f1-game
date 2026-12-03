@@ -1001,6 +1001,8 @@ jobs:
           if [ "$(printf '%s\n' "$verdict" | sed -n 's/^reuse=//p')" != true ] || [ -z "$run" ]; then
             echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # The ${...} inside the single quotes is a JS template literal, not shell (SC2016 is intended).
+          # shellcheck disable=SC2016
           ran="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" 2>/dev/null \
             | node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
                 let jobs = []; try { jobs = JSON.parse(s).jobs || []; } catch (_) {}
