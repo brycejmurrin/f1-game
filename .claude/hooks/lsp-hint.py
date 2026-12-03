@@ -69,8 +69,23 @@ def in_js(where):
 CAMEL = re.compile(r"^_?[a-z][a-z0-9]*[A-Z][\w$]*$")
 
 
+def unwrap(pattern):
+    """`\\b(a|b)\\b`, `(a|b)`, `(?:a|b)` or `\\(a\\|b\\)` -> `a|b`: one outer group around the whole pattern, so its
+    alternatives are judged on their own (#7432 N2b: `\\b(addPyramid|PATH_FLOOR)\\b` drew no hint)."""
+    m = re.fullmatch(r"(?:\\b)?(?:\\?\()(?:\?:)?(.*?)(?:\\?\))(?:\\b)?", pattern or "")
+    if not m:
+        return pattern
+    inner, depth = m.group(1), 0
+    for ch in inner:   # the outer pair must enclose everything: `(a)(b)` is two groups, left as it is
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth < 0:
+            return pattern
+    return inner if depth == 0 else pattern
+
+
 def symbol_of(pattern, js_scoped=False):
     """(symbols, is_decl) for a pattern: each alternative of `a\\|b` / `a|b` is judged on its own."""
+    pattern = unwrap(pattern)
     alts = [a for a in re.split(r"\\\||\|", pattern or "") if a]
     if len(alts) > 1:
         found, decl = [], False

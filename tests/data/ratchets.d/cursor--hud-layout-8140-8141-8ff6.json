@@ -1,0 +1,11 @@
+{
+  "files": {
+    "js/ui/hud-layout.js": {
+      "lines": 17
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 613,
+    "typeofGuards": 2
+  }
+}

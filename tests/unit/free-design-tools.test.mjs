@@ -71,6 +71,40 @@ const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 const probeResult={content:[{type:'text',text:'fixture probe'}]};
 const mockUpstream=()=>({listTools:async()=>({tools:[probeTool]}),callTool:async()=>probeResult,close:async()=>{}});
 
+test('cancelling an Apex job-status wait releases the gateway queue', {timeout: 5000}, async () => {
+  const started=Promise.withResolvers(), observed=Promise.withResolvers();
+  const waitTool={name:'apex_job_status',description:'Tree',inputSchema:{type:'object'}};
+  let waits=0;
+  const peer=await memoryUpstream([waitTool,probeTool], (request,{signal})=>{
+    if(request.params.name!=='apex_job_status')return probeResult;
+    waits++;
+    return new Promise(resolve=>{
+      signal.addEventListener('abort',()=>{observed.resolve();resolve(probeResult);},{once:true});
+      started.resolve();
+    });
+  });
+  const gateway=await createGateway({connect:async name=>name==='apex-tools'?peer.client:mockUpstream()});
+  const client=new Client({name:'wait-client',version:'1'});
+  const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
+  try{
+    await gateway.catalog();
+    await gateway.server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const request={name:'apex_tools__apex_job_status',arguments:{jobId:'fixture',wait:100}};
+    const active=new AbortController(), queued=new AbortController();
+    const first=assert.rejects(client.callTool(request,undefined,{signal:active.signal}),/cancelled/);
+    await started.promise;
+    const second=assert.rejects(client.callTool(request,undefined,{signal:queued.signal}),/cancelled/);
+    await new Promise(setImmediate);
+    queued.abort(Error('queued wait cancelled'));
+    const following=client.callTool({name:'apex_tools__probe'});
+    active.abort(Error('active wait cancelled'));
+    await Promise.all([first,second,observed.promise]);
+    assert.deepEqual(await following,probeResult);
+    assert.equal(waits,1);
+  }finally{ await client.close(); await gateway.close(); await gateway.server.close(); await peer.server.close(); }
+});
+
 test('gateway reconnects a terminal read-only client on the next explicit call without replay',async()=>{
   let connections=0,calls=0,peer;
   let started;

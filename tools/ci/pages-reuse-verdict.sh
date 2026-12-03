@@ -146,17 +146,16 @@ gate_ran() {
 # it ran the whole guards floor (`mode=full`) and, when a base and tree are given, that
 # its merge ref sat on exactly that base and checked out exactly that tree. A missing
 # or unreadable record is not full.
+# The record's parser is tools/ci/lib/guards-record.mjs (#7408 row 2); the full-only and base/tree rules are this
+# reader's own. A record with no tree= reads as tree "none", which never equals a real tree.
 guards_full() {
-  local json
+  local json rec mode base tree
   json="$(gh api "repos/$REPO/check-runs/$1/annotations?per_page=100" 2>/dev/null)" || return 0
-  printf '%s' "$json" | WANT_BASE="${2:-}" WANT_TREE="${3:-}" node -e '
-    let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-      let rows = []; try { rows = JSON.parse(s); } catch (_) { return; }
-      const r = (Array.isArray(rows) ? rows : []).find((a) => a && a.title === "apex-guards");
-      const m = r && /^mode=full base=([0-9a-f]{40}|none)(?: tree=([0-9a-f]{40}|none))?$/.exec(String(r.message || "").trim());
-      const want = process.env.WANT_BASE || "", wantTree = process.env.WANT_TREE || "";
-      if (m && (!want || (m[1] === want && m[2] === wantTree))) process.stdout.write("yes");
-    });' || true
+  rec="$(printf '%s' "$json" | node "$(dirname "${BASH_SOURCE[0]}")/lib/guards-record.mjs" record)" || return 0
+  read -r mode base tree <<< "$rec"
+  [ "$mode" = full ] || return 0
+  if [ -z "${2:-}" ] || { [ "$base" = "$2" ] && [ "$tree" = "${3:-}" ]; }; then printf yes; fi
+  return 0
 }
 
 TREE="$(tree_of "$SHA")" || { say "::warning::$SHA is not in this checkout; running the full gate"; verdict false "" ""; exit 0; }

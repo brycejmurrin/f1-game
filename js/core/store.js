@@ -836,6 +836,13 @@ const GameStore = (function () {
   mirror.ready = careerWriter.state === "owned" && typeof navigator === "undefined"
     ? mirrorRestore() : careerWriter.ready.then(() => mirrorRestore());
   store.mirror = mirror;           // pending = queued keys; inFlight = uncommitted batch keys; flushed = committed operations — __apex.persistState()
+  // Read-only boot snapshot (#8218). Career exports read it on the tap itself:
+  // awaiting mirror.ready and then saving would drop Safari's download activation.
+  store.recoveryStatus = () => {
+    const pending = mirror.settled !== true;
+    const known = mirror.inventoryKnown === true;
+    return { pending, known, reason: known && !pending ? null : (pending ? "recovery-pending" : "inventory-unknown") };
+  };
   store.mirrorPolicy = Object.freeze({ authoredRowBytes: AUTHORED_ROW_BYTES, authoredTotalBytes: AUTHORED_TOTAL_BYTES, authoredKeys: AUTHORED_KEYS,
     includes: (key) => mirrorKey(fullKey(key)), authored: (key) => authoredKey(fullKey(key)), writerLocked: (key) => careerKey(key) });
   store.mirrorFlush = mirrorFlush; // flush the debounced batch now (tests; pagehide)

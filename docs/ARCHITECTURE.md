@@ -334,6 +334,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |
+| `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
 
 **`js/track/scenery/`**
 
@@ -366,7 +367,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `circuit-meta.js` | `TrackDefs` | tag | GENERATED circuit meta (tools/gen/gen-circuit-meta.mjs): picker TrackDefs for the title/menu wall; full defs hydrate via LAZY_CIRCUIT. |
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
-| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers / terrainY. |
+| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js). |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
 
 **`js/race/`**

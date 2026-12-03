@@ -623,6 +623,10 @@ function careerExtraReason(name, v) {
 }
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons await
 // it so futureCareerSlot / poisonedCareerMoney never run without their gate.
+function careerMirror() {
+  const s = typeof GameStore !== "undefined" ? GameStore.store : null;
+  return !s || typeof s.recoveryStatus !== "function" ? { pending: false, known: true, reason: null } : s.recoveryStatus();
+}
 function careerReady() {
   if (typeof CareerBackup !== "undefined") return Promise.resolve(true);
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
@@ -890,6 +894,23 @@ function create(G) {
     };
     return b;
   };
+  // #8218: both CAREER FILE buttons stay closed until the mirror snapshot is known.
+  // collectCareer is synchronous, so the download still starts on the fresh tap.
+  function careerSaveBtn(id, title) {
+    const label = "SAVE CAREER FILE";
+    const button = saveBtn(id, label, title, collectCareer, () => `apex26-career-${stamp()}.json`);
+    let watched = false;
+    const arm = () => {
+      const st = careerMirror();
+      const open = !!(st.known && !st.pending);
+      button.disabled = !open;
+      button.textContent = open ? label : label + " — " + (st.pending ? "PREPARING BACKUP…" : "NOT READY — A COMPLETE BACKUP CANNOT BE READ YET");
+      const ready = st.pending && typeof GameStore !== "undefined" && GameStore.store && GameStore.store.mirror && GameStore.store.mirror.ready;
+      if (ready && typeof ready.then === "function" && !watched) { watched = true; ready.then(arm, arm); }
+    };
+    arm();
+    return button;
+  }
   const loadBtn = (id, label, title, apply, what, snapshot, maxBytes) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -1116,8 +1137,7 @@ function create(G) {
       saveBtn("pm-garage-save", "SAVE GARAGE FILE", "Parts, setups, liveries and your team. Career progress and settings are excluded.",
         garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
-      saveBtn("pm-career-save", "SAVE CAREER FILE", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded.",
-        () => careerReady().then(collectCareer), () => `apex26-career-${stamp()}.json`));
+      careerSaveBtn("pm-career-save", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded."));
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
@@ -1223,9 +1243,7 @@ function create(G) {
     wrap.id = "cr-career-file";
     wrap.className = "sel-edit-row";
     wrap.append(
-      saveBtn("cr-career-save", "SAVE CAREER FILE",
-        "All six career slots and which one is live. Settings, garage builds and accounts stay out.",
-        collectCareer, () => `apex26-career-${stamp()}.json`),
+      careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
         applyCareer, "CAREER SAVES", careerRevisions,

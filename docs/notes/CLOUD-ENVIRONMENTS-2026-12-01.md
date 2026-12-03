@@ -6,6 +6,49 @@ Kind: how-to · Re-measure-by: 2027-03-01
 
 Asked by Bryce 2026-12-01 ~05:10Z: record the environment setup in the repo so later sessions know it exists.
 
+## Update 2026-12-03: H and Full Access
+
+Bryce started an orchestrator from his phone on 2026-12-03 07:11Z. On that account the W and I ids
+below do not resolve: `list_environments` shows Default, m, Q, Y, H, Full Access, 2, Meh and Test,
+and `create_session` into W failed "not found". At 07:30Z he picked:
+
+| role | environment | why |
+|---|---|---|
+| `worker` | Full Access | unrestricted network, no `APEX_ROLE`; setup script runs `npm ci` (added ~07:35Z, below) |
+| `orchestrator` | H | unrestricted network, `APEX_ROLE=orchestrator`; setup script installs the Codex/Cursor/Grok CLIs |
+
+H's setup script gained the `npm ci` step below (Bryce's approval card, 2026-12-03 ~07:31Z), so it now
+runs the vendor CLI installs first, then the repo install. A session launched into H inherits
+`APEX_ROLE=orchestrator`, so only the orchestrator runs there. The 07:24Z PR sentinel launched into H
+was stood down for that reason.
+
+Full Access got the `npm ci` setup script at ~07:35Z from a session running in it
+(`session_01BEw9UFPVuzzsV8dWjNM7Wm`), on Bryce's approval card. `update_environment` edits only the
+environment the calling session runs in. Its dry run from the checkout's parent exited 0 and added 170
+packages.
+
+Evidence from fresh containers (platform `env_manager_log`, UTC):
+- **H**, `session_01BEw9UJ6K8yxuU57kvN3s41`:
+  - clone 07:34:41–07:35:02;
+  - "Running setup script" 07:35:02 → "Setup script completed" 07:35:20, with output "ensure-built:
+    js/track/circuit-meta.js built (missing)" and "added 170 packages in 3s";
+  - then "Starting Claude Code";
+  - "Saving setup for next time" (building checkpoint);
+  - `codex`, `cursor-agent` and `grok` present;
+  - no `artifacts/session-install.log`; SessionStart "node_modules: fresh".
+- **Full Access**, `session_01BEw9UJuCS7aHoBbvMiMz8S`:
+  - clone 07:35:55–07:36:09;
+  - "Running setup script" 07:36:09 → "Setup script completed" 07:36:13, with the same output and
+    "added 170 packages in 4s";
+  - then "Starting Claude Code";
+  - checkpoint saved.
+
+`tests/unit/agent-scope-hooks.test.mjs` read `APEX_ROLE` from the process. Run in an orchestrator
+environment, its Cursor shell-guard case let `config-ok` through and failed (1 of 10). It now pins the
+role off, as the file's other guard cases already do.
+
+The tables and evidence below record the 2026-12-01 W and I environments.
+
 ## The roles
 
 `tests/data/fleet-roles.json` maps each fleet role to its environment. Fleet code names an
