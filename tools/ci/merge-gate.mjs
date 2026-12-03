@@ -90,7 +90,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD } from "./merge-train.mjs";
@@ -171,18 +171,24 @@ export function openVerdict(pull) {
  *  then list order): an owner's in-person `labeled` sets a hold that only a LATER owner `unlabeled` clears; nothing
  *  anyone else does in between clears it. Labels may be strings or `{ name }` objects (the API's shape); `events`
  *  null skips the provenance half (pure callers without events). Pure. */
-export function holdVerdict(labels, events = null, owner = OWNER) {
+export function holdVerdict(labels, events = null, owner = OWNER, ctx = undefined) {
   const names = (labels || []).map((l) => String(typeof l === "string" ? l : l?.name || "").toLowerCase());
   if (names.includes(HOLD_LABEL)) return row(false, `the \`${HOLD_LABEL}\` label is set: whoever set it removes it; one ${owner} set, only his own click`);
   const at = (e) => Date.parse(e?.created_at || "") || 0;
   const walk = labelEvents(events, HOLD_LABEL).map((e, i) => ({ e, i })).sort((a, b) => at(a.e) - at(b.e) || a.i - b.i).map((x) => x.e);
-  let ownerHold = null, lifted = null;
+  // A lift must be his AND unshadowed: GitHub records no app on ANY unlabeled event (measured 2026-12-03), so an
+  // agent's DELETE reads as byOwner; an agent's comment or app write near it (scriptedShadow) voids the lift.
+  const sh = (e) => scriptedShadow(e, { events, comments: [], ...(ctx || {}) });
+  let ownerHold = null, lifted = null, shadowed = null;
   for (const e of walk) {
     if (e.event === "labeled" && byOwner(e, owner)) ownerHold = e;
-    else if (e.event === "unlabeled") { lifted = e; if (ownerHold && byOwner(e, owner)) ownerHold = null; }
+    else if (e.event === "unlabeled") {
+      lifted = e;
+      if (ownerHold && byOwner(e, owner)) { const why = sh(e); if (why) shadowed = why; else ownerHold = null; }
+    }
   }
   if (ownerHold) {
-    return row(false, `hold set by ${owner} at ${ownerHold.created_at || "?"} was not removed by ${owner} himself (last unlabel: ${lifted ? `${describeActor(lifted)} at ${lifted.created_at || "?"}` : "none recorded"}): still held until he removes it`);
+    return row(false, `hold set by ${owner} at ${ownerHold.created_at || "?"} was not removed by ${owner} himself (last unlabel: ${lifted ? `${describeActor(lifted)} at ${lifted.created_at || "?"}` : "none recorded"}${shadowed ? `; an owner-looking removal is shadowed: ${shadowed}` : ""}): still held until he removes it`);
   }
   return row(true, lifted ? `no \`${HOLD_LABEL}\` label (last removed by ${describeActor(lifted)})` : `no \`${HOLD_LABEL}\` label`);
 }
@@ -212,7 +218,7 @@ export function fixerProof({ redSha, head, request }) {
  *  performed_via_github_app null, actor the owner), AND that click is newer than the red run's start (`tip.runAt`):
  *  a label he set for an earlier red, or `priority` set for scheduling, does not wave through a later red.
  *  Any other state passes. `events` null honours no owner escape; `proof` null honours no proof. Pure. */
-export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = null) {
+export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = null, ctx = undefined) {
   if (tip?.state !== "code-red" && tip?.state !== "unverified") return row(true, tip?.evidence || "deploy tip state not given");
   const names = (labels || []).map((l) => (typeof l === "string" ? l : l?.name));
   const sha8 = String(tip.sha || "").slice(0, 8) || "?";
@@ -221,19 +227,24 @@ export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = n
   }
   const redAt = Date.parse(tip.runAt || "");
   const after = (l) => { const t = Date.parse(newestLabelEvent(events, l)?.created_at || ""); return !!t && !!redAt && t > redAt; };
-  const mine = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l));
+  // Corroborated (provenance.mjs scriptedShadow): an unmarked add near an agent's comment or app write is not his.
+  const shadowOf = (l) => scriptedShadow(newestLabelEvent(events, l), { events, comments: [], ...(ctx || {}) });
+  const mine = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l) && !shadowOf(l));
+  const shadowed = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l) && shadowOf(l));
   if (mine.length) {
     const e = newestLabelEvent(events, mine[0]);
     return row(true, `${tip.evidence}; \`${mine[0]}\` added by ${owner} in person at ${e?.created_at || "?"}: this PR may land over the red tip (the fixer)`);
   }
   const notHis = BASE_ESCAPE_LABELS.filter((l) => names.includes(l));
-  const why = notHis.length ? `; \`${notHis.join("`, `")}\` is set but not added by ${owner} in person after this red run started (${tip.runAt || "?"}), with no proof that this head contains the red commit ${sha8}, so it does not count` : "";
+  const shade = shadowed.length ? `; \`${shadowed[0]}\` looks like his click but is shadowed (${shadowOf(shadowed[0])}), so it is read as an agent's write` : "";
+  const why = notHis.length ? `; \`${notHis.join("`, `")}\` is set but not added by ${owner} in person after this red run started (${tip.runAt || "?"}), with no proof that this head contains the red commit ${sha8}, so it does not count${shade}` : "";
   return { ...row(false, `${tip.evidence}: merges wait until the tip is green${why}; the fixer's PR lands with \`${FIXER_LABEL}\` once its head contains ${sha8} (sync-pr --onto-red-tip) and its CI is green, or once ${owner} adds \`${FIXER_LABEL}\` to it himself`), pending: true };
 }
 
 /** Which kind of `config-ok` labeled event is this: "owner" (his own click, byOwner), "agent" (owner login through the
  *  Claude app, byAgent) or null (anything else: another app, another login, no app field). Pure. */
-export const configLabelKind = (e, owner = OWNER) => (e?.event !== "labeled" ? null : byOwner(e, owner) ? "owner" : byAgent(e, owner) ? "agent" : null);
+export const configLabelKind = (e, owner = OWNER, ctx = undefined) => (e?.event !== "labeled" ? null
+  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent" : null);
 
 /** The owner's own newest `unlabeled` of `label`, when no own `labeled` came after it (walked oldest first, like
  *  hold): it vetoes every agent re-add until his own click (#5455). → the event, or null. Pure. */
@@ -253,7 +264,7 @@ export function ownerVeto(events, label, owner = OWNER) {
  *  voids every later agent re-add until his own `labeled` (#5455). A diff touching none passes. `files` are the PR's
  *  changed paths (filePaths over pulls/<n>/files). `push` (configPushState) binds the label to the head: "after" (a
  *  CONFIG_PATH push came after the label) fails, "unknown" waits; null skips the binding (pure callers only). Pure. */
-export function configVerdict(files, labels, events = null, owner = OWNER, push = null) {
+export function configVerdict(files, labels, events = null, owner = OWNER, push = null, ctx = undefined) {
   const touched = configFiles(files);
   if (!touched.length) return row(true, `no config path (harness, CI tools, agent config) in the diff (${(files || []).length} file(s))`);
   const list = (a) => a.slice(0, 4).join(", ") + (a.length > 4 ? ", …" : "");
@@ -263,7 +274,7 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
   const names = (labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
   const last = newestLabelEvent(events, CONFIG_LABEL);
   if (!names.includes(CONFIG_LABEL)) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the diff edits ${shown}${protNote}`);
-  const kind = configLabelKind(last, owner);
+  const kind = configLabelKind(last, owner, ctx && { events, ...ctx });
   if (!kind) {
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
@@ -1241,7 +1252,12 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   // The label events: who added or removed `hold` / `config-ok`, and through which app (provenance).
   const ev = listAll(`issues/${pr}/events`, request, (j) => j, 10);
   if (ev.error) return { error: `events of PR #${pr}: ${ev.error}` };
-  rows.hold = holdVerdict(pull.labels, ev.rows, owner);
+  // Corroboration for owner-looking label events (provenance.mjs scriptedShadow): the PR's comments and its issue
+  // row (created through an app?). An unreadable list shadows every owner-looking event (fail closed).
+  const cm = listAll(`issues/${pr}/comments`, request, (j) => j, 10);
+  const iss = request(`issues/${pr}`);
+  const prov = { events: ev.rows, comments: cm.error ? null : cm.rows, issue: iss.error ? null : iss.json };
+  rows.hold = holdVerdict(pull.labels, ev.rows, owner, prov);
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
   if (!head) return { error: `PR #${pr}: no head sha` };
@@ -1284,7 +1300,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     proof = fixerProof({ redSha: deployTip.sha, head, request });
     if (proof.error) return { error: proof.error };
   }
-  rows.base = baseVerdict(deployTip, pull.labels, ev.rows, owner, proof);
+  rows.base = baseVerdict(deployTip, pull.labels, ev.rows, owner, proof, prov);
   say(`base row: ${rows.base.ok ? "ok" : rows.base.pending ? "WAIT" : "FAIL"}`);
   // A merge train (tools/ci/merge-train.mjs; docs/notes/MERGE-TRAIN-2026-11-18.md): its config and raise rows are
   // its cars' own rows, read per car, after proving the head is exactly the clean fold of those car heads onto a deploy-branch commit.
@@ -1309,7 +1325,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request }).ok) : null;
   const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at, request, base, pkgGeneratedAt, ...(credited ? { credited: credited.sha } : {}) }) : null;
   if (!isTrain) {
-    rows.config = configVerdict(changed, pull.labels, ev.rows, owner, push);
+    rows.config = configVerdict(changed, pull.labels, ev.rows, owner, push, prov);
     // The raise row reads the PR's own paths (not the generated-package filter's narrowed list).
     const raise = raiseRow({ pr, head, headRef: pull.head?.ref || "", base: baseTip, root, changed: filePaths(files.rows), labels: pull.labels, events: ev.rows, owner, request, credited: credited?.sha || "" });
     if (raise.error) return { error: raise.error };
