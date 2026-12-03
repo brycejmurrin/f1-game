@@ -165,6 +165,8 @@ const ReplayBuf = (function () {
     function sample(raceT, cars) {
       if (scrubbing || !allowed()) return false;
       if (!cars || !cars.length) return false;
+      // a stored Infinity made the next sample a rewind that cleared the ring (#8343)
+      if (!Number.isFinite(raceT)) return false;
       if (!data || Math.min(MAX_CARS, cars.length) !== nCars) reset(cars);   // >MAX_CARS must not reset every sample
       discardTimeline(raceT);   // Practice rewind or a mid-race JUMP IN starts a new timeline.
       // Slot gate (not wall-delta): FP-safe at exact 1/HZ spacing.

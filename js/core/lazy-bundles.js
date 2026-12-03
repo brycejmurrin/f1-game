@@ -1063,6 +1063,12 @@ function ensureResultsSheet() {
   if (typeof GameResults !== "undefined" && GameResults.ensureLoaded) return GameResults.ensureLoaded().then((ok) => !!ok && typeof GameResultsSheet !== "undefined");
   return Promise.resolve(false);
 }
+// Qualifying needs QualiSheet AND GameResultsSheet.row. ensureResultsSheet stays
+// true once the race sheet exists, so a 404'd quali-sheet.js would look loaded.
+function ensureQualiSheet() {
+  if (typeof GameResults === "undefined" || !GameResults.ensureQuali) return Promise.resolve(false);
+  return Promise.resolve().then(() => GameResults.ensureQuali()).then((v) => v !== false, () => false);
+}
 /** Save-Data on, or a 2G link: the title skips its idle lighting, race-session and
  *  audio prefetches (#3110); RACE! still loads them on demand. No Network Information API (Safari,
  *  Firefox) reads as a normal link. */
@@ -1198,7 +1204,7 @@ mountBridgeLinkDoor();
 const at = (f) => (o) => o.circuit != null && f(o.circuit);
 const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
   raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
-  resultsSheet: ensureResultsSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig,
+  resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig,
   circuit: at(ensureCircuit), scenery: at(ensureScenery) };
 function need(names, opts) {
   const o = opts || {};

@@ -1,7 +1,7 @@
 // @ts-check
 // Regression tests added from the codebase audit (collisions / physics / AI /
 // boundaries). Each pins down an edge case the existing suites didn't cover.
-import { test, expect } from "../helpers/fixtures.js";
+import { test, expect, collectPageErrors } from "../helpers/fixtures.js";
 
 
 test.describe("Apex 26 — audit regressions", () => {
@@ -10,8 +10,7 @@ test.describe("Apex 26 — audit regressions", () => {
   });
 
   test("race start (bunched grid) settles with no NaN or launched cars", async ({ page, loadTrack }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await loadTrack();
     const r = await page.evaluate(() => {
       let finite = true, maxAbsX = 0;
@@ -207,8 +206,7 @@ test.describe("Apex 26 — audit regressions", () => {
   });
 
   test("extreme tuning + abuse keeps the car finite (tan/grip guards)", async ({ page, loadTrack }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await loadTrack();
     const finite = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0.9, wheelbase: 1.9, expo: 1.0, maxSlip: 0.7, speedRef: 124 });

@@ -22,6 +22,8 @@
     "tests/unit/ai-band.test.mjs": 90,
     "tests/unit/ai-corridor.test.mjs": 140,
     "tests/unit/ai-drive.test.mjs": 870,
+    "tests/unit/ai-field-spread-full-vm.test.mjs": 189710,
+    "tests/unit/ai-field-spread-vm.test.mjs": 27190,
     "tests/unit/ai-pass-complete.test.mjs": 130,
     "tests/unit/ai-placed-heading-vm.test.mjs": 4700,
     "tests/unit/ai-ratings-math.test.mjs": 530,

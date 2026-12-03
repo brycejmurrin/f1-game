@@ -177,10 +177,19 @@ test("a car striking the lane side of the pit-wall nose stops at the nose (#5775
   const e = mk(sNose - 0.25, sNose, p.side * (lim.laneMin + 0.2));
   CG.wallLimits(tr, e.s, e.x, lim, post);
   assert.equal(WEF.apply(e, tr, lim, 1 / 60), false, "in the lane: no hold");
-  // AI cars are never held (WallEndFace is human-only; the AI keeps its pin).
+  // AI with a finite previous s takes the same nose hold (#8343). No previous
+  // s, or no travel this step (AI advances s after the clamp): the pin stays.
   const f = Object.assign(mk(sNose - 0.25, sNose, x), { human: false });
   CG.wallLimits(tr, f.s, f.x, lim, post);
-  assert.equal(WEF.apply(f, tr, lim, 1 / 60), false, "AI: no hold");
+  assert.equal(WEF.apply(f, tr, lim, 1 / 60), true, "AI with a finite previous s is held");
+  assert.equal(f.s, sNose - 0.25, "AI s restored");
+  assert.equal(f.x, x, "AI x kept");
+  const bare = Object.assign(mk(sNose - 0.25, sNose, x), { human: false, _prevS: null });
+  CG.wallLimits(tr, bare.s, bare.x, lim, post);
+  assert.equal(WEF.apply(bare, tr, lim, 1 / 60), false, "AI with no previous s: no hold");
+  const still = Object.assign(mk(sNose, sNose, x), { human: false });
+  CG.wallLimits(tr, still.s, still.x, lim, post);
+  assert.equal(WEF.apply(still, tr, lim, 1 / 60), false, "AI that has not travelled: ordinary pin");
 });
 
 // #7399 row 1 (Bryce's decision A, 2026-11-28): held at a face and punted from behind. The contact
@@ -209,4 +218,44 @@ test("a player held at a wall end face and hit from behind stays at the face (#7
     assert.ok(Math.abs(prevX - x0) < 0.5, "kept x at the face: " + prevX.toFixed(2) + " vs " + x0.toFixed(2));
     assert.ok(sMax < face.s, "never carried past the face: s " + sMax.toFixed(2) + " vs face " + face.s);
   }
+});
+
+// #8343 finding 2: WallEndFace.apply declined every AI car, and the post-shove undo
+// ran only for the player, so a shove along s into a taper took the lateral pin
+// at the new s. An AI with a finite previous s keeps that s.
+test("a headless AI shoved along s into a wall end face keeps its pre-shove s (#8343)", () => {
+  const tr = g.G.track;
+  const face = widestFace(tr);
+  assert.ok(face.drop > 4, "anti-vacuity: a face of " + face.drop.toFixed(1) + " m");
+  const CG = vm.runInContext("ContactGeometry", g.ctx);
+  const x0 = face.side * (face.prev - 0.5);
+  const preS = face.s - 0.5;
+  const limAt = (s) => {
+    const out = { r: 0, l: 0, laneMin: 0, side: 0 }, post = { r: 99, l: 99, minOut: 0, side: 0 };
+    CG.wallLimits(tr, s, x0, out, post);
+    return face.side > 0 ? out.r : out.l;
+  };
+  const wide = limAt(preS), tight = limAt(face.s);
+  assert.ok(Math.abs(x0) <= wide + 1e-6, "anti-vacuity: legal on the wide side (" + Math.abs(x0).toFixed(2) + " <= " + wide.toFixed(2) + ")");
+  assert.ok(Math.abs(x0) > tight + 1, "anti-vacuity: outside the tight side (" + Math.abs(x0).toFixed(2) + " > " + tight.toFixed(2) + ")");
+  assert.ok(wide - tight > 1.5, "anti-vacuity: the step is a face (" + (wide - tight).toFixed(2) + " m)");
+  const ais = g.G.cars.filter((c) => !c.human);
+  assert.ok(ais.length >= 2, "a field with two AI cars");
+  g.apex.incident({ flags: { r2Airborne: false, r3Contact: false, c1Pileup: false } });
+  const victim = ais[0], shover = ais[1];
+  const plant = (c, s, speed) => {
+    c.finished = false; c.retired = false;
+    c.s = s; c._prevS = s; c.x = x0; c.xVis = x0; c.prog = s; c.speed = speed; c.vLat = 0; c.yawVis = 0;
+    const w = g.G.worldFromTrack(s, x0); c.px = w.x; c.pz = w.z;
+  };
+  const gap = 3.2;
+  plant(victim, preS, 0);
+  plant(shover, preS - gap, 20);
+  const collide = vm.runInContext("Collide", g.ctx).create(g.G, () => {});
+  collide.resolveCollisions([victim, shover], 1 / 60);
+  const shoverMoved = Math.abs(shover.s - (preS - gap));
+  assert.ok(shoverMoved > 0.2, "anti-vacuity: contact shoved the pair (shover moved " + shoverMoved.toFixed(2) + " m)");
+  const ds = Math.abs(victim.s - preS);
+  assert.ok(ds < 0.05, "kept pre-shove s, moved " + ds.toFixed(3) + " m to " + victim.s.toFixed(2));
+  assert.ok(Math.abs(victim.x - x0) < 0.5, "kept x " + victim.x.toFixed(2) + " vs " + x0.toFixed(2));
 });

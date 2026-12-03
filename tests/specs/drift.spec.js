@@ -12,7 +12,7 @@
 //     kinematic model's signature failure)
 //   - SPEED STEER keeps more steering at high speed (at part-lock, below the grip
 //     limit, where the lock taper is what's felt)
-import { test, expect } from "../helpers/fixtures.js";
+import { test, expect, collectPageErrors } from "../helpers/fixtures.js";
 
 // PACE PINNED — same reason as tests/specs/offtrack.spec.js: these assertions are in
 // m/s and degrees of slip, and the OVERALL SPEED default moved to 0.84 with the
@@ -110,8 +110,7 @@ test.describe("Apex 26 — dynamic bicycle model", () => {
   });
 
   test("high drift + aggressive steering never NaNs or flies off", async ({ page, loadTrack }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await loadTrack();
     await pinPace(page);
     const r = await page.evaluate(() => {

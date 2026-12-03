@@ -873,18 +873,19 @@ const Collide = (() => {
         let prev = null;
         if (c === player) { _prevPos.s = _preColS; _prevPos.x = _preColX; prev = _prevPos; }
         else if (!c.human && Number.isFinite(c._preColS) && Number.isFinite(c._preColX)) { _prevPos.s = c._preColS; _prevPos.x = c._preColX; prev = _prevPos; }
-        let lim = ContactGeometry.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
-        // A shove past a wall END FACE (#7399 row 1, decision A): the pin at the new s snapped a car held at
-        // the face 8.4 m sideways; WallEndFace never sees it (shiftLong leaves _prevS). Hold the face: undo
+        let lim = CG.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
+        // A shove past a wall END FACE (#7399 row 1, decision A; #8343 AI): the pin at the new s snapped a car held at
+        // the face sideways; WallEndFace never sees it (shiftLong leaves _prevS). Hold the face: undo
         // the shove along s (prog and the banked _pushD with it) and keep x, legal at the pre-shove s.
-        if (c === player && c.s !== _preColS && (c.x > lim.r || c.x < -lim.l)) {
+        // prev.s is the player's _preColS, or the AI's own snapshot. AI only when _prevS is finite.
+        if (prev && (c === player || Number.isFinite(c._prevS)) && c.s !== prev.s && (c.x > lim.r || c.x < -lim.l)) {
           const right = c.x > lim.r;
-          ContactGeometry.wallLimits(track, _preColS, c.x, _faceLim, _postLim, prev);
+          CG.wallLimits(track, prev.s, c.x, _faceLim, _postLim, prev);
           const oldLim = right ? _faceLim.r : _faceLim.l;
           if (oldLim - (right ? lim.r : lim.l) > FACE_DROP && Math.abs(c.x) <= oldLim) {
-            const d = wrapDelta(_preColS - c.s, track.total);
-            c.s = _preColS; c.prog += d; c._pushD = (c._pushD || 0) + d;
-            lim = ContactGeometry.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
+            const d = wrapDelta(prev.s - c.s, track.total);
+            c.s = prev.s; c.prog += d; c._pushD = (c._pushD || 0) + d;
+            lim = CG.wallLimits(track, c.s, c.x, _lim, _postLim, prev);
           }
         }
         if (c.x > lim.r) c.x = lim.r; else if (c.x < -lim.l) c.x = -lim.l;

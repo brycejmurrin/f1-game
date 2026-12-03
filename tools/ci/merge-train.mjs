@@ -113,6 +113,19 @@ export function trainManifest(body) {
   return j.rebased === true ? { base, cars, rebased: true, ...rest } : { base, cars, ...rest };
 }
 
+/* STACKED RATCHET BASE (#8239, train #8238 red 2026-12-02): a stacked train (`-on<N>`) is a PR into the deploy branch
+ * whose head sits on train N's head, so while N is unlanded its refs/pull/<n>/merge diffs against the tip BEFORE N and
+ * `ratchets.mjs --base` saw both trains' growth against one absorb (+4302 of #8237 + +2386 of its own vs 5000 B). The
+ * ratchet base of a train is its manifest's fold base when that is on the head's line but not yet in the PR base:
+ * exactly the commits the train itself adds. A plain train (fold base = an older or equal tip) keeps the PR base, so
+ * it never counts another train's growth either. → the base to diff against. Pure but for `isAncestor`. */
+export function trainRatchetBase({ ref, body, base, isAncestor }) {
+  if (!String(ref || "").startsWith(TRAIN_PREFIX)) return base;
+  const fold = trainManifest(body)?.base;
+  if (!fold || fold === String(base || "").toLowerCase()) return base;
+  return isAncestor(fold, "HEAD") && !isAncestor(fold, base) ? fold : base;
+}
+
 /* FAILED SPECS RIDE ON (#7916 m4, #7517 phase 4, Bryce D3 A). A red train's failing spec files used to be forgotten:
  * the next train (half the cars, bisect) ran only what ITS diff routed, so a red on a spec the half did not route
  * vanished and the bisect blamed the wrong half. Now the red close records them (`failed` in the result mark, read
@@ -748,11 +761,11 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0, parent }) => {
+  const accept = ({ car, tree, kept = 0 }) => {
     const record = (ok, why) => { out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
     if (now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
-    const rb = retest ? retest({ tree, kept, car, parent }) : null;
+    const rb = retest ? retest({ tree, kept }) : null;
     if (rb && !rb.ok) return record(false, rb.why);
     if (ready === null) ready = setup();
     if (ready) return record(false, `screen: ${ready}`);
@@ -821,44 +834,37 @@ export const bothChecks = (a, b) => (o) => {
  *
  * THE TIP SIDE (merge-train-throughput, 2026-12-03): the bound used to read the tip side as reaching every file, so a
  * car's whole unit selection counted (#8281: 578 files ~800 s, #8296: 300 files ~591 s at the 08:13Z screen) and a
- * broad car rode only as a first car, one per train. The tip side is now read from git: for every car in the fold
- * (the kept cars, the fold's second parents, and this car), the paths the fold base gained since that car's merge base
- * (foldTipSide). That is the tip work the cars' own CI did not test against — a stacked train's running train N
- * included, which is the tip merge the stacked train's retest row meets — and the bound plans it with the gate's own
- * retestSelect, so the screen's bound and the row's plan are one function on the same inputs. Every doubt stays
- * strict: a merge base, diff or rev-list that cannot be read hands the bound no tip side, and it reads "every file". */
+ * broad car rode only as a first car, one per train. The retest row's tip side is what lands on the deploy tip after
+ * the TRAIN's own CI run, and the screen knows it for the expected path (screenTipSide): a fold onto the deploy tip is
+ * the tip its CI runs on, so nothing; a fold stacked on running train N meets N's merge, so N's own diff (its
+ * manifest base to its head). The bound plans that with the gate's own retestSelect, so the screen's bound and the
+ * row's plan are one function on the same inputs. An unreadable manifest or diff hands the bound no tip side, and it
+ * reads "every file" (strict). A merge the screen cannot know of (a PR landing alone mid-train) can still make the row
+ * refuse for breadth: the train closes `stale` (no bisect) and the next one, built on that tip, has it inside its CI.
+ * (A first cut read each car's merge base to the fold base; that counted every tip-touched test the train's own CI
+ * runs anyway, and read #8281 and #8296 at ~600 s on 85f2ecbf.) */
 
-/** The tip side the screen hands retestBound: the paths `base` gained since each car's merge base, for the kept cars
- *  (the second parents on `parent`'s first-parent chain down to `base`) and `head`. Git only. → [paths] | null. */
-export function foldTipSide({ base, parent = base, head, git }) {
-  const lines = (r) => String(r.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
-  const heads = [head];
-  if (parent && parent !== base) {
-    const rl = git(["rev-list", "--first-parent", "--parents", parent, `^${base}`]);
-    if (rl.status !== 0) return null;
-    for (const l of lines(rl)) { const p = l.split(/\s+/); if (p.length !== 3) return null; heads.push(p[2]); }
-  }
-  const out = new Set();
-  for (const h of heads) {
-    const mb = git(["merge-base", h, base]);
-    if (mb.status !== 0) return null;
-    const d = git(["diff", "--name-only", String(mb.stdout || "").trim(), base]);
-    if (d.status !== 0) return null;
-    for (const f of lines(d)) out.add(f);
-  }
-  return [...out].sort();
+/** The tip side the screen hands retestBound for folds onto `base`: [] onto the deploy tip (no `onto`); the paths of
+ *  running train `onto` (its manifest base → its head, which must be `base`) when stacked on it; null when that cannot
+ *  be read (the bound then reads every file). Git and the PR body only. → [paths] | null. */
+export function screenTipSide({ base, onto = null, git }) {
+  if (!onto) return [];
+  const m = trainManifest(onto.body);
+  if (!m?.base || String(onto.head?.sha || "").toLowerCase() !== String(base || "").toLowerCase()) return null;
+  const d = git(["diff", "--name-only", m.base, base]);
+  if (d.status !== 0) return null;
+  return [...new Set(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean))].sort();
 }
 
 /** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
- *  `limitMs` the gate's line. `newer` is foldTipSide (null when unreadable: the bound reads every file). Every doubt in
- *  the bound itself (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row
- *  still measures it, as before. → ({ tree, kept, car?, parent? }) → { ok, why?, ms? }. */
-export function retestBudget({ base, cwd = ROOT, git = gitIn(cwd), bound, limitMs, log = () => {} }) {
-  return ({ tree, kept = 0, car = null, parent = base }) => {
+ *  `limitMs` the gate's line; `newer` screenTipSide (null: the bound reads every file). Every doubt in the bound itself
+ *  (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row still measures it,
+ *  as before. → ({ tree, kept }) → { ok, why?, ms? }. */
+export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd), bound, limitMs, log = () => {} }) {
+  return ({ tree, kept = 0 }) => {
     if (!kept) return { ok: true };
     const d = git(["diff", "--name-only", base, tree]);
     if (d.status !== 0) return { ok: true };
-    const newer = car?.head ? foldTipSide({ base, parent, head: car.head, git }) : null;
     let b;
     // A throw (an unreadable timings file, say) must not fail the screen job and stop every train (#6692 finding 4).
     try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer }); } catch (e) {
@@ -1613,6 +1619,7 @@ async function stackStep({ request, cwd, log, running, now, carGate = null, open
 }
 
 const USAGE = `usage: node tools/ci/merge-train.mjs --plan|--screen --out <file>|--build [--screen-file <file>] [--max <n>]
+  --ratchet-base <base>  print the base ci.yml's ratchet step diffs a train PR against (TRAIN_REF, TRAIN_BODY env)
   --plan   print the next train from live GitHub state (cars, dropped with why, bisect cap); writes nothing but git objects
   --screen land.yml's train-screen job (read-only token): fold the next train's candidates onto the tip, run merge-gate's
            ratchetsOnMerge on each cumulative fold (PR code), write the per-car verdicts to <file>
@@ -1755,6 +1762,14 @@ export async function readTrainState(t, { request = api, now = Date.now(), log =
 }
 
 export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
+  // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
+  const rb = argv.indexOf("--ratchet-base");
+  if (rb >= 0) {
+    const base = argv[rb + 1] || "", git = gitIn(cwd);
+    const isAncestor = (a, b) => git(["merge-base", "--is-ancestor", a, b]).status === 0;
+    log(trainRatchetBase({ ref: process.env.TRAIN_REF, body: process.env.TRAIN_BODY, base, isAncestor }));
+    return 0;
+  }
   if (argv.includes("--help") || argv.includes("-h") || !(argv.includes("--plan") || argv.includes("--build") || argv.includes("--screen"))) { log(USAGE); return argv.includes("--help") || argv.includes("-h") ? 0 : 1; }
   const i = argv.indexOf("--max");
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;
@@ -1950,7 +1965,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   let sf = null;
   const boundOf = bound || (gate ? (p, o) => gate.retestBound(p, o) : null);
   const line = limitMs ?? gate?.RETEST_REFUSE_MS ?? null;
-  const retestFor = (tip) => (boundOf && Number.isFinite(line) ? retestBudget({ base: tip, cwd, bound: boundOf, limitMs: line, log }) : null);
+  const retestFor = (tip, stackedOn = null) => (boundOf && Number.isFinite(line) ? retestBudget({ base: tip, newer: screenTipSide({ base: tip, onto: stackedOn, git: gitIn(cwd) }), cwd, bound: boundOf, limitMs: line, log }) : null);
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
     sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip) });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });
@@ -1961,7 +1976,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     log(`= merge-train screen — ${verdicts.filter((v) => v.ok).length} of ${verdicts.length} car(s) green on the rebase of ${due.x.ref.slice(0, STACK_PREFIX.length + 12)}… onto ${due.tip.slice(0, 12)} (${due.plan.why})`);
     return 0;
   }
-  const plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip) })).accept });
+  const plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto) })).accept });
   sf?.cleanup();
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   write({ tip: plan.base, ...(onto ? { stack: { pr: onto.number, head: plan.base } } : {}), cars: verdicts });

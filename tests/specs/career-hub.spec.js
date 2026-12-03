@@ -1,6 +1,7 @@
 // @ts-check
 import { CONTRACT_WINDOWS } from "../helpers/iphone15.mjs";
 import { readFile } from "node:fs/promises";
+import { collectPageErrors } from "../helpers/fixtures.js";
 import { test, expect } from "@playwright/test";
 import { LANDSCAPE, BOOT_MS, boot, armRace, selectPartCategory, startCareer, goRacing } from "../helpers/career-boot.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
@@ -35,8 +36,7 @@ test.describe.parallel("Career — the modes screen", () => {
     });
     await boot(page);
     await expect(page).toHaveTitle(/Apex 26/);
-    const errors = [];
-    page.on("pageerror", e => errors.push(e.message));
+    const errors = collectPageErrors(page);
     const expected = await page.evaluate(async () => {
       window.__apex.career({ teamId: "haas", seat: 1, seed: 7 });
       const day = "2026-10-16", key = i => JSON.stringify({ bias: i });

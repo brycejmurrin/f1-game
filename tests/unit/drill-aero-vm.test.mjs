@@ -108,6 +108,24 @@ test("__apex.drill*: drillList, then a drillLaunch / drillState / drillEnd round
   } finally { g.close(); }
 });
 
+test("drillLaunch passes the variant through; null selects the first", async () => {
+  const { g } = await boot();
+  try {
+    G_settings(g);
+    const cfd = plain(await g.apex.drillLaunch("aero", "cfd"));
+    assert.equal(cfd.ok, true, JSON.stringify(cfd));
+    assert.equal(cfd.variant, "cfd");
+    assert.equal(cfd.id, "aero");
+    assert.equal(g.G.drills().active().variant, "cfd");
+    g.G.quitToMenu();
+    assert.equal(g.G.state, "menu");
+    const first = plain(await g.apex.drillLaunch("aero", null));
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.equal(first.variant, "classic");
+    assert.equal(g.G.drills().active().variant, "classic");
+  } finally { g.close(); }
+});
+
 test("stub seeds: hidden as the shell has it, and a detached element never shadows a shell id", async () => {
   const { g, ev } = await boot();
   try {

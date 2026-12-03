@@ -12,7 +12,7 @@
 // document hidden, mirroring the platform's own behaviour ("the lock is
 // released whenever the page is hidden, and not given back"), so the
 // re-acquire-on-visible path is exercised for real rather than assumed.
-import { test, expect, BOOT_MS, TRACK_MS, clickLive } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, TRACK_MS, clickLive, collectPageErrors } from "../helpers/fixtures.js";
 
 async function mockWakeLock(page) {
   await page.addInitScript(() => {
@@ -301,8 +301,7 @@ test.describe("Screen wake lock — held for the duration of a race", () => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "wakeLock", { configurable: true, value: undefined });
     });
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(String(e)));
+    const errors = collectPageErrors(page, { whole: true });
     await boot(page);
     await page.evaluate(() => window.__apex.race("bahrain"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, WAIT);
@@ -323,8 +322,7 @@ test.describe("Screen wake lock — held for the duration of a race", () => {
         value: { request: () => Promise.reject(new Error("denied")) },
       });
     });
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(String(e)));
+    const errors = collectPageErrors(page, { whole: true });
     await boot(page);
     await page.evaluate(() => window.__apex.race("bahrain"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, WAIT);

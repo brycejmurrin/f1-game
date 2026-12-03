@@ -19,8 +19,8 @@ Endings by audience (steps 1–2 are shared):
 
 - **Attended** (the user asked, or the context is long; no brief, so no cap advisory): steps 1–3, then output the
   prompt in chat in ONE code block. Add no `needs-owner` unless the user leaves the PR to the fleet.
-- **Unattended owner at its cap or stuck** (skill `steward` §Lane 5; `context-cap.py` advises against the cap in
-  `tools/ci/worker-prompt.md`): steps 1–2, then add `needs-owner` (MCP `issue_write`: the live list plus it, skill `steward` `references/labels.md`)
+- **Unattended owner at its cap or stuck** (skill `steward` §Lane 5; `context-cap.py` advises against the first
+  `STOP AT` line of the session's brief; its number's home is dispatcher `references/orchestrator-brief.md`, Worker cap): steps 1–2, then add `needs-owner` (MCP `issue_write`: the live list plus it, skill `steward` `references/labels.md`)
   and end. No chat prompt: the takeover reads only the Hand-off
   block and the Plan; the orchestrator launches it once no live owner names the PR.
 - **Orchestrator at ~400k context** (retro 2026-11-25: one orchestrator held 594M of 1,901M cache-read tokens; #8019:

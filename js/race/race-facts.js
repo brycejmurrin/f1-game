@@ -103,7 +103,7 @@ var RaceFacts = (function () {
     // so a peer bag that arrives already flagged cannot throw mid-rank.
     const clockOf = (c) => {
       const s = st.get(c);
-      return (c.finishT > 0 ? c.finishT : (s && s.finT) || 0) + (c.penalty || 0);
+      return RaceControl.classifiedT(c, c.finishT > 0 ? c.finishT : (s && s.finT) || 0);
     };
     const byRace = (a, b) => {
       // TWO FLAGGED CARS go by laps, then by who took the flag first — never
@@ -221,7 +221,7 @@ var RaceFacts = (function () {
         }
         if ((c.lap || 0) > s.lap && c === p) ev.push({ type: "playerLap", lap: c.lap });
         s.lap = c.lap || 0; s.lastLap = c.lastLap || 0;
-        if (c.finished && !s.finished) { s.finProg = c.prog || 0; s.finT = t; s.finDue = t + (c.penalty || 0) + (G.netPlay && G.netPlay.active && G.netPlay.active() ? NET_GRACE_S : 0); }
+        if (c.finished && !s.finished) { s.finProg = c.prog || 0; s.finT = t; s.finDue = RaceControl.classifiedT(c, t) + (G.netPlay && G.netPlay.active && G.netPlay.active() ? NET_GRACE_S : 0); }
         s.finished = !!c.finished;
         // A car flagged with a time penalty has no place until the penalty has
         // run out: a rival crossing inside it still beats it, and "YOU WIN THE

@@ -19,17 +19,11 @@
     "k_barrierwhite": {
       "role": "placed"
     },
-    "k_billboard": {
-      "role": "kit_catalog"
-    },
     "k_billboardlow": {
       "role": "placed"
     },
     "k_camera_exclusive": {
       "role": "placed"
-    },
-    "k_grandstand": {
-      "role": "kit_catalog"
     },
     "k_grandstandawning": {
       "role": "kit_catalog"
@@ -60,12 +54,6 @@
     },
     "k_radarequipment": {
       "role": "placed"
-    },
-    "k_tent": {
-      "role": "kit_catalog"
-    },
-    "k_tentclosed": {
-      "role": "kit_catalog"
     },
     "k_tentclosedlong": {
       "role": "kit_catalog"

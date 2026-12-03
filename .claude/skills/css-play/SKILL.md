@@ -69,7 +69,7 @@ An edit that changes nothing on screen: a LATER `@layer` or a more specific rule
 
    No CI job writes goldens. On a red, download the shard's `playwright-artifacts-baseline-*`
    artifact (`gh run download`), REVIEW each `-actual`/`-diff` PNG, never accept it blind,
-   copy only the moved `-actual` over its golden, commit it with the CSS, re-request the group.
+   copy only the moved `-actual` over its golden, commit it with the CSS, and ask for the group again (`needs-decision`).
    Skipping the re-bless has left `menu-baseline` red on the deploy branch and blocked Pages.
 
 Live MCP session (already on localhost): `browser_resize` →

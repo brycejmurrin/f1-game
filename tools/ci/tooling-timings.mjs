@@ -18,8 +18,9 @@
  *   node tools/ci/tooling-timings.mjs --log a.log --log b.log --write   # saved job logs, no API
  *
  * Read-only on GitHub (token via github-token.mjs). `--write` rewrites the
- * table with files still in TOOLING_FAST_FILES only; a file with no CI sample
- * keeps its old entry. Every file runs in exactly one shard either way: the
+ * table with files still in TOOLING_FAST_FILES only (plus the gate-only VM
+ * suites' hand-measured entries, which the merge gate's retest estimate
+ * reads); a file with no CI sample keeps its old entry. Every file runs in exactly one shard either way: the
  * table moves files between shards, it never drops one.
  */
 import fs from "node:fs";
@@ -29,7 +30,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { api, REPO } from "./github-api.mjs";
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
-import { TOOLING_FAST_FILES, TIMINGS_FILE, CI_SHARDS, applyFileShard, scheduleLongestFirst } from "./tooling-fast.mjs";
+import { TOOLING_FAST_FILES, TIMINGS_FILE, CI_SHARDS, applyFileShard, scheduleLongestFirst, gateVmPool } from "./tooling-fast.mjs";
+import { GUARDS_A_JOB } from "./lib/guards-record.mjs";
 
 // Anchor to the repo root: `process.cwd()` broke absolute PASS paths when the
 // tool was run from a subdirectory (keys missed the committed timings table).
@@ -46,7 +48,7 @@ export const USAGE = `usage: node tools/ci/tooling-timings.mjs [--runs N] [--wri
 export const KNOWN_FLAGS = ["--runs", "--write", "--branch", "--log"];
 
 /** ci.yml guards-a..d (four since 2026-10-24, B2). A run older than that has no tooling D; it still counts if its own shards all passed. */
-export const GUARD_JOBS = ["Structural guards (tooling A)", "Structural guards (tooling B)", "Structural guards (tooling C)", "Structural guards (tooling D)"];
+export const GUARD_JOBS = [GUARDS_A_JOB, "Structural guards (tooling B)", "Structural guards (tooling C)", "Structural guards (tooling D)"];
 export const CI_JOBS = 4;   // ci.yml: tooling-fast.mjs --jobs=4 on a 4-vCPU ubuntu-latest
 
 const PASS_RE = /\[tooling-fast\] PASS\s+\d+\/\d+ (\S+) duration=([\d.]+)(ms|s)\b/g;
@@ -67,13 +69,16 @@ export function median(values) {
 }
 
 /** New `ms` table: CI median where sampled, else the old entry; only files in `files`; rounded to 10 ms like --record. */
-export function foldTable(samples, oldMs = {}, files = TOOLING_FAST_FILES) {
+export function foldTable(samples, oldMs = {}, files = TOOLING_FAST_FILES, keep = gateVmPool()) {
   const out = {};
   for (const f of [...files].map(relFile).sort()) {
     const m = samples[f]?.length ? median(samples[f]) : oldMs[f];
     if (typeof m === "number") out[f] = Math.round(m / 10) * 10;
   }
-  return out;
+  // Gate-only VM suites never run in a guards shard, but the merge gate's retest estimate reads their entries
+  // (#8353 row 7: ai-field-spread-vm had none and was SIGKILLed at the 300 s per-file bound): carry them over.
+  for (const f of keep) if (!(f in out) && typeof oldMs[f] === "number") out[f] = oldMs[f];
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /** Predicted wall (ms) of each CI shard: pack by `table`, run `jobs` slots greedily on `truth` durations. */

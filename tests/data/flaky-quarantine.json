@@ -51,6 +51,17 @@
       "expires": "2026-12-09",
       "review": "Issue #8101. Exit: a fix that waits for the lazy driving-coach bundle to fill #pm-pit-choice-sel before the matrix reads it, then three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
       "why": "PR #8051 f6ae4272 (a physics-only diff): run 46772063282 attempt 1 red, attempt 2 green on the same sha. The one lost row was `pm-pit-choice-sel: auto -> \"\"` (playwright error-context). #pm-pit-choice-sel is an empty <select> in index.html that the lazy driving-coach-boot.js fills (SettingRow.wire). The signature is the assertion's custom message (the first error line flaky-policy errorLine reads), so another failure of this test still blocks; the row name sits in the diff below the message, out of the signature's reach."
+    },
+    {
+      "spec": "tests/specs/garage-first-frame.spec.js",
+      "title": "garage first frame on entry (no panel input) › reduce-motion off: bay is non-black after Home → GARAGE (vt path)",
+      "signature": "^motion: actual presented garage pixels must contain visible detail",
+      "owner": "brycejmurrin",
+      "since": "2026-12-03",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/46685403101/job/142778240143",
+      "expires": "2026-12-12",
+      "review": "CI review #8353 next-in-line (re-run-hidden reds, rule 9). The blank-capture investigation is #8215 (diagnostics in a93ba231: a blank capture now appends the renderer facts and keeps blank-motion.png). Exit: a fix for the blank first presented garage frame on the vt path, then three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
+      "why": "branch claude/7922-parts-copy at 864cba89 (a parts-copy diff, no garage renderer change): run 46685403101 attempt 1 red at 16:10:36Z on 2026-12-01, attempt 2 green on the same sha. The vt-path case spent 27.5 s in Wait for function and 3.5 s in Fixture browser, then the presented capture was blank (fc.nonblank false); the reduce-motion on case in the same leg passed in 31.1 s. The signature is the assertion's custom message, so any other failure of this test still blocks."
     }
   ]
 }
