@@ -16,7 +16,11 @@
     country: "Brazil",
     night: false,
     theme: "modern",
-    lengthKm: 5.0,
+    // The trace builds 4.913 km. By length it is the 1996-2005 MODIFIED Grand
+    // Prix circuit (4.933 km, 13 turns), not the 1978-95 original (5.031 km,
+    // 11 turns) the upstream "stated" length names (#7920; the site is demolished,
+    // so no current survey can settle it). lengthKm states the layout driven.
+    lengthKm: 4.933,
     tyreSeverity: 1.12,  // Historic Rio abrasive permanent band
     baseHW: 7.5,
     sceneryCoordinates: "racing",
