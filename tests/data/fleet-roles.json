@@ -5,7 +5,7 @@
       "name": "Full Access",
       "id": "env_01V7fkpbcCB7n6ULrubP6Yxr",
       "permissionMode": "auto",
-      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, TASK <slug> hunter/auditor/planner, Gardener, PR sentinel); never holds APEX_ROLE; no setup script yet, so the SessionStart hook installs node_modules (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, TASK <slug> hunter/auditor/planner, Gardener, PR sentinel); never holds APEX_ROLE; its setup script runs npm ci at container build (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
     },
     "orchestrator": {
       "name": "H",
