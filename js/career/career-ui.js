@@ -3,6 +3,7 @@ const CareerScreen = (function () {
   "use strict";
 
 const STARTER_TIER_MIN = 3;
+const SAVES_DATA_FORMATS = Object.freeze(["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]);   // LOAD FILE's, not RESTORE's
 const teamById = (id) => Teams.byId(id);
 
 function create(G) {
@@ -363,18 +364,30 @@ function create(G) {
       pickBackupFile((obj, err, text, filename) => {
         if (err === "too-large") { announce("IMPORT FAILED — TOO LARGE"); return; }
         if (!obj) { announce("IMPORT FAILED — BAD FILE"); return; }
-        if (typeof SettingsExport !== "undefined" && obj.format && obj.format === SettingsExport.CAREER_FORMAT) {
-          announce("USE LOAD CAREER FILE IN SAVES & DATA FOR THIS FILE"); return;
-        }
+        // A SAVES & DATA file (career, settings, garage or the apex26-save envelope) goes to its ONE LOAD FILE (#7933 m4).
+        if (SAVES_DATA_FORMATS.includes(obj.format)) { announce("USE LOAD FILE IN SAVES & DATA FOR THIS FILE"); return; }
         const recovery = obj.format === "apex26-recovery-v1";
         if (recovery && slot == null) { announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
         if (!recovery && slot != null) { announce("USE RESTORE " + modeName.toUpperCase() + " SAVES FOR A CAREER BACKUP"); return; }
-        const v = recovery ? CareerBackup.recoveryEnvelope(obj, { flavour, i: slot }, text) : CareerBackup.validate(obj, text);
-        if (!v.ok) { announce("IMPORT FAILED — " + String(v.reason || "error").toUpperCase()); return; }
-        pendingImport = { envelope: v.envelope || obj, focusFlavour: flavour, rawText: text, filename, revisions: expectedRevisions(),
-          recovery, seasonRevision: recovery && GameStore.store.keyRevision ? GameStore.store.keyRevision("season") : null };
-        armedImport = id;
-        build();
+        const stage = (v) => {
+          if (!v.ok) { announce("IMPORT FAILED — " + String(v.reason || "error").toUpperCase()); return; }
+          const skippedRows = v.skipped || [];
+          if (recovery && !v.envelope) {
+            announce("NOTHING RESTORED — SLOT SKIPPED (" + skippedRows.map((r) => String(r.reason).toUpperCase()).join(", ") + "); YOUR SAVE IS UNCHANGED");
+            return;
+          }
+          pendingImport = { envelope: v.envelope || obj, focusFlavour: flavour, rawText: text, filename, revisions: expectedRevisions(),
+            recovery, skippedRows, seasonRevision: recovery && GameStore.store.keyRevision ? GameStore.store.keyRevision("season") : null };
+          armedImport = id;
+          build();
+        };
+        if (!recovery) { stage(CareerBackup.validate(obj, text)); return; }
+        // RECOVER SLOT reads through SaveFile (#7933 m3, LAZY_SAVES_DATA): a bad career row is skipped and named,
+        // the file's standalone season still restores. Without the bundle, the strict adapter answers.
+        const target = { flavour, i: slot };
+        const plan = () => (typeof SaveFile !== "undefined" ? SaveFile.recovery(text || obj, target, text) : CareerBackup.recoveryEnvelope(obj, target, text));
+        if (typeof SaveFile === "undefined" && typeof SettingsExport !== "undefined" && SettingsExport.ready) SettingsExport.ready().then(() => stage(plan()), () => stage(plan()));
+        else stage(plan());
       });
     };
     card.appendChild(imp);
@@ -400,6 +413,7 @@ function create(G) {
         card.appendChild(el("div", "cr-note", "Backup: " + summary(row.incoming, true)));
       }
       for (const text of preview.extras || []) card.appendChild(el("div", "cr-note", text));
+      for (const r of pendingImport.skippedRows || []) card.appendChild(el("div", "cr-note", `Skipped: this file's career (${r.reason}); your save there is unchanged`));
       for (const r of preview.rejected || []) card.appendChild(el("div", "cr-note", `Skipped: ${r.slot ? r.slot.replace(/^(\w+):(\d)$/, (_, f, n) => (f === "myteam" ? "My Team" : "Driver career") + " slot " + (+n + 1)) : "file row " + (r.row + 1)} (${r.reason}); your save there is unchanged`));
       card.appendChild(el("div", "cr-note", "Empty backup slots leave existing saves unchanged."));
       if (pendingImport.recovery) {
