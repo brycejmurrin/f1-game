@@ -46,7 +46,7 @@ function boot(store, { observer = true } = {}) {
 }
 
 const uc = await readFile(new URL("../../js/ui/update-check.js", import.meta.url), "utf8");
-const UpdateCheck = vm.runInNewContext(uc + "\nUpdateCheck;", {});
+const UpdateCheck = vm.runInNewContext(uc + "\nUpdateCheck;", {}, { filename: absSrc("js/ui/update-check.js") });
 
 test("a shell tag that fails keeps stage, first error and missing global across the retry reload", () => {
   const store = {};
