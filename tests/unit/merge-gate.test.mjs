@@ -1875,7 +1875,8 @@ test("land.yml retry: dispatches each PR once on the deploy branch with attempt+
 test("land.yml retry (P1): only the head of the land queue is re-gated; a stale or unreadable queue never blocks", () => {
   const run = LAND.jobs.retry.steps[0].run;
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const node = (number, created, gate, o = {}) => ({ number, isDraft: false, createdAt: created, autoMergeRequest: null, labels: { nodes: [{ name: "land" }, ...(o.labels || [])] },
+  // #8353 row 9: only trains and possible red-tip fixers are re-gated at once, so these queue members carry `deploy:red`.
+  const node = (number, created, gate, o = {}) => ({ number, isDraft: false, createdAt: created, autoMergeRequest: null, labels: { nodes: [{ name: "land" }, { name: "deploy:red" }, ...(o.labels || [])] },
     commits: { nodes: [{ commit: { status: gate && { context: { createdAt: ago(gate.min), state: gate.state, description: gate.d || "= merge-gate passed" } } } }] }, ...o.pr });
   const queue = (...nodes) => JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
   const moved = { state: "PENDING", min: 1, d: "= merge-gate waiting — the deploy tip moved since the gate measured bbbbbbbbbbbb (now cccccccccccc): re-gating" };
@@ -1901,6 +1902,10 @@ test("land.yml retry (P1): only the head of the land queue is re-gated; a stale 
   assert.deepEqual(sent(r), [], "a train is the head (resolve's order: train, priority, oldest)");
   r = go([7], queue(node(5, "2026-11-24T10:00:00Z", moved), node(7, "2026-11-24T11:00:00Z", null, { labels: [{ name: "priority" }] })));
   assert.deepEqual(sent(r), [7], "a handed-over priority PR is in the queue even before its pending gate is read");
+  const plain = (n) => ({ ...node(n, "2026-11-24T11:00:00Z", moved), labels: { nodes: [{ name: "land" }] } });
+  r = go([7], queue(plain(7)));
+  assert.deepEqual(sent(r), [], "#8353 row 9: a plain non-train PR gets no solo re-gate, train or no train (the tip pass and the sweep re-gate it)");
+  assert.deepEqual(lines(r), ["::notice::#7: train first — not a train or a red-tip fixer, so no solo re-gate is dispatched; it boards the next train (the tip pass and the sweep re-gate it)"]);
   r = go([7, 8], "null");
   assert.deepEqual(sent(r), [7, 8], "unreadable queue: dispatch as before");
   assert.deepEqual(lines(r).slice(0, 1), ["::notice::land queue unreadable: dispatching every requested re-gate"]);
@@ -1971,7 +1976,7 @@ test("land.yml dispatch:merge-pause (finding 7): counts only when the owner's ow
   const build = LAND.jobs.train.steps.find((st) => st.name === "merge-train --build").run;
   const tr = (env) => {
     const r = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", ...env });
-    return { built: r.calls.filter((c) => c.startsWith("node tools/ci/merge-train.mjs --build")).length, skipped: r.summary.split("\n").filter((l) => l.startsWith("merge train skipped")).length, status: r.status };
+    return { built: r.calls.filter((c) => c.startsWith("node tools/ci/merge-train.mjs --build")).length, skipped: r.summary.split("\n").filter((l) => /^(::warning::)?merge train skipped/.test(l)).length, status: r.status };
   };
   assert.deepEqual(tr({ FAKE_PAUSE_EVENTS: ev("someone") }), { built: 1, skipped: 0, status: 0 }, "another labeller's pause does not stop the train");
   assert.deepEqual(tr({ FAKE_PAUSE_EVENTS: ev("o", { slug: "claude" }) }), { built: 1, skipped: 0, status: 0 }, "nor the owner's account through an app (an agent)");
@@ -1980,9 +1985,10 @@ test("land.yml dispatch:merge-pause (finding 7): counts only when the owner's ow
   assert.deepEqual(tr({ PAUSED: "unreadable" }), { built: 0, skipped: 1, status: 0 }, "an unreadable pause read pauses (fail-safe)");
   // #6679 finding 4: the Dispatch issue reads, its label events do not (jq -s still prints "false" on no input; the
   // pipeline's status must win): the train is skipped, never built on an unread pause.
-  const unread = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", GH_EVENTS_FAIL: "HTTP 502: Bad Gateway" });
+  const unread = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", GH_EVENTS_FAIL: "gh: Not Found (HTTP 404)" });
   assert.equal(unread.status, 0, unread.stderr);
-  assert.deepEqual(unread.summary.split("\n").filter((l) => l.startsWith("merge train")), ["merge train skipped: dispatch:merge-pause is set by the owner (or unreadable: unreadable)"]);
+  assert.deepEqual(unread.summary.split("\n").filter((l) => l.includes("merge train")),
+    ["::warning::merge train skipped (fail-safe): the dispatch:merge-pause read failed — unreadable (exit 1): gh: Not Found (HTTP 404)"], "the summary names the read's own error");
   assert.equal(unread.calls.filter((c) => c.startsWith("node ")).length, 0, "no build");
 });
 
@@ -2059,7 +2065,9 @@ node() {
   assert.deepEqual(JSON.parse(r.out.selected), [], "a concurrent tip change invalidates selection");
   r = check({ 7: 2, 8: 3 }, "");
   assert.deepEqual(JSON.parse(r.out.selected), prs, "regular PR events still publish invalidations");
-  assert.equal(LAND.jobs["land-gate"].strategy.matrix.pr, "${{ fromJSON(needs.resolve.outputs.selected) }}");
+  assert.equal(LAND.jobs["land-gate"].strategy.matrix.pr, "${{ fromJSON(needs.resolve.outputs.gated) }}", "#8353 row 9: legs only for rows the trusted rows passed");
+  r = check({ 7: 2, 8: 3, 9: 0 }, "");
+  assert.deepEqual(JSON.parse(r.out.gated), [prs[2], ...prs.slice(3)], "refused (2) and waiting (3) rows start no land-gate leg; post still settles them from `selected`");
 });
 
 // GraphQL fields returned by the tip pass's single PR listing.
@@ -2135,7 +2143,10 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
   const upload = rest.pop();
   assert.equal(upload.uses.split("@")[0], "actions/upload-artifact");
   assert.equal(upload.if, undefined, "the skip verdict is uploaded too (review finding 1: no artifact = the build exits 1)");
-  for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe`);
+  const noop = rest.shift();
+  assert.equal(noop.id, "noop");
+  assert.equal(noop.if, "steps.dedupe.outputs.skip != 'true'");
+  for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe and the no-op skip`);
   const TIP = "d".repeat(40);
   // The step in a subshell, then its screen file on stdout's last line (runStep removes its directory on return).
   const run = (env) => runStep(`(\n${dedupe.run}\n)\ncat screen/screen.json 2>/dev/null || true`, { RUN_SHA: TIP, NOW_TIP: TIP,
@@ -2876,7 +2887,8 @@ test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit te
     const ciAt = "2026-11-11T01:00:00Z";
     const calls = [];
     const run = (cmd, argv, opts) => { calls.push({ cmd, argv, cwd: opts.cwd, env: opts.env }); return { status: 0, stdout: "", stderr: "" }; };
-    const select = (paths) => ({ files: paths.filter((f) => f.startsWith("tests/unit/")), reason: "matched" });
+    // The gate's selection, stubbed: a tests/unit path selects itself; the tool selects the test that pins its --help.
+    const select = (paths) => ({ files: [...new Set(paths.flatMap((f) => (f === "tools/check/offline-precache-check.cjs" ? ["tests/unit/tools-runnable.test.mjs"] : f.startsWith("tests/unit/") ? [f] : [])))].sort(), reason: "matched" });
     const estimate = () => null;
     let tip = git(W, undefined, "rev-parse", "HEAD");
     const quiet = retestOnMerge({ cwd: W, tip, head, ciAt, run, select, estimate });
@@ -2894,7 +2906,7 @@ test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit te
     assert.deepEqual(calls[0].argv, ["tools/ci/tooling-fast.mjs", "--jobs=3", "--quiet", "--file-timeout=300", "tests/unit/tools-runnable.test.mjs"], "the merge result's tooling-fast runs the touched test");
     assert.equal(calls[0].cwd, W);
     assert.equal(calls[0].env.GITHUB_TOKEN, undefined, "the PR's code runs with the stripped environment");
-    assert.equal(green.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); 1 unit file(s) re-tested on the merge result (the unit files both sides select (tooling-fast's --changed selection: newer tip 1, the PR 0) and the touched tests/unit files): tests/unit/tools-runnable.test.mjs passed`);
+    assert.equal(green.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); 1 unit file(s) re-tested on the merge result (the unit files both sides select (tooling-fast's --changed selection: newer tip 1, the PR 1) and the touched tests/unit files): tests/unit/tools-runnable.test.mjs passed`);
     // The crossing itself: the re-test is red on the merge → refused (deploy red #5396 would not have happened).
     const red = retestOnMerge({ cwd: W, tip, head, ciAt, select, estimate, run: () => ({ status: 1, stdout: "[tooling-fast] FAIL  1/1 tests/unit/tools-runnable.test.mjs exit=1\n", stderr: "" }) });
     assert.equal(red.ok, false);
@@ -2913,7 +2925,7 @@ test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit te
     const broad = retestOnMerge({ cwd: W, tip, head, ciAt, run, select, estimate: (files) => { asked.push(files); return 400_000; } });
     assert.equal(broad.ok, false);
     assert.deepEqual(asked, [["tests/unit/tools-runnable.test.mjs"]], "the estimate is of the files the re-test would run");
-    assert.equal(broad.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 1 unit file(s) (the unit files both sides select (tooling-fast's --changed selection: newer tip 1, the PR 0) and the touched tests/unit files), measured ~400 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
+    assert.equal(broad.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 1 unit file(s) (the unit files both sides select (tooling-fast's --changed selection: newer tip 1, the PR 1) and the touched tests/unit files), measured ~400 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
     assert.equal(broad.broad, true, "#6667: a breadth refusal is marked, so merge-train closes a train on it stale, not red");
     assert.equal(red.broad, undefined, "a re-test that ran and failed is a real crossing");
     assert.equal(calls.length, 0);
@@ -2928,24 +2940,29 @@ test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit te
     calls.length = 0; asked.length = 0;
     const crossing = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: both, estimate: (files) => { asked.push(files); return 226_000; } });
     assert.deepEqual(seen, [["tests/unit/tools-runnable.test.mjs", "tools/check/offline-precache-check.cjs"], ["tests/unit/tools-runnable.test.mjs"], ["tools/check/offline-precache-check.cjs"]], "the union (does it widen?), then each side alone");
-    assert.deepEqual(calls.map((c) => c.argv.slice(4)), [[U("shared"), "tests/unit/tools-runnable.test.mjs"]], "the test both sides reach and the touched test run; a one-sided test does not");
-    assert.deepEqual(asked, [[U("shared"), "tests/unit/tools-runnable.test.mjs"]]);
-    assert.deepEqual([crossing.ok, crossing.evidence], [true, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); 2 unit file(s) re-tested on the merge result (the unit files both sides select (tooling-fast's --changed selection: newer tip 3, the PR 2) and the touched tests/unit files): ${U("shared")}, tests/unit/tools-runnable.test.mjs passed`]);
+    assert.deepEqual(calls.map((c) => c.argv.slice(4)), [[U("shared")]], "the test both sides reach runs; a one-sided test does not, nor a test only the tip touched that the PR side does not reach (#8389)");
+    assert.deepEqual(asked, [[U("shared")]]);
+    assert.deepEqual([crossing.ok, crossing.evidence], [true, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); 1 unit file(s) re-tested on the merge result (the unit files both sides select (tooling-fast's --changed selection: newer tip 3, the PR 2) and the touched tests/unit files): ${U("shared")} passed`]);
     // The #5568 shape (gate run 43975288518): the union measured over the cap, what both sides select fits. The
     // estimate decides on the planned files, so the row re-tests instead of refusing.
-    const cap = (files) => (files.length > 2 ? 712_000 : 226_000);
+    const cap = (files) => (files.length > 1 ? 712_000 : 226_000);
     assert.equal(retestOnMerge({ cwd: W, tip, head, ciAt, run, select: both, estimate: cap }).ok, true);
     assert.equal(cap(both(seen[0]).files), 712_000, "the union of this fixture is what the row refused before #5597");
     // A side that still selects too much is still refused: the cap is not raised.
     const wideBoth = (paths) => ({ files: [U("shared"), U("pr-only"), U("tip-only")], reason: "matched" });
     const still = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: wideBoth, estimate: cap });
-    assert.deepEqual([still.ok, still.evidence], [false, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 4 unit file(s) (the unit files both sides select (tooling-fast's --changed selection: newer tip 3, the PR 3) and the touched tests/unit files), measured ~712 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`]);
-    // An infra path on the tip widens the union: the touched tests/unit files run, as before; no side is consulted
-    // and nothing is estimated.
+    assert.deepEqual([still.ok, still.evidence], [false, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 3 unit file(s) (the unit files both sides select (tooling-fast's --changed selection: newer tip 3, the PR 3) and the touched tests/unit files), measured ~712 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`]);
+    // An infra path widens the union: the touched tests/unit files the PR side reaches run (here every side widens,
+    // so it reaches the tip's touched test). Both sides are read (#8389), and the files are estimated like any plan:
+    // a slow touched suite is refused for breadth with a reason, not SIGKILLed at the per-file cap.
     seen.length = 0; calls.length = 0; asked.length = 0;
     const infra = (paths) => { seen.push(paths); return { files: ["x"], reason: "tracked", widened: "package.json forces full suite" }; };
-    const widenedRow = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: infra, estimate: (files) => { asked.push(files); return 999_000; } });
-    assert.deepEqual([seen.length, asked.length, calls.map((c) => c.argv.slice(4))], [1, 0, [["tests/unit/tools-runnable.test.mjs"]]]);
+    const widenedBroad = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: infra, estimate: (files) => { asked.push(files); return 999_000; } });
+    assert.deepEqual([seen.length, asked, calls.length, widenedBroad.ok, widenedBroad.broad], [3, [["tests/unit/tools-runnable.test.mjs"]], 0, false, true]);
+    assert.equal(widenedBroad.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 1 unit file(s) (the touched tests/unit files (the selection widened: package.json forces full suite)), measured ~999 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
+    seen.length = 0; asked.length = 0;
+    const widenedRow = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: infra, estimate: (files) => { asked.push(files); return 30_000; } });
+    assert.deepEqual([seen.length, asked.length, calls.map((c) => c.argv.slice(4))], [3, 1, [["tests/unit/tools-runnable.test.mjs"]]]);
     assert.deepEqual([widenedRow.ok, widenedRow.evidence], [true, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); 1 unit file(s) re-tested on the merge result (the touched tests/unit files (the selection widened: package.json forces full suite)): tests/unit/tools-runnable.test.mjs passed`]);
     // A side whose selection cannot be read refuses.
     assert.equal(retestOnMerge({ cwd: W, tip, head, ciAt, run, estimate, select: (paths) => (paths.length === 1 ? { error: "tooling-fast selection failed: side" } : both(paths)) }).evidence, "re-test not runnable: tooling-fast selection failed: side");
@@ -3044,7 +3061,9 @@ test("#5407 #5597 retestPlan: the files both sides select plus the touched unit 
   const union = { files: [U("a"), U("n"), U("p"), U("deleted")], reason: "matched" };
   const N = { files: [U("a"), U("n"), U("deleted")], reason: "matched" }, P = { files: [U("a"), U("p"), U("deleted")], reason: "matched" };
   assert.deepEqual(retestPlan({ newer: ["js/a.js", U("b")], pr: ["js/b.js", U("deleted")], selection: union, sides: { newer: N, pr: P }, exists: has }),
-    { files: [U("a"), U("b")], how: how(3, 3) }, "shared a, touched b; n and p are one-sided, deleted is not on the merge");
+    { files: [U("a")], how: how(3, 3) }, "shared a; n and p are one-sided, b is touched only on the tip and the PR side does not select it (#8389), deleted is not on the merge");
+  assert.deepEqual(retestPlan({ newer: ["js/a.js", U("b")], pr: ["js/b.js", U("c")], selection: union, sides: { newer: N, pr: { ...P, files: [...P.files, U("b")] } }, exists: has }).files,
+    [U("a"), U("b"), U("c")], "a tip-touched test the PR side selects stays, and the PR's own touched test always does");
   // One side widens on its own (it pins nothing, so it may reach anything): the other side's files stand.
   const wide = { files: ["every"], reason: "no-pin-match", widened: "no-pin-match" };
   assert.deepEqual(retestPlan({ newer: [["assets", "x.bin"].join("/")], pr: ["js/b.js"], selection: union, sides: { newer: wide, pr: P }, exists: has }),
@@ -3663,7 +3682,8 @@ test("D-045 retest: a credited head is never skipped, and a red re-test refuses"
     const h0 = f.g("rev-parse", "HEAD");
     f.g("checkout", "-q", "deploy-x"); f.write(U("y"), "// y\n"); f.g("add", "-A"); f.g("commit", "-q", "-m", "tip test");
     const tip = f.g("rev-parse", "HEAD"); f.g("checkout", "-q", "pr"); const h1 = f.sync();
-    const select = (paths) => ({ files: paths.filter((p) => p.startsWith("tests/unit/")), reason: "matched" });
+    // The PR side reaches the tip's test (#8389: a tip-only touched test is re-tested only where the PR selects it).
+    const select = (paths) => ({ files: [...new Set(paths.flatMap((p) => (p === U("x") ? [p, U("y")] : p.startsWith("tests/unit/") ? [p] : [])))].sort(), reason: "matched" });
     const ran = [];
     const run = (cmd, argv) => { ran.push(argv); return { status: 0, stdout: "", stderr: "" }; };
     // The CI run is far newer than every tip commit: without a credit the row would skip ("CI tested this combination").
@@ -3677,6 +3697,66 @@ test("D-045 retest: a credited head is never skipped, and a red re-test refuses"
     assert.equal(retestOnMerge({ cwd: f.W, tip, head: h1, ciAt, credited: h0, run: redRun, select, estimate: () => null }).ok, false, "retest red blocks");
     const empty = retestOnMerge({ cwd: f.W, tip: h0, head: h1, ciAt, credited: h0, run, select, estimate: () => null });
     assert.deepEqual([empty.ok, empty.kind], [false, "nothing"], empty.evidence);
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
+
+test("#8389 #8297 retest: a 600 s suite touched only on the tip is not re-tested for a PR that does not select it, the screen's bound is the row's plan, and a slow suite the PR reaches is refused with a reason, not SIGKILLed", () => {
+  const T = scratch("merge-gate-tiponly-");
+  const W = path.join(T, "w");
+  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const git = (env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: W, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
+  const J = (n) => ["js", `${n}.js`].join("/");
+  const SLOW = U("slow-full-vm"), MINE = U("mine"), INFRA = ["tools", "manifest.cjs"].join("/");
+  // The gate's selection, stubbed: an infra path widens; js/a.js selects MINE; a tests/unit path selects itself.
+  const select = (paths) => {
+    const files = [...new Set(paths.flatMap((f) => (f === J("a") ? [MINE] : f.startsWith("tests/unit/") ? [f] : [])))].sort();
+    return paths.includes(INFRA) ? { files: ["every"], widened: "tools/manifest.cjs forces full suite" } : { files, reason: "matched" };
+  };
+  // gateEstimate itself on the fixture: every file unmeasured, so a declared timeout past the per-file cap is its cost.
+  const estimate = (files) => gateEstimate(files, { root: W, run: (cmd, argv) => ({ status: 0, stdout: JSON.stringify({ ms: 10_000, unmeasured: JSON.parse(argv.at(-1)) }) }) });
+  const ran = [];
+  const run = (cmd, argv) => { ran.push(argv.slice(4)); return { status: 0, stdout: "", stderr: "" }; };
+  try {
+    fs.mkdirSync(W);
+    git(at("2026-12-03T10:00:00Z"), "init", "-q", "-b", "deploy-x");
+    write(J("a"), "// v1\n"); write(MINE, "// v1\n"); write(INFRA, "// v1\n");
+    git(at("2026-12-03T10:00:00Z"), "add", "-A"); git(at("2026-12-03T10:00:00Z"), "commit", "-q", "-m", "base");
+    git(at("2026-12-03T10:10:00Z"), "checkout", "-q", "-b", "pr");
+    write(J("a"), "// the PR\n"); write(MINE, "// the PR\n");
+    git(at("2026-12-03T10:10:00Z"), "commit", "-q", "-am", "the PR");
+    const head = git(undefined, "rev-parse", "HEAD");
+    git(undefined, "checkout", "-q", "deploy-x");
+    // #8390's shape, after the PR's CI run: the tip adds a gate-only suite declaring 600 s, plus an infra path (widens).
+    write(SLOW, "test('full field', { timeout: 600_000 }, () => {});\n"); write(INFRA, "// v2\n");
+    git(at("2026-12-03T11:37:00Z"), "add", "-A"); git(at("2026-12-03T11:37:00Z"), "commit", "-q", "-m", "#8390");
+    const tip = git(undefined, "rev-parse", "HEAD");
+    const ciAt = "2026-12-03T11:00:00Z";
+    const t = newerTipPaths({ cwd: W, tip, head, ciAt });
+    assert.deepEqual(t.newer, [SLOW, INFRA].sort());
+    const exists = (f) => fs.existsSync(path.join(W, f));
+    assert.ok(estimate([SLOW]) >= 600_000, "the 600 s suite alone passes the line (gateEstimate's declared-timeout rule)");
+    // (1) The row: the tip-only suite is not in the plan; the PR's own touched test runs, estimated small.
+    const plan = retestSelect({ newer: t.newer, pr: t.pr, select, exists });
+    assert.equal(plan.widened, true);
+    assert.deepEqual(plan.files, [MINE], "the tip's 600 s suite stays out: the PR side does not select it");
+    const row = retestOnMerge({ cwd: W, tip, head, ciAt, run, select, estimate });
+    assert.equal(row.ok, true, row.evidence);
+    assert.deepEqual(ran, [[MINE]]);
+    // (2) The screen's bound is the row's plan, file for file, and under the line.
+    const bound = retestBound(t.pr, { newer: t.newer, select, estimate, exists });
+    assert.deepEqual(bound.files, plan.files);
+    assert.ok(bound.ms <= RETEST_REFUSE_MS, `bound ${bound.ms}`);
+    // A PR that DOES reach the slow suite (its own selection names it): planned, and the widened row refuses it for
+    // breadth with the declared timeout as its reason (before: unestimated, then SIGKILLed at 300 s); the bound agrees.
+    const reaches = (paths) => (paths.includes(J("a")) && !paths.includes(INFRA) ? { files: [MINE, SLOW], reason: "matched" } : select(paths));
+    ran.length = 0;
+    const slowRow = retestOnMerge({ cwd: W, tip, head, ciAt, run, select: reaches, estimate });
+    assert.deepEqual([slowRow.ok, slowRow.broad, ran.length], [false, true, 0], slowRow.evidence);
+    assert.equal(slowRow.evidence, `1 tip merge(s) since the CI run (${tip.slice(0, 8)}); the re-test would run 2 unit file(s) (the touched tests/unit files (the selection widened: tools/manifest.cjs forces full suite)), measured ~600 s at --jobs=3, over the 420 s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
+    const slowBound = retestBound(t.pr, { newer: t.newer, select: reaches, estimate, exists });
+    assert.deepEqual(slowBound.files, [MINE, SLOW].sort());
+    assert.equal(slowBound.ms > RETEST_REFUSE_MS, !!slowRow.broad, "the screen refuses exactly what the row refuses");
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
 
@@ -3924,11 +4004,12 @@ test("land.yml retry (trains as default): no solo re-gate is dispatched while a 
   let r = go([7], queue(train, node(7)));
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(sent(r), [], "#7 would only wait for train #6671");
-  assert.deepEqual(r.summary.split("\n").filter(Boolean), ["::notice::#7: a train is in flight; this PR boards the next train, so no solo re-gate is dispatched"]);
+  assert.deepEqual(r.summary.split("\n").filter(Boolean), ["::notice::#7: train first — not a train or a red-tip fixer, so no solo re-gate is dispatched; it boards the next train (the tip pass and the sweep re-gate it)"]);
   assert.deepEqual(sent(go([7, 6671], queue(train, node(7)))), [6671], "the train itself is re-gated");
   assert.deepEqual(sent(go([8], queue(train, node(8, { labels: [{ name: "deploy:red" }] })))), [8], "a deploy:red fixer is re-gated");
-  assert.deepEqual(sent(go([7], queue(node(7)))), [7], "no train open: as before");
-  assert.deepEqual(sent(go([7], queue({ ...train, labels: { nodes: [{ name: "land" }, { name: "train" }, { name: "hold" }] } }, node(7)))), [7], "a held train is not in flight");
+  assert.deepEqual(sent(go([7], queue(node(7)))), [], "#8353 row 9: no train open either, a plain PR still gets no solo re-gate");
+  assert.deepEqual(sent(go([7], queue(node(7, { labels: [{ name: "priority" }] })))), [7], "a `priority` PR (a possible fixer, as resolve exempts it) is");
+  assert.deepEqual(sent(go([6671], queue({ ...train, labels: { nodes: [{ name: "land" }, { name: "train" }, { name: "hold" }] } }, node(7)))), [], "a held train is in no queue");
 });
 
 test("land.yml sweep (trains as default): a PR waiting on the open train is not re-gated; once no train is open it is", () => {

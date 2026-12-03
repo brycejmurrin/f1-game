@@ -666,8 +666,14 @@ test("temporal AA resolves the cinema output and captures its last live history 
   assert.ok(dof);
   assert.equal(input.value, dof.target.texture);
   assert.equal(input.value.type, THREE.HalfFloatType, "cinema preserves the HDR resolve input");
-  const canvasCopy = draws.filter((d) => !d.target)[0].mat;
+  const canvasDraws = draws.filter((d) => !d.target);
+  const canvasCopy = canvasDraws[0].mat;
   assert.equal(canvasCopy.name, "tlx-post-traa-out");
+  // #7948 m1: the inset rides the history -> canvas copy (graded rect-sized first), not a second canvas pass.
+  assert.equal(canvasDraws.length, 1, "the canvas takes one pass: the copy carries the mirror");
+  assert.ok(draws.some((d) => d.mat === graph.mirror.grade.mat && d.target && d.target.texture.name === "TLXPostMirrorGrade"),
+    "the inset is graded into its own rect-sized target first");
+  assert.equal(post.state().aa.state.mirFold, true);
   const frames = post.state().aa.state.frames;
   draws.length = 0;
   const shot = post.captureTarget();

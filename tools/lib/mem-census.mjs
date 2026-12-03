@@ -116,12 +116,23 @@ export async function censusAfterGc(page, cdp) {
 }
 
 /** Growth evidence for forced-GC heap readings (MiB) from repeated visits to
- * one circuit. Exclude the first-visit warm-up interval. Median growth catches
- * repeated drift despite an occasional flat/negative interval; min is retained
- * for consumers of the old policy. A meaningful policy check needs five visits:
- * three post-warm-up intervals tolerate one measured late warm-up step.
- * Passing this sampled budget does not establish that the application is leak-free. */
-export function sustainedGrowthMB(heaps) {
+ * one circuit, against `boundMB` per pick. Exclude the first-visit warm-up interval.
+ *   - median: the median warmed interval. Catches repeated drift despite one
+ *     flat or negative interval and tolerates one late warm-up step.
+ *   - sameParityMB: per-pick growth between visits two picks apart
+ *     ((heaps[i] - heaps[i-2]) / 2 for i >= 3), the larger of those.
+ *   - sawtooth: sameParityMB <= boundMB / 2. A GC sawtooth that alternates
+ *     between two retained states (Metal, #7464: monaco +17.9/-16.6/+17.4,
+ *     monza +25.9/-24.3/+26.9) swings every interval yet each parity class
+ *     stays flat (<= 1.3 MB a pick recorded).
+ * growthMB, the verdict, is the median, except on a sawtooth, where it is
+ * sameParityMB (within the bound by construction). The excuse cannot clear a
+ * series without a heap drop: with two of three warmed intervals over the bound
+ * and none negative, one two-pick sum exceeds the bound, so sameParityMB > B/2.
+ * A steady leak of any rate over B/2 is never excused. min is kept for old
+ * consumers. A meaningful policy check needs five visits. Passing this sampled
+ * budget does not establish that the application is leak-free. */
+export function sustainedGrowthMB(heaps, boundMB = 10) {
   if (!Array.isArray(heaps) || heaps.length < 3 || heaps.some((h) => typeof h !== "number" || !isFinite(h))) {
     throw new Error("sustainedGrowthMB needs >= 3 finite heap readings, got " + JSON.stringify(heaps));
   }
@@ -131,7 +142,12 @@ export function sustainedGrowthMB(heaps) {
   const ordered = [...rawIntervals].sort((a, b) => a - b);
   const middle = Math.floor(ordered.length / 2);
   const median = ordered.length % 2 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2;
-  return { intervals, rawIntervals, min: Math.min(...intervals), median,
+  const parity = [];
+  for (let i = 3; i < heaps.length; i++) parity.push((heaps[i] - heaps[i - 2]) / 2);
+  const sameParityMB = parity.length ? Math.max(...parity) : median;
+  const sawtooth = parity.length > 0 && sameParityMB <= boundMB / 2;
+  return { intervals, rawIntervals, min: Math.min(...intervals), median, sameParityMB, sawtooth,
+    growthMB: sawtooth ? sameParityMB : median,
     netAfterWarmupMB: heaps.at(-1) - heaps[1], visits: heaps.length,
     policyReady: heaps.length >= 5 };
 }

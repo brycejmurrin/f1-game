@@ -62,7 +62,7 @@ test("iPhone 15 keeps the full logical screen and native resolution when the vie
 });
 
 test("ownerStore splits the export into the json and raw lanes and drops unset keys", () => {
-  const exp = { exportedAt: "t", device: { userAgent: "UA" }, settings: { a: { one: 1, two: "x", three: null }, b: { four: { k: 1 } } } };
+  const exp = { format: "apex26-settings-v1", exportedAt: "t", device: { userAgent: "UA" }, settings: { a: { one: 1, two: "x", three: null }, b: { four: { k: 1 } } } };
   const o = ownerStore({ exportJson: exp, specSource: '{ k: "two", lane: "raw" }' });
   assert.deepEqual(o.store, { json: { one: 1, four: { k: 1 } }, raw: { two: "x" } });
   assert.deepEqual(storeEntries(o.store), { "apex26.one": "1", "apex26.four": '{"k":1}', "apex26.two": "x" });
@@ -234,4 +234,12 @@ test("phone windows: one record, the measured Safari tab, read by bryce-phone, t
   // Only 344 remains unsupported by either Safari reading.
   const heights = [...GEOS.filter((g) => g.w === 852).map((g) => g.h), ...VIEWPORTS.filter((e) => e[1].viewport.width === 852).map((e) => e[1].viewport.height)];
   assert.deepEqual(heights.filter((h) => h === 344), [], "no guessed Safari height");
+});
+
+test("ownerStore seeds every settings export in tests/data, the format-less appearance snapshot too (#7933 m6)", () => {
+  const files = fs.readdirSync(path.join(ROOT, "tests/data")).filter((n) => /^(settings-.*export.*|phone-appearance-.*)\.json$/.test(n));
+  for (const n of files) {
+    const o = ownerStore({ file: "tests/data/" + n });
+    assert.ok(Object.keys(storeEntries(o.store)).length > 0, n + " seeds its preferences");
+  }
 });

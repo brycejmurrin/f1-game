@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @doc Land stall watchdog: a land PR unmoved > 60 min, an idle train with >= 2 cars, a land.yml job queued > 10 min.
+ * @doc Land stall watchdog: land PR unmoved > 60 min or on a closed train, idle train, land.yml job queued > 10 min.
  * @section runner
  * @skill steward
  *
@@ -19,6 +19,10 @@
  *   CLEAN-UNARMED #<n> <age>: …         a `land` PR whose gate passed, mergeable_state `clean`, unarmed, the pass older
  *                                       than 30 min or measured on a moved tip (lib/merge-status.mjs): nothing will
  *                                       arm it (#7803 #7808, 2026-12-01). It replaces that PR's LAND-STALL line.
+ *   STALE-GATE #<n> train #<t> closed: …  a `land` PR whose newest `gate` description names a train (`train #<t> in
+ *                                       flight`, `car of open train #<t>`) that is no longer open: the gate stopped
+ *                                       measuring when that train closed (CI review #8353 row 1: four PRs named a
+ *                                       train closed 3-5 h earlier). It replaces that PR's LAND-STALL line.
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
@@ -39,6 +43,19 @@ export const MIN_CARS = 2;
 export const QUEUE_MIN = 10;
 const TRAIN = "train/";
 
+/** The train a `gate` description names (`train #<t> in flight`, `car of open train #<t>`), else null. Pure. */
+export function gateTrain(description) {
+  const m = /\btrain #(\d+)\b/.exec(String(description || ""));
+  return m ? Number(m[1]) : null;
+}
+/** The train a land PR's gate names when that train is not in `openTrains` (a Set of open train/ PR numbers), else
+ *  null. An unknown open list (null) never flags. Pure. */
+export function staleGateTrain(ms, openTrains) {
+  if (!openTrains || !ms || ms.state === "none") return null;
+  const t = gateTrain(ms.description);
+  return t != null && !openTrains.has(t) ? t : null;
+}
+
 const names = (pr) => (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
 const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
 
@@ -52,6 +69,7 @@ const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
  */
 export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], now = Date.now() }) {
   const out = [];
+  const openTrains = new Set(open.filter((p) => String(p?.head?.ref || "").startsWith(TRAIN)).map((p) => p.number));
   for (const pr of [...open].sort((a, b) => a.number - b.number)) {
     const l = names(pr);
     if (pr.draft || !l.includes("land") || l.includes("hold")) continue;
@@ -60,6 +78,11 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
       .find((f) => f.startsWith("CLEAN-UNARMED"));
     if (clean) {
       out.push({ kind: "clean", line: `CLEAN-UNARMED #${pr.number} ${clean.slice(14)}: merge gate ${mergeLabel(ms, now)}, mergeable clean, not armed — ${String(pr.title || "").slice(0, 50)}` });
+      continue;
+    }
+    const closed = staleGateTrain(ms, openTrains);
+    if (closed != null) {
+      out.push({ kind: "stale-gate", line: `STALE-GATE #${pr.number} train #${closed} closed: merge gate ${mergeLabel(ms, now)} still names it; nothing re-gates this PR until land.yml runs again — ${String(pr.title || "").slice(0, 50)}` });
       continue;
     }
     const at = ms.at || pr.updated_at;
@@ -91,7 +114,7 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
 export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
-  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("train") ? "train idle" : "trains ok"}, ${n("queue")} queued)`;
+  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${n("train") ? "train idle" : "trains ok"}, ${n("queue")} queued)`;
 }
 
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
@@ -149,6 +172,7 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   LAND-STALL #<n>   an open, ready \`land\` PR whose newest \`gate\` status is older than ${UNMOVED_MIN} min
   TRAIN-IDLE        no train open, >= ${MIN_CARS} boardable cars, no train/ PR opened in ${TRAIN_IDLE_MIN} min
   CLEAN-UNARMED #<n>  gate passed, mergeable clean, unarmed > 30 min or on a moved tip
+  STALE-GATE #<n>   the \`gate\` description names a train that is no longer open
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");
