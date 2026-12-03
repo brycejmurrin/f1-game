@@ -6,7 +6,7 @@
 // Notch insets are injected (headless reports env(safe-area-inset-*) as 0).
 import { BRYCE_WINDOWS, readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 // The legacy LOAD SETTINGS export (TEXT large): the UI scaling contract (PR #5154) measures at it.
 // It is the October 2026 LEGACY export (tools/lib/bryce-phone.mjs `legacy`: HUD 155, BUTTON 245), a heavy fixture, not his phone today.
@@ -24,8 +24,7 @@ async function openTrace(page, v, drivers, arrange = false) {
     const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); };
     document.head ? add() : document.addEventListener("DOMContentLoaded", add, { once: true });
   }, `:root{--sal:${v.sal}px!important;--sat:${v.sat}px!important;--sar:${v.sar}px!important;--sab:${v.sab}px!important}`);
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.click("#mb-data");
   await page.waitForSelector("#datahub:not([hidden])");
   await page.waitForFunction(() => typeof F1API !== "undefined" && document.getElementById("dh-tab-telemetry"), null, { polling: 100 });
@@ -172,8 +171,7 @@ async function openHubAtExport(page, v) {
     const add = () => { const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); };
     document.head ? add() : document.addEventListener("DOMContentLoaded", add, { once: true });
   }, `:root{--sal:${v.sal}px!important;--sat:${v.sat}px!important;--sar:${v.sar}px!important;--sab:${v.sab}px!important}`);
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   const imp = await page.evaluate((d) => SettingsExport.applySettings(d, {}), LEGACY_PROFILE);
   expect(imp.ok, "owner export imports: " + JSON.stringify(imp)).toBe(true);
   await page.reload();

@@ -13,7 +13,7 @@
 // waits; on an idle box the boot alone takes up to 24.6 s and a day/night
 // lamp transition up to 17.3 s, so every test here failed on the budget
 // rather than on the renderer. See fixtures.js.
-import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
+import { test, expect, TRACK_MS, bootApex } from "../helpers/fixtures.js";
 // setTimeOfDay -> lightState().numLights settles: measured 12.8-17.3 s idle.
 const LIGHT_MS = 45000;
 test.describe.configure({ timeout: 240_000 });   // several of those waits per test
@@ -25,8 +25,7 @@ const LANDSCAPE = { width: 844, height: 390 };
 // worktree, which is what separates "the box" from "the diff". Run that check
 // before reading a red renderer run as a regression.
 async function loadRace(page, id = "monza") {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((t) => window.__apex.race(t), id);
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: TRACK_MS });
   await page.evaluate(() => window.__apex.go());

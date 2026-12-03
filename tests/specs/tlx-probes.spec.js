@@ -5,7 +5,7 @@
 // scrape. CI pins three's WebGL2 fallback via apex26.tlxForceGL so local
 // repros match even though Chromium also enables software WebGPU.
 // Grows per milestone: M2 pixel-nonblank, M3+ __tlx shader-dump/?viz= hooks.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { awaitPresentedFrame, screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
 import { frameContent, screenshotPixels } from "../helpers/visual-oracle.js";
 
@@ -90,8 +90,7 @@ test.describe("TLX — boot", () => {
     await page.addInitScript(() => {
       try { localStorage.removeItem("apex26.gfxBackend"); } catch (_) {}
     });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const info = await page.evaluate(async () => {
       let hasAdapter = false;
       try {
@@ -112,8 +111,7 @@ test.describe("TLX — boot", () => {
     // one earlier probe touching canvas#game would undo the fix with nothing to
     // see. Only the live context can answer, and the answer is why the painted
     // bodywork of a car is not 35% see-through (js/render/three/tlx.js).
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const attrs = await page.evaluate(() => {
       const cv = document.querySelector("canvas#game");
       const gl = cv && cv.getContext("webgl2");
@@ -128,8 +126,7 @@ test.describe("TLX — boot", () => {
   test("track renders a non-blank frame on TLX (M2 world geometry)", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0));
@@ -146,8 +143,7 @@ test.describe("TLX — boot", () => {
   test("M4 shadow subsystem arms on a day race (car map per-frame, lamp idle)", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -190,8 +186,7 @@ test.describe("TLX — boot", () => {
     const t0 = Date.now();   // the post-chain wait below spends what is LEFT of this test's budget
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -240,8 +235,7 @@ test.describe("TLX — boot", () => {
   test("M8 godray path arms on a night race (lamp snapshot consumed)", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("singapore"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -280,8 +274,7 @@ test.describe("TLX — boot", () => {
   test("M5 sky arms on a race frame and honours the night gate", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -304,8 +297,7 @@ test.describe("TLX — boot", () => {
   test("M6 FX paths record on a night race (glow halos, blob shadows, decals)", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("singapore"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     // Chase (not the shipped cockpit default): park() shoves the AI field 600 m
@@ -358,8 +350,7 @@ test.describe("TLX — boot", () => {
   test("M6 skid batch records after a hard driven stint", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     // A SLIDING CAR, HELD SLIDING — not a crashed one.
@@ -460,8 +451,7 @@ test.describe("TLX — boot", () => {
   test("M7 chunked path culls and frees the source arrays on a street circuit", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("singapore"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -493,8 +483,7 @@ test.describe("TLX — boot", () => {
     // TLX reads apex26.tlxEnvProbe ONCE at create (js/render/three/tlx.js
     // _envOptOut), so the opt-in has to be in storage before the page boots.
     await page.addInitScript(() => { try { localStorage.setItem("apex26.tlxEnvProbe", "1"); } catch (_) {} });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     // The probe only runs when CAR ENV REFLECTION (carEnvCube) > 0 — many
@@ -560,8 +549,7 @@ test.describe("TLX — boot", () => {
   });
 
   test("M9 gpuTimer is contract-legal on WebGL2 (off on software GL, live on real GL)", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     const st = await page.evaluate(() => {
@@ -586,8 +574,7 @@ test.describe("TLX — boot", () => {
 
   test("M4 shadow-state hooks report through the TLX surface (car + lamp)", async ({ page }) => {
     const t0 = Date.now();   // the arm wait below spends what is LEFT of this test's budget
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
     await page.evaluate(() => window.__apex.park(0.1));
@@ -607,8 +594,7 @@ test.describe("TLX — boot", () => {
   test("M10 track builds its meshes through the injected TLX backend (façade wiring)", async ({ page }) => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     // Singapore is a street circuit: the build emits both plain meshes
     // (floor/road/terrain/water/gate/startline) AND chunked meshes (props +
     // glass), so it exercises createMesh AND createChunkedMesh on the backend.
@@ -650,8 +636,7 @@ test.describe("TLX — boot", () => {
     const errors = [];
     page.on("console", (m) => { if (m.type() === "error" && !/favicon/i.test(m.text())) errors.push(m.text()); });
     const sample = async () => {
-      await page.goto("/");
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page);
       await page.evaluate(() => window.__apex.race("monza"));
       await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: 60_000 });
       await page.evaluate(() => window.__apex.park(0.1));
@@ -686,8 +671,7 @@ test.describe("TLX — boot", () => {
   });
 
   test("menu is reachable and canvas is sized (no-track begin/present path)", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await expect(page.locator("#mb-race")).toBeVisible();
     const dims = await page.evaluate(() => {
       const c = document.getElementById("game");

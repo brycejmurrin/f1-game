@@ -1,7 +1,7 @@
 // @ts-check
 // CLOSE GARAGE must dismiss on one real mouse click even when #loading is up
 // in the busy phase (z-index above #carsetup). Regression for live acb6a7a.
-import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { toMenu } from "../helpers/shared-page.js";
 
@@ -113,8 +113,7 @@ test.describe("garage close — one click during the open crossfade", () => {
 test("work on car hides the helmet visor until the driving view returns", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("apex26.helmetVisor", "clear"));
   await pinFactorySeat(page);
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.tt("bahrain", "day"));
   await awaitTrackBuild(page);
   await page.evaluate(() => {

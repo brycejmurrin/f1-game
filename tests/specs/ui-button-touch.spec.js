@@ -5,7 +5,7 @@
 // shared CI coverage is native GLX; TLX product coverage lives in tlx-probes.
 // Without that pin this file cold-booted TLX after a long selected shard and
 // waitReady died at BOOT_MS with the title screen still up (CI run 36967469812).
-import { test, expect, BOOT_MS, clickLive, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, clickLive, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
@@ -1647,8 +1647,7 @@ test.describe("Touch dock — REPOSITION per scheme", () => {
 // only way to play against another person were both invisible from it. This is
 // the guard that a mode added later gets a line here too.
 test("HOW TO PLAY names every way to play", async ({ page }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.locator("#mb-help").click();
   await expect(page.locator("#howtoplay")).toBeVisible();
   const body = await page.locator("#howtoplay .sheet-body").innerText();

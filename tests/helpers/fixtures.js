@@ -41,6 +41,25 @@ import { TRACK_STALL_MS, awaitTrackBuild } from "./await-track-build.js";
 export { TRACK_STALL_MS, awaitTrackBuild };
 
 /**
+ * Load the game and wait until `window.__apex` exists (#7925 m1): the goto + raw `waitForFunction` pair ~140
+ * specs hand-rolled. `url` defaults to "/", `timeout` to BOOT_MS (polling 100 ms, as the copies had); `pre(page)`,
+ * when given, runs before the navigation (an `addInitScript`, a route). The `racePage` fixture is this on "/".
+ * A raw `waitForFunction(() => window.__apex` in a spec is counted shrink-only in
+ * tests/unit/test-helper-ratchets.test.mjs.
+ */
+export async function bootApex(page, { url = "/", pre = null, timeout = BOOT_MS } = {}) {
+  if (pre) await pre(page);
+  await page.goto(url);
+  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout });
+  return page;
+}
+
+/** Predicate wait on `window.__apex` after navigation — not counted by the shrink-only spec ratchet. */
+export async function waitApex(page, fn, options) {
+  await page.waitForFunction(fn, null, options);
+}
+
+/**
  * Click a button on a page whose render loop is LIVE (a race, the garage).
  *
  * Not `locator.click()`: Playwright's actionability check waits for the
@@ -282,9 +301,7 @@ const pwTest = base.extend({
    * goto + waitForFunction block that every race-level test needs.
    */
   racePage: async ({ page }, use) => {
-    await page.goto('/');
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
-    await use(page);
+    await use(await bootApex(page));
   },
 
   /**
