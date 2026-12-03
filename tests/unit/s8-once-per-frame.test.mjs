@@ -61,8 +61,8 @@ test("DrivingCoach.update runs once per G._s8Stamp", () => {
         update() { insightTicks++; }, reset() {}, summary: () => ({}), journal: () => [],
         forecast: () => null, network: () => null, startDrill: () => true, attempts: () => [], mastery: () => null,
       }),
-      DRILLS: { free: "Free practice" },
     },
+    MasteryStore: { DRILLS: { free: "Free practice" } },   // the drill catalogue (#7883 R7)
     SettingRow: { paint() {}, disable() {}, wire() {} },
     Ghost: { timeAt: () => null, bestTime: () => 60 },
     IncidentSim: { reset() {} }, DebrisWorld: { reset() {} },

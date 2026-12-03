@@ -27,7 +27,8 @@ function fixture() {
   const ins = { update() {}, reset() {}, summary: () => ({}), journal: () => [], forecast: () => null, network: () => null,
     startDrill: () => true, attempts: () => [], mastery: () => null };
   const ctx = vm.createContext({
-    RaceInsights: { create: () => ins, DRILLS: { free: "Free practice", corner: "Drive through the next corner" }, needsRivals: () => false },
+    RaceInsights: { create: () => ins },   // the drill catalogue is MasteryStore's (#7883 R7)
+    MasteryStore: { DRILLS: { free: "Free practice", corner: "Drive through the next corner" }, needsRivals: () => false },
     SettingRow: { wire: (row, o) => { if (row) wired.set(row.id, o); }, paint: (row, v) => { if (row) painted.set(row.id, v); }, disable() {} },
     LazyBundles: { live: () => ({ ensureRaceSession: () => { ensures++; return new Promise((r) => { land = r; }); } }) },
     Ghost: { timeAt: () => null, bestTime: () => 60 }, PhysicsConsts: { BRAKE: 22, REVISION: "t" },
