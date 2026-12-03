@@ -405,8 +405,7 @@ const DataHub = (function () {
     Log.info("data", "tab " + id + " load");
     clear(contentEl);
     contentEl.appendChild(spinner());
-    const staleApi = typeof F1API !== "undefined" && F1API.staleSince ? F1API : null;   // absent in hand-made test stubs
-    const staleMark = staleApi ? staleApi.staleMark() : 0;
+    const stale = DataTabUtils.staleTracker();   // tracks nothing without F1API (hand-made test stubs)
 
     function onOk(node) {
       if (gen[id] !== myGen) {
@@ -418,7 +417,7 @@ const DataHub = (function () {
       Log.info("data", "tab " + id + " done");
       // A failed refetch that fell back to the API's stored copy: the footnote
       // dates the copy, not this render (`at` still governs node reuse).
-      const staleAt = staleApi ? staleApi.staleSince(staleMark) : null;
+      const staleAt = stale.since();
       state[id] = {
         node: node,
         at: Date.now(),
