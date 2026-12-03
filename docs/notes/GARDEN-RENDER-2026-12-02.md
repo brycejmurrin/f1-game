@@ -4,6 +4,8 @@ Kind: survey
 Re-measure-by: 2027-01-06
 Summary: Eight confirmed structure rows in js/render, js/lighting, js/fx and js/camera, ranked for later carves. No behaviour change in this note.
 
+Issue: https://github.com/brycejmurrin/f1-game/issues/8332
+
 Deploy tip read: `origin/claude/f1-game-project-26h3ng` at `6c07971e5dc9f22eabaf1ee1868f50f2a801da9c` (fetched 2026-12-03). The tree surveyed is checkout `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0`. `git diff --stat` of `js/render`, `js/lighting`, `js/fx` and `js/camera` between those two shas is empty.
 
 Census: `node tools/check/ratchets.mjs --json` on that checkout. Slice rows at slack 0 (value equals ceiling): `js/render/glx/glx.js` lines 2926/2926, `js/render/three/tlx.js` 6981/6981, `js/render/three/tlx-post.js` 1993/1993, `js/render/three/tlx-shadow.js` 1393/1393, `js/render/three/tsl-lit.js` 3677/3677. Open batch #7926 already owns adding those TLX ceilings and the GLX materials / instanced / decal carves. This note does not re-open them.
