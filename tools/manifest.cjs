@@ -1416,6 +1416,7 @@ const LAZY_CAM_EDITOR_EDGES = [];
 // CAREER FILE save/load reads CareerBackup. Dom / Career stay FULL; planning
 // cards load before the screen that calls them.
 const LAZY_CAREER_UI = [
+  "js/career/career-backup-merge.js", // CareerBackupMerge: the backup's season/badges/daily/records merges (#7879; read at call time)
   "js/career/career-backup.js", // CareerBackup: versioned six-slot export/import (reads store / SaveMigrate at call time)
   "js/career/career-planning-ui.js", // read-only planning cards and explicit recovery
   "js/career/career-ui.js",   // CareerScreen

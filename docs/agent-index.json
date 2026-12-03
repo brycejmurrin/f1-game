@@ -2856,6 +2856,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/career-backup-merge.js",
+      "global": "CareerBackupMerge",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
       "path": "js/career/career-backup.js",
       "global": "CareerBackup",
       "roster": "LAZY_CAREER_UI"

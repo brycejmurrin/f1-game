@@ -304,7 +304,7 @@ function bootCareer(opts = {}) {
   const ctx = vm.createContext(sb);
   ensureM4(ctx);
   seedSaveMigrateCareer(ctx);
-  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js", "js/career/career-backup.js"]) {
+  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js", "js/career/career-backup-merge.js", "js/career/career-backup.js"]) {
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   }
   const SE = vm.runInContext("SettingsExport", ctx);

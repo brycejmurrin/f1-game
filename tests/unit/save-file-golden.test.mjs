@@ -51,7 +51,7 @@ const LOAD = [
   "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/input/pedal-travel.js", "js/ui/dock-layout.js",
   "js/car/custom-liveries.js", "js/ui/title-layout.js", "js/ui/screen-looks.js", "js/ui/appearance-studio-ui.js",
   "js/ui/appearance-studio.js", "js/ui/progress-backup.js",
-  "js/career/career-backup.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/settings-export-body.js",
+  "js/career/career-backup-merge.js", "js/career/career-backup.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/settings-export-body.js",
 ];
 
 async function boot({ desktop = false } = {}) {

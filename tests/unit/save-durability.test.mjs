@@ -568,6 +568,7 @@ test("a non-owning tab cannot restore, mirror, retry, import or checkpoint caree
   assert.equal((await points(viewer).capture("driver", 0, save(2), { reason: "round" })).reason, "writer-busy");
   viewer.c.Career = careerSlots;
   ensureM4(viewer.c);
+  vm.runInContext(src("js/career/career-backup-merge.js"), viewer.c, { filename: absSrc("js/career/career-backup-merge.js") });
   vm.runInContext(src("js/career/career-backup.js") + ";globalThis.backup=CareerBackup", viewer.c, { filename: absSrc("js/career/career-backup.js") });
   assert.equal(viewer.c.backup.writeSlot("driver", 0, save(2)).reason, "writer-busy");
   assert.equal(viewer.c.backup.wipeAllSlots, undefined, "no test-only slot wipe export");
