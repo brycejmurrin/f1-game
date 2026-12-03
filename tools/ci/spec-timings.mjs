@@ -37,6 +37,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { attr, isSpecFile, normaliseSpec, testcases } from "../lib/junit.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const TIMINGS_FILE = "tests/data/spec-timings.json";
@@ -98,24 +99,9 @@ export function validName(name) {
 
 const round = (n) => Math.round(n * 1000) / 1000;
 
-/** `specs/<id>.spec.js` or `./tests/specs/<id>.spec.js` -> `tests/specs/<id>.spec.js`.
- *  Junit's classname drops the tests/ prefix, exactly as junit-failed.mjs
- *  records — without this every path fails an existsSync filter downstream. */
-export function normaliseSpec(name) {
-  let file = String(name || "").split(" ")[0].replace(/^\.\//, "");
-  if (!file.startsWith("tests/")) file = "tests/" + file;
-  return file;
-}
-
-const unescapeXml = (s) => String(s)
-  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
-  .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-  .replace(/&amp;/g, "&");
-
-const attr = (attrs, name) => {
-  const m = new RegExp(`\\b${name}="([^"]*)"`).exec(attrs);
-  return m ? unescapeXml(m[1]) : null;
-};
+/** `specs/<id>.spec.js` or `./tests/specs/<id>.spec.js` -> `tests/specs/<id>.spec.js` (tools/lib/junit.mjs owns
+ *  it; an empty name is "" there, where this copy said "tests/"). */
+export { normaliseSpec };
 
 /** Rows `{ts, spec, title, sec}` from one Playwright junit.xml.
  *
@@ -133,20 +119,18 @@ export function parseJunit(xml) {
     const ts = isoSecond(attr(suiteAttrs, "timestamp"));
     if (!ts) continue;
     const suiteName = attr(suiteAttrs, "name");
-    for (const tc of body.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
-      const a = tc[1] || "", inner = tc[2] || "";
-      if (/<skipped\b/.test(inner)) continue;
-      const title = attr(a, "name");
-      const sec = Number(attr(a, "time"));
+    for (const tc of testcases(body)) {
+      if (tc.skipped) continue;
+      const title = tc.name;
+      const sec = Number(attr(tc.attrs, "time"));
       if (!title || !Number.isFinite(sec)) continue;
-      const spec = normaliseSpec(attr(a, "classname") || suiteName);
-      if (!/\.spec\.js$/.test(spec)) continue;
+      const spec = normaliseSpec(tc.classname || suiteName);
+      if (!isSpecFile(spec)) continue;
       // A FAILED final attempt measures the timeout, not the test: billing a
       // 180 s timeout pushed its spec over the selected-gate budget until the
       // sample rolled off, a self-reinforcing drop (docs/BUGS.md, 15-F
       // observations). It still overrides an earlier passing attempt.
-      const failed = /<(failure|error)\b/.test(inner);
-      last.set(keyOf(spec, title), failed ? null : { ts, spec, title, sec });
+      last.set(keyOf(spec, title), tc.failed ? null : { ts, spec, title, sec });
     }
   }
   return [...last.values()].filter(Boolean);

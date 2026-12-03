@@ -756,7 +756,7 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   held line inside the band arms `humanYieldT` at a quarter rate (1.2 s of rub,
   then the AI concedes) and the concession holds while the pair is alongside;
   the post-pass lockout applies when the player passes an AI too.
-- **The first lap** (`AiDrive.startCalm`): a launching car, and for 20 s from
+- **The first lap** (`AiStart.startCalm`): a launching car, and for 20 s from
   the green, +0.2 s of headway and half the attack quality; `c.calmUntil` is
   set when the launch ends, so a car placed at speed is never calm.
 - **Street circuits keep the old passing game** (`track.street`). Every gate
@@ -770,7 +770,7 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   next-corner level election and the first-lap calm all stay). After: monaco
   settled 50, conversion 4.8 %, swap-back 13 %, AI-AI contact 73 (base 83).
 
-- **A standing start is a launch** (`AiDrive.launchPlan` / `launchMul`). Every
+- **A standing start is a launch** (`AiStart.launchPlan` / `launchMul`). Every
   AI car used to accelerate identically, so a 22-car grid held its 8 m pitch for
   fifteen seconds and braked for T1 as one train (measured: median gap 8.0–8.6 m
   from t=1 to t=15, all speeds within 2 m/s). Each car now draws, per race, a

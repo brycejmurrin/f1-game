@@ -10,7 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, argGate, emit, isMain } from "./gen-lib.mjs";
+import { ROOT, argGate, emit, isMain, runMain } from "./gen-lib.mjs";
 import { walkTools } from "./gen-tools-readme.mjs";
 
 export const TARGET = "docs/agent-output/catalog.json";
@@ -140,14 +140,9 @@ export function render(options) { return JSON.stringify(collect(options), null, 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2), gated = argGate(argv);
   if (gated !== null) process.exitCode = gated;
-  else {
-    try {
-      const content = render();
-      if (!argv.includes("--check")) fs.mkdirSync(path.dirname(path.join(ROOT, TARGET)), { recursive: true });
-      process.exitCode = emit(TARGET, content, argv);
-    } catch (error) {
-      process.stderr.write(String(error.message || error) + "\n");
-      process.exitCode = 2;
-    }
-  }
+  else runMain(() => {
+    const content = render();
+    if (!argv.includes("--check")) fs.mkdirSync(path.dirname(path.join(ROOT, TARGET)), { recursive: true });
+    return emit(TARGET, content, argv);
+  });
 }

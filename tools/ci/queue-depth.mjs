@@ -72,7 +72,7 @@
  *   https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
  */
 import fs from "node:fs";
-import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";   // githubToken + curl -K - (token on stdin) + 64 MB maxBuffer
@@ -440,7 +440,7 @@ Exit 0 = ok or hold (never blocks), 2 = bad args, 3 = API/token.`);
   const args = parseArgs(argv);
   if (args.error) { console.error(`queue-depth: ${args.error}`); process.exit(2); }
   if (args.push !== null) {
-    const cur = spawnSync("git", ["branch", "--show-current"], { cwd: ROOT, encoding: "utf8" }).stdout?.trim() || "";
+    const cur = gitTry(["branch", "--show-current"], { cwd: ROOT });
     const p = pushVerdict(args.push, cur);
     if (p.skip) { console.log(p.line); process.exit(0); }
   }

@@ -3381,9 +3381,13 @@ jobs:
     # CANCELLED run still has no verdict (#510), so `!cancelled()` stays.
     if: ${{ !cancelled() }}
     steps:
+      # The aggregator is one self-contained file (node: imports only): check out just it, not the
+      # whole tree (#7886 m2; the selected-verdict job is sparse too). tests/unit/ci-verdict.test.mjs pins it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: tools/ci/ci-verdict.mjs
+          sparse-checkout-cone-mode: false
       - name: Aggregate job results
         env:
           NEEDS: ${{ toJSON(needs) }}
