@@ -8,7 +8,7 @@
   function (api) {
       const { K, lapBounds, out, MAT, n, px, pz, hw, pyMin, hash, every, place, backdrop,
               groundPatch, waterSurface, modelGroup,
-              groundYAt, terrainYAt, groundUnder, onTrack, addBox, addCyl, addPrism, vadd, anchor,
+              groundYAt, terrainYAt, groundAt, groundUnder, onTrack, addBox, addCyl, addPrism, vadd, anchor,
               seat, foundation,
               along, mountain, tree, bush,
               cypress, stonePine, plane, tieredBowl, terrace,
@@ -93,6 +93,7 @@
             const rowLen = len * (0.86 + hv * 0.22);
             // Rows on a hillside sink their soil strip and posts into the slope: skip them.
             const rowYs = [];
+            // Raw on purpose (#7874): a hillside probe; a missed sample skips the row (148 misses).
             for (const [ex, ez] of [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, 0]]) {
               rowYs.push(terrainYAt(a.c[0] + a.t[0] * ex * rowLen / 2 + a.r[0] * ez * 2.3,
                                     a.c[2] + a.t[2] * ex * rowLen / 2 + a.r[2] * ez * 2.3));
@@ -264,8 +265,7 @@
         if (!onTrack(a.c[0], a.c[2], 14)) {
           const b = [a.r, a.u, a.t];
           const SHELL = [0.54, 0.56, 0.60];
-          const gy = terrainYAt(a.c[0], a.c[2]);
-          const base = [a.c[0], Number.isFinite(gy) ? gy : a.c[1], a.c[2]];
+          const base = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }), a.c[2]];
           modelGroup("imola-partenza-stands", {
             center: vadd(base, a.u, 7), size: [8, 14, 28], basis: b,
           }, (stage) => {
@@ -333,11 +333,11 @@
         {
           const ys = [];
           for (const [ox, oz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
-            ys.push(terrainYAt(a.c[0] + (a.r[0] * ox * w + a.t[0] * oz * d) / 2, a.c[2] + (a.r[2] * ox * w + a.t[2] * oz * d) / 2));
+            ys.push(groundAt(a.c[0] + (a.r[0] * ox * w + a.t[0] * oz * d) / 2, a.c[2] + (a.r[2] * ox * w + a.t[2] * oz * d) / 2));
           }
           if (ys.every(Number.isFinite) && Math.max(...ys) - Math.min(...ys) > 1.2) return false;
         }
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         const gu = groundUnder(a.c[0], a.c[2]);
         const y = Math.max(
           Number.isFinite(gy) ? gy : -1e9,
@@ -439,9 +439,8 @@
         if (onTrack(a.c[0], a.c[2], 8)) return;
         const b = [a.r, a.u, a.t];
         // Seat the pad on sampled terrain — anchor raycast can sit slightly
-        // proud on the pit apron; terrainYAt matches ground-audit's sampler.
-        const gy = terrainYAt(a.c[0], a.c[2]);
-        const baseY = Number.isFinite(gy) ? gy : a.c[1];
+        // proud on the pit apron; groundAt matches ground-audit's sampler.
+        const baseY = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
         const base = [a.c[0], baseY, a.c[2]];
         const floors = 8, floorH = 3.8, shaftH = floors * floorH; // ~30 m
         const w = 8.4, d = 10.5;
@@ -832,7 +831,7 @@
         const a = anchor(R(s), side, gap);
         if (onTrack(a.c[0], a.c[2], 20)) return;
         const b = [a.r, a.u, a.t];
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         const gu = groundUnder(a.c[0], a.c[2]);
         const y = Math.max(
           Number.isFinite(gy) ? gy : -1e9,
