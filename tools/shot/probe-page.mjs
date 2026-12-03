@@ -2,34 +2,24 @@
 // @doc Probe helpers: reduced-motion init, backend pick, garage open/settle, soft/#game CDP shot.
 import { writeFileSync } from "node:fs";
 import { WEBGPU_CHROMIUM_ARGS } from "../lib/harness.mjs";
+import chromeArgs from "../lib/webgpu-chrome-args.cjs";
 
-/** Chromium flags per renderer backend (must match backend-compare / gfx-probe / carshot). */
+const { SWIFTSHADER_GL_CHROMIUM_ARGS, HARDWARE_VULKAN_LINUX_ARGS } = chromeArgs;
+
+/** Chromium flags per renderer backend. The flag sets live in tools/lib/webgpu-chrome-args.cjs (#7408 row 15). */
 export function chromiumArgsForBackend(backend, { gpu = "software" } = {}) {
   if (!["three", "webgpu", "webgl2"].includes(backend)) throw new Error(`unknown renderer backend: ${backend}`);
   if (!["software", "hardware"].includes(gpu)) throw new Error(`gpu must be software or hardware, not ${gpu}`);
   if (gpu === "hardware") {
     const args = ["--enable-gpu", ...(process.platform === "linux" ? ["--no-sandbox"] : [])];
     if (backend === "webgl2") return args;
-    // Linux headless Chromium's documented Vulkan setup. This selects the
-    // Vulkan API, not a software adapter: there is deliberately no
-    // --use-vulkan=swiftshader / --use-webgpu-adapter=swiftshader pin, and the
-    // strict adapter check below rejects SwiftShader if the OS falls back.
-    // macOS uses Metal and must not receive --use-angle=vulkan (see the
-    // hardware Playwright config and gpu-census measurements). The unsafe flag
-    // exposes WebGPU on gated configs; it does not select or create hardware.
-    if (process.platform === "linux") args.push(
-      "--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=vulkan", "--disable-vulkan-surface",
-    );
+    // HARDWARE_VULKAN_LINUX_ARGS: why it is not a SwiftShader pin, and why macOS never gets it, is beside the set.
+    if (process.platform === "linux") args.push(...HARDWARE_VULKAN_LINUX_ARGS);
     else if (process.platform === "darwin") args.push("--enable-unsafe-webgpu"); // measured to preserve Metal in this repo's full-Chromium CI
     return args;
   }
-  // --enable-unsafe-swiftshader: Chromium 1xx blocks automatic SwiftShader
-  // WebGL without it (carshot / gfx-probe already pin this; probe helpers did not).
   if (backend === "webgpu") return [...WEBGPU_CHROMIUM_ARGS];
-  if (backend === "three") {
-    return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"];
-  }
-  return ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"];
+  return [...SWIFTSHADER_GL_CHROMIUM_ARGS]; // three and webgl2
 }
 
 /** Launch settings for software probes or an explicit full-browser hardware attempt. */

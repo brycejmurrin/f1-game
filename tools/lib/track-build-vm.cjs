@@ -2,11 +2,10 @@
 // @doc The shared "run the REAL track build headless in a Node VM" harness the audits and VM tests load the engine through.
 // @skill agent-view
 //
-// Extracted from float-audit.cjs to be the shared build harness. clip-audit.cjs
-// and coplanar-audit.cjs use it; float-audit.cjs still carries its own inline
-// buildContext (which HAS since drifted — no liveBufs/trim reconciliation), so
-// consolidating float-audit onto this harness is outstanding. It reuses the
-// verify-track.cjs trick — load
+// Extracted from float-audit.cjs to be the shared build harness; clip-audit.cjs,
+// coplanar-audit.cjs and float-audit.cjs all build through it. The sandbox,
+// console stub and runFile are shared with verify-track.cjs (vm-sandbox.cjs).
+// It reuses the verify-track.cjs trick — load
 // every engine source into a sandbox with GLX stubbed — but KEEPS the vertex
 // buffers, and wraps every TrackGeom emitter so each primitive is recorded with
 // its bounds, material, emission order and vertex range.
@@ -15,9 +14,9 @@
 
 "use strict";
 
-const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { consoleStub, trackSandbox, makeRunFile } = require("./vm-sandbox.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -67,26 +66,14 @@ function buildContext(opts) {
     createChunkedMesh: (buf) => capture(buf),
   };
 
-  const sandbox = {
-    Math, Array, Float32Array, Float64Array, Uint16Array, Uint32Array, Object, JSON,
-    isNaN, isFinite, parseInt, parseFloat,
-    GLX,
-    console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {},
-               debug: () => {}, trace: () => {}, assert: () => {}, group: () => {},
-               groupEnd: () => {}, table: () => {}, dir: () => {}, count: () => {},
-               time: () => {}, timeEnd: () => {} },
-  };
-  sandbox.window = sandbox;
+  const sandbox = trackSandbox(GLX, consoleStub());
   // The baked asset pack, as a browser build has it. Without `Assets`,
   // bakedModel() returns false at its first line and every audit on this
   // harness was blind to all 36 models; `assets: false` restores that.
   if (opts.assets !== false) sandbox.Assets = require("./pack-assets.cjs").packAssets();
   const ctx = vm.createContext(sandbox);
 
-  function runFile(relPath) {
-    const src = fs.readFileSync(path.join(ROOT, relPath), "utf8");
-    vm.runInContext(src.replace(/^const\b/gm, "var"), ctx, { filename: relPath });
-  }
+  const runFile = makeRunFile(ctx, ROOT);
 
   for (const f of PRELUDE) runFile(f);
 
