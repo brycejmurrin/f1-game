@@ -38,7 +38,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8");
+const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8");
 
 // The module declares `const RaceControl`, which lands in the context's global
 // LEXICAL scope rather than on the global object — so it is read back by

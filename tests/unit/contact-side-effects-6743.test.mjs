@@ -98,11 +98,10 @@ function debris(PACE) {
     setTimeout: () => 0, clearTimeout() {}, Log: { warn() {}, info() {} },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
-  vm.runInContext(readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-world.js") });
-  const M = vm.runInContext("DebrisWorld", ctx);
-  const G = { cars: [], PACE };
-  M.create(G);
-  return M;
+  // The gates live with the pools (js/physics/debris-pools.js, LAZY_DEBRIS); W is DebrisWorld's façade, cut to what they read.
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const P = vm.runInContext("DebrisPools", ctx).create({ G: { cars: [], PACE }, RAPIER: null });
+  return { carImpact: P.carImpact, wallImpact: P.wallImpact, status: P.stats };
 }
 const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (collide.js sevRef)
 const car = (speed) => ({ s: 10, x: 0, speed, num: 1 });

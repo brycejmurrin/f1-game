@@ -315,6 +315,9 @@
     LAZY_DRILL_FORK: [
     "js/race/drill-fork.js"
   ],
+    LAZY_DEBRIS: [
+    "js/physics/debris-pools.js"
+  ],
     LAZY_RACE: [
     "js/data/garage-entrance-motion.js",
     "js/garage/entrance-motion.js",

@@ -52,6 +52,7 @@
     "DataSchedule",
     "DataStandings",
     "DataTabUtils",
+    "DebrisPools",
     "DataTelemetry",
     "DataTelemetryContext",
     "DataTelemetryModel",

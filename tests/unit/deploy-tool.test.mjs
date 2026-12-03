@@ -729,7 +729,7 @@ test("the fleet trigger is the fleet build's own module list (the garage/scene g
 test("a targeted edit routes ONLY the suite that reads it, in test:sweeps order", () => {
   assert.deepEqual(targetedSuites(["js/car/parts.js"]), ["tests/unit/car-front-wing-width.test.mjs"]);
   assert.deepEqual(targetedSuites(["js/lighting/track-lights.js"]), ["tests/unit/lamp-fixture-anchor.test.mjs"]);
-  assert.deepEqual(targetedSuites(["js/physics/debris-world.js", "README.md"]), ["tests/unit/debris-hazard-hint.test.mjs"]);
+  assert.deepEqual(targetedSuites(["js/physics/debris-pools.js", "README.md"]), ["tests/unit/debris-hazard-hint.test.mjs"]);
   assert.deepEqual(targetedSuites(["js/ui/driving-line-opts.js", "js/car/car3d.js"]),
     ["tests/unit/car-front-wing-width.test.mjs", "tests/unit/driving-line-opts.test.mjs"],
     "deduplicated and in tests/groups.json's test:sweeps order, so the runner's output reads like the group's");
@@ -796,7 +796,7 @@ test("--targeted prints the suites for a change list, and nothing for a game.js-
   const dir = mkTmpDir("apex-targeted-");
   try {
     const list = path.join(dir, "changed.txt");
-    fs.writeFileSync(list, "js/game.js\njs/physics/debris-world.js\nREADME.md\n");
+    fs.writeFileSync(list, "js/game.js\njs/physics/debris-pools.js\nREADME.md\n");
     const out = execFileSync(process.execPath, ["tools/ci/geometry-paths.mjs", "--targeted", list], { cwd: ROOT, encoding: "utf8" });
     assert.equal(out, "tests/unit/debris-hazard-hint.test.mjs");
     fs.writeFileSync(list, "js/game.js\n");
