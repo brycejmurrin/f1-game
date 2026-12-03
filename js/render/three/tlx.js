@@ -632,6 +632,7 @@ const TLX = (function () {
         if (renderer.backend && renderer.backend.isWebGPUBackend && renderer.backend.device) {
           const _dev = renderer.backend.device;
           installMappedShim(_dev, _softAdapter || _headless);
+          if (labOn("uboRangeMerge")) TLXUtil.installUboRangeMerge(renderer.backend, THREE.REVISION);
           // GPU ERROR CAPTURE — the instrument this backend never had. WGX has
           // hooked onuncapturederror since it shipped; TLX hooked nothing, so
           // Dawn could reject work on every frame and say it to nobody. That is
@@ -1306,6 +1307,7 @@ const TLX = (function () {
       // ?lab=postSubmit (URL only, one boot, no storage key: D-027): the post chain submits its passes' command buffers
       // in one call (tlx-post.js SUBMIT HOLD, vendor PATCHES.md §21). OFF until a phone A/B; __tlx.postSubmit(on) flips it for the session.
       let _postSubmitOn = labOn("postSubmit");
+      const _skyCacheExactWarm = isWebGPU() && labOn("skyCacheExactWarm");   // hardware A/B, off by default
 
       // M9 GPU frame timer state
       // supported only where three's timestamp-query feature is present: the
@@ -2137,6 +2139,7 @@ const TLX = (function () {
       // build-time merge in tlx-chunked.js and leave this draw path on.
       let _chunkMerge = true;
       try { _chunkMerge = localStorage.getItem("apex26.tlxChunkMerge") !== "0"; } catch (_) { /* on */ }
+      const _csmIndexSlot = isWebGPU() && labOn("csmIndexSlot");   // default off until hardware upload/memory A/B
       const _shMergeWrap = { __tlx: true, geo: null };   // castShadowChunked's merged caster (cast() reads .geo at once)
       // #5387: a chunked record's merge slot (and its wrapper) was made at its first 2+-chunk view, mid-lap. On a
       // primeRace frame (gfx.primeChunkMerge) each slotless record gets one from its first two chunks, drawn at a
@@ -2509,7 +2512,7 @@ const TLX = (function () {
         const cs = batch.cells;
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
-        const kN = useKey ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog) : -1;
+        const kN = useKey ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true) : -1;
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -2726,7 +2729,14 @@ const TLX = (function () {
         return _mirActive && _instPerPass && batch && batch.imesh && batch.geo && !skipBatches() ? _mirOf(batch) : batch;
       }
       function cullPassInstances(batch, planes, opts) {
-        if (opts && opts.upload === false) return cullInstances(batch, planes, opts);
+        const shadow = opts && opts.upload === false;
+        // Both consumers skip drawing on software WebGPU with batches shed. The
+        // mirror recorder reads visible; shadow culls leave the camera's count alone.
+        if (_softAdapter && isWebGPU() && skipBatches()) {
+          if (batch && !shadow) batch.visible = 0;
+          return 0;
+        }
+        if (shadow) return cullInstances(batch, planes, opts);
         const view = _passBatch(batch);
         if (view !== batch && InstCells.holdMirror(view, _mirRenders, _mirFreeze)) return view.visible;
         return cullInstances(view, planes, opts);
@@ -3617,8 +3627,8 @@ const TLX = (function () {
         if (_instRootOn) for (let i = 0; i < _instRegistry.length; i++) if (!_instRegistry[i].visible) visit(_instRegistry[i]);
         return out;
       }
-      function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly) {   // mirrorOnly: startMirrorWarm (B-F3.1)
-        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: 0 };
+      function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly, skyDrawn = 0) {   // mirrorOnly: startMirrorWarm (B-F3.1)
+        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: skyDrawn };
         if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); return drawn; }
         // r187 reads a bound target's OWN scissorTest (Renderer._renderScene: `scissorTest = renderTarget.scissorTest`);
         // renderer.setScissorTest() only gates the canvas, so the 1x1 rect needs the target's flag set beside it.
@@ -3650,7 +3660,7 @@ const TLX = (function () {
           if (lit && lit.setSsrMrt) lit.setSsrMrt(false);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
           if (shadowSys && shadowSys.drawWarm) drawn.casts = shadowSys.drawWarm();
-          if (typeof sky !== "undefined" && sky && sky.cacheDrawWarm) drawn.sky = sky.cacheDrawWarm(renderer);   // cacheWarm's compile keys depth on; the bake has none
+          if (!skyDrawn && typeof sky !== "undefined" && sky && sky.cacheDrawWarm) drawn.sky = sky.cacheDrawWarm(renderer);
         } finally {
           _mirWarmUnswap();
           sRT.scissor.copy(sSc); sRT.scissorTest = sST;
@@ -3805,8 +3815,16 @@ const TLX = (function () {
         _tStage = performance.now();
         if (casterWarmOn() && shadowSys && shadowSys.warm) { _gpuLastOperation = "compile-shadow"; await shadowSys.warm(casterSources()); }
         _warmStages.shadow = Math.round(performance.now() - _tStage); _tStage = performance.now();
-        // The sky's E1 cloud-bake program on its own target (MRT null), so no re-bake links it mid-race.
-        if (typeof sky !== "undefined" && sky && sky.cacheWarm) { _gpuLastOperation = "compile-sky-cache"; await sky.cacheWarm(renderer); }
+        // The depthless draw uses the bake's pipeline key. WebGPU compileAsync uses renderer.depth.
+        let skyDrawn = 0;
+        if (typeof sky !== "undefined" && sky) {
+          if (typeof _skyCacheExactWarm !== "undefined" && _skyCacheExactWarm && !_deviceLost &&
+              usePost && post && post.sceneTarget && !_postF.noEnv && drawWarmOn() && sky.cacheDrawWarm) {
+            _gpuLastOperation = "warm-draw-sky-cache";
+            try { skyDrawn = sky.cacheDrawWarm(renderer); } catch (_) { /* the compile warm can still run */ }
+          }
+          if (!skyDrawn && sky.cacheWarm) { _gpuLastOperation = "compile-sky-cache"; await sky.cacheWarm(renderer); }
+        }
         _warmStages.sky = Math.round(performance.now() - _tStage); _tStage = performance.now();   // its own row: it was counted inside "mirror"
         _warmStages.mirror = null;
         if (wantMirrorWarm()) {
@@ -3819,7 +3837,7 @@ const TLX = (function () {
           // Its own guard: a draw that throws costs the draw warm, never a re-run of the compiles above.
           try {
             _gpuLastOperation = "warm-draw";
-            _warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null);
+            _warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null, false, skyDrawn);
             if (post && post.warmSettled) await post.warmSettled();   // the queued canvas compiles, before the live present can race them
             await _gpuSettled(5000);   // the driver's first-draw work is GPU-process side: wait it out here
           } catch (e) {
@@ -4032,19 +4050,26 @@ const TLX = (function () {
             renderer.setMRT(useTag ? _ssrMrtNode() : null);
             renderer.setRenderTarget(usePost ? post.sceneTarget() : softOutRT());
             _gpuLastOperation = "compile-rig";
-            for (let i = 0; i < job.recs.length; i++) {
-              // Menu path: yield every other cockpit pair so the title stays live (#3279).
-              if (i && typeof warmIdleChunks === "function" && warmIdleChunks() && (i & 1) === 0) await _idleYield(32);
-              const r = job.recs[i], tp = performance.now();
-              await compileWarmProbe(r.geo, r.mat, r.sx); sp.probes++;
-              // A·W50: a double-sided pair keys its pipeline on the winding too, and the race draws the rig's
-              // double-sided keep material mirrored as well: the first race frame built its cw twin synchronously
-              // (lavapipe census, the one lit pipeline left after the pin). Compile the other sign under the cover.
-              if (r.mat.side === THREE.DoubleSide) { await compileWarmProbe(r.geo, r.mat, -r.sx); sp.probes++; }
-              sp.worst.push([Math.round(performance.now() - tp), r.mat.id, r.key, r.geo.attributes.position ? r.geo.attributes.position.count : 0, r.sx]);
+            const compiled = new WeakMap();   // one target/MRT context, including merged captures
+            for (const r of job.recs) {
+              const key = _rigKey(r), both = r.mat.side === THREE.DoubleSide;
+              const pair = both ? r.mat.id : key;
+              let seen = compiled.get(r.geo);
+              if (!seen) compiled.set(r.geo, seen = new Set());
+              if (!seen.has(pair)) {
+                // Menu path: yield every other compiled pair so the title stays live (#3279).
+                const i = sp.worst.length;
+                if (i && typeof warmIdleChunks === "function" && warmIdleChunks() && (i & 1) === 0) await _idleYield(32);
+                const tp = performance.now();
+                await compileWarmProbe(r.geo, r.mat, r.sx); sp.probes++;
+                // A·W50: the mirrored DoubleSide pipeline must also be ready under the cover.
+                if (both) { await compileWarmProbe(r.geo, r.mat, -r.sx); sp.probes++; }
+                seen.add(pair);
+                sp.worst.push([Math.round(performance.now() - tp), r.mat.id, r.key, r.geo.attributes.position ? r.geo.attributes.position.count : 0, r.sx]);
+              }
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
-              s.add(_rigKey(r));
+              s.add(key);
             }
             sp.pairs = performance.now() - t0;
             if (job.mirror) {
@@ -4392,13 +4417,16 @@ const TLX = (function () {
       // exactly the synchronous peak game.js frees the old track to avoid.
       function releaseGeometry(geo) {
         if (!geo) return;
-        let w = 0;
-        for (let i = 0; i < meshPool.length; i++) {
-          const m = meshPool[i];
-          if (m.geometry !== geo) { meshPool[w++] = m; continue; }
-          dropWrapper(m, null, true);
+        // acquireMesh registers the geometry before inserting any wrapper.
+        if (meshByGeo.has(geo)) {
+          let w = 0;
+          for (let i = 0; i < meshPool.length; i++) {
+            const m = meshPool[i];
+            if (m.geometry !== geo) { meshPool[w++] = m; continue; }
+            dropWrapper(m, null, true);
+          }
+          meshPool.length = w;
         }
-        meshPool.length = w;
         meshByGeo.delete(geo);
         if (shadowSys && shadowSys.releaseGeometry) shadowSys.releaseGeometry(geo);   // its parked casters too
         _coDrop(geo, !_ownershipFreeDepth);   // R1: its coalesced runs (often the instanced lit program's last holder)
@@ -5274,6 +5302,7 @@ const TLX = (function () {
         multiDraw: () => ({ supported: false, on: false }),
         multiDrawStats: () => ({ supported: false, on: false }),
         get isWebGPU() { return isWebGPU(); },
+        isSoftwareRaster() { return softwareGL || _softAdapter; },
 
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
@@ -5436,11 +5465,17 @@ const TLX = (function () {
           return { __tlx: true, geo: buildGeometry(data), chunked: true, count: (data.idx && data.idx.length) || 0 };
         },
         createTexture(src, opts) {
-          // A retired same-size texture takes this source in place (see _texPool):
-          // its settings below are already these, and needsUpdate re-uploads.
+          // A same-size pooled texture already has the settings below.
+          const canvasSource = typeof src?.getContext === "function";
           let t = takePooledTexture(src);
-          if (t) { t.image = src; _texStat.reused++; }
-          else { t = new THREE.Texture(src); _texStat.made++; }
+          if (t) {
+            t.image = src; _texStat.reused++;
+            if (!t.matrixAutoUpdate && !canvasSource) t.matrixAutoUpdate = true;   // pool kinds distinguish bitmaps, not canvases from images
+          } else {
+            t = new THREE.Texture(src); _texStat.made++;
+            // Canvas atlas UVs belong to geometry/shaders. Source changes leave this matrix intact.
+            if (canvasSource) { t.updateMatrix(); t.matrixAutoUpdate = false; }
+          }
           t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");   // a pooled texture takes the NEW scope
           // Borrow sources by default. A caller-created bitmap must stay open
           // for three's flipY checks/reuploads, then close when its texture dies
@@ -5514,6 +5549,7 @@ const TLX = (function () {
           }
           if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
           t.image = src;
+          if (!t.matrixAutoUpdate && typeof src.getContext !== "function") t.matrixAutoUpdate = true;
           t.onUpdate = releaseTexSource;
           t.needsUpdate = true;
           // A spare re-filled before its first draw (draft spares park and refill unseen) would otherwise mint its GPU
@@ -5574,9 +5610,9 @@ const TLX = (function () {
           const S = shadowSys.S;
           if (mesh && mesh.chunks && chunkedSys && S.depthPassOn) {
             const n = chunkedSys.cull(mesh, S.castCullVP || S.lightVP, reach || null, reach ? reach[3] : 0);
-            // The main pass's merged draw (slot 0/1) for the depth passes: ONE caster for the visible chunks, not
-            // a pool slot, RenderObject and bind group each. One slot for sun and lamps: an unchanged set reuses it.
-            const g = _chunkMerge && n > 1 ? chunkedSys.mergeVisible(mesh, n, 2) : null;
+            // A shared merge slot for depth passes. The lab isolates the first extra cascade so the
+            // near sun and lamps cannot evict its resident index window between static rebuilds.
+            const g = _chunkMerge && n > 1 ? chunkedSys.mergeVisible(mesh, n, _csmIndexSlot && shadowSys.firstStaticCascade ? 3 : 2) : null;
             if (g) { _shMergeWrap.geo = g; shadowSys.castShadow(_shMergeWrap, model); _shMergeWrap.geo = null; return; }
             const vis = chunkedSys.visList;
             for (let i = 0; i < n; i++) shadowSys.castShadow(vis[i].wrap, model);

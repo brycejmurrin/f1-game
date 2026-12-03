@@ -7,14 +7,11 @@
 //
 // A parked solve (no dt) must put the eye in the same place as a live frame.
 // The lens may open. Chase and far, taken on the same car, must not match.
-import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { loadCameraRig } from "./lib/camera-rig.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const S = 200;
 const SPEED = 60;
 
@@ -24,15 +21,7 @@ function loadRig() {
     CamTune: { get: () => 0, cornerLead: () => 0, apply: (_m, _e, _t, fov) => fov },
     Log: { info() {} },
   });
-  const files = [
-    "js/core/mat4.js",
-    "js/camera/fov-mode.js",
-    "js/camera/feel.js",
-    "js/camera/extra-rigs.js",
-    "js/camera/vantage-ride.js",
-    "js/camera/vantage.js",
-  ];
-  for (const f of files) vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: f });
+  loadCameraRig(ctx, { withMat4: true });
   const track = makeTrack();
   ctx.Tracks = makeTracks(track);
   const cams = vm.runInContext("GameCams", ctx);

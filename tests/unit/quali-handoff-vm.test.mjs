@@ -149,13 +149,11 @@ function nodeEl() {
 
 function qualiEntrySource() {
   const src = fs.readFileSync(GAME_PATH, "utf8");
-  const bodyDecl = src.includes("\nasync function openQualiBody(fresh, netDone)")
-    ? "async function openQualiBody(fresh, netDone)"
-    : "function openQualiBody(fresh, netDone)";
-  return fnSource(src, "function openQuali(fresh, netDone)") + "\n" + fnSource(src, bodyDecl);
+  const flag = src.match(/^const qualiPacedBuild = .*$/m)[0];
+  return flag + "\n" + fnSource(src, "function openQuali(fresh, netDone)") + "\n" + fnSource(src, "async function openQualiBody(");
 }
 
-function bootQuali({ mode, fails, warm }) {
+function bootQuali({ mode, fails, warm, paced }) {
   const log = [], loads = { n: 0 };
   const map = {};
   for (const id of ["loading", "ld-gp", "ld-text", "quali", "q-back"]) map[id] = nodeEl();
@@ -166,7 +164,7 @@ function bootQuali({ mode, fails, warm }) {
     performance: { now: () => 0, mark() {} },
     localStorage: { getItem() { return null; } },
     navigator: { userAgent: "Mozilla/5.0 apex-game-vm" },
-    location: { search: "", hostname: "example.com" },
+    location: { search: paced ? "?lab=qualiPacedBuild" : "", hostname: "example.com" },
     Log: { warn() {}, info() {}, error() {}, debug() {} },
     Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true },
     DataHub: { init() {} },
@@ -209,6 +207,13 @@ function bootQuali({ mode, fails, warm }) {
   vm.runInContext(qualiEntrySource(), ctx, { filename: absSrc(ENTRY_REL) });
   ctx.entrySettings = () => "monza";
   ctx.trackIdx = 0;
+  ctx.state = "menu";
+  ctx._menuGate = { generation: 0 };
+  ctx.flybyBuildTimer = null;
+  ctx.gfxContextLost = () => false;
+  let worldReady = false;
+  ctx.builtWorldFits = () => worldReady;
+  ctx.loadTrackStepped = async () => { log.push("stepped"); worldReady = true; };
   ctx.loadingScreen = { phase: () => "card", building() {}, stop() { log.push("stop"); map.loading.hidden = true; } };
   ctx.ensureScenery = async () => true;
   ctx.qualiNet = { clearPeers() {}, arm() {}, refreshQualiGate() {} };
@@ -320,4 +325,18 @@ test("#8216 a healthy bundle opens the roster, and a warm one does not fetch aga
   assert.equal(warm.loads.n, 0);
   assert.deepEqual(warm.log, OPEN_LOG);
   assert.equal(warm.map.quali.hidden, false);
+});
+
+test("paced qualifying keeps the world untouched on a partial bundle failure and honors Retry and Back", async () => {
+  for (const choice of ["Retry", "Back to menu"]) {
+    const h = bootQuali({ mode: "results", fails: 1, paced: true });
+    const pending = h.open(false);
+    const row = (await h.untilRows(1))[0];
+    assert.deepEqual(row?.children.map((button) => button.textContent), RETRY_BACK);
+    assert.deepEqual(h.log, []);
+    assert.equal(h.map.quali.hidden, true);
+    row.children.find((button) => button.textContent === choice).listeners.click();
+    await pending;
+    assert.deepEqual(h.log, choice === "Retry" ? ["stepped", ...OPEN_LOG] : FAIL_LOG);
+  }
 });

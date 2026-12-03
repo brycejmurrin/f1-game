@@ -56,6 +56,7 @@ const UNIT = path.join(ROOT, "tests/unit");
    diffs that can cause the defect beats unconditional on none of them. */
 const SWEEPS_ONLY = new Map([
   ["props-hi-detail.test.mjs", "test:sweeps — per-circuit geometry (EXTREME propsHi: detail-0 hashes and detail-2 builds, #5951)"],
+  ["facade-surface.test.mjs", "test:sweeps — Monaco facade surface id (#7875 m4): phone + detail-0 scenery byte pins and the EXTREME mat-only diff"],
   ["track-detail.test.mjs", "test:sweeps — per-circuit geometry (detail tiers: builds monza, monaco, spa three times each, #5951)"],
   ["coplanar-faces.test.mjs", "test:sweeps — per-circuit geometry"],
   ["kerb-berm-surface.test.mjs", "test:sweeps — per-circuit geometry (designer kerb styles + berms on banked corners)"],

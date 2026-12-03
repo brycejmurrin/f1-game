@@ -1,0 +1,4 @@
+{
+  "why": "Monaco scenery bytes (merged props + glass + every instanced batch, tests/unit/facade-surface.test.mjs hashAll) recorded on the pre-facade-surface tree 0364f3b5 (#7875 m4): phone tier (GLX.mobileTier) and detail 0 must never move with the facade surface. Re-pin only for an unrelated, reasoned Monaco scenery change.",
+  "monaco": { "phone": "2e666dbaf0cc6cec", "d0": "437821c923d30c45" }
+}

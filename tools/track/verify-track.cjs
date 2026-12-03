@@ -31,6 +31,7 @@
 const fs   = require("fs");
 const path = require("path");
 const vm   = require("vm");
+const { consoleStub, trackSandbox, makeRunFile } = require("../lib/vm-sandbox.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MANIFEST = require("../manifest.cjs");
@@ -154,18 +155,7 @@ function buildContext(rootOverride, opts) {
   // report them after its OK line. Every other method is a no-op stub.
   const captured = [];
   const keep = opts.quiet ? () => {} : (...a) => { captured.push(a.map(String).join(" ")); };
-  const sandbox = {
-    // Browser globals the scripts reference
-    Math, Array, Float32Array, Float64Array, Uint16Array, Uint32Array, Object, JSON,
-    isNaN, isFinite, parseInt, parseFloat,
-    GLX,
-    console: { log: () => {}, warn: keep, error: keep, info: () => {},
-               debug: () => {}, trace: () => {}, assert: () => {}, group: () => {},
-               groupEnd: () => {}, table: () => {}, dir: () => {}, count: () => {},
-               time: () => {}, timeEnd: () => {} },
-  };
-  // Many IIFEs reference `window.Foo` — make window an alias for the sandbox
-  sandbox.window = sandbox;
+  const sandbox = trackSandbox(GLX, consoleStub(keep));
   // The baked asset pack, as a browser build (and tools/lib/track-build-vm.cjs)
   // has it: without `Assets` bakedModel() returns false at its first line, so
   // the guard built every circuit without its 36 baked models. Opt-in here
@@ -174,16 +164,8 @@ function buildContext(rootOverride, opts) {
   if (opts.assets) sandbox.Assets = require("../lib/pack-assets.cjs").packAssets();
   const ctx = vm.createContext(sandbox);
 
-  // Run a source file in the context, converting top-level `const` declarations
-  // to `var` so they become properties on the sandbox (VM const is block-scoped
-  // and NOT visible as ctx.Foo after execution).
-  function runFile(relPath) {
-    const src = fs.readFileSync(path.join(root, relPath), "utf8");
-    // Replace only `const` at the very start of a line (no indent = top-level).
-    const patched = src.replace(/^const\b/gm, "var");
-    // Absolute filename so V8 coverage attributes the run to the source file.
-    vm.runInContext(patched, ctx, { filename: path.join(root, relPath) });
-  }
+  // Top-level `const` → `var` so globals land on the sandbox; absolute filename for V8 coverage.
+  const runFile = makeRunFile(ctx, root, { absFilename: true });
 
   // The load list lives in tools/manifest.cjs (TRACK_VM) — the same source of
   // truth the load-order test asserts index.html against. "@circuits" expands

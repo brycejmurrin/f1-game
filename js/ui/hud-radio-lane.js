@@ -208,8 +208,12 @@ function radioTopSlot(root, bcast) {
   const placed = radioPlaced();
   const t = !placed && top() ? top().getBoundingClientRect() : null;
   void bcast;
-  announceLane(root);
-  if (placed) { hToggle(document.body, "hud-radio-top", false); document.body.removeAttribute("data-radio-corner"); return; }
+  if (placed) {
+    announceLane(root);
+    hToggle(document.body, "hud-radio-top", false);
+    document.body.removeAttribute("data-radio-corner");
+    return;
+  }
   let right = vpW() - laneSafeInsets(root).sar - 10;
   const x = t ? t.right + RADIO_TOP_GAP : 0;
   // Pause / cam share the tower's rows. Dock groups bound a wrapping card
@@ -232,6 +236,9 @@ function radioTopSlot(root, bcast) {
   let slot = lit && right - RADIO_TOP_GAP - x >= RADIO_TOP_MIN
     ? { x, y: t.top, w: right - RADIO_TOP_GAP - x, h: t.height } : null;
   if (!slot && lit) slot = radioUnderRight(t);
+  // Lane styles only position the card. Measure the slot obstacles before
+  // publishing those root variables so their reads share one layout.
+  announceLane(root);
   // The corner is an ATTRIBUTE, not hud-radio-top: body.className keys the fit/lane/root-var
   // memos, and a class flipping between passes broke hud-fit-idempotent (--dock-r-w).
   const corner = !!(slot && slot.corner), b = document.body;
@@ -277,7 +284,7 @@ function radioUnderRight(t) {
 // THE PAINTED GUARANTEE, one function for every caller: fitHud runs it last, invalidateFit right
 // after its own radioTopSlot (which alone could relight hud-radio-top over the tower until the next
 // fit tick repaired it).
-function radioPaintedCollapse(root) {
+function radioPaintedCollapse(root, flush = true) {
   if (radioPlaced()) return;   // the player put it there
   // Painted guarantee: if the card still rects onto S3 or the tower, collapse
   // the hanging lane and drop the top slot. Do NOT call radioTopSlot again —
@@ -325,7 +332,7 @@ function radioPaintedCollapse(root) {
       hStyle(root, "--announce-lane-shift", "0%");
       hStyle(root, "--announce-lane-w", "0px");
       if (annPaint.toggleAttribute) annPaint.toggleAttribute("data-lane-collapsed", true);
-      void annPaint.offsetHeight;
+      if (flush) void annPaint.offsetHeight;
     }
   }
 }

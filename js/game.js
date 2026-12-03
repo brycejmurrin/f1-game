@@ -149,6 +149,7 @@ function initRainDrops() {
 const { store, ttBoard, hexToRgb, rgbToHex, seasonDriverId } = GameStore;
 
 const { DEFAULT_CUSTOM, TIER_V } = Teams;   // the custom-team seed + the tier pace ladder (js/data/teams.js)
+const FLAG = RaceControl.LEVEL;   // flag levels by name (#7930 m5); RaceControl is a HARD_EDGES pair ahead of game.js
 let teamIdx = store.get("team", 2);          // default McLaren
 let driverIdx = store.get("driver", 0);
 function storedTrackIndex() {
@@ -748,7 +749,7 @@ function setCautionEnabled(on) { const enabled = raceCtl.setEnabled(on); if (!en
 const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };
 function syncRedOrder() {
   // Auto-clear drops the flag one step before the restart consumes this snapshot.
-  if (raceCtl.level < 4) { if (!raceCtl.restartQueued) redOrder.clear(); return; }
+  if (raceCtl.level < FLAG.RED) { if (!raceCtl.restartQueued) redOrder.clear(); return; }
   if (!redOrder.size) cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog)
     .forEach((c, rank) => redOrder.set(c, { rank, lap: c.lap, prog: c.prog }));
 }
@@ -1926,7 +1927,7 @@ function raceArmedSentinel() { return state === "race" || state === "count"; }
 // a frame every third one (~20 fps cover animation) instead of 8 ms then a frame — Tracks.buildPaced's pace note.
 // The menu picker's build (no cover: a tap is answered mid-build) keeps the default.
 const RACE_BUILD_PACE = { budgetMs: 16, rafEvery: 3 };
-async function loadTrackStepped(idx, live) {
+async function loadTrackStepped(idx, live, beforeReplace) {
   // LAZY_CIRCUIT + LAZY_TRACK_BUILD: path/pal/sectors and the build toolkit land
   // via ensureScenery before any build. Callers (flyby / startRace / intro)
   // already await ensureScenery; these gates cover a direct stepped load and
@@ -1935,12 +1936,19 @@ async function loadTrackStepped(idx, live) {
   await Promise.all([ensureCircuit(idx), ensureTrackBuild()]);
   if (!live()) return false;
   const def = Tracks.LIST[idx], sessionDark = sessionDarkFor(def), wantSlots = fieldSize();
-  if (builtWorldFits(def)) { loadTrack(idx); return true; }
+  if (builtWorldFits(def)) {
+    const ready = beforeReplace?.();
+    if (ready && (!(await ready) || !live())) return false;
+    loadTrack(idx); return true;
+  }
   const prevId = builtTrackId;
   try { if (raceArmedSentinel()) PerfGov.sentinelArm(true); } catch (_) { /* governor absent in a stub */ }
   let built = null;
   try {
-    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; } dropTrackWorld(); // a mid-warm free only queues the road depth caster; render paints nothing until that warm settles
+    if (typeof gfx !== "undefined" && gfx && gfx.warmSettled) { await gfx.warmSettled(); if (gfx.cancelWarmRetry) gfx.cancelWarmRetry(); if (!live()) return false; }
+    const ready = beforeReplace?.();
+    if (ready && (!(await ready) || !live())) return false;
+    dropTrackWorld(); // a mid-warm free only queues the road depth caster; render paints nothing until that warm settles
     // apex26.buildWorker (default ON when multi-core): off the main thread for
     // IN-SESSION track switches only (state race/count). Cold race entry from
     // the menu stays on the paced build — quiet A/B showed worker+replay
@@ -1961,7 +1969,8 @@ async function loadTrackStepped(idx, live) {
     try { if (!raceArmedSentinel()) PerfGov.sentinelArm(false); } catch (_) { /* as above */ }
   }
   if (!built) return false;
-  if (track !== null || !live()) { freeTrackMeshes(built); return false; }
+  const ready = beforeReplace?.();
+  if ((ready && !(await ready)) || track !== null || !live()) { freeTrackMeshes(built); return false; }
   _loadTrackBody(idx, def, built, prevId, { sessionDark, wantSlots });
   return true;
 }
@@ -2260,7 +2269,11 @@ function scheduleFlybyTrack(settle) {
   // The stepped loader releases it after that warm settles.
   if (!(gfx.warming && gfx.warming()) && state === "menu" && track && Tracks.LIST[trackIdx] && builtTrackId !== Tracks.LIST[trackIdx].id) dropTrackWorld();
   const want = trackIdx;
-  const prep = _menuGate.prep = { want, tod: raceTimeOfDay, weather: raceWeather, key: menuKey(want), bkey: buildKey(want), building: false, owner: null, step: null };
+  const prep = _menuGate.prep = {
+    want, tod: raceTimeOfDay, weather: raceWeather, key: menuKey(want), bkey: buildKey(want), building: false, step: null,
+    owner: /** @type {(() => boolean) | null} */ (null),
+    beforeReplace: /** @type {Promise<boolean> | null} */ (null),
+  };
   const current = prep.current = () => generation === _menuGate.generation && state === "menu" &&
     !setupPreviewOn && trackIdx === want && raceTimeOfDay === prep.tod && raceWeather === prep.weather &&
     (!els.select.hidden || !$("race-settings").hidden || (uiExperience && uiExperience.wantsTrack()) || (typeof titleWarm !== "undefined" && titleWarm.wants()));
@@ -2284,7 +2297,7 @@ function scheduleFlybyTrack(settle) {
       // world built sooner. The warms (menuFinish) still wait for idle: they block.
       // `owner`: RACE! (introBuild) joined this build, and its liveness rules from then on.
       prep.building = true;
-      prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current())).finally(() => { prep.building = false; });
+      prep.step = loadTrackStepped(want, () => (prep.owner ? prep.owner() : current()), () => prep.beforeReplace).finally(() => { prep.building = false; });
       if (!(await prep.step) || !current()) return;
       const key = prep.key;
       _menuGate.ready = key; _menuGate.track = track; if (!$("race-settings").hidden) raceSettings.repaintPlan();   // the stint bar waited for THIS circuit's pit complex
@@ -2914,7 +2927,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // raceCtl.update's own not-in-race reset is unreachable (update() only calls
   // it in state "race"), so without this a flying flag survives into results
   // for anything reading raceCtl.info()/level between races.
-  const suspended = raceCtl.level === 4;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
+  const suspended = raceCtl.level === FLAG.RED;   // ended under a red flag, never resumed: B6.3.6's 30 s, not a DSQ
   // Judged on the weather AT THE FLAG: endSession() below puts the starting weather back, and a MIXED race that
   // turned wet then disqualified every car on one slick for "one dry compound" (B6.3.6 is off in a wet race).
   const cmpApplies = cmpAtFlag !== null ? cmpAtFlag : pits.twoCompoundApplies();
@@ -3890,6 +3903,7 @@ function introBuild(go) {
   const prior = mp && mp.step ? mp.step : null;
   if (join) mp.owner = live;
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
+  RaceEntryProfile.noteFallback("unbuilt");   // RACE! builds and warms the world: P3's fallback (compileVerdict)
   const info0 = loadingInfo();   // its readMs: a real race's flyby is planned for the length it will run (a 24 s plan is re-planned mid-flyby)
   introCover(info0, n);
   let prepared = false, stage = "build:scenery";   // where a release stopped (afterGarageOut logs it)
@@ -3941,7 +3955,7 @@ function introWarm(go) {
   const n = ++_introRun, settings = entrySettings();
   const live = () => n === _introRun && state === "menu" && settings === entrySettings() && key === menuKey(trackIdx);
   const info = loadingInfo(), cold = _warmKey !== key;
-  if (cold) introCover(info, n); else studioOpen(n, info);
+  if (cold) { RaceEntryProfile.noteFallback("unwarmed"); introCover(info, n); } else studioOpen(n, info);   // RACE! starting a warm is P3's fallback (compileVerdict)
   let prepared = false;
   (async () => { try {
       await RaceEntryProfile.spanAsync("introWarm", async () => {
@@ -4726,7 +4740,7 @@ function update(dt) {
   // countdown below would hit zero in that window and endRace() would run
   // before takeRestart() ever asked. Once anyone has finished the restart is
   // off the table and the countdown stands.
-  if (raceCtl.level === 4 && !anyFinished()) resultT = 0;
+  if (raceCtl.level === FLAG.RED && !anyFinished()) resultT = 0;
   else if (resultT === 0) {
     postFinish.net = session === "race" && netPlay.active(); postFinish.solo = session === "race" && !postFinish.net && !realRace.isWatch();
     resultT = RaceControl.finishDelay(cars, raceT, lapsTarget, realRace.raceT0(), postFinish);
@@ -5031,7 +5045,7 @@ function updateCar(c, dt, ranked) {
   let chaser = null, chaserGap = Infinity; // nearest car close BEHIND in our lane (for defending)
   let nearbyN = 0, sep = 0;                // sep-window density + lateral-separation pull (traffic scan)
   const aiT = c.human ? null : AiDrive.traits(c);
-  if (!c.human) vmax = AiPace.stint(c, vmax, aiT, raceT, c.rank > 1 ? ranked[c.rank - 2] : null, state === "race" && session === "race" && !isPractice() && pitV < 0 && raceCtl.level < 2, !!track.street, dt);   // a stint drifts; lockstep never passes — and a car held behind a slower one pushes (AiDrive.trailStep)
+  if (!c.human) vmax = AiPace.stint(c, vmax, aiT, raceT, c.rank > 1 ? ranked[c.rank - 2] : null, state === "race" && session === "race" && !isPractice() && pitV < 0 && raceCtl.level < FLAG.VSC, !!track.street, dt);   // a stint drifts; lockstep never passes — and a car held behind a slower one pushes (AiDrive.trailStep)
   if (!c.human && tyres.on() && state === "race") pits.think(c);   // strategy: does this car box?
   // A mistake's gather-up, then TYRES (AiPace.post): the AI runs the SAME wear model as the player when it is on, so a
   // strategy fight is fought on one curve; the compound's own pace offset stays apart (the player's is mods.cornering).
@@ -5069,7 +5083,7 @@ function updateCar(c, dt, ranked) {
     _aiBoxed.contactT = c.contactT; _aiBoxed.roomL = roomL; _aiBoxed.roomR = roomR;
     _aiBoxed.blocker = blocker; _aiBoxed.blockerGap = blockerGap; _aiBoxed.street = !!track.street;
     const boxed = AiDrive.isBoxed(_aiBoxed);
-    if (state === "race" && vStd(c.speed) < 7 && boxed && raceCtl.level < 4) c.stuckT = (c.stuckT || 0) + dt;
+    if (state === "race" && vStd(c.speed) < 7 && boxed && raceCtl.level < FLAG.RED) c.stuckT = (c.stuckT || 0) + dt;
     else c.stuckT = Math.max(0, (c.stuckT || 0) - dt * 1.5);
     unstuckActive = c.stuckT > AiDrive.stuckThreshold(aiT);
     // LET PASS (AiDrive.letPass*): a quicker car on our gearbox with nothing
@@ -5158,7 +5172,7 @@ function updateCar(c, dt, ranked) {
   const otGate = otEnabled() && !c.finished && !pitHeld, otFast = vStd(c.speed) > OT_MIN_SPEED;
   OvertakeMode.arm(c, otGate, otFast);
   const fire = c.human ? (c.local ? Input.consumeOvertake() : !!inp.overtake)
-                      : (c.otArmed && raceCtl.level < 2 && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
+                      : (c.otArmed && raceCtl.level < FLAG.VSC && gapAhead < OT_GAP && (_aiOtFire.traits = aiT,   // on a car it can attack; never under a VSC (#5715: held to the delta, it buys nothing; the human still may)
                           _aiOtFire.blockerGap = blocker ? blockerGap : gapAhead * (c.speed || 1),
                           _aiOtFire.gapAhead = gapAhead * (c.speed || 1),
                           _aiOtFire.roomL = roomL, _aiOtFire.roomR = roomR, _aiOtFire.speed = c.speed, _aiOtFire.vTop = vT,
@@ -5243,7 +5257,7 @@ function updateCar(c, dt, ranked) {
   // function. Driving the car to measure it does not work — full lock at 78 m/s
   // puts it 30 m into a field, which closes the flaps and measures nothing.
   c._vmaxNow = vmax;
-  if (state === "race" && cautionLevel() < 2 && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
+  if (state === "race" && cautionLevel() < FLAG.VSC && !pits.inLane(c)) AiDrive.paceSample(paceRef(), Math.floor(c.s / track.total * track.n) % track.n, c, vmax, !blocker || blockerGap > 30, dt);
 
   // --- gearbox (player) ---
   // accelCeil: the speed a car ABOVE it is bled toward (never a teleport) and
@@ -5513,7 +5527,7 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     const capBlocks = blocker && blockerGap < qWin &&
       !(blocker === c.passOf && Math.abs(c.x - blocker._snapX) >= 1.8);
     if (blocker && blockerGap < qWin) aiFreeSpeed = vmax;   // our pace with this car gone (AiDrive.otWant)
-    c.queueT = AiDrive.queueTime(c.queueT, capBlocks && blocker === c._qOf && cautionLevel() < 2, dt); c._qOf = capBlocks ? blocker : null;   // held behind the SAME car (AiDrive.queuePress)
+    c.queueT = AiDrive.queueTime(c.queueT, capBlocks && blocker === c._qOf && cautionLevel() < FLAG.VSC, dt); c._qOf = capBlocks ? blocker : null;   // held behind the SAME car (AiDrive.queuePress)
     if (capBlocks) {
       // Held behind a car SERVING A STOP (or queued for one), not by the ground
       // — the pit-lane rescue reads this. Only a lane car: a car welded to
@@ -5830,7 +5844,7 @@ function updateCarLateral(c, dt, ranked, S) {
       let dp = po._snapProg - c.prog;
       dp = ((dp + track.total / 2) % track.total + track.total) % track.total - track.total / 2;
       const sideRoom = c.passSide > 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL);   // the ROAD's room, not the run-off's
-      if (po.finished || po.retired || cautionLevel() >= 2 || dp > AI_PASS_LATCH_M || !Number.isFinite(dp)) { c.passOf = null; }   // lost it, or a VSC / safety car came out: no penalty
+      if (po.finished || po.retired || cautionLevel() >= FLAG.VSC || dp > AI_PASS_LATCH_M || !Number.isFinite(dp)) { c.passOf = null; }   // lost it, or a VSC / safety car came out: no penalty
       // PAST: done. The pass is complete, and the car we just cleared does not
       // get to counter-attack us on the same stretch — it takes the SAME
       // "threshold endured" lockout an abandoned pass gives its own attacker,
@@ -5900,7 +5914,7 @@ function updateCarLateral(c, dt, ranked, S) {
       const sameCar = blocker === c.passFailOf && (c.passFailT || 0) > 0;
       // No passing under the safety car or VSC (FIA Sporting Regs): the
       // caution capped speed but the pass logic ran on, 27 moves in 60 s.
-      const moveOn = c.atkOn = raceCtl.level < 2 && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
+      const moveOn = c.atkOn = raceCtl.level < FLAG.VSC && !sameCar && c.atkWant && AiDrive.attackOK(_aiOtPull);
       if (!c.passOf && c.passCool <= 0 && moveOn && blockerGap <= AI_PASS_LATCH_M && AiDrive.latchLate(_aiOtPull)) {
         const side = AiCorridor.choose(_aiOtPull, c, blocker, cars, track.total, CLEAR, c.passPlan || (c.passPlan = {})).side;
         if (side && (side > 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) >= CLEAR) {
@@ -5914,7 +5928,7 @@ function updateCarLateral(c, dt, ranked, S) {
       if (!c.passOf) overtake = moveOn && AiCorridor.planAllows(c.passPlan, blocker) ? AiDrive.otPull(_aiOtPull) : 0;   // a plan speaks only for its own blocker (AiCorridor.planAllows)
     }
     else c.atkOn = c.atkWant = false;
-    if (c.passOf && raceCtl.level >= 2) c.passOf = null;   // a move under way when the SC/VSC comes out is abandoned
+    if (c.passOf && raceCtl.level >= FLAG.VSC) c.passOf = null;   // a move under way when the SC/VSC comes out is abandoned
     if (c.passOf) overtake = AiDrive.passTarget(c.passOf._snapX, c.passSide, CLEAR, hw) - targetX;
     // LET PASS moves aside instead of defending; the `!letPass` below is what
     // stops the AI covering a line it has already decided to concede.
@@ -5925,7 +5939,7 @@ function updateCarLateral(c, dt, ranked, S) {
       if (freeRoom > 1.6) yieldPull = freeSide * AiDrive.letPassPull(aiT, !!track.street) * clamp(freeRoom / 2.4, 0, 1);
     }
     let defend = 0;
-    const caution = raceCtl.level >= 2;   // SC/VSC/red: no cover move either (the attack is gated above), #2175
+    const caution = raceCtl.level >= FLAG.VSC;   // SC/VSC/red: no cover move either (the attack is gated above), #2175
     if (chaser && !caution && (!blocker || chaserGap < blockerGap) && !letPass && !c.passOf) {   // mid-train too, when the attack behind is nearer than the car ahead
       _aiDefend.street = !!track.street; _aiDefend.traits = aiT; _aiDefend.speed = c.speed;
       _aiDefend.team = c.team; _aiDefend.seat = c.seat; _aiDefend.stats = c.houseStats;
@@ -6472,7 +6486,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     const stoppedOnTrack = gasPressed && vStd(c.speed) < 3 && raceT > 2 && !(braking && ds < -0.01);
     // Under a RED flag the whole field is HELD below that gate on purpose (the
     // red cap is ~2 % of vTop): stopped is the instruction, not being stuck.
-    const redHeld = raceCtl.level >= 4;
+    const redHeld = raceCtl.level >= FLAG.RED;
     // Being OFF-TRACK is not the same as being stuck. The driving boundary sits
     // ~9 m beyond the road edge, so a driver can be metres into a wide run-off,
     // fully in control and steering back to the track; a bare c.offroad clause
@@ -6545,7 +6559,7 @@ function updateCarAdvance(c, dt, ranked, S) {
       (vStd(c.speed) < 5 && raceT > 2 && (!unstuckActive || digEsc) && laneQueueOk));
     // RED FLAG: the field is held under that low-speed gate on purpose — only a
     // car genuinely beached in the run-off still counts as stuck (as the player's).
-    const aiRedHeld = raceCtl.level >= 4 && !beachedAt(c);
+    const aiRedHeld = raceCtl.level >= FLAG.RED && !beachedAt(c);
     // Parked on purpose: a timer that crossed the line in the queue must not
     // fire the moment the stop begins (it did, 0.2 s into a Monaco stop).
     if (c.pitState === "box") c.rescueT = 0;
@@ -6661,7 +6675,7 @@ function retireCar(c, reason) {
 const leadFrac = () => { let m = 0; for (let i = 0; i < cars.length; i++) m = Math.max(m, cars[i].prog - (cars[i]._progGift || 0)); return m / (lapsTarget * track.total); }, dnfDue = (c, lead = leadFrac()) => lead >= c.dnfAt;   // checkRetirements reads the lead once per step (#7402)
 const stallRetire = (c) => retireCar(c, "stationary");   // ONE function, not a fresh arrow per step (#7070, #6506 row 6)
 function checkRetirements(dt) {
-  AiDrive.stallSweep(cars, dt, state === "race" && !paused && raceCtl.level < 4 && raceT > 0 && !isPractice() && !isQuali(), stallRetire);   // a parked player is retired after 60 s, under its own caution too (#5892); a red or a pause stops the clock; practice (a drill, TT) never retires (#6631)
+  AiDrive.stallSweep(cars, dt, state === "race" && !paused && raceCtl.level < FLAG.RED && raceT > 0 && !isPractice() && !isQuali(), stallRetire);   // a parked player is retired after 60 s, under its own caution too (#5892); a red or a pause stops the clock; practice (a drill, TT) never retires (#6631)
   for (let i = 0, lead = -1; i < cars.length; i++) { const c = cars[i];
     if (c.dnfAt == null || c.retired || c.finished) continue;
     // The remote human's slot was still an AI when armReliability drew its
@@ -9011,33 +9025,45 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // Latched and caught like startRace, but never re-thrown: none of its callers
 // await it, so a rejection reached the global error overlay with the settings
 // screen already hidden and NO menu under it. The menu is where it lands.
+const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
   const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
-  // The newest request key. openQualiBody's prompt reads it, so a superseded
-  // start (a fresh-flag flip included) cannot take Back or commit over the next one.
-  sessionEntry.qualiKey = key;
+  const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
   // Peer times clear in prepare (a NEW request only): a rival's one-shot QUALI
   // that lands during the scenery load must survive to the sheet.
-  return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return ensureScenery(idx); },
-    () => openQualiBody(fresh, netDone), () => key === entrySettings() + "|" + !!fresh,
+  return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return paced ? null : ensureScenery(idx); },
+    (current) => openQualiBody(fresh, netDone, () => !current() || !valid(), paced), valid,
     (e) => { if (e) Log.error("game", "openQuali failed", e); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); })   // armed so the quit cancels the lobby (friendQualifying would gate every later quali save)
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }
-function openQualiBody(fresh, netDone) {
-  // The request key is entry settings plus fresh. A newer start writes sessionEntry.qualiKey;
-  // a settings drift with no new start still mismatches mine. Either one must not commit or take Back (#8216).
-  const mine = entrySettings() + "|" + !!fresh, a = LoadingScreen.failed, stale = () => sessionEntry.qualiKey !== mine || mine !== entrySettings() + "|" + !!fresh;
-  return (async () => {
-  let sheets = false;
-  do {
-    sheets = await lazyBundles.need(["qualiSheet"]);
-    if (sheets || stale()) break;
-  } while (await a() === "retry" && !stale());
+async function openQualiBody(fresh, netDone, stale, paced) {
+  const idx = trackIdx, bundle = () => lazyBundles.need(["qualiSheet"]);
+  const first = bundle(), live = () => !stale() && state === "menu" && !gfxContextLost();
+  let joined;
+  if (paced) {
+    const p = _menuGate.prep;
+    if (p?.step && p.building && !p.owner && p.want === idx && p.bkey === buildKey(idx)) {
+      // Keep the selector's in-flight slices, but hold world publication behind the sheet gate (#8216).
+      p.owner = live;
+      p.beforeReplace = first.catch(() => false);
+      joined = p.step;
+    }
+    clearTimeout(flybyBuildTimer); _menuGate.generation++;
+  }
+  let sheets = await first;
+  while (!sheets && !stale() && await LoadingScreen.failed() === "retry" && !stale()) sheets = await bundle();
   if (stale()) return false;
   if (!sheets) { loadingScreen.stop(); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); announce("QUALIFYING FAILED TO LOAD — RETRY", 3, "info"); return false; }
+  if (paced) {
+    await ensureScenery(idx);
+    if (joined) await joined.catch(() => false);
+    if (live() && !builtWorldFits(Tracks.LIST[idx])) await loadTrackStepped(idx, live);
+    if (stale()) return false;
+    if (!live() || !builtWorldFits(Tracks.LIST[idx])) throw new Error("qualifying track preparation interrupted");
+  }
   session = "quali";
   // Reached from race settings this is already "menu"; reached from the results
   // screen it would still say "results". No race is running while the sheet is
@@ -9054,7 +9080,6 @@ function openQualiBody(fresh, netDone) {
   loadingScreen.stop();
   qualiSheet.open(quali.rows());
   qualiNet.refreshQualiGate();   // the gate's state is only knowable once netDone is armed
-  })();
 }
 function closeQualiToGrid() {
   qualiSheet.close();

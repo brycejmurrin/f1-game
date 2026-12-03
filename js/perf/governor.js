@@ -841,6 +841,7 @@ return {
   // race-entry budget (RaceEntryProfile) read this instead of guessing from tier.
   softwareRaster() {
     try {
+      if (typeof _gfx?.isSoftwareRaster === "function") return !!_gfx.isSoftwareRaster();
       const s = _gfx && _gfx.backendState && _gfx.backendState();
       return !!(s && (s.softwareGL || s.softAdapter));
     } catch (_) { return false; }

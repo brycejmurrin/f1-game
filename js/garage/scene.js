@@ -1371,6 +1371,11 @@ function rebuild(team, liv, info, ctx) {
       if (look) GarageDress.lookProps(g, liv, look);
       ex("roomExtras", g, truss, look);
     });
+    // The centre furniture is always inside (draw() sets inside.mid) and draws with the
+    // shell's matrix and options, so it rides in the shell's buffer: one draw record less
+    // (#7945 m2). Appended AFTER the shell keeps their old shell-then-mid order at depth ties.
+    shellVerts = shell.pos.length / 3;
+    appendBuf(shell, g.mid); g.mid = acc();
     shellMesh = _gfx.createMesh(shell);
     if (roof) { if (trussMesh) _gfx.freeMesh(trussMesh); trussMesh = _gfx.createMesh(truss); trussLook = lk; }
     for (let i = 0; i < SIDES.length; i++)
@@ -1450,7 +1455,7 @@ function ctxKey(ctx) {
          + `|${last ? (last.dnf || "") + ":" + (last.p | 0) + ":" + (last.pts | 0) : "-"}`
          + `|${ctx.sponsor && ctx.sponsor.label || "-"}|${ctx.studio ? 1 : 0}|${GarageExperience.careerKey(ctx)}`;
 }
-let lastTrace = -1e9, traceFail = 0;
+let lastTrace = -1e9, traceFail = 0, shellVerts = 0;   // shellVerts: the walls' own prefix of shellMesh (debug)
 const { TRACE } = GarageLive;
 // The freshly painted trace region of liveCanvas, copied into its own canvas (opaque: paintTrace fills it all).
 function traceRegion() {
@@ -1802,7 +1807,7 @@ function release() {
 
 function debug() {
   return { bay: [HALF_W * 2, Z_DOOR - Z_BACK, CEIL_Y], lights: lights(null).length / 15, key: cacheKey,
-           geomKey, previewMeshes: previewMeshes.size, previewHulls: previewHulls.size };
+           geomKey, shellVerts, previewMeshes: previewMeshes.size, previewHulls: previewHulls.size };
 }
 
   // FIXTURES / LED_DROP / hangerSpan stay public — garage-personality pins the LED hangers.

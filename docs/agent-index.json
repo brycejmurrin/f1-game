@@ -600,6 +600,7 @@
         "tests/unit/spotter-lifecycle.test.mjs",
         "tests/unit/tyre-squeal-race-vm.test.mjs",
         "tests/unit/tyre-squeal-slip.test.mjs",
+        "tests/unit/voice-ladder.test.mjs",
         "tests/unit/voice-pack.test.mjs",
         "tests/unit/wind-speed.test.mjs"
       ],
@@ -1563,6 +1564,7 @@
         "tests/unit/net-authority.test.mjs",
         "tests/unit/net-core-dedupe.test.mjs",
         "tests/unit/net-differences.test.mjs",
+        "tests/unit/net-err-strategy-rows.test.mjs",
         "tests/unit/net-grid-separation.test.mjs",
         "tests/unit/net-ice-fetch-checks.test.mjs",
         "tests/unit/net-lobby-friend-quali.test.mjs",
@@ -1941,6 +1943,7 @@
         "tests/unit/driving-line-opts.test.mjs",
         "tests/unit/driving-line.test.mjs",
         "tests/unit/elevation-smoothness.test.mjs",
+        "tests/unit/facade-surface.test.mjs",
         "tests/unit/footprint-rejected-baseline.test.mjs",
         "tests/unit/grid-boxes.test.mjs",
         "tests/unit/ground-fallback-baseline.test.mjs",
@@ -3627,6 +3630,11 @@
       "roster": "LAZY_DATA"
     },
     {
+      "path": "js/data/session-select.js",
+      "global": "DataSessionSelect",
+      "roster": "LAZY_DATA"
+    },
+    {
       "path": "js/data/settings-defaults.js",
       "global": "SettingsDefaults",
       "roster": "tag"
@@ -4632,6 +4640,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/mastery-store.js",
+      "global": "MasteryStore",
+      "roster": "tag"
+    },
+    {
       "path": "js/race/overtake-mode.js",
       "global": "OvertakeMode",
       "roster": "tag"
@@ -4684,7 +4697,7 @@
     {
       "path": "js/race/race-insights.js",
       "global": "RaceInsights",
-      "roster": "tag"
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/race/race-radio.js",
@@ -4945,6 +4958,11 @@
       "path": "js/render/shared/mirror-pass.js",
       "global": "MirrorPass",
       "roster": "tag"
+    },
+    {
+      "path": "js/render/shared/pack-decode.js",
+      "global": "PackDecode",
+      "roster": "LAZY_PACK_DECODE"
     },
     {
       "path": "js/render/shared/post-common.js",

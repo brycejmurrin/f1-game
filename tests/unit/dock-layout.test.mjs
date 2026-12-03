@@ -453,6 +453,7 @@ function bootCreate(opts = {}) {
       createElement(tag) {
         const kids = [], attrs = new Map();
         return { tagName: tag.toUpperCase(), style: {}, dataset: {}, children: kids,
+          get options() { return tag === "select" ? kids : undefined; },
           setAttribute(k, v) { attrs.set(k, String(v)); },
           getAttribute(k) { return attrs.get(k) ?? null; },
           removeAttribute(k) { attrs.delete(k); },
@@ -613,13 +614,18 @@ test("dock tools open compact and keep Done available in both states", () => {
   assert.ok(header.children.includes(control("done")) && header.children.includes(control("cancel")));
   assert.equal(control("tools").getAttribute("aria-controls"), tools.id);
   assert.equal(tools.hidden, true);
-  assert.equal(control("tools").textContent, "Tools");
+  assert.equal(control("tools").textContent, "Arrange");
   assert.equal(Boolean(control("target").hidden), false);
   assert.equal(Boolean(control("cancel").hidden), false);
   for (const key of ["size", "shape", "smaller", "bigger"]) assert.equal(control(key).hidden, true);
   control("tools").onclick();
   assert.equal(tools.hidden, false);
-  assert.ok(tools.children.includes(control("shape")));
+  assert.equal(control("size").hidden, false);
+  assert.equal(control("shape").hidden, true);
+  const section = control("section");
+  assert.equal(section.id, "dock-edit-section");
+  section.value = "shape"; section.onchange();
+  assert.equal(control("size").hidden, true);
   assert.equal(control("shape").hidden, false);
   assert.equal(Boolean(control("done").hidden), false);
   control("done").onclick();
@@ -653,7 +659,7 @@ test("copy other notch is a reversible edit in the current bank and steering sch
   choose("left");
   assert.equal(field("copyPreset").hidden, true, "there is no saved Right layout");
   choose("right");
-  field("presetsTools").onclick();
+  field("section").value = "presets"; field("section").onchange();
   assert.equal(field("copyPreset").hidden, false);
   assert.equal(field("copyPreset").textContent, "Copy Notch left");
   field("copyPreset").onclick();
@@ -669,9 +675,10 @@ test("copy other notch is a reversible edit in the current bank and steering sch
 });
 
 test("notch preset flips keep independent drafts and save only on Done", () => {
-  const { api, made, sets } = bootCreate({ saved: {
+  const { api, els, made, sets } = bootCreate({ saved: {
     buttons: { controls: { "btn-throttle": { width: 105 } } },
   } });
+  els["btn-throttle"] = { id: "btn-throttle", setAttribute() {}, removeAttribute() {} };
   api.setEditing(true);
   const field = key => made[0].querySelector("[data-k=" + key + "]");
   const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
@@ -679,7 +686,7 @@ test("notch preset flips keep independent drafts and save only on Done", () => {
   choose("notch", "left");
   assert.equal(field("notch").getAttribute("data-notch-guide"), "left");
   assert.equal(api.bag().byIsland, undefined, "flipping alone makes no override");
-  choose("target", "btn-throttle"); choose("width", "125");
+  choose("target", "btn-throttle"); choose("section", "shape"); choose("width", "125");
   choose("notch", "right"); choose("width", "75");
   choose("notch", "left");
   assert.equal(field("width").value, "125");
@@ -694,7 +701,7 @@ test("notch preset flips keep independent drafts and save only on Done", () => {
   api.setEditing(true);
   field("tools").onclick();
   choose("notch", "right");
-  field("presetsTools").onclick();
+  choose("section", "presets");
   field("resetPreset").onclick();
   assert.equal(api.bag().byIsland.right, undefined);
   field("undo").onclick();
@@ -736,7 +743,7 @@ test("match size and align a button against a reference within the active notch 
   choose("notch", "right");
   assert.equal(bodyAttrs["data-hud-edit-island"], "right", "HUD uses the same preview side");
   choose("target", "btn-throttle");
-  field("alignTools").onclick();
+  choose("section", "align");
   choose("reference", "btn-brake");
   choose("alignTool", "size");
   const buttonPrefs = () => api.bag().byIsland?.right?.buttons.controls?.["btn-throttle"];
@@ -752,6 +759,102 @@ test("match size and align a button against a reference within the active notch 
   field("done").onclick();
   assert.equal(bodyAttrs["data-hud-edit-island"], undefined);
   assert.equal(sets[0][1].byIsland.right.buttons.controls["btn-throttle"].y, 0.05);
+});
+
+test("Even gaps moves only the middle race action by its measured edge gaps", () => {
+  for (const [axis, mirror] of [["y", false], ["x", false], ["x", true]]) {
+    const saved = { buttons: { controls: { "btn-ot": { shape: "square" }, "btn-brake": { width: 125 } } } };
+    const { api, ctx, els, made, sets } = bootCreate({ saved });
+    ctx.document.body.classList = { contains: name => mirror && name === "mirror-controls" };
+    const positions = axis === "x" ? [[40, 220, 40, 80], [105, 240, 30, 60], [175, 250, 70, 50]]
+      : [[220, 40, 80, 40], [230, 105, 60, 30], [235, 175, 50, 70]];
+    // Deliberately use an ID order that differs from the screen order.
+    const ids = ["btn-aero", "btn-ot", "btn-boost"];
+    let dock;
+    const buttons = positions.map((position, i) => {
+      const entry = dockWithButton(ids[i], ...position, dock);
+      dock = entry.dock;
+      entry.el.setAttribute = entry.el.removeAttribute = () => {};
+      return els[ids[i]] = entry.el;
+    });
+    dock.querySelectorAll = () => buttons;
+    els["dock-left"].contains = () => false;
+    els["dock-right"] = dock;
+    api.setEditing(true);
+    const bar = made[0], field = key => bar.querySelector("[data-k=" + key + "]");
+    const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+    const even = field("evenGaps"), status = bar.children.find(el => el.id === "dock-edit-status");
+    field("tools").onclick();
+    choose("target", "actions");
+    assert.equal(even.hidden, true);
+    choose("section", "shape");
+    assert.equal(even.hidden, false);
+    const rects = () => buttons.map(el => el.getBoundingClientRect());
+    const before = rects(), original = api.bag();
+    even.onclick();
+    const after = rects();
+    assert.deepEqual([after[0], after[2]], [before[0], before[2]], "the outer buttons stay fixed");
+    const [start, end, cross] = axis === "x" ? ["left", "right", "top"] : ["top", "bottom", "left"];
+    assert.equal(after[1][start] - after[0][end], 32.5);
+    assert.equal(after[2][start] - after[1][end], 32.5);
+    assert.equal(after[1][cross], before[1][cross]);
+    const prefs = api.bag().buttons.controls;
+    assert.deepEqual({ ...prefs["btn-ot"] }, { shape: "square", [axis]: 7.5 / (axis === "x" ? (mirror ? 400 : -400) : -800) });
+    assert.equal(prefs["btn-brake"].width, 125);
+    even.onclick();
+    assert.equal(status.textContent, "The gaps are already even.");
+    field("undo").onclick();
+    assert.deepEqual(rects(), before);
+    assert.deepEqual(api.bag(), original);
+    assert.equal(field("undo").disabled, true);
+    even.onclick();
+    field("cancel").onclick();
+    assert.deepEqual(api.bag(), original);
+    assert.equal(sets.length, 0);
+  }
+});
+
+test("Even gaps leaves overlap, zigzag and cutout-blocked layouts unchanged", () => {
+  for (const [left, top, reason] of [
+    [40, 55, "Separate the overlapping race actions first."],
+    [50, 100, "Line up the race actions in one row or column first."],
+    [40, 100, "Even gaps would hit the safe edge."],
+  ]) {
+    const { api, ctx, els, made, sets } = bootCreate({ saved: {}, cutoutGuide: true, scalePrefs: { hudIslandLayout: "iphone15" } });
+    Object.assign(ctx.window, { devicePixelRatio: 3, navigator: { userAgent: "iPhone" } });
+    const { dock, el: boost } = dockWithButton("btn-boost", 40, 40, 30, 25);
+    const { el: overtake } = dockWithButton("btn-ot", left, top, 30, 25, dock);
+    const { el: aero } = dockWithButton("btn-aero", 40, 285, 30, 25, dock);
+    const buttons = [boost, overtake, aero];
+    for (const el of buttons) {
+      el.setAttribute = el.removeAttribute = () => {};
+      els[el.id] = el;
+    }
+    dock.querySelectorAll = () => buttons;
+    els["dock-left"].contains = () => false;
+    els["dock-right"] = dock;
+    api.setEditing(true);
+    const bar = made[0], field = key => bar.querySelector("[data-k=" + key + "]");
+    const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+    field("tools").onclick();
+    choose("notch", "left");
+    choose("section", "shape");
+    choose("target", "actions");
+    const original = api.bag(), rects = () => buttons.map(el => el.getBoundingClientRect()), before = rects();
+    const even = field("evenGaps");
+    even.onclick();
+    const status = bar.children.find(el => el.id === "dock-edit-status");
+    assert.equal(status.hidden, false, reason);
+    assert.equal(status.textContent, reason);
+    assert.deepEqual(api.bag(), original);
+    assert.deepEqual(rects(), before);
+    assert.equal(field("undo").disabled, true);
+    aero.hidden = true;
+    choose("target", "actions");
+    assert.equal(even.hidden, true);
+    field("done").onclick();
+    assert.equal(sets.length, 0);
+  }
 });
 
 test("matched and fully clamped alignments preserve an inherited notch layout", () => {
@@ -776,7 +879,7 @@ test("matched and fully clamped alignments preserve an inherited notch layout", 
     field("tools").onclick();
     choose("notch", "right");
     choose("target", "btn-throttle");
-    field("alignTools").onclick();
+    choose("section", "align");
     choose("reference", "btn-brake");
     choose("alignTool", action);
     field("applyAlignment").onclick();
@@ -788,7 +891,7 @@ test("matched and fully clamped alignments preserve an inherited notch layout", 
 });
 
 test("selecting another button keeps Align open and clears self-references", () => {
-  const { api, els, made, docL } = bootCreate();
+  const { api, els, made, docL, setMode } = bootCreate();
   for (const id of ["btn-throttle", "btn-brake", "btn-boost"]) {
     els[id] = { id, closest() { return this; }, setAttribute() {}, removeAttribute() {} };
   }
@@ -799,19 +902,30 @@ test("selecting another button keeps Align open and clears self-references", () 
   const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
   field("tools").onclick();
   choose("target", "btn-throttle");
-  field("alignTools").onclick();
+  choose("section", "align");
   choose("reference", "btn-brake");
   choose("alignTool", "width");
   docL.keydown({ target: els["btn-boost"], key: "Enter", preventDefault() {}, stopImmediatePropagation() {} });
   assert.equal(field("target").value, "btn-boost");
-  assert.equal(field("alignTools").getAttribute("aria-pressed"), "true");
+  assert.equal(field("section").value, "align");
   assert.equal(field("reference").value, "btn-brake");
   const tap = { target: els["btn-brake"], pointerId: 1, clientX: 300, clientY: 500, preventDefault() {} };
   docL.pointerdown(tap); docL.pointerup(tap);
   assert.equal(field("target").value, "btn-brake");
-  assert.equal(field("alignTools").getAttribute("aria-pressed"), "true");
+  assert.equal(field("section").value, "align");
   assert.equal(field("reference").value, "");
   assert.equal(field("applyAlignment").disabled, true);
+  assert.equal(field("reference").options.find(option => option.value === "btn-brake").disabled, true,
+    "gamepad stepping skips the selected button as a reference");
+  choose("target", "all");
+  assert.equal(field("section").value, "align");
+  assert.equal(field("alignHint").hidden, false);
+  assert.equal(field("reference").hidden, true);
+  setMode("tilt");
+  choose("target", "all");
+  const options = field("target").options;
+  assert.equal(options.find(option => option.value === "steer").disabled, true);
+  assert.equal(options.find(option => option.value === "drive").disabled, false);
 });
 
 test("independent Gas and Brake edits retain the other settings when a button is reset", () => {
@@ -865,10 +979,13 @@ test("independent Gas and Brake edits retain the other settings when a button is
 
 test("dock Done persists independent dimensions, Undo reverses reset and Cancel preserves the saved layout", () => {
   const saved = { buttons: { controls: { "btn-throttle": { size: 120 }, "btn-brake": { shape: "square" } } } };
-  const { api, made, sets } = bootCreate({ saved });
+  const { api, els, made, sets } = bootCreate({ saved });
+  els["btn-throttle"] = { id: "btn-throttle", setAttribute() {}, removeAttribute() {} };
   api.setEditing(true);
   const field = key => made[0].querySelector("[data-k=" + key + "]");
   const choose = (key, value) => { field(key).value = value; field(key).onchange(); };
+  field("tools").onclick();
+  choose("section", "shape");
   choose("shape", "arch");
   assert.equal(api.shape(), "arch");
   assert.equal(field("undo").disabled, false);
@@ -877,6 +994,7 @@ test("dock Done persists independent dimensions, Undo reverses reset and Cancel 
   choose("target", "btn-throttle");
   choose("width", "125"); choose("height", "75");
   assert.equal(sets.length, 0);
+  choose("section", "size");
   field("reset").onclick();
   assert.equal(api.bag().buttons.controls["btn-throttle"], undefined);
   field("undo").onclick();
@@ -886,7 +1004,9 @@ test("dock Done persists independent dimensions, Undo reverses reset and Cancel 
   const reloaded = bootCreate({ saved: record });
   assert.equal(reloaded.api.bag().buttons.controls["btn-throttle"].height, 75);
   api.setEditing(true);
-  choose("target", "btn-throttle"); choose("height", "175"); field("reset").onclick();
+  field("tools").onclick();
+  choose("target", "btn-throttle"); choose("section", "shape"); choose("height", "175");
+  choose("section", "size"); field("reset").onclick();
   field("cancel").onclick();
   assert.equal(api.editing(), false);
   assert.deepEqual({ ...api.bag().buttons.controls["btn-throttle"] }, { size: 120, width: 125, height: 75 });

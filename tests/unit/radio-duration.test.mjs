@@ -23,7 +23,7 @@ function load() {
     Float64Array, Int32Array });
   seedLog(ctx);
   ctx.window = ctx;
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-control.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   return {

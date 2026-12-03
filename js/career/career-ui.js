@@ -1461,12 +1461,17 @@ function create(G) {
       row("Goal", Career.goalLabel(preview.deal.goal)), row("Fitted budget cap", preview.currentCap + " → " + preview.cap + " cr"),
       row("Retained credits / facility", preview.retained.money + " cr / level " + preview.retained.facility));
     card.appendChild(el("p", "cg-p", "Your personal driver development is retained. " + (preview.moving ? "The destination works build replaces your researched and fitted parts." : "Your researched and fitted parts are retained.")));
-    const label = (id) => { for (const cat of Parts.CATALOG) { const opt = cat.options.find((o) => o.id === id) || cat.options.find((o) => o.own === id); if (opt) return Parts.optLabel(cat.id, opt); } return id; };   // lostResearch holds ownership keys (Parts.ownId)
+    // An option id is only unique inside its category ("sport" is brakes AND suspension, #8399): scope the lookup.
+    const catOf = (catId) => Parts.CATALOG.find((c) => c.id === catId);
+    const label = (catId, id) => { const cat = catOf(catId); const opt = cat && cat.options.find((o) => o.id === id); return opt ? Parts.optLabel(cat.id, opt) : id; };
+    // lostResearch holds ownership keys (Parts.ownId: own || id), unique across the catalog.
+    const ownLabel = (key) => { for (const cat of Parts.CATALOG) { const opt = cat.options.find((o) => (o.own || o.id) === key); if (opt) return Parts.optLabel(cat.id, opt); } return key; };
     for (const [cat, id] of Object.entries(preview.resolvedFitted)) {
-      card.appendChild(row(cat, label(preview.currentFitted[cat]) + " → " + label(id)));
-      if (preview.fitted[cat] !== id) card.appendChild(el("p", "cg-p", "Works research retained: " + label(preview.fitted[cat]) + "; current regulations substitute " + label(id) + " on the car."));
+      const c = catOf(cat);
+      card.appendChild(row(c ? Parts.catLabel(c) : cat, label(cat, preview.currentFitted[cat]) + " → " + label(cat, id)));
+      if (preview.fitted[cat] !== id) card.appendChild(el("p", "cg-p", "Works research retained: " + label(cat, preview.fitted[cat]) + "; current regulations substitute " + label(cat, id) + " on the car."));
     }
-    if (preview.lostResearch.length) card.appendChild(el("p", "cg-p", "Research relinquished: " + preview.lostResearch.map(label).join(", ")));
+    if (preview.lostResearch.length) card.appendChild(el("p", "cg-p", "Research relinquished: " + preview.lostResearch.map(ownLabel).join(", ")));
     const sign = el("button", "sel-edit", "SIGN CONTRACT"); sign.type = "button";
     const cancel = el("button", "sel-edit", "CANCEL"); cancel.type = "button";
     const status = el("p", "cg-p"); status.setAttribute("role", "status");

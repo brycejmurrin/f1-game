@@ -4,7 +4,8 @@
  *
  * WHAT IT PROVES. FlyingStart's drop callback captures the world through SimState
  * in the frame the car is placed; retry() restores it byte for byte (the player's
- * primitive fields, raceT, the sim RNG stream position and the sector state),
+ * primitive fields, raceT, the sim RNG stream position and the sector state,
+ * sector validity included: #7397 D2 A, #7931 member 3),
  * re-runs the HANDOVER_S run-up, and never rebuilds the grid or re-enters the
  * countdown. A fresh flying start on the same seed lands on the same digest, and
  * the same 10 s of input after two retries ends on the same digest.
@@ -30,6 +31,8 @@ function pump(n) {
   for (let i = 0; i < n; i++) { clock += FRAME_MS; g.pumpFrame(clock); }
 }
 const LR = () => vm.runInContext("LapRetry.current()", g.ctx);   // a literal snippet, never a source load
+const LAP = () => vm.runInContext("LapRecord.current()", g.ctx);   // game.js lapRec
+const SV = () => LAP().sectorValid;
 const RUNTIME = () => new Set(vm.runInContext("SimState.RUNTIME", g.ctx));
 
 /** The player's primitive fields (SimState's RUNTIME set excluded), the clock, the RNG and the sectors. */
@@ -41,7 +44,7 @@ function digest() {
     if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") car[k] = Object.is(v, -0) ? "-0" : v;
   }
   return JSON.stringify({ car, raceT: g.G.raceT, rng: [g.G.simSeed(), g.G.simSeed(undefined, true)],
-    sectorIdx: g.G.sectorIdx, sectorStartT: g.G.sectorStartT, state: g.G.state });
+    sectorIdx: g.G.sectorIdx, sectorStartT: g.G.sectorStartT, sectorValid: SV(), state: g.G.state });
 }
 function firstDiff(a, b) {
   const A = JSON.parse(a), B = JSON.parse(b);
@@ -123,6 +126,21 @@ test("the TT session survives: lap list and best are kept; outside a TT the butt
   await g.race("monza");
   assert.equal(LR().canRetry(), false, "a race never offers RETRY LAP");
   assert.equal(LR().retry(), false);
+});
+
+// #7931 member 3 (#7397 D2 A): lapRec.sectorValid is a SimState part. Before it,
+// a reversed sector entry after the drop-in left the retried lap's first split
+// unscored (the KNOWN GAP lap-retry.js carried).
+test("RETRY LAP restores sector validity", async () => {
+  await freshTT(42);
+  assert.ok(LR().retry());
+  const valid = SV();
+  assert.equal(typeof valid, "boolean");
+  drive();
+  LAP().sectorValid = !valid;   // what a reversed sector entry (game.js) or a sector line leaves
+  assert.ok(LR().retry());
+  assert.equal(SV(), valid, "the drop-in's sector validity is back");
+  assert.ok(vm.runInContext("SimState.has('sectorValid')", g.ctx));
 });
 
 // #8159: WORK ON CAR (bias 62, ARBs 10/2, Overcharge) then RETRY LAP. The drop-in

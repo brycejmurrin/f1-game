@@ -369,7 +369,7 @@ const DataTelemetryRender = (function () {
       const loc = view.primary.loc, car = view.primary.car;
       g.clearRect(0, 0, W, H);
       const vMax = mapSpeedMax(car);
-      const start = Date.parse(view.primary.lap?.dateStart);
+      const start = DataTelemetryModel.lapStartMs(view.primary.lap);
       const splits = Number.isFinite(start) && view.sectors ? view.sectors.map((t) => start + t * 1000) : [];
       const colors = TrackMaps.sectorColors();
       const sectorInk = view.mapMode === "sectors" && splits.length === 2 ? colors : null;

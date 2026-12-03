@@ -18,12 +18,6 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
-/** PerfGov.softwareRaster() reads gfx.backendState(): the VM's stub backend reports a hardware adapter. */
-function softwareRaster(G) {
-  const orig = G.gfx.backendState;
-  G.gfx.backendState = () => Object.assign({}, orig ? orig.call(G.gfx) : {}, { softwareGL: true });
-}
-
 /** Drain MenuTeardown.deferUi (rAF → setTimeout) and any lazy bundle a screen loads. */
 async function drain(g, rounds = 12) {
   for (let i = 0; i < rounds; i++) {
@@ -43,7 +37,7 @@ test("F1: career NEXT ROUND on a software raster opens the CAREER hub, not a one
     G.flow = "career"; G.season = Career.data().season;
     G.endRace();
     assert.equal(G.state, "results", "precondition: the results sheet");
-    softwareRaster(G);
+    G.gfx.isSoftwareRaster = () => true;   // simulate TLX's software adapter verdict
     assert.equal(sb.PerfGov.softwareRaster(), true, "precondition: the deferred quit tail is armed");
     G.els.resNext.onclick();
     await drain(g);

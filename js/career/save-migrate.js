@@ -5,12 +5,16 @@
 
 const SaveMigrate = (function () {
 
-  const CAREER_V = 2;
+  const CAREER_V = 3;
   const CAREER_MIGRATIONS = [
     // v0 -> v1: the first shipped shape. A v0 save predates `v` entirely.
     (c) => { c.season = c.season || { round: 0, pts: {}, teamPts: {}, driverCodes: {} }; },
     // v1 -> v2: legacy Standard brief and original sponsor. No economy changes.
     (c) => { c.briefStake = null; c.sponsorPicks = {}; },
+    // v2 -> v3: a save from before this rung may hold a pre-split bare "sport"
+    // (#5043), so it owes cleanParts ONE split grant. A pending flag, not the
+    // grant itself: the ladder can run before Parts loads (#8421).
+    (c) => { c.splitGrant = true; },
   ];
 
   // Guarded: the node VM harnesses load this file without js/core/log.js.
@@ -267,7 +271,8 @@ const SaveMigrate = (function () {
     const byCategory = new Map();
     const all = new Set();
     // #5043: a bare legacy "sport" unlocked both Sport rows; it also grants the
-    // new key. Additive, idempotent, no CAREER_V rung (older builds still load).
+    // new key ONCE, on a save the v2->v3 rung flagged. Ungated, every reload
+    // turned a suspension Sport bought after the split into free brakes (#8421).
     const split = [];
     for (const cat of Parts.CATALOG) {
       if (!cat || typeof cat.id !== "string" || !Array.isArray(cat.options)) continue;
@@ -279,8 +284,10 @@ const SaveMigrate = (function () {
       }
       byCategory.set(cat.id, ids);
     }
+    const pending = career.splitGrant === true;
+    delete career.splitGrant;
     const grantSplit = (out) => {
-      for (const opt of split) if (out.includes(opt.id) && !out.includes(opt.own)) out.push(opt.own);
+      if (pending) for (const opt of split) if (out.includes(opt.id) && !out.includes(opt.own)) out.push(opt.own);
       return out;
     };
     career.owned = Array.isArray(career.owned) ? grantSplit(career.owned.filter((id, i, a) =>
