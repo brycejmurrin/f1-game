@@ -951,9 +951,11 @@ test("updateCar does not allocate AiDrive ctx literals", () => {
   }
 });
 
-test("AiDrive re-exports the AiStart launch and start-calm policy by identity (#6920 U4.2)", () => {
-  for (const n of ["launchPlan", "launchMul", "launchDone", "startCalm", "startCalmS", "startGapT"])
-    assert.equal(A[n], S[n], n + " is AiStart's own function");
+test("the launch and start-calm policy has one home, AiStart: AiDrive no longer re-exports it (#6920 U4.2, #7897)", () => {
+  for (const n of ["launchPlan", "launchMul", "launchDone", "startCalm", "startCalmS", "startGapT"]) {
+    assert.equal(typeof S[n], "function", n + " is AiStart's own function");
+    assert.equal(A[n], undefined, n + " is not re-exported by AiDrive");
+  }
 });
 
 test("pacePhase is a zero-mean drift whose amplitude falls with consistency", () => {
@@ -1166,17 +1168,17 @@ test("attackOK: a straight is always a place to pass; a corner entry only at its
 // THE FIRST LAP (2026-10-01): a launching car, and for 20 s from the green,
 // leaves more headway and attacks at half the quality; nothing after.
 test("startCalm: full while launching, fades out by calmUntil, never for a car that did not launch", () => {
-  assert.equal(A.startCalm(true, undefined, 1), 1);
-  assert.equal(A.startCalm(false, 24, 5), 1, "well inside the window");
-  const fade = A.startCalm(false, 24, 20);
+  assert.equal(S.startCalm(true, undefined, 1), 1);
+  assert.equal(S.startCalm(false, 24, 5), 1, "well inside the window");
+  const fade = S.startCalm(false, 24, 20);
   assert.ok(fade > 0 && fade < 1, `fading: ${fade}`);
-  assert.equal(A.startCalm(false, 24, 24), 0, "and gone at calmUntil");
-  assert.equal(A.startCalm(false, undefined, 3), 0, "placed at speed, no launch: no calm");
-  assert.equal(A.startCalmS(), 24);
-  assert.ok(A.startGapT(1) > 0.4 && A.startGapT(0) === 0);
-  assert.equal(A.startGapT(1), 0.42, "lap-1 headway bump is pinned");
+  assert.equal(S.startCalm(false, 24, 24), 0, "and gone at calmUntil");
+  assert.equal(S.startCalm(false, undefined, 3), 0, "placed at speed, no launch: no calm");
+  assert.equal(S.startCalmS(), 24);
+  assert.ok(S.startGapT(1) > 0.4 && S.startGapT(0) === 0);
+  assert.equal(S.startGapT(1), 0.42, "lap-1 headway bump is pinned");
   assert.equal(A.startQWinBonus, undefined, "qWin does not widen on calm — headway only (the always-0 helper is gone)");
-  assert.equal(A.startCalm(false, 32, 30), 0.2, "calm fades over 10 s, not a step");
+  assert.equal(S.startCalm(false, 32, 30), 0.2, "calm fades over 10 s, not a step");
   const t = { craft: 0.75 };
   const zone = { traits: t, speed: 46, blockerSpeed: 40, roll: 0.5, kAhead: 0, toTurnIn: 80, attackQ: 0.55 };
   assert.equal(A.attackOK(zone), true, "a good zone on lap 20");

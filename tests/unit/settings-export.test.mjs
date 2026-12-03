@@ -2892,6 +2892,30 @@ test("section resets respect page ownership rather than legacy backup groups", (
   }
 });
 
+// #7923 member 3: the reset pages read each row's own `scope` tags, not literal key sets in the body.
+test("reset scope lives on SPEC rows and decides every page a row resets on", () => {
+  const SECTIONS = ["controls", "advanced", "driving", "display", "appearance", "a11y", "audio", "graphics", "files"];
+  const TABLE = [   // key, the pages that reset it (files resets every row)
+    ["autoThrottle", "controls driving files"], ["tiltCurve", "controls advanced files"], ["steerMode", "controls files"],
+    ["hudBtnScale", "controls files"], ["manual", "driving files"], ["gripSteer", "driving files"],
+    ["textSize", "a11y files"], ["captions", "a11y files"], ["drivingLinePalette", "display files"],
+    ["portraitOk", "display files"], ["hudScale", "display files"], ["uiScale", "appearance files"],
+  ];
+  const TAGS = new Set(["input", "aids", "access", "line", "ui", "advanced"]);
+  const spec = boot().SettingsExport.SPEC;
+  for (const row of spec) for (const t of row.scope || []) assert.ok(TAGS.has(t), `${row.k}: unknown reset scope ${t}`);
+  assert.deepEqual([...spec.find(r => r.k === "autoThrottle").scope], ["input", "aids"], "autoThrottle stays in both INPUT and AIDS");
+  for (const [k, want] of TABLE) {
+    const got = SECTIONS.filter(s => {
+      const b = boot({ disk: { ["apex26." + k]: "3" } });
+      assert.equal(b.SettingsExport.resetSettings(s).ok, true, s);
+      return !b.disk.has("apex26." + k);
+    });
+    assert.deepEqual(got, want.split(" "), k);
+  }
+  assert.doesNotMatch(read("js/ui/settings-export-body.js"), /RESET_(INPUT|AIDS|ACCESS|UI|ADVANCED|LINE_DISPLAY)\b/, "no literal reset key sets in the body");
+});
+
 test("#6294 Driving Aids reset clears both braking cues and Adaptive Buttons across reload", () => {
   const b = bootPreference({ "apex26.brakeCue": "7", "apex26.lineBrakeCue": '"on"',
     "apex26.adaptiveButtons": "10", "apex26.steerRate": "8", "apex26.drivingLinePalette": '"pink"',
