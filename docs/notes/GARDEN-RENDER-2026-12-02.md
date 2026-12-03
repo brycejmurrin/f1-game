@@ -94,6 +94,46 @@ Only CONFIRMED rows are ranked. A finding-verifier subagent re-read rows 1–6 a
 - Risk: low if the rename is the whole diff. High if the modules are merged.
 - Collides: no open PR edits `gfx-hi.js` or `light-budget.js`. `LightBudget.tlxSlots` is called from `tlx.js`, which #8325 edits, so the call-site rename in `tlx.js` waits.
 
+### 9. The light-profile key is assembled three times
+
+- What/where: `js/lighting/profiles.js:48` `key()`, `:113` `condLayer()`, `:211` `garageLamps()`.
+- Mechanism: each site maps `default` time-of-day through `night ? "night" : "day"`, and `key` / `garageLamps` both turn `storm` into the `rain` preset suffix. `condLayer` rebuilds `"*|" + tod` from the same defaulting rule.
+- Player impact: a garage lamp preview and the race preset can pick different profiles when the default-night or storm rule changes in only one site.
+- Fix/Shape: one `resolveSessionTod` and one `profileWeather` inside `profiles.js`, used by all three.
+- Pin first: a LightStore key test for default-on-a-night-track, explicit dusk, and storm, plus `garageLamps` for the same three inputs.
+- Risk: low. The three sites match today.
+- Collides: no open PR edits `js/lighting/`.
+
+### 10. GLX scalar uniform caches are two functions
+
+- What/where: `js/render/glx/glx.js:352` `uf1(loc, cache, key, v)` and `js/render/glx/post.js:93` `uf1(loc, key, v)` over a closed `_compUf`. `uf3` / `uf4` sit beside the post copy (`post.js:97`, `:105`).
+- Mechanism: `lsp_symbols uf1` is 3 defs. The third, `js/render/three/tsl-lit.js:395`, writes `u.value` on a TSL node. Same skip-if-unchanged idea, different API. `ufM4` in `glx.js:375` copies sixteen floats because callers mutate the matrix in place. That one stays put.
+- Player impact: a cache that skips a real uniform change leaves last frame’s grade or light on screen.
+- Fix/Shape: one GLX helper that takes the cache object, used by lit `begin` and by post. Leave the TSL `uf1` and `ufM4` alone.
+- Pin first: a present() that sets a grade scalar, presents twice with the same value, then changes it. The second present uploads once.
+- Risk: medium. A wrong cache key drops a GL upload.
+- Collides: no open PR edits `js/render/glx/`. Open batch #7926 lists GLX carves in this file (materials range, gpu-timer). Wait if that PR takes `glx.js`.
+
+### 11. Shadow depth shaders live in the post shader file
+
+- What/where: `js/render/glx/shaders/glsl-post.js:1547` `DEPTH_VS`. `js/render/glx/shadow.js:9` destructures `DEPTH_VS`, `DEPTH_FS`, `BLOCKER_FS` from `GLXShaders`.
+- Mechanism: `lsp_symbols DEPTH_VS` is 1 def, in the post shader module, plus the shadow.js alias. `GLXShadow` already owns the shadow passes. The shader source is still bundled with bloom and composite.
+- Player impact: indirect. A post-shader edit can break shadow depth without touching `shadow.js`.
+- Fix/Shape: move the depth and blocker template strings next to `GLXShadow`, and keep the `GLXShaders` names so `init` still links them.
+- Pin first: `GLXShadow.init` still links `DEPTH_VS` / `DEPTH_FS` / `BLOCKER_FS`. No link-name change.
+- Risk: medium. GLX is the safe-mode backend. A bad shader string fails the shadow link.
+- Collides: no open PR edits these files. #7926’s GLX shadow row is `makeDepthTarget` / `makeBlockerTarget` in `shadow.js`, not this move.
+
+### 12. Lamp ranking is its own job inside frame-lights
+
+- What/where: `js/lighting/frame-lights.js:462` `_rankSet`. The file header names `setFrameLights` and `appendCarTailLights`. `lsp_outline` is 7 exports and 89 internals.
+- Mechanism: `_rankSet` distance-ranks one viewpoint. The comment at `:457-461` says the forward camera and the mirror each pass their own state `S` so they do not trample. Tail-light emit and brake spill sit above it (`:15-45`). An extract of `:462-665` reports 16 free names.
+- Player impact: indirect. The ranker runs every lit frame and for the mirror. A tail-light edit should not have to land in that function.
+- Fix/Shape: move `_rankSet` and its viewpoint state behind the same `FrameLights` exports. Leave tail lights in this file for that PR.
+- Pin first: `rankStats` before and after, for a forward eye and a mirror eye, on a fixed lamp list.
+- Risk: medium. This is the per-frame light cull.
+- Collides: no open PR edits `js/lighting/`.
+
 ## Looked at and left
 
 - Open #7151 already tracks the folded gardener plans (#6454, #6858, #7341 and the rest): ChunkBins, half-float copies, mirror-pass’s five jobs, localStorage readers, `mobileTier` versus `isMobile`, `G.lightStore`, cull/glow/`ENV_CULL_M` triplets, night/wet predicates, `M4.clamp` / `M4.isNum`, flyby-seq’s monolith, `_photoPrevScale`, the `G.cam` and `G.light` sub-façades, visor light/port/shell. Those stay there.
@@ -101,10 +141,11 @@ Only CONFIRMED rows are ranked. A finding-verifier subagent re-read rows 1–6 a
 - `js/render/shared/puddles.js:1-8` documents the hand-ported hash/vnoise copies and pins them in `tests/unit/puddles.test.mjs`.
 - `wgx.js` `create` is one large boot function. D-049 freezes WGX, so this survey does not propose splitting it.
 - `DrivingLine.draw` versus backend `drawDrivingLine` is the frozen backend surface (`docs/backend-surface.txt`). This survey does not propose dropping the backend method.
-- `js/lighting/frame-lights.js` is one per-frame light pass (89 internals, header names `setFrameLights` and `appendCarTailLights`). Size alone is a ratchet question, not a second concept.
+- `M4.isNight` (`js/core/mat4.js:26`) is `tod === "night"` or default-on-a-night-track. `js/lighting/atmosphere.js:226` runs only when the time of day is explicit, so `=== "night"` matches `isNightSession` there. Circuit humidity `_ATMO_BIAS` at `atmosphere.js:809` is data inside `create`. Moving that table is optional and smaller than splitting `create`.
+- GLX env-probe and instancing stay on #7926 member 9. `tsl-lit.js` `uf1` is not the GLX uniform helper. Two `vnoise` strings in `glsl-chunks.js` are the documented sky versus surface pair (`puddles.js`).
 
 ## Coverage
 
-Subagents (composer-2.5, read-only): prior-art on #6454 / #7151 / #7926 and `docs/notes/G-FACADE-REVIEW-2026-11-20.md`; gardeners for `js/render/three` (tlx and tsl), `js/render/webgpu`, `js/render/shared` plus `gfx.js` / `renderer-boot.js`, `js/fx`, `js/camera`; one finding-verifier on the ranked claims. The glx and lighting gardener agents did not return; those two folders were outlined with apex-lsp from the lead (`glx.js` 104 exports, `presets.js` data-only, `atmosphere.js` a single `create`, `lighting.js` a barrel).
+Subagents (composer-2.5, read-only): prior-art on #6454 / #7151 / #7926 and `docs/notes/G-FACADE-REVIEW-2026-11-20.md`; gardeners for `js/render/glx`, `js/render/three` (tlx and tsl), `js/render/webgpu`, `js/render/shared` plus `gfx.js` / `renderer-boot.js`, `js/lighting`, `js/fx`, `js/camera`; one finding-verifier on the first eight claims. Rows 9–12 were checked by the lead after the GLX and lighting gardeners returned.
 
-Tools used: lsp 188 · grep 70 · read 93 · subagents 8
+Tools used: lsp 248 · grep 90 · read 121 · subagents 10
