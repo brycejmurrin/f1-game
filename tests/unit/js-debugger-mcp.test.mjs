@@ -10,7 +10,7 @@ import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
 import {
-  summarizeCpuProfile, hitchWindowsFromCpuProfile, summarizeHeapSample, shortUrl,
+  logpointRingKey, summarizeCpuProfile, hitchWindowsFromCpuProfile, summarizeHeapSample, shortUrl,
 } from "../../tools/mcp/js-debugger-trace.mjs";
 import http from "node:http";
 import { debuggerRequest } from "../../tools/mcp/js-debugger-http.mjs";
@@ -427,13 +427,13 @@ test("temporary collection refuses occupied or repeated positions before touchin
   assert.equal(c.calls.length, before, "invalid collections must neither install probes nor run their trigger");
   assert.equal(s.breakpoints.get(picked.id).condition, "speed > 100");
 });
-async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars = 200, evidenceRoot } = {}) {
+async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars = 200, evidenceRoot,
+  context = createContext({ performance: { now: () => 1 } }) } = {}) {
   const { s, c } = await attached();
   if (evidenceRoot) s.evidenceRoot = evidenceRoot;
-  const context = createContext({ performance: { now: () => 1 } });
   const r = await callTool(s, "debugger_logpoint", { url: frame.url, line: 4, expression, maxHits, maxChars });
   assert.equal(r.isError, false);
-  const { id } = r.structuredContent;
+  const { id, breakpointId } = r.structuredContent;
   const { condition } = c.calls.find(x => x.method === "Debugger.setBreakpointByUrl").params;
   const run = sample => { context.sample = sample; return runInContext(condition, context); };
   const evaluate = async (method, params) => {
@@ -442,13 +442,13 @@ async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars
     return { result: { value: JSON.parse(JSON.stringify(value)) } };
   };
   c.reply = evaluate;
-  return { s, c, id, context, run, evaluate };
+  return { s, c, id, key: logpointRingKey(s.generation, id), breakpointId, context, run, evaluate };
 }
 
 test("A1: logpoint condition never pauses, records into a page ring, and read/clear go through Runtime.evaluate", async () => {
-  const { s, c, id, context, run } = await attachedLogpoint({ expression: "sample * 2" });
+  const { s, c, key, context, run } = await attachedLogpoint({ expression: "sample * 2" });
   assert.equal(run(2), false); run(NaN); run(Infinity);
-  const ring = context.__apexDbgLog[id];
+  const ring = context.__apexDbgLog[key];
   assert.deepEqual(Array.from(ring.items, i => i.v), [4, "NaN", "Infinity"]); assert.equal(ring.n, 3);
   for (let i = 0; i < 150; i++) run(i); assert.equal(ring.items.length, 100, "ring is bounded"); assert.equal(ring.n, 153);
   const read = await callTool(s, "debugger_logpoint_read", { clear: true });
@@ -461,6 +461,29 @@ test("A1: logpoint condition never pauses, records into a page ring, and read/cl
   assert.deepEqual((await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts, []);
   paused(c); assert.equal((await callTool(s, "debugger_logpoint_read", {})).isError, true);
 });
+for (const cleanup of ["remove", "detach"]) {
+  test(`two debugger attachments isolate equal logpoint IDs across clear and ${cleanup}`, async t => {
+    const first = await attachedLogpoint();
+    const second = await attachedLogpoint({ context: first.context });
+    t.after(async () => { await first.s.detach(); await second.s.detach(); });
+    assert.equal(first.id, second.id);
+    first.run("first target value");
+    second.run("second target value");
+    const cleared = await callTool(first.s, "debugger_logpoint_read", { id: first.id, clear: true });
+    assert.equal(cleared.isError, false);
+    assert.equal(cleared.structuredContent.cleared, true);
+    assert.deepEqual(cleared.structuredContent.logpoints[0].items.map(row => row.v), ["first target value"]);
+    first.run("first after clear");
+    second.run("second after clear");
+    const result = cleanup === "remove" ? await callTool(first.s, "debugger_remove_breakpoint", { id: first.breakpointId }) :
+      await callTool(first.s, "debugger_detach");
+    assert.equal(result.isError, false);
+    assert.deepEqual(Object.keys(first.context.__apexDbgLog), [second.key]);
+    const remain = await callTool(second.s, "debugger_logpoint_read", { id: second.id });
+    assert.equal(remain.isError, false);
+    assert.deepEqual(remain.structuredContent.logpoints[0].items.map(row => row.v), ["second target value", "second after clear"]);
+  });
+}
 test("oversized logpoint clear saves exact values before trimming and preserves intervening hits", async t => {
   const { s, c, id, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
   const dir = "artifacts/agent-output";
@@ -505,7 +528,7 @@ test("oversized logpoint clear saves exact values before trimming and preserves 
   assert.deepEqual(after.structuredContent.logpoints[0].items.map(({ i, v }) => [i, v]), [[1, "first new hit"], [2, "second new hit"]]);
 });
 test("an interrupted oversized clear receipt survives a new target attachment and a late old acknowledgment", async t => {
-  const { s, c, id, context, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
+  const { s, c, id, key, context, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
   const value = "🧪".repeat(225);
   for (let i = 0; i < 150; i++) run(value);
   const trimming = Promise.withResolvers(), releaseAck = Promise.withResolvers();
@@ -530,7 +553,7 @@ test("an interrupted oversized clear receipt survives a new target attachment an
   assert.equal(receipt.status, "pending");
   assert.equal(receipt.target.id, "t");
   assert.equal(c.calls.length, beforeReads);
-  assert.equal(context.__apexDbgLog[id].n, 0, "the target applied the clear before its response was lost");
+  assert.equal(context.__apexDbgLog[key].n, 0, "the target applied the clear before its response was lost");
   const { items } = readOutputCollection({ artifact: receipt.artifact.path, pointer: "/logpoints/0/items", limit: 1 });
   assert.equal(items[0].v, value);
   const detached = await callTool(s, "debugger_detach");
@@ -620,24 +643,24 @@ test("failed durable receipt storage leaves the target ring untouched", async t 
   mkdirSync(`${root}/artifacts`);
   mkdirSync(`${root}/outside`, { mode: 0o700 });
   symlinkSync("../outside", `${root}/artifacts/debugger-receipts`, "dir");
-  const { s, c, id, context, run } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
+  const { s, c, id, key, context, run } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
   for (let i = 0; i < 150; i++) run("🧪".repeat(225));
   const before = c.calls.length;
   const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey: randomBytes(32).toString("hex") });
   assert.equal(result.isError, true);
   assert.equal(c.calls.length - before, 1);
-  assert.equal(context.__apexDbgLog[id].n, 150);
+  assert.equal(context.__apexDbgLog[key].n, 150);
   assert.deepEqual(readdirSync(`${root}/outside`), []);
 });
 test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", async () => {
   for (const replaced of [true, false]) {
-    const { s, c, id, context, run, evaluate } = await attachedLogpoint();
+    const { s, c, id, key, context, run, evaluate } = await attachedLogpoint();
     run("captured value");
     let evaluations = 0;
     c.reply = async (method, params) => {
       if (method === "Runtime.evaluate" && ++evaluations === 2) {
         if (replaced) {
-          delete context.__apexDbgLog[id];
+          delete context.__apexDbgLog[key];
           run("replacement ring");
         } else {
           await evaluate(method, params);
@@ -656,17 +679,17 @@ test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", 
   }
 });
 test("a logpoint snapshot above the CDP budget fails before clearing the ring", async () => {
-  const { s, c, id, context, run } = await attachedLogpoint();
+  const { s, c, id, key, context, run } = await attachedLogpoint();
   run("fixture placeholder");
-  const [item] = context.__apexDbgLog[id].items;
+  const [item] = context.__apexDbgLog[key].items;
   item.v = "x".repeat(2_100_000);
   const before = c.calls.length;
   const result = await callTool(s, "debugger_logpoint_read", { id, clear: true });
   assert.equal(result.isError, true);
   assert.equal(c.calls.length - before, 1);
-  assert.equal(context.__apexDbgLog[id].n, 1);
-  assert.equal(context.__apexDbgLog[id].items[0], item);
-  assert.equal(Object.hasOwn(context.__apexDbgLog[id], "clearToken"), false);
+  assert.equal(context.__apexDbgLog[key].n, 1);
+  assert.equal(context.__apexDbgLog[key].items[0], item);
+  assert.equal(Object.hasOwn(context.__apexDbgLog[key], "clearToken"), false);
 });
 test("A2: exception log records message/location/top-5 stack and auto-resumes without surfacing a pause", async () => {
   const { s, c } = await attached();

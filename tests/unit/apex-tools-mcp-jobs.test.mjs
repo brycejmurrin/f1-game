@@ -260,6 +260,60 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual(withoutLink.result.content.map(({ type }) => type), ["text"]);
 });
 
+test("verbose completed job logs preserve evidence when the final JSON fits a read window", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "verbose-job-evidence-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const out = "artifacts/fixtures/hud";
+  const report = `${out}/report.json`;
+  const data = JSON.stringify({ findings: [{ severity: "high", detail: "fixture evidence" }] });
+  fs.mkdirSync(path.join(fake, out), { recursive: true });
+  fs.writeFileSync(path.join(fake, report), data);
+  const jobId = jid("hud_mock", 7401);
+  const base = `artifacts/logs/apex-jobs/${jobId}`;
+  const log = path.join(fake, `${base}.log`);
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const now = Date.now();
+  fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({ id: jobId, kind: "hud_mock", state: "done", exit: 0,
+    exitReceipt: true, started: now, ended: now, argv: [], log: `${base}.log` }));
+  const { ctx } = extrasCtx({ ROOT: fake, splitOut });
+  const { handlers, readJobEvidence } = createExtras(ctx);
+  const uri = `apex://job-evidence/${jobId}/report`;
+  const status = (args = {}) => handlers.apex_job_status({ jobId, ...args });
+  const body = (result) => JSON.parse(result.content[0].text);
+  const progress = Buffer.alloc(5 * 1024 * 1024 + 200, 0x78);
+  const output = { ok: true, out, report };
+  const writeSummary = (text) => {
+    fs.writeFileSync(log, progress);
+    fs.appendFileSync(log, `\n${text}\n`);
+  };
+  const checkEvidence = () => {
+    const detail = status();
+    assert.equal(body(detail).out.report, report);
+    assert.equal(detail.content[1].uri, uri);
+    assert.deepEqual(readJobEvidence(uri), { uri, mimeType: "application/json", text: data });
+    const page = body(status({ evidence: { role: "report" } })).evidence;
+    assert.equal(Buffer.from(page.data, "base64").toString("utf8"), data);
+    return page.version;
+  };
+
+  writeSummary(JSON.stringify(output, null, 2));
+  const version = checkEvidence();
+  const boundaryOverhead = Buffer.byteLength(JSON.stringify({ ...output, padding: "" })) + 1;
+  writeSummary(JSON.stringify({ ...output, padding: "x".repeat(64 * 1024 - boundaryOverhead) }));
+  assert.equal(checkEvidence(), version);
+  writeSummary(JSON.stringify({ ...output, padding: "x".repeat(100000) }, null, 2));
+  assert.equal(checkEvidence(), version);
+
+  writeSummary(JSON.stringify({ ...output, padding: "x".repeat(5 * 1024 * 1024) }, null, 2));
+  const detail = status();
+  assert.equal(body(detail).out.report, report);
+  assert.deepEqual(detail.content.map(({ type }) => type), ["text"]);
+  assert.equal(readJobEvidence(uri), null);
+  assert.equal(body(status({ evidence: { role: "report" } })).error, "job_evidence_unavailable");
+});
+
 test("server instructions name every tool they route to, and only real ones", () => {
   const out = rpc([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }]);
   const names = new Set(out.find((m) => m.id === 2).result.tools.map((t) => t.name));

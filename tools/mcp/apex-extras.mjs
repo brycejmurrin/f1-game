@@ -680,6 +680,8 @@ export function createExtras(ctx) {
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
   const JOB_REPORT_CAP = 5 * 1024 * 1024;
+  const JOB_RESULT_WINDOW = 64 * 1024;
+  const JOB_RESULT_CAP = 5 * 1024 * 1024;
   const JOB_EVIDENCE = {
     hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
@@ -691,24 +693,45 @@ export function createExtras(ctx) {
     const base = path.relative(fs.realpathSync(ROOT), file).split(path.sep)[0];
     return base === "artifacts" || base === "scratch" ? file : null;
   };
-  const readEvidenceBytes = (file, limit) => {
+  const readRegularEvidenceFile = (file, read) => {
     if (!file) return null;
     let fd;
     try {
       fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
       const stat = fs.fstatSync(fd);
-      if (!stat.isFile() || stat.size < 1 || stat.size > limit) return null;
-      const bytes = Buffer.allocUnsafe(stat.size + 1);
-      const n = fs.readSync(fd, bytes);
-      return n === stat.size ? bytes.subarray(0, n) : null;
+      return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size > 0 ? read(fd, stat.size) : null;
     } catch { return null; }
     finally { if (fd !== undefined) fs.closeSync(fd); }
   };
+  const readEvidenceBytes = (file, limit) => readRegularEvidenceFile(file, (fd, size) => {
+    if (size > limit) return null;
+    const bytes = Buffer.allocUnsafe(size + 1);
+    const n = fs.readSync(fd, bytes);
+    return n === size ? bytes.subarray(0, n) : null;
+  });
   const jobEvidenceUri = (id, role) => `apex://job-evidence/${id}/${role}`;
   const evidenceLogPath = (j) => {
     const log = evidencePath(path.join(JOB_DIR, `${j.id}.log`));
     return log === evidencePath(j.log) ? log : null;
   };
+  function readResultWindow(fd, size, limit) {
+    const start = Math.max(0, size - limit);
+    // Include the preceding byte so a result starting exactly at the window boundary survives.
+    const position = Math.max(0, start - 1);
+    const bytes = Buffer.allocUnsafe(size - position + 1);
+    const n = fs.readSync(fd, bytes, 0, bytes.length, position);
+    if (n !== size - position) return null;
+    const window = bytes.subarray(0, n);
+    const newline = start > 0 ? window.indexOf(0x0a) : -1;
+    if (start > 0 && newline < 0) return null;
+    const { out } = ctx.splitOut(window.toString("utf8", newline + 1));
+    return out !== null && typeof out === "object" ? out : null;
+  }
+  // Durable HUD jobs print their final JSON after progress text. Bound the result window, not the log.
+  const readJobEvidenceOutput = (j) => readRegularEvidenceFile(evidenceLogPath(j), (fd, size) => {
+    const out = readResultWindow(fd, size, JOB_RESULT_WINDOW);
+    return out ?? (size > JOB_RESULT_WINDOW ? readResultWindow(fd, size, JOB_RESULT_CAP) : null);
+  });
   function jobEvidence(kind, out, role) {
     if (!out || typeof out !== "object") return null;
     const select = JOB_EVIDENCE[kind]?.[role];
@@ -773,21 +796,15 @@ export function createExtras(ctx) {
   function jobDetail(j) {
     const v = jobView(j);
     const logAbs = confined(v.log);
-    const errAbs = confined(v.stderr);
-    v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
     const links = [];
     if (v.state !== "running" && logAbs) {
       try {
-        const evidenceLog = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind)
-          ? readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP) : null;
-        const logText = evidenceLog ? evidenceLog.toString("utf8") : fs.readFileSync(logAbs, "utf8");
-        const { out } = ctx.splitOut(logText);
+        const evidenceOut = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind) ? readJobEvidenceOutput(j) : null;
+        const out = evidenceOut ?? ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
         if (out != null) v.out = capJobOut(out, v.log);
-        // A successful job that parsed already carries its output in out.
-        if (v.out != null && v.state === "done") delete v.tail;
-        if (evidenceLog && out != null) {
+        if (evidenceOut) {
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
-            const evidence = jobEvidence(j.kind, out, role);
+            const evidence = jobEvidence(j.kind, evidenceOut, role);
             if (!evidence) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
@@ -795,16 +812,17 @@ export function createExtras(ctx) {
         }
       } catch { /* no log or evidence */ }
     }
+    if (v.state !== "done" || v.out == null) {
+      const errAbs = confined(v.stderr);
+      v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
+    }
     const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
     result.content.push(...links);
     return result;
   }
   function resolveJobEvidence(j, role) {
     if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
-    const log = readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP);
-    if (!log) return null;
-    const { out } = ctx.splitOut(log.toString("utf8"));
-    return jobEvidence(j.kind, out, role);
+    return jobEvidence(j.kind, readJobEvidenceOutput(j), role);
   }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;

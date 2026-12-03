@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Cdp, localUrl, targets } from "./js-debugger-cdp.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
-import { recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
+import { logpointRingKey, recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
 import { pathSuffixRegex, SESSION_PAUSED, workflowMethods } from "./js-debugger-workflow.mjs";
 import { ARTIFACT_TTL_MS, saveOutputArtifact } from "../agent/output.mjs";
 import { DEBUGGER_EVIDENCE_ROOT, RECENT_EVIDENCE_LIMIT, recoverClearReceipts, storeClearReceipt } from "./js-debugger-evidence.mjs";
@@ -488,8 +488,8 @@ export class DebugSession {
     if (this.pause) commands.push(["Runtime.releaseObjectGroup", { objectGroup: this.pause.token }]);
     commands.push(["Runtime.evaluate", { expression: unregisterExpression(this.generation), returnByValue: true, silent: true }]);
     if (this.logpointRings.size) {
-      const ids = JSON.stringify([...this.logpointRings]);
-      commands.push(["Runtime.evaluate", { expression: `(function(ids){var R=globalThis.__apexDbgLog;if(!R)return false;ids.forEach(function(id){delete R[id]});if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${ids})`, returnByValue: true, silent: true }]);
+      const keys = [...this.logpointRings].map(id => logpointRingKey(this.generation, id));
+      commands.push(["Runtime.evaluate", { expression: `(function(keys){var R=globalThis.__apexDbgLog;if(!R)return false;keys.forEach(function(key){delete R[key]});if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${JSON.stringify(keys)})`, returnByValue: true, silent: true }]);
     }
     const wasPaused = !!(this.pause || this.autoResumePause);
     const cleanup = async () => {
@@ -569,7 +569,8 @@ export class DebugSession {
     this.assertAttachment(client, generation);
     this.breakpoints.delete(bp.id); this.logpoints.delete(bp.logpoint);
     if (bp.logpoint) {
-      const expression = `(function(id){var R=globalThis.__apexDbgLog;if(!R)return false;delete R[id];if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${JSON.stringify(bp.logpoint)})`;
+      const key = logpointRingKey(this.generation, bp.logpoint);
+      const expression = `(function(key){var R=globalThis.__apexDbgLog;if(!R)return false;delete R[key];if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${JSON.stringify(key)})`;
       try {
         const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000);
         if (result?.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "page evaluation failed");
@@ -667,17 +668,25 @@ export class DebugSession {
   }
   // T14a: a pause whose Debugger.resumed never arrived must not block runs forever. Probe it:
   // a real frame id fails once the page is no longer stopped there; a frameless synthetic pause is
-  // probed with resume, which V8 refuses when the thread is not paused.
+  // probed with resume, which either releases it or reports the thread is already running.
   async verifyPause() {
     const pause = this.pause; if (!pause) return;
     const client = this.connected(), generation = this.attachGeneration;
     const frame = pause.frames[0];
+    let pauseEnded = false;
     try {
       if (frame) await client.send("Debugger.evaluateOnCallFrame", { callFrameId: frame.callFrameId, expression: "0", throwOnSideEffect: true, silent: true }, 1500);
-      else await client.send("Debugger.resume", {}, 1500);
+      else {
+        await client.send("Debugger.resume", {}, 1500);
+        pauseEnded = true;
+      }
     } catch (e) {
-      this.assertAttachment(client, generation);
-      if (this.pause === pause && /call frame|not paused|while paused|invalid/i.test(e.message)) { this.resetPause(); this.markOperations("paused", "pending"); }
+      pauseEnded = /call frame|not paused|while paused|invalid/i.test(e.message);
+    }
+    this.assertAttachment(client, generation);
+    if (pauseEnded && this.pause === pause) {
+      this.resetPause();
+      this.markOperations("paused", "pending");
     }
   }
   async runTool(expression, awaitPromise, timeoutMs) {

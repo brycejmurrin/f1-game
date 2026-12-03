@@ -9,6 +9,7 @@ import { readOutputArtifact } from "../../tools/agent/output.mjs";
 import { Cdp } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { callTool } from "../../tools/mcp/js-debugger-mcp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
+import { logpointRingKey } from "../../tools/mcp/js-debugger-trace.mjs";
 import { frame } from "../helpers/js-debugger-rig.mjs";
 
 const target = { type: "page", id: "t", url: "about:blank", title: "fixture",
@@ -48,6 +49,59 @@ class MemorySocket extends EventTarget {
   }
   close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
 }
+
+test("a frameless pause can recover when CDP acknowledges resume without a resumed event", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => socket.close());
+  await session.attach(endpoint, "t");
+  socket.hold = req => ["prior()", "next()"].includes(req.params?.expression);
+  const prior = (await callTool(session, "debugger_run", { expression: "prior()" })).structuredContent;
+  socket.message({ method: "Debugger.paused", params: { reason: "other", callFrames: [frame] } });
+  socket.message({ method: "Runtime.executionContextDestroyed", params: { executionContextId: 7 } });
+  const { pause, operations } = (await callTool(session, "debugger_state")).structuredContent;
+  assert.deepEqual(pause.frames, []);
+  assert.equal(operations[0].status, "paused");
+
+  const next = await callTool(session, "debugger_run", { expression: "next()" });
+  assert.equal(next.isError, false);
+  assert.deepEqual(next.structuredContent.abandoned, [prior.operationId]);
+  assert.equal(socket.calls.filter(req => req.method === "Debugger.resume").length, 1);
+  assert.equal(session.state().paused, false);
+  assert.equal(session.state().operations[0].status, "abandoned");
+  const stale = await callTool(session, "debugger_evaluate", { pauseToken: pause.token, expression: "1" });
+  assert.equal(stale.structuredContent.error, "Stale or missing pauseToken; read debugger_state again");
+
+  const active = socket.calls.find(req => req.params?.expression === "next()");
+  socket.message({ id: active.id, result: { result: { type: "number", value: 42 } } });
+  await turn();
+  const settled = (await callTool(session, "debugger_state", { operationId: next.structuredContent.operationId })).structuredContent;
+  assert.equal(settled.operations[1].status, "completed");
+  assert.equal(settled.operations[1].result.result.value, 42);
+});
+
+test("a delayed frameless-pause resume response does not erase a newer pause", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => socket.close());
+  await session.attach(endpoint, "t");
+  socket.message({ method: "Debugger.paused", params: { reason: "other", callFrames: [frame] } });
+  socket.message({ method: "Runtime.executionContextDestroyed", params: { executionContextId: 7 } });
+  const oldToken = session.pause.token;
+  socket.hold = req => req.method === "Debugger.resume";
+  const pending = callTool(session, "debugger_run", { expression: "shouldStayUnexecuted()" });
+  const resume = socket.calls.findLast(req => req.method === "Debugger.resume");
+  socket.message({ method: "Debugger.paused", params: { reason: "step", callFrames: [{ ...frame, callFrameId: "new-frame" }] } });
+  const newToken = session.pause.token;
+  socket.message({ id: resume.id, result: {} });
+  const result = await pending;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error, "Use debugger_evaluate while paused");
+  assert.notEqual(newToken, oldToken);
+  assert.equal(session.state().pause.token, newToken);
+  assert.equal(session.state().pause.frames[0].callFrameId, "new-frame");
+  assert.equal(socket.calls.some(req => req.params?.expression === "shouldStayUnexecuted()"), false);
+});
 
 test("an acknowledged termination request preserves each actual evaluation outcome and releases its remote group", async t => {
   const socket = new MemorySocket(), client = new Cdp(socket);
@@ -562,7 +616,7 @@ for (const failure of ["install", "read"]) {
     const removed = client.calls.filter(request => request.method === "Debugger.removeBreakpoint").map(request => request.params.breakpointId);
     assert.deepEqual(removed, failure === "install" ? ["bp2"] : ["bp2", "bp3"]);
     assert.deepEqual([...session.breakpoints.keys()], [existing.breakpointId]);
-    assert.deepEqual(client.rings(), [existing.id]);
+    assert.deepEqual(client.rings(), [logpointRingKey(session.generation, existing.id)]);
     assert.deepEqual([...session.logpointRings], [existing.id]);
   });
 }
@@ -583,7 +637,7 @@ for (const keep of [false, true]) {
     });
     assert.equal(result.isError, true);
     assert.equal(removeAttempts, keep ? 0 : 1);
-    assert.deepEqual(client.rings(), ["lp1"]);
+    assert.deepEqual(client.rings(), [logpointRingKey(session.generation, "lp1")]);
     assert.ok(session.breakpoints.has("bp1"));
     failRead = false;
     const read = await callTool(session, "debugger_logpoint_read", { id: "lp1" });
@@ -610,7 +664,7 @@ test("collection preserves logpoints when its trigger pauses the session", async
   assert.equal(result.isError, false);
   assert.equal(result.structuredContent.paused, true);
   assert.deepEqual(result.structuredContent.logpoints, [{ id: "lp1", breakpointId: "bp1" }]);
-  assert.deepEqual(client.rings(), ["lp1"]);
+  assert.deepEqual(client.rings(), [logpointRingKey(session.generation, "lp1")]);
   assert.ok(!client.calls.some(request => request.method === "Debugger.removeBreakpoint"));
 });
 
@@ -657,7 +711,7 @@ test("removing hit logpoints deletes each page ring and bounds repeated set/remo
   const { session, client } = await attachedPage();
   for (let i = 0; i < 25; i++) {
     const logpoint = await session.setLogpoint({ url: "http://127.0.0.1:3456/app.js", line: i + 1, expression: String(i), maxHits: 2 });
-    assert.deepEqual(client.rings(), [logpoint.id], "condition fixture records a hit");
+    assert.deepEqual(client.rings(), [logpointRingKey(session.generation, logpoint.id)], "condition fixture records a hit");
     await session.removeBreakpoint(logpoint.breakpointId);
     assert.deepEqual(client.rings(), [], "removal deletes the page-side ring");
     assert.equal(session.logpoints.size, 0);
@@ -673,7 +727,7 @@ test("detach retries an owned ring whose per-logpoint cleanup failed", async () 
   vm.runInContext("globalThis.__apexDbgLog.foreign={n:1,items:[]}", client.context);
   client.failRingCleanupOnce = true;
   await session.removeBreakpoint(logpoint.breakpointId);
-  assert.deepEqual(client.rings().sort(), ["foreign", logpoint.id].sort());
+  assert.deepEqual(client.rings().sort(), ["foreign", logpointRingKey(session.generation, logpoint.id)].sort());
   assert.equal(session.logpoints.size, 0, "removed breakpoint is no longer exposed as active");
   assert.equal(session.logpointRings.size, 1, "failed cleanup remains owned for detach retry");
   const detached = await session.detach();

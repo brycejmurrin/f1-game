@@ -1912,6 +1912,7 @@ export class Lsp {
     return all;
   }
   factoryNote(f) {
+    if (!f.uses.length) return `factory member ${f.head}.${f.via}().${f.member} has no named-instance matches here (aliases and instance handoffs may be missed)`;
     return `${f.uses.length} of them are text matches on instances of ${f.head}.${f.via}() (${f.instances.slice(0, 6).join(", ")}${f.instances.length > 6 ? ", …" : ""}).${f.member}; an instance passed on under another name is not followed`;
   }
   outsideFiles() {
@@ -2433,9 +2434,13 @@ export async function callTool(lsp, name, a = {}) {
           locs.length = 0; locs.push(...own);
           notes.push(lsp.partialNote(p.file, p.line0, p.col0, scope));
         }
-        const zero = !locs.length && (a.symbol || p) ? lsp.zeroUseRows(a, p, scope) : null;
-        if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
-        else if (!locs.length) notes.push(...lsp.zeroUseNote(a, p, scope));
+        // A proven factory member already has a receiver-aware lookup. Bare
+        // property spellings would attribute unrelated objects to that factory.
+        if (!made && !locs.length && (a.symbol || p)) {
+          const zero = lsp.zeroUseRows(a, p, scope);
+          if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
+          else notes.push(...lsp.zeroUseNote(a, p, scope));
+        }
         if (p) notes.push(...await lsp.outsideNote(a, p, scope));
         const unfiltered = locs.length;
         if (scope) {
@@ -2443,6 +2448,7 @@ export async function callTool(lsp, name, a = {}) {
           locs.length = 0; locs.push(...scopedLocs);
           notes.push(`scope path "${scope}": ${locs.length} uses shown; ${unfiltered - locs.length} resolved uses outside scope`);
         }
+        if (made && !locs.length) notes.push(lsp.factoryNote({ ...made, uses: [] }));
         const groups = new Map();
         for (const l of locs) {
           const f = lsp.rel(l.uri), owner = lsp.lexicalOwner(f, l.range.start.line, l.range.start.character), w = `${owner.label}${l.via ? ` (via ${l.via})` : ""}`, k = `${f}\u0000${owner.key}${l.via ? `\u0000${l.via}` : ""}`;
@@ -2499,7 +2505,7 @@ export async function callTool(lsp, name, a = {}) {
           if (fresh.length) resolved = [...list, ...fresh];
           notes.push(...lsp.patternNote(...parts, others.filter(o => !have.has(key(o))), fresh.length));
         }
-        if (!isDef && p) {
+        if (!isDef && p && !made) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [];
           const uses = list.filter(l => { const u = l.targetUri || l.uri, s = (l.targetSelectionRange || l.range).start; return lsp.tag(lsp.rel(u), s.line, s.character) === "use"; });
           const zero = !uses.length ? lsp.zeroUseRows(a, p, scope) : null;
@@ -2510,10 +2516,13 @@ export async function callTool(lsp, name, a = {}) {
           }
         }
         const r = await lsp.locRows(resolved, { limit, offset, declFirst: isDef, where: !isDef, concise: a.format === "concise", render: !a.files });
-        if (!isDef && p && !r.tags.includes("use")) notes.push(...lsp.zeroUseNote(a, p, scope));
+        if (!isDef && p && !r.tags.includes("use")) {
+          if (!made) notes.push(...lsp.zeroUseNote(a, p, scope));
+          else if (!made.uses.some(l => inScope(lsp.rel(l.uri), scope))) notes.push(lsp.factoryNote({ ...made, uses: [] }));
+        }
         const summary = a.files ? `\n${r.byFile.map(([f, n]) => `${f} ${n}`).join("\n")}` : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
         const self = isDef && r.total === 1 && p && r.rows[0].startsWith(`${pos(p)} `);
-        if (!r.total && a.file && p && (!scope || !result?.length)) {
+        if (!r.total && a.file && p && !made && (!scope || !result?.length)) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
           notes.push(/^[\w$]/.test(ln[p.col0] || "") ? `nothing resolvable at ${pos(p)} ("${w}")` : `${pos(p)} is not on a name (column ${p.col0 + 1} of "${ln.trim().slice(0, 60)}"); point the column at the symbol`);
         }

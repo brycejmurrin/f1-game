@@ -50,16 +50,20 @@ function exceptionMessage(data) {
   return clip(String(value).split("\n")[0], 300);
 }
 
+// Public logpoint IDs repeat across sessions. The attached target can host several sessions.
+export const logpointRingKey = (generation, id) => `${generation}:${id}`;
+
 // Page-side ring: the breakpoint condition pushes the value and returns false, so the
 // page never pauses. Condition source runs in the paused-frame scope, so locals resolve.
 // The user expression is evaluated FIRST, in an arrow (keeps `this`/`arguments`), and every
 // helper name is __apexDbg-prefixed: a `var G` here once shadowed the game's own `G` façade,
 // so `G.state` recorded "undefined".
-export function logpointCondition(id, expression, maxHits, maxChars) {
+export function logpointCondition(ringKey, expression, maxHits, maxChars) {
+  const key = JSON.stringify(ringKey);
   return `(()=>{var __apexDbgV,__apexDbgS;try{__apexDbgV=(${expression}\n);__apexDbgS=typeof __apexDbgV==="number"?(isFinite(__apexDbgV)?__apexDbgV:String(__apexDbgV)):typeof __apexDbgV==="string"?__apexDbgV:(typeof __apexDbgV==="object"&&__apexDbgV!==null?JSON.stringify(__apexDbgV):String(__apexDbgV));`
     + `if(typeof __apexDbgS==="string"&&__apexDbgS.length>${maxChars})__apexDbgS=__apexDbgS.slice(0,${maxChars});}catch(__apexDbgE){__apexDbgS="!err: "+String(__apexDbgE&&__apexDbgE.message||__apexDbgE).slice(0,${maxChars})}`
     + `try{var __apexDbgG=globalThis,__apexDbgR=__apexDbgG.${RING}||(Object.defineProperty(__apexDbgG,"${RING}",{value:{},configurable:true}),__apexDbgG.${RING}),`
-    + `__apexDbgL=__apexDbgR[${JSON.stringify(id)}]||(__apexDbgR[${JSON.stringify(id)}]={n:0,items:[]});`
+    + `__apexDbgL=__apexDbgR[${key}]||(__apexDbgR[${key}]={n:0,items:[]});`
     + `__apexDbgL.n++;if(__apexDbgL.items.length>=${maxHits})__apexDbgL.items.shift();__apexDbgL.items.push({i:__apexDbgL.n,t:Math.round(performance.now()),v:__apexDbgS});}catch(__apexDbgE){}return false})()`;
 }
 
@@ -86,7 +90,8 @@ export function traceMethods() {
       const cdp = this.connected(), generation = this.attachGeneration;
       this.notPaused();
       const id = `lp${++this.logpointSequence}`;
-      const bp = await this.setBreakpoint(url, line, column, logpointCondition(id, expression, maxHits, maxChars), { logpoint: id });
+      const key = logpointRingKey(this.generation, id);
+      const bp = await this.setBreakpoint(url, line, column, logpointCondition(key, expression, maxHits, maxChars), { logpoint: id });
       this.assertAttachment(cdp, generation);
       this.logpoints.set(id, { id, breakpointId: bp.id, url, line, column, expression: clip(expression, 300), maxHits, maxChars });
       return { id, breakpointId: bp.id, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}),
@@ -97,11 +102,12 @@ export function traceMethods() {
       this.notPaused();
       const ids = id ? [id] : [...this.logpoints.keys()];
       if (id && !this.logpoints.has(id)) throw Error("Unknown logpoint id; set one with debugger_logpoint");
+      const ringKeys = ids.map(id => [id, logpointRingKey(this.generation, id)]);
       const token = clear ? randomUUID() : null;
-      const expr = `(function(ids,limit,token,budget){var R=globalThis.${RING}||{},o={},size=0;for(var k of ids){var L=R[k];`
-        + `o[k]=L?{hits:L.n,retained:L.items.length,items:L.items.slice(-limit)}:{hits:0,retained:0,items:[]};`
-        + `if(token&&(size+=JSON.stringify(o[k]).length+k.length+4)>budget)return null}`
-        + `if(token)for(var k of ids){if(o[k].hits)R[k].clearToken=token}return o})(${JSON.stringify(ids)},${limit},${JSON.stringify(token)},${CLEAR_SNAPSHOT_CHARS})`;
+      const expr = `(function(keys,limit,token,budget){var R=globalThis.${RING}||{},o={},size=0;for(var [id,key] of keys){var L=R[key];`
+        + `o[id]=L?{hits:L.n,retained:L.items.length,items:L.items.slice(-limit)}:{hits:0,retained:0,items:[]};`
+        + `if(token&&(size+=JSON.stringify(o[id]).length+id.length+4)>budget)return null}`
+        + `if(token)for(var [id,key] of keys){if(o[id].hits)R[key].clearToken=token}return o})(${JSON.stringify(ringKeys)},${limit},${JSON.stringify(token)},${CLEAR_SNAPSHOT_CHARS})`;
       const r = await cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, silent: true }, 5000);
       this.assertAttachment(cdp, generation);
       if (r.exceptionDetails) throw Error(`Logpoint read failed: ${clip(r.exceptionDetails.text)}`);
@@ -118,15 +124,15 @@ export function traceMethods() {
         id, logpointCount: body.logpoints.length, recoveryDigest,
       });
       if (evidence) retained.receiptId = evidence.receiptId;
-      const watermarks = body.logpoints.filter(row => row.hits).map(row => [row.id, row.hits]);
+      const watermarks = ringKeys.filter(([id]) => snapshot[id].hits).map(([id, key]) => [key, snapshot[id].hits]);
       if (!watermarks.length) {
         evidence?.finish("cleared");
         return { ...retained, cleared: true };
       }
       // Validate the entire snapshot first. A reload or a competing clear can replace a ring.
       // Discard only captured hits and renumber new ones as if recording continued after clear.
-      const trim = `(function(marks,token){var R=globalThis.${RING}||{};for(var [id,n] of marks){var L=R[id];`
-        + `if(!L||L.clearToken!==token||L.n<n)return false}for(var [id,n] of marks){var L=R[id];`
+      const trim = `(function(marks,token){var R=globalThis.${RING}||{};for(var [key,n] of marks){var L=R[key];`
+        + `if(!L||L.clearToken!==token||L.n<n)return false}for(var [key,n] of marks){var L=R[key];`
         + `L.items=L.items.filter(item=>item.i>n);L.items.forEach(item=>item.i-=n);L.n-=n;delete L.clearToken}`
         + `return true})(${JSON.stringify(watermarks)},${JSON.stringify(token)})`;
       let trimSent = false;

@@ -460,6 +460,53 @@ function install(Branch) { window.ShadowApi = Branch.create(); }
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("scoped factory member navigation excludes unrelated properties with the same name", async () => {
+  const { dir, w } = lspFixture("lsp-factory-use-scope-");
+  w("jsconfig.json", jsconfig());
+  w("src/tape.js", `const Tape = (() => {
+  function create() {
+    function apply(value) { return value; }
+    return { apply };
+  }
+  return { create };
+})();
+function inspect() {}
+`);
+  w("src/boot.js", "const playback = Tape.create();\nplayback.apply(1);\n");
+  w("src/alias.js", "const held = playback.apply;\n");
+  w("src/unrelated.js", "const inventory = { apply() {}, inspect() {} };\ninventory.apply();\ninventory.inspect();\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/boot.js", idleMs: 0 });
+  const call = async (name, args) => {
+    const result = await callTool(lsp, `lsp_${name}`, args);
+    const text = result.content[0].text;
+    assert.equal(result.isError, false, text);
+    const [header, ...rows] = text.split("\n");
+    return { header, rows: rows.filter(Boolean) };
+  };
+  try {
+    const anchor = { file: "src/tape.js", line: 3, column: 14 };
+    const unrelated = { ...anchor, path: "src/unrelated.js" };
+    const absent = await call("references", { ...unrelated, includeDeclaration: false });
+    assert.equal(absent.header.split(" (")[0], "0 references in 0 files");
+    assert.equal(absent.header.split("; ").at(-1), "factory member Tape.create().apply has no named-instance matches here (aliases and instance handoffs may be missed))");
+    assert.deepEqual(absent.rows, []);
+
+    const callers = await call("callers", unrelated);
+    assert.equal(callers.header.split(" (")[0], "0 uses in 0 functions across 0 files");
+    assert.deepEqual(callers.rows, []);
+
+    const real = await call("references", { ...anchor, path: "src/boot.js", includeDeclaration: false });
+    assert.deepEqual(real.rows, ["src/boot.js:2:10  [use] (top level)  playback.apply(1);"]);
+
+    const alias = await call("references", { ...anchor, path: "src/alias.js", includeDeclaration: false });
+    assert.deepEqual(alias.rows, ["src/alias.js:1:23  [alias] (top level)  const held = playback.apply;"]);
+    assert.equal(alias.header.split("; ").find(part => part.startsWith("factory member ")), undefined);
+
+    const ordinary = await call("references", { ...unrelated, line: 8, column: 10, includeDeclaration: false });
+    assert.deepEqual(ordinary.rows, ["src/unrelated.js:3:11  [use] (top level)  inventory.inspect();"]);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // Field test 2026-10-30 (scratch/mcp-field-lsp-debugger-gateway.md A): callers at an
 // exported declaration kept only the export's uses; an out-of-range file+line answered
 // for another name; Head.member references lost the [def] behind a destructured re-export.

@@ -336,9 +336,10 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
         // paging it through a terminal, and the caller can then read what it needs.
         const { writeFileSync, mkdirSync } = await import("node:fs");
         const { dirname } = await import("node:path");
+        const bytes = Buffer.from(json, "utf8");
         mkdirSync(dirname(opts.out), { recursive: true });
-        writeFileSync(opts.out, json);
-        console.log(JSON.stringify({ wrote: opts.out, bytes: json.length,
+        writeFileSync(opts.out, bytes);
+        console.log(JSON.stringify({ wrote: opts.out, bytes: bytes.length,
                                      detail: opts.modelDetail }, null, 2));
       } else {
         console.log(json);
