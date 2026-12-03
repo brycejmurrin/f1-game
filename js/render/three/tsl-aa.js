@@ -212,7 +212,7 @@
    *   then the history -> dest copy runs through runPass; returns the history RT the copy read. */
   function taa(THREE, TSL, ctx) {
     const { Fn, If, uniform, texture, float, vec2, vec3, vec4, screenUV, clamp, max, min, abs, dot, length, select } = TSL;
-    const rejectEarly = !!new URLSearchParams(window.location?.search).get("lab")?.split(",").includes("traaRejectEarly");
+    const rejectEarly = !!new URLSearchParams(typeof window !== "undefined" ? window.location?.search : "").get("lab")?.split(",").includes("traaRejectEarly");
     const sampleColor = (tex, uv) => {
       const tap = tex.sample(uv);
       // The lab moves these reads into per-pixel branches. Keep linear filtering
