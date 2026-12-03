@@ -34,7 +34,7 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     if (a.readOnlyHint) assert.equal(a.idempotentHint, true, `${t.name}: read-only implies idempotent`);
     if (/^apex_(eval|shot|agent|garage|track|ui_fit|ui_shot|hud_shot|hud_survey)$/.test(t.name)) assert.equal(a.readOnlyHint, false, `${t.name} takes the browser lock and writes artifacts`);
   }
-  assert.deepEqual(withSchema.sort(), ["apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_help", "apex_hud_mock",
+  assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_status", "apex_viewer"], "exactly the tools with a measured result shape");
   // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.

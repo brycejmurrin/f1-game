@@ -62,7 +62,7 @@ test("every manifest LAZY_* group is on the BUNDLES table or the shrink-only han
   assert.deepEqual(claimed.filter((k) => HAND_WRITTEN.includes(k)), [], "a table group is not also hand-written");
   assert.deepEqual([...claimed, ...HAND_WRITTEN].sort(), groups, "each group claimed exactly once, none stale");
   assert.ok(HAND_WRITTEN.length <= HAND_WRITTEN_MAX, "HAND_WRITTEN only shrinks");
-  assert.deepEqual(Object.keys(lb.BUNDLES).sort(), ["career", "data", "debrisPools", "packDecode", "realRace"], "#7492 P7's first three, then #8014 m2's packDecode and LAZY_DEBRIS (#8255)");
+  assert.deepEqual(Object.keys(lb.BUNDLES).sort(), ["career", "data", "debrisPools", "decalCache", "packDecode", "realRace"], "#7492 P7's first three, then #8014 m2's packDecode, #8015 m1's decalCache and LAZY_DEBRIS (#8255)");
 });
 
 test("each descriptor's ready map is exactly its roster files", () => {

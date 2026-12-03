@@ -3,6 +3,7 @@
 const AppearanceStudioBody = (function () {
   "use strict";
   const store = GameStore.store;
+  const batch = (fn) => (store.batch ? store.batch(fn) : fn());   // #7924 m4: GameStore has it; injected test stores may not
   const PROFILE_KEY = "appearanceProfiles";
   const ENUMS = {
     uiTheme: ["dark", "light", "system", "endurance", "drafting"], menuAccent: ["brand", "team", "ember", "amber", "cyan", "violet", "lime", "custom"],
@@ -145,12 +146,16 @@ const AppearanceStudioBody = (function () {
     clearTimeout(pending); muted = true;
     // Only keys whose value actually changes are written: an untouched key stays
     // unset (it keeps following SettingsDefaults), and a null motion REMOVES the
-    // key instead of pinning "on".
+    // key instead of pinning "on". One store.batch (#7924 m4): subscribers see each key once, after every key landed,
+    // then one summary; `options.prelude` (syncShape's shapes write) joins it, all inside the muted window.
     try {
-      for (const k of options.scope === "screen" ? [...keys, "screenPlacement"] : keys) {
-        if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;
-        if (store.set(k, k === "motion" && next[k] === null ? undefined : clone(next[k])) === false) durable = false;
-      }
+      batch(() => {
+        if (options.prelude) options.prelude();
+        for (const k of options.scope === "screen" ? [...keys, "screenPlacement"] : keys) {
+          if (JSON.stringify(before[k]) === JSON.stringify(next[k])) continue;
+          if (store.set(k, k === "motion" && next[k] === null ? undefined : clone(next[k])) === false) durable = false;
+        }
+      });
       refreshOwners(snapshot());
     }
     finally { muted = false; }

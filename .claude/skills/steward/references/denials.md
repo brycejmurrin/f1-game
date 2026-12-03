@@ -11,7 +11,7 @@ its own rule and wins over this table.
 | Tick a Plan line on your OWN PR (body PATCH denied) | the orchestrator | your `SHIP` / status message carries the line and its evidence; keep working |
 | Open your own draft PR | the orchestrator | push the branch, then `send_message` the branch, head sha and the body file's path (no label: there is no PR yet) |
 | Adoption comment on a PR (`adopts PR #<n>`) | the orchestrator, before it launches you | `send_message` the PR and the head sha you would adopt; do not push until the comment exists |
-| `sync-pr.mjs --force-clean-behind` | nobody | do not sync: exit 4 means `needs-sync` reads `no`; push as is (§Red 5) |
+| `sync-pr.mjs --force-clean-behind` | nobody | do not sync: exit 4 means `needs-sync` reads `no`; push as is (§Red 5). A PR GitHub calls dirty while the local merge is clean reads `github-dirty` (criss-cross merge bases, #8412), which syncs with no force flag; a `no` with a criss-cross note means GitHub had not computed mergeability: re-run `needs-sync` |
 | Draft → ready flip, or adding `land`, when denied (you do both yourself once `ship-pr` passes, §Land 2-3) | the orchestrator (one act on a green released PR, §After land) | `SHIP` message: PR, head sha, the `ship-pr` pass line |
 | A comment closing or superseding PRs you do not own | Bryce | `needs-decision` plus one comment listing them (§Lane 6) |
 | Any act not listed | the orchestrator, or Bryce for a label or path he owns | facts only: the act, the denial text, the PR; never the same effect by another tool |

@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
+import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
+import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, reapStaleLock } from './job-admission.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
 // tool (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md: the per-tool prose was 56-68 % of each
@@ -16,6 +18,17 @@ const LEVEL = { type: 'string', enum: ['compact', 'diagnostic', 'full'], default
 const LEVEL_DOC = { ...LEVEL, description: 'Presentation only: compact (default), diagnostic, or the original full result.' };
 const ENVELOPE = { type: 'object', required: ['outputLevel', 'summary', 'artifact'], properties: { outputLevel: { enum: ['compact', 'diagnostic'] }, summary: {}, artifact: { type: 'object' } } };
 const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const CATALOG_TIMEOUT_MS = 20000;
+const MAX_CATALOG_PAGES = 64;
+class CatalogError extends Error {}
+
+function withinCatalogDeadline(work, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new CatalogError('Upstream tools/list discovery timed out')), ms);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
 // Third-party servers that send no instructions of their own: a deferring client sees only tool names and
 // instructions before it searches, so say when each server is the right one (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md).
 export const SERVER_PREFACES = {
@@ -133,8 +146,39 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   const processTree = spawnAgentProcess(command, args, { env: process.env, stdio: ['pipe', 'pipe', 'pipe'], cleanupOnExit: true });
   const { child } = processTree;
   const pending = new Map(), internal = new Map(), schemas = new Map();
-  let retrievalName = 'output_read', stopping = false, stderrBytes = 0, discoveryComplete = false;
+  const catalogPages = new Map(), catalogRequests = new Map();
+  const discoveryPrefix = `output-gateway:${randomUUID()}:`;
+  let retrievalName = 'output_read', stopping = false, stderrBytes = 0, discoveryComplete = false, catalogRevision = 0;
   let stderrArtifact, stderrFd, retentionError = false;
+  const ownsLocalBrowser = Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, server) && !process.env[EXTERNAL_BROWSER_ENDPOINTS[server]];
+  const browserLockPath = path.resolve(root, process.env.APEX_BROWSER_LOCK || 'scratch/apex-browser.lock');
+  let browserLease, browserEpoch = 0;
+  function reserveBrowser() {
+    if (browserLease) return true;
+    fs.mkdirSync(path.dirname(browserLockPath), { recursive: true });
+    reapStaleLock(browserLockPath);
+    const payload = lockPayload(server);
+    if (!publishJobFileOnce(browserLockPath, payload)) return false;
+    browserLease = payload.token;
+    return true;
+  }
+  function finishBrowserLease(survivors = []) {
+    if (!browserLease) return;
+    try {
+      // The live holder is the only wrapper allowed to unlink its reservation.
+      const holder = JSON.parse(fs.readFileSync(browserLockPath, 'utf8'));
+      if (holder.token === browserLease) {
+        if (survivors.length) {
+          const cleanup = survivors.map(pid => ({pid, birth: processBirth(pid)}));
+          publishJobManifest(browserLockPath, {...holder, cleanup});
+        } else fs.unlinkSync(browserLockPath);
+      }
+      browserLease = undefined;
+    } catch (error) {
+      if (error.code === 'ENOENT') browserLease = undefined;
+      else process.stderr.write('output-level-mcp: browser reservation could not be updated\n');
+    }
+  }
   const cancelled = new Set(), discovering = new Set();
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
   const upstream = message => child.stdin.writable && child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -149,7 +193,6 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     while (schemas.has(retrievalName)) retrievalName = `_${retrievalName}`;
   }
   function decorate(tool) {
-    remember(tool);
     const { parameter } = schemas.get(tool.name);
     const input = tool.inputSchema ?? { type: 'object' };
     // The general hint is in the server instructions; a renamed level key is per tool, so it stays here.
@@ -158,22 +201,50 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     return { ...tool, ...collision, ...annotations, inputSchema: inputWithLevel(input, parameter), ...(tool.outputSchema ? { outputSchema: resultSchema(tool.outputSchema) } : {}) };
   }
   const retrieval = () => ({ name: retrievalName, description: 'Read saved evidence without repeating its action. format=page: byte pages. format=collection + pointer: exact JSON rows (limit 1..100, max 262144 bytes/page; nextOffset pages retained rows only). format=original + outputLevel=full: the original MCP blocks, images up to 8 MiB.', inputSchema: { type: 'object', properties: { artifact: { type: 'string', description: 'artifact.path returned by a previous tool call' }, format: { type: 'string', enum: ['page', 'collection', 'original'], default: 'page' }, pointer: { type: 'string', description: 'RFC 6901 pointer to retained array; embedded JSON text is decoded while traversing' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 65536 }, outputLevel: LEVEL_DOC }, required: ['artifact'], additionalProperties: false }, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } });
+  function rememberPage(cursor, result, revision) {
+    if (revision !== catalogRevision) throw new CatalogError('Upstream tool catalog changed during discovery; retry the request');
+    if (!Array.isArray(result?.tools) || result.tools.some(tool => typeof tool?.name !== 'string') ||
+        (result.nextCursor !== undefined && typeof result.nextCursor !== 'string')) throw new CatalogError('Invalid upstream tools/list result');
+    for (const tool of result.tools) remember(tool);
+    catalogPages.set(cursor, result.nextCursor);
+    // A resumed final page alone does not establish the earlier schemas or retrieval name.
+    let next;
+    for (let i = 0; i < MAX_CATALOG_PAGES && catalogPages.has(next); i++) {
+      next = catalogPages.get(next);
+      if (next === undefined) { discoveryComplete = true; return; }
+    }
+    discoveryComplete = false;
+  }
   function discover(cursor) {
-    return new Promise((resolve, reject) => {
-      const id = `output-gateway:${randomUUID()}`;
-      internal.set(key(id), { resolve, reject });
+    const cached = catalogRequests.get(cursor);
+    if (cached) return cached;
+    const id = `${discoveryPrefix}${randomUUID()}`;
+    const response = new Promise((resolve, reject) => {
+      internal.set(key(id), { resolve, reject, cursor, revision: catalogRevision });
       upstream({ jsonrpc: '2.0', id, method: 'tools/list', ...(cursor !== undefined ? { params: { cursor } } : {}) });
     });
+    const request = withinCatalogDeadline(response, CATALOG_TIMEOUT_MS).finally(() => {
+      internal.delete(key(id));
+      if (catalogRequests.get(cursor) === request) catalogRequests.delete(cursor);
+    });
+    catalogRequests.set(cursor, request);
+    return request;
   }
   async function findSchema(name) {
     if (schemas.has(name) || discoveryComplete) return;
+    const revision = catalogRevision, deadline = Date.now() + CATALOG_TIMEOUT_MS, seen = new Set();
     let cursor;
     do {
-      const reply = await discover(cursor);
-      if (reply.error) throw new Error('Cannot inspect upstream tool schema: tools/list failed');
-      for (const tool of reply.result?.tools ?? []) remember(tool);
-      cursor = reply.result?.nextCursor;
-      if (cursor === undefined) discoveryComplete = true;
+      if (seen.has(cursor)) throw new CatalogError('Upstream tools/list returned a repeated cursor');
+      if (seen.size >= MAX_CATALOG_PAGES) throw new CatalogError('Upstream tools/list exceeded the discovery page limit');
+      seen.add(cursor);
+      if (!catalogPages.has(cursor)) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new CatalogError('Upstream tools/list discovery timed out');
+        await withinCatalogDeadline(discover(cursor), remaining);
+        if (revision !== catalogRevision) throw new CatalogError('Upstream tool catalog changed during discovery; retry the request');
+      }
+      cursor = catalogPages.get(cursor);
     } while (cursor !== undefined && !schemas.has(name));
   }
   async function fromHost(message) {
@@ -181,13 +252,18 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     if (message.method === 'notifications/cancelled') {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
-      if (pending.get(id)?.name === 'apex_job_status') pending.delete(id);
+      // Apex suppresses the reply to every dispatched tool call after abort.
+      if (server === 'apex-tools' && pending.get(id)?.method === 'tools/call') pending.delete(id);
     }
     if (message.method === 'tools/call') {
       const name = message.params?.name;
       try {
         if (own(message, 'id')) discovering.add(key(message.id));
         await findSchema(name);
+        const args = message.params?.arguments;
+        const helpTarget = server === 'apex-tools' && name === 'apex_help' ? args?.tool : undefined;
+        // Check every unseen upstream page for a native tool with this name before handling help locally.
+        if (helpTarget === retrievalName && !discoveryComplete) await findSchema(retrievalName);
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
         if (name === retrievalName) {
@@ -212,33 +288,72 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           return;
         }
         const parameter = schemas.get(name)?.parameter ?? 'outputLevel';
-        const args = message.params?.arguments;
         const level = validateOutputLevel(args?.[parameter]);
+        if (helpTarget === retrievalName && Object.keys(args).every(k => k === 'tool' || k === parameter)) {
+          const { name: tool, description, inputSchema } = retrieval();
+          const body = { ok: true, tool, description, inputSchema };
+          const result = presentMcpResult({ content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body },
+            { root, tool: `${server}/${name}`, level });
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
+          return;
+        }
         if (args && own(args, parameter)) {
           const forwarded = { ...args }; delete forwarded[parameter];
           message = { ...message, params: { ...message.params, arguments: forwarded } };
         }
-        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name });
-      } catch (e) { discovering.delete(key(message.id)); cancelled.delete(key(message.id)); error(message, -32602, e.message); return; }
-    } else if ((message.method === 'tools/list' || message.method === 'initialize') && own(message, 'id')) pending.set(key(message.id), { method: message.method });
+        const closesBrowser = server === 'playwright-official' && name === 'browser_close';
+        const browserCall = ownsLocalBrowser && schemas.has(name) && (!closesBrowser || !!browserLease);
+        if (browserCall && !reserveBrowser()) {
+          if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text: 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.'}]}});
+          return;
+        }
+        const epoch = browserCall ? ++browserEpoch : undefined;
+        if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser });
+      } catch (e) {
+        discovering.delete(key(message.id));
+        if (cancelled.delete(key(message.id))) error(message, -32800, 'Request cancelled before dispatch');
+        else error(message, e instanceof CatalogError ? -32000 : -32602, e.message);
+        return;
+      }
+    } else if ((message.method === 'tools/list' || message.method === 'initialize') && own(message, 'id')) {
+      pending.set(key(message.id), { method: message.method, cursor: message.params?.cursor, revision: catalogRevision });
+    }
     upstream(message);
   }
   function fromChild(message) {
-    if (message.method === 'notifications/tools/list_changed') { schemas.clear(); discoveryComplete = false; retrievalName = 'output_read'; }
+    if (message.method === 'notifications/tools/list_changed') {
+      catalogRevision++;
+      for (const request of internal.values()) request.reject(new CatalogError('Upstream tool catalog changed during discovery; retry the request'));
+      internal.clear();
+      schemas.clear(); catalogPages.clear(); catalogRequests.clear();
+      discoveryComplete = false; retrievalName = 'output_read';
+    }
     if (!message.method && own(message, 'id')) {
       const internalRequest = internal.get(key(message.id));
-      if (internalRequest) { internal.delete(key(message.id)); internalRequest.resolve(message); return; }
+      if (internalRequest) {
+        internal.delete(key(message.id));
+        try {
+          if (message.error) throw new CatalogError('Cannot inspect upstream tool schema: tools/list failed');
+          rememberPage(internalRequest.cursor, message.result, internalRequest.revision);
+          internalRequest.resolve();
+        } catch (e) { internalRequest.reject(e); }
+        return;
+      }
+      // Timed-out or invalidated internal requests may still get a late upstream reply.
+      if (typeof message.id === 'string' && message.id.startsWith(discoveryPrefix)) return;
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
+      if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError &&
+          ![...pending.values()].some(other => other.epoch !== undefined)) finishBrowserLease();
       if (request && own(message, 'result')) {
         if (request.method === 'initialize') {
           const upstreamText = typeof message.result?.instructions === 'string' && message.result.instructions ? message.result.instructions : SERVER_PREFACES[server] ?? '';
           message = { ...message, result: { ...message.result, instructions: upstreamText ? `${upstreamText}\n\n${GATEWAY_INSTRUCTIONS}` : GATEWAY_INSTRUCTIONS } };
         } else if (request.method === 'tools/list') {
-          // Cache the whole page before descriptions are generated (including reserved-name collisions).
-          for (const tool of message.result.tools ?? []) remember(tool);
-          const tools = (message.result.tools ?? []).map(decorate);
-          if (message.result.nextCursor === undefined) { discoveryComplete = true; tools.push(retrieval()); }
+          try { rememberPage(request.cursor, message.result, request.revision); }
+          catch (e) { error(message, -32000, e.message); return; }
+          const tools = message.result.tools.map(decorate);
+          if (message.result.nextCursor === undefined && discoveryComplete) tools.push(retrieval());
           message = { ...message, result: { ...message.result, tools } };
         } else {
           try { message = { ...message, result: presentMcpResult(message.result, { root, tool: `${server}/${request.name}`, level: request.level }) }; }
@@ -283,7 +398,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     hostLines.close(); process.stdin.destroy();
   });
   void processTree.done.then(({ exitCode, signal, error, cleanupError, survivors }) => {
-    for (const request of internal.values()) request.reject(new Error('Upstream server exited'));
+    if (!cleanupError || survivors?.length) finishBrowserLease(survivors);
+    for (const request of internal.values()) request.reject(new CatalogError('Upstream server exited during discovery'));
     internal.clear();
     if (stderrFd !== undefined) { try { fs.closeSync(stderrFd); } catch {} }
     if ((!stopping && (exitCode || signal)) || error || cleanupError) {

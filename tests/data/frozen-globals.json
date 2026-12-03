@@ -233,7 +233,8 @@
     "TLXMirror",
     "TLXMatPack",
     "TLXXr",
-    "PackDecode"
+    "PackDecode",
+    "DecalCache"
   ],
   "mutable": [
     "GLX",

@@ -190,6 +190,11 @@ const BUNDLES = {
   packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode module", {
     "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
   }),
+  // DEFERRED 2048 LIVERY ATLAS (LAZY_DECAL_CACHE, #8015 m1): car-draw's stub schedulePlayerHiRes opens this door on the
+  // first desktop ask and draws the preview until it lands; a miss asks again after a pause.
+  decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "the deferred livery atlas upgrade", {
+    "js/car/decal-cache.js": () => typeof DecalCache !== "undefined",
+  }),
 };
 const fileReady = (b, src) => !!b.ready[src]?.();
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
@@ -1215,7 +1220,7 @@ mountBridgeLinkDoor();
 const at = (f) => (o) => o.circuit != null && f(o.circuit);
 const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
   raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
-  resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig, packDecode: () => ensureBundle("packDecode"),
+  resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig, packDecode: () => ensureBundle("packDecode"), decalCache: () => ensureBundle("decalCache"),
   circuit: at(ensureCircuit), scenery: at(ensureScenery) };
 function need(names, opts) {
   const o = opts || {};

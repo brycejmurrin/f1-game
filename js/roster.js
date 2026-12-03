@@ -339,6 +339,7 @@
     "js/race/session-records.js",
     "js/race/pit-geom.js",
     "js/race/session-kind.js",
+    "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
     "js/race/radio-lines.js",
@@ -373,6 +374,10 @@
     [
       "js/race/pit-geom.js",
       "js/race/pit-lane.js"
+    ],
+    [
+      "js/race/pit-geom.js",
+      "js/race/pit-strategy.js"
     ],
     [
       "js/race/radio-lines.js",
@@ -1028,6 +1033,10 @@
     "js/render/shared/pack-decode.js"
   ],
     LAZY_PACK_DECODE_EDGES: [],
+    LAZY_DECAL_CACHE: [
+    "js/car/decal-cache.js"
+  ],
+    LAZY_DECAL_CACHE_EDGES: [],
     LAZY_TRACK_BUILD: [
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",
