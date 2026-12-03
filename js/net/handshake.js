@@ -3,10 +3,10 @@
 
 const NetHandshake = (function () {
   const MAGIC = "APEX1";          // format marker + version, kept human-visible
-  const CORRUPT = { ok: false, error: "corrupt_code",
-    message: "That code is incomplete or corrupted — copy the whole thing." };
-  const NO_TRANSPORT = { ok: false, error: "no_transport",
-    message: "WebRTC is unavailable in this browser." };
+  const CORRUPT = () => NetBytes.ERR(NetBytes.CODE.CORRUPT_CODE,
+    "That code is incomplete or corrupted — copy the whole thing.");
+  const NO_TRANSPORT = () => NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT,
+    "WebRTC is unavailable in this browser.");
   const GATHER_TIMEOUT_MS = 8000; // stop waiting for stragglers; what we have is usually enough
   const MAX_CODE_CHARS = 512 * 1024;
   const MAX_DECODED_BYTES = 256 * 1024;
@@ -93,15 +93,15 @@ const NetHandshake = (function () {
   const INVISIBLE = /[\s\u200B-\u200D\u2060\uFEFF\u00AD]+/g;
   function peekCode(code) {
     const input = String(code || "");
-    if (input.length > MAX_CODE_CHARS) return CORRUPT;
+    if (input.length > MAX_CODE_CHARS) return CORRUPT();
     const trimmed = input.trim().replace(INVISIBLE, "");
-    if (trimmed.length > MAX_CODE_CHARS) return CORRUPT;
+    if (trimmed.length > MAX_CODE_CHARS) return CORRUPT();
     const parts = trimmed.split(".");
     if (parts.length !== 3 || parts[0] !== MAGIC) {
-      return { ok: false, error: "bad_code", message: "That does not look like an Apex invite code." };
+      return NetBytes.ERR(NetBytes.CODE.BAD_CODE, "That does not look like an Apex invite code.");
     }
     const [, mode, body] = parts;
-    if (mode !== "s" && mode !== "z" && mode !== "p") return CORRUPT;
+    if (mode !== "s" && mode !== "z" && mode !== "p") return CORRUPT();
     return { ok: true, mode, body };
   }
   // Every mode must hand callers a plain object with a string kind: an array
@@ -120,19 +120,19 @@ const NetHandshake = (function () {
         const raw = await inflateBytes(bytes);
         const n = (raw[0] << 8) | raw[1];
         const sdp = NetSdp.unpack(raw.slice(2, 2 + n));
-        if (!sdp) return CORRUPT;
+        if (!sdp) return CORRUPT();
         const payload = JSON.parse(dec().decode(raw.slice(2 + n)));
-        if (!goodPayload(payload)) return CORRUPT;
+        if (!goodPayload(payload)) return CORRUPT();
         payload.s = sdp;
         return { ok: true, payload };
       }
-      if (mode === "p" && bytes.byteLength > MAX_DECODED_BYTES) return CORRUPT;
+      if (mode === "p" && bytes.byteLength > MAX_DECODED_BYTES) return CORRUPT();
       const json = mode === "z" ? await inflate(bytes) : dec().decode(bytes);
       const payload = JSON.parse(json);
-      if (!goodPayload(payload)) return CORRUPT;   // same shape rule as mode s
+      if (!goodPayload(payload)) return CORRUPT();   // same shape rule as mode s
       return { ok: true, payload };
     } catch (e) {
-      return CORRUPT;   // decode, inflate and parse all mean the same to a player
+      return CORRUPT();   // decode, inflate and parse all mean the same to a player
     }
   }
 
@@ -218,24 +218,18 @@ const NetHandshake = (function () {
     const rawMine = mine, rawTheirs = theirs;
     mine = normBuild(mine); theirs = normBuild(theirs);
     if (mine == null || theirs == null) {
-      return {
-        ok: false,
-        error: "build_unknown",
-        message: "Could not confirm you are both on the same version. " +
-                 "Check your connection and try again.",
-        mine: rawMine == null ? null : rawMine,
-        theirs: rawTheirs == null ? null : rawTheirs,
-      };
+      return NetBytes.ERR(NetBytes.CODE.BUILD_UNKNOWN,
+        "Could not confirm you are both on the same version. " +
+        "Check your connection and try again.", {
+          mine: rawMine == null ? null : rawMine,
+          theirs: rawTheirs == null ? null : rawTheirs,
+        });
     }
     if (mine === theirs) return { ok: true };
-    return {
-      ok: false,
-      error: "build_mismatch",
-      message: theirs > mine
-        ? "Your friend is on a newer version. Reload the page to update (an installed app: close it fully and reopen), then try again."
-        : "Your friend is on an older version. Ask them to reload the page and send a new invite, then try again.",
-      mine, theirs,
-    };
+    return NetBytes.ERR(NetBytes.CODE.BUILD_MISMATCH, theirs > mine
+      ? "Your friend is on a newer version. Reload the page to update (an installed app: close it fully and reopen), then try again."
+      : "Your friend is on an older version. Ask them to reload the page and send a new invite, then try again.",
+    { mine, theirs });
   }
 
   // host: createInvite() -> code, give it away, then acceptAnswer(theirCode).
@@ -270,12 +264,12 @@ const NetHandshake = (function () {
     if (!id || typeof Hash32 === "undefined") return null;
     return Hash32.fnv1a(id.ufrag + "|" + id.fp).toString(16).padStart(8, "0");
   }
-  const WRONG_OFFER = { ok: false, error: "wrong_offer",
-    message: "That answer is for an older invite. Ask your friend to answer the latest one." };
+  const WRONG_OFFER = () => NetBytes.ERR(NetBytes.CODE.WRONG_OFFER,
+    "That answer is for an older invite. Ask your friend to answer the latest one.");
 
   async function createInvite(transport, profile, opts) {
     const pc = transport && transport.pc;
-    if (!pc) return hsLog("invite", NO_TRANSPORT);
+    if (!pc) return hsLog("invite", NO_TRANSPORT());
     try {
       await pc.setLocalDescription(await pc.createOffer());
       const code = await makeCode(pc, "offer", profile, opts);
@@ -298,15 +292,15 @@ const NetHandshake = (function () {
     const parsed = await decodeCode(code);
     if (!parsed.ok) return hsLog("accept", parsed);
     if (parsed.payload.k !== "offer") {
-      return hsLog("accept", { ok: false, error: "wrong_code_kind", message: "That is an answer code, not an invite code." });
+      return hsLog("accept", NetBytes.ERR(NetBytes.CODE.WRONG_CODE_KIND, "That is an answer code, not an invite code."));
     }
     const build = checkBuild(await localBuild(), parsed.payload.b);
     if (!build.ok) return hsLog("accept", build);
     const pc = transport && transport.pc;
-    if (!pc) return hsLog("accept", NO_TRANSPORT);
+    if (!pc) return hsLog("accept", NO_TRANSPORT());
 
     const took = await setRemote(pc, "offer", parsed.payload.s);
-    if (!took) return hsLog("accept", CORRUPT);
+    if (!took) return hsLog("accept", CORRUPT());
     await pc.setLocalDescription(await pc.createAnswer());
     const out = await makeCode(pc, "answer", profile, opts, offerId(parsed.payload.s));
     return hsLog("accept", { ok: true, code: out, peer: parsed.payload.p || null });
@@ -316,26 +310,26 @@ const NetHandshake = (function () {
     const parsed = await decodeCode(code);          // code first — see acceptInvite
     if (!parsed.ok) return hsLog("answer", parsed);
     if (parsed.payload.k !== "answer") {
-      return hsLog("answer", { ok: false, error: "wrong_code_kind", message: "That is an invite code, not an answer code." });
+      return hsLog("answer", NetBytes.ERR(NetBytes.CODE.WRONG_CODE_KIND, "That is an invite code, not an answer code."));
     }
     const build = checkBuild(await localBuild(), parsed.payload.b);
     if (!build.ok) return hsLog("answer", build);
     const pc = transport && transport.pc;
-    if (!pc) return hsLog("answer", NO_TRANSPORT);
+    if (!pc) return hsLog("answer", NO_TRANSPORT());
     // Offer identity BEFORE the state check: an answer to a different offer is
     // wrong whatever this one's state, and saying so beats "already used".
     // An answer that names no offer is refused: skipping the check let any
     // answer through to a newer pending invite.
     const wants = parsed.payload.o;
-    if (wants == null) return hsLog("answer", WRONG_OFFER);
+    if (wants == null) return hsLog("answer", WRONG_OFFER());
     const mine = offerId(pc.localDescription && pc.localDescription.sdp);
-    if (mine && String(wants) !== mine) return hsLog("answer", WRONG_OFFER);
+    if (mine && String(wants) !== mine) return hsLog("answer", WRONG_OFFER());
     if (pc.signalingState !== "have-local-offer") {
-      return hsLog("answer", { ok: false, error: "already_answered",
-               message: "That answer was already used, or arrived too late." });
+      return hsLog("answer", NetBytes.ERR(NetBytes.CODE.ALREADY_ANSWERED,
+               "That answer was already used, or arrived too late."));
     }
     const took = await setRemote(pc, "answer", parsed.payload.s);
-    if (!took) return hsLog("answer", CORRUPT);       // same rule as acceptInvite
+    if (!took) return hsLog("answer", CORRUPT());       // same rule as acceptInvite
     return hsLog("answer", { ok: true, peer: parsed.payload.p || null });
   }
 
@@ -394,15 +388,15 @@ const NetHandshake = (function () {
     opts = opts || {};
     const clock = opts.clock || { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t) };
     return new Promise((resolve) => {
-      if (!transport) { resolve(NO_TRANSPORT); return; }
+      if (!transport) { resolve(NO_TRANSPORT()); return; }
       let done = false, timer = null;
       const finish = (res) => { if (done) return; done = true; if (timer !== null) clock.clearTimeout(timer); resolve(res); };
       if (transport.status === "open") { finish({ ok: true }); return; }
-      if (transport.status === "closed") { finish({ ok: false, error: "closed" }); return; }
+      if (transport.status === "closed") { finish(NetBytes.ERR(NetBytes.CODE.CLOSED)); return; }
       transport.onOpen(() => finish({ ok: true }));
-      transport.onClose((why) => finish({ ok: false, error: "closed", why }));
+      transport.onClose((why) => finish(NetBytes.ERR(NetBytes.CODE.CLOSED, undefined, { why })));
       if (opts.deadlineMs > 0) {
-        timer = clock.setTimeout(() => { timer = null; finish({ ok: false, error: "timeout" }); }, opts.deadlineMs);
+        timer = clock.setTimeout(() => { timer = null; finish(NetBytes.ERR(NetBytes.CODE.TIMEOUT)); }, opts.deadlineMs);
         if (timer && typeof timer.unref === "function") timer.unref();
       }
     });

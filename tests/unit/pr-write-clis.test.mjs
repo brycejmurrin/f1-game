@@ -11,14 +11,14 @@ import { main as openPr, claimState } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const GUARD = fs.readFileSync(path.join(ROOT, ".claude/hooks/bash-guard.py"), "utf8");
+const GUARD = fs.readFileSync(path.join(ROOT, ".claude/hooks/github_rules.py"), "utf8");   // the one table bash-guard.py and github-mcp-guard.sh import
 const BODY = ["## Goal", "x", "## Plan", "<!-- - [ ] todo — an example inside a comment -->", "- [x] lib — abc",
   "- [ ] **now:** write gh-body", "- [ ] tests for gh-body", "- [ ] tests for gh-post", "- [ ] land: add `land`",
   "## Verified / Not run", "- [ ] not a plan item", "## Hand-off", "```handoff", "head: abc", "owner: cloud:s until 2026-12-01T20:00Z", "next: push", "```"].join("\n");
 const diff = (a, b) => { const x = a.split("\n"), y = b.split("\n"); return { removed: x.filter((l) => !y.includes(l)), added: y.filter((l) => !x.includes(l)) }; };
 
-test("parity: the JS OWNER_ONLY_LABELS equals bash-guard.py's set, and the parser sees a name the guard gains", () => {
-  assert.deepEqual([...guardOwnerOnly(GUARD)].sort(), [...OWNER_ONLY_LABELS].sort(), "bash-guard.py OWNER_ONLY_LABELS changed: update tools/ci/lib/write-guard.mjs");
+test("parity: the JS OWNER_ONLY_LABELS equals github_rules.py's set (both GitHub guards), and the parser sees a name the guard gains", () => {
+  assert.deepEqual([...guardOwnerOnly(GUARD)].sort(), [...OWNER_ONLY_LABELS].sort(), "github_rules.py OWNER_ONLY_LABELS changed: update tools/ci/lib/write-guard.mjs");
   const grown = GUARD.replace(/^OWNER_ONLY_LABELS\s*=\s*\{/m, '$&"freeze", ');
   assert.notDeepEqual([...guardOwnerOnly(grown)].sort(), [...OWNER_ONLY_LABELS].sort(), "a new guard name must fail the parity check");
 });

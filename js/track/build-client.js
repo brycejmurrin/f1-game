@@ -138,11 +138,22 @@ const TrackBuildClient = (function () {
     return _ready;
   }
 
+  // ONE CIRCUIT, NOT ALL (#7918 m8): the worker's list carries the picker stubs (circuit-meta.js) where TRACK_VM
+  // names every js/circuits/ file; each build and preview posts its own circuit's URL (circuitUrl).
+  const META = "js/track/circuit-meta.js";
+  const CDIR = () => ((typeof ApexRoster !== "undefined" && ApexRoster.CIRCUITS_DIR) || "js/circuits") + "/";
+  function workerFiles(list) {
+    const out = [];
+    for (const f of list) if (!f.startsWith(CDIR())) out.push(f); else if (out.indexOf(META) < 0) out.push(META);
+    return out;
+  }
+  const circuitUrl = (def) => url(CDIR() + def.id + ".js");
+
   // Idempotent. Resolves true once every build module has loaded in the worker.
   function spawn() {
     if (_ready) return _ready;
     const R = typeof ApexRoster !== "undefined" ? ApexRoster : null;
-    const files = R && R.TRACK_VM && R.TRACK_VM.concat(R.TRACK_WORKER_EXTRA || []);
+    const files = R && R.TRACK_VM && workerFiles(R.TRACK_VM).concat(R.TRACK_WORKER_EXTRA || []);
     if (!enabled() || typeof Worker === "undefined" || !files) return null;
     // The version gate (ScriptLoader honours it for lazy scripts): under a
     // mismatched build the worker's importScripts would fetch the wrong files,
@@ -293,7 +304,7 @@ const TrackBuildClient = (function () {
         mobileTier: !!gfx.mobileTier, chunkedTrackCoords: gfx.chunkedTrackCoords,
         ...det,
         prepare: gfx.trackPrepareConfig ? gfx.trackPrepareConfig() : null,
-        scenery: sceneryFile ? url(sceneryFile) : null,
+        scenery: sceneryFile ? url(sceneryFile) : null, circuit: circuitUrl(def),
         team: myTeam(),
         models: pageModels(def),
       }); } catch (e) {
@@ -511,7 +522,7 @@ const TrackBuildClient = (function () {
         resolve(null);
       }, Math.min(ANSWER_MS, 8000));
       _pending.set(seq, { resolve: (m) => { if (timer != null) clearTimeout(timer); resolve(m); }, def, live: null });
-      try { worker.postMessage({ type: "preview", seq, idx, id: def.id, banking: false }); }
+      try { worker.postMessage({ type: "preview", seq, idx, id: def.id, banking: false, circuit: circuitUrl(def) }); }
       catch (e) {
         _pending.delete(seq);
         if (timer != null) clearTimeout(timer);

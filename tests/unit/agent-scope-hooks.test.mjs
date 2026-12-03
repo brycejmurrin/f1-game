@@ -410,23 +410,24 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
     const LIVE = ["config-ok", "hold", "land", "needs-decision", "lane:claude"];
     const table = [
       ["the live list itself (a no-op)", LIVE, LIVE, "allow"],
-      ["one name added", [...LIVE, "priority"], LIVE, "allow"],
-      ["one name added, other case and order", ["Priority", ...LIVE.slice().reverse()], LIVE, "allow"],
+      ["one name added", [...LIVE, "blocked"], LIVE, "allow"],
+      ["one name added, other case and order", ["Blocked", ...LIVE.slice().reverse()], LIVE, "allow"],
       ["needs-decision removed alone", LIVE.filter((x) => x !== "needs-decision"), LIVE, "allow"],
       ["land removed alone (a re-gate by hand)", LIVE.filter((x) => x !== "land"), LIVE, "allow"],
       ["the first label on a bare issue", ["claimed"], [], "allow"],
       ["the last label removed", [], ["needs-owner"], "allow"],
       ["a partial list (the 2026-11-11 loss of lane:claude)", ["needs-owner"], ["lane:claude"], "deny"],
       ["one added and one removed", ["lane:claude", "needs-owner"], ["lane:claude", "claimed"], "deny"],
-      ["two added", [...LIVE, "priority", "blocked"], LIVE, "deny"],
+      ["two added", [...LIVE, "claimed", "blocked"], LIVE, "deny"],
+      ["a worker adds priority (orchestrator only, as bash-guard)", [...LIVE, "priority"], LIVE, "deny"],
       ["a stale list after an Action labelled", ["lane:claude", "land"], ["lane:claude", "deploy:red"], "deny"],
-      ["config-ok added on a routine diff (D-042)", ["lane:claude", "config-ok"], ["lane:claude"], "allow", ["js/core/log.js", "tools/ci/pick-tests.mjs", ".claude/memory/MEMORY.md"]],
+      ["a worker adds config-ok on a routine diff (the orchestrator's, as bash-guard)", ["lane:claude", "config-ok"], ["lane:claude"], "deny", ["js/core/log.js", "tools/ci/pick-tests.mjs", ".claude/memory/MEMORY.md"]],
       ["config-ok added on a PROTECTED diff", ["lane:claude", "config-ok"], ["lane:claude"], "deny", ["js/core/log.js", ".claude/hooks/lsp-hint.py"]],
       ["config-ok added, a rename FROM a protected path", ["lane:claude", "config-ok"], ["lane:claude"], "deny", ["tools/ci/pick-tests.mjs", "tools/ci/merge-gate.mjs"]],
-      ["config-ok added, the PR's files unreadable (fail closed)", ["lane:claude", "config-ok"], ["lane:claude"], "exit2", [], "1"],
+      ["config-ok added, the PR's files unreadable (fail closed)", ["lane:claude", "config-ok"], ["lane:claude"], "deny", [], "1"],
       ["config-ok removed", LIVE.filter((x) => x !== "config-ok"), LIVE, "deny"],
       ["Bryce's hold removed", LIVE.filter((x) => x !== "hold"), LIVE, "deny"],
-      ["a hold added", ["lane:claude", "hold"], ["lane:claude"], "allow"],
+      ["a hold added (Bryce's own click only, as bash-guard)", ["lane:claude", "hold"], ["lane:claude"], "deny"],
     ];
     assert.deepEqual(table.map(([why, labels, live, , files, fail]) => [why, lab(labels, live, "owner", files, fail)]), table.map(([why, , , want]) => [why, want]));
     // #7432 N2a: the refusal teaches the gh api REST one-label read, not `issue_read get_labels` (fails on a PR) or "never gh".
@@ -434,9 +435,9 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
       { APEX_ROLE: "", PATH: `${fakeGh}:${process.env.PATH}`, FAKE_LABELS: "", FAKE_HOLD_BY: "owner", FAKE_FILES: "" });
     const why = JSON.parse(denied.stdout).hookSpecificOutput.permissionDecisionReason;
     assert.deepEqual(["get_labels", "never `gh`", "gh api repos/{o}/{r}/issues/<n>"].map((t) => why.includes(t)), [false, false, true], why);
-    // Who set the hold: one line per `labeled hold` event across every page, oldest first; the LAST one decides.
-    const holds = [["an agent's own hold: any removal", "claude", "allow"], ["who set the hold is unreadable", "", "deny"],
-      ["Bryce's hold after an agent's, on a later page", "claude\nowner", "deny"], ["an agent's hold after Bryce lifted his", "owner\nclaude", "allow"]];
+    // Who set the hold no longer matters: no agent removes one on any route (bash-guard parity, #8360 row 9).
+    const holds = [["an agent's own hold", "claude", "deny"], ["who set the hold is unreadable", "", "deny"],
+      ["Bryce's hold after an agent's, on a later page", "claude\nowner", "deny"], ["an agent's hold after Bryce lifted his", "owner\nclaude", "deny"]];
     assert.deepEqual(holds.map(([why, by]) => [why, lab(LIVE.filter((x) => x !== "hold"), LIVE, by)]), holds.map(([why, , want]) => [why, want]));
   } finally { fs.rmSync(fakeGh, { recursive: true, force: true }); }
   assert.equal(gh("mcp__github__issue_write", { method: "create", title: "x", labels: ["ready"] }), "allow", "a create has no hold to drop");

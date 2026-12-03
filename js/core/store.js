@@ -281,7 +281,21 @@ const GameStore = (function () {
       try { this._notify({ key: k, durable: false, reason: this.broken || errName(e), local: true, raw: true }); }
       finally { this._rawFailing = false; }
     },
+    batch(fn) {   // #7924 m2: sync fn only; hold changes, replay the last per key in write order, then one {batch, batchKeys} summary (no key/keys/local)
+      if (this._held) return fn();
+      const h = this._held = [];
+      try { return fn(); } finally {
+        this._held = null;
+        const m = new Map();
+        h.forEach((c, i) => { const k = typeof c?.key === "string" ? c.key : i; m.delete(k); m.set(k, c); });
+        const r = [...m.values()];
+        r.forEach((c) => this._notify(c));
+        if (r.length) this._notify({ batch: true, batchKeys: r.filter((c) => typeof c?.key === "string").map((c) => c.key),
+          durable: r.every((c) => c?.durable !== false), count: h.length });
+      }
+    },
     _notify(change) {
+      if (this._held) { this._held.push(change); return; }
       for (const fn of this._listeners) {
         try { fn(change); }
         catch (e) { Log.warn("game", "persistence observer failed: " + ((e && e.message) || e)); }

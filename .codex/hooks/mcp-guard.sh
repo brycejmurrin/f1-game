@@ -2,7 +2,8 @@
 # MCP-call guard for Codex → the repo's GitHub MCP guard
 # (.claude/hooks/github-mcp-guard.sh, the one table behind all three doors): no
 # session merge or arm (land.yml lands), no API file writes, no Actions run
-# cancel; `hold` and a PR close ask. Bryce approved this hook in his session (2026-10-19 ~22:10Z,
+# cancel, the label and `decision:` body rules bash-guard.py enforces
+# (.claude/hooks/github_rules.py, one table); a PR close asks. Bryce approved this hook in his session (2026-10-19 ~22:10Z,
 # AskUserQuestion "Yes, add the Codex MCP hook"): Codex ran only a Bash hook, so
 # a Codex merge through an MCP GitHub tool skipped the gate
 # (docs/plans/2026-10-19-fleet-redesign.md §8).
@@ -25,7 +26,7 @@ try:
     data = json.load(sys.stdin)
     if not isinstance(data, dict) or not isinstance(data.get("tool_name"), str):
         raise ValueError("invalid hook payload")
-    operation = re.fullmatch(r"mcp__(?:.*__|codex_apps__github_)(merge_pull_request|enable_pr_auto_merge|disable_pr_auto_merge|update_pull_request|update_pull_request_branch|issue_write|actions_run_trigger|push_files|create_or_update_file|create_branch|delete_file)", data["tool_name"])
+    operation = re.fullmatch(r"mcp__(?:.*__|codex_apps__github_)(merge_pull_request|enable_pr_auto_merge|disable_pr_auto_merge|update_pull_request|update_pull_request_branch|issue_write|actions_run_trigger|push_files|create_or_update_file|create_branch|delete_file|add_issue_comment|create_pull_request|pull_request_review_write|add_comment_to_pending_review|add_reply_to_pull_request_comment|create_issue|update_issue)", data["tool_name"])
     if not operation:
         sys.exit(0)
     data["tool_name"] = "mcp__github__" + operation.group(1)

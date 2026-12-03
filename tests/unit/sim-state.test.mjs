@@ -91,3 +91,40 @@ test("the car part: another car by identity, controller state cloned with typed 
   a._lk.v[1] = 8;
   assert.equal(snap.state._lk.v[1], 2, "a restore must not alias the snapshot");
 });
+
+// #7397 P2, #7931 member 1: a life tag on each part, read back through describe().
+test("describe() lists every part in run order with its life; register refuses an unknown life", () => {
+  const SS = load();
+  const d = SS.describe();
+  assert.deepEqual(d.map((p) => p.name), SS.names());
+  for (const p of d) assert.ok(Object.hasOwn(SS.LIFE, p.life), p.name + " has a known life");
+  const by = Object.fromEntries(d.map((p) => [p.name, p]));
+  assert.equal(by.incidents.life, "reset"); assert.equal(by.debris.life, "reset");
+  for (const n of ["rng", "cars", "pace", "clock", "sectorValid"]) assert.equal(by[n].life, "race", n);
+  assert.equal(by.pace.clears, true); assert.equal(by.rng.clears, false);
+  SS.register("tagged", { life: "reset", capture: () => null, restore: () => {} });
+  assert.equal(SS.describe().find((p) => p.name === "tagged").life, "reset");
+  assert.throws(() => SS.register("bad", { life: "forever", capture: () => 1, restore: () => {} }), /unknown life/);
+  assert.equal(SS.has("bad"), false);
+});
+
+// #7397 D2 A, #7931 member 3: sector validity is a part, so RETRY LAP and the
+// practice rewind bring it back with the sector clock.
+test("the sectorValid part captures and restores LapRecord.current().sectorValid, and leaves a non-boolean alone", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL("../../js/race/lap-record.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/lap-record.js") });
+  vm.runInContext(CF_SRC, ctx, { filename: absSrc("js/race/car-fields.js") });
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/core/sim-state.js") });
+  const SS = ctx.SimState;
+  assert.equal(SS.capture({}).parts.sectorValid, null, "no bag yet: nothing captured");
+  const bag = vm.runInContext("LapRecord.create()", ctx);   // game.js makes one at eval
+  bag.sectorValid = false;
+  const snap = SS.capture({});
+  assert.equal(snap.parts.sectorValid, false);
+  bag.sectorValid = true;
+  SS.restore({ v: SS.VERSION, parts: { sectorValid: snap.parts.sectorValid } }, {});
+  assert.equal(bag.sectorValid, false);
+  SS.restore({ v: SS.VERSION, parts: { sectorValid: null } }, {});
+  assert.equal(bag.sectorValid, false, "a null capture restores nothing");
+  assert.equal(vm.runInContext("LapRecord.current()", ctx), bag, "current() is the newest bag");
+});
