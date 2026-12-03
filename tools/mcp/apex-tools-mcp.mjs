@@ -26,12 +26,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
-import { emptyPlaywright, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
+import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
+import { saveOutputArtifact } from "../agent/output.mjs";
+import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
-import { createExtras, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
+import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
@@ -70,7 +72,7 @@ const KNOWN_GAP = {
   playwrightMcpStdio:
     "Cursor .mcp.json playwright-official (@playwright/mcp) is another browser and does not answer :3712/healthz",
   hostPlaywrightMcp:
-    "Playwright MCP browser_* / @playwright/mcp Chromium does not take apex-browser.lock; occupancy refuses on a Chromium with a playwright-mcp user-data-dir (the launched browser), reports but allows the idle @playwright/mcp server. Cursor --mcp-config JSON is ignored.",
+    "Managed browser MCP wrappers reserve apex-browser.lock for their launched browsers. Occupancy detects live marked or isolated Chromium from @playwright/mcp and allows idle MCP servers. Cursor --mcp-config JSON is ignored.",
   outsideLock: ["layout-audit", "cdmcp-*", "raw node tools/shot/apex-eval.mjs", "playwright-mcp"],
 };
 
@@ -217,12 +219,12 @@ function daemonPort() {
 }
 
 function playwrightLive() {
-  // APEX_MCP_PS: canned `ps -eo pid,args` for occupancy unit tests so a live
+  // APEX_MCP_PS: canned process table for occupancy unit tests so a live
   // host Playwright MCP on Cloud does not poison lock/daemon cases.
   if (process.env.APEX_MCP_PS != null) {
     return scanPlaywrightLines(process.env.APEX_MCP_PS);
   }
-  const r = spawnSync("ps", ["-eo", "pid,args"], { encoding: "utf8", timeout: 5000 });
+  const r = spawnSync("ps", ["-eo", PLAYWRIGHT_PS_COLUMNS], { encoding: "utf8", timeout: 5000 });
   if (r.status !== 0) return emptyPlaywright();
   return scanPlaywrightLines(r.stdout);
 }
@@ -444,7 +446,7 @@ const CATALOG = [
   {
     name: "apex_ui_mission_plan",
     kind: "tree",
-    description: "Tree (no browser) — prepare one canonical first-race, customize-car or return-settings scenario, its pinned local replay command and explicit shot/time limits. Writes only the bundled scenario under artifacts/ or scratch/. Parent executes with the outer deadline and shared browser lock; planning is not a playtest pass. Skill: survey-ui-matrix.",
+    description: "Tree — plan one named UI replay from apex_catalog section missions. Returns the local CLI command, unique evidence paths and enforced shot/session limits. Dry run writes nothing. The parent runs the command with the existing explorer browser lock. Skill: survey-ui-matrix.",
     inputSchema: UI_MISSION_SCHEMA,
   },
   {
@@ -530,7 +532,7 @@ const CATALOG = [
     name: "apex_catalog",
     week: 8,
     kind: "tree",
-    description: "Tree — every valid track/camera/UI id the apex_* tools accept. Turn and scenery targets for apex_shot_survey.location: `node tools/shot/shot-survey.mjs --list-locations --track <id>`. Read-only, no browser.",
+    description: "Tree — canonical track, camera and UI ids. Use section:locations with a track for shot targets, or section:missions for guided UI scenarios. Read-only, no browser.",
     inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
   {
@@ -679,13 +681,14 @@ const CATALOG = [
   {
     name: "apex_agent",
     week: 2,
-    description: "Browser (lock first) — agent.mjs world/track/scene/rollout via harness. COLD-BOOTS a browser on EVERY call (help 4 s, world detail:brief ~100 s on SwiftShader); for repeated reads use apex_track op:eval on a persistent session. Skill: agent-view.",
+    description: "Browser (lock first) — agent.mjs COLD-BOOTS Chromium with the three renderer by default. Set vm:true for structured game data from the local Node VM, without Chromium or a browser lock. Render, frame, plan and visible require a browser. Skill: agent-view.",
     inputSchema: {
       type: "object",
       properties: {
         track: { type: "string" },
         command: { type: "string" },
-        detail: { type: "string" },
+        vm: { type: "boolean", description: "Use the Node VM with no renderer and no browser lock. Supported for help, world, track, field, atmosphere, objective, describe, query, scene, rollout, car, survey, and model. No URL or renderer overrides." },
+        detail: { type: "string", description: "Use brief for a small world reply or summary for model. Successful VM replies over 48 KiB return a saved result for output_read. Use limit for supported row lists." },
         at: { type: "number" },
         speed: { type: "number" },
         lateral: { type: "number" },
@@ -1015,10 +1018,14 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. No jobId lists every job this server started. Skill: check-changes.",
+    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Completed HUD jobs expose verified evidence through resources/read or evidence byte pages. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
-      limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: newest N jobs (default 20)." },
+      kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
+      offset: { type: "integer", minimum: 0, maximum: 100000, description: "No jobId: skip this many matches (default 0). Use nextOffset for the next page. Incompatible with cursor." },
+      cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
+      limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
+      evidence: JOB_EVIDENCE_INPUT_SCHEMA,
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
@@ -1111,7 +1118,7 @@ function badArgs(message, fix) {
   });
 }
 
-function assertSafeOut(raw) {
+export function assertSafeOut(raw) {
   const s = String(raw || "");
   if (!s) badArgs("empty output path", "Pass a path under artifacts/ or scratch/.");
   const resolved = path.resolve(ROOT, s);
@@ -1757,14 +1764,18 @@ function buildArgv(name, args) {
       return argv;
     }
     case "apex_agent": {
+      const command = args.command || "world";
       // agent.mjs refuses a describe with no id, but only after a ~100 s browser boot. Say so before it.
-      if (String(args.command || "") === "describe" && !args.id) {
+      if (command === "describe" && !args.id) {
         badArgs("apex_agent describe needs id", 'Pass {"command":"describe","id":"corner:T3"}: ids look like "prop:12", "corner:T3", "car:4", "span:2" (scene / track / field return them).');
+      }
+      if (args.vm === true && AGENT_FRAME_COMMANDS.includes(command)) {
+        badArgs(`apex_agent ${command} requires a drawn browser frame`, 'Use a structured command such as {"command":"scene","vm":true}, or omit vm for a browser call.');
       }
       const argv = [
         ...nodeTool("shot/agent.mjs"),
         String(args.track || "monza"),
-        String(args.command || "world"),
+        command,
       ];
       const flags = [
         ["detail", args.detail],
@@ -1782,6 +1793,7 @@ function buildArgv(name, args) {
       for (const [k, v] of flags) {
         if (v != null && v !== "") argv.push(`--${k}`, String(v));
       }
+      if (args.vm === true) argv.push("--vm");
       return argv;
     }
     case "apex_select_specs": {
@@ -2061,8 +2073,12 @@ function mockSuccess(name, argv, env = {}) {
   });
 }
 
-export function statusNext(lock, playwright, loadavg) {
+export function statusNext(lock, playwright, loadavg, browserJob = null) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
+  if (browserJob) {
+    return { action: "wait", tool: "apex_job_status", reason: `browser job ${browserJob.jobId} is active`,
+      hint: `Use apex_job_status {"jobId":"${browserJob.jobId}","wait":10} to observe completion.` };
+  }
   if (lock?.held) {
     return {
       action: "wait",
@@ -2118,6 +2134,7 @@ async function handleCatalog(args = {}) {
     try { return toolResult(discoverCatalog(args)); }
     catch (e) { return refuse('bad_args', e.message, 'Use canonical catalog ids and bounded pagination.'); }
   }
+  if (args.track !== undefined) return refuse('bad_args', 'track is only supported for section locations', 'Pass section:locations with a canonical circuit id.');
   if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv: ["apex_catalog"], note: "read-only; no browser" });
   const enumOf = (tool, prop) => CATALOG.find((t) => t.name === tool)?.inputSchema?.properties?.[prop]?.enum || [];
   let ui = { screens: [], viewports: [] };
@@ -2136,7 +2153,7 @@ async function handleCatalog(args = {}) {
     hudDevices: keep(enumOf("apex_hud_shot", "device")), hudCams: keep(enumOf("apex_hud_shot", "cam")),
     jobKinds: keep(JOB_KINDS),
     uiScreens: keep(ui.screens), uiViewports: keep(ui.viewports), ...(ui.error ? { uiError: ui.error } : {}),
-    hint: "`node tools/shot/shot-survey.mjs --list-locations --track <id>` lists named shot targets; apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
+    hint: "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios. apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
   });
 }
 /** When this server process started, and the source files it loaded (tools/mcp/*.mjs plus the tools/lib modules they import).
@@ -2184,6 +2201,9 @@ export function browserTimeoutMs(name, args = {}) {
   return 180000;
 }
 
+const VM_CAPACITY = 2;
+let activeVmRunners = 0;
+
 function handleStatus(args = {}) {
   if (args.dryRun) {
     return toolResult({
@@ -2202,6 +2222,8 @@ function handleStatus(args = {}) {
       ok: true,
       mock: true,
       lock,
+      browserJob: null,
+      vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
       chromeDaemon: { up: false, port: null },
       testBg: { recorded: false, running: [] },
       playwright,
@@ -2213,6 +2235,8 @@ function handleStatus(args = {}) {
     });
   }
   const chromePort = daemonPort();
+  const job = extras().runningBrowserJob();
+  const browserJob = job ? { jobId: job.id, kind: job.kind } : null;
   const lock = lockInfo();
   const playwright = playwrightLive();
   const loadavg = os.loadavg();
@@ -2220,6 +2244,8 @@ function handleStatus(args = {}) {
   return toolResult({
     ok: true,
     lock,
+    browserJob,
+    vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
     chromeDaemon: { up: chromePort != null, port: chromePort },
     debugChrome: { up: debugEndpoint != null, endpoint: debugEndpoint },
     testBg: testBgStatus(),
@@ -2229,7 +2255,7 @@ function handleStatus(args = {}) {
     sessions: sessionsInfo(),
     next: debugEndpoint ? { action: "attach", tool: "js-debugger", reason: `shared debug Chromium up at ${debugEndpoint}`,
       hint: "js-debugger / browser-use / APEX_PW_CDP / APEX_CDT_BROWSER_URL attach to it; browser apex_* tools refuse until apex_debug_chrome {action:\"stop\"}." }
-      : statusNext(lock, playwright, loadavg),
+      : statusNext(lock, playwright, loadavg, browserJob),
     knownGap: KNOWN_GAP,
   });
 }
@@ -2345,6 +2371,35 @@ function dryRunBody(name, argv, env = {}) {
       : null;
   }
   return toolResult(body);
+}
+
+const AGENT_VM_MAX_REPLY_BYTES = 48 * 1024;
+function agentReceipt(result, vm) {
+  const mode = vm ? "vm" : "browser";
+  const renderer = vm ? null : "three";
+  const body = { ...result.structuredContent, mode, renderer };
+  if (!vm) return toolResult(body, { isError: result.isError });
+  if (body.ok && body.out === null && body.stdout) {
+    return refuse("invalid_vm_result", "The VM exited without a complete JSON result.", "Try a smaller limit or a summary view.");
+  }
+  const serialized = JSON.stringify(body);
+  const bytes = Buffer.byteLength(serialized);
+  if (bytes > AGENT_VM_MAX_REPLY_BYTES) {
+    if (body.ok === true) {
+      try {
+        const artifact = saveOutputArtifact(serialized, { root: ROOT, tool: "apex-agent-vm" });
+        return toolResult({ ok: true, mode, renderer, exit: body.exit, durationMs: body.durationMs, truncated: true, artifact,
+          maxBytes: AGENT_VM_MAX_REPLY_BYTES, note: 'Read the saved VM result with output_read {artifact:artifact.path, format:"page"}.' });
+      } catch (e) {
+        return refuse("artifact_unavailable", `The VM ran successfully, but its result could not be saved: ${String(e.message || e).slice(0, 300)}`,
+          'Use detail:"brief" for world, detail:"summary" for model, or a smaller limit.');
+      }
+    }
+    return toolResult({ ok: false, error: "output_truncated", mode, renderer, bytes, maxBytes: AGENT_VM_MAX_REPLY_BYTES,
+      message: "The agent VM result exceeded the 48 KiB reply limit.",
+      fix: 'Use detail:"brief" for world, detail:"summary" for model, a narrower query, or a smaller limit. Use the agent CLI with --vm --out for a full local artifact.' }, { isError: true });
+  }
+  return toolResult(body, { isError: result.isError });
 }
 
 // ── apex_garage: a persistent garage-angles --serve child ─────────────────
@@ -2613,9 +2668,10 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   }
 
   const kind = toolKind(known);
-  // apex_eval {vm:true} boots the Node VM, never Chromium: no browser lock, no occupancy refusal (#5674), the same
-  // verdict mcp-browser-guard and chat-gateway give it. Its other args keep the browser gate (local only, no url).
-  const locks = kind === "browser" && !(name === "apex_eval" && args.vm === true);
+  // The pinned VM routes stay local and take no browser lock or occupancy gate.
+  const agent = name === "apex_agent";
+  const vm = args.vm === true && (agent || name === "apex_eval");
+  const locks = kind === "browser" && !vm;
   const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
   if (gated) return gated;
 
@@ -2639,11 +2695,15 @@ function dispatch(name, args = {}, { signal = null } = {}) {
       const busy = occupancyRefuse();
       if (busy) return busy;
     }
-    return dryRunBody(name, argv, env);
+    const result = dryRunBody(name, argv, env);
+    return agent ? agentReceipt(result, vm) : result;
   }
 
   const hud = name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock";
-  if (mockMode()) return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+  if (mockMode()) {
+    if (agent) return agentReceipt(mockSuccess(name, argv, env), vm);
+    return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+  }
 
   if (launchesBrowser) {
     const took = acquireLock(name);
@@ -2667,13 +2727,23 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return runSpawn(argv, { timeoutMs: HUD_TIMEOUT_MS(name, args), env, signal })
       .then((r) => (name === "apex_hud_mock" ? hudMockResult(r, args) : hudResult(name, r, args))).finally(releaseLock);
   }
-  if (kind === "browser" && !locks) return runSpawn(argv, { timeoutMs: browserTimeoutMs(name, args), env, signal });
+  if (vm) {
+    if (signal?.aborted) return refuse("cancelled", "The VM call was cancelled before launch.", "Retry when ready.");
+    if (activeVmRunners >= VM_CAPACITY) {
+      return refuse("vm_busy", "Both local VM slots are in use.", "Wait for a VM call to finish. Check apex_status.vmRunners before retrying.");
+    }
+    activeVmRunners++;
+    // runSpawn settles after cancellation cleanup, so a disconnected client cannot free the slot early.
+    const run = runSpawn(argv, { timeoutMs: agent ? 60000 : browserTimeoutMs(name, args), env, signal }).finally(() => activeVmRunners--);
+    return agent ? run.then((r) => agentReceipt(r, true)) : run;
+  }
   if (kind === "browser") {
     const took = acquireLock(name);
     if (took) return took;
     // Released when the child exits — after a cancel too, never while a
     // Chromium still runs.
     const run = runSpawn(argv, { timeoutMs: browserTimeoutMs(name, args), env, signal }).finally(releaseLock);
+    if (agent) return run.then((r) => agentReceipt(r, false));
     // apex_shot: attach the frame as a thumbnail so the caller sees it in the
     // result (image:false opts out). The path is on shot.mjs's "wrote" line.
     if (name !== "apex_shot" || args.image === false) return run;
@@ -2780,12 +2850,15 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
-    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object") } },
+    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object"),
+    browserJob: S(["object", "null"]), vmRunners: S("object") } },
   apex_catalog: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tracks: S("array"), cams: S("array"), tods: S("array"),
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_help: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), description: S("string"),
     inputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
+  apex_agent: { ...CLI_RESULT_SCHEMA, properties: { ...CLI_RESULT_SCHEMA.properties,
+    mode: { type: "string", enum: ["browser", "vm"] }, renderer: { enum: ["three", null] } } },
   apex_doctor: cliOut({ ok: S("boolean"), mode: S("string"), checks: S("array"), summary: S("object") }),
   apex_pick_tests: cliOut({ reason: S("string"), receipts: S("array"), unclaimed: S("array"), files: S("array"), groups: S("array") }),
   apex_select_specs: cliOut({ reason: S("string"), changed: S("number"), groups: S("array"), selected: S("array"), skipped: S("array"),
@@ -2793,8 +2866,10 @@ const OUTPUT_SCHEMAS = {
   apex_bump_cache_check: cliOut({ consistent: S("boolean"), mode: S("string"), tagCount: S("number"), assetMismatches: S("array"),
     shellBuild: S("number"), versionJson: S("number") }),
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
-  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"), error: S("string"),
-    message: S("string"), fix: S("string") } },
+  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
+    total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"),
+    error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
   apex_hud_mock: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), out: S("string"), sheet: S(["string", "null"]), cells: S("array"), error: S("string"), message: S("string"), fix: S("string") } },
@@ -2863,7 +2938,9 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  return denseSchema(t);
+  const schema = denseSchema(t);
+  if (t.name === "apex_job_status") schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
+  return schema;
 }
 function listTools(compact = true) {
   return CATALOG.map((t) => compact ? ({
@@ -2986,7 +3063,7 @@ const ROUTE_PROSE = [
     "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
-    "one __apex expr without a browser: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
+    "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
     "valid ids: apex_catalog; full text of any tool: apex_help; readiness: apex_doctor; offline viewer page: apex_viewer; " +
     "plans with no browser: garage shots apex_garage_plan, a UI scenario apex_ui_mission_plan; two saved inspections: apex_ui_diff. " +
     "Plain CLIs (no wrap): circuit health `node tools/track/audit-circuit.cjs <id> --json`, car parts `node tools/car/parts-ladder.mjs --json`, " +
@@ -3034,10 +3111,12 @@ const RESOURCES = [
 ];
 const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
+  { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a bounded HUD report, findings, index, or screenshot." },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);
   if (fixed) return { uri, mimeType: fixed.mimeType, text: fixed.read() };
+  if (typeof uri === "string" && uri.startsWith("apex://job-evidence/")) return extras().readJobEvidence(uri);
   const m = /^apex:\/\/debug-hooks\/([a-z0-9-]+)$/.exec(uri || "");
   const section = m && hookSections().find((x) => x.slug === m[1]);
   return section ? { uri, mimeType: "text/markdown", text: section.text } : null;
@@ -3064,7 +3143,7 @@ async function handleRpc(msg) {
     // notifications/cancelled: stop the call and send no response for it.
     // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/cancellation
     if (method === "notifications/cancelled" && isObject(msg.params)) {
-      const ctl = inflight.get(String(msg.params.requestId));
+      const ctl = inflight.get(msg.params.requestId);
       if (ctl) { log(`cancelled request ${msg.params.requestId}: ${msg.params.reason || "no reason"}`); ctl.abort(); }
     }
     return null;
@@ -3090,18 +3169,19 @@ async function handleRpc(msg) {
     if (typeof params.name !== "string" || !params.name) return rpcError(mid, -32602, "tools/call needs a string name");
     if (Object.hasOwn(params, "arguments") && !isObject(params.arguments)) return rpcError(mid, -32602, "tools/call arguments must be an object");
     const ctl = new AbortController();
-    inflight.set(String(mid), ctl);
+    inflight.set(mid, ctl);
     try {
       const result = syncStructured(await dispatch(params.name, params.arguments ?? {}, { signal: ctl.signal }));
       return ctl.signal.aborted ? null : { jsonrpc: "2.0", id: mid, result };
     } catch (e) {
+      if (ctl.signal.aborted) return null;
       return {
         jsonrpc: "2.0",
         id: mid,
         error: { code: -32000, message: String(e.message || e).slice(0, 2000) },
       };
     } finally {
-      inflight.delete(String(mid));
+      if (inflight.get(mid) === ctl) inflight.delete(mid);
     }
   }
   if (method === "resources/list") {
