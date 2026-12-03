@@ -575,14 +575,14 @@ building(K(0.55), -1, 40, 46, 26, 46, { kind: "drum" });
 **Spectator catch fence (engine pass, not an `api` member; #7910).** After `scenery()` and the venue
 dressing, `build-props.js` `spectatorFence()` runs once per non-street circuit. For every stand that
 shipped (`grandstand` / `grandstandEx` / `bleacher` / `scaffoldStand` / `terrace` / `tieredBowl`) it
-finds the deepest barrier face in front of it (`barL`/`barR`) and stands a 3.6 m catch fence 2 m
-behind that face, when the line is at least 1 m short of the stand and at most 25 m ahead of it, and
+finds the deepest barrier face in front of it (`barL`/`barR`; with no barrier, the 9 m default
+run-off limit) and stands a 3.6 m catch fence 2 m behind that line, when the line is at least 1 m short of the stand and at most 25 m ahead of it, and
 no `fence` span (the circuit's own, or an earlier run of the pass) touches the run on that side. The model
 is `ctx.catchFence` (structures.js): one instanced bay per 12 m stride, a post and a mesh sheet,
 length-scaled like the wall slab. It calls `indexBarrier` only: trees and later props keep off its
 line, the driving limit never moves. The props-tri ratchet allows 0.5 % per circuit, so the pass
 spends at most 320 m of fence a circuit (about 2 tris/m), on the stands its line lands closest to
-first. To keep a stretch clear, author your own `fence()` there: the pass skips fenced runs.
+first. The pit-straight crowd shells (`placePitStraightCrowd`) are not stands here and get none. To keep a stretch clear, author your own `fence()` there: the pass skips fenced runs.
 
 ### Baked models from the asset pack (`api.bakedModel`)
 

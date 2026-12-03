@@ -1961,7 +1961,10 @@ const TrackBuildProps = (function () {
         const half = (g.len / 2) / track.total;
         return { s0: g.s - half, s1: g.s + half, side: g.side, gap: g.gap };
       });
-      for (const sp of spanList) if (STAND_SPANS.has(sp.kind)) runs.push({ s0: sp.s0, s1: sp.s1, side: sp.side, gap: sp.gap });
+      // A span across the start line is noted s0 > s1 (0.97 -> 0.03): unwrap it, or its
+      // negative length drops the stand (wrapIndex takes s1 > 1).
+      for (const sp of spanList) if (STAND_SPANS.has(sp.kind))
+        runs.push({ s0: sp.s0, s1: sp.s1 < sp.s0 ? sp.s1 + 1 : sp.s1, side: sp.side, gap: sp.gap });
       // Authored fences (and earlier runs of this pass) per side, as node masks.
       const fenced = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
       const markRun = (s0, s1, side) => {
@@ -1981,7 +1984,9 @@ const TrackBuildProps = (function () {
         // The barrier's inner face (markBarrier stores hw + gap - WALL_CLEAR).
         for (let i = 0; i <= span; i++) { const k = (k0 + i) % n; front = __M.max(front, bar[k] - hw[k] + WALL_CLEAR); }
         const gap = front + BEHIND;
-        if (gap > r.gap - CLEAR) continue;           // no barrier in front, or no room behind it
+        // With no barrier, barL/barR hold the 9 m default run-off limit: the fence then
+        // stands at that line, as a real one bounds open run-off.
+        if (gap > r.gap - CLEAR) continue;           // no room between the limit and the stand
         if (r.gap - gap > MAX_AHEAD) continue;       // a stand far back over open run-off: the fence would not read as its own
         cands.push({ r, side, k0, span, gap, len, ahead: r.gap - gap });
       }
