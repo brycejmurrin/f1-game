@@ -653,7 +653,7 @@ test("v1 migration defaults Standard and original sponsor; v2 validates choices 
   const { SaveMigrate } = load();
   const old = save(0, 100); old.briefStake = { committed: true }; old.sponsorPicks = { "2026:0": 1 };
   const legacy = SaveMigrate.migrateCareer(old);
-  assert.equal(legacy.v, 2); assert.equal(legacy.briefStake, null);
+  assert.equal(legacy.v, SaveMigrate.CAREER_V); assert.equal(legacy.briefStake, null);
   assert.equal(Object.keys(legacy.sponsorPicks).length, 0);
   const modern = save(0, 100); modern.v = 2;
   modern.briefStake = { year: 2026, round: 0, committed: true, escrow: 99999 };
