@@ -795,6 +795,35 @@ test("set: a control through its own UI path, or a SETTINGS FILE key through the
   assert.equal((await b.api.handle({ cmd: "set", args: { key: "radioChat" } })).error, "set needs a value");
 });
 
+test("dom: the screen's visible ids / controls with boxes and labels; denied areas counted, never described (#7921 m5)", async () => {
+  const w = wideDom();
+  const pm = w.extra.document.getElementById("pausemenu");
+  let y = 0;
+  const box = (n) => { const r = { left: 10, top: (y += 20), width: 100, height: 18 }; n.getBoundingClientRect = () => r; for (const c of n.children) box(c); };
+  box(w.extra.document.body);
+  const b = load({ search: "", extra: w.extra });
+  const d = await b.api.handle({ cmd: "dom" });
+  assert.equal(d.ok, true, JSON.stringify(d));
+  assert.equal(d.value.screen, "pause");
+  assert.equal(d.value.root, "pausemenu");
+  const ids = d.value.nodes.map((n) => n.id);
+  assert.ok(ids.includes("pm-audio") && ids.includes("pm-units-sel") && ids.includes("pm-fov"), ids.join());
+  assert.equal(ids.includes("pm-open-files"), false, "a denied control is not described");
+  assert.equal(ids.includes("cr-x"), false, "outside the screen's root");
+  assert.equal(d.value.refused, 1);
+  const audio = d.value.nodes.find((n) => n.id === "pm-audio");
+  assert.deepEqual(plain(audio), { tag: "button", x: 10, y: audio.y, w: 100, h: 18, id: "pm-audio", control: true, text: "MUSIC & SOUND… Music, radio" });
+  assert.equal(d.value.nodes.find((n) => n.id === "pm-tab-hud").role, "tab");
+  w.extra.document.getElementById("pm-fov").hidden = true;
+  assert.equal((await b.api.handle({ cmd: "dom" })).value.nodes.some((n) => n.id === "pm-fov"), false, "hidden is skipped");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { id: "pm-units" } })).value.count, 2, "under one element");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { id: "cr-x" } })).ok, false, "a denied root is refused");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { screen: "results" } })).ok, false, "a screen that is not up");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { screen: "nope" } })).ok, false);
+  assert.equal(b.api.isRead({ cmd: "dom" }), true);
+  assert.equal(pm.hidden, false);
+});
+
 test("key goes to the focused element (allow-listed keys only); scroll moves the page or a visible element", async () => {
   const w = wideDom();
   const b = load({ search: "", extra: w.extra });

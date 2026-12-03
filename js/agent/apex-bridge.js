@@ -923,6 +923,51 @@ const ApexBridge = (function () {
     return { screen: screenNow(), checked: rs.map((r) => r.id), skipped: all.filter((r) => !r.visible).map((r) => r.id), overlaps: out };
   }
 
+  // DOM (#6582 unit 5, #7921 m5): the current screen's layout as data — every visible element under its root that has
+  // an id, a role or is a control or heading, with its box, short label and state. `screen` names the screen to read
+  // (it must be up); `id` reads under one element instead. A denied area is skipped and counted, never described.
+  // tools/bridge/overlay.mjs draws these boxes over a `snap` as SVG on the session side. Read-only.
+  const DOM_MAX = 200, DOM_TEXT = 40, HEADINGS = new Set(["H1", "H2", "H3"]);
+  function dom(args) {
+    const a = args || {};
+    let root = null, name = screenNow();
+    if (a.id != null) {
+      root = findEl({ id: a.id })[0];
+      if (deniedArea(root)) throw new Error("dom refused: inside #" + deniedArea(root));
+    } else if (a.screen != null) {
+      const hit = SCREENS.find(([, n]) => n === a.screen);
+      if (!hit) throw new Error("dom.screen must be one of " + SCREENS.map(([, n]) => n).join(", "));
+      if (!shown(byId(hit[0]))) throw new Error(a.screen + " is not on screen (now " + name + ")");
+      root = byId(hit[0]); name = a.screen;
+    } else { const hit = SCREENS.find(([id]) => shown(byId(id))); root = hit ? byId(hit[0]) : document.body; }
+    if (!root || !shown(root)) throw new Error("nothing to read");
+    const nodes = [];
+    let refused = 0, truncated = false;
+    const walk = (el) => {
+      for (const c of el.children || []) {
+        if (!c || c.nodeType !== 1 || c.hidden) continue;
+        if (c.id && TAP_DENY.some((p) => c.id === p || c.id.startsWith(p + "-"))) { refused++; continue; }
+        if (!shown(c)) continue;
+        const ctl = isControl(c), role = attr(c, "role");
+        if (c.id || ctl || role || HEADINGS.has(c.tagName)) {
+          if (nodes.length >= DOM_MAX) { truncated = true; return; }
+          const r = c.getBoundingClientRect ? c.getBoundingClientRect() : null;
+          if (r && r.width > 0 && r.height > 0) {
+            const label = attr(c, "aria-label") || (ctl || HEADINGS.has(c.tagName) || !(c.children && c.children.length) ? String(c.textContent || "").replace(/\s+/g, " ").trim() : "");
+            nodes.push(Object.assign({ tag: String(c.tagName).toLowerCase(), x: r2(r.left), y: r2(r.top), w: r2(r.width), h: r2(r.height) },
+              c.id ? { id: c.id } : {}, role ? { role } : {}, ctl ? { control: true } : {}, label ? { text: label.slice(0, DOM_TEXT) } : {},
+              c.disabled ? { disabled: true } : {}, attr(c, "aria-pressed") === "true" || c.checked ? { on: true } : {}));
+          }
+        }
+        walk(c);
+        if (truncated) return;
+      }
+    };
+    walk(root);
+    return Object.assign({ screen: name, root: root.id || "body", viewport: [window.innerWidth, window.innerHeight], count: nodes.length, nodes },
+      refused ? { refused } : {}, truncated ? { truncated: true } : {});
+  }
+
   // A visible "CLAUDE DRIVING" strip (#6581) so Bryce knows not to touch, and why a touch ends it. pointer-events none:
   // the touch reaches the game, and SoakRun's real-input listener hands the car back.
   let _drvTok = 0, _drvBanner = null;
@@ -1090,6 +1135,7 @@ const ApexBridge = (function () {
     when,
     rects,
     overlaps,
+    dom,
     plan,
     drive,
     batch,
@@ -1211,7 +1257,7 @@ const ApexBridge = (function () {
 
   // CONCURRENCY (#6582). READ: answers beside a running ACTION. `call` is a READ only for a CALL_READ method whose
   // args pass its check (a reader that takes an arg to reset, download or set something is a READ only without it).
-  const READ_CMDS = new Set(["ping", "facts", "display", "geom", "frames", "screen", "snap", "rects", "overlaps"]);
+  const READ_CMDS = new Set(["ping", "facts", "display", "geom", "frames", "screen", "snap", "rects", "overlaps", "dom"]);
   const isObj = M4.isObj;
   const none = (xs) => xs.length === 0, any = () => true;
   const CALL_READ = {
