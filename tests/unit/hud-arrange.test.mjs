@@ -22,7 +22,7 @@ const POLICY = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const ROW = fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8");
 
 function visibilityPolicy(elements, stored = {}, rows = {}, environment = {}) {
-  const ctx = { document: { readyState: 'loading', querySelector: () => null,
+  const ctx = { document: { readyState: 'loading', body: environment.body, querySelector: () => null,
     documentElement: environment.root,
     getElementById: id => rows[id] || null, addEventListener() {} }, HudElements: elements,
     Event: class { constructor(type) { this.type = type; } },
@@ -231,16 +231,17 @@ function editor(pieceId = "piece", options = {}) {
   const elements = { phone: () => !!options.phone, isOn: id => on.has(id), setMany(ids, enabled) {
     for (const id of ids) { visibilityWrites.push({ id, enabled }); if (enabled) on.add(id); else on.delete(id); }
   }, apply() {} };
-  const preferences = {}, rows = {};
+  const preferences = options.preferences || {}, rows = {};
   for (const [id, key] of [['map', 'hudMapVis'], ['gaps', 'hudGapsVis'], ['mirror', 'hudMirror']]) {
     preferences[key] = options.visibility || (id === 'mirror' ? 'auto' : 'on');
     rows['pm-hud' + id + '-sel'] = { value: preferences[key], dispatchEvent() { preferences[key] = this.value; } };
   }
   const viewport = { innerWidth: options.width || 1000, innerHeight: options.height || 500, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); } };
-  const policy = visibilityPolicy(elements, preferences, rows, { window: viewport, root: {},
+  const policy = visibilityPolicy(elements, preferences, rows, { window: viewport, root: {}, body: options.preferences && body, queueMicrotask,
     getComputedStyle: () => ({ getPropertyValue: key => options.insets?.[key] || '0px' }) });
   Object.assign(layout, { cardSizing: policy.cardSizing, colors: policy.colors, relativeSize: policy.relativeSize, LIM: policy.LIM, visibilityIds: policy.visibilityIds, visibility: policy.visibility, setVisibility: policy.setVisibility,
     screenBounds: policy.screenBounds, holdArrangePreview(on) { options.onPreviewHold?.(on, ids); }, fit() { stats.fits = (stats.fits || 0) + 1; } });
+  if (options.preferences) for (const name of ["arrangeSnapshot", "restoreSnapshot", "endArrangeDraft", "get"]) layout[name] = policy[name];
   if (options.hidden) ids.get(pieceId).hidden = true;
   const ctx = { document: doc, window: viewport,
     RetiredCard: options.previewFinish && { preview: on => options.previewFinish(on, ids) },
@@ -259,6 +260,7 @@ function editor(pieceId = "piece", options = {}) {
   const fire = (name, args = {}) => { const e = { target: ids.get(pieceId), pointerId: 1, clientX: 100, clientY: 100, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...args }; for (const fn of listeners[name] || []) fn(e); };
   const tick = () => { const todo = [...frames.values()]; frames.clear(); for (const fn of todo) fn(); };
   return { api, fire, tick, writes, stats, ids, frames, doc, get, observers, on, visibilityWrites, preferences, viewport,
+    chooseTool(value) { const select = ids.get("hud-arrange-section"); select.value = value; select.onchange(); },
     chooseVisibility(value) { const select = ids.get('hud-arrange-vis'); select.value = value; select.dispatchEvent({ type: 'change' }); },
     context(sn, pn = profile) { set = sn; profile = pn; for (const fn of observers) fn(); } };
 }
@@ -289,7 +291,7 @@ test("reference tools align one axis, match painted size and undo each edit inde
   const action = e.ids.get("hud-arrange-reference-action");
   const apply = e.ids.get("hud-arrange-apply-alignment");
   e.ids.get("hud-arrange-move").onclick();
-  e.ids.get("hud-arrange-reference-tools").onclick();
+  e.chooseTool("align");
   assert.deepEqual(reference.children.map(option => option.value), ["", "timing"]);
   assert.equal(apply.disabled, true);
   reference.value = "timing";
@@ -323,7 +325,7 @@ test("place above and below retain the horizontal position and leave a six pixel
   });
   e.api.setEditing(true);
   e.ids.get("hud-arrange-move").onclick();
-  e.ids.get("hud-arrange-reference-tools").onclick();
+  e.chooseTool("align");
   const reference = e.ids.get("hud-arrange-reference");
   const action = e.ids.get("hud-arrange-reference-action");
   const apply = e.ids.get("hud-arrange-apply-alignment");
@@ -355,7 +357,7 @@ test("visible control groups are position references and offer no size match", (
   } });
   e.api.setEditing(true);
   e.ids.get("hud-arrange-move").onclick();
-  e.ids.get("hud-arrange-reference-tools").onclick();
+  e.chooseTool("align");
   const reference = e.ids.get("hud-arrange-reference"), action = e.ids.get("hud-arrange-reference-action");
   const apply = e.ids.get("hud-arrange-apply-alignment");
   assert.deepEqual(reference.children.map(({ value }) => value), ["", "#pedals", "#steering", "#race-menu"]);
@@ -487,14 +489,15 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
-  assert.equal(tools.textContent, "Show tools");
+  assert.equal(tools.textContent, "Arrange");
+  assert.equal(tools.getAttribute("aria-expanded"), "false");
   assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
   assert.equal(ahead.textContent, "▲ NOR 12.8s");
   assert.equal(rel.children.filter(el => !el.hidden).length, 5);
   assert.equal(strat.children.filter(el => !el.hidden).length, 5);
   tools.onclick();
-  e.ids.get("hud-arrange-reference-tools").onclick();
+  e.chooseTool("align");
   assert.equal(preview.hidden, true, "only one End preview action appears");
   end.onclick();
   assert.equal(e.doc.activeElement, tools);
@@ -558,23 +561,70 @@ test("successful Fit leaves the user's expanded preview choice in place", () => 
   }
 });
 
-test("Presets has its own tab when the iPhone HUD preset is available", () => {
+test("Presets can be selected when the iPhone HUD preset is available", () => {
   for (const available of [true, false]) {
     const e = editor("piece", { phonePreset: available ? {} : null });
     e.api.setEditing(true);
     e.ids.get("hud-arrange-move").onclick();
-    const trigger = e.ids.get("hud-arrange-preset-tools");
+    const picker = e.ids.get("hud-arrange-section");
+    const option = picker.children.find(child => child.value === "presets");
     const panel = e.ids.get("hud-arrange-preset-tools-panel");
     const button = e.ids.get("hud-arrange-phone-preset");
     assert.ok(panel.contains(button));
-    assert.equal(trigger.hidden, !available);
+    assert.equal(option.disabled, !available);
     assert.equal(panel.hidden, true);
     if (available) {
-      trigger.onclick();
+      e.chooseTool("presets");
       assert.equal(panel.hidden, false);
-      assert.equal(trigger.getAttribute("aria-pressed"), "true");
+      assert.equal(picker.value, "presets");
     }
   }
+});
+
+test("Notch layout actions preview, undo across sides and commit only the selected camera and style", () => {
+  const map = x => ({ map: { x, y: 0, s: 100 } });
+  const original = { v: 4, broadcast: { other: map(5) }, byIsland: {
+    left: { broadcast: { other: map(7), helmet: {} }, minimal: { other: {} } },
+    right: { broadcast: { other: { ...map(10), mirror: { x: 12, y: 0, s: 100 } } } },
+  } };
+  const preferences = { hudLayout: structuredClone(original) };
+  const e = editor("map", { island: "left", preferences, visibility: "off" });
+  e.context("other", "broadcast");
+  const click = id => e.ids.get("hud-arrange-" + id).onclick();
+  const chooseSide = value => {
+    const select = e.ids.get("hud-arrange-notch-guide");
+    select.value = value; select.onchange();
+  };
+  const open = () => { e.api.setEditing(true); click("move"); e.chooseTool("presets"); };
+  open();
+  assert.equal(e.ids.get("hud-arrange-phone-preset").hidden, true);
+  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy from Notch right");
+  assert.equal(e.ids.get("hud-arrange-preset-tools-panel").hidden, false);
+  click("lock"); click("use-shared");
+  assert.equal(e.ids.get("hud-arrange-hint").textContent.split(" · ")[0], "Unlock panels on Notch left to replace its layout.");
+  click("undo"); click("use-shared");
+  assert.equal(e.ids.get("hud-arrange-use-shared").hidden, true);
+  assert.deepEqual(preferences.hudLayout, original);
+  chooseSide("right"); click("undo");
+  assert.equal(e.ids.get("hud-arrange-notch-guide").value, "left");
+  assert.equal(e.ids.get("hud-arrange-use-shared").hidden, false);
+  click("copy-notch"); chooseSide("right"); click("cancel");
+  assert.deepEqual(preferences.hudLayout, original);
+  open(); click("use-shared"); click("done");
+  const inherited = structuredClone(original);
+  delete inherited.byIsland.left.broadcast.other;
+  assert.deepEqual(JSON.parse(JSON.stringify(preferences.hudLayout)), inherited);
+  open(); click("copy-notch"); click("done");
+  inherited.byIsland.left.broadcast.other = inherited.byIsland.right.broadcast.other;
+  assert.deepEqual(JSON.parse(JSON.stringify(preferences.hudLayout)), inherited);
+  assert.equal(preferences.hudMirror, "off");
+  open(); click("use-shared");
+  const imported = { v: 4, broadcast: { other: {} }, byIsland: { right: { broadcast: { other: {} } } } };
+  preferences.hudLayout = structuredClone(imported);
+  click("done");
+  assert.deepEqual(preferences.hudLayout, imported, "the import supersedes the staged reset");
+  open(); click("copy-notch"); click("done");
+  assert.deepEqual(preferences.hudLayout, imported, "copying matching sparse geometry leaves an inherited bank inherited");
 });
 
 test("the iPhone HUD preset and Fit leave a locked panel and its draft history alone", () => {
@@ -778,6 +828,20 @@ test("the touch control switch follows device changes and reads the layout selec
   await switched;
   assert.equal(receivedEntry.side, "right");
   assert.equal(receivedEntry.opener, launcher);
+});
+
+test("a failed Controls handoff leaves a visible retry message in the compact HUD editor", async () => {
+  const e = editor("piece", { desktop: false, switchToButtons: async () => false });
+  e.api.setEditing(true);
+  const button = e.ids.get("hud-arrange-switch"), status = e.ids.get("hud-arrange-hint");
+  await button.onclick();
+  assert.equal(e.api.isEditing(), true);
+  assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
+  assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "Could not open touch controls. Tap Save → Controls to retry.");
+  assert.equal(button.disabled, false);
+  assert.equal(e.doc.activeElement, button);
 });
 
 test('editor: title preview restores shell visibility on normal and interrupted exits without saving it', () => {
@@ -991,8 +1055,7 @@ test('toolbar: one fixed-size strip, never scaled by HUD SIZE, BUTTON SIZE or TE
   // Parsed declarations, not source-text pins (assertPins ratchet, #1682).
   const decl = (el) => Object.fromEntries(String(el.style.cssText || '').split(';').map((d) => d.split(':')).filter((kv) => kv.length > 1)
     .map(([k, ...v]) => [k.trim(), v.join(':').trim()]));
-  const b = decl(bar);
-  assert.equal(b['font-size'], '13px'); assert.equal(b['flex-wrap'], 'nowrap', 'one row by default');
+  assert.equal(bar.getAttribute('role'), 'toolbar');
   for (const id of ['hud-arrange-element', 'hud-arrange-vis']) {
     const d = decl(e.ids.get(id));
     assert.deepEqual([d.height, d['max-height'], d.appearance], ['44px', '44px', 'none'],
@@ -1014,19 +1077,21 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
   const header = e.ids.get('hud-arrange-header'), toggle = e.ids.get('hud-arrange-move');
   const tools = e.ids.get('hud-arrange-tools');
   assert.deepEqual(header.children.filter(el => !el.hidden).map(el => el.id), [
-    'hud-arrange-element', 'hud-arrange-notch-guide', 'hud-arrange-move', 'hud-arrange-cancel', 'hud-arrange-done',
+    'hud-arrange-element', 'hud-arrange-notch-guide', 'hud-arrange-move', 'hud-arrange-expanded-preview',
+    'hud-arrange-cancel', 'hud-arrange-done',
   ]);
   assert.equal(tools.hidden, true);
   toggle.onclick();
   assert.equal(toggle.getAttribute('aria-expanded'), 'true');
   assert.equal(tools.hidden, false);
-  for (const active of ['place', 'reference', 'look']) {
-    const button = e.ids.get('hud-arrange-' + active + '-tools');
-    button.onclick();
-    for (const key of ['place', 'reference', 'look']) {
-      const section = e.ids.get('hud-arrange-' + key + '-tools');
-      assert.equal(section.getAttribute('aria-pressed'), String(key === active));
-      assert.equal(e.ids.get(section.getAttribute('aria-controls')).hidden, key !== active);
+  const picker = e.ids.get('hud-arrange-section');
+  assert.equal(picker.tagName, 'SELECT');
+  const panels = { place: 'place', align: 'reference', look: 'look', fit: 'fit' };
+  for (const active of Object.keys(panels)) {
+    e.chooseTool(active);
+    assert.equal(picker.value, active);
+    for (const [key, panel] of Object.entries(panels)) {
+      assert.equal(e.ids.get('hud-arrange-' + panel + '-tools-panel').hidden, key !== active);
     }
   }
   assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');

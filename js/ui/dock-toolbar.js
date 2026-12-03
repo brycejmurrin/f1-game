@@ -17,7 +17,7 @@ const DockToolbar = (() => {
     const byId = new Map(controls.filter(Boolean).map(node => [node.id, node]));
     let target = "all", reference = "", section = "size", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
-    let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, notch, expanded = false, visible = false;
+    let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, notch, expanded = false, visible = false;
     let initial, current;
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
@@ -87,6 +87,57 @@ const DockToolbar = (() => {
       Object.assign(record(target), changes);
       commitLayout();
     }
+    const actionButtons = () => actions.map(id => byId.get(id));
+    const actionRect = el => typeof CssZoom !== "undefined" ? CssZoom.viewportRect(el) : el.getBoundingClientRect();
+    const hasArea = rect => rect.width > 0 && rect.height > 0;
+    function spaceActions() {
+      const report = message => { status.textContent = message; status.hidden = !message; };
+      const buttons = actionButtons();
+      if (!buttons.every(available)) return report("Show all three race actions to space them.");
+      const boxes = buttons.map(el => ({ el, rect: actionRect(el) }));
+      if (!boxes.every(({ rect }) => hasArea(rect))) return report("Show all three race actions to space them.");
+      let overlapping = false;
+      for (const [axis, start, end, crossStart, crossEnd] of [
+        ["x", "left", "right", "top", "bottom"], ["y", "top", "bottom", "left", "right"],
+      ]) {
+        // Rows and columns can share a center line or either outside edge.
+        const linedUp = [rect => rect[crossStart], rect => rect[crossEnd],
+          rect => (rect[crossStart] + rect[crossEnd]) / 2].some(project => {
+          const edges = boxes.map(({ rect }) => project(rect));
+          return Math.max(...edges) - Math.min(...edges) <= alignmentTolerance;
+        });
+        if (!linedUp) continue;
+        const [first, middle, last] = boxes.slice().sort((a, b) => a.rect[start] - b.rect[start]);
+        const before = middle.rect[start] - first.rect[end], after = last.rect[start] - middle.rect[end];
+        if (before < 0 || after < 0) { overlapping = true; continue; }
+        if (Math.abs(after - before) <= alignmentTolerance) return report("The gaps are already even.");
+        const delta = (after - before) / 2;
+        const d = docks(), side = d.L?.contains(middle.el) ? "L" : "R", pad = measurePad(d), id = middle.el.id;
+        const from = boundedControlXY(null, side, pad, id, true);
+        const pixelsPerUnit = axis === "x" ? inboard(side) * pad.w : -pad.h;
+        const next = from[axis] + delta / pixelsPerUnit;
+        const bounded = boundedControlXY({ ...from, [axis]: next }, side, pad, id);
+        const blocked = "Even gaps would hit the safe edge.";
+        if (Math.abs((bounded[axis] - next) * pixelsPerUnit) > 1e-6) return report(blocked);
+        const saved = readLayout();
+        record(id)[axis] = bounded[axis];
+        repaintDock();
+        // The repaint can also refit the whole dock or clear the cutout.
+        const painted = [first, middle, last].map(({ el }) => actionRect(el));
+        const moved = [first, middle, last].some(({ rect }, index) => {
+          const shift = index === 1 ? delta : 0;
+          return [start, end, crossStart, crossEnd].some(edge => {
+            const expected = rect[edge] + (edge === start || edge === end ? shift : 0);
+            return Math.abs(painted[index][edge] - expected) > alignmentTolerance;
+          });
+        });
+        const gap1 = painted[1][start] - painted[0][end], gap2 = painted[2][start] - painted[1][end];
+        if (moved || Math.abs(gap2 - gap1) > alignmentTolerance) { restoreLayout(saved); return report(blocked); }
+        commitLayout();
+        return report("Race actions spaced evenly.");
+      }
+      report(overlapping ? "Separate the overlapping race actions first." : "Line up the race actions in one row or column first.");
+    }
     function stepSize(dir) {
       if (target !== "all" || inNotchPreset()) {
         for (const id of targetButtons()) {
@@ -108,37 +159,64 @@ const DockToolbar = (() => {
       remember();
       paintBar();
     }
+    // Measure one common screen-space delta so a group keeps its spacing at a safe edge.
+    function nudgeSelection(dx, dy, step = 2) {
+      const pads = docks(), pad = measurePad(pads);
+      const ids = target === "all" ? [...byId.keys()] : targetButtons();
+      const members = ids.filter(id => available(byId.get(id))).map(id => {
+        const side = pads.L?.contains(byId.get(id)) ? "L" : "R";
+        return { id, side, from: boundedControlXY(getScheme().controls?.[id], side, pad, id, true) };
+      });
+      let x = dx * step / pad.w, y = -dy * step / pad.h;
+      for (const { id, side, from } of members) {
+        const next = boundedControlXY({ x: from.x + x * inboard(side), y: from.y + y }, side, pad, id);
+        if (dx) x = (next.x - from.x) * inboard(side);
+        if (dy) y = next.y - from.y;
+      }
+      if ((!x && !y) || !members.length) return;
+      for (const { id, side, from } of members) {
+        const edit = record(id);
+        if (dx) edit.x = from.x + x * inboard(side);
+        if (dy) edit.y = from.y + y;
+      }
+      commitLayout();
+    }
     function paintBar() {
       if (!editBar) return;
       toolsButton.setAttribute("aria-expanded", String(expanded));
-      toolsButton.textContent = expanded ? "Hide tools" : "Tools";
+      toolsButton.textContent = expanded ? "Close tools" : "Arrange";
+      toolsButton.setAttribute("aria-label", toolsButton.textContent + ". Arrow keys move the selected controls");
       toolsPanel.hidden = !expanded;
       const field = key => editBar.querySelector("[data-k=" + key + "]");
       const scheme = getScheme();
       const options = field("target").options || [];
       for (const option of options) {
         const node = byId.get(option.value);
-        option.hidden = labels[option.value] ? !available(node)
+        option.disabled = option.hidden = labels[option.value] ? !available(node)
           : option.value === "steer" && schemeOf() !== "buttons";
       }
       if (Array.from(options).some(option => option.value === target && option.hidden)) target = "all";
       const ids = targetButtons();
       const canAlign = !!labels[target];
       const own = inNotchPreset() && hasOwnNotch?.(), other = inNotchPreset() && hasOtherNotch?.();
-      if ((section === "align" && !canAlign) || (section === "presets" && !own && !other)) section = "size";
-      for (const [name, available] of [["size", true], ["align", canAlign], ["presets", own || other]]) {
-        const tab = field(name + "Tools");
-        tab.hidden = !expanded || !available;
-        tab.setAttribute("aria-pressed", String(section === name));
+      if (section === "presets" && !own && !other) section = "size";
+      for (const option of sectionPicker.options || []) {
+        if (option.value === "presets") option.disabled = !own && !other;
       }
-      const sizing = expanded && section === "size";
-      const aligning = expanded && section === "align";
+      sectionPicker.value = section;
+      const sizing = expanded && section === "size", shaping = expanded && section === "shape";
+      const aligning = expanded && section === "align" && canAlign;
       const presets = expanded && section === "presets";
-      for (const k of ["smaller", "size", "bigger", "shape"]) field(k).hidden = !sizing;
+      actionRow.setAttribute("aria-label", sectionPicker.options?.[sectionPicker.selectedIndex]?.textContent || "Arrange controls");
+      field("alignHint").hidden = !expanded || section !== "align" || canAlign;
+      for (const k of ["left", "right", "up", "down", "smaller", "size", "bigger"]) field(k).hidden = !sizing;
+      field("shape").hidden = !shaping;
       field("undo").hidden = !expanded;
       field("undo").disabled = !history.length;
-      field("gap").hidden = !sizing || target !== "steer";
-      field("layout").hidden = !sizing || target !== "drive";
+      field("gap").hidden = !shaping || target !== "steer";
+      field("layout").hidden = !shaping || target !== "drive";
+      field("evenGaps").hidden = !shaping || target !== "actions"
+        || !actionButtons().every(el => available(el) && hasArea(actionRect(el)));
       field("reset").hidden = !sizing || target === "all";
       field("resetPreset").hidden = !presets || !own;
       const copy = field("copyPreset"), otherSide = notch.value === "left" ? "right" : "left";
@@ -148,7 +226,7 @@ const DockToolbar = (() => {
       const referenceSelect = field("reference"), alignTool = field("alignTool");
       referenceSelect.hidden = alignTool.hidden = field("applyAlignment").hidden = !aligning;
       for (const option of referenceSelect.options || []) {
-        option.hidden = !!option.value && (option.value === target || !available(byId.get(option.value)));
+        option.disabled = option.hidden = !!option.value && (option.value === target || !available(byId.get(option.value)));
       }
       if (reference === target || !available(byId.get(reference))) reference = "";
       referenceSelect.value = reference;
@@ -168,7 +246,7 @@ const DockToolbar = (() => {
       };
       for (const axis of ["width", "height"]) {
         const selector = field(axis);
-        selector.hidden = !sizing || !ids.length;
+        selector.hidden = !shaping || !ids.length;
         const pct = same(axis, 100);
         const value = pct == null ? "" : String(pct);
         if (selector.options && !Array.from(selector.options).some(option => option.value === value)) {
@@ -212,16 +290,6 @@ const DockToolbar = (() => {
         row.appendChild(b);
         return b;
       };
-      toolsButton = mk("tools", "Tools", "", () => { expanded = !expanded; paintBar(); });
-      toolsButton.setAttribute("aria-controls", "dock-edit-tools");
-      if (switchToHud) mk("switch", "Apply → HUD", "Apply → HUD. Save touch control edits and arrange HUD panels", async () => {
-        const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
-        const active = () => visible && generation === focusGeneration;
-        button.disabled = true;
-        const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
-        button.disabled = false;
-        if (!switched && active()) G.announce?.("Could not open HUD tools. Tap Apply → HUD to retry.", 3, "coach");
-      });
       function select(key, aria, choices, change) {
         const sel = document.createElement("select");
         sel.dataset.k = key;
@@ -235,6 +303,9 @@ const DockToolbar = (() => {
         row.appendChild(sel);
         return sel;
       }
+      select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
+        target = value; paintBar();
+      });
       notch = select("notch", "Layout and cutout side",
         [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
           cancelDrag();
@@ -242,10 +313,22 @@ const DockToolbar = (() => {
           current = snapshot();
           paintBar();
         });
-      select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
-        target = value; paintBar();
+      toolsButton = mk("tools", "Arrange", "Open or close arrange tools. Arrow keys move the selected controls", () => { expanded = !expanded; paintBar(); });
+      toolsButton.setAttribute("aria-controls", "dock-edit-tools");
+      toolsButton.setAttribute("data-arrows", "own");
+      if (switchToHud) mk("switch", "Save → HUD", "Save → HUD. Save touch control edits and arrange HUD panels", async () => {
+        const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
+        const active = () => visible && generation === focusGeneration;
+        button.disabled = true;
+        const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
+        button.disabled = false;
+        if (!switched && active()) {
+          status.textContent = "Could not open HUD tools. Tap Save → HUD to retry.";
+          status.hidden = false;
+          button.focus?.();
+        }
       });
-      mk("cancel", "Cancel", "Discard touch layout edits", () => close(false)).id = "dock-edit-cancel";
+      mk("cancel", "Cancel", "Cancel touch layout edits", () => close(false)).id = "dock-edit-cancel";
       doneBtn = mk("done", "Apply", "Apply touch control edits", () => close());
       doneBtn.id = "dock-edit-done";
       toolsPanel = document.createElement("div");
@@ -253,9 +336,21 @@ const DockToolbar = (() => {
       toolsPanel.className = "pane";
       editBar.appendChild(toolsPanel);
       row = toolsPanel;
-      for (const [name, label] of [["size", "Size & shape"], ["align", "Align"], ["presets", "Presets"]]) {
-        mk(name + "Tools", label, "", () => { section = name; paintBar(); });
+      sectionPicker = select("section", "Touch arrange tool", [["size", "Move & size"], ["shape", "Shape & spacing"],
+        ["align", "Align"], ["presets", "Layouts"]], value => { section = value; paintBar(); });
+      sectionPicker.id = "dock-edit-section";
+      actionRow = document.createElement("div");
+      actionRow.id = "dock-edit-instruments";
+      actionRow.setAttribute("role", "group");
+      toolsPanel.appendChild(actionRow);
+      row = actionRow;
+      for (const [key, arrow, dx, dy] of [["left", "←", -1, 0], ["right", "→", 1, 0], ["up", "↑", 0, -1], ["down", "↓", 0, 1]]) {
+        mk(key, arrow, "Move selected controls " + key, () => nudgeSelection(dx, dy));
       }
+      const hint = document.createElement("span");
+      hint.dataset.k = "alignHint";
+      hint.textContent = "Select one button to align.";
+      actionRow.appendChild(hint);
       select("reference", "Reference button", [["", "Reference button"], ...Object.entries(labels)], value => {
         reference = value; paintBar();
       });
@@ -264,7 +359,7 @@ const DockToolbar = (() => {
         ["top", "Align top edges"], ["bottom", "Align bottom edges"], ["width", "Match width"],
         ["height", "Match height"], ["size", "Match size"],
       ], paintBar);
-      mk("applyAlignment", "Apply alignment", "", () => alignOrMatch(alignTool.value));
+      mk("applyAlignment", "Align", "Apply alignment or match dimensions", () => alignOrMatch(alignTool.value));
       select("gap", "Distance between steering arrows", [["", "Arrow gap: Auto"], ...[0, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80].map(px => [String(px), "Arrow gap: " + px + " px"])], value => {
         const scheme = getScheme(true);
         if (value === "") delete scheme.gap; else scheme.gap = Number(value);
@@ -284,14 +379,13 @@ const DockToolbar = (() => {
           commitLayout();
         });
       }
-      mk("undo", "Undo", "Undo last touch layout edit", () => { if (history.length) restore(history.pop()); });
       mk("smaller", "−", "Smaller buttons", () => stepSize(-1));
       // The readout is text, not a control: a disabled button paints see-through
       // over the timing tower (measured 844x390), so it is an opaque span.
       const size = document.createElement("span");
       size.dataset.k = "size";
       size.setAttribute("aria-live", "polite");
-      toolsPanel.appendChild(size);
+      actionRow.appendChild(size);
       mk("bigger", "+", "Bigger buttons", () => stepSize(1));
       const shapes = [["", "Mixed shapes", true], ...SHAPES.map(([value, label]) => [value, "Shape · " + label.toLowerCase()])];
       select("shape", "Button shape", shapes, value => {
@@ -299,6 +393,7 @@ const DockToolbar = (() => {
         for (const id of targetButtons()) record(id).shape = value;
         commitLayout();
       });
+      mk("evenGaps", "Even gaps", "Even gaps between race actions", spaceActions);
       mk("copyPreset", "Copy Notch left", "", copyNotchLayout);
       mk("resetPreset", "Use Shared buttons", "Use Shared buttons for this notch layout", resetEditSide);
       mk("reset", "Reset selection", "", () => {
@@ -325,6 +420,13 @@ const DockToolbar = (() => {
         if (target === "drive") delete scheme.layout;
         commitLayout();
       });
+      row = toolsPanel;
+      mk("undo", "Undo", "Undo last touch layout edit", () => { if (history.length) restore(history.pop()); });
+      status = document.createElement("span");
+      status.id = "dock-edit-status";
+      status.setAttribute("role", "status");
+      status.hidden = true;
+      editBar.appendChild(status);
       editBar.hidden = true;
       document.body.appendChild(editBar);
     }
@@ -439,10 +541,12 @@ const DockToolbar = (() => {
       if (on) {
         opener = entry?.opener || document.activeElement; history.length = 0; target = "all"; reference = ""; section = "size"; expanded = false;
         ensureDone();
+        status.hidden = true; status.textContent = "";
         const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
         selectPreset(side === "left" || side === "right" ? side : "off");
-        initial = current = snapshot();
         hideDialogs();
+        G.refreshHud?.(true);
+        initial = current = snapshot();
       }
       else if (restore === false) shown = null;
       else restoreDialogs();
@@ -539,20 +643,14 @@ const DockToolbar = (() => {
           return;
         }
         const el = e.target?.closest?.(".touchbtn");
-        if (!labels[el?.id]) return;
-        const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+        const isHandle = e.target === toolsButton;
+        if (!isHandle && !labels[el?.id]) return;
+        const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
         const dir = directions[e.key];
-        if (!dir && e.key !== " " && e.key !== "Enter") return;
+        if (!dir && (isHandle || (e.key !== " " && e.key !== "Enter"))) return;
         e.preventDefault(); e.stopImmediatePropagation();
-        pick(el.id, true);
-        if (!dir) return;
-        const d = docks(), side = d.L?.contains(el) ? "L" : "R";
-        const pad = measurePad(d), current = record(el.id);
-        const position = boundedControlXY(current, side, pad, el.id, true), step = e.shiftKey ? 16 : 2;
-        position.x += dir[0] * inboard(side) * step / pad.w;
-        position.y += dir[1] * step / pad.h;
-        Object.assign(current, boundedControlXY(position, side, pad, el.id));
-        commitLayout();
+        if (!isHandle) pick(el.id, true);
+        if (dir) nudgeSelection(...dir, e.shiftKey ? 16 : 2);
       }, true);
     }
     return { show, paint: paintBar, cancelDrag, dragging: () => !!drag, remember, cancel: () => restore(initial),

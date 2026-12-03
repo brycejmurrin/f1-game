@@ -954,7 +954,7 @@ async function checkHudVisibilityEditors(page, testInfo) {
   await page.locator("#pm-hud-arrange").click();
   await expect(page.locator("#hud-arrange-bar")).toBeVisible();
   await page.locator("#hud-arrange-move").click();
-  await page.locator("#hud-arrange-look-tools").click();
+  await page.locator("#hud-arrange-section").selectOption("look");
   for (const id of ["map", "gaps", "mirror"]) {
     await page.locator("#hud-arrange-element").selectOption(id);
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("off");
@@ -1010,7 +1010,8 @@ async function checkAdaptiveHudEditor(page, testInfo, sizes) {
   const bar = page.locator("#hud-arrange-bar");
   // #5198 (Bryce): the toolbar is FIXED-SIZE chrome like CAM / PAUSE, NOT scaled by TEXT SIZE / HUD SIZE. At
   // TEXT large + HUD 155 % it used to paint ~715x217 on his 393 px tall phone and hide the widgets being arranged.
-  expect(await bar.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), "toolbar text is fixed chrome, not TEXT SIZE (#5198)").toBe(13);
+  // 14 px is the shared HUD/touch Arrange console size in css/touch-controls.css (#8400); TEXT larger must not move it.
+  expect(await bar.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), "toolbar text is fixed chrome, not TEXT SIZE (#5198)").toBe(14);
   for (const viewport of sizes) {
     await page.setViewportSize(viewport);
     await expect(bar).toBeVisible();
@@ -1218,7 +1219,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await page.locator("#pm-hud-arrange").click();
     await page.waitForFunction(() => document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
     await page.locator("#hud-arrange-move").click();
-    await page.locator("#hud-arrange-look-tools").click();
+    await page.locator("#hud-arrange-section").selectOption("look");
     const vis = page.locator("#hud-arrange-vis");
     // Keyboard access starts with the first visible piece selected.
     await expect(page.locator("#hud-arrange-element")).toHaveValue("tower");
@@ -1255,7 +1256,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     // inset-free 844 screen, so its centre is off the glass (measured 2026-11-20).
     await page.locator("#hud-arrange-element").selectOption("sectors");
     await page.locator("#hud-arrange-move").click();
-    await page.locator("#hud-arrange-look-tools").click();
+    await page.locator("#hud-arrange-section").selectOption("look");
     await expect(vis).toHaveValue("off");
     await vis.selectOption("on");
     expect(await page.evaluate(() => HudElements.isOn("sectors"))).toBe(false);
@@ -1299,7 +1300,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     expect(Math.abs(shifted.y - after.y - LANDSCAPE.height / 20)).toBeLessThan(2);
     await picker.selectOption("inputs");
     await page.locator("#hud-arrange-move").click();
-    await page.locator("#hud-arrange-look-tools").click();
+    await page.locator("#hud-arrange-section").selectOption("look");
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("off");
     await page.locator("#hud-arrange-vis").selectOption("on");
     await expect(page.locator("#hud-arrange-vis")).toHaveValue("on");
@@ -1522,6 +1523,7 @@ test.describe("Touch dock — REPOSITION per scheme", () => {
     await expect.poll(async () => (await left.boundingBox()).x).toBeLessThan(origin.x - 1);
 
     await control("target").selectOption("drive");
+    await control("section").selectOption("shape");
     await control("layout").selectOption("gas-above");
     const gasButton = page.locator("#btn-throttle"), brakeButton = page.locator("#btn-brake");
     const upperGas = await gasButton.boundingBox(), lowerBrake = await brakeButton.boundingBox();
@@ -1535,9 +1537,11 @@ test.describe("Touch dock — REPOSITION per scheme", () => {
     expect(Math.abs(boost.y + boost.height - ot.y - ot.height)).toBeLessThan(1);
     await control("layout").selectOption("pedal-row");
     await control("target").selectOption("btn-throttle");
+    await control("section").selectOption("size");
     await control("bigger").click();
     await control("bigger").click();
     const beforeShape = await gasButton.boundingBox();
+    await control("section").selectOption("shape");
     await control("shape").selectOption("paddle-left");
     await expect(gasButton).toHaveCSS("border-top-left-radius", "50%");
     await expect(gasButton).toHaveCSS("border-top-right-radius", "12%");
