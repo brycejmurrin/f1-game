@@ -610,7 +610,8 @@ test("cached browser jobs never enter apt through --with-deps", () => {
   const action = fs.readFileSync(new URL("../../.github/actions/playwright-chromium/action.yml", import.meta.url), "utf8");
   assert.match(action, /id: pwcache/, "the cache must expose cache-hit");
   assert.match(action,
-    /if: steps\.pwcache\.outputs\.cache-hit != 'true'[\s\S]*?run: npx playwright install \$\{\{ inputs\.with-deps == 'true' && '--with-deps' \|\| '' \}\} chromium/,
+    // The install retries (2026-12-03, #8353: CDN timeouts were 5 of 8 re-run-hidden reds); the flag rides in WITH_DEPS.
+    /if: steps\.pwcache\.outputs\.cache-hit != 'true'[\s\S]*?WITH_DEPS: \$\{\{ inputs\.with-deps == 'true' && '--with-deps' \|\| '' \}\}[\s\S]*?npx playwright install \$WITH_DEPS chromium/,
     "apt (--with-deps) only on a cache miss, and only when the caller asks");
   assert.doesNotMatch(action, /if: .*cache-hit == 'true'[\s\S]{0,160}playwright install/, "the cache-hit path must stay network-free");
   assert.match(action, /key: pw-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/,

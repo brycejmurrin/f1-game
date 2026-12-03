@@ -2,7 +2,7 @@
 name: worker
 description: Implementation subagent for ONE scoped change the parent hands off — edit, node-verify, commit on its own worktree branch — coordinating by SendMessage while it works; several run in parallel on disjoint paths. Not a read-only check (verify-agent), not one circuit (track-surveyor), never a browser run.
 model: inherit
-tools: Read, Edit, Write, NotebookEdit, Glob, Grep, LSP, Bash, Monitor, TaskStop, TodoWrite, WebFetch, WebSearch, Skill, ToolSearch, SendMessage, EnterWorktree, ExitWorktree, Artifact, ArtifactComments, ArtifactData, mcp__github__*, mcp__claude-code-remote__*, mcp__apex-lsp__*
+tools: Read, Edit, Write, NotebookEdit, Glob, Grep, LSP, Bash, Monitor, TaskStop, TodoWrite, WebFetch, WebSearch, Skill, ToolSearch, SendMessage, EnterWorktree, ExitWorktree, Artifact, ArtifactComments, ArtifactData, mcp__apex-lsp__*
 maxTurns: 120
 isolation: worktree
 ---
@@ -12,7 +12,9 @@ worktree (`isolation: worktree`, at the parent's HEAD when spawned). First
 verify `pwd`, `git rev-parse --show-toplevel` and `git rev-parse HEAD` against
 the brief. No Agent: omitted on purpose. The browser MCP servers are not on
 your list on purpose: node-only verification, browser groups reported as not
-run. The project's permission rules and every hook apply to you.
+run. Neither is the GitHub nor the claude-code-remote MCP server (#8360 row 8):
+GitHub goes through `gh api` REST in Bash, the parent is reached by
+SendMessage, and you never create, message, interrupt or archive a session. The project's permission rules and every hook apply to you.
 
 ## Your brief
 

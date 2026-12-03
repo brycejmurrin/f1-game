@@ -929,6 +929,45 @@ test("menus.css text colours clear AA over the darkest sheet ground", () => {
   assert.equal(decl(menus, "#customize .cz-sep", "color"), "var(--dim)", "the separator label uses the dim-text token, not a bespoke alpha");
 });
 
+// #8334 findings 1, 2, 6. --fs-micro is 14px, so these labels need 4.5:1.
+// ax-none keeps the dash and the strike; ot-cool keeps --dim and the left
+// stripe and does not fade the plate; the garage orbit hint sits on --carbon.
+test("no-aero, earned-overtake, and the orbit hint clear AA (#8334)", () => {
+  const tokens = cssRules(read("css/tokens.css"));
+  const hud = cssRules(readCssSource("css/hud.css"));
+  const garage = cssRules(readCssSource("css/carsetup.css"));
+  const scene = decl(tokens, ":root", "--bg");
+  const plateSel = "#hud-ot:is(.ot-off, .ot-cool), #hud-aero:is(.ax-off, .ax-none)";
+  const plateInk = decl(hud, plateSel, "background");
+  assert.equal(scene, "#0c0c14", "the dark scene behind the HUD plate");
+  assert.equal(plateInk, "rgba(8, 8, 14, 0.78)", "idle aero and overtake chips share the fixed plate");
+  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics)", "--dim"), decl(tokens, ":root", "--dim"),
+    "the HUD restates --dim, so a chip's var(--dim) is the token this check resolves");
+  const plate = blend(plateInk, scene);
+  const sky = blend(plateInk, "#ffffff");
+  const aa = (sel, bg, label) => {
+    assert.equal(decl(hud, sel, "color"), "var(--dim)", `${sel} uses --dim`);
+    const c = resolveColor(decl(hud, sel, "color"), tokens, bg);
+    const ratio = contrast(c, bg);
+    assert.ok(ratio >= 4.5, `${sel} ${label} is ${ratio.toFixed(2)}:1; AA needs 4.5:1`);
+  };
+  aa("#hud-aero.ax-none", plate, "over the HUD plate");
+  aa("#hud-aero.ax-none", sky, "over the plate on a light sky");
+  aa("#hud-ot.ot-cool", plate, "over the HUD plate");
+  aa("#hud-ot.ot-cool", sky, "over the plate on a light sky");
+  assert.equal(decl(hud, "#hud-aero.ax-none", "border"), "1px dashed var(--plate-line)", "ax-none keeps the dash");
+  assert.equal(decl(hud, "#hud-aero.ax-none", "text-decoration"), "line-through", "ax-none keeps the strike");
+  assert.equal(decl(hud, "#hud-ot.ot-cool", "opacity"), null, "ot-cool does not fade the chip or its plate");
+  assert.equal(decl(hud, "#hud-ot.ot-cool", "border-left"), "3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent)", "ot-cool keeps the left stripe");
+  assert.equal(decl(garage, "#cs-cam-panel", "background"), "var(--carbon)", "the orbit hint sits on the camera panel");
+  const carbon = resolveColor(decl(tokens, ":root", "--carbon"), tokens, scene);
+  assert.equal(carbon, "#15151E", "the garage carbon the finding measures");
+  assert.equal(decl(garage, ".cs-view-hint", "color"), "var(--dim)", "the orbit hint uses --dim");
+  const hint = resolveColor(decl(garage, ".cs-view-hint", "color"), tokens, carbon);
+  const hintRatio = contrast(hint, carbon);
+  assert.ok(hintRatio >= 4.5, `.cs-view-hint is ${hintRatio.toFixed(2)}:1 on ${carbon}; AA needs 4.5:1`);
+});
+
 test("menu touch targets are token-sized, and the touch ladder lifts every token to ≥ 44px", () => {
   const tokens = cssRules(read("css/tokens.css"));
   const menus = cssRules(readCssSource("css/menus.css"));

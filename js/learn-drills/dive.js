@@ -135,11 +135,12 @@ const DiveDrill = (function () {
     return G.coach.mark();
   }
 
-  /** The variant's pitch scale (registry vary(): at launch and on every rerun). A new higher run asks again. */
+  /** The variant's pitch scale. Registry calls this at launch, on rerun, and on RETRY.
+   *  A new higher run asks again: the old front-load prediction does not carry into the next stop. */
   function vary(G, id) {
     const v = VARIANTS.find(x => x.id === id) || VARIANTS[0];
     BodyAttitude.setPitchScale(v.scale);
-    if (v.id === "high") prediction = null;
+    if (v.id === "high") { prediction = null; braked = false; }
   }
   /** stage(): the undo end() runs puts the shipped dive back. */
   function stage() {

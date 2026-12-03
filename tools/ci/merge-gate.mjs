@@ -90,7 +90,7 @@ import { api, DEPLOY } from "./github-api.mjs";
 import { planVerdict, nowHint } from "./ready-gate.mjs";
 import { renderPkg } from "../gen/gen-test-groups.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet } from "./lib/provenance.mjs";
+import { AGENT_APP_SLUG, OWNER, byAgent, byOwner, describeActor, labelEvents, newestLabelEvent, ownerSet, scriptedShadow } from "./lib/provenance.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView, ownWorktreePath, gitReason } from "./lib/tip-gate.mjs";
 import { TRAIN_PREFIX, trainManifest, trainRow, verifyTrain, boardedTrainOf, RETEST_BROAD } from "./merge-train.mjs";
@@ -171,18 +171,24 @@ export function openVerdict(pull) {
  *  then list order): an owner's in-person `labeled` sets a hold that only a LATER owner `unlabeled` clears; nothing
  *  anyone else does in between clears it. Labels may be strings or `{ name }` objects (the API's shape); `events`
  *  null skips the provenance half (pure callers without events). Pure. */
-export function holdVerdict(labels, events = null, owner = OWNER) {
+export function holdVerdict(labels, events = null, owner = OWNER, ctx = undefined) {
   const names = (labels || []).map((l) => String(typeof l === "string" ? l : l?.name || "").toLowerCase());
   if (names.includes(HOLD_LABEL)) return row(false, `the \`${HOLD_LABEL}\` label is set: whoever set it removes it; one ${owner} set, only his own click`);
   const at = (e) => Date.parse(e?.created_at || "") || 0;
   const walk = labelEvents(events, HOLD_LABEL).map((e, i) => ({ e, i })).sort((a, b) => at(a.e) - at(b.e) || a.i - b.i).map((x) => x.e);
-  let ownerHold = null, lifted = null;
+  // A lift must be his AND unshadowed: GitHub records no app on ANY unlabeled event (measured 2026-12-03), so an
+  // agent's DELETE reads as byOwner; an agent's comment or app write near it (scriptedShadow) voids the lift.
+  const sh = (e) => scriptedShadow(e, { events, comments: [], ...(ctx || {}) });
+  let ownerHold = null, lifted = null, shadowed = null;
   for (const e of walk) {
     if (e.event === "labeled" && byOwner(e, owner)) ownerHold = e;
-    else if (e.event === "unlabeled") { lifted = e; if (ownerHold && byOwner(e, owner)) ownerHold = null; }
+    else if (e.event === "unlabeled") {
+      lifted = e;
+      if (ownerHold && byOwner(e, owner)) { const why = sh(e); if (why) shadowed = why; else ownerHold = null; }
+    }
   }
   if (ownerHold) {
-    return row(false, `hold set by ${owner} at ${ownerHold.created_at || "?"} was not removed by ${owner} himself (last unlabel: ${lifted ? `${describeActor(lifted)} at ${lifted.created_at || "?"}` : "none recorded"}): still held until he removes it`);
+    return row(false, `hold set by ${owner} at ${ownerHold.created_at || "?"} was not removed by ${owner} himself (last unlabel: ${lifted ? `${describeActor(lifted)} at ${lifted.created_at || "?"}` : "none recorded"}${shadowed ? `; an owner-looking removal is shadowed: ${shadowed}` : ""}): still held until he removes it`);
   }
   return row(true, lifted ? `no \`${HOLD_LABEL}\` label (last removed by ${describeActor(lifted)})` : `no \`${HOLD_LABEL}\` label`);
 }
@@ -212,7 +218,7 @@ export function fixerProof({ redSha, head, request }) {
  *  performed_via_github_app null, actor the owner), AND that click is newer than the red run's start (`tip.runAt`):
  *  a label he set for an earlier red, or `priority` set for scheduling, does not wave through a later red.
  *  Any other state passes. `events` null honours no owner escape; `proof` null honours no proof. Pure. */
-export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = null) {
+export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = null, ctx = undefined) {
   if (tip?.state !== "code-red" && tip?.state !== "unverified") return row(true, tip?.evidence || "deploy tip state not given");
   const names = (labels || []).map((l) => (typeof l === "string" ? l : l?.name));
   const sha8 = String(tip.sha || "").slice(0, 8) || "?";
@@ -221,19 +227,24 @@ export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = n
   }
   const redAt = Date.parse(tip.runAt || "");
   const after = (l) => { const t = Date.parse(newestLabelEvent(events, l)?.created_at || ""); return !!t && !!redAt && t > redAt; };
-  const mine = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l));
+  // Corroborated (provenance.mjs scriptedShadow): an unmarked add near an agent's comment or app write is not his.
+  const shadowOf = (l) => scriptedShadow(newestLabelEvent(events, l), { events, comments: [], ...(ctx || {}) });
+  const mine = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l) && !shadowOf(l));
+  const shadowed = BASE_ESCAPE_LABELS.filter((l) => ownerSet(labels, events, l, owner) && after(l) && shadowOf(l));
   if (mine.length) {
     const e = newestLabelEvent(events, mine[0]);
     return row(true, `${tip.evidence}; \`${mine[0]}\` added by ${owner} in person at ${e?.created_at || "?"}: this PR may land over the red tip (the fixer)`);
   }
   const notHis = BASE_ESCAPE_LABELS.filter((l) => names.includes(l));
-  const why = notHis.length ? `; \`${notHis.join("`, `")}\` is set but not added by ${owner} in person after this red run started (${tip.runAt || "?"}), with no proof that this head contains the red commit ${sha8}, so it does not count` : "";
+  const shade = shadowed.length ? `; \`${shadowed[0]}\` looks like his click but is shadowed (${shadowOf(shadowed[0])}), so it is read as an agent's write` : "";
+  const why = notHis.length ? `; \`${notHis.join("`, `")}\` is set but not added by ${owner} in person after this red run started (${tip.runAt || "?"}), with no proof that this head contains the red commit ${sha8}, so it does not count${shade}` : "";
   return { ...row(false, `${tip.evidence}: merges wait until the tip is green${why}; the fixer's PR lands with \`${FIXER_LABEL}\` once its head contains ${sha8} (sync-pr --onto-red-tip) and its CI is green, or once ${owner} adds \`${FIXER_LABEL}\` to it himself`), pending: true };
 }
 
 /** Which kind of `config-ok` labeled event is this: "owner" (his own click, byOwner), "agent" (owner login through the
  *  Claude app, byAgent) or null (anything else: another app, another login, no app field). Pure. */
-export const configLabelKind = (e, owner = OWNER) => (e?.event !== "labeled" ? null : byOwner(e, owner) ? "owner" : byAgent(e, owner) ? "agent" : null);
+export const configLabelKind = (e, owner = OWNER, ctx = undefined) => (e?.event !== "labeled" ? null
+  : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent" : null);
 
 /** The owner's own newest `unlabeled` of `label`, when no own `labeled` came after it (walked oldest first, like
  *  hold): it vetoes every agent re-add until his own click (#5455). → the event, or null. Pure. */
@@ -253,7 +264,7 @@ export function ownerVeto(events, label, owner = OWNER) {
  *  voids every later agent re-add until his own `labeled` (#5455). A diff touching none passes. `files` are the PR's
  *  changed paths (filePaths over pulls/<n>/files). `push` (configPushState) binds the label to the head: "after" (a
  *  CONFIG_PATH push came after the label) fails, "unknown" waits; null skips the binding (pure callers only). Pure. */
-export function configVerdict(files, labels, events = null, owner = OWNER, push = null) {
+export function configVerdict(files, labels, events = null, owner = OWNER, push = null, ctx = undefined) {
   const touched = configFiles(files);
   if (!touched.length) return row(true, `no config path (harness, CI tools, agent config) in the diff (${(files || []).length} file(s))`);
   const list = (a) => a.slice(0, 4).join(", ") + (a.length > 4 ? ", …" : "");
@@ -263,7 +274,7 @@ export function configVerdict(files, labels, events = null, owner = OWNER, push 
   const names = (labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
   const last = newestLabelEvent(events, CONFIG_LABEL);
   if (!names.includes(CONFIG_LABEL)) return row(false, `needs ${CONFIG_LABEL} from ${owner}: the diff edits ${shown}${protNote}`);
-  const kind = configLabelKind(last, owner);
+  const kind = configLabelKind(last, owner, ctx && { events, ...ctx });
   if (!kind) {
     return row(false, `needs ${CONFIG_LABEL} from ${owner}: the label was ${last ? `last ${last.event === "labeled" ? "added" : "removed"} by ${describeActor(last)}` : "found but its label event was not"} — only his own click, or an agent's (${AGENT_APP_SLUG} app) on routine paths, counts (the diff edits ${shown}${protNote})`);
   }
@@ -875,13 +886,35 @@ export function gateSelection(paths, { root = ROOT, run = spawnSync } = {}) {
   try { return JSON.parse(r.stdout); } catch (e) { return { error: `tooling-fast selection unreadable: ${e.message}` }; }
 }
 
+/** The longest per-test `timeout: <ms>` a unit file's source declares (node:test options) → ms, or 0. Pure. */
+export function declaredTimeoutMs(text) {
+  let max = 0;
+  for (const m of String(text || "").matchAll(/\btimeout\s*:\s*(\d[\d_]*)\b/g)) max = Math.max(max, Number(m[1].replace(/_/g, "")) || 0);
+  return max;
+}
+
 /** The gate checkout's measured wall time for `files` at RETEST_JOBS workers (tooling-fast's committed timings) → ms,
- *  or null when it cannot be read (the re-test then runs against its timeout, which refuses the same way). */
-export function gateEstimate(files, { root = ROOT, run = spawnSync } = {}) {
-  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { process.stdout.write(JSON.stringify(m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}).criticalPathMs)); })`;
+ *  or null when it cannot be read (the re-test then runs against its timeout, which refuses the same way).
+ *  An UNMEASURED file (no committed timing: the gate-only suites, #8279's ai-field-spread-vm at 09:00Z 2026-12-03,
+ *  SIGKILLed at the 300 s per-file cap) used to cost 0. When its source declares a test timeout past the row's per-file
+ *  cap (RETEST_FILE_TIMEOUT_S), it cannot be shown to finish inside it, so it costs that declared timeout: no new
+ *  number, the file's own. Shared by the retest row and the screen's bound (retestBound), so both refuse it alike. */
+export function gateEstimate(files, { root = ROOT, run = spawnSync, read = (f) => fs.readFileSync(path.join(root, f), "utf8") } = {}) {
+  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
   const r = run(process.execPath, ["--input-type=module", "-e", src, JSON.stringify(files)], { cwd: root, encoding: "utf8", timeout: 60_000, maxBuffer: 16 << 20 });
   if (r.error || r.status !== 0) return null;
-  try { const ms = JSON.parse(r.stdout); return Number.isFinite(ms) ? ms : null; } catch { return null; }
+  let out;
+  try { out = JSON.parse(r.stdout); } catch { return null; }
+  const ms = typeof out === "number" ? out : out?.ms;
+  if (!Number.isFinite(ms)) return null;
+  let slow = 0;
+  for (const f of Array.isArray(out?.unmeasured) ? out.unmeasured : []) {
+    let text = "";
+    try { text = read(f); } catch { continue; }
+    const t = declaredTimeoutMs(text);
+    if (t > RETEST_FILE_TIMEOUT_S * 1000) slow = Math.max(slow, t);
+  }
+  return Math.max(ms, slow);
 }
 
 /**
@@ -908,13 +941,40 @@ export function retestPlan({ newer = [], pr = [], selection, sides = {}, exists 
 }
 
 /**
- * The most a fold's own `paths` can make the retest row run (#6686 finding 5): retestPlan with the tip side read as
- * reaching every file (the tip merges after the fold's CI are not known when it is built), so the plan is the PR
- * side's own selection, or only the touched tests/unit files when that selection widens. The gate's own selection
- * and timings (gateSelection, gateEstimate). → { ms, files, how } (ms null when unreadable) | { error }.
+ * The retest row's selection for a tip side `newer` and a PR side `pr` (#5597), shared by retestOnMerge and
+ * retestBound so the screen's bound and the gate's plan cannot drift: the union selection, then each side's own when
+ * the union does not widen, then retestPlan. `widened` true → the gate makes no breadth refusal (it re-tests only the
+ * touched tests/unit files, unestimated). → { files, how, widened } | { error }.
  */
-export function retestBound(paths, { select = gateSelection, estimate = gateEstimate, exists = () => true } = {}) {
-  const sel = select([...new Set(paths || [])].sort());
+export function retestSelect({ newer = [], pr = [], select = gateSelection, exists = () => true }) {
+  const sel = select([...new Set([...newer, ...pr])].sort());
+  if (sel?.error) return { error: sel.error };
+  // Once per side (#5597): only a test both sides select can cross. A widened union keeps the touched-files plan.
+  const sides = sel?.widened ? {} : { newer: select(newer), pr: select(pr) };
+  const sideError = sides.newer?.error || sides.pr?.error;
+  if (sideError) return { error: sideError };
+  return { ...retestPlan({ newer, pr, selection: sel, sides, exists }), widened: !!sel?.widened };
+}
+
+/**
+ * The most a fold's own `paths` can make the retest row run (#6686 finding 5). With `newer` (the tip-side paths the
+ * screen can read: merge-train's screenTipSide, nothing onto the deploy tip or running train N's diff when stacked) the bound
+ * is retestSelect on exactly those inputs, so it equals the plan retestOnMerge makes for the same tip and PR paths (a
+ * widened union: the touched tests/unit files the row runs against its timeout). Without `newer` (unreadable) the tip side is read
+ * as reaching every file: the plan is the PR side's own selection, or only the touched tests/unit files when that
+ * selection widens. The gate's own selection and timings (gateSelection, gateEstimate).
+ * → { ms, files, how } (ms null when unreadable) | { error }.
+ */
+export function retestBound(paths, { newer = null, select = gateSelection, estimate = gateEstimate, exists = () => true } = {}) {
+  const pr = [...new Set(paths || [])].sort();
+  if (Array.isArray(newer)) {
+    const plan = retestSelect({ newer: [...new Set(newer)].sort(), pr, select, exists });
+    if (plan.error) return { error: plan.error };
+    // A widened union makes no breadth refusal at the row, but it still runs plan.files against RETEST_TIMEOUT_MS: a
+    // fold whose touched tests/unit files pass the line would time out red there, so the bound estimates them too.
+    return { ms: plan.files.length ? estimate(plan.files) : 0, files: plan.files, how: plan.how };
+  }
+  const sel = select(pr);
   if (sel?.error) return { error: sel.error };
   const plan = retestPlan({ pr: paths || [], selection: sel, sides: { newer: { widened: "the tip side, unknown at fold time" }, pr: sel }, exists });
   return { ms: plan.files.length ? estimate(plan.files) : 0, files: plan.files, how: plan.how };
@@ -964,18 +1024,13 @@ export function retestOnMerge({ cwd, tip, head, ciAt, ciBase = "", ciTree = "", 
   if (!t.commits.length) return row(true, `no tip merge since the CI run's base (created ${ciAt}, margin ${RETEST_MARGIN_MIN} min${t.base ? `; recorded base ${t.base.slice(0, 8)}` : "; no recorded base"}): CI tested this combination`);
   const same = !credited && sameMergeTree({ cwd, tip, head, ciBase: t.base, ciTree, commits: t.commits, gitRun });
   if (same) return row(true, same);
-  const sel = select([...new Set([...t.newer, ...t.pr])].sort());
-  if (sel?.error) return row(false, `re-test not runnable: ${sel.error}`);
-  // Once per side (#5597): only a test both sides select can cross. A widened union keeps the touched-files plan.
-  const sides = sel?.widened ? {} : { newer: select(t.newer), pr: select(t.pr) };
-  const sideError = sides.newer?.error || sides.pr?.error;
-  if (sideError) return row(false, `re-test not runnable: ${sideError}`);
-  const plan = retestPlan({ newer: t.newer, pr: t.pr, selection: sel, sides, exists: (f) => fs.existsSync(path.join(cwd, f)) });
+  const plan = retestSelect({ newer: t.newer, pr: t.pr, select, exists: (f) => fs.existsSync(path.join(cwd, f)) });
+  if (plan.error) return row(false, `re-test not runnable: ${plan.error}`);
   const since = `${t.commits.length} tip merge(s) since the CI run${credited ? ` of the credited head ${String(credited).slice(0, 8)}` : ""} (${t.commits.slice(0, 3).map((c) => c.slice(0, 8)).join(", ")}${t.commits.length > 3 ? ", …" : ""})`;
   if (!plan.files.length) return row(true, `${since}: ${plan.how} names no unit test — nothing to re-test`);
   // Too broad to finish inside the cap (tooling-fast's measured timings): refuse now instead of burning the runner
   // into the same refusal. The cure is the one a timeout gets: sync, push, and the fresh CI run tests the combination.
-  const estMs = sel?.widened ? null : estimate(plan.files);
+  const estMs = plan.widened ? null : estimate(plan.files);
   if (Number.isFinite(estMs) && estMs > RETEST_REFUSE_MS) {
     return broadRow(`${since}; the re-test would run ${plan.files.length} unit file(s) (${plan.how}), measured ~${Math.round(estMs / 1000)} s at --jobs=${RETEST_JOBS}, over the ${RETEST_TIMEOUT_MS / 1000} s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
   }
@@ -1197,7 +1252,12 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   // The label events: who added or removed `hold` / `config-ok`, and through which app (provenance).
   const ev = listAll(`issues/${pr}/events`, request, (j) => j, 10);
   if (ev.error) return { error: `events of PR #${pr}: ${ev.error}` };
-  rows.hold = holdVerdict(pull.labels, ev.rows, owner);
+  // Corroboration for owner-looking label events (provenance.mjs scriptedShadow): the PR's comments and its issue
+  // row (created through an app?). An unreadable list shadows every owner-looking event (fail closed).
+  const cm = listAll(`issues/${pr}/comments`, request, (j) => j, 10);
+  const iss = request(`issues/${pr}`);
+  const prov = { events: ev.rows, comments: cm.error ? null : cm.rows, issue: iss.error ? null : iss.json };
+  rows.hold = holdVerdict(pull.labels, ev.rows, owner, prov);
   rows.plan = plan;
   if (trusted && queueCandidate && !rows.hold.ok) return { skip: rows.hold.evidence };
   if (!head) return { error: `PR #${pr}: no head sha` };
@@ -1240,7 +1300,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
     proof = fixerProof({ redSha: deployTip.sha, head, request });
     if (proof.error) return { error: proof.error };
   }
-  rows.base = baseVerdict(deployTip, pull.labels, ev.rows, owner, proof);
+  rows.base = baseVerdict(deployTip, pull.labels, ev.rows, owner, proof, prov);
   say(`base row: ${rows.base.ok ? "ok" : rows.base.pending ? "WAIT" : "FAIL"}`);
   // A merge train (tools/ci/merge-train.mjs; docs/notes/MERGE-TRAIN-2026-11-18.md): its config and raise rows are
   // its cars' own rows, read per car, after proving the head is exactly the clean fold of those car heads onto a deploy-branch commit.
@@ -1265,7 +1325,7 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
   const pkgGeneratedAt = generated?.ok ? (ref) => (ref === head ? true : generatedPkgCheck({ head: ref, base, request }).ok) : null;
   const push = needsPush ? configPushState({ pr, head, headRef: pull.head?.ref || "", labelAt: cfgLast.created_at, request, base, pkgGeneratedAt, ...(credited ? { credited: credited.sha } : {}) }) : null;
   if (!isTrain) {
-    rows.config = configVerdict(changed, pull.labels, ev.rows, owner, push);
+    rows.config = configVerdict(changed, pull.labels, ev.rows, owner, push, prov);
     // The raise row reads the PR's own paths (not the generated-package filter's narrowed list).
     const raise = raiseRow({ pr, head, headRef: pull.head?.ref || "", base: baseTip, root, changed: filePaths(files.rows), labels: pull.labels, events: ev.rows, owner, request, credited: credited?.sha || "" });
     if (raise.error) return { error: raise.error };

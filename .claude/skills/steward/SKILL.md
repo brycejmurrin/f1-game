@@ -15,7 +15,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 
 ## Lane — a launched session
 
-A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: no PR, files issues per [`references/labels.md`](references/labels.md) §Hunt and survey output). It reads the issue or PR itself
+A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
 with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
@@ -30,24 +30,31 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
    `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the
    owner stopped: read the head and the newest comments first. Adopt only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a release, then an adopt)
-   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854). A PR with no until-time is
+   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854; `pr-board` prints it `FOREIGN-LAPSED`). A PR with no until-time is
    judged as before: a commit or comment under 2 h old means the owner is alive. Name the head sha you adopt in the
    comment, write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
-   Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays, up to 24 h past its
-   until-time (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR past its until-time reads `lapsed`, #7837 F2). Sync a PR only as its live owner, as the last
+   Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays
+   (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR or an `owner: landing …` lease reads `lapsed` at its until-time, a parked PR 24 h after it,
+   #7837 F2, #8075, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
+   removal (Bryce's answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last
    step before `land`; sweeps skip parked PRs.
 4. **Already fixed** on the deploy tip: comment the evidence (sha and the repro you ran), close the issue as completed.
    No PR, no question.
-5. **Cap.** The brief's `STOP AT` (`start+<N>k` is a budget above your first turn's context; the worker brief
-   `tools/ci/worker-prompt.md`, its `Caps:` paragraph) and $10 soft (cost): finish the unit, push, refresh Plan and Hand-off, add
-   `needs-owner`, end (skill `handoff`). Nothing archives you for cost; keeping the soft cap is yours.
+5. **Cap.** The brief's `STOP AT` (`start+<N>k`, a budget above your first turn's context) and the soft cost cap, both
+   set in one home (skill `dispatcher` `references/orchestrator-brief.md`, Worker cap): finish the unit, push, refresh Plan and Hand-off,
+   then by what `next:` is. Work left: release (`owner: released <host>:<id>`, comment `releases PR #<n>`), add
+   `needs-owner`, end (skill `handoff`). Only a wait (CI, a train, Bryce, another PR): no release and no `needs-owner`;
+   park (§Lane 3) or, at `land`, `owner: landing` (§Land 4). Nothing archives you for cost; keeping the soft cap is yours.
 6. **Ask = `needs-decision` plus ONE comment** with the options, your pick and the exact line to paste
    (`decision: <option>`), posted when the question is first predictable, not after CI confirms it; then keep working
    on what does not depend on it. No question to the user at the end of a turn, no `AskUserQuestion`. Bryce answers with his own label
-   click or a `decision:` comment (that provenance is the grant; an agent's words grant nothing); remove the label and
-   carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
+   click or a `decision:` comment (that provenance is the grant; an agent's words grant nothing). The ONE relay form:
+   the orchestrator's reply on the PR or issue starting `Relayed decision (from Bryce, <time PT>): "<his answer
+   verbatim>"` (the form `bash-guard.py` names). A relay picks among the options your comment posted, so follow it;
+   it grants nothing, so an act only his own tap makes (`hold`, `config-ok` on a PROTECTED path, `land` skipping the
+   review) waits for that tap. Any other wording is no answer. Remove the label and carry on. A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
 7. **End at `land`** (§Land), then `unsubscribe_pr_activity`, `UNOWNED #<n> <head7>` to the orchestrator (§Land 4), cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
@@ -133,7 +140,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    a ready PR only gets the label; Hand-off `owner:` only, else refused). Without `--apply` it prints the two calls:
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the one-label recipe in
    [`references/labels.md`](references/labels.md)).
-4. Refresh the Hand-off block (`owner: landing <host>:<id>`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
+4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it the lease reads `lapsed` and `child-health` flags a red gate or CI as `LAND-RED`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1),
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409). A later red or conflict is the orchestrator's `CONTINUE PR #<n>` (§After land).
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the
    user: do it and record it under **Not run** with the user's words and the time; never silently, and never by
@@ -144,9 +151,9 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 Before `land`, the subscribed owner fixes a red on its own head (§Red); after it, the owner is gone (§Land 4). The
 orchestrator session (skill `dispatcher`; the dispatch Action retired 2026-11-25, #6536) re-owns only a silent owner:
 a PR idle past its window gets `needs-owner` and one `CONTINUE PR #<n>` launch; a green `released` PR that needs only
-the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session; a `land` PR with no red check, no failed `gate` and no conflict is never re-owned while its lease holds; once its
-until-time has passed (`lease lapsed`, #7837 F2) and its owner session is archived or dead, it is re-owned like any
-PR (a live owner past its until-time is nudged, not replaced). "Live" is an ancestry test against the live `apex-sha`
+the ready flip gets one orchestrator act (`ship-pr`, flip, `land`), not a new session. A `land` PR is re-owned only on
+a red check, a failed or REFUSED `gate`, a conflict or a red train car, whatever its lease reads (`lapsed` and an
+archived owner included: the owner left at `land` by design); else it is WATCHed by the PR sentinel. "Live" is an ancestry test against the live `apex-sha`
 (agent `deploy-research`; skill `check`), never a green PR.
 
 ## CI — the orchestrator only

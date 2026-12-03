@@ -579,7 +579,13 @@ const ApexBridge = (function () {
       : new Event(type, { bubbles: true, cancelable: true }));
     el.dispatchEvent(mk("pointerdown"));
     el.dispatchEvent(mk("pointerup"));
-    el.click();
+    // detail 1 is the pointer click this follows. el.click() is detail 0, so wireTap
+    // fires again and a toggle undoes itself (#8337: BOOST, OT, AERO, shift paddles).
+    // Checkbox and radio keep click(): a dispatched MouseEvent skips their activation.
+    const nativeToggle = el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio");
+    if (!nativeToggle && typeof MouseEvent === "function") {
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    } else el.click();
   }
   const attr = (el, k) => (el && typeof el.getAttribute === "function" ? el.getAttribute(k) : null);
   function deniedArea(el) {

@@ -13,22 +13,24 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 
 0. More than one session wants the phone: [`references/many-lanes.md`](references/many-lanes.md) first (one named
    driver, the queue, the badge count Bryce waits for).
-1. Use the open bridge issue, or create one ("Phone bridge <date>", body: what you will run). The repo is public:
+1. Use the open bridge issue, or create one (`gh api -X POST repos/brycejmurrin/f1-game/issues -f title="Phone bridge <date>" -F body=@scratch/<file>`,
+   body: what you will run). The repo is public:
    say so in the body.
 2. Ask Bryce (AskUserQuestion in an attended session; `needs-decision` otherwise) to open
    `https://brycejmurrin.github.io/f1-game/?apex=1&bridge=<n>` (a browser tab only: that URL never reaches the installed
    Home Screen app, where the route is SETTINGS › CLAUDE LINK… with issue <n>; `docs/notes/PHONE-BRIDGE-2026-10-30.md` §5b), paste his fine-grained token once (Issues read/write,
    this repo only; it stays in that phone's `localStorage`), tap LINK, and keep the game IN FRONT (iOS suspends a
    background tab: no polls, no rAF).
-3. Read the thread (`issue_read` `get_comments`) until a comment with `author_association` `OWNER` carries
+3. Read the thread (`gh api "repos/brycejmurrin/f1-game/issues/<n>/comments?per_page=100"`, `&page=N` past 100) until a comment with `author_association` `OWNER` carries
    `{"hello":true,"facts":…}` (public repo: anyone can post a fake). That hello is the link; `facts.render` says which
    path is drawing. No hello: the badge says why (`CLAUDE LINK OFF — <why>`); ask Bryce what it reads.
 
 ## 2. Send, then read back
 
-- Send: `add_issue_comment` with the body ` ```apex-cmd\n{"cmd":"…","args":{…}}\n``` `. Only one fence per comment
+- Send: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/comments -F body=@scratch/<file>` with the body ` ```apex-cmd\n{"cmd":"…","args":{…}}\n``` `
+  (the session's `gh` token is the OWNER's, the only author the page obeys). Only one fence per comment
   is read; use `batch` for several steps.
-- The page polls every `POLL_MS`, plus GitHub's lag. Then `get_comments`: the reply is the OWNER-authored comment
+- The page polls every `POLL_MS`, plus GitHub's lag. Then read the comments again: the reply is the OWNER-authored comment
   whose fenced JSON has `re` = your command's id (ignore other authors). `{ok:false,error}` is the answer: no resend.
 - Wait for a reply under Monitor, not a poll loop: `node tools/bridge/watch.mjs --issue <n> [--exit-on <cmd comment id>]` prints each new OWNER hello / `apex-result` within ~5 s and backs off on a low rate limit; it never posts.
 - A long command (`frames`, `wait`, a race build) answers late; read again after its duration, never a shell
@@ -42,7 +44,7 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 
 ## 3. When done
 
-Close the issue (`issue_write` `state: closed`, `state_reason: completed`) and tell Bryce he can tap the badge to end
+Close the issue (`gh api -X PATCH repos/brycejmurrin/f1-game/issues/<n> -f state=closed -f state_reason=completed`) and tell Bryce he can tap the badge to end
 the link. Record the numbers in a dated `docs/notes/` file with the hello's `facts.sha` (the build measured).
 
 ## Do not
