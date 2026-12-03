@@ -742,7 +742,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/inputs-hash.mjs** | Per-job inputs hash for the CI verdict cache (#1712); sha256 of a declared path set + node version. |
 | **ci/issue-labels.mjs** | Issue label audit (reads only): open issues with no type, two types or no area:* label. |
 | **ci/junit-failed.mjs** | Spec files with a failed/errored testcase in `artifacts/test-results-*/junit.xml`, for `select-specs --failed-from`. |
-| **ci/land-stall.mjs** | Land stall watchdog: a land PR unmoved > 60 min, an idle train with >= 2 cars, a land.yml job queued > 10 min. |
+| **ci/land-stall.mjs** | Land stall watchdog: land PR unmoved > 60 min or on a closed train, idle train, land.yml job queued > 10 min. |
 | **ci/leg-early-exit.mjs** | A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red. |
 | **ci/lib/deploy-tip.mjs** | Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not. |
 | **ci/lib/draft-node-slices.mjs** | Draft node plan: keeps a draft PR's needed vm-a*/vm-b* node-suites rows only (#8013 m2). |

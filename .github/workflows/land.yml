@@ -21,7 +21,8 @@ run-name: >-
 # resolve decides which PRs this event concerns (seconds; its one write is the "waiting — train #N in flight" `gate`
 # status, #7916 m3), then its trusted-rows steps (the former trusted-rows job, #7916 m2: checks out the deploy branch,
 # runs no PR code: they only FETCH the head's objects for the merge-base) evaluate the
-# rows GitHub state decides: open, hold, plan, ci, config (`merge-gate --trusted`). land-gate (one matrix leg per PR,
+# rows GitHub state decides: open, hold, plan, ci, config (`merge-gate --trusted`). land-gate (one matrix leg per PR
+# whose trusted rows passed, #8353 row 9,
 # a fresh runner each, token READ-ONLY, no secret, no dependency cache) checks out the deploy branch and runs
 # merge-gate, which executes the merge result's own scripts (gen:check, the ratchet tests); its verdict leaves the leg
 # only as an artifact, and "artifacts resulting from untrusted PR data are themselves untrusted"
@@ -269,6 +270,7 @@ jobs:
     outputs:
       rows: ${{ steps.rows.outputs.rows }}
       selected: ${{ steps.rows.outputs.selected }}
+      gated: ${{ steps.rows.outputs.gated }}
       attempt: ${{ steps.pick.outputs.attempt }}
       landable: ${{ steps.pick.outputs.landable }}
       validated_tip: ${{ steps.pick.outputs.validated_tip }}
@@ -529,6 +531,7 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
+          filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.pick.outputs.landable == 'true'
@@ -574,8 +577,13 @@ jobs:
             [ "$code" != 4 ] || break   # trusted transport observed quota; leave later heads for the sweep
             if [ -n "$VALIDATED_TIP" ]; then break; fi
           done 3< <(jq -c '.[]' <<<"$PRS")
-          echo "selected=$(jq -c 'map({number,head})' <<<"$rows")" >> "$GITHUB_OUTPUT"
-          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+          # #8353 row 9: a land-gate leg (`gated`) only for a row the trusted rows passed. post settles a refused (2), waiting
+          # (3) or failed row from the trusted line alone, so a leg there ran npm ci and merge-gate for nothing (6 of 11 sampled).
+          {
+            echo "selected=$(jq -c 'map({number,head})' <<<"$rows")"
+            echo "gated=$(jq -c 'map(select(.code == 0) | {number,head})' <<<"$rows")"
+            echo "rows=$rows"
+          } >> "$GITHUB_OUTPUT"
 
   # THE GATE: merge-gate.mjs --check, one fresh runner per PR. The merge result's own scripts run here, so the token
   # is read-only, no secret is referenced, and the verdict leaves only as an artifact that `post` cross-checks. No
@@ -584,14 +592,14 @@ jobs:
   land-gate:
     name: land-gate (#${{ matrix.pr.number }})
     needs: resolve
-    if: needs.resolve.outputs.selected != '' && needs.resolve.outputs.selected != '[]'
+    if: needs.resolve.outputs.gated != '' && needs.resolve.outputs.gated != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        pr: ${{ fromJSON(needs.resolve.outputs.selected) }}
+        pr: ${{ fromJSON(needs.resolve.outputs.gated) }}
     permissions:
       contents: read
       pull-requests: read
@@ -602,6 +610,7 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
+          filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -918,16 +927,19 @@ jobs:
           while IFS= read -r row <&3; do
             [ "$backoff" = false ] || break
             n=$(jq -r .number <<<"$row"); head=$(jq -r .head <<<"$row"); f="verdicts/$n.json"
-            if [ -f "$f" ]; then
-              code=$(jq -r .code "$f"); line=$(jq -r .line "$f"); tip=$(jq -r .tip "$f"); out=$(jq -r .out "$f")
-              [ "$(jq -r .head "$f")" = "$head" ] || { code=1; line="verdict for another head"; }
-            else
-              code=1; line=""; tip=""; out="no verdict artifact: the land-gate leg for #$n failed before merge-gate finished"
-            fi
             # The artifact came from the leg that ran PR code, so only its gen, ratchets and retest rows count: open, hold,
             # plan, ci and config come from trusted-rows (no PR code), and a pass needs both on the same tip.
             t=$(jq -c --argjson n "$n" '[.[] | select(.number == $n)] | first // {}' <<<"$TRUSTED")
             tcode=$(jq -r '.code // 1' <<<"$t"); tline=$(jq -r '.line // ""' <<<"$t"); ttip=$(jq -r '.tip // ""' <<<"$t")
+            if [ -f "$f" ]; then
+              code=$(jq -r .code "$f"); line=$(jq -r .line "$f"); tip=$(jq -r .tip "$f"); out=$(jq -r .out "$f")
+              [ "$(jq -r .head "$f")" = "$head" ] || { code=1; line="verdict for another head"; }
+            elif [ "$tcode" != 0 ]; then
+              # #8353 row 9: resolve's `gated` starts no leg for a row the trusted rows did not pass; the trusted line decides.
+              code=1; line=""; tip=""; out="no land-gate leg: the trusted rows did not pass (exit $tcode)"
+            else
+              code=1; line=""; tip=""; out="no verdict artifact: the land-gate leg for #$n failed before merge-gate finished"
+            fi
             [ "$(jq -r '.head // ""' <<<"$t")" = "$head" ] || { tcode=1; tline="no trusted rows for this head"; }
             if [ "$tcode" = 4 ]; then
               # Only the trusted process can signal installation quota. PR artifacts and titles never set backoff.
@@ -1402,17 +1414,19 @@ jobs:
             | jq -er --argjson asked "$list" --argjson now "$(date -u +%s)" '
               def train: (.headRefName // "" | startswith("train/")) and (.labels.nodes | map(.name) | index("train") != null) and (.isCrossRepository != true);
               select(.errors == null) | .data.repository.pullRequests.nodes | arrays
-              # TRAINS AS DEFAULT (post: "waiting — train #N"): while a ready train without `hold` is open, a non-train
-              # PR would only wait, so only trains and `deploy:red` PRs stay in the queue; none left → 0 (no dispatch).
-              | (any(.[]; train and .isDraft == false and (.labels.nodes | map(.name) | index("hold") | not))) as $inflight
-              | map(select(($inflight | not) or train or (.labels.nodes | map(.name) | index("deploy:red") != null)))
+              # TRAINS AS DEFAULT (post: "waiting — train #N"): while a train is open a non-train PR would only wait.
+              # #8353 row 9 (182 of 203 retry dispatches on 12-02 were non-train PRs): with no train open either, a
+              # non-train PR passes only into "waiting — no train open" (post KICKs the build) or its idle fallback, which
+              # the deploy-tip pass and the sweep re-gate; so only trains and the possible red-tip fixers (`deploy:red`,
+              # `priority`, as resolve exempts them) are re-gated at once. None left → 0 (no dispatch).
+              | map(select(train or (.labels.nodes | map(.name) | (index("deploy:red") != null or index("priority") != null))))
               | map((.labels.nodes | map(.name)) as $l | (.commits.nodes[-1].commit.status.context // {}) as $g
                   | select(.isDraft == false and .autoMergeRequest == null and ($l | index("hold") | not))
                   | select(.number as $n | ($asked | any(.number == $n))
                       or ((($g.state == "SUCCESS") or ($g.state == "PENDING" and ($g.description // "" | test("tip moved"))))
                           and ($now - ($g.createdAt | fromdateiso8601)) <= 900))
                   | {number, created: .createdAt, prio: (if ($l | index("train")) then -1 elif ($l | index("priority")) then 0 else 1 end)})
-              | sort_by(.prio, .created, .number) | first | .number // (if $inflight then 0 else null end)') || first=""
+              | sort_by(.prio, .created, .number) | first | .number // 0') || first=""
           [ "$a" -ge "$RETRY_MAX" ] || [[ "$first" =~ ^[0-9]+$ ]] || { first=""; echo "::notice::land queue unreadable: dispatching every requested re-gate" | tee -a "$GITHUB_STEP_SUMMARY"; }
           while IFS= read -r row <&3; do
             n=$(jq -r .number <<<"$row"); head=$(jq -r .head <<<"$row")
@@ -1421,7 +1435,7 @@ jobs:
               continue
             fi
             if [ "$first" = 0 ]; then
-              echo "::notice::#$n: a train is in flight; this PR boards the next train, so no solo re-gate is dispatched" | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "::notice::#$n: train first — not a train or a red-tip fixer, so no solo re-gate is dispatched; it boards the next train (the tip pass and the sweep re-gate it)" | tee -a "$GITHUB_STEP_SUMMARY"
               continue
             fi
             if [ -n "$first" ] && [ "$n" != "$first" ]; then
@@ -1673,20 +1687,46 @@ jobs:
             fi
           done
           echo "no push run screened ${tip:0:12}: screening"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # NOTHING TO SCREEN (#8353 row 9: about 126 screen and build pairs a day for about 37 trains). With no open, ready,
+      # non-train `land` PR without `hold` (a superset of merge-train carCandidates) and no stacked `train-next/` ref (a
+      # due rebase is screened), the screen could only fold zero cars: write the skip verdict before checkout and npm ci.
+      # The build still runs (always()) and closes a finished train first. Any unreadable read screens (fail open).
+      - name: Skip a screen with no car to fold
+        id: noop
         if: steps.dedupe.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          stacks=$(gh api "repos/$R/git/matching-refs/heads/train-next/" --jq 'length' 2>/dev/null) || stacks=""
+          cars=$(gh api --paginate --method GET "repos/$R/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null \
+            | jq -s '[add // [] | .[] | select(.draft == false and ((.head.ref // "") | startswith("train/") | not)
+                and ([.labels[]?.name] | index("land") != null and index("hold") == null))] | length' 2>/dev/null) || cars=""
+          if [ "$stacks" = 0 ] && [ "$cars" = 0 ]; then
+            tip=$(gh api "repos/$R/branches/$DEPLOY_BRANCH" --jq .commit.sha 2>/dev/null) || tip=""
+            mkdir -p screen
+            jq -cn --arg t "$tip" '{tip: $t, skip: "no land PR to board and no stacked train"}' > screen/screen.json
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::no land PR to board and no stacked train: the screen skips (no checkout, no npm ci)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "screening: ${cars:-unreadable} boardable land PR(s), ${stacks:-unreadable} stacked ref(s)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
+          filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.dedupe.outputs.skip != 'true'
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         with:
           node-version: 22
       - run: npm ci
-        if: steps.dedupe.outputs.skip != 'true'
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
       - name: merge-train --screen
-        if: steps.dedupe.outputs.skip != 'true'
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -1729,6 +1769,7 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_BRANCH }}
           fetch-depth: 0
+          filter: blob:none   # #8353 row 9: history without blobs; git fetches a blob when a step reads it (public repo)
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -1741,6 +1782,7 @@ jobs:
       - name: merge-train --build
         env:
           LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
@@ -1759,8 +1801,31 @@ jobs:
               --jq '.[] | select(.event == "labeled" and .label.name == "dispatch:merge-pause") | {login: .actor.login, app: .performed_via_github_app}' \
               | jq -s -r --arg o "$GITHUB_REPOSITORY_OWNER" 'last | if . != null and .login == $o and .app == null then "true" else "false" end'
           }
-          paused=$(merge_paused) || paused=unreadable   # #6456 side finding: the owner's click only; unreadable pauses (fail-safe)
-          if [ "$paused" != false ]; then say "merge train skipped: dispatch:merge-pause is set by the owner (or unreadable: ${paused:-empty})"; exit 0; fi
+          # read_pause (2026-12-03, land runs 47071453494/47072232102: LAND_TOKEN's user quota was spent, the read failed
+          # with "API rate limit exceeded … HTTP 403" and the summary said "set by the owner (or unreadable)"): merge_paused
+          # with its error kept, re-read once after PAUSE_REREAD_S on a transient answer (5xx, 429, a secondary rate
+          # limit, an empty body). Prints true|false; else prints "unreadable (exit N): <the read's first error line>" and fails.
+          read_pause() {
+            local out rc err reason try
+            err=$(mktemp)
+            for try in 1 2; do
+              rc=0; out=$(merge_paused 2>"$err") || rc=$?
+              if [ "$rc" = 0 ] && { [ "$out" = true ] || [ "$out" = false ]; }; then rm -f "$err"; echo "$out"; return 0; fi
+              cat "$err" >&2
+              [ "$try" = 1 ] || break
+              { [ "$rc" = 0 ] || grep -Eiq 'HTTP 5[0-9][0-9]|status code: 5[0-9][0-9]|HTTP 429|secondary rate limit|unexpected end of JSON input|timeout|connection reset' "$err"; } || break
+              echo "pause read: transient answer (exit $rc); re-reading once" >&2
+              sleep "${PAUSE_REREAD_S:-10}"
+            done
+            reason=$(grep -m1 . "$err" | cut -c1-240) || reason=""
+            rm -f "$err"
+            echo "unreadable (exit $rc): ${reason:-the read printed nothing}"
+            return 1
+          }
+          # #6456 side finding: the owner's click only. The pause is read with the job's own GITHUB_TOKEN (issues: read),
+          # not LAND_TOKEN, whose user quota every agent session shares. Unreadable still skips (fail-safe), saying why.
+          paused=$(GH_TOKEN="$GITHUB_TOKEN" read_pause) || { say "::warning::merge train skipped (fail-safe): the dispatch:merge-pause read failed — $paused"; exit 0; }
+          if [ "$paused" = true ]; then say "merge train skipped: dispatch:merge-pause is set by the owner"; exit 0; fi
           # The push credential rides in git's environment config, never argv or .git/config.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$LAND_TOKEN" | base64 -w0)"; export GIT_CONFIG_VALUE_0

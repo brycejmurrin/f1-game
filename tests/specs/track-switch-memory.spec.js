@@ -18,12 +18,14 @@
 //      the CURRENT attachment state; +14 MB a round, 65 orphans after 3 rounds).
 //      Measured: the unfixed tree has 2 orphans at the first monaco reading,
 //      the fixed tree 0 at every reading.
-//   3. SAMPLED BUDGET: across five visits the MEDIAN of the three heap-growth
-//      intervals after visit 2 must stay within GROWTH_MB. The first interval
-//      is warm-up; one measured late warm-up step may land at visit 3 on Metal.
-//      Median catches repeated drift even when one interval shrinks, which
-//      the old minimum interval policy missed. All recorded five-visit warm-up
-//      series still pass the unchanged 10 MiB bound; known sustained leaks fail.
+//   3. SAMPLED BUDGET: across five visits the growth after visit 2 must stay
+//      within GROWTH_MB: growthMB is the MEDIAN warmed interval, unless the
+//      same-parity growth (visits two picks apart) is under GROWTH_MB / 2 a
+//      pick: the Metal GC sawtooth of two alternating retained states (#7464).
+//      The first interval is warm-up; one measured late warm-up step may land
+//      at visit 3 on Metal. The sawtooth excuse clears nothing without a heap
+//      drop. All recorded series still pass the unchanged 10 MiB bound; known
+//      sustained leaks fail (tests/unit/mem-census-growth.test.mjs).
 //      Passing this finite sequence does not prove absence of leaks.
 //      Measured: docs/notes/TRACK-SWITCH-METAL-2026-10-17.md.
 //
@@ -110,9 +112,9 @@ test("loading circuits one after another keeps one world in memory and does not 
   }
   for (const id of CIRCUITS) {
     const series = heap[id].slice(1);
-    const { intervals, min, median, netAfterWarmupMB, policyReady } = sustainedGrowthMB(series);
+    const { intervals, min, median, sameParityMB, growthMB, netAfterWarmupMB, policyReady } = sustainedGrowthMB(series, GROWTH_MB);
     expect(policyReady, "growth policy needs the existing five-visit browser sequence").toBe(true);
-    expect(median, `${id}: heap ${series.join(" → ")} MB across ${VISITS} visits; growth per visit after the second: ${intervals.join(", ")} (median ${median}, min ${min}, net after warm-up ${netAfterWarmupMB}; median must be within the bound)`)
+    expect(growthMB, `${id}: heap ${series.join(" → ")} MB across ${VISITS} visits; growth per visit after the second: ${intervals.join(", ")} (median ${median}, same-parity ${sameParityMB} a pick, min ${min}, net after warm-up ${netAfterWarmupMB}; the median, or same-parity on a sawtooth, must be within the bound)`)
       .toBeLessThanOrEqual(GROWTH_MB);
   }
 });
