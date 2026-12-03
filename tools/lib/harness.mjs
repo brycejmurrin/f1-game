@@ -244,7 +244,9 @@ export async function startStaticServer(root, {
   route = null,
   allowPath = null,
   immutableAssets = null,
+  onPhase,
 } = {}) {
+  onPhase?.("static-build", "started");
   const base = resolve(root);
   // A source checkout (including report-server --root) needs its own sources
   // built before serving. Staged/copy-only roots carry their own bytes: never
@@ -257,6 +259,8 @@ export async function startStaticServer(root, {
     sourceCheckout = git.status === 0 && realpathSync(git.stdout.trim()) === realpathSync(base);
   }
   if (sourceCheckout) ensureBuilt({ root: base });
+  onPhase?.("static-build", "completed");
+  onPhase?.("server-bind", "started");
   const prefix = base + sep;
   let snapshotPrefix = null, snapshot = null;
   const cache = new Map();
@@ -346,6 +350,7 @@ export async function startStaticServer(root, {
     force: stop,
   });
   const actual = server.address().port;
+  onPhase?.("server-bind", "completed");
   return {
     port: actual,
     url: `http://127.0.0.1:${actual}/`,
@@ -412,8 +417,9 @@ export function trackBrowserOwner(browser, owner, entry) {
  * https://playwright.dev/docs/api/class-browserserver#browser-server-process
  * https://playwright.dev/docs/api/class-browsertype#browser-type-launch-server */
 export async function launchChromium(opts = {}, {
-  chromium, closeTimeoutMs = 5000, kill = process.kill.bind(process),
+  chromium, closeTimeoutMs = 5000, kill = process.kill.bind(process), onPhase,
 } = {}) {
+  onPhase?.("browser-launch", "started");
   // A subagent never starts a browser (AGENTS.md rule 10). .claude/hooks/bash-guard.py exports APEX_SUBAGENT=1 into
   // a subagent's commands, so every launcher that comes through here refuses without the hook naming it. An injected
   // `chromium` (a unit test's fake) launches nothing and is exempt.
@@ -446,13 +452,16 @@ export async function launchChromium(opts = {}, {
     host: "127.0.0.1",
   });
   const control = ownBrowserServer(owner, { closeTimeoutMs, kill });
+  onPhase?.("browser-launch", "completed");
   let browser;
   if (startedEpoch !== shutdownEpoch) { await control.close().catch(() => {}); throw new Error("browser acquisition interrupted by shutdown"); }
+  onPhase?.("browser-connect", "started");
   try { browser = await chromium.connect(owner.wsEndpoint(), { timeout: launchOptions.timeout || 30000 }); }
   catch (err) { await control.close().catch(() => {}); throw err; }
   if (control.closing) { await control.closing.catch(() => {}); throw new Error("browser acquisition interrupted by shutdown"); }
   trackBrowserOwner(browser, owner, control.entry);
   browserLaunches.set(browser, Object.freeze({ requestedFlavor: flavor, executablePath: exe || null,
     source: selected?.source || "playwright-default", flavor: exe ? (/headless[-_]shell/.test(exe) ? "shell" : "chromium") : "playwright-default", pid: control.child.pid }));
+  onPhase?.("browser-connect", "completed");
   return browser;
 }

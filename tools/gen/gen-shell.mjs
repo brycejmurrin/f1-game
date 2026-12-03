@@ -116,20 +116,22 @@ const CSP_DIRECTIVES = (scriptHashes) => [
   "form-action 'self'",
 ].join("; ");
 
-/** Every inline <script> body in the shell (no src attribute), in order.
+/** Every inline <script> body with its original offset and element context, in order.
  *  Scan HTML tokens, not script-shaped text in comments/attributes/raw text.
  *  Never strip comments globally: <!-- inside script data belongs to its hash.
  *  https://html.spec.whatwg.org/multipage/parsing.html#script-data-state
  *  https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src
  */
-export function inlineScripts(html) {
-  const out = [];
+export function* inlineScriptRegions(html) {
   // Quoted values can contain > or even <script>. Consume the whole tag.
   const tokens = /<!--[\s\S]*?(?:-->|--!>|$)|<![^>]*>|<\?[^>]*>|<\/?([a-z][a-z0-9:-]*)(?=[\t\n\f\r />])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
   const rawText = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
+  let templateDepth = 0;
   for (let m; (m = tokens.exec(html));) {
-    if (!m[1] || m[0].startsWith("</")) continue;
-    const name = m[1].toLowerCase();
+    if (!m[1]) continue;
+    const name = m[1].toLowerCase(), closing = m[0].startsWith("</");
+    if (name === "template") templateDepth = closing ? Math.max(0, templateDepth - 1) : templateDepth + 1;
+    if (closing) continue;
     if (name === "plaintext") break;
     if (!rawText.has(name)) continue;
     const start = tokens.lastIndex;
@@ -140,11 +142,17 @@ export function inlineScripts(html) {
     tokens.lastIndex = close ? end.lastIndex : html.length;
     if (name !== "script") continue;
     // Attribute names, not substrings such as data-src or title="src=...".
-    const attrs = [...m[2].matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g)];
+    const attrs = [...m[2].matchAll(/([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)];
     if (attrs.some((a) => a[1].toLowerCase() === "src")) continue;
-    out.push(body.replace(/\r\n?/g, "\n"));
+    const rawType = attrs.find(a => a[1].toLowerCase() === "type")?.[2] || "";
+    const type = (/^["']/.test(rawType) ? rawType.slice(1, -1) : rawType).trim().toLowerCase();
+    yield { start, body, type, inTemplate: templateDepth > 0 };
   }
-  return out;
+}
+
+/** Inline bodies for CSP hashing, with HTML newline normalization. */
+export function inlineScripts(html) {
+  return Array.from(inlineScriptRegions(html), ({ body }) => body.replace(/\r\n?/g, "\n"));
 }
 
 /** CSP source expression for one inline script body. */
@@ -250,7 +258,7 @@ export function swOptionalFiles() {
     ...(MANIFEST.LAZY_CAM_EDITOR || []), ...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []),
     ...(MANIFEST.LAZY_UI_PRESETS || []), ...(MANIFEST.LAZY_SAVES_DATA || []),
     ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []),
-    ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []),
+    ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []), ...(MANIFEST.LAZY_DECAL_CACHE || []),
   ];
 }
 
@@ -287,6 +295,7 @@ function swOptionalBlock() {
     ["LAZY_RESULTS_SHEET — results / TT / standings DOM behind startRace", MANIFEST.LAZY_RESULTS_SHEET || []],
     ["LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2", MANIFEST.LAZY_GFX_HI || []],
     ["LAZY_PACK_DECODE — the material strips' PNG inflate / unfilter, awaited by Assets before its first strip", MANIFEST.LAZY_PACK_DECODE || []],
+    ["LAZY_DECAL_CACHE — the deferred 2048 livery atlas upgrade, opened by car-draw's first desktop hi-res ask", MANIFEST.LAZY_DECAL_CACHE || []],
     ["LAZY_PERF — BENCHMARK / PHONE TEST rig, idle-loaded after boot", MANIFEST.LAZY_PERF || []],
     ["LAZY_REAL_RACE — the Data Hub real-race engine (JUMP IN / WATCH / HIGHLIGHTS)", MANIFEST.LAZY_REAL_RACE || []],
     ["LEARN — the Learn modal and bare lesson assets", [...MANIFEST.LAZY_LEARN, ...MANIFEST.SW_LEARN]],
@@ -360,6 +369,7 @@ function rosterSource() {
     ["LAZY_RESULTS_SHEET", MANIFEST.LAZY_RESULTS_SHEET], ["LAZY_RESULTS_SHEET_EDGES", MANIFEST.LAZY_RESULTS_SHEET_EDGES],
     ["LAZY_GFX_HI", MANIFEST.LAZY_GFX_HI], ["LAZY_GFX_HI_EDGES", MANIFEST.LAZY_GFX_HI_EDGES],
     ["LAZY_PACK_DECODE", MANIFEST.LAZY_PACK_DECODE], ["LAZY_PACK_DECODE_EDGES", MANIFEST.LAZY_PACK_DECODE_EDGES],
+    ["LAZY_DECAL_CACHE", MANIFEST.LAZY_DECAL_CACHE], ["LAZY_DECAL_CACHE_EDGES", MANIFEST.LAZY_DECAL_CACHE_EDGES],
     ["LAZY_TRACK_BUILD", MANIFEST.LAZY_TRACK_BUILD], ["LAZY_TRACK_BUILD_EDGES", MANIFEST.LAZY_TRACK_BUILD_EDGES],
     ["LAZY_GARAGE_EXTERIOR", MANIFEST.LAZY_GARAGE_EXTERIOR],
     // The build Worker's importScripts list, "@circuits" expanded in page order

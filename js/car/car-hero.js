@@ -489,7 +489,7 @@ const CarHero = (function () {
   // MEMORY: 2048x2560 RGBA + mips = 27.96 MB against 6.99 MB at 1024x1280: +20.97 MB a held rival, +62.9 MB
   // for three, plus one 6.99 MB 1024 parked until the next bind during a swap. The LRU byte cap grows by the
   // same 62.9 MB while this is on (the planner's `b`), so the upgrade never evicts the field's own atlases.
-  // K: CarDraw's { G, c: _decalTexCache, p: _hiResPending, s / k / t / n / m: the decal queue's _decalSetup /
+  // K: CarDraw's { G, c: _decalTexCache, p: the pending hi-res kicks (a { has } view: DecalCache's books, empty before its door), s / k / t / n / m: the decal queue's _decalSetup /
   // _decalCockpit / _decalTeams / _decalNums / _decalMats, K: decalKeyFor, d: dropDecalTexture, h: schedulePlayerHiRes,
   // D: carDetail }.
   // Returns { m: the held map (dropDecalTexture deletes from it), b: the LRU allowance, plan(flushFrame, count) }.

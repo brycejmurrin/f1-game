@@ -1,6 +1,6 @@
 # A `cancelled` run, and syncing with the base
 
-Read when `ci-watch` says `cancelled`, or `needs-sync` says `conflict`, `union-conflict`, `stale-red`, `retest-refused`, `gate-refused` or `tip-crossed`.
+Read when `ci-watch` says `cancelled`, or `needs-sync` says `conflict`, `union-conflict`, `github-dirty`, `stale-red`, `retest-refused`, `gate-refused` or `tip-crossed`.
 
 ## `cancelled`: read the jobs, not the conclusion
 
@@ -21,7 +21,7 @@ A PR that ends `cancelled` twice with zero failures:
 ## When to sync
 
 When to sync is AGENTS.md §Git branch & deploy. `node tools/ci/needs-sync.mjs <branch>` answers it
-(`= sync needed: conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no`) and `sync-pr` refuses `no` (exit 4) and `tip-red` (exit 5:
+(`= sync needed: conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no`) and `sync-pr` refuses `no` (exit 4) and `tip-red` (exit 5:
 the deploy tip is red on code, so a sync would import the red; the gate's `base` row holds merges until the fix lands,
 #5425). Only the `deploy:red` fixer's own branch syncs onto a red tip, with `--onto-red-tip`. It also refuses (exit 6) when your local branch has commits `origin/<branch>` lacks, since the merge is built from origin and would drop them (#7171): push them first, then re-run. A newest run that ended `cancelled`
 after at least one job concluded `failure`, or green only on `run_attempt` > 1 after an earlier attempt had a red job
@@ -32,6 +32,12 @@ annotation) is not the current tip: a `pull/<n>/merge` ref can sit on an older t
 `union-conflict` (#5922): `merge-tree` is clean only because git's union driver joined a `merge=union` path both
 sides appended to (`docs/notes/CEILING-HISTORY.md`). GitHub runs no merge driver, so it calls the PR dirty and never
 merges it. `sync-pr` runs it as a normal sync, with no force flag: its local merge applies the union.
+
+`github-dirty` (#8412): `merge-tree` is clean, but the head and the tip have more than one merge base (`git
+merge-base --all`, a criss-cross left by earlier sync merges) and GitHub reads the PR `mergeable:false` / `dirty`.
+git's ort merges the bases recursively; GitHub's check does not, so the PR never merges (#8391 sat dirty for hours).
+`sync-pr` runs it as a normal sync, with no force flag: its merge commit makes the tip the one base. GitHub's
+`mergeable: null` (not computed yet), an unreadable PR or `--offline` stays `no` with a note: re-run it.
 
 `retest-refused` (#5554): the head is green, its newest `gate` status is a refusal with `ci=ok gen=ok retest=FAIL`,
 and merge-gate's own retest window still names a tip merge the head lacks. The row's evidence says "sync-pr.mjs and

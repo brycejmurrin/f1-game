@@ -374,8 +374,10 @@ const AiStrategy = (function () {
   // THE REACH RULES, ONE COPY EACH (#7896 member 3). pitNow fires a caution or a
   // rival stop; js/race/pit-lane.js asks the SAME question first, to decide
   // whether to scan the field (rivalsOf) and price the next set (fits) — so the
-  // gate and the rule cannot drift apart. A red flag (4) is not a pit window.
-  function cautionWindow(level) { return level >= 2 && level < 4; }
+  // gate and the rule cannot drift apart. The window is race control's own
+  // (RaceControl.pitWindowOpen: VSC or SC; a red flag is not one, #7930 m5),
+  // read at CALL time: race-control.js is FULL but loads after this file.
+  function cautionWindow(level) { return RaceControl.pitWindowOpen(level); }
   function cautionReach(level, stopsLeft, lapsToStop) {
     return cautionWindow(level) && stopsLeft > 0 && lapsToStop <= CAUTION_REACH;
   }

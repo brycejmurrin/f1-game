@@ -472,7 +472,6 @@ const CarDraw = (function () {
     // browsed-away ones. A canvas with no numeric size counts 0 (tests, stubs).
     const DECAL_TEX_BYTES_MAX = 160 * 1024 * 1024;
     const _decalTexBytes = {};   // key -> estimated GPU bytes (RGBA + mip chain)
-    const _hiResGrave = []; _hiResGrave.gb = 0;
     let _near = null;   // CarHero.nearAtlases (desktop EXTREME): the nearest rivals' 2048 atlases; 0 without CarHero
     const atlasBytes = (canvas) => canvas && canvas.width > 0 && canvas.height > 0
       ? Math.round(canvas.width * canvas.height * 4 * 4 / 3) : 0;
@@ -480,7 +479,7 @@ const CarDraw = (function () {
     // just minted or swapped in) is never the victim.
     function trimDecalCache(keep) {
       for (;;) {
-        let bytes = _hiResGrave.gb;
+        let bytes = _hi ? _hi.graveBytes() : 0;
         for (let i = 0; i < _decalTexOrder.length; i++) bytes += _decalTexBytes[_decalTexOrder[i]] || 0;
         if (_decalTexOrder.length <= 1 || (_decalTexOrder.length <= DECAL_TEX_CACHE_MAX && bytes <= DECAL_TEX_BYTES_MAX + (_near ? _near.b : 0))) return;
         let oi = -1, ot = Infinity;
@@ -501,17 +500,10 @@ const CarDraw = (function () {
       if (tex && G.gfx.freeTexture && !parkDraftAtlas(key, tex)) G.gfx.freeTexture(tex);
       delete _decalTexCache[key]; delete _decalTexFail[key]; delete _decalTexBytes[key];
       _decalTexUse.delete(key); _photoKeys.delete(key); if (_near) _near.m.delete(key);
-      _hiResDone.delete(key); _hiResPending.delete(key); _hiResFail.delete(key); _decalSeen.delete(key);
+      _decalSeen.delete(key);
       const oi = _decalTexOrder.indexOf(key); if (oi >= 0) _decalTexOrder.splice(oi, 1);
-      // Hi-res swap parks preview tex in _hiResGrave until bind; drop it on invalidation (custom-team.spec.js).
-      if (_hiResGrave.length) {
-        for (let i = _hiResGrave.length - 1; i >= 0; i--) {
-          const g = _hiResGrave[i];
-          if (!g || g.key !== key) continue;
-          if (g.tex && g.tex !== tex && G.gfx && G.gfx.freeTexture) G.gfx.freeTexture(g.tex);
-          _hiResGrave.splice(i, 1);
-        }
-      }
+      // The hi-res books and a preview parked in the grave go too (custom-team.spec.js).
+      if (_hi) _hi.forget(key, tex);
     }
     // RACE SWEEP. A garage browse leaves up to the byte cap of atlases nobody will draw in the race (each
     // one stays until the LRU needs the room). While a race draws, an atlas not drawn for DECAL_STALE_FRAMES
@@ -536,16 +528,16 @@ const CarDraw = (function () {
         if (field.has(key)) continue;
         const seen = _decalSeen.get(key);
         if (seen === undefined) { _decalSeen.set(key, _flushFrame); continue; }
-        if (_flushFrame - seen <= DECAL_STALE_FRAMES || _photoKeys.has(key) || _hiResPending.has(key)) continue;
+        if (_flushFrame - seen <= DECAL_STALE_FRAMES || _photoKeys.has(key) || (_hi && _hi.pending.has(key))) continue;
         dropDecalTexture(key); n++;
       }
       return n;
     }
     // Live decal-atlas bytes: _decalTexBytes summed over exactly the cached keys (a test hook; the trim reads the same sum).
     function decalBytes() {
-      let b = _hiResGrave.gb;
+      let b = _hi ? _hi.graveBytes() : 0;
       for (let i = 0; i < _decalTexOrder.length; i++) b += _decalTexBytes[_decalTexOrder[i]] || 0;
-      return { bytes: b, live: _decalTexOrder.length, recorded: Object.keys(_decalTexBytes).length, hiPending: _hiResPending.size };
+      return { bytes: b, live: _decalTexOrder.length, recorded: Object.keys(_decalTexBytes).length, hiPending: _hi ? _hi.pending.size : 0 };
     }
     // A PAINT DRAFT RE-FILLS ITS OWN ATLAS (#3505). Every garage edit drops the draft key and mints the
     // next one at the same size. Through freeTexture that leaned on TLX's shared retire pool: an entry
@@ -724,142 +716,34 @@ const CarDraw = (function () {
     }
     // Player hi-res (2048x2560, ~26.7 MB) is DEFERRED: every sync path uploads the 1024 preview, an idle
     // slot swaps in the 2048. AI, phones and photo rivals never schedule.
-    const _hiResPending = new Map(), _hiResDone = new Set();   // pending: key -> the kick that owns it
-    // Two tries per key (a failure used to retry, a 2048 paint, every draw); invalidate forgets them.
-    const HIRES_TRIES = 2, _hiResFail = new Map();
-    const HIRES_IDLE_MAX_MS = 4000;   // then the 2048 runs, roomy idle slot or not
-    function reapHiResGrave() {
-      if (!_hiResGrave.length) return;
-      if (G.gfx && G.gfx.freeTexture) {
-        for (let i = 0; i < _hiResGrave.length; i++) G.gfx.freeTexture(_hiResGrave[i].tex);
-      }
-      _hiResGrave.length = 0;
-      _hiResGrave.gb = 0;
+    // DEFERRED HI-RES (#8015 m1): the 2048 upgrade lives in js/car/decal-cache.js (DecalCache, LAZY_DECAL_CACHE).
+    // This stub keeps its cheap gates, so a phone, a mobile tier and a live paint draft never open the door; the
+    // first desktop ask opens it (LazyBundles `decalCache`) and draws the preview meanwhile — the same preview it
+    // drew while the idle slot waited. Every player draw asks again (a cache hit reschedules, idempotently), so
+    // the first draw after the load schedules; a failed load asks again after a pause that doubles per miss
+    // (5 s up to 60 s: an offline session does not re-fetch and warn every 5 s of draws).
+    const HIRES_DOOR_RETRY_MS = 5000, HIRES_DOOR_RETRY_MAX_MS = 60000;
+    let _hi = null, _hiAsk = null, _hiAskAfter = 0, _hiAskWait = HIRES_DOOR_RETRY_MS;
+    function hiRes() {
+      if (_hi || typeof DecalCache === "undefined") return _hi;
+      return (_hi = DecalCache.create({ G, Log, host: {
+        has: (key) => key in _decalTexCache, get: (key) => _decalTexCache[key],
+        set: (key, tex, bytes) => { _decalTexCache[key] = tex; _decalTexBytes[key] = bytes; },
+        trim: trimDecalCache, keyFor: decalKeyFor, livOf, crisp: crispPlayerDecal, atlasBytes,
+      } }));
     }
-    // C-P3 (perf hunt 4): the idle slot only picked WHEN the 2048x2560 atlas uploaded — the upload itself
-    // (WGX copyExternalImageToTexture from a canvas, GLX/TLX texImage2D with UNPACK_FLIP_Y + PREMULTIPLY
-    // from a canvas) still blocked the main thread 45-100 ms once per race. Now the painted canvas goes
-    // through createImageBitmap(), which does the orientation / premultiply conversion as its own step
-    // and hands back a bitmap every backend's createTexture() uploads WITHOUT that conversion.
-    //   GLX   : WebGL ignores UNPACK_FLIP_Y_WEBGL / UNPACK_PREMULTIPLY_ALPHA_WEBGL for an ImageBitmap
-    //           source — the bitmap's own creation options apply instead (three's ImageBitmapLoader doc
-    //           says the same of Texture.flipY / premultiplyAlpha) — so GLX gets the flip BAKED IN.
-    //   TLX   : three flips in the copy (WebGPU: copyExternalImageToTexture flipY; WebGL: TextureNode's
-    //           uv flip for `image instanceof ImageBitmap && flipY`), so it gets an UNFLIPPED bitmap.
-    //   WGX   : copies with flipY:true itself, so it gets an UNFLIPPED bitmap too.
-    // Premultiply is baked for all three (a premultiplied source is copied as-is by WebGPU and ignored-
-    // flag by WebGL). GLX and WGX copy inside createTexture, so the bitmap is closed right after; three
-    // keeps texture.image (its flipY uniform tests the instance), so on TLX it stays until the texture
-    // is freed. Texel parity is the contract: tests/unit/livery-tier.test.mjs (APEX_LIVERY_PARITY=1) byte-diffs both paths in Chromium.
-    // apex26.liveryAsync=0 restores the synchronous canvas upload.
-    // Read per kick (one per race), so the knob needs no reboot and no boot-order dependency on the store.
-    function liveryAsyncOn() {
-      try { const v = G.store && G.store.get ? G.store.get("liveryAsync", 1) : 1; return !(v === 0 || v === "0" || v === false); } catch (_) { return true; }
-    }
-    function liveryBitmapOpts(backend) {
-      return backend === "three" || backend === "webgpu"
-        ? { premultiplyAlpha: "premultiply" }
-        : { imageOrientation: "flipY", premultiplyAlpha: "premultiply" };
-    }
-    // Promise<ImageBitmap> for the painted atlas, or null when the sync path must be taken.
-    function liveryBitmap(canvas) {
-      if (typeof createImageBitmap !== "function" || !liveryAsyncOn()) return null;
-      try {
-        const p = createImageBitmap(canvas, liveryBitmapOpts(G.gfx && G.gfx.backend));
-        return p && typeof p.then === "function" ? p : null;
-      } catch (_) { return null; }
-    }
-    function releaseAtlas(canvas, pinned) { if (canvas && LiveryTex.releaseAtlas) LiveryTex.releaseAtlas(canvas, pinned); }
-    function closeBitmap(b) { try { if (b && typeof b.close === "function") b.close(); } catch (_) { /* already closed */ } }
     // `rival`: a near rival's own atlas key (planNearAtlases), upgraded in place the same way.
     function schedulePlayerHiRes(team, num, key, rival) {
-      if (typeof LiveryTex === "undefined" || !LiveryTex.playerHiResDeferred) return;
-      if (!LiveryTex.playerHiResDeferred(!!LiveryTex.IS_MOBILE)) return;
-      // A PHONE keeps the 1024 preview even at GRAPHICS: HIGH (Bryce 2026-10-21, "Cap garage only"):
-      // the 2048 upgrade was a ~21 MB ImageBitmap plus ~27 MB of GPU texture on an iOS jetsam budget.
-      if (LiveryTex.IS_PHONE) return;
-      if (_hiResDone.has(key) || _hiResPending.has(key) || (_hiResFail.get(key) || 0) >= HIRES_TRIES) return;
-      // A live garage paint draft gives every edit a new key: the preview only, or each edit the idle slot
-      // reached paid a 2048 paint and a ~26.7 MB upload. Save / cancel / leave clear it: the next draw upgrades once.
-      if (G.livDraftOverride) return;
-      // Resolved NOW, with the key (decalKeyFor embeds its id): a later idle slot built the livery
-      // selected THEN and stored its pixels under this key (A -> B -> A).
-      const livery = livOf(team), pickAt = G.teamIdx;
-      // Re-checked after every await: the idle slot and the bitmap can both land after the garage moved on.
-      const owns = () => _hiResPending.get(key) === kick   // dropped, maybe re-scheduled: the newer kick owns the key
-        && (key in _decalTexCache)                          // LRU / invalidate won the race
-        && decalKeyFor(team, num, !rival) === key           // livery changed since: its next draw re-schedules
-        && G.teamIdx === pickAt;                            // browsed to another team: no 2048 for the one left behind
-      const done = () => { if (_hiResPending.get(key) === kick) _hiResPending.delete(key); };
-      const fail = (e) => {
-        _hiResFail.set(key, (_hiResFail.get(key) || 0) + 1);
-        Log.warn("gfx", "deferred hi-res decal atlas failed for " + key, e);
-        done();
-      };
-      // `src` is the bitmap (async path) or the canvas itself (sync path / a refused bitmap).
-      const finish = function (src, canvas) {
-        const bitmap = src !== canvas ? src : null;
-        let keep = false, next = null;
-        try {
-          if (!owns()) return;
-          const transfer = !!bitmap && G.gfx.backend === "three";
-          next = crispPlayerDecal(G.gfx.createTexture(src, transfer ? { disposeSource: closeBitmap, anisotropy: 8 } : { anisotropy: 8 }));
-          if (!next) throw new Error("no texture");   // keep the preview rather than cache a null over it
-          keep = transfer;   // TLX owns this bitmap until Texture.dispose; GLX/WGX already copied it
-          const prev = _decalTexCache[key];
-          _decalTexCache[key] = next;
-          _decalTexBytes[key] = atlasBytes(canvas);
-          _hiResDone.add(key);
-          if (prev && prev !== next) (prev.canvas && (_hiResGrave.gb += atlasBytes(prev.canvas)), _hiResGrave.push({ key: key, tex: prev }));
-          if (typeof G.gfx.uploadTexture === "function") G.gfx.uploadTexture(next);
-          trimDecalCache(key);   // the swap grew this key's bytes
-        } catch (e) {
-          fail(e);
-          releaseAtlas(canvas, false);
-        } finally {
-          if (bitmap && !keep) closeBitmap(bitmap);
-          releaseAtlas(canvas, !bitmap && !!(next && next.tex && next.tex.image === canvas));
-          done();
-        }
-      };
-      const kick = function () {
-        let canvas = null;
-        try {
-          if (!owns() || G.livDraftOverride) { done(); return; }   // a kick queued before the draft opened
-          if (!G.gfx || !G.gfx.createTexture) { done(); return; }
-          canvas = LiveryTex.buildAtlas(team.id, livery, num, true, true);
-          const bmp = liveryBitmap(canvas);
-          if (!bmp) { finish(canvas, canvas); return; }
-          // The kick keeps the key until finish(): a second draw must not schedule a twin.
-          bmp.then(function (b) { finish(b, canvas); }, function (e) {
-            Log.info("gfx", "livery bitmap refused, uploading the canvas: " + (e && e.message || e));
-            finish(canvas, canvas);
-          });
-        } catch (e) {
-          fail(e);
-          releaseAtlas(canvas, false);
-        }
-      };
-      _hiResPending.set(key, kick);
-      // Bounded (#5796): a busy thread never offered 10 ms, and the 2048 never came.
-      const since = Date.now();
-      const enqueue = function () {
-        if (typeof requestIdleCallback === "function") {
-          requestIdleCallback(function (deadline) {
-            if (!owns()) { done(); return; }
-            const starved = !deadline || deadline.didTimeout || Date.now() - since >= HIRES_IDLE_MAX_MS;
-            if (!starved && typeof deadline.timeRemaining === "function" && deadline.timeRemaining() < 10) {
-              enqueue();
-              return;
-            }
-            kick();
-          }, { timeout: 2000 });
-        } else {
-          setTimeout(kick, 0);
-        }
-      };
-      enqueue();
+      if (typeof LiveryTex === "undefined" || !LiveryTex.playerHiResDeferred || LiveryTex.IS_PHONE) return;
+      if (!LiveryTex.playerHiResDeferred(!!LiveryTex.IS_MOBILE) || G.livDraftOverride) return;
+      const hi = hiRes();
+      if (hi) { hi.schedule(team, num, key, rival); return; }
+      const lb = typeof LazyBundles !== "undefined" && LazyBundles.live();   // absent in a bare VM: preview only
+      if (_hiAsk || !lb || Date.now() < _hiAskAfter) return;
+      const miss = () => { _hiAskAfter = Date.now() + _hiAskWait; _hiAskWait = Math.min(_hiAskWait * 2, HIRES_DOOR_RETRY_MAX_MS); };
+      _hiAsk = Promise.resolve(lb.ensureBundle("decalCache")).then((ok) => { if (!ok) miss(); }, miss).then(() => { _hiAsk = null; });
     }
+    const reapHiResGrave = () => { if (_hi) _hi.reap(); };
     function getCarDecalTexture(team, num, isPlayer, allowHiRes) {
       if (typeof LiveryTex === "undefined" || !G.gfx.createTexture) return null;
       if (_draftSpare.length && !G.livDraftOverride) freeDraftSpares();
@@ -877,7 +761,7 @@ const CarDraw = (function () {
         _decalTexUse.set(key, ++_decalTexTick);   // a hit promotes
         _decalSeen.set(key, _flushFrame);
         // A cache hit that never got a hi-res pass (e.g. warmed as preview)
-        // still schedules — idempotent via _hiResPending / _hiResDone.
+        // still schedules — idempotent via DecalCache's pending / done books.
         if (wantHi) schedulePlayerHiRes(team, num, key);
       } else {
         let t = null;
@@ -2321,6 +2205,7 @@ const CarDraw = (function () {
     // ── cockpit-opts ────────────────────────────────────────────────
     const _cockpitOpts = { doubleSided: true, roughness: 0.88, metalness: 0.04, specular: 0.14, emissive: 0 };
 
+    const _hiPendingView = { has: (key) => !!_hi && _hi.pending.has(key) };   // CarHero's K.p before / after the door
     // The render loop drains the decal queue once per frame, after the bodies.
     function beginDecals() { _decalCount = 0; }
     let _decalFlushing = false;   // inside flushDecals: it reaps once, after the last bind
@@ -2329,7 +2214,7 @@ const CarDraw = (function () {
       if (++_flushFrame % DECAL_SWEEP_EVERY === 0) sweepStaleDecals();
       // NEAR RIVAL FULL ATLASES (desktop EXTREME): js/car/car-hero.js nearAtlases, handed this file's decal state
       // (its K, short keys: the atlas cache, pending hi-res kicks, the decal queue, the key / drop / upgrade calls).
-      if (_near === null) _near = typeof CarHero !== "undefined" && CarHero.nearAtlases({ G, c: _decalTexCache, p: _hiResPending,
+      if (_near === null) _near = typeof CarHero !== "undefined" && CarHero.nearAtlases({ G, c: _decalTexCache, p: _hiPendingView,
         s: _decalSetup, k: _decalCockpit, t: _decalTeams, n: _decalNums, m: _decalMats, K: decalKeyFor, d: dropDecalTexture,
         h: schedulePlayerHiRes, D: carDetail }) || 0;
       if (_near) _near.plan(_flushFrame, _decalCount);
@@ -2409,7 +2294,7 @@ const CarDraw = (function () {
       // __apex.menuPrep().cars: the last menu car prep that ran to its end.
       prepareMenuCarAssets: (current) => prepareMenuCarAssets(current).then((r) => { if (r) _menuCarPrep = r; return r; }),
       setPlayerParts, invalidateCustomMeshCaches, invalidateFactoryMeshCaches,
-      WHEELS, coOpt, liveryBitmapOpts,
+      WHEELS, coOpt,
       get modelBuf() { return carModelBuf; },
       get playerVisualKey() { return playerVisualKey; },
       get menuCarAssets() { return _menuCarPrep; },

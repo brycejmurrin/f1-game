@@ -56,7 +56,7 @@ test("help: TWO DRY COMPOUNDS states the rule's lap floor, warning and red-flag 
   const entry = (help.match(/<dt>TWO DRY COMPOUNDS<\/dt>\s*<dd>([^<]*?disqualified[\s\S]*?)<\/dd>/) || [])[1] || "";
   assert.ok(entry, "the entry exists under PIT STOPS and says the one-compound finish is disqualified");
   const words = { eight: 8, five: 5 };
-  const pit = read("js/race/pit-lane.js");
+  const pit = read("js/race/pit-strategy.js");   // the two-compound rule moved with the strategy half (#7883 R10)
   assert.equal(words[(entry.match(/race of (\w+) laps or more/) || [])[1]], num(pit, /const TWO_COMPOUND_MIN_LAPS = (\d+)/));
   assert.equal(words[(entry.match(/warns you (\w+) laps out/) || [])[1]], num(pit, /const COMPOUND_WARN_LAPS = (\d+)/));
   assert.equal(num(entry, /costs (\d+) s/), num(read("js/race/sporting-regs.js"), /const SUSPENDED_PEN_S = (\d+)/));

@@ -2,16 +2,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, unlinkSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { createContext, runInContext } from "node:vm";
+import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
 import {
-  summarizeCpuProfile, hitchWindowsFromCpuProfile, summarizeHeapSample, shortUrl,
+  logpointRingKey, summarizeCpuProfile, hitchWindowsFromCpuProfile, summarizeHeapSample, shortUrl,
 } from "../../tools/mcp/js-debugger-trace.mjs";
 import http from "node:http";
 import { debuggerRequest } from "../../tools/mcp/js-debugger-http.mjs";
-import { frame, paused, attached } from "../helpers/js-debugger-rig.mjs";
+import { FakeCdp, frame, paused, attached } from "../helpers/js-debugger-rig.mjs";
 
 /** Minimal V8 CPU profile: one hot sample with an 80 ms timeDelta (hitch). */
 function fixtureCpuProfile() {
@@ -406,21 +409,287 @@ test("T4: setting a breakpoint at an owned location removes the old CDP breakpoi
   await assert.rejects(s.setBreakpoint(frame.url, 4, 3, "x === 3"), /old condition may still be armed/);
   assert.equal(s.breakpoints.get("same").condition, "x === 2", "a failed remove must not claim the new condition");
 });
-test("A1: logpoint condition never pauses, records into a page ring, and read/clear go through Runtime.evaluate", async () => {
+test("temporary collection refuses occupied or repeated positions before touching existing breakpoints", async () => {
   const { s, c } = await attached();
-  const r = await callTool(s, "debugger_logpoint", { url: frame.url, line: 4, expression: "speed * 2" });
-  assert.equal(r.isError, false); const call = c.calls.find(x => x.method === "Debugger.setBreakpointByUrl");
-  assert.match(call.params.condition, /return false\}\)\(\)$/); assert.match(call.params.condition, /speed \* 2/);
-  // Execute the generated condition for real, in a scope that defines `speed`.
-  const run = (speed) => new Function("speed", "globalThis_", `return ${call.params.condition.replaceAll("globalThis", "globalThis_")}`)(speed, globalThis_);
-  var globalThis_ = {}; assert.equal(run(2), false); run(NaN); run(Infinity);
-  const ring = globalThis_.__apexDbgLog[r.structuredContent.id];
-  assert.deepEqual(ring.items.map(i => i.v), [4, "NaN", "Infinity"]); assert.equal(ring.n, 3);
+  const picked = await s.setBreakpoint(frame.url, 7, 1, "speed > 100");
+  const other = { url: frame.url, line: 8, expression: "speed" };
+  const before = c.calls.length;
+  const occupied = await callTool(s, "debugger_collect", {
+    logpoints: [other, { ...other, line: 7 }], trigger: "simulate()",
+  });
+  assert.equal(occupied.isError, true);
+  assert.deepEqual([...s.breakpoints.keys()], [picked.id]);
+  const duplicate = await callTool(s, "debugger_collect", {
+    logpoints: [other, { ...other, column: 1, expression: "gear" }], trigger: "simulate()",
+  });
+  assert.equal(duplicate.isError, true);
+  assert.equal(s.logpoints.size, 0);
+  assert.equal(c.calls.length, before, "invalid collections must neither install probes nor run their trigger");
+  assert.equal(s.breakpoints.get(picked.id).condition, "speed > 100");
+});
+async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars = 200, evidenceRoot,
+  context = createContext({ performance: { now: () => 1 } }) } = {}) {
+  const { s, c } = await attached();
+  if (evidenceRoot) s.evidenceRoot = evidenceRoot;
+  const r = await callTool(s, "debugger_logpoint", { url: frame.url, line: 4, expression, maxHits, maxChars });
+  assert.equal(r.isError, false);
+  const { id, breakpointId } = r.structuredContent;
+  const { condition } = c.calls.find(x => x.method === "Debugger.setBreakpointByUrl").params;
+  const run = sample => { context.sample = sample; return runInContext(condition, context); };
+  const evaluate = async (method, params) => {
+    if (method !== "Runtime.evaluate") return {};
+    const value = runInContext(params.expression, context);
+    return { result: { value: JSON.parse(JSON.stringify(value)) } };
+  };
+  c.reply = evaluate;
+  return { s, c, id, key: logpointRingKey(s.generation, id), breakpointId, context, run, evaluate };
+}
+
+test("A1: logpoint condition never pauses, records into a page ring, and read/clear go through Runtime.evaluate", async () => {
+  const { s, c, key, context, run } = await attachedLogpoint({ expression: "sample * 2" });
+  assert.equal(run(2), false); run(NaN); run(Infinity);
+  const ring = context.__apexDbgLog[key];
+  assert.deepEqual(Array.from(ring.items, i => i.v), [4, "NaN", "Infinity"]); assert.equal(ring.n, 3);
   for (let i = 0; i < 150; i++) run(i); assert.equal(ring.items.length, 100, "ring is bounded"); assert.equal(ring.n, 153);
-  c.reply = async (method, params) => { assert.equal(method, "Runtime.evaluate"); return { result: { value: { lp1: { hits: 3, retained: 3, items: [{ i: 1, v: "NaN" }] } } } }; };
   const read = await callTool(s, "debugger_logpoint_read", { clear: true });
-  assert.equal(read.structuredContent.logpoints[0].hits, 3); assert.match(c.calls.at(-1).params.expression, /clear/);
+  assert.equal(read.isError, false);
+  assert.equal(read.structuredContent.logpoints[0].hits, 153);
+  assert.equal(read.structuredContent.logpoints[0].items.length, 50);
+  assert.equal(read.structuredContent.cleared, true);
+  assert.equal(ring.n, 0);
+  assert.equal(ring.items.length, 0);
+  assert.deepEqual((await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts, []);
   paused(c); assert.equal((await callTool(s, "debugger_logpoint_read", {})).isError, true);
+});
+for (const cleanup of ["remove", "detach"]) {
+  test(`two debugger attachments isolate equal logpoint IDs across clear and ${cleanup}`, async t => {
+    const first = await attachedLogpoint();
+    const second = await attachedLogpoint({ context: first.context });
+    t.after(async () => { await first.s.detach(); await second.s.detach(); });
+    assert.equal(first.id, second.id);
+    first.run("first target value");
+    second.run("second target value");
+    const cleared = await callTool(first.s, "debugger_logpoint_read", { id: first.id, clear: true });
+    assert.equal(cleared.isError, false);
+    assert.equal(cleared.structuredContent.cleared, true);
+    assert.deepEqual(cleared.structuredContent.logpoints[0].items.map(row => row.v), ["first target value"]);
+    first.run("first after clear");
+    second.run("second after clear");
+    const result = cleanup === "remove" ? await callTool(first.s, "debugger_remove_breakpoint", { id: first.breakpointId }) :
+      await callTool(first.s, "debugger_detach");
+    assert.equal(result.isError, false);
+    assert.deepEqual(Object.keys(first.context.__apexDbgLog), [second.key]);
+    const remain = await callTool(second.s, "debugger_logpoint_read", { id: second.id });
+    assert.equal(remain.isError, false);
+    assert.deepEqual(remain.structuredContent.logpoints[0].items.map(row => row.v), ["second target value", "second after clear"]);
+  });
+}
+test("oversized logpoint clear saves exact values before trimming and preserves intervening hits", async t => {
+  const { s, c, id, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
+  const dir = "artifacts/agent-output";
+  const previous = new Set(existsSync(dir) ? readdirSync(dir) : []);
+  const value = "🧪".repeat(225);
+  for (let i = 1; i <= 300; i++) run(`${i}:${value}`);
+  let artifact;
+  t.after(() => { if (artifact) unlinkSync(artifact); });
+  let evaluations = 0;
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate" && ++evaluations === 2) {
+      const name = readdirSync(dir).find(file => file.startsWith("debugger-logpoint-clear-") && !previous.has(file));
+      assert.ok(name, "the pre-clear snapshot exists before the target discards history");
+      artifact = `${dir}/${name}`;
+      run("first new hit");
+      run("second new hit");
+    }
+    return evaluate(method, params);
+  };
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300 });
+  assert.equal(result.isError, false);
+  const body = result.structuredContent;
+  assert.equal(body.cleared, true);
+  assert.equal(body.artifact.path, artifact);
+  assert.equal(body.truncated, true);
+  assert.equal(body.logpoints[0].itemsInArtifact, 300);
+  assert.deepEqual(body.logpoints[0].items, []);
+  const { evidenceReceipts: [receipt] } = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent;
+  assert.equal(receipt.receiptId, body.receiptId);
+  assert.equal(receipt.status, "cleared");
+  assert.equal(receipt.logpointId, id);
+  assert.equal(receipt.logpointCount, 1);
+  assert.deepEqual(receipt.artifact, body.artifact);
+  const saved = JSON.parse(readFileSync(artifact, "utf8"));
+  assert.equal(saved.cleared, false);
+  assert.deepEqual(saved.logpoints[0].items.map(i => i.v), Array.from({ length: 300 }, (_, i) => `${i + 1}:${value}`));
+  const page = readOutputCollection({ artifact, pointer: "/logpoints/0/items", offset: 298, limit: 2 });
+  assert.deepEqual(page.items.map(i => i.i), [299, 300]);
+  assert.equal(page.nextOffset, null);
+  const after = await callTool(s, "debugger_logpoint_read", { id });
+  assert.equal(after.structuredContent.logpoints[0].hits, 2);
+  assert.deepEqual(after.structuredContent.logpoints[0].items.map(({ i, v }) => [i, v]), [[1, "first new hit"], [2, "second new hit"]]);
+});
+test("an interrupted oversized clear receipt survives a new target attachment and a late old acknowledgment", async t => {
+  const { s, c, id, key, context, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
+  const value = "🧪".repeat(225);
+  for (let i = 0; i < 150; i++) run(value);
+  const trimming = Promise.withResolvers(), releaseAck = Promise.withResolvers();
+  let evaluations = 0;
+  c.reply = async (method, params) => {
+    const result = await evaluate(method, params);
+    if (method === "Runtime.evaluate" && ++evaluations === 2) {
+      trimming.resolve();
+      await releaseAck.promise;
+    }
+    return result;
+  };
+  const pendingClear = callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300 });
+  t.after(() => { releaseAck.resolve(); });
+  await Promise.race([trimming.promise, pendingClear]);
+  const beforeReads = c.calls.length;
+  const pending = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.equal(pending.isError, false);
+  assert.equal(pending.structuredContent.scope, "debugger-session");
+  const [receipt] = pending.structuredContent.evidenceReceipts;
+  t.after(() => unlinkSync(receipt.artifact.path));
+  assert.equal(receipt.status, "pending");
+  assert.equal(receipt.target.id, "t");
+  assert.equal(c.calls.length, beforeReads);
+  assert.equal(context.__apexDbgLog[key].n, 0, "the target applied the clear before its response was lost");
+  const { items } = readOutputCollection({ artifact: receipt.artifact.path, pointer: "/logpoints/0/items", limit: 1 });
+  assert.equal(items[0].v, value);
+  const detached = await callTool(s, "debugger_detach");
+  assert.equal(detached.structuredContent.cleanupAcknowledged, true);
+  const detachedReceipt = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts[0];
+  assert.deepEqual(detachedReceipt, { ...receipt, status: "unconfirmed" });
+
+  const replacement = new FakeCdp();
+  s.discover = async () => [{ type: "page", id: "replacement", url: "about:blank", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/replacement" }];
+  s.open = async () => replacement;
+  const reattached = await callTool(s, "debugger_attach", { targetId: "replacement" });
+  assert.equal(reattached.structuredContent.target.id, "replacement");
+  releaseAck.resolve();
+  const lost = await pendingClear;
+  assert.equal(lost.structuredContent.clearStatus, "unconfirmed");
+  assert.equal(lost.structuredContent.receiptId, receipt.receiptId);
+  const finalState = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent;
+  assert.deepEqual(finalState.evidenceReceipts, [detachedReceipt]);
+  assert.equal((await callTool(s, "debugger_state")).structuredContent.evidenceReceipts, undefined);
+  await callTool(s, "debugger_detach");
+});
+test("recent evidence receipts are bounded, expire, and are separate from operation lookup", async t => {
+  const { s, c } = await attached();
+  t.mock.timers.enable({ apis: ["Date"] });
+  const ids = [];
+  for (let i = 0; i < 10; i++) {
+    const artifact = { path: `artifacts/agent-output/fixture-${i}.json`, bytes: 140_000, kind: "json", tool: "debugger-logpoint-clear" };
+    const record = s.registerLogpointClearEvidence(c, s.attachGeneration, artifact, { logpointCount: 1 });
+    record.finish("cleared");
+    ids.push(record.receiptId);
+  }
+  const state = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.deepEqual(state.structuredContent.evidenceReceipts.map(row => row.receiptId), ids.slice(-8).reverse());
+  const mixed = await callTool(s, "debugger_state", { evidenceOnly: true, operationId: 1 });
+  assert.equal(mixed.isError, true);
+  t.mock.timers.tick(ARTIFACT_TTL_MS);
+  const expired = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.deepEqual(expired.structuredContent.evidenceReceipts, []);
+});
+test("a fresh debugger recovers only receipts under the preselected recovery capability", async t => {
+  const root = mkdtempSync("artifacts/debugger-restart-test-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const recoveryKey = randomBytes(32).toString("hex");
+  const { s, c, id, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
+  const value = "🧪".repeat(225);
+  for (let i = 0; i < 150; i++) run(value);
+  const before = c.calls.length;
+  assert.equal((await callTool(s, "debugger_logpoint_read", { id, recoveryKey })).isError, true);
+  assert.equal((await callTool(s, "debugger_logpoint_read", { id, clear: true, recoveryKey: "g".repeat(64) })).isError, true);
+  assert.equal(c.calls.length, before);
+  const restarted = new DebugSession({ evidenceRoot: root });
+  const query = key => callTool(restarted, "debugger_state", { evidenceOnly: true, recoveryKey: key });
+  let during;
+  let evaluations = 0;
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate" && ++evaluations === 2) during = (await query(recoveryKey)).structuredContent.evidenceReceipts[0];
+    return evaluate(method, params);
+  };
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey });
+  assert.equal(result.isError, false);
+  assert.equal(during.status, "unconfirmed");
+  assert.equal(during.receiptId, result.structuredContent.receiptId);
+  const recovered = (await query(recoveryKey)).structuredContent;
+  assert.equal(recovered.scope, "debugger-recovery");
+  const [receipt] = recovered.evidenceReceipts;
+  assert.deepEqual(receipt, { ...during, status: "cleared" });
+  assert.equal(readOutputCollection({ root, artifact: receipt.artifact.path, pointer: "/logpoints/0/items", limit: 1 }).items[0].v, value);
+  assert.deepEqual((await query(randomBytes(32).toString("hex"))).structuredContent.evidenceReceipts, []);
+  assert.deepEqual((await callTool(restarted, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts, []);
+  assert.equal((await callTool(restarted, "debugger_state", { recoveryKey })).isError, true);
+
+  const dir = `${root}/artifacts/debugger-receipts`;
+  const [file] = readdirSync(dir);
+  assert.equal(statSync(dir).mode & 0o077, 0);
+  assert.equal(statSync(`${dir}/${file}`).mode & 0o077, 0);
+  const restored = readFileSync(`${dir}/${file}`, "utf8");
+  assert.equal(restored.includes(recoveryKey), false);
+  writeFileSync(`${dir}/${file}`, JSON.stringify({ ...receipt, artifact: { ...receipt.artifact, path: "artifacts/agent-output/../private.json" } }));
+  assert.deepEqual((await query(recoveryKey)).structuredContent.evidenceReceipts, []);
+  writeFileSync(`${dir}/${file}`, restored);
+  t.mock.timers.enable({ apis: ["Date"], now: receipt.expiresAt });
+  assert.deepEqual((await query(recoveryKey)).structuredContent.evidenceReceipts, []);
+});
+test("failed durable receipt storage leaves the target ring untouched", async t => {
+  const root = mkdtempSync("artifacts/debugger-restart-test-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(`${root}/artifacts`);
+  mkdirSync(`${root}/outside`, { mode: 0o700 });
+  symlinkSync("../outside", `${root}/artifacts/debugger-receipts`, "dir");
+  const { s, c, id, key, context, run } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
+  for (let i = 0; i < 150; i++) run("🧪".repeat(225));
+  const before = c.calls.length;
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey: randomBytes(32).toString("hex") });
+  assert.equal(result.isError, true);
+  assert.equal(c.calls.length - before, 1);
+  assert.equal(context.__apexDbgLog[key].n, 150);
+  assert.deepEqual(readdirSync(`${root}/outside`), []);
+});
+test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", async () => {
+  for (const replaced of [true, false]) {
+    const { s, c, id, key, context, run, evaluate } = await attachedLogpoint();
+    run("captured value");
+    let evaluations = 0;
+    c.reply = async (method, params) => {
+      if (method === "Runtime.evaluate" && ++evaluations === 2) {
+        if (replaced) {
+          delete context.__apexDbgLog[key];
+          run("replacement ring");
+        } else {
+          await evaluate(method, params);
+          throw Error("fixture lost the clear acknowledgment");
+        }
+      }
+      return evaluate(method, params);
+    };
+    const result = await callTool(s, "debugger_logpoint_read", { id, clear: true });
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.cleared, replaced ? false : null);
+    assert.equal(result.structuredContent.clearStatus, replaced ? "snapshot-changed" : "unconfirmed");
+    assert.equal(result.structuredContent.logpoints[0].items[0].v, "captured value");
+    const after = await callTool(s, "debugger_logpoint_read", { id });
+    assert.deepEqual(after.structuredContent.logpoints[0].items.map(row => row.v), replaced ? ["replacement ring"] : []);
+  }
+});
+test("a logpoint snapshot above the CDP budget fails before clearing the ring", async () => {
+  const { s, c, id, key, context, run } = await attachedLogpoint();
+  run("fixture placeholder");
+  const [item] = context.__apexDbgLog[key].items;
+  item.v = "x".repeat(2_100_000);
+  const before = c.calls.length;
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true });
+  assert.equal(result.isError, true);
+  assert.equal(c.calls.length - before, 1);
+  assert.equal(context.__apexDbgLog[key].n, 1);
+  assert.equal(context.__apexDbgLog[key].items[0], item);
+  assert.equal(Object.hasOwn(context.__apexDbgLog[key], "clearToken"), false);
 });
 test("A2: exception log records message/location/top-5 stack and auto-resumes without surfacing a pause", async () => {
   const { s, c } = await attached();
@@ -499,6 +768,63 @@ test("W25a: debugger_profile start/stop cpu returns bounded summary", async () =
     ["Profiler.enable", "Profiler.setSamplingInterval", "Profiler.start", "Profiler.stop", "Profiler.disable"],
   );
   await s.detach();
+});
+
+for (const kind of ["cpu", "heap"]) {
+  const stop = kind === "cpu" ? "Profiler.stop" : "HeapProfiler.stopSampling";
+  const disable = kind === "cpu" ? "Profiler.disable" : "HeapProfiler.disable";
+  test(`debugger_profile keeps a failed ${kind} stop recoverable when disable also fails`, async t => {
+    const { s, c } = await attached();
+    t.after(() => s.detach());
+    let failing = true;
+    c.reply = async method => {
+      if (failing && method === stop) throw Error("injected stop failure");
+      if (failing && method === disable) throw Error("injected disable failure");
+      if (method === stop) return { profile: kind === "cpu" ? fixtureCpuProfile() : { head: {} } };
+      return {};
+    };
+    assert.equal((await callTool(s, "debugger_profile", { action: "start", kind })).isError, false);
+    const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.stopped, undefined);
+    assert.deepEqual(c.calls.slice(-2).map(call => call.method), [stop, disable]);
+    const pending = (await callTool(s, "debugger_profile", { action: "status" })).structuredContent.profiling;
+    assert.equal(pending.kind, kind);
+    assert.equal(pending.cleanupPending, true);
+    assert.equal((await callTool(s, "debugger_state", {})).structuredContent.profiling.cleanupPending, true);
+    failing = false;
+    const retried = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(retried.isError, false);
+    assert.equal(retried.structuredContent.kind, kind);
+    assert.equal(s.state().profiling, null);
+  });
+
+  test(`debugger_profile disables ${kind} profiling before inspecting a malformed profile`, async t => {
+    const { s, c } = await attached();
+    t.after(() => s.detach());
+    c.reply = async () => ({});
+    assert.equal((await callTool(s, "debugger_profile", { action: "start", kind })).isError, false);
+    const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+    assert.equal(failed.isError, true);
+    assert.equal(failed.structuredContent.summary, undefined);
+    assert.deepEqual(c.calls.slice(-2).map(call => call.method), [stop, disable]);
+    assert.equal(s.state().profiling, null);
+  });
+}
+
+test("debugger_profile clears a failed stop after disable acknowledges cleanup", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  c.reply = async method => {
+    if (method === "Profiler.stop") throw Error("injected stop failure");
+    return {};
+  };
+  assert.equal((await callTool(s, "debugger_profile", { action: "start" })).isError, false);
+  const failed = await callTool(s, "debugger_profile", { action: "stop", save: false });
+  assert.equal(failed.isError, true);
+  assert.equal(failed.structuredContent.error, "injected stop failure");
+  assert.equal(c.calls.at(-1).method, "Profiler.disable");
+  assert.equal(s.state().profiling, null);
 });
 
 test("W25a: debugger_profile refuses while paused; hitch uses evaluate", async () => {

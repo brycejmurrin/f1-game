@@ -1,5 +1,5 @@
 // apex-tools-mcp-surface.test.mjs — apex-tools MCP (local CLI wrap): status, job waits, compact descriptions, UI inspector, garage plan and server lifecycle.
-// APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
+// APEX_MCP_MOCK=1, dryRun, or a Node VM probe — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
 import "../helpers/git-fixture-env.mjs";
 import { describe, test } from "node:test";
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, LOCK, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // 2026-10-10: "does the running server need a restart?" was a guess all session. apex_status now says: the server's start time, and
@@ -103,6 +103,107 @@ test("apex_agent describe without an id is refused up front, with the id forms",
   assert.match(bad.fix, /corner:T3/);
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.argv.slice(-4), ["monza", "describe", "--id", "corner:T3"]);
+});
+
+test("apex_agent publishes a typed VM mode and validates frame and renderer requests before dispatch", () => {
+  const [help, plan, browser, ...invalid] = callTools([
+    ["apex_help", { tool: "apex_agent" }],
+    ["apex_agent", { track: "bahrain", command: "track", what: "corners", vm: true, dryRun: true }],
+    ["apex_agent", { command: "render", vm: false, dryRun: true }],
+    ...["render", "frame", "plan", "visible"].map(command => ["apex_agent", { command, vm: true, dryRun: true }]),
+    ["apex_agent", { command: "describe", vm: true, dryRun: true }],
+    ["apex_agent", { vm: true, backend: "webgl2", dryRun: true }],
+    ["apex_agent", { vm: true, track: "not-a-circuit", dryRun: true }],
+    ["apex_agent", { vm: true, url: "http://127.0.0.1:3456", dryRun: true }],
+    ["apex_agent", { vm: "true", dryRun: true }],
+  ]).map(r => r.body);
+  assert.equal(help.inputSchema.properties.vm.type, "boolean");
+  assert.match(help.inputSchema.properties.vm.description, /no renderer and no browser lock/);
+  assert.deepEqual(plan.argv.slice(-5), ["bahrain", "track", "--what", "corners", "--vm"]);
+  assert.equal(plan.mode, "vm");
+  assert.equal(plan.renderer, null);
+  assert.equal(browser.mode, "browser");
+  assert.equal(browser.renderer, "three");
+  assert.equal(browser.argv.includes("--vm"), false);
+  assert.equal(invalid.length, 9);
+  for (const result of invalid) {
+    assert.equal(result.ok, false);
+    assert.equal(result.argv, undefined);
+  }
+  assert.equal(invalid[7].error, "url_not_supported");
+  for (const result of invalid.slice(0, 4)) assert.match(result.message, /requires a drawn browser frame/);
+});
+
+test("apex_agent runs the real Bahrain VM beside simulated browser occupancy without taking its lock", t => {
+  const liveBrowser = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n" +
+    "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-apex-test --headless\n";
+  const call = (args) => {
+    const r = spawnSync(process.execPath, [MCP, "call", "apex_agent", JSON.stringify(args)], {
+      encoding: "utf8", cwd: ROOT, timeout: 30000,
+      env: { ...process.env, APEX_MCP_MOCK: "0", APEX_MCP_PS: liveBrowser, APEX_SUBAGENT: "1", APEX_BROWSER_LOCK: LOCK },
+    });
+    assert.ifError(r.error);
+    return { status: r.status, body: JSON.parse(r.stdout) };
+  };
+  const browser = call({ track: "bahrain", command: "track", dryRun: true });
+  assert.equal(browser.status, 1);
+  assert.equal(browser.body.error, "playwright_live");
+  const vm = call({ track: "bahrain", command: "track", what: "corners", vm: true });
+  assert.equal(vm.status, 0, vm.body.stderr);
+  assert.equal(vm.body.mode, "vm");
+  assert.equal(vm.body.renderer, null);
+  assert.equal(vm.body.out.track.id, "bahrain");
+  assert.equal(vm.body.out.corners.length, 13);
+  assert.ok(vm.body.out.source);
+  const full = call({ track: "bahrain", command: "model", detail: "full", limit: 1000, vm: true });
+  const artifact = full.body.artifact?.path;
+  if (artifact) t.after(() => fs.rmSync(path.join(ROOT, artifact), { force: true }));
+  assert.equal(full.status, 0, full.body.stderr);
+  assert.equal(full.body.ok, true);
+  assert.equal(full.body.truncated, true);
+  assert.equal(full.body.out, undefined);
+  assert.ok(full.body.artifact.bytes > full.body.maxBytes);
+  const saved = JSON.parse(fs.readFileSync(path.join(ROOT, artifact), "utf8"));
+  assert.equal(saved.out.track.id, "bahrain");
+  assert.equal(saved.out.detail, "full");
+  assert.equal(saved.mode, "vm");
+  assert.equal(fs.existsSync(LOCK), false);
+});
+
+test("chat gateway dispatches the agent VM while a browser call holds the ordered queue", async () => {
+  const { createGateway } = await import("../../tools/mcp/chat-gateway.mjs");
+  const browserStarted = Promise.withResolvers();
+  const browserReleased = Promise.withResolvers();
+  const forwarded = [];
+  const gateway = await createGateway({ connect: async upstream => ({
+    listTools: async () => ({ tools: [{ name: upstream === "apex-tools" ? "apex_agent" : "probe", description: "Browser test fixture", inputSchema: { type: "object" } }] }),
+    callTool: async request => {
+      forwarded.push(request);
+      if (upstream === "chrome-devtools") {
+        browserStarted.resolve();
+        await browserReleased.promise;
+      }
+      return { content: [], structuredContent: { ok: true } };
+    },
+    close: async () => {},
+  }) });
+  const browser = gateway.call({ name: "chrome_devtools__probe" });
+  try {
+    await browserStarted.promise;
+    const agent = { name: "apex_tools__apex_agent", arguments: { vm: true, command: "track" } };
+    const vm = gateway.call(agent);
+    await new Promise(setImmediate);
+    assert.deepEqual(forwarded[1], { name: "apex_agent", arguments: agent.arguments });
+    assert.equal((await vm).structuredContent.ok, true);
+    browserReleased.resolve();
+    await browser;
+    assert.equal((await gateway.call({ ...agent, arguments: { vm: false } })).isError, true);
+    assert.deepEqual(forwarded.map(call => call.name), ["probe", "apex_agent"]);
+  } finally {
+    browserReleased.resolve();
+    await browser;
+    await gateway.close();
+  }
 });
 
 test("a CLI that fails with its own {error, message, fix} has them lifted out of `out`", async () => {
@@ -426,6 +527,43 @@ test('saved UI diffs are browser free, reject incompatible or oversized evidence
     let b = JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text);
     assert.equal(b.ok, true); assert.equal(b.browser, false);
     assert.equal(b.comparisons[0].changedTotal, 1); assert.equal(b.comparisons[0].issues.length, 100); assert.equal(b.comparisons[0].totals.issues, 101);
+    save('after', { ...report, viewport: { height: 390, width: 844 }, controls: [{ binding: { status: 'unmapped' }, value: 'one', selector: '#a' }] });
+    b = JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text);
+    assert.equal(b.ok, true);
+    assert.equal(b.comparisons[0].changedTotal, 0);
+    assert.equal(b.comparisons[0].viewportChanged, false);
+
+    const large = (letter, largeDiagnostics = false) => ({ provenance: report.provenance,
+      records: [{ width: 844, height: 390 }, { width: 390, height: 844 }].map(viewport => ({
+        phase: 'forward', requestedViewport: viewport, inspection: {
+          viewport, controls: Array.from({ length: 100 }, (_, i) => ({
+            selector: `#control-${i}`, name: letter.repeat(512), description: letter.repeat(512), value: letter.repeat(512),
+            ...(i === 0 ? { box: { x: letter === 'a' ? 0 : 8 } } : {}),
+          })), issues: letter === 'a' ? [] : [{ kind: 'test' }],
+        },
+      })),
+      errors: largeDiagnostics ? Array.from({ length: 10 }, () => ({ kind: 'pageerror',
+        details: Array.from({ length: 40 }, () => Array(4).fill(letter.repeat(512))),
+      })) : [],
+    });
+    save('before', large('a')); save('after', large('b', true));
+    const compact = handler({ before: './'.repeat(256 * 1024) + 'before', after: 'after' }).content[0].text;
+    b = JSON.parse(compact);
+    assert.equal(b.ok, true);
+    assert.equal(b.truncated, true);
+    assert.ok(Buffer.byteLength(compact) <= 512 * 1024);
+    assert.equal(b.beforeFile, 'before');
+    assert.equal(b.afterFile, 'after');
+    assert.deepEqual(b.comparisons.map(({ index, viewport, changedTotal, totals, truncated }) =>
+      ({ index, viewport, changedTotal, totals, truncated })), [
+      { index: 0, viewport: { width: 844, height: 390 }, changedTotal: 100, totals: { added: 0, removed: 0, layout: 1, layoutContexts: 0, issues: 1 }, truncated: true },
+      { index: 1, viewport: { width: 390, height: 844 }, changedTotal: 100, totals: { added: 0, removed: 0, layout: 1, layoutContexts: 0, issues: 1 }, truncated: true },
+    ]);
+    assert.ok(b.comparisons.every(c => !Object.hasOwn(c, 'changed')));
+    assert.equal(b.afterDiagnostics.pageErrors, 10);
+    assert.equal(b.afterDiagnostics.truncated, true);
+
+    save('before', report);
     save('after', { ...report, viewport: { width: 1280, height: 800 } });
     assert.equal(JSON.parse(handler({ before: 'before', after: 'after' }).content[0].text).error, 'incompatible_inspections');
     save('after', { invalid: true });
@@ -447,6 +585,49 @@ test('named UI mission plans cannot supply actions or unbounded capture budgets'
   assert.ok(b.argv.includes('replay'));
 });
 
+test('a named mission dry-run plan executes directly without a scenario file or browser', () => {
+  const out = path.join(mkTmpDir('apex-named-replay-'), 'planned');
+  const result = callCli('apex_ui_mission_plan', { mission: 'settings-persistence', out, maxShots: 2, timeoutSeconds: 45, dryRun: true });
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(result.stdout);
+  const planDir = path.dirname(path.resolve(ROOT, plan.scenario));
+  assert.equal(path.dirname(planDir), out);
+  assert.deepEqual(plan.argv.slice(2), ['replay', '--mission', 'settings-persistence', '--out', path.join(planDir, 'run'), '--max-shots', '2', '--timeout-seconds', '45']);
+  assert.equal(plan.written, false);
+  assert.equal(fs.existsSync(out), false);
+  const run = spawnSync(plan.argv[0], [...plan.argv.slice(1), '--dry-run'], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...process.env, APEX_SUBAGENT: '1' },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const replay = JSON.parse(run.stdout);
+  assert.equal(replay.browser, false);
+  assert.equal(replay.planOnly, true);
+  assert.equal(replay.mission, plan.mission);
+  assert.equal(replay.oracle, 'binding');
+  assert.deepEqual(replay.limits, { missions: 1, actions: 13, maxShots: 2, timeoutMs: 45000, timeoutScope: 'guided-actions-and-evidence-after-boot' });
+  assert.deepEqual(replay.limits, plan.limits);
+  assert.deepEqual(replay.evidence, plan.evidence);
+  assert.equal(fs.existsSync(out), false);
+});
+
+test('named mission plans isolate evidence and scenario snapshots under a shared output parent', () => {
+  const out = mkTmpDir('apex-named-plans-');
+  const plans = ['first-race', 'settings-persistence', 'first-race'].map(mission => {
+    const result = callCli('apex_ui_mission_plan', { mission, out }, { APEX_MCP_MOCK: '0' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  });
+  assert.equal(new Set(plans.map(plan => plan.evidence.reportJson)).size, plans.length);
+  assert.equal(new Set(plans.map(plan => plan.scenario)).size, plans.length);
+  for (const plan of plans) {
+    assert.equal(plan.written, true);
+    const snapshot = path.resolve(ROOT, plan.scenario);
+    assert.equal(path.dirname(path.dirname(snapshot)), out);
+    assert.equal(JSON.parse(fs.readFileSync(snapshot)).id, plan.mission);
+    assert.equal(fs.existsSync(path.dirname(plan.evidence.reportJson)), false, 'the browser-run directory is reserved for replay');
+  }
+});
+
 test('garage plan uses canonical frame/paint/team selectors and explicit budgets without a browser', () => {
   for (const args of [
     { team: 'invented' }, { frames: ['unknown'] },
@@ -464,6 +645,8 @@ test('garage plan uses canonical frame/paint/team selectors and explicit budgets
   const finishPlan = JSON.parse(gloss.stdout);
   assert.equal(finishPlan.browser, false); assert.equal(finishPlan.planOnly, true);
   assert.equal(finishPlan.plan.shotCount, 2); assert.equal(finishPlan.withinBudget, true);
+  const help = JSON.parse(callCli('apex_help', { tool: 'apex_garage_plan' }).stdout);
+  assert.deepEqual(help.inputSchema.dependentRequired, { field: ['options'], options: ['field'] });
 });
 
 test('canonical catalog and car filters integrate with the published MCP schemas', () => {
@@ -481,6 +664,22 @@ test('canonical catalog and car filters integrate with the published MCP schemas
     assert.ok(b.argv.includes('--cats=fuel')); assert.ok(b.argv.includes('--team=haas'));
     assert.equal(callCli(name, { ...args, team: 'invented', dryRun: true }).status, 1);
   }
+});
+
+test('named circuit locations are discoverable through the paged browser-free catalog', () => {
+  const args = { section: 'locations', track: 'bahrain', limit: 1 };
+  const [firstPage, secondPage, match, missingTrack] = callTools([
+    ['apex_catalog', args], ['apex_catalog', { ...args, offset: 1 }],
+    ['apex_catalog', { ...args, filter: 'sakhir tower' }], ['apex_catalog', { section: 'locations' }],
+  ]);
+  const first = firstPage.body, second = secondPage.body, filtered = match.body;
+  assert.equal(first.ok, true);
+  assert.equal(first.browser, false);
+  assert.equal(first.rows[0].track, 'bahrain');
+  assert.equal(first.nextOffset, second.offset);
+  assert.notEqual(second.rows[0].id, first.rows[0].id);
+  assert.equal(filtered.rows[0].id, 'bahrain/sakhir-tower');
+  assert.equal(missingTrack.body.error, 'bad_args');
 });
 
 test('the four diagnostics job kinds stay on apex_job_start (the apex_diagnostics wrap left 2026-11-03)', async () => {
