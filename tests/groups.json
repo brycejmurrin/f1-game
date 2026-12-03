@@ -3045,6 +3045,7 @@
         "tests/unit/save-durability.test.mjs",
         "tests/unit/save-file-golden.test.mjs",
         "tests/unit/save-file-read.test.mjs",
+        "tests/unit/save-file-write.test.mjs",
         "tests/unit/save-health-locale.test.mjs",
         "tests/unit/save-integrity-phase2.test.mjs",
         "tests/unit/screen-looks.test.mjs",
