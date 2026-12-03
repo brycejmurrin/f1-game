@@ -312,7 +312,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
     } finally { if (g) g.close(); }
     // Pipe writes can still be pending after console.log returns. Flush before
     // exiting so a large JSON result reaches the MCP caller in full.
-    await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write("", resolve))));
+    const streams = [process.stdout, process.stderr].filter(Boolean);
+    await Promise.all(streams.map(stream => new Promise(resolve => stream.write("", resolve))));
     process.exit(process.exitCode || 0);
   }
 
