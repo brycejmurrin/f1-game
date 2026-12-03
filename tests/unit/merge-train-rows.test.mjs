@@ -56,6 +56,7 @@ test("row 5: the fold guards are scoped by the paths a car adds; unknown paths r
   assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs"]);
   assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs"]);
   assert.deepEqual(names(["docs/VERIFICATION.md"]), []);
+  assert.deepEqual(names([".claude/agents/worker.md"]), ["skill-progressive.test.mjs"], "skill-progressive also walks .claude/agents");
   // every must-shrink baseline the fold re-derives is also screened (its test is a never-grow count)
   const reg = JSON.parse(fs.readFileSync(SHRINK_REGISTRY, "utf8")).baselines.map((b) => b.test);
   for (const t of reg) assert.ok(FOLD_GUARDS.some((g) => g.test === t), `${t} is a FOLD_GUARDS row`);
@@ -86,7 +87,7 @@ test("row 4: split bisect — the bisect train takes only suspects, the train st
   const run = (acc) => prs.map((pr) => [pr, acc({ car: { pr } })]);
   const bis = run(bisectAccept({ suspects: sus, cap: 2, mode: "suspects" }));
   assert.deepEqual(bis.filter(([, a]) => a.ok).map(([p]) => p), [1, 2], "two of the four suspects, nothing else");
-  assert.equal(bis.find(([p]) => p === 5)[1].why, `${PARALLEL}: the train stacked on this one (it did not ride the red train; the bisect train carries only its suspects)`);
+  assert.equal(bis.find(([p]) => p === 5)[1].why, `${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)`);
   assert.equal(bis.find(([p]) => p === 3)[1].why.startsWith(`${WAITING}: `), true);
   const oth = run(bisectAccept({ suspects: sus, cap: 2, mode: "others", under: 8400 }));
   assert.deepEqual(oth.filter(([, a]) => a.ok).map(([p]) => p), [5, 6, 7], "every other car, at full size");

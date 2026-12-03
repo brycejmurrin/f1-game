@@ -234,7 +234,7 @@ export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = n
   let took = 0;
   return (x) => {
     const sus = suspects.has(x.car.pr);
-    if (mode === "suspects" && !sus) return { ok: false, why: `${PARALLEL}: the train stacked on this one (it did not ride the red train; the bisect train carries only its suspects)` };
+    if (mode === "suspects" && !sus) return { ok: false, why: `${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)` };
     if (mode === "others" && sus) return { ok: false, why: `${WAITING}: the next train (it rode the red train; train #${under || "?"} under this one carries the bisect half)` };
     if (sus && took >= cap) return { ok: false, why: `${WAITING}: the next train (it rode the red train; this one takes ${cap} of its cars, bisect)` };
     const a = accept ? accept(x) : { ok: true };
@@ -761,7 +761,7 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0 }) => {
+  const accept = ({ car, tree, kept = 0, parent = "" }) => {
     const record = (ok, why) => { out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
     if (now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
@@ -796,7 +796,7 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
 export const FOLD_GUARDS = Object.freeze([
   { test: "tests/unit/transition-direct-calls.test.mjs", scope: /^js\/|^tests\/unit\/fixtures\/transition-direct-calls\.json$/ },
   { test: "tests/unit/wait-polling.test.mjs", scope: /^(?:tests|tools)\// },
-  { test: "tests/unit/skill-progressive.test.mjs", scope: /^\.claude\/skills\// },
+  { test: "tests/unit/skill-progressive.test.mjs", scope: /^\.claude\/(?:skills|agents)\// },
 ]);
 /** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
 export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));

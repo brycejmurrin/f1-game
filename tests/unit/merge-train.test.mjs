@@ -877,10 +877,12 @@ test("EARLY SCREEN (#8353 row 3): a train certain to close is screened past, so 
     const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
     assert.deepEqual({ tip: sc.tip, stack: sc.stack, rebase: sc.rebase }, { tip: f.base, stack: undefined, rebase: undefined });
     assert.deepEqual(sc.cars.map((c) => c.pr), [1, 2, 3, 4, 5], "the fold onto the tip, the closing train's cars included");
-    assert.ok(logs.includes("  train #100 is certain to close (red: CI failure on the train head): the screen measures the fold the next train needs, onto the tip"), logs.join("\n"));
+    const early = "  train #100 is certain to close (red: CI failure on the train head): the screen measures the fold the next train needs, onto the tip";
+    assert.deepEqual(logs.filter((l) => l === early), [early], logs.join("\n"));
     const r = await f.build();
     assert.equal(r.code, 0, r.logs.join("\n"));
-    assert.notEqual(r.logs.indexOf("= merge-train closed #100 (red): CI failure on the train head"), -1, r.logs.join("\n"));
+    const closed = "= merge-train closed #100 (red): CI failure on the train head";
+    assert.deepEqual(r.logs.filter((l) => l === closed), [closed], r.logs.join("\n"));
     affix(r.logs.at(-1), "= merge-train opened #200 — cars=#1,#2,#3,#4,#5 ");
   } finally { f.rm(); }
   // a stack on it: the screen measures the stack's rebase onto the tip, and the build rebases it in the same run
@@ -1720,7 +1722,8 @@ test("split bisect (#8353 row 4): a bisect with no suspect left to board folds t
     const r = await planTrain({ request, cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l) });
     assert.equal(r.error, undefined, r.error);
     assert.deepEqual(r.cars.map((c) => c.pr).sort(), [1, 2, 4, 5], "the others never wait on a bisect that cannot run");
-    assert.ok(logs.includes("  split bisect: no suspect boards, so the other cars fold as one mixed train"), logs.join("\n"));
+    const mixed = "  split bisect: no suspect boards, so the other cars fold as one mixed train";
+    assert.deepEqual(logs.filter((l) => l === mixed), [mixed], logs.join("\n"));
   } finally { f.rm(); }
 });
 
