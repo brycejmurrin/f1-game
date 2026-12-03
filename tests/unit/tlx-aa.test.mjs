@@ -193,6 +193,66 @@ for (const language of ["WGSL", "GLSL"]) test(`TRAA resolve and copy compile (${
   }
 });
 
+for (const language of ["WGSL", "GLSL"]) test(`#7948 m1: the TRAA copy folds the graded mirror inset (${language}); capture and release keep the overlay path`, async () => {
+  const fake = makeFakeGL(64, 32);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const materials = [], targets = [], passes = [];
+  try {
+    await renderer.init();
+    renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+    const ldr = new THREE.RenderTarget(64, 32); targets.push(ldr);
+    const graded = new THREE.RenderTarget(16, 8); targets.push(graded);
+    const { uniform } = THREE.TSL;
+    const mirrorU = { rect: uniform(new THREE.Vector4(4, 2, 16, 8)), hdr: uniform(1), flip: uniform(1) };
+    const mk = (extra) => A.taa(THREE, THREE.TSL, { ...extra,
+      runPass: (m, t) => passes.push([m.name, t]), ownRT: (rt) => { targets.push(rt); return rt; },
+      trackMaterial: (m) => materials.push(m), ldrTex: ldr.texture, depthTex: new THREE.DepthTexture(64, 32) });
+    const plain = mk({});
+    assert.equal(plain.mirror(graded.texture), false, "built without mirrorU: no fold, the host keeps its overlay");
+    const aa = mk({ mirrorU });
+    const P = persp(1, 2, 0.1, 1000), v = viewProj([0, 2, 0], [0, 2, -10], P);
+    const F = { invVP: v.inv, viewProj: v.vp, eye: [0, 2, 0] };
+    assert.equal(aa.mirror(graded.texture), true);
+    assert.equal(aa.state().mirFold, true);
+    passes.length = 0;
+    aa.resolve(F, 64, 32, null, true);
+    assert.deepEqual(passes.map((p) => p[0]), ["tlx-post-traa", "tlx-post-traa-out"], "still two draws: the fold adds none");
+    passes.length = 0;
+    aa.copyLast(null);
+    assert.equal(aa.state().mirFold, true, "a capture copy restores the fold afterwards");
+    assert.equal(aa.mirror(null), false, "no mirror this frame: the fold is off");
+    assert.equal(aa.state().mirFold, false);
+    aa.mirror(graded.texture); aa.release();
+    assert.equal(aa.state().mirFold, false, "release drops the graded target");
+    // The shader: one gradient tap of the mirror, inside one inset guard; the copy tap stays outside it.
+    const outs = materials.filter((m) => m.name === "tlx-post-traa-out");
+    const Builder = language === "WGSL" ? THREE.WGSLNodeBuilder : THREE.GLSLNodeBuilder;
+    const src = outs.map((mat) => {
+      const b = new Builder(new THREE.QuadMesh(mat), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader;
+    });
+    const grad = language === "WGSL" ? "textureSampleGrad" : "textureGrad";
+    assert.equal((src[0].match(new RegExp(`\\b${grad}\\(`, "g")) || []).length, 0, "the plain copy is unchanged");
+    const shader = src[1];
+    const sampler = new RegExp(`${grad}\\(\\s*\\w+\\s*,\\s*(\\w+)`).exec(shader)?.[1];
+    if (language === "WGSL") assert.ok(sampler && new RegExp(`var\\s+${sampler}\\s*:\\s*sampler\\b`).test(shader), "the cold placeholder declares the gradient sampler");
+    assert.equal((shader.match(new RegExp(`\\b${grad}\\(`, "g")) || []).length, 1, "one explicit-gradient mirror tap");
+    assert.doesNotMatch(shader, /\b(?:dpdx|dpdy|dFdx|dFdy)\s*\(/, "no lazy derivatives inside the varying guard");
+    const guards = shader.split("\n").filter((l) => /\bif\s*\(/.test(l) && />=/.test(l));
+    assert.equal(guards.length, 1, "one inset guard");
+    assert.equal((guards[0].match(/>=/g) || []).length, 2, "inclusive left/top");
+    assert.equal((guards[0].match(/<(?!=)/g) || []).length, 2, "exclusive right/bottom");
+    const head = shader.slice(0, shader.indexOf(guards[0]));
+    assert.match(head, /\b(?:textureSample|textureLoad|texture|texelFetch)\s*\(/, "the history copy tap runs before the guard (uniform control flow)");
+    plain.dispose(); aa.dispose();
+  } finally {
+    for (const m of materials) m.dispose();
+    for (const rt of targets) rt.dispose();
+    renderer.dispose();
+  }
+});
+
 test("#7386 A1: TAA idle for SHED_FRAMES presents releases both history targets; the next resolve re-allocates and resets", async () => {
   const post = fs.readFileSync(new URL("../../js/render/three/tlx-post.js", import.meta.url), "utf8");
   const SHED_FRAMES = Number(/const SHED_FRAMES = (\d+)/.exec(post)[1]);
