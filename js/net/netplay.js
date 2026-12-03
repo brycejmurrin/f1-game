@@ -825,18 +825,18 @@ const NetPlay = (function () {
       // when adoption is refused, exactly as for no_transport / no_track.
       if (active) {
         Log.warn("net", "play start fail already_active");
-        return { ok: false, error: "already_active", message: "A network race is already active." };
+        return NetBytes.ERR(NetBytes.CODE.ALREADY_ACTIVE, "A network race is already active.");
       }
       peerLaps = [];
       peerResult = null; resultCars = G.cars;
       resultWaitFrom = null;
       if (!opts.transport && !opts.session) {
         Log.warn("net", "play start fail no_transport");
-        return { ok: false, error: "no_transport", message: "No connection to race over." };
+        return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, "No connection to race over.");
       }
       if (!G.track) {
         Log.warn("net", "play start fail no_track");
-        return { ok: false, error: "no_track", message: "Load a track before starting a session." };
+        return NetBytes.ERR(NetBytes.CODE.NO_TRACK, "Load a track before starting a session.");
       }
 
       role = opts.role === "host" ? "host"
@@ -899,7 +899,7 @@ const NetPlay = (function () {
         localCar = null;
         session = null;
         Log.warn("net", "play start fail no_slot");
-        return { ok: false, error: "no_slot", message: "Could not find a grid slot for both drivers." };
+        return NetBytes.ERR(NetBytes.CODE.NO_SLOT, "Could not find a grid slot for both drivers.");
       }
 
       for (const entry of incoming) {
