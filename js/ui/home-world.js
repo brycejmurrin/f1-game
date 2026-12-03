@@ -156,8 +156,8 @@ const HomeWorld = (function () {
         pose.tgt[i] = endpoints.tgt[0][i] + (endpoints.tgt[1][i] - endpoints.tgt[0][i]) * u;
       }
       if (typeof FlybyClear !== "undefined") {
-        if (FlybyClear.clearEye) FlybyClear.clearEye(track, pose.eye);
-        if (FlybyClear.floorEye) FlybyClear.floorEye(track, pose.eye);
+        FlybyClear.clearEye(track, pose.eye);
+        FlybyClear.floorEye(track, pose.eye);
       }
       pose.fov = endpoints.fov; pose.cut = cut;
       pose.shiftX = pane ? 1 - pane.left - pane.right : 0;

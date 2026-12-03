@@ -21,7 +21,7 @@ const CamAvoid = (function () {
 
   /** True when FlybyClear reports the eye inside a solid prop (building, stand…). */
   function blocked(track, eye, margin) {
-    if (!track || typeof FlybyClear === "undefined" || !FlybyClear.insideProp) return null;
+    if (!track || typeof FlybyClear === "undefined") return null;
     return FlybyClear.insideProp(track, eye, margin == null ? MARGIN : margin);
   }
 
@@ -92,7 +92,7 @@ const CamAvoid = (function () {
       }
     }
     // The step-in can end on the corridor edge, under a different overhead box.
-    if (typeof FlybyClear !== "undefined" && FlybyClear.clearEye && !roadClear(track, eye, MARGIN)) {
+    if (typeof FlybyClear !== "undefined" && !roadClear(track, eye, MARGIN)) {
       FlybyClear.clearEye(track, eye, MARGIN);
     }
     return eye;

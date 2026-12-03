@@ -148,7 +148,7 @@ const ExtraRigs = (function () {
   /** Pit-wall / pit-lane camera — sits on the pit side looking across the car. */
   /** Walk the eye (x, z on _smpA) in from `lat` toward `inner` until it is clear of every solid prop. */
   function resite(track, lat, inner, eye) {
-    const n = (typeof FlybyClear !== "undefined" && FlybyClear.insideProp) ? Math.ceil(Math.abs(lat - inner) / PIT_SCAN) : 0;
+    const n = (typeof FlybyClear !== "undefined") ? Math.ceil(Math.abs(lat - inner) / PIT_SCAN) : 0;
     for (let i = 0; ; i++) {
       const l = n ? lat + (inner - lat) * i / n : lat;
       eye[0] = _smpA.p[0] + _smpA.r[0] * l;
