@@ -175,6 +175,19 @@ const RaceEntryProfile = (() => {
     return rows;
   }
 
+  // COMPILE BELONGS TO P2, NEVER P3 (#6609 step 9, #7918 m5). RACE! may WAIT on the menu's warm; starting one
+  // is the fallback, named here: "unbuilt" (introBuild: no menu world), "unwarmed" (introWarm: built, never
+  // warmed) or "race" (startRaceBody's warm:request). raceWarms counts the warms TLX ran inside the entry window
+  // (noteWarm's where loading|race); waitMs sums the Shaders spans. held: P2 owned every compile.
+  function compileVerdict(snap) {
+    const marks = (snap && snap.marks) || [], names = marks.map((m) => m && m.n);
+    const has = (n) => names.indexOf(n) >= 0;
+    const fallback = has("introBuild:start") ? "unbuilt" : has("warm:fallback:unwarmed") ? "unwarmed" : has("warm:request") ? "race" : null;
+    const raceWarms = names.filter((n) => n === "warm:where:loading" || n === "warm:where:race").length;
+    const waitMs = stagesFromSnapshot({ marks }).filter((r) => r.n === "awaitIntroWarm" && r.ms != null).reduce((a, r) => a + r.ms, 0);
+    return { fallback, raceWarms, waitMs: +waitMs.toFixed(2), held: !fallback && raceWarms === 0 };
+  }
+
   function stageTable(snap) {
     const s = snap || snapshot();
     const stages = stagesFromSnapshot(s);
@@ -188,6 +201,7 @@ const RaceEntryProfile = (() => {
       stages,
       blockMs: s.blockMs,
       maxBlockMs: s.maxBlockMs,
+      compile: compileVerdict(s),
     };
   }
 
@@ -458,7 +472,7 @@ const RaceEntryProfile = (() => {
   return {
     begin, beginUi, continueWindow, afterPaint, end, lap, mark, notePresent, tickFrame,
     requestWarm, noteWarm, raiseHandoff, span, spanAsync, afterPresent, runSession, clearMenuEntrySession,
-    snapshot, stageTable, diffStages, stagesFromSnapshot,
+    snapshot, stageTable, diffStages, stagesFromSnapshot, compileVerdict,
     introBudgetLeft, setProgressSink, softwareRaster, stallHandoffCover, readbackCover, bindGame,
     legs: () => legs.slice(),
     warmHistory: () => warmHistory.slice(),

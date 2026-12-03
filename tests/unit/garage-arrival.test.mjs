@@ -626,7 +626,7 @@ test('START from race settings: the sheet covers preparation (PREPARING…), nev
   const build = game.slice(game.indexOf('function introBuild(go)'), game.indexOf('function introWarm(go)'));
   const warm = game.slice(game.indexOf('function introWarm(go)'), game.indexOf('function startRaceCovered()'));
   assert.match(build, /\n  introCover\(info0, n\);\n/, 'a cold build is covered by the sheet or prep scrim');
-  assert.match(warm, /if \(cold\) introCover\(info, n\); else studioOpen\(n, info\);/, 'so is a cold warm');
+  assert.match(warm, /if \(cold\) \{ RaceEntryProfile\.mark\("warm:fallback:unwarmed"\); introCover\(info, n\); \} else studioOpen\(n, info\);/, 'so is a cold warm');
   const rs = readFileSync(new URL('../../js/race/race-settings.js', import.meta.url), 'utf8');
   const go = rs.slice(rs.indexOf('$("rs-go").onclick = () => {'), rs.indexOf('    }\n\n    return {'));
   assert.match(go, /raceIntro\(startRace, sheet, \$\("rs-go"\)\)/, 'race settings hands its sheet and button to the intro');

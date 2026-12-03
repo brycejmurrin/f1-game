@@ -3941,7 +3941,7 @@ function introWarm(go) {
   const n = ++_introRun, settings = entrySettings();
   const live = () => n === _introRun && state === "menu" && settings === entrySettings() && key === menuKey(trackIdx);
   const info = loadingInfo(), cold = _warmKey !== key;
-  if (cold) introCover(info, n); else studioOpen(n, info);
+  if (cold) { RaceEntryProfile.mark("warm:fallback:unwarmed"); introCover(info, n); } else studioOpen(n, info);   // RACE! starting a warm is P3's fallback (compileVerdict)
   let prepared = false;
   (async () => { try {
       await RaceEntryProfile.spanAsync("introWarm", async () => {
