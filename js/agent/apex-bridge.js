@@ -928,6 +928,8 @@ const ApexBridge = (function () {
   // (it must be up); `id` reads under one element instead. A denied area is skipped and counted, never described.
   // tools/bridge/overlay.mjs draws these boxes over a `snap` as SVG on the session side. Read-only.
   const DOM_MAX = 200, DOM_TEXT = 40, HEADINGS = new Set(["H1", "H2", "H3"]);
+  const deniedId = (id) => !!id && TAP_DENY.some((p) => id === p || id.startsWith(p + "-"));
+  const holdsDenied = (el) => Array.from(el.children || []).some((k) => k && (deniedId(k.id) || holdsDenied(k)));
   function dom(args) {
     const a = args || {};
     let root = null, name = screenNow();
@@ -946,14 +948,16 @@ const ApexBridge = (function () {
     const walk = (el) => {
       for (const c of el.children || []) {
         if (!c || c.nodeType !== 1 || c.hidden) continue;
-        if (c.id && TAP_DENY.some((p) => c.id === p || c.id.startsWith(p + "-"))) { refused++; continue; }
         if (!shown(c)) continue;
+        if (deniedId(c.id)) { refused++; continue; }
         const ctl = isControl(c), role = attr(c, "role");
         if (c.id || ctl || role || HEADINGS.has(c.tagName)) {
           if (nodes.length >= DOM_MAX) { truncated = true; return; }
           const r = c.getBoundingClientRect ? c.getBoundingClientRect() : null;
           if (r && r.width > 0 && r.height > 0) {
-            const label = attr(c, "aria-label") || (ctl || HEADINGS.has(c.tagName) || !(c.children && c.children.length) ? String(c.textContent || "").replace(/\s+/g, " ").trim() : "");
+            // textContent carries every descendant's text: a label is never built over a denied child (#8438 review).
+            const label = attr(c, "aria-label") || ((ctl || HEADINGS.has(c.tagName) || !(c.children && c.children.length)) && !holdsDenied(c)
+              ? String(c.textContent || "").replace(/\s+/g, " ").trim() : "");
             nodes.push(Object.assign({ tag: String(c.tagName).toLowerCase(), x: r2(r.left), y: r2(r.top), w: r2(r.width), h: r2(r.height) },
               c.id ? { id: c.id } : {}, role ? { role } : {}, ctl ? { control: true } : {}, label ? { text: label.slice(0, DOM_TEXT) } : {},
               c.disabled ? { disabled: true } : {}, attr(c, "aria-pressed") === "true" || c.checked ? { on: true } : {}));

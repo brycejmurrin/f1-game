@@ -801,8 +801,18 @@ test("dom: the screen's visible ids / controls with boxes and labels; denied are
   let y = 0;
   const box = (n) => { const r = { left: 10, top: (y += 20), width: 100, height: 18 }; n.getBoundingClientRect = () => r; for (const c of n.children) box(c); };
   box(w.extra.document.body);
+  // A control wrapping a denied child: its label must not carry that child's text.
+  const wrap = w.extra.document.getElementById("pm-units");
+  const btn = { tagName: "BUTTON", nodeType: 1, hidden: false, parentElement: pm, id: "pm-wrap", textContent: "OPEN token-form SECRET", attrs: {}, dataset: {},
+    getAttribute: (k) => btn.attrs[k] ?? null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) };
+  btn.children = [{ tagName: "SPAN", nodeType: 1, hidden: false, parentElement: btn, id: "pm-open-files-x", children: [], attrs: {}, getAttribute: () => null }];
+  pm.children.push(btn);
   const b = load({ search: "", extra: w.extra });
   const d = await b.api.handle({ cmd: "dom" });
+  const wrapped = d.value.nodes.find((n) => n.id === "pm-wrap");
+  assert.equal(wrapped.text, undefined, "no label over a denied child");
+  assert.equal(JSON.stringify(d.value).indexOf("SECRET"), -1);
+  assert.equal(wrap.id, "pm-units");
   assert.equal(d.ok, true, JSON.stringify(d));
   assert.equal(d.value.screen, "pause");
   assert.equal(d.value.root, "pausemenu");
@@ -810,7 +820,7 @@ test("dom: the screen's visible ids / controls with boxes and labels; denied are
   assert.ok(ids.includes("pm-audio") && ids.includes("pm-units-sel") && ids.includes("pm-fov"), ids.join());
   assert.equal(ids.includes("pm-open-files"), false, "a denied control is not described");
   assert.equal(ids.includes("cr-x"), false, "outside the screen's root");
-  assert.equal(d.value.refused, 1);
+  assert.equal(d.value.refused, 2, "pm-open-files and the wrapped denied span");
   const audio = d.value.nodes.find((n) => n.id === "pm-audio");
   assert.deepEqual(plain(audio), { tag: "button", x: 10, y: audio.y, w: 100, h: 18, id: "pm-audio", control: true, text: "MUSIC & SOUND… Music, radio" });
   assert.equal(d.value.nodes.find((n) => n.id === "pm-tab-hud").role, "tab");
