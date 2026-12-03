@@ -65,6 +65,31 @@ test("two runs on one seed: the same score and medal; RETRY restores the cold se
   assert.equal(row.n, 2);
 });
 
+test("a failed run has value 0, no medal, and the saved best stays", () => {
+  const G = run.G, key = "tyre-heat|classic";
+  const row = (G.store.get("learnMedals.v1", null) || {})[key];
+  assert.ok(row && row.best >= refs.tiers.bronze, "a clean run already saved a best: " + JSON.stringify(row));
+  // Above the saved best and above silver, so the old score (the in-window percent) would have banked a medal.
+  const measured = Math.max(refs.tiers.silver + 1, Math.ceil(row.best) + 1);
+  const Drill = vm.runInContext("TyreHeatDrill", run.g.ctx);
+  const Card = vm.runInContext("DrillCard", run.g.ctx);
+  const medals = vm.runInContext("DrillRegistry.get('tyre-heat').medals", run.g.ctx);
+  const scored = Drill.score(G, { clean: false, reason: "the car stopped", seconds: 40 }, {
+    runS: 100, inS: measured, w: { lo: 80, hi: 110, blister: 130 },
+    grain: 0, grain0: 0, firstIn: 12, tbMax: 90, slides: 0, surface: [], core: [],
+  });
+  assert.equal(scored.clean, false);
+  assert.equal(scored.value, 0);
+  assert.equal(scored.metrics[0][0], "In the window");
+  assert.equal(scored.metrics[0][1], measured.toFixed(0), "the card keeps the measured percent");
+  const medal = Card.medalOf(scored, medals);
+  assert.equal(medal, null);
+  Card.record(G.store, key, { ...scored, medal });
+  const after = G.store.get("learnMedals.v1", null)[key];
+  assert.equal(after.best, row.best, "a failed run does not replace the saved best");
+  assert.equal(after.medal, row.medal);
+});
+
 test("a weaving out-lap loads the tyre: the window comes sooner and the lap spends more of it there", () => {
   assert.ok(run.retry());
   const plain = run.drive(1);
