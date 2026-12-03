@@ -42,8 +42,8 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    step before `land`; sweeps skip parked PRs.
 4. **Already fixed** on the deploy tip: comment the evidence (sha and the repro you ran), close the issue as completed.
    No PR, no question.
-5. **Cap.** The brief's `STOP AT` (`start+<N>k` is a budget above your first turn's context; the worker brief
-   `tools/ci/worker-prompt.md`, its `Caps:` paragraph) and $10 soft (cost): finish the unit, push, refresh Plan and Hand-off,
+5. **Cap.** The brief's `STOP AT` (`start+<N>k`, a budget above your first turn's context) and the soft cost cap, both
+   set in one home (skill `dispatcher` `references/orchestrator-brief.md`, Worker cap): finish the unit, push, refresh Plan and Hand-off,
    then by what `next:` is. Work left: release (`owner: released <host>:<id>`, comment `releases PR #<n>`), add
    `needs-owner`, end (skill `handoff`). Only a wait (CI, a train, Bryce, another PR): no release and no `needs-owner`;
    park (§Lane 3) or, at `land`, `owner: landing` (§Land 4). Nothing archives you for cost; keeping the soft cap is yours.

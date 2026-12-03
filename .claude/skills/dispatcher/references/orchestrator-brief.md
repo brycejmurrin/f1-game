@@ -96,6 +96,10 @@ rotates, and every rotation re-pointed 14–17 workers by hand (#8019). Workers 
 orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a literal `session_…` on the address or
 MESSAGE ME line. Exits: the tool's header.
 
+**Worker cap, the one home:** `STOP AT: start+250k` (pass `stopAt: "start+250k"`) and $10 soft (cost). The brief's
+first `STOP AT` line is what `context-cap.py` reads; `tools/ci/worker-prompt.md` `Caps:`, steward §Lane 5 and skill
+`handoff` point here and state no number (#8360 row 4). A role that needs another budget says so in its own brief.
+
 ```text
 <ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
@@ -112,7 +116,7 @@ OWNED: <paths the worker may edit> | none (read-only)
 FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
-STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
+STOP AT: start+250k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 

@@ -50,6 +50,6 @@ options and your pick, then keep doing everything that does not depend on the an
 answer arrives as a comment starting `decision:` or as a label change, which wakes you. The `hold` label is his veto;
 only he removes it.
 
-Caps: stop at your session's start + 250k context (`STOP AT: start+250k`; the start is your first turn's context)
-or when stuck — push, refresh the Plan and handoff block (`next:` names the blocker), add `needs-owner`, end. A CONTINUE worker will pick the PR up. Write to GitHub (comments, labels, the PR body) only through the GitHub MCP tools, never `gh`. Never merge, arm auto-merge, force-push, cancel an Actions
+Caps: stop at your brief's `STOP AT` (`start+<N>k` above your first turn's context; the number's one home is the
+orchestrator brief, skill `dispatcher` `references/orchestrator-brief.md` §The brief) or when stuck — push, refresh the Plan and handoff block (`next:` names the blocker), add `needs-owner`, end. A CONTINUE worker will pick the PR up. Write to GitHub (comments, labels, the PR body) only through the GitHub MCP tools, never `gh`. Never merge, arm auto-merge, force-push, cancel an Actions
 run, or push to the deploy branch; every hook refusal is final for that action.
