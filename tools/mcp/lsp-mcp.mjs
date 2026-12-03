@@ -2424,6 +2424,7 @@ export async function callTool(lsp, name, a = {}) {
           notes.push(...lsp.patternNote(...parts, others.filter(o => !reached.has(locationKey(o))), fresh.length));
         }
         const made = p ? lsp.factoryUses(p.file, p.line0, p.col0) : null;
+        const scopedFactory = scope && made;
         if (made?.uses.length) {
           const fresh = made.uses.filter(l => !seen.has(locationKey(l)));
           for (const l of fresh) { seen.add(locationKey(l)); locs.push(l); }
@@ -2434,9 +2435,9 @@ export async function callTool(lsp, name, a = {}) {
           locs.length = 0; locs.push(...own);
           notes.push(lsp.partialNote(p.file, p.line0, p.col0, scope));
         }
-        // A proven factory member already has a receiver-aware lookup. Bare
-        // property spellings would attribute unrelated objects to that factory.
-        if (!made && !locs.length && (a.symbol || p)) {
+        // Scoped factory queries rely on receiver matches. Unscoped queries
+        // can still show labeled text hints for indirect or untyped callers.
+        if (!scopedFactory && !locs.length && (a.symbol || p)) {
           const zero = lsp.zeroUseRows(a, p, scope);
           if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
           else notes.push(...lsp.zeroUseNote(a, p, scope));
@@ -2448,7 +2449,7 @@ export async function callTool(lsp, name, a = {}) {
           locs.length = 0; locs.push(...scopedLocs);
           notes.push(`scope path "${scope}": ${locs.length} uses shown; ${unfiltered - locs.length} resolved uses outside scope`);
         }
-        if (made && !locs.length) notes.push(lsp.factoryNote({ ...made, uses: [] }));
+        if (scopedFactory && !locs.length) notes.push(lsp.factoryNote({ ...scopedFactory, uses: [] }));
         const groups = new Map();
         for (const l of locs) {
           const f = lsp.rel(l.uri), owner = lsp.lexicalOwner(f, l.range.start.line, l.range.start.character), w = `${owner.label}${l.via ? ` (via ${l.via})` : ""}`, k = `${f}\u0000${owner.key}${l.via ? `\u0000${l.via}` : ""}`;
@@ -2492,6 +2493,7 @@ export async function callTool(lsp, name, a = {}) {
           notes.push(`scope path "${scope}": ${resolved.length} of ${unfiltered} resolved ${isDef ? "definitions" : "references"}`);
         }
         const made = !isDef && p && !outside ? lsp.factoryUses(p.file, p.line0, p.col0) : null;
+        const scopedFactory = scope && made;
         if (made?.uses.length) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [], key = l => `${l.targetUri || l.uri}\u0000${(l.targetSelectionRange || l.range).start.line}:${(l.targetSelectionRange || l.range).start.character}`;
           const have = new Set(list.map(key)), fresh = made.uses.filter(l => !have.has(key(l)) && (!scope || inScope(lsp.rel(l.uri), scope)));
@@ -2505,7 +2507,7 @@ export async function callTool(lsp, name, a = {}) {
           if (fresh.length) resolved = [...list, ...fresh];
           notes.push(...lsp.patternNote(...parts, others.filter(o => !have.has(key(o))), fresh.length));
         }
-        if (!isDef && p && !made) {
+        if (!isDef && p && !scopedFactory) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [];
           const uses = list.filter(l => { const u = l.targetUri || l.uri, s = (l.targetSelectionRange || l.range).start; return lsp.tag(lsp.rel(u), s.line, s.character) === "use"; });
           const zero = !uses.length ? lsp.zeroUseRows(a, p, scope) : null;
@@ -2517,12 +2519,12 @@ export async function callTool(lsp, name, a = {}) {
         }
         const r = await lsp.locRows(resolved, { limit, offset, declFirst: isDef, where: !isDef, concise: a.format === "concise", render: !a.files });
         if (!isDef && p && !r.tags.includes("use")) {
-          if (!made) notes.push(...lsp.zeroUseNote(a, p, scope));
-          else if (!made.uses.some(l => inScope(lsp.rel(l.uri), scope))) notes.push(lsp.factoryNote({ ...made, uses: [] }));
+          if (!scopedFactory) notes.push(...lsp.zeroUseNote(a, p, scope));
+          else if (!scopedFactory.uses.some(l => inScope(lsp.rel(l.uri), scope))) notes.push(lsp.factoryNote({ ...scopedFactory, uses: [] }));
         }
         const summary = a.files ? `\n${r.byFile.map(([f, n]) => `${f} ${n}`).join("\n")}` : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
         const self = isDef && r.total === 1 && p && r.rows[0].startsWith(`${pos(p)} `);
-        if (!r.total && a.file && p && !made && (!scope || !result?.length)) {
+        if (!r.total && a.file && p && !scopedFactory && (!scope || !result?.length)) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
           notes.push(/^[\w$]/.test(ln[p.col0] || "") ? `nothing resolvable at ${pos(p)} ("${w}")` : `${pos(p)} is not on a name (column ${p.col0 + 1} of "${ln.trim().slice(0, 60)}"); point the column at the symbol`);
         }
