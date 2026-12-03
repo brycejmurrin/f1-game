@@ -38,7 +38,7 @@ function fragWgsl(renderer, mesh) {
 }
 
 // The post chain (the tsl-gi.test.mjs rig): `features` forced on by name, contactSS picks the long contact march.
-async function postWgsl(features, contactSS = false) {
+async function postWgsl(features, contactSS = false, search = "") {
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
@@ -49,6 +49,8 @@ async function postWgsl(features, contactSS = false) {
   globalThis.GfxQuality = { detail: () => 0, FEATURES, feature: (n) => on.has(n) };
   const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+  const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { search } });
   const identity = new THREE.Matrix4().elements;
   let post;
   try {
@@ -58,6 +60,7 @@ async function postWgsl(features, contactSS = false) {
   } finally {
     T.post = orig;
     if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
+    if (location) Object.defineProperty(globalThis, "location", location); else delete globalThis.location;
     delete globalThis.GfxQuality;
   }
   const q = (mat) => fragWgsl(renderer, new THREE.QuadMesh(mat));
@@ -81,9 +84,10 @@ function block(src, at) {
 
 const post = await postWgsl(["ssrHi", "gtao", "dof", "ssaoHi"]);
 const postLong = await postWgsl(["gtao"], true);
+const postReceiverEarly = await postWgsl(["ssrHi", "gtao", "dof", "ssaoHi"], false, "?lab=postSubmit,ssrReceiverEarly");
 
 test("#7939 m1: the SSR receiver depth is read once, behind the free gates, and reused for the view position", () => {
-  for (const [name, src] of [["base", post.base], ["hi", post.hi]]) {
+  for (const [name, src] of [["base", post.base], ["hi", post.hi], ["lab base", postReceiverEarly.base], ["lab hi", postReceiverEarly.hi]]) {
     assert.ok(src, `${name} composite built`);
     const gate = src.match(/if \( \( (nodeVar\d+) < 0\.9999 \) \) \{/);
     assert.ok(gate, `${name}: the sky gate tests a depth var`);
@@ -105,6 +109,29 @@ test("#7939 m1: the SSR receiver depth is read once, behind the free gates, and 
     assert.match(head, new RegExp(`\\( \\( ${D} \\* 2\\.0 \\) - 1\\.0 \\)`), `${name}: P reconstructs from the read depth`);
     // The two neighbour taps for the normal stay (2 reads at shifted uvs).
     assert.equal((head.match(new RegExp(`textureLoad\\( ${depthU},`, "g")) || []).length, 2, `${name}: the dpx/dpy neighbour taps`);
+  }
+});
+
+test("SSR receiver lab moves the exact-zero road and car tests ahead of the normal taps", () => {
+  for (const variant of ["base", "hi"]) {
+    const beforeNormal = (src) => {
+      const sky = src.match(/if \( \( nodeVar\d+ < 0\.9999 \) \) \{/);
+      assert.ok(sky, `${variant}: sky gate exists`);
+      const body = block(src, src.indexOf("{", sky.index));
+      const firstTap = body.indexOf("textureLoad(");
+      assert.ok(firstTap > 0, `${variant}: normal depth taps exist`);
+      assert.match(body.slice(firstTap), /if \( \( nodeVar\d+ > 0\.001 \) \) \{[\s\S]*?for \(/,
+        `${variant}: the full mask threshold still protects the march`);
+      return body.slice(0, firstTap);
+    };
+    const baseline = beforeNormal(post[variant]);
+    const lab = beforeNormal(postReceiverEarly[variant]);
+    const roadFade = /smoothstep\( \( object\.nodeUniform\d+ \* 2\.8 \)/;
+    const carFade = /smoothstep\( -3\.0, -1\.0, /;
+    const gates = [baseline, lab].map((shader) => [roadFade.test(shader), carFade.test(shader)]);
+    assert.deepEqual(gates, [[false, false], [true, true]], `${variant}: the lab guards both near fades`);
+    assert.equal((lab.match(/nodeVar\d+ > 0\.0 \)/g) || []).length, 2,
+      `${variant}: both road and car tag weights must be nonzero`);
   }
 });
 

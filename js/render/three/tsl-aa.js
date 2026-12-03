@@ -212,6 +212,13 @@
    *   then the history -> dest copy runs through runPass; returns the history RT the copy read. */
   function taa(THREE, TSL, ctx) {
     const { Fn, If, uniform, texture, float, vec2, vec3, vec4, screenUV, clamp, max, min, abs, dot, length, select } = TSL;
+    const rejectEarly = !!new URLSearchParams(window.location?.search).get("lab")?.split(",").includes("traaRejectEarly");
+    const sampleColor = (tex, uv) => {
+      const tap = tex.sample(uv);
+      // The lab moves these reads into per-pixel branches. Keep linear filtering
+      // on level 0 without requiring uniform control flow for derivatives.
+      return rejectEarly ? tap.level(0) : tap;
+    };
     const onePx = (v) => {
       const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
       t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -246,45 +253,80 @@
       const ndc = vec4(uvGl.mul(2.0).sub(1.0).sub(U.jit), d.mul(2.0).sub(1.0), 1.0);
       const wp = U.invVP.mul(ndc).toVar();
       const wCur = min(float(1.0).div(wp.w), float(W_MAX));
-      const world = vec4(wp.xyz.div(wp.w), 1.0);
-      const pc = U.prevVP.mul(world).toVar();
-      const pUvGl = pc.xy.div(pc.w).mul(0.5).add(0.5).toVar();
-      let velRej = null;
-      if (velT) {
-        // A drawn pixel (not sky) follows its own motion vector: a car moving with the camera keeps its history
-        // instead of being held by the clamp alone. A vector far from the camera's answer is not motion (velRejected).
-        const vel = vec2(velT.sample(uv).xy).toVar();
-        const nCur = uvGl.mul(2.0).sub(1.0).sub(U.jit).toVar();
-        const camV = nCur.sub(pc.xy.div(pc.w));
-        const objPx = length(vel.sub(camV).mul(0.5).div(U.texel));
-        velRej = d.lessThan(float(SKY_D)).and(objPx.greaterThan(float(VEL_MAX_PX)));
-        If(d.lessThan(float(SKY_D)), () => { pUvGl.assign(nCur.sub(vel).mul(0.5).add(0.5)); });
-      }
-      const pUv = vec2(pUvGl.x, pUvGl.y.oneMinus());
-      // 3x3 neighbourhood of the current (jittered) frame: min / max for the clamp.
-      const c = vec3(curT.sample(uv).rgb).toVar();
-      const mn = vec3(c).toVar(), mx = vec3(c).toVar();
-      for (let y = -1; y <= 1; y++) {
-        for (let x = -1; x <= 1; x++) {
-          if (!x && !y) continue;
-          const s = curT.sample(uv.add(vec2(x, y).mul(U.texel))).rgb;
-          mn.assign(min(mn, s)); mx.assign(max(mx, s));
+      function historyPosition() {
+        const world = vec4(wp.xyz.div(wp.w), 1.0);
+        const pc = U.prevVP.mul(world).toVar();
+        const pUvGl = pc.xy.div(pc.w).mul(0.5).add(0.5).toVar();
+        let velRej = null;
+        if (velT) {
+          // A drawn pixel follows its object, unless its vector is too far from camera reprojection.
+          const vel = vec2(sampleColor(velT, uv).xy).toVar();
+          const nCur = uvGl.mul(2.0).sub(1.0).sub(U.jit).toVar();
+          const camV = nCur.sub(pc.xy.div(pc.w));
+          const objPx = length(vel.sub(camV).mul(0.5).div(U.texel));
+          velRej = d.lessThan(float(SKY_D)).and(objPx.greaterThan(float(VEL_MAX_PX)));
+          If(d.lessThan(float(SKY_D)), () => { pUvGl.assign(nCur.sub(vel).mul(0.5).add(0.5)); });
         }
+        return { pc, pUvGl, pUv: vec2(pUvGl.x, pUvGl.y.oneMinus()), velRej };
       }
+      function neighbourhood(c) {
+        // Min / max of the current jittered frame's 3x3 neighbourhood.
+        const mn = vec3(c).toVar(), mx = vec3(c).toVar();
+        for (let y = -1; y <= 1; y++) {
+          for (let x = -1; x <= 1; x++) {
+            if (!x && !y) continue;
+            const s = sampleColor(curT, uv.add(vec2(x, y).mul(U.texel))).rgb;
+            mn.assign(min(mn, s)); mx.assign(max(mx, s));
+          }
+        }
+        return { mn, mx };
+      }
+      const offscreen = (pUv) => pUv.x.lessThan(0.0).or(pUv.x.greaterThan(1.0))
+        .or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0));
+      const depthMismatch = (h, prevW) => {
+        const wPrev = min(prevW, float(W_MAX));
+        return abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(U.depthTol);
+      };
+      const currentWeight = (pUvGl) => {
+        // Fast motion keeps less history (less smear).
+        const velPx = length(uvGl.sub(pUvGl).div(U.texel));
+        return clamp(U.alpha.add(velPx.mul(0.01)), U.alpha, float(0.3));
+      };
+      function blend(c, hc, a) {
+        // Karis: weight by 1 / (1 + luma) so one bright sample cannot dominate the blend.
+        const wc = a.div(lum(c).add(1.0)), wh = a.oneMinus().div(lum(hc).add(1.0));
+        return c.mul(wc).add(hc.mul(wh)).div(max(wc.add(wh), 1e-5));
+      }
+
+      if (rejectEarly) {
+        const c = vec3(curT.sample(uv).rgb).toVar();
+        const result = vec3(c).toVar();
+        If(U.reset.greaterThan(0.5).not(), () => {
+          const { pc, pUvGl, pUv, velRej } = historyPosition();
+          let reject = offscreen(pUv).or(pc.w.lessThanEqual(0.0));
+          if (velRej) reject = reject.or(velRej);
+          If(reject.not(), () => {
+            const h = sampleColor(histT, pUv).toVar();
+            const a = currentWeight(pUvGl);
+            If(depthMismatch(h, pc.w).or(a.greaterThanEqual(1.0)).not(), () => {
+              const { mn, mx } = neighbourhood(c);
+              result.assign(blend(c, clamp(h.rgb, mn, mx), a));
+            });
+          });
+        });
+        return vec4(result, wCur);
+      }
+
+      const { pc, pUvGl, pUv, velRej } = historyPosition();
+      const c = vec3(curT.sample(uv).rgb).toVar();
+      const { mn, mx } = neighbourhood(c);
       const h = histT.sample(pUv).toVar();
       const hc = clamp(h.rgb, mn, mx);
-      const off = pUv.x.lessThan(0.0).or(pUv.x.greaterThan(1.0)).or(pUv.y.lessThan(0.0)).or(pUv.y.greaterThan(1.0));
-      const wPrev = min(pc.w, float(W_MAX));
-      let occl = pc.w.lessThanEqual(0.0).or(abs(h.a.sub(wPrev)).div(max(wPrev, 1e-3)).greaterThan(U.depthTol));
+      let occl = pc.w.lessThanEqual(0.0).or(depthMismatch(h, pc.w));
       if (velRej) occl = occl.or(velRej);
-      // Fast motion keeps less history (less smear); a rejected pixel takes the current frame alone.
-      const velPx = length(uvGl.sub(pUvGl).div(U.texel));
-      const a = clamp(U.alpha.add(velPx.mul(0.01)), U.alpha, float(0.3)).toVar();
-      If(U.reset.greaterThan(0.5).or(off).or(occl), () => { a.assign(1.0); });
-      // Karis: weight by 1 / (1 + luma) so one bright sample cannot dominate the blend (HDR highlights, flares).
-      const wc = a.div(lum(c).add(1.0)), wh = a.oneMinus().div(lum(hc).add(1.0));
-      const res = c.mul(wc).add(hc.mul(wh)).div(max(wc.add(wh), 1e-5));
-      return vec4(select(a.greaterThanEqual(1.0), c, res), wCur);
+      const a = currentWeight(pUvGl).toVar();
+      If(U.reset.greaterThan(0.5).or(offscreen(pUv)).or(occl), () => { a.assign(1.0); });
+      return vec4(select(a.greaterThanEqual(1.0), c, blend(c, hc, a)), wCur);
     })(), "tlx-post-traa");
     const outMat = mk(Fn(() => {
       const uv = vec2(screenUV);
@@ -364,7 +406,7 @@
         }
         hist = null; W = 0; H = 0; reset = true; lastOk = false;
       },
-      state: () => ({ frames, resets, size: [W, H], jitter: [_jit[0], _jit[1]], held: !!hist, velocity: !!velT }),
+      state: () => ({ frames, resets, size: [W, H], jitter: [_jit[0], _jit[1]], held: !!hist, velocity: !!velT, rejectEarly }),
       dispose() { TLXUtil.safeDispose(histInit, outInit); },   // each in its own try: a dying device skipped outInit (#7334)
     };
   }

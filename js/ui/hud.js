@@ -810,6 +810,8 @@ function fitHud() {
   if (fitPass(true, scale, btnScale, placedSectors)) fitPass(false, scale, btnScale, placedSectors);
   else ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
 }
+let _fitRectReuse = false;
+try { _fitRectReuse = !!new URLSearchParams(location.search).get("lab")?.split(",").includes("hudRectReuse"); } catch (_) { /* no URL in the VM */ }
 let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
 let _tyreRestack = null;   // the paint pass's stored limits-left TYRES restack { key, leftBot, metricsB } (#2797)
 function fitPass(canon, scale, btnScale, placedSectors) {
@@ -836,9 +838,17 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   let zDockPub = Math.min(+root.style.getPropertyValue("--hud-z-dock") || Infinity, Math.max(btnFloor, btnScale));
   let zDockPubS = Math.min(+root.style.getPropertyValue("--hud-z-dock-l") || zDockPub, Math.max(btnFloor, btnScale));   // #dock-left (steer) paints at its own cap
   const zoomDiv = (el, pub) => (el && (el.currentCSSZoom > 0 || _noCssZoom) ? (pub || 1) : 1);
+  // Width, inset and height use one rect per element before the first paint write.
+  // Each zoom gets its own snapshot. The painted clearance reads after writes stay live.
+  const fitRects = _fitRectReuse ? new Map() : null;
+  const fitRect = fitRects ? (el) => {
+    let rect = fitRects.get(el);
+    if (!rect) { rect = layoutRect(el); fitRects.set(el, rect); }
+    return rect;
+  } : layoutRect;
   const wide = (el, pub) => {
     if (!el || capManual(el)) return 0;
-    const r = layoutRect(el);
+    const r = fitRect(el);
     if (!r.width) return 0;
     return r.width / zoomDiv(el, pub);
   };
@@ -856,7 +866,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     const kids = el === _hudBottom && document.querySelectorAll ? [...el.children, ...document.querySelectorAll("[data-hl-bottom][data-hl-seed]")] : el.children;
     for (const c of kids) {
       if (capManual(c) || (c.id === "hud-tyre" && outOfFlow(c))) continue;
-      const r = layoutRect(c);
+      const r = fitRect(c);
       if (!r.width) continue;
       if (r.left < lo) lo = r.left;
       if (r.right > hi) hi = r.right;
@@ -912,8 +922,8 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // rather than on the class, so any future hide rule is covered too; the
   // fallback is the other side's measurement, which is right on every phone
   // whose notch is symmetric in landscape and never worse than 0.
-  const mmR = els.minimap && !capManual(els.minimap) ? layoutRect(els.minimap) : null;
-  const scR = els.hudSectors && !capManual(els.hudSectors) ? layoutRect(els.hudSectors) : null;
+  const mmR = els.minimap && !capManual(els.minimap) ? fitRect(els.minimap) : null;
+  const scR = els.hudSectors && !capManual(els.hudSectors) ? fitRect(els.hudSectors) : null;
   const mz = zoomDiv(els.minimap, zTopPub), sz = zoomDiv(els.hudSectors, zTopPub);
   const salM = mmR && mmR.width ? Math.max(0, mmR.left - 10 * mz) : null;
   // THE RIGHT INSET IS THE TOKEN WHEN IT IS READABLE. On touch #hud-sectors is pushed inboard by
@@ -990,7 +1000,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // zoom clearing one sideways and the zoom clearing it from above (not the measured zoom's row).
   let capChrome = Infinity;
   if (!bcast && top) {
-    const tR = layoutRect(_hudTop), botInt = (tR.bottom - satPx) / zoomDiv(_hudTop, zTopPub);
+    const tR = fitRect(_hudTop), botInt = (tR.bottom - satPx) / zoomDiv(_hudTop, zTopPub);
     // #5179 shrank the pair to a fixed 44 px; the band keeps the footprint the old --tap-hud pair (44 x BUTTON
     // SIZE <= 150 %) reserved, so freeing it never grows the rest of the HUD into the lifted sector plate.
     // Landscape touch: the real 44 px pair; the plate is pinned (css/hud.css, #5256), capRow clears it.
@@ -1015,7 +1025,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // A placed plate has left this row; budgeting its old anchor made the whole band hunt.
   let capRow = Infinity;
   if (!placedSectors && !bcast && top && scR && scR.width && !Dom.isDesktop()) {
-    const tR = layoutRect(_hudTop), zd = zoomDiv(_hudTop, zTopPub);
+    const tR = fitRect(_hudTop), zd = zoomDiv(_hudTop, zTopPub);
     const y0 = (tR.top - satPx) / zd, hInt = tR.height / zd;
     // Only a plate that STARTS BELOW the tower's top is a row to clear; one level with it shares the
     // tower's row and is the right-half budget's business (a vertical limit there only drives the band to the floor).
@@ -1043,7 +1053,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // intrinsic (zoom-invariant) height.
   const tall = (el, pub) => {
     if (!el) return 0;
-    const r = layoutRect(el);
+    const r = fitRect(el);
     if (!r.height) return 0;
     return r.height / zoomDiv(el, pub);
   };
@@ -1059,12 +1069,14 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // THE CAP PASS PUBLISHES ONLY ITS CAPS (#2797): the paint pass rewrites all of this at the painted zoom,
   // so a zoom-1 copy was an A->B swap of root vars (a whole-document restyle) on every full fit.
   if (!canon) {
-    hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
     // THE RIGHT DOCK'S WIDTH, so right-anchored chrome stands off it: #hud-limits sits BELOW #hud-sectors, where
     // the BOOST pedal is on a touch phone. Published in the chrome's zoom space (--hud-z-top), not the dock's.
     // THE SECTOR BOX'S HEIGHT, for the chip hanging off its bottom: a hand-computed `4.8em` held only while the
     // box EXISTS, so MINIMAL and a broadcast camera left LIMITS floating mid-screen. Measured, it is 0 when gone.
+    const topHeight = topHPub.toFixed(1) + "px";
+    if (!_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
     const secH = tall(els.hudSectors, zTopPub);
+    if (_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
     hStyle(root, "--hud-sec-h", secH.toFixed(1) + "px");
     const chromeZ = zoomDiv(_hudTop || els.minimap, zTopPub) || scale || 1;
     // …BUT ONLY WHEN THE CHIP REACHES THE DOCK: standing off unconditionally dragged it halfway across a tall

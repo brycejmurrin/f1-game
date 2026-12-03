@@ -62,6 +62,7 @@ function bootFlipHarness(o = {}) {
     parseFloat, parseInt, isFinite, Infinity,
     Log: o.log || { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false, DEBUG: 4 },
     document: dom.document, innerWidth: W, innerHeight: H, devicePixelRatio: 1,
+    location: { search: o.search || "" }, URLSearchParams,
     M4: { clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)) },
     PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
     Ghost: { hasGhost: () => false, timeAt: () => null, at: () => null },
@@ -419,6 +420,26 @@ test("fitHud: --hud-top-h is the PAINTED tower's height after the cap moves the 
     const got = parseFloat(h.snap().topH);
     assert.ok(Math.abs(got - want) <= 0.06, "--hud-top-h " + got + " vs painted " + want.toFixed(2) + " at zoom " + z + " (HUD SIZE " + scale + ")");
   }
+});
+
+test("fitHud reads one natural rect per top-band box at each zoom", () => {
+  const h = bootFlipHarness({ ...PHONE, scale: 2, quant: QUANT, quantH: QUANT_H, search: "?lab=hudRectReuse" });
+  const painted = h.pub();
+  assert.ok(painted < 1, "the canonical and painted measurements must use different zooms");
+  const boxes = [h.sb.document.querySelector(".hud-top"), h.minimap, h.$("hud-sectors")];
+  const reads = boxes.map((el) => {
+    const zooms = [], rect = el.getBoundingClientRect.bind(el);
+    el.getBoundingClientRect = () => {
+      // Count natural box reads. The raw post-write rects still check painted clearance.
+      if (new Error().stack.includes("at layoutRect")) zooms.push(h.pub());
+      return rect();
+    };
+    return zooms;
+  });
+  h.invalidate();
+  h.tick();
+  for (const zooms of reads) assert.deepEqual(zooms, [1, painted]);
+  assert.equal(h.pub(), painted);
 });
 
 test("fitHud still grows a map-only band when timing tiles are hidden", () => {

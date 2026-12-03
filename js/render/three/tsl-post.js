@@ -52,6 +52,13 @@
     const HI = ctx.hi || null;
     const CSL = !!ctx.contactSS;   // APEX contactSS: tlx.js passes it only on a desktop-class adapter
     const GIM = typeof window !== "undefined" && window.TLXShaders && window.TLXShaders.gi || null;
+    // URL-only A/B (D-027), latched at graph build. Default keeps the shipped graph.
+    let ssrReceiverEarly = false;
+    try {
+      const labs = new URLSearchParams(location.search).get("lab");
+      ssrReceiverEarly = !!labs && labs.split(",").some((lab) => lab.trim() === "ssrReceiverEarly");
+    } catch (_) { /* no location in Node / VM */ }
+    const ssrReceiverKey = ssrReceiverEarly ? "+ssr-receiver-early" : "";
 
     // GL bottom-left uv -> the node system's top-left texture space.
     const TL = (u) => vec2(u.x, u.y.oneMinus());
@@ -894,8 +901,17 @@
           const roadFar = select(C.ssrQuality.greaterThan(1.5), vec2(-12.0, -42.0),
             select(C.ssrQuality.greaterThan(0.5), vec2(-18.0, -60.0), vec2(-22.0, -78.0))).toVar();
           // Both masks below are zero outside these ranges: skip their normal depth taps.
-          If(C.reflect.greaterThan(0.001).and(P.z.greaterThan(roadFar.y))
-            .or(C.carReflect.greaterThan(0.001).and(P.z.greaterThan(-55.0))), () => {
+          let roadReceiver = C.reflect.greaterThan(0.001).and(P.z.greaterThan(roadFar.y));
+          let carReceiver = C.carReflect.greaterThan(0.001).and(P.z.greaterThan(-55.0));
+          if (ssrReceiverEarly) {
+            // An exact-zero tag or near fade kills that receiver regardless of
+            // its normal. Keep the strict march gate after the full masks.
+            roadReceiver = roadReceiver.and(roadPx.greaterThan(0.0))
+              .and(smoothstep(C.ssrNear.mul(2.8), C.ssrNear, P.z).oneMinus().greaterThan(0.0));
+            carReceiver = carReceiver.and(carPx.greaterThan(0.0))
+              .and(smoothstep(-3.0, -1.0, P.z).oneMinus().greaterThan(0.0));
+          }
+          If(roadReceiver.or(carReceiver), () => {
           const nT = C.reflTexel.mul(3.0).toVar();
           const dpx = ssrViewPos(vUV.add(vec2(nT.x, 0.0))).sub(P).toVar();
           const dpy = ssrViewPos(vUV.add(vec2(0.0, nT.y))).sub(P).toVar();
@@ -1186,12 +1202,12 @@
     }
     const composite = {
       U: C, V: compV, tex: { bloom: bloomTexN, ssao: ssaoTexN, godray: godrayTexN }, grOffTex,
-      mat: passMaterial(compositeFrag(false), "tlx-post-comp"),
+      mat: passMaterial(compositeFrag(false), "tlx-post-comp" + ssrReceiverKey),
     };
     // tlx-post.js swaps composite.mat between these two per frame (the shed / cinema can turn the extras off).
     if (HI && GIM && (HI.ssrHi || HI.ssgi)) {
       composite.matBase = composite.mat;
-      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi");
+      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + ssrReceiverKey);
       composite.tex.gi = giTexN; composite.giOffTex = giOffTex;
     }
 

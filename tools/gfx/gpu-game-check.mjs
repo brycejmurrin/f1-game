@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url";
 // tests/unit/frame-hitch-analyse.test.mjs, and a second copy of a periodicity
 // test is a second copy of its bugs.
 import { gpuMemInitSource, gpuMemSnapshot, createAttribution } from "./gpu-mem-webgpu.mjs";
-import { analyse, analysePasses, analysePassKinds, analyseCpu, analyseSpikeCpu, analyseSpikeWork, analyseSpikePassKinds, analysePassOps, analyseUploads, analyseMirrorChurn, analyseMirrorAllocs, analyseDepthTargets, analyseWindow, analyseGapWork, analyseRaceEntrySpans, analyseRaceEntryLoaf, analyseDepthDiscard } from "./frame-hitch.mjs";
+import { analyse, analysePasses, analysePassKinds, analyseCpu, analyseSpikeCpu, analyseSpikeWork, analyseSpikePassKinds, analysePassOps, analyseUploads, analyseMirrorChurn, analyseMirrorAllocs, analyseDepthTargets, analyseWindow, analyseGapWork, analyseRaceEntrySpans, analyseRaceEntryLoaf, analyseDepthDiscard, installGpuFrameSampler } from "./frame-hitch.mjs";
 import { gpuObjectCounter, memCyclesVerdict } from "./mem-cycles-lib.mjs";
 import { WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
 import { ENTRIES, parseEntry, parseCam, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
@@ -96,6 +96,7 @@ if (argv.includes("--help") || argv.includes("-h")) {
                                   GPU-less container, for COUNTS (passes, store ops, mips), never ms
   --gl-err-drain                  GLX: drain getError() on EVERY present (apex26.glErrDrain=1);
                                   default drains once per beat via GLX.drainGpuErrors()
+  --ls apex26.measurePostSubmit=1     TLX WebGPU post submission A/B, with separate submit and timing windows
   --ls apex26.garageEvidence=phone|desktop  opt-in menu-full TLX/WebGPU garage trace, six frames and video
   --json out.json  --shot out.png   checkpointed JSON; screenshots (+ per-A/B captures)
   --boot-timeout MS  --race-timeout MS
@@ -241,6 +242,7 @@ try {
   page.on("close", () => { out.pageClosed = true; });
   browser.on("disconnected", () => { out.browserGone = true; });
   if (memCycles) await page.addInitScript(gpuObjectCounter);
+  await page.addInitScript(installGpuFrameSampler);
   // The WebGPU allocation wrapper (tools/gfx/gpu-mem-webgpu.mjs, #4783 row 3 / #4710): requested bytes by format and
   // an UNSAMPLED label + stack row per createBuffer / createTexture in the armed window. A no-op without a GPUDevice.
   await page.addInitScript(gpuMemInitSource({ armed: false }));
@@ -265,9 +267,10 @@ try {
     const _hT = new Float64Array(_hCAP), _hD = new Float64Array(_hCAP);
     const _hP = new Int16Array(_hCAP);
     let _hN = 0, _hArmed = false, _hPass = 0, _hSigCur = [], _hSub = 0, _hOpsCur = [], _hDraws = 0;
+    let _hSubHook = false, _hBuffers = 0, _hSubmitWallMs = 0;
     // #4783 row 6: every armed pass with a depth attachment, keyed "depth view | colour attachments" (analyseDepthTargets).
     const _hDepthT = new Map();
-    const _hSig = [], _hOps = [], _hSubs = [];   // store inventory (frame-hitch analysePassOps): first 600 frames
+    const _hSig = [], _hOps = [], _hSubs = [], _hSubBuffers = [], _hSubmitWall = [];   // first 600 callbacks
     // THE PASS CENSUS, and the reason it belongs HERE rather than only in the
     // container. tlx-shadow.js sizes its maps by `softwareGL`: SUN_SIZE is 512
     // on a software adapter and 2048 on a real desktop, CAR_SIZE 256 against
@@ -446,10 +449,23 @@ try {
           try { return origWB.apply(this, arguments); } finally { _bumpWorkN("gpu.writeBufferMs", performance.now() - t); }
         };
       }
-      wrapCall(GQ, "submit", "gpu.submit");
       if (GQ && typeof GQ.submit === "function") {
         const origSub = GQ.submit;
-        GQ.submit = function () { if (_hArmed) _hSub++; return origSub.apply(this, arguments); };
+        GQ.submit = function (buffers) {
+          const inRow = _hArmed && _gInCb;
+          if (inRow) {
+            _hSub++;
+            if (_hBuffers !== null) _hBuffers = Array.isArray(buffers) ? _hBuffers + buffers.length : null;
+          }
+          _bumpWork("gpu.submit");
+          const t = performance.now();
+          try { return origSub.apply(this, arguments); } finally {
+            const ms = performance.now() - t;
+            _bumpWorkN("gpu.submitMs", ms);
+            if (inRow) _hSubmitWallMs += ms;
+          }
+        };
+        _hSubHook = true;
       }
       wrapCall(GQ, "writeTexture", "gpu.writeTexture");
       wrapCall(GQ, "copyExternalImageToTexture", "gpu.copyExternalImageToTexture");
@@ -538,7 +554,7 @@ try {
       if (CE && typeof CE.beginRenderPass === "function") {
         const origBRP = CE.beginRenderPass;
         CE.beginRenderPass = function (desc) {
-          if (_hArmed) {
+          if (_hArmed && _gInCb) {
             _hPass++;
             if (_hSigCur.length < 64) {
               let sig = "";
@@ -682,18 +698,25 @@ try {
               _hT[_hN] = a; _hD[_hN] = performance.now() - a;
               _hP[_hN] = _hPass > 32767 ? 32767 : _hPass;
               if (_hN < 4000) _hSig.push(_hSigCur);
-              if (_hN < 600) { _hOps.push(_hOpsCur); _hSubs.push(_hSub); }
+              if (_hN < 600) {
+                _hOps.push(_hOpsCur);
+                _hSubs.push(_hSubHook ? _hSub : null);
+                _hSubBuffers.push(_hSubHook ? _hBuffers : null);
+                _hSubmitWall.push(_hSubHook ? _hSubmitWallMs : null);
+              }
               if (_hWorkCur !== null && _hWorkFrames.length < 4000) _hWorkFrames.push([_hN, _hWorkCur]);
               _hN++;
               const lf = _lhFrames();
               if (lf >= 0 && lf !== _lhLast && _gfN < _hCAP) { _gfT[_gfN++] = performance.now(); _lhLast = lf; }
             }
-            _hPass = 0; _hSigCur = []; _hOpsCur = []; _hSub = 0; _hWorkCur = null;
+            _hPass = 0; _hSigCur = []; _hOpsCur = []; _hSub = 0; _hBuffers = 0; _hSubmitWallMs = 0; _hWorkCur = null;
           }
         });
       };
       window.__gcHitch = {
-        arm() { _hArmed = true; _hN = 0; _hSig.length = 0; _hOps.length = 0; _hSubs.length = 0; _hWork.clear(); _hStacks.clear(); _hUp.clear(); _hUpGroup.clear(); _hStackBudget = 200; _hWorkFrames.length = 0; _hWorkCur = null; _hDraws = 0; _hDepthT.clear();
+        arm() { _hArmed = true; _hN = 0; _hSig.length = 0; _hOps.length = 0; _hSubs.length = 0; _hSubBuffers.length = 0; _hSubmitWall.length = 0;
+          _hWork.clear(); _hStacks.clear(); _hUp.clear(); _hUpGroup.clear(); _hStackBudget = 200; _hWorkFrames.length = 0; _hWorkCur = null; _hDraws = 0; _hDepthT.clear();
+          window.__gpuFrameSampler?.start();
           try { const gm = window.GPUDevice && window.GPUDevice.prototype.__gmw; if (gm) { gm.sites.clear(); gm.armedCreates = 0; gm.armedBuffers = 0; gm.armedTextures = 0; gm.siteOverflow = 0; gm.armed = true; } } catch (_) { /* no WebGPU on this leg */ }
           _gfN = 0; _lhLast = _lhFrames(); _win.t0 = performance.now(); _win.f0 = _lhLast; _win.t1 = _win.f1 = null; },
         // Close the window where the DRIVING stops, so the A/B phases that
@@ -704,7 +727,8 @@ try {
                        gaps: _gGaps, marks: window.__apexMarks || {}, longTasks: window.__apexLongTasks || [],
                        loaf: window.__apexLoaf || [], loafObserver: window.__apexLoafObserver,
                        t0: Array.from(_hT.subarray(0, _hN)), dur: Array.from(_hD.subarray(0, _hN)),
-                       passes: Array.from(_hP.subarray(0, _hN)), passSig: _hSig, opsSig: _hOps, submits: _hSubs,
+                       passes: Array.from(_hP.subarray(0, _hN)), passSig: _hSig, opsSig: _hOps,
+                       submits: _hSubs, commandBuffers: _hSubBuffers, submitWallMs: _hSubmitWall,
                        work: [..._hWork.entries()].sort((a, b) => b[1] - a[1]),
                        workFrames: _hWorkFrames,
                        stacks: [..._hStacks.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30),
@@ -995,7 +1019,8 @@ try {
   // an automatic resolution shed cannot hide it.
   if (extraLs.some((kv) => /^apex26\.gcScene=("?)pack\1$/.test(kv))) {
     const sample = (label, ms) => bounded(() => page.evaluate(async ([label, ms]) => {
-      const A = window.__apex, d = [];
+      const A = window.__apex, d = [], sampler = window.__gpuFrameSampler;
+      sampler.start();
       const tl = (typeof GLX !== "undefined" && GLX) ? GLX.__tlx : null; const m0 = tl && tl.memState ? tl.memState() : null;
       await new Promise((res) => { let last = performance.now(); const t0 = last;
         const f = (t) => { d.push(t - last); last = t; if (t - t0 < ms) requestAnimationFrame(f); else res(); }; requestAnimationFrame(f); });
@@ -1003,14 +1028,15 @@ try {
       const q = (p) => +d[Math.min(d.length - 1, Math.floor(p * d.length))].toFixed(1);
       let g = null; try { g = A.renderScale(); } catch (_) { /* absent */ }
       const t = (typeof GLX !== "undefined" && GLX) ? GLX.__tlx : null; const m = t && t.memState ? t.memState() : null;
-      let gms = null; try { const gt = A.gpuTimer(); gms = gt && gt.ms > 0 ? +gt.ms.toFixed(2) : null; } catch (_) { /* absent */ }
+      const gpuSample = sampler.sample();
       return { label, frames: d.length, mean: +(d.reduce((a, b) => a + b, 0) / Math.max(1, d.length)).toFixed(1),
         p50: q(0.5), p95: q(0.95), max: +d[d.length - 1].toFixed(1), draws: m ? m.draws : null,
         // three's info.render.calls is cumulative here: the delta over the
         // window divided by the frames is draw calls PER FRAME.
         callsPerFrame: m && m0 && m.calls != null && m0.calls != null ? Math.round((m.calls - m0.calls) / Math.max(1, d.length)) : null,
         pool: m ? m.pool : null,
-        gpuMs: gms, scale: g ? g.scale : null, tier: g ? g.tier : null };
+        gpuMs: gpuSample.ms > 0 ? +gpuSample.ms.toFixed(2) : null,
+        gpuSample: gpuSample.source === "three-render-frame" ? gpuSample : undefined, scale: g ? g.scale : null, tier: g ? g.tier : null };
     }, [label, ms]), ms + 30000, "pack-" + label).catch((e) => ({ label, error: String((e && e.message) || e).slice(0, 120) }));
     out.pack = { note: "player at the back of the frozen grid (near) vs half a lap away (far)" };
     out.pack.setup = await bounded(() => page.evaluate(async () => {
@@ -1202,6 +1228,7 @@ try {
         page.evaluate(() => {
           const A = window.__apex; let g = null;
           try { g = A && A.renderScale && A.renderScale(); } catch (_) { /* pre-boot */ }
+          const gpuSample = window.__gpuFrameSampler?.sample();
           // THE ~1 Hz GL ERROR DRAIN (hunt 4 I2): one getError() round per
           // beat instead of one per present. Sticky flags make this lossless
           // for the gate; null where the bound backend has no GL context.
@@ -1214,10 +1241,8 @@ try {
             ms: g && g.floorMs != null ? +(+g.floorMs).toFixed(1) : null,
             ti: g ? g.tier : null,
             sc: g && g.scale != null ? +(+g.scale).toFixed(2) : null,
-            // GPU milliseconds for a recent frame, -1 until a result lands and
-            // -1 forever where EXT_disjoint_timer_query_webgl2 is absent. A
-            // negative is NOT a GPU millisecond; the reader below drops them.
-            gms: (() => { try { const q = A && A.gpuTimer && A.gpuTimer(); return q && q.ms > 0 ? +q.ms.toFixed(2) : null; } catch (_) { return null; } })(),
+            gms: gpuSample?.ms > 0 ? +gpuSample.ms.toFixed(2) : null,
+            gpuSample: gpuSample?.source === "three-render-frame" ? gpuSample : undefined,
             // TLX uniform-buffer census (tlx.js memState): how many uniform
             // buffers three holds and how many KB — the shared frame block
             // (apex26.tlxSharedUniforms) is a structural count change, so this
@@ -1329,7 +1354,10 @@ try {
     // Per-frame upload sites (perf hunt 6): n and KB over the armed window, divide by window.frames for /f.
     out.uploads = d.uploads || [];
     out.passKinds = analysePassKinds(d.passSig || [], d.passes || []);
-    out.passOps = analysePassOps(d.opsSig || [], d.submits || []);
+    out.passOps = analysePassOps(d.opsSig, d.submits, d.commandBuffers, d.submitWallMs);
+    if (out.passOps.rows && out.gpuTimerStart?.on) {
+      out.passOps.submitNote = "GPU timing was enabled at entry; timestamp resolution can submit a command buffer.";
+    }
     out.uploadsSummary = analyseUploads(out.uploads, out.window && out.window.frames);
     out.mirrorWindow = analyseMirrorChurn(_mc0, _mc1, out.window && out.window.frames);
     // GPU hunt 3: writeBuffer per frame by buffer group, every call counted (not sampled).
@@ -1443,6 +1471,14 @@ try {
         scale: _sc.length ? _sc[_sc.length - 1] : null,
         canvas: await bounded(() => page.evaluate(() => { const c = document.getElementById("game"); return c ? { w: c.width, h: c.height } : null; }), 10000, "canvas") }
     : { note: "no GPU timer samples — EXT_disjoint_timer_query_webgl2 absent or no result landed" };
+  const _fresh = out.beats.map((b) => b.gpuSample).filter(Boolean);
+  if (_fresh.length) {
+    out.gpuFrame.source = "three-render-frame";
+    out.gpuFrame.samples ??= 0;
+    out.gpuFrame.states = Object.fromEntries([...new Set(_fresh.map((s) => s.state))]
+      .map((state) => [state, _fresh.filter((s) => s.state === state).length]));
+    if (!_g.length) out.gpuFrame.note = "no fresh TLX WebGPU timestamps in the driven window";
+  }
   // OCCLUSION CULLING, counted not timed. A renderer unit test is not evidence
   // that a GL pass runs (AGENTS.md); this is the live boot that says whether
   // the queries link, issue and come back with a sane answer on real hardware.
@@ -1481,10 +1517,50 @@ try {
   // So the hour is a parameter. 12 keeps every earlier run comparable; 2 is
   // night, where the lamps are up and the branch under test actually runs.
   const abClock = +flag("--clock", "12");
-  const probeFeature = (name, value) => page.evaluate(([feature, setting]) => {
-    const api = feature === "mirrorRoadCull" ? GLX : window.__apex;
-    return typeof api?.[feature] === "function" ? api[feature](setting) : { supported: false };
-  }, [name, value]);
+  let postSubmitDeadline;
+  const probeFeature = async (name, value) => {
+    if (name === "postSubmit") postSubmitDeadline?.throwIfAborted();
+    return page.evaluate(([feature, setting]) => {
+      if (feature === "postSubmit") {
+        const t = GLX.__tlx;
+        if (!t?.renderer?.backend?.isWebGPUBackend || typeof t.postSubmit !== "function") return { supported: false };
+        return { supported: true, enabled: t.postSubmit(setting) };
+      }
+      const api = feature === "mirrorRoadCull" ? GLX : window.__apex;
+      return typeof api?.[feature] === "function" ? api[feature](setting) : { supported: false };
+    }, [name, value]);
+  };
+  // Resolving timestamp queries submits its own command buffer. Keep the
+  // queue census separate from the timed windows and let pending queries drain.
+  const countPostSubmits = async () => {
+    const rows = await page.evaluate(async () => {
+      const A = window.__apex, t = GLX.__tlx, h = window.__gcHitch;
+      const next = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const timerWasOn = A.gpuTimer().on;
+      try {
+        A.gpuTimer(false);
+        for (let i = 0; i < 12; i++) await next();
+        const before = t.backendState();
+        const post = t.postState();
+        h.arm();
+        for (let i = 0; i < 120; i++) await next();
+        h.disarm();
+        const d = h.dump(), after = t.backendState();
+        return { presentAttempts: after.presents - before.presents, timerOn: A.gpuTimer().on,
+          gpuErrors: after.gpuErrors - before.gpuErrors, softAdapter: before.softAdapter, softBlit: before.softBlit,
+          blocks: post.blocks, target: post.targets, submitHold: t.postState().submitHold, tier: A.govHold().tier, scale: A.renderScale({ lite: true }).scale,
+          passOps: d.opsSig, submits: d.submits, commandBuffers: d.commandBuffers, submitWallMs: d.submitWallMs };
+      } finally {
+        h.disarm();
+        A.gpuTimer(timerWasOn);
+      }
+    });
+    const { passOps, submits, commandBuffers, submitWallMs, ...receipt } = rows;
+    const stats = analysePassOps(passOps, submits, commandBuffers, submitWallMs);
+    return { ...receipt, ...stats,
+      callsPerRenderCallback: stats.totalSubmits != null ? stats.totalSubmits / stats.frames : null,
+      buffersPerRenderCallback: stats.totalCommandBuffers != null ? stats.totalCommandBuffers / stats.frames : null };
+  };
   const abFor = (feature) => async () => {
     const A = { feature, clock: abClock };
     const has = await page.evaluate(() => !!window.__apex?.gpuTimer);
@@ -1515,14 +1591,18 @@ try {
       for (let i = 0; i < n; i++) await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     };
     const sampleGpu = async (n) => {
+      const boundary = await page.evaluate(() => window.__gpuFrameSampler.start());
       const xs = [];
+      let state = null;
       for (let i = 0; i < n; i++) {
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-        const v = await page.evaluate(() => { try { const q = window.__apex.gpuTimer(); return q && q.ms > 0 ? q.ms : null; } catch (_) { return null; } });
-        if (v != null) xs.push(v);
+        await settle(1);
+        const sample = await page.evaluate(() => window.__gpuFrameSampler.sample());
+        state = sample.state;
+        if (sample.ms > 0) xs.push(sample.ms);
       }
       xs.sort((a, b) => a - b);
-      return xs.length ? { median: +xs[Math.floor(xs.length / 2)].toFixed(2), n: xs.length } : { median: null, n: 0 };
+      return { median: xs.length ? +xs[Math.floor(xs.length / 2)].toFixed(2) : null, n: xs.length,
+        ...(boundary.source === "three-render-frame" ? { source: boundary.source, state: xs.length ? "fresh" : state } : {}) };
     };
     // GPU TIME IS SAMPLED INTERLEAVED, not in two blocks.
     //
@@ -1539,18 +1619,31 @@ try {
     // across the same span of wall time. The paired medians then differ by the
     // flag rather than by when they were taken. The off/off2 floor stays, and
     // is now the honest test of whether the sampler is good enough yet.
+    const isPostSubmit = feature === "postSubmit";
+    const timing = !isPostSubmit || await page.evaluate(() => window.__apex.gpuTimer().on);
     const interleave = async (rounds) => {
         const xs = { off: [], on: [] };
         for (let r = 0; r < rounds; r++) {
+          const pair = {};
           for (const k of ["off", "on"]) {
             await probeFeature(feature, k === "on");
             await settle(k === "on" ? 10 : 4);
-            const v = await page.evaluate(() => { try { const q = window.__apex.gpuTimer(); return q && q.ms > 0 ? q.ms : null; } catch (_) { return null; } });
-            if (v != null) xs[k].push(v);
+            const boundary = await page.evaluate(() => window.__gpuFrameSampler.start());
+            // Legacy legs already settled above. TLX must also render after the new source-frame boundary.
+            if (boundary.source === "three-render-frame") await settle(1);
+            const sample = await page.evaluate(() => window.__gpuFrameSampler.sample());
+            if (sample.ms > 0) {
+              if (isPostSubmit) pair[k] = sample.ms;
+              else xs[k].push(sample.ms);
+            }
+          }
+          if (isPostSubmit && pair.off != null && pair.on != null) {
+            xs.off.push(pair.off); xs.on.push(pair.on);
           }
         }
         const med = (a) => { a.sort((x, y) => x - y); return a.length ? +a[Math.floor(a.length / 2)].toFixed(2) : null; };
-        return { off: med(xs.off), on: med(xs.on), samples: xs.off.length + xs.on.length };
+        return { off: med(xs.off), on: med(xs.on), samples: xs.off.length + xs.on.length,
+          ...(isPostSubmit ? { rounds, pairedRounds: xs.off.length } : {}) };
     };
 
     // THREE captures, not two. "off" and "off2" are the same state, so their
@@ -1558,7 +1651,7 @@ try {
     // still. A difference between off and on only means something if it clears
     // that floor, and borrowing a floor from another leg or another run is what
     // produced two withdrawn conclusions already.
-    for (const key of ["off", "off2", "on"]) {
+    for (const key of isPostSubmit ? ["off", "on", "off2"] : ["off", "off2", "on"]) {
       const on = key === "on";
       // COUNT THE FRAMES the counters accumulate over. Both features' counters
       // are cumulative and are zeroed by toggling the flag OFF, so a raw total
@@ -1577,9 +1670,10 @@ try {
         window.__abFrames = 0;
       });
       await settle(on ? 24 : 8);            // ON needs long enough for the queries to answer
-      A[key] = await sampleGpu(12);
+      A[key] = timing ? await sampleGpu(12) : { median: null, n: 0, note: "GPU timer unavailable" };
       A[key].stats = await probeFeature(feature);
       A[key].frames = await page.evaluate(() => window.__abFrames | 0);
+      if (isPostSubmit) A[key].queue = await countPostSubmits();
       if (shotBase) {
         A[key].present = await freshFrame("ab-" + key);
         A[key].shot = shotBase.replace(/\.png$/, "") + "." + feature + "-" + key + ".png";
@@ -1587,8 +1681,18 @@ try {
         if (r && r.error) A[key].shotError = r.error;
       }
     }
-    await page.evaluate(() => { try { window.__apex.renderClock(null, false); window.__apex.freeze(false); } catch (_) {} });
-    await probeFeature(feature, false);
+    if (isPostSubmit) {
+      const { off, on, off2 } = A;
+      const arms = [off.queue, on.queue, off2.queue];
+      const shape = (q) => JSON.stringify([q.blocks, q.target, q.tier, q.scale, q.rows]);
+      A.queueComparable = arms.every((q) => q.timerOn === false && q.gpuErrors === 0
+        && q.callsPerRenderCallback != null && q.buffersPerRenderCallback != null && shape(q) === shape(arms[0]))
+        && off.queue.submitHold?.on === false && off2.queue.submitHold?.on === false
+        && on.queue.submitHold?.on === true && on.queue.submitHold.held > 0;
+    } else {
+      await page.evaluate(() => { try { window.__apex.renderClock(null, false); window.__apex.freeze(false); } catch (_) {} });
+      await probeFeature(feature, false);
+    }
     try {
       const sharp = (await import("sharp")).default;
       const raw = async (f) => (f ? sharp(f).raw().toBuffer({ resolveWithObject: true }) : null);
@@ -1621,9 +1725,9 @@ try {
     } catch (e) { A.pixels = { error: String((e && e.message) || e).slice(0, 140) }; }
     // The interleaved pass is the one to believe; the block medians above stay
     // only because the floor is computed from them.
-    A.paired = await interleave(20);
+    A.paired = timing ? await interleave(20) : { off: null, on: null, samples: 0, note: "GPU timer unavailable" };
     if (A.paired.off && A.paired.on) A.gpuDeltaPct = +(100 * (A.paired.on / A.paired.off - 1)).toFixed(1);
-    else if (A.off.median && A.on.median) A.gpuDeltaPct = +(100 * (A.on.median / A.off.median - 1)).toFixed(1);
+    else if (!isPostSubmit && A.off.median && A.on.median) A.gpuDeltaPct = +(100 * (A.on.median / A.off.median - 1)).toFixed(1);
     // The GPU noise floor too: off against off2, same state, so whatever this
     // reads is what the clock cannot resolve.
     if (A.off.median && A.off2.median) A.gpuNoisePct = +(100 * (A.off2.median / A.off.median - 1)).toFixed(1);
@@ -1653,6 +1757,37 @@ try {
         PerfGov.setAutoRes(auto);
         A.govHold(hold);
       }, before);
+    }
+  }
+  if (extraLs.includes("apex26.measurePostSubmit=1")) {
+    const before = await page.evaluate(() => {
+      const A = window.__apex;
+      const t = GLX.__tlx;
+      if (!t?.renderer?.backend?.isWebGPUBackend || typeof t.postSubmit !== "function") return null;
+      const quality = A.renderScale({ lite: true });
+      const timerWasOn = A.gpuTimer().on;
+      A.govHold(true);
+      PerfGov.setAutoRes(false);
+      const timer = A.gpuTimer(true);
+      return { enabled: t.postSubmit(), auto: quality.auto, hold: quality.tierHold,
+        frozen: A.freeze(), clock: A.renderClock(), timerWasOn, timerSupported: timer.supported };
+    });
+    if (!before) out.postSubmitAB = { skipped: true, note: "TLX WebGPU postSubmit hook unavailable" };
+    else {
+      try {
+        postSubmitDeadline = AbortSignal.timeout(175000);
+        out.postSubmitAB = await bounded(abFor("postSubmit"), 180000, "post-submit-ab");
+        out.postSubmitAB.timerSupported = before.timerSupported;
+      } finally {
+        await page.evaluate(({ enabled, auto, hold, frozen, clock, timerWasOn }) => {
+          GLX.__tlx.postSubmit(enabled);
+          window.__apex.renderClock(clock, false);
+          window.__apex.freeze(frozen);
+          PerfGov.setAutoRes(auto);
+          window.__apex.govHold(hold);
+          window.__apex.gpuTimer(timerWasOn);
+        }, before);
+      }
     }
   }
   checkpoint("feature-ab");

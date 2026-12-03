@@ -632,6 +632,7 @@ const TLX = (function () {
         if (renderer.backend && renderer.backend.isWebGPUBackend && renderer.backend.device) {
           const _dev = renderer.backend.device;
           installMappedShim(_dev, _softAdapter || _headless);
+          if (labOn("uboRangeMerge")) TLXUtil.installUboRangeMerge(renderer.backend, THREE.REVISION);
           // GPU ERROR CAPTURE — the instrument this backend never had. WGX has
           // hooked onuncapturederror since it shipped; TLX hooked nothing, so
           // Dawn could reject work on every frame and say it to nobody. That is
@@ -2137,6 +2138,7 @@ const TLX = (function () {
       // build-time merge in tlx-chunked.js and leave this draw path on.
       let _chunkMerge = true;
       try { _chunkMerge = localStorage.getItem("apex26.tlxChunkMerge") !== "0"; } catch (_) { /* on */ }
+      const _csmIndexSlot = isWebGPU() && labOn("csmIndexSlot");   // default off until hardware upload/memory A/B
       const _shMergeWrap = { __tlx: true, geo: null };   // castShadowChunked's merged caster (cast() reads .geo at once)
       // #5387: a chunked record's merge slot (and its wrapper) was made at its first 2+-chunk view, mid-lap. On a
       // primeRace frame (gfx.primeChunkMerge) each slotless record gets one from its first two chunks, drawn at a
@@ -2509,7 +2511,7 @@ const TLX = (function () {
         const cs = batch.cells;
         const useKey = !shadow && InstCells.enabled();
         const ks = useKey ? InstCells.scratchKeys(batch, cs.length) : null;
-        const kN = useKey ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog) : -1;
+        const kN = useKey ? InstCells.collectVisible(planes, cs, ks, TLXShaders.aabbInFrustum, eye, cd, fog, true) : -1;
         // NOT writing _cullPlanes on a hit is load-bearing: it must keep
         // describing the frustum that physically wrote imesh.
         if (useKey && InstCells.sameKey(batch, ks, kN)) { batch.visible = batch._cullN; return batch._cullN; }
@@ -2726,7 +2728,14 @@ const TLX = (function () {
         return _mirActive && _instPerPass && batch && batch.imesh && batch.geo && !skipBatches() ? _mirOf(batch) : batch;
       }
       function cullPassInstances(batch, planes, opts) {
-        if (opts && opts.upload === false) return cullInstances(batch, planes, opts);
+        const shadow = opts && opts.upload === false;
+        // Both consumers skip drawing on software WebGPU with batches shed. The
+        // mirror recorder reads visible; shadow culls leave the camera's count alone.
+        if (_softAdapter && isWebGPU() && skipBatches()) {
+          if (batch && !shadow) batch.visible = 0;
+          return 0;
+        }
+        if (shadow) return cullInstances(batch, planes, opts);
         const view = _passBatch(batch);
         if (view !== batch && InstCells.holdMirror(view, _mirRenders, _mirFreeze)) return view.visible;
         return cullInstances(view, planes, opts);
@@ -4032,19 +4041,26 @@ const TLX = (function () {
             renderer.setMRT(useTag ? _ssrMrtNode() : null);
             renderer.setRenderTarget(usePost ? post.sceneTarget() : softOutRT());
             _gpuLastOperation = "compile-rig";
-            for (let i = 0; i < job.recs.length; i++) {
-              // Menu path: yield every other cockpit pair so the title stays live (#3279).
-              if (i && typeof warmIdleChunks === "function" && warmIdleChunks() && (i & 1) === 0) await _idleYield(32);
-              const r = job.recs[i], tp = performance.now();
-              await compileWarmProbe(r.geo, r.mat, r.sx); sp.probes++;
-              // A·W50: a double-sided pair keys its pipeline on the winding too, and the race draws the rig's
-              // double-sided keep material mirrored as well: the first race frame built its cw twin synchronously
-              // (lavapipe census, the one lit pipeline left after the pin). Compile the other sign under the cover.
-              if (r.mat.side === THREE.DoubleSide) { await compileWarmProbe(r.geo, r.mat, -r.sx); sp.probes++; }
-              sp.worst.push([Math.round(performance.now() - tp), r.mat.id, r.key, r.geo.attributes.position ? r.geo.attributes.position.count : 0, r.sx]);
+            const compiled = new WeakMap();   // one target/MRT context, including merged captures
+            for (const r of job.recs) {
+              const key = _rigKey(r), both = r.mat.side === THREE.DoubleSide;
+              const pair = both ? r.mat.id : key;
+              let seen = compiled.get(r.geo);
+              if (!seen) compiled.set(r.geo, seen = new Set());
+              if (!seen.has(pair)) {
+                // Menu path: yield every other compiled pair so the title stays live (#3279).
+                const i = sp.worst.length;
+                if (i && typeof warmIdleChunks === "function" && warmIdleChunks() && (i & 1) === 0) await _idleYield(32);
+                const tp = performance.now();
+                await compileWarmProbe(r.geo, r.mat, r.sx); sp.probes++;
+                // A·W50: the mirrored DoubleSide pipeline must also be ready under the cover.
+                if (both) { await compileWarmProbe(r.geo, r.mat, -r.sx); sp.probes++; }
+                seen.add(pair);
+                sp.worst.push([Math.round(performance.now() - tp), r.mat.id, r.key, r.geo.attributes.position ? r.geo.attributes.position.count : 0, r.sx]);
+              }
               let s = _rigDone.get(r.geo);
               if (!s) _rigDone.set(r.geo, s = new Set());
-              s.add(_rigKey(r));
+              s.add(key);
             }
             sp.pairs = performance.now() - t0;
             if (job.mirror) {
@@ -5556,9 +5572,9 @@ const TLX = (function () {
           const S = shadowSys.S;
           if (mesh && mesh.chunks && chunkedSys && S.depthPassOn) {
             const n = chunkedSys.cull(mesh, S.castCullVP || S.lightVP, reach || null, reach ? reach[3] : 0);
-            // The main pass's merged draw (slot 0/1) for the depth passes: ONE caster for the visible chunks, not
-            // a pool slot, RenderObject and bind group each. One slot for sun and lamps: an unchanged set reuses it.
-            const g = _chunkMerge && n > 1 ? chunkedSys.mergeVisible(mesh, n, 2) : null;
+            // A shared merge slot for depth passes. The lab isolates the first extra cascade so the
+            // near sun and lamps cannot evict its resident index window between static rebuilds.
+            const g = _chunkMerge && n > 1 ? chunkedSys.mergeVisible(mesh, n, _csmIndexSlot && shadowSys.firstStaticCascade ? 3 : 2) : null;
             if (g) { _shMergeWrap.geo = g; shadowSys.castShadow(_shMergeWrap, model); _shMergeWrap.geo = null; return; }
             const vis = chunkedSys.visList;
             for (let i = 0; i < n; i++) shadowSys.castShadow(vis[i].wrap, model);

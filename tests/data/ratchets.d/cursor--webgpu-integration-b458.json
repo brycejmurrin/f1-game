@@ -1,0 +1,23 @@
+{
+  "files": {
+    "js/render/three/tlx-post.js": {
+      "lines": 16
+    },
+    "js/render/three/tlx-shadow.js": {
+      "lines": 3
+    },
+    "js/render/three/tlx.js": {
+      "lines": 16
+    },
+    "js/ui/hud.js": {
+      "codeLines": 10,
+      "lines": 12
+    }
+  },
+  "tree": {
+    "assertPins": 3,
+    "assertPinsAll": 4,
+    "eagerCodeBytes": 1956,
+    "vmSrcLoads": -1
+  }
+}
