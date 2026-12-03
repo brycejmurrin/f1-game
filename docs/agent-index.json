@@ -705,6 +705,7 @@
       "script": "test:docs-guards",
       "kind": "node",
       "files": [
+        "tests/unit/agent-card-authority.test.mjs",
         "tests/unit/agent-config.test.mjs",
         "tests/unit/agent-scope-hooks.test.mjs",
         "tests/unit/agent-surface.test.mjs",
@@ -785,6 +786,7 @@
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
@@ -905,6 +907,7 @@
         "tests/unit/red-flag-pit-vm.test.mjs",
         "tests/unit/red-flag-vm.test.mjs",
         "tests/unit/redbull-orbit-clear.test.mjs",
+        "tests/unit/regen-pedal-vm.test.mjs",
         "tests/unit/repair-stop-vm.test.mjs",
         "tests/unit/rescue-occupancy-vm.test.mjs",
         "tests/unit/retired-car-obstacle-vm.test.mjs",
@@ -953,6 +956,7 @@
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
@@ -1072,6 +1076,7 @@
         "tests/unit/red-flag-pit-vm.test.mjs",
         "tests/unit/red-flag-vm.test.mjs",
         "tests/unit/redbull-orbit-clear.test.mjs",
+        "tests/unit/regen-pedal-vm.test.mjs",
         "tests/unit/repair-stop-vm.test.mjs",
         "tests/unit/rescue-occupancy-vm.test.mjs",
         "tests/unit/retired-car-obstacle-vm.test.mjs",
@@ -1176,6 +1181,7 @@
         "tests/unit/agent-determinism-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
@@ -1244,6 +1250,7 @@
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
         "tests/unit/red-flag-pit-vm.test.mjs",
+        "tests/unit/regen-pedal-vm.test.mjs",
         "tests/unit/repair-stop-vm.test.mjs",
         "tests/unit/rescue-occupancy-vm.test.mjs",
         "tests/unit/retired-car-obstacle-vm.test.mjs",
@@ -1810,7 +1817,6 @@
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
-        "tests/unit/medal-ledger.test.mjs",
         "tests/unit/overlay-feed.test.mjs",
         "tests/unit/overlay-publisher.test.mjs",
         "tests/unit/overlay-render.test.mjs",
@@ -4626,11 +4632,6 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
-      "path": "js/race/medal-ledger.js",
-      "global": "MedalLedger",
-      "roster": "LAZY_RACE_SESSION"
-    },
-    {
       "path": "js/race/overtake-mode.js",
       "global": "OvertakeMode",
       "roster": "tag"
@@ -5559,6 +5560,11 @@
       "path": "js/ui/pause-opts.js",
       "global": "PauseOpts",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/photo-library.js",
+      "global": "PhotoLibrary",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/photo-studio-ui.js",

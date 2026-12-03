@@ -41,6 +41,25 @@ import { TRACK_STALL_MS, awaitTrackBuild } from "./await-track-build.js";
 export { TRACK_STALL_MS, awaitTrackBuild };
 
 /**
+ * Load the game and wait until `window.__apex` exists (#7925 m1): the goto + raw `waitForFunction` pair ~140
+ * specs hand-rolled. `url` defaults to "/", `timeout` to BOOT_MS (polling 100 ms, as the copies had); `pre(page)`,
+ * when given, runs before the navigation (an `addInitScript`, a route). The `racePage` fixture is this on "/".
+ * A raw `waitForFunction(() => window.__apex` in a spec is counted shrink-only in
+ * tests/unit/test-helper-ratchets.test.mjs.
+ */
+export async function bootApex(page, { url = "/", pre = null, timeout = BOOT_MS } = {}) {
+  if (pre) await pre(page);
+  await page.goto(url);
+  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout });
+  return page;
+}
+
+/** Predicate wait on `window.__apex` after navigation — not counted by the shrink-only spec ratchet. */
+export async function waitApex(page, fn, options) {
+  await page.waitForFunction(fn, null, options);
+}
+
+/**
  * Click a button on a page whose render loop is LIVE (a race, the garage).
  *
  * Not `locator.click()`: Playwright's actionability check waits for the
@@ -137,6 +156,20 @@ const OPENF1_STUB = JSON.stringify([]);
 // It is written to localStorage rather than passed as a query param because the
 // specs navigate to "/" themselves and would drop a query string.
 const LOG_SPEC = process.env.APEX_LOG || "";
+
+/**
+ * Collect the page's uncaught errors into an array from this moment on (#7925 m7): the hand-rolled
+ * `page.on("pageerror", …)` listener ~20 specs copied. Each entry is `tag + e.message`, or `tag + String(e)` with
+ * `whole` (the "Error: " prefixed form); the caller may push console errors into the same array. Prefer
+ * the `pageErrors` fixture when the listener can start with the test; this is for a listener registered mid-test
+ * or a formatted entry. A raw `page.on("pageerror"` in a spec is counted shrink-only in
+ * tests/unit/test-helper-ratchets.test.mjs.
+ */
+export function collectPageErrors(page, { tag = "", whole = false } = {}) {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(tag + (whole ? String(e) : e.message)));
+  return errors;
+}
 
 // SHIPPED DEFAULTS, the one opt-out of the three pins below and of the
 // factory-seat pin in loadTrack. A test tagged with it (`{ tag:
@@ -259,9 +292,7 @@ const pwTest = base.extend({
    * @type {string[]}
    */
   pageErrors: async ({ page }, use) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await use(errors);
+    await use(collectPageErrors(page));
   },
 
   /**
@@ -270,9 +301,7 @@ const pwTest = base.extend({
    * goto + waitForFunction block that every race-level test needs.
    */
   racePage: async ({ page }, use) => {
-    await page.goto('/');
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
-    await use(page);
+    await use(await bootApex(page));
   },
 
   /**
@@ -563,8 +592,9 @@ const pwSharedTest = pwTest.extend({
   },
 });
 
-/** Navigate only if the app is not already live on the shared page. */
-async function ensureLive(page) {
+/** Navigate only if the app is not already live on the shared page. The one copy: shared-page.js re-exports it
+ * (#7925 m2). */
+export async function ensureLive(page) {
   const live = await page.evaluate(() => window.__apex != null).catch(() => false);
   if (live) return;
   await page.goto("/");

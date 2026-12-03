@@ -343,6 +343,36 @@ test("an unbuildable edit keeps the selection: setBuilt(null) then setSelection 
   assert.deepEqual(plain(h.pr.selection()), { sel: -1, span: -1 }, "an index past the control loop still clears");
 });
 
+test("unbuildable edit: keyboard still edits, clears and walks the kept points", () => {
+  const h = boot();
+  const before = plain(h.list());
+  h.pr.setBuilt(null, null, h.d.pts);
+  h.pr.setSelection(4, -1);
+  assert.equal(h.pr.selected(), 4);
+  h.ev.changes.length = 0;
+  h.key("ArrowUp");
+  const c = commits(h.ev).at(-1);
+  assert.equal(c && c.i, 4, "ArrowUp fires onChange for the kept point");
+  assert.equal(c && c.h, before[4] + 1);
+  assert.equal(h.list()[4], before[4] + 1, "nodeH rose");
+  assert.deepEqual(plain(h.list()).filter((_, i) => i !== 4), before.filter((_, i) => i !== 4), "only the selected point moved");
+  const named = "Elevation profile. Point 5 of " + h.n;
+  assert.equal(String(h.canvas.getAttribute("aria-label")).slice(0, named.length), named, "the accessible name still names the point");
+  h.key("Escape");
+  assert.equal(h.pr.selected(), -1, "Escape clears");
+  h.key("]");
+  assert.equal(h.pr.selected(), 0, "] walks onto the first point");
+  h.key("]");
+  assert.equal(h.pr.selected(), 1);
+  h.key("[");
+  assert.equal(h.pr.selected(), 0, "[ walks back");
+  h.pr.setSelection(4, -1);
+  h.key("[");
+  assert.equal(h.pr.selected(), 3);
+  h.key("]");
+  assert.equal(h.pr.selected(), 4);
+});
+
 test("Tab is left to the browser: the strip never traps keyboard focus (W10 #5)", () => {
   const h = boot();
   for (const shiftKey of [false, true]) {

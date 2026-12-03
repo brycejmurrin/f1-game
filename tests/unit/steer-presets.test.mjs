@@ -567,3 +567,35 @@ test("string-stored values paint the rows the physics runs, not their coerced lo
   assert.equal($("pm-feel").painted, "normal", "steerRate \"7\" runs 2: FEEL is NORMAL, not SIM or CUSTOM");
   assert.equal(disk.preset ?? "standard", "standard", "the preset chip follows the effective values (not CUSTOM)");
 });
+
+// #8343 row 3: the car reads tiltDeg through Number() ("5" drives notch 5), but matchPreset read it
+// through numStore ("5" counted as STANDARD's 8), so the STANDARD chip stayed lit over notch 5.
+test("#8343 a stored tiltDeg string is one value for the car and the preset chip", () => {
+  for (const [tilt, notch, chip] of [["5", 5, "custom"], [8, 8, "standard"], ["8", 8, "standard"]]) {
+    const disk = { steerSchema: 5, ...PRESETS.standard, tiltDeg: tilt };
+    let deg;
+    const ui = bootTuning({ setTiltSensitivity: (d) => { deg = d; } }, disk);
+    assert.equal(deg, Math.round(56.5 - 4.5 * (notch - 1)), `tiltDeg ${JSON.stringify(tilt)} drives notch ${notch}`);
+    ui.move("pm-rate", PRESETS.standard.steerRate);   // a preset-owned row re-runs the chip check
+    assert.equal(disk.preset, chip, `tiltDeg ${JSON.stringify(tilt)}: the chip agrees with the car`);
+  }
+});
+
+// #8343 row 4: digitalRecenterRate was kept only when Number.isInteger, so a stored "6" became
+// 0 (FOLLOW) on boot although the slider meant the fast recenter.
+test("#8343 a stored numeric-string recenter notch keeps its notch on boot", () => {
+  const SRC_FN = (() => {
+    const at = SRC.indexOf("function steerReturnRateFromSlider(");
+    let d = 0, i = SRC.indexOf("{", at);
+    for (; i < SRC.length; i++) { if (SRC[i] === "{") d++; else if (SRC[i] === "}" && --d === 0) break; }
+    return Function(`${SRC.slice(at, i + 1)}; return steerReturnRateFromSlider;`)();
+  })();
+  for (const [stored, notch] of [["6", 6], [6, 6], ["x", 0], ["", 0], [null, 0], [2.5, 0]]) {
+    let out = "unset";
+    bootTuning({ setKeyRampOut: (r) => { out = r; } }, { steerSchema: 5, digitalRecenterRate: stored });
+    assert.equal(out, SRC_FN(notch), `stored ${JSON.stringify(stored)} -> notch ${notch}`);
+  }
+  let fresh = "unset";
+  bootTuning({ setKeyRampOut: (r) => { fresh = r; } }, { steerSchema: 5 });
+  assert.equal(fresh, null, "an absent key stays FOLLOW (0)");
+});

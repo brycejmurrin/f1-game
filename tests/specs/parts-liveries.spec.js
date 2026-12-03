@@ -15,6 +15,7 @@
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
+import { reveal } from "../helpers/garage-ui.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -36,16 +37,6 @@ async function openSetup(page) {
 
 // Creator tests need an empty custom list. forgetStored alone is a miss, so
 // GarageDefaults refills the shipped McLaren custom (CI selected-6: length 2).
-// The paint editor shows one car area at a time (car-area tabs): open the area that holds a
-// control before acting on it. A no-op for anything outside a hidden area.
-async function reveal(page, sel) {
-  await page.evaluate((s) => {
-    const pane = document.querySelector(s)?.closest('[role="tabpanel"]');
-    if (pane && pane.hidden) document.getElementById(pane.getAttribute("aria-labelledby")).click();
-  }, sel);
-  return page.locator(sel);
-}
-
 async function pinEmptyCustoms(page) {
   const key = await page.evaluate(() => "livery.custom." + Teams.LIST[2].id);
   await forgetStored(page, [key]);

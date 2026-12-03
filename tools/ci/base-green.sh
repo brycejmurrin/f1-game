@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # @doc Was this commit gated green? Prints `green`, `red` or `unknown` for a sha from its ci.yml / pages.yml runs.
-# Full description: prints `green`, `red` or `unknown` for a sha: a completed, successful ci.yml or pages.yml run on that
-# exact head_sha.
+# Full description: prints `green`, `red` or `unknown` for a sha: first-attempt green over its ci.yml and pages.yml
+# runs, read by tools/ci/lib/green.mjs (the one reader, #8268).
 # @section runner
 #
 # base-green.sh <sha>
@@ -17,10 +17,14 @@
 # hand the engine red a green. So the push scopes only when its `before` was
 # gated green, and this script is that one question.
 #
-# green:   GitHub holds a COMPLETED, SUCCESSFUL run of ci.yml or pages.yml
-#          whose head_sha is exactly <sha>.
-# red:     runs exist for <sha>, none of them succeeded.
-# unknown: no run for <sha>, no `gh`, an API error, an empty sha.
+# green:   first-attempt green (tools/ci/lib/green.mjs, Bryce 2026-12-03 on
+#          #8268): for each of ci.yml and pages.yml that ran on exactly
+#          <sha>, the NEWEST run passed on run_attempt 1. A red ci.yml is not
+#          cured by a green pages.yml; a retried pass is red (rule 9).
+# red:     a gate workflow's newest run failed, was cancelled with nothing
+#          newer, was skipped, or passed only on a re-run.
+# unknown: no gate run for <sha> or one still running, no `gh`, an API
+#          error, an empty sha.
 #
 # FAIL SAFE: only `green` may narrow anything. Callers treat `red` and
 # `unknown` alike — run everything. Needs `gh` authenticated (GH_TOKEN with actions:read, or a `gh auth login` session; the script never reads the token itself) and
@@ -33,12 +37,7 @@ case "$SHA" in ""|0000000000000000000000000000000000000000) say "base-green: no 
 [ -n "$REPO" ] || { say "base-green: GITHUB_REPOSITORY unset"; echo unknown; exit 0; }
 command -v gh >/dev/null 2>&1 || { say "base-green: no gh on PATH"; echo unknown; exit 0; }
 runs="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=30" 2>/dev/null)" || { say "base-green: runs API failed for $SHA"; echo unknown; exit 0; }
-verdict="$(printf '%s' "$runs" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let list = []; try { list = JSON.parse(s).workflow_runs || []; } catch (_) { process.stdout.write("unknown"); return; }
-    const gate = list.filter((r) => r.status === "completed" && /\/(ci|pages)\.yml$/.test(r.path || ""));
-    if (!gate.length) { process.stdout.write("unknown"); return; }
-    process.stdout.write(gate.some((r) => r.conclusion === "success") ? "green" : "red");
-  });')" || verdict=unknown
+line="$(printf '%s' "$runs" | node "$(dirname "${BASH_SOURCE[0]}")/lib/green.mjs" 2>/dev/null)" || line=unknown
+case "$line" in green\ *) verdict=green ;; red\ *) verdict=red ;; *) verdict=unknown ;; esac
 say "base-green: $SHA is $verdict"
 echo "$verdict"

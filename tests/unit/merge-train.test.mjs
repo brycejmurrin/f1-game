@@ -13,8 +13,8 @@ import {
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
-  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, planTrain,
-  UNLABELED_TRAIN_MIN, unlabeledTrain,
+  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, screenTipSide, planTrain,
+  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
@@ -1236,6 +1236,29 @@ test("planTrain wiring (#6686 finding 4): a held or draft train is not in flight
   } finally { f.rm(); }
 });
 
+test("screenTipSide (merge-train-throughput): the bound's tip side is what the row meets after the train's own CI — nothing onto the tip, running train N's diff when stacked; unreadable → null (every file)", () => {
+  const r = repo();
+  try {
+    const g = gitIn(r.dir);
+    assert.deepEqual(screenTipSide({ base: r.base, git: g }), [], "a fold onto the deploy tip: its CI runs on that very tip");
+    // Train N: the fold of car one onto the tip, its manifest naming that base.
+    const f = foldCars({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }], cwd: r.dir });
+    const N = { number: 50, head: { sha: f.head }, body: renderManifest({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }] }) };
+    assert.deepEqual(screenTipSide({ base: f.head, onto: N, git: g }), ["c.txt"], "stacked on N: N's merge is the tip merge its retest row meets");
+    assert.equal(screenTipSide({ base: r.h2, onto: N, git: g }), null, "a base that is not N's head: unknown");
+    assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: "no manifest" }, git: g }), null, "no manifest: unknown");
+    assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: renderManifest({ base: sha("0"), cars: [] }) }, git: g }), null, "an unreadable diff: unknown");
+    // retestBudget hands it to the bound with the fold's own paths.
+    const asked = [];
+    const b = retestBudget({ base: f.head, newer: ["c.txt"], cwd: r.dir, bound: (p, o) => { asked.push([p, o]); return { ms: 1, files: [], how: "" }; }, limitMs: 336_000 });
+    b({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
+    assert.deepEqual(asked, [[["d.txt"], { newer: ["c.txt"] }]]);
+    const strict = [];
+    retestBudget({ base: f.head, cwd: r.dir, bound: (p, o) => { strict.push(o); return { ms: 1, files: [], how: "" }; }, limitMs: 1 })({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
+    assert.deepEqual(strict, [{ newer: null }], "no tip side handed in → every file (strict)");
+  } finally { r.rm(); }
+});
+
 test("retestBudget (#6686 finding 5): the screen stops adding cars once the fold's retest bound passes the gate's line; the first car always rides; doubt accepts", () => {
   const r = repo();
   try {
@@ -1655,4 +1678,147 @@ test("train-shrink: a red whose only failed step is set-up (checkout, no test ra
   const past = pastTrains([{ head: { ref: "train/t-8084" }, closed_at: "2026-12-01T22:09:00Z", merged_at: null, body }]);
   assert.deepEqual([past[0].outcome, past[0].cause], ["stale", "infra"]);
   assert.equal(trainHistory(past, { now: Date.parse("2026-12-01T22:30:00Z") }).cap, TRAIN_MAX);
+});
+
+// ---- merge-train-throughput: fail-fast close (#8075 row 5), quarantine-aware cause (#8075 row 4) ------------------
+
+const QX = "tests/specs/track-switch-memory.spec.js";
+const QFILE = { quarantine: [{ spec: QX, expires: "2026-12-05" }, { spec: ["tests", "specs", "expired.spec.js"].join("/"), expires: "2026-12-01" }, { spec: "../x.spec.js", expires: "2099-01-01" }, { expires: "2099-01-01" }] };
+const QUNIT = LOG([`FAIL  2/9 ${UT("tools-runnable")} duration=2s exit=1`, "  | not ok 1 - the tool runs"]);
+const QSPEC = LOG(["  1) [chromium] › specs/track-switch-memory.spec.js:12:3 › loading circuits one after another", "Error: monaco: heap grew"]);
+
+test("activeQuarantine / failFastJob / quarantineCause: only rows not past expires excuse a spec; a job a quarantined spec cannot explain fails fast", async () => {
+  const { activeQuarantine, failFastJob, quarantineCause } = await import("../../tools/ci/merge-train.mjs");
+  const q = activeQuarantine(QFILE, "2026-12-03");
+  assert.deepEqual([...q], [QX], "expired, invalid and spec-less rows excuse nothing");
+  assert.equal(activeQuarantine(QFILE, "2026-12-06").size, 0, "expires is inclusive, then blocks again");
+  const job = (id, conclusion, step = "Run tests") => ({ id, name: `job ${id}`, conclusion, steps: [{ name: step, conclusion }] });
+  const logs = { 1: QUNIT, 2: QSPEC, 3: "Error: lint failed", 4: "" };
+  const ff = (jobs) => failFastJob({ jobs, jobLog: (id) => logs[id], quarantine: q });
+  assert.deepEqual(ff([job(9, "success"), job(1, "failure")]), { name: "job 1", conclusion: "failure", why: "a unit test failed" });
+  assert.equal(ff([job(2, "failure")]), null, "a job failing on a quarantined spec waits for the run (its retry decides)");
+  assert.deepEqual(ff([job(2, "failure"), job(3, "timed_out")]), { name: "job 3", conclusion: "timed_out", why: "its log names no quarantined spec" });
+  assert.equal(ff([job(4, "failure")]), null, "an unreadable log waits");
+  assert.deepEqual(ff([job(5, "failure", "Run actions/checkout@v4")]).why, "a set-up step failed");
+  assert.equal(ff([job(6, "cancelled"), { id: 7, conclusion: null }]), null, "no failed job yet");
+  // The cause: every failed spec quarantined and every failed job a quarantined spec's.
+  const c = quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: q });
+  assert.deepEqual(c, { cause: "quarantine", sig: [QX], why: `every failed spec is quarantined in tests/data/flaky-quarantine.json (${QX})` });
+  assert.equal(quarantineCause({ specs: [QX, "tests/specs/smoke.spec.js"], logs: [QSPEC], quarantine: q }), null, "one spec not quarantined: the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC, QUNIT], quarantine: q }), null, "a unit failure too: the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC, "Error: lint failed"], quarantine: q }), null, "a job no quarantined spec explains");
+  assert.equal(quarantineCause({ specs: [QX], logs: [], quarantine: q }), null, "no job evidence");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: q, prev: { cause: "quarantine", sig: [QX] } }), null, "the same signature twice in a row is the cars' red");
+  assert.equal(quarantineCause({ specs: [QX], logs: [QSPEC], quarantine: new Set() }), null, "an unread quarantine excuses nothing");
+  // Its result round-trips through the close mark with the spec signature (cleanSig would drop a spec path).
+  assert.deepEqual(trainResult(`<!-- merge-train-result ${JSON.stringify({ outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] })} -->`), { outcome: "stale", why: "w", failed: [QX], cause: "quarantine", sig: [QX] });
+});
+
+test("trainDisposition fail-fast: a failed job in a run still in progress closes red now; a completed or missing run does not use it", () => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "r" }] };
+  const cars = new Map([[5, { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] }]]);
+  const early = { name: "Structural guards (tooling B)", conclusion: "failure", why: "a unit test failed" };
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" }, early }),
+    { close: true, outcome: "red", why: "CI run 7 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed)", early: true });
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", ciRun: { id: 7, status: "in_progress" } }), { close: false }, "no failed job: wait");
+  assert.deepEqual(trainDisposition({ manifest: m, cars, ciConclusion: "", gate: "pending", early }), { close: false }, "no run in hand: wait");
+  const moved = new Map([[5, { state: "open", head: { sha: sha("c") }, labels: [{ name: "land" }] }]]);
+  assert.equal(trainDisposition({ manifest: m, cars: moved, ciConclusion: "", gate: "", ciRun: { id: 7, status: "in_progress" }, early }).outcome, "stale", "a moved car is stale first, never charged");
+});
+
+const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b"), ref: "claude/x" }] };
+  const train = { number: 90, head: { sha: sha("e"), ref: "train/x-5" }, body: renderManifest(m) };
+  const writes = [];
+  let opens = 0;
+  const request = (p, o) => {
+    if (o?.method) { writes.push({ p, ...o }); return { json: {} }; }
+    if (p.startsWith("pulls?state=open")) return opens++ ? { error: "stop here" } : { json: [train] };
+    if (p.startsWith("pulls?state=closed")) return { json: [] };
+    if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
+    if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: checkRun ? [checkRun] : [] } };
+    if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [run] } };
+    if (p.startsWith(`actions/runs/${run.id}/jobs`)) return { json: { jobs } };
+    if (p.includes("/statuses")) return { json: [] };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    return { error: `unexpected ${p}` };
+  };
+  return main(["--build"], { request, log: () => {}, now: Date.parse("2026-12-03T09:00:00Z"), tipCheck: () => ({ state: "green", jobs: [] }), runFailed: () => failed,
+    jobLog: (id) => logs[id] || "", readQuarantineOf: () => new Set([QX]) }).then(() => writes);
+};
+
+test("main --build fail-fast (#8075 row 5): a unit failure in a running train run closes the train red at once; a quarantined spec's failure waits", async () => {
+  const job = (id, name) => ({ id, name, conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] });
+  const red = await ffBuild({ run: { id: 77, status: "in_progress" }, jobs: [job(1, "Structural guards (tooling B)"), { id: 2, name: "Selected specs", conclusion: null, status: "in_progress" }], logs: { 1: QUNIT } });
+  const close = red.find((w) => w.p === "pulls/90");
+  assert.equal(close?.body.state, "closed");
+  const r = trainResult(close.body.body);
+  assert.equal(r.outcome, "red");
+  assert.equal(r.why, "CI run 77 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed)");
+  const wait = await ffBuild({ run: { id: 77, status: "in_progress" }, jobs: [job(2, "Selected specs (change-aware gate)")], logs: { 2: QSPEC } });
+  assert.equal(wait.find((w) => w.p === "pulls/90"), undefined, "a failure a quarantined spec may explain waits for the run to end");
+});
+
+test("main --build quarantine-aware cause (#8075 row 4): a red whose failed specs are all quarantined closes stale with a cause; its specs keep riding", async () => {
+  const job = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
+  const w = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job], logs: { 2: QSPEC }, failed: [QX] });
+  const r = trainResult(w.find((x) => x.p === "pulls/90").body.body);
+  assert.deepEqual([r.outcome, r.cause, r.sig, r.failed], ["stale", "quarantine", [QX], [QX]]);
+  assert.equal(r.why, `CI failure on the train head: every failed spec is quarantined in tests/data/flaky-quarantine.json (${QX}): not the cars' red, no bisect`);
+  const carRed = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job], logs: { 2: QSPEC }, failed: [QX, "tests/specs/smoke.spec.js"] });
+  assert.equal(trainResult(carRed.find((x) => x.p === "pulls/90").body.body).outcome, "red", "a spec outside the quarantine is the cars' red");
+});
+
+test("main --build culprit comment (#8075 row 6): a red close tells each car the first failing job, test and run; a stale close does not", async () => {
+  const job = (id, name) => ({ id, name, conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] });
+  const red = await ffBuild({ run: { id: 77, status: "in_progress" }, jobs: [job(1, "Structural guards (tooling B)")], logs: { 1: QUNIT } });
+  const posts = red.filter((w) => w.p === "issues/5/comments");
+  assert.equal(posts.length, 1, "one comment per car");
+  assert.equal(posts[0].body.body, ["merge-train: train #90 (1 car) closed red — CI run 77 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed).",
+    `First failure: job \`Structural guards (tooling B)\` (failure) — \`${UT("tools-runnable")}\` (the tool runs) — run https://github.com/brycejmurrin/f1-game/actions/runs/77.`,
+    `This PR rode it at \`${sha("b").slice(0, 8)}\`. The next train takes half these cars (bisect), so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`,
+    "---\n_Generated by [Claude Code](https://claude.ai/code)_"].join("\n\n"));
+  const qjob = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
+  const stale = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [qjob], logs: { 2: QSPEC }, failed: [QX] });
+  assert.equal(stale.filter((w) => w.p === "issues/5/comments").length, 0, "no car's red, no culprit comment");
+  const { firstFailure } = await import("../../tools/ci/merge-train.mjs");
+  assert.equal(firstFailure({ request: () => ({ json: { jobs: [] } }), sha: sha("e"), ciRun: { id: 5 }, jobLog: () => "", gateWhy: "= merge-gate refused — ratchets=FAIL" }), "the gate: = merge-gate refused — ratchets=FAIL");
+  assert.equal(firstFailure({ request: () => ({ json: { jobs: [qjob] } }), sha: sha("e"), ciRun: { id: 5, html_url: "https://evil.example/x" }, failed: [QX], jobLog: () => QSPEC }), `job \`Selected specs (change-aware gate)\` (failure) — \`${QX}\` — run https://github.com/brycejmurrin/f1-game/actions/runs/5`, "a spec red names its first failed spec; a foreign link is not echoed");
+});
+
+// #8239 (train #8238 red 2026-12-02): a stacked train's PR merge is built on the tip BEFORE the train under it, so a
+// ratchet diff against that tip counted both trains' growth (+4302 of #8237 and +2386 of its own vs one 5000 B absorb).
+test("trainRatchetBase: a stacked train diffs against its parent train's head, so the parent's growth is not counted twice", async () => {
+  const r = repo();
+  try {
+    const bytes = (rev) => r.g("ls-tree", "-r", "-l", rev).split("\n").reduce((n, l) => n + Number(l.split(/\s+/)[3] || 0), 0);
+    const ABSORB = 5000;
+    const car = (name, f, n) => { r.g("switch", "-qc", name, r.base); fs.writeFileSync(path.join(r.dir, f), "x".repeat(n)); r.g("add", "."); r.g("commit", "-qm", name); return r.g("rev-parse", "HEAD"); };
+    const c37 = car("car-8237", "cars37.txt", 4302), c38 = car("car-8238", "cars38.txt", 2386);
+    const parent = foldCars({ base: r.base, cars: [{ pr: 7915, head: c37, ref: "car-8237" }], cwd: r.dir });
+    const stacked = foldCars({ base: parent.head, cars: [{ pr: 8196, head: c38, ref: "car-8238" }], cwd: r.dir });
+    // refs/pull/<n>/merge: the stacked head merged into the tip, which does not have the parent train yet
+    r.g("switch", "-q", "--detach", r.base);
+    r.g("merge", "-q", "--no-ff", "-m", "Merge into tip", stacked.head);
+    const prBase = r.g("rev-parse", "HEAD^1"), merge = r.g("rev-parse", "HEAD");
+    assert.equal(prBase, r.base);
+    assert.ok(bytes(merge) - bytes(prBase) > ABSORB, "the old base sees both trains: the red of #8238 reproduces");
+    const body = trainBody({ base: parent.head, cars: stacked.cars, onto: 8237 });
+    const isAncestor = (a, b) => gitIn(r.dir)(["merge-base", "--is-ancestor", a, b]).status === 0;
+    const ref = `${TRAIN_PREFIX}20261202T0953-8196-on8237`;
+    const picked = trainRatchetBase({ ref, body, base: prBase, isAncestor });
+    assert.equal(picked, parent.head);
+    assert.equal(bytes(merge) - bytes(picked), 2386, "only the stacked train's own car is counted");
+    // The CLI ci.yml calls prints the same base.
+    const env = { TRAIN_REF: process.env.TRAIN_REF, TRAIN_BODY: process.env.TRAIN_BODY }, out = [];
+    Object.assign(process.env, { TRAIN_REF: ref, TRAIN_BODY: body });
+    try { assert.equal(await main(["--ratchet-base", prBase], { cwd: r.dir, log: (l) => out.push(l) }), 0); }
+    finally { for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    assert.deepEqual(out, [parent.head]);
+    // Unchanged elsewhere: not a train, a plain train on an older tip, a parent already landed in the PR base, no manifest.
+    assert.equal(trainRatchetBase({ ref: "claude/x", body, base: prBase, isAncestor }), prBase);
+    assert.equal(trainRatchetBase({ ref, body: trainBody({ base: r.base, cars: parent.cars }), base: parent.head, isAncestor }), parent.head);
+    assert.equal(trainRatchetBase({ ref, body, base: parent.head, isAncestor }), parent.head);
+    assert.equal(trainRatchetBase({ ref, body: "no manifest", base: prBase, isAncestor }), prBase);
+  } finally { r.rm(); }
 });

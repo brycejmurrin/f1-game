@@ -6,15 +6,7 @@
 // needs the live creator UI.
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
-
-// One car area at a time: open the area that holds a control before acting on it.
-async function reveal(page, sel) {
-  await page.evaluate((s) => {
-    const pane = document.querySelector(s)?.closest('[role="tabpanel"]');
-    if (pane && pane.hidden) document.getElementById(pane.getAttribute("aria-labelledby")).click();
-  }, sel);
-  return page.locator(sel);
-}
+import { reveal } from "../helpers/garage-ui.js";
 
 test.describe("Livery sidewall ink", () => {
   test("the creator's WHEELS & BRAKES section offers a SIDEWALL INK colour row", async ({ page }) => {

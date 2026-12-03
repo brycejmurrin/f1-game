@@ -264,10 +264,12 @@ const HudInputs = (function () {
     labelT -= DRAW_MS;
     if (labelT <= 0) {
       labelT = LABEL_MS;
-      const dirKey = str > 0.02 ? "right" : str < -0.02 ? "left" : "centre";
+      // Static keys so the catalog extractor sees them (#8334 row 7).
+      const dir = str > 0.02 ? I18n.t("hud.inputs.right", null, "right")
+        : str < -0.02 ? I18n.t("hud.inputs.left", null, "left") : I18n.t("hud.inputs.centre", null, "centre");
       cv.setAttribute("aria-label", I18n.t("hud.inputs.label", {
         thr: pct(thr), brk: pct(brk), steer: Math.round(Math.abs(str) * 100),
-        dir: I18n.t("hud.inputs." + dirKey, null, dirKey),
+        dir,
         gear: gear > 0 ? gear : I18n.t("hud.inputs.neutral", null, "neutral"),
       }, "Inputs: throttle {thr}%, brake {brk}%, steering {steer}% {dir}, gear {gear}"));
     }

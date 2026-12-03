@@ -11,7 +11,7 @@
 // The spec reads OverlayPublisher.lastSeq() in the same turn as the move, waits
 // for the first frame past that seq to reach the overlay, and only then gives the
 // paint 0.5 s. The move-to-frame latency is recorded as an annotation.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -26,8 +26,7 @@ test.describe("stream overlay — live same-browser feed", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("overlay rows follow __apex.field() within 0.5 s and captions arrive", async ({ page, context }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));   // nothing below reads a pixel
     await page.evaluate(() => window.__apex.race("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });

@@ -214,8 +214,9 @@ copies and GPU budgets: `tools/perf/vm-leak-census.mjs`, `tools/gfx/mem-census.m
 `tools/perf/mesh-census.mjs`, `tools/perf/garage-census.mjs` (flags: `--help` or file
 header); `tools/perf/profile.mjs` / `query.mjs` for game-loop CPU; frame stutter: §pageId and frame hooks above. Record
 track and backend (`__apex.diag().env.backend`) with every number, cite MB
-deltas in the PR, and dispatch `gpu-census.yml` on `macos-latest` for a real
-GPU — SwiftShader here is not player evidence.
+deltas in the PR, and request `gpu-census.yml` on `macos-latest` for a real
+GPU (push an edit of `.github/gpu-census-request.json`; a worker cannot dispatch it:
+skill `renderer-debug` `references/phone-reports.md` §Requesting the census) — SwiftShader here is not player evidence.
 
 ## Private chat attachment (recovering the private chat MCP tunnel or gateway)
 

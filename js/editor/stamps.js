@@ -132,11 +132,12 @@ const TrackStamps = (function () {
     // An INSERT (i0 === i1) adds road the loop must absorb, so it may reach
     // further downstream for its rejoin than a replacement does. A rejoin
     // that adds self-crossings (the fill looping back across the road behind
-    // the stamp's end) is skipped while a further candidate might be clean;
-    // the first tangled one is the last resort.
+    // the stamp's end) is skipped while a further candidate might be clean.
+    // If every candidate adds crossings, refuse: committing the first tangled
+    // loop reports success and blocks SAVE until undo.
     const insert = i0 === i1, reach = insert ? 24 : 7;
     const knots = (P) => S.crossings(P.map((q) => q[0]), P.map((q) => q[1]), P.length, 3).length, was = knots(pts);
-    let tangled = null;
+    let crossed = false;
     for (let k = 0; k < reach; k++) {
       const j = S.wrapI(i1 + (insert ? 1 : 0) + k, N);
       if (j === i0 || covered(j) > N - 4) break;   // never eat the whole loop
@@ -184,11 +185,10 @@ const TrackStamps = (function () {
         selB -= a - pre.length; selA -= a - pre.length;
         if (out.length > 200) return { ok: false, reason: "too many points — delete some first" };
       }
-      const res = { ok: true, pts: out, sel: [selA, selB], word: fill.word };
-      if (knots(out) > was) { if (!tangled) tangled = res; continue; }
-      return res;
+      if (knots(out) > was) { crossed = true; continue; }
+      return { ok: true, pts: out, sel: [selA, selB], word: fill.word };
     }
-    if (tangled) return tangled;
+    if (crossed) return { ok: false, reason: "the stamp would cross the track — pick a longer span or a smaller stamp" };
     return { ok: false, reason: "no room to rejoin the loop here — pick a longer span or a smaller stamp" };
   }
 

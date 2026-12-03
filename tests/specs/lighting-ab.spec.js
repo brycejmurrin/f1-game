@@ -11,7 +11,7 @@
 //    budget, the PCSS rig, and the TOD exposure table.
 // fixtures' test (not @playwright/test) so apex26.gfxBackend=webgl2 is pinned
 // — shared CI coverage is native GLX; TLX product coverage lives in tlx-probes.
-import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, TRACK_MS, bootApex } from "../helpers/fixtures.js";
 import { pageScreenshot } from "../helpers/soft-capture.js";
 // BUDGETS, FROM A MEASUREMENT. Every wait below was under the worst case this
 // class of box actually posts: measured idle (loadavg 0.00, three cold boots,
@@ -41,8 +41,7 @@ async function presentFrames(page, n) {
 }
 
 async function boot(page, track, tod, wx, frac, { headless = false } = {}) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   if (headless) await page.evaluate(() => window.__apex.headless(true));
   await page.evaluate((t) => window.__apex.race(t), track);
   await page.waitForFunction(() => window.__apex.info && window.__apex.info().track != null, null, { polling: 100, timeout: TRACK_MS });
