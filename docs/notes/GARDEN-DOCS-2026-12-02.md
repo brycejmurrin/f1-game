@@ -6,7 +6,7 @@ Kind: survey · Re-measure-by: 2027-01-03 · source:gardener
 
 Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0` (merge of #8322, 2026-12-02 22:02 -0800). `version.json` at that tip is `{ "build": 1695 }` and carries no sha. Read-only survey. No PR. Branch `cursor/garden-docs-032b`. Tracking issue: #8329. The create call returned no labels (`403 Resource not accessible by integration` on a follow-up label add). Intended labels: `tracking`, `source:gardener`, `area:tooling`.
 
-Eight slice hunters were launched (docs root, notes, process skills, game skills, agent cards, Cursor rule twins, agent-surface docs, plus prior-art). This note ranks only rows the lead re-read and a finding-verifier confirmed (10/10, 0 refuted). Hunter transcripts had not returned when the note was written, so their rows are not in the table.
+Eight slice hunters reported after the first five rows were filed. Those rows stayed. The addendum is the new lines the lead re-read. Duplicates of rows 1–5 (handoff, gardener, challenge `issue_write`, vendors vs `gh api`) are not repeated. A finding-verifier had already confirmed the first ten claims (10/10, 0 refuted).
 
 Dropped after a check: `docs/PHYSICS.md` on `driveTune` / `setPhysics` matches the code (`lsp_definition` `js/physics/drive-tune.js:6` returns `PACE` and the grip fields; `lsp_references` `driveTune` at `js/game.js:366` shows the `G.PACE` setter at `js/game.js:3150` writing `driveTune.PACE`). The seven `.cursor/rules/*.mdc` twins match `.claude/rules/*.md` apart from the generated frontmatter (`paths:` → `globs:`). `.claude/skills/README.md` lists the same 41 skills that exist on disk. `.claude/agents/README.md` lists the same 14 cards. `docs/WORKERS.md` is a retired stub and no current skill links it.
 
@@ -109,8 +109,68 @@ Risk: medium if someone deletes `mcp__github__*` from `worker.md` while a Claude
 
 Collides: none on these two cards. #8308 is the adjacent hook/brief PR.
 
+## Addendum (hunters returned)
+
+### 6. Local fleet sweeps vs the floor
+
+What/where: `docs/TESTING.md:186` ("+ `npm run test:sweeps` if you touched the fleet build's inputs") against `docs/VERIFICATION.md:24` ("locally only the floor (rule 3): never `npm run test:sweeps` here"). The same TESTING cell then says `deploy.mjs` and ci.yml's sweeps job make the calls. `.claude/skills/check-changes/references/deploy.md:62-64` repeats a local `npm run test:tooling-fast` "always" and `npm run test:sweeps` under "Union verification", after `:47-49` has already called that block the manual equivalent for when `deploy.mjs` itself is broken.
+
+Mechanism: the geometry row's first command is the one VERIFICATION forbids on this box. The deploy.md bullets do not repeat "only when the tool is broken".
+
+Hurts: a geometry edit runs the fleet sweeps locally (long, and the box is the one VERIFICATION says cannot time them) instead of the floor plus CI's sweeps job.
+
+Shape: TESTING.md:186 becomes "CI's sweeps job; do not run `npm run test:sweeps` locally", pointing at VERIFICATION §By change. deploy.md's bullets start with "only when `deploy.mjs` is the thing that broke".
+
+Pin first: `tests/unit/rulebook-guards.test.mjs` does not scan this pair. A sentence check that `docs/TESTING.md` does not teach a local `npm run test:sweeps` would.
+
+Risk: low, prose. Collides: none on these files in the earlier PR search.
+
+### 7. "The full command is the pre-push floor"
+
+What/where: `docs/TESTING.md:458` ("the full command is the pre-push floor") against `AGENTS.md:13` (`tooling-fast.mjs --changed --jobs=3 --quiet`, the local floor) and `docs/TESTING.md:181` ("The full `npm run test:tooling-fast` is optional locally"). The retirement regex (`rulebook-guards.test.mjs:96`) matches "full tooling-fast is the pre-push floor", not "the full command is the pre-push floor", which is why the 5-pass run did not catch it.
+
+`docs/VERIFICATION.md:64-72` titles §3 "The pre-push floor", names rule 3 in prose, then the only fenced command is the docs-only pair (`docs-integrity` + `agent-config`). A code change that copies the block skips the floor. The prose-only path is `AGENTS.md:18-19`.
+
+Shape: TESTING.md:458 says the full command is the optional stamp; the floor stays rule 3. VERIFICATION's fence is labeled "docs-only".
+
+Pin first: extend the RETIRED regex with "full command is the pre-push floor", and assert the §3 fence is not the only command under that heading without the words "docs-only".
+
+Risk: low. Collides: none.
+
+### 8. `test-bg.mjs <group>` after group mode was removed
+
+What/where: `docs/DEBUG-HOOKS.md:5578` (`node tools/ci/test-bg.mjs <group>`) and `:4819` (`node tools/ci/test-bg.mjs hooks`) against `tools/ci/test-bg.mjs:278` (`group mode is gone (2026-11-03)`). The replacement in that throw is `--spec tests/specs/<file>.spec.js`, or `remote-group.mjs` for a whole group. `docs/TESTING.md:185` already says a local single spec is Bryce-attended and a whole group is `remote-group.mjs`.
+
+Hurts: an agent runs `test-bg.mjs hooks` or a group name, gets exit 2, and thinks the browser regression ran.
+
+Shape: both DEBUG-HOOKS lines use `--spec` or point at TESTING.md:185. Do not bring group mode back.
+
+Pin first: a docs-integrity grep that `test-bg.mjs` in `docs/DEBUG-HOOKS.md` is only `--spec`, not a bare group.
+
+Risk: low. Collides: none on `docs/DEBUG-HOOKS.md`.
+
+### 9. Camera hook examples use the pre-visor saved slots
+
+What/where: `docs/DEBUG-HOOKS.md:564-567` (`trackside` index 14, `drone` 17, `tv` 18) against `js/agent/apex-cam.js:34-44` (`lsp_definition` `camera` at `js/agent/apex-cam.js:33`: `index` is `G.camMode`, the array index from `findIndex`). `js/camera/mode-switch.js:13-24` places trackside at 13, drone at 16, tv at 17 (19 entries). `toSaved` (`mode-switch.js:33`) still adds 1 at and after the old visor slot for settings; the hook does not. `docs/DEBUG-HOOKS.md:3862` says "any of the 20 `CAM_MODES`".
+
+Hurts: an assertion on `index: 14` for trackside fails. The returned index is 13. Calling `camera(18)` is helmet, not tv.
+
+Shape: the three comments become 13, 16, and 17, and the count becomes 19. Leave `toSaved` alone.
+
+Pin first: a unit that `CAM_MODES.findIndex` for trackside, drone, and tv is 13, 16, 17, and that the DEBUG-HOOKS example block matches.
+
+Risk: low. A saved settings value of 14 is still trackside via `fromSaved`. The hook's `index` field is the other number. Collides: none.
+
+### 10. Smaller, confirmed, not ranked above
+
+- `docs/AGENT-SURFACE.md:32` and `:33` name `orchestrator-brief.md` as the home. The heading is only in `.claude/skills/dispatcher/references/orchestrator-brief.md`. Glob of `docs/orchestrator-brief.md` is empty.
+- `docs/TESTING.md:448` points the on-device checklist at `docs/notes/XR-QUEST-ON-DEVICE.md:34`, which still says `npx serve -l 8080 .`. `AGENTS.md:10` says `npx serve` leaks fds. `tools/README.md` documents `serve.mjs` as the replacement. Other `npx serve` lines in dated notes stay historical (`docs/NOTES-INDEX.md`).
+- `docs/notes/DECISIONS-2026-10-26.md:26-27` still says any live orchestrator may merge a READY PR, and `:24` names `.claude/rules/fleet-core.md`, which is gone. `AGENTS.md` §Coordination: GitHub lands PRs; the `land` label is the request. Item 1 of that note is already marked retired; items 6–7 are not. Dated ledger, so it sits under the index warning, but a grep still finds a merge grant.
+
+Dropped: `.cursor/rules/apex-shared.mdc:16` `test:tooling-fast` is token hygiene before screenshots. Pre-push on `:10` is `verify-agent`, not that npm script. Not a second floor.
+
 ## Tools
 
-`node --test tests/unit/rulebook-guards.test.mjs` → 5 pass, 0 fail (the gap in row 2).
+`node --test tests/unit/rulebook-guards.test.mjs` → 5 pass, 0 fail (the gaps in rows 2 and 7).
 
-Tools used: lsp 11 · grep 33 · read 51 · subagents 9
+Tools used: lsp 22 · grep 174 · read 195 · subagents 9
