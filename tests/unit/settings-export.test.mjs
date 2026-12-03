@@ -583,7 +583,9 @@ for (const outcome of ["success", "failure", "cancelled"]) test(`native backup w
   await button.onclick();
   assert.equal(calls, 1, "another tap cannot start a duplicate export");
   assert.equal(saved.blob.type, "application/json");
-  assert.equal(JSON.parse(await saved.blob.text()).format, "apex26-settings-v1");
+  const savedFile = JSON.parse(await saved.blob.text());   // SaveFile.write builds every file (#7933 m6)
+  assert.equal(savedFile.format, "apex26-save");
+  assert.ok(savedFile.sections.settings, "the settings file's section rides the envelope");
   assert.match(saved.name, /\.json$/);
   finish();
   await pending;
@@ -601,7 +603,9 @@ test("browser backup retains its download anchor and re-enables the button", asy
   } });
   await b.dom.byId("pm-settings-all").onclick();
   assert.equal(urls.length, 1);
-  assert.equal(JSON.parse(await urls[0].text()).format, "apex26-settings-v1");
+  const savedFile = JSON.parse(await urls[0].text());   // SaveFile.write builds every file (#7933 m6)
+  assert.equal(savedFile.format, "apex26-save");
+  assert.ok(savedFile.sections.settings, "the settings file's section rides the envelope");
   assert.match(b.dom.byId("pm-settings-all").textContent, /SAVED/);
   assert.equal(b.dom.byId("pm-settings-all").disabled, false);
 });

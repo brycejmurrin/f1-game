@@ -62,7 +62,7 @@ test("iPhone 15 keeps the full logical screen and native resolution when the vie
 });
 
 test("ownerStore splits the export into the json and raw lanes and drops unset keys", () => {
-  const exp = { exportedAt: "t", device: { userAgent: "UA" }, settings: { a: { one: 1, two: "x", three: null }, b: { four: { k: 1 } } } };
+  const exp = { format: "apex26-settings-v1", exportedAt: "t", device: { userAgent: "UA" }, settings: { a: { one: 1, two: "x", three: null }, b: { four: { k: 1 } } } };
   const o = ownerStore({ exportJson: exp, specSource: '{ k: "two", lane: "raw" }' });
   assert.deepEqual(o.store, { json: { one: 1, four: { k: 1 } }, raw: { two: "x" } });
   assert.deepEqual(storeEntries(o.store), { "apex26.one": "1", "apex26.four": '{"k":1}', "apex26.two": "x" });

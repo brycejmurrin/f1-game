@@ -304,7 +304,7 @@ function bootCareer(opts = {}) {
   const ctx = vm.createContext(sb);
   ensureM4(ctx);
   seedSaveMigrateCareer(ctx);
-  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/ui/save-file-ui.js", "js/ui/settings-export-body.js", "js/career/career-backup.js"]) {
+  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/save-file-ui.js", "js/ui/settings-export-body.js", "js/career/career-backup.js"]) {
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   }
   const SE = vm.runInContext("SettingsExport", ctx);
@@ -325,7 +325,8 @@ function bootCareer(opts = {}) {
       const out = [];
       for (const a of careerAnchors()) {
         const json = JSON.parse(await blobs.get(a.href).text());
-        const careers = json.careers || {};
+        assert.equal(json.format, "apex26-save", "SaveFile.write builds the career file (#7933 m6)");
+        const careers = json.sections.career.data;
         const slots = [];
         for (const k of ["career.driver.0", "career.driver.1", "career.driver.2"]) if (Object.hasOwn(careers, k)) slots.push(k);
         const sheet = careers["careerSetup.driver.1.ferrari"];

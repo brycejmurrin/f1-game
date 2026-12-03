@@ -15,7 +15,10 @@
    → { ok: true, format, legacy, kind, exportedAt, build, device, sections, skipped }
      sections: { settings?: {v, mode, data, markers}, garage?: {v, data}, career?: {v, data, recovery?},
                  progress?: {v, data: {ttlb?, progress?}} }
-     skipped:  [{ section, key, reason }]   a row or section the file carries but cannot be read (P4) */
+     skipped:  [{ section, key, reason }]   a row or section the file carries but cannot be read (P4)
+
+   SaveFile.write is the ONE builder of a save file (#7933 m6 retired the legacy writers: the SAVES & DATA
+     buttons hand their collectors' files to it); SaveFile.toStorage is the seed emulation the phone tools use. */
 "use strict";
 
 const SaveFile = (function () {
@@ -390,13 +393,31 @@ const SaveFile = (function () {
   // back): a section over its SECTION_CAP is left out and named in the file's `skipped`; a file over ENVELOPE_CAP,
   // measured as the download writes it (one-space indent), is refused.
   const SAVE_INDENT = 1;
+  // A newer build's career slot is carried raw, as the legacy career writers kept it (D2: the reader skips and
+  // reports it on load; a newer build loads it). Only the rows this file's reader skipped as newer-version.
+  function keepNewer(f, career, skipped, from) {
+    const src = isObj(f.careers) ? f.careers : null;
+    const rows = Array.isArray(f.slots) ? f.slots : null;
+    for (let j = skipped.length - 1; j >= from; j--) {
+      const r = skipped[j];
+      if (!career || r.section !== "career" || r.reason !== "newer-version" || !CAREER_ROW_RE.test(r.key || "")) continue;
+      const m = CAREER_ROW_RE.exec(r.key);
+      const row = src ? src[r.key] : rows && rows.find((x) => isObj(x) && x.flavour === m[1] && x.i === Number(m[2]));
+      const data = src ? row : row && row.data;
+      if (data === undefined) continue;
+      career.data[r.key] = data;
+      skipped.splice(j, 1);
+    }
+  }
   function write(files, opts) {
     const o = opts || {}, want = (n) => !Array.isArray(o.only) || o.only.includes(n);
     const sections = {}, skipped = [];
     let device = null;   // the settings file's: apply keeps device-specific preferences local by it
     for (const f of Object.values(isObj(files) ? files : {})) {
       if (!isObj(f) || typeof f.format !== "string" || !has(LEGACY, f.format) || f.format === "apex26-recovery-v1") continue;
+      const mark = skipped.length;
       const got = LEGACY[f.format](f, skipped);
+      keepNewer(f, got.sections.career, skipped, mark);
       if (!device && isObj(f.device) && (want("settings") || want("progress"))) device = f.device;
       for (const name of Object.keys(got.sections)) {
         if (!want(name) || has(sections, name)) continue;
@@ -417,6 +438,42 @@ const SaveFile = (function () {
     return { ok: true, file, bytes, skipped: rows };
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
+  // ── THE SAVE DOOR (#6602 phase 10; #7933 m6): every SAVES & DATA button's download ───────────────────
+  // saveable(file) → { ok: true, file } | { ok: false, reason }. A collector's own file (settings, garage, career:
+  // the legacy shapes, kept as write's input) goes through write; SAVE FILE's envelope passes as built. One
+  // button, one file: a section over its load cap refuses the whole file, never a silent partial.
+  function saveable(f) {
+    if (isObj(f) && f.format === FORMAT) return { ok: true, file: f };
+    const w = write({ file: f }, { exportedAt: isObj(f) ? f.exportedAt : null, build: isObj(f) ? f.build : null });
+    if (w.skipped.some((r) => r.reason === "too-large" && r.key == null) || w.reason === "too-large") return { ok: false, reason: "too-large" };
+    return w.ok ? { ok: true, file: w.file } : { ok: false, reason: w.reason };
+  }
+  // settingsView(file) → the settings-file shape SETTINGS' review reads ({ settings, ttlb, progress }), from a
+  // settings file or an envelope; null for anything else.
+  function settingsView(f) {
+    if (isObj(f) && f.format === "apex26-settings-v1") return f;
+    if (!isObj(f) || f.format !== FORMAT || !isObj(f.sections)) return null;
+    const s = f.sections.settings, p = isObj(f.sections.progress) && isObj(f.sections.progress.data) ? f.sections.progress.data : {};
+    return { settings: isObj(s) ? s.data : null, ttlb: p.ttlb, progress: p.progress };
+  }
+
+  // ── SEED EMULATION (#6602 phase 9; #7933 m6) ────────────────────────────
+  // toStorage(readResult, rawKeys) → { ok, reason?, json: {k: v}, raw: {k: v} }: the store keys a file's
+  // settings section boots as (k after the `apex26.` prefix). PURE. `rawKeys` names the raw-lane rows (the settings
+  // SPEC's `lane: "raw"` keys); an unset (null) row is left out, as writePreferences removes it. The
+  // steering sheet is stamped current exactly as apply() does, so a seed never runs the ladder twice.
+  function toStorage(rd, rawKeys) {
+    const out = { ok: true, json: {}, raw: {} };
+    if (!rd || !rd.ok) return Object.assign(out, { ok: false, reason: (rd && rd.reason) || "not-read" });
+    if (!rd.sections.settings) return out;
+    const raw = new Set(rawKeys || []);
+    for (const group of Object.values(settingsFile(rd.sections.settings, null, rd).settings)) {
+      if (!isObj(group)) continue;
+      for (const k of Object.keys(group)) if (group[k] !== null) (raw.has(k) ? out.raw : out.json)[k] = group[k];
+    }
+    return out;
+  }
+
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, settingsView, toStorage, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
     FILE_CAP, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();

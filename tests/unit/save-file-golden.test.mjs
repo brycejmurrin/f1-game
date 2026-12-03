@@ -369,9 +369,12 @@ test("save-side caps: every file format checks its load cap on SAVE (#6478-8)", 
   const h = await boot();
   const SETTINGS_MAX = h.core.SETTINGS_MAX_BYTES, GARAGE_MAX = h.core.GARAGE_MAX_BYTES;
   assert.deepEqual([SETTINGS_MAX, GARAGE_MAX, h.CB.MAX_BYTES], [8 * 1024 * 1024, 1024 * 1024, 5 * 1024 * 1024], "load caps (#6602 §2)");
-  await assert.rejects(h.download({ format: "apex26-settings-v1", padding: OVERSIZE(SETTINGS_MAX) }, "s.json"), RangeError);
-  await assert.rejects(h.download({ format: "apex26-garage-v1", garage: {}, padding: OVERSIZE(GARAGE_MAX) }, "g.json"), RangeError);
-  await assert.rejects(h.download({ format: "apex26-career-v1", careers: {}, padding: OVERSIZE(h.CB.MAX_BYTES) }, "c.json"), RangeError);
+  // #7933 m6: each button's file is SaveFile.write's envelope; a section over its load cap refuses the whole file.
+  await assert.rejects(h.download({ format: "apex26-settings-v1", settings: { audio: { pad: OVERSIZE(SETTINGS_MAX) } } }, "s.json"), RangeError);
+  await assert.rejects(h.download({ format: "apex26-settings-v1", settings: { audio: { volMusic: 0.2 } }, ttlb: { pad: OVERSIZE(SETTINGS_MAX) } }, "p.json"), RangeError,
+    "an oversize progress section refuses the settings file, never a silent partial");
+  await assert.rejects(h.download({ format: "apex26-garage-v1", garage: { pad: OVERSIZE(GARAGE_MAX) } }, "g.json"), RangeError);
+  await assert.rejects(h.download({ format: "apex26-career-v1", careers: {}, season: { pad: OVERSIZE(h.CB.MAX_BYTES) } }, "c.json"), RangeError);
   await h.download({ format: "apex26-garage-v1", garage: {} }, "small.json");
   assert.deepEqual(h.saved.map((s) => s.name), ["small.json"], "only the file that fits its load cap saves");
   h.store.set("badges", { pad: OVERSIZE(h.CB.MAX_BYTES) });

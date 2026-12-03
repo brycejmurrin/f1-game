@@ -696,9 +696,7 @@ async function applyCareer(file, revisions) {
   return { ok: true, applied, skipped: skipped + (Array.isArray(r.rejected) ? r.rejected.length : 0), failed, reason: null };
 }
 
-// ── FILE I/O: save caps, download, restore summaries ─────────────────────────
-// The thin edge between the data and the page: a save's size cap, the blob
-// download, and the text a restore reports.
+// ── FILE I/O: the thin edge between data and page: save caps, the download, restore summaries ──
 const RESTORE_LIMIT_MSG = "File exceeds the restore limit";
 const CAREER_FILE_MAX_BYTES = 5 * 1024 * 1024;   // CareerBackup.MAX_BYTES before that lazy module lands
 function saveCap(format) {
@@ -707,10 +705,10 @@ function saveCap(format) {
   if (format === CAREER_FORMAT) return typeof CareerBackup !== "undefined" ? CareerBackup.MAX_BYTES : CAREER_FILE_MAX_BYTES;
   return Infinity;
 }
-async function download(obj, name) {
-  const blob = new Blob([JSON.stringify(obj, null, obj.format === FORMAT ? undefined : 1)], { type: "application/json" });
-  // Each format's LOAD cap, so a file that cannot be loaded back is never saved (#6478 row 8).
-  if (blob.size > saveCap(obj.format)) throw new RangeError(RESTORE_LIMIT_MSG);
+async function download(obj, name) {   // SaveFile.write builds every file: the legacy writers are retired (#7933 m6)
+  const w = SaveFile.saveable(obj);   // its load caps too, so a file that cannot be loaded back is never saved (#6478 row 8)
+  if (!w.ok) throw w.reason === "too-large" ? new RangeError(RESTORE_LIMIT_MSG) : new Error("save file: " + w.reason);
+  const blob = new Blob([JSON.stringify(w.file, null, SaveFile.SAVE_INDENT)], { type: "application/json" });
   if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
     await NativeDownload.saveBlob(blob, name);
     return;
@@ -961,9 +959,10 @@ function create(G) {
           if (r && typeof r.then === "function") r.then(loaded, (e) => loaded(threw(e)));
           else loaded(r);
         };
-        if (settingsFile && obj.format === FORMAT) {
+        const scope = settingsFile && SaveFile.settingsView(obj);   // a settings file or SAVE's own envelope (#7933 m6)
+        if (scope) {
           const cancel = document.getElementById("pm-restore-cancel");
-          receipt("Review this file: " + settingsScope(obj) + ".");
+          receipt("Review this file: " + settingsScope(scope) + ".");
           b.textContent = "APPLY SETTINGS FILE";
           cancel.hidden = false;
           review = { button: b, label, cancel, apply: perform };

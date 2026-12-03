@@ -20,6 +20,7 @@
 //   const { context, page, preset } = await openBrycePhone(browser, { window: "standalone" });   // then page.goto(...)
 //   node tools/ui/bryce-phone.mjs            # the preset as JSON; --measure boots a page and reads it back
 import fs from "node:fs";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -71,16 +72,31 @@ export const BRYCE_DPR = PHONE_WINDOWS.dpr;
 /** A screenshot of the standalone window is 2556x1179 device px; the app he sends them through downscales to 2000x923. */
 export const SHOT_ASPECT_TOLERANCE = 0.012;
 
-/** His export as the store keys a boot writes: `json` through store.set (JSON), `raw` verbatim; null = unset. Pure. */
+/** The game's own SaveFile (js/career/save-file.js) in a VM, with M4 and SaveMigrate as the page loads them: the seed
+ *  emulation reads a file the way LOAD FILE does (#6602 phase 9, #7933 m6), so no tool parses an export by hand. */
+let saveFileVm = null;
+export function saveFileModule(root = ROOT) {
+  if (saveFileVm && saveFileVm.root === root) return saveFileVm.SaveFile;
+  const ctx = vm.createContext({ Math, Object, Array, Number, JSON, Map, Set, Date, String, RegExp, Error, Blob,
+    Log: { info() {}, warn() {}, debug() {}, error() {} } });
+  for (const f of ["js/core/mat4.js", "js/career/save-migrate.js", "js/career/save-file.js"]) {
+    vm.runInContext(fs.readFileSync(root + f, "utf8").replace(/^const\b/gm, "var"), ctx, { filename: root + f });
+  }
+  saveFileVm = { root, SaveFile: vm.runInContext("SaveFile", ctx) };
+  return saveFileVm.SaveFile;
+}
+
+/** His export as the store keys a boot writes: `json` through store.set (JSON), `raw` verbatim; null = unset. Pure.
+ *  SaveFile.read + SaveFile.toStorage do the work; the raw lane comes from the settings SPEC rows. */
 export function ownerStore({ root = ROOT, exportJson = null, specSource = null, file = OWNER_EXPORT } = {}) {
   const exp = exportJson || JSON.parse(fs.readFileSync(root + file, "utf8"));
   const spec = specSource ?? fs.readFileSync(root + "js/ui/settings-export.js", "utf8");
-  const rawKeys = new Set([...spec.matchAll(/k: "([^"]+)", lane: "raw"/g)].map((m) => m[1]));
-  const out = { json: {}, raw: {} };
-  for (const group of Object.values(exp.settings || {})) {
-    for (const [k, v] of Object.entries(group)) { if (v === null) continue; (rawKeys.has(k) ? out.raw : out.json)[k] = v; }
-  }
-  return { store: out, userAgent: exp.device?.userAgent || null, exportedAt: exp.exportedAt || null };
+  const rawKeys = [...spec.matchAll(/k: "([^"]+)", lane: "raw"/g)].map((m) => m[1]);
+  const SaveFile = saveFileModule(root);
+  const rd = SaveFile.read(exp);
+  const st = SaveFile.toStorage(rd, rawKeys);
+  if (!st.ok) throw new Error(`bryce-phone: ${file || "exportJson"} is not a loadable save file (${st.reason})`);
+  return { store: { json: { ...st.json }, raw: { ...st.raw } }, userAgent: rd.device?.userAgent || null, exportedAt: rd.exportedAt || null };
 }
 
 /** The localStorage entries (key → string) `store` boots with. Pure. */
