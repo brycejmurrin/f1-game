@@ -57,6 +57,7 @@ exitIfHelp(process.argv[1]?.endsWith("/stitch-osm-ring.mjs") ? process.argv.slic
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import geoTrace from "../lib/geo-trace.cjs";
 import { parseFlags } from "../lib/cli-args.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -146,12 +147,7 @@ function clusterEndpoints(ways, snapM) {
   return idOf;
 }
 
-const R = 6378137;
-function metres(a, b) {
-  const kx = Math.cos((a.lat * Math.PI) / 180) * ((Math.PI / 180) * R);
-  const kz = (Math.PI / 180) * R;
-  return Math.hypot((b.lon - a.lon) * kx, (b.lat - a.lat) * kz);
-}
+const { metres, metresPerDeg, segmentNearest } = geoTrace;
 const length = (geom) => geom.reduce((t, p, i) => (i ? t + metres(geom[i - 1], p) : 0), 0);
 
 /* ---------- source ---------- */
@@ -260,13 +256,10 @@ function rdp(pts, tol) {
 }
 
 function perpendicular(p, a, b) {
-  const kx = Math.cos((a.lat * Math.PI) / 180) * ((Math.PI / 180) * R), kz = (Math.PI / 180) * R;
+  const { kx, kz } = metresPerDeg(a.lat);
   const px = (p.lon - a.lon) * kx, pz = (p.lat - a.lat) * kz;
   const bx = (b.lon - a.lon) * kx, bz = (b.lat - a.lat) * kz;
-  const l2 = bx * bx + bz * bz;
-  if (l2 === 0) return Math.hypot(px, pz);
-  const t = Math.max(0, Math.min(1, (px * bx + pz * bz) / l2));
-  return Math.hypot(px - t * bx, pz - t * bz);
+  return segmentNearest([px, pz], [0, 0], [bx, bz]).d;
 }
 
 /** Binary-search an RDP tolerance that lands the vertex count in [lo, hi]. */

@@ -1,6 +1,6 @@
 // The track-switch growth verdict (tools/lib/mem-census.mjs sustainedGrowthMB), replayed on the
 // numbers that motivated it. The bound is read from the spec so the two cannot drift, and it must
-// stay 10 MiB: the five-visit policy uses the median of warmed intervals, never a wider bound.
+// stay 10 MiB: the five-visit policy uses the median of warmed intervals (same-parity growth on a sawtooth), never a wider bound.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -56,7 +56,7 @@ test("race-cycle slope retains signed deltas and the existing leak boundaries", 
 });
 
 const GROWTH_MB = +/const GROWTH_MB = (\d+);/.exec(readFileSync(new URL("../specs/track-switch-memory.spec.js", import.meta.url), "utf8"))[1];
-const leaks = (heaps) => sustainedGrowthMB(heaps).median > GROWTH_MB;
+const leaks = (heaps) => sustainedGrowthMB(heaps, GROWTH_MB).growthMB > GROWTH_MB;
 // What the spec asserted before: the third visit against the second.
 const oldVerdictFails = (heaps) => heaps[2] - heaps[1] > GROWTH_MB;
 
@@ -85,6 +85,39 @@ test("a Metal one-time warm-up step does not fail it, wherever the step lands", 
 
 test("a step cannot hide a leak: growth in every later interval still fails", () => {
   assert.ok(leaks([133, 150, 165, 180, 195]), "a 15 MB step followed by 15 MB a pick");
+});
+
+test("#7464: the Metal GC sawtooth (two alternating retained states) does not fail it", () => {
+  // Both reds in tests/data/flaky-quarantine.json, macos-latest Metal, usedJSHeapSize visits 1..5.
+  const monaco = [131.7, 133.4, 151.3, 134.7, 152.1]; // PR #7007 20197e3f, run 45881964604: +17.9/-16.6/+17.4
+  const monza = [122.1, 126.0, 151.9, 127.6, 154.5]; // PR #7480 5d120c54, run 46109757702: +25.9/-24.3/+26.9
+  for (const [name, s] of [["monaco", monaco], ["monza", monza]]) {
+    const g = sustainedGrowthMB(s, GROWTH_MB);
+    assert.equal(g.sawtooth, true, name);
+    assert.ok(g.median > GROWTH_MB, `${name}: the median policy read this as growth (${g.median})`);
+    assert.ok(g.sameParityMB < 2, `${name}: same-parity growth is near zero (${g.sameParityMB})`);
+    assert.ok(!leaks(s), name);
+  }
+});
+
+test("#7464: the same-parity read clears nothing without a heap drop", () => {
+  // The original ~17 MB-per-pick leak (#773 class, docs/notes/TRACK-SWITCH-METAL-2026-10-17.md).
+  assert.ok(leaks([131.7, 148.7, 165.7, 182.7, 199.7]), "17 MB a pick");
+  // That leak riding on the sawtooth still fails: drift survives the alternation.
+  assert.ok(leaks([131.7, 133.4, 168.3, 168.7, 203.1]), "sawtooth + 17 MB a pick");
+  assert.ok(leaks([100, 111, 139, 133, 161]), "sawtooth + 11 MB a pick");
+  // A leak every second pick, and a leak with one GC drop in it.
+  assert.ok(leaks([100, 100, 122, 122, 144]), "22 MB every other pick");
+  assert.ok(leaks([100, 111, 122, 105, 144]), "11 MB a pick with one drop");
+  // The sawtooth plus a leak over half the bound is not excused (stricter than the bound: a mixed signal fails).
+  assert.ok(leaks([131.7, 133.4, 157.3, 146.7, 170.1]), "sawtooth + 6 MB a pick");
+  // An intermittent leak at exactly the edge of the excuse.
+  assert.ok(leaks([100, 100, 110.5, 110.5, 121]), "10.5 MB every other pick");
+  // Exhaustive: no non-negative warmed series with two intervals over the bound passes.
+  for (let a = 0; a <= 30; a += 1.5) for (let b = 0; b <= 30; b += 1.5) for (let c = 0; c <= 30; c += 1.5) {
+    if ([a, b, c].filter((x) => x > GROWTH_MB).length < 2) continue;
+    assert.ok(leaks([100, 120, 120 + a, 120 + a + b, 120 + a + b + c]), `${a}/${b}/${c}`);
+  }
 });
 
 test("fewer than three readings is an error, not a pass", () => {

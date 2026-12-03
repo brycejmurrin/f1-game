@@ -497,11 +497,10 @@ def graphql_text(fields, inp):
 # would impersonate the owner's own act (a gh write carries no app marker, so the gate's provenance reads it as his
 # click) or that merge, arm, cancel, rewrite refs or change repo settings. GraphQL mutations and gh porcelain
 # writes stay refused (GraphQL is refused upstream anyway).
-OWNER_ONLY_LABELS = {"config-ok", "hold"}
-# Also read as Bryce's own click (provenance.mjs: dispatch's `priority`, merge-gate's raise row), but the orchestrator
-# adds them as its own logged act; any other session (a worker, a Cursor or Codex agent through its shell adapter) is
-# refused the ADD (host parity diff G1, #7854). `land` is not here: a worker adds it on its own PR (AGENTS.md §Coordination worker grant).
-ORCH_ADD_LABELS = {"priority", "ratchet-raise"}
+# The label and body rules live in ONE table both GitHub doors import (github_rules.py; github-mcp-guard.sh is the
+# other door, roles review #8360 row 9), so the two cannot drift again.
+from github_rules import label_change_refusal, create_labels_refusal, body_refusal, protected_files  # noqa: E402
+import github_rules  # noqa: E402
 REST_HOW = ("gh api REST writes are allowed (GitHub MCP retired 2026-11-30), but not this one: ")
 BODY_CURE = ("Cure: write the body with the Write tool FIRST (its own call), then post it with a literal absolute path, "
              "`gh api repos/{o}/{r}/issues/<n>/comments -F body=@/abs/path/body.md`, one post per call; or, in the same "
@@ -512,44 +511,14 @@ SUBAGENT = False   # set by main() from the payload's agent_id
 
 
 def is_orchestrator():
-    """The same predicate as github-mcp-guard.sh's actions_run_trigger check; a subagent is never the orchestrator."""
-    if SUBAGENT or os.environ.get("APEX_ROLE") != "orchestrator":
-        return False
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    for f in (os.path.join(root, ".claude", "settings.json"), os.path.join(root, ".claude", "settings.local.json"),
-              os.path.expanduser("~/.claude/settings.json")):
-        if os.path.exists(f):
-            try:
-                if any(k in (json.load(open(f)).get("env") or {}) for k in ("APEX_ROLE", "APEX_ORCH_ENV")):
-                    return False
-            except Exception:
-                return False
-    return os.environ.get("CLAUDE_CODE_CHILD_SESSION") != "1" or \
-        re.fullmatch(r"env_[A-Za-z0-9]{6,}", os.environ.get("APEX_ORCH_ENV") or "") is not None
+    """github_rules.is_orchestrator, the same predicate as github-mcp-guard.sh; a subagent is never the orchestrator."""
+    return github_rules.is_orchestrator(SUBAGENT)
 
 
 def protected_files_of(path):
-    """D-042 for the gh route (Bryce 2026-12-01 "Routine paths only"): the PR's files (and renamed-from names) that
-    merge-gate's isProtectedConfigPath matches, read live. None when they cannot be read (the caller fails closed)."""
+    """D-042 for the gh route: the PR's PROTECTED files, read live; None when they cannot be read (fail closed)."""
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)/labels", path)
-    if not m:
-        return None
-    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    try:
-        files = subprocess.run(["gh", "api", "--paginate", "repos/%s/pulls/%s/files?per_page=100" % (m.group(1), m.group(2)),
-                                "--jq", ".[] | .filename, (.previous_filename // empty)"],
-                               capture_output=True, text=True, timeout=20, check=True).stdout
-        if not files.strip():
-            return None
-        prot = subprocess.run(["node", "--input-type=module", "-e",
-                               # argv[1] is a placeholder: merge-gate.mjs runs its CLI when argv[1] is its own path
-                               "const {isProtectedConfigPath:f}=await import(process.argv[2]);let s='';"
-                               "process.stdin.on('data',d=>s+=d).on('end',()=>console.log(s.split('\\n').filter(x=>x&&f(x)).join('\\n')))",
-                               "gate", os.path.join(root, "tools/ci/merge-gate.mjs")],
-                              input=files, capture_output=True, text=True, timeout=20, check=True).stdout
-    except Exception:
-        return None
-    return [x for x in prot.splitlines() if x.strip()]
+    return protected_files(m.group(1), m.group(2)) if m else None
 
 
 # #8056 P1: the hook judges a command BEFORE it runs, so `-F body=@F` where F is written by the same command does not
@@ -703,37 +672,20 @@ def rest_write(path, method, fields, inp):
             refuse(REST_HOW + "replacing or clearing a label list. Add one label (POST …/labels -f 'labels[]=x') or remove one (DELETE …/labels/x).")
         # GitHub label names are case-insensitive (`HOLD` removes or applies `hold`), and a path name may be %-encoded.
         name = urllib.parse.unquote(name).strip().lower() if name else name
-        if name and name in OWNER_ONLY_LABELS:
-            refuse(REST_HOW + "'%s' is removed only by Bryce's own click (a gh write reads as his act)." % name)
         names = field_values(fields, inp, "labels")
         if names is None:
             refuse(REST_HOW + "a label write whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
-        names = [str(x).strip().lower() for x in names]
-        orch = sorted(set(names) & ORCH_ADD_LABELS)
-        if orch and method in (None, "POST") and not is_orchestrator():
-            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he or the orchestrator adds "
-                   "it (ask: needs-decision plus one comment, or needs-orchestrator)." % ", ".join(orch))
-        bad = sorted(set(names) & OWNER_ONLY_LABELS)
-        if bad == ["config-ok"] and method in (None, "POST") and not name and is_orchestrator():
-            # D-042 on the gh route (Bryce 2026-12-01 "Routine paths only"): the orchestrator adds config-ok where the
-            # PR's files hold no PROTECTED config path; a protected or unreadable file list stays his tap (fail closed).
-            prot = protected_files_of(p)
-            if prot is None:
-                refuse(REST_HOW + "config-ok: the PR's files could not be read, so a PROTECTED path cannot be ruled out (fail closed).")
-            if prot:
-                refuse(REST_HOW + "config-ok on a PROTECTED config path is Bryce's own tap (D-034): %s." % ", ".join(prot[:4]))
-            return
-        if bad:
-            refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he adds it "
-                   "(the orchestrator may add config-ok where the PR holds no PROTECTED path)." % ", ".join(bad))
+        plain_add = method in (None, "POST") and not name
+        why = label_change_refusal(names, [name] if name else [], plain_add and is_orchestrator(),
+                                   lambda: protected_files_of(p))
+        if why:
+            refuse(REST_HOW + why)
         return
     if re.search(r"/issues$|/pulls$", p) and method in (None, "POST"):
         # a create that carries labels: the same owner-only and orchestrator-only names as an add (#7854 G1 review)
-        names = [str(x).strip().lower() for x in (field_values(fields, inp, "labels") or [])]
-        bad = sorted(set(names) & (OWNER_ONLY_LABELS | (set() if is_orchestrator() else ORCH_ADD_LABELS)))
-        if bad:
-            refuse(REST_HOW + "creating an issue or PR that carries %s reads as Bryce's own click; create it without, "
-                   "then ask (needs-decision plus one comment)." % ", ".join(bad))
+        why = create_labels_refusal(field_values(fields, inp, "labels") or [], is_orchestrator())
+        if why:
+            refuse(REST_HOW + why)
     if re.search(r"/issues/\d+$|/pulls/\d+$", p) and method in ("PATCH", "POST"):
         if field_values(fields, inp, "labels"):
             refuse(REST_HOW + "setting the whole label list through an issue/PR PATCH. Add or remove one label instead.")
@@ -741,9 +693,9 @@ def rest_write(path, method, fields, inp):
         bodies = field_values(fields, inp, "body")
         if bodies is None:
             refuse(REST_HOW + "a body this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
-        if any(re.match(r"\s*decision\s*:", b, re.I) for b in bodies):
-            refuse(REST_HOW + "a comment starting 'decision:' with the gh token reads as Bryce's own decision. Relay one as "
-                   "'Relayed decision (from Bryce, <time>): …' instead.")
+        why = body_refusal(bodies)
+        if why:
+            refuse(REST_HOW + why)
 
 
 def gh_write(c):

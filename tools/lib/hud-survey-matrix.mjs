@@ -68,7 +68,8 @@ const devices = {
   "tablet-portrait-820x1180": { w: 820, h: 1180, touch: true, ins: { sal: 0, sar: 0, sat: 24, sab: 20 } },
   "laptop-1366": { w: 1366, h: 768, touch: false, ins: { sal: 0, sar: 0, sat: 0, sab: 0 } },
   "ultrawide-2560": { w: 2560, h: 1080, touch: false, ins: { sal: 0, sar: 0, sat: 0, sab: 0 } },
-  // Menu viewport IDs are also valid HUD capture IDs. Only bryce-* devices seed the owner's settings.
+  // Menu viewport IDs are HUD capture IDs too, except the menu-only list in
+  // tests/unit/device-table-parity.test.mjs, which also pins equal sizes. Only bryce-* devices seed the owner's settings.
   "ios-iphone-landscape": iPhone15("standalone"),
   "ios-iphone-landscape-safari": iPhone15("safari"),
   "ios-iphone-portrait": iPhone15("portrait"),

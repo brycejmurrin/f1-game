@@ -29,11 +29,12 @@ const DataSchedule = (function () {
   // NEXT is the first race that has not finished. With a start instant that is
   // decided against the clock (a race stays NEXT for RACE_MS after lights out,
   // i.e. while it is running, red-flag stoppages included); a date-only entry falls back to the UTC day.
-  const RACE_MS = 4 * 3600 * 1000;   // live.js sessionStatus allows the same 4 h
+  // DataTabUtils.RACE_MS is read at call time: LAZY_DATA has no tab-utils -> schedule.js edge (#7932).
+  const raceMs = () => DataTabUtils.RACE_MS;
   function isUpcoming(r, now) {
     if (!r || !r.date) return false;
     const at = raceInstant(r);
-    if (Number.isFinite(at)) return at + RACE_MS > now;
+    if (Number.isFinite(at)) return at + raceMs() > now;
     return r.date >= new Date(now).toISOString().slice(0, 10);
   }
 
@@ -85,7 +86,7 @@ const DataSchedule = (function () {
     const r = nextRace(items, now);
     if (r) {
       const at = raceInstant(r);
-      return Number.isFinite(at) ? at + RACE_MS : Date.parse(r.date + "T00:00:00Z") + 24 * 3600 * 1000;
+      return Number.isFinite(at) ? at + raceMs() : Date.parse(r.date + "T00:00:00Z") + 24 * 3600 * 1000;
     }
     // No race left: re-check hourly, never later than the next local 1 Jan 00:00 (the year flips the season).
     const d = new Date(now);

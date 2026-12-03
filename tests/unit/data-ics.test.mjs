@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const ctx = vm.createContext({});
-for (const f of ["js/data/schedule.js", "js/data/ics.js"]) {
+for (const f of ["js/data/tab-utils.js", "js/data/schedule.js", "js/data/ics.js"]) {
   vm.runInContext(readFileSync(new URL("../../" + f, import.meta.url), "utf8"), ctx, { filename: absSrc(f) });
 }
 vm.runInContext("globalThis.DataIcs = DataIcs;", ctx);

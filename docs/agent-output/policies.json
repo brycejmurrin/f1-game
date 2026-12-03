@@ -1611,6 +1611,11 @@
       "presentation": "native",
       "preserve": "Single-line executable/cache protocol, flavor validation and exit status."
     },
+    "tools/lib/circuit-features.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/circuit-scope.cjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -1670,6 +1675,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/lib/geo-trace.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
     },
     "tools/lib/game-vm.cjs": {
       "action": "keep-native",
@@ -1877,6 +1887,11 @@
       "preserve": "@c3"
     },
     "tools/lib/vm-debug-preload.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/vm-sandbox.cjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
@@ -2535,6 +2550,11 @@
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "@c5"
+    },
+    "tools/shot/lib/camera-rig.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
     },
     "tools/shot/lib/design-matrix-run.mjs": {
       "action": "no-direct-output",

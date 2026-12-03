@@ -76,9 +76,14 @@ const NetBytes = (function () {
     CLOCK_SKEW: "clock_skew", NO_RELAY: "no_relay", NO_DECODER: "no_decoder", DENIED: "denied", NO_CAMERA: "no_camera",
     NO_CANVAS: "no_canvas", BAD_CODE: "bad_code", RELAY_VERSION: "relay_version", NOT_CONFIGURED: "not_configured",
     NOT_FOUND: "not_found", TAKEN: "taken", RATE_LIMITED: "rate_limited", RELAY: "relay", TIMEOUT: "timeout",
-    OFFLINE: "offline", CORRUPT: "corrupt",
+    OFFLINE: "offline", CORRUPT: "corrupt", CORRUPT_CODE: "corrupt_code", NO_TRANSPORT: "no_transport",
+    WRONG_OFFER: "wrong_offer", WRONG_CODE_KIND: "wrong_code_kind", ALREADY_ANSWERED: "already_answered",
+    BUILD_UNKNOWN: "build_unknown", BUILD_MISMATCH: "build_mismatch", CLOSED: "closed", NO_UI: "no_ui", EMPTY: "empty",
+    INVITE_FAILED: "invite_failed", ANSWER_FAILED: "answer_failed", ALREADY_ACCEPTING: "already_accepting",
+    NOT_HOST: "not_host", ROOM_FULL: "room_full", ALREADY_ACTIVE: "already_active", NO_TRACK: "no_track", NO_SLOT: "no_slot",
   });
-  const ERR = (error, message, extra) => Object.assign({ ok: false, error, message }, extra);
+  // A failure with no message has no `message` key, as the hand-built literals it replaced (#7929 m4).
+  const ERR = (error, message, extra) => Object.assign(message === undefined ? { ok: false, error } : { ok: false, error, message }, extra);
 
   return { bytesToB64, b64ToBytes, bytesToB64url, b64urlToBytes, hexToBytes, bytesToHex, bytesToHexLower, ascii, fetchBounded, CODE, ERR };
 })();

@@ -13,6 +13,14 @@
    (server time, so a reload never replays old commands). A command is a fenced `apex-cmd` JSON block; the answer is a
    fenced `apex-result` block naming the command's comment id.
 
+   DRIVER LEASE (#6582 unit 9, D1). When the issue body names `driver: <host>:<id>` and `lease-until: <ISO>`, only a
+   command whose fence carries `"by":"<that driver>"` runs; any other is answered `not-driver`. No driver line, or a
+   lease past its time, leaves the link open to every OWNER command as before. A driver with no readable lease-until
+   holds until the body changes (fail closed). A poll that finds commands reads the body first, at most every LEASE_MS;
+   until one read has succeeded on this link, commands wait unrun (not refused) and the next poll tries again. Only an
+   OWNER-authored issue's body counts, and lines inside a ``` fence never do. The lease is cooperative (every session
+   posts as the OWNER and `by` is self-asserted): it keeps honest lanes apart, it is not a security boundary.
+
    NO EVAL. A command is one of CMDS. `call` reaches any __apex method but the CALL_DENY ones; `tap` / `set` / `nav`
    press or set any visible, enabled control outside the TAP_DENY areas (UI NAVIGATION below); `key` / `scroll` act
    on the focused element or a visible one. Saves, career, garage files, every lobby / net hook and the link's own
@@ -541,7 +549,8 @@ const ApexBridge = (function () {
   const CONTROLS = 'button,a,summary,input,select,label,[role],[data-track-idx],[tabindex]';
   // Topmost first: the first visible one names the screen; none = the race itself (info().state).
   const SCREENS = [["results", "results"], ["pausemenu", "pause"], ["quali", "quali"], ["race-settings", "setup"],
-    ["loading", "loading"], ["carsetup", "garage"], ["select", "select"], ["overlay", "title"]];
+    ["loading", "loading"], ["carsetup", "garage"], ["season-setup", "season"], ["select", "select"], ["pmsettings", "settings"],
+    ["datahub", "datahub"], ["learn", "learn"], ["photo-studio", "studio"], ["howtoplay", "help"], ["overlay", "title"]];
   const NAV_STEP_MS = 20000, NAV_GO_MS = 60000;
   const byId = (id) => (typeof document !== "undefined" && document.getElementById ? document.getElementById(id) : null);
   function shown(el) {
@@ -713,6 +722,7 @@ const ApexBridge = (function () {
   // construction never the garage, saves or accounts), written the way a settings-file import writes it. Most screens
   // read a stored key at the next reload, so that reply says `reload: true` (send `reload` after the last one).
   const SET_KEY_DENY = /token|career|save|slot|lobby|net|relay|turn|spotify|account/i;
+  const settingsApi = () => (typeof SettingsExport !== "undefined" && Array.isArray(SettingsExport.SPEC) ? SettingsExport : null);
   const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
   async function setControl(el, what, want) {
     if (el.tagName === "SELECT") {
@@ -743,8 +753,8 @@ const ApexBridge = (function () {
   // version) or a `noImport` one, a row's `normalize` first, then its type and `oneOf`. Tables (an object or computed
   // default) are set on their own screen, and a row with no default to type-check needs a `oneOf`.
   function setKey(key, value) {
-    const SE = typeof SettingsExport !== "undefined" ? SettingsExport : null, S = gs();
-    if (!SE || !Array.isArray(SE.SPEC) || !S) throw new Error("the settings store is not up");
+    const SE = settingsApi(), S = gs();
+    if (!SE || !S) throw new Error("the settings store is not up");
     if (typeof key !== "string" || SET_KEY_DENY.test(key)) throw new Error("key not allowed: " + key);
     const row = SE.SPEC.find((r) => r && r.k === key);
     if (!row || row.info || row.noImport) throw new Error("not a settings key: " + key + " (the SPEC rows in js/ui/settings-export.js)");
@@ -771,6 +781,74 @@ const ApexBridge = (function () {
     const [el, what] = findEl(a);
     usable(el, what);
     return { set: what, value: await setControl(el, what, a.value), screen: screenNow() };
+  }
+  // SETTINGS (#6582 unit 4, #7921 m2). `settings {op}` over the SettingsExport.SPEC rows minus SET_KEY_DENY:
+  // `read` every row's effective value (stored, else the shipped default) and whether it is CHANGED; `diff` only the
+  // changed rows with their default; `snapshot` copies the stored values into this page's memory (never the disk, never
+  // a comment); `restore` writes back each row that moved since the snapshot, the way it was stored. `keys` (names) or
+  // `group` narrows any op; without `keys` a table reads as {table: <chars>}. read / diff are READs; snapshot and restore
+  // are ACTIONs (one at a time), and restore says `reload: true`.
+  let _settingsSnap = null;
+  const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function settingsRows(a) {
+    const SE = settingsApi(), S = gs();
+    if (!SE || !S) throw new Error("the settings store is not up");
+    const keys = a.keys == null ? null : Array.isArray(a.keys) && a.keys.every((k) => typeof k === "string") ? a.keys : null;
+    if (a.keys != null && !keys) throw new Error("settings.keys must be a list of key names");
+    if (a.group != null && typeof a.group !== "string") throw new Error("settings.group must be a string");
+    const rows = SE.SPEC.filter((r) => r && typeof r.k === "string" && !SET_KEY_DENY.test(r.k)
+      && (!keys || keys.includes(r.k)) && (a.group == null || r.group === a.group));
+    const unknown = keys ? keys.filter((k) => !rows.some((r) => r.k === k)) : [];
+    return { S, rows, unknown };
+  }
+  // What the PLAYER stored, null when never written. The store's get() and raw() answer the shipped default for a key
+  // SettingsDefaults names, which would make a snapshot record "the default" and a restore WRITE it: so getStored()
+  // for the JSON lane, and the disk itself for a raw key with a shipped default.
+  const shipped = (k) => typeof SettingsDefaults !== "undefined" && !!SettingsDefaults.has && SettingsDefaults.has(k);
+  function storedOf(S, r) {
+    const rk = "apex26." + r.k;
+    let v;
+    if (r.lane !== "raw") v = typeof S.getStored === "function" ? S.getStored(r.k) : S.get(r.k, undefined);
+    else if (shipped(r.k)) { try { v = localStorage.getItem(rk); } catch (_) { v = S.raw(rk); } }
+    else v = S.raw(rk);
+    return v === undefined ? null : v;
+  }
+  const defaultOfRow = (r) => (shipped(r.k) ? SettingsDefaults.get(r.k) : typeof r.def === "function" ? undefined : r.def);   // a computed default needs the game
+  function settings(args) {
+    const a = args || {}, op = a.op || "read";
+    if (!["read", "diff", "snapshot", "restore"].includes(op)) throw new Error("settings.op must be read, diff, snapshot or restore");
+    const { S, rows, unknown } = settingsRows(a);
+    const extra = unknown.length ? { unknown } : {};
+    if (op === "snapshot") {
+      _settingsSnap = { at: Date.now(), values: rows.filter((r) => !r.info && !r.noImport).map((r) => [r, storedOf(S, r)]) };
+      return Object.assign({ op, keys: _settingsSnap.values.length, at: _settingsSnap.at }, extra);
+    }
+    if (op === "restore") {
+      if (!_settingsSnap) throw new Error("no snapshot on this page: send settings {op:\"snapshot\"} first");
+      const want = new Set(rows.map((r) => r.k)), restored = [], failed = [];
+      for (const [r, v] of _settingsSnap.values) {
+        if (!want.has(r.k) || sameJson(storedOf(S, r), v)) continue;
+        const ok = r.lane === "raw" ? (v === null ? S.rawDel("apex26." + r.k) : S.rawSet("apex26." + r.k, String(v))) : S.set(r.k, v === null ? undefined : v);
+        (ok === false ? failed : restored).push(r.k);
+      }
+      return Object.assign({ op, restored, failed, from: _settingsSnap.at, reload: restored.length > 0 }, extra);
+    }
+    const out = {};
+    let changed = 0;
+    // As the SETTINGS FILE's collect(): normalize first, then the row's own `changed` test, else a JSON compare.
+    for (const r of rows) {
+      const raw = storedOf(S, r), def = defaultOfRow(r);
+      const stored = raw !== null && r.normalize ? (r.normalize(raw) ?? null) : raw;
+      const diff = stored !== null && !r.info && def !== undefined && (r.changed ? !!r.changed(stored) : !sameJson(stored, def));
+      if (diff) changed++;
+      if (op === "diff" && !diff) continue;
+      let value = op === "diff" ? stored : stored !== null ? stored : def === undefined ? null : def;
+      // A whole-SPEC read lists a table by size only (a reply is capped at MAX_REPLY): name it in `keys` to read it.
+      if (!a.keys && value !== null && typeof value === "object") value = { table: JSON.stringify(value).length };
+      out[r.k] = op === "diff" ? { value, def: !a.keys && def !== null && typeof def === "object" ? { table: JSON.stringify(def).length } : def }
+        : Object.assign({ value }, diff ? { changed: true } : {}, r.group ? { group: r.group } : {});
+    }
+    return Object.assign({ op, rows: rows.length, changed, settings: out }, _settingsSnap ? { snapshotAt: _settingsSnap.at } : {}, extra);
   }
   // KEY / SCROLL. `key` sends one keydown + keyup (synthetic: not trusted, so it never ends a `drive`) to the focused
   // element or a named one; `scroll` moves a visible element, or the page, by px, to its top / bottom, or brings an
@@ -808,14 +886,36 @@ const ApexBridge = (function () {
     return { scrolled: a.id || "page", top: Math.round(el.scrollTop || 0), height: el.scrollHeight || 0, view: el.clientHeight || 0 };
   }
   const FLOWS = { tt: "mb-tt", race: "mb-race" };
+  // ROUTES (#6582 unit 6, #7921 m3): `nav {to}` opens one title door and waits for its screen; `to:"settings"` with
+  // `tab` then opens that settings page (its hub door, then its panel). SAVES & DATA is a TAP_DENY door: not a tab here.
+  // Each route is its [door id, screen] steps: SEASON's door opens its circuit picker (js/ui/title-flow.js), and
+  // SEASON SETUP opens over it from CUSTOMISE (js/ui/select-screen.js `sel-customise`).
+  const ROUTES = { season: [["mb-season", "select"], ["sel-customise", "season"]], learn: [["mb-learn", "learn"]], data: [["mb-data", "datahub"]],
+    watch: [["mb-watch", "datahub"]], studio: [["mb-photo", "studio"]], help: [["mb-help", "help"]], garage: [["mb-garage", "garage"]],
+    settings: [["mb-settings", "settings"]] };
+  const TABS = ["controls", "driving", "display", "appearance", "a11y", "audio", "graphics", "visual", "progress", "credits", "advanced"];
+  function tabSteps(tab) {   // [door id, panel id] pairs, as js/ui/settings-tabs.js routes names them
+    if (tab === "audio") return [["pm-audio", "audioset"]];
+    if (tab === "advanced") return [["pm-open-controls", "pm-panel-controls"], ["pm-advanced", "advanced"]];
+    return [["pm-open-" + tab, "pm-panel-" + tab]];
+  }
+  async function route(a, step, done) {
+    if (!own(ROUTES, a.to)) throw new Error("nav.to must be one of " + Object.keys(ROUTES).join(", "));
+    if (a.tab != null && (a.to !== "settings" || !TABS.includes(a.tab))) throw new Error("nav.tab takes to:\"settings\" and one of " + TABS.join(", "));
+    for (const k of ["flow", "entry", "track", "weather", "tod", "go"]) if (a[k] != null) throw new Error("nav.to takes no " + k);
+    for (const [door, screen] of ROUTES[a.to]) if (!(await step(door, () => tapEl({ id: door }), screen))) return done(false);
+    for (const [id, panel] of a.tab != null ? tabSteps(a.tab) : []) if (!(await step(id, () => tapEl({ id }), () => shown(byId(panel))))) return done(false);
+    return done(true);
+  }
   async function nav(args) {
     const a = args || {};
-    const entry = a.entry || "setup";
-    if (!["setup", "garage", "daily"].includes(entry)) throw new Error("nav.entry must be setup, garage or daily");
-    const flow = a.flow || "tt";
-    if (!FLOWS[flow]) throw new Error("nav.flow must be tt or race");
-    if (entry === "daily" && (flow !== "tt" || a.track != null || a.weather != null || a.tod != null)) throw new Error("daily pins its own circuit, weather and hour (flow tt, no track/weather/tod)");
-    if (entry !== "daily" && a.track == null) throw new Error("nav.track is required");
+    const entry = a.entry || "setup", flow = a.flow || "tt", isRoute = a.to != null;
+    if (!isRoute) {
+      if (!["setup", "garage", "daily"].includes(entry)) throw new Error("nav.entry must be setup, garage or daily");
+      if (!FLOWS[flow]) throw new Error("nav.flow must be tt or race");
+      if (entry === "daily" && (flow !== "tt" || a.track != null || a.weather != null || a.tod != null)) throw new Error("daily pins its own circuit, weather and hour (flow tt, no track/weather/tod)");
+      if (entry !== "daily" && a.track == null) throw new Error("nav.track is required");
+    }
     const steps = [];
     const t0 = Date.now(), run0 = _run;
     const step = async (name, act, wantScreen, ms) => {
@@ -827,8 +927,10 @@ const ApexBridge = (function () {
       steps.push(Object.assign({ step: name, ok, screen: screenNow(), ms: Date.now() - s0 }, out != null && out !== true ? { value: out } : {}));
       return ok;
     };
-    const done = (ok) => ({ ok, flow, entry, screen: screenNow(), state: gameState(), ms: Date.now() - t0, steps, door: door() });
+    const done = (ok) => Object.assign({ ok }, isRoute ? Object.assign({ to: a.to }, a.tab != null ? { tab: a.tab } : {}) : { flow, entry },
+      { screen: screenNow(), state: gameState(), ms: Date.now() - t0, steps, door: door() });
     if (screenNow() !== "title") throw new Error("nav starts on the title screen (now " + screenNow() + ")");
+    if (isRoute) return route(a, step, done);
     const go = [
       () => step(entry === "daily" ? "mb-daily" : FLOWS[flow], () => tapEl({ id: entry === "daily" ? "mb-daily" : FLOWS[flow] }), "select"),
     ];
@@ -1133,6 +1235,7 @@ const ApexBridge = (function () {
     tap,
     nav,
     set,
+    settings,
     key,
     scroll,
     screen: () => ({ screen: screenNow(), state: gameState() }),
@@ -1173,6 +1276,32 @@ const ApexBridge = (function () {
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
     }
+  }
+
+  // DRIVER LEASE. leaseOf: the issue body's driver / lease-until lines (null: no driver). notDriver: the refusal for a
+  // command under a live lease that another host sent, else null. Both pure.
+  const LEASE_MS = 60000;
+  function leaseOf(body) {
+    const text = String(body || "").replace(/^```[\s\S]*?^```/gm, "");   // a format example in a fence is not the lease
+    const d = /^driver:[ \t]*(\S+)[ \t]*$/m.exec(text);
+    if (!d) return null;
+    const u = /^lease-until:[ \t]*(\S+)[ \t]*$/m.exec(text), t = u ? Date.parse(u[1]) : NaN;
+    return { driver: d[1], until: Number.isFinite(t) ? t : Infinity };
+  }
+  function notDriver(lease, msg, now) {
+    if (!lease || lease.until <= now || (msg && msg.by === lease.driver)) return null;
+    return { ok: false, error: "not-driver", driver: lease.driver, until: Number.isFinite(lease.until) ? new Date(lease.until).toISOString() : null };
+  }
+  // Stamps leaseAt only on success: a failed read is retried on the next poll that has commands, and the last good
+  // lease stays (run.leaseKnown false until the first success holds every command back).
+  async function readLease(run) {
+    try {
+      const r = await gh("", { run });
+      if (!r.ok) return;
+      const issue = (await r.json()) || {};
+      run.lease = issue.author_association === "OWNER" ? leaseOf(issue.body) : null;
+      run.leaseAt = Date.now(); run.leaseKnown = true;
+    } catch (_) { /* keep the last lease: a failed read never opens the link */ }
   }
 
   // The owner's apex-cmd comments created at or after `cutoff` (ISO, server time) that are not in `seen`, oldest first.
@@ -1249,6 +1378,13 @@ const ApexBridge = (function () {
     let newest = run.since;
     for (const c of page || []) if (c && c.created_at > newest) newest = c.created_at;
     const cmds = pickCommands(page, run.cutoff, run.seen);
+    if (cmds.length && Date.now() - run.leaseAt >= LEASE_MS) await readLease(run);
+    if (cmds.length && !run.leaseKnown) {
+      // Never read the lease on this link: run nothing, keep the window and drop the ETag so the same page comes back.
+      run.etag = null; run.backoff = Math.max(run.backoff, Date.now() + POLL_MS);
+      say("could not read the driver lease; " + cmds.length + " command(s) wait");
+      return 0;
+    }
     for (const c of cmds) {
       if (_run !== run) break;
       dispatch(run, c);
@@ -1277,11 +1413,18 @@ const ApexBridge = (function () {
     if (c === "ledger") return Object.keys(a).length === 0;
     if (READ_CMDS.has(c)) return true;
     if (c === "drive") return !!(a.stop || a.status);
+    if (c === "settings") return a.op == null || a.op === "read" || a.op === "diff";   // snapshot and restore are ACTIONs
     if (c !== "call" || !own(CALL_READ, a.method) || !callAllowed(a.method)) return false;
     return CALL_READ[a.method](Array.isArray(a.args) ? a.args : []);
   }
   function dispatch(run, c) {
     run.seen.add(c.id);
+    const refused = notDriver(run.lease, c.msg, Date.now());
+    if (refused) {
+      run.last = { id: c.id, cmd: c.msg && c.msg.cmd, busy: false, refused: refused.error };   // the status comment shows it
+      track(run, reply(run, Object.assign({ re: c.id, cmd: c.msg && c.msg.cmd }, refused)));
+      return;
+    }
     run.last = { id: c.id, cmd: c.msg && c.msg.cmd, busy: true };
     run.activeAt = Date.now();
     if (!run.statusSlow) armStatus(STATUS_BUSY_MS);   // busy: the next edit within 15 s (not while rate-limited)
@@ -1484,6 +1627,7 @@ const ApexBridge = (function () {
     const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
       lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null,   // POLLING
       queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
+      lease: null, leaseAt: 0, leaseKnown: false,   // DRIVER LEASE
       gpuTouched: false, gpu0: gpuStored(),   // GPU CAPTURE (#7491): stored before the link? stop() leaves it
       last: null, statusId: 0, statusTimer: null, statusDue: 0, statusBusy: null, statusAgain: null, statusSlow: false, statusAt: 0, onVis: null, wake: null, wakePending: null, wakeErr: null };
     paintBadge();
@@ -1639,7 +1783,7 @@ const ApexBridge = (function () {
   boot();
   return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX,
-    READ_CMDS, CALL_READ, isRead, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
+    READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
     pollDelay, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
