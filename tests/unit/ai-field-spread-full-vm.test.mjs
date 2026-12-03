@@ -1,9 +1,10 @@
 /* ai-field-spread-full-vm.test.mjs — the AI field's spread over a full race distance (#7094),
  * split out of ai-field-spread-vm.test.mjs (#8353 row 7): beside the four 5-lap races that file
  * ran past the merge gate's 300 s per-file retest bound and was SIGKILLed (land run 47069978209,
- * job 144127448002, duration=300.1s). Same race, same assertions, its own process. Its declared
- * timeout is the gate's 300 s per-file bound (it was 600 s, which the merge train costs an
- * unmeasured file at, #8354); measured 189.7 s alone on a quiet 4-core box.
+ * job 144127448002, duration=300.1s). Same race, same assertions, its own process: measured
+ * 189.7 s alone on a quiet 4-core box (its timing entry in tests/data/tooling-fast-timings.json).
+ * The declared timeout stays 600 s: in CI's vm-b2 job, beside the rest of the group, the race
+ * ran past 300 s (PR #8390 run 47080656805, job 144164350206), so a 300 s timeout fails a green race.
  *
  * Run: node --test tests/unit/ai-field-spread-full-vm.test.mjs
  */
@@ -33,7 +34,7 @@ FULL.catch(() => {});
  * and on the lead lap a car must be under ~1.62 %/lap off over 57 laps; real P10 pace is 1.89 %.
  * Real F1 stays near 7 through SC/VSC neutralisation, and this VM race has none (no Rapier,
  * no incidents). The note's §Where the lapped count comes from has the numbers. */
-test("bahrain seed 1 full distance: P10 race pace stays on the real ladder and the lapped count on the measured band", { timeout: 300_000 }, async () => {
+test("bahrain seed 1 full distance: P10 race pace stays on the real ladder and the lapped count on the measured band", { timeout: 600_000 }, async () => {
   const s = await FULL;
   const tag = JSON.stringify(s);
   assert.equal(s.laps, 57, tag);
