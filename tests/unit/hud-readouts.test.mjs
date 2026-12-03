@@ -27,6 +27,7 @@ function load(extra = {}) {
   vm.createContext(ctx);
   // The page loads js/race/sporting-regs.js first (FULL order); blueFlag shares its predicate.
   vm.runInContext(src("js/race/sporting-regs.js"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
+  vm.runInContext(src("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });   // flagCueKind reads RaceControl.ID (#7930 m5)
   loadDom(ctx);
   vm.runInContext(SRC + "; this.HudReadouts = HudReadouts;", ctx);
   return { R: ctx.HudReadouts, timers };
@@ -243,6 +244,7 @@ function boot(opts = {}) {
   vm.runInNewContext(src("js/ui/live-region.js"), sb, { filename: absSrc("js/ui/live-region.js") });
   vm.runInNewContext(src("js/race/sporting-regs.js"), sb, { filename: absSrc("js/race/sporting-regs.js") });   // blueFlag's one predicate (FULL loads it first)
   loadDom(sb);
+  vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });
   vm.runInNewContext(src("js/ui/hud-minimap.js"), sb, { filename: absSrc("js/ui/hud-minimap.js") });   // GameHud.create builds its HudMinimap (#1656)
   loadDom(sb);

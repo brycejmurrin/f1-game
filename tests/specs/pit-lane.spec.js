@@ -25,7 +25,7 @@
 //
 // COST: one track build, then ~20 s of stepping. headless(true) throughout —
 // nothing here looks at a pixel.
-import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 
 async function armedAt(page, { track = "monza", solo = false, rivals = false } = {}) {
@@ -35,8 +35,7 @@ async function armedAt(page, { track = "monza", solo = false, rivals = false } =
   // never latches the box under the same scripted approach. This file
   // measures the pit lane, not the garage.
   await pinFactorySeat(page);
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(({ track, solo }) => solo
     ? window.__apex.tt(track, "day")
     : window.__apex.race(track, "day", "dry", { laps: 25 }), { track, solo });
@@ -271,8 +270,7 @@ test.describe("pit lane", () => {
   test("with TYRE WEAR off there is no pit lane at all", async ({ page }) => {
     // The lane is a consequence of wear existing. With the setting off — the
     // shipped default — arming must do nothing and the limiter must not fire.
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
     await awaitTrackBuild(page);
     const out = await page.evaluate(() => {

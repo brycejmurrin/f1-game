@@ -4,7 +4,9 @@
    before the line. The lesson it makes playable: heat comes from load x speed, the surface reacts in seconds and the
    core in half a minute, and a cold tyre that slides grains. The widget is a 280x148 strip chart of the surface
    (orange) and the core (blue) against the window band optTemp +- T_WINDOW, the lab's palette.
-   SCORE: the share of the run with the surface inside its window, in % (higher is better). The card also gives the
+   SCORE: on a clean run, the share of the run with the surface inside its window, in % (higher is better).
+   A run that does not finish clean scores 0, so it banks no medal and does not replace the saved best; the card
+   still shows the measured share. The card also gives the
    time the window was first reached, the core's peak against the blistering point (optTemp + T_WINDOW + BLIST_OVER)
    and the graining the run added. Medal tiers come from VM rollouts (tests/data/learn-drill-refs.json "tyre-heat",
    pinned by tests/unit/drill-tyre-heat-vm.test.mjs).
@@ -66,21 +68,22 @@ const TyreHeatDrill = (function () {
   /** The result: % of the run in the window, measured metrics only, one verdict sentence. last is lastDrill. */
   function score(G, last, acc) {
     const w = acc.w || windowOf(G.player), run = acc.runS || 0;
-    const value = run > 0 ? +(100 * acc.inS / run).toFixed(1) : 0;
+    const pct = run > 0 ? +(100 * acc.inS / run).toFixed(1) : 0;
+    const value = last.clean ? pct : 0;   // a run that fails earns no medal and saves no best (#8330)
     const grainPP = 100 * Math.max(0, (acc.grain || 0) - (acc.grain0 || 0));
     const p = G.player, lag = p && Number.isFinite(p.tyreTs) ? p.tyreTs - p.tyreTb : 0;
     const band = w.lo.toFixed(0) + "–" + w.hi.toFixed(0) + " °C";
     const reached = acc.firstIn == null ? "never" : acc.firstIn.toFixed(0);
     const verdict = !last.clean
-      ? "The run ended: " + last.reason + ". The surface sat in its " + band + " window " + value.toFixed(0) + " % of the run."
+      ? "The run ended: " + last.reason + ". The surface sat in its " + band + " window " + pct.toFixed(0) + " % of the run."
       : (acc.firstIn == null ? "The surface never reached its " + band + " window: carry more speed and load to build heat."
-        : "The surface was in its " + band + " window " + value.toFixed(0) + " % of the run, first at " + reached + " s; the core "
+        : "The surface was in its " + band + " window " + pct.toFixed(0) + " % of the run, first at " + reached + " s; the core "
           + (lag > 0 ? "still lagged it by " + lag.toFixed(0) + " °C at the gate." : "had caught it by the gate."))
         + (grainPP >= 0.05 ? " Sliding on a cold surface grained it +" + grainPP.toFixed(1) + " pp." : "");
     return {
       value, unit: "%", better: "high", clean: !!last.clean, reason: last.reason || "",
       metrics: [
-        ["In the window", value.toFixed(0), "%"],
+        ["In the window", pct.toFixed(0), "%"],
         ["Window (" + band + ")", reached, acc.firstIn == null ? "" : "s"],
         ["Core peak", (acc.tbMax || 0).toFixed(0) + " of " + w.blister.toFixed(0) + " (blisters)", "°C"],
         ["Grain", "+" + grainPP.toFixed(1) + (acc.slides ? " · " + acc.slides + " cold slides" : ""), "pp"],

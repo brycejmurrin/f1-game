@@ -2,7 +2,7 @@
 // The DOM half of persistence.spec.js: the on-screen warning and the recovery
 // download. The JSON contract (persistState, the log ring, the session cache)
 // is tests/unit/persistence-vm.test.mjs.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, bootApex } from "../helpers/fixtures.js";
 
 async function bootBroken(page, name = "QuotaExceededError") {
   await page.addInitScript(([errName]) => {
@@ -17,8 +17,7 @@ async function bootBroken(page, name = "QuotaExceededError") {
       return real.call(this, k, v);
     };
   }, [name]);
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 test.describe("persistence failure on screen", () => {

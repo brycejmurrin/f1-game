@@ -59,4 +59,5 @@ reject a named methodology, take rules 8 and 10 only.
 3. Edit, then the css-play hot-swap loop for the after shot.
 4. `node tools/check/tree-counts.mjs`, then `node tools/check/ratchets.mjs --update --lower-only` (lowers).
 5. Remove or update the family entry in `docs/COMPONENTS.md` (`component-inventory.test.mjs`).
-6. Type metrics moved? SKILL.md hard don't 5: request CI group `baseline` on the pushed branch and re-bless from its artifact.
+6. Type metrics moved? SKILL.md hard don't 5: no PR run executes `baseline` and a worker cannot dispatch it, so name it
+   not-run in the PR, or ask Bryce for the `remote-group.mjs baseline` opt-in with `needs-decision`; re-bless from that run's artifact.

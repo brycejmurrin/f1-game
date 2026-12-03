@@ -1,5 +1,14 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-03 — PR #8388 (claude/a11y-waves-8334): a11y waves (#8334, #8339)
+
+`(tree) eagerCodeBytes` 4032239 → **4033884** (+1645): the HUD aero chip names its zone and distance, the post-restart
+Overtake hold gets its own sentence, the accessibility panel's strings go through the catalog, and FIND A SETTING picks
+the chip a query names. All run in modules the race HUD and Settings already load eagerly. `(tree) typeofGuards`
+2345 → **2348** (+3): `typeof I18n` guards where title-menu, the settings breadcrumb and a11y-opts now read the catalog
+(their unit harnesses load them without I18n). `(tree) assertPins` 8425 → **8427** and `assertPinsAll` 10842 → **10844**
+(+2): the new contrast and focus tests. Fragment: `ratchets.d/claude--a11y-waves-8334.json`. Human step: `ratchet-raise`.
+
 ## 2026-12-01 — Follow-up to PR #8070 (cursor/mobile-cutout-profiles-8070): mobile device guides
 
 `(tree) eagerCodeBytes` 4059318 → **4060725** (+1407). The settings registry shares one device guide catalog with the

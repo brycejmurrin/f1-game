@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 20
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: Bash, Read, Grep, Glob, WebFetch, mcp__github__get_job_logs, mcp__github__actions_get, mcp__github__actions_list, mcp__github__get_check_run, mcp__github__pull_request_read
+tools: Bash, Read, Grep, Glob, WebFetch
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -26,6 +26,14 @@ no source edits, no local test runs, no re-run dispatch — the parent decides.
    first: that can revive an old red after a newer successful run. If current
    heads have no confirmed red, report that instead of choosing a stale run.
    Historical failures are triaged only when explicitly requested; label them.
+   Reads (`gh api` REST GETs; your Bash hook passes a GET with no `-f`/`-F`, so
+   query parameters go in the URL): the tip sha `gh api
+   repos/brycejmurrin/f1-game/commits/claude/f1-game-project-26h3ng --jq .sha`,
+   open heads `gh api "repos/brycejmurrin/f1-game/pulls?state=open&per_page=100"
+   --jq '.[]|[.number,.head.sha,.draft]'`, runs on a sha `gh api
+   "repos/brycejmurrin/f1-game/actions/runs?head_sha=<sha>&per_page=50"`, Pages
+   runs `actions/workflows/pages.yml/runs?branch=claude/f1-game-project-26h3ng&per_page=5`,
+   and check runs `commits/<sha>/check-runs?per_page=100`.
 1. Identify the run. The parent gives a run URL, a run id, or a SHA. With a
    SHA, list the runs on that `head_sha` and take the newest run
    per workflow INCLUDING cancelled. Inspect failed/cancelled jobs and elapsed
@@ -46,28 +54,25 @@ no source edits, no local test runs, no re-run dispatch — the parent decides.
    runs the fast tier plus one 5-min `selected` shard, a ready PR the full tier;
    their job sets differ, so compare a red only with a base run of the SAME
    tier and lane.
-3. Read FAILED jobs and CANCELLED jobs with timing/timeout evidence. Prefer the GitHub MCP read tools when the session
-   has them (`mcp__github__actions_list` for the runs on a SHA,
-   `mcp__github__actions_get`, `mcp__github__get_job_logs` with `run_id` and
-   `failed_only` (pass `run_id` with `failed_only` — omitting it errors),
-   `mcp__github__get_check_run`, `mcp__github__pull_request_read` for a PR's head);
-   otherwise use the host's authenticated GitHub CLI/API when available:
-   `gh run view <id> --repo brycejmurrin/f1-game --log-failed`. Job metadata is
-   `/repos/brycejmurrin/f1-game/actions/runs/<id>/jobs`; raw log retrieval is
-   `/repos/brycejmurrin/f1-game/actions/jobs/<job-id>/logs` (redirects to log bytes,
-   not the HTML `html_url`). Public metadata via `curl` + `jq` does not prove
+3. Read FAILED jobs and CANCELLED jobs with timing/timeout evidence through the
+   authenticated GitHub CLI (`gh api` REST, step 0's form; the GitHub MCP is not
+   mounted here): job metadata is `gh api
+   "repos/brycejmurrin/f1-game/actions/runs/<id>/jobs?per_page=100"`, a failed
+   job's log `gh run view <id> --repo brycejmurrin/f1-game --job <job-id>
+   --log-failed` or `gh api repos/brycejmurrin/f1-game/actions/jobs/<job-id>/logs`
+   (log bytes, not the HTML `html_url`); a PR's head `gh api
+   repos/brycejmurrin/f1-game/pulls/<n> --jq .head.sha`. Public metadata via `curl` + `jq` does not prove
    permission to download logs. A missing/expired credential, inaccessible log
    or purged artifact stays unread; never infer the assertion or print tokens.
    Grep the log for `Expected`, `Received`,
    `x FAIL`, `Timeout`, `timed out`, `not ok`, `= run `. `node tools/ci/junit-failed.mjs`
    reads a downloaded junit artifact. LOG BUDGET: name the failed job first
-   (`actions_get` / the jobs list), then fetch only that job's log — never every
-   job's. `get_job_logs` with `return_content` puts the log text in your
-   context: pass that `job_id` and `tail_lines` (default 500; start near 300) or use `gh run view <id> --job <job-id> --log-failed` and
-   Grep the saved output; one unfiltered tooling-lane log can eat the 20-turn
+   (the jobs list), then fetch only that job's log — never every
+   job's. Save it under `scratch/` (`gh run view <id> --job <job-id> --log-failed >
+   scratch/<id>.log`) and Grep the saved output, or pipe it through `tail -n 300`; one unfiltered tooling-lane log can eat the 20-turn
    budget. A Pages run's job list is large (~136 KB: the nested `ci / …`
-   legs): never dump it whole; filter it, e.g. `curl -sS "…/actions/runs/<id>/jobs?per_page=100"`
-   piped to `jq -c '.jobs[] | select(.conclusion=="failure" or .conclusion=="cancelled") | {id,name,conclusion,started_at,completed_at}'`.
+   legs): never dump it whole; filter it, e.g. `gh api "repos/brycejmurrin/f1-game/actions/runs/<id>/jobs?per_page=100"
+   --jq '.jobs[] | select(.conclusion=="failure" or .conclusion=="cancelled") | {id,name,conclusion,started_at,completed_at}'`.
 4. Name the lane: `Selected specs` (which shard), `Structural guards`
    (`tooling A`–`D`), sweeps, pure-node, smoke, the nested Pages `ci / …`, or
    the gpu-census Verdict step. `CI (draft fast tier)` and the other `CI`

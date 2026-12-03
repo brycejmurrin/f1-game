@@ -3,7 +3,8 @@
 // until-time); session rows are the list_sessions shape measured 2026-12-01 (`session_status: SESSION_STATUS_ARCHIVED`).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ownerGone, ownerGoneLines, evaluate } from "../../tools/ci/pr-board.mjs";
+import fs from "node:fs";
+import { ownerGone, ownerGoneLines, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -29,4 +30,76 @@ test("ownerGone reads the owner evaluate() takes from a real Hand-off block", ()
   const { rows } = evaluate([{ pr: { number: 8005, title: "t", body, draft: false, labels: [{ name: "land" }], head: { sha: "a".repeat(40), ref: "b" } }, runs: [], checks: [], jobs: [], statuses: [], comments: [] }], { now: Date.parse("2026-12-01T18:00:00Z") });
   assert.equal(rows[0].owner, "cloud:session_017Gone0001");
   assert.deepEqual(ownerGone(rows, SESSIONS).map((g) => g.why), ["archived"]);
+});
+
+// FOREIGN-LAPSED (#8075 row 3): a cursor:/codex:/grok: owner's lapsed lease, or its land PR with a refused gate.
+test("foreignLapsed: other hosts' lapsed leases and refused land gates are routed to their runner; Claude owners are not", () => {
+  const rows = [
+    { number: 1, owner: "cursor:bc-1", lease: "lapsed" },
+    { number: 2, owner: "landing grok:DAD", lease: "landing", land: true, merge: { state: "refused" } },
+    { number: 3, owner: "codex:thread-7", lease: "lapsed", land: true, merge: { state: "refused" } },
+    { number: 4, owner: "cursor:bc-2", lease: "live" },
+    { number: 5, owner: "cloud:session_017Gone0001", lease: "lapsed" },
+    { number: 6, owner: "released cursor:bc-3", lease: "released" },
+    { number: 7, owner: "landing cursor:bc-4", lease: "landing", land: true, merge: { state: "passed" } },
+  ];
+  const out = foreignLapsed(rows);
+  assert.deepEqual(out.map((f) => [f.number, f.host, f.why]), [[1, "cursor", "lease lapsed"], [2, "grok", "land, gate refused"], [3, "codex", "lease lapsed; land, gate refused"]]);
+  assert.deepEqual(foreignLapsedLines(out), [
+    "FOREIGN-LAPSED #1 cursor:bc-1 (lease lapsed) → DAD (Grok launcher)",
+    "FOREIGN-LAPSED #2 landing grok:DAD (land, gate refused) → DAD (Grok launcher)",
+    "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → Bryce's Codex thread",
+  ]);
+});
+
+test("foreignLapsed reads evaluate()'s rows: a landing cursor lease past its until-time, printed by --brief", () => {
+  const body = "## Plan\n- [ ] land: x\n\n```handoff\nhead: abc\nowner: landing cursor:bc-77 until 2026-12-03T06:00:00Z\nnext: land\n```";
+  const { rows } = evaluate([{ pr: { number: 8263, title: "t", body, draft: false, labels: [{ name: "land" }], head: { sha: "a".repeat(40), ref: "b" } }, runs: [], checks: [], jobs: [], statuses: [], comments: [] }], { now: Date.parse("2026-12-03T09:00:00Z") });
+  assert.equal(rows[0].lease, "lapsed");
+  const lines = brief({ rows }, { now: Date.parse("2026-12-03T09:00:00Z") }).split("\n");
+  assert.equal(lines[1], "FOREIGN-LAPSED #8263 landing cursor:bc-77 (lease lapsed) → DAD (Grok launcher)");
+  assert.equal(lines.length, 3, "one PR line, one FOREIGN-LAPSED line, the tally");
+});
+
+// NEEDS-ORCH (#8075 row 9): the needs-orchestrator queue, acked or pending, STALE past one LIGHT cycle.
+const C = (id, at, body) => ({ id, created_at: at, body });
+const NOW = Date.parse("2026-12-03T09:00:00Z");
+
+test("needsOrchRow: pending, STALE past the ack deadline, acked when an orchestrator-ack: is newer, and a standing thread reads acked", () => {
+  assert.equal(ACK_DEADLINE_MIN, 30);
+  const issue = { number: 7854, title: "cross-host coordination", created_at: "2026-12-01T00:00:00Z" };
+  const fresh = needsOrchRow(issue, [C(1, "2026-12-03T08:50:00Z", "nonce p1-a: please route #8263")], NOW);
+  assert.deepEqual([fresh.state, fresh.age, fresh.kind], ["pending", "10m", "issue"]);
+  assert.equal(needsOrchRow(issue, [C(1, "2026-12-02T02:53:00Z", "request p1-b")], NOW).state, "STALE");
+  const standing = [C(1, "2026-12-02T02:53:00Z", "request p1-b"), C(2, "2026-12-02T03:19:00Z", "orchestrator-ack: p1-b routed"),
+    C(3, "2026-12-02T05:00:00Z", "request p1-c"), C(4, "2026-12-02T05:49:00Z", "orchestrator-ack: 3"), C(5, "2026-12-02T06:00:00Z", "orchestrator: FYI")];
+  assert.equal(needsOrchRow(issue, standing, NOW).state, "acked", "every request has an ack after it");
+  const later = needsOrchRow(issue, [...standing, C(6, "2026-12-03T07:00:00Z", "request p1-d")], NOW);
+  assert.deepEqual([later.state, later.age], ["STALE", "2h"], "an ack for an earlier request leaves a later one pending");
+  const bare = needsOrchRow({ number: 9, title: "x", created_at: "2026-12-03T08:45:00Z", pull_request: {} }, [], NOW);
+  assert.deepEqual([bare.state, bare.kind, bare.age], ["pending", "PR", "15m"], "no comment: the item's creation is the request");
+  assert.deepEqual(needsOrchLines([later, fresh]), [
+    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination → orchestrator-ack: within 30 min",
+    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination",
+  ]);
+  assert.equal(needsOrchLines([needsOrchRow(issue, { error: "HTTP 502" }, NOW)])[0], "NEEDS-ORCH #7854 2d unknown (issue) — cross-host coordination (read error: HTTP 502)");
+});
+
+test("measureNeedsOrch lists labelled items with GETs only and brief prints them before the tally", () => {
+  const calls = [];
+  const snap = {
+    get: (p) => { calls.push(p); return { json: [{ number: 7854, title: "t", comments: 2, created_at: "2026-12-01T00:00:00Z" }] }; },
+    comments: (n, count) => { calls.push(`c${n}/${count}`); return { json: [C(1, "2026-12-03T08:00:00Z", "ask"), C(2, "2026-12-03T08:19:00Z", "orchestrator-ack: 1")] }; },
+  };
+  const m = measureNeedsOrch(snap, NOW);
+  assert.deepEqual(calls, ["issues?labels=needs-orchestrator&state=open&per_page=100", "c7854/2"]);
+  assert.equal(m.rows[0].state, "acked");
+  const out = brief({ rows: [] }, { needsOrch: m, now: NOW }).split("\n");
+  assert.deepEqual(out, ["NEEDS-ORCH #7854 1h acked (issue) — t", "= pr-board: 0 open"]);
+  assert.deepEqual(brief({ rows: [] }, { needsOrch: measureNeedsOrch({ get: () => ({ error: "HTTP 401" }) }) }).split("\n")[0], "NEEDS-ORCH unknown (read error: HTTP 401)");
+});
+
+test("labels: needs-orchestrator and lane:grok are in .github/labels.json, the label source", () => {
+  const names = JSON.parse(fs.readFileSync(new URL("../../.github/labels.json", import.meta.url), "utf8")).map((l) => l.name);
+  for (const n of ["needs-orchestrator", "lane:grok"]) assert.equal(names.includes(n), true, n);
 });

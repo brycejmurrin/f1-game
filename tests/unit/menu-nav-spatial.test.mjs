@@ -449,6 +449,11 @@ test("page keys over a pane that does not scroll reach its ends and stay inside 
   sound.focus({ preventScroll: true });
   assert.equal(key("PageUp"), true);
   assert.equal(dom.document.activeElement, doors[0], "from the layer, PageUp reaches the layer's first item");
+  // #8334 row 10: focus outside the menu still consumes the key, so the document never scrolls under the sheet.
+  const stray = dom.makeElement("button"); stray.id = "stray"; dom.body.appendChild(stray);
+  stray.focus({ preventScroll: true });
+  assert.equal(key("PageDown"), true, "PageDown from outside the menu is consumed");
+  assert.equal(dom.document.activeElement, stray, "…and does not move focus");
 });
 
 // UI matrix 2026-11-25 row 6: the Data Hub SCHEDULE pane ends in two credit links right of its reminder <select>, a

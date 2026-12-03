@@ -257,12 +257,14 @@ window.TopModal = (function () {
     if (LAYER_SKIP[layer.id]) return;
     if (layer.tagName === "DIALOG") {
       if (t && t !== document.body && layer.contains(t)) return;
-      const focusable = firstFocusable(layer, false) || layer;
+      const focusable = firstFocusable(layer, true) || firstFocusable(layer, false) || layer;
       focusShown(focusable);
       return;
     }
     if (t && layer.contains(t)) return;
-    const focusable = firstFocusable(layer, false);
+    // Skip a text field like landing() does: on My Team #cz-name is first, and a
+    // pull-back there opened the keyboard and took the D-pad (#8334 row 9).
+    const focusable = firstFocusable(layer, true) || firstFocusable(layer, false);
     if (focusable) {
       // No preventDefault: `focusin` is NOT cancelable, so the call was a
       // no-op that read as if it were suppressing the stray focus. The
@@ -425,7 +427,8 @@ window.TopModal = (function () {
       const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
       if (!edge || document.activeElement !== edge) return;
       e.preventDefault();
-      focusShown(e.shiftKey ? stops[stops.length - 1] : stops[0]);
+      // A forward wrap lands on the first non-text stop (#8334 row 9); Shift+Tab still reaches the field.
+      focusShown(e.shiftKey ? stops[stops.length - 1] : (stops.find((n) => !isTexty(n)) || stops[0]));
     });
   }
 

@@ -20,7 +20,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/marshal-panels.js"), "utf8");
-const load = () => { const sb = { Math }; vm.createContext(sb); return vm.runInContext(SRC + ";MarshalPanels", sb); };
+// MarshalPanels names the flag levels through RaceControl.LEVEL (#7930 m5), eager before it on the page.
+const RC_SRC = fs.readFileSync(path.join(ROOT, "js/race/race-control.js"), "utf8");
+const load = () => { const sb = { Math }; vm.createContext(sb); vm.runInContext(RC_SRC, sb, { filename: absSrc("js/race/race-control.js") }); return vm.runInContext(SRC + ";MarshalPanels", sb); };
 const MP_load = load;
 
 // 90 nodes, a post every 10 nodes (9 posts: three per third), authored splits at 0.3 / 0.6.

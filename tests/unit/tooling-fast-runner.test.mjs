@@ -20,7 +20,8 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
-  LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations }
+  LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
+  gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE }
   from "../../tools/ci/tooling-fast.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -507,6 +508,49 @@ test("a file pin does not inherit a generic top-level tree pin", () => {
   const r = selectToolingFastChanged(["js/ui/hud.js"], { allFiles: all, pinIndex,
     scripts: { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" } });
   assert.deepEqual(r.files.sort(), [dir, exact].sort());
+});
+
+test("a css/ edit selects every css-* scan, which reads css/ by directory and pins no sheet (#8353 row 7)", () => {
+  const scan = "tests/unit/" + "css-layers.test.mjs", other = "tests/unit/" + "hud-x.test.mjs";
+  const r = selectToolingFastChanged(["css/hud.css"], { allFiles: [scan, other], pinIndex: new Map([["css/hud.css", new Set([other])]]),
+    scripts: { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" } });
+  assert.deepEqual(r.files.sort(), [other, scan].sort());
+  assert.deepEqual([scan, other].filter((f) => CSS_SCAN_TEST_RE.test(f)), [scan]);
+  // The real floor: a CSS-only change used to select 0 of them.
+  const real = new Set(selectToolingFastChanged(["css/dialogs.css"]).files);
+  const scans = [...TOOLING_FAST_FILES].filter((f) => CSS_SCAN_TEST_RE.test(f));
+  assert.equal(scans.length >= 10, true, `only ${scans.length} css-* files on the floor`);
+  assert.deepEqual(scans.filter((f) => !real.has(f)), [], "every css-* scan is selected by a css/ edit");
+});
+
+test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {
+  const vmFile = "tests/unit/" + "x-vm.test.mjs", src = "js/physics/" + "ai-drive.js", sibling = "js/physics/" + "consts.js";
+  const index = new Map([[src, new Set([vmFile])], ["js/physics", new Set([vmFile])]]);
+  assert.deepEqual(gateVmMatches([src], { vmFiles: [vmFile], index }), [vmFile]);
+  assert.deepEqual(gateVmMatches([sibling], { vmFiles: [vmFile], index }), [], "no directory walk");
+  assert.deepEqual(gateVmMatches([vmFile], { vmFiles: [vmFile], index: new Map() }), [vmFile], "an edited VM file is its own match");
+  // The real tree: the pool is the CI-only game-vm group, and ai-drive.js reaches ai-field-spread-vm.
+  const spread = "tests/unit/ai-field-spread-vm.test.mjs";
+  const pool = gateVmPool();
+  assert.equal(new Set(pool).has(spread), true);
+  assert.deepEqual(pool.filter((f) => TOOLING_FAST_FILES.indexOf(f) >= 0), [], "a floor file is never in the VM pool");
+  const sel = selectToolingFastChanged([src]);
+  assert.equal(new Set(sel.vm).has(spread), true, JSON.stringify(sel.vm));
+  assert.deepEqual(sel.files.filter((f) => sel.vm.indexOf(f) >= 0), [], "vm stays out of files (the merge gate and guards read files)");
+  // A caller with its own floor list (merge-gate's tests, these tests) gets no vm unless it asks.
+  const own = selectToolingFastChanged(["js/" + "x.js"], { allFiles: ["tests/unit/" + "a.test.mjs"], pinIndex: new Map() });
+  assert.equal(own.vm, undefined);
+});
+
+test("--with-vm parses, and the vm line names the files or the command that runs them", () => {
+  assert.equal(parseToolingFastArgv(["--changed", "--with-vm"]).withVm, true);
+  assert.equal(parseToolingFastArgv(["--changed"]).withVm, false);
+  assert.equal(TOOLING_FAST_USAGE.split(/\s+/).filter((w) => w === "[--with-vm]").length, 1);
+  const vm = ["tests/unit/" + "a-vm.test.mjs"];
+  assert.equal(gateVmLine([], false), null);
+  assert.equal(gateVmLine(vm, false), "[tooling-fast] 1 gate-only VM suite(s) name a changed path (a-vm.test.mjs); CI runs them in vm-a/vm-b. " +
+    "Run them too: node tools/ci/tooling-fast.mjs --changed --with-vm --jobs=3 --quiet --bg");
+  assert.equal(gateVmLine(vm, true), "[tooling-fast] --with-vm: +1 gate-only VM suite(s) that name a changed path (a-vm.test.mjs)");
 });
 
 test("--changed fail-safes to the full list on infra paths", () => {

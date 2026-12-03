@@ -3,7 +3,12 @@
 const GameResults = (function () {
 "use strict";
 
-let _load = null;
+let _load = null, _qualiLoad = null;
+
+function qualiResident() {
+  // QualiSheet paints with GameResultsSheet.row. Either file can 404 alone.
+  return typeof QualiSheet !== "undefined" && typeof GameResultsSheet !== "undefined" && typeof GameResultsSheet.row === "function";
+}
 
 function ensureSheet() {
   if (typeof GameResultsSheet !== "undefined") return Promise.resolve(true);
@@ -27,6 +32,32 @@ function ensureSheet() {
     return false;
   });
   return _load;
+}
+
+// openQualiBody awaits this before setState / loadTrack / dismissing the cover.
+// Unlike ensureSheet, a resident Results sheet does not skip a missing QualiSheet.
+function ensureQuali() {
+  if (qualiResident()) return Promise.resolve(true);
+  if (_qualiLoad) return _qualiLoad;
+  const files = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_RESULTS_SHEET) || [];
+  const edges = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_RESULTS_SHEET_EDGES) || [];
+  if (!files.length || typeof ScriptLoader === "undefined") {
+    Log.warn("ui", "qualifying sheet bundle is not in this build");
+    return Promise.resolve(false);
+  }
+  _qualiLoad = ScriptLoader.create().load(files, edges, { strict: true }).then(() => {
+    _qualiLoad = null;
+    if (!qualiResident()) {
+      Log.warn("ui", "the qualifying sheet bundle did not load");
+      return false;
+    }
+    return true;
+  }).catch((e) => {
+    _qualiLoad = null;
+    Log.warn("ui", "the qualifying sheet bundle did not load: " + (e && e.message || e));
+    return false;
+  });
+  return _qualiLoad;
 }
 
 function create(G) {
@@ -60,6 +91,6 @@ function create(G) {
   };
 }
 
-return { create, ensureLoaded: ensureSheet };
+return { create, ensureLoaded: ensureSheet, ensureQuali };
 })();
 Object.freeze(GameResults);

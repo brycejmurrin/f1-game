@@ -424,21 +424,6 @@
       "author": "Kenney",
       "md5": "27587ed6c4b8ccaa1a49e1bd97743a68"
     },
-    "k_billboard": {
-      "file": "models/k_billboard.bin",
-      "verts": 184,
-      "tris": 136,
-      "mat": "CONCRETE",
-      "sizeM": [
-        5,
-        5,
-        2.38
-      ],
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip",
-      "licence": "CC0",
-      "author": "Kenney",
-      "md5": "0dc7074fc5bb665646ca3dff84d58082"
-    },
     "k_billboardlow": {
       "file": "models/k_billboardlow.bin",
       "verts": 184,
@@ -468,21 +453,6 @@
       "licence": "CC0",
       "author": "Kenney",
       "md5": "b8a8f6ff95f6cfea982625ec670ee137"
-    },
-    "k_grandstand": {
-      "file": "models/k_grandstand.bin",
-      "verts": 261,
-      "tris": 128,
-      "mat": "CONCRETE",
-      "sizeM": [
-        5,
-        4.48,
-        5
-      ],
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip",
-      "licence": "CC0",
-      "author": "Kenney",
-      "md5": "8f913fb3d71a41fb129206aaadbd2f07"
     },
     "k_grandstandawning": {
       "file": "models/k_grandstandawning.bin",
@@ -633,36 +603,6 @@
       "licence": "CC0",
       "author": "Kenney",
       "md5": "3aff1f4cd81f441e2969c526cdb2c01d"
-    },
-    "k_tent": {
-      "file": "models/k_tent.bin",
-      "verts": 156,
-      "tris": 86,
-      "mat": "CONCRETE",
-      "sizeM": [
-        5,
-        3.5,
-        5
-      ],
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip",
-      "licence": "CC0",
-      "author": "Kenney",
-      "md5": "cf84406d61913ffcccfea4797a8de263"
-    },
-    "k_tentclosed": {
-      "file": "models/k_tentclosed.bin",
-      "verts": 198,
-      "tris": 110,
-      "mat": "CONCRETE",
-      "sizeM": [
-        5,
-        3.5,
-        5
-      ],
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip",
-      "licence": "CC0",
-      "author": "Kenney",
-      "md5": "466d12137522a6fdb60a0b0f779ffaa0"
     },
     "k_tentclosedlong": {
       "file": "models/k_tentclosedlong.bin",
@@ -976,13 +916,6 @@
     },
     {
       "kind": "model",
-      "id": "k_billboard",
-      "author": "Kenney",
-      "licence": "CC0",
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"
-    },
-    {
-      "kind": "model",
       "id": "k_billboardlow",
       "author": "Kenney",
       "licence": "CC0",
@@ -991,13 +924,6 @@
     {
       "kind": "model",
       "id": "k_camera_exclusive",
-      "author": "Kenney",
-      "licence": "CC0",
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"
-    },
-    {
-      "kind": "model",
-      "id": "k_grandstand",
       "author": "Kenney",
       "licence": "CC0",
       "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"
@@ -1068,20 +994,6 @@
     {
       "kind": "model",
       "id": "k_radarequipment",
-      "author": "Kenney",
-      "licence": "CC0",
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"
-    },
-    {
-      "kind": "model",
-      "id": "k_tent",
-      "author": "Kenney",
-      "licence": "CC0",
-      "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"
-    },
-    {
-      "kind": "model",
-      "id": "k_tentclosed",
       "author": "Kenney",
       "licence": "CC0",
       "source": "https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip"

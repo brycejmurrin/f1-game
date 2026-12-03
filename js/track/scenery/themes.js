@@ -71,12 +71,6 @@ const SceneryThemes = (function () {
     return result;
   }
 
-  function variant(trackId, modelId, index, choices) {
-    if (!Array.isArray(choices) || !choices.length) return null;
-    const text = `${trackId}|${modelId}|${Number(index) || 0}`;
-    return choices[Hash32.fnv1a(text) % choices.length];
-  }
-
-  return { resolve, variant };
+  return { resolve };
 })();
 Object.freeze(SceneryThemes);

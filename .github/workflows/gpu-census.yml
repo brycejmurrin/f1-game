@@ -165,6 +165,7 @@ jobs:
       ls: ${{ steps.split.outputs.ls }}
       clock: ${{ steps.split.outputs.clock }}
       tod: ${{ steps.split.outputs.tod }}
+      weather: ${{ steps.split.outputs.weather }}
       force: ${{ steps.split.outputs.force }}
       census_only: ${{ steps.split.outputs.census_only }}
       relaunch: ${{ steps.split.outputs.relaunch }}
@@ -289,6 +290,9 @@ jobs:
           if (clock && !(/^\d{1,2}$/.test(clock) && +clock <= 23)) bad.push(`clock "${clock}" is not an hour 0-23`);
           const tod = pick("tod", "INPUT_TOD");
           if (tod && !["day", "night", "dawn", "dusk"].includes(tod)) bad.push(`tod "${tod}" is not day|night|dawn|dusk`);
+          // Race weather: push requests only (the dispatch form is at GitHub's 25-input cap).
+          const weather = String(given(req.weather) ? req.weather : "").trim();
+          if (weather && !["dry", "wet", "rain", "storm", "overcast", "fog"].includes(weather)) bad.push(`weather "${weather}" is not dry|wet|rain|storm|overcast|fog`);
           const mc = pick("mem_cycles", "INPUT_MEM_CYCLES", "0");
           if (!(/^\d{1,2}$/.test(mc) && +mc <= 16)) bad.push(`mem_cycles "${mc}" is not 0-16`);
           const cam = pick("cam", "INPUT_CAM", "helmet");
@@ -333,6 +337,10 @@ jobs:
           # The time of day the track is BUILT with — what bakes the lamps.
           td = str(req.get("tod") or os.environ.get("INPUT_TOD") or "")
           print("tod=" + (td if td in ("day", "night", "dawn", "dusk") else ""))
+          # The race weather (#7835: rain ripples under the sun). Push requests only: the dispatch form
+          # is at GitHub's 25-input cap. Empty = the game's default (dry), as every census before.
+          wx = str(req.get("weather") or "").strip()
+          print("weather=" + (wx if wx in ("dry", "wet", "rain", "storm", "overcast", "fog") else ""))
           print("force=" + one(req.get("force") or os.environ.get("INPUT_FORCE") or ""))
           co = req.get("census_only")
           if co is None:
@@ -408,6 +416,7 @@ jobs:
       CENSUS_LS: ${{ needs.plan.outputs.ls }}
       CENSUS_CLOCK: ${{ needs.plan.outputs.clock }}
       CENSUS_TOD: ${{ needs.plan.outputs.tod }}
+      CENSUS_WEATHER: ${{ needs.plan.outputs.weather }}
       IMAGE: ${{ matrix.image }}   # run-block uses read $IMAGE, never a ${{ }} expansion (zizmor template-injection)
       CENSUS_FORCE: ${{ needs.plan.outputs.force }}
       CENSUS_ONLY: ${{ needs.plan.outputs.census_only }}
@@ -564,7 +573,7 @@ jobs:
           # 46.9-vs-66.2 gap straight off it). "0" = NATIVE keeps three's
           # swapchain; the `path:` row below prints softBlit so a regression
           # here is visible rather than silently re-measured.
-          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
+          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} ${CENSUS_WEATHER:+--weather "$CENSUS_WEATHER"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
             --backend three --path webgpu --ls apex26.wgxCapture=0 --beats 20 \
             ${FORCE:+--ls apex26.tlxForceHw=$FORCE} $LS \
             --json "game-webgpu-${{ matrix.image }}.json" \
@@ -627,7 +636,7 @@ jobs:
           # short-circuits _softBlit. Written anyway so the two TLX legs differ
           # in exactly ONE variable — the three path — which is the only thing
           # that makes this a control.
-          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
+          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} ${CENSUS_WEATHER:+--weather "$CENSUS_WEATHER"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
             --backend three --path webgl2 --ls apex26.wgxCapture=0 --beats 20 \
             ${FORCE:+--ls apex26.tlxForceHw=$FORCE} $LS \
             --json "game-webgl2-${{ matrix.image }}.json" \
@@ -649,7 +658,7 @@ jobs:
           # to that overlay only when a capture waits, so census 450-455 shot
           # one gen-1 frame for every A/B capture. A dispatcher's ls (after
           # this pin) can override it; the A/B rows print the mode and gens.
-          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
+          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} ${CENSUS_WEATHER:+--weather "$CENSUS_WEATHER"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
             --beats 20 --ls apex26.wgxCapture=0 --backend webgl2 $LS \
             --json "game-glx-${{ matrix.image }}.json" \
             --shot "game-glx-${{ matrix.image }}.png"
@@ -673,7 +682,7 @@ jobs:
           # 20.8 -> 36.7 fps in the driven window, busy 11.7 -> 7.5 ms/frame.
           # The HeadlessChrome UA still forces MSAA 1 via _softAdapter
           # (wgx.js), which this pin does not undo.
-          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
+          node tools/gfx/gpu-game-check.mjs "${CENSUS_TRACK}" --clock "${CENSUS_CLOCK:-12}" ${CENSUS_TOD:+--tod "$CENSUS_TOD"} ${CENSUS_WEATHER:+--weather "$CENSUS_WEATHER"} --cam "${CENSUS_CAM:-helmet}" --entry "${CENSUS_ENTRY:-api}" \
             --beats 20 --ls apex26.wgxCapture=0 --backend webgpu $LS \
             --json "game-wgx-${{ matrix.image }}.json" \
             --shot "game-wgx-${{ matrix.image }}.png"

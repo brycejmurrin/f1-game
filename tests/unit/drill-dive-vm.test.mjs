@@ -118,6 +118,19 @@ test("medals: bronze without the prediction, silver without the repeat; pure", (
   assert.equal(D.medals(hi("same", 40), [{ run: { ...a.run, clean: false } }]), null);
 });
 
+test("retry of the higher run asks again and a new guess is captured", () => {
+  assert.equal(host.active().variant, "high");
+  assert.equal(D.predict("less"), "less");
+  assert.ok(host.retry(), "retry");
+  host.guide().draw();
+  assert.equal(vm.runInContext('document.getElementById("learn-dive-predict").hidden', g.ctx), false, "the chips ask again");
+  assert.equal(D.predict("more"), "more");
+  const again = drive();
+  assert.ok(again && again.r.run, "the retried stop finished");
+  assert.equal(again.r.run.guess, "more", "the guess captured after RETRY");
+  assert.notEqual(again.r.run.guess, "less");
+});
+
 test("end() puts the shipped dive back and reopens the suspension lesson with the last run", () => {
   assert.equal(BA.pitchScale(), D.HIGH_SCALE);
   assert.ok(host.end("quit"));

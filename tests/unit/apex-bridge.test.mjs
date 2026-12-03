@@ -525,12 +525,20 @@ test("geom.fill (#8149): the title screen and the rotate blocker are reported as
 function menuDom({ state = "menu", dailyLocked = false } = {}) {
   const els = new Map();
   const log = [];
+  const fired = [];
   const game = { state, door: { built: null, dark: null, readyFor: null, want: { tod: "default", weather: "dry" }, driveOut: false } };
   const el = (id, { parent = null, hidden = false, tag = "BUTTON" } = {}) => {
-    const n = { id, tagName: tag, nodeType: 1, hidden, disabled: false, parentElement: parent, children: [], dataset: {}, attrs: {}, onclick: null,
+    const n = { id, tagName: tag, nodeType: 1, hidden, disabled: false, parentElement: parent, children: [], dataset: {}, attrs: {}, onclick: null, listeners: {},
       getAttribute: (k) => n.attrs[k] ?? null, setAttribute: (k, v) => { n.attrs[k] = String(v); },
-      dispatchEvent: (e) => { log.push(id + ":" + e.type); return true; },
-      click: () => { log.push(id + ":click"); if (n.onclick) n.onclick({ type: "click" }); } };
+      addEventListener(t, fn) { (n.listeners[t] ||= []).push(fn); },
+      dispatchEvent: (e) => {
+        log.push(id + ":" + e.type);
+        fired.push({ id, type: e.type, detail: e.detail, bubbles: !!e.bubbles, cancelable: !!e.cancelable });
+        for (const fn of n.listeners[e.type] || []) fn(e);
+        if (e.type === "click" && n.onclick) n.onclick(e);
+        return true;
+      },
+      click: () => { log.push(id + ":click"); if (n.onclick) n.onclick({ type: "click", detail: 0 }); } };
     if (parent) parent.children.push(n);
     if (id) els.set(id, n);
     return n;
@@ -576,13 +584,19 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
   const document = { getElementById: (id) => els.get(id) || null };
   const apex = { info: () => ({ state: game.state }), menuPrep: () => ({ door: plain(game.door) }) };
   const extra = { document, setTimeout, Date, Tracks: { LIST: [{ id: "spa" }, { id: "monza" }] },
-    Event: class { constructor(type) { this.type = type; } } };
-  return { els, log, game, apex, extra };
+    Event: class { constructor(type) { this.type = type; } },
+    MouseEvent: class { constructor(type, init = {}) { this.type = type; this.bubbles = !!init.bubbles; this.cancelable = !!init.cancelable; this.detail = init.detail == null ? 0 : init.detail; } } };
+  return { els, log, fired, game, apex, extra };
 }
 
 test("tap: any visible control outside the denied areas, with the real pointer + click sequence", async () => {
   const dom = menuDom();
   const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+  let activations = 0, detail0 = 0;
+  const btn = dom.els.get("mb-tt");
+  const orig = btn.onclick;
+  btn.onclick = (e) => { activations++; orig(e); };
+  btn.addEventListener("click", (e) => { if (e.detail === 0) detail0++; });
   const refused = {
     "mb-career": "mb-career is refused: inside #mb-career (saves, career, net or the link)",
     "mb-vs": "mb-vs is refused: inside #mb-vs (saves, career, net or the link)",
@@ -605,6 +619,11 @@ test("tap: any visible control outside the denied areas, with the real pointer +
   assert.equal(r.ok, true);
   assert.deepEqual(plain(r.value), { tapped: "mb-tt", screen: "select", state: "menu", ok: true });
   assert.deepEqual(dom.log, ["mb-tt:pointerdown", "mb-tt:pointerup", "mb-tt:click"]);
+  assert.equal(activations, 1, "one activation per tap");
+  assert.equal(detail0, 0, "the click after pointerdown is not wireTap's detail-0 branch");
+  assert.deepEqual(dom.fired.filter((e) => e.id === "mb-tt" && e.type === "click"), [
+    { id: "mb-tt", type: "click", detail: 1, bubbles: true, cancelable: true },
+  ]);
   assert.equal((await b.api.handle({ cmd: "tap", args: { id: "sel-go", until: "nowhere" } })).ok, false, "until names a screen");
   assert.deepEqual(plain((await b.api.handle({ cmd: "screen" })).value), { screen: "select", state: "menu" });
 });
@@ -693,7 +712,11 @@ function wideDom() {
     const n = { tagName: tag, nodeType: 1, hidden: false, disabled: false, parentElement: parent, children: [], dataset: {}, attrs: {}, textContent: "",
       scrollTop: 0, scrollHeight: 900, clientHeight: 300, value: "", checked: false, type: "", options: [], onclick: null,
       getAttribute: (k) => n.attrs[k] ?? null, setAttribute: (k, v) => { n.attrs[k] = String(v); },
-      dispatchEvent: (e) => { log.push((n.id || tag) + ":" + e.type + (e.key ? "=" + e.key : "")); return true; },
+      dispatchEvent: (e) => {
+        log.push((n.id || tag) + ":" + e.type + (e.key ? "=" + e.key : ""));
+        if (e.type === "click" && n.onclick) n.onclick(e);
+        return true;
+      },
       click: () => { log.push((n.id || tag) + ":click"); if (n.onclick) n.onclick(); },
       scrollIntoView: () => log.push((n.id || tag) + ":into"), ...props };
     if (parent) parent.children.push(n);
@@ -729,7 +752,8 @@ function wideDom() {
     { k: "sndTune", lane: "json", def: () => ({}) }, { k: "freeNull", lane: "json", def: null },
     { k: "helmetShake", lane: "raw", def: "100", normalize: (v) => (/^\d+$/.test(String(v)) && +v <= 150 ? String(v) : undefined) }] };
   class Event { constructor(type, o = {}) { this.type = type; Object.assign(this, o); } }
-  return { log, files, sel, box, range, store, extra: { document, setTimeout, Date, Event, GameStore, SettingsExport } };
+  class MouseEvent { constructor(type, init = {}) { this.type = type; this.bubbles = !!init.bubbles; this.cancelable = !!init.cancelable; this.detail = init.detail == null ? 0 : init.detail; } }
+  return { log, files, sel, box, range, store, extra: { document, setTimeout, Date, Event, MouseEvent, GameStore, SettingsExport } };
 }
 
 test("wide tap: by visible label or data attribute; a denied area or an ambiguous label is refused with its reason", async () => {

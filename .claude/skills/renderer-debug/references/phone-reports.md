@@ -22,12 +22,15 @@ The owner's device path is TLX on WebGPU (Metal), `THREE PATH: WEBGPU`
 4. A software probe here: WGSL/pipeline validation only (AGENTS.md
    §Verification).
 
-## Dispatching the census
+## Requesting the census
 
-On your pushed branch:
-`gh api repos/{o}/{r}/actions/workflows/gpu-census.yml/dispatches -f ref=<branch> -f 'inputs[track]=…'` (inputs `track`, `tod`, …);
-never `gh workflow run`: a gh write is recorded as Bryce's own act and `bash-guard.sh` refuses it.
+A worker cannot dispatch it: `bash-guard.sh` refuses every `/actions/` write but the orchestrator's, and the
+orchestrator dispatches `gpu-census.yml` only on the deploy branch. On your own `claude/**` or `cursor/**` branch,
+edit `.github/gpu-census-request.json` (the inputs: `images` `macos-latest`, `track`, `tod`, …, plus the request-only
+`leg`, `lf_*`, `lrm_*`; bump `rev` so the file changes), commit it in its own commit and push: the push runs the
+census on THAT branch's tree (a request that arrived by merge is skipped). One census run per branch: a second
+queues, a third replaces it, so send A/B arms one after the other. Then read the run's Verdict step.
 
-Only a request-only leg (`leg`, `lf_*`, `lrm_*` in
-`.github/gpu-census-request.json`; the dispatch form is at GitHub's input cap) still goes by
-editing that file on your branch and pushing.
+`ci.yml` with `renderer_macos: true` runs by itself on a READY PR whose diff selects the `renderer` group; on a
+draft, add `needs-orchestrator` plus one comment naming the branch and the input (the orchestrator may dispatch
+`ci.yml` on any ref, skill `steward` §CI).

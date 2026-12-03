@@ -28,7 +28,7 @@
    that; on the shared page the split costs a build per circuit and nothing
    more. */
 // Honours process.env.APEX_CIRCUITS via inScope() in tests/helpers/tracks-walls-roster.js.
-import { sharedTest as test, test as freshTest, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, test as freshTest, expect, bootApex } from "../helpers/fixtures.js";
 import { allCircuitIds, inScope, STREET_IDS } from "../helpers/tracks-walls-roster.js";
 
 const ALL = allCircuitIds();
@@ -74,8 +74,7 @@ test.describe("Apex 26 — track boundaries", () => {
   for (const circuitId of ["monaco", "monza", "baku", "spa"]) {
     if (!inScope(circuitId)) continue;
     freshTest(`${circuitId}: driving hard into either edge stops bounded and recovers`, async ({ page }) => {
-      await page.goto("/");
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page);
       const r = await page.evaluate(async (tid) => {
         const ok = await window.__apex.race(tid, "day", "dry");
         if (!ok) return { skip: true, reason: `race("${tid}") returned ${String(ok)}` };

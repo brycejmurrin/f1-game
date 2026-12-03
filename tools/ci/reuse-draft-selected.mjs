@@ -47,6 +47,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
 import { GUARDS_A_JOB, parseGuardsRecord, findGuardsRecord } from "./lib/guards-record.mjs";
+import { passedFirstAttempt } from "./lib/green.mjs";
 
 export const RECORD_TITLE = "apex-selected";
 export const LEG_PREFIX = "Selected specs (change-aware gate)";
@@ -180,7 +181,7 @@ export function decide(q) {
   }
   for (const { r, id, jobs } of matched) {
     if (r.conclusion === "success") {
-      if ((Number(r.run_attempt) || 1) !== 1) return no(`run ${id} tested this tree and passed on attempt ${r.run_attempt}, not its first — a red`);
+      if (!passedFirstAttempt(r)) return no(`run ${id} tested this tree and passed on attempt ${r.run_attempt}, not its first — a red`);
       continue;
     }
     if (clean(r, jobs)) continue; // cancelled with no failed job: superseded, not a red

@@ -7,7 +7,7 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 
 async function startRace(page) {
   await page.goto("/");
@@ -25,8 +25,7 @@ async function startRace(page) {
 
 test.describe("Apex 26 — world-space player physics", () => {
   test("loads and runs a race with no uncaught errors", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
     await startRace(page);
     await page.evaluate(() => {

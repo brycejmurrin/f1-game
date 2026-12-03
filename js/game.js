@@ -341,7 +341,7 @@ const { VMAX, ACCEL, BRAKE, REVERSE_MAX, REVERSE_ACCEL, COAST_DRAG,
         LONG_GRIP, GRASS_V, KERB_SHAKE, KERB_CUE_HOLD,
         DEPLOY_A,
         OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, diffRow, BAND_CEIL,
-        TOW_RANGE, TOW_FADE, TOW_HALF_W } = PhysicsConsts;
+        TOW_RANGE, TOW_FADE, TOW_HALF_W, REGEN_BRAKE_MUL, REGEN_PEDAL_K } = PhysicsConsts;
 // X_VMAX_GAIN_*/X_DF_LOSS_*/X_COAST_CUT_*/DRAIN_*/REGEN_LO|HI/OT_TIME_* now
 // live behind PaceMath (js/race/pace-math.js) — it reads PhysicsConsts itself.
 // Global pace multiplier on top speed AND acceleration, applied to EVERY car
@@ -5598,7 +5598,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);
     }
-    c.energy = Math.min(1, c.energy + regenFor(c) * 1.6 * regenSpeedK(c) * dt);
+    c.energy = Math.min(1, c.energy + regenFor(c) * REGEN_BRAKE_MUL * (c.human ? Math.min(1, REGEN_PEDAL_K * brakeLvl) : 1) * regenSpeedK(c) * dt);   // the player's pedal scales it (#7922 m3)
   } else if (!onThrottle) {
     // coasting: gentle engine-braking/drag both ways (don't snap reverse to 0).
     // X-mode sheds part of that drag — a lift-and-coast in the low-drag wing
@@ -7616,7 +7616,7 @@ function render(dt) {
   if (homeTrack && !dbgCam) { const view = uiExperience.trackCamera(); _mProj[8] = view.shiftX; _mProj[9] = view.shiftY; }
   V3.rolledUpTo(_camUp, camEye, camTgt, feel.camRoll);
   M4.lookAtTo(_mView, camEye, camTgt, _camUp);
-  if (typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling) PhotoStudioBody.sampling.project(_mProj, _mView, gfx.width, gfx.height);
+  { const _ps = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null; if (_ps) _ps.project(_mProj, _mView, gfx.width, gfx.height); }
   M4.mulTo(_mVP, _mProj, _mView);
   // inv VP: sky rays always; god-rays when live. inv Proj: post AND TLX's
   // main-view reconstruction, even after tier 4 sheds all view-space post.
@@ -8574,11 +8574,11 @@ function tickBody(now) {
   let dt = Math.max(0, Math.min((now - lastFrame) / 1000, 1 / 4));   // clamp big gaps (tab resume) and a non-monotonic rAF stamp
   const _dtMs = now - lastFrame;
   lastFrame = now;
-  const photoSample = typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling;
+  const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
   if (photoSample && !netPlay.active()) {
     // Keep gamepad Back available while the sampled scene is frozen.
     Input.poll();
-    if (PhotoStudioBody.sampling === photoSample && photoSample.pump) render(0);
+    if ((typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null) === photoSample && photoSample.pump) render(0);
     return;
   }
   // Adaptive resolution: only govern while actively rendering a race. RenderRate.drew(): an interval after a skipped rAF carries no draw, so it is not evidence.
@@ -9013,6 +9013,9 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // screen already hidden and NO menu under it. The menu is where it lands.
 function openQuali(fresh, netDone) {
   const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
+  // The newest request key. openQualiBody's prompt reads it, so a superseded
+  // start (a fresh-flag flip included) cannot take Back or commit over the next one.
+  sessionEntry.qualiKey = key;
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
@@ -9024,6 +9027,17 @@ function openQuali(fresh, netDone) {
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }
 function openQualiBody(fresh, netDone) {
+  // The request key is entry settings plus fresh. A newer start writes sessionEntry.qualiKey;
+  // a settings drift with no new start still mismatches mine. Either one must not commit or take Back (#8216).
+  const mine = entrySettings() + "|" + !!fresh, a = LoadingScreen.failed, stale = () => sessionEntry.qualiKey !== mine || mine !== entrySettings() + "|" + !!fresh;
+  return (async () => {
+  let sheets = false;
+  do {
+    sheets = await lazyBundles.need(["qualiSheet"]);
+    if (sheets || stale()) break;
+  } while (await a() === "retry" && !stale());
+  if (stale()) return false;
+  if (!sheets) { loadingScreen.stop(); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); announce("QUALIFYING FAILED TO LOAD — RETRY", 3, "info"); return false; }
   session = "quali";
   // Reached from race settings this is already "menu"; reached from the results
   // screen it would still say "results". No race is running while the sheet is
@@ -9040,6 +9054,7 @@ function openQualiBody(fresh, netDone) {
   loadingScreen.stop();
   qualiSheet.open(quali.rows());
   qualiNet.refreshQualiGate();   // the gate's state is only knowable once netDone is armed
+  })();
 }
 function closeQualiToGrid() {
   qualiSheet.close();
