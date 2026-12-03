@@ -1,0 +1,1 @@
+Fixed: Season shortened-race points no longer project an extra lap for cars still running when nobody has taken the chequered flag (classify uses flagOut).

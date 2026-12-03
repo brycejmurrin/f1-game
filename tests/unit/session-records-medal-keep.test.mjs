@@ -98,3 +98,69 @@ test("#5588 B: a past wet daily's share text follows the NEW target — its stor
   assert.equal(d.shareResult().medal, "silver");
   assert.equal(d.shareText(), "APEX 26 DAILY 2026-09-03 · MONZA · 132.000 · SILVER · STREAK 1");
 });
+
+function loadPaceClass() {
+  const boards = new Map();
+  let ghost = null;
+  const Ghost = {
+    contextKey: (c) => JSON.stringify(c), setTrack() {}, envelope: () => null, compatible: () => true,
+    track: () => "monza", startLap() {}, record() {},
+    bestTime: () => (ghost ? ghost.time : Infinity), medal: () => (ghost?.meta?.medal ?? null),
+    finishLap: (t, meta) => { if (ghost && t >= ghost.time) return false; ghost = { time: t, meta }; return true; },
+  };
+  const G = {
+    player: { team: { id: "mclaren" }, tierV: 1, code: "NOR", name: "Norris", mods: 0, aeroLoad: 1, ersDeploy: 0, ersRegen: 0, tread: 1, brakeBias: 0.5, rollBalance: 0.5, best: Infinity },
+    track: { def: { id: "monza", revision: 1 }, n: 1, total: 5800 }, session: "tt", raceWeather: "dry", difficulty: "normal",
+    raceTimeOfDay: "day", store: { rev: 1 }, PACE: 0.84, DRIFT: 0, FRONT_GRIP: 0.94, PLAYER_GRIP: 1.15, ROAD_FOLLOW: 0,
+    STEER_EXPO: 2.4, STEER_MAX_SLIP: 0.29, STEER_SPEED_REF: 41.7, WHEELBASE: 3.6, YAW_DAMP: 1, YAW_INERTIA: 0.58, raceLineAssist: 0,
+    ttRecord: Infinity, ttNewRecord: false, fmtTime: (t) => t.toFixed(3), recordControls: null, announce() {},
+    daily: { current: () => null, isActive: () => false, record() {} },
+  };
+  const ctx = vm.createContext({ G, Ghost, Teams: { LIST: [{ id: "mclaren" }] }, Input: { setSteerSpeedRef() {} },
+    PhysicsConsts: { REVISION: 1 },
+    GameStore: {
+      ttBoard: (id, context) => boards.get(id + "\0" + context) || [],
+      ttBoardAdd: (id, row) => {
+        const k = id + "\0" + row.context;
+        boards.set(k, (boards.get(k) || []).concat(row));
+      },
+    } });
+  seedLog(ctx);
+  run(ctx, "js/race/quali-model.js");
+  vm.runInContext("globalThis.Quali = Quali;", ctx);
+  vm.runInContext(read("js/race/session-phys.js") + ";globalThis.SessionPhys = SessionPhys;", ctx, { filename: absSrc("js/race/session-phys.js") });
+  G.recordControls = () => ctx.SessionPhys.controls({ autoThrottle: false, gearsManual: false, steerMode: "keys", aero: "auto" });
+  run(ctx, "js/race/session-records.js");
+  const rec = vm.runInContext("SessionRecords.create(G)", ctx);
+  rec.begin();
+  const laps = [];
+  const pole = 90;
+  return { G, rec, laps, pole, ghostTime: () => (ghost ? ghost.time : Infinity) };
+}
+
+test("#8219: faster lap in class A then slower accepted lap in class B keeps per-class bests", () => {
+  const h = loadPaceClass();
+  assert.equal(h.rec.finish(70.133, h.laps, h.pole), true);
+  assert.equal(h.rec.acceptedBest(), 70.133);
+  assert.equal(h.rec.acceptedNewRecord(), true);
+  h.G.PACE = 0.63;
+  assert.equal(h.rec.accept(), false);
+  h.G.ttRecord = 80;
+  assert.equal(h.rec.finish(85.135, h.laps, h.pole), true);
+  assert.equal(h.rec.acceptedBest(), 85.135);
+  assert.equal(h.rec.acceptedNewRecord(), false);
+  assert.equal(h.G.ttNewRecord, false);
+});
+
+test("#8219: A→B→A restores class A accepted best without a completed B lap", () => {
+  const h = loadPaceClass();
+  h.rec.finish(70.133, h.laps, h.pole);
+  const keyA = h.rec.key();
+  h.G.PACE = 0.63;
+  h.rec.accept();
+  h.G.PACE = 0.84;
+  h.rec.accept();
+  assert.equal(h.rec.key(), keyA);
+  assert.equal(h.rec.acceptedBest(), 70.133);
+  assert.equal(h.rec.acceptedNewRecord(), true);
+});
