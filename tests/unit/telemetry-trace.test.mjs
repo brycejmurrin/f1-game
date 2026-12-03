@@ -909,7 +909,8 @@ test("traffic matches native UTC with bounded sample skew and preserves source u
 });
 
 test("context endpoint failures remain explicit and do not reject usable sources", async () => {
-  const c = vm.createContext({ Date, Promise, Number, F1API: { request: async (url) => {
+  // DataTelemetryModel: context reads lapStartMs / bracket from it at call time (#7932).
+  const c = vm.createContext({ Date, Promise, Number, DataTelemetryModel: M, F1API: { request: async (url) => {
     if (url.includes("/weather?")) throw new Error("offline");
     return [];
   } } });
@@ -1188,4 +1189,17 @@ test("the dot parks at a fix, not NaN, past the last car sample (#7315)", () => 
 test("#7712: a rejecting lane.contextPromise is handled in telemetry-replay", () => {
   const src = readFileSync(new URL("../../js/data/telemetry-replay.js", import.meta.url), "utf8");
   assert.match(src, /lane\.contextPromise\?\.then\([^\n]*\}, \(\) => \{\}\)/, "the then() carries a rejection handler");
+});
+
+// #7932 member 2: one bisection (bracket) and one lap-instant rule; a lap with no dateStart is NaN, not a throw.
+test("DataTelemetryModel.bracket / lapStartMs / dateAtLapT and replay's lower() on top of them", () => {
+  const rows = [[0], [1], [1], [3]];
+  const lower = (t) => M.bracket(0, rows.length, (m) => rows[m][0] <= t) - 1;
+  assert.deepEqual([-1, 0, 2, 2, 3, 3].map((t, i) => lower([-1, 0, 1, 2, 3, 9][i])), [-1, 0, 2, 2, 3, 3]);
+  assert.deepEqual([M.bracket(0, 0, () => true), M.bracket(0, 4, () => true), M.bracket(0, 4, () => false)], [0, 4, 0]);
+  const lap = { dateStart: "2026-07-05T14:00:00Z", lapDuration: 90 };
+  const t0 = Date.parse(lap.dateStart);
+  assert.deepEqual([M.lapStartMs(lap), M.dateAtLapT(lap, 30), M.dateAtLapT(lap, 120), M.dateAtLapT({ dateStart: lap.dateStart }, 120)],
+    [t0, t0 + 30000, t0 + 90000, t0 + 120000]);
+  assert.deepEqual([M.lapStartMs(undefined), M.dateAtLapT({}, 5), M.lapStartMs({ dateStart: null })].map(Number.isNaN), [true, true, true]);
 });

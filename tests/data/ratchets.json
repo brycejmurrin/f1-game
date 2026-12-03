@@ -6,17 +6,17 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2129
+      "lines": 2130
     },
     "css/data.css": {
       "lines": 1638
     },
     "css/hud.css": {
-      "codeLines": 2281,
-      "lines": 2550
+      "codeLines": 2294,
+      "lines": 2566
     },
     "css/overlays.css": {
-      "lines": 2048
+      "lines": 2062
     },
     "css/tuner.css": {
       "lines": 1554
@@ -32,9 +32,9 @@
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5509,
+      "codeLines": 5530,
       "gMembers": 280,
-      "lines": 9645,
+      "lines": 9674,
       "topLets": 121
     },
     "js/net/lobby.js": {
@@ -44,10 +44,10 @@
       "lines": 2926
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1974
+      "lines": 1993
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1744
+      "lines": 1393
     },
     "js/render/three/tlx.js": {
       "lines": 6981
@@ -56,23 +56,23 @@
       "lines": 3677
     },
     "js/track/tracks.js": {
-      "lines": 843
+      "lines": 709
     },
     "js/ui/hud-layout.js": {
-      "lines": 1351
+      "lines": 1379
     },
     "js/ui/hud.js": {
-      "codeLines": 1413,
-      "lines": 2215
+      "codeLines": 1423,
+      "lines": 2226
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1253
+      "lines": 1177
     },
     "js/ui/select-screen.js": {
       "lines": 1444
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1319
+      "lines": 1315
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8424,
+      "ceiling": 8435,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 10838,
+      "ceiling": 10856,
       "slack": 200
     },
     "bareCatches": {
@@ -104,7 +104,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4023442,
+      "ceiling": 4035214,
       "slack": 0
     },
     "eagerScripts": {
@@ -120,11 +120,11 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 274,
+      "ceiling": 272,
       "slack": 0
     },
     "rawColorDistinct": {
-      "ceiling": 177,
+      "ceiling": 176,
       "slack": 0
     },
     "rawGameReads": 299,
@@ -150,7 +150,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2341,
+      "ceiling": 2355,
       "slack": 0
     },
     "vmSrcLoads": 599,

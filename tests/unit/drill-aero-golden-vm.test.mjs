@@ -18,10 +18,12 @@ const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.c
 // ensureRaceSession takes one more load tick; every row and `ended` re-captured byte-identical.
 // steps 38 → 37 (#8346 row 2, PR #8380, 2026-12-03): the MedalLedger script left LAZY_RACE_SESSION, one load tick
 // fewer; every row and `ended` unchanged (only `steps` differed).
-// steps 37 → 38 (#7883 R10, 2026-12-03): js/race/pit-strategy.js is one more LAZY_RACE_SESSION script, one more
-// load tick; every row and `ended` unchanged (only `steps` differed).
+// steps 37 → 38 (#7883 R7, PR #8437, 2026-12-03): js/race/race-insights.js moved from FULL into LAZY_RACE_SESSION,
+// one more load tick; every row and `ended` unchanged (only `steps` differed).
+// steps 38 → 39 (#7883 R10, PR #8441, 2026-12-03): js/race/pit-strategy.js is one more LAZY_RACE_SESSION script, one
+// more load tick; every row and `ended` unchanged (only `steps` differed).
 const GOLDEN = {
-  steps: 38,
+  steps: 39,
   rows: [
     ["start", "race", 2, 100, 56.825, 124, 48.362, 0, 0, 0, "slipstream"],
     ["t1", "race", 2, 114.006, 55.315, 136.16, 48.888, 0.38, 0.38, 0, "slipstream"],

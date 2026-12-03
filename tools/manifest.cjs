@@ -251,7 +251,9 @@ const FULL = [
   "js/car/input-ghost.js",
   // session-records / duel → LAZY_RACE_SESSION. The coach body too (#4748): this FULL façade keeps
   // DrivingCoach.create(G) (UiExperience captures the instance) and the Settings rows it wires.
-  "js/race/race-insights.js",
+  // MasteryStore (#7883 R7): the drill catalogue + circuitMastery save the menus and ProgressBackup read; the drill
+  // engine (race-insights.js) rides LAZY_RACE_SESSION beside its only creator, the coach body.
+  "js/race/mastery-store.js",
   "js/race/driving-coach-boot.js",
   "js/physics/consts.js",
   "js/lighting/knobs.js",
@@ -1225,6 +1227,7 @@ const LAZY_RACE_SESSION = [
   "js/race/ceremony.js", // RaceCeremony: post-flag cooldown → parc fermé → podium → results (#4067); session-stub.js holds the title-time stub
   "js/race/stopped-cars.js", // StoppedCars: cars stopped on the road, RaceControl's second hazard source (W34)
   "js/race/retired-card.js", // RetiredCard: a retired solo player's RETIRED card + SKIP TO RESULTS (W34); RaceControl typeof-guards it
+  "js/race/race-insights.js", // RaceInsights.create(G): the drill engine (#7883 R7); its one caller is the coach body below
   "js/race/driving-coach.js", // DrivingCoachBody: the coach (#4748); the FULL façade js/race/driving-coach-boot.js creates it once it lands
   "js/ui/hud-inputs.js",     // HudInputs: opt-in INPUTS trace + pause REVIEW INPUTS (mounts itself); GameHud typeof-guards it (#5682)
 ];
@@ -1471,6 +1474,7 @@ const LAZY_SAVES_DATA = [
   "js/ui/save-health.js",         // Files and the storage failure banner share the same disclosure.
   "js/ui/progress-backup.js",      // ProgressBackup (#5992): the settings file's `progress` section; read at call time
   "js/career/save-file.js",        // SaveFile (#7933 m1-m2): the one migration ladder + the any-format reader; read at call time
+  "js/ui/save-file-ui.js",       // SaveFileUI (#7933 m4): the ONE LOAD FILE button; the body reads it at mount
   "js/ui/settings-export-body.js", // SettingsExportBody: destructures SettingsExport._core (FULL) at eval
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];
@@ -1507,7 +1511,7 @@ const LAZY_GFX_HI_EDGES = [];
 // worker (unaffected). No boot stub: nothing outside js/track/ reads these at
 // eval (hunt-2 T5). flyby-seq rides this bundle (#7965): the boot wall cannot
 // take the planner, and ensureScenery awaits it before any frame that calls
-// FlybySeq. race-insights stays FULL. real-replay and the coach body went lazy
+// FlybySeq. race-insights rides LAZY_RACE_SESSION (#7883 R7). real-replay and the coach body went lazy
 // in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
   "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
@@ -2147,7 +2151,7 @@ const FULL_TIERS = {
     "js/car/ghost.js": "race",
     "js/car/ghost-share.js": "race",
     "js/car/input-ghost.js": "race",
-    "js/race/race-insights.js": "race",
+    "js/race/mastery-store.js": "race",
     "js/race/driving-coach-boot.js": "race",
     "js/physics/consts.js": "race",
     "js/lighting/knobs.js": "home",

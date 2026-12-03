@@ -600,6 +600,7 @@
         "tests/unit/spotter-lifecycle.test.mjs",
         "tests/unit/tyre-squeal-race-vm.test.mjs",
         "tests/unit/tyre-squeal-slip.test.mjs",
+        "tests/unit/voice-ladder.test.mjs",
         "tests/unit/voice-pack.test.mjs",
         "tests/unit/wind-speed.test.mjs"
       ],
@@ -1563,6 +1564,7 @@
         "tests/unit/net-authority.test.mjs",
         "tests/unit/net-core-dedupe.test.mjs",
         "tests/unit/net-differences.test.mjs",
+        "tests/unit/net-err-strategy-rows.test.mjs",
         "tests/unit/net-grid-separation.test.mjs",
         "tests/unit/net-ice-fetch-checks.test.mjs",
         "tests/unit/net-lobby-friend-quali.test.mjs",
@@ -1832,6 +1834,7 @@
         "tests/unit/save-durability.test.mjs",
         "tests/unit/save-file-golden.test.mjs",
         "tests/unit/save-file-read.test.mjs",
+        "tests/unit/save-file-write.test.mjs",
         "tests/unit/save-health-locale.test.mjs",
         "tests/unit/save-integrity-phase2.test.mjs",
         "tests/unit/screen-looks.test.mjs",
@@ -4631,6 +4634,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/mastery-store.js",
+      "global": "MasteryStore",
+      "roster": "tag"
+    },
+    {
       "path": "js/race/overtake-mode.js",
       "global": "OvertakeMode",
       "roster": "tag"
@@ -4688,7 +4696,7 @@
     {
       "path": "js/race/race-insights.js",
       "global": "RaceInsights",
-      "roster": "tag"
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/race/race-radio.js",
@@ -5629,6 +5637,11 @@
       "path": "js/ui/results-story.js",
       "global": "ResultsStory",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/save-file-ui.js",
+      "global": "SaveFileUI",
+      "roster": "LAZY_SAVES_DATA"
     },
     {
       "path": "js/ui/save-health.js",

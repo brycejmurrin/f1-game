@@ -66,6 +66,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { GEOMETRY_PATHS, targetedSuites } from "./geometry-paths.mjs";
+import { isDeployProse } from "./change-kind.mjs";
 import { githubToken } from "./github-token.mjs";
 import { superviseDeployChild } from "./deploy-child.mjs";
 import { request } from "./github-api.mjs";
@@ -746,7 +747,8 @@ const GATE_JOBS = "--jobs=2";
    three races in a row and stopped — not because anything was wrong with it,
    but because it kept re-proving their code for them. */
 export function proseOnly(files) {
-  return files.length > 0 && files.every((f) => /^docs\//.test(f) || /\.md$/.test(f));
+  // isDeployProse: change-kind.mjs names it beside the other three prose owners.
+  return files.length > 0 && files.every(isDeployProse);
 }
 
 async function reverifyUnion(before, oursProse) {

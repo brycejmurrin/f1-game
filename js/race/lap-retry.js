@@ -8,7 +8,9 @@
  *
  * WHAT COMES BACK is SimState's (js/core/sim-state.js): the player car (a TT grid
  * is the player alone), the sim RNG stream position, the race clock and sectors,
- * and the incident, debris and damage RESETS. So a retried lap is the same lap a
+ * sector validity (game.js lapRec.sectorValid, #7397 D2 A), and the incident,
+ * debris and damage RESETS. Race control is NOT rewound (D2 A: a retry must not
+ * un-deploy a safety car; a time trial flies none). So a retried lap is the same lap a
  * fresh flying start on that seed drives. WHAT STAYS is the session: the TT lap
  * list (game.js lapRec.ttLaps), the player's best and the session sector bests —
  * the retried lap is real and scored (records.begin, never records.invalidate).
@@ -27,8 +29,6 @@
  * G.records is read live (re-created when the race-session bundle lands). A real
  * race and a setup trial never get a flying start (FlyingStart's realRace dep),
  * so they never hold a drop-in to retry.
- * KNOWN GAP: game.js lapRec.sectorValid has no SimState part; after a retry it
- * keeps its pre-retry value until the next forward sector line sets it.
  */
 "use strict";
 

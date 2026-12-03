@@ -6,6 +6,7 @@ import { absSrc } from '../helpers/abs-src.mjs';
 function fixture() {
   const ctx = vm.createContext({});
   vm.runInContext(readFileSync(new URL('../../js/race/race-control.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/race-control.js') });   // RaceControl.isOut (#7883 R2)
+  vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });   // MasteryStore (#7883 R7)
   vm.runInContext(readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), ctx);
   const saves = new Map(), announcements = [];
   const c = { prog: 0, lap: 1, speed: 40, energy: 1, tyreWear: 0, tyreStints: 0, tyre: { id: 'soft' } };

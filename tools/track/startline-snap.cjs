@@ -52,28 +52,11 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "../..");
-const R = 6378137;
+const { projector, segmentNearest } = require("../lib/geo-trace.cjs");
 
-// game id -> upstream feature id in tests/data/f1-circuit-reference.geojson.
-// Mirrors CIRCUIT_MAP in tests/specs/f1-track-accuracy.spec.js and COMMITTED +
-// CLASSICS in tools/track/import-circuit-path.mjs.
-const FEATURE = {
-  abudhabi: "ae-2009", albert_park: "au-1953", bahrain: "bh-2002",
-  baku: "az-2016", cota: "us-2012", hungaroring: "hu-1986",
-  imola: "it-1953", interlagos: "br-1940", jeddah: "sa-2021",
-  madrid: "es-2026", mexico: "mx-1962", miami: "us-2022",
-  monaco: "mc-1929", monza: "it-1922", montreal: "ca-1978",
-  qatar: "qa-2004", redbull: "at-1969", shanghai: "cn-2004",
-  silverstone: "gb-1948", singapore: "sg-2008", spa: "be-1925",
-  suzuka: "jp-1962", vegas: "us-2023", zandvoort: "nl-1948",
-  hockenheim: "de-1932", nurburgring: "de-1927", catalunya: "es-1991",
-  sepang: "my-1999", istanbul: "tr-2005", paul_ricard: "fr-1969",
-  portimao: "pt-2008", sochi: "ru-2014", mugello: "it-1914",
-  magny_cours: "fr-1960", estoril: "pt-1972", kyalami: "za-1961",
-  watkins_glen: "us-1956", indianapolis: "us-1909", buenos_aires: "ar-1952",
-  jacarepagua: "br-1977",
-  donington: "donington", brands_hatch: "brands_hatch",
-};
+// game id -> upstream feature id in tests/data/f1-circuit-reference.geojson,
+// from the one owner (tools/lib/circuit-features.cjs).
+const { CIRCUIT_MAP: FEATURE } = require("../lib/circuit-features.cjs");
 
 // Real start/finish coordinates, cross-checked across OpenStreetMap
 // `raceway=start/finish` nodes and the Podium timing database, then
@@ -124,34 +107,9 @@ const START = {
   donington:   { lat: 52.829806, lon: -1.379556, conf: "medium", handAdded: [25] },
 };
 
-/* ---------- projection: identical to tools/track/import-circuit-path.mjs ---------- */
-
-const round1 = (v) => { const r = Math.round(v * 10) / 10; return Object.is(r, -0) ? 0 : r; };
-
-// Returns the projector for one feature, so a lat/lon that is NOT a trace
+/* ---------- projection: tools/lib/geo-trace.cjs `projector` (shared with import-circuit-path) ---------- */
+// It returns the projector for one feature, so a lat/lon that is NOT a trace
 // vertex (the start line) lands in exactly the frame the trace lives in.
-function projector(coords) {
-  const n = coords.length;
-  let lon0 = 0, lat0 = 0;
-  for (const [lon, lat] of coords) { lon0 += lon; lat0 += lat; }
-  lon0 /= n; lat0 /= n;
-  const kx = (Math.PI / 180) * R * Math.cos((lat0 * Math.PI) / 180);
-  const kz = (Math.PI / 180) * R;
-  const raw = ([lon, lat]) => [-(lon - lon0) * kx, (lat - lat0) * kz];
-
-  let pts = coords.map(raw);
-  const last = pts[pts.length - 1];
-  // Upstream rings close; def.path is an open loop.
-  if (Math.hypot(last[0] - pts[0][0], last[1] - pts[0][1]) < 1) pts = pts.slice(0, -1);
-  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
-  const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
-  const cz = (Math.max(...zs) + Math.min(...zs)) / 2;
-
-  return {
-    pts: pts.map(([x, z]) => [round1(x - cx), round1(z - cz)]),
-    at: (lon, lat) => { const [x, z] = raw([lon, lat]); return [x - cx, z - cz]; },
-  };
-}
 
 /* ---------- committed traces ---------- */
 
@@ -238,11 +196,7 @@ function snap(ids) {
     const p = proj.at(s.lon, s.lat);
     let bestJ = 0, bestT = 0, bestD = Infinity;
     for (let j = 0; j < n; j++) {
-      const a = made[j], b = made[(j + 1) % n];
-      const vx = b[0] - a[0], vz = b[1] - a[1];
-      const len2 = vx * vx + vz * vz;
-      const t = len2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2)) : 0;
-      const d = Math.hypot(a[0] + vx * t - p[0], a[1] + vz * t - p[1]);
+      const { t, d } = segmentNearest(p, made[j], made[(j + 1) % n]);
       if (d < bestD) { bestD = d; bestJ = j; bestT = t; }
     }
     // Nearest-point snapping picks the nearest BRANCH, and several circuits run
@@ -255,11 +209,7 @@ function snap(ids) {
     for (let j = 0; j < n; j++) {
       const gap = Math.min(Math.abs(j - bestJ), n - Math.abs(j - bestJ));
       if (gap < n / 5) continue;
-      const a = made[j], b = made[(j + 1) % n];
-      const vx = b[0] - a[0], vz = b[1] - a[1];
-      const len2 = vx * vx + vz * vz;
-      const t = len2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vz) / len2)) : 0;
-      const d = Math.hypot(a[0] + vx * t - p[0], a[1] + vz * t - p[1]);
+      const { d } = segmentNearest(p, made[j], made[(j + 1) % n]);
       if (d < altD) { altD = d; altJ = j; }
     }
 

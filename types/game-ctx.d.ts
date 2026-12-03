@@ -1017,6 +1017,7 @@ declare const SessionRecords: GameModuleFactory;
 declare const DrivingCoach: GameModuleFactory;
 declare const DrivingCoachBody: GameModuleFactory;
 declare const RaceInsights: GameModuleFactory;
+declare const MasteryStore: { readonly DRILLS: Readonly<Record<string, string>>; needsRivals(mode: string): boolean; keyOf(circuit: string, team: string, mode: string, sectorIdx: number, splits: number[]): string; normalizeMasteryEntries(entries: any[]): any[]; entries(store: any): any[]; read(store: any, key: string): { best: number, completed: number } | null; bank(store: any, key: string, score: number): boolean };
 
 declare const PlatformSession: GameModuleFactory;
 declare const PhonePairingUI: GameModuleFactory;

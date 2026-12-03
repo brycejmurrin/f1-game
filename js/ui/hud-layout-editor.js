@@ -320,6 +320,13 @@ const HudLayoutEditor = (() => {
       offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
       offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
     }
+    if (side === "right") {
+      // Fill the open strip between the 174 px map and the steering pair at 852 × 393.
+      // Flag, Radio and Gaps start at about y=184, 210 and 243 on the 16 px rail.
+      helmet.flag = { ...helmet.flag, x: -38.466, y: 21.35, width: 23, textSize: 86 };
+      helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
+      helmet.gaps = { ...helmet.gaps, x: -22.19, y: 59.67, s: 64, edge: true };
+    }
     return helmet;
   }
 

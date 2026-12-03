@@ -18,7 +18,7 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
     addEventListener() {} };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   local.api.create(G, { coach, trackReady: () => true, openPractice: () => opens++ });
@@ -126,7 +126,7 @@ test('Home Photo keeps its manual camera through resize and temporary hiding, th
     addEventListener() {}, setTimeout, clearTimeout, Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   ui.renderHome(1 / 60); dom.byId('photo-studio').hidden = false; ui.renderHome(1 / 60);
@@ -172,7 +172,7 @@ test('narrow resize does not stopHome/beginHome; debounced settle only calls gfx
     Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const gfx = { resize() { resizes++; } };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx }, { setupCam, trackReady: () => true });
@@ -215,8 +215,8 @@ test('stopHome cancels a pending Home resize so settle cannot fire mid-race', ()
     Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local,
-    { filename: absSrc('js/race/race-insights.js') });
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local,
+    { filename: absSrc('js/race/mastery-store.js') });
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const gfx = { resize() { resizes++; } };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx }, { setupCam, trackReady: () => true });
@@ -263,7 +263,7 @@ test('previewScene skips software GL and downscales capture edges', async () => 
   };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   // Soft path: no beginHome / no frame
   const softGfx = { softPresent: () => true, backendState: () => ({ softwareGL: true }) };
@@ -282,7 +282,7 @@ test('previewScene skips software GL and downscales capture edges', async () => 
   // Fresh module instance so previewMode latch from soft skip does not suppress hard
   const local2 = vm.createContext({ ...sandbox, document: dom.document });
   local2.window = local2;
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local2);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local2);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local2);
   const uiHard = local2.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false, gfx: hardGfx, teamIdx: 0 },
     { setupCam, trackReady: () => true });
@@ -360,7 +360,7 @@ test('photoSubject lays a scene over the stored one for the visit only, resolves
     addEventListener() {}, Log: { warn() {} }, setTimeout, Date: { now: () => now } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => trackReady, prepareTrack: () => { trackReady = true; } });
@@ -421,7 +421,7 @@ test("Home stamp survives game-vm's detached querySelector stub", () => {
     addEventListener() {} };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ";globalThis.api=UiExperience;", local);
   const G = { $: dom.byId, state: "menu", setupPreviewOn: false };
   assert.doesNotThrow(() => local.api.create(G, { trackReady: () => true }));
@@ -447,7 +447,7 @@ test("renderHome yields the game loop when setupCam Home ended out-of-band", () 
     addEventListener() {}, setTimeout, clearTimeout, Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   assert.equal(ui.renderHome(1 / 24), true);
@@ -477,7 +477,7 @@ test("renderHome yields under still/reduce when setupCam Home ended out-of-band"
     addEventListener() {}, setTimeout, clearTimeout, Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
   assert.equal(ui.renderHome(1 / 60), true, "first still frame paints");
@@ -508,7 +508,7 @@ test("PERF-4: renderHome does no per-frame teardown work while racing with Home 
     addEventListener() {}, setTimeout, clearTimeout, Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => true });
@@ -541,7 +541,7 @@ test('track Home measures the menu pane once per scene/viewport key, not every t
     addEventListener() {}, setTimeout, clearTimeout, Log: { warn() {} } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const setupCam = { captureCamera: () => ({}), restoreCamera() {}, beginHome: () => true, endHome() {}, homeState: () => null, renderHome: () => true };
   const ui = local.api.create({ $: dom.byId, state: 'menu', setupPreviewOn: false }, { setupCam, trackReady: () => true });
@@ -581,7 +581,7 @@ test('WATCH pause omits driving strategy copy and restores the strategy door for
     addEventListener() {} };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local);
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local);
   const player = { lap: 2 }, G = { $: dom.byId, state: 'race', player, ranked: [player], track: { def: { name: 'Monza' } }, lapsTarget: 53, tyres: { on: () => true } };
   local.api.create(G, { coach: { paint() {}, practiceGoal: () => 'free' }, trackReady: () => true });
@@ -608,7 +608,7 @@ test('pause LINE tile cycles the DRIVING LINE in-race, saves it like the RACE SE
     AppearanceStudio: { scene: () => ({ mode: 'garage', motion: 'still' }), homeCamera: () => 'auto', onSceneChange() {} },
     addEventListener() {} };
   sandbox.window = sandbox;
-  sandbox.RaceInsights = { DRILLS: {}, needsRivals: () => false };   // a stub: the practice goal list is not under test here
+  sandbox.MasteryStore = { DRILLS: {}, needsRivals: () => false };   // a stub: the practice goal list is not under test here
   const local = vm.createContext(sandbox);
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: fileURLToPath(new URL('../../js/ui/experience.js', import.meta.url)) });
   const tray = dom.byId('pm-quick-doors'), rewind = dom.byId('pm-checkpoint');
@@ -660,7 +660,7 @@ test('Home shot comes from the fixed homeCamera on the stored scene and on a Pho
     addEventListener() {}, Log: { warn() {} }, setTimeout, Date: { now: () => 0 } };
   sandbox.window = sandbox;
   const local = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), local, { filename: absSrc('js/race/race-insights.js') });
+  vm.runInContext(fs.readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), local, { filename: absSrc('js/race/mastery-store.js') });
   vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
   const G = { $: dom.byId, state: 'menu', setupPreviewOn: false };
   const ui = local.api.create(G, { setupCam, trackReady: () => false, prepareTrack() {} });

@@ -19,7 +19,7 @@ const DataTelemetryContext = (function () {
       bracketsLap: dates.length > 1 ? dates[0] <= start && dates[dates.length - 1] >= end : false };
   }
   function summarize(tel, sources) {
-    const lap = tel.lap, start = Date.parse(lap.dateStart), end = start + lap.lapDuration * 1000;
+    const lap = tel.lap, start = DataTelemetryModel.lapStartMs(lap), end = start + lap.lapDuration * 1000;
     const stints = sources.stints.rows.filter((r) => number(r.driver_number) === tel.d.num &&
       number(r.lap_start) !== null && number(r.lap_end) !== null && lap.lapNumber >= +r.lap_start && lap.lapNumber <= +r.lap_end);
     const stint = stints.length === 1 ? stints[0] : null;
@@ -56,8 +56,7 @@ const DataTelemetryContext = (function () {
       let best = null;
       for (const id of Object.keys(groups)) {
         if (+id === tel.d.num) continue;
-        const b = groups[id]; let lo = 0, hi = b.length;
-        while (lo < hi) { const m = (lo + hi) >> 1; if (b[m].date < a.date) lo = m + 1; else hi = m; }
+        const b = groups[id], lo = DataTelemetryModel.bracket(0, b.length, (m) => b[m].date < a.date);
         const near = [b[lo - 1], b[lo]].filter(Boolean).sort((u, v) => Math.abs(u.date - a.date) - Math.abs(v.date - a.date))[0];
         if (!near || Math.abs(near.date - a.date) > 500) continue;
         const distance = Math.hypot(a.x - near.x, a.y - near.y);
@@ -69,7 +68,7 @@ const DataTelemetryContext = (function () {
     return { observations, interpretation: "Approximate map proximity in source units; not metres, racing order, tow or proof of interference." };
   }
   function load(tel) {
-    const start = Date.parse(tel.lap.dateStart), end = start + tel.lap.lapDuration * 1000;
+    const start = DataTelemetryModel.lapStartMs(tel.lap), end = start + tel.lap.lapDuration * 1000;
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return Promise.reject(new Error("Lap timing unavailable"));
     const session = { session_key: tel.sessionKey }, driver = { ...session, driver_number: tel.d.num };
     const ttl = Date.now() - end > 21600000 ? 604800000 : 60000;

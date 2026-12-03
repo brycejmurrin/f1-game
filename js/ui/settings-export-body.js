@@ -621,19 +621,15 @@ function careerExtraReason(name, v) {
   if (typeof CareerBackup !== "undefined") { const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
   try { return new Blob([JSON.stringify(v)]).size > (name === "daily" ? CAREER_FILE_MAX_BYTES : 256 * 1024) ? name + "-too-large" : null; } catch (_) { return name + "-invalid"; }
 }
-// CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons await
-// it so futureCareerSlot / poisonedCareerMoney never run without their gate.
 function careerMirror() {
   const s = typeof GameStore !== "undefined" ? GameStore.store : null;
   return !s || typeof s.recoveryStatus !== "function" ? { pending: false, known: true, reason: null } : s.recoveryStatus();
 }
-function careerReady() {
-  if (typeof CareerBackup !== "undefined") return Promise.resolve(true);
-  return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
-}
+const careerReady = () => SaveFileUI.careerReady();   // read at call time (js/ui/save-file-ui.js, #7933 m4)
 // A snapshot armed before the bundle landed holds no revisions: take it at apply time.
-const loadCareer = (file, revisions) => careerReady().then(() => applyCareer(file,
-  revisions && Object.keys(revisions.expectedRevisions).length ? revisions : undefined));
+// The doors read through SaveFile (#7933 m3): one reader, one skip-the-bad-part policy, the same writers.
+const loadCareer = (file, revisions) => careerReady().then(() => SaveFile.applyDoor("career", file, {
+  revisions: revisions && Object.keys(revisions.expectedRevisions).length ? revisions : undefined }));
 // Freeze all possible destinations before opening the asynchronous picker.
 function careerRevisions() {
   const expectedRevisions = {};
@@ -700,9 +696,7 @@ async function applyCareer(file, revisions) {
   return { ok: true, applied, skipped: skipped + (Array.isArray(r.rejected) ? r.rejected.length : 0), failed, reason: null };
 }
 
-// ── FILE I/O: save caps, download, restore summaries ─────────────────────────
-// The thin edge between the data and the page: a save's size cap, the blob
-// download, and the text a restore reports.
+// ── FILE I/O: the thin edge between data and page: save caps, the download, restore summaries ──
 const RESTORE_LIMIT_MSG = "File exceeds the restore limit";
 const CAREER_FILE_MAX_BYTES = 5 * 1024 * 1024;   // CareerBackup.MAX_BYTES before that lazy module lands
 function saveCap(format) {
@@ -711,10 +705,10 @@ function saveCap(format) {
   if (format === CAREER_FORMAT) return typeof CareerBackup !== "undefined" ? CareerBackup.MAX_BYTES : CAREER_FILE_MAX_BYTES;
   return Infinity;
 }
-async function download(obj, name) {
-  const blob = new Blob([JSON.stringify(obj, null, obj.format === FORMAT ? undefined : 1)], { type: "application/json" });
-  // Each format's LOAD cap, so a file that cannot be loaded back is never saved (#6478 row 8).
-  if (blob.size > saveCap(obj.format)) throw new RangeError(RESTORE_LIMIT_MSG);
+async function download(obj, name) {   // SaveFile.write builds every file: the legacy writers are retired (#7933 m6)
+  const w = SaveFile.saveable(obj);   // its load caps too, so a file that cannot be loaded back is never saved (#6478 row 8)
+  if (!w.ok) throw w.reason === "too-large" ? new RangeError(RESTORE_LIMIT_MSG) : new Error("save file: " + w.reason);
+  const blob = new Blob([JSON.stringify(w.file, null, SaveFile.SAVE_INDENT)], { type: "application/json" });
   if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
     await NativeDownload.saveBlob(blob, name);
     return;
@@ -820,6 +814,7 @@ function create(G) {
     if (!review) return;
     review.button.textContent = review.label;
     review.cancel.hidden = true;
+    if (review.box) { review.box.textContent = ""; review.box.hidden = true; }   // LOAD FILE's preview (#7933 m4)
     review = null;
     receipt("");
   }
@@ -868,6 +863,7 @@ function create(G) {
   const flash = (b, label, msg, ms) => { unflash(b); b.textContent = `${label} — ${msg}`; flashT.set(b, setTimeout(() => { flashT.delete(b); b.textContent = label; }, ms || 1800)); };
   const disarm = () => { if (armed) { armed.el.textContent = armed.label; armed = null; } clearTimeout(armT); };
 
+  const saveFail = (e) => e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE" : typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED";
   const saveBtn = (id, label, title, make, name) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -885,8 +881,7 @@ function create(G) {
         flash(b, label, `SAVED (${n}${file.dropped ? `, ${file.dropped.length} DROPPED` : ""})`, file.dropped ? 3200 : undefined);
         Log.info("ui", "file saved", { id, n });
       } catch (e) {
-        flash(b, label, e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE"
-          : typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED");
+        flash(b, label, saveFail(e));
         Log.warn("ui", "file save failed", e && e.message);
       } finally {
         b.disabled = false;
@@ -964,9 +959,10 @@ function create(G) {
           if (r && typeof r.then === "function") r.then(loaded, (e) => loaded(threw(e)));
           else loaded(r);
         };
-        if (settingsFile && obj.format === FORMAT) {
+        const scope = settingsFile && SaveFile.settingsView(obj);   // a settings file or SAVE's own envelope (#7933 m6)
+        if (scope) {
           const cancel = document.getElementById("pm-restore-cancel");
-          receipt("Review this file: " + settingsScope(obj) + ".");
+          receipt("Review this file: " + settingsScope(scope) + ".");
           b.textContent = "APPLY SETTINGS FILE";
           cancel.hidden = false;
           review = { button: b, label, cancel, apply: perform };
@@ -1124,7 +1120,9 @@ function create(G) {
       if (inventory.open) inventoryText.textContent = "Changed settings backup: " + settingsScope(collect("changes", G)) +
         ". All settings backup: " + settingsScope(collect("all", G)) + ".";
     });
-    sections[0].append(saveHelp, inventory,
+    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions, careerMirror, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
+      get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
+    sections[0].append(saveHelp, inventory, ...SaveFileUI.saveButton(fileUi),
       saveBtn("pm-settings-share-preferences", "SHARE CHANGED PREFERENCES", "Changed preferences only, without progress or leaderboards.",
         () => collect("preferences", G), () => `apex26-preferences-${stamp()}.json`),
       saveBtn("pm-settings-changed", "SAVE CHANGED SETTINGS",
@@ -1141,7 +1139,7 @@ function create(G) {
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
-    restoreHelp.textContent = "Replace settings, garage or career data from a saved file. Choose a settings file and review it before applying. For a garage or career file, press Load twice and choose the file. Each file replaces only its own data and the game reloads after applying it; best laps are merged.";
+    restoreHelp.textContent = "Replace settings, garage or career data from a saved file. LOAD FILE reads any save file and lets you untick what to keep; a settings file is also reviewed before applying. For a garage or career file, press Load twice and choose the file. Each file replaces only its own data and the game reloads after applying it; best laps are merged.";
     const result = document.createElement("p");
     result.id = "pm-restore-result";
     result.className = "adv-help";
@@ -1154,13 +1152,13 @@ function create(G) {
     cancel.textContent = "CANCEL RESTORE";
     const settingsLoad = loadBtn("pm-settings-load", "LOAD SETTINGS FILE",
       "Read an apex26-settings file back in. Only allowlisted keys are written; the garage, career and accounts are never touched.",
-      (obj) => applySettings(obj, G), "SETTINGS", null, SETTINGS_MAX_BYTES);
+      (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS", null, SETTINGS_MAX_BYTES);
     cancel.onclick = () => { clearReview(); receipt("Restore cancelled."); settingsLoad.focus(); };
     result.hidden = !result.textContent;
-    sections[1].append(restoreHelp, settingsLoad, cancel,
+    sections[1].append(restoreHelp, ...SaveFileUI.button(fileUi, cancel), settingsLoad, cancel,
       groupHead("GARAGE FILE"),
       loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",
-        applyGarage, "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
       groupHead("CAREER FILE"),
       loadBtn("pm-career-load", "LOAD CAREER FILE", "Replace career slots only, with protection against changes made after confirmation.",
         loadCareer, "CAREER SAVES", careerRevisions,
@@ -1231,7 +1229,7 @@ function create(G) {
         garageExport, () => `apex26-garage-${stamp()}.json`),
       loadBtn("cs-garage-load", "LOAD GARAGE FILE",
         "Read an apex26-garage file back in. Career money, results and lap records are never touched.",
-        applyGarage, "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
       resetBtn);
     return wrap;
   }
@@ -1246,7 +1244,7 @@ function create(G) {
       careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
-        applyCareer, "CAREER SAVES", careerRevisions,
+        (obj, revisions) => SaveFile.applyDoor("career", obj, { revisions }), "CAREER SAVES", careerRevisions,
         saveCap(CAREER_FORMAT)));
     const protection = document.createElement("button");
     protection.type = "button";
