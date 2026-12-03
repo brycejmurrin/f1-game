@@ -31,15 +31,11 @@
  * through store.onForeignWrite — the API that exists for exactly "forget what I
  * remembered about that key".
  */
-import { BOOT_MS } from "./fixtures.js";
+import { ensureLive } from "./fixtures.js";
 
-/** Navigate only if the app is not already live on the shared page. */
-export async function ensureLive(page) {
-  const live = await page.evaluate(() => window.__apex != null).catch(() => false);
-  if (live) return;
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
-}
+// ensureLive (navigate only if the app is not already live) lives in fixtures.js beside the shared-page fixture
+// that calls it; re-exported here for the specs that import it from this file (#7925 m2).
+export { ensureLive };
 
 /** Present one real preview after a UI mutation, then keep software rendering
  * idle while touch/layout assertions run. No timeout or assertion is relaxed. */
