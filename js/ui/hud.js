@@ -1708,7 +1708,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     otReason = pitHeld ? "pit-lane"
       : caution && caution.level >= 3 ? "caution"
       : caution && caution.lowGrip ? "low-grip"
-      : leader && leader.lap > 1 ? "race-control"
+      : leader && leader.lap > 1 ? "race-control"   // the post-Safety-Car / red-flag hold (otHoldLap)
       : leader ? "opening-lap" : "waiting-for-leader";
   }
   const otReady = !!player.otArmed;
@@ -1740,6 +1740,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
                     : otReason === "low-grip" ? "OT · LOW GRIP"
                     : otReason === "opening-lap" ? "OT · LAP 1"
                     : otReason === "waiting-for-leader" ? "OT · GRID"
+                    : otReason === "race-control" ? "OT · RESTART"
                     : "NO OVERTAKE")
                   : otReady ? "OT READY " + mjTxt
                   : otPaused ? "OT PAUSED " + mjTxt : otHeld ? "OT HELD " + mjTxt
@@ -1751,6 +1752,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
         : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
         : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
         : otReason === "waiting-for-leader" ? hT("hud.overtake.waitingLeader", null, "Overtake waiting for the leader")
+        : otReason === "race-control" ? hT("hud.overtake.restart", null, "Overtake held after the restart — available from the next lap")
         : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
       : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
       : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
@@ -1777,7 +1779,11 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   hData(els.aero, "zone", autoAero ? (xOpen ? "straight" : "auto") : (xOpen || noZones) ? null : dz === 0 ? "in" : dz < 900 ? "near" : null);
   hText(els.aero, aeroText);
   hAttr(els.aero, "aria-label", autoAero ? (xOpen ? hT("hud.aero.autoStraight", null, "Automatic Straight Mode active") : hT("hud.aero.auto", null, "Active aero automatic"))
-    : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active") : hT("hud.aero.manual", null, "Active aero manual"));
+    : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active")
+    // The name carries what the chip shows (#8334 row 3); metres in 10s so a 10 Hz paint does not chatter.
+    : dz === 0 ? hT("hud.aero.inZone", null, "Active aero manual, in the aero zone")
+    : dz < 900 ? hT("hud.aero.zoneAhead", { m: Math.round(dz / 10) * 10 }, "Active aero manual, aero zone in {m} m")
+    : hT("hud.aero.corner", null, "Active aero manual, Corner Mode"));
 }
 
 function updateHud(force, dtMs) {

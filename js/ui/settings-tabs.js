@@ -47,7 +47,10 @@ const SettingsNav = (function () {
   function breadcrumb(id) {
     if (!Object.hasOwn(routes, id)) id = "home";
     const names = [];
-    for (let route = id; route; route = routes[route].parent || (route === "home" ? null : "home")) names.unshift(routes[route].title);
+    for (let route = id; route; route = routes[route].parent || (route === "home" ? null : "home")) {
+      // The root crumb is #dlg-settings' own data-i18n string; keep it (#8334 row 13).
+      names.unshift(route === "home" && typeof I18n !== "undefined" ? I18n.t("settings.title", null, routes.home.title) : routes[route].title);
+    }
     return names.join(" › ");
   }
   let live = null, enterLive = null, jumpWired = false;

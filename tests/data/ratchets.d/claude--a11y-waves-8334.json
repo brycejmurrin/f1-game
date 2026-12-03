@@ -1,0 +1,23 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": 1
+    },
+    "css/hud.css": {
+      "codeLines": -4,
+      "lines": -4
+    },
+    "js/ui/hud.js": {
+      "codeLines": 5,
+      "lines": 6
+    }
+  },
+  "tree": {
+    "assertPins": 2,
+    "assertPinsAll": 2,
+    "eagerCodeBytes": 1645,
+    "rawColor": -2,
+    "rawColorDistinct": -1,
+    "typeofGuards": 3
+  }
+}

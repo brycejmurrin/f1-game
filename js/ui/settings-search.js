@@ -168,11 +168,27 @@ const SettingsSearch = (function () {
     }
     return out;
   }
-  function reveal(target) {
+  // A chip group (Home scene: Mix environments · Night garage · …) is one row:
+  // focus the chip the query names, not the group's first chip (#8339).
+  function namedChip(target, query) {
+    const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    let best = null, bestN = 0;
+    for (const b of target.querySelectorAll("button")) {
+      if (b.disabled) continue;
+      const name = (((b.getAttribute && b.getAttribute("aria-label")) || "") + " " + (b.textContent || "")).toLowerCase();
+      const flat = name.replace(/\s+/g, "");   // "pitlane" names "Pit lane"
+      const n = words.filter((w) => name.includes(w) || flat.includes(w)).length;
+      if (n > bestN) { best = b; bestN = n; }
+    }
+    return best;
+  }
+  function reveal(target, query) {
     if (!target) return false;
     for (let p = target.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
     const control = /^(BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(target.tagName) ? target
-      : target.querySelector("button:not([disabled]),input:not([disabled]),select:not([disabled]),summary");
+      : namedChip(target, query) ||
+        target.querySelector("button:not([disabled]),input:not([disabled]),select:not([disabled]),summary");
     if (!control || control.disabled || control.closest("[hidden]")) return false;
     // Device-only rows may be CSS-hidden: check focus landed.
     if (control.checkVisibility && !control.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })) return false;
@@ -259,7 +275,7 @@ const SettingsSearch = (function () {
           if (o.onSelect) o.onSelect(row.page);
           const el = document.querySelector("#" + row.target);
           if (el && el.getAttribute("role") === "tab" && el.getAttribute("aria-selected") === "false") el.click();
-          const placed = reveal(el), why = !placed && depBlock(el);
+          const placed = reveal(el, input.value), why = !placed && depBlock(el);
           if (why) { clearFeedback(); say(row.label + " is off: " + why); return true; }
           if (!placed) unavailable(row);
           return placed;

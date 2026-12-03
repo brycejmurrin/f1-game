@@ -251,7 +251,7 @@
   border: 1px solid var(--card-line);
 }
 .cs-unlimited-btn.on {
-  background: rgba(0,204,136,0.18); color: #0c8;
+  background: #0c8; color: #04202e;
   border-color: rgba(0,204,136,0.4);
 }
 
@@ -1344,6 +1344,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
   justify-content: center;
   font-size: var(--fs-micro); font-weight: 800; letter-spacing: var(--ls-5);
   color: color-mix(in oklab, var(--text) 62%, transparent);
+  background: color-mix(in srgb, var(--plate-strong) 50%, var(--bg));
 }
 /* Gated per the tokens.css policy: a tap sticks :hover on iOS. */
 @media (hover: hover) and (pointer: fine) {
@@ -1621,7 +1622,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
 }
 .cs-view-hint {
   font-size: var(--fs-micro); letter-spacing: var(--ls-4); text-transform: uppercase;
-  color: rgba(255,255,255,0.34); margin-left: 2px;
+  color: var(--dim); margin-left: 2px;
 }
 /* No mouse = no drag affordance to advertise, and no room for it either. */
 @media (hover: none), (max-width: 560px) {
