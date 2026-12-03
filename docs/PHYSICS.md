@@ -821,7 +821,12 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   costs a real car. The whole geometric gain is not handed over because the
   AI's corner-speed model is an abstraction calibrated on the road's curvature
   against what the player can do; 85% is an 8% corner-speed edge for the line.
-  Measured on a solo lap: monza 124.97 → 123.30 s, monaco 86.05 → 85.03 s, and
+  **Linked fast esses are the exception (#8470):** where a corner's window
+  overlaps an opposite-sign neighbour's and both are at least 30 m in radius
+  (Maggotts–Becketts, Suzuka's Esses, Ascari), the per-corner arc does not
+  exist — the line runs apex to apex across the pair — so `pathK` there is the
+  relaxed line's own curvature (±25 m mean), never tighter than the road and
+  never below 40% of it. AI-only like the rest of `pathK`. Measured on a solo lap: monza 124.97 → 123.30 s, monaco 86.05 → 85.03 s, and
   the difficulty scales in `js/physics/consts.js` came down 1% so each level's
   lap time holds — the pace moved from the straights into the corners.
   **The AI's lateral controller is a heading state** (2026-09-08, game.js

@@ -108,6 +108,28 @@ test("attack zones: a narrow road takes the quality away", () => {
   assert.ok(TL.attackAt(narrow, c.s0 - 60).q < 0.3 * TL.attackAt(wide, c.s0 - 60).q, "4.5 m half-width is street width: barely a zone");
 });
 
+// #8470: linked fast esses (opposite-sign corners whose windows overlap, both at least
+// ESS_MIN_R) read the relaxed line's own curvature, which runs apex to apex across the
+// pair — past the single-corner 85 % floor, never tighter than the road, never below
+// ESS_FLOOR of it. A slow chicane keeps the per-corner rule.
+const esses = (k, len, gap) => (s) => (s >= 1000 && s < 1000 + len ? k : s >= 1000 + len + gap && s < 1000 + 2 * len + gap ? -k : 0);
+test("linked fast esses: the AI's path curvature follows the line across the pair", () => {
+  const k = 1 / 60, t = TL.bake(track(2400, 8, esses(k, 50, 12)));
+  assert.equal(t.lineCorners.length, 2, "two corners");
+  for (const c of t.lineCorners) {
+    const p = Math.abs(TL.pathK(t, c.sApex));
+    assert.ok(p < TL.PATH_FLOOR * k, `apex at ${c.sApex.toFixed(0)}: ${p.toFixed(4)} not opened past the per-corner floor ${(TL.PATH_FLOOR * k).toFixed(4)}`);
+    assert.ok(p >= TL.ESS_FLOOR * k - 1e-6, `apex at ${c.sApex.toFixed(0)}: ${p.toFixed(4)} below ESS_FLOOR`);
+    assert.equal(Math.sign(TL.pathK(t, c.sApex)), Math.sign(c.k), "sign follows the road");
+  }
+  for (let i = 0; i < t.n; i++) assert.ok(Math.abs(t.lineK[i]) <= Math.abs(t.curv[i]) + 1e-6, `node ${i}: tighter than the road`);
+});
+test("a slow chicane (under ESS_MIN_R) keeps the per-corner floor", () => {
+  const k = 1 / 18, t = TL.bake(track(2400, 8, esses(k, 30, 8)));
+  assert.ok(1 / k < TL.ESS_MIN_R);
+  for (const c of t.lineCorners) assert.ok(Math.abs(TL.pathK(t, c.sApex)) >= TL.PATH_FLOOR * k - 1e-6, `apex at ${c.sApex.toFixed(0)} below the floor`);
+});
+
 test("the path's curvature is gentler than the road's through a corner, and the road's on a straight", () => {
   const t = TL.bake(track(2000, 7, cornerAt(1000, 60, 0.02)));
   const c = t.lineCorners[0];
