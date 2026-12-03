@@ -5531,14 +5531,14 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // SQUEEZED (AiDrive.squeezeEase / squeezeBrake): touching a car we must
     // yield to, with no lane to yield into — back out under its speed, brake
     // dabbed, until we are clear. The pass latch below reads it too.
-    if (alongO && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // sbsLimits' commitT floor: below it no bag is filled
-      const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, alongO, S.pvA, scriptPace(c), paceVmax(alongO), scriptPace(alongO)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
-      if (c.sbsT > sbl.commitT && c.passOf !== alongO && alongO._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, alongO._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
+    const ao = alongO?._qOf !== c ? alongO : null; if (ao && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // ao: alongside unless it queues on US (then IT yields; both yielding capped each to the other, 54→18 m/s at Monza #8151). sbsLimits' commitT floor: below it no bag is filled
+      const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, ao, S.pvA, scriptPace(c), paceVmax(ao), scriptPace(ao)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
+      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, ao._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
     }
-    squeezed = (c.contactT || 0) > 0 && !!alongO && AiDrive.sideYieldsA(-alongDprog, c.x, alongO._snapX, c.kTurn) &&
+    squeezed = c.contactT > 0 && !!ao && AiDrive.sideYieldsA(-alongDprog, c.x, ao._snapX, c.kTurn) &&
         (alongDx <= 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) < AiDrive.minLatGap(hw, !!track.street);
     if (squeezed) {
-      vmax = Math.min(vmax, alongO._snapSpeed * AiDrive.squeezeEase(!!track.street));
+      vmax = Math.min(vmax, ao._snapSpeed * AiDrive.squeezeEase(!!track.street));
       if (!unstuckActive) { braking = true; brakeLvl = Math.max(brakeLvl, AiDrive.squeezeBrake()); }
     }
     // when wedged in/stopped, power out instead of braking

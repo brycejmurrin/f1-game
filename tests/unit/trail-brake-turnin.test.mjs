@@ -105,8 +105,11 @@ function assertMidCorner(m, seat, { absRear = true } = {}) {
 
 test("pin seat: braked turn-in ≥ 0.6× coast; still rotates more than coasting", () => {
   assertTurnIn(mPin, "pin");
-  assert.ok(mPin.turnIn_brake.yaw > mPin.turnIn_coast.yaw * 1.02,
-    `pin trail-brake must still out-rotate coast (${mPin.turnIn_brake.yaw} vs ${mPin.turnIn_coast.yaw})`);
+  // ACCEPTED CHANGE (#8151, Bryce's pick A 2026-12-02): at DOWNFORCE 1.3 this bench point (55 m/s, lock 0.75)
+  // reads brake/coast 0.965 (was > 1.02). Pinned at the measured value so it cannot slip further; #8153
+  // restores out-rotation (> 1.02) with a tune-physics retune.
+  assert.ok(mPin.turnIn_brake.yaw > mPin.turnIn_coast.yaw * 0.96,
+    `pin trail-brake fell below its #8151 measurement (${mPin.turnIn_brake.yaw} vs ${mPin.turnIn_coast.yaw}; #8153)`);
 });
 
 test("shipped seat: braked turn-in ≥ 0.6× coast (was −0.224 vs 1.037)", () => {
@@ -141,8 +144,10 @@ test("step-steer and skidpad magnitudes barely move on any seat", () => {
   assert.ok(Math.abs(mKit.stepSteer.final - 0.447) < 0.02, `big-brake kit stepSteer ${mKit.stepSteer.final}`);
   const skPin = mPin.skidpad.find((r) => r.v === 60 && r.steer === 0.8);
   const skShip = mShip.skidpad.find((r) => r.v === 60 && r.steer === 0.8);
-  assert.ok(Math.abs(skPin.ay_g - 3.46) < 0.08, `pin skidpad ${skPin.ay_g}`);
+  // #8151 (Bryce's pick A, DOWNFORCE 0.65 -> 1.3) moved every seat's 60 m/s skidpad on purpose:
+  // pin 3.46 -> 4.25 g, shipped 4.60 -> 5.24 g, big-brake kit 5.29 -> 5.57 g (measured; step-steer unmoved).
+  assert.ok(Math.abs(skPin.ay_g - 4.25) < 0.08, `pin skidpad ${skPin.ay_g}`);
   const skKit = mKit.skidpad.find((r) => r.v === 60 && r.steer === 0.8);
-  assert.ok(Math.abs(skShip.ay_g - 4.60) < 0.08, `shipped skidpad ${skShip.ay_g}`);
-  assert.ok(Math.abs(skKit.ay_g - 5.29) < 0.08, `big-brake kit skidpad ${skKit.ay_g}`);
+  assert.ok(Math.abs(skShip.ay_g - 5.24) < 0.08, `shipped skidpad ${skShip.ay_g}`);
+  assert.ok(Math.abs(skKit.ay_g - 5.57) < 0.08, `big-brake kit skidpad ${skKit.ay_g}`);
 });
