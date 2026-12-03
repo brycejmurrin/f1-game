@@ -1621,7 +1621,7 @@ body:has(> .screen.dim:not([hidden])) #cs-stack { visibility: hidden; }
 }
 .cs-view-hint {
   font-size: var(--fs-micro); letter-spacing: var(--ls-4); text-transform: uppercase;
-  color: rgba(255,255,255,0.34); margin-left: 2px;
+  color: var(--dim); margin-left: 2px;
 }
 /* No mouse = no drag affordance to advertise, and no room for it either. */
 @media (hover: none), (max-width: 560px) {
