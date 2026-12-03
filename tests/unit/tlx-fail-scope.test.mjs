@@ -38,6 +38,7 @@ function boot(opt = {}) {
   const ls = opt.lampStatic ? (k) => (k === "apex26.tlxLampStatic" ? "1" : null) : () => null;
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: ls }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile: false, softwareGL: false });
   return { sys, S: sys.S, state, renderer };
@@ -108,6 +109,7 @@ function bootWgpu(isMobile) {
     render() {}, autoClear: true };
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile, softwareGL: false });
   return { sys, S: sys.S };
@@ -319,6 +321,7 @@ function bootGL({ isMobile, bound = true, gl: glOn = true } = {}) {
     getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true };
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile, softwareGL: false });
   return { sys, S: sys.S, inv };
@@ -358,6 +361,7 @@ test("A-P2W: on WebGPU every shadow map hints its unread R8 colour discard (vend
     const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true };
     const ctx = vm.createContext({ window: {}, localStorage: { getItem: (k) => (k === "apex26.tlxTagDiscard" ? ls : null) }, Log: { warn() {} },
       Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+    vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
     vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
     // mk() swallows writes, so RenderTarget alone is a recording object (unknown members still mk()).
     const made = [], base = mk();

@@ -4995,6 +4995,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-shadow-math.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-shadow.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"

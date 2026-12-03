@@ -1013,6 +1013,7 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
+    "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post.js",

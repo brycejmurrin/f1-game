@@ -37,6 +37,7 @@ const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
+vm.runInThisContext(read("js/render/three/tlx-shadow-math.js"), { filename: absSrc("js/render/three/tlx-shadow-math.js") });
 vm.runInThisContext(SHADOW, { filename: absSrc("js/render/three/tlx-shadow.js") });
 
 // ── A-H4 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
