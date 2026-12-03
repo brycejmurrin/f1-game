@@ -621,12 +621,7 @@ function careerExtraReason(name, v) {
   if (typeof CareerBackup !== "undefined") { const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
   try { return new Blob([JSON.stringify(v)]).size > (name === "daily" ? CAREER_FILE_MAX_BYTES : 256 * 1024) ? name + "-too-large" : null; } catch (_) { return name + "-invalid"; }
 }
-// CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons await
-// it so futureCareerSlot / poisonedCareerMoney never run without their gate.
-function careerReady() {
-  if (typeof CareerBackup !== "undefined") return Promise.resolve(true);
-  return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
-}
+const careerReady = () => SaveFileUI.careerReady();   // read at call time (js/ui/save-file-ui.js, #7933 m4)
 // A snapshot armed before the bundle landed holds no revisions: take it at apply time.
 // The doors read through SaveFile (#7933 m3): one reader, one skip-the-bad-part policy, the same writers.
 const loadCareer = (file, revisions) => careerReady().then(() => SaveFile.applyDoor("career", file, {
@@ -817,6 +812,7 @@ function create(G) {
     if (!review) return;
     review.button.textContent = review.label;
     review.cancel.hidden = true;
+    if (review.box) { review.box.textContent = ""; review.box.hidden = true; }   // LOAD FILE's preview (#7933 m4)
     review = null;
     receipt("");
   }
@@ -1122,7 +1118,7 @@ function create(G) {
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
-    restoreHelp.textContent = "Replace settings, garage or career data from a saved file. Choose a settings file and review it before applying. For a garage or career file, press Load twice and choose the file. Each file replaces only its own data and the game reloads after applying it; best laps are merged.";
+    restoreHelp.textContent = "Replace settings, garage or career data from a saved file. LOAD FILE reads any save file and lets you untick what to keep; a settings file is also reviewed before applying. For a garage or career file, press Load twice and choose the file. Each file replaces only its own data and the game reloads after applying it; best laps are merged.";
     const result = document.createElement("p");
     result.id = "pm-restore-result";
     result.className = "adv-help";
@@ -1138,7 +1134,9 @@ function create(G) {
       (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS", null, SETTINGS_MAX_BYTES);
     cancel.onclick = () => { clearReview(); receipt("Restore cancelled."); settingsLoad.focus(); };
     result.hidden = !result.textContent;
-    sections[1].append(restoreHelp, settingsLoad, cancel,
+    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions,   // SaveFileUI (#7933 m4)
+      get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
+    sections[1].append(restoreHelp, ...SaveFileUI.button(fileUi, cancel), settingsLoad, cancel,
       groupHead("GARAGE FILE"),
       loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",
         (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),

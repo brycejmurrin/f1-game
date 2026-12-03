@@ -3061,3 +3061,47 @@ test("SettingsExportBody._data exposes the data internals, frozen, without creat
   assert.equal(d.saveCap("no-such-format"), Infinity);
   assert.equal(d.restoreSummary({ applied: 2 }), "Restore result: preferences (2 applied).");
 });
+
+// #7933 m4: ONE LOAD FILE (js/ui/save-file-ui.js) reads any save file, previews each section, and applies only
+// the ticked ones.
+async function loadFileReview(b, file) {
+  const button = b.dom.byId("pm-file-load");
+  button.click();
+  const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
+  picker.files = [{ text: () => Promise.resolve(JSON.stringify(file)) }]; picker.onchange();
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  return button;
+}
+test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads", async () => {
+  const b = bootImportUI();
+  const button = await loadFileReview(b, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.2 } } });
+  assert.equal(button.textContent, "APPLY FILE");
+  assert.equal(b.dom.byId("pm-file-preview").hidden, false);
+  assert.ok(b.dom.byId("pm-file-settings").checked);
+  assert.equal(b.dom.byId("pm-restore-result").textContent, "Review this file: Settings — 1 preference (changed only).");
+  assert.equal(b.disk.has("apex26.volMusic"), false, "nothing is written before APPLY FILE");
+  button.click();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.2");
+  assert.equal(button.textContent, "LOAD FILE — 1 APPLIED, RELOADING…");
+  assert.equal(b.dom.byId("pm-file-preview").hidden, true, "the preview clears with the review");
+  b.flushReloads(); assert.equal(b.reloads(), 1);
+});
+test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recovery file goes to RECOVER SLOT", async () => {
+  const b = bootImportUI();
+  const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: {
+    settings: { v: 1, data: { audio: { volMusic: 0.3 } } }, garage: { v: 1, data: { team: "haas" } } } });
+  b.dom.byId("pm-file-garage").checked = false;
+  button.click();
+  assert.equal(b.disk.get("apex26.volMusic"), "0.3");
+  assert.equal(b.disk.has("apex26.team"), false, "the unticked garage section is never written");
+  const d = bootImportUI();
+  const again = await loadFileReview(d, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.4 } } });
+  d.dom.byId("pm-restore-cancel").click();
+  assert.equal(again.textContent, "LOAD FILE");
+  assert.equal(d.dom.byId("pm-file-preview").hidden, true);
+  assert.equal(d.disk.has("apex26.volMusic"), false, "a cancelled review writes nothing");
+  const c = bootImportUI();
+  const rec = await loadFileReview(c, { format: "apex26-recovery-v1", career: { money: 5 } });
+  assert.equal(rec.textContent, "LOAD FILE — USE RECOVER SLOT IN CAREER MODES");
+  assert.equal(c.dom.byId("pm-file-preview").hidden, true);
+});

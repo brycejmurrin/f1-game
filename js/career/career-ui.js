@@ -3,6 +3,7 @@ const CareerScreen = (function () {
   "use strict";
 
 const STARTER_TIER_MIN = 3;
+const SAVES_DATA_FORMATS = Object.freeze(["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]);   // LOAD FILE's, not RESTORE's
 const teamById = (id) => Teams.byId(id);
 
 function create(G) {
@@ -363,9 +364,8 @@ function create(G) {
       pickBackupFile((obj, err, text, filename) => {
         if (err === "too-large") { announce("IMPORT FAILED — TOO LARGE"); return; }
         if (!obj) { announce("IMPORT FAILED — BAD FILE"); return; }
-        if (typeof SettingsExport !== "undefined" && obj.format && obj.format === SettingsExport.CAREER_FORMAT) {
-          announce("USE LOAD CAREER FILE IN SAVES & DATA FOR THIS FILE"); return;
-        }
+        // A SAVES & DATA file (career, settings, garage or the apex26-save envelope) goes to its ONE LOAD FILE (#7933 m4).
+        if (SAVES_DATA_FORMATS.includes(obj.format)) { announce("USE LOAD FILE IN SAVES & DATA FOR THIS FILE"); return; }
         const recovery = obj.format === "apex26-recovery-v1";
         if (recovery && slot == null) { announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
         if (!recovery && slot != null) { announce("USE RESTORE " + modeName.toUpperCase() + " SAVES FOR A CAREER BACKUP"); return; }

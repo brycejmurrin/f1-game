@@ -2610,3 +2610,12 @@ test("Career.scored truth table; the slot helpers the harnesses inject match the
     }
   }
 });
+
+// #7933 m4: a SAVES & DATA file chosen at a CAREER MODES RESTORE door is sent to the ONE LOAD FILE.
+test("RESTORE refuses a SAVES & DATA file and names LOAD FILE", async () => {
+  for (const format of ["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]) {
+    const ui = bootBackupUi();
+    await ui.selectBackup({ format, v: 1, sections: {} });
+    assert.equal(ui.notices.at(-1), "USE LOAD FILE IN SAVES & DATA FOR THIS FILE", format);
+  }
+});

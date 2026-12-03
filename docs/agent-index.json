@@ -5615,6 +5615,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/save-file-ui.js",
+      "global": "SaveFileUI",
+      "roster": "LAZY_SAVES_DATA"
+    },
+    {
       "path": "js/ui/save-health.js",
       "global": "SaveHealth",
       "roster": "LAZY_SAVES_DATA"

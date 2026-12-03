@@ -1467,6 +1467,7 @@ const LAZY_SAVES_DATA = [
   "js/ui/save-health.js",         // Files and the storage failure banner share the same disclosure.
   "js/ui/progress-backup.js",      // ProgressBackup (#5992): the settings file's `progress` section; read at call time
   "js/career/save-file.js",        // SaveFile (#7933 m1-m2): the one migration ladder + the any-format reader; read at call time
+  "js/ui/save-file-ui.js",       // SaveFileUI (#7933 m4): the ONE LOAD FILE button; the body reads it at mount
   "js/ui/settings-export-body.js", // SettingsExportBody: destructures SettingsExport._core (FULL) at eval
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];

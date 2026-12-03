@@ -1,12 +1,11 @@
 {
   "files": {
     "js/ui/settings-export-body.js": {
-      "lines": 1
+      "lines": -1
     }
   },
   "tree": {
-    "assertPins": 3,
-    "assertPinsAll": 3,
-    "typeofGuards": 5
+    "eagerCodeBytes": 25,
+    "typeofGuards": 4
   }
 }
