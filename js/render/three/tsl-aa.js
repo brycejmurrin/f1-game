@@ -392,9 +392,9 @@
       // TAA idle past the host's shed window: free the history pair (two post-size RGBA16F). The next
       // resolve() re-ensures and starts from reset, exactly as the first TAA frame of a session.
       release() {
+        if (mirT) { mirT.value = mirInit; mirOn.value = 0; }   // before the early return: mirror() can precede a resolve
         if (!hist) return;
         curT.value = ctx.ldrTex; histT.value = histInit; outT.value = outInit;
-        if (mirT) { mirT.value = mirInit; mirOn.value = 0; }
         for (const rt of hist) {
           if (ctx.dropRT) ctx.dropRT(rt);
           else TLXUtil.safeDispose(rt);   // device dying: one target's throw still frees the other

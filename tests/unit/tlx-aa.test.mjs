@@ -213,6 +213,9 @@ for (const language of ["WGSL", "GLSL"]) test(`#7948 m1: the TRAA copy folds the
     const P = persp(1, 2, 0.1, 1000), v = viewProj([0, 2, 0], [0, 2, -10], P);
     const F = { invVP: v.inv, viewProj: v.vp, eye: [0, 2, 0] };
     assert.equal(aa.mirror(graded.texture), true);
+    aa.release();
+    assert.equal(aa.state().mirFold, false, "a release before the first resolve (no history yet) still drops the graded target");
+    assert.equal(aa.mirror(graded.texture), true);
     assert.equal(aa.state().mirFold, true);
     passes.length = 0;
     aa.resolve(F, 64, 32, null, true);

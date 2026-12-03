@@ -888,7 +888,7 @@
     // target takes one pass (copy) instead of two (copy, then mirrorPass). Same apex26.tlxMirFold=0 escape hatch.
     function taaMirror() {
       if (!AA || !AA.mirror) return false;
-      return AA.mirror(_mirFold && mirrorUniforms() ? gradeMirror() : null);
+      return AA.mirror(_mirFold && P.fxaa.mirTex && mirrorUniforms() ? gradeMirror() : null);   // fxaaMirror's gate: warmMirror compiled it
     }
     // #7813: the fold's inset takes the composite's FULL grade (mirrorTone) in a rect-sized pass ahead of FXAA, then
     // the fold samples it 1:1 (still ONE canvas pass). Inlined in the FXAA program it lost CI llvmpipe's device.
