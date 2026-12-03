@@ -185,6 +185,45 @@ const NetWire = (function () {
     }
     return rows;
   }
+  // STRATEGY: the tyre/pit payload's rows (#7395 item 8, D2). The row below only bounds
+  // the frame; StrategyWire.applyStrategy narrows the copy with these, so the ranges,
+  // enums and nested-record validators are declared here, beside every other event's.
+  const clamp = M4.clamp;
+  const COMPOUNDS = Object.freeze(["S", "M", "H", "I", "W"]);
+  const TYRE_CLASSES = Object.freeze(["soft", "medium", "hard", "inter", "wet"]);
+  const colourFor = (r) => Array.isArray(r.colour) && r.colour.length === 3
+    ? r.colour.map(v => Number.isFinite(v) ? clamp(v, 0, 1) : 0.5) : [0.5, 0.5, 0.5];
+  // A fitted or pending tyre set, or null.
+  function strategyTyre(r) {
+    if (!r || typeof r.id !== "string" || !Number.isInteger(r.tread) || r.tread < 0 || r.tread > 2
+        || !Number.isFinite(r.life) || r.life < 0.3 || r.life > 1.2) return null;
+    const mods = {};
+    for (const k of ["speed", "accel", "cornering", "braking"]) if (r.mods && Number.isFinite(r.mods[k])) mods[k] = clamp(r.mods[k], 0.5, 1.5);
+    return { id: r.id.slice(0, 64), code: String(r.code || "?").slice(0, 4), life: r.life, tread: r.tread,
+      off: Number.isFinite(r.off) ? clamp(r.off, -0.2, 0.2) : 0, colour: colourFor(r), mods };
+  }
+  // The stint log, or null when any row is malformed.
+  function strategyLog(log) {
+    if (!Array.isArray(log)) return null;
+    const rows = [];
+    for (const e of log) {
+      if (!e || !COMPOUNDS.includes(e.code) || typeof e.id !== "string" || !Number.isFinite(e.lap0)
+          || e.lap0 < 0 || e.lap0 > 1000 || (e.lap1 !== null && (!Number.isFinite(e.lap1) || e.lap1 < 0 || e.lap1 > 1000))) return null;
+      rows.push({ code: e.code, id: e.id.slice(0, 64), colour: colourFor(e), lap0: e.lap0, lap1: e.lap1 });
+    }
+    return rows;
+  }
+  const STRATEGY = Object.freeze({
+    // Scalar fields: [lo, hi], clamped on receipt.
+    FIELDS: Object.freeze({ tyreWear: [0, 3], tyreWearF: [0, 3], tyreWearR: [0, 3], tyreTs: [0, 250], tyreTb: [0, 250],
+      tyreGrain: [0, 1], tyreBlister: [0, 1], tyreLap0: [0, 1000], tyreStints: [0, 1000], pitStops: [0, 1000], pitT: [0, 30],
+      tyreLapAdj: [0, 1], pitWorked: [0, 30], pitOutT: [0, 30] }),
+    STINT_MAX: 256, OFFSET_MAX: 1000, COMPOUNDS, TYRE_CLASSES,
+    PIT_STATES: Object.freeze(["none", "lane", "box", "out"]),
+    tyreClass: (v) => (TYRE_CLASSES.includes(v) ? v : null),
+    tyre: strategyTyre, log: strategyLog,
+  });
+  for (const k of Object.keys(STRATEGY.FIELDS)) Object.freeze(STRATEGY.FIELDS[k]);
 
   // ---- the table ----------------------------------------------------------
   /** @type {Record<string, {from: string, maxBytes: number, rate: string|null, decode: (d: any) => any}>} */
@@ -273,7 +312,7 @@ const NetWire = (function () {
 
   return Object.freeze({
     EV: Object.freeze(EV), LOBBY_EV: Object.freeze(LOBBY_EV), ROWS, RATES, EVENT_WINDOW_MS, MAX_FRAME_BYTES,
-    QUALI_MIN_S, QUALI_MAX_S,
+    QUALI_MIN_S, QUALI_MAX_S, STRATEGY,
     bucket, gate, row, decode, accept, on,
     validQuali, validQualiLive, lapRecord,
   });

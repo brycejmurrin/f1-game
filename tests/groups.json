@@ -2830,6 +2830,7 @@
         "tests/unit/net-authority.test.mjs",
         "tests/unit/net-core-dedupe.test.mjs",
         "tests/unit/net-differences.test.mjs",
+        "tests/unit/net-err-strategy-rows.test.mjs",
         "tests/unit/net-grid-separation.test.mjs",
         "tests/unit/net-ice-fetch-checks.test.mjs",
         "tests/unit/net-lobby-friend-quali.test.mjs",
