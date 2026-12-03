@@ -23,7 +23,7 @@ const HudLayout = (function () {
     ["ot", "OVERTAKE", "#hud-ot", "bottom center", { toggle: "ot" }],
     ["aero", "AERO", "#hud-aero", "bottom center", { toggle: "aero" }],
     ["bb", "BRAKE BIAS", "#hud-bb", "bottom center", { toggle: "bb" }],
-    ["damage", "DAMAGE", "#hud-damage", "top right", { clearReadout: 7, seed: 1, toggle: "damage" }],
+    ["damage", "DAMAGE", "#hud-damage", "top right", { card: 1, clearReadout: 7, seed: 1, toggle: "damage" }],
     ["rel", "RELATIVE", "#hud-rel", "top right", { card: 1, clearCtrl: 1, clearReadout: 8, seed: 1, toggle: "rel" }],
     ["strat", "STRATEGY", "#hud-strat", "top left", { card: 1, clearReadout: 9, seed: 1, toggle: "strat" }],
     ["finish", "FINISH / RETIREMENT CARD", "#retired-card", "center", {}],
@@ -866,7 +866,7 @@ const HudLayout = (function () {
     for (const [n, d, txt] of put) { if (d != null) n.data = d; else n.textContent = txt; }
     return { left: Math.min(r.left, w.left), top: Math.min(r.top, w.top), right: Math.max(r.right, w.right), bottom: Math.max(r.bottom, w.bottom) };
   }
-  const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam";   // + #pausebtn by id
+  const KEEP_CTRL = ".touchbtn, .steerbtn, .shiftbtn, #btn-cam, #hud-pit, #hud-pit-actions > button";   // + #pausebtn by id
   /** The painted rects keepUser keeps a saved piece off (ARRANGE's Bring Into View uses the same list). */
   function ctrlRects() {
     const out = [], n = Array.from(doc.querySelectorAll(KEEP_CTRL));
@@ -885,6 +885,7 @@ const HudLayout = (function () {
     if (!doc || !doc.querySelectorAll) return;
     const editing = !!(doc.body && doc.body.hasAttribute && doc.body.hasAttribute("data-hud-arrange"));
     const island = doc.documentElement?.getAttribute?.("data-hud-island");
+    const islandLayout = (island === "left" || island === "right") && rawLayout().byIsland?.[island]?.[shownProf()]?.[shown()];
     let obs = null;
     for (const [id, , sel] of ELEMENTS) {
       const el = doc.querySelector(sel);
@@ -899,7 +900,7 @@ const HudLayout = (function () {
       if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) continue;
       if (!obs) obs = ctrlRects();
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
-      const push = island === "left" || island === "right" ? DockLayout.islandWidget(id, r, bounds, island, W, doc) : 0;
+      const push = island === "left" || island === "right" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
       const k = keepClear(target, bounds, obs), dx = push + k.dx;
       if (!dx && !k.dy) continue;
@@ -951,7 +952,7 @@ const HudLayout = (function () {
         && mapBox.top < r.bottom - 0.5 && mapBox.bottom > r.top + 0.5;
     });
     const blocks = [];
-    for (const el of doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn, #pausebtn, #btn-cam, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
+    for (const el of doc.querySelectorAll(KEEP_CTRL + ", #pausebtn, #hud-gearbox, #hud-tyre, #hud-energy, #hud-ot, #hud-aero, #hud-bb, .hud-top, #minimap, .hud-gaps, #hud-sectors, #hud-flag, #hud-mirror, #game-metrics")) {
       if (autoMap && el === mapEl) continue;
       if ((el.id === "hud-tyre" || el.id === "hud-gearbox") && seedReadout(el)) continue;
       const r = box(el); if (r) blocks.push(r);

@@ -2,11 +2,10 @@
  * settings lists disagree TODAY.
  *
  * SettingsExport.SPEC (js/ui/settings-export.js) is the allowlist that export,
- * import and reset loop over. Four more lists mirror it by hand, and nothing
+ * import and reset loop over. Three more lists mirror it by hand, and nothing
  * reconciles them:
  *   - SettingsDefaults DEF (js/data/settings-defaults.js), the storage-miss defaults;
  *   - SettingsSearch.CATALOG (js/ui/settings-search.js), search rows keyed by DOM id;
- *   - the RESET_* key sets (js/ui/settings-export-body.js);
  *   - SaveSchemaRegistry EXACT rows (js/core/save-schema-registry.js) that name a SPEC key;
  * plus call-site literal defaults (`store.get("k", literal)`) for SPEC keys that
  * SettingsDefaults and GarageDefaults do not answer.
@@ -41,15 +40,6 @@ function loadLists() {
   return { spec: get("SettingsExport.SPEC"), defaults: get("SettingsDefaults"), garage: get("GarageDefaults"), catalog: get("SettingsSearch.CATALOG") };
 }
 
-/** RESET_* sets are module-private in settings-export-body.js: read them from source. */
-function resetSets() {
-  const out = {};
-  for (const m of read("js/ui/settings-export-body.js").matchAll(/const (RESET_[A-Z_]+) = new Set\(([^;]+)\);/g)) {
-    const split = m[2].match(/^"([^"]*)"\.split\(" "\)$/);
-    out[m[1]] = split ? split[1].split(" ") : JSON.parse(m[2]);
-  }
-  return out;
-}
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sortBy = (rows, key) => rows.sort((a, b) => key(a).localeCompare(key(b)));
@@ -75,8 +65,6 @@ function report() {
     (files.length ? catalogTargetsBuiltByJs : catalogTargetsMissing).push({ id: row.id, target: row.target });
   }
 
-  const resetKeysNotInSpec = {};
-  for (const [name, keys] of Object.entries(resetSets())) resetKeysNotInSpec[name] = keys.filter((k) => !byKey.has(k));
 
   // A SPEC key is ingested ahead of EXACT, so an EXACT row naming one is shadowed.
   const registryExactShadowedBySpec = [];
@@ -102,7 +90,7 @@ function report() {
   sortBy(callSiteDefaultMismatch, (r) => r.file + " " + r.key + " " + JSON.stringify(r.literal));
 
   return { defaultsNotInSpec, defaultsDefMismatch, defaultsRawNotString, catalogTargetsMissing, catalogTargetsBuiltByJs,
-    resetKeysNotInSpec, registryExactShadowedBySpec, callSiteDefaultMismatch };
+    registryExactShadowedBySpec, callSiteDefaultMismatch };
 }
 
 test("settings lists agree with SPEC except for the recorded drift (tests/data/settings-schema-drift.json)", () => {

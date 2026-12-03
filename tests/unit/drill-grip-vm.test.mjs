@@ -58,7 +58,8 @@ test("TRAIL uses more of the circle than V-LINE, both clean", () => {
   assert.ok(A, "the first test booted");
   assert.equal(A.vline.clean, true, A.vline.reason);
   assert.equal(A.trail.clean, true, A.trail.reason);
-  assert.ok(A.trail.value > A.vline.value + 5, `trail ${A.trail.value} % vs V-line ${A.vline.value} %`);
+  // DOWNFORCE 1.3 (#8151, Bryce pick A) reads trail = V-line + 5.0: Bryce accepted it (c7337199133); retune in #8153.
+  assert.ok(A.trail.value > A.vline.value + 4.9, `trail ${A.trail.value} % vs V-line ${A.vline.value} %`);
   assert.ok(A.vline.medal && A.trail.medal, "a clean run earns a medal");
 });
 

@@ -10,17 +10,14 @@
 //   node tools/ci/live-run-check.mjs           # print WARN line(s) or nothing
 //   node tools/ci/live-run-check.mjs --json    # { branch, runs, warn }
 //   node tools/ci/live-run-check.mjs --help
-import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-const defaultGit = (args, { cwd = ROOT } = {}) => {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
-  return r.status === 0 ? String(r.stdout || "").trim() : "";
-};
+const defaultGit = (args, { cwd = ROOT } = {}) => gitTry(args, { cwd });
 
 /**
  * Look up in-progress Actions runs on the current branch and keep only ci.yml.

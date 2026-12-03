@@ -120,7 +120,7 @@ const SceneryVenue = (function () {
       const start = Math.round((0.10 + slot / KINDS.length + shift) * n);
       let placed = false;
       for (let attempt = 0; attempt < 32 && !placed; attempt++) {
-        const k = ((start + Math.round(attempt * 40 / ds)) % n + n) % n;
+        const k = M4.wrapIndex(start + Math.round(attempt * 40 / ds), n);
         for (const side of [-1, 1]) {
           const barrier = side < 0 ? track.barL[k] : track.barR[k];
           const gap = Math.max(11, barrier - hw[k] + 6);

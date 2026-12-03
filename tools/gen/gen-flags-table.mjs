@@ -10,7 +10,7 @@
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/gen-flags-table.mjs") ? process.argv.slice(2) : [], "Usage: node tools/gen/gen-flags-table.mjs [options]\nRegenerates the DevFlags table in `docs/DEBUG-HOOKS.md` from `js/core/dev-flags.js`; `--check`.\n--help prints this and exits 0.");
 import vm from "node:vm";
-import { emit, isMain, readRepo, replaceBlock } from "./gen-lib.mjs";
+import { emit, isMain, runMain, readRepo, replaceBlock } from "./gen-lib.mjs";
 
 export const TARGET = "docs/DEBUG-HOOKS.md";
 export const SOURCE = "js/core/dev-flags.js";
@@ -57,11 +57,4 @@ export function render(existing) {
   return replaceBlock(existing, "flags-table", renderBlock());
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = emit(TARGET, render(readRepo(TARGET)));
-  } catch (e) {
-    process.stderr.write(String(e.message || e) + "\n");
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runMain(() => emit(TARGET, render(readRepo(TARGET))));

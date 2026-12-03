@@ -17,8 +17,8 @@ const FILE = "js/core/menu-sheet-gate.js";
 function makeGate() {
   let now = 0;
   const marks = [];
-  const sheet = { hidden: false };
-  const dom = { getElementById: (id) => (id === "pmsettings" ? sheet : null) };
+  const sheet = { hidden: false }, garage = { hidden: true };
+  const dom = { getElementById: (id) => (id === "pmsettings" ? sheet : id === "carsetup" ? garage : null) };
   const ctx = vm.createContext({
     performance: { now: () => now, mark: (n) => marks.push({ n, at: now }) },
     // Fake timers: advance the clock, resolve on the next microtask.
@@ -27,7 +27,7 @@ function makeGate() {
     Object, Promise, WeakMap,
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, FILE), "utf8"), ctx, { filename: absSrc(FILE) });
-  return { Gate: vm.runInContext("MenuSheetGate", ctx), marks, sheet, clock: () => now };
+  return { Gate: vm.runInContext("MenuSheetGate", ctx), marks, sheet, garage, clock: () => now };
 }
 
 test("idle marks deferral once per open, not every slice, over 1 s with Settings open", async () => {
@@ -55,4 +55,29 @@ test("idle marks again when the sheet re-opens after closing", async () => {
   assert.equal(await Gate.idle(current, 300, lastInput, () => Gate.slice(32)), true);
   const deferred = marks.filter((m) => m.n === "apex:menu-prep:deferred");
   assert.equal(deferred.length, 2, `one mark per open (got ${deferred.length}: ${deferred.map((m) => m.at)})`);
+});
+
+// garage-first-frame flake (trains #8238, #8240): the title build finished after the GARAGE tap and
+// menuFinish's warmPrograms() started a TLX program warm with the garage up; render() veils an open
+// garage while warming, so the bay that had drawn went black. The idle gate must hold while #carsetup is up.
+test("idle holds while the garage is open, with no input, and resolves idleMs after it closes", async () => {
+  const { Gate, sheet, garage, clock } = makeGate();
+  sheet.hidden = true; garage.hidden = false;
+  let closedAt = -1;
+  const current = () => {
+    if (clock() >= 2000 && !garage.hidden) { garage.hidden = true; closedAt = clock(); }
+    return true;
+  };
+  // The DONE tap that closes the garage is the last input.
+  assert.equal(await Gate.idle(current, 500, () => Math.max(0, closedAt), () => Gate.slice(32)), true);
+  assert.ok(closedAt >= 2000, "the garage closed before idle resolved");
+  assert.ok(clock() >= closedAt + 500, `resolved ${clock()} ms, the idle window after the close at ${closedAt}`);
+  assert.equal(Gate.open(), false, "open() stays Settings-only (watch() parks on #pmsettings)");
+});
+
+test("garageOpen reads #carsetup only", () => {
+  const { Gate, garage } = makeGate();
+  assert.equal(Gate.garageOpen(), false);
+  garage.hidden = false;
+  assert.equal(Gate.garageOpen(), true);
 });

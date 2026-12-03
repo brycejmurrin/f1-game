@@ -249,6 +249,12 @@ test("pages-live-sha.sh: the live apex-sha or nothing, and never a failure", () 
   assert.equal(live("fail").stdout.trim(), "", "site unreadable: nothing");
   assert.equal(live("fail").status, 0, "unreadable must not fail the verdict job; the caller treats empty as unknown");
   fs.rmSync(dir, { recursive: true, force: true });
+  // --parse: the one parser (#7408 row 25). A 40-hex sha only; the first wins; anything else is nothing.
+  const parse = (html) => cp.spawnSync("bash", [script, "--parse"], { input: html, encoding: "utf8" }).stdout.trim();
+  const other = "fedcba9876543210fedcba9876543210fedcba98";
+  const cases = [[`<meta name="apex-sha" content="${sha}">\n<meta name="apex-sha" content="${other}">`, sha],
+    [`<meta name="apex-sha" content="${sha.slice(0, 7)}">`, ""], ["", ""]];
+  assert.deepEqual(cases.map(([h]) => parse(h)), cases.map(([, want]) => want));
 });
 
 test("every inline `node -e '…'` script in the workflows is syntactically complete (no apostrophe can close the quote early)", () => {
