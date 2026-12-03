@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = new URL("../../", import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, ROOT), "utf8");
@@ -19,7 +20,8 @@ function load({ inline = {}, computed = null } = {}) {
   };
   if (computed) ctx.getComputedStyle = () => decl({ ...computed, ...style });
   vm.createContext(ctx);
-  vm.runInContext(read("js/ui/scale.js") + "\nthis.UiScale = UiScale;", ctx);
+  loadUiScale(ctx);   // the named-filename load (vm-filename-lint, tree.vmSrcLoads)
+  ctx.UiScale = vm.runInContext("UiScale", ctx);
   return { UiScale: ctx.UiScale, style };
 }
 
