@@ -684,6 +684,8 @@
     "tests/unit/gpu-allocation-estimator.test.mjs",
     "// PhoneRecorder (#1633): sampler cadence, JSON serializer, SHARE/COPY fallbacks. VM, < 0.5 s.",
     "// GPU TEST (js/perf/gpu-test-run.js): the phase plan, phaseStats and the fill-slope fit. VM, ~0.1 s.",
+    "// #7835 census: a request's weather reaches every gpu-census game check and __apex.race. Static + python split, < 1 s.",
+    "tests/unit/gpu-census-weather.test.mjs",
     "// #4783 row 3 / #4710: the WebGPU allocation wrapper (tools/gfx/gpu-mem-webgpu.mjs) on a fake device; < 1 s.",
     "tests/unit/gpu-mem-webgpu.test.mjs",
     "tests/unit/gpu-test-run.test.mjs",
