@@ -87,11 +87,16 @@ test("CLI clarity (#1702 #1699 #1696 #1694): help paths answer fast without side
   }
   // pick-unit-slices --help must print usage, not a computed plan.
   assert.equal(run("tools/ci/pick-unit-slices.mjs", "--help").stdout, "usage: node tools/ci/pick-unit-slices.mjs [paths…] [--since REF] [--json] [--all] [--github-output] [--needed-only] [--costs]\n  Which Pure-node CI matrix slices a diff needs; fail-safe: an unclaimed path selects every slice.\n  no paths: the diff against the deploy merge-base.   --help: this text, nothing is computed.\n");
-  // scan-globals --help writes no artifact.
-  const graph = at("artifacts/dep-graph.json");
-  const before = fs.existsSync(graph) ? fs.statSync(graph).mtimeMs : null;
-  run("tools/check/scan-globals.mjs", "--help");
-  assert.equal(fs.existsSync(graph) ? fs.statSync(graph).mtimeMs : null, before, "scan-globals --help wrote dep-graph.json");
+  // scan-globals --help writes no artifact. Proved under Node's permission model
+  // with every write denied, NOT by comparing artifacts/dep-graph.json's mtime:
+  // that file is shared, and a peer test or floor running scan-globals for real
+  // rewrote it mid-assertion (local floor 2026-12-03 08:57Z, mtime
+  // 1796287862417 → 1796288278661). A write attempt now throws ERR_ACCESS_DENIED
+  // in this process alone, whatever any peer does to the tree.
+  const sealed = spawnSync(process.execPath, ["--permission", `--allow-fs-read=*`, at("tools/check/scan-globals.mjs"), "--help"],
+    { encoding: "utf8", cwd: ROOT, timeout: 15000 });
+  assert.equal(sealed.status, 0, `scan-globals --help needs a write (it must write nothing): ${sealed.stderr}`);
+  assert.ok(!text(sealed).includes("ERR_ACCESS_DENIED"), "scan-globals --help tried to write (dep-graph.json or another file)");
   // An unknown flag exits non-zero and says so, before any browser or VM boots.
   for (const [rel, args] of [
     ["tools/shot/baked-scenery.mjs", ["--bogus"]],
