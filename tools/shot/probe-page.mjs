@@ -83,9 +83,12 @@ export async function requireHardwareWebGpu(page) {
  * Reduced motion is forced ON by default (stable shots) — which also skips the
  * pre-race FLYBY (js/ui/loading-screen.js has no flyby under it). Pass
  * `motion: true` to probe the loading screen / flyby.
+ * `tlxBatches: true` (TLX only) adds `batches` to apex26.tlxForceHw so a software WebGPU bind still draws the
+ * TrackGraph prop batches a player's GPU draws (crowd, risers, fences, tecpro): without it skipBatches() drops all of
+ * them and every stand reads as a bare slab (#8420). Merged into any list already set, never replacing it.
  */
-export function installProbeInit(page, { backend = "webgl2", team = null, tlxForceGL = true, motion = false, ultra = false, hardware = false, tlxWebgpu = false } = {}) {
-  return page.addInitScript(({ be, teamIdx, forceGl, keepMotion, highQuality, nativeCapture, useTlxWebgpu }) => {
+export function installProbeInit(page, { backend = "webgl2", team = null, tlxForceGL = true, motion = false, ultra = false, hardware = false, tlxWebgpu = false, tlxBatches = false } = {}) {
+  return page.addInitScript(({ be, teamIdx, forceGl, keepMotion, highQuality, nativeCapture, useTlxWebgpu, forceBatches }) => {
     try {
       // Pin webgl2 explicitly. Clearing the key means the shipped TLX/Three
       // default on every device, which is not the native GLX path this probe's
@@ -94,6 +97,11 @@ export function installProbeInit(page, { backend = "webgl2", team = null, tlxFor
       else localStorage.setItem("apex26.gfxBackend", be);
       if (be === "three" && useTlxWebgpu) localStorage.setItem("apex26.tlxForceGL", "0");
       else if (be === "three" && forceGl) localStorage.setItem("apex26.tlxForceGL", "1");
+      if (be === "three" && forceBatches) {
+        const parts = String(localStorage.getItem("apex26.tlxForceHw") || "").split(",").map((p) => p.trim()).filter(Boolean);
+        if (!parts.includes("batches") && !parts.includes("1") && !parts.includes("all")) parts.push("batches");
+        localStorage.setItem("apex26.tlxForceHw", parts.join(","));
+      }
       if (be === "webgpu") {
         localStorage.setItem("apex26.gfxWgxAllowSoftware", "1");
         try { sessionStorage.setItem("apex26.wgxCapture", nativeCapture ? "0" : "1"); } catch (_) {}
@@ -131,7 +139,7 @@ export function installProbeInit(page, { backend = "webgl2", team = null, tlxFor
       if (String(msg).includes("Transition was skipped")) e.preventDefault();
     }, true);
   }, { be: backend, teamIdx: team, forceGl: tlxForceGL, keepMotion: !!motion,
-    highQuality: !!ultra, nativeCapture: !!hardware, useTlxWebgpu: !!tlxWebgpu });
+    highQuality: !!ultra, nativeCapture: !!hardware, useTlxWebgpu: !!tlxWebgpu, forceBatches: !!tlxBatches });
 }
 
 /** Snapshot why boot stalled — bare waitForFunction timeouts never name WebGL. */
