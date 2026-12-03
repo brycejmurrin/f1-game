@@ -621,6 +621,10 @@ function careerExtraReason(name, v) {
   if (typeof CareerBackup !== "undefined") { const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
   try { return new Blob([JSON.stringify(v)]).size > (name === "daily" ? CAREER_FILE_MAX_BYTES : 256 * 1024) ? name + "-too-large" : null; } catch (_) { return name + "-invalid"; }
 }
+function careerMirror() {
+  const s = typeof GameStore !== "undefined" ? GameStore.store : null;
+  return !s || typeof s.recoveryStatus !== "function" ? { pending: false, known: true, reason: null } : s.recoveryStatus();
+}
 const careerReady = () => SaveFileUI.careerReady();   // read at call time (js/ui/save-file-ui.js, #7933 m4)
 // A snapshot armed before the bundle landed holds no revisions: take it at apply time.
 // The doors read through SaveFile (#7933 m3): one reader, one skip-the-bad-part policy, the same writers.
@@ -887,6 +891,23 @@ function create(G) {
     };
     return b;
   };
+  // #8218: both CAREER FILE buttons stay closed until the mirror snapshot is known.
+  // collectCareer is synchronous, so the download still starts on the fresh tap.
+  function careerSaveBtn(id, title) {
+    const label = "SAVE CAREER FILE";
+    const button = saveBtn(id, label, title, collectCareer, () => `apex26-career-${stamp()}.json`);
+    let watched = false;
+    const arm = () => {
+      const st = careerMirror();
+      const open = !!(st.known && !st.pending);
+      button.disabled = !open;
+      button.textContent = open ? label : label + " — " + (st.pending ? "PREPARING BACKUP…" : "NOT READY — A COMPLETE BACKUP CANNOT BE READ YET");
+      const ready = st.pending && typeof GameStore !== "undefined" && GameStore.store && GameStore.store.mirror && GameStore.store.mirror.ready;
+      if (ready && typeof ready.then === "function" && !watched) { watched = true; ready.then(arm, arm); }
+    };
+    arm();
+    return button;
+  }
   const loadBtn = (id, label, title, apply, what, snapshot, maxBytes) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -1100,7 +1121,7 @@ function create(G) {
       if (inventory.open) inventoryText.textContent = "Changed settings backup: " + settingsScope(collect("changes", G)) +
         ". All settings backup: " + settingsScope(collect("all", G)) + ".";
     });
-    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
+    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions, careerMirror, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
       get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
     sections[0].append(saveHelp, inventory, ...SaveFileUI.saveButton(fileUi),
       saveBtn("pm-settings-share-preferences", "SHARE CHANGED PREFERENCES", "Changed preferences only, without progress or leaderboards.",
@@ -1115,8 +1136,7 @@ function create(G) {
       saveBtn("pm-garage-save", "SAVE GARAGE FILE", "Parts, setups, liveries and your team. Career progress and settings are excluded.",
         garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
-      saveBtn("pm-career-save", "SAVE CAREER FILE", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded.",
-        () => careerReady().then(collectCareer), () => `apex26-career-${stamp()}.json`));
+      careerSaveBtn("pm-career-save", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded."));
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
@@ -1222,9 +1242,7 @@ function create(G) {
     wrap.id = "cr-career-file";
     wrap.className = "sel-edit-row";
     wrap.append(
-      saveBtn("cr-career-save", "SAVE CAREER FILE",
-        "All six career slots and which one is live. Settings, garage builds and accounts stay out.",
-        collectCareer, () => `apex26-career-${stamp()}.json`),
+      careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
         (obj, revisions) => SaveFile.applyDoor("career", obj, { revisions }), "CAREER SAVES", careerRevisions,

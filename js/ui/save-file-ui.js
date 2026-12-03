@@ -110,6 +110,9 @@ function saveButton(ui) {
     ui.disarm(); ui.unflash(b);
     const only = ticks.filter((t) => t.checked).map((t) => t.name);
     if (!only.length) { flash(b, label, "NOTHING SELECTED", 2200); return; }
+    // #8218: no career section until the mirror snapshot is known, as SAVE CAREER FILE (never a partial backup).
+    const st = only.includes("career") ? ui.careerMirror() : null;
+    if (st && !(st.known && !st.pending)) { flash(b, label, st.pending ? "CAREER BACKUP PREPARING — TRY AGAIN" : "CAREER NOT READY — UNTICK IT", 3200); return; }
     b.disabled = true; b.textContent = `${label} — SAVING…`;
     try {
       ui.tick();

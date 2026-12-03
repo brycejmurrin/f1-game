@@ -6,39 +6,39 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2135
+      "lines": 2129
     },
     "css/data.css": {
-      "lines": 1639
+      "lines": 1638
     },
     "css/hud.css": {
-      "codeLines": 2277,
-      "lines": 2545
+      "codeLines": 2281,
+      "lines": 2550
     },
     "css/overlays.css": {
       "lines": 2048
     },
     "css/tuner.css": {
-      "lines": 1565
+      "lines": 1554
     },
     "js/agent/agentview.js": {
       "lines": 2357
     },
     "js/agent/apex.js": {
-      "codeLines": 1621,
-      "lines": 2334
+      "codeLines": 1627,
+      "lines": 2343
     },
     "js/car/car3d.js": {
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5514,
+      "codeLines": 5509,
       "gMembers": 280,
-      "lines": 9650,
-      "topLets": 122
+      "lines": 9645,
+      "topLets": 121
     },
     "js/net/lobby.js": {
-      "lines": 2390
+      "lines": 2348
     },
     "js/render/glx/glx.js": {
       "lines": 2926
@@ -50,29 +50,29 @@
       "lines": 1744
     },
     "js/render/three/tlx.js": {
-      "lines": 7429
+      "lines": 6981
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3643
+      "lines": 3677
     },
     "js/track/tracks.js": {
       "lines": 843
     },
     "js/ui/hud-layout.js": {
-      "lines": 1311
+      "lines": 1351
     },
     "js/ui/hud.js": {
-      "codeLines": 1433,
-      "lines": 2236
+      "codeLines": 1413,
+      "lines": 2215
     },
     "js/ui/photo-studio-ui.js": {
       "lines": 1253
     },
     "js/ui/select-screen.js": {
-      "lines": 1447
+      "lines": 1444
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1301
+      "lines": 1319
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8365,
+      "ceiling": 8424,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 10737,
+      "ceiling": 10838,
       "slack": 200
     },
     "bareCatches": {
@@ -104,15 +104,15 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4056538,
+      "ceiling": 4023442,
       "slack": 0
     },
     "eagerScripts": {
-      "ceiling": 295,
+      "ceiling": 294,
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 351,
+      "ceiling": 337,
       "slack": 0
     },
     "implicitAsserts": {
@@ -120,16 +120,16 @@
       "slack": 0
     },
     "rawColor": {
-      "ceiling": 275,
+      "ceiling": 274,
       "slack": 0
     },
     "rawColorDistinct": {
       "ceiling": 177,
       "slack": 0
     },
-    "rawGameReads": 300,
+    "rawGameReads": 299,
     "rawSpacing": {
-      "ceiling": 302,
+      "ceiling": 300,
       "slack": 0
     },
     "shellNodes": {
@@ -150,10 +150,10 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2351,
+      "ceiling": 2341,
       "slack": 0
     },
-    "vmSrcLoads": 598,
+    "vmSrcLoads": 599,
     "waitForTimeout": 66,
     "waitNoPolling": {
       "ceiling": 40,

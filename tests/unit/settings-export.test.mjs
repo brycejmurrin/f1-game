@@ -148,7 +148,7 @@ function bootImportUI(opts = {}) {
       const before = opens;
       button.click();
       if (opens === before) return false;
-      const picker = dom.document.querySelector("input");
+      const picker = [...dom.document.querySelectorAll("input")].find((el) => el.type === "file");   // not SAVE FILE's checkboxes
       picker.files = [opts.fileReader ? { pending: promise } : { text: () => promise }]; picker.onchange();
       if (confirm) promise.then(() => {
         if (button.textContent === "APPLY SETTINGS FILE") button.click();
@@ -391,7 +391,8 @@ test("backup action navigation exposes one section without exporting or importin
       assert.equal(b.dom.byId("pm-files-show-" + id).getAttribute("aria-controls"), "pm-files-" + id);
     }
   }
-  assert.equal(b.dom.document.querySelector("input"), null, "navigation must not launch a file chooser");
+  // SAVE FILE's section checkboxes are inputs too (#7933 m5): only a file chooser counts.
+  assert.equal([...b.dom.document.querySelectorAll("input")].some((el) => el.type === "file"), false, "navigation must not launch a file chooser");
   assert.equal(b.reloads(), 0);
   assert.deepEqual([...b.disk], before);
   assert.ok(host.children.some((el) => el.getAttribute("data-help") === "keep" && /accounts are excluded/.test(el.textContent)), "backup exclusions stay visible outside optional help");
@@ -423,7 +424,7 @@ test("Saves & Data offers keyboard tab navigation and arrangeable actions only i
     assert.equal(pane.hidden, false);
     for (const region of visible) assert.ok(pane.querySelector(regions[region].selector), region + " in " + to);
   }
-  assert.equal(dom.document.querySelector("input"), null);
+  assert.equal([...dom.document.querySelectorAll("input")].some((el) => el.type === "file"), false);   // SAVE FILE's checkboxes are inputs
   assert.equal(b.reloads(), 0);
 });
 
@@ -2075,7 +2076,7 @@ test("M6: the SPEC resMode default is UiScale.defaultResMode() when scale.js shi
 function pickerFile(b, button, file) {
   button.click();
   if (button !== b.button) button.click();
-  const picker = b.dom.document.querySelector("input");
+  const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
   picker.files = [file]; picker.onchange();
 }
 
@@ -2308,7 +2309,7 @@ test("Saves and Data exposes independent garage and career loaders without dupli
     const button = b.dom.byId(id);
     button.click(); assert.ok(button.textContent.includes("OVERWRITE " + scope));
     button.click();
-    const picker = b.dom.document.querySelector("input");
+    const picker = [...b.dom.document.querySelectorAll("input")].find((el) => el.type === "file");
     picker.files = [{ text: () => Promise.resolve(JSON.stringify({ format, settings: { audio: { volMusic: 0.2 } } })) }];
     picker.onchange(); await Promise.resolve();
     assert.equal(b.disk.has("apex26.volMusic"), false, "domain loaders refuse settings files");
@@ -3137,4 +3138,21 @@ test("SAVE FILE: an unticked section is never written; the file loads back throu
   assert.equal(load.textContent, "APPLY FILE");
   load.click();
   assert.equal(c.disk.get("apex26.volMusic"), "0.25");
+});
+test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE CAREER FILE does (#8218)", async () => {
+  const urls = [];
+  const b = bootImportUI({ globals: { Blob, URL: { createObjectURL: (blob) => { urls.push(blob); return "blob:test"; }, revokeObjectURL() {} },
+    NativeDownload: { viable: () => false, isCancelled: () => false, saveBlob() {} } } });
+  let status = { pending: true, known: false, reason: null };
+  b.GameStore.store.recoveryStatus = () => status;
+  const button = b.dom.byId("pm-file-save");
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — CAREER BACKUP PREPARING — TRY AGAIN");
+  status = { pending: false, known: false, reason: "unreadable" };
+  await button.onclick();
+  assert.equal(button.textContent, "SAVE FILE — CAREER NOT READY — UNTICK IT");
+  assert.equal(urls.length, 0, "no partial backup is ever downloaded");
+  b.dom.byId("pm-file-save-career").checked = false;
+  await button.onclick();
+  assert.equal(urls.length, 1, "without the career section the file saves");
 });

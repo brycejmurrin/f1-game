@@ -5206,6 +5206,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/terrain-query.js",
+      "global": "TrackTerrainQuery",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/api-wrap.js",
       "global": "SceneryApiWrap",
       "roster": "LAZY_TRACK_BUILD"

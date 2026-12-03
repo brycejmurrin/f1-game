@@ -274,6 +274,7 @@
     "// but-unapplied. This is the mirror — a class the markup wears that no rule",
     "// matches, which reads as styled and is not. Pure source scan, ~0.3 s.",
     "tests/unit/class-usage.test.mjs",
+    "tests/unit/classified-clock.test.mjs",
     "// tools/lib/cli-args.mjs: unknown flag is an error with the near miss, =/space forms agree, --help (#1697).",
     "tests/unit/cli-args.test.mjs",
     "// #8055 S5: every tools/** CLI's --help names its declared flags and --json keys; offenders in a shrinking allowlist. Spawns ~40 --help runs, ~5 s.",
