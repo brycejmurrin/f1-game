@@ -5598,7 +5598,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);
     }
-    c.energy = Math.min(1, c.energy + regenFor(c) * REGEN_BRAKE_MUL * Math.min(1, REGEN_PEDAL_K * brakeLvl) * regenSpeedK(c) * dt);   // pedal-proportional (#7922 m3)
+    c.energy = Math.min(1, c.energy + regenFor(c) * REGEN_BRAKE_MUL * (c.human ? Math.min(1, REGEN_PEDAL_K * brakeLvl) : 1) * regenSpeedK(c) * dt);   // the player's pedal scales it (#7922 m3)
   } else if (!onThrottle) {
     // coasting: gentle engine-braking/drag both ways (don't snap reverse to 0).
     // X-mode sheds part of that drag — a lift-and-coast in the low-drag wing
