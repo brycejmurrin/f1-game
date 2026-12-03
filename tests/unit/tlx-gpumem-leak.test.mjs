@@ -27,6 +27,7 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 const TSL = THREE.TSL;
+vm.runInThisContext(read("js/render/three/tlx-shadow-math.js"), { filename: absSrc("js/render/three/tlx-shadow-math.js") });
 vm.runInThisContext(read("js/render/three/tlx-shadow.js"), { filename: absSrc("js/render/three/tlx-shadow.js") });
 
 function srcGeometry(withColor) {
