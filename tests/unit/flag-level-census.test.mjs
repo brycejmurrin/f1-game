@@ -45,7 +45,7 @@ export function census(files = walk(path.join(ROOT, "js"))) {
 // Shrink-only. Lower a number (or delete a row) when a file stops spelling the level; never raise one.
 const BASELINE = {
   "js/audio/panel": 1,
-  "js/game": 20,
+  "js/game": 15,
   "js/input/phone-pad-page": 1,
   "js/physics/ai-strategy": 2,
   "js/race/driving-coach": 2,

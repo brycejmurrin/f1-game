@@ -797,6 +797,14 @@ const RaceControl = (function () {
     }
     return (ringOk = true);
   }
+  // THE CAUTION RULE PER CAR (#7930 m5, #7506 phase 6): what each flag level asks
+  // of a car on track, by level. `cap` is the speed cap as a fraction of vTop
+  // (0 = none); `queue` caps through scQueueFrac's SC train instead; `hold` keeps
+  // an AI in its place behind the car ahead (holdCap). game.js updateCar reads it.
+  // Per level GREEN, YELLOW (local, no cap), VSC (the delta pace), SC (the queue), RED (walking pace: every fade stays finite).
+  const rule = (cap, queue, hold) => Object.freeze({ cap, queue, hold });
+  const CAR_RULE = Object.freeze([rule(0, false, false), rule(0, false, false), rule(0.6, false, true), rule(0, true, true), rule(0.02, false, false)]);
+  function carRule(level) { return CAR_RULE[level] || CAR_RULE[LEVEL.GREEN]; }
   function scQueueFrac(c, cars, total, leader, vTop, skip) {
     // A leader in the pit lane (or out) is not the front of the queue: the
     // first car still on track by cumulative prog is. Otherwise that car's
@@ -859,6 +867,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { RED: 4, create, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { RED: 4, create, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);
