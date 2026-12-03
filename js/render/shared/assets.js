@@ -1099,8 +1099,8 @@ const Assets = (function () {
   // Never rejects; a missing or failing pack resolves 0 at once, a hanging
   // fetch resolves at the timeout so an offline boot still builds the track.
   // With `src` (a scenery closure's source text, see loadModelsFor) it waits on
-  // only the models that closure names: 29 of 77 across five circuits, none
-  // for the rest, which resolve at once. Without it, the whole pack.
+  // only the models that closure names (a handful of circuits; none
+  // for the rest, which resolve at once). Without it, the whole pack.
   function modelsReady(timeoutMs, src) {
     if (src !== undefined && !src) return Promise.resolve(0);
     const run = (src !== undefined ? loadModelsFor(src) : loadModels()).catch(() => 0);

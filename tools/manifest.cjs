@@ -1199,7 +1199,6 @@ const LAZY_RACE_SESSION = [
   "js/race/damage-handling.js",   // DamageHandling: the opt-in DAMAGE → HANDLING read (#1578; OFF = no effect)
   "js/race/duel.js",
   "js/race/session-records.js",
-  "js/race/medal-ledger.js",   // MedalLedger: pure tierFor over Quali.medalFor (#6961); unreferenced by eager code
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
   "js/race/pit-lane.js",
