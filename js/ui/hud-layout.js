@@ -1146,6 +1146,16 @@ const HudLayout = (function () {
     }
     return e;
   }
+  // Overlay specific preset entries on the active bank, including sparse placements inherited from Shared.
+  function stagePlacements(placements, setName, pn) {
+    const sn = setArg(setName), p = profArg(pn), st = stored();
+    const before = st[p][sn], entries = normSet(placements, sn, p);
+    if (!Object.entries(entries).some(([id, entry]) => !before[id] || !sameEl(before[id], entry))) return false;
+    st[p][sn] = { ...before, ...entries };
+    save(st, true, sn, p);
+    apply();
+    return true;
+  }
   function resetEl(id, setName, pn, live) {
     if (IDS.indexOf(id) < 0) return null;
     const sn = setArg(setName), p = profArg(pn), st = stored();
@@ -1163,9 +1173,26 @@ const HudLayout = (function () {
   }
 
   // Sparse snapshots preserve automatic placement, including on a different handset.
-  function arrangeSnapshot(setName, pn) { return stored()[profArg(pn)][setArg(setName)]; }
+  function arrangeSnapshot(setName, pn) {
+    const raw = rawLayout(), sn = setArg(setName), p = profArg(pn), side = islandSlot();
+    if (!side) return migrate(raw)[p][sn];
+    const own = raw.byIsland?.[side]?.[p]?.[sn];
+    return own && typeof own === "object" && !Array.isArray(own) ? normSet(own, sn, p) : { _inherit: 1 };
+  }
   function restoreSnapshot(setName, pn, snapshot) {
-    const st = stored(), sn = setArg(setName), p = profArg(pn);
+    const sn = setArg(setName), p = profArg(pn), side = islandSlot();
+    if (snapshot?._inherit === 1 && side) {
+      const out = { v: 4, ...rawLayout() }, prof = out.byIsland?.[side]?.[p];
+      if (prof?.[sn]) {
+        delete prof[sn];
+        if (!Object.keys(prof).length) delete out.byIsland[side][p];
+        if (!Object.keys(out.byIsland[side]).length) delete out.byIsland[side];
+        if (!Object.keys(out.byIsland).length) out.byIsland = undefined;
+      }
+      draft = out; draftBase = store ? store.get(KEY, null) : null; apply();
+      return;
+    }
+    const st = stored();
     st[p][sn] = snapshot;
     save(st, true, sn, p);
     apply();
@@ -1343,7 +1370,7 @@ const HudLayout = (function () {
     PACK_AIR, cardSizing,
     holdArrangePreview: (on) => { arrangePreview = !!on; },
     get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, scaleOf, relativeSize, setCam, apply, fit, clearReadouts, build,
-    camSet, shown: () => shown(), profile, all, migrate, presetLayout, applyPreset, presetOf,
+    camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
     keepClear, maxRect, keepUser, ctrlRects,
   };

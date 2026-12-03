@@ -31,9 +31,11 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - Group at launch: at most 3 small `ready` issues of one area or the same files become one `batch` issue
   (`## Members`, `## Merge order`; `tools/ci/lib/gh-rows.mjs` `batchMembers`), one worker, one PR, about 400 changed lines at most
   (Bryce's `decision: B1`, PR #6377); unrelated issues stay one PR each.
-- Adopt only a lapsed or handed-back lease, never a parked one (skill `steward` §Lane 3). `pr-board.mjs --brief`
-  prints `lease …` and `churn: adopted Nx`; a `land` PR whose until-time passed reads `lease lapsed` (#7837 F2): check
-  its owner with `list_sessions` (archived → adopt or `CONTINUE PR`); a churn PR (3+ adopters) gets one worker that stays until `land`.
+- Adopt only a lapsed or handed-back lease, never a parked one while its label stands (skill `steward` §Lane 3).
+  `pr-board.mjs --brief` prints `lease …` and `churn: adopted Nx`. A `land` PR is re-owned only on a red check, a
+  failed or REFUSED `gate`, a conflict or a red train car (steward §After land); `lease lapsed` (#7837 F2) with an
+  archived owner alone is `WATCH #n` to the PR sentinel, never a `CONTINUE PR` (15 of 59 adoptions in 22 h were green
+  queued `land` PRs, #8360 row 2); a churn PR (3+ adopters) gets one worker that stays until `land`.
 - Re-verify on the deploy tip first; a worker closes an already-fixed issue with evidence and opens no PR.
 - A hunt, survey or plan issue is a STAGING issue: close it once every row is handed off, not when built; parked rows go to the rolling decisions and device-checks issues (D-059).
 - Filed issues: one type, `area:*`, `source:*`; a hunt or Gardener reports as a `tracking` issue (steward labels.md).
@@ -46,7 +48,11 @@ restated rules drifted into three wordings and one contradicted the skill [14].
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints its
   id; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
 - One Claude Link window per wave: ONE hands-off bridge `drive` run (#6425) for every pending device check, one ask to
-  Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing; memory `phone-checks-via-claude-link.md`).
+  Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing). Bryce, 2026-11-24 ~21:50Z, "I want to use Claude
+  connect for any phone checks", and ~00:44Z next day, "I can't leave my game session on phone to come back and tell
+  you anything": one bridge issue per device, ONE link and every physical step up front, never a mid-run report from
+  him; read the outcome with bridge commands and post each PR's `device check:` comment yourself (only the tactile
+  part is his); the Safari tab or desktop window stays in front, or its frame numbers are void (skill `phone-bridge`).
 - A TAKEOVER brief states evidence, not a verdict: the lease line, the newest commit trailer and comment time on the
   PR, never "the owner cannot be reached" [11]. Post the adoption comment yourself before launching.
 
@@ -78,6 +84,10 @@ top-down and stops at the first row the counts refuse; the status page prints th
 
 Bryce's explicit ask overrides the list for that wave; name his words and time in the brief's ASK line.
 
+Bryce, 2026-11-25 ~00:35Z: read-only roles "don't rely on the merge queue". Rows 4-8 wait only on their own counts and
+the D-059 pause, never "until the queue drains"; a worker waits only on a real code dependency (name the PR and
+launch at its merge), and overlap in the same lines is a coordination note in its brief (D-033), not a wait.
+
 ## The brief
 
 Generate it, do not hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
@@ -94,12 +104,17 @@ rotates, and every rotation re-pointed 14–17 workers by hand (#8019). Workers 
 orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a literal `session_…` on the address or
 MESSAGE ME line. Exits: the tool's header.
 
+**Worker cap, the one home:** `STOP AT: start+250k` (pass `stopAt: "start+250k"`) and $10 soft (cost). The brief's
+first `STOP AT` line is what `context-cap.py` reads; `tools/ci/worker-prompt.md` `Caps:`, steward §Lane 5 and skill
+`handoff` point here and state no number (#8360 row 4). A role that needs another budget says so in its own brief.
+
 ```text
 <ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
 
 ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
 TASK: <the one unit; what a player or an agent would see when it is done>
+FIRST STEP: <hunt, review, audit, verify or read-only roles only: brief.mjs prints its caller-count line here>
 EVIDENCE: <the measurement or repro, its command, the precedent PR to copy; name JS symbols as apex-lsp calls, e.g. `lsp_callers Tracks.curvature`>
 STATE: head <sha> at <time>; open PRs that touch the same paths (shared, not a blocker: D-033): <list>; decisions already made: <comment URLs>
 PROFILE: (phone UI only) newest `tests/data/settings-live-export-*.json`, dated <date>; quote it, do not trust a number in this brief over that file [16]
@@ -109,7 +124,7 @@ OWNED: <paths the worker may edit> | none (read-only)
 FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) without Bryce's tap
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
-STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
+STOP AT: start+250k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
@@ -119,6 +134,12 @@ LAUNCH: (create_session metadata; not part of the sent text)
 
 ## While workers run
 
+- **Task list** (Bryce, 2026-11-20 ~07:14Z and 2026-11-25 ~05:27Z: "always have a task list of full plan"): at start,
+  before any other work, build the FULL plan with TaskCreate from the hand-off, the Board and a PR and session
+  survey: one task per stream (each blocked PR chain, the landing set, the batch workers, the taps Bryce owes, upkeep),
+  each with its owning session and next trigger. Update it in the same turn as any merge, launch, archive, decision or
+  tap; it is what survives a compaction. Each cycle read every live worker unprompted (the watchdog below): archive
+  the done or merged, nudge one whose blocker cleared, relaunch one at its cap.
 - Each cycle, and on every child-session event, run the quota watchdog `tools/ci/child-health.mjs` (#5844; usage in
   its header): save `list_sessions {mine:true}` and pass `--blocks` with #1780's comments saved from
   `gh api 'repos/brycejmurrin/f1-game/issues/1780/comments?per_page=100&page=<n>'` (every page), so it reads every live session
@@ -155,7 +176,7 @@ LAUNCH: (create_session metadata; not part of the sent text)
 
 ## Standing routines
 
-Bryce, 2026-11-25 (memory `orchestrator-routines.md`): two `create_trigger` tasks bound to your own session, initiation
+Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a half-hour light check): two `create_trigger` tasks bound to your own session, initiation
 `human_request`; a successor re-creates both and disables the old ones (`update_trigger enabled:false`), never deletes.
 Before `create_trigger`, read your lineage depth with `get_session` (`lineage.depth` against its `limit`): at the limit
 the platform refuses, so print ONE paste-in prompt for Bryce instead of retrying (`docs/plans/2026-10-19-fleet-redesign.md`
@@ -168,15 +189,18 @@ round 2).
   ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `scratch/`; act reversibly and
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
-  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
+  AskUserQuestion while he is active, else the Needs comment); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
-  `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
+  `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE`, onto the status page; #7837 F3),
+  land-stall: a `→ RETRIGGER` row (`land`, no ready-tier CI on its head: no train boards it) or a `STALE-GATE #n`
+  line (its gate names a closed train) is a stall: its live owner, else one orchestrator re-flip (`ccr/convert_to_draft`,
+  then `ccr/ready_for_review`), which starts the ready run whose finish re-gates it, logged (#8353 row 1),
   `pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n` line → `WATCH #n`
   to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4; #8019 C1),
   and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,
   not "land.yml has it" (#7837 F1); at most 3 orchestrator-requested syncs at once while the CI queue is deep (F4);
   red or conflict → the owner, else one `CONTINUE PR`; green draft 30+ min, idle owner → nudge to land; fixable gate
-  row or voided `config-ok` → the owner (Bryce-only: AskUserQuestion); a merge → one line, archive the worker.
+  row or voided `config-ok` → the owner (Bryce-only: AskUserQuestion while he is active, else Needs); a merge → one line, archive the worker.
 
 ## Status page
 
@@ -222,12 +246,18 @@ is a cache of it.
 - **Stable rules from the 2026-11-30 playbook:** bodies go through a file written in an EARLIER call (`-F
   body=@<abs file>`) and the API path is spelled literally (a `$VAR` in it is refused); a hook or classifier refusal is
   final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
-  `AskUserQuestion` only while he is active in the session.
+  `AskUserQuestion` only while he is active in the session (Bryce, 2026-11-24 ~22:27Z: "always use ask user question
+  tool to notify me if you need something"): 1-4 questions, each standing alone, your pick first and marked
+  "(Recommended)", never for status; his answer reaches the worker only as a reply on the
+  PR or issue starting `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6, the one relay form).
 
 ## Cross-host requests
 
 For a `needs-orchestrator` request, keep the comment's ID or nonce with the request. Reply with
-`orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement.
+`orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement, within the
+ack deadline of one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle
+answers every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes to that
+host's runner (DAD for cursor/grok, #7854), never a takeover.
 Before clearing its own label, the requesting host checks that every outstanding request it made on the item
 has a matching acknowledgement. The Cursor relay applies the same match when DAD holds the label. See the
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990) for a matched receipt.

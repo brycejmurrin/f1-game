@@ -46,12 +46,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { FAILED_JOB } from "./lib/conclusions.mjs";
+import { GUARDS_A_JOB, parseGuardsRecord, findGuardsRecord } from "./lib/guards-record.mjs";
+import { passedFirstAttempt } from "./lib/green.mjs";
 
 export const RECORD_TITLE = "apex-selected";
 export const LEG_PREFIX = "Selected specs (change-aware gate)";
 export const VERDICT_JOB = "Selected specs (verdict)";
 export const SELECT_JOB = "Select specs for this change";
-export const GUARDS_A_JOB = "Structural guards (tooling A)";
 const SHA = /^[0-9a-f]{40}$/;
 
 /** The plan's identity: which specs its legs run, under which circuit filters. Shard layout and budget are not part of it. */
@@ -75,11 +76,8 @@ export function parseRecord(message) {
   const m = /^plan=([0-9a-f]{64}) dropped=(\d+) base=([0-9a-f]{40}|none)$/.exec(String(message || "").trim());
   return m ? { key: m[1], dropped: Number(m[2]), base: m[3] } : null;
 }
-export function parseGuardsRecord(message) {
-  // `tree=` since 2026-11-25 (#6557 P1); an older record has none and reads as tree "none".
-  const m = /^mode=(full|changed|unknown) base=([0-9a-f]{40}|none)(?: tree=([0-9a-f]{40}|none))?$/.exec(String(message || "").trim());
-  return m ? { mode: m[1], base: m[2], tree: m[3] || "none" } : null;
-}
+/** The tooling A record and its job live in lib/guards-record.mjs (#7408 row 2); re-exported for this file's callers. */
+export { GUARDS_A_JOB, parseGuardsRecord };
 
 const strip = (name) => String(name || "").replace(/^ci \/ /, "");
 
@@ -168,7 +166,7 @@ export function decide(q) {
     const aJobs = named(jobs, GUARDS_A_JOB);
     const notes = aJobs.length === 1 && aJobs[0].id ? q.annotationsOf(String(aJobs[0].id)) : [];
     if (!Array.isArray(notes)) return no(`the annotations lookup for run ${id} failed`);
-    const g = parseGuardsRecord(notes.find((a) => a && a.title === "apex-guards")?.message);
+    const g = findGuardsRecord(notes);
     const match = g ? g.base === q.base && (g.tree === q.tree || (g.tree === "none" && sameHead)) : false;
     if (!match) {
       // A red we cannot place: no record at all (it died before tooling A recorded), or a tree-less record (before
@@ -183,7 +181,7 @@ export function decide(q) {
   }
   for (const { r, id, jobs } of matched) {
     if (r.conclusion === "success") {
-      if ((Number(r.run_attempt) || 1) !== 1) return no(`run ${id} tested this tree and passed on attempt ${r.run_attempt}, not its first — a red`);
+      if (!passedFirstAttempt(r)) return no(`run ${id} tested this tree and passed on attempt ${r.run_attempt}, not its first — a red`);
       continue;
     }
     if (clean(r, jobs)) continue; // cancelled with no failed job: superseded, not a red

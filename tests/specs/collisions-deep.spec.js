@@ -7,13 +7,12 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s
 // (boot-guard specs, 2026-09-01) and the 8 s wait failed 9 of 33 tests solo.
 async function startRace(page) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => window.__apex.go());
@@ -155,8 +154,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("street-circuit wall: hard barrier pins the player and scrubs speed", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monaco", "day", "dry"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.go());
@@ -185,8 +183,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("drift into a wall stays stable (no NaN, no fly-off)", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0.9 });   // very slidey
@@ -220,8 +217,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("sandwiched between two rivals: player stays on track, no merge, no NaN", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0 });
@@ -289,8 +285,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("AI shoving the player toward the wall can't push them through it", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monaco", "day", "dry"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.go());
@@ -308,8 +303,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("five-car pileup around the player stays bounded and finite", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0.2 });
@@ -357,8 +351,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("driver↔AI contact never NaNs or desyncs prog/s for the player", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.jump(0.3, 45, 0);
@@ -382,8 +375,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   // frame with corr≈0 (at slop) and never runs rear-end momentum transfer — the
   // player grinds to a crawl ("stuck after hitting another car").
   test("closing into a traffic nest does not speed-death via perpetual side-rub", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.race("monaco", "day", "dry"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.go());

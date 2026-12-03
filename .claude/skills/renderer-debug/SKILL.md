@@ -60,8 +60,9 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
    - Cross-backend look: `node --test tests/unit/backend-surface-parity.test.mjs`.
    - Browser specs (`webgl-probes`, `tlx-probes`, ...) are CI group `gfx`: the PR's
      own CI runs them; a whole group (`remote-group.mjs gfx`) is Bryce's opt-in.
-6. **Real GPU check:** dispatch `gpu-census.yml` on `macos-latest` and read its
-   Verdict step ([references/phone-reports.md](references/phone-reports.md)).
+6. **Real GPU check:** request `gpu-census.yml` on `macos-latest` by pushing an edit
+   of `.github/gpu-census-request.json` and read its Verdict step (a worker cannot
+   dispatch it: [references/phone-reports.md](references/phone-reports.md) §Requesting the census).
 
 ## References
 
@@ -69,7 +70,7 @@ DEFAULT), **GLX** (`js/render/glx/`, explicit WebGL2 and the universal fallback)
   need the rendering-stack file map, the full Step 0 fallback trace, or to rule
   out a DOM overlay or soft-present gap.
 - [references/phone-reports.md](references/phone-reports.md) — read when the bug
-  was seen on an iPhone, Safari or a Mac, or before dispatching `gpu-census.yml`.
+  was seen on an iPhone, Safari or a Mac, or before requesting `gpu-census.yml`.
 - [references/tlx.md](references/tlx.md) — read when `env.backend` is `three`:
   TLX files, `tlxForceHw`, the probe flags, Safari WGSL on the TLX leg.
 - [references/tlx-transparent-cars.md](references/tlx-transparent-cars.md) — read

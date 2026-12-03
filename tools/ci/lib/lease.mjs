@@ -3,7 +3,9 @@
 //
 // Grammar of the ```handoff block's `owner:` line (#5847, #6887 phases 3 and 4):
 //   owner: <host>:<session> until <ISO UTC>    a live lease (at most 4 h ahead)
-//   owner: landing <host>:<session>            the owner added `land` and ended (steward §Land 4): GitHub lands it
+//   owner: landing <host>:<session> until <ISO UTC>   the owner added `land` and ended (steward §Land 4): GitHub lands
+//                                              it; `lapsed` once the until-time passes (#8075 row 1). An older
+//                                              `owner: landing …` with no until-time still reads `landing`.
 //   owner: released <host>:<session>          the owner handed it back with a `releases PR #<n>` comment
 //   owner: none                                 nobody holds it
 // A PR body written before the two new words still reads right: a `releases PR #<n>` comment newer than every
@@ -52,11 +54,14 @@ export function ownerEvents(comments, number) {
 }
 
 /** The lease state for an owner line, the PR's labels and (optional) its comments. Pure. First match wins:
- *  the `landing`/`released` word → it; no owner → none (or released when the newest owner act is a release);
+ *  the `landing`/`released` word → it (a `landing` lease past its until-time → lapsed); no owner → none (or released when the newest owner act is a release);
  *  newest owner act a release → released; `land` label → landing (lapsed past its until-time); no until-time → open; a park label → parked
  *  (up to PARK_GRACE_HOURS past the until-time) or lapsed; else live until the until-time, then lapsed. */
 export function leaseState({ owner, until, labels = [], comments = null, number = null }, now = Date.now()) {
   const w = leaseWord(owner);
+  // #8075 row 1: a landing lease lapses like any other once its until-time passes (8 landing leases with no until-time
+  // sat on the 2026-12-03 board); one written before the until-time existed keeps reading `landing`.
+  if (w === "landing" && until && now >= Date.parse(until)) return "lapsed";
   if (w) return w;
   const evs = comments && number != null ? ownerEvents(comments, number) : [];
   if (evs.length && evs[evs.length - 1].kind === "release") return "released";

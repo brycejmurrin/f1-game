@@ -61,17 +61,8 @@ test("SceneryThemes resolves neutral defaults and unknown themes fall back to ne
 test("SceneryThemes exposes only the immutable public operations", () => {
   const Themes = load(P.SCENERY_THEMES, "SceneryThemes");
 
-  assert.deepEqual(Object.keys(Themes).sort(), ["resolve", "variant"]);
+  assert.deepEqual(Object.keys(Themes).sort(), ["resolve"]);
   assert.equal(Themes.THEMES, undefined);
-});
-
-test("SceneryThemes variant selection is stable and bounded", () => {
-  const Hash32 = load("js/core/hash32.js", "Hash32");
-  const Themes = load(P.SCENERY_THEMES, "SceneryThemes", { Hash32 });
-  const choices = ["flat", "sawtooth", "cantilever"];
-  const first = Themes.variant("spa", "pit-roof", 3, choices);
-  assert.equal(first, Themes.variant("spa", "pit-roof", 3, choices));
-  assert.ok(choices.includes(first));
 });
 
 function landmarkHarness(overrides = {}) {

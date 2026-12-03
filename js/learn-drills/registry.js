@@ -170,13 +170,15 @@ const DrillRegistry = (function () {
       return true;
     }
 
-    /** RETRY (the card, the guide's chip): back to the begin() checkpoint, a fresh run. */
+    /** RETRY (the card, the guide's chip): back to the begin() checkpoint, a fresh run.
+     *  A drill with vary() reapplies it first, so the Dive Test's higher run asks for a new prediction. */
     function retry() {
       if (!current) return false;
       if (typeof DrillCard !== "undefined") DrillCard.hide();
       current.result = null;
       current.run = null;
       if (typeof current.d.retry === "function") return !!current.d.retry(G, port);   // a sim drill replays its own rounds
+      if (typeof current.d.vary === "function") current.d.vary(G, current.variant);
       return !!hooks.retry();
     }
 

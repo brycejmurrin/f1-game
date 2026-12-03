@@ -1651,9 +1651,10 @@ function speakHud(player, cars, timeTrial) {
   }
   if (!els.flag) return;
   const cn = G.cautionInfo ? G.cautionInfo() : null;
-  const caution = !!(cn && (cn.level > 0 || cn.owed > 0));
-  const txt = !caution ? "" : cn.level === 1 ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")
-    : cn.level === 2 ? "VSC" : cn.level === 4 ? "RED FLAG" : cn.level === 3 ? "SAFETY CAR" : "";
+  const { LEVEL, LABEL } = RaceControl;
+  const caution = !!(cn && (cn.level > LEVEL.GREEN || cn.owed > 0));
+  const txt = !caution ? "" : cn.level === LEVEL.YELLOW ? "YELLOW" + (cn.sector >= 0 ? " S" + (cn.sector + 1) : "")
+    : cn.level > LEVEL.YELLOW ? LABEL[cn.level] || "" : "";
   if (caution) {
     if (txt !== _flagSaid) { _flagSaid = txt; if (txt) sayFlag(cn); }
   } else _flagSaid = "";
@@ -1706,9 +1707,9 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     // Safety Car / red flag (B7.2.2c) and LOW GRIP (B7.2.2d) close it; a
     // yellow or VSC flying on lap 1 must not be named as the reason.
     otReason = pitHeld ? "pit-lane"
-      : caution && caution.level >= 3 ? "caution"
+      : caution && caution.level >= RaceControl.LEVEL.SC ? "caution"
       : caution && caution.lowGrip ? "low-grip"
-      : leader && leader.lap > 1 ? "race-control"
+      : leader && leader.lap > 1 ? "race-control"   // the post-Safety-Car / red-flag hold (otHoldLap)
       : leader ? "opening-lap" : "waiting-for-leader";
   }
   const otReady = !!player.otArmed;
@@ -1740,6 +1741,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
                     : otReason === "low-grip" ? "OT · LOW GRIP"
                     : otReason === "opening-lap" ? "OT · LAP 1"
                     : otReason === "waiting-for-leader" ? "OT · GRID"
+                    : otReason === "race-control" ? "OT · RESTART"
                     : "NO OVERTAKE")
                   : otReady ? "OT READY " + mjTxt
                   : otPaused ? "OT PAUSED " + mjTxt : otHeld ? "OT HELD " + mjTxt
@@ -1751,6 +1753,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
         : otReason === "low-grip" ? hT("hud.overtake.lowGrip", null, "Overtake off in low grip conditions")
         : otReason === "opening-lap" ? hT("hud.overtake.openingLap", null, "Overtake unavailable on lap 1")
         : otReason === "waiting-for-leader" ? hT("hud.overtake.waitingLeader", null, "Overtake waiting for the leader")
+        : otReason === "race-control" ? hT("hud.overtake.restart", null, "Overtake held after the restart — available from the next lap")
         : hT("hud.overtake.unavailable", null, "Overtake unavailable"))
       : otReady ? hT("hud.overtake.ready", { time: mjTxt }, "Overtake ready, {time} — press to deploy")
       : otPaused ? hT("hud.overtake.paused", { time: mjTxt }, "Overtake paused, {time} — press to switch off")
@@ -1777,7 +1780,11 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
   hData(els.aero, "zone", autoAero ? (xOpen ? "straight" : "auto") : (xOpen || noZones) ? null : dz === 0 ? "in" : dz < 900 ? "near" : null);
   hText(els.aero, aeroText);
   hAttr(els.aero, "aria-label", autoAero ? (xOpen ? hT("hud.aero.autoStraight", null, "Automatic Straight Mode active") : hT("hud.aero.auto", null, "Active aero automatic"))
-    : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active") : hT("hud.aero.manual", null, "Active aero manual"));
+    : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active")
+    // The name carries what the chip shows (#8334 row 3); metres in 10s so a 10 Hz paint does not chatter.
+    : dz === 0 ? hT("hud.aero.inZone", null, "Active aero manual, in the aero zone")
+    : dz < 900 ? hT("hud.aero.zoneAhead", { m: Math.min(890, Math.max(10, Math.round(dz / 10) * 10)) }, "Active aero manual, aero zone in {m} m")
+    : hT("hud.aero.corner", null, "Active aero manual, Corner Mode"));
 }
 
 function updateHud(force, dtMs) {
@@ -2092,7 +2099,7 @@ function updateHud(force, dtMs) {
       // level text only, so the countdown never re-reads the flag.
       const owe = owed ? "LET " + (cn.owedCode || "THE CAR") + (cn.owed > 1 ? " +" + (cn.owed - 1) : "") + " BY " + Math.ceil(cn.owedT) + "s" : "";
       hText(els.flag, owe ? (txt === "SAFETY CAR" ? "SC" : txt) + (txt ? " \u00b7 " : "") + owe : txt);
-      hClass(els.flag, cn.level === 4 ? "flag-red" : cn.level === 3 ? "flag-sc" : cn.level === 2 ? "flag-vsc" : "flag-yellow");
+      hClass(els.flag, RaceControl.isRed(cn.level) ? "flag-red" : RaceControl.isSC(cn.level) ? "flag-sc" : cn.level === RaceControl.LEVEL.VSC ? "flag-vsc" : "flag-yellow");
     }
     if (blueCar) {
       hText(els.flag, "BLUE FLAG " + (blueCar.code || ""));
@@ -2120,9 +2127,11 @@ function updateHud(force, dtMs) {
 // of overwriting it. Once per change of the chip's text, never per HUD tick;
 // spelled out in full words because "VSC" and "S2" are glyphs to the eye and
 // noise to a voice.
+const SAID = ["", "YELLOW FLAG", "VIRTUAL SAFETY CAR", "SAFETY CAR", "RED FLAG"];   // by level; unknown says nothing (#7930 m5)
 function sayFlag(cn, words) {
-  const said = "RACE CONTROL: " + (words ? words : cn.level === 1 ? "YELLOW FLAG" + (cn.sector >= 0 ? ", SECTOR " + (cn.sector + 1) : "")
-    : cn.level === 2 ? "VIRTUAL SAFETY CAR" : cn.level === 4 ? "RED FLAG" : "SAFETY CAR");
+  const named = words || SAID[cn.level] && SAID[cn.level] + (cn.level === RaceControl.LEVEL.YELLOW && cn.sector >= 0 ? ", SECTOR " + (cn.sector + 1) : "");
+  if (!named) return;
+  const said = "RACE CONTROL: " + named;
   if (typeof LiveRegion !== "undefined") LiveRegion.say(said, "flag");
   else if (els.announceLive) els.announceLive.textContent = said;
 }

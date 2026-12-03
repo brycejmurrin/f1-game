@@ -39,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shellparse import ParseError, commands, SHELLS  # noqa: E402
@@ -700,11 +701,14 @@ def rest_write(path, method, fields, inp):
         name = lab.group(1)
         if method == "PUT" or (method == "DELETE" and not name):
             refuse(REST_HOW + "replacing or clearing a label list. Add one label (POST …/labels -f 'labels[]=x') or remove one (DELETE …/labels/x).")
-        if name and name.replace("%20", " ") in OWNER_ONLY_LABELS:
+        # GitHub label names are case-insensitive (`HOLD` removes or applies `hold`), and a path name may be %-encoded.
+        name = urllib.parse.unquote(name).strip().lower() if name else name
+        if name and name in OWNER_ONLY_LABELS:
             refuse(REST_HOW + "'%s' is removed only by Bryce's own click (a gh write reads as his act)." % name)
         names = field_values(fields, inp, "labels")
         if names is None:
             refuse(REST_HOW + "a label write whose labels this guard cannot read is refused (fail closed): %s. %s" % (UNREAD, BODY_CURE))
+        names = [str(x).strip().lower() for x in names]
         orch = sorted(set(names) & ORCH_ADD_LABELS)
         if orch and method in (None, "POST") and not is_orchestrator():
             refuse(REST_HOW + "adding %s with the gh token reads as Bryce's own click; only he or the orchestrator adds "
@@ -725,7 +729,7 @@ def rest_write(path, method, fields, inp):
         return
     if re.search(r"/issues$|/pulls$", p) and method in (None, "POST"):
         # a create that carries labels: the same owner-only and orchestrator-only names as an add (#7854 G1 review)
-        names = field_values(fields, inp, "labels") or []
+        names = [str(x).strip().lower() for x in (field_values(fields, inp, "labels") or [])]
         bad = sorted(set(names) & (OWNER_ONLY_LABELS | (set() if is_orchestrator() else ORCH_ADD_LABELS)))
         if bad:
             refuse(REST_HOW + "creating an issue or PR that carries %s reads as Bryce's own click; create it without, "

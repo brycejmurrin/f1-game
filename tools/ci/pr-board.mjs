@@ -17,10 +17,16 @@
  *   FOREIGN-ARM  auto-merge armed with a method other than MERGE (squash, rebase)
  *   SYNC         mergeable_state dirty (merge conflict with the deploy branch)
  *   FIX          ci.yml failed on the head, or the Structural guards check failed
+ *   RETRIGGER    labelled `land`, not armed, no ci.yml run live on the head and no CI credit: merge-gate's own ci row
+ *                (ciVerdict: a successful `CI` check-run from ci.yml on the head; a draft run posts only `CI (draft
+ *                fast tier)`) fails, so every train screen discards it ("no CI credit") and NONE hid it for 16 h
+ *                (#8259, #8263; CI review #8353 row 1) → start the ready run (re-flip or a fresh push). Not
+ *                fullTier: a docs-only ready run has a green `CI` and no browser legs, and trains take it.
  *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges. NONE is not
  *                "fine": --brief flags the MERGE gate STALE (passed/waiting > 45 min, or measured on a moved tip),
  *                REFUSED <rows>, ARM-RACE (passed, unarmed > 5 min) or CLEAN-UNARMED (passed, clean, unarmed > 30 min or
- *                on a moved tip) on these rows (#7837: 34 hid behind NONE)
+ *                on a moved tip) or STALE-GATE #<t> (the gate names train #<t>, no longer open; land-stall.mjs) on
+ *                these rows (#7837: 34 hid behind NONE)
  *   LAND         ready, Structural guards passed, ci.yml completed with success on
  *                the head plus full-tier job evidence, no `hold` label, Plan
  *                closed, no `land` label yet → add `land`
@@ -67,6 +73,14 @@
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  *
+ * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
+ * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
+ * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
+ * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
+ * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
+ * or PR carrying `needs-orchestrator`: the age of its newest non-orchestrator comment, `acked` when an
+ * `orchestrator-ack:` comment is newer, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
+ *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
  * is DEGRADED: one PR's own read (detail, runs, check-runs, jobs) failed (a GitHub 5xx on one run's jobs, #7824
@@ -88,6 +102,9 @@ import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { workflowVerdict } from "./lib/green.mjs";
+import { staleGateTrain } from "./land-stall.mjs";
+import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -130,33 +147,31 @@ export function ageLabel(at, now = Date.now()) {
   return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
 
-export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "WAIT", "NONE"];
-const LIVE = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
+export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "RETRIGGER", "WAIT", "NONE"];
 const BAD_JOB = RED;
 
 /**
- * ci.yml state on one head sha from its runs (the API list for `head_sha`).
- * A live run wins over any finished one (a rerun, or the draft/ready dedupe whose
- * cancelled sibling is not a red); otherwise the newest run's conclusion decides.
- * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null }}
+ * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
+ * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
+ * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
+ * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
+ * (`success` for a retried pass too) because needs-sync.mjs mirrors merge-gate's own retry rule on it.
+ * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
  */
 export function ciState(runs) {
   const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
-  if (!list.length) return { state: "none", runId: null };
-  const byId = (a, b) => (b.id || 0) - (a.id || 0);
-  const live = list.filter((r) => LIVE.has(r.status)).sort(byId);
-  if (live.length) {
-    const running = live.find((r) => r.status === "in_progress");
-    return { state: running ? "in_progress" : "queued", runId: (running || live[0]).id ?? null };
-  }
-  const newest = [...list].sort(byId)[0];
-  const c = newest.conclusion;
-  const state = c === "success" ? "success"
-    : BAD_JOB.has(c) ? "failure"
-    : c === "cancelled" ? "cancelled"
-    : "none"; // skipped / neutral / null: not evidence of green
-  return { state, runId: newest.id ?? null };
+  const v = workflowVerdict(list);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
 }
+
+/** The check-suite ids of the ci.yml runs on a head (merge-gate ciSuitesFor's pin), or null when none carries one. */
+function ciSuites(runs) {
+  const ids = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true)).map((r) => r.check_suite_id).filter((x) => x != null);
+  return ids.length ? new Set(ids) : null;
+}
+
+/** The board's ci column: the raw state, except a retried pass reads `retried` (red, never LAND/READY). */
+const ciColumn = (ci) => (ci.retried ? "retried" : ci.state);
 
 /** ready-gate.mjs's planVerdict says open: the same rule `ready-gate --pr` exits 1 on. */
 const planOpen = (row) => !!(row.plan && row.plan.state === "open");
@@ -177,10 +192,14 @@ export function decide(row) {
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
+  if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
   const gateOk = row.ready === "passed";
   if (!row.draft) {
     if (row.armed) return { action: "NONE", why: "armed (MERGE): the ruleset merges when CI and gate are green" };
+    if (row.land && row.ci !== "queued" && row.ci !== "in_progress" && row.ciCredit === false) {
+      return { action: "RETRIGGER", why: `labelled land, ci ${row.ci}, no CI credit (merge gate ci row: ${row.ciCreditWhy || "no CI check-run"}): no train boards it; start the ready run (ccr/convert_to_draft then ccr/ready_for_review, or a fresh push)` };
+    }
     if (row.land) return { action: "NONE", why: landWhy(row) };
     if (row.ci !== "success") return { action: "WAIT", why: `ready, ci ${row.ci}: the full tier is not green on the head` };
     if (row.fullTier !== true) return { action: "WAIT", why: "ready, no successful full-tier job evidence on this CI run" };
@@ -225,14 +244,19 @@ export function fullTierPassed(jobs = []) {
  * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
+ *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag).
  */
-export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
+export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
     const unread = it.unread || {};
     const ci = unread.runs ? { state: "unknown", runId: null } : ciState(it.runs);
     const gate = unread.checks ? { state: "unknown", evidence: "check-runs unread" } : guardsVerdict(it.checkRuns || []);
+    // The train's CI credit, by merge-gate's own ci row (ciVerdict pinned to ci.yml's suites on the head). Unread
+    // check-runs or runs leave it null: never RETRIGGER on what was not read.
+    const credit = unread.checks || unread.runs ? null
+      : ciVerdict(it.checkRuns || [], REQUIRED_CHECK, CI_APP, ciSuites(it.runs));
     const failing = [...new Set((it.jobs || []).filter((j) => BAD_JOB.has(j.conclusion)).map((j) => j.name))].sort();
     const handoff = handoffLease(pr.body);
     const ownershipReadError = it.comments?.error;
@@ -247,10 +271,12 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ci.state,
+      ci: ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
-      fullTier: ci.state === "success" && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
+      fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
+      ciCredit: credit ? credit.ok : null,
+      ciCreditWhy: credit ? credit.evidence : null,
       failing,
       ready: gate.state,
       readyEvidence: gate.evidence,
@@ -271,6 +297,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
     row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;
     row.boardable = trainBoardable(row);
     row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
+    row.staleGateTrain = row.land && !row.draft ? staleGateTrain(row.merge, openTrains) : null;
+    if (row.staleGateTrain != null) row.mergeFlags.push(`STALE-GATE #${row.staleGateTrain} (train closed; nothing re-gates it)`);
     const d = decide(row);
     rows.push({ ...row, suggest: d.action, why: d.why });
   }
@@ -316,7 +344,7 @@ export function render(result, { now = Date.now() } = {}) {
  * the required check) with its age and measured tip; the flags carry its STALE / REFUSED / ARM-RACE (#7837 F1).
  * `sync` is the optional { [number]: needsSync verdict } the CLI gathers for SYNC/FIX rows.
  */
-export function brief(result, { sync = {}, now = Date.now() } = {}) {
+export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } = {}) {
   const lines = result.rows.map((r) => {
     const plan = !r.plan || r.plan.state === "none" ? "-" : `${r.plan.items - r.plan.open.length}/${r.plan.items}`;
     const nowItem = (r.plan?.open || []).find((t) => /^\*\*now:\*\*/.test(t));
@@ -334,6 +362,8 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const bad = degraded(result).length;
   const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
+  lines.push(...foreignLapsedLines(foreignLapsed(result.rows)));
+  if (needsOrch) lines.push(...(needsOrch.error ? [`NEEDS-ORCH unknown (read error: ${needsOrch.error})`] : needsOrchLines(needsOrch.rows)));
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
@@ -448,7 +478,9 @@ export function measure(opts = {}) {
       statuses: st.error ? [] : st.json, ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
   snap.save();
-  const result = evaluate(items, { deployTip });
+  // The open trains come from the full list, even under --pr, so a gate naming a closed train is flagged STALE-GATE.
+  const openTrains = new Set((list.json || []).filter((p) => String(p.head?.ref || "").startsWith("train/")).map((p) => p.number));
+  const result = evaluate(items, { deployTip, openTrains });
   return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
@@ -523,6 +555,67 @@ export function ownerGone(rows, sessions) {
 /** One line per gone owner: `OWNER-GONE #n <owner> (<why>) → WATCH #n`. Pure. */
 export const ownerGoneLines = (gone) => gone.map((g) => `OWNER-GONE #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
 
+/** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
+const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
+/** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "Bryce's Codex thread" };
+
+/** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
+ *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
+ *  nobody re-owns it on silence. Pure. @returns {{ number: number, owner: string, host: string, why: string, route: string }[]} */
+export function foreignLapsed(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    const owner = String(r.owner || "-").trim();
+    const m = FOREIGN_OWNER.exec(owner);
+    if (!m) continue;
+    const why = [r.lease === "lapsed" && "lease lapsed", r.land && r.merge?.state === "refused" && "land, gate refused"].filter(Boolean);
+    if (!why.length) continue;
+    const host = m[1].toLowerCase();
+    out.push({ number: r.number, owner, host, why: why.join("; "), route: FOREIGN_ROUTE[host] });
+  }
+  return out;
+}
+/** One line per foreignLapsed row: `FOREIGN-LAPSED #n <owner> (<why>) → <route>`. Pure. */
+export const foreignLapsedLines = (rows) => rows.map((f) => `FOREIGN-LAPSED #${f.number} ${f.owner} (${f.why}) → ${f.route}`);
+
+/** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
+ *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
+export const ACK_DEADLINE_MIN = 30;
+const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
+const ACK_COMMENT = /^\s*orchestrator-ack:/i;
+
+/** NEEDS-ORCH row for one open issue or PR carrying `needs-orchestrator` (#8075 row 9). The request is the newest
+ *  comment that does not start with `orchestrator:` / `orchestrator-ack:` (none: the item's own creation); it reads
+ *  `acked` when an `orchestrator-ack:` comment is newer than it (a standing thread such as #7854 whose every request was
+ *  answered), else `pending`, and `STALE` once older than ACK_DEADLINE_MIN. Pure. */
+export function needsOrchRow(item, comments, now = Date.now()) {
+  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
+  const asks = list.filter((c) => !ORCH_COMMENT.test(String(c?.body || "")));
+  const acks = list.filter((c) => ACK_COMMENT.test(String(c?.body || "")));
+  const at = asks.length ? asks[asks.length - 1].created_at : item.created_at || null;
+  const lastAck = acks.length ? acks[acks.length - 1].created_at : null;
+  const acked = !!lastAck && Date.parse(lastAck) >= Date.parse(at || 0);
+  const ageMin = (now - Date.parse(at || "")) / 60000;
+  const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
+  return { number: item.number, kind: item.pull_request ? "PR" : "issue", title: String(item.title || ""), at, age: ageLabel(at, now), state,
+    ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
+}
+/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
+export const needsOrchLines = (rows) => rows.map((r) => `NEEDS-ORCH #${r.number} ${r.age} ${r.readError ? "unknown" : r.state} (${r.kind}) — ${clip(r.title, 60)}${r.state === "STALE" && !r.readError ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}${r.readError ? ` (read error: ${r.readError})` : ""}`);
+
+/** Every open issue and PR carrying `needs-orchestrator`, with its newest comment page. GET only.
+ *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
+export function measureNeedsOrch(snap, now = Date.now()) {
+  const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
+  if (r.error) return { error: r.error, rows: [] };
+  const rows = (r.json || []).map((it) => {
+    const c = it.comments ? snap.comments(it.number, it.comments) : { json: [] };
+    return needsOrchRow(it, c.error ? { error: c.error } : c.json, now);
+  });
+  return { rows: rows.sort((a, b) => a.number - b.number) };
+}
+
 function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -560,7 +653,10 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
 line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
 
---brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
+--brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
+then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
+land gate refused it (the table prints them too; --json adds foreignLapsed), one \`NEEDS-ORCH #n <age> acked|pending|STALE\`
+line per open issue or PR carrying needs-orchestrator (STALE: no orchestrator-ack: within ${ACK_DEADLINE_MIN} min; skipped with --pr),
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,
 auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verdict (READY: Structural guards),
@@ -569,7 +665,7 @@ STALE > 45 min or a moved tip, REFUSED <rows>, ARM-RACE passed but unarmed > 5 m
 unarmed > 30 min or on a moved tip),
 the legacy fleet-status report on pre-2026-10-27 PRs, the lane:<host> label (LANE)
 and the Hand-off block's owner (OWNER), its lease (LEASE: live|parked|lapsed|open|landing|released, from \`owner: <id> until <ISO>\`),
-the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
+the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM RETRIGGER WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
 Each SYNC/FIX row also prints needs-sync.mjs's verdict (= sync needed: conflict|union-conflict|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no; git fetch, no writes; no local merge, so tip-crossed needs needs-sync.mjs itself).
 --alarm prints only the stall alarm: PRs ready > ${ALARM_HOURS} h, green, no hold label, no push
 (\`= alarm none|<n> stalled\`; exit 1 when any). Requests go through tools/lib/pr-snapshot.mjs (ETag cache).
@@ -618,11 +714,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
   const gone = sessionRows ? ownerGone(v.rows, sessionRows) : [];
   const goneBy = new Map(gone.map((g) => [g.number, g]));
-  if (args.brief) console.log(brief(v, { sync }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
+  const foreign = foreignLapsed(v.rows);
+  const foreignBy = new Map(foreign.map((f) => [f.number, f]));
+  if (args.brief) console.log(brief(v, { sync, needsOrch: args.only == null ? measureNeedsOrch(snapshot) : null }));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
+    for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
     for (const l of ownerGoneLines(gone)) console.log(l);

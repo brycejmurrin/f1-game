@@ -20,7 +20,7 @@ const ctx = () => ({});
 
 test("defaults come from github-api", () => {
   assert.equal(DEPLOY, "claude/f1-game-project-26h3ng");
-  assert.deepEqual([...SUGGESTIONS].sort(), ["FIX", "FOREIGN-ARM", "LAND", "NONE", "READY", "SYNC", "WAIT"]);
+  assert.deepEqual([...SUGGESTIONS].sort(), ["FIX", "FOREIGN-ARM", "LAND", "NONE", "READY", "RETRIGGER", "SYNC", "WAIT"]);
 });
 
 test("suggest: LAND — ready, not armed, no land label, gate passed, overall CI succeeded", () => {
@@ -34,6 +34,10 @@ test("suggest: ready PR waits for overall CI success even after guards pass", ()
     assert.match(decide(row, ctx()).why, /full tier is not green/);
   }
   assert.equal(suggest({ ...base, ci: "failure" }, ctx()), "FIX");
+  // #8268: a pass that needed a re-run is red (rule 9): FIX with a fresh commit, never LAND or READY.
+  assert.equal(suggest({ ...base, ci: "retried" }, ctx()), "FIX");
+  assert.equal(decide({ ...base, ci: "retried" }, ctx()).why, "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit");
+  assert.equal(suggest({ ...base, draft: true, ci: "retried" }, ctx()), "FIX");
 });
 
 test("suggest: LAND needs the gate; a pending or absent gate waits", () => {
@@ -95,6 +99,39 @@ test("suggest (M6): LAND waits on the hold LABEL; a land-labelled PR is NONE (la
   assert.equal(SUGGESTIONS.includes("ARM"), false);
 });
 
+test("suggest (#8353 row 1): a `land` row with no CI credit on its head is RETRIGGER, not NONE; docs-only land is not", () => {
+  // #8259 and #8263: flipped ready, no ci.yml run started, only the draft-tier run (no `CI` check-run); NONE hid them 16 h.
+  const land = { ...base, land: true, fullTier: false };
+  assert.equal(suggest({ ...land, ciCredit: false }), "RETRIGGER", "draft-tier green only");
+  assert.match(decide({ ...land, ciCredit: false, ciCreditWhy: "no CI check-run from ci.yml on the head yet" }).why, /^labelled land, ci success, no CI credit \(merge gate ci row: no CI check-run/);
+  assert.equal(suggest({ ...land, ci: "none", ciCredit: false }), "RETRIGGER", "no run on the head at all");
+  assert.equal(suggest({ ...land, ci: "cancelled", ciCredit: false }), "RETRIGGER");
+  // Orchestrator 09:48Z: #8353 #8356 #8359 #8360 read fullTier=false (docs-only: no browser legs) yet train #8375 took them.
+  assert.equal(suggest({ ...land, ciCredit: true }), "NONE", "docs-only land: green `CI`, no full-tier jobs, trains take it");
+  assert.equal(suggest({ ...land, ciCredit: null }), "NONE", "credit unread: never RETRIGGER on what was not read");
+  assert.equal(suggest({ ...land, ci: "in_progress", ciCredit: false }), "NONE", "a live run is the ready run: wait for it");
+  assert.equal(suggest({ ...land, ci: "queued", ciCredit: false }), "NONE");
+  assert.equal(suggest({ ...land, ciCredit: false, armed: true, mergeMethod: "merge" }), "NONE", "armed: the ruleset merges");
+  assert.equal(suggest({ ...land, ciCredit: false, ci: "failure" }), "FIX", "a red is still FIX first");
+});
+
+test("evaluate (#8353 row 1): CI credit is merge-gate's ci row on the head, not fullTier", () => {
+  const SHA = "c".repeat(40);
+  const pr = (number) => ({ number, title: "t", draft: false, head: { sha: SHA, ref: "claude/x" }, labels: [{ name: "land" }], body: "", auto_merge: null });
+  const run = { id: 5, path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", check_suite_id: 50 };
+  const check = (name, suite = 50) => ({ id: 9, name, status: "completed", conclusion: "success", app: { slug: "github-actions" }, check_suite: { id: suite }, head_sha: SHA });
+  const row = (checkRuns) => evaluate([{ pr: pr(1), runs: [run], jobs: [], jobsRunId: 5, checkRuns }]).rows[0];
+  const docsOnly = row([check("CI"), check("Structural guards")]);
+  assert.equal(docsOnly.fullTier, false);
+  assert.equal(docsOnly.ciCredit, true);
+  assert.equal(docsOnly.suggest, "NONE", "docs-only land PR: green CI check, no browser legs");
+  const draftOnly = row([check("CI (draft fast tier)"), check("Structural guards")]);
+  assert.equal(draftOnly.ciCredit, false);
+  assert.equal(draftOnly.suggest, "RETRIGGER", "#8259/#8263: only the draft-tier run on the head");
+  assert.equal(row([check("CI", 77)]).ciCredit, false, "a `CI` check-run from another workflow's suite earns no credit");
+  assert.equal(evaluate([{ pr: pr(1), runs: [run], checkRuns: [], unread: { checks: true }, readError: "x" }]).rows[0].ciCredit, null);
+});
+
 test("hasMergeHold: a line STARTING with MERGE-HOLD:, outside comments, is the only veto", () => {
   assert.equal(hasMergeHold("## Goal\nx\nMERGE-HOLD: waiting on Bryce\n"), true);
   assert.equal(hasMergeHold("please see MERGE-HOLD: mid-sentence"), false);
@@ -119,12 +156,19 @@ test("decide returns a reason with every action", () => {
 });
 
 test("ciState: none, live beats finished, newest conclusion otherwise", () => {
-  assert.deepEqual(ciState([]), { state: "none", runId: null });
+  assert.deepEqual(ciState([]), { state: "none", runId: null, green: false, retried: false });
   assert.equal(ciState([{ id: 1, status: "completed", conclusion: "failure" }, { id: 2, status: "in_progress" }]).state, "in_progress");
   assert.equal(ciState([{ id: 1, status: "queued" }]).state, "queued");
   assert.equal(ciState([{ id: 1, status: "completed", conclusion: "failure" }, { id: 2, status: "completed", conclusion: "success" }]).state, "success");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "timed_out" }]).state, "failure");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "cancelled" }]).state, "cancelled");
+  // #8268: one reader (tools/ci/lib/green.mjs). First-attempt green; a retried pass keeps state success (needs-sync
+  // mirrors merge-gate's own retry rule on it) but is never green.
+  assert.deepEqual(ciState([{ id: 1, status: "completed", conclusion: "cancelled" }, { id: 2, status: "completed", conclusion: "success", run_attempt: 1 }]),
+    { state: "success", runId: 2, green: true, retried: false }, "a cancelled sibling a newer run replaced is not a red");
+  assert.deepEqual(ciState([{ id: 3, status: "completed", conclusion: "success", run_attempt: 2 }]),
+    { state: "success", runId: 3, green: false, retried: true });
+  assert.equal(ciState([{ id: 3, path: ".github/workflows/pages.yml", status: "completed", conclusion: "failure" }]).state, "none", "only ci.yml counts on the board");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "skipped" }]).state, "none");
   // rule 8: the cancelled draft-run beside a live sibling is dedupe, not a red
   assert.equal(ciState([{ id: 4, status: "completed", conclusion: "cancelled" }, { id: 6, status: "queued" }]).state, "queued");
@@ -351,7 +395,9 @@ test("only GET requests are ever issued: every curl the default transport spawns
 
 test("evaluate + render: PLAN is done/items from the body, the hold LABEL is flagged, the land label shows in STATE, no armed cap", () => {
   const body = "## Plan\n- [x] a — sha\n- [ ] **now:** b\n- [ ] ~~c~~ — dropped\n";
-  const green = (pr) => ({ pr, runs: [{ id: 1, status: "completed", conclusion: "success" }], jobs: fullJobs(), jobsRunId: 1, checkRuns: guard() });
+  // A ready-tier run posts the `CI` check-run: the train's CI credit (merge-gate ciVerdict) for the `land` row.
+  const ciCheck = { id: 2, name: "CI", status: "completed", conclusion: "success", app: { slug: "github-actions" } };
+  const green = (pr) => ({ pr, runs: [{ id: 1, status: "completed", conclusion: "success" }], jobs: fullJobs(), jobsRunId: 1, checkRuns: [...guard(), ciCheck] });
   const items = [
     green(prObj(1, { auto_merge: { merge_method: "merge" } })),
     green(prObj(2, { body })),

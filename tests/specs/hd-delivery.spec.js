@@ -6,6 +6,7 @@
 // a desktop-class TLX) and the sw.js exclusions are pinned in node: tests/unit/hd-delivery.test.mjs.
 import { test, expect } from "@playwright/test";
 import { openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
+import { waitApex } from "../helpers/fixtures.js";
 
 const BOOT = 90000;
 const HD = /\/assets\/hd\//;
@@ -27,7 +28,7 @@ async function runPhone(browser, baseURL, forceApex) {
   page.setDefaultTimeout(30000);
   try {
     await page.goto(String(baseURL), { waitUntil: "domcontentloaded", timeout: BOOT });
-    await page.waitForFunction(() => window.__apex && window.__apex.race && document.documentElement.hasAttribute("data-booted"), null, { polling: 100, timeout: BOOT });
+    await waitApex(page, () => window.__apex && window.__apex.race && document.documentElement.hasAttribute("data-booted"), { polling: 100, timeout: BOOT });
     const gate = await page.evaluate(() => {
       // A top-level classic-script const: in the global lexical scope, not a property of window.
       // @ts-ignore
@@ -36,7 +37,7 @@ async function runPhone(browser, baseURL, forceApex) {
       return { delivery: Q.hdDelivery(), url: Q.hdUrl("pack/probe.ktx2"), mobile: !!(/** @type {any} */ (globalThis).GLX || {}).isMobile };
     });
     await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
-    await page.waitForFunction(() => window.__apex.info() && window.__apex.info().track === "monza", null, { polling: 100, timeout: BOOT });
+    await waitApex(page, () => window.__apex.info() && window.__apex.info().track === "monza", { polling: 100, timeout: BOOT });
     await page.evaluate(() => { window.__apex.go(); });
     await page.waitForSelector("#hud:not([hidden])", { timeout: BOOT });
     // Let lazy race-session bundles and the first frames' loaders run.

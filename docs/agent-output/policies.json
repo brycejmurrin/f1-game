@@ -746,6 +746,16 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/green.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "Shell callers case on stdout: `<green|red|pending> <run id> <why>`, `none` or `unknown`; always exit 0"
+    },
+    "tools/ci/lib/guards-record.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
+    },
     "tools/ci/lib/deploy-tip.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -775,6 +785,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One LAND-STALL / TRAIN-IDLE / CLEAN-UNARMED / LAND-QUEUE line each, then = land-stall; exit 1 on a stall, 3 API"
+    },
+    "tools/ci/leg-early-exit.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One leg-early-exit line, or a ::error title=Stopped before the spec:: naming the failed job; exit 1 stops the leg, 0 runs it"
     },
     "tools/ci/live-run-check.mjs": {
       "action": "keep-native",
@@ -1725,6 +1740,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
+    },
+    "tools/lib/lint-cache.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: cachedResult / linterVersion / cacheRoot, a content-sha-keyed disk cache of linter results; no CLI output"
     },
     "tools/lib/mem-census.mjs": {
       "action": "no-direct-output",

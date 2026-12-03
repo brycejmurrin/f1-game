@@ -112,6 +112,9 @@ const A11yOpts = (function () {
     return p;
   }
 
+  // Catalog strings with their English default (#8334 row 8: the panel was invisible to en.json).
+  function tr(key, def) { return typeof I18n !== "undefined" ? I18n.t(key, null, def) : def; }
+
   function mountPanel() {
     const panel = typeof document !== "undefined" ? document.getElementById("pm-panel-a11y") : null;
     if (!panel || typeof SettingRow === "undefined" || !SettingRow.build) return;
@@ -119,43 +122,45 @@ const A11yOpts = (function () {
 
     const h = document.createElement("h3");
     h.className = "adv-sec";
-    h.textContent = "ACCESSIBILITY";
+    h.id = "pm-a11y-h";
+    h.textContent = tr("settings.a11y.title", "ACCESSIBILITY");
+    panel.setAttribute("aria-labelledby", h.id);   // the region names itself, not SETTINGS
     panel.appendChild(h);
 
-    const motion = SettingRow.build("pm-motion", "REDUCE MOTION", MOTION);
+    const motion = SettingRow.build("pm-motion", tr("settings.a11y.motion", "REDUCE MOTION"), MOTION);
     const motionSel = motion.row.querySelector("select");
     if (motionSel) motionSel.setAttribute("aria-describedby", "pm-motion-help");
     panel.appendChild(motion.row);
     panel.appendChild(help("pm-motion-help",
-      "AUTO follows your system. ON always reduces menu motion, camera shake and the flyby. OFF always keeps motion."));
+      tr("settings.a11y.motionHelp", "AUTO follows your system. ON always reduces menu motion, camera shake and the flyby. OFF always keeps motion.")));
 
-    const focus = SettingRow.build("pm-focus", "KEYBOARD FOCUS", FOCUS);
+    const focus = SettingRow.build("pm-focus", tr("settings.a11y.focus", "KEYBOARD FOCUS"), FOCUS);
     const focusSel = focus.row.querySelector("select");
     if (focusSel) focusSel.setAttribute("aria-describedby", "pm-focus-help");
     panel.appendChild(focus.row);
     panel.appendChild(help("pm-focus-help",
-      "HIGH draws a thicker focus ring on menu and settings controls."));
+      tr("settings.a11y.focusHelp", "HIGH draws a thicker focus ring on menu and settings controls.")));
 
-    const cb = SettingRow.build("pm-cbcues", "COLOURBLIND CUES", CB);
+    const cb = SettingRow.build("pm-cbcues", tr("settings.a11y.cbCues", "COLOURBLIND CUES"), CB);
     const cbSel = cb.row.querySelector("select");
     if (cbSel) cbSel.setAttribute("aria-describedby", "pm-cbcues-help");
     panel.appendChild(cb.row);
     panel.appendChild(help("pm-cbcues-help",
-      "AUTO follows COLOUR VISION; ON or OFF overrides. Adds S/M/H/I/W tyre letters, country codes by circuit flags and race HUD shapes."));
+      tr("settings.a11y.cbCuesHelp", "AUTO follows COLOUR VISION; ON or OFF overrides. Adds S/M/H/I/W tyre letters, country codes by circuit flags and race HUD shapes.")));
 
-    const gas = SettingRow.build("pm-hold-throttle", "GAS (KEYBOARD / PAD)", HOLD);
+    const gas = SettingRow.build("pm-hold-throttle", tr("settings.a11y.holdThrottle", "GAS (KEYBOARD / PAD)"), HOLD);
     const gasSel = gas.row.querySelector("select");
     if (gasSel) gasSel.setAttribute("aria-describedby", "pm-hold-throttle-help");
     panel.appendChild(gas.row);
     panel.appendChild(help("pm-hold-throttle-help",
-      "HOLD keeps gas while held. TOGGLE flips gas on each press (clears on pause, race end, rebinding). On-screen pedals: CONTROLS › THROTTLE."));
+      tr("settings.a11y.holdThrottleHelp", "HOLD keeps gas while held. TOGGLE flips gas on each press (clears on pause, race end, rebinding). On-screen pedals: CONTROLS › THROTTLE.")));
 
-    const lb = SettingRow.build("pm-hold-lookback", "LOOK BACK (KEYBOARD / PAD)", HOLD);
+    const lb = SettingRow.build("pm-hold-lookback", tr("settings.a11y.holdLookback", "LOOK BACK (KEYBOARD / PAD)"), HOLD);
     const lbSel = lb.row.querySelector("select");
     if (lbSel) lbSel.setAttribute("aria-describedby", "pm-hold-lookback-help");
     panel.appendChild(lb.row);
     panel.appendChild(help("pm-hold-lookback-help",
-      "HOLD shows the mirror while held. TOGGLE flips look-back on each press (clears on pause, race end, rebinding)."));
+      tr("settings.a11y.holdLookbackHelp", "HOLD shows the mirror while held. TOGGLE flips look-back on each press (clears on pause, race end, rebinding).")));
   }
 
   function wireRows() {

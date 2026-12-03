@@ -617,6 +617,7 @@ const TRACK_VM = [
   "js/track/core/line.js",
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -1199,7 +1200,6 @@ const LAZY_RACE_SESSION = [
   "js/race/damage-handling.js",   // DamageHandling: the opt-in DAMAGE → HANDLING read (#1578; OFF = no effect)
   "js/race/duel.js",
   "js/race/session-records.js",
-  "js/race/medal-ledger.js",   // MedalLedger: pure tierFor over Quali.medalFor (#6961); unreferenced by eager code
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
   "js/race/pit-lane.js",
@@ -1449,13 +1449,15 @@ const LAZY_UI_PRESETS = [
   "js/ui/layout-presets.js",       // LayoutPresets
   "js/ui/appearance-arrangement-picker.js",
   "js/ui/appearance-studio-ui.js", // AppearanceStudioBody: presets / profiles / preview DOM (#4978 row 5)
-  "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI + photo library (#4978 row 5)
+  "js/ui/photo-library.js",        // PhotoLibrary: the IndexedDB album + download hand-off (#7923 m6)
+  "js/ui/photo-studio-ui.js",      // PhotoStudioBody: capture UI (#4978 row 5)
 ];
 const LAZY_UI_PRESETS_EDGES = [
   ["js/ui/screen-regions.js", "js/ui/screen-placement.js"],
   ["js/ui/screen-regions.js", "js/ui/appearance-arrangement-picker.js"],
   ["js/ui/appearance-arrangement-picker.js", "js/ui/appearance-studio-ui.js"],
   ["js/ui/appearance-studio-ui.js", "js/ui/photo-studio-ui.js"], // AppearanceStudioBody.refreshPhotos reads PhotoStudio.album
+  // photo-library.js needs no edge: PhotoStudioBody reads PhotoLibrary at call time (#8294)
 ];
 
 // SAVES & DATA body (#4748, ~50 KB): SettingsExportBody — collect / apply for the SETTINGS, GARAGE
@@ -1513,6 +1515,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/landmark-kit.js",
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",

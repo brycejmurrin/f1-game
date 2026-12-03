@@ -104,3 +104,23 @@ test("#7507 member 3: CRLF bodies, trailing notes after the until-time, and whol
   assert.equal(adoptedUnleased(handoff("landing claude:session_1"), adopt("session_1"), 9), null);
   assert.equal(adoptedUnleased(crlf, adopt("session_a"), 9), null, "a CRLF lease names its adopter");
 });
+
+test("#8075 row 1: an `owner: landing …` lease lapses past its until-time; one with no until-time still reads landing", () => {
+  const t = Date.parse("2026-12-03T09:00:00Z");
+  const lease = (owner) => handoffLease(handoff(owner));
+  assert.deepEqual(lease("landing claude:session_abcdef12 until 2026-12-03T12:00:00Z"), { owner: "landing claude:session_abcdef12", until: "2026-12-03T12:00:00Z" });
+  assert.equal(leaseState({ ...lease("landing claude:session_abcdef12 until 2026-12-03T12:00:00Z"), labels: ["land"] }, t), "landing");
+  assert.equal(leaseState({ ...lease("landing claude:session_abcdef12 until 2026-12-03T08:00:00Z"), labels: ["land"] }, t), "lapsed");
+  assert.equal(leaseState({ ...lease("landing cursor:bc-1 until 2026-12-03T08:00:00Z"), labels: [] }, t), "lapsed", "every host lapses alike");
+  assert.equal(leaseState({ ...lease("landing claude:session_abcdef12"), labels: ["land"] }, t), "landing", "an old landing lease is not mass re-owned");
+  assert.equal(leaseState({ ...lease("released claude:session_abcdef12 until 2026-12-03T08:00:00Z"), labels: [] }, t), "released", "released never lapses");
+  // child-health: a dead owner's lapsed landing lease is re-owned like any PR; inside its until-time it stays NONE.
+  const dead = classifyChild({ id: "session_deadDDDD", title: "w", status_bucket: "SESSION_STATUS_BUCKET_FAILED" }, { is_error: true, result: "boom" });
+  const past = new Date(Date.now() - 3600e3).toISOString();
+  const future = new Date(Date.now() + 3600e3).toISOString();
+  const rows = deadOwnedPrs([dead], [
+    { number: 1, title: "a", body: handoff(`landing claude:session_deadDDDD until ${past}`), labels: [{ name: "land" }] },
+    { number: 2, title: "b", body: handoff(`landing claude:session_deadDDDD until ${future}`), labels: [{ name: "land" }] },
+  ]);
+  assert.deepEqual(rows.map((r) => [r.pr, r.lease, r.act]), [[1, "lapsed", "PARK"], [2, "landing", "NONE"]]);
+});

@@ -276,12 +276,8 @@ const HudReadouts = (function () {
   /** yellow | vsc | sc | red | blue | "" for data-flag-cue on #hud-flag. */
   function flagCueKind(caution, blue) {
     if (blue) return "blue";
-    if (!caution || !(caution.level > 0)) return "";
-    if (caution.level === 4) return "red";
-    if (caution.level === 3) return "sc";
-    if (caution.level === 2) return "vsc";
-    if (caution.level === 1) return "yellow";
-    return "";
+    if (!caution || !(caution.level > RaceControl.LEVEL.GREEN)) return "";
+    return RaceControl.ID[caution.level] || "";
   }
 
   function paintSectorRow(rowEl, t, sessionBest, personalBest) {

@@ -429,6 +429,11 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
       ["a hold added", ["lane:claude", "hold"], ["lane:claude"], "allow"],
     ];
     assert.deepEqual(table.map(([why, labels, live, , files, fail]) => [why, lab(labels, live, "owner", files, fail)]), table.map(([why, , , want]) => [why, want]));
+    // #7432 N2a: the refusal teaches the gh api REST one-label read, not `issue_read get_labels` (fails on a PR) or "never gh".
+    const denied = sh(".claude/hooks/github-mcp-guard.sh", { tool_name: "mcp__github__issue_write", tool_input: { method: "update", issue_number: 1, labels: ["a", "b"] } },
+      { APEX_ROLE: "", PATH: `${fakeGh}:${process.env.PATH}`, FAKE_LABELS: "", FAKE_HOLD_BY: "owner", FAKE_FILES: "" });
+    const why = JSON.parse(denied.stdout).hookSpecificOutput.permissionDecisionReason;
+    assert.deepEqual(["get_labels", "never `gh`", "gh api repos/{o}/{r}/issues/<n>"].map((t) => why.includes(t)), [false, false, true], why);
     // Who set the hold: one line per `labeled hold` event across every page, oldest first; the LAST one decides.
     const holds = [["an agent's own hold: any removal", "claude", "allow"], ["who set the hold is unreadable", "", "deny"],
       ["Bryce's hold after an agent's, on a later page", "claude\nowner", "deny"], ["an agent's hold after Bryce lifted his", "owner\nclaude", "allow"]];
@@ -455,7 +460,8 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
 
 test("Cursor shell-guard allows gh api issue comments and one label, and denies config-ok and a merge", () => {
   const guard = (command) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], {
-    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+    // A Cursor worker's view: pin the role off, or an orchestrator environment (APEX_ROLE=orchestrator, e.g. H) lets config-ok through.
+    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: "", APEX_ORCH_ENV: "" } });
   const verdict = (command) => {
     const r = guard(command);
     let body = {};

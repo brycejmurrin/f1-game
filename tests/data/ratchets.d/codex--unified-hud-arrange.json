@@ -1,0 +1,16 @@
+{
+  "files": {
+    "css/overlays.css": {
+      "lines": 14
+    },
+    "js/ui/hud-layout.js": {
+      "lines": 10
+    }
+  },
+  "tree": {
+    "assertPins": 5,
+    "assertPinsAll": 5,
+    "eagerCodeBytes": 2333,
+    "typeofGuards": 4
+  }
+}

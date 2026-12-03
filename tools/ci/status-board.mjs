@@ -48,6 +48,15 @@ export function playbookWarning(playbook, max = PLAYBOOK_MAX_BYTES) {
 }
 
 /** HTML-escape any value (titles, notes and session names are untrusted text). */
+/** Quarantine rows whose `expires` falls within `days` of `now` (inclusive UTC days), as one warning, else "". Pure.
+ *  flaky-quarantine.test.mjs reds every commit made after the deadline; this gives the fix or delete PR two days. */
+export function quarantineExpiryWarning(rows = [], now = Date.now(), days = 2) {
+  const horizon = new Date(now + days * 864e5).toISOString().slice(0, 10);
+  const due = (rows || []).filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r?.expires || "") && r.expires <= horizon)
+    .map((r) => `${String(r.spec).replace(/^tests\/specs\/|\.spec\.js$/g, "")} (expires ${r.expires})`);
+  return due.length ? `quarantine rows due within ${days} days: ${due.join(", ")} — fix and delete, or renew on fresh failed-run evidence, before the commit after the deadline goes red (tests/data/flaky-quarantine.json)` : "";
+}
+
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** An href only for https URLs; anything else (javascript:, data:, relative) becomes "#". */
 export const safeUrl = (u) => /^https:\/\//.test(String(u || "")) ? esc(u) : "#";
@@ -165,7 +174,7 @@ export function labelStackTables(html) {
  * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
  * tries, quietMerges, tipRun, deployedSha, since, now}.
  */
-export function renderBoard({ state = {}, board = [], sessions = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now() }) {
+export function renderBoard({ state = {}, board = [], sessions = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
   const cards = dedupeTries(tries);
@@ -381,6 +390,7 @@ ${scr && scr.url ? `<div class="shots"><a class="btn" href="${safeUrl(scr.url)}"
 ${(state.routines || []).map((r) => `<li>${esc(r.what)} ${esc(r.when)} · <span class="mono">${esc(r.id)}</span></li>`).join("")}
 ${(state.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
 ${playbookWarning(state.playbook) ? `<li class="warn"><b>${esc(playbookWarning(state.playbook))}</b></li>` : ""}
+${quarantineExpiryWarning(quarantine, now) ? `<li class="warn"><b>${esc(quarantineExpiryWarning(quarantine, now))}</b></li>` : ""}
 </ul>
 </div></footer>
 `;
@@ -444,7 +454,8 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
     if (c.entries.length) tries.push({ ...m, ...c, where: whereOf(c.files) }); else quietMerges++;
   }
   try { fs.writeFileSync(cachePath, JSON.stringify(cache)); } catch {}
-  return { state, board, sessions, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now };
+  const quarantine = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "data", "flaky-quarantine.json"), {}).quarantine || [];
+  return { state, board, sessions, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine };
 }
 
 export function main(argv) {
@@ -458,6 +469,8 @@ export function main(argv) {
   fs.writeFileSync(out, renderBoard(model));
   const pw = playbookWarning(model.state.playbook);
   if (pw) console.error(`status-board: warning: ${pw}`);
+  const qw = quarantineExpiryWarning(model.quarantine, model.now);
+  if (qw) console.error(`status-board: warning: ${qw}`);
   console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   return 0;
 }

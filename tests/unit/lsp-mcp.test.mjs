@@ -130,6 +130,10 @@ test("MCP client: definition, references and symbols on the real tree", { timeou
   assert.match((await c.call("lsp_definition", { symbol: "Tlx" })).content[0].text, /did you mean TLX \(js\/render\/three\/tlx\.js:\d+\)\?$/);
   // A game.js IIFE local is not on GameCtx: the façade miss names the next call.
   assert.match((await c.call("lsp_definition", { symbol: "G.updateCar" })).content[0].text, /has no member updateCar; .*try lsp_symbols updateCar/);
+  // #7432 U1: a member of the instance create(G) returns resolves to its declaration inside create, not "no member".
+  const inst = (await c.call("lsp_definition", { symbol: "AgentView.world" })).content[0].text.split("\n");
+  assert.equal(inst.find((l) => l.includes("[def]"))?.split("  [def] ")[1], "function world(opts) {", inst.join("\n"));
+  assert.equal(inst[0].includes("member of the object AgentView.create(G) returns"), true, inst[0]);
 
   const pos = await c.call("lsp_definition", { file: "js/ui/select-screen.js", line: 1, column: 1 });
   assert.equal(pos.isError, false, pos.content[0].text);
@@ -343,7 +347,10 @@ test("lsp-hint.py: builtins and lowercase heads stay quiet; option values are no
     { tool_name: "Bash", tool_input: { command: "grep -rn GameHud | head" } },
     // 2026-11-20 transcript survey (docs/notes/LSP-AND-TOOL-USAGE-2026-11-20.md): alternations, and camelCase locals in js/.
     { tool_name: "Bash", tool_input: { command: "grep -rn 'chainWindowRaf\\|XrBoot' js" } }, { tool_name: "Bash", tool_input: { command: "grep -n 'penaltyWhy' js/ui/results-sheet.js" } },
-    { tool_name: "Grep", tool_input: { pattern: "wrapS", path: "js/track/core/spline.js" } }, { tool_name: "Bash", tool_input: { command: "rg -n 'mirrorMips|TEXTURE_MAX_LEVEL' js/render" } }])
+    { tool_name: "Grep", tool_input: { pattern: "wrapS", path: "js/track/core/spline.js" } }, { tool_name: "Bash", tool_input: { command: "rg -n 'mirrorMips|TEXTURE_MAX_LEVEL' js/render" } },
+    // #7432 N2b: one outer group around the alternation (`\b(…|…)\b`, `(?:…)`, BRE `\(…\|…\)`).
+    { tool_name: "Grep", tool_input: { pattern: "\\b(GameHud|PATH_FLOOR)\\b" } }, { tool_name: "Grep", tool_input: { pattern: "(?:Liveries|TURN)", path: "js" } },
+    { tool_name: "Bash", tool_input: { command: "grep -rn '\\(GameHud\\|XrBoot\\)' js" } }])
     assert.equal(hint(loud), true, JSON.stringify(loud));
   // camelCase only inside an explicit js/ search; prose words never.
   for (const quiet of [{ tool_name: "Grep", tool_input: { pattern: "wrapS", path: "tools" } }, { tool_name: "Bash", tool_input: { command: "grep -rn 'the race\\|a lap' js/ui" } }])

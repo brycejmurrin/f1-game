@@ -396,7 +396,7 @@
 .cr-nextrace img {
   display: block; width: 100%; max-width: 100%; height: auto;
 }
-.cr-nr-round { font-size: var(--fs-micro); letter-spacing: var(--ls-5); color: var(--red); font-weight: 800; }
+.cr-nr-round { font-size: var(--fs-micro); letter-spacing: var(--ls-5); color: var(--red-ink); font-weight: 800; }
 .cr-nr-name { font-size: 18px; font-weight: 800; font-style: italic; }
 .cr-nr-country { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-4); }
 

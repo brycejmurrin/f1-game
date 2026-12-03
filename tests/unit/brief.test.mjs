@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts } from "../../tools/ci/brief.mjs";
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 
@@ -18,6 +18,19 @@ const SPEC = {
 
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
 
+// #7432 U3: a hunt or review brief opens with a count-shaped step (caller counts first); a worker brief does not.
+test("render: hunters, reviewers, auditors, verifiers and read-only briefs get the caller-count first step", () => {
+  const first = (over) => renderBrief({ ...SPEC, ...over }).split("\n").filter((l) => l.startsWith("FIRST STEP:"));
+  const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
+    ["planner", { readOnly: true, owned: [] }, 1]];
+  assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
+  assert.deepEqual(first({ role: "code-hunter" }), [COUNT_FIRST]);
+  const lines = renderBrief({ ...SPEC, role: "code-hunter" }).split("\n");
+  const taskAt = lines.findIndex((l) => l.startsWith("TASK:"));
+  assert.equal(lines[taskAt + 1], COUNT_FIRST, "right after TASK");
+  assert.deepEqual(lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })).missing ?? lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })), lintBrief(renderBrief(SPEC)).missing ?? lintBrief(renderBrief(SPEC)));
+});
+
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
   assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.");
@@ -26,7 +39,7 @@ test("render: every required line, the predicted config-ok, the tip state and th
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
   assert.equal(lineOf(b, "STOP AT:"), "STOP AT: start+150k");
   assert.equal(lineOf(b, "ENV:"), undefined, "create_session metadata is not part of the sent text (#7472)");
-  assert.equal(lineOf(b, "  env:"), '  env: worker ("W") · permission_mode auto · tags ["apex:issue-6400"]', "the role and its name, never the id");
+  assert.equal(lineOf(b, "  env:"), `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["apex:issue-6400"]`, "the role and its name, never the id");
   assert.equal(splitLaunch(b).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)");
   assert.equal(splitLaunch(b).brief.split("\n").at(-1).split(":")[0], "MESSAGE ME ONLY WHEN", "a spec without the optional fields ends at MESSAGE ME ONLY WHEN");
   assert.equal(lineOf(b, "ASK"), `ASK (Bryce's words, 2026-11-25 02:47Z): "fix all of those"`);
@@ -158,7 +171,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
     const { brief, launch } = splitLaunch(renderBrief(spec));
     assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`);
     assert.deepEqual(lintBrief(brief), [], kind);
-    assert.equal(launch.split("\n")[1], `  env: worker ("W") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
+    assert.equal(launch.split("\n")[1], `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
   }
   const t = renderBrief(KIND_SPECS.TASK).split("\n");
@@ -229,8 +242,8 @@ test("roles: every role has a name and an env id; lookup by role or by display n
     assert.ok(roles[k].name);
   }
   assert.notEqual(roles.worker.id, roles.orchestrator.id, "the orchestrator environment never hosts workers");
-  assert.equal(resolveRole("worker", roles).name, "W");
-  assert.equal(resolveRole("W", roles).role, "worker");
+  assert.equal(resolveRole("worker", roles).name, roles.worker.name);
+  assert.equal(resolveRole(roles.worker.name, roles).role, "worker", "an environment's display name resolves to its role");
   assert.equal(resolveRole(roles.worker.id, roles), null);
   assert.equal(resolveRole("nobody", roles), null);
 });
@@ -246,7 +259,7 @@ test("brief.mjs: a spec or a brief holding a literal id is refused (exit 1); `ro
     owned: ["tests/unit/brief.test.mjs"], stopAt: "start+150k", tip: { state: "green" } };
   assert.deepEqual(specProblems(RSPEC), []);
   const envLine = renderBrief({ ...RSPEC, env: "orchestrator" }).split("\n").find((l) => l.startsWith("  env:"));
-  assert.equal(envLine, '  env: orchestrator ("I") · permission_mode auto · tags ["apex:issue-7049"]');
+  assert.equal(envLine, `  env: orchestrator ("${loadRoles().orchestrator.name}") · permission_mode auto · tags ["apex:issue-7049"]`);
   const literal = `a literal environment id (${FAKE_ID}): name the role (env: "worker"); brief.mjs role <role> prints the id`;
   assert.deepEqual(specProblems({ ...RSPEC, env: FAKE_ID }), [literal]);
   assert.deepEqual(specProblems({ ...RSPEC, task: `launch into ${FAKE_ID}` }), [literal]);

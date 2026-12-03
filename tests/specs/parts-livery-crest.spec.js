@@ -6,17 +6,9 @@
 import { test, expect } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
 import { LANDSCAPE } from "../helpers/iphone15.mjs";
+import { reveal } from "../helpers/garage-ui.js";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
-
-// One car area at a time: open the area that holds a control before acting on it.
-async function reveal(page, sel) {
-  await page.evaluate((s) => {
-    const pane = document.querySelector(s)?.closest('[role="tabpanel"]');
-    if (pane && pane.hidden) document.getElementById(pane.getAttribute("aria-labelledby")).click();
-  }, sel);
-  return page.locator(sel);
-}
 
 test("CREST emblems: every style is a tappable pill, and the chosen one repaints the car's marks", async ({ page }) => {
   await ensureLive(page);
