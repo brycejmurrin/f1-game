@@ -2295,7 +2295,14 @@ var GameAudio = (function () {
         rainStopping = false;
         if (rainPending != null) { const pg = rainPending; rainPending = null; startRain(pg); }
       }, 1200);
-    } catch (e) { rainStopping = false; rainPending = null; }
+    } catch (e) {
+      // The fade never armed, so the 1.2 s teardown will not run. Stop the
+      // captured loop now or the next startRain stacks a second bed (#8328).
+      try { s.stop(); } catch (e2) { /* already stopped */ }
+      try { s.disconnect(); g.disconnect(); h.disconnect(); l.disconnect(); } catch (e2) { /* already disconnected */ }
+      rainStopping = false;
+      rainPending = null;
+    }
   }
 
   // Tyre squeal from LATERAL (cornering past grip) and LONGITUDINAL
