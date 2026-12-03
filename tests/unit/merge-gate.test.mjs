@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
-  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, gateEstimate, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
+  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
@@ -546,7 +546,7 @@ function fakes() {
   const prRuns = [{ head_sha: HEAD, created_at: "2026-11-03T09:00:00Z", pull_requests: [{ number: 7 }] }];
   const checks = [{ id: 1, name: "Structural guards", status: "completed", conclusion: "success" }, { id: 2, name: "CI", app: GHA, status: "completed", conclusion: "success", check_suite: { id: 50 } }];
   const runs = [{ id: 500, check_suite_id: 50, event: "pull_request", head_branch: "cursor/x", path: ".github/workflows/ci.yml", created_at: "2026-11-03T09:01:00Z" }];
-  const events = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
+  const events = [], comments = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
   const calls = [];
   // The deploy tip's newest completed pages.yml run (the base row, #5425): green unless a case says otherwise.
   const pages = { runs: [{ id: 800, head_sha: TIP, status: "completed", conclusion: "success" }], jobs: [] };
@@ -558,6 +558,8 @@ function fakes() {
     if (p.startsWith(`actions/runs/${pages.runs[0]?.id}/jobs?filter=latest`)) return { json: { jobs: pages.jobs } };
     if (p === `compare/${pages.runs[0]?.head_sha}...${HEAD}` || p === `compare/${TIP}...${HEAD}`) { compared.push(p); return compare.error ? { error: compare.error } : { json: { status: compare.status } }; }
     if (p.startsWith("issues/7/events")) return { json: events };
+    if (p.startsWith("issues/7/comments")) return { json: comments };   // gate provenance: the corroboration read
+    if (p === "issues/7") return { json: { created_at: "2026-11-01T00:00:00Z", performed_via_github_app: null } };
     if (p.startsWith("pulls/7/files")) return { json: files };
     if (p === "branches/deploy-x") return { json: { commit: { sha: TIP } } };
     if (p.startsWith("commits/")) return { json: { check_runs: checks, total_count: checks.length } };
@@ -569,7 +571,7 @@ function fakes() {
   // The tip's own unit gate (tools/ci/lib/tip-gate.mjs): asked only when no completed pages.yml run covers TIP.
   const tipGate = { state: "green", evidence: "the tip's own unit gate passed" }, tipCalls = [];
   const tipCheck = (a) => { tipCalls.push(a); return { ...tipGate }; };
-  return { pull, checks, runs, prRuns, events, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
+  return { pull, checks, runs, prRuns, events, comments, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
 }
 
 test("evaluate: all rows in order; each failing row refuses on its own; the local rows wait for an open PR; API errors are errors, not rows", () => {
@@ -3066,6 +3068,13 @@ test("#5407 #5597 retestPlan: the files both sides select plus the touched unit 
   assert.equal(gateEstimate([], { run: () => ({ status: 1, stdout: "" }) }), null);
   assert.equal(gateEstimate([], { run: () => ({ status: 0, stdout: "null" }) }), null);
   assert.equal(gateEstimate([], { run: () => ({ status: 0, stdout: "not json" }) }), null);
+  // An unmeasured file whose source declares a test past the 300 s per-file cap costs that declared timeout (#8279,
+  // ai-field-spread-vm SIGKILLed at 300.1 s, 09:00Z 2026-12-03); one inside the cap, or unreadable, costs as before.
+  const est = (unmeasured, src) => gateEstimate(unmeasured, { run: () => ({ status: 0, stdout: JSON.stringify({ ms: 40_000, unmeasured }) }), read: (f) => { if (!(f in src)) throw new Error("ENOENT"); return src[f]; } });
+  assert.equal(est([U("slow")], { [U("slow")]: 'test("x", { timeout: 240_000 }, f);\ntest("full distance", { timeout: 600_000 }, f);' }), 600_000);
+  assert.equal(est([U("fine")], { [U("fine")]: 'test("x", { timeout: 120_000 }, f);' }), 40_000);
+  assert.equal(est([U("gone")], {}), 40_000);
+  assert.equal(declaredTimeoutMs("test('a', { timeout: 300_000 }); setTimeout(f, 900000); const o = { timeout:5 }"), 300_000);
 });
 
 test("#5407 evaluate: the retest row is local (never --trusted), waits with a pending ci row, and a refused re-test refuses the gate", () => {
@@ -3855,6 +3864,55 @@ test("retestBound (#6686 finding 5): the gate's own plan with the tip side unkno
   assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, JSON.stringify(real));
 });
 
+test("retestBound with a tip side (merge-train-throughput): the screen's bound IS the retest row's plan for the same tip and PR paths, so the screen never accepts a car the row then refuses for breadth", () => {
+  const T = scratch("merge-gate-bound-");
+  const W = path.join(T, "w");
+  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const git = (env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: W, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
+  const J = (n) => ["js", `${n}.js`].join("/"); // built, so the source-path lint does not read a fixture as a reference
+  const unit = (f) => U(f.replace(/\W+/g, "-"));
+  // The gate's selection, stubbed: each js/ file selects its own unit file; the estimate is 200 s a file.
+  const select = (paths) => ({ files: paths.filter((f) => f.startsWith("js/")).map(unit), reason: "matched" });
+  const estimate = (files) => files.length * 200_000;
+  const run = () => ({ status: 0, stdout: "", stderr: "" });
+  try {
+    fs.mkdirSync(W);
+    git(at("2026-12-03T00:00:00Z"), "init", "-q", "-b", "deploy-x");
+    for (const f of [J("a"), J("b"), J("c"), J("d")]) { write(f, "// v1\n"); write(unit(f), "// v1\n"); }
+    git(at("2026-12-03T00:00:00Z"), "add", "-A"); git(at("2026-12-03T00:00:00Z"), "commit", "-q", "-m", "base");
+    git(at("2026-12-03T00:10:00Z"), "checkout", "-q", "-b", "pr");
+    for (const f of [J("a"), J("b"), J("c")]) write(f, "// the PR\n");
+    git(at("2026-12-03T00:10:00Z"), "commit", "-q", "-am", "the PR (three files)");
+    const head = git(undefined, "rev-parse", "HEAD");
+    git(undefined, "checkout", "-q", "deploy-x");
+    const ciAt = "2026-12-03T01:00:00Z";
+    const cases = [
+      { name: "a tip that crosses one PR file", tip: [J("a"), J("d")], broad: false, files: [unit(J("a"))] },
+      { name: "then a tip that crosses the other two (both tip merges are past the run)", tip: [J("b"), J("c")], broad: true, files: [unit(J("a")), unit(J("b")), unit(J("c"))] },
+    ];
+    let n = 0;
+    for (const c of cases) {
+      for (const f of c.tip) write(f, `// tip ${n}\n`);
+      git(at(`2026-12-03T0${2 + n}:00:00Z`), "commit", "-q", "-am", `tip ${n++}`);
+      const tip = git(undefined, "rev-parse", "HEAD");
+      const t = newerTipPaths({ cwd: W, tip, head, ciAt });
+      const row = retestOnMerge({ cwd: W, tip, head, ciAt, run, select, estimate });
+      const bound = retestBound(t.pr, { newer: t.newer, select, estimate, exists: (f) => fs.existsSync(path.join(W, f)) });
+      assert.deepEqual(bound.files, c.files, `${c.name}: the bound plans the files both sides select`);
+      assert.equal(!!row.broad, bound.ms > RETEST_REFUSE_MS, `${c.name}: the row refuses for breadth exactly when the bound passes the line (${row.evidence})`);
+      assert.equal(!!row.broad, c.broad, c.name);
+    }
+    // The old reading (no tip side) still counts the PR's whole selection: three files, ~600 s.
+    assert.equal(retestBound([J("a"), J("b"), J("c")], { select, estimate }).ms, 600_000);
+    // A widened union: the row runs only the touched tests/unit files (against its timeout); the bound estimates those.
+    const wide = (p) => (p.includes("tools/manifest.cjs") ? { files: ["x"], widened: "manifest" } : select(p));
+    assert.deepEqual(retestBound([J("a")], { newer: ["tools/manifest.cjs"], select: wide, estimate }).ms, 0);
+    assert.deepEqual(retestBound([J("a"), unit(J("a")), unit(J("b"))], { newer: ["tools/manifest.cjs"], select: wide, estimate }).ms, 400_000);
+    assert.deepEqual(retestBound([J("a")], { newer: [J("a")], select: () => ({ error: "selection failed" }) }), { error: "selection failed" });
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
+
 test("land.yml retry (trains as default): no solo re-gate is dispatched while a train is open; trains and deploy:red still are", () => {
   const run = LAND.jobs.retry.steps[0].run;
   const node = (number, o = {}) => ({ number, isDraft: false, createdAt: "2026-11-25T18:00:00Z", headRefName: o.ref || `claude/x-${number}`, autoMergeRequest: null,
@@ -3889,3 +3947,32 @@ test("land.yml sweep (trains as default): a PR waiting on the open train is not 
   assert.deepEqual(sent(sw([car])), [7], "the train is gone (merged or closed): the stale pending is re-gated");
 });
 
+
+// Gate provenance (docs/notes/GATE-PROVENANCE-2026-12-03.md): an owner-looking (unmarked) label event shadowed by an
+// agent's comment, an app write in the same burst, or an app-made create is NOT his click on the base, hold and config rows.
+test("provenance corroboration: shadowed owner-looking escape, hold lift and config-ok are read as an agent's", () => {
+  const red = tipState({ ...RUN_42880431465, id: 9 }, SPEC_RED);
+  const T = "2026-11-11T08:00:00Z", T30 = "2026-11-11T08:00:30Z";
+  const agentLog = { user: { login: "brycejmurrin" }, performed_via_github_app: null, created_at: T30, body: "orchestrator: added priority so #1 goes first" };
+  for (const label of BASE_ESCAPE_LABELS) {
+    assert.equal(baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: [] }).ok, true, `${label}: his click, nothing near it`);
+    const sh = baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: [agentLog] });
+    assert.equal(sh.ok, false, `${label}: an agent logged the act 30 s later`); assert.equal(sh.pending, true);
+    assert.equal(baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: null }).ok, false, `${label}: comments unread`);
+    const burst = [ev(label, T), ev("lane:cursor", "2026-11-11T08:00:01Z", { app: { slug: "cursor" } })];
+    assert.equal(baseVerdict(red, [{ name: label }], burst).ok, false, `${label}: same burst as a cursor-app write (no ctx: events only)`);
+  }
+  // hold: GitHub records no app on ANY unlabeled event, so an agent's DELETE reads as byOwner; its log comment shadows it.
+  const T1 = "2026-11-03T10:00:00Z", T2 = "2026-11-03T11:00:00Z";
+  const lift = [ev("hold", T1), ev("hold", T2, { event: "unlabeled" })];
+  assert.equal(holdVerdict([], lift, "brycejmurrin", { comments: [] }).ok, true, "his own lift");
+  const logged = { user: { login: "brycejmurrin" }, performed_via_github_app: { slug: "claude" }, created_at: "2026-11-03T11:00:05Z", body: "removed hold" };
+  const held = holdVerdict([], lift, "brycejmurrin", { comments: [logged] });
+  assert.equal(held.ok, false, "an agent's logged lift does not clear his hold");
+  // config-ok: an unmarked add next to an agent's comment counts as an agent's (routine paths only).
+  const files = [".claude/hooks/bash-guard.py"];
+  const add = [ev(CONFIG_LABEL, T)];
+  assert.equal(configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [] }).ok, true, "his tap covers a protected path");
+  const cv = configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [agentLog] });
+  assert.equal(cv.ok, false, "shadowed: read as an agent's, which never covers a protected path");
+});

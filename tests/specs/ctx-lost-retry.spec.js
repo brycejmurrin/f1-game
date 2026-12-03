@@ -2,7 +2,7 @@
 // ctx-lost-retry — TLX WebGL2 (apex26.tlxForceGL=1, SwiftShader): past the reload
 // budget, race-entry ctx loss must quit to menu; Retry reloads and the next start
 // reaches the grid instead of looping quitToMenuAfterCtxLost.
-import { test, expect, BOOT_MS, TRACK_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, TRACK_MS, bootApex } from "../helpers/fixtures.js";
 
 test.describe.configure({ timeout: BOOT_MS + TRACK_MS + 120_000 });
 test.slow();
@@ -19,8 +19,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function bootMenu(page) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => {
     window.name = (window.name ? window.name + "\n" : "") + "apex26.ctxLostReloads=3";
   });

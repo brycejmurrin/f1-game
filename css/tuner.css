@@ -152,7 +152,7 @@ body.photo-mode:not(.pc-nopanel) :is(#lighting-inner, #camtune-inner) > .sheet-f
 
    #lighting-inner ALONE, not the `:is(#lighting-inner, #camtune-inner)` pair the
    rest of this file uses. `#pc-toggle` is the only way into photo mode and it
-   lives in the lighting tuner; `closeLightTuner` (js/game/tuner.js) calls
+   lives in the lighting tuner; `closeLightTuner` (js/lighting/tuner-panel.js) calls
    `exitPhotoMode()` on the way out; and the camera tuner is opened from pause
    SETTINGS, which the lighting tuner hides while it is open. The camera tuner
    can therefore never be in this state, and naming it here would be two dead
@@ -692,7 +692,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
    width instead of shrinking SIM past the pane. The shared shrink contract
    below still wins on every other .preset-row / .opt-row; these scoped
    children restore the wrap basis. Was #advanced-inner only; CONTROLS and the
-   DISPLAY folds carry the same rows now (js/ui/opt-group.js). Headings stay
+   DISPLAY folds carry the same rows now (static DOM in index.html). Headings stay
    `grid-column: 1 / -1` on the wide body grid. */
 #pmsettings-inner .preset-row.balanced-row,
 #pmsettings-inner .opt-row.balanced-row {

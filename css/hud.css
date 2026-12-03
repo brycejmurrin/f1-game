@@ -845,7 +845,7 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
 #hud-ot.ot-off { color: var(--dim); border-left: 3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent); }
 #hud-ot.ot-armed { color: #2b2400; background: var(--ot-hue); animation: pulse var(--hud-pulse) infinite; }
 #hud-ot.ot-active { color: #ffeeae; background: #7e5c00; box-shadow: 0 0 14px rgba(225,175,20,0.55); }
-#hud-ot.ot-cool { color: var(--dim); border-left: 3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent); opacity: 0.5; }
+#hud-ot.ot-cool { color: var(--dim); border-left: 3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent); }
 /* Same chip metrics as #hud-ot so the pair stacks evenly in the cluster. */
 #hud-aero {
   font-size: var(--fs-micro); font-weight: 800; font-style: italic;
@@ -865,7 +865,7 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
    active aero at all — Monaco. Struck through, because the difference between
    "not here, yet" and "not on this track" is the difference between waiting and
    never pressing the button again. */
-#hud-aero.ax-none { color: rgba(255,255,255,0.28); border: 1px dashed var(--plate-line); text-decoration: line-through; }
+#hud-aero.ax-none { color: var(--dim); border: 1px dashed var(--plate-line); text-decoration: line-through; }
 /* The idle states carry no fill of their own, so their dim ink sat straight on
    the scene — unreadable over sky once MOVE & SIZE's cockpit layout lifts the
    chips beside the wheel. A FIXED plate: these are signals, not panels, so PANEL

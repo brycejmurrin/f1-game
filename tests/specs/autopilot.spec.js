@@ -18,7 +18,7 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, awaitTrackBuild, collectPageErrors } from "../helpers/fixtures.js";
 
 async function load(page, id) {
   await page.goto("/");
@@ -221,8 +221,7 @@ test.describe("Apex 26 — autopilot (programmatic driving)", () => {
       // shared CI runner is generous. Runs 1898 and 1901 both died here and both
       // were read as mysteries — that is the cost this number now prevents.
       test.setTimeout(300_000);
-      const errors = [];
-      page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+      const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
       await load(page, id);
       const r = await runLap(page, null);
       console.log(`[autopilot ${id}]`, JSON.stringify(r));
@@ -246,8 +245,7 @@ test.describe("Apex 26 — autopilot (programmatic driving)", () => {
     // 51.9 s with a second worker beside it. Same 300 s as its neighbours: one
     // budget for the file is easier to keep true than three tuned numbers.
     test.setTimeout(300_000);
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await load(page, "monza");
     const direct = await runLap(page, null, { mode: "direct" });
     await load(page, "monza");

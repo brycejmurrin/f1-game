@@ -667,7 +667,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 /* #vsfriend is a top-layer <dialog class="screen"> now: showModal() stacks it
    over the main menu (#overlay, z-index 20) and any other open sheet, so it
    needs no z-index of its own (`:modal` outranks every z value — see
-   js/game/uilayers.js / topmodal.js for the ladder). */
+   js/ui/layers.js / modal.js for the ladder). */
 #vsfriend .vs-step { display: flex; flex-direction: column; gap: 10px; }
 #vsfriend #vs-pick > .bigbtn {
   /* .bigbtn's menu-sized 78vw width is resolved against the viewport and then
@@ -1661,7 +1661,7 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
    condition cannot take a custom property, so `@container sheet (min-width:
    400px)` and `(min-width: 620px)` are two different blocks and the shared body
    would have to be duplicated into both — which is the exact problem being
-   solved. js/game/sheetshape.js already runs one ResizeObserver over every
+   solved. js/ui/sheet-shape.js already runs one ResizeObserver over every
    sheet; it reads `--pair-at` and writes `data-pair`. Attributes also carry
    specificity, which container queries do not — the tie that cost this project
    two debugging sessions.

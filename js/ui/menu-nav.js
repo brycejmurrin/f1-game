@@ -663,7 +663,9 @@ window.MenuNav = (function () {
         // now PageDown lands on the last destination of the region focus is in
         // (the layer when it is in none) and PageUp on the first, like End/Home,
         // and the key is consumed so the document never scrolls under a menu.
-        if (!inLayer) return;
+        // Focus outside the menu: still consume the key, or the document scrolls
+        // under the open sheet (#8334 row 10).
+        if (!inLayer) { e.preventDefault(); return; }
         // The region is the nearest pane focus is in whether or not it scrolls
         // (the title cluster is one), else the layer.
         const home = region || (active.closest && active.closest(SCROLLERS));

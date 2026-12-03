@@ -17,7 +17,7 @@ import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect } from "@playwright/test";
-import { BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { BOOT_MS, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 import { awaitApexBoot } from "../helpers/await-track-build.js";
 import { analyzeOverlap, probeHudElements } from "../../tools/lib/hud-geometry.mjs";
 
@@ -1051,8 +1051,7 @@ test.describe("moved sector plate above the pedals (iPhone 15, BUTTON SIZE 237)"
   test.use({ viewport: LANDSCAPE, hasTouch: true });
   test("keeps its width and does not resize across ticks", async ({ page }) => {
     // The SHIPPED look (no PIN_PREVIOUS_LOOK): its text size is what makes the filled plate wider than 48 px.
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => {
       for (const [k, val] of Object.entries({ steerMode: "buttons", hudScale: 122, hudBtnScale: 237.3, radioChat: "off", commentary: "off" })) localStorage.setItem("apex26." + k, JSON.stringify(val));
     });
@@ -1102,8 +1101,7 @@ test.describe("moved sector plate above the pedals (iPhone 15, BUTTON SIZE 237)"
   });
 
   test("small sectors right of Boost survive arranger Done and Resume", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     // Fresh shipped appearance; only the player's explicitly enlarged HUD/buttons differ.
     await page.evaluate(() => window.__apex.race("monza"));
@@ -1842,8 +1840,7 @@ test.describe("unrestricted manual widgets", () => {
   // must land on screen and the map must carry the move once (hud-survey lead05).
   test("a live switch to BROADCAST keeps the tower on screen and moves the map once", async ({ page }) => {
     await page.setViewportSize(W844);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
     await page.waitForFunction(() => __apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => { __apex.go(); __apex.camera("chase"); __apex.jump(.1, 30, 0); });
@@ -1865,8 +1862,7 @@ test.describe("unrestricted manual widgets", () => {
   });
 
   test("all widgets keep offscreen geometry through Done, Resume and rotation", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => { __apex.headless(true); __apex.race("monza"); });
     await page.waitForFunction(() => __apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => { __apex.go(); __apex.freeze(true); __apex.jump(.1, 30, 0); });

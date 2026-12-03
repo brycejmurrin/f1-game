@@ -327,7 +327,12 @@ test("select plans the node-suites matrix and can skip unused slices (unit-plan 
   const steps = node.split(/\n      - /).slice(1);
   const setup = steps.filter((st) => /^uses: actions\/checkout@|^uses: \.\/\.github\/actions\/setup-apex|^name: Plan the slices for this diff/.test(st));
   assert.equal(setup.length, 3, "checkout, setup-apex and the plan step");
-  assert.doesNotMatch(node, /reuse-draft-fast\.sh|steps\.reuse\./, "no draft run exists to reuse, so node-suites asks no reuse question");
+  // CI review 2026-12-03 row 10: a draft runs its vm rows, so a ready flip on that head and base reuses each one.
+  // Behaviour, not a pin: the reuse step's own shell, with reuse-draft-fast.sh and gh stubbed, below.
+  const nodeSteps = parseYAML(ciWorkflow).jobs["node-suites"].steps;
+  const gated = nodeSteps.filter((st) => /setup-apex/.test(st.uses || "") || ["Plan the slices for this diff", "Pure-node unit suites"].includes(st.name));
+  assert.equal(gated.length, 3);
+  for (const st of gated) assert.equal(/steps\.reuse\.outputs\.reuse != 'true'/.test(st.if), true, `a reused row runs no work: ${st.name || st.uses}`);
   for (const st of setup) assert.match(st, /\n        if: matrix\.needed != 'false'/, "an unneeded row skips: " + st.split("\n")[0]);
   assert.match(node, /NEEDED: \$\{\{ matrix\.needed \}\}/, "matrix.needed reaches the suites step through env");
   assert.match(node, /if \[ "\$NEEDED" = "false" \]; then[\s\S]*?exit 0/, "the suites step exits 0 for an unneeded row");
@@ -546,4 +551,34 @@ test("a ready PR, push or schedule plan passes through unchanged", () => {
   const text = plan([{ slice: "page-a", needed: "true" }, { slice: "slow", needed: "false" }]);
   assert.deepEqual(draftFilter(text, false), text.split("\n"));
   assert.deepEqual(DRAFT_SLICES, ["vm-a1", "vm-a2", "vm-b1", "vm-b2"]);
+});
+
+test("node-suites reuses a slice only when the green draft run's own row planned, ran and passed (CI review 2026-12-03 row 10)", () => {
+  const step = parseYAML(ciWorkflow).jobs["node-suites"].steps.find((st) => st.id === "reuse");
+  assert.equal(step.if, "matrix.needed != 'false'");
+  const tmp = fs.mkdtempSync(path.join(process.cwd(), "artifacts", "node-reuse-"));
+  const row = (slice, conclusion, plan = "success", suites = "success") => ({ name: `Pure-node unit suites (${slice})`, conclusion,
+    steps: [{ name: "Plan the slices for this diff", conclusion: plan }, { name: "Pure-node unit suites", conclusion: suites }] });
+  try {
+    fs.mkdirSync(path.join(tmp, "tools/ci"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "bin"));
+    fs.writeFileSync(path.join(tmp, "step.sh"), step.run);
+    fs.writeFileSync(path.join(tmp, "tools/ci/reuse-draft-fast.sh"), 'printf "%s\\n" "$FAST"\n');
+    fs.writeFileSync(path.join(tmp, "bin/gh"), "#!/bin/sh\ncat \"$JOBS\"\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(tmp, "jobs.json"), JSON.stringify({ jobs: [row("vm-b1", "success"), row("vm-a1", "success", "skipped"),
+      row("vm-a2", "success", "success", "skipped"), row("vm-b2", "failure")] }));
+    const ask = (slice, fast = "reuse=true\nrun=77\nguards_mode=full") => {
+      const out = path.join(tmp, `out-${slice}`);
+      fs.writeFileSync(out, "");
+      cp.execFileSync("bash", ["step.sh"], { cwd: tmp, encoding: "utf8", env: { ...process.env, PATH: `${path.join(tmp, "bin")}:${process.env.PATH}`,
+        GITHUB_OUTPUT: out, GITHUB_REPOSITORY: "o/r", SLICE: slice, FAST: fast, JOBS: path.join(tmp, "jobs.json") } });
+      return fs.readFileSync(out, "utf8").trim();
+    };
+    assert.equal(ask("vm-b1"), "reuse=true\nrun=77", "the draft's own row planned, ran and passed");
+    assert.equal(ask("vm-a1"), "reuse=false", "a row that planned nothing is not a pass");
+    assert.equal(ask("vm-a2"), "reuse=false", "a row whose suites step skipped is not a pass");
+    assert.equal(ask("vm-b2"), "reuse=false", "a red row is never reused");
+    assert.equal(ask("slow"), "reuse=false", "a row the draft never ran (page-a/page-b/slow) runs");
+    assert.equal(ask("vm-b1", "reuse=false"), "reuse=false", "reuse-draft-fast.sh's run-level no (base moved, attempt 2) wins");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

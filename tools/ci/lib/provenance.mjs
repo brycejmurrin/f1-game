@@ -59,7 +59,8 @@ export function describeActor(evt) {
 }
 
 /** An unedited comment by the owner in person whose body starts with `decision:`. Pure. */
-export const isDecisionComment = (c, owner = OWNER) => byOwner(c, owner) && !isEdited(c) && DECISION_RE.test(String(c?.body || ""));
+export const isDecisionComment = (c, owner = OWNER) => byOwner(c, owner) && !isEdited(c) && DECISION_RE.test(String(c?.body || ""))
+  && !AGENT_SIGNATURE_RE.test(String(c?.body || ""));   // an unmarked connector's post with an agent footer is not his
 
 /** The `labeled` / `unlabeled` events for one label, in the order given (the API lists oldest first). Pure. */
 export const labelEvents = (events, label) => (events || [])
@@ -111,4 +112,52 @@ export function readIssueEvents(repo, n, opts = {}) {
 export function readIssueComments(repo, n, opts = {}) {
   const r = readAll(pathFor(repo, `issues/${n}/comments`), opts);
   return r.error ? r : { comments: r.rows };
+}
+
+// ── Corroboration (gate provenance, 2026-12-03 measurement: docs/notes/GATE-PROVENANCE-2026-12-03.md) ────────────────
+// byOwner alone is not proof: GitHub records NO app on any `unlabeled` event (110 of 110 in 48 h), and writers that
+// hold an owner token instead of an app installation (land.yml's LAND_TOKEN train builder, Cursor's gh, Grok/DAD's
+// connector, a Claude session in an environment carrying a PAT) write `labeled` events and comments with
+// `performed_via_github_app: null`, the same as his own click. scriptedShadow names the evidence that an owner-looking
+// write was an agent's; a shadowed write is never a grant (fail closed: he can click again outside the window).
+
+/** An agent's signature in a comment body: a host footer, a relay prefix, or a lane protocol line. */
+export const AGENT_SIGNATURE_RE = /Generated (?:by|with) \[?(?:Claude Code|Cursor|Codex|Grok)|^\s*(?:Grok|DAD|orchestrator|Relayed decision)\b|^\s*(?:claims|releases|adopts PR) #\d+|^\s*UNOWNED #\d+/im;
+/** An agent's comment shadows an owner-looking event from SHADOW_LEAD_MS before it to SHADOW_WINDOW_MS after it: an
+ *  agent logs its act right after (or just before) the write, while Bryce often taps a minute after an agent's ask,
+ *  which must stay his. Also the window after an app-made create in which a label is the create's script. */
+export const SHADOW_WINDOW_MS = 120_000;
+export const SHADOW_LEAD_MS = 10_000;
+/** How close (ms) an app-marked event must sit to share a burst with an owner-looking one (one script, one second). */
+export const BURST_WINDOW_MS = 2_000;
+
+const msOf = (x) => Date.parse(x?.created_at || "") || 0;
+
+/** Is this comment an agent's: written through any app, or carrying an agent signature? Pure. */
+export const isAgentComment = (c) => !!c && (!!c.performed_via_github_app || AGENT_SIGNATURE_RE.test(String(c.body || "")));
+
+/** Why an owner-looking event was (likely) an agent's write, or null when nothing shadows it. `ctx`: `events` (the
+ *  issue's events), `comments` (its comments; null = unread, which shadows: provenance unknown is not a grant) and
+ *  `issue` (the issue/PR object: created through an app shortly before is a scripted create). Pure. */
+export function scriptedShadow(evt, ctx = {}) {
+  const t = msOf(evt);
+  if (!t) return "the event has no time";
+  const { events = [], comments, issue = null } = ctx || {};
+  if (comments === null) return "the comments could not be read";
+  const near = (x, w) => { const u = msOf(x); return !!u && Math.abs(u - t) <= w; };
+  const burst = (events || []).find((e) => e !== evt && e?.performed_via_github_app && near(e, BURST_WINDOW_MS));
+  if (burst) return `an app write (${describeActor(burst)} ${burst.event || "event"}) at ${burst.created_at} in the same burst`;
+  const c = (comments || []).find((x) => { const d = msOf(x) - t; return isAgentComment(x) && !!msOf(x) && d >= -SHADOW_LEAD_MS && d <= SHADOW_WINDOW_MS; });
+  if (c) return `an agent's comment (${describeActor(c)}) at ${c.created_at}, ${SHADOW_LEAD_MS / 1000} s before to ${SHADOW_WINDOW_MS / 1000} s after it`;
+  const made = msOf(issue);
+  if (issue?.performed_via_github_app && made && t >= made && t - made <= SHADOW_WINDOW_MS) {
+    return `the issue was created through app ${issue.performed_via_github_app.slug || "?"} at ${issue.created_at} within ${SHADOW_WINDOW_MS / 1000} s`;
+  }
+  return null;
+}
+
+/** byOwner AND not shadowed by an agent's write (scriptedShadow). `ctx` undefined checks the events burst only (pure
+ *  callers without comments); the live gate passes comments. Pure. */
+export function byOwnerCorroborated(evt, ctx, owner = OWNER) {
+  return byOwner(evt, owner) && !scriptedShadow(evt, { comments: [], ...(ctx || {}) });
 }

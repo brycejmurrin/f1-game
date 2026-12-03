@@ -68,19 +68,18 @@ case "$HEAD" in ""|0000000000000000000000000000000000000000) no "no PR head sha"
 command -v gh >/dev/null 2>&1 || no "no gh"
 BASE="${CURRENT_BASE:-$(current_base)}"
 [ -n "$BASE" ] || no "this run's base SHA is unknown — run the fast tier"
-json="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&status=success&per_page=30" 2>/dev/null)" || no "runs API failed"
-hit="$(printf '%s' "$json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let runs = []; try { runs = JSON.parse(s).workflow_runs || []; } catch (_) {}
-    const self = process.env.GITHUB_RUN_ID || "";
-    const r = runs.find((x) => x.status === "completed" && x.conclusion === "success"
-      && String(x.id) !== self && x.path === ".github/workflows/ci.yml"
-      && x.event === "pull_request");
-    if (r) process.stdout.write(`${r.id} ${Number.isInteger(r.run_attempt) && r.run_attempt > 0 ? r.run_attempt : "unknown"}`);
-  });')"
-[ -n "$hit" ] || no "no green PR ci.yml run on $HEAD"
-attempt="${hit#* }"; hit="${hit%% *}"
-[ "$attempt" = 1 ] || no "ci.yml run $hit passed on attempt $attempt, not its first — run the fast tier"
+# FIRST-ATTEMPT GREEN (#8268, one reader: tools/ci/lib/green.mjs). The NEWEST other ci.yml pull_request run on
+# this head decides: it must have passed on run_attempt 1. An older green under a newer red, or a pass on a re-run,
+# is not reused (AGENTS.md rule 9).
+json="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&per_page=30" 2>/dev/null)" || no "runs API failed"
+verdict="$(printf '%s' "$json" | node "$(dirname "${BASH_SOURCE[0]}")/lib/green.mjs" --workflows ci.yml --event pull_request --exclude "${GITHUB_RUN_ID:-}" 2>/dev/null)" || verdict=unknown
+rest="${verdict#* }"; hit="${rest%% *}"; why="${rest#* }"
+case "$verdict" in
+  green\ *) ;;
+  pending\ *) no "$why, not a verdict yet — run the fast tier" ;;
+  red\ *) no "$why — run the fast tier" ;;
+  *) no "no green PR ci.yml run on $HEAD" ;;
+esac
 
 # A GREEN RUN IS NOT A RUN THAT TESTED ANYTHING (#2184, 2026-10-15). A skipped
 # job reports success, so a run whose fast-tier jobs skipped (until 2026-11-03 a
@@ -91,23 +90,15 @@ attempt="${hit#* }"; hit="${hit%% *}"
 # browser legs. Any browser reuse needs separate evidence of executed jobs
 # for the same plan and base (tools/ci/reuse-draft-selected.mjs).
 jobs_json="$(gh api "repos/$REPO/actions/runs/$hit/jobs?per_page=100" 2>/dev/null)" || no "jobs API failed"
-job="$(printf '%s' "$jobs_json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let jobs = []; try { jobs = JSON.parse(s).jobs || []; } catch (_) {}
-    const a = jobs.filter((j) => j.name === "Structural guards (tooling A)");
-    if (a.length === 1 && a[0].conclusion === "success") process.stdout.write(String(a[0].id || ""));
-  });')" || job=""
+# The job name, the record line and its parser live in tools/ci/lib/guards-record.mjs (#7408 row 2). This reader
+# matches the job name EXACTLY (no `ci / ` strip): a draft's own ci.yml run is never a called workflow.
+GUARDS_RECORD="$(dirname "${BASH_SOURCE[0]}")/lib/guards-record.mjs"
+job="$(printf '%s' "$jobs_json" | node "$GUARDS_RECORD" job)" || job=""
 [ -n "$job" ] || no "ci.yml run $hit concluded success but its tooling A shard did not run and pass (a skip-only run) — run the fast tier"
 annotations_json="$(gh api "repos/$REPO/check-runs/$job/annotations?per_page=100" 2>/dev/null)" || no "annotations API failed"
-record="$(printf '%s' "$annotations_json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let rows = []; try { rows = JSON.parse(s); } catch (_) {}
-    const r = (Array.isArray(rows) ? rows : []).find((a) => a && a.title === "apex-guards");
-    const m = r && /^mode=(full|changed|unknown) base=([0-9a-f]{40}|none)(?: tree=(?:[0-9a-f]{40}|none))?$/.exec(String(r.message || "").trim());
-    if (m) process.stdout.write(`${m[1]} ${m[2]}`);
-  });')" || record=""
+record="$(printf '%s' "$annotations_json" | node "$GUARDS_RECORD" record)" || record=""
 [ -n "$record" ] || no "ci.yml run $hit has no readable guards record — run the fast tier"
-mode="${record%% *}"; drafted="${record#* }"
+read -r mode drafted _tree <<< "$record"
 [ "$drafted" = "$BASE" ] || no "draft run $hit tested base $drafted, this run tests $BASE — merge-dependent checks must re-run"
 say "reuse-draft-fast: reusing ci.yml run $hit for head $HEAD on base $BASE (guards $mode)"
 echo "reuse=true"

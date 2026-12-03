@@ -33,6 +33,23 @@ export function parseEntry(v) {
   return ENTRIES.includes(e) ? e : null;
 }
 
+/** The race weathers __apex.race(track, tod, weather) accepts (js/agent/apex.js race(); anything else races dry). */
+export const WEATHERS = ["dry", "wet", "rain", "storm", "overcast", "fog"];
+
+/** The --weather value: "" when absent (the game's default), null when it is not one of WEATHERS. */
+export function parseWeather(v) {
+  if (v == null || v === "") return "";
+  const w = String(v).trim();
+  return WEATHERS.includes(w) ? w : null;
+}
+
+/** The __apex.race arguments: [track] as every census before, [track, tod] with a time of day,
+ *  [track, tod || "default", weather] with a weather (#7835 census). */
+export function raceArgs(track, tod, weather) {
+  if (weather) return [track, tod || "default", weather];
+  return tod ? [track, tod] : [track];
+}
+
 /** `--cam` spec: "chase" -> {start: "chase", switchTo: null}; "chase>cockpit" -> a mid-window switch.
  *  null/"" -> the game's own default camera. A malformed spec ("a>", ">b", "a>b>c") is null. */
 export function parseCam(v) {

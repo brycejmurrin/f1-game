@@ -149,7 +149,7 @@ body:has(> #howtoplay:not([hidden])) #pmsettings {
 }
 
 /* Z-INDEX IS ONLY FOR THE SCREENS STILL IN NORMAL FLOW.
-   A screen migrated to `<dialog>.showModal()` (js/game/topmodal.js) renders in
+   A screen migrated to `<dialog>.showModal()` (js/ui/modal.js) renders in
    the TOP LAYER, where z-index is not consulted at all — nothing in the document
    can paint over it and no `overflow: hidden` or transformed ancestor can clip
    it. Every migrated screen once carried a value here (#pausemenu 30,

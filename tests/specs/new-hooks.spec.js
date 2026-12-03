@@ -2,7 +2,7 @@
 // Contract tests for the 8 new __apex hooks added in the tracks-refactor-elevation session:
 //   timing(), sectorState(), lapHistory(), fieldState(), aiPlace(),
 //   setEnergy(), setLap(), trackProfile(), and obs().gear
-import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -32,8 +32,7 @@ test.describe("__apex.timing()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns null before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const result = await page.evaluate(() => window.__apex.timing());
     expect(result).toBeNull();
   });
@@ -101,8 +100,7 @@ test.describe("__apex.sectorState()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns null before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const result = await page.evaluate(() => window.__apex.sectorState());
     expect(result).toBeNull();
   });
@@ -157,8 +155,7 @@ test.describe("__apex.lapHistory()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns null before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const result = await page.evaluate(() => window.__apex.lapHistory());
     expect(result).toBeNull();
   });
@@ -173,8 +170,7 @@ test.describe("__apex.lapHistory()", () => {
   });
 
   test("TT mode has mode:'tt'", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.tt("monza"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.go());
@@ -190,8 +186,7 @@ test.describe("__apex.fieldState()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns null before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const result = await page.evaluate(() => window.__apex.fieldState());
     expect(result).toBeNull();
   });
@@ -251,8 +246,7 @@ test.describe("__apex.aiPlace()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns false before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const result = await page.evaluate(() => window.__apex.aiPlace(0, 0.5));
     expect(result).toBe(false);
   });
@@ -307,8 +301,7 @@ test.describe("__apex.setEnergy()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns false before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     expect(await page.evaluate(() => window.__apex.setEnergy(0.5))).toBe(false);
   });
 
@@ -359,8 +352,7 @@ test.describe("__apex.setLap()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns false before a track is loaded", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     expect(await page.evaluate(() => window.__apex.setLap(3))).toBe(false);
   });
 
@@ -733,8 +725,7 @@ test.describe("shared track foundation diagnostics", () => {
   });
 
   test("night rebuilds expose a distinct validated props manifest", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     // Singapore is LAZY_SCENERY (tools/manifest.cjs): race() kicks off an
     // async fetch+build, so reading diagnostics right after race() (with no
     // wait, as this test used to) can catch an in-flight build — a handful
@@ -766,8 +757,7 @@ test.describe("shared track foundation diagnostics", () => {
   });
 
   test("Singapore migration keeps models, walls, terrain, and elevation intentional", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     // See "night rebuilds..." above: Singapore is LAZY_SCENERY and this test
     // rebuilds it twice, so each race() needs its own wait for info().track
     // before its diagnostics are trustworthy.

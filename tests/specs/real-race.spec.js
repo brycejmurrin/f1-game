@@ -15,7 +15,7 @@
  * real seat, and a 3-lap distance keeps the run inside the group's budget.
  */
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 const SCRIPT = {
   v: 1, source: "test", sessionKey: 1, meetingKey: 1, year: 2026, name: "Azerbaijan Grand Prix", session: "Race",
@@ -41,8 +41,7 @@ test("WATCH director buttons expose their visible names and retain keyboard cont
     localStorage.setItem("apex26.tlxForceGL", "1");
     localStorage.setItem("apex26.hudProfile", JSON.stringify("minimal"));
   });
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.goto("/");
   await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(script => {
@@ -88,8 +87,7 @@ test("WATCH director buttons expose their visible names and retain keyboard cont
 test.describe("real race", () => {
   test("launch() grids the real order, seats the player, lays the plans, and race control holds the scripted flag", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     // Cautions ship OFF; a scripted flag must fly regardless of the hazard loop's switch.
     const staged = await page.evaluate((script) => {
@@ -148,8 +146,7 @@ test.describe("real race", () => {
 test.describe("real race, mid-race", () => {
   test("launch() at a later lap arms in the countdown and drops the field in where it stood on the first green frame", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     const staged = await page.evaluate((script) => {
       // eslint-disable-next-line no-undef
@@ -209,8 +206,7 @@ test.describe("real race, mid-race", () => {
 test.describe("real race, watched", () => {
   test("launch() with the positions loaded recreates the field as puppets: the camera on the seat, follow and speed keys, nobody driving", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     // Two synthetic track-frame traces (2 Hz): Russell 50 m/s from 14 m behind the line, Leclerc 48 m/s a metre right.
     const staged = await page.evaluate((script) => {
@@ -272,8 +268,7 @@ test.describe("real race, watched", () => {
   // spoken script is tests/unit/announcer.test.mjs; the flyby is loading-card's.
   test("launch({intro}) — the Data Hub's JUMP IN — shows the pre-race card naming the real event, then starts the race", async ({ page }) => {
     test.setTimeout(BOOT_MS + 90000);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     const staged = await page.evaluate((script) => {
       const L = document.getElementById("loading");

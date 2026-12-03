@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 40
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_hover, Bash, Read, Grep, Glob, mcp__github__pull_request_read, mcp__github__issue_read
+tools: mcp__apex-lsp__lsp_definition, mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_outline, mcp__apex-lsp__lsp_diagnostics, mcp__apex-lsp__lsp_symbols, mcp__apex-lsp__lsp_hover, Bash, Read, Grep, Glob
 hooks:
   PreToolUse:
     - matcher: "Bash"
@@ -27,17 +27,22 @@ A PR number (optionally a head sha). Nothing else is needed.
 
 ## The job
 
-1. **Read the PR** with `mcp__github__pull_request_read`: `get` (body, head
-   sha, base), `get_files`, then `get_diff`. The `Closes #<n>` / `Refs #<n>`
-   issue: `mcp__github__issue_read` `get`; take its Goal and Done-when (or the
-   PR's Goal when there is no issue). A batch issue: each member's Done-when.
+1. **Read the PR** with `gh api` REST GETs (your Bash hook passes a GET with no
+   `-f`/`-F`: put query parameters in the URL): `gh api
+   repos/brycejmurrin/f1-game/pulls/<n>` (body, head sha, base), `gh api
+   "repos/brycejmurrin/f1-game/pulls/<n>/files?per_page=100"` (page with
+   `&page=2` past 100), then the diff with `gh api -H "Accept:
+   application/vnd.github.diff" repos/brycejmurrin/f1-game/pulls/<n>`. The
+   `Closes #<n>` / `Refs #<n>` issue: `gh api repos/brycejmurrin/f1-game/issues/<n>`;
+   take its Goal and Done-when (or the PR's Goal when there is no issue). A batch
+   issue: each member's Done-when.
 2. **Route the tests**: `node tools/ci/pick-tests.mjs --json <path> <path> …`
    (groups) and `node tools/ci/select-specs.mjs --files <a,b,…> --json` (the
    browser specs CI would select), on the PR's changed paths. Read the routed
    specs' assertions that name a symbol, id or string the diff changes.
 3. **Read around each hunk** on the current tree (Read with an offset; the
    PR's head is `git fetch origin pull/<n>/head` then `git show
-   FETCH_HEAD:<file>`). Take the changed paths from `get_files`, not a local
+   FETCH_HEAD:<file>`). Take the changed paths from `pulls/<n>/files`, not a local
    `git diff` (a shallow clone may lack the merge base). For EVERY function or member the diff changes under
    `js/`, trace it through apex-lsp before you write a row about it (`lsp_outline` on each changed `js/` file, then
    `lsp_callers` / `lsp_references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked

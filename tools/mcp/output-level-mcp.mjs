@@ -178,7 +178,11 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   }
   async function fromHost(message) {
     if (!message || typeof message !== 'object' || Array.isArray(message)) { upstream(message); return; }
-    if (message.method === 'notifications/cancelled' && discovering.has(key(message.params?.requestId))) cancelled.add(key(message.params.requestId));
+    if (message.method === 'notifications/cancelled') {
+      const id = key(message.params?.requestId);
+      if (discovering.has(id)) cancelled.add(id);
+      if (pending.get(id)?.name === 'apex_job_status') pending.delete(id);
+    }
     if (message.method === 'tools/call') {
       const name = message.params?.name;
       try {

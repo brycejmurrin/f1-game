@@ -11,7 +11,7 @@
  * Docs: docs/notes/PERF-SESSION-BUDGETS.md
  */
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { bootApex } from "../helpers/fixtures.js";
 import {
   RACE_WINDOW_MS, TRACK, sessionReport,
   installSessionPins, readBackend, menuQuiet, garageFirstDraw, timeToGrid,
@@ -27,8 +27,7 @@ test.describe("perf session budgets — software GL", () => {
     test.setTimeout(720_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(installSessionPins);
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
 
     const backend = await page.evaluate(readBackend);
     expect(backend.backend, "session budget must run on three.js").toBe("three");
