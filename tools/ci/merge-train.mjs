@@ -736,11 +736,11 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0 }) => {
+  const accept = ({ car, tree, kept = 0, parent }) => {
     const record = (ok, why) => { out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
     if (now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
-    const rb = retest ? retest({ tree, kept }) : null;
+    const rb = retest ? retest({ tree, kept, car, parent }) : null;
     if (rb && !rb.ok) return record(false, rb.why);
     if (ready === null) ready = setup();
     if (ready) return record(false, `screen: ${ready}`);
@@ -759,22 +759,54 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
 
 /* CAR CAP BY RETEST SECONDS (#6686 finding 5; #6610, #6538 and #6662 refused retest=FAIL retest-broad, ~458 s, at
  * 18:26–18:30Z 2026-11-25). A train whose retest row refuses for breadth closes `stale` and is rebuilt from the same
- * cars, so a fold too broad to re-test could loop. The screen now stops adding cars once the fold's own retest bound
- * (merge-gate retestBound: the gate's own selection and committed timings, the tip side read as reaching everything)
- * passes the gate's own refusal line (RETEST_REFUSE_MS, 336 s). No new number: the line is the gate's. The first car
- * always rides (a 1-car train re-tests no more than that PR would alone); a refused car rides a later train. */
+ * cars, so a fold too broad to re-test could loop. The screen stops adding cars once the fold's own retest bound
+ * (merge-gate retestBound, the gate's own selection and committed timings) passes the gate's own refusal line
+ * (RETEST_REFUSE_MS, 336 s). No new number: the line is the gate's. The first car always rides (a 1-car train re-tests
+ * no more than that PR would alone); a refused car rides a later train.
+ *
+ * THE TIP SIDE (merge-train-throughput, 2026-12-03): the bound used to read the tip side as reaching every file, so a
+ * car's whole unit selection counted (#8281: 578 files ~800 s, #8296: 300 files ~591 s at the 08:13Z screen) and a
+ * broad car rode only as a first car, one per train. The tip side is now read from git: for every car in the fold
+ * (the kept cars, the fold's second parents, and this car), the paths the fold base gained since that car's merge base
+ * (foldTipSide). That is the tip work the cars' own CI did not test against — a stacked train's running train N
+ * included, which is the tip merge the stacked train's retest row meets — and the bound plans it with the gate's own
+ * retestSelect, so the screen's bound and the row's plan are one function on the same inputs. Every doubt stays
+ * strict: a merge base, diff or rev-list that cannot be read hands the bound no tip side, and it reads "every file". */
 
-/** The screen's retest budget for folds onto `base`: `bound(paths)` → { ms, files, how } | { error }; `limitMs` the
- *  gate's line. Every doubt (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row
- *  still measures it, as before. → ({ tree, kept }) → { ok, why?, ms? }. */
+/** The tip side the screen hands retestBound: the paths `base` gained since each car's merge base, for the kept cars
+ *  (the second parents on `parent`'s first-parent chain down to `base`) and `head`. Git only. → [paths] | null. */
+export function foldTipSide({ base, parent = base, head, git }) {
+  const lines = (r) => String(r.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const heads = [head];
+  if (parent && parent !== base) {
+    const rl = git(["rev-list", "--first-parent", "--parents", parent, `^${base}`]);
+    if (rl.status !== 0) return null;
+    for (const l of lines(rl)) { const p = l.split(/\s+/); if (p.length !== 3) return null; heads.push(p[2]); }
+  }
+  const out = new Set();
+  for (const h of heads) {
+    const mb = git(["merge-base", h, base]);
+    if (mb.status !== 0) return null;
+    const d = git(["diff", "--name-only", String(mb.stdout || "").trim(), base]);
+    if (d.status !== 0) return null;
+    for (const f of lines(d)) out.add(f);
+  }
+  return [...out].sort();
+}
+
+/** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
+ *  `limitMs` the gate's line. `newer` is foldTipSide (null when unreadable: the bound reads every file). Every doubt in
+ *  the bound itself (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row
+ *  still measures it, as before. → ({ tree, kept, car?, parent? }) → { ok, why?, ms? }. */
 export function retestBudget({ base, cwd = ROOT, git = gitIn(cwd), bound, limitMs, log = () => {} }) {
-  return ({ tree, kept = 0 }) => {
+  return ({ tree, kept = 0, car = null, parent = base }) => {
     if (!kept) return { ok: true };
     const d = git(["diff", "--name-only", base, tree]);
     if (d.status !== 0) return { ok: true };
+    const newer = car?.head ? foldTipSide({ base, parent, head: car.head, git }) : null;
     let b;
     // A throw (an unreadable timings file, say) must not fail the screen job and stop every train (#6692 finding 4).
-    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean)); } catch (e) {
+    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer }); } catch (e) {
       log(`  (retest bound threw: ${String(e?.message || e).split("\n")[0]}; the car is accepted and the gate's retest row still measures it)`);
       return { ok: true, ms: null };
     }
@@ -1699,7 +1731,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   } : null);
   const verdicts = [];
   let sf = null;
-  const boundOf = bound || (gate ? (p) => gate.retestBound(p) : null);
+  const boundOf = bound || (gate ? (p, o) => gate.retestBound(p, o) : null);
   const line = limitMs ?? gate?.RETEST_REFUSE_MS ?? null;
   const retestFor = (tip) => (boundOf && Number.isFinite(line) ? retestBudget({ base: tip, cwd, bound: boundOf, limitMs: line, log }) : null);
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened

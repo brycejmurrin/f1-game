@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
-  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, gateEstimate, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
+  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
@@ -3853,6 +3853,56 @@ test("retestBound (#6686 finding 5): the gate's own plan with the tip side unkno
   // The real selection and the committed timings: a docs-only fold is cheap and finite.
   const real = retestBound(["docs/notes/MERGE-TRAIN-2026-11-18.md"]);
   assert.ok(Number.isFinite(real.ms) && real.ms < RETEST_REFUSE_MS, JSON.stringify(real));
+});
+
+test("retestBound with a tip side (merge-train-throughput): the screen's bound IS the retest row's plan for the same tip and PR paths, so the screen never accepts a car the row then refuses for breadth", () => {
+  const T = scratch("merge-gate-bound-");
+  const W = path.join(T, "w");
+  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const git = (env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: W, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
+  const J = (n) => ["js", `${n}.js`].join("/"); // built, so the source-path lint does not read a fixture as a reference
+  const unit = (f) => U(f.replace(/\W+/g, "-"));
+  // The gate's selection, stubbed: each js/ file selects its own unit file; the estimate is 200 s a file.
+  const select = (paths) => ({ files: paths.filter((f) => f.startsWith("js/")).map(unit), reason: "matched" });
+  const estimate = (files) => files.length * 200_000;
+  const run = () => ({ status: 0, stdout: "", stderr: "" });
+  try {
+    fs.mkdirSync(W);
+    git(at("2026-12-03T00:00:00Z"), "init", "-q", "-b", "deploy-x");
+    for (const f of [J("a"), J("b"), J("c"), J("d")]) { write(f, "// v1\n"); write(unit(f), "// v1\n"); }
+    git(at("2026-12-03T00:00:00Z"), "add", "-A"); git(at("2026-12-03T00:00:00Z"), "commit", "-q", "-m", "base");
+    git(at("2026-12-03T00:10:00Z"), "checkout", "-q", "-b", "pr");
+    for (const f of [J("a"), J("b"), J("c")]) write(f, "// the PR\n");
+    git(at("2026-12-03T00:10:00Z"), "commit", "-q", "-am", "the PR (three files)");
+    const head = git(undefined, "rev-parse", "HEAD");
+    git(undefined, "checkout", "-q", "deploy-x");
+    const ciAt = "2026-12-03T01:00:00Z";
+    const cases = [
+      { name: "a tip that crosses one PR file", tip: [J("a"), J("d")], broad: false, files: [unit(J("a"))] },
+      { name: "then a tip that crosses the other two (both tip merges are past the run)", tip: [J("b"), J("c")], broad: true, files: [unit(J("a")), unit(J("b")), unit(J("c"))] },
+    ];
+    let n = 0;
+    for (const c of cases) {
+      for (const f of c.tip) write(f, `// tip ${n}\n`);
+      git(at(`2026-12-03T0${2 + n}:00:00Z`), "commit", "-q", "-am", `tip ${n++}`);
+      const tip = git(undefined, "rev-parse", "HEAD");
+      const t = newerTipPaths({ cwd: W, tip, head, ciAt });
+      const row = retestOnMerge({ cwd: W, tip, head, ciAt, run, select, estimate });
+      const bound = retestBound(t.pr, { newer: t.newer, select, estimate, exists: (f) => fs.existsSync(path.join(W, f)) });
+      assert.deepEqual(bound.files, c.files, `${c.name}: the bound plans the files both sides select`);
+      assert.equal(!!row.broad, bound.ms > RETEST_REFUSE_MS, `${c.name}: the row refuses for breadth exactly when the bound passes the line (${row.evidence})`);
+      assert.equal(!!row.broad, c.broad, c.name);
+      if (row.broad) assert.match(row.evidence, new RegExp(`re-test would run ${bound.files.length} unit file\\(s\\)`));
+    }
+    // The old reading (no tip side) still counts the PR's whole selection: three files, ~600 s.
+    assert.equal(retestBound([J("a"), J("b"), J("c")], { select, estimate }).ms, 600_000);
+    // A widened union: the row runs only the touched tests/unit files (against its timeout); the bound estimates those.
+    const wide = (p) => (p.includes("tools/manifest.cjs") ? { files: ["x"], widened: "manifest" } : select(p));
+    assert.deepEqual(retestBound([J("a")], { newer: ["tools/manifest.cjs"], select: wide, estimate }).ms, 0);
+    assert.deepEqual(retestBound([J("a"), unit(J("a")), unit(J("b"))], { newer: ["tools/manifest.cjs"], select: wide, estimate }).ms, 400_000);
+    assert.deepEqual(retestBound([J("a")], { newer: [J("a")], select: () => ({ error: "selection failed" }) }), { error: "selection failed" });
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
 
 test("land.yml retry (trains as default): no solo re-gate is dispatched while a train is open; trains and deploy:red still are", () => {
