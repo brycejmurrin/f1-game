@@ -5,7 +5,7 @@
 // shared CI coverage is native GLX; TLX product coverage lives in tlx-probes.
 // Without that pin this file cold-booted TLX after a long selected shard and
 // waitReady died at BOOT_MS with the title screen still up (CI run 36967469812).
-import { test, expect, BOOT_MS, clickLive, bootApex } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, clickLive, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
@@ -932,8 +932,7 @@ test.describe("Race settings — landscape layout", () => {
 // DockLayout.apply (same path store.subscribe uses) — opening pause after a
 // mid-race dock translate timed out on CI (pausebtn under the moved column).
 async function checkHudVisibilityEditors(page, testInfo) {
-  const errors = [], warnings = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = collectPageErrors(page), warnings = [];
   page.on("console", message => {
     if (message.type() === "error") errors.push(message.text());
     if (message.type() === "warning") warnings.push(message.text());
@@ -990,8 +989,7 @@ async function checkHudVisibilityEditors(page, testInfo) {
 }
 
 async function checkAdaptiveHudEditor(page, testInfo, sizes) {
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   await page.addInitScript(() => {
     localStorage.setItem("apex26.textSize", '"larger"');
@@ -1052,8 +1050,7 @@ for (const shape of [
 ]) test.describe("Title HUD editor — " + shape.name, () => {
   test.use({ ...uiTestOptions({ touch: shape.hasTouch, viewport: shape.viewport, deviceScaleFactor: 1 }) });
   test("previews race readouts, owns keyboard focus and restores the title on exit", async ({ page }, testInfo) => {
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
+    const errors = collectPageErrors(page);
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
     await page.goto("/"); await expect(page).toHaveTitle(/Apex 26/); await waitReady(page);
     await page.evaluate(() => window.__apex.headless(true));

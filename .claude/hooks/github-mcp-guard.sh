@@ -89,7 +89,7 @@ if op == "issue_write":
         except Exception:
             return None
     cur = live("", '[.labels[].name] | join("\\n")') if s else None
-    how = "Read the live labels (`issue_read` method get_labels) and send them plus or minus ONE name (skill `steward` `references/labels.md`); never `gh`."
+    how = "Read the live labels (`gh api repos/{o}/{r}/issues/<n> --jq '[.labels[].name]'`) and add or remove ONE name per call with gh api REST (skill `steward` `references/labels.md`); never send a whole list."
     if cur is None:
         emit("ask", "This `labels` list REPLACES the labels and the live ones could not be read, so the one-label rule cannot be checked. " + how)
     add, gone = [x for x in names if x not in cur], [x for x in sorted(set(cur)) if x not in names]

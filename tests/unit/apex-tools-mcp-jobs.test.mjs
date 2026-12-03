@@ -192,6 +192,34 @@ test("a job's reported log is the file holding its output, and status tails it",
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
+test("aborting a job-status wait leaves the durable job running", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { processBirth } = await import("../../tools/mcp/job-admission.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-wait-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const jobId = jid("float_all", 483);
+  const base = `artifacts/logs/apex-jobs/${jobId}`;
+  fs.mkdirSync(path.join(fake, path.dirname(base)), { recursive: true });
+  const owner = { pid: process.pid, birth: processBirth(process.pid) };
+  const manifest = JSON.stringify({
+    id: jobId, kind: "float_all", state: "running", pid: owner.pid, birth: owner.birth, owner, exit: null, argv: [],
+    started: Date.now(), log: `${base}.log`, stderr: `${base}.err`,
+  });
+  const manifestPath = path.join(fake, `${base}.json`);
+  fs.writeFileSync(manifestPath, manifest);
+  const toolResult = body => ({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body });
+  const { handlers } = createExtras({ ROOT: fake, toolResult, splitOut, refuse: (error, message, fix) => toolResult({ ok: false, error, message, fix }) });
+  assert.equal(handlers.apex_job_status({ jobId }).structuredContent.state, "running");
+  const controller = new AbortController();
+  const wait = handlers.apex_job_status({ jobId, wait: 1 }, { signal: controller.signal });
+  controller.abort();
+  assert.equal((await wait).structuredContent.error, "cancelled");
+  assert.equal(handlers.apex_job_status({ jobId }).structuredContent.state, "running");
+  assert.equal(fs.readFileSync(manifestPath, "utf8"), manifest);
+  assert.equal(fs.existsSync(path.join(fake, `${base}.cancelled`)), false);
+});
+
 // 2026-10-09: a one-shot `call` parent dies before a job's exit handler runs, so a later apex_job_status (another
 // process, disk manifest only) used to read the verdict off the log's last line: a plain-text CLI that exited 0 was
 // "failed". The sh wrapper now leaves the real exit code beside the log. And a finished result over the cap

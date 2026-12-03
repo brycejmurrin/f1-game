@@ -435,6 +435,19 @@ async function openCache(name) {
   if (!known || !known.includes(name)) invalidateCacheOrder();
   return caches.open(name);
 }
+// A RUNTIME PUT NEVER CREATES A GENERATION (#7918 m7, #7492 P1). An old worker that has
+// read a newer version.json used to open apex26-<N+1> for its runtime puts before that
+// build installed: an orphan whenever the install never ran, and a marker-less cache
+// shellAtLeast() and the sweep had to reason about. A worker writes its OWN build's
+// generation (registered as sw.js?v=<build>; an evicted one is re-created and repaired,
+// #6629), or one an install already made; a newer one is skipped and the page keeps its
+// response. A registration URL without a build keeps the old rule. null: no write.
+async function runtimeCache() {
+  const name = await currentCacheName();
+  const own = ownBuild();
+  if (Number.isSafeInteger(own) && own > 0 && cacheBuild(name) > own && !(await caches.keys()).includes(name)) return null;
+  return openCache(name);
+}
 // `found`, when given, learns the name of the ordered cache that answered (promoteHit).
 async function matchPreferCurrent(req, accept, found) {
   let ordered;
@@ -732,6 +745,7 @@ async function precacheAssetLists() {
     "js/track/scenery/landmark-kit.js",
     "js/track/scenery/circuit-kit.js",
     "js/track/core/hidden-faces.js",
+    "js/track/core/terrain-query.js",
     "js/track/scenery/landforms.js",
     "js/track/scenery/nature.js",
     "js/track/scenery/stands.js",
@@ -984,6 +998,7 @@ async function precacheAssetLists() {
     // LAZY_SAVES_DATA — SAVES & DATA body (collect / apply / files UI) behind the SettingsExport façade
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",
+    "js/career/save-file.js",
     "js/ui/settings-export-body.js",
     // LAZY_RESULTS_SHEET — results / TT / standings DOM behind startRace
     "js/share/share-card-data.js",
@@ -1516,7 +1531,7 @@ async function precacheGeneration(onName) {
   const keepCircuits = new Set([DEFAULT_CIRCUIT, FIRST_RACE_CIRCUIT, ...(await recentCircuits())]);
   const unplayedScenery = (u) => { const id = sceneryCircuitId(u); return !!id && !keepCircuits.has(id); };
   const stamped = urls.optional.map((u) =>
-    /^js\/render\/(glx|webgpu|three)\/|^js\/circuits\/|^js\/core\/sim-state\.js$|^js\/audio\/|^js\/race\/|^js\/fx\/visor-optics\.js$|^js\/data\/|^js\/render\/shared\/(?:mesh-detail|gfx-hi)\.js$|^js\/car\/car-hero\.js$|^js\/garage\/(departure-wheels|entrance-motion|arrival-rows|hi-prims|exterior(?:-geometry)?)\.js$|^js\/net\/|^js\/editor\/|^js\/xr\/|^js\/camera\/(tuner-panel|flyby-editor|extra-rigs|trackside|cam-avoid|feel-fx|flyby-seq)\.js$|^js\/career\/career-(ui|planning-ui|backup)\.js$|^js\/career\/(regulations|ai-dev|experience)\.js$|^js\/perf\/(thermal-drift|soak-run|gpu-test-run|phone-recorder|bench-capture|bench-run|metrics-panel)\.js$|^js\/input\/(?:phone-pad(?:-codec|-page)?|touch-button-actions)\.js$|^js\/ui\/(podium-beat|layout-presets|look-avail|touch-button-settings|appearance-(?:studio-ui|arrangement-picker)|companion-return|photo-studio-ui|results-sheet|quali-sheet|watch-transport|progress-backup|save-health|settings-export-body|learn-door|thumb-trainer|circuit-details-panel|hud-inputs|screen-(regions|placement|arranger)|hud-arrange|hud-layout-editor|desktop-graphics|dock-toolbar)\.js$|^js\/share\/share-card(?:-chips|-data|-layout)?\.js$|^js\/lighting\/(presets|tuner-panel)\.js$|^js\/garage\/garage-data\.js$|^js\/track\/(build-worker\.js$|scenery\/|core\/hidden-faces\.js$)|^js\/workers\/|^js\/learn-drills\//.test(u)
+    /^js\/render\/(glx|webgpu|three)\/|^js\/circuits\/|^js\/core\/sim-state\.js$|^js\/audio\/|^js\/race\/|^js\/fx\/visor-optics\.js$|^js\/data\/|^js\/render\/shared\/(?:mesh-detail|gfx-hi)\.js$|^js\/car\/car-hero\.js$|^js\/garage\/(departure-wheels|entrance-motion|arrival-rows|hi-prims|exterior(?:-geometry)?)\.js$|^js\/net\/|^js\/editor\/|^js\/xr\/|^js\/camera\/(tuner-panel|flyby-editor|extra-rigs|trackside|cam-avoid|feel-fx|flyby-seq)\.js$|^js\/career\/career-(ui|planning-ui|backup)\.js$|^js\/career\/(regulations|ai-dev|experience|save-file)\.js$|^js\/perf\/(thermal-drift|soak-run|gpu-test-run|phone-recorder|bench-capture|bench-run|metrics-panel)\.js$|^js\/input\/(?:phone-pad(?:-codec|-page)?|touch-button-actions)\.js$|^js\/ui\/(podium-beat|layout-presets|look-avail|touch-button-settings|appearance-(?:studio-ui|arrangement-picker)|companion-return|photo-studio-ui|results-sheet|quali-sheet|watch-transport|progress-backup|save-health|settings-export-body|learn-door|thumb-trainer|circuit-details-panel|hud-inputs|screen-(regions|placement|arranger)|hud-arrange|hud-layout-editor|desktop-graphics|dock-toolbar)\.js$|^js\/share\/share-card(?:-chips|-data|-layout)?\.js$|^js\/lighting\/(presets|tuner-panel)\.js$|^js\/garage\/garage-data\.js$|^js\/track\/(build-worker\.js$|scenery\/|core\/(?:hidden-faces|terrain-query)\.js$)|^js\/workers\/|^js\/learn-drills\//.test(u)
       ? stampKey(u) : u).filter((u) => {
         const bare = u.replace(/\?v=.*$/, "");
         // GLX and career UI went in `required`; runtime-only doors and unplayed scenery are skipped.
@@ -1765,7 +1780,8 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
           const had = tag && await caches.match(req, { cacheName: fixedCache });
           if (had && had.headers.get("etag") === tag) return;
         }
-        const cache = await openCache(fixedCache || await currentCacheName());
+        const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
+        if (!cache) return;
         await cache.put(req, copy);
         if (fixedCache === VOICE_CACHE) await pruneVoiceCache(cache).catch(() => {});
       })().catch(noteCacheWriteFail);
@@ -1885,8 +1901,8 @@ function packCacheFirst(event, req, hash) {
   let cacheWrite = Promise.resolve();
   function store(copy) {
     cacheWrite = (async () => {
-      const cache = await openCache(await currentCacheName());
-      await cache.put(req, copy);
+      const cache = await runtimeCache();
+      if (cache) await cache.put(req, copy);
     })().catch(noteCacheWriteFail);
   }
   const response = (async () => {
@@ -2130,8 +2146,8 @@ self.addEventListener("fetch", (event) => {
     const copy = res.clone();
     cacheWrite = (async () => {
       if (!verified) await verifyHashedResponse(key, copy);
-      const cache = await openCache(await currentCacheName());
-      await cache.put(key, copy);
+      const cache = await runtimeCache();
+      if (cache) await cache.put(key, copy);
     })().catch(noteCacheWriteFail);
   };
   const response = (async () => {

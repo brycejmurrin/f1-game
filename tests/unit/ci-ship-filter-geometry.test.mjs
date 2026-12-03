@@ -116,7 +116,7 @@ test("ship-filter: a ready PR skips smoke only when neither its own diff nor its
 
 // #2179 (2026-10-15) and the trigger reset (2026-11-03, docs/plans/2026-11-03-agent-surface-reset.md §4.2): PRs into
 // the deploy branch only, four event types, and no label or body-marker gate left anywhere in the workflow.
-test("ci.yml runs on PRs into the deploy branch only, on four event types, with no run-ci gate left anywhere", () => {
+test("ci.yml runs on PRs into the deploy branch only, on four event types, with no run-ci gate left anywhere", async () => {
   const wf = parseYAML(ciWorkflow);
   // #2179: `branches` on pull_request filters the BASE. Survey PRs into
   // track-survey-assets started the full ready tier seconds before merging.
@@ -140,7 +140,9 @@ test("ci.yml runs on PRs into the deploy branch only, on four event types, with 
   }
   // The ready_for_review reuse still refuses a green run whose tooling A shard did not run and pass.
   const reuse = fs.readFileSync(new URL("../../tools/ci/reuse-draft-fast.sh", import.meta.url), "utf8");
-  assert.ok(reuse.includes('"Structural guards (tooling A)"') && !/run-ci|CI ignored/.test(reuse),
+  // The job name lives in tools/ci/lib/guards-record.mjs (#7408 row 2); the script asks it for that one job.
+  const { GUARDS_A_JOB } = await import("../../tools/ci/lib/guards-record.mjs");
+  assert.ok(GUARDS_A_JOB === "Structural guards (tooling A)" && reuse.includes('node "$GUARDS_RECORD" job)') && !/run-ci|CI ignored/.test(reuse),
     "a green run whose tooling A did not run is never reused as the fast tier; the label vocabulary is gone");
 
 });

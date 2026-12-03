@@ -67,7 +67,12 @@ const UiExperience = (function () {
     if (!(resumeT > 0)) return false;
     if (!resumeG || resumeG.state !== "race") { resumeT = 0; resumeShown = null; return false; }
     resumeT -= dt;
-    if (resumeT <= 0) { resumeT = 0; resumePlate(null); return false; }
+    if (resumeT <= 0) {
+      resumeT = 0;
+      resumePlate(null);
+      Input.clearReleasedTouchSteering();
+      return false;
+    }
     resumePlate(Math.ceil(resumeT / (RESUME_S / BEATS)));
     return true;
   }

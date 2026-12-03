@@ -2,7 +2,7 @@
 // Time Trial mode: ghost recording, ghost delta HUD, sector-split announces,
 // and the TT results panel. Uses __apex.tt() to enter TT mode programmatically.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS, test as journeyTest, bootApex } from "../helpers/fixtures.js";
+import { BOOT_MS, test as journeyTest, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { saveSharedCard } from "../helpers/share-card.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
@@ -649,7 +649,7 @@ for (const device of [
   test.describe(`Practice controls at ${viewport.width}x${viewport.height} ${scale}%`, () => {
     test.use({viewport,hasTouch:touch,isMobile:touch});
     test("coach, drills and pit strategy work through their pause doors", async ({page}, info) => {
-      const errors=[]; page.on("pageerror", e=>errors.push(e.message));
+      const errors = collectPageErrors(page);
       const press = async selector => touch ? page.locator(selector).tap() : page.locator(selector).click();
       await enterTT(page);
       // Match menu-keyboard's pause test: skip only the 3D render loop so
@@ -760,7 +760,7 @@ const drivingDevices = [
 for (const device of drivingDevices) test.describe(`Driving zoom matrix ${device.name}`, () => {
   test.use({ viewport: device.viewport, hasTouch: device.touch, isMobile: device.touch, deviceScaleFactor: 1 });
   test('settings, help and Back remain readable and reachable', async ({page}, info) => {
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = collectPageErrors(page);
     await page.goto('/');
     await page.waitForFunction(() => !!window.__apex, null, {polling:100, timeout:BOOT_MS});
     await page.evaluate(async safe => {

@@ -15,7 +15,7 @@
  * real seat, and a 3-lap distance keeps the run inside the group's budget.
  */
 import { test, expect } from "@playwright/test";
-import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 const SCRIPT = {
   v: 1, source: "test", sessionKey: 1, meetingKey: 1, year: 2026, name: "Azerbaijan Grand Prix", session: "Race",
@@ -41,8 +41,7 @@ test("WATCH director buttons expose their visible names and retain keyboard cont
     localStorage.setItem("apex26.tlxForceGL", "1");
     localStorage.setItem("apex26.hudProfile", JSON.stringify("minimal"));
   });
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.goto("/");
   await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(script => {

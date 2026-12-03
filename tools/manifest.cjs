@@ -617,6 +617,7 @@ const TRACK_VM = [
   "js/track/core/line.js",
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -1466,6 +1467,7 @@ const LAZY_UI_PRESETS_EDGES = [
 const LAZY_SAVES_DATA = [
   "js/ui/save-health.js",         // Files and the storage failure banner share the same disclosure.
   "js/ui/progress-backup.js",      // ProgressBackup (#5992): the settings file's `progress` section; read at call time
+  "js/career/save-file.js",        // SaveFile (#7933 m1-m2): the one migration ladder + the any-format reader; read at call time
   "js/ui/settings-export-body.js", // SettingsExportBody: destructures SettingsExport._core (FULL) at eval
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];
@@ -1512,6 +1514,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/landmark-kit.js",
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",

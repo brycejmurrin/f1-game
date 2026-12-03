@@ -285,12 +285,13 @@ const HudLayoutEditor = (() => {
   ];
   const PHONE_HELMET = {
     tower: { x: 7.71225, y: 0, s: 63.82815 },
-    map: { x: -5.2887323, y: -0.3392706, s: 135.9375, edge: true },
-    gaps: { x: -0.1338065, y: 0, s: 76, width: 13.281443, textSize: 95 },
-    flag: { x: -38.0858274, y: 21.79813, s: 84, width: 21.67694, edge: true },
-    announce: { x: -47.1901474, y: 29.75965, s: 60, edge: true },
+    map: { x: -5.2887323, y: 0, s: 135.9375, edge: true },
+    gaps: { x: -0.1338065, y: 0, s: 76, width: 12.9, textSize: 95 },
+    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    announce: { x: -47.1901474, y: 29.75965, s: 64, edge: true },
     tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
-    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, edge: true },
+    // Reserve a two-line damage slot level with the Limits chip on the iPhone 15.
+    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
     sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
     limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
   };
@@ -309,18 +310,60 @@ const HudLayoutEditor = (() => {
     },
   };
 
+  function offsetPhoneHud(helmet, ids, pixels) {
+    for (const id of ids) helmet[id] = { ...helmet[id], x: helmet[id].x + pixels * 100 / 852 };
+  }
+
+  function phoneHelmetPreset(side) {
+    const helmet = Object.fromEntries(Object.entries(PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
+    if (side === "left" || side === "right") {
+      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    }
+    return helmet;
+  }
+
   function applyPhonePreset(store) {
+    if (typeof Dom !== "undefined" && Dom.isDesktop(typeof document !== "undefined" ? document : null)) {
+      return { ok: false, failed: true, applied: 0 };
+    }
     const layout = store.get("hudLayout", null);
     const mode = store.get("hudIslandLayout", "off");
-    const standard = layout?.v === 4 ? layout.standard : { other: HudLayout.arrangeSnapshot("other", "standard") };
+    let standard;
+    if (layout?.v === 4) standard = layout.standard;
+    else if (layout?.standard) {
+      standard = {
+        helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard"),
+        other: layout.standard.other ?? HudLayout.arrangeSnapshot("other", "standard"),
+      };
+    } else {
+      standard = {
+        other: HudLayout.arrangeSnapshot("other", "standard"),
+        helmet: HudLayout.arrangeSnapshot("helmet", "standard"),
+      };
+    }
+    const helmet = { ...standard?.helmet, ...phoneHelmetPreset() };
     const dock = DockLayout.load(store);
     dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
+    const leftButtons = { ...dock.buttons, R: { ...PHONE_BUTTONS.R, x: PHONE_BUTTONS.R.x - 8 / 734 } };
+    // Shift steering to the map gutter and keep its Shared height on the 734 × 373 px pad.
+    const rightButtons = {
+      ...dock.buttons,
+      L: { x: PHONE_BUTTONS.L.x - 8 / 734, y: PHONE_BUTTONS.L.y + 12 / 373 },
+    };
+    const byIsland = { ...layout?.byIsland };
+    dock.byIsland ||= {};
+    for (const [side, sideButtons] of [["left", leftButtons], ["right", rightButtons]]) {
+      const bank = byIsland[side];
+      if (!bank?.standard?.helmet) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...phoneHelmetPreset(side) } } };
+      (dock.byIsland[side] ||= {}).buttons ??= sideButtons;
+    }
     return SettingsExport.applySettings({
       format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false },
       settings: {
         hud: {
           hudIslandLayout: mode === "off" ? "iphone15" : mode,
-          hudLayout: { ...layout, v: 4, standard: { ...standard, helmet: { ...standard?.helmet, ...PHONE_HELMET } } },
+          hudLayout: { ...layout, v: 4, standard: { ...standard, helmet }, byIsland },
         },
         driving: { dockLayout: dock },
         display: { hudBtnScale: 130, hudBtnShape: "square" },
@@ -376,6 +419,10 @@ const HudLayoutEditor = (() => {
     phoneApply.onclick = async () => {
       phoneApply.disabled = true;
       try {
+        if (typeof Dom !== "undefined" && Dom.isDesktop(document)) {
+          phoneStatus.textContent = "The phone preset could not be applied here.";
+          return;
+        }
         const result = await applyPhonePreset(store);
         if (!result.ok || result.failed || result.applied !== 5) {
           phoneStatus.textContent = "The phone preset could not be applied here.";
@@ -384,7 +431,7 @@ const HudLayoutEditor = (() => {
         apply();
         SettingRow.paint("pm-hl-island", store.get("hudIslandLayout", "off"), PHONE_MODES);
         paintAll();
-        phoneStatus.textContent = "Applied to Standard Helmet HUD and Button steering.";
+        phoneStatus.textContent = "Applied to Standard Helmet HUD and Button steering. Existing notch layouts are kept.";
       } catch (_) {
         phoneStatus.textContent = "The phone preset could not be applied here.";
       } finally {
@@ -530,5 +577,5 @@ const HudLayoutEditor = (() => {
     paintAll();
   }
 
-  return { createColors, createHiddenReason, build };
+  return { createColors, createHiddenReason, phoneHelmetPreset, build };
 })();

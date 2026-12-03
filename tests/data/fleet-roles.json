@@ -2,16 +2,16 @@
   "$comment": "Fleet roles -> cloud environments (#6887 phase 2, #7049). Skills, briefs and docs name a ROLE; only this file holds an environment id. Read it through tools/ci/lib/roles.mjs (resolveRole); `node tools/ci/brief.mjs role <role>` prints the id to pass to create_session. A renamed or rebuilt environment is a one-line edit here.",
   "roles": {
     "worker": {
-      "name": "W",
-      "id": "env_01AS7gFBcJZfqvwrYmGZhwHz",
+      "name": "Full Access",
+      "id": "env_01V7fkpbcCB7n6ULrubP6Yxr",
       "permissionMode": "auto",
-      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, TASK <slug> hunter/auditor/planner, Gardener); never holds APEX_ROLE; its setup script installs node_modules at container build (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+      "purpose": "every launched worker session (ISSUE, CONTINUE PR, DEPLOY-RED, TASK <slug> hunter/auditor/planner, Gardener, PR sentinel); never holds APEX_ROLE; its setup script runs npm ci at container build (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
     },
     "orchestrator": {
-      "name": "I",
-      "id": "env_01T3kL7W7688bnn8RpTx8GsY",
+      "name": "H",
+      "id": "env_01SnjZ1E2RXZbynpgHLJiTjV",
       "permissionMode": "auto",
-      "purpose": "the orchestrator session and its successor at rotation (skill handoff, Orchestrator ending); holds APEX_ROLE=orchestrator, never hosts workers; same setup script as worker (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
+      "purpose": "the orchestrator session and its successor at rotation (skill handoff, Orchestrator ending); holds APEX_ROLE=orchestrator, never hosts workers; its setup script installs the vendor CLIs and node_modules (docs/notes/CLOUD-ENVIRONMENTS-2026-12-01.md)"
     }
   }
 }

@@ -74,8 +74,8 @@
     {
       "id": "m-caution-label-drift",
       "file": "js/race/race-control.js",
-      "find": "const LABEL = [\"GREEN\", \"YELLOW\", \"VSC\", \"SAFETY CAR\", \"RED FLAG\"];",
-      "replace": "const LABEL = [\"CLEAR\", \"YELLOW\", \"VSC\", \"SAFETY CAR\", \"RED FLAG\"];",
+      "find": "const LABEL = Object.freeze([\"GREEN\", \"YELLOW\", \"VSC\", \"SAFETY CAR\", \"RED FLAG\"]);",
+      "replace": "const LABEL = Object.freeze([\"CLEAR\", \"YELLOW\", \"VSC\", \"SAFETY CAR\", \"RED FLAG\"]);",
       "why": "Renames the level-0 flag label, so caution() reports something other than GREEN while level is 0 — the label the HUD chips and agent consumers key on drifts from the state machine.",
       "spec": "tests/specs/race-control.spec.js",
       "catchers": {

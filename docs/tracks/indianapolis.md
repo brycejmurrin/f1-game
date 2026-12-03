@@ -1,6 +1,6 @@
 # Indianapolis Motor Speedway (road course) — Visual Design Brief
 
-**Setting:** DAY, modern theme (the Speedway infield, Indiana). ~4.19 km, 13 turns, clockwise.
+**Setting:** DAY, modern theme (the Speedway infield, Indiana). ~4.08 km as built (the 2008-13 modified Grand Prix course; F1 2000-07 ran 4.192 km), 13 turns, clockwise.
 
 > This is the **F1 road course** — the infield section joined to the oval's front straight and banked Turn 1, run **CLOCKWISE**, the opposite direction to the Indianapolis 500. Nothing here should imply an oval lap.
 
@@ -62,7 +62,7 @@ Essentially none. This is the flattest circuit in the game and that is a design 
 ## Research pass — sourced vs uncertain (wave 6)
 
 ### Sourced (built from)
-- F1 USGP road course used the oval front stretch + infield, **clockwise**, 13 turns, ~2.606 mi / 4.192 km official (repo builds ~4.075 km). — [IMS USGP history](https://www.indymotorspeedway.com/idx-usgp.html), [Wikipedia: IMS](https://en.wikipedia.org/wiki/Indianapolis_Motor_Speedway)
+- F1 USGP road course used the oval front stretch + infield, **clockwise**, 13 turns, ~2.605 mi / 4.192 km official. The repo trace is the **2008-13 modified Grand Prix course** (2.534 mi / 4.078 km, Wikipedia infobox), not the F1 layout: its vertices sit within ~1 m of the current OSM IMS raceway ways (OSM API, 2026-12-02), which carry the post-2008 infield (the F1 double hairpin off the Hulman Straight and the T9-T10 "Mickey Mouse" were reworked for 2008). It builds 4.073 km; `lengthKm` is 4.078 to match (#7920). — [IMS USGP history](https://www.indymotorspeedway.com/idx-usgp.html), [Wikipedia: IMS](https://en.wikipedia.org/wiki/Indianapolis_Motor_Speedway)
 - **Pagoda** control tower on the front stretch at start/finish; current tower completed for 2000, pagoda-style with glass decks. — [First Super Speedway — Pagoda history](https://www.firstsuperspeedway.com/articles/ims-pagoda-history), [ESPN 2002 Pagoda feature](http://a.espncdn.com/rpm/irl/2002/0522/1385623.html)
 - **Yard of Bricks** at the start/finish line.
 - **Scoring pylon** south of Gasoline Alley entrance; current LED pylon ~92 ft tall (2014). — [IMS / PRI 2014](https://www.performanceracing.com/magazine/industry-news/07-23-2014/ims-introduces-new-high-tech-scoring-pylon), [WRTV history](https://www.wrtv.com/lifestyle/history/the-history-of-the-scoring-pylon-at-the-indianapolis-motor-speedway)

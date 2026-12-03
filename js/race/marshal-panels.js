@@ -74,17 +74,18 @@ var MarshalPanels = (function () {
     // What the panels show this frame: { col, flash, sector } or null for dark.
     // ONE pooled object, rewritten by the next call: read it before calling again.
     function showing(dt) {
-      const lvl = G.cautionLevel ? G.cautionLevel() : 0;
-      if (lvl === 0 && _prevLevel > 0) _greenT = GREEN_S;
+      const { LEVEL } = RaceControl;
+      const lvl = G.cautionLevel ? G.cautionLevel() : LEVEL.GREEN;
+      if (lvl === LEVEL.GREEN && _prevLevel > LEVEL.GREEN) _greenT = GREEN_S;
       _prevLevel = lvl;
-      if (lvl === 0) {
+      if (lvl === LEVEL.GREEN) {
         if (!(_greenT > 0)) return null;
         _greenT -= dt;
         _show.col = COL.green; _show.flash = 1; _show.sector = -1;
         return _show;
       }
       let sector = -1;
-      if (lvl === 1) {
+      if (lvl === LEVEL.YELLOW) {
         if (_infoT < 0 || _t - _infoT >= INFO_EVERY) {
           const info = G.cautionInfo ? G.cautionInfo() : null;
           _sector = info && info.sector != null ? info.sector : -1;
@@ -94,9 +95,9 @@ var MarshalPanels = (function () {
       } else {
         _infoT = -1;
       }
-      const waved = lvl === 1 || lvl === 4;
+      const waved = lvl === LEVEL.YELLOW || lvl === LEVEL.RED;
       const flash = waved ? (Math.sin(_t * Math.PI * 4) > 0 ? 1 : 0.25) : 1;   // 2 Hz
-      _show.col = lvl === 4 ? COL.red : COL.yellow; _show.flash = flash; _show.sector = sector;
+      _show.col = lvl === LEVEL.RED ? COL.red : COL.yellow; _show.flash = flash; _show.sector = sector;
       return _show;
     }
 

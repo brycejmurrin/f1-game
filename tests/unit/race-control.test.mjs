@@ -139,6 +139,19 @@ test("lineTransition gives normal and incident motion the same chequered-flag ru
   assert.equal(c.lapTime, 0);
 });
 
+test("a chequered flag already out still counts during a red hold", () => {
+  const R = load({ active: () => false });
+  const winner = { lap: 4, finishT: 100, finished: true };
+  const follower = { lap: 2, lapTime: 60, finished: false };
+  const cars = [winner, follower];
+  R.beginLineStep(cars, false);
+  R.lineTransition(follower, 999, 1, 2, 1000, 3, cars, 101);
+  R.endLineStep();
+  assert.equal(winner.finishT, 100);
+  assert.equal(follower.finished, true, "the lapped follower takes the flag already out");
+  assert.equal(follower.finishT, 101);
+});
+
 // updateCar adds the WHOLE step to lapTime (and raceT) before it tests the
 // line, so a lap used to be timed at the end of the step it crossed in — up to
 // 1/60 s late, and two cars crossing in one step tied on finishT. With `dt`
@@ -1051,6 +1064,55 @@ test("all-DNF short runs retain zero-lap and finished-retired semantics", () => 
   assert.equal(RC.shortRun([car], 0), null);
 });
 
+test("classify(): shortened season — no chequered flag, a seven-lap runner is not classified", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000 };
+  const runner7 = { id: "R7", lap: 7, prog: 7000 };
+  const retired7 = { id: "X7", lap: 7, prog: 6900, retired: true };
+  const cars = [leader, runner7, retired7];
+  assert.equal(RC.flagOut(cars), false);
+  const order = RC.classify(cars, [], [leader, runner7], [retired7]);
+  assert.equal(runner7.classified, false, "no projected crossing without the flag");
+  assert.equal(retired7.classified, false, "seven completed laps miss the 90% floor");
+  assert.deepEqual(order.filter((c) => c.classified).map((c) => c.id), ["L"]);
+  assert.deepEqual({ ...RC.shortRun(cars, 12) }, { laps: 8, of: 12 });
+});
+
+test("classify(): shortened season — with the flag, an eight-lap runner still qualifies behind the leader", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000, finished: true, finishT: 100 };
+  const runner8 = { id: "R8", lap: 8, prog: 7990 };
+  const cars = [leader, runner8];
+  RC.classify(cars, [leader], [runner8], []);
+  assert.equal(runner8.classified, true, "pending crossing counts once the chequered is out");
+  const order = RC.classify(cars, [leader], [runner8], []).filter((c) => c.classified);
+  assert.deepEqual(order.map((c) => c.id), ["L", "R8"], "P2 slot for the eight-lap runner");
+});
+
+test("classify(): flag-taker later disqualified still leaves the chequered out for running cars", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000, finished: true, finishT: 50 };
+  const dsq = { id: "D", lap: 9, prog: 9100, finished: true, finishT: 40, dsq: "stewards" };
+  const runner8 = { id: "R8", lap: 8, prog: 8000 };
+  const cars = [leader, dsq, runner8];
+  RC.classify(cars, [leader, dsq], [runner8], []);
+  assert.equal(dsq.classified, false);
+  assert.equal(runner8.classified, true, "a genuine flag-taker keeps the projection gate open");
+  assert.ok(RC.flagOut(cars));
+});
+
+test("classify(): zero-distance short run keeps the shortened scale at 0 of scheduled laps", () => {
+  const RC = load(null);
+  const a = { id: "A", lap: 0, prog: 0 };
+  const b = { id: "B", lap: 1, prog: 0, retired: true };
+  const cars = [a, b];
+  assert.deepEqual({ ...RC.shortRun(cars, 12) }, { laps: 0, of: 12 });
+  assert.equal(RC.flagOut(cars), false);
+  RC.classify(cars, [], [a], [b]);
+  assert.equal(a.classified, true, "winDone 0 keeps the sole runner classified until someone retires");
+  assert.equal(b.classified, false);
+});
+
 test("all-DNF fallback leaves flagged and no-flag running references unchanged", () => {
   const RC = load(null);
   const winner = { lap: 11, prog: 10000, finished: true };
@@ -1140,7 +1202,7 @@ test("holdCap reads c.rank's slot and falls back to indexOf when the slot is not
 // This pilot keeps create(G) public; the machine gets only these capabilities.
 const CONTROL_SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");
 const MACHINE = fnSource(CONTROL_SRC, "function createControl(port)");
-const MACHINE_GLOBALS = ["Log", "blank", "logFlag", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
+const MACHINE_GLOBALS = ["Log", "blank", "logFlag", "LEVEL", "isNeutral", "isSC", "isRed", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
   "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
@@ -1211,12 +1273,15 @@ test("the actual private machine checks against its port and rejects authority e
   // Check the REAL factory body. Legacy collaborators stay declared separately;
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
   const helpers = ["function blank()", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
-  const constants = ["LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
+  const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
     "NO_HAZARDS"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
   const body = ast.body[0].declarations[0].init.callee.body.body;
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
-    .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
+    .map((n) => CONTROL_SRC.slice(...n.range)).join("\n") + "\n" +
+    // The level predicates (#7930 m5) are one-liners: read them by AST, not by closing column.
+    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed"].includes(n.id.name))
+      .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
   writeFileSync(join(dir, "legacy.d.ts"), `declare const Log: { info(scope: string, message: string): void };
     declare const DebrisWorld: { active(): boolean; hazards(): { total: number; redTotal?: number; sectors: number[]; worst: { count: number; sector: number; frac: number } } };
     declare const Storm: { is(weather: unknown): boolean; SC_START_S: number; SC_ROLL_S: number };

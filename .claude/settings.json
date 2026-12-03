@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
+      "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
       "mcp__github",
       "mcp__apex-tools",
       "mcp__playwright-official",

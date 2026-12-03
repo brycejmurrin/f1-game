@@ -5,6 +5,10 @@ var SessionRecords = (function () {
   function create(G) {
     let key = null, revision = -1, spoiled = false, dailyRestore = null, assistRestore = null;
     let comparedGuest = null, comparedKey = null;
+    const classSession = new Map();
+    function classFor(k) { return classSession.get(k) || { best: Infinity, newRecord: false }; }
+    function acceptedBest() { return classFor(key).best; }
+    function acceptedNewRecord() { return classFor(key).newRecord; }
     // Keep the daily rules fixed so earlier daily records stay comparable.
     const STANDARD = { PACE: 0.84, DRIFT: 0, FRONT_GRIP: 0.94, PLAYER_GRIP: 1.15, ROAD_FOLLOW: 0,
       STEER_EXPO: 2.4, STEER_MAX_SLIP: 0.29, STEER_SPEED_REF: 41.7, WHEELBASE: 3.6, YAW_DAMP: 1, YAW_INERTIA: 0.58, raceLineAssist: 0 };
@@ -141,13 +145,18 @@ var SessionRecords = (function () {
       const won = up && medal && medal !== held ? medal.toUpperCase() + " MEDAL" : "";
       if (G.daily.isActive()) G.daily.record(lapTime, key);
       const record = lapTime < G.ttRecord;
-      if (record) { G.ttRecord = lapTime; G.ttNewRecord = true; }
+      if (record) G.ttRecord = lapTime;
+      G.ttNewRecord = record;
+      let st = classSession.get(key);
+      if (!st) { st = { best: Infinity, newRecord: false }; classSession.set(key, st); }
+      if (!isFinite(st.best) || lapTime < st.best) { st.best = lapTime; st.newRecord = record; }
       const line = record ? (won ? won + " — NEW RECORD " : "NEW RECORD ") + G.fmtTime(lapTime) : won;
       if (line) G.announce(line, record && won ? 2.6 : 2, "info");
       return true;
     }
     function board(id) { return id === Ghost.track() ? comparableBoard(id) : GameStore.ttBoard(id); }
-    return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, key: () => key };
+    return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, key: () => key,
+      acceptedBest, acceptedNewRecord };
   }
   // PHYS stays on SessionPhys (boot) and is module-local here via SessionPhys.PHYS.
   return { create };

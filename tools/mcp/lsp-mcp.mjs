@@ -1372,6 +1372,8 @@ export class Lsp {
     const [h, member] = [parts.slice(0, -1).join("."), parts.at(-1)];
     const d = this.windowDecl(h) || this.repeatedIifeDecl(h);
     if (!d && head) {
+      const inst = await this.createMember(head.file, h, member, method, extra);
+      if (inst) return inst;
       // A lowercase head is usually a LOCAL (`pits`, `track`) declared in many files: the symbol search's first
       // hit is not the one the caller means. Say so, and point at the position form that names the right one.
       const local = /^[a-z_]/.test(h) && !this.windowDecl(h);
@@ -1444,6 +1446,32 @@ export class Lsp {
     const refs = await this.textRefs(parts, def, extra.context?.includeDeclaration !== false);
     if (extra.context?.includeDeclaration !== false) for (const other of defs.slice(1)) if (!refs.some(r => r.uri === other.uri && r.range.start.line === other.range.start.line && r.range.start.character === other.range.start.character)) refs.push(other);
     return { p, result: refs, note };
+  }
+  // U1 (#7432, #8021): most js/ modules are `const Head = (function () { function create(G) { … return { a, b }; }
+  // return { create }; })()`, so `Head.member` names a member of the INSTANCE create(G) returns, which the checker
+  // cannot see on Head (it used to answer "has no member" and send agents to grep). Find that create's top-level
+  // `return { … }` in Head's file, resolve the member to its declaration, and ask the checker there.
+  async createMember(file, h, member, method, extra = {}) {
+    const defs = [];
+    visit(this.astOf(file), (n) => {
+      const fn = n.type === "FunctionDeclaration" && n.id?.name === "create" ? n
+        : n.type === "VariableDeclarator" && n.id?.name === "create" && ["FunctionExpression", "ArrowFunctionExpression"].includes(n.init?.type) ? n.init : null;
+      if (fn?.body?.type !== "BlockStatement") return;
+      for (const r of fn.body.body) {
+        if (r.type !== "ReturnStatement" || !r.argument) continue;
+        for (const prop of this.objectMembers(file, r.argument).nodes.filter((x) => String(x.key.name ?? x.key.value) === member)) {
+          const at = this.propertyTarget(file, prop);
+          defs.push({ uri: this.uriOf(file), range: { start: { line: at.loc.start.line - 1, character: at.loc.start.column } } });
+        }
+      }
+    });
+    if (!defs.length) return null;
+    const def = defs[0], p = { file: this.rel(def.uri), line0: def.range.start.line, col0: def.range.start.character };
+    const note = `${member} is a member of the object ${h}.create(G) returns (an instance), declared at ${p.file}:${p.line0 + 1}:${p.col0 + 1}; answered at that position`;
+    if (method === "textDocument/definition") return { p, result: defs, note };
+    this.ensureOpen(p.file);
+    const result = await this.request(method, { textDocument: { uri: def.uri }, position: def.range.start, ...extra });
+    return { p, result, note };
   }
   facadeOf(h) {
     const facade = FACADES[h];

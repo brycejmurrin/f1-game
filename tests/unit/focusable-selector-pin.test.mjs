@@ -5,8 +5,8 @@
 // merge onto Dom.FOCUSABLE cannot change a landing spot silently. Each site's selector is read
 // from its source: a string literal where the site still owns one, else Dom.FOCUSABLE — so the
 // same table passes on the base (four strings) and the head (one).
-// ScreenArranger's row disagrees (no a[href] / textarea, keeps [tabindex="-1"]): it stays its
-// own string until Bryce decides (#7148); its row is pinned as the disagreement it is.
+// ScreenArranger's restore once disagreed (no a[href] / textarea, kept [tabindex="-1"]);
+// `decision: 7899 A` (#7148 c7322954800) put it on Dom.FOCUSABLE, so all four rows now agree.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -86,20 +86,22 @@ const SITES = {
   "pad-frame": siteSelector("js/input/pad-menu.js", "const FRAME_FOCUSABLE ="),
 };
 const ARRANGER = (() => {
-  const m = /root\.querySelectorAll\(("[^"]*"|'[^']*')\)/.exec(src("js/ui/screen-arranger.js"));
+  const t = src("js/ui/screen-arranger.js"), fn = t.slice(t.indexOf("function restoreFocus("));
+  const body = fn.slice(0, fn.indexOf("\n  }\n"));
+  const m = /querySelectorAll\(("[^"]*"|'[^']*')\)/.exec(body);
   return m ? m[1].slice(1, -1) : DOM_SEL;
 })();
 
 const AGREED = ["button", "a[href]", "input", "select", "textarea", "summary", "div[tabindex=0]"];
-const ARRANGER_LANDS = ["button", "input", "select", "summary", "div[tabindex=0]", "div[tabindex=-1]"];
 const landed = (sel) => Object.keys(ELS).filter((k) => lands(sel, ELS[k]));
 
 test("menu-nav, modal and the pad's lesson frame land focus on the same controls", () => {
   for (const [site, sel] of Object.entries(SITES)) assert.deepEqual(landed(sel), AGREED, site);
 });
 
-test("screen-arranger's restore is the one disagreement, pinned until Bryce decides (#7148)", () => {
-  assert.deepEqual(landed(ARRANGER), ARRANGER_LANDS);
+test("screen-arranger's restore lands where the other three do (decision: 7899 A)", () => {
+  assert.equal(ARRANGER, DOM_SEL, "screen-arranger.js restoreFocus reads Dom.FOCUSABLE, no string of its own");
+  assert.deepEqual(landed(ARRANGER), AGREED);
 });
 
 test("menu-nav's FOCUSABLE matches the raw table (summary in, tabindex=-1 out)", () => {
