@@ -1749,7 +1749,7 @@ body:not(.desktop) #carsetup #cs-customize {
 #cs-inner[data-density="compact"] #cs-budget-bar { display: none; }
 
 /* ---------- the SHORT garage head ---------- */
-/* `data-density="compact"` (js/game/sheetshape.js) means the sheet is short in
+/* `data-density="compact"` (js/ui/sheet-shape.js) means the sheet is short in
    its OWN units — which is what UI SIZE 150% does to any screen, since `zoom`
    shrinks the coordinate space the CSS is written in while the viewport stays
    put. Measured at 1000x462 and UI SIZE 150%, in own units: a 297px sheet whose

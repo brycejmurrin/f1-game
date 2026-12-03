@@ -127,7 +127,7 @@
 }
 
 /* Scroll-fade custom properties. The fade is driven by JS, not a scroll
-   timeline: js/game/scrollfade.js toggles .sf-t/.sf-b on exactly the panes with
+   timeline: js/ui/scroll-fade.js toggles .sf-t/.sf-b on exactly the panes with
    content hidden above/below, and css/components.css maps those classes to
    these lengths in the pane's mask-image. Registered with typed 0px initials so
    the mask expression is always well-formed: a pane without the classes keeps
@@ -137,7 +137,7 @@
    @property is not part of the element cascade, so it sits outside the layers. */
 @property --sfade-t { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --sfade-b { syntax: "<length>"; inherits: false; initial-value: 0px; }
-/* Scroll-thumb geometry, written by js/game/scrollfade.js on each scroll region.
+/* Scroll-thumb geometry, written by js/ui/scroll-fade.js on each scroll region.
    `inherits: false` is the load-bearing part, not the typing: a plain custom
    property inherits, so setting one on a scroll container invalidates style
    for its WHOLE subtree — and these are set on containers holding 80+ rows
@@ -158,7 +158,7 @@
    whole effect. This is the only way to animate a gradient at all: the gradient
    itself is not an animatable value, but a typed custom property inside it is. */
 @property --sheen { syntax: "<percentage>"; inherits: false; initial-value: -30%; }
-/* THE SHORT-SHEET THRESHOLD, read by js/game/sheetshape.js to decide
+/* THE SHORT-SHEET THRESHOLD, read by js/ui/sheet-shape.js to decide
    data-density. `inherits: false` is the whole point, exactly as it is for
    --sf-h above: a plain custom property inherits, and the moment #overlay's
    document-level 600px was declared on body it cascaded into every .sheet and
@@ -169,7 +169,7 @@
    declare 620, body declares 600, and none of them leak into the others. */
 @property --compact-at { syntax: "<length>"; inherits: false; initial-value: 380px; }
 /* THE TALL RATIO, declared ONCE here so the pre-paint inline script in
-   index.html and js/game/sheetshape.js cannot disagree about it — the same
+   index.html and js/ui/sheet-shape.js cannot disagree about it — the same
    rule --compact-at already follows. body[data-shape="tall"] combines with
    data-density to restructure #overlay and move #menu-brand (css/menus.css),
    so a first answer that arrives AFTER paint moves the whole menu. Registered
@@ -182,7 +182,7 @@
    returns the raw token stream and every parseFloat() on it is NaN — which
    is how tools/ui/layout-audit.mjs measured every tap against a hardcoded 44
    for its whole life (its own comment block swears the opposite), and how
-   js/game/menus.js's chip-height read silently pinned the circuit preview
+   the old menus.js chip-height read silently pinned the circuit preview
    band to 40 at every scale and on every pointer. Registered <length>, the
    computed value is a resolved px length and both readers work. `inherits:
    true` (the default for plain custom properties) is load-bearing: consumers
@@ -308,7 +308,7 @@
   --fold-gap-y: max(var(--l0), calc(env(viewport-segment-top 0 1, var(--l0)) - env(viewport-segment-bottom 0 0, var(--l0))));
   /* Software-keyboard occlusion, LAYOUT px. env() cannot see the keyboard —
      on iOS Safari and Chromium-Android it shrinks only the VISUAL viewport,
-     so svh/dvh/lvh all miss it too. js/game/sheetshape.js watches
+     so svh/dvh/lvh all miss it too. js/ui/sheet-shape.js watches
      visualViewport and overrides this inline on the root while a keyboard is
      up; 0px here is the no-keyboard (and no-visualViewport-API) resting
      state. Consumed by the screen host's bottom padding in components.css. */
@@ -784,7 +784,7 @@ body:not(.desktop) {
   --vwzh:  calc(1vw  / var(--hud-scale));
 }
 
-/* Per-team accents (ids + colours from js/car/teams.js — vivid brand colour of
+/* Per-team accents (ids + colours from js/data/teams.js — vivid brand colour of
    each team; dark liveries use their secondary accent so it reads on --bg).
    --accent-ink is the ink for the radio card's number plate, which is the one
    surface painted --accent. It is NOT a style choice: it is whichever of
