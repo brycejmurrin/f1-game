@@ -1,4 +1,4 @@
-/* Apex 26 — AI START: the lights-out getaway plan and the lap-1 calm/headway policy, split from ai-drive.js (#6920 U4.2). Pure, hash-driven (no simRnd); AiDrive re-exports these names. */
+/* Apex 26 — AI START: the lights-out getaway plan and the lap-1 calm/headway policy, split from ai-drive.js (#6920 U4.2). Pure, hash-driven (no simRnd); callers use AiStart.* directly (#7897). */
 const AiStart = (function () {
   "use strict";
 
