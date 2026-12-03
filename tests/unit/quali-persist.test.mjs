@@ -82,7 +82,8 @@ function loadQuali(opts = {}) {
       hash: opts.hash || (() => 0.5),
       devFor: () => 0,
     },
-    Tracks: { curvature: () => 0.002 },
+    // sample(track, s, out) fills the point/tangent/right frame; a flat track (tangent y = 0) is grade 0 for the model's grade column.
+    Tracks: { curvature: () => 0.002, sample: (_t, _s, out) => { out.p = [0, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; return out; } },
     ScrollFade: { refresh() {} },
     NetPlay: {},   // module global carries no instance state — the guard asks G.netPlay
   };

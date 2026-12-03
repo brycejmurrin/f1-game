@@ -30,7 +30,7 @@ const ChargeDrill = (function () {
   const LABEL = Object.freeze({ manual: "MANUAL", deploy: "DEPLOY", save: "SAVE" });
   // Mean-speed tiers (km/h) from the VM rollouts of every plan (tests/data/learn-drill-refs.json "charge"; the rule in
   // its "rule" field). cleanRequired: a lap that ends with less store than it started earns no medal.
-  const MEDALS = Object.freeze({ bronze: 202.1, silver: 202.4, gold: 202.8, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.6, gold: 203, goldClean: true });
   /** The medal rule (#6559 §1a: a function, so a lap that borrowed earns nothing however quick; was drill-card's cleanRequired). */
   function medals(r) {
     if (!r || !r.clean || !Number.isFinite(r.value)) return null;
