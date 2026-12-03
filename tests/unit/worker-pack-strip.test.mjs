@@ -176,6 +176,7 @@ async function loadAssets(BitmapDecode) {
   vm.createContext(sandbox);
   const { seedLog } = await import("../helpers/seed-log.mjs");
   seedLog(sandbox);
+  vm.runInContext(read("js/render/shared/pack-decode.js"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });   // LAZY_PACK_DECODE, resident
   vm.runInContext(read("js/render/shared/assets.js"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   sandbox.Assets.init({ createTextureArray(size, images) { uploads.push(images); return { size }; }, setMaterialMaps() {}, freeTexture() {} });
   return { A: sandbox.Assets, uploads };

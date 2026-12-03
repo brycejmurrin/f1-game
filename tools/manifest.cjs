@@ -1499,6 +1499,14 @@ const LAZY_GFX_HI = [
 ];
 const LAZY_GFX_HI_EDGES = [];
 
+// MATERIAL PACK DECODE (#8014 m2, #7489 P9b; the 2026-12-02 15:54Z lazy decision on #8036: no eager raise). The
+// stateless PNG inflate / unfilter the pack strips decode through. Assets._decodeStrip awaits the `packDecode` door
+// (LazyBundles BUNDLES) before its first strip; absent or failed, that strip decodes ImageBitmaps as before.
+const LAZY_PACK_DECODE = [
+  "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
+];
+const LAZY_PACK_DECODE_EDGES = [];
+
 // TRACK BUILD toolkit (~535 KB raw / ~170 KB gzip). Title never runs a byte of
 // these — only Tracks.build / buildPaced (after ensureScenery) does. Order IS
 // the eval order. TRACK_VM keeps the same files for verify-track / the build
@@ -2045,6 +2053,7 @@ const GROUP_TIERS = {
   LAZY_SAVES_DATA: { tier: "menu", where: "page" },
   LAZY_RESULTS_SHEET: { tier: "race", where: "page" },
   LAZY_GFX_HI: { tier: "home", where: "page" },
+  LAZY_PACK_DECODE: { tier: "home", where: "page" },
   LAZY_TRACK_BUILD: { tier: "race", where: "page" },
   OVERLAY_PAGE: { tier: "tool", where: "page" },     // overlay.html's own tags
   TRACK_WORKER_EXTRA: { tier: "race", where: "worker" },
@@ -2363,6 +2372,7 @@ module.exports = {
   LAZY_UI_PRESETS, LAZY_UI_PRESETS_EDGES, LAZY_SAVES_DATA, LAZY_SAVES_DATA_EDGES,
   LAZY_RESULTS_SHEET, LAZY_RESULTS_SHEET_EDGES,
   LAZY_GFX_HI, LAZY_GFX_HI_EDGES,
+  LAZY_PACK_DECODE, LAZY_PACK_DECODE_EDGES,
   LAZY_TRACK_BUILD, LAZY_TRACK_BUILD_EDGES,
   SCENERY_DIR, LAZY_SCENERY, sceneryPath,
   PATHS, circuitPath, isCircuitDefFile,

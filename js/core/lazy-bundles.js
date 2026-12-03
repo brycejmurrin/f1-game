@@ -179,6 +179,11 @@ const BUNDLES = {
     "js/data/real-race-tab.js": () => typeof DataRealRace !== "undefined",
     "js/data/hub.js": () => typeof DataHub !== "undefined",
   }),
+  // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits
+  // this door (through LazyBundles.live()) before a strip; a miss decodes that strip with ImageBitmaps and retries next.
+  packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode module", {
+    "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
+  }),
 };
 const fileReady = (b, src) => !!b.ready[src]?.();
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
@@ -1204,7 +1209,7 @@ mountBridgeLinkDoor();
 const at = (f) => (o) => o.circuit != null && f(o.circuit);
 const NEEDS = { career: ensureCareerBody, realRace: ensureRealRace, data: ensureDataHub, net: ensureNet, audio: ensureAudio,
   raceSession: ensureRaceSession, trackBuild: ensureTrackBuild, garageData: ensureGarageData, savesData: ensureSavesData,
-  resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig,
+  resultsSheet: ensureResultsSheet, qualiSheet: ensureQualiSheet, lightPresets: ensureLightPresets, garageExterior: ensureGarageExterior, perf: ensurePerfRig, packDecode: () => ensureBundle("packDecode"),
   circuit: at(ensureCircuit), scenery: at(ensureScenery) };
 function need(names, opts) {
   const o = opts || {};
