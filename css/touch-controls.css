@@ -1007,8 +1007,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
     font-size: max(var(--touch-label-floor), calc(var(--fs-micro) * var(--hud-btn-z))); }
 }
 /* On the measured iPhone profile, the top chrome is above the island. */
-:root[data-hud-island="right"] { --hud-island-chrome-inset: 12px; }
-:root[data-hud-island="left"] { --hud-island-chrome-inset: 8px; }
+:root:is([data-hud-island="left"], [data-hud-island="right"]) { --hud-island-chrome-inset: 16px; }
 body.in-race:not(.hud-hidden) > #pausebtn {
   right: var(--hud-island-chrome-inset, calc(10px + var(--sar)));
 }
