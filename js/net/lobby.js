@@ -46,7 +46,7 @@ const NetLobby = (function () {
     let operationGeneration = 0;
     const beginOperation = () => ++operationGeneration;
     const operationCurrent = (gen) => gen === operationGeneration;
-    const cancelledResult = () => ({ ok: false, error: "cancelled" });
+    const cancelledResult = () => NetBytes.ERR(NetBytes.CODE.CANCELLED);
     const invalidateOperations = () => { operationGeneration++; };
 
     const els = () => ({
@@ -1446,13 +1446,13 @@ const NetLobby = (function () {
       clearTimeout(codeReopenTimer); codeReopenTimer = null;
       await readyIce();
       if (!operationCurrent(gen)) return cancelledResult();
-      if (!newTransport("host")) return { ok: false, error: "no_transport", message: noConnectionMsg() };
+      if (!newTransport("host")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
       const pending = transport;
       say("Preparing invite… (this can take a few seconds)");
       // createInvite rethrows (createOffer on a connection CLOSE tore down): typed, as makeAnswer, not the shell's rejection overlay.
       let res;
       try { res = await NetHandshake.createInvite(pending, localProfile()); }
-      catch (err) { res = { ok: false, error: "invite_failed", message: "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again." }; }
+      catch (err) { res = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap HOST A RACE to try again."); }
       if (!operationCurrent(gen) || transport !== pending) return cancelledResult();
       if (!res.ok) { say(res.message || "Could not create an invite.", true); return res; }
       const e = els();
@@ -1465,10 +1465,10 @@ const NetLobby = (function () {
     }
 
     async function inviteAnother() {
-      if (role !== "host") return { ok: false, error: "not_host" };
+      if (role !== "host") return NetBytes.ERR(NetBytes.CODE.NOT_HOST);
       if (sessions.size >= MAX_GUESTS) {
         say("That is four players — the grid is full.", true);
-        return { ok: false, error: "room_full" };
+        return NetBytes.ERR(NetBytes.CODE.ROOM_FULL);
       }
       // Stop the reopened code room (as host() does) rather than orphan it:
       // invalidateOperations() stales its generation, after which it reposts
@@ -1503,7 +1503,7 @@ const NetLobby = (function () {
         if (!operationCurrent(gen)) return cancelledResult();
         // Typed, like every sibling: a bare `return` handed an awaiting caller
         // `undefined` where host()/codeHost()/codeJoin() all return a result.
-        if (!newTransport("guest")) return { ok: false, error: "no_transport", message: noConnectionMsg() };
+        if (!newTransport("guest")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
         // Not over something said meanwhile: a MAKE ANSWER error inside the ICE wait was wiped by this prompt.
         if (sayGen === said) say("Paste the invite code they sent you.");
         return { ok: true };
@@ -1535,13 +1535,13 @@ const NetLobby = (function () {
       const code = typeof resolved === "string" ? resolved : await resolved;
       if (!operationCurrent(readingGen)) return cancelledResult();
       if (e.inviteIn) e.inviteIn.value = code;
-      if (!code.trim()) return inviteError("Paste their invite code first.", { ok: false, error: "empty" });
+      if (!code.trim()) return inviteError("Paste their invite code first.", NetBytes.ERR(NetBytes.CODE.EMPTY));
       // Shape first, connection second: a typo is refused as a typo even while
       // join() is still waiting on the ICE prefetch (the transport arrives up
       // to ICE_WAIT_MS after the tap). Transport-first reports "That attempt
       // has ended" for junk and races every slow network.
       const peek = NetHandshake.peekCode ? NetHandshake.peekCode(code) : { ok: true };
-      if (!peek.ok) return inviteError(peek.message, { ok: false, error: peek.error, message: peek.message });
+      if (!peek.ok) return inviteError(peek.message, NetBytes.ERR(peek.error, peek.message));
       // A join still waiting on the relay credentials is not "no connection":
       // wait for the transport it is about to build (joinP, above join()).
       if (!transport && joinP) {
@@ -1552,12 +1552,12 @@ const NetLobby = (function () {
         await joinP;
         if (!operationCurrent(joiningGen)) return cancelledResult();
       }
-      if (!transport) { say(noConnectionMsg(), true); return { ok: false, error: "no_transport" }; }
+      if (!transport) { say(noConnectionMsg(), true); return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT); }
       const pending = transport;
       const pc = pending.pc;
       if (answering === pending || (pc && (pc.signalingState !== "stable" || pc.remoteDescription))) {
         say("That invite was already answered — send them the answer code below.", true);
-        return { ok: false, error: "already_answered" };
+        return NetBytes.ERR(NetBytes.CODE.ALREADY_ANSWERED);
       }
       const gen = beginOperation();
       answering = pending;
@@ -1566,8 +1566,8 @@ const NetLobby = (function () {
       try {
         res = await NetHandshake.acceptInvite(pending, code, localProfile());
       } catch (err) {
-        res = { ok: false, error: "answer_failed",
-          message: "Could not build an answer (" + ((err && err.message) || err) + "). Tap JOIN A FRIEND and try again." };
+        res = NetBytes.ERR(NetBytes.CODE.ANSWER_FAILED,
+          "Could not build an answer (" + ((err && err.message) || err) + "). Tap JOIN A FRIEND and try again.");
       } finally {
         if (answering === pending) answering = null;
       }
@@ -1591,17 +1591,17 @@ const NetLobby = (function () {
     // second failed on a pc already past have-local-offer, leaving no watcher on a live pc.
     let taking = null;
     async function acceptAnswer(codeIn) {
-      if (taking && taking === transport) { say("That answer is already being read.", true); return { ok: false, error: "already_accepting" }; }
+      if (taking && taking === transport) { say("That answer is already being read.", true); return NetBytes.ERR(NetBytes.CODE.ALREADY_ACCEPTING); }
       const e = els();
       const readingGen = operationGeneration;
       const resolved = resolveCode(codeIn != null ? codeIn : (e.answerIn ? e.answerIn.value : ""));
       const code = typeof resolved === "string" ? resolved : await resolved;
       if (!operationCurrent(readingGen)) return cancelledResult();
       if (e.answerIn) e.answerIn.value = code;
-      if (!code.trim()) { say("Paste their answer code first.", true); return { ok: false, error: "empty" }; }
+      if (!code.trim()) { say("Paste their answer code first.", true); return NetBytes.ERR(NetBytes.CODE.EMPTY); }
       const peek = NetHandshake.peekCode ? NetHandshake.peekCode(code) : { ok: true };   // shape before connection, as makeAnswer
-      if (!peek.ok) { say(peek.message, true); return { ok: false, error: peek.error, message: peek.message }; }
-      if (!transport) { say(noConnectionMsg(), true); return { ok: false, error: "no_transport" }; }
+      if (!peek.ok) { say(peek.message, true); return NetBytes.ERR(peek.error, peek.message); }
+      if (!transport) { say(noConnectionMsg(), true); return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT); }
       const pending = transport;
       const id = pendingId;
       // Real attempt only — empty CONNECT must not stale a host invite in flight.
@@ -1687,10 +1687,10 @@ const NetLobby = (function () {
       stopCodeWait();
       await readyIce();
       if (!operationCurrent(gen)) return cancelledResult();
-      if (!newTransport("host")) return { ok: false, error: "no_transport", message: noConnectionMsg() };
+      if (!newTransport("host")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
       const initialTransport = transport;
       const code = opts.code || NetRendezvous.makeCode();
-      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); return { ok: false, error: "crypto" }; }
+      if (!code) { say("This browser cannot create a secure room token. Use the invite link instead.", true); return NetBytes.ERR(NetBytes.CODE.CRYPTO); }
       // The room is CLOSED while our own ICE runs and reopened afterwards (see
       // onJoiner), so this path runs twice per guest. The second time we are
       // already in the waiting room and must not drag the player back to the
@@ -1707,7 +1707,7 @@ const NetLobby = (function () {
 
       let invite;   // typed on a throw, as host()
       try { invite = await NetHandshake.createInvite(initialTransport, localProfile()); }
-      catch (err) { invite = { ok: false, error: "invite_failed", message: "Could not create an invite (" + ((err && err.message) || err) + "). Tap NEW CODE to try again." }; }
+      catch (err) { invite = NetBytes.ERR(NetBytes.CODE.INVITE_FAILED, "Could not create an invite (" + ((err && err.message) || err) + "). Tap NEW CODE to try again."); }
       if (!operationCurrent(gen) || transport !== initialTransport) return cancelledResult();
       if (!invite.ok) { say(invite.message || "Could not create an invite.", true); return invite; }
 
@@ -1897,11 +1897,11 @@ const NetLobby = (function () {
         say(NetRendezvous.usingPrivateRelay()
           ? "Private rooms need a new 32-character token. Ask the host to share a new token, or use the invite link."
           : "That is not a room code — eight letters and numbers (six from an older version).", true);
-        return { ok: false, error: "bad_code" };
+        return NetBytes.ERR(NetBytes.CODE.BAD_CODE);
       }
       await readyIce();
       if (!operationCurrent(gen)) return cancelledResult();
-      if (!newTransport("guest")) return { ok: false, error: "no_transport", message: noConnectionMsg() };
+      if (!newTransport("guest")) return NetBytes.ERR(NetBytes.CODE.NO_TRANSPORT, noConnectionMsg());
       let pending = transport;   // replaced when a newer offer is answered (reply, below)
       say("Looking for that room…");
       codeWait = { cancelled: false };
