@@ -544,9 +544,17 @@ test("past the peak the tyre lets go: a full-lock slide settles under the limit 
   // car keeps a grip reserve and full lock at 70 m/s no longer takes its rear past the peak.
   // withMods restores the shared car's mods in finally (#6731).
   const p = g.G.player;
-  withMods(p, neutralMods(g), () => a.act({ steer: 1, throttle: true }, 1 / 60, 55));
-  const xR = PC.CS_REAR * Math.abs(p.slipRear) / p.gripRear;   // normalised slip, DRIFT 0 so csR = CS_REAR
-  const util = Math.abs(p.forceRear) / p.gripRear;             // |F| / mu (rearUtil itself is x / peak, monotonic)
+  // #8151 (DOWNFORCE 1.3, c7336647999): the slide's slip oscillates, so a fixed 55th frame read x = 1.22, short of
+  // the peak, on a phase. The probe now steps the same full-lock stint frame by frame (up to 80) and reads the
+  // DEEPEST-slip frame (x = 2.74 at frame 58); the claim is unchanged.
+  let xR = -1, util = 0, rearUtil = 0;
+  withMods(p, neutralMods(g), () => {
+    for (let f = 0; f < 80; f++) {
+      a.act({ steer: 1, throttle: true }, 1 / 60, 1);
+      const x = PC.CS_REAR * Math.abs(p.slipRear) / p.gripRear;   // normalised slip, DRIFT 0 so csR = CS_REAR
+      if (x > xR) { xR = x; util = Math.abs(p.forceRear) / p.gripRear; rearUtil = p.rearUtil; }   // |F| / mu; rearUtil = x / peak
+    }
+  });
   a.headless(false);
   a.incident({ flags: { r2Airborne: true, r3Contact: true, c1Pileup: true } });
   a.setPhysics(PHYS0);
@@ -557,7 +565,7 @@ test("past the peak the tyre lets go: a full-lock slide settles under the limit 
   assert.ok(Math.abs(util - want) < 0.02, `rear |F|/mu ${util.toFixed(3)} should follow the rear's curve (${want.toFixed(3)})`);
   assert.ok(rear(9) <= TM.CURVE_FLOOR_R + 0.01 && TM.CURVE_FLOOR_R <= 0.85, `far past the peak the rear must sit at its floor (${TM.CURVE_FLOOR_R}), under the limit`);
   assert.ok(Math.abs(TM.lateralCurve(5)) <= TM.CURVE_FLOOR + 0.01 && TM.CURVE_FLOOR < TM.CURVE_FLOOR_R, `the front falls further than the rear (${TM.CURVE_FLOOR} vs ${TM.CURVE_FLOOR_R})`);
-  assert.ok(p.rearUtil > 1, `rearUtil is x / peak and must read past 1 here (${p.rearUtil.toFixed(3)})`);
+  assert.ok(rearUtil > 1, `rearUtil is x / peak and must read past 1 here (${rearUtil.toFixed(3)})`);
 });
 
 test("load sensitivity: both axles carry the LOAD_SENS factor, static balance is exactly 1, full braking costs ~1.3 %", () => {

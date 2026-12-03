@@ -75,14 +75,15 @@ const RaceControl = (function () {
   // Motion owners integrate independently, but the flag follows the CLOCK,
   // never roster order. Keep lap clocks immediate; settle finishes and their
   // presentation after every owner has reported its crossings for this step.
-  let lineCars = null, flagFell = false;   // a car took the flag this step (#8139)
+  let lineCars = null, flagFell = false, allowFlag = true;   // flagFell: a car took the flag this step (#8139)
   const lineEntries = [];
-  function beginLineStep(cars) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; flagFell = false; }
+  function beginLineStep(cars, canRaiseFlag = true) { lineCars = cars; lineEntries.length = 0; ringCars = cars; ringTotal = NaN; flagFell = false; allowFlag = canRaiseFlag; }
   function takeFlagFell() { const f = flagFell; flagFell = false; return f; }   // ring*: scQueueFrac's per-step order
-  function settleLine(e) {
+  function settleLine(e, canRaiseFlag = true) {
     const { c, cross, time, target, cars } = e;
     // Temporary AI motion cannot declare a connected owner finished or raise the flag.
-    cross.flagged = !c._nFallback && target > 0 && (c.lap > target || (c.lap > 1 && flagOut(cars, time)));
+    // A red flag suspends the first chequered flag. One already out still stands.
+    cross.flagged = !c._nFallback && target > 0 && ((canRaiseFlag && c.lap > target) || (c.lap > 1 && flagOut(cars, time)));
     if (cross.flagged) {
       // The pit machine can still fit a set while a flagged car clears its
       // box. Freeze sporting compliance once, at this car's actual flag.
@@ -105,7 +106,7 @@ const RaceControl = (function () {
   const byCrossing = (a, b) => (a.time - b.time) || ((b.c.lap > b.target) - (a.c.lap > a.target));
   function settleLineStep() {
     if (lineEntries.length > 1) lineEntries.sort(byCrossing);
-    for (const e of lineEntries) settleLine(e);
+    for (const e of lineEntries) settleLine(e, allowFlag);
   }
   function endLineStep() {
     lineCars = null;
@@ -204,8 +205,10 @@ const RaceControl = (function () {
     // so it sorts at its lap count behind every finisher there (stable sort), and
     // never past the flag: the leader takes it.
     const flagLap = fin.length ? Math.max(...fin.map((c) => c.lap || 0)) : Infinity;
+    const flagged = flagOut(cars);
     const lapsAt = (c) => (c.finished ? (c.lap || 0)
-      : c.retired ? Math.min(c.lap || 0, flagLap) : (c.lap || 0) + 1);
+      : c.retired ? Math.min(c.lap || 0, flagLap)
+      : flagged ? (c.lap || 0) + 1 : (c.lap || 0));
     const done = (c) => (c.retired ? (c.lap || 0) - 1 : lapsAt(c) - 1);
     const ref = fin.length ? fin : run.length ? run : out.filter((c) => !c.dsq);
     const winDone = ref.length ? Math.max(...ref.map((c) => c.lap || 0)) - 1 : 0;
@@ -734,6 +737,7 @@ const RaceControl = (function () {
     return {
       update, apply, reset, setEnabled, otEnabled, otDetectOpen, lowGrip, stepGrip, info, hold,
       get level() { return caution.level; },
+      get restartQueued() { return restartWanted; },
       takeRestart, clearHold, rewound,
       get enabled() { return enabled; },
     };
@@ -838,6 +842,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { create, isOut, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { RED: 4, create, isOut, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

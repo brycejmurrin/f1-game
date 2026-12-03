@@ -47,6 +47,7 @@ import { analyse, analysePasses, analysePassKinds, analyseCpu, analyseSpikeCpu, 
 import { gpuObjectCounter, memCyclesVerdict } from "./mem-cycles-lib.mjs";
 import { WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
 import { ENTRIES, parseEntry, parseCam, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
+import { fullChromiumPath } from "../lib/chromium-path.mjs";
 
 // fileURLToPath, NOT `new URL(..).pathname`. On Windows that pathname is
 // `/D:/a/f1-game/f1-game/` and resolve() prefixes the cwd's drive, giving a
@@ -61,8 +62,7 @@ const MIME = {
   ".webp": "image/webp", ".svg": "image/svg+xml", ".wasm": "application/wasm",
   ".ico": "image/x-icon", ".txt": "text/plain", ".map": "application/json",
 };
-const PINNED = ["/opt/pw-browsers/chromium", process.env.APEX_CHROMIUM].filter(Boolean)
-  .find((p) => { try { return existsSync(p); } catch (_) { return false; } }) || null;
+const PINNED = fullChromiumPath();   // tools/lib/chromium-path.mjs: APEX_CHROMIUM, then the installed full Chromium
 
 const argv = process.argv.slice(2);
 // --help answers before anything launches: no server, no browser, exit 0.

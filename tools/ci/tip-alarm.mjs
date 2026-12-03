@@ -29,6 +29,7 @@ export const LABEL = "deploy:red";
 export const WATCHED = Object.freeze({ "pages.yml": { events: null, label: true }, "ci.yml": { events: ["schedule"], label: false } });
 /** First line of a bulletin: `tip-red: <workflow> run <id> ...` / `tip-green: <workflow> run <id> ...`. */
 export const BULLETIN_RE = /^(tip-red|tip-green):\s*(\S+\.ya?ml)\s+run\s+(\d+)/;
+// lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
 const RED = new Set(["failure", "timed_out", "startup_failure"]);
 
 export const workflowFile = (p) => String(p || "").split("/").pop();

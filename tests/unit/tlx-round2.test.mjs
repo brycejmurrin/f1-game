@@ -36,6 +36,7 @@ function bootShadow(warming = { on: false }) {
     render(scene) { rendered.push(scene); childLists.push(scene.children); } };
   const ctx = vm.createContext(withTlxUtil({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number }));
+  vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(THREE, mk(), { renderer, isMobile: false, softwareGL: false,
     isWarming: () => warming.on });

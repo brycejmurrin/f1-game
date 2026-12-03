@@ -127,7 +127,7 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 vm.runInThisContext(read("js/core/mat4.js").replace(/^const M4\b/m, "globalThis.M4"), { filename: absSrc("js/core/mat4.js") });
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-carsurf.js",
-  "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow.js", "js/render/three/tsl-fx.js", "js/render/three/tsl-sky.js"])
+  "js/render/three/tsl-lit.js", "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js", "js/render/three/tsl-fx.js", "js/render/three/tsl-sky.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 const TLXS = globalThis.TLXShaders;
 // The factories read GfxQuality.feature() once, at build: `on` names the features that read true.

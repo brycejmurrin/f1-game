@@ -38,6 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
+import { cachedResult, linterVersion } from "../lib/lint-cache.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TESTS = path.join(ROOT, "tests");
@@ -156,7 +157,15 @@ function testNamesIn(ast) {
   return names;
 }
 
+const LINT_VERSION = linterVersion(import.meta.url);
+
+/** scanSource through the shared result cache (tools/lib/lint-cache.mjs, #7917 m2): same result, one espree parse per
+ *  file content across processes. */
 export function scanSource(src, file = "<src>") {
+  return cachedResult({ namespace: "assert-audit", version: LINT_VERSION, file, src: String(src) }, () => scanSourceUncached(src, file));
+}
+
+export function scanSourceUncached(src, file = "<src>") {
   let ast;
   try {
     ast = espree.parse(src, { ecmaVersion: "latest", sourceType: "module", loc: true });

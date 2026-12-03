@@ -44,6 +44,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { githubToken, NO_TOKEN_HINT } from "./github-token.mjs";
+import { normaliseSpec, isSpecFile, testcases } from "../lib/junit.mjs";
 import { proxyFetch } from "../lib/proxy-fetch.mjs";   // #2188: Node fetch ignores HTTPS_PROXY
 
 export const REPO = "brycejmurrin/f1-game";
@@ -87,13 +88,8 @@ const API = `https://api.github.com/repos/${REPO}`;
 
 // ── pure parsers (unit-tested) ─────────────────────────────────────────────
 
-/** `specs/smoke.spec.js` → `tests/specs/smoke.spec.js`. */
-export function normaliseSpec(name) {
-  let file = String(name || "").replace(/^\.\//, "").split(" ")[0];
-  if (!file) return "";
-  if (!file.startsWith("tests/")) file = "tests/" + file;
-  return file;
-}
+/** `specs/smoke.spec.js` → `tests/specs/smoke.spec.js` (tools/lib/junit.mjs owns it). */
+export { normaliseSpec };
 
 /** Join Playwright report path + title the way live-reporter's key() does. */
 export function reportTitle(pathParts, title) {
@@ -255,19 +251,11 @@ export function parseJunitAttempts(xml, runId) {
   const out = [];
   /** @type {Map<string, boolean[]>} */
   const by = new Map();
-  for (const m of String(xml || "").matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const attrs = m[1] || "";
-    const body = m[2] || "";
-    if (/<skipped\b/.test(body)) continue;
-    const name = /\bname="([^"]*)"/.exec(attrs)?.[1];
-    const cn = /\bclassname="([^"]*)"/.exec(attrs)?.[1];
-    if (!name || !cn) continue;
-    const spec = normaliseSpec(cn);
-    if (!/\.spec\.js$/.test(spec)) continue;
-    const key = JSON.stringify([spec, name]);
-    const failed = /<(?:failure|error)\b/.test(body);
+  for (const tc of testcases(xml)) {
+    if (tc.skipped || !tc.name || !tc.classname || !isSpecFile(tc.spec)) continue;
+    const key = JSON.stringify([tc.spec, tc.name]);
     if (!by.has(key)) by.set(key, []);
-    by.get(key).push(failed);
+    by.get(key).push(tc.failed);
   }
   for (const [key, attempts] of by) {
     if (attempts.length < 2) {

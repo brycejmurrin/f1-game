@@ -118,7 +118,10 @@ test("production mirror fallback declares its gradient sampler through cold/off/
       chain.setMirror(on ? mirror.texture : null, [17, 13, 63, 29], true, true);
       chain.present({ bloom: 0, ssao: 0, godray: 0, reflect: 0 }, frame);
       assert.equal(graph.fxaa.U.mir.value, on ? 1 : 0);
-      assert.equal(graph.fxaa.mirTex.value, on ? mirror.texture : context.blackTex);
+      // #7813: the fold samples the graded inset (mirror.grade's own target), which the grade pass reads off the mirror.
+      assert.equal(graph.fxaa.mirTex.value.name, on ? "TLXPostMirrorGrade" : context.blackTex.name);
+      if (!on) assert.equal(graph.fxaa.mirTex.value, context.blackTex);
+      else assert.equal(graph.mirror.grade.tex.value, mirror.texture);
       assert.ok(declared(build()), `mirror ${on}: every gradient sample references a declared sampler`);
     }
     // #4219: quit-to-menu disposes the mirror target, so neither texture node may keep naming it.
@@ -126,6 +129,7 @@ test("production mirror fallback declares its gradient sampler through cold/off/
     chain.releaseMirror();
     assert.equal(graph.mirror.tex.value, context.blackTex, "the inset pass drops the freed target");
     assert.equal(graph.fxaa.mirTex.value, context.blackTex, "and so does the FXAA fold");
+    assert.equal(graph.mirror.grade.tex.value, context.blackTex, "and the fold's grade pre-pass");
     chain.present({ bloom: 0, ssao: 0, godray: 0, reflect: 0 }, frame);
     assert.equal(graph.fxaa.U.mir.value, 0, "no inset until setMirror names a live target again");
     // Former negative control: on r186 the old Nearest DataTexture placeholder emitted textureSampleGrad against an

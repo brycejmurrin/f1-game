@@ -4,7 +4,7 @@ const AiDrive = (function () {
 
   const clamp = M4.clamp;
   const lerp = M4.lerp;
-  const { launchPlan, launchMul, launchDone, startCalm, startCalmS, startGapT, START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval
+  const { START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval; callers use AiStart.* directly (#7897)
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
 
   // ratings on the car (0..1), with a mid-grid default
@@ -511,7 +511,7 @@ const AiDrive = (function () {
   // player has ~2x the lateral grip at 60 m/s. Planner (cornerSpeed inverts this) and actuator (game.js
   // gripScale / yaw cap) share this one curve: aero on the planner alone outruns the actuator
   // (docs/notes/AI-FIELD-RESEARCH.md). PLAYER_GRIP's assist headroom is NOT copied.
-  const AI_DF = 0.65;   // PhysicsConsts.DOWNFORCE (not bound here: unit VMs load this file alone)
+  const AI_DF = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.DOWNFORCE) || 1.3;   // PhysicsConsts.DOWNFORCE, one number (#7922); the literal: unit VMs load this file alone
   // `aero` scales the wing term. The YAW budget (yawScale) gets no wings: it is a lane-change smoothness
   // budget, and wings took ai-racecraft-vm's solo lateral jerk from 5.9 to 8.1 m/s² (cap 7.5).
   const AERO_GRIP_K = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.AI_WING_GRIP) || 0.055;   // the literal: unit VMs (as AI_DF)
@@ -1727,7 +1727,7 @@ const AiDrive = (function () {
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutBudget, digOutEscalated, digOutHeld,
     edgeHead, EDGE_KEEP_M, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
-    launchPlan, launchMul, launchDone, startCalm, startCalmS, startGapT, pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
+    pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,

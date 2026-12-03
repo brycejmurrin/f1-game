@@ -93,7 +93,8 @@ test("cornering sits in the shipped car's measured bands", () => {
   within(m.turnIn_coast.yaw, 0.94, 1.15, "turn-in coasting yaw");
   within(m.turnIn_brake.yaw, 0.95, 1.29, "turn-in braking yaw");
   const sk = m.skidpad.find((r) => r.v === 60 && r.steer === 0.8);
-  within(sk.ay_g, 4.08, 5.00, "skidpad 60 m/s / 0.8 ay_g");
+  // #8151 (Bryce's pick A, 2026-12-02: DOWNFORCE 0.65 -> 1.3): skidpad 4.60 -> 5.24 g measured; same relative width.
+  within(sk.ay_g, 4.65, 5.70, "skidpad 60 m/s / 0.8 ay_g");
   within(m.fullLock.yawMax, 1.29, 1.64, "full-lock yawMax");
 });
 

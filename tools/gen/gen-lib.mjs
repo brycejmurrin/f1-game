@@ -108,6 +108,22 @@ export function emit(rel, content, argv = process.argv.slice(2)) {
 export { isMain } from "../lib/is-main.mjs";
 
 /**
+ * A generator's main: run `fn` (sync or async) and set process.exitCode to its
+ * return value; a throw prints its message and exits 2. One body for the
+ * try/catch every generator used to copy.
+ * @param {() => number | void | Promise<number | void>} fn
+ */
+export async function runMain(fn) {
+  try {
+    const code = await fn();
+    if (typeof code === "number") process.exitCode = code;
+  } catch (e) {
+    process.stderr.write(String(e?.message || e) + "\n");
+    process.exitCode = 2;
+  }
+}
+
+/**
  * Bring a BUILD PRODUCT up to date: a generated file that is gitignored and built
  * where it is served (tools/gen/ensure-built.mjs; docs/notes/DEPLOY-TIME-GEN-2026-10-28.md).
  * Writes only when the bytes differ, through a temp file and a rename, so a test or a

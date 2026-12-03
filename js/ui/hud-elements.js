@@ -1,7 +1,7 @@
 /* Apex 26 — per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD).
    Extends MAP/GAPS with independent on/off for the other chrome pieces.
-   Store key `hudElements` is a JSON object of id → "on"|"off". Missing keys
-   default ON (the opt-in readouts default OFF). Applies as space-separated
+   Store key `hudElements` holds id → "on"|"off" and `relDetail: "full"`.
+   Missing toggles use the shipped defaults. Applies as space-separated
    body[data-hud-hide~="…"] so CSS can hide without new class tokens (cssClasses ratchet is tight).
    Checklist UI is injected at runtime into #pm-hud-details — zero shellNodes. */
 const HudElements = (function () {
@@ -45,6 +45,7 @@ const HudElements = (function () {
   const defaults = () => phone() ? PHONE_DEFAULTS : {};
 
   const store = typeof GameStore !== "undefined" ? GameStore.store : null;
+  let fullRelative = false;
   let state = readState();
 
   /** HUD style that decides REL's shipped default. Prefers HudLayout.profile()
@@ -82,6 +83,7 @@ const HudElements = (function () {
 
   function readState() {
     const raw = (store && store.get(K, null)) ?? defaults();
+    fullRelative = raw?.relDetail === "full";
     const out = {};
     for (let i = 0; i < ELEMENTS.length; i++) out[ELEMENTS[i][0]] = shippedOf(ELEMENTS[i][0]);
     if (!raw || typeof raw !== "object") return out;
@@ -104,7 +106,23 @@ const HudElements = (function () {
       const id = ELEMENTS[i][0];
       if (state[id] !== shippedOf(id) || (id === "rel" && (p?.rel === state.rel || (phone() && changedIds.includes(id))))) { slim[id] = state[id]; any = true; }
     }
+    if (fullRelative) { slim.relDetail = "full"; any = true; }
     store.set(K, any ? slim : {});
+  }
+
+  function compactRelative() {
+    return !fullRelative && typeof document !== "undefined"
+      && !!document.body?.hasAttribute?.("data-helmet-cam") && profileOf() === "standard" && phone();
+  }
+
+  function setFullRelative(full) {
+    if (!store || full === fullRelative) return;
+    const next = { ...(store.get(K, null) ?? defaults()) };
+    if (full) next.relDetail = "full";
+    else delete next.relDetail;
+    const before = applies;
+    store.set(K, next);
+    if (applies === before) apply();
   }
 
   function hiddenList() {
@@ -156,6 +174,7 @@ const HudElements = (function () {
   let contextOf = () => ({}), navigate = null;
   const MINIMAL_HIDDEN = new Set(["best", "energy", "ot", "aero", "bb", "sectors", "damage", "rel", "strat", "inputs"]);
   const CAMERA_HIDDEN = new Set(["gear", "ot", "aero", "energy", "bb", "limits", "damage", "rel", "strat", "inputs"]);
+  const OFF_HELP = { strat: "Show pit estimates and your next stop", inputs: "Show recent throttle, brake and steering inputs" };
   /** Read-only availability. Enabled is a preference, not a promise that this
    *  session/camera currently has a readout to paint. Never changes a toggle. */
   function effective(id, supplied) {
@@ -163,7 +182,10 @@ const HudElements = (function () {
     const has = (name) => !!(body && body.classList && body.classList.contains(name));
     const profile = c.profile || profileOf();
     const result = (status, text, page, target) => ({ status, text, page: page || null, target: target || null });
-    if (!isOn(id)) return result("off", "Off in your HUD preferences");
+    if (!isOn(id)) {
+      if ((id === "speed" || id === "gear" || id === "energy") && phone()) return result("off", "Enable a separate readout if the wheel is hard to read");
+      return result("off", OFF_HELP[id] || "Off in your HUD preferences");
+    }
     if (c.hudHidden || has("hud-hidden")) return result("hidden", "Hidden by Hide HUD");
     if (c.watching || has("bc-on")) return result("hidden", "Hidden by the replay broadcast overlay");
     if (profile === "minimal" && MINIMAL_HIDDEN.has(id)) return result("hidden", "Hidden by Minimal HUD style", "display", "pm-hudprofile-sel");
@@ -187,6 +209,12 @@ const HudElements = (function () {
     if (typeof document === "undefined") return;
     const root = document.getElementById("pm-hud-elements");
     if (!root) return;
+    const detail = root.querySelector("[data-hud-rel-full]");
+    if (detail?.parentNode) {
+      detail.parentNode.hidden = !phone();
+      detail.checked = fullRelative;
+      detail.disabled = !isOn("rel");
+    }
     const boxes = root.querySelectorAll("input[data-hud-el]");
     for (let i = 0; i < boxes.length; i++) {
       const id = boxes[i].getAttribute("data-hud-el");
@@ -217,6 +245,13 @@ const HudElements = (function () {
     list.id = "pm-hud-elements-list";
     for (let i = 0; i < ELEMENTS.length; i++) {
       const id = ELEMENTS[i][0], label = ELEMENTS[i][1];
+      if (id === "rel") {
+        const heading = document.createElement("p");
+        heading.className = "adv-help";
+        heading.style.gridColumn = "1 / -1";
+        heading.textContent = "Optional readouts";
+        list.appendChild(heading);
+      }
       const row = document.createElement("div"), labelRow = document.createElement("label");
       row.setAttribute("data-hud-el-row", id);
       const box = document.createElement("input");
@@ -235,6 +270,16 @@ const HudElements = (function () {
       link.setAttribute("aria-label", "View requirement for " + label);
       labelRow.appendChild(box); labelRow.appendChild(span); row.appendChild(labelRow);
       row.appendChild(reason); row.appendChild(link);
+      if (id === "rel") {
+        const detailLabel = document.createElement("label");
+        const detailBox = document.createElement("input"), detailText = document.createElement("span");
+        detailBox.type = "checkbox";
+        detailBox.setAttribute("data-hud-rel-full", "");
+        detailBox.addEventListener("change", () => setFullRelative(detailBox.checked));
+        detailText.textContent = "Full Relative in phone Helmet view";
+        detailLabel.appendChild(detailBox); detailLabel.appendChild(detailText);
+        row.appendChild(detailLabel);
+      }
       list.appendChild(row);
     }
     wrap.appendChild(list);
@@ -281,7 +326,7 @@ const HudElements = (function () {
 
   // Store key `K` stays module-local (settings-export / store use the string).
   return {
-    ELEMENTS, defaults, phone, isOn, set, setMany, apply, hiddenList, initUI, shippedOf, profileOf,
+    ELEMENTS, defaults, phone, isOn, set, setMany, apply, hiddenList, initUI, shippedOf, profileOf, compactRelative,
     effective, configure, refreshVisibility: syncChecks,
     state: () => Object.assign({}, state),
   };
