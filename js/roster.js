@@ -39,6 +39,7 @@
       "js/render/three/tsl-gi.js",
       "js/render/three/tsl-post.js",
       "js/render/three/tsl-aa.js",
+      "js/render/three/tlx-shadow-math.js",
       "js/render/three/tlx-shadow.js",
       "js/render/three/tlx-chunked.js",
       "js/render/three/tlx-post.js",
@@ -984,6 +985,7 @@
     LAZY_SAVES_DATA: [
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",
+    "js/career/save-file.js",
     "js/ui/settings-export-body.js"
   ],
     LAZY_SAVES_DATA_EDGES: [

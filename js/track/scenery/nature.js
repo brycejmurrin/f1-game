@@ -105,7 +105,7 @@ const SceneryNature = (function () {
     };
 
     const anchor = (kRaw, side, dist) => {
-      const k = Math.round(((kRaw % n) + n) % n) % n;
+      const k = M4.wrapIndex(kRaw, n);
       const r = [track.rx[k], track.ry[k], track.rz[k]];
       const t = [track.tx[k], track.ty[k], track.tz[k]];
       const u = upOf(track, k);

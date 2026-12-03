@@ -121,12 +121,12 @@ test("#7402: quitToMenu drops the red flag's grid order", async () => {
     g.apex.headless(true);
     g.apex.step(1 / 60, 30);
     const cars = new Set(g.G.cars), was = new Map(maps.map((m) => [m, m.size]));
-    g.G.applyCaution({ level: 4, cause: "test" });   // a red (the host-sync door): updateCaution records the field's order
+    g.G.applyCaution({ level: 4, cause: "test" });   // syncs the restart snapshot at the flag
     g.apex.step(1 / 60, 2);
     assert.equal(g.G.cautionInfo().level, 4, "the red is out");
-    // redOrder: empty under green, filled by the red with each running car's grid slot 0..n-1.
+    // redOrder: empty under green, filled by the red with each running car's grid slot and race distance.
     const red = maps.filter((m) => !was.get(m) && m.size > 1 && [...m.keys()].every((k) => cars.has(k))
-      && [...m.values()].sort((x, y) => x - y).every((v, i) => v === i));
+      && [...m.values()].every((v, i) => v?.rank === i && Number.isFinite(v.lap) && Number.isFinite(v.prog)));
     assert.equal(red.length, 1, `one Map keyed by the field: redOrder`);
     g.G.quitToMenu();
     assert.equal(red[0].size, 0, "no car of the quit race is retained");

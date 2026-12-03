@@ -111,7 +111,21 @@ function peelLanded(did) {
   const id = leaves[did];
   if (!id) return true;
   const el = document.getElementById(id);
-  return !el || el.hidden;
+  if (el && !el.hidden) return false;
+  if (did !== "cs-back") return true;
+  // cs-back hides #carsetup at once but, on the software renderer, defers its
+  // return (MenuTeardown.deferUi: a frame, then a task) — and for the title that
+  // return is buildSelect(), whose preparePickerTrack() re-stages the solo-GP
+  // draft (laps, weather, time of day). Calling the peel landed on the hidden
+  // garage alone let the next peel put #overlay back by hand, so toMenu returned
+  // with that write still queued: it then landed inside the caller's
+  // __apex.race() and cancelled it as "Race start settings changed" (train #8256,
+  // parts-factory-presets after multiplayer-seats left the garage open). Landed
+  // means the deferred half ran: the screen the garage returns to is showing
+  // (#loading is not one: leaveGarage raises its "Returning" plate at once).
+  const showing = (n) => !!n && !n.hidden;
+  return showing(document.getElementById("overlay")) ||
+    [...document.querySelectorAll(".screen")].some((n) => n !== el && n.id !== "loading" && showing(n));
 }
 
 /**

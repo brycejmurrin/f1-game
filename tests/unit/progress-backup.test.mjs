@@ -70,6 +70,47 @@ test("every progress kind round-trips onto an empty device", () => {
   assert.deepEqual(viaFile(b.P.collect()), file, "and B exports what A did");
 });
 
+test("a current Monza Time Trial ghost survives Settings backup and restore", () => {
+  // Captured from Ghost.context() after starting a default Monza Time Trial in the game VM.
+  const id = 'v2:monza:{"car":["mclaren",0.9674,{"accel":0.991,"braking":1.3712223189515544,"cornering":1.6517649787938937,"speed":0.9895},'
+    + '0.8148148148148147,0.7826086956521737,0.5714285714285714,0,0.56,0],"circuit":"monza",'
+    + '"controls":{"aero":"manual","autoThrottle":false,"gearsManual":false,"steerMode":"buttons"},"difficulty":"hard","layout":[2,1444,5777.579011126656],'
+    + '"physics":"2026-11-signed-road-gravity-1","tod":"day","tune":[0.8396192830323017,0,0.94,1.15,0,2.111111111111111,0.35,55,4.2,1,0.58,0],'
+    + '"tyreWear":"off","weather":"dry","weatherPlan":null,"wind":"off"}';
+  const lap = trace(86);
+  const a = device({ "ghost.v1": { [id]: lap } });
+  const file = viaFile(a.P.collect());
+  assert.deepEqual(file.ghosts, { [id]: lap });
+  const b = device();
+  assert.deepEqual(b.P.apply(file), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(b.disk("ghost.v1"), file.ghosts);
+});
+
+test("a ghost map near the UTF-8 storage budget round-trips without skipping laps", () => {
+  const ghosts = Object.fromEntries(Array.from({ length: 8 }, (_, i) => ["c" + i, trace(90, 3700)]));
+  const bytes = Buffer.byteLength(JSON.stringify(ghosts));
+  assert.ok(bytes > 480 * 1024 && bytes <= 512 * 1024, bytes);
+  const a = device({ "ghost.v1": ghosts }, { TextEncoder });
+  const b = device({}, { TextEncoder });
+  assert.deepEqual(b.P.apply(viaFile(a.P.collect())), { applied: 1, skipped: 0, rejected: 0, failed: 0 });
+  assert.deepEqual(b.disk("ghost.v1"), ghosts);
+});
+
+test("overlong or malformed class IDs are rejected in exports and imports", () => {
+  const lap = trace(90);
+  const ghosts = {
+    ["v2:monza:" + JSON.stringify({ tune: "x".repeat(4096) })]: lap,
+    ["v2:monza:{" + "x".repeat(300) + "}"]: lap,
+    ["v2::" + JSON.stringify({ tune: "x".repeat(300) })]: lap,
+    ["__proto__"]: lap,
+  };
+  const a = device({ "ghost.v1": ghosts });
+  assert.deepEqual(a.P.collect(), {});
+  const b = device();
+  assert.deepEqual(b.P.apply(viaFile({ ghosts })), { applied: 0, skipped: 0, rejected: 4, failed: 0 });
+  assert.equal(b.disk("ghost.v1"), undefined);
+});
+
 test("an empty device exports no progress section keys, and an old file without one imports nothing", () => {
   const a = device();
   assert.deepEqual(a.P.collect(), {});
@@ -106,14 +147,14 @@ test("hostile or broken values are refused, never written", () => {
 });
 
 test("imported ghosts never push the store past the 512 KiB ghost budget", () => {
-  const b = device({ "ghost.v1": { local: trace(70, 4000) } });
+  const b = device({ "ghost.v1": { local: trace(70, 4000) } }, { TextEncoder });
   const big = {};
   for (let i = 0; i < 12; i++) big["c" + i] = trace(90, 4000);
   const r = b.P.apply(viaFile({ ghosts: big }));
   assert.ok(r.skipped > 0, "some imported ghosts did not fit");
   const g = b.disk("ghost.v1");
   assert.ok(g.local, "the device's own ghost is never evicted by an import");
-  assert.ok(JSON.stringify(g).length * 2 <= 512 * 1024);
+  assert.ok(Buffer.byteLength(JSON.stringify(g)) <= 512 * 1024);
 });
 
 test("custom circuits travel in their apex26.tracks collection and merge through CustomTracks", () => {

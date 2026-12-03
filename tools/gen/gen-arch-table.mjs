@@ -39,7 +39,7 @@ exitIfHelp(process.argv[1]?.endsWith("/gen-arch-table.mjs") ? process.argv.slice
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { ROOT, emit, isMain, readRepo } from "./gen-lib.mjs";
+import { ROOT, emit, isMain, runMain, readRepo } from "./gen-lib.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../manifest.cjs");
@@ -205,14 +205,8 @@ export function render() {
 }
 
 if (isMain(import.meta.url)) {
-  try {
-    if (process.argv.slice(2).length === 1 && process.argv[2] === "--rows") {
-      process.stdout.write(JSON.stringify(collect(), null, 2) + "\n");
-    } else {
-      process.exitCode = emit(TARGET, render());
-    }
-  } catch (e) {
-    process.stderr.write(String(e.message || e) + "\n");
-    process.exitCode = 2;
-  }
+  runMain(() => {
+    if (process.argv.slice(2).length !== 1 || process.argv[2] !== "--rows") return emit(TARGET, render());
+    process.stdout.write(JSON.stringify(collect(), null, 2) + "\n");
+  });
 }

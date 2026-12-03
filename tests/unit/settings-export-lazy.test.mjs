@@ -11,7 +11,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-import { seedSaveMigrate as seedSaveMigrateCareer } from "../helpers/seed-save-migrate.mjs";
+import { seedSaveFile, seedSaveMigrate as seedSaveMigrateCareer } from "../helpers/seed-save-migrate.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -43,6 +43,7 @@ function boot({ lazy = false, mobile = true, disk: seed = {} } = {}) {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   const body = () => vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });
   sb.asks = 0;
   sb.LazyBundles = { live: () => ({ ensureSavesData() {

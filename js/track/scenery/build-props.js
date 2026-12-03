@@ -494,7 +494,7 @@ const TrackBuildProps = (function () {
     // pit window on the pit side is the pit wall's ground, never a post's.
     track.posts = [];
     const post = (k, side, dist, halfX, halfM) => {
-      const kk = ((Math.round(k) % n) + n) % n, pit = track.pit;
+      const kk = M4.wrapIndex(k, n), pit = track.pit;
       if (pit && !pit.painted && side === pit.side && pit.keep[kk] > 0) return;
       track.posts.push({ s: kk / n * track.total, side: side > 0 ? 1 : -1,
         lat: hw[kk] + dist, halfX, halfS: halfM + POST_HALF_LEN });
@@ -537,7 +537,7 @@ const TrackBuildProps = (function () {
       // inside the pit complex: the RAW landform emitters ask this chord by
       // chord, since they never pass the footprint guard.
       inPit: (k, side, dist, halfLat) => {
-        const kk = ((Math.round(k) % n) + n) % n;
+        const kk = M4.wrapIndex(k, n);
         if (!inPitFootprint(kk, side * (hw[kk] + dist), halfLat)) return false;
         _superseded.groundedSegments = (_superseded.groundedSegments || 0) + 1;
         return true;
@@ -564,7 +564,7 @@ const TrackBuildProps = (function () {
       },
       groundHeight: groundYAt,
       groundPoint: (k, side, dist, y) => {
-        const i = ((Math.round(k) % n) + n) % n;
+        const i = M4.wrapIndex(k, n);
         const r = [track.rx[i], track.ry[i], track.rz[i]];
         const o = side * (hw[i] + dist);
         return [px[i] + r[0] * o, y, pz[i] + r[2] * o];
@@ -927,7 +927,7 @@ const TrackBuildProps = (function () {
       // a span crossing the start line, and JS % keeps the sign — a negative k
       // read undefined rx/ry (NaN face) and wrote arr[-k] as a silent no-op, so
       // the pre-seam part of the span got no limit tightening and no index.
-      const k0 = ((Math.round(s0 * n) % n) + n) % n, k1 = ((Math.round(s1 * n) % n) + n) % n;
+      const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
       const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
       const arr = side > 0 ? track.barR : track.barL;
       let prev = null;                  // previous recorded face point, for segments
@@ -959,7 +959,7 @@ const TrackBuildProps = (function () {
     const indexSolid = (s0, s1, side, gap, width) => {
       const halfW = Math.max(0, (width || 0) / 2);
       // Same sign-safe wrap as scanBarrier — negative s0 crossed the seam.
-      const k0 = ((Math.round(s0 * n) % n) + n) % n, k1 = ((Math.round(s1 * n) % n) + n) % n;
+      const k0 = M4.wrapIndex(s0 * n, n), k1 = M4.wrapIndex(s1 * n, n);
       const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
       let prev = null;
       for (let i = 0; i <= span; i++) {
@@ -1221,7 +1221,7 @@ const TrackBuildProps = (function () {
     // One lighting family: "lamps" canonical; "floodlights"/"lighting" aliases.
     const LIGHTING_KINDS = { lamps: 1, floodlights: 1, lighting: 1 };
     const HKSHIFT = Math.round(TrackSpace.sceneryOriginDelta(def) * n);
-    const HK = (k) => (((Math.round(k) - HKSHIFT) % n) + n) % n;
+    const HK = (k) => M4.wrapIndex(Math.round(k) - HKSHIFT, n);
     // Phase every() by the same shift so the walk revisits the same places.
     const every = (m, fn) => {
       const stp = Math.max(1, Math.round(m / sceneryStepM));
@@ -2107,7 +2107,7 @@ const TrackBuildProps = (function () {
     const CUSTOM_LAMP_CAP = 160, CUSTOM_LAMP_MAX = 512, MAST_LAMP_CAP = 512, PIT_LAMP_CAP = 32;
     const lampRec = (spec, defKind, tag) => {
       const p = spec.pos;
-      const k = Number.isFinite(spec.k) ? ((Math.round(spec.k) % n) + n) % n : 0;
+      const k = Number.isFinite(spec.k) ? M4.wrapIndex(spec.k, n) : 0;
       const rec = { k, side: spec.side === -1 ? -1 : 1, x: p[0], y: p[1], z: p[2],
                     kind: typeof spec.kind === "string" ? spec.kind : defKind, custom: true };
       if (tag) rec[tag] = true;
@@ -2215,7 +2215,7 @@ const TrackBuildProps = (function () {
       // (a prop placed `s - 0.002` behind a node near the start line) indexed
       // a negative slot. Ten of the circuit-local copies this replaced carried
       // the unnormalised form; Okayama's alone wrapped.
-      const K = (s) => ((Math.round(s * n) % n) + n) % n;
+      const K = (s) => M4.wrapIndex(s * n, n);
       // Lap centroid + the farthest node's distance from it, for horizon rings.
       // Computed once, lazily, in the exact order the 30 local copies summed
       // (sequential px[i] sum / n, then max hypot) so their rings stay

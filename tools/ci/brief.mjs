@@ -141,6 +141,12 @@ export function specProblems(s, roles = loadRoles()) {
 }
 
 /** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). Pure (the spec must be valid). */
+/** #7432 U3: in role tests, the task's SHAPE moved tool choice more than card wording did: a hunt or review brief
+ *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
+ *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
+export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const countFirst = (s) => /hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true;
+
 export function renderBrief(s, roles = loadRoles()) {
   const env = resolveRole(s.env || "worker", roles);
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -151,6 +157,7 @@ export function renderBrief(s, roles = loadRoles()) {
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     `TASK: ${s.task}`,
+    ...(countFirst(s) ? [COUNT_FIRST] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),

@@ -11,6 +11,7 @@ import { read, boot, bootUi, fakePad, plain, rawPad, setBtn } from "../helpers/k
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 
 test("malformed imported binding slots cannot stop Controls initialization", () => {
   for (const kind of ["keys", "pad"]) {
@@ -25,6 +26,7 @@ test("malformed imported binding slots cannot stop Controls initialization", () 
     ensureM4(ctx);
     vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
     loadDom(ctx);
+    seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
     vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
     const settings = vm.runInContext("SettingsExport", ctx);
     const hostile = JSON.parse('{"toString":null,"valueOf":null}');

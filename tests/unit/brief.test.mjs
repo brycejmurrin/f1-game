@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts } from "../../tools/ci/brief.mjs";
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 
@@ -17,6 +17,19 @@ const SPEC = {
 };
 
 const lineOf = (text, prefix) => String(text).split("\n").find((l) => l.startsWith(prefix));
+
+// #7432 U3: a hunt or review brief opens with a count-shaped step (caller counts first); a worker brief does not.
+test("render: hunters, reviewers, auditors, verifiers and read-only briefs get the caller-count first step", () => {
+  const first = (over) => renderBrief({ ...SPEC, ...over }).split("\n").filter((l) => l.startsWith("FIRST STEP:"));
+  const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
+    ["planner", { readOnly: true, owned: [] }, 1]];
+  assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
+  assert.deepEqual(first({ role: "code-hunter" }), [COUNT_FIRST]);
+  const lines = renderBrief({ ...SPEC, role: "code-hunter" }).split("\n");
+  const taskAt = lines.findIndex((l) => l.startsWith("TASK:"));
+  assert.equal(lines[taskAt + 1], COUNT_FIRST, "right after TASK");
+  assert.deepEqual(lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })).missing ?? lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })), lintBrief(renderBrief(SPEC)).missing ?? lintBrief(renderBrief(SPEC)));
+});
 
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
