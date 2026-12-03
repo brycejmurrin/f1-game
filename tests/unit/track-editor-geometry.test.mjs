@@ -287,7 +287,11 @@ test("stamps: a CORNER spliced into a 25 m loop BUILDS at the requested radius (
   const { ST, S, C, ctx } = bootEditor();
   const base = S.resample(ellipse(36, 900, 500), 25);
   for (const R of [30, 45, 100, 300]) for (const dir of [1, -1]) {
-    // R 300 on span 40–46 only rejoins by crossing the oval; a longer span still builds the radius.
+    // R 300 on span 40–46 only rejoins by crossing the oval, so it refuses (#8330); another span still builds the radius.
+    if (R === 300) {
+      const no = ST.splice(base, 40, 46, "corner", { R, deg: 90, dir });
+      assert.ok(!no.ok, "R 300 on 40–46 must refuse"); assert.equal(no.reason, "the stamp would cross the track — pick a longer span or a smaller stamp");
+    }
     const i0 = R === 300 ? (dir > 0 ? 68 : 22) : 40, i1 = R === 300 ? (dir > 0 ? 76 : 32) : 46;
     const r = ST.splice(base, i0, i1, "corner", { R, deg: 90, dir });
     assert.equal(r.ok, true, r.reason);
