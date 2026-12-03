@@ -36,7 +36,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
    Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (§Push): the lease holds while the label stays
-   (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; past 24 h over its until-time a park and a `land` PR read `lapsed`,
+   (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a `land` PR reads `lapsed` at its until-time, a parked PR 24 h after it,
    #7837 F2, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
    removal (Bryce's answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last
    step before `land`; sweeps skip parked PRs.
