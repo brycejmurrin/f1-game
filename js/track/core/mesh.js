@@ -1112,6 +1112,12 @@ const TrackMesh = (function () {
     const ds = total / n;
     const grid = nodeGrid(track);              // shared node grid (built in buildRoad)
     const _cand = new Array(n);                // reusable candidate scratch for the over-track clip
+    const pitC = track.pit && !track.pit.painted && track.pit.keep ? track.pit : null, pitB = [1e9, -1e9, 1e9, -1e9];
+    let pitR = 0;
+    if (pitC) for (let j = 0; j < n; j++) if (pitC.keep[j] > 0) {
+      const rr = hw[j] + pitC.keep[j] + 9; pitR = __M.max(pitR, rr);
+      pitB[0] = __M.min(pitB[0], px[j] - rr); pitB[1] = __M.max(pitB[1], px[j] + rr); pitB[2] = __M.min(pitB[2], pz[j] - rr); pitB[3] = __M.max(pitB[3], pz[j] + rr);
+    }
     // The terrain baseline (the level distant verts settle toward) is owned by
     // TrackSurface.profile — ribbon() reads surface.heightAt, which derives from
     // the profile's own pyMin/floorY (surface.js).
@@ -1244,6 +1250,20 @@ const TrackMesh = (function () {
             const tt = __M.max(0, __M.min(1, (dist - near) / (far - near)));
             const target = (roadYj - 1.6) + tt * tt * 1.6;   // dip under the road (banked), easing back to grade
             if (wy > target) wy = target;
+          }
+          // Another section's terrain over a PIT COMPLEX: heightAt levels only the pit nodes' own ribbon,
+          // so a hairpin backing onto the garages (Zandvoort's Hugenholtz, #7920) buried the apron.
+          if (pitC && wx > pitB[0] && wx < pitB[1] && wz > pitB[2] && wz < pitB[3]) {
+            const _pn = grid.query(wx, wz, pitR, _cand, false);
+            for (let _pi = 0; _pi < _pn; _pi++) {
+              const j = _cand[_pi], ex = wx - px[j], ez = wz - pz[j];
+              let dd = __M.abs(j - k); dd = dd < n - dd ? dd : n - dd;
+              if (!(pitC.keep[j] > 0) || dd * ds < 60 || __M.abs(ex * track.tx[j] + ez * track.tz[j]) > ds) continue;
+              const oj = ex * track.rx[j] + ez * track.rz[j], d = __M.abs(oj) - hw[j], edge = pitC.keep[j];
+              if ((oj < 0 ? -1 : 1) !== pitC.side || d < 0 || d > edge + 8) continue;
+              const lvl = py[j] - 0.08, tt = d <= edge ? 0 : (d - edge) / 8, wk = pitC.w[j];
+              if (wy > lvl) wy -= (wy - lvl) * (1 - tt * tt * (3 - 2 * tt)) * wk * wk * (3 - 2 * wk);
+            }
           }
           pos.push(wx, wy, wz);
           nrm.push(0, 0, 0);

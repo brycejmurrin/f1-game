@@ -75,6 +75,7 @@ export function decideRedTip({ sha, tip, files, truncated = false, runs }) {
   if (live) return { rearm: false, reason: `Pages run ${live.id} is already ${live.status}` };
   const last = (runs || []).filter((r) => r.status === "completed").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
   if (!last) return { rearm: false, reason: "no completed Pages run on the branch" };
+  // lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
   if (!["failure", "timed_out", "startup_failure"].includes(last.conclusion))
     return { rearm: false, reason: `the newest Pages run ${last.id} is ${last.conclusion}: the tip is not red` };
   return { rearm: true, reason: `the newest Pages run ${last.id} (${String(last.head_sha).slice(0, 8)}) is ${last.conclusion} and this prose-only push started no train` };

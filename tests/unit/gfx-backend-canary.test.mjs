@@ -2093,7 +2093,7 @@ test("the debris pools instance behind a capability read, with the loop as fallb
   assert.match(dw, /gfx\.drawInstanced\(/);
   assert.match(dw, /!gfx\.createInstancedBatch\s*\|\|\s*!gfx\.updateInstances\s*\|\|\s*!gfx\.drawInstanced/,
     "the capability read must test every method the instanced path calls");
-  assert.match(dw, /for\s*\(\s*const\s+\w+\s+of\s+list\s*\)\s*if\s*\(\s*!liveOnly\s*\|\|\s*\w+\.live\s*\)\s*drawBody\(/,
+  assert.match(dw, /for\s*\(\s*const\s+\w+\s+of\s+list\s*\)\s*if\s*\(\s*all\s*\|\|\s*\w+\.live\s*\)\s*drawBody\(/,   // `all` (pool descriptor, #7898 A) was !liveOnly
     "the per-body fallback must survive for backends without updateInstances");
   // Both paths must build a pose the same way, or a backend switch moves debris.
   assert.equal((dw.match(/function\s+packBody\s*\(/g) || []).length, 1);
