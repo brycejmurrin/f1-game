@@ -20,19 +20,38 @@
  *
  * Run: node --test tests/unit/game-round2-vm.test.mjs
  */
-import { test } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { gameSource } from "../helpers/game-source.mjs";
+import { bootPool } from "../helpers/vm-boot-pool.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 
 const ev = (g, src) => vm.runInContext(src, g.ctx);
 
+// BOOT REUSE (#7917 m1): the default-boot tests share ONE monza game through tests/helpers/vm-boot-pool.mjs (fresh
+// race per test, leak guard + same-seed probe; APEX_VM_BOOT_PER_TEST=1 is the cold control). A test that seeds
+// storage or hooks the sandbox keeps its own createGame. A test's spy on a VM global or a G member is declared with
+// g.patchGlobal / g.patchProp so the fresh path puts it back.
+const SCREEN_IDS = [...fs.readFileSync(new URL("../../index.html", import.meta.url), "utf8").matchAll(/<[a-z]+\b[^>]*>/g)]
+  .map((m) => m[0]).filter((t) => /\bclass="[^"]*\bscreen\b/.test(t)).map((t) => (/\bid="([^"]+)"/.exec(t) || [])[1]).filter(Boolean);
+const { freshRace, closeAll } = bootPool({
+  records: ["lastSession", "incidentLog", "season", "onboarded", "onboardRaces", "onboardRaceBase", "pitTaught",
+    "badges", "crewVisit", "gfxBootBound", "daily.v1"].map((k) => "apex26." + k),
+  modules: ["OvertakeMode", "ExtraRigs", "Droplets", "IncidentSim", "Assets", "Input", "UpdateCheck", "SeasonCal",
+    "Particles", "TracksideCams", "GameAudio", "RaceEntryProfile", "PerfGov"],
+  gObjects: ["pits", "netLobby", "daily"],
+  sheets: [...new Set(["overlay", "hud", "lights", "loading", "announce", "pausemenu", "pmsettings", "standings",
+    "howtoplay", "quali", "results", "race-settings", "pausebtn", ...SCREEN_IDS])],
+});
+after(closeAll);
+
 test("R4: BOOST drains nothing and does not deploy while the pit limiter holds the car", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G, a = g.apex;
     await g.race("monza", "day", "dry", { laps: 5 });
@@ -54,11 +73,12 @@ test("R4: BOOST drains nothing and does not deploy while the pit limiter holds t
 });
 
 test("R5: the Detection Line cannot earn an Overtake while the pit limiter holds the car", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G, a = g.apex;
     await g.race("monza", "day", "dry", { laps: 5 });
     a.go(); a.setInput({ throttle: true, steer: 0 });
+    g.patchGlobal("OvertakeMode");
     ev(g, `globalThis.__otOpen = []; { const orig = OvertakeMode.lines;
       OvertakeMode = Object.assign({}, OvertakeMode, { lines(c, t, gap, open) { if (c.isPlayer) __otOpen.push(open); return orig.apply(this, arguments); } }); }`);
     g.step(10);
@@ -76,7 +96,7 @@ test("R5: the Detection Line cannot earn an Overtake while the pit limiter holds
 });
 
 test("LT: a flash cut short by the gate closing restores the saved ambient and exposure", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G, a = g.apex;
     g.step(30);
@@ -104,7 +124,7 @@ test("S4: the TT ghost car waits for the first line crossing (lap 0 is the run-u
 });
 
 test("CAM-1: a world-fixed TRACKSIDE eye is not dragged down-track by the car-frame damper", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await createGame({ track: "monza" });   // own boot: persists camMode and rewrites the cached track's _tsCams
   try {
     const G = g.G, a = g.apex;
     a.setInput({ throttle: true, steer: 0 });
@@ -134,9 +154,10 @@ test("CAM-1: a world-fixed TRACKSIDE eye is not dragged down-track by the car-fr
 });
 
 test("S6: quitToMenu mid-quali gives the menu the whole field back", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
+    g.patchGlobal("ExtraRigs");
     ev(g, `globalThis.__auto = 0; ExtraRigs = Object.assign({}, ExtraRigs, { resetAuto() { __auto++; } })`);
     G.flow = "gp"; G.timeTrial = false; G.session = "quali";   // (timeTrial's setter writes the session)
     await G.startRace();
@@ -150,13 +171,14 @@ test("S6: quitToMenu mid-quali gives the menu the whole field back", async () =>
 });
 
 test("QUIT-FX: quitToMenu empties the particle pool and hides the lens drops (perf-debug-e5b2)", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
     g.apex.setInput({ throttle: true, steer: 0 });
     g.step(60);
     ev(g, `Particles.sparks(${G.player.px}, 0.3, ${G.player.pz}, 0, 1, 40, 30)`);
     // The lens canvas needs a 2D context the VM does not have: spy the hide (the browser repro is in the PR).
+    g.patchGlobal("Droplets");
     ev(g, `globalThis.__dropClear = 0; Droplets = Object.assign({}, Droplets, { clear() { __dropClear++; } })`);
     assert.ok(ev(g, "Particles.count()") > 0, "a race leaves live particles");
     G.quitToMenu();
@@ -168,10 +190,11 @@ test("QUIT-FX: quitToMenu empties the particle pool and hides the lens drops (pe
 });
 
 test("QUIT-INC: a mid-quali quit hands takeovers back against the 1-car trim, before the field swap", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
     g.ctx.__G = G;
+    g.patchGlobal("IncidentSim");
     ev(g, `globalThis.__incN = []; IncidentSim = Object.assign({}, IncidentSim, { reset() { __incN.push(__G.cars.length); } })`);
     G.flow = "gp"; G.timeTrial = false; G.session = "quali";
     await G.startRace();
@@ -184,7 +207,7 @@ test("QUIT-INC: a mid-quali quit hands takeovers back against the 1-car trim, be
 });
 
 test("S1: quitToMenu forgets a one-off GP's quali order; a season's stays", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await createGame({ track: "monza" });   // own boot: leaves the season's quali order in memory
   try {
     const G = g.G;
     const SeasonCal = ev(g, "SeasonCal");
@@ -201,11 +224,13 @@ test("S1: quitToMenu forgets a one-off GP's quali order; a season's stays", asyn
 });
 
 test("NET: a failed openQuali prepare cancels the lobby it was opened for", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
     let cancelled = 0;
+    g.patchProp(G.netLobby, "cancel");
     G.netLobby.cancel = () => { cancelled++; };
+    g.patchGlobal("Assets");
     ev(g, `Assets = Object.create(Assets, { modelsReady: { value: () => Promise.reject(new Error("scenery down")) } })`);   // ensureScenery (the PREPARE step) rejects
     await g.made.QualiNet.openQualiForNet(() => {});
     assert.equal(cancelled, 1, "quitToMenu cancelled the lobby (friendQualifying would gate every later quali save)");
@@ -230,7 +255,7 @@ test("I-03/I-04: a launch that bypasses RACE! re-asks for the gyro and re-locks 
 });
 
 test("I-07: a transient motion-permission rejection does not claim a switch to buttons", async () => {
-  const g = await createGame({ track: "monza", storage: { steerMode: "tilt" } });
+  const g = await createGame({ track: "monza", storage: { steerMode: "tilt" } });   // own boot: seeds storage
   try {
     const G = g.G;
     ev(g, `DeviceOrientationEvent.requestPermission = () => Promise.reject(new Error("no user activation"))`);
@@ -243,8 +268,9 @@ test("I-07: a transient motion-permission rejection does not claim a switch to b
 });
 
 test("I-pm-calib: RECALIBRATE takes the zero a beat after the tap, not under the thumb", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
+    g.patchGlobal("Input");
     ev(g, `globalThis.__cal = 0; { const real = Input; Input = Object.create(real, { calibrate: { value() { __cal++; return real.calibrate(); } } }); }`);
     await g.race("monza", "day", "dry", { laps: 5 });
     g.apex.go(); g.apex.setInput({ throttle: true, steer: 0 });
@@ -268,9 +294,10 @@ test("I-pm-calib: RECALIBRATE takes the zero a beat after the tap, not under the
 });
 
 test("M5: a refused Data Hub bundle announces it (door and WATCH)", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
+    g.patchGlobal("UpdateCheck");
     ev(g, `UpdateCheck = Object.assign({}, UpdateCheck, { blocksLazyLoad: () => true })`);   // every lazy load is refused
     G.quitToMenu();
     const said = () => ev(g, `document.getElementById("announce-text").textContent`);
@@ -283,7 +310,7 @@ test("M5: a refused Data Hub bundle announces it (door and WATCH)", async () => 
 
 test("S3: a STANDARD daily chosen before the race-session bundle landed is prepared when it lands", async () => {
   let deps = null;
-  const g = await createGame({
+  const g = await createGame({   // own boot: hooks the sandbox before the boot
     onSandbox: (sb) => {
       let v;
       Object.defineProperty(sb, "LazyBundles", { configurable: true, get: () => v, set: (x) => {
@@ -307,7 +334,7 @@ test("S3: a STANDARD daily chosen before the race-session bundle landed is prepa
 });
 
 test("DAILY: record() survives a restored entry of the wrong shape", async () => {
-  const g = await createGame({ track: "monza" });
+  const g = await freshRace();
   try {
     const G = g.G;
     const day = "2026-10-10";
