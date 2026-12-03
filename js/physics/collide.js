@@ -311,6 +311,10 @@ const Collide = (() => {
       return true;
     }
     const _swP = [];   // sweepContacts: motion.get(ranked[i]), read ONCE per car per step
+    // sweepContacts arc broadphase (#7931 m8): ranked indices by the PREVIOUS pose's arc bucket (pb.prog, which
+    // nothing changes mid-sweep), each bucket ascending; _swAny: the indices the far reject can never drop.
+    const SWEEP_BUCKET_M = 8, _swB = [], _swBi = [], _swUsed = [], _swAny = [], _swCand = [];
+    const _sw = { nB: 0, lim: 0 };   // per-sweep scratch, refilled by every sweepBuckets: not sim state
     const geom = {}, swept = {}, impulse = {}, bodyA = {}, bodyB = {};
     function deltaS(d) { const L = track.total; return ((d + L / 2) % L + L) % L - L / 2; }
     // Cache only within this sweep; contact responses invalidate both cars.
@@ -418,13 +422,22 @@ const Collide = (() => {
         const c = ranked[i], p = _swP[i] = motion.get(c);
         if (p && c.retired) { p.prog = c.prog; p.x = c.x; p.angle = bodyAngle(c); }
       }
+      // BUCKETED WALK (#7931 m8): a row visits only the later indices in the buckets that can reach it, in ascending
+      // index order, so the pairs it skips are exactly ones the far-apart reject below would `continue` on (that
+      // reject runs before any side effect) and the field is bit-identical. Off for small fields and after the
+      // first hit (a response moves live x/prog/speed, which the far reject reads): the full walk then finishes.
+      const L = track.total;
+      let bucketed = ranked.length > 12 && L > 0 && L < Infinity && sweepBuckets(ranked, L, dt);
       for (let i = 0; i < ranked.length; i++) {
         const a = ranked[i], pa = _swP[i];
         if (!pa || ownsPose(a) || incidentSim.owns(a) || netPlay.owns(a)) continue;
         sweepMotion(a, pa, dt);
         if (!pa.sweepEligible) continue;
         const da = pa.sweepD, xa = pa.sweepX, reachA = LCAR_MAX + Math.abs(da) + 1;
-        for (let k = i + 1; k < ranked.length; k++) {
+        const nCand = bucketed ? sweepCandidates(i, reachA) : -1;
+        const kEnd = nCand >= 0 ? nCand : ranked.length;
+        for (let ki = nCand >= 0 ? 0 : i + 1; ki < kEnd; ki++) {
+          const k = nCand >= 0 ? _swCand[ki] : ki;
           const b = ranked[k], pb = _swP[k];
           if (!pb) continue;
           // FAR APART on the arc, decided before the ownership calls and
@@ -469,9 +482,50 @@ const Collide = (() => {
           hit.aSp = a.speed; hit.bSp = b.speed; hit.sA = shares.sA; hit.sB = shares.sB;
           orientedResponse(a, b, hit);
           pa.sweepGeneration = pb.sweepGeneration = 0;
+          bucketed = false;
           break; // let the ordinary solver settle a cluster before another sweep
         }
       }
+    }
+    // Fill the sweep buckets; false (walk every pair) on a lap too short to bucket. A car whose live x/prog or speed
+    // is not finite goes in _swAny (the far reject never fires on it); one with no motion record is never a partner.
+    function sweepBuckets(ranked, L, dt) {
+      for (let j = 0; j < _swUsed.length; j++) _swB[_swUsed[j]].length = 0;
+      _swUsed.length = _swAny.length = 0;
+      _sw.nB = Math.floor(L / SWEEP_BUCKET_M); _sw.lim = 6;
+      if (_sw.nB < 8) return false;
+      for (let k = 0; k < ranked.length; k++) {
+        const c = ranked[k], p = _swP[k], lim = Math.abs(c.speed) * dt * 2 + 1;
+        _swBi[k] = -1;
+        if (!p) continue;
+        const q = ((p.prog % L) + L) % L, dx = c.x - p.x, dp = c.prog - p.prog;
+        if (!(q < L && dx === dx && dp - dp === 0 && lim === lim)) { _swAny.push(k); continue; }
+        if (lim > _sw.lim) _sw.lim = lim;
+        const b = _swBi[k] = Math.floor(q / SWEEP_BUCKET_M) % _sw.nB;   // the tail past nB·W folds into 0, as fillArcBuckets
+        const arr = _swB[b] || (_swB[b] = []);
+        if (!arr.length) _swUsed.push(b);
+        arr.push(k);
+      }
+      return true;
+    }
+    // Row i's later partners that could pass the far reject, ascending, into _swCand; -1 = walk every index.
+    // Bucket ids D apart (wrap-aware) are over (D-1)·W m apart on the arc, and the far reject drops a pair past
+    // reachA + max(6, |b.speed|·dt·2 + 1) <= reachA + _sw.lim: ids past that + 1 m are skipped.
+    function sweepCandidates(i, reachA) {
+      const bi = _swBi[i], span = Math.floor((reachA + _sw.lim + 1) / SWEEP_BUCKET_M) + 1;
+      if (bi < 0 || !(2 * span + 1 < _sw.nB)) return -1;   // a NaN reach walks every index too
+      let n = 0;
+      for (let d = -span; d <= span; d++) {
+        const arr = _swB[(bi + d + _sw.nB) % _sw.nB];
+        if (arr) for (let j = 0; j < arr.length; j++) if (arr[j] > i) _swCand[n++] = arr[j];
+      }
+      for (let j = 0; j < _swAny.length; j++) if (_swAny[j] > i) _swCand[n++] = _swAny[j];
+      for (let j = 1; j < n; j++) {   // insertion sort: a handful of indices back into the original visit order
+        const k = _swCand[j]; let m = j - 1;
+        for (; m >= 0 && _swCand[m] > k; m--) _swCand[m + 1] = _swCand[m];
+        _swCand[m + 1] = k;
+      }
+      return n;
     }
 
     // Shift a car along the track. Both s and prog advance together so multi-pass
