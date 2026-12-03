@@ -1146,6 +1146,16 @@ const HudLayout = (function () {
     }
     return e;
   }
+  // Overlay specific preset entries on the active bank, including sparse placements inherited from Shared.
+  function stagePlacements(placements, setName, pn) {
+    const sn = setArg(setName), p = profArg(pn), st = stored();
+    const before = st[p][sn], entries = normSet(placements, sn, p);
+    if (!Object.entries(entries).some(([id, entry]) => !before[id] || !sameEl(before[id], entry))) return false;
+    st[p][sn] = { ...before, ...entries };
+    save(st, true, sn, p);
+    apply();
+    return true;
+  }
   function resetEl(id, setName, pn, live) {
     if (IDS.indexOf(id) < 0) return null;
     const sn = setArg(setName), p = profArg(pn), st = stored();
@@ -1360,7 +1370,7 @@ const HudLayout = (function () {
     PACK_AIR, cardSizing,
     holdArrangePreview: (on) => { arrangePreview = !!on; },
     get, set, commit, resetEl, resetSet, arrangeSnapshot, restoreSnapshot, endArrangeDraft, isShipped, scaleOf, relativeSize, setCam, apply, fit, clearReadouts, build,
-    camSet, shown: () => shown(), profile, all, migrate, presetLayout, applyPreset, presetOf,
+    camSet, shown: () => shown(), profile, all, migrate, presetLayout, stagePlacements, applyPreset, presetOf,
     hiddenReason, originOf, packPhoneRects, visibilityIds, visibility, setVisibility, screenBounds,
     keepClear, maxRect, keepUser, ctrlRects,
   };

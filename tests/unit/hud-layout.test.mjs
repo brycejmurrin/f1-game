@@ -978,6 +978,32 @@ test("notch layout drafts stay separate, cancel together and follow runtime orie
   assert.equal(x(), 7);
 });
 
+test("staged preset entries replace only their own placements in an inherited notch", () => {
+  const helmet = { map: {x:7, y:0, s:101}, mirror: {x:18, y:0, s:100}, gaps: {x:3, y:0, s:100, edge:true} };
+  const original = { v:4, standard:{helmet}, byIsland:{left:{standard:{helmet:{map:{x:15, y:0, s:100}}}}} };
+  const bodyAttrs = {"data-hud-edit-island": "right"};
+  const {H, written} = load3({stored:{hudLayout:original}, bodyAttrs});
+  const read = id => H.get(id, "helmet", "standard");
+  const before = H.arrangeSnapshot("helmet", "standard");
+  assert.equal(before._inherit, 1);
+  const patch = {gaps:{x:11, y:0, s:98}};
+  assert.equal(H.stagePlacements(patch, "helmet", "standard"), true);
+  assert.equal(H.stagePlacements(patch, "helmet", "standard"), false, "reapplying the same preset is a no-op");
+  assert.equal(read("map").x, 7);
+  assert.equal(read("mirror").x, 18);
+  assert.equal(read("gaps").x, 11);
+  assert.equal(!!read("gaps").edge, false, "the preset replaces Gaps' old edge choice");
+  assert.equal(written.hudLayout, original, "the preset is a draft");
+  H.restoreSnapshot("helmet", "standard", before);
+  assert.equal(read("gaps").x, 3, "undo restores the original placement");
+  assert.equal(H.arrangeSnapshot("helmet", "standard")._inherit, 1, "undo restores inheritance itself");
+  H.stagePlacements(patch, "helmet", "standard");
+  H.endArrangeDraft(true, "helmet", "standard", before);
+  assert.equal(written.hudLayout.standard.helmet.gaps.x, 3);
+  assert.equal(written.hudLayout.byIsland.left.standard.helmet.map.x, 15);
+  assert.equal(written.hudLayout.byIsland.right.standard.helmet.gaps.x, 11);
+});
+
 test("queued style visibility preserves arrange ghosts and resumes after exit", () => {
   const microtasks = [], bodyAttrs = {};
   let applies = 0;
