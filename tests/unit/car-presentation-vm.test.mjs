@@ -468,7 +468,16 @@ test("drainDeferredCarWarm drains an over-budget kind in quiet windows after a l
   while ((casters() === 0 || r.got.uploads === 0) && left > 0 && guard++ < 50) left = r.v.carDraw.drainDeferredCarWarm(4, true);
   assert.ok(casters() > 0 && r.got.uploads > 0 && left > 1, "both kinds measured over budget, pieces still queued (" + left + ")");
   r.v.ctx.PitCrewAnim = { warm: () => {} };
-  const QUIET = 8, start = left;
+  const QUIET = 8;
+  // A restart (red flag, RACE AGAIN) re-queues: a count left from the last race opens no early window.
+  // Starve to a full window's count (a cached piece costs 0 and lets its kind through, so wait for 8 still frames).
+  for (let still = 0, g = 0; still < QUIET && g++ < 200;) { const n = r.v.carDraw.drainDeferredCarWarm(4); still = n === left ? still + 1 : 0; left = n; }
+  assert.equal(await r.v.carDraw.warmCarAssetsAsync(() => true, 8, { deferRear: true }), true, "restart's warm");
+  const tr = now();
+  left = r.v.carDraw.drainDeferredCarWarm(4);
+  assert.equal(now(), tr, "the restart's first race frame runs nothing heavy: no stale window");
+  assert.ok(left > 1, "pieces queued for the restart (" + left + ")");
+  const start = left;
   let frames = 0, taken = 0, maxFrameMs = 0, emptyRun = 0, maxEmptyRun = 0;
   while (left > 0 && frames < 1000) {
     const t = now(), n = r.v.carDraw.drainDeferredCarWarm(4);

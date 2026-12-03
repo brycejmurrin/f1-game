@@ -1213,7 +1213,7 @@ const CarDraw = (function () {
       const cars = G.cars.slice();
       // opts.deferRear: a car more than one slot behind the player (gridUp's gridPos, 1-based) defers its atlas
       // upload and caster to the lights (the queue above). The player and the cars it sees first stay eager.
-      _deferredCarWarm.length = 0;
+      _deferredCarWarm.length = 0; _warmStarved = 0;   // a new race's queue opens no window before its own 8 frames
       const me = cars.find((c) => c.isPlayer), playerPos = me && me.gridPos > 0 ? me.gridPos : 0;
       const rear = (c) => !!(opts && opts.deferRear) && !c.isPlayer && playerPos > 0 && c.gridPos > playerPos + 1;
       let sliceAt = performance.now(), cpuMs = 0, maxStepMs = 0, yields = 0;
