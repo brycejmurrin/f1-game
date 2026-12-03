@@ -15,7 +15,7 @@
   "tree": {
     "assertPins": 2,
     "assertPinsAll": 2,
-    "eagerCodeBytes": 1645,
+    "eagerCodeBytes": 1672,
     "rawColor": -2,
     "rawColorDistinct": -1,
     "typeofGuards": 3

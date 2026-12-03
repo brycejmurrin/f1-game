@@ -324,6 +324,10 @@ test("the manual aero chip's accessible name carries the zone phrase and rounded
   }
   G.aeroZoneAhead = () => 127; tick();
   assert.equal(els.aero.getAttribute("aria-label"), "Active aero manual, aero zone in 130 m", "metres round to 10s, no per-frame chatter");
+  for (const [dz, m] of [[3, 10], [897, 890]]) {   // never "0 m" (that is in-zone) nor "900 m" (that is Corner Mode)
+    G.aeroZoneAhead = () => dz; tick();
+    assert.equal(els.aero.getAttribute("aria-label"), `Active aero manual, aero zone in ${m} m`);
+  }
 });
 
 test("automatic active aero identifies its mode while the manual control stays unavailable", () => {

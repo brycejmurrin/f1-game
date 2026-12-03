@@ -1782,7 +1782,7 @@ function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFl
     : noZones ? hT("hud.aero.none", null, "No aero zone") : xOpen ? hT("hud.aero.straight", null, "Straight Mode active")
     // The name carries what the chip shows (#8334 row 3); metres in 10s so a 10 Hz paint does not chatter.
     : dz === 0 ? hT("hud.aero.inZone", null, "Active aero manual, in the aero zone")
-    : dz < 900 ? hT("hud.aero.zoneAhead", { m: Math.round(dz / 10) * 10 }, "Active aero manual, aero zone in {m} m")
+    : dz < 900 ? hT("hud.aero.zoneAhead", { m: Math.min(890, Math.max(10, Math.round(dz / 10) * 10)) }, "Active aero manual, aero zone in {m} m")
     : hT("hud.aero.corner", null, "Active aero manual, Corner Mode"));
 }
 
