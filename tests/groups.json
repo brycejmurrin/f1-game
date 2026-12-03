@@ -157,6 +157,8 @@
     "tests/unit/branch-audit.test.mjs",
     "// BridgeLink (SETTINGS > CLAUDE LINK, #5259): in-app link of the phone bridge for the installed Home Screen app. Entry state machine, token only in storage + Authorization, in-place link with standalone emulated posts the real hello, UNLINK restores the address. VM + fake fetch, ~0.1 s.",
     "tests/unit/bridge-link.test.mjs",
+    "// tools/bridge/overlay.mjs (#7921 m5): a bridge `dom` reply's boxes over a `snap` as SVG; OWNER replies only, labels escaped. Temp files, ~0.1 s.",
+    "tests/unit/bridge-overlay.test.mjs",
     "// tools/bridge/watch.mjs (#6582 unit 10): session-side bridge watcher. OWNER apex-result/hello only, GETs + ETag, token never logged, rate-limit backoff. Stubbed fetch, ~0.1 s.",
     "tests/unit/bridge-watch.test.mjs",
     "tests/unit/brief.test.mjs",
@@ -2958,6 +2960,7 @@
     "test:service-worker": {
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
+        "tests/unit/boot-trail.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs"

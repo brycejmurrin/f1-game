@@ -1715,6 +1715,7 @@
       "kind": "node",
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
+        "tests/unit/boot-trail.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs"

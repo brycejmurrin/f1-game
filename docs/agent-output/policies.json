@@ -76,6 +76,11 @@
       "presentation": "native",
       "preserve": "Stage, approval refusals, geometry provenance and generated artifact paths; never infer approval from successful execution."
     },
+    "tools/bridge/overlay.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The one SVG path line (and its no-snap note); exit codes; the token appears nowhere."
+    },
     "tools/bridge/watch.mjs": {
       "action": "keep-native",
       "presentation": "native",
