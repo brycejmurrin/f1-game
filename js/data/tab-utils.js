@@ -110,6 +110,12 @@ const DataTabUtils = (function () {
     return { since: function () { return api ? api.staleSince(mark) : null; } };
   }
 
+  // OpenF1's live window pad (30 min either side of a session, https://openf1.org/ FAQ) and the
+  // length a race is allowed when no end is known (4 h, red flags included): live.js sessionStatus
+  // and schedule.js NEXT read these one copies (#7932 member 3).
+  const LIVE_PAD_MS = 30 * 60 * 1000;
+  const RACE_MS = 4 * 3600 * 1000;
+
   // A second lane with the same car number shows its session; one lane does not.
   function sessionSuffix(counts, num, sessionLabel) {
     return counts && counts[num] > 1 && sessionLabel ? " " + sessionLabel : "";
@@ -129,6 +135,6 @@ const DataTabUtils = (function () {
   const LOCKOUT_MSG = "OpenF1's free feed pauses from 30 minutes before a session until 30 minutes after it ends. " +
     "Sessions already loaded on this device still open; live timing returns after the session.";
 
-  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
+  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG };
 })();
 Object.freeze(DataTabUtils);

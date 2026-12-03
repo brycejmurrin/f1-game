@@ -125,7 +125,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
     ctx.DataTelemetryView = { create: () => ({ buildTelemetryView() {}, pauseAnim() {} }) };
     delete ctx.DataTelemetry;
   }
-  const files = ["js/ui/dom.js", "js/data/schedule.js", "js/data/standings.js", "js/data/tab-utils.js", "js/data/results.js", "js/data/live.js"];
+  const files = ["js/ui/dom.js", "js/data/tab-utils.js", "js/data/schedule.js", "js/data/standings.js", "js/data/results.js", "js/data/live.js"];
   if (realTelemetry) files.push("js/data/telemetry-model.js", "js/data/telemetry.js");
   files.push("js/data/hub.js");
   for (const f of files)
