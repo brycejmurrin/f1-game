@@ -5,7 +5,7 @@ Summary: Five unfetched pack models (22,290 B), two crown-pinned LODs, and CSS c
 
 Read-only survey of unused CSS selectors, unreferenced files under `assets/`, and stale comments. Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0`. Ranked by bytes that can leave the tree. Shipped CSS comments are not in the ranking: `tools/desktop/minify.mjs` `minifyCss` strips `/* */` on the default Pages stage, so comment bytes are repo and dev-server cost only.
 
-Tools used: lsp 15 · grep 30 · read 24 · subagents 8
+Tools used: lsp 15 · grep 38 · read 32 · subagents 8
 
 ## Ranked rows
 
@@ -13,7 +13,8 @@ Tools used: lsp 15 · grep 30 · read 24 · subagents 8
 |---|------:|-------|------|
 | 1 | 22,290 | `assets/pack/manifest.json:427` and the five bins | Five pack models no scenery source quotes, so the race path never fetches them |
 | 2 | 2,449 | `assets/pack/manifest.json:712` `pine_lod1`, `:742` `tree_lod1` | LOD bins no circuit places; the crown test still loads them |
-| 3 | 0 shipped | 13 comments in `css/` | Comments name `js/game/*.js` paths removed in the restructure |
+| 3 | 173 shipped | `css/overlays.css:965` and `:973` | `#vsfriend .vs-codebox` rules keyed on `maxlength="64"`, which no input has |
+| 4 | 0 shipped | comments in `css/` and `js/ui/sheet-shape.js:50` | Comments name `js/game/*.js` or put `.pane-pair` in `css/components.css` |
 
 ### 1. Five Kenney / palm bins never quoted (22,290 B)
 
@@ -49,7 +50,23 @@ Risk: deleting the bins alone fails `baked-model-instancing.test.mjs`.
 
 Collides: no open PR hit.
 
-### 3. CSS comments still name `js/game/`
+### 3. `maxlength="64"` never matches (173 B, shipped)
+
+What/where: `css/overlays.css:965` (`#vsfriend .vs-codebox:not([maxlength="64"])`, 74 B) and `:973` (`#vsfriend .vs-codebox[maxlength="64"]`, 99 B).
+
+Mechanism: `index.html:2721` sets `maxlength="12"` on `#vs-code-in.vs-codebox`. No `maxlength="64"` in `index.html`, `controller.html`, or `js/`. The `:not(...)` rule therefore matches every `.vs-codebox` and only sets `--touch-field-size: 22px`. The `14px` rule never matches. These are rules, so `minifyCss` keeps them.
+
+Player impact: 173 bytes on the overlays sheet. The room-code field does not get the 14px treatment the selector was written for.
+
+Fix: set `--touch-field-size: 22px` on `#vsfriend .vs-codebox` and delete both attribute selectors.
+
+Test: a unit grep that `#vsfriend .vs-codebox[maxlength=` names a `maxlength` value present on that input in `index.html`.
+
+Risk: low. Confirm no script sets `maxlength` to 64 after paint (grep of `js/` found none).
+
+Collides: no open PR hit.
+
+### 4. CSS comments still name `js/game/`, and `.pane-pair` is not in `components.css`
 
 What/where (the path does not exist; the real file does):
 
@@ -63,6 +80,8 @@ What/where (the path does not exist; the real file does):
 | `css/tokens.css:787` `js/car/teams.js` | `js/data/teams.js` |
 | `css/settings-controls.css:460`, `css/tuner.css:695` `js/ui/opt-group.js` | no file and no `OptGroup` symbol |
 | `css/tokens.css:185` `js/game/menus.js` chip-height | no `chip-height` symbol in `js/` |
+| `js/ui/sheet-shape.js:50`, `css/career.css:87`, `css/career.css:118`, `css/carsetup.css:1062` say `.pane-pair` is in `css/components.css` | the rules are `css/overlays.css:1720`. `css/components.css` has no `.pane-pair` |
+| `js/ui/sheet-shape.js:52` and `css/career.css:118` still list `#select` as a `.pane-pair` user | `index.html:2579` `#sel-inner` is `class="sheet"` only; `css/select.css:11` says the primitive is no longer used. `#cr-inner` and `#cs-inner` still wear it |
 
 Mechanism: the 2026-09 move left the design comments pointing at `js/game/`. `minifyCss` drops them from the staged site, so the player does not download the wrong path.
 
@@ -81,6 +100,8 @@ Collides: no open PR hit on `sheetshape`.
 - Dead classes: `docs/COMPONENTS.md` §Dead classes is empty. `node --test tests/unit/component-inventory.test.mjs` — 6 pass, 0 fail, on this tip.
 - Custom properties: 371 defined across `css/`, 0 with no consumer outside the declaration (`var()` / other uses). `@keyframes`: 28 defined, 0 whose name appears only at the definition.
 - Selectors that looked unused and are not: `#learn-studio` is `learn/**`; `#visor-bend-*` are SVG filter urls; `#ps-look-room|crew|mood` are built as `"ps-look-" + key` in `js/ui/photo-studio-ui.js:355`; `#pm-files-save|restore|share` are asserted in `tests/unit/settings-export.test.mjs`.
+- `assets/atlases/` (15,050,599 B) is already off the Pages stage (`tools/desktop/stage-files.mjs:46` `STAGE_EXCLUDE`). `assets/atlases/README.md:6` says the game never fetches them; `tools/gen/assets.mjs` still names them as `bake-atlas` inputs, and the README leaves the AI-generated licence to the owner. Not a new delete.
+- `assets/source/garage-entrance-camera-proposal.blend` (792,148 B) is the `--source` named in `docs/notes/GARAGE-ENTRANCE-BLENDER.md:9`. `assets/source/` is `STAGE_EXCLUDE` (`stage-files.mjs:48`). Not unreferenced.
 - `assets/voice/` (~108 MB): every stem matches `VoicePack.packFor` (`js/audio/voice-pack.js:41`, `VOICES` at `:27`, `lsp_references` of `packFor` → `js/audio/radio-voice.js:398`). Opus files are named inside the sibling json and fetched only when the probe decodes Opus (`voice-pack.js:249-271`); the `.bin` MP3 stays the fallback. Both encodings are live.
 - Music and `assets/sfx/f1_engine.mp3` are named from `js/audio/soundtrack.js` and `js/audio/engine.js`. Stills use both sizes (`js/ui/select-screen.js:1116` srcset). Atlases are bake inputs in `tools/gen/assets.mjs` and `stageExcluded`. `assets/source/*.blend` are the Blender sources named by the generator scripts. `assets/telemetry/source/Silverstone-*.csv` are read by `assets/telemetry/source/build.mjs` via `'Silverstone-' + kind + '.csv'`.
 - No `TODO` / `FIXME` in `js/` or `css/`. The two `TODO`s in `tools/check/vstd-lint.mjs:71` and `tools/check/tree-counts.mjs:295` still wait on an `all-lazy-rosters` helper (`lsp_symbols allLazy` = no symbol), so they are open, not stale.
