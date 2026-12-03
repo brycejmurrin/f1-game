@@ -39,13 +39,15 @@ const ApexDrill = (function () {
       return { id, lesson: d.lesson, track: d.setup.track, flow: d.setup.flow, session: d.setup.session };
     })) : []) });
   ApexPlay.def("drillLaunch", { noTrackBuild: true, args: "id = \"aero\", variant?",
-    doc: "From the menu, start a drill's race as the LEARN door does (loads LAZY_LEARN). Promise of {ok, id, variant, state}; the race is up once drillState().state is \"race\". variant is echoed only: no drill has one yet.",
+    doc: "From the menu, start a drill's race as the LEARN door does (loads LAZY_LEARN). Promise of {ok, id, variant, state}; the race is up once drillState().state is \"race\". variant is the one that started; null selects the drill's first.",
     fn: async (G, id = "aero", variant = null) => {
       if (!(await ensureLearn())) return { ok: false, error: "learn_unavailable" };
       if (!DrillRegistry.get(id)) return { ok: false, error: "unknown_drill", ids: DrillRegistry.ids() };
       if (G.state !== "menu") return { ok: false, error: "not_menu", state: G.state };
-      const ok = G.drills().launch(id);
-      return ok ? { ok, id, variant, state: G.state } : { ok, error: "refused", id };
+      const drills = G.drills();
+      const ok = drills.launch(id, variant);
+      const started = ok ? drills.active() : null;
+      return ok ? { ok, id, variant: started ? started.variant : null, state: G.state } : { ok, error: "refused", id };
     } });
   ApexPlay.def("drillState", { readOnly: true, doc: "The active drill: {active, id, staging, state, cars, lap, s, speed}, or {active:false, state}.", fn: state });
   ApexPlay.def("drillRetry", { noTrackBuild: true, doc: "The coach's RETRY LAP inside the active drill: {ok}.",
