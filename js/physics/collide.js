@@ -312,9 +312,10 @@ const Collide = (() => {
     }
     const _swP = [];   // sweepContacts: motion.get(ranked[i]), read ONCE per car per step
     // sweepContacts arc broadphase (#7931 m8): ranked indices by the PREVIOUS pose's arc bucket (pb.prog, which
-    // nothing changes mid-sweep), each bucket ascending; _swAny: the indices the far reject can never drop.
-    const SWEEP_BUCKET_M = 8, _swB = [], _swBi = [], _swUsed = [], _swAny = [], _swCand = [];
-    const _sw = { nB: 0, lim: 0 };   // per-sweep scratch, refilled by every sweepBuckets: not sim state
+    // nothing changes mid-sweep) as linked lists, each ascending: head[b] -> _swNext[k] -> … -1. Allocation-free once
+    // warm (perf-vm-alloc-budget): head grows once per longer lap, the index arrays only ever take indexed writes.
+    const SWEEP_BUCKET_M = 8, _swBi = [], _swNext = [], _swUsed = [], _swAny = [], _swCand = [];
+    const _sw = { nB: 0, lim: 0, nUsed: 0, nAny: 0, head: new Int32Array(0) };   // per-sweep scratch: not sim state
     const geom = {}, swept = {}, impulse = {}, bodyA = {}, bodyB = {};
     function deltaS(d) { const L = track.total; return ((d + L / 2) % L + L) % L - L / 2; }
     // Cache only within this sweep; contact responses invalidate both cars.
@@ -490,21 +491,21 @@ const Collide = (() => {
     // Fill the sweep buckets; false (walk every pair) on a lap too short to bucket. A car whose live x/prog or speed
     // is not finite goes in _swAny (the far reject never fires on it); one with no motion record is never a partner.
     function sweepBuckets(ranked, L, dt) {
-      for (let j = 0; j < _swUsed.length; j++) _swB[_swUsed[j]].length = 0;
-      _swUsed.length = _swAny.length = 0;
-      _sw.nB = Math.floor(L / SWEEP_BUCKET_M); _sw.lim = 6;
-      if (_sw.nB < 8) return false;
-      for (let k = 0; k < ranked.length; k++) {
+      for (let j = 0; j < _sw.nUsed; j++) _sw.head[_swUsed[j]] = -1;
+      _sw.nUsed = _sw.nAny = 0;
+      const nB = _sw.nB = Math.floor(L / SWEEP_BUCKET_M); _sw.lim = 6;
+      if (nB < 8) return false;
+      if (_sw.head.length < nB) _sw.head = new Int32Array(nB).fill(-1);
+      for (let k = ranked.length - 1; k >= 0; k--) {   // backwards: prepending leaves every list ascending
         const c = ranked[k], p = _swP[k], lim = Math.abs(c.speed) * dt * 2 + 1;
         _swBi[k] = -1;
         if (!p) continue;
         const q = ((p.prog % L) + L) % L, dx = c.x - p.x, dp = c.prog - p.prog;
-        if (!(q < L && dx === dx && dp - dp === 0 && lim === lim)) { _swAny.push(k); continue; }
+        if (!(q < L && dx === dx && dp - dp === 0 && lim === lim)) { _swAny[_sw.nAny++] = k; continue; }
         if (lim > _sw.lim) _sw.lim = lim;
-        const b = _swBi[k] = Math.floor(q / SWEEP_BUCKET_M) % _sw.nB;   // the tail past nB·W folds into 0, as fillArcBuckets
-        const arr = _swB[b] || (_swB[b] = []);
-        if (!arr.length) _swUsed.push(b);
-        arr.push(k);
+        const b = _swBi[k] = Math.floor(q / SWEEP_BUCKET_M) % nB;   // the tail past nB·W folds into 0, as fillArcBuckets
+        if (_sw.head[b] < 0) _swUsed[_sw.nUsed++] = b;
+        _swNext[k] = _sw.head[b]; _sw.head[b] = k;
       }
       return true;
     }
@@ -515,11 +516,9 @@ const Collide = (() => {
       const bi = _swBi[i], span = Math.floor((reachA + _sw.lim + 1) / SWEEP_BUCKET_M) + 1;
       if (bi < 0 || !(2 * span + 1 < _sw.nB)) return -1;   // a NaN reach walks every index too
       let n = 0;
-      for (let d = -span; d <= span; d++) {
-        const arr = _swB[(bi + d + _sw.nB) % _sw.nB];
-        if (arr) for (let j = 0; j < arr.length; j++) if (arr[j] > i) _swCand[n++] = arr[j];
-      }
-      for (let j = 0; j < _swAny.length; j++) if (_swAny[j] > i) _swCand[n++] = _swAny[j];
+      for (let d = -span; d <= span; d++)
+        for (let k = _sw.head[(bi + d + _sw.nB) % _sw.nB]; k >= 0; k = _swNext[k]) if (k > i) _swCand[n++] = k;
+      for (let j = 0; j < _sw.nAny; j++) if (_swAny[j] > i) _swCand[n++] = _swAny[j];
       for (let j = 1; j < n; j++) {   // insertion sort: a handful of indices back into the original visit order
         const k = _swCand[j]; let m = j - 1;
         for (; m >= 0 && _swCand[m] > k; m--) _swCand[m + 1] = _swCand[m];
