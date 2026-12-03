@@ -396,6 +396,34 @@ const SceneryStructures = (function () {
           { kind: "fence", k, side });
       }, `fence|${side}|${gap}|${postKey}|${meshKey}`);
     };
+    // Spectator catch fence (#7910 member 3, build-props.js spectatorFence): ONE
+    // instanced model per bay, a post at the bay's start and the mesh sheet across
+    // it, length-scaled like the wall slab (s = the stride), so a bay costs two
+    // boxes where fence() lays a post and a sheet instance (+ crank and plate at
+    // EXTREME). The post's t extent is 0.12 m at the nominal stride. Index-only,
+    // like fence(): trees and props keep off its line, the driving limit never moves.
+    const CATCH_POST_T = 0.12, CATCH_STRIDE = 12;
+    const catchFence = (s0, s1, side, gap, h) => {
+      if (alreadyLaid("catchFence", s0, s1, side, gap, `${h}`)) return;
+      ctx.noteSpan("fence", s0, s1, side, gap, { h, catch: true });
+      indexBarrier(s0, s1, side, gap);
+      const key = `catch-fence|${h}`;
+      along(s0, s1, CATCH_STRIDE, (k, spacing) => {
+        const p = anchor(k, side, gap);
+        if (SceneryGuards.refuseOnRoad(ctx, "fence", p.c[0], p.c[2], 0.5, () => `catchFence SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
+          return;
+        }
+        ctx.instance(key, { o: p.c, r: p.r, u: p.u, t: p.t, s: [1, 1, spacing] },
+          (rec) => {
+            // y 0 is anchor()'s 0.3 m sink. The post (-0.4..h) straddles the bay joint, so
+            // neither of its t faces lies in a sheet's end plane; the sheet (0..h-0.2)
+            // stops under the post top.
+            rec.box([0, (h - 0.4) / 2, -0.5], [0.12, h + 0.4, CATCH_POST_T / CATCH_STRIDE], [0.28, 0.28, 0.30]);
+            rec.box([0, (h - 0.2) / 2, 0], [0.04, h - 0.2, 1], [0.62, 0.64, 0.68]);
+          },
+          { kind: "fence", k, side });
+      }, `catchFence|${side}|${gap}|${key}`);
+    };
     const guardrail = (s0, s1, side, gap, col, opts) => {
       const st = (opts && opts.style) || kitOf("rail", "armco");
       if (alreadyLaid("guardrail", s0, s1, side, gap, st + "|" + (col || []).join(","))) return;
@@ -1100,7 +1128,7 @@ const SceneryStructures = (function () {
       blockAt(k, side, dist - 0.8, 4);
     }
 
-    return { along, wall, fence, guardrail, tyreWall, gantry, flagQuad,
+    return { along, wall, fence, catchFence, guardrail, tyreWall, gantry, flagQuad,
              marshalPost, cameraTower, sponsorHoarding, signDigit, signBoard,
              ferrisWheel,
              bleacher, scaffoldStand, terrace, tieredBowl };

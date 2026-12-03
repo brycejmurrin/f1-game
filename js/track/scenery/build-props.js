@@ -1384,6 +1384,21 @@ const TrackBuildProps = (function () {
     Object.assign(ctx, SceneryStructures.create(ctx));
     Object.assign(ctx, SceneryCity.create(ctx));
     Object.assign(ctx, SceneryIdentity.create(ctx));
+    // Every grandstand that SHIPS, as { s, side, gap, len } (engine frame), for the
+    // spectator catch fence below (#7910). Wrapped on ctx so the circuit's scenery()
+    // and the venue dressing both pass through; a stand its guards refused leaves no
+    // "grandstand" record behind, so it is not counted.
+    const standsLaid = [];
+    for (const name of ["grandstand", "grandstandEx"]) {
+      const raw = ctx[name];
+      ctx[name] = (s, side, gap, len, ...rest) => {
+        const from = propList.length;
+        const out = raw(s, side, gap, len, ...rest);
+        for (let i = from; i < propList.length; i++)
+          if (propList[i].kind === "grandstand") { standsLaid.push({ s, side, gap, len }); break; }
+        return out;
+      };
+    }
     // Deploy-side grounding kit: the foliage guard + deferred treelines live in
     // scenery-nature (created above); the flush pass below and plantTree need them.
     const { canopyR, forestEdgeNow, deferredFoliage } = ctx;
@@ -1929,6 +1944,64 @@ const TrackBuildProps = (function () {
     // slots are reserved HERE, so every later prop keeps its SEP_SLOTS phase.
     const crowdSeq = placeSeq;
     if (!def.ownPitStraight) placeSeq += 7;
+    // SPECTATOR CATCH FENCE (#7910 member 3, #7760 B4). Where a stand faces the
+    // track with a barrier in front of it and no fence of the circuit's own, a
+    // catch fence stands just behind that barrier: ctx.catchFence (structures.js),
+    // one instanced bay model, index-only: it keeps trees and later props off its
+    // line and never moves the driving limit. The shared fence() model measured
+    // ~7.5 props tris/m (ten circuits over the 0.5 % ratchet); a bay is two boxes.
+    // Runs only after the circuit's scenery() and the venue dressing, so every
+    // stand, barrier and authored fence is already known. Street circuits carry
+    // their own debris fence on the wall top (def.barrier.fence).
+    const STAND_SPANS = new Set(["bleacher", "scaffoldStand", "terrace", "tieredBowl"]);
+    const spectatorFence = () => {
+      if (def.street) return;
+      const FENCE_H = 3.6, BEHIND = 2.0, CLEAR = 1.0, MIN_RUN = 20, MAX_AHEAD = 25, BUDGET_M = 320;
+      const runs = standsLaid.map((g) => {
+        const half = (g.len / 2) / track.total;
+        return { s0: g.s - half, s1: g.s + half, side: g.side, gap: g.gap };
+      });
+      for (const sp of spanList) if (STAND_SPANS.has(sp.kind)) runs.push({ s0: sp.s0, s1: sp.s1, side: sp.side, gap: sp.gap });
+      // Authored fences (and earlier runs of this pass) per side, as node masks.
+      const fenced = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
+      const markRun = (s0, s1, side) => {
+        // A full lap (fence(0, 1, ...)) wraps s1 onto s0: every node, not one.
+        const k0 = M4.wrapIndex(s0 * n, n), span = s1 - s0 >= 1 - 1e-9 ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
+        for (let i = 0; i <= span; i++) fenced[side > 0 ? "1" : "-1"][(k0 + i) % n] = 1;
+      };
+      for (const sp of spanList) if (sp.kind === "fence") markRun(sp.s0, sp.s1, sp.side);   // catchFence notes "fence" too
+      // Each run's fence line: BEHIND the deepest barrier face in front of the stand.
+      const cands = [];
+      for (const r of runs) {
+        const len = (r.s1 - r.s0) * track.total;
+        if (!(len >= MIN_RUN)) continue;
+        const side = r.side > 0 ? 1 : -1, bar = side > 0 ? track.barR : track.barL;
+        const k0 = M4.wrapIndex(r.s0 * n, n), span = ((M4.wrapIndex(r.s1 * n, n) - k0) + n) % n;
+        let front = 0;
+        // The barrier's inner face (markBarrier stores hw + gap - WALL_CLEAR).
+        for (let i = 0; i <= span; i++) { const k = (k0 + i) % n; front = __M.max(front, bar[k] - hw[k] + WALL_CLEAR); }
+        const gap = front + BEHIND;
+        if (gap > r.gap - CLEAR) continue;           // no barrier in front, or no room behind it
+        if (r.gap - gap > MAX_AHEAD) continue;       // a stand far back over open run-off: the fence would not read as its own
+        cands.push({ r, side, k0, span, gap, len, ahead: r.gap - gap });
+      }
+      // The props-tri ratchet allows 0.5 % a circuit: BUDGET_M of fence (~2 tris/m),
+      // spent on the stands the fence stands closest to first.
+      cands.sort((a, b) => a.ahead - b.ahead || a.r.s0 - b.r.s0);
+      let budget = BUDGET_M;
+      for (const c of cands) {
+        if (c.len > budget) continue;
+        const mask = fenced[c.side > 0 ? "1" : "-1"];
+        // Any overlap skips the run: a part-fenced stand's own fence runs on the same
+        // line, and two sheets there lie millimetres apart (redbull, 5 mm coplanar).
+        let covered = false;
+        for (let i = 0; i <= c.span && !covered; i++) covered = mask[(c.k0 + i) % n] === 1;
+        if (covered) continue;                       // fenced already (the circuit's own, or a nearer run)
+        ctx.catchFence(c.r.s0, c.r.s1, c.side, c.gap, FENCE_H);
+        markRun(c.r.s0, c.r.s1, c.side);
+        budget -= c.len;
+      }
+    };
     const placePitStraightCrowd = () => {
       if (def.ownPitStraight) return;
       const seqNow = placeSeq;
@@ -2299,6 +2372,8 @@ const TrackBuildProps = (function () {
     placePitStraightCrowd();   // from the run-off edge the circuit's barriers left (#5998)
     if (region) yield;
     SceneryVenue.build(ctx, sceneryTheme, dressingExcluded);
+    if (region) yield;
+    spectatorFence();
 
     // Foliage runs LAST, once every barrier on the circuit is registered, so the
     // world-XZ guard in clearTreeDist() sees the finished set: the per-track

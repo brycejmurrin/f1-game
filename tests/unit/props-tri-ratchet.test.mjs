@@ -31,6 +31,10 @@ import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
+// 2026-12-03 #7910 m3 (spectator catch fence: a 3.6 m fence behind the barrier in front of each stand,
+// one 12 m bay model, at most 320 m a circuit): bahrain 192688 -> 194041 (the tip already measured
+// 193549; the fence adds 492), interlagos 220526 -> 221808 (tip 221576, +232), catalunya 182353 ->
+// 183575 (tip 183115, +460). Compaction stays identical.
 // 2026-10-04: Spa tightened to the measured 415554 after reconciling the
 // woodland/backdrop pass with the shared elevation and registered landmarks.
 // Shared default measures 418801 under its 418845 cap. Compaction remains

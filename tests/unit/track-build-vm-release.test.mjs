@@ -318,7 +318,9 @@ const STRIP = {
   // strip-after 287154 → 286974.
   // #7887 (#7493 row 1): grandstand back shells over 30 m split into ~30 m sections, each seated
   // on its own footprint's terrain samples (runs within 0.25 m merge). Emission 315855 → 315891, strip-after 286974 → 287000.
-  monza: { before: 315891, after: 287000 },
+  // 2026-12-03 #7910 m3: spectator catch fences (one 12 m bay model behind the barrier in front of a stand).
+  // Emission 315891 → 316395, strip-after 287000 → 287344 (props-tris.cjs).
+  monza: { before: 316395, after: 287344 },
 };
 for (const [id, want] of Object.entries(STRIP)) {
   test(`${id}: props index strip is at the measured share and deterministic`, () => {
