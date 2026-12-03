@@ -33,6 +33,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
+// #8421: the fixtures' v2 slots climb the v2->v3 rung on the way in. With no Parts catalog in this VM the
+// owed split grant stays pending (cleanParts consumes it on the first load that has the catalog).
+const lift = (s) => (s && typeof s === "object" && s.v === 2 ? { ...s, v: 3, splitGrant: true } : s);
+const lifted = (slots) => (Array.isArray(slots) ? slots.map((r) => ({ ...r, data: lift(r.data) }))
+  : Object.fromEntries(Object.entries(slots).map(([k, s]) => [k, lift(s)])));
 
 // ── Bryce's real exports (P6: byte-verbatim) ────────────────────────────────
 const BRYCE = {
@@ -218,7 +223,7 @@ test("career-v1 fixture: six slots and the live pointer round-trip through LOAD 
   const r = await h.careerFile(file);
   assert.deepEqual({ ok: r.ok, applied: r.applied, skipped: r.skipped, failed: r.failed }, { ok: true, applied: 8, skipped: 0, failed: 0 });
   const back = plain(h.SE.collectCareer());
-  assert.deepEqual(back.careers, file.careers);
+  assert.deepEqual(back.careers, lifted(file.careers));
   assert.deepEqual(back.badges, file.badges);
   assert.equal(JSON.parse(h.disk.get("apex26.careerSlot")), "driver:1");
 });
@@ -230,7 +235,7 @@ test("career-backup-v1 fixture: six slots round-trip through RESTORE … SAVES",
   assert.equal(r.ok, true, r.reason);
   assert.equal(r.written.length, 6);
   const back = plain(h.CB.build());
-  assert.deepEqual(back.slots, file.slots);
+  assert.deepEqual(back.slots, lifted(file.slots));
   assert.deepEqual(back.badges, file.badges);
 });
 
