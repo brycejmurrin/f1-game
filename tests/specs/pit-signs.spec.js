@@ -4,7 +4,7 @@
 // the painter, the upload and the draw run on the real renderer.
 //
 // COST: one track build on Albert Park (the corridor complex), a few frames.
-import { test, expect, BOOT_MS, TRACK_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, TRACK_MS, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 
 test.describe("pit signs", () => {
   test("every bay wears its team's sign as one decal, and meshToggle hides it", async ({ page }) => {
@@ -12,8 +12,7 @@ test.describe("pit signs", () => {
     // Env probes, SSR and car shadows can stall SwiftShader for 20 s per
     // frame; none gates PitSigns.draw or changes these atlas assertions.
     await page.addInitScript(() => localStorage.setItem("apex26.gfxPreset", JSON.stringify("low")));
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const preset = await page.evaluate(() => {
       window.__apex.renderScale(0.5);
       window.__apex.race("albert_park", "day", "dry", { laps: 3 });
