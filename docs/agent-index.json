@@ -4954,6 +4954,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/pack-decode.js",
+      "global": "PackDecode",
+      "roster": "LAZY_PACK_DECODE"
+    },
+    {
       "path": "js/render/shared/post-common.js",
       "global": "PostCommon",
       "roster": "tag"

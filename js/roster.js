@@ -1016,6 +1016,10 @@
     "js/render/three/tsl-surface.js"
   ],
     LAZY_GFX_HI_EDGES: [],
+    LAZY_PACK_DECODE: [
+    "js/render/shared/pack-decode.js"
+  ],
+    LAZY_PACK_DECODE_EDGES: [],
     LAZY_TRACK_BUILD: [
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",
