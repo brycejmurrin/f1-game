@@ -546,7 +546,7 @@ function fakes() {
   const prRuns = [{ head_sha: HEAD, created_at: "2026-11-03T09:00:00Z", pull_requests: [{ number: 7 }] }];
   const checks = [{ id: 1, name: "Structural guards", status: "completed", conclusion: "success" }, { id: 2, name: "CI", app: GHA, status: "completed", conclusion: "success", check_suite: { id: 50 } }];
   const runs = [{ id: 500, check_suite_id: 50, event: "pull_request", head_branch: "cursor/x", path: ".github/workflows/ci.yml", created_at: "2026-11-03T09:01:00Z" }];
-  const events = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
+  const events = [], comments = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
   const calls = [];
   // The deploy tip's newest completed pages.yml run (the base row, #5425): green unless a case says otherwise.
   const pages = { runs: [{ id: 800, head_sha: TIP, status: "completed", conclusion: "success" }], jobs: [] };
@@ -558,6 +558,8 @@ function fakes() {
     if (p.startsWith(`actions/runs/${pages.runs[0]?.id}/jobs?filter=latest`)) return { json: { jobs: pages.jobs } };
     if (p === `compare/${pages.runs[0]?.head_sha}...${HEAD}` || p === `compare/${TIP}...${HEAD}`) { compared.push(p); return compare.error ? { error: compare.error } : { json: { status: compare.status } }; }
     if (p.startsWith("issues/7/events")) return { json: events };
+    if (p.startsWith("issues/7/comments")) return { json: comments };   // gate provenance: the corroboration read
+    if (p === "issues/7") return { json: { created_at: "2026-11-01T00:00:00Z", performed_via_github_app: null } };
     if (p.startsWith("pulls/7/files")) return { json: files };
     if (p === "branches/deploy-x") return { json: { commit: { sha: TIP } } };
     if (p.startsWith("commits/")) return { json: { check_runs: checks, total_count: checks.length } };
@@ -569,7 +571,7 @@ function fakes() {
   // The tip's own unit gate (tools/ci/lib/tip-gate.mjs): asked only when no completed pages.yml run covers TIP.
   const tipGate = { state: "green", evidence: "the tip's own unit gate passed" }, tipCalls = [];
   const tipCheck = (a) => { tipCalls.push(a); return { ...tipGate }; };
-  return { pull, checks, runs, prRuns, events, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
+  return { pull, checks, runs, prRuns, events, comments, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
 }
 
 test("evaluate: all rows in order; each failing row refuses on its own; the local rows wait for an open PR; API errors are errors, not rows", () => {
@@ -3889,3 +3891,32 @@ test("land.yml sweep (trains as default): a PR waiting on the open train is not 
   assert.deepEqual(sent(sw([car])), [7], "the train is gone (merged or closed): the stale pending is re-gated");
 });
 
+
+// Gate provenance (docs/notes/GATE-PROVENANCE-2026-12-03.md): an owner-looking (unmarked) label event shadowed by an
+// agent's comment, an app write in the same burst, or an app-made create is NOT his click on the base, hold and config rows.
+test("provenance corroboration: shadowed owner-looking escape, hold lift and config-ok are read as an agent's", () => {
+  const red = tipState({ ...RUN_42880431465, id: 9 }, SPEC_RED);
+  const T = "2026-11-11T08:00:00Z", T30 = "2026-11-11T08:00:30Z";
+  const agentLog = { user: { login: "brycejmurrin" }, performed_via_github_app: null, created_at: T30, body: "orchestrator: added priority so #1 goes first" };
+  for (const label of BASE_ESCAPE_LABELS) {
+    assert.equal(baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: [] }).ok, true, `${label}: his click, nothing near it`);
+    const sh = baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: [agentLog] });
+    assert.equal(sh.ok, false, `${label}: an agent logged the act 30 s later`); assert.equal(sh.pending, true);
+    assert.equal(baseVerdict(red, [{ name: label }], [ev(label, T)], "brycejmurrin", null, { comments: null }).ok, false, `${label}: comments unread`);
+    const burst = [ev(label, T), ev("lane:cursor", "2026-11-11T08:00:01Z", { app: { slug: "cursor" } })];
+    assert.equal(baseVerdict(red, [{ name: label }], burst).ok, false, `${label}: same burst as a cursor-app write (no ctx: events only)`);
+  }
+  // hold: GitHub records no app on ANY unlabeled event, so an agent's DELETE reads as byOwner; its log comment shadows it.
+  const T1 = "2026-11-03T10:00:00Z", T2 = "2026-11-03T11:00:00Z";
+  const lift = [ev("hold", T1), ev("hold", T2, { event: "unlabeled" })];
+  assert.equal(holdVerdict([], lift, "brycejmurrin", { comments: [] }).ok, true, "his own lift");
+  const logged = { user: { login: "brycejmurrin" }, performed_via_github_app: { slug: "claude" }, created_at: "2026-11-03T11:00:05Z", body: "removed hold" };
+  const held = holdVerdict([], lift, "brycejmurrin", { comments: [logged] });
+  assert.equal(held.ok, false, "an agent's logged lift does not clear his hold");
+  // config-ok: an unmarked add next to an agent's comment counts as an agent's (routine paths only).
+  const files = [".claude/hooks/bash-guard.py"];
+  const add = [ev(CONFIG_LABEL, T)];
+  assert.equal(configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [] }).ok, true, "his tap covers a protected path");
+  const cv = configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [agentLog] });
+  assert.equal(cv.ok, false, "shadowed: read as an agent's, which never covers a protected path");
+});

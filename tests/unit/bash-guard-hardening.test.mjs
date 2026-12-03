@@ -389,3 +389,17 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
       refused(`cat > ${f} <<'EOF'\nok\nEOF\n${writer}\n${post}`, /does not exist yet/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 5d. Gate provenance (docs/notes/GATE-PROVENANCE-2026-12-03.md): GitHub label names are case-insensitive, so `HOLD`,
+// `Config-OK` or `Priority` (and a %-encoded path name) are the same owner-only write and are refused the same way.
+test("5d. owner-only and orchestrator-only labels are matched case-insensitively and %-decoded", () => {
+  const WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
+  const got = [], want = [];
+  for (const cmd of ["gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=HOLD'", "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Config-OK'",
+    "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Priority'", "gh api -X DELETE repos/a/b/issues/7/labels/Hold",
+    "gh api -X DELETE repos/a/b/issues/7/labels/config%2Dok", "gh api repos/a/b/issues -f title=t -f 'labels[]=HOLD'"]) {
+    got.push(`${cmd} → ${run(cmd, {}, WORKER).status}`); want.push(`${cmd} → 2`);
+  }
+  got.push(`land → ${run("gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Land'", {}, WORKER).status}`); want.push("land → 0");
+  assert.deepEqual(got, want);
+});
