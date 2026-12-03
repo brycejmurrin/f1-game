@@ -774,6 +774,8 @@
     "// The night lamp-shadow map holds one flood while the car sits between two:",
     "// the real frame-lights.js feeding the real ShadowPass.lampPass. ~0.3 s.",
     "tests/unit/lamp-shadow-pick.test.mjs",
+    "// 2026-12-03 train stall: the merge train's pause read (GITHUB_TOKEN, one re-read, its error named) and the no-op screen skip. ~1 s.",
+    "tests/unit/land-pause-read.test.mjs",
     "// #7837 F1/F3: the merge-gate `gate` status flags (STALE, REFUSED, ARM-RACE) and the land stall watchdog. ~0.1 s.",
     "tests/unit/land-stall.test.mjs",
     "// Round-2: the m:ss formatters round before splitting (no 1:60.00) and signed deltas never print -0.000.",

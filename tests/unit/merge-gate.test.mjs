@@ -1875,7 +1875,8 @@ test("land.yml retry: dispatches each PR once on the deploy branch with attempt+
 test("land.yml retry (P1): only the head of the land queue is re-gated; a stale or unreadable queue never blocks", () => {
   const run = LAND.jobs.retry.steps[0].run;
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString().replace(/\.\d{3}Z$/, "Z");
-  const node = (number, created, gate, o = {}) => ({ number, isDraft: false, createdAt: created, autoMergeRequest: null, labels: { nodes: [{ name: "land" }, ...(o.labels || [])] },
+  // #8353 row 9: only trains and possible red-tip fixers are re-gated at once, so these queue members carry `deploy:red`.
+  const node = (number, created, gate, o = {}) => ({ number, isDraft: false, createdAt: created, autoMergeRequest: null, labels: { nodes: [{ name: "land" }, { name: "deploy:red" }, ...(o.labels || [])] },
     commits: { nodes: [{ commit: { status: gate && { context: { createdAt: ago(gate.min), state: gate.state, description: gate.d || "= merge-gate passed" } } } }] }, ...o.pr });
   const queue = (...nodes) => JSON.stringify({ data: { repository: { pullRequests: { nodes } } } });
   const moved = { state: "PENDING", min: 1, d: "= merge-gate waiting — the deploy tip moved since the gate measured bbbbbbbbbbbb (now cccccccccccc): re-gating" };
@@ -1901,6 +1902,10 @@ test("land.yml retry (P1): only the head of the land queue is re-gated; a stale 
   assert.deepEqual(sent(r), [], "a train is the head (resolve's order: train, priority, oldest)");
   r = go([7], queue(node(5, "2026-11-24T10:00:00Z", moved), node(7, "2026-11-24T11:00:00Z", null, { labels: [{ name: "priority" }] })));
   assert.deepEqual(sent(r), [7], "a handed-over priority PR is in the queue even before its pending gate is read");
+  const plain = (n) => ({ ...node(n, "2026-11-24T11:00:00Z", moved), labels: { nodes: [{ name: "land" }] } });
+  r = go([7], queue(plain(7)));
+  assert.deepEqual(sent(r), [], "#8353 row 9: a plain non-train PR gets no solo re-gate, train or no train (the tip pass and the sweep re-gate it)");
+  assert.deepEqual(lines(r), ["::notice::#7: train first — not a train or a red-tip fixer, so no solo re-gate is dispatched; it boards the next train (the tip pass and the sweep re-gate it)"]);
   r = go([7, 8], "null");
   assert.deepEqual(sent(r), [7, 8], "unreadable queue: dispatch as before");
   assert.deepEqual(lines(r).slice(0, 1), ["::notice::land queue unreadable: dispatching every requested re-gate"]);
@@ -1971,7 +1976,7 @@ test("land.yml dispatch:merge-pause (finding 7): counts only when the owner's ow
   const build = LAND.jobs.train.steps.find((st) => st.name === "merge-train --build").run;
   const tr = (env) => {
     const r = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", ...env });
-    return { built: r.calls.filter((c) => c.startsWith("node tools/ci/merge-train.mjs --build")).length, skipped: r.summary.split("\n").filter((l) => l.startsWith("merge train skipped")).length, status: r.status };
+    return { built: r.calls.filter((c) => c.startsWith("node tools/ci/merge-train.mjs --build")).length, skipped: r.summary.split("\n").filter((l) => /^(::warning::)?merge train skipped/.test(l)).length, status: r.status };
   };
   assert.deepEqual(tr({ FAKE_PAUSE_EVENTS: ev("someone") }), { built: 1, skipped: 0, status: 0 }, "another labeller's pause does not stop the train");
   assert.deepEqual(tr({ FAKE_PAUSE_EVENTS: ev("o", { slug: "claude" }) }), { built: 1, skipped: 0, status: 0 }, "nor the owner's account through an app (an agent)");
@@ -1980,9 +1985,10 @@ test("land.yml dispatch:merge-pause (finding 7): counts only when the owner's ow
   assert.deepEqual(tr({ PAUSED: "unreadable" }), { built: 0, skipped: 1, status: 0 }, "an unreadable pause read pauses (fail-safe)");
   // #6679 finding 4: the Dispatch issue reads, its label events do not (jq -s still prints "false" on no input; the
   // pipeline's status must win): the train is skipped, never built on an unread pause.
-  const unread = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", GH_EVENTS_FAIL: "HTTP 502: Bad Gateway" });
+  const unread = runStep(`node() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${build}`, { LAND_TOKEN: "fixture-land-token", PAUSED: "true", GH_EVENTS_FAIL: "gh: Not Found (HTTP 404)" });
   assert.equal(unread.status, 0, unread.stderr);
-  assert.deepEqual(unread.summary.split("\n").filter((l) => l.startsWith("merge train")), ["merge train skipped: dispatch:merge-pause is set by the owner (or unreadable: unreadable)"]);
+  assert.deepEqual(unread.summary.split("\n").filter((l) => l.includes("merge train")),
+    ["::warning::merge train skipped (fail-safe): the dispatch:merge-pause read failed — unreadable (exit 1): gh: Not Found (HTTP 404)"], "the summary names the read's own error");
   assert.equal(unread.calls.filter((c) => c.startsWith("node ")).length, 0, "no build");
 });
 
@@ -2059,7 +2065,9 @@ node() {
   assert.deepEqual(JSON.parse(r.out.selected), [], "a concurrent tip change invalidates selection");
   r = check({ 7: 2, 8: 3 }, "");
   assert.deepEqual(JSON.parse(r.out.selected), prs, "regular PR events still publish invalidations");
-  assert.equal(LAND.jobs["land-gate"].strategy.matrix.pr, "${{ fromJSON(needs.resolve.outputs.selected) }}");
+  assert.equal(LAND.jobs["land-gate"].strategy.matrix.pr, "${{ fromJSON(needs.resolve.outputs.gated) }}", "#8353 row 9: legs only for rows the trusted rows passed");
+  r = check({ 7: 2, 8: 3, 9: 0 }, "");
+  assert.deepEqual(JSON.parse(r.out.gated), [prs[2], ...prs.slice(3)], "refused (2) and waiting (3) rows start no land-gate leg; post still settles them from `selected`");
 });
 
 // GraphQL fields returned by the tip pass's single PR listing.
@@ -2135,7 +2143,10 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
   const upload = rest.pop();
   assert.equal(upload.uses.split("@")[0], "actions/upload-artifact");
   assert.equal(upload.if, undefined, "the skip verdict is uploaded too (review finding 1: no artifact = the build exits 1)");
-  for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe`);
+  const noop = rest.shift();
+  assert.equal(noop.id, "noop");
+  assert.equal(noop.if, "steps.dedupe.outputs.skip != 'true'");
+  for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe and the no-op skip`);
   const TIP = "d".repeat(40);
   // The step in a subshell, then its screen file on stdout's last line (runStep removes its directory on return).
   const run = (env) => runStep(`(\n${dedupe.run}\n)\ncat screen/screen.json 2>/dev/null || true`, { RUN_SHA: TIP, NOW_TIP: TIP,
@@ -3924,11 +3935,12 @@ test("land.yml retry (trains as default): no solo re-gate is dispatched while a 
   let r = go([7], queue(train, node(7)));
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(sent(r), [], "#7 would only wait for train #6671");
-  assert.deepEqual(r.summary.split("\n").filter(Boolean), ["::notice::#7: a train is in flight; this PR boards the next train, so no solo re-gate is dispatched"]);
+  assert.deepEqual(r.summary.split("\n").filter(Boolean), ["::notice::#7: train first — not a train or a red-tip fixer, so no solo re-gate is dispatched; it boards the next train (the tip pass and the sweep re-gate it)"]);
   assert.deepEqual(sent(go([7, 6671], queue(train, node(7)))), [6671], "the train itself is re-gated");
   assert.deepEqual(sent(go([8], queue(train, node(8, { labels: [{ name: "deploy:red" }] })))), [8], "a deploy:red fixer is re-gated");
-  assert.deepEqual(sent(go([7], queue(node(7)))), [7], "no train open: as before");
-  assert.deepEqual(sent(go([7], queue({ ...train, labels: { nodes: [{ name: "land" }, { name: "train" }, { name: "hold" }] } }, node(7)))), [7], "a held train is not in flight");
+  assert.deepEqual(sent(go([7], queue(node(7)))), [], "#8353 row 9: no train open either, a plain PR still gets no solo re-gate");
+  assert.deepEqual(sent(go([7], queue(node(7, { labels: [{ name: "priority" }] })))), [7], "a `priority` PR (a possible fixer, as resolve exempts it) is");
+  assert.deepEqual(sent(go([6671], queue({ ...train, labels: { nodes: [{ name: "land" }, { name: "train" }, { name: "hold" }] } }, node(7)))), [], "a held train is in no queue");
 });
 
 test("land.yml sweep (trains as default): a PR waiting on the open train is not re-gated; once no train is open it is", () => {
