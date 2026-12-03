@@ -702,9 +702,7 @@ const HudLayout = (function () {
     let pct = 100;
     if (store && typeof store.get === "function") pct = +store.get("hudScale", 100) || 100;
     try {
-      const root = doc.documentElement;
-      const cs = root && typeof getComputedStyle === "function" ? getComputedStyle(root) : null;
-      const cssScale = cs ? parseFloat(cs.getPropertyValue("--hud-scale")) : 0;
+      const cssScale = UiScale.env(true).hud;
       if (cssScale > 1) pct = Math.max(pct, Math.round(cssScale * 100));
     } catch (_) { /* harness */ }
     if (typeof window !== "undefined" && window.__apex && typeof window.__apex.hudScale === "function") {

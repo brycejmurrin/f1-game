@@ -322,6 +322,7 @@ const FULL = [
   "js/ui/scroll-fade.js",
   "js/ui/css-zoom.js",
   "js/ui/ui-shape.js",       // UiShape: the one phone / screen-shape answer (scale, hud-layout, screen-placement, sheet-shape read it)
+  "js/ui/scale.js",          // UiScale.env (HudEnv, #7924): sheet-shape's init reads it, so it loads first
   "js/ui/sheet-shape.js",
   "js/ui/layers.js",
   "js/ui/modal.js",
@@ -384,7 +385,6 @@ const FULL = [
   "js/perf/quality-preset.js",
   "js/perf/renderer-picker.js",
   "js/render/shared/compatibility-recovery.js",
-  "js/ui/scale.js",
   "js/ui/dock-layout.js",
   "js/camera/cockpit-opts.js",
   "js/camera/cockpit-finishes.js",
@@ -915,8 +915,7 @@ const HARD_EDGES = [
   ["js/lighting/profiles.js", "js/game.js"],    // game.js calls LightStore.create(G) at eval time
   ["js/ui/scale.js", "js/game.js"],      // game.js calls UiScale.create(G) at eval time
   ["js/ui/dock-layout.js", "js/game.js"], // game.js calls DockLayout.create(G) at eval time
-  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time
-  ["js/ui/setting-row.js", "js/ui/scale.js"], // UiScale.create wires the RESOLUTION row
+  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time, UiScale.create's RESOLUTION row included (scale.js loads before setting-row since HudEnv, #7924: it reads SettingRow only inside create)
   ["js/ui/onboard.js", "js/game.js"],    // game.js calls Onboard.create(G) at eval time
   // reliability → LAZY_RACE_SESSION (Career/Parts are FULL; call-time reads OK after ensure)
   ["js/core/mat4.js", "js/physics/ai-strategy.js"],     // AiStrategy binds M4.clamp at eval

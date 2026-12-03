@@ -203,8 +203,8 @@ const LookAvail = (function () {
     const vw = r && r.clientWidth > 0 ? r.clientWidth : window.innerWidth;
     const vh = r && r.clientHeight > 0 ? r.clientHeight : window.innerHeight;
     if (!(vw > 0)) return null;
-    let z = 1, fine = false;
-    try { z = parseFloat(getComputedStyle(root).getPropertyValue("--ui-scale")) || 1; } catch (_) { /* no CSSOM */ }
+    const z = UiScale.current();   // HudEnv (js/ui/scale.js)
+    let fine = false;
     try { fine = !!(window.matchMedia && window.matchMedia("(pointer: fine)").matches); } catch (_) { /* no matchMedia */ }
     return env(vw, vh, z, fine);
   }
@@ -250,11 +250,7 @@ const LookAvail = (function () {
       const settings = byId("pmsettings");
       return !!(settings && settings.hidden);
     };
-    const scaleOf = () => {
-      const raw = root && root.getAttribute ? (root.getAttribute("style") || "") : "";
-      const m = /--ui-scale\s*:\s*([^;]+)/.exec(raw);
-      return m ? m[1].trim() : "";
-    };
+    const scaleOf = () => UiScale.env().ui;   // the inline UI SIZE wish (HudEnv); 0 = unset
     window.addEventListener("resize", refresh);
     window.addEventListener("orientationchange", refresh);
     if (doc && doc.body && typeof MutationObserver !== "undefined") {

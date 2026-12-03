@@ -886,7 +886,7 @@ const TrackDesigner = (function () {
       let tuck = false;
       try {
         const cs = getComputedStyle(document.documentElement);
-        const k = (parseFloat(cs.getPropertyValue("--ui-scale")) || 1) * (parseFloat(cs.getPropertyValue("--look-designer-size")) || 1);
+        const k = UiScale.current() * (parseFloat(cs.getPropertyValue("--look-designer-size")) || 1);
         // The layout viewport (UI contract 2026-11-06 rule 1): inner* can still hold the portrait pair on a Home Screen landscape launch.
         const de = document.documentElement, vw = de.clientWidth > 0 ? de.clientWidth : innerWidth, vh = de.clientHeight > 0 ? de.clientHeight : innerHeight;
         tuck = vw > vh && vh / k <= 600 && vw / k >= 560;

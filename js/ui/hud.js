@@ -242,8 +242,7 @@ function gapSec(slot, who, raw) {
 }
 function gapForm() {
   const root = document.documentElement;
-  const s = +root.style.getPropertyValue("--hud-z-top") ||
-            +root.style.getPropertyValue("--hud-scale") || 1;
+  const s = +root.style.getPropertyValue("--hud-z-top") || UiScale.env().hud || 1;
   const ratio = vpW() / s;
   const k = vpW() >= 1200 ? "wide" : "narrow";
   // SHORTEN FIRST, DROP SECOND — they were wired to different signals, so the
@@ -407,8 +406,8 @@ let _cssRootKey = "", _cssScale = 1, _cssMult = 1, _cssDrop = 15;
 function syncComputedRootVars() {
   // The computed value includes an INLINE --hud-scale / --hud-btn-scale: a camera switch at HUD 150 %
   // cached 1.5 as the "stylesheet default", so reverting HUD SIZE kept the 150 % caps (UI-HUNT-2-HUD 10c).
-  const rs = document.documentElement.style;
-  const k = vpW() + "x" + vpH() + "|" + document.body.className + "|" + rs.getPropertyValue("--hud-scale") + "|" + rs.getPropertyValue("--hud-btn-scale");
+  const e = UiScale.env();   // the inline wishes (HudEnv, js/ui/scale.js)
+  const k = vpW() + "x" + vpH() + "|" + document.body.className + "|" + e.hud + "|" + e.btn;
   if (k === _cssRootKey) return;
   _cssRootKey = k;
   // typeof-guarded: this module is exercised in a VM on tests/helpers/mini-dom,
@@ -417,7 +416,7 @@ function syncComputedRootVars() {
   // ONE CSSStyleDeclaration for both: the flush happens on first access, so two
   // getComputedStyle calls were two chances to pay for it.
   const cs = getComputedStyle(document.documentElement);
-  _cssScale = +cs.getPropertyValue("--hud-scale") || 1;
+  _cssScale = UiScale.env(true).hud || 1;
   // calc() in a custom property is not reduced at computed-value time — the
   // token reads back as a literal string and coerces to NaN — so --hud-btn-mult
   // is resolved from its own factor rather than parsed out of the calc.
@@ -719,7 +718,7 @@ function fitHud() {
   // Both computed-root reads, once, behind a layout-free key — see
   // _cssRootKey above for why they could not stay where they were.
   syncComputedRootVars();
-  const scale = +root.style.getPropertyValue("--hud-scale") || _cssScale;
+  const scale = UiScale.env().hud || _cssScale;
   // body.className is part of the key: cycling STEERING MODE re-parents the
   // dock groups (layoutDocks), so the tallest column's height changes while
   // viewport and scale do not — without it the key holds the stale dock cap for
@@ -2113,7 +2112,7 @@ function updateHud(force, dtMs) {
   // Stamp only after REL, sector rows and announce lane for this tick — fitHud
   // runs at tick start and must not publish early (CI: stamp green, S3×BOOST).
   syncComputedRootVars();
-  phoneFitStampSync(+document.documentElement.style.getPropertyValue("--hud-scale") || _cssScale);
+  phoneFitStampSync(UiScale.env().hud || _cssScale);
   _minimap.draw();
 }
 
@@ -2202,7 +2201,7 @@ if (typeof document !== "undefined" && document.fonts && document.fonts.ready &&
 function syncPhoneFit() {
   if (hudPaintHidden()) return false;
   syncComputedRootVars();
-  phoneFitStampSync(+document.documentElement.style.getPropertyValue("--hud-scale") || _cssScale, true);
+  phoneFitStampSync(UiScale.env().hud || _cssScale, true);
   const stamp = document.documentElement.style.getPropertyValue("--hud-fit-stamp");
   return !phonePaintedClash() && /^\d+$/.test(stamp);
 }
