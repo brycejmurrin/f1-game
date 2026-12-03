@@ -2248,6 +2248,7 @@ object-literal scan in `tests/unit/backend-surface-parity.test.mjs` on 2026-11-2
 | HDR output, post retry, inspector (`hdrOutputActive`, `retryPost`, `inspectorHost`, `photoFocusAvailable`) | yes | gap | gap |
 | Soft-present hold, road LUT, pipeline stats (`holdSoftPresent`, `roadLutReady`, `litPipelineStats`) | gap | gap | yes (WGX-only) |
 | Road drying line (`frame.wetnessGroove`, WeatherArc `grooveX`; #7743, #7611 D3): the road drawn drier on the groove; GLX/WGX road shading reads the one scene-wide `frame.wetness` (D-049, D-058) | yes | gap | gap |
+| Facade surface id (#7875 m4, #6515): a day wall mass's `mat` = CONCRETE/BRICK/STONE + `SceneryCity.FACADE_FRAC` (0.25), built at EXTREME `propsHi` on a def with `cityStyle.facadeHd` (Monaco); TLX's desktop detail program (`ctx.detail`, desktop WebGPU) lays a storey x bay window grid on it (`tsl-lit.js` `FACADE_HD`, `lit.facadeHd`). No interior mapping yet | detail program only; TLX WebGL2 and phones round to the wall layer | rounds to the wall layer (D-058) | rounds to the wall layer (D-049) |
 | Mirror target mips and size cap (`mirrorBegin`; drift, record only, #7335 P4) | `_mirLevels`: cap 3 + glass LOD + mirror-rect ratio; size cap `_mirCapW/_mirCapH` (mirrorHi 2048x1024) | literal 1024x512 clamp (`glx.js` `PST.mirror.begin`), no mip plan | `_mirLevels`: inset LOD + 2; literal 1024x512 clamp. Not ported (D-049) |
 
 Adding or closing a row is a docs edit; closing a GLX gap needs a correctness or
