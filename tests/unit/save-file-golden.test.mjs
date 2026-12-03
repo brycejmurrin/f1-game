@@ -412,9 +412,9 @@ test("apply: `only` keeps a door to its own sections", async () => {
 
 test("doors: each SAVES & DATA door takes its own legacy format and the envelope, nothing else", async () => {
   const h = await boot();
-  assert.match((await h.careerFile(fixture("career-backup-v1.json"))).reason, /not an apex26-career-v1 file/);
-  assert.match(h.garage(fixture("career-v1.json")).reason, /not an apex26-garage-v1 file/);
-  assert.match(h.settings({ format: "apex26-save", v: 1, sections: { garage: { v: 1, data: {} } } }).reason, /not an apex26-settings-v1 file/);
+  assert.equal((await h.careerFile(fixture("career-backup-v1.json"))).reason, "not an apex26-career-v1 file");
+  assert.equal(h.garage(fixture("career-v1.json")).reason, "not an apex26-garage-v1 file");
+  assert.equal(h.settings({ format: "apex26-save", v: 1, sections: { garage: { v: 1, data: {} } } }).reason, "not an apex26-settings-v1 file");
   const env = h.settings({ format: "apex26-save", v: 1, sections: { settings: { v: 1, data: { audio: { volMusic: 0.4 } } } } });
   assert.equal(env.ok, true);
   assert.equal(h.disk.get("apex26.volMusic"), "0.4");
@@ -441,4 +441,30 @@ test("recovery: a bad career row is skipped and named; a standalone season in th
   assert.equal(r.ok, true, r.reason);
   assert.equal(h.slot("driver", 1), null);
   assert.equal(JSON.parse(h.disk.get("apex26.season")).round, 3);
+});
+
+// #7933 m4: LOAD FILE previews every legacy format before it writes anything.
+test("preview: every legacy format and Bryce's live export preview their sections; recovery names its door", async () => {
+  const h = await boot();
+  const pv = (f) => plain(h.SF.preview(h.SF.read(JSON.stringify(f))));
+  const names = (f) => pv(f).sections.map((s) => s.name);
+  assert.deepEqual(names(JSON.parse(read(brycePath("2026-11-26")))), ["settings", "progress"]);
+  assert.deepEqual(names(fixture("garage-v1.json")), ["garage"]);
+  const career = pv(fixture("career-v1.json")).sections[0];
+  assert.deepEqual([career.name, career.count, career.text], ["career", 6, "6 career slots + badges"]);
+  assert.deepEqual(names(fixture("career-backup-v1.json")), ["career"]);
+  assert.equal(pv(fixture("career-backup-v1.json")).door, null);
+  assert.equal(pv({ ...fixture("career-backup-v1.json"), myTeam: {} }).door, "team-identity");
+  assert.equal(pv(fixture("recovery-v1.json")).door, "recovery");
+  const bad = pv(slotMut(fixture("career-v1.json"), "career.driver.1", newer));
+  assert.equal(bad.sections[0].count, 5);
+  assert.deepEqual(bad.skipped, [{ section: "career", key: "career.driver.1", reason: "newer-version" }]);
+});
+
+test("LOAD FILE applies a career-backup-v1 file through the career writer, the same six slots", async () => {
+  const file = fixture("career-backup-v1.json");
+  const h = await boot();
+  const r = plain(await h.SF.apply(h.SF.read(JSON.stringify(file)), { G: h.G, only: ["career"] }));
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(plain(h.CB.build()).slots.map((s) => s.data && s.data.money), file.slots.map((s) => s.data && s.data.money));
 });

@@ -149,7 +149,8 @@ const SaveFile = (function () {
       }
       const data = careerRows(bag, skipped);
       for (const k of ["season", "badges", "daily", "records"]) if (f[k] !== undefined) data[k === "daily" ? "daily.v1" : k] = f[k];
-      return { kind: "backup", sections: { career: { v: careerV(), data } } };
+      // An older backup's MY TEAM identity rode the envelope (`myTeam`), not the slot: CareerBackup's door keeps it.
+      return { kind: "backup", teamIdentity: f.myTeam != null, sections: { career: { v: careerV(), data } } };
     },
     // One live career with no slot of its own: the RECOVER SLOT door picks the target at apply.
     "apex26-recovery-v1"(f, skipped) {
@@ -219,7 +220,7 @@ const SaveFile = (function () {
     } else if (typeof f.format === "string" && has(LEGACY, f.format)) {
       out = LEGACY[f.format](f, skipped);
     } else return { ok: false, reason: "wrong-format" };
-    return { ok: true, format: f.format, legacy: f.format !== FORMAT, kind: out.kind,
+    return { ok: true, format: f.format, legacy: f.format !== FORMAT, kind: out.kind, teamIdentity: !!out.teamIdentity,
       exportedAt: str(f.exportedAt), build: str(f.build), device: isObj(f.device) ? f.device : null,
       sections: out.sections, skipped };
   }
@@ -343,6 +344,43 @@ const SaveFile = (function () {
     return Object.assign({}, own, { skipped: (own.skipped || 0) + mineSkipped.length, rows: r.rows });
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, ttlbVersion, FORMAT, V, SECTIONS,
+  // ── LOAD FILE's review (#6602 P5, phase 7; #7933 m4) ────────────────────
+  // preview(readResult) → { sections: [{ name, label, count, text }], skipped: rows, door: null | reason }
+  // PURE: what each section of the file holds, before anything is written. `door` names the CAREER MODES
+  // door a file must use instead (a recovery file targets one slot; an old backup's team identity rides
+  // CareerBackup's own envelope), else null.
+  const LABEL = Object.freeze({ settings: "Settings", progress: "Progress", garage: "Garage", career: "Career" });
+  const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+  function preview(rd) {
+    if (!rd || !rd.ok) return { sections: [], skipped: [], door: null };
+    const out = [];
+    const S = rd.sections;
+    if (S.settings) {
+      const n = Object.values(S.settings.data).reduce((k, g) => k + (isObj(g) ? Object.keys(g).length : 0), 0);
+      out.push({ name: "settings", label: LABEL.settings, count: n,
+        text: plural(n, "preference") + (S.settings.mode === "changes" ? " (changed only)" : "") });
+    }
+    if (S.progress) {
+      const d = S.progress.data, parts = [];
+      if (isObj(d.ttlb)) parts.push("time-trial boards for " + plural(Object.keys(d.ttlb).length, "circuit"));
+      if (isObj(d.progress)) parts.push(plural(Object.keys(d.progress).length, "progress record"));
+      out.push({ name: "progress", label: LABEL.progress, count: parts.length, text: parts.join(", ") || "empty" });
+    }
+    if (S.garage) {
+      const n = Object.keys(S.garage.data).length;
+      out.push({ name: "garage", label: LABEL.garage, count: n, text: plural(n, "garage row") });
+    }
+    if (S.career && !S.career.recovery) {
+      const keys = Object.keys(S.career.data);
+      const slots = keys.filter((k) => CAREER_ROW_RE.test(k)).length;
+      const extras = keys.filter((k) => has(CAREER_EXTRAS, k)).map((k) => CAREER_EXTRAS[k]);
+      out.push({ name: "career", label: LABEL.career, count: slots,
+        text: plural(slots, "career slot") + (extras.length ? " + " + extras.join(", ") : "") });
+    }
+    const door = rd.kind === "recovery" ? "recovery" : rd.format === "apex26-career-backup-v1" && rd.teamIdentity ? "team-identity" : null;
+    return { sections: out, skipped: rd.skipped.slice(), door };
+  }
+
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
     FILE_CAP, SECTION_CAP, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();
