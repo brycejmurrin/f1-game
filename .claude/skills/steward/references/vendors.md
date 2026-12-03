@@ -81,8 +81,8 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
   all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
 - **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
 - **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
-  saying what you need. The orchestrator answers at its :19/:49 cycle in a comment starting `orchestrator-ack:`; the
-  asking host then removes the label. A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
+  saying what you need (protocol, ack deadline: skill `dispatcher` [`other-hosts.md`](../../dispatcher/references/other-hosts.md#cross-host-requests-and-ownership)).
+  A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
 
 ## `LAND_TOKEN` and the ruleset
 

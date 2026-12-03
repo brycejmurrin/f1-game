@@ -228,7 +228,10 @@ is a cache of it.
 ## Cross-host requests
 
 For a `needs-orchestrator` request, keep the comment's ID or nonce with the request. Reply with
-`orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement.
+`orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement, within the
+ack deadline of one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle
+answers every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes to that
+host's runner (DAD for cursor/grok, #7854), never a takeover.
 Before clearing its own label, the requesting host checks that every outstanding request it made on the item
 has a matching acknowledgement. The Cursor relay applies the same match when DAD holds the label. See the
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990) for a matched receipt.

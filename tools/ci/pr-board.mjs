@@ -71,6 +71,9 @@
  * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
  * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
  * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
+ * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
+ * or PR carrying `needs-orchestrator`: the age of its newest non-orchestrator comment, `acked` when an
+ * `orchestrator-ack:` comment is newer, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
  *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
@@ -321,7 +324,7 @@ export function render(result, { now = Date.now() } = {}) {
  * the required check) with its age and measured tip; the flags carry its STALE / REFUSED / ARM-RACE (#7837 F1).
  * `sync` is the optional { [number]: needsSync verdict } the CLI gathers for SYNC/FIX rows.
  */
-export function brief(result, { sync = {}, now = Date.now() } = {}) {
+export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } = {}) {
   const lines = result.rows.map((r) => {
     const plan = !r.plan || r.plan.state === "none" ? "-" : `${r.plan.items - r.plan.open.length}/${r.plan.items}`;
     const nowItem = (r.plan?.open || []).find((t) => /^\*\*now:\*\*/.test(t));
@@ -340,6 +343,7 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
   lines.push(...foreignLapsedLines(foreignLapsed(result.rows)));
+  if (needsOrch) lines.push(...(needsOrch.error ? [`NEEDS-ORCH unknown (read error: ${needsOrch.error})`] : needsOrchLines(needsOrch.rows)));
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
@@ -553,6 +557,43 @@ export function foreignLapsed(rows) {
 /** One line per foreignLapsed row: `FOREIGN-LAPSED #n <owner> (<why>) → <route>`. Pure. */
 export const foreignLapsedLines = (rows) => rows.map((f) => `FOREIGN-LAPSED #${f.number} ${f.owner} (${f.why}) → ${f.route}`);
 
+/** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
+ *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
+export const ACK_DEADLINE_MIN = 30;
+const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
+const ACK_COMMENT = /^\s*orchestrator-ack:/i;
+
+/** NEEDS-ORCH row for one open issue or PR carrying `needs-orchestrator` (#8075 row 9). The request is the newest
+ *  comment that does not start with `orchestrator:` / `orchestrator-ack:` (none: the item's own creation); it reads
+ *  `acked` when an `orchestrator-ack:` comment is newer than it (a standing thread such as #7854 whose every request was
+ *  answered), else `pending`, and `STALE` once older than ACK_DEADLINE_MIN. Pure. */
+export function needsOrchRow(item, comments, now = Date.now()) {
+  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
+  const asks = list.filter((c) => !ORCH_COMMENT.test(String(c?.body || "")));
+  const acks = list.filter((c) => ACK_COMMENT.test(String(c?.body || "")));
+  const at = asks.length ? asks[asks.length - 1].created_at : item.created_at || null;
+  const lastAck = acks.length ? acks[acks.length - 1].created_at : null;
+  const acked = !!lastAck && Date.parse(lastAck) >= Date.parse(at || 0);
+  const ageMin = (now - Date.parse(at || "")) / 60000;
+  const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
+  return { number: item.number, kind: item.pull_request ? "PR" : "issue", title: String(item.title || ""), at, age: ageLabel(at, now), state,
+    ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
+}
+/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
+export const needsOrchLines = (rows) => rows.map((r) => `NEEDS-ORCH #${r.number} ${r.age} ${r.readError ? "unknown" : r.state} (${r.kind}) — ${clip(r.title, 60)}${r.state === "STALE" && !r.readError ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}${r.readError ? ` (read error: ${r.readError})` : ""}`);
+
+/** Every open issue and PR carrying `needs-orchestrator`, with its newest comment page. GET only.
+ *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
+export function measureNeedsOrch(snap, now = Date.now()) {
+  const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
+  if (r.error) return { error: r.error, rows: [] };
+  const rows = (r.json || []).map((it) => {
+    const c = it.comments ? snap.comments(it.number, it.comments) : { json: [] };
+    return needsOrchRow(it, c.error ? { error: c.error } : c.json, now);
+  });
+  return { rows: rows.sort((a, b) => a.number - b.number) };
+}
+
 function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -592,7 +633,9 @@ line per open PR whose Hand-off owner session is archived, absent from the pages
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
 then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
-land gate refused it (the table prints them too; --json adds foreignLapsed), and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
+land gate refused it (the table prints them too; --json adds foreignLapsed), one \`NEEDS-ORCH #n <age> acked|pending|STALE\`
+line per open issue or PR carrying needs-orchestrator (STALE: no orchestrator-ack: within ${ACK_DEADLINE_MIN} min; skipped with --pr),
+and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,
 auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verdict (READY: Structural guards),
 the merge-gate verdict (MERGE: land.yml's \`gate\` commit status, the required check: state, age, measured tip; flags
@@ -651,7 +694,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const goneBy = new Map(gone.map((g) => [g.number, g]));
   const foreign = foreignLapsed(v.rows);
   const foreignBy = new Map(foreign.map((f) => [f.number, f]));
-  if (args.brief) console.log(brief(v, { sync }));
+  if (args.brief) console.log(brief(v, { sync, needsOrch: args.only == null ? measureNeedsOrch(snapshot) : null }));
   else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
