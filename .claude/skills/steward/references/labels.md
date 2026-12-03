@@ -75,12 +75,20 @@ Deleted by Bryce 2026-11-25 (rows gone, so the labels sync never re-creates them
 
 ## Hunt and survey output
 
-A hunt, audit or survey (`code-hunter` slices, a runtime or UI matrix run, a Gardener survey) reports as ISSUES,
-never as a docs PR (Bryce, 2026-11-25): one `tracking` issue with `source:hunt` (a Gardener: `source:gardener`) and
-its areas, whose body is a checklist with one line per verified finding (`file:line`, mechanism in one clause, and
-the issue or PR that owns it, or "not filed yet"). The detailed note may live on the hunt's branch, unmerged, linked
-from the issue by branch and head sha. Findings worth fixing now are filed as their own typed issues and linked from
-the checklist; the rest are filed by whoever picks them.
+The one home for what a `TASK` session writes (hunt, audit, survey, review, Gardener survey, plan); its brief may name
+another output, and the brief wins. Default, D-059 (2026-11-26):
+
+1. **Staging issue.** One `tracking` issue, `source:hunt` (a Gardener: `source:gardener`) plus its areas, whose body
+   is a checklist with one row per verified finding (`file:line`, mechanism in one clause, owner issue or PR or "not
+   filed yet"). The detailed note may live on the session's branch, unmerged, linked by branch and head sha; no
+   docs PR unless the brief names one (Bryce, 2026-11-25).
+2. **Hand each row off**: a `batch` issue of at most 3 members (one area or the same files), or a single typed issue;
+   a row only Bryce can settle goes to the ONE rolling "Bryce decisions" issue (`needs-decision`), a device check to
+   the ONE rolling "Device checks" issue (`phone`); else drop it with a one-line reason.
+3. **Close the staging issue** once every row is handed off, not when built; the closing comment is the row ledger
+   (row → PR or issue, or "dropped: reason").
+4. **Intake pause:** while 30 or more `batch` issues are open, no new hunt, survey or plan session starts; a running
+   one files its staging issue and parks rows in it rather than opening more batches.
 
 Retired 2026-11-03: `run-ci` (every draft push starts the fast tier automatically). The Board is issue
 #1780; the Dispatch issue (Bryce's switches) is #3899.

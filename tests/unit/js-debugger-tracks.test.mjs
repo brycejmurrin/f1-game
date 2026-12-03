@@ -181,6 +181,33 @@ test("T13: detach always drops the local session, even when every CDP call hangs
   const c2 = new FakeCdp(); s.open = async () => c2;
   await s.attach("http://127.0.0.1:9222", "t"); assert.equal(s.state().connected, true);
 }, { timeout: 15000 });
+test("a command from before detach cannot release the replacement debugger command", async () => {
+  const { s, c } = await attached();
+  const retired = Promise.withResolvers();
+  const current = Promise.withResolvers();
+  c.reply = async (method, params) => method === "Debugger.setPauseOnExceptions" && params.state === "all"
+    ? retired.promise : {};
+  const oldCall = callTool(s, "debugger_exceptions", { state: "all" });
+  assert.equal((await callTool(s, "debugger_detach")).structuredContent.detached, true);
+
+  const replacement = new FakeCdp();
+  s.open = async () => replacement;
+  assert.equal((await callTool(s, "debugger_attach", { targetId: "t" })).isError, false);
+  replacement.reply = async (method, params) => method === "Debugger.setPauseOnExceptions" && params.state === "uncaught"
+    ? current.promise : {};
+  const newCall = callTool(s, "debugger_exceptions", { state: "uncaught" });
+  retired.resolve({});
+  await oldCall;
+
+  try {
+    const contender = await callTool(s, "debugger_exceptions", { state: "none" });
+    assert.match(contender.structuredContent.error ?? "", /Another debugger command is in progress/);
+  } finally {
+    current.resolve({});
+    await newCall;
+    await callTool(s, "debugger_detach");
+  }
+});
 test("T14a: a pause whose resumed event never arrived does not block debugger_run; a live pause still does", async () => {
   const { s, c } = await attached(); paused(c);
   c.reply = async method => { if (method === "Debugger.evaluateOnCallFrame") throw Error("Invalid call frame id"); return {}; };
