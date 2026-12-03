@@ -120,9 +120,9 @@ test("the depth span is PER CIRCUIT: a circuit without tall props keeps the old 
 });
 
 test("Tracks measures the tallest prop above its OWN ground, before the upload", () => {
-  const src = read("js/track/tracks.js");
-  assert.match(src, /track\.propTop = propTop\(track, propsGeo\);/);
-  assert.match(src, /const g = terrainY\(track, p\[i\], p\[i \+ 2\]\);/, "height above the prop's own terrain, not the lowest road point");
+  // The measure lives in core/terrain-query.js since #7927; Tracks.build still calls it before the upload.
+  assert.match(read("js/track/tracks.js"), /track\.propTop = TrackTerrainQuery\.propTop\(track, propsGeo\);/);
+  assert.match(read("js/track/core/terrain-query.js"), /const g = terrainY\(track, p\[i\], p\[i \+ 2\]\);/, "height above the prop's own terrain, not the lowest road point");
 });
 
 // Every real backend has createInstancedBatch, so TrackGraph WITHHOLDS the

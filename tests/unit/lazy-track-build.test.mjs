@@ -21,6 +21,7 @@ const TRACK_BUILD = [
   "js/track/scenery/landmark-kit.js",
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js",
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
