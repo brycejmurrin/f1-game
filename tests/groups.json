@@ -1388,6 +1388,8 @@
     "// in comments and checked by nothing until it drifted for a week. ~0.05 s.",
     "tests/unit/steer-presets.test.mjs",
     "tests/unit/storage-key-prefix.test.mjs",
+    "// #7924 m2: store.batch(fn) holds notifications, replays the last change per key, then one summary. VM.",
+    "tests/unit/store-batch.test.mjs",
     "// ...and its sibling: the PREFIX is not the whole contract. Two features",
     "// once owned apex26.brakeCue with incompatible types (fixed by renaming the",
     "// ribbon flag to lineBrakeCue); this still asks that one key means one type.",
