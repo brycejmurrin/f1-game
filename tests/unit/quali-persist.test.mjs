@@ -304,6 +304,8 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   // The per-level fractions live in RaceControl.CAR_RULE since #7930 m5 (tests/unit/race-control.test.mjs pins the table).
   assert.match(GAME, /vTop\(\) \* \(rule\.queue\s*\?\s*RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*rule\.cap\)/);
   assert.match(GAME, /RaceControl\.scQueueFrac\(c, cars, track\.total, ranked\[0\], vTop\(\), pits\.inLane\)/);
+  assert.match(GAME, /const rule = RaceControl\.carRule\(raceCtl\.level\)/);   // the level's row, read once
+  assert.match(GAME, /if \(rule\.hold && !c\.human && /);   // the AI keeps its place where the row says so (holdCap)
   // RACE AGAIN / quit-to-menu end the session first. Unguarded since
   // 2026-09-28: stop() on an INACTIVE session forgets a stale disconnect
   // reason (a mid-race drop otherwise read "Disconnected" in every later solo
