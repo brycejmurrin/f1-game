@@ -87,6 +87,7 @@ import { mergeStatus, mergeFlags, mergeLabel, trainBoardable } from "./lib/merge
 import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
+import { RED } from "./lib/conclusions.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -131,7 +132,7 @@ export function ageLabel(at, now = Date.now()) {
 
 export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "WAIT", "NONE"];
 const LIVE = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
-const BAD_JOB = new Set(["failure", "timed_out", "startup_failure"]);
+const BAD_JOB = RED;
 
 /**
  * ci.yml state on one head sha from its runs (the API list for `head_sha`).
