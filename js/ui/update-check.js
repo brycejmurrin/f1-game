@@ -327,6 +327,20 @@ const UpdateCheck = (function () {
     if (scope && result.unsupported) scope.legacyController = c;
     return allowed();
   }
+  // SETTINGS BOOT DIAGNOSTICS (#7918 m9): one line from index.html's boot trail (window.__apexBoot).
+  // prev is the boot before the guard's retry reload; "" when neither boot hit an error.
+  const STAGE_TEXT = { shell: "loading scripts", scripts: "scripts ran", backend: "renderer bound", load: "page loaded", title: "title shown" };
+  function bootReport(b) {
+    if (!b) return "";
+    const one = (r, label) => {
+      if (!r || !r.first) return "";
+      const f = r.first;
+      return label + ": stopped at " + (STAGE_TEXT[f.stage] || f.stage) + ", first error (" + f.kind + ") " + f.msg
+        + (r.missing ? ". Missing global: " + r.missing : "") + ".";
+    };
+    return [one(b.prev, "Previous boot (before an automatic retry)"), one(b, "This boot")].filter(Boolean).join(" ");
+  }
+
   // True when the load may go ahead; a refusal is explained to the player once.
   function allowed() {
     return !blocksLazyLoad();
@@ -345,6 +359,6 @@ const UpdateCheck = (function () {
     }
   }
 
-  return { create, listen, blocksLazyLoad, prepareLazyLoad, controllerBuild, THROTTLE_MS };
+  return { create, listen, blocksLazyLoad, prepareLazyLoad, controllerBuild, bootReport, THROTTLE_MS };
 })();
 Object.freeze(UpdateCheck);
