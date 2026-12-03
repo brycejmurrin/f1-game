@@ -156,6 +156,20 @@ test("track survey receives the dispatch abort signal before spawning", async ()
   } finally { f.cleanup(); }
 });
 
+test("a cancelled UI preflight takes no browser lock and starts no runner", async () => {
+  const f = await fixture();
+  try {
+    const h = f.make({ runSpawn: () => assert.fail("an aborted request must not start a browser") }).handlers;
+    for (const tool of ["apex_ui_fit", "apex_ui_shot"]) {
+      const cancel = new AbortController();
+      const pending = h[tool]({ screen: "settings" }, { signal: cancel.signal });
+      cancel.abort();
+      assert.equal(body(await pending).error, "cancelled");
+      assert.equal(f.locks(), 0, "cancellation won before lock acquisition");
+    }
+  } finally { f.cleanup(); }
+});
+
 // These are Node processes only: browser:true exercises occupancy without ever
 // importing a browser launcher or spawning the planned survey executable.
 test("cross-owner browser cancellation retains occupancy until detached descendants are gone", async () => {
@@ -249,6 +263,43 @@ test("surviving cleanup remains occupied and another owner can retry it", async 
   }
 });
 
+test("status reconciles an abandoned cleanup and unblocks admission without another cancel", async () => {
+  const { spawn } = await import("node:child_process");
+  const { alive, killTreeAndWait } = await import("../../tools/lib/process-tree.mjs");
+  const f = await fixture();
+  let pid, next;
+  try {
+    const owner = f.make({ spawnJob: (_cmd, _argv, options) => spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], options) });
+    const interrupted = f.make({ killJobTree: async (pids) => ({ survivors: pids }),
+      releaseLock: () => assert.fail("a different owner must not release the browser lock") });
+    const observer = f.make({ killJobTree: () => assert.fail("status must not signal a process") });
+    const { jobId } = body(owner.handlers.apex_job_start({ kind: "survey_track", track: "monza" }));
+    const dir = path.join(f.root, "artifacts/logs/apex-jobs");
+    const markerPath = path.join(dir, `${jobId}.cancelled`);
+    pid = JSON.parse(fs.readFileSync(path.join(dir, `${jobId}.json`))).pid;
+    assert.equal(body(await interrupted.handlers.apex_job_cancel({ jobId })).survivors, 1);
+    assert.equal(f.locks(), 1);
+    assert.equal(observer.runningBrowserJob()?.id, jobId);
+    assert.equal(JSON.parse(fs.readFileSync(markerPath)).cleanup.complete, false);
+
+    await killTreeAndWait([pid], { graceMs: 0 });
+    assert.equal(alive(pid), false);
+    const result = body(observer.handlers.apex_job_status({ jobId }));
+    assert.equal(result.state, "cancelled");
+    assert.equal(result.cleanupPending, undefined);
+    assert.equal(JSON.parse(fs.readFileSync(markerPath)).cleanup.complete, true, "observed completion is durable");
+    assert.equal(observer.runningBrowserJob(), null);
+    for (let i = 0; i < 40 && f.locks(); i++) await sleep(25);
+    assert.equal(f.locks(), 0, "the original owner releases its lock after cleanup");
+    next = body(owner.handlers.apex_job_start({ kind: "frame_fleet" }));
+    assert.equal(next.ok, true, "admission accepts another job");
+  } finally {
+    if (next?.jobId) await f.make().handlers.apex_job_cancel({ jobId: next.jobId });
+    if (pid) await killTreeAndWait([pid], { graceMs: 0 });
+    f.cleanup();
+  }
+});
+
 
 test("same-owner cancellation clears the old watcher before a new lock is acquired", async () => {
   const { spawn } = await import("node:child_process");
@@ -305,11 +356,16 @@ test("durable cleanup excludes reused PIDs and keeps unknown live identities occ
     assert.equal(incompatible.survivors, 1);
     assert.equal(observer.runningBrowserJob()?.id, id, "incompatible birth schemes retain occupancy");
     assert.equal(alive(unrelated.pid), true, "incompatible identity cannot authorize a signal");
-    const currentScheme = alternateScheme === "ps" ? "proc" : "ps-utc-v1";
-    marker.cleanup.identities = [{ pid: unrelated.pid, birth: `${currentScheme}:previous-boot:stale-start` }];
+    const current = processBirth(unrelated.pid), currentScheme = current.split(":", 1)[0];
+    marker.cleanup.identities = [{ pid: unrelated.pid, birth: `${currentScheme}:malformed` }];
     fs.writeFileSync(markerPath, JSON.stringify(marker));
-    const stale = body(await observer.handlers.apex_job_cancel({ jobId: id }));
-    assert.equal(stale.survivors, 0, "original identity is gone");
+    assert.equal(body(observer.handlers.apex_job_status({ jobId: id })).cleanupPending, true, "a malformed same-scheme birth cannot prove reuse");
+    assert.equal(observer.runningBrowserJob()?.id, id);
+    marker.cleanup.identities = [{ pid: unrelated.pid, birth: current.replace(/\d+$/, (n) => String(Number(n) + 1)) }];
+    fs.writeFileSync(markerPath, JSON.stringify(marker));
+    const stale = body(observer.handlers.apex_job_status({ jobId: id }));
+    assert.equal(stale.cleanupPending, undefined, "the original identity is provably gone");
+    assert.equal(JSON.parse(fs.readFileSync(markerPath)).cleanup.complete, true);
     assert.equal(alive(unrelated.pid), true, "PID-reusing process must never be signalled");
     assert.equal(observer.runningBrowserJob(), null);
   } finally {
@@ -451,6 +507,46 @@ test("a manifest's log paths are read and pruned only under artifacts/ or scratc
   } finally { f.cleanup(); }
 });
 
+test("missing or invalid exit receipts cannot turn a failed durable job into success", async () => {
+  const f = await jobSafetyFixture();
+  try {
+    const h = f.make();
+    const job = { id: "float_all-mabc123-1-0000000000b1", kind: "float_all", state: "running", exit: null,
+      pid: process.pid, birth: processBirth(process.pid), browser: false, exitReceipt: true, started: Date.now(), argv: [] };
+    const putJob = (meta) => {
+      const log = path.join(f.dir, `${meta.id}.log`);
+      fs.writeFileSync(log, '{"ok":true}\n');
+      fs.writeFileSync(path.join(f.dir, `${meta.id}.json`), JSON.stringify({ ...meta, log: path.relative(f.root, log) }));
+    };
+    const status = (id) => body(h.apex_job_status({ jobId: id }));
+    const exit = path.join(f.dir, `${job.id}.exit`);
+    putJob(job);
+    for (const broken of ["", " \n", "03", "256", "-1", "0e0", "3\n\n"]) {
+      fs.writeFileSync(exit, broken);
+      assert.equal(status(job.id).state, "running", `invalid receipt ${JSON.stringify(broken)}`);
+    }
+    fs.writeFileSync(exit, "3");
+    const failed = status(job.id);
+    assert.equal(failed.state, "failed");
+    assert.equal(failed.exit, 3);
+
+    const lost = { ...job, id: "float_all-mabc123-1-0000000000b2", pid: null, birth: null };
+    putJob(lost);
+    assert.equal(status(lost.id).state, "failed", "a dead modern wrapper has no receipt even if its log said ok");
+    assert.equal(body(h.apex_job_status({})).jobs.find((j) => j.jobId === lost.id).state, "failed", "legacy list repair cannot override the modern verdict");
+
+    const legacy = { ...lost, id: "float_all-mabc123-1-0000000000b3", exitReceipt: undefined };
+    putJob(legacy);
+    assert.equal(status(legacy.id).state, "done", "pre-receipt logs remain readable");
+
+    const partial = { ...job, id: "verify_change_fast-mabc123-1-0000000000b4", kind: "verify_change_fast" };
+    putJob(partial);
+    fs.writeFileSync(path.join(f.dir, `${partial.id}.exit`), "2\n");
+    assert.equal(status(partial.id).exit, 2);
+    assert.equal(status(partial.id).state, "done", "fast verification's partial exit is still allowed");
+  } finally { f.cleanup(); }
+});
+
 test("cancel refuses an unproven root and never signals a reused PID", async () => {
   const f = await jobSafetyFixture();
   const victim = sleeper();
@@ -465,7 +561,7 @@ test("cancel refuses an unproven root and never signals a reused PID", async () 
 
     const reused = "frame_fleet-mabc123-1-0000000000e2";
     const current = processBirth(victim.pid);
-    const stale = current.replace(/[^:]+$/, "1");   // same scheme, another start: the launched process is gone
+    const stale = current.replace(/\d+$/, n => String(Number(n) + 1));   // same scheme, another start
     assert.equal(compareBirth(stale, current), "different");
     fs.writeFileSync(path.join(f.dir, `${reused}.json`), JSON.stringify({ id: reused, kind: "frame_fleet", state: "running", exit: null,
       pid: victim.pid, birth: stale, browser: false, started: Date.now(), argv: [], log: `artifacts/logs/apex-jobs/${reused}.log` }));

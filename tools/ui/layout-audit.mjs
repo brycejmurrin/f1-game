@@ -32,7 +32,7 @@
 //   npm run ui:survey
 //
 // Output:
-//   geometry → artifacts/layout-audit/{audit.json,index.html,shots/,dom/}
+//   geometry → artifacts/layout-audit/{audit.json,index.html,timings-*.json,shots/,dom/}
 //   gallery  → artifacts/layout-audit/gallery/{manifest.json,index.html,shots/,dom/}
 //
 // --scale joins the viewport axis (`ios-iphone-landscape@130`). Raise --jobs=N
@@ -53,6 +53,7 @@ import { SCREENS, VIEWPORTS, pickScreens, pickViewports, seedOwnerProfile } from
 import { measurePaintInPage, summarisePaint, paintLine, paintInsets } from "../lib/paint-floor.mjs";
 import { resetToTitleState, titleUsable as isTitleUsable } from "./ui-reset.mjs";
 import { ensureTapFloor } from "./tap-floor.mjs";
+import { createLayoutAuditTimings } from "./layout-audit-timings.mjs";
 import { parseThemes, themeTag, themeInitScript, rowTheme, THEME_KEY } from "./theme-axis.mjs";
 import {
   runMenuGallery,
@@ -691,12 +692,19 @@ fs.mkdirSync(OUT, { recursive: true });
 if (wantShots) fs.mkdirSync(SHOT_DIR, { recursive: true });
 if (wantDom) fs.mkdirSync(DOM_DIR, { recursive: true });
 
-const server = await startStaticServer(ROOT);
-const base = server.url;
-const bootUrl = urlWithLang(base, opts.lang);
-
-const browser = await launchChromium({
-  args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
+const timings = createLayoutAuditTimings(OUT);
+const startup = timings.sequence("startup");
+const onPhase = (phase, event) => event === "started" ? startup.start(phase) : startup.complete();
+let server, browser;
+try {
+  server = await startStaticServer(ROOT, { onPhase });
+  browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] }, { onPhase });
+} catch (error) {
+  startup.complete(error);
+  if (server) await server.close().catch(() => {});
+  throw error;
+}
+const bootUrl = urlWithLang(server.url, opts.lang);
 
 // ONE BOOT PER VIEWPORT, not one per cell. Booting this game means compiling
 // shaders and building a circuit; measured at 2-4 minutes per load on the
@@ -729,6 +737,8 @@ async function sweepViewport(vpEntry0, scale, theme) {
   // Log lines and file names carry the theme; the row keeps `viewport` clean
   // and records `theme` on its own (audit-diff's auditCellKey joins them).
   let vpLabel = vpName + themeTag(theme);
+  const boot = timings.sequence(vpLabel);
+  boot.start("context-setup");
   const geometryDpr = !wantShots && vpEntry[4]?.nativeDensity ? { deviceScaleFactor: 2 } : {};
   const ctx = await browser.newContext({ ...vpOpts, ...geometryDpr, colorScheme: theme });
   await ctx.addInitScript(themeInitScript, { key: THEME_KEY, theme });
@@ -756,6 +766,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 120)));
   let booted = false, applied = null;
   try {
+    boot.start("page-navigation");
     // 90s, NOT the 30s default. The three largest desktop viewports
     // (1440x900, 1920x1080, 1920x937) ALL failed `page.goto` at exactly 30000ms
     // in the 2026-08-08 sweep — 114 cells, every screen in three columns,
@@ -765,6 +776,7 @@ async function sweepViewport(vpEntry0, scale, theme) {
     // measurement of the machine, not of the page. docs/COMPONENTS.md already
     // records the same trap costing 98 cells once before.
     await page.goto(bootUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
+    boot.start("app-readiness");
     await page.waitForFunction(() => window.__apex && window.__apex.race, null, { polling: 100, timeout: 60000 });
     // Stop the render loop first: the 3D scene starves the compositor, which
     // makes every later wait and every screenshot an order slower.
@@ -785,7 +797,9 @@ async function sweepViewport(vpEntry0, scale, theme) {
     // there are 120 of them and "skipped" is a perfectly good result.
     page.setDefaultTimeout(12000);
     booted = true;
+    boot.complete();
   } catch (e) {
+    boot.complete(e);
     console.log(`${vpLabel}: BOOT FAILED — ${e.message.split("\n")[0]}`);
   }
   // In-race screens need a track built, which is the one slow step left; run
@@ -802,11 +816,13 @@ async function sweepViewport(vpEntry0, scale, theme) {
     } else expanded.push(s);
   }
   for (const screen of expanded) {
+    const measurement = timings.sequence(`${vpLabel}/${screen.id}`);
     const cell = { producer: "layout-audit", root: screen.root, viewport: vpName, theme, why, screen: screen.id, screenName: screen.name };
     if (applied) cell.scaleApplied = applied;
     errors = [];
     if (!booted) cell.skipped = "boot failed";
     else try {
+      measurement.start("dialog-readiness");
       // Back to the title: closing the overlays is not enough, because the app
       // hides #overlay when one opens — leaving nothing for the next cell to
       // click. Geometry probing does not need the state machine to agree, only
@@ -888,12 +904,14 @@ async function sweepViewport(vpEntry0, scale, theme) {
       if (screen.id.split("#")[0] === "select") {
         await page.waitForFunction(previewMapSettled, null, { polling: 100, timeout: 5000 }).catch(() => {});
       }
+      measurement.start("geometry-probe");
       await ensureTapFloor(page);
       Object.assign(cell, await page.evaluate(PROBE, screen.root));
       // PAINTED sizes (what the screen shows after zoom), every cell (#5234): additive, no existing row changes.
       cell.paint = await page.evaluate(measurePaintInPage, { roots: screen.root, insets: paintBox }).then((raw) => summarisePaint(raw)).catch(() => null);
       cell.environment = await page.evaluate(captureAuditEnvironment, { root: screen.root, source, adjustments: ["content-visibility:visible!important"] }).catch(() => null);
       cell.selectorIndex = await page.evaluate(captureAuditSelectors, { root: screen.root, selectors: auditFindingSelectors(cell) }).catch(() => ({}));
+      if (wantShots || wantDom) measurement.start("cell-artifacts");
       if (wantShots) {
         const file = `${screen.id}__${vpLabel}.png`;
         await page.screenshot({ path: path.join(SHOT_DIR, file), timeout: 300000 });
@@ -905,7 +923,9 @@ async function sweepViewport(vpEntry0, scale, theme) {
         fs.writeFileSync(path.join(DOM_DIR, domFile), JSON.stringify(dom, null, 2));
         cell.dom = "dom/" + domFile;
       }
+      measurement.complete();
     } catch (e) {
+      measurement.complete(e);
       cell.skipped = e.message.split("\n")[0].slice(0, 120);
     }
     cell.errors = errors;
@@ -935,8 +955,11 @@ async function sweepViewport(vpEntry0, scale, theme) {
   await ctx.close();
 }
 
+const reportTiming = timings.sequence("matrix");
+reportTiming.start("browser-teardown");
 await browser.close();
 await server.close();
+reportTiming.start("artifact-write");
 
 // MERGE, don't clobber: a filtered run (--screens / --viewports) must top up the
 // grid rather than replace it with its own twelve cells, or re-running one
@@ -961,6 +984,7 @@ fs.writeFileSync(path.join(OUT, "audit.json"), JSON.stringify({
   rows: merged,
 }, null, 2));
 writeIndex(merged);
+reportTiming.complete();
 // COUNT SKIPS SEPARATELY, AND SAY SO. A skipped cell is neither a pass nor a
 // finding: nothing was measured. Folding it into one "something to look at"
 // number made both readings wrong at once — a run with 40 skips looked like a

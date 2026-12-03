@@ -317,6 +317,24 @@ test('the first save in a process reaps artifacts older than the TTL and keeps f
   assert.equal(fs.existsSync(fresh), true);
 });
 
+test('an active process sweeps expired artifacts again after the sweep interval', t => {
+  const root = fixture(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const retained = saveOutputArtifact({ first: true }, { root });
+  const stale = path.join(root, retained.path);
+  const expired = (now - ARTIFACT_TTL_MS - 60000) / 1000;
+  fs.utimesSync(stale, expired, expired);
+  const fresh = saveOutputArtifact({ second: true }, { root });
+  now += 30 * 60 * 1000;
+  saveOutputArtifact({}, { root });
+  assert.equal(fs.existsSync(stale), true, 'saves within the interval do not rescan');
+  now += 30 * 60 * 1000;
+  saveOutputArtifact({}, { root });
+  assert.equal(fs.existsSync(stale), false);
+  assert.equal(readOutputArtifact({ root, artifact: fresh }).text, '{"second":true}');
+});
+
 test('exact collection pages recover all omitted rows without advancing upstream cursors', t => {
   const root = fixture(t);
   const rows = Array.from({ length: 40 }, (_, id) => ({ id, value: `é${id}` }));
@@ -335,6 +353,29 @@ test('exact collection pages recover all omitted rows without advancing upstream
   assert.throws(() => readOutputCollection({ root, artifact, pointer: '/structuredContent/rows', limit: 101 }), /limit/);
   const cliPage = cli(root, ['--read', artifact.path, '--pointer', '/structuredContent/rows', '--offset', '3', '--limit', '2']);
   assert.deepEqual(JSON.parse(cliPage.stdout).items, rows.slice(3, 5));
+});
+
+test('collection pages cap bytes without skipping whole rows', t => {
+  const root = fixture(t);
+  const rows = Array.from({ length: 3 }, (_, id) => ({ id, value: '雨'.repeat(44000) }));
+  const artifact = saveOutputArtifact(rows, { root });
+  const recovered = [];
+  for (let offset = 0; offset !== null;) {
+    const page = readOutputCollection({ root, artifact, offset });
+    assert.equal(page.displayedItems, 1);
+    assert.equal(page.omittedItems, rows.length - offset - 1);
+    assert.ok(Buffer.byteLength(JSON.stringify(page.items)) <= 262144);
+    assert.equal(page.nextOffset, offset + 1 < rows.length ? offset + 1 : null);
+    recovered.push(...page.items);
+    offset = page.nextOffset;
+  }
+  assert.deepEqual(recovered, rows);
+
+  const oversized = saveOutputArtifact(['first', '雨'.repeat(90000), 'last'], { root });
+  const prefix = readOutputCollection({ root, artifact: oversized });
+  assert.deepEqual(prefix.items, ['first']);
+  assert.equal(prefix.nextOffset, 1);
+  assert.throws(() => readOutputCollection({ root, artifact: oversized, offset: 1 }), /row at offset 1 exceeds.*use byte pages/);
 });
 
 test('opt-in progress exposes running status before completion without stdout preambles', async t => {

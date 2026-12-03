@@ -267,6 +267,10 @@ const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export function pngProblem(file) {
   let buf;
   try { buf = fs.readFileSync(file); } catch (e) { return `unreadable (${e.code || e.message})`; }
+  return pngBytesProblem(buf);
+}
+
+export function pngBytesProblem(buf) {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIG)) return "not a PNG (bad signature)";
   let off = 8, first = true, sawEnd = false;
   while (off + 12 <= buf.length) {

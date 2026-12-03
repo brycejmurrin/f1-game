@@ -173,3 +173,138 @@ test("daemon shutdown drops incomplete uploads before cleaning up a paused targe
     assert.ok(c.calls.some(x => x.method === "Debugger.resume"));
   } finally { req.destroy(); await daemon.close(); }
 });
+
+function httpTool(daemon, name, args = {}) {
+  return debuggerRequest("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    daemon.server.address().port).then(reply => reply.result);
+}
+
+test("failed automatic exception resume becomes inspectable and manually resumable over HTTP", { timeout: 2500 }, async t => {
+  const { s, c } = await attached();
+  const daemon = await startDebuggerHttp({ session: s, port: 0 });
+  t.after(() => daemon.close());
+  const waiting = Promise.withResolvers(), automatic = Promise.withResolvers();
+  let failedResume = false;
+  c.reply = async (method, params) => {
+    if (method === "Debugger.resume" && !failedResume) { failedResume = true; return automatic.promise; }
+    if (method === "Debugger.resume") c.emit("Debugger.resumed");
+    if (method === "Runtime.evaluate" && params.expression === "fixture()") { waiting.resolve(); return { result: { type: "undefined" } }; }
+    if (method === "Debugger.evaluateOnCallFrame") return { result: { type: "number", value: 42 } };
+    return {};
+  };
+  assert.equal((await httpTool(daemon, "debugger_exception_log", { action: "start" })).isError, false);
+  const breaking = httpTool(daemon, "debugger_break", { breakpoints: [], trigger: "fixture()", frames: 0, timeoutMs: 1800 });
+  await waiting.promise;
+  c.emit("Debugger.paused", { reason: "promiseRejection", data: { type: "string", value: "fixture rejection" }, callFrames: [frame] });
+  assert.equal((await httpTool(daemon, "debugger_state")).structuredContent.paused, false);
+  automatic.reject(Error("injected automatic resume failure"));
+  const hit = (await breaking).structuredContent;
+  assert.equal(hit.paused, true);
+  assert.equal(hit.cause, "exception");
+  assert.equal(hit.exception.value, "fixture rejection");
+  assert.equal(hit.autoResumeError, "injected automatic resume failure");
+  assert.ok(hit.waitedMs < 1800, "an automatic resume failure should wake the breakpoint waiter");
+  const pause = (await httpTool(daemon, "debugger_state")).structuredContent.pause;
+  assert.equal(pause.token, hit.token);
+  assert.equal(pause.frames[0].callFrameId, frame.callFrameId);
+  assert.equal((await httpTool(daemon, "debugger_exception_log", { action: "read" })).structuredContent.total, 1);
+  const evaluated = await httpTool(daemon, "debugger_evaluate", { pauseToken: hit.token, expression: "answer" });
+  assert.equal(evaluated.structuredContent.result.value, 42);
+  const resumed = await httpTool(daemon, "debugger_control", { action: "resume", pauseToken: hit.token });
+  assert.equal(resumed.structuredContent.paused, false);
+  assert.equal((await httpTool(daemon, "debugger_evaluate", { pauseToken: hit.token, expression: "answer" })).isError, true);
+});
+
+test("debugger_break may opt out of waiting after a settled trigger while default mode catches delayed pauses", { timeout: 4000 }, async t => {
+  const { s, c } = await attached();
+  const daemon = await startDebuggerHttp({ session: s, port: 0 });
+  t.after(() => daemon.close());
+  let triggerFinished;
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate" && ["fixture()", "throwFixture()"].includes(params.expression)) {
+      triggerFinished?.resolve();
+      return params.expression === "fixture()" ? { result: { type: "number", value: 42 } } : { exceptionDetails: { text: "Uncaught" } };
+    }
+    if (method === "Debugger.resume") c.emit("Debugger.resumed");
+    return {};
+  };
+  for (const [trigger, status] of [["fixture()", "completed"], ["throwFixture()", "exception"]]) {
+    const result = await httpTool(daemon, "debugger_break", { breakpoints: [], trigger, stopOnTriggerComplete: true, timeoutMs: 3000 });
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.paused, false);
+    assert.equal(result.structuredContent.operation.status, status);
+    assert.equal(result.structuredContent.note, "The trigger settled before any pause; stopped waiting (stopOnTriggerComplete:true).");
+    assert.ok(result.structuredContent.waitedMs < 3000);
+  }
+
+  triggerFinished = Promise.withResolvers();
+  const delayed = httpTool(daemon, "debugger_break", { breakpoints: [], trigger: "fixture()", frames: 0, timeoutMs: 1000 });
+  await triggerFinished.promise;
+  const meanwhile = (await httpTool(daemon, "debugger_state")).structuredContent;
+  assert.equal(meanwhile.operations.at(-1).status, "completed");
+  paused(c);
+  const hit = (await delayed).structuredContent;
+  assert.equal(hit.paused, true);
+  assert.equal(hit.stack[0], `run ${frame.url}:4:3`);
+
+  await httpTool(daemon, "debugger_control", { action: "resume", pauseToken: hit.token });
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate" && params.expression === "fixture()") {
+      paused(c);
+      return { result: { type: "number", value: 42 } };
+    }
+    return {};
+  };
+  const concurrent = await httpTool(daemon, "debugger_break", { breakpoints: [], trigger: "fixture()", frames: 0, stopOnTriggerComplete: true });
+  assert.equal(concurrent.structuredContent.paused, true, "an inspectable pause takes priority over completion");
+  assert.notEqual(concurrent.structuredContent.token, hit.token);
+});
+
+test("temporary break workflows reject occupied or repeated positions before making any CDP changes", async t => {
+  const { s, c } = await attached();
+  const daemon = await startDebuggerHttp({ session: s, port: 0 });
+  t.after(() => daemon.close());
+  const location = { url: frame.url, line: 4 }, free = { url: frame.url, line: 5 };
+  const existing = await httpTool(daemon, "debugger_breakpoint", { ...location, condition: "marker < 1" });
+  assert.equal(existing.isError, false);
+  const before = c.calls.length;
+  const occupied = await httpTool(daemon, "debugger_break", { breakpoints: [free, location], trigger: "fixture()", resume: true });
+  assert.equal(occupied.isError, true);
+  assert.equal(occupied.structuredContent.error, `Temporary break workflow would replace an existing breakpoint at ${location.url}:4:1. Choose a different position.`);
+  const repeated = await httpTool(daemon, "debugger_break", { breakpoints: [free, { ...free, column: 1 }], keep: false });
+  assert.equal(repeated.isError, true);
+  assert.equal(repeated.structuredContent.error, `Temporary break workflow needs distinct breakpoint positions. Repeated position ${free.url}:5:1.`);
+  assert.equal(c.calls.length, before);
+  const state = (await httpTool(daemon, "debugger_state")).structuredContent;
+  assert.equal(state.breakpointCount, 1);
+  assert.equal(state.breakpoints[0].id, existing.structuredContent.id);
+  assert.equal(state.breakpoints[0].condition, "marker < 1");
+});
+
+test("daemon shutdown detaches despite an already dispatched HTTP request stuck in CDP", { timeout: 2500 }, async () => {
+  const { s, c } = await attached();
+  paused(c);
+  c.emit("Debugger.scriptParsed", { scriptId: "s1", url: frame.url, startLine: 0, endLine: 1 });
+  const sent = Promise.withResolvers(), held = Promise.withResolvers();
+  c.reply = async method => {
+    if (method === "Debugger.getScriptSource") { sent.resolve(); return held.promise; }
+    if (method === "Debugger.resume") c.emit("Debugger.resumed");
+    return {};
+  };
+  const daemon = await startDebuggerHttp({ session: s, port: 0 });
+  const port = daemon.server.address().port;
+  const source = httpTool(daemon, "debugger_source", { scriptId: "s1" }).catch(error => error);
+  try {
+    await sent.promise;
+    const [a, b] = await Promise.all([daemon.close(), daemon.close()]);
+    assert.equal(a, b);
+    assert.deepEqual(a.cleanupErrors, []);
+    assert.equal(a.resumedEventObserved, true);
+    assert.equal(c.closed, true);
+    assert.equal(s.state().connected, false);
+    assert.equal(daemon.server.listening, false);
+    const error = await source;
+    assert.equal(error instanceof Error, true);
+    assert.equal(error.message.split("; start")[0], `Debugger daemon unavailable (nothing listening on 127.0.0.1:${port}) or request timed out`);
+  } finally { held.resolve({ scriptSource: "fixture" }); await daemon.close(); }
+});
