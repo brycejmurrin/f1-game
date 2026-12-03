@@ -372,7 +372,9 @@ test("previewMap: ready → one preview message, an 8 s cap, the answer adopted 
   assert.equal(timers[0].live, false, "the init timer was cleared");
   assert.deepEqual(liveTimers(), [8000], "the preview cap is min(ANSWER_MS, 8000)");
   const m = workers[0].posts.at(-1);
-  assert.deepEqual({ ...m }, { type: "preview", seq: 1, idx: 1, id: "monza", banking: false });
+  const { circuit, ...rest } = m;
+  assert.deepEqual(rest, { type: "preview", seq: 1, idx: 1, id: "monza", banking: false });
+  assert.match(circuit, /\/js\/circuits\/monza\.js\b/, "the preview names its one circuit file (#7918 m8)");
   workers[0].onmessage({ data: { type: "preview", seq: 1, track: { n: 3 }, sceneryShift: 0.25 } });
   assert.equal(await p, true);
   assert.equal(def._sceneryShift, 0.25);
