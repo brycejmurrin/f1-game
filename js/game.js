@@ -341,7 +341,7 @@ const { VMAX, ACCEL, BRAKE, REVERSE_MAX, REVERSE_ACCEL, COAST_DRAG,
         LONG_GRIP, GRASS_V, KERB_SHAKE, KERB_CUE_HOLD,
         DEPLOY_A,
         OT_GAP, GEARS, GEAR_TOP, IDLE_RPM, MAX_RPM, diffRow, BAND_CEIL,
-        TOW_RANGE, TOW_FADE, TOW_HALF_W } = PhysicsConsts;
+        TOW_RANGE, TOW_FADE, TOW_HALF_W, REGEN_BRAKE_MUL, REGEN_PEDAL_K } = PhysicsConsts;
 // X_VMAX_GAIN_*/X_DF_LOSS_*/X_COAST_CUT_*/DRAIN_*/REGEN_LO|HI/OT_TIME_* now
 // live behind PaceMath (js/race/pace-math.js) — it reads PhysicsConsts itself.
 // Global pace multiplier on top speed AND acceleration, applied to EVERY car
@@ -5598,7 +5598,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);
     }
-    c.energy = Math.min(1, c.energy + regenFor(c) * 1.6 * regenSpeedK(c) * dt);
+    c.energy = Math.min(1, c.energy + regenFor(c) * REGEN_BRAKE_MUL * (c.human ? Math.min(1, REGEN_PEDAL_K * brakeLvl) : 1) * regenSpeedK(c) * dt);   // the player's pedal scales it (#7922 m3)
   } else if (!onThrottle) {
     // coasting: gentle engine-braking/drag both ways (don't snap reverse to 0).
     // X-mode sheds part of that drag — a lift-and-coast in the low-drag wing
