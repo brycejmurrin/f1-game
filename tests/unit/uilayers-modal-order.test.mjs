@@ -457,11 +457,11 @@ test("an unsupported :modal selector retains ordinary layer ranking", () => {
   assert.equal(U.top().id, "datahub");
 });
 
-// ── onFocusIn stands aside for LAYER_SKIP layers ────────────────────────────
+// ── onFocusIn stands aside for selfFocus layers ────────────────────────────
 // scanLayers already skips rotate-device / photo-controls (no focus memory).
 // onFocusIn used to ignore that list and pull Tab into the fly-cam's buttons,
-// turning Space into a click — the same failure LAYER_SKIP documents.
-test("TopModal.onFocusIn does not trap Tab into a LAYER_SKIP layer", () => {
+// turning Space into a click — the same failure the selfFocus flag documents.
+test("TopModal.onFocusIn does not trap Tab into a selfFocus layer", () => {
   const doc = { activeElement: null };
   const flyBtn = {
     id: "pc-exit", hidden: false, disabled: false, tagName: "BUTTON",
@@ -492,6 +492,7 @@ test("TopModal.onFocusIn does not trap Tab into a LAYER_SKIP layer", () => {
     window: {
       UiLayers: {
         LAYER_IDS: ["photo-controls"],
+        SELF_FOCUS_IDS: ["photo-controls"], // its DEFS selfFocus flag (layer-flags-pin.test.mjs)
         top: () => photo,
         shown,
       },
@@ -507,11 +508,11 @@ test("TopModal.onFocusIn does not trap Tab into a LAYER_SKIP layer", () => {
   assert.equal(doc.activeElement, stray);
   context.window.TopModal.onFocusIn({ target: stray });
   assert.equal(doc.activeElement, stray,
-    "focus stays on the stray control — photo-controls is LAYER_SKIP, not a menu trap");
+    "focus stays on the stray control — photo-controls is selfFocus, not a menu trap");
 });
 
 // #6261: the portrait rotation blocker is CSS-shown (never a native modal) and
-// LAYER_SKIP keeps it out of focus memory — but it must still contain Tab and
+// its selfFocus flag keeps it out of focus memory — but it must still contain Tab and
 // pull a stray focus back, or the covered HUD's Pause takes the keyboard.
 test("#6261: the rotation blocker contains Tab and pulls stray focus off the covered HUD", () => {
   const doc = { activeElement: null }, keydown = [];
