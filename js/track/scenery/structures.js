@@ -518,20 +518,26 @@ const SceneryStructures = (function () {
         }
         return tops.get(k);
       };
+      // TecPro blocks are flat-topped: on an inside bend neighbours overlap and their
+      // tops lay coplanar (Shanghai, 0.7 mm). Every other block sits MIN_SEP lower (#7910).
+      let blk = 0;
       along(s0, s1, 3.4, (k, spacing) => {
         const p = anchor(k, side, gap);
         if (SceneryGuards.refuseOnRoad(ctx, "tyreWall", p.c[0], p.c[2], 1.0, () => `tyreWall SUPPRESSED at k=${k} side=${side}: gap=${gap}`)) {
           return;
         }
         // Same split as guardrail: fixed tyre stack, length-scaled conveyor cap.
-        const place = { o: p.c, r: p.r, u: p.u, t: p.t };
+        const drop = st === "tecpro" && (blk++ & 1) ? TrackGeom.MIN_SEP : 0;
+        const place = { o: drop ? vadd(p.c, p.u, -drop) : p.c, r: p.r, u: p.u, t: p.t };
         ctx.instance(stackKey, place,                                           // base sunk
           (rec) => {
             if (HI && st === "tecpro") {
               // TecPro block: chamfered vertical edges (two crossed boxes), the moulded
               // strap bands and the steel pin cap (~1.5 x 1.2 x 0.6 m blocks, strapped).
-              rec.box([0, 0.20, 0], [1.5, 1.2, 1.44], cap);
-              rec.box([0, 0.20, 0], [1.36, 1.2, 1.6], cap);
+              // The body runs 5 cm deeper than a flush base (y 0.175, h 1.25, top unmoved): at
+              // 2 cm a sloped verge still put Monza's under a hut base 12 mm away (flatCoplanar, #7910).
+              rec.box([0, 0.175, 0], [1.5, 1.25, 1.44], cap);
+              rec.box([0, 0.175, 0], [1.36, 1.25, 1.6], cap);
               const band = [cap[0] * 0.72, cap[1] * 0.72, cap[2] * 0.74];
               for (const y of [0.02, 0.50]) rec.box([0, y, 0], [1.54, 0.12, 1.48], band);
               rec.box([0, 0.86, 0], [1.5, 0.14, 1.6], tyre);
@@ -551,7 +557,7 @@ const SceneryStructures = (function () {
                   rec.cyl([x + (i & 1 ? 0.02 : -0.02), -0.33 + i * 0.31, z], 0.55, 0.25, tyre, 7);
               }
             } else if (st === "tecpro") {
-              rec.box([0, 0.20, 0], [1.5, 1.2, 1.6], cap);
+              rec.box([0, 0.175, 0], [1.5, 1.25, 1.6], cap);
               rec.box([0, 0.86, 0], [1.5, 0.14, 1.6], tyre);
             } else if (st === "airfence") {
               rec.frustum([0, -0.35, 0], 1.05, 0.72, 1.45, cap, 8);
