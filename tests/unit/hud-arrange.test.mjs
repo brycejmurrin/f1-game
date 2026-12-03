@@ -173,6 +173,7 @@ function editor(pieceId = "piece", options = {}) {
     focus() { doc.activeElement = this; }
   }
   const body = new El(); body.dataset = {};
+  if (options.desktop !== undefined) body.classList = { contains: name => name === "desktop" && options.desktop };
   const doc = { body, createElement: tag => new El(tag), activeElement: null,
     documentElement: { clientWidth: options.layoutWidth || 0, clientHeight: options.layoutHeight || 0 },
     getElementById: id => ids.get(id), querySelector: sel => ids.get(sel.slice(1)),
@@ -209,6 +210,9 @@ function editor(pieceId = "piece", options = {}) {
       if (options.movable) return Object.fromEntries(movable.filter(id => values.has(key(sn, pn, id))).map(id => [id, get(id, sn, pn)]));
       const entry = values.get(key(sn, pn));
       return entry ? {...entry} : null;
+    }, stagePlacements(placements, sn, pn) {
+      for (const [id, placement] of Object.entries(placements)) this.set(id, placement, sn, pn, true);
+      return true;
     }, restoreSnapshot(sn, pn, snapshot) {
       if (options.movable) {
         for (const id of movable) {
@@ -244,13 +248,14 @@ function editor(pieceId = "piece", options = {}) {
     HudLayout: layout, M4: { clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)) }, Log: { info() {} },
     requestAnimationFrame: fn => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: n => frames.delete(n),
     MutationObserver: class { constructor(fn) { observers.push(fn); } observe() {} } };
+  if (options.queueMicrotask) ctx.queueMicrotask = options.queueMicrotask;
   if (options.phonePreset) ctx.HudLayoutEditor = { phoneHelmetPreset: () => options.phonePreset };
   vm.createContext(ctx); vm.runInContext(ROW, ctx); ctx.SettingRow = ctx.window.SettingRow;
   if (options.island) vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
   loadDom(ctx);
   loadUiShape(ctx);
   loadUiShape(ctx); vm.runInContext(SRC.replace(/^const\b/gm, 'var'), ctx);
-  const api = ctx.HudArrange.create({ $: id => ids.get(id) });
+  const api = ctx.HudArrange.create({ $: id => ids.get(id) }, { switchToButtons: options.switchToButtons });
   const fire = (name, args = {}) => { const e = { target: ids.get(pieceId), pointerId: 1, clientX: 100, clientY: 100, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...args }; for (const fn of listeners[name] || []) fn(e); };
   const tick = () => { const todo = [...frames.values()]; frames.clear(); for (const fn of todo) fn(); };
   return { api, fire, tick, writes, stats, ids, frames, doc, get, observers, on, visibilityWrites, preferences, viewport,
@@ -282,15 +287,23 @@ test("reference tools align one axis, match painted size and undo each edit inde
   e.api.setEditing(true);
   const reference = e.ids.get("hud-arrange-reference");
   const action = e.ids.get("hud-arrange-reference-action");
+  const apply = e.ids.get("hud-arrange-apply-alignment");
   e.ids.get("hud-arrange-move").onclick();
   e.ids.get("hud-arrange-reference-tools").onclick();
   assert.deepEqual(reference.children.map(option => option.value), ["", "timing"]);
+  assert.equal(apply.disabled, true);
   reference.value = "timing";
   reference.onchange();
-  const choose = value => { action.value = value; action.onchange(); };
   choose("right");
+  assert.equal(apply.disabled, false);
+  assert.equal(e.writes.length, 0);
+  assert.equal(e.ids.get("hud-arrange-undo").disabled, true);
+  apply.onclick();
   assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
+  assert.equal(action.value, "right");
   choose("width");
+  assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
+  apply.onclick();
   assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 200 });
   assert.equal(e.ids.get("piece").getBoundingClientRect().height, 40);
   assert.equal(e.stats.saves, 0);
@@ -298,10 +311,42 @@ test("reference tools align one axis, match painted size and undo each edit inde
   assert.deepEqual(e.get("piece"), { x: 25, y: 0, s: 100 });
   e.ids.get("hud-arrange-done").onclick();
   assert.equal(e.stats.saves, 1);
+
+  function choose(value) { action.value = value; action.onchange(); }
+});
+
+test("place above and below retain the horizontal position and leave a six pixel gap", () => {
+  const e = editor("piece", {
+    layoutWidth: 800, layoutHeight: 400,
+    rect: { left: 20, top: 40, width: 40, height: 20 },
+    references: { map: { left: 180, top: 100, width: 80, height: 30 } },
+  });
+  e.api.setEditing(true);
+  e.ids.get("hud-arrange-move").onclick();
+  e.ids.get("hud-arrange-reference-tools").onclick();
+  const reference = e.ids.get("hud-arrange-reference");
+  const action = e.ids.get("hud-arrange-reference-action");
+  const apply = e.ids.get("hud-arrange-apply-alignment");
+  const piece = e.ids.get("piece");
+  reference.value = "map";
+  reference.onchange();
+  const choose = value => { action.value = value; action.onchange(); apply.onclick(); };
+  choose("above");
+  assert.equal(piece.getBoundingClientRect().bottom, 94);
+  assert.equal(piece.getBoundingClientRect().left, 20);
+  const writes = e.writes.length;
+  choose("above");
+  assert.equal(e.writes.length, writes, "the already aligned widget needs no changes");
+  choose("below");
+  assert.equal(piece.getBoundingClientRect().top, 136);
+  assert.equal(piece.getBoundingClientRect().left, 20);
+  assert.equal(piece.getBoundingClientRect().width, 40);
+  e.ids.get("hud-arrange-undo").onclick();
+  assert.equal(piece.getBoundingClientRect().bottom, 94);
 });
 
 test("visible control groups are position references and offer no size match", () => {
-  const e = editor("piece", { layoutWidth: 852, layoutHeight: 393, controls: {
+  const e = editor("piece", { layoutWidth: 852, layoutHeight: 450, controls: {
     "btn-brake": { left: 739, top: 138, width: 97, height: 121 },
     "btn-throttle": { left: 739, top: 263, width: 97, height: 121 },
     "btn-steer-left": { left: 16, top: 270, width: 112, height: 104 },
@@ -312,16 +357,25 @@ test("visible control groups are position references and offer no size match", (
   e.ids.get("hud-arrange-move").onclick();
   e.ids.get("hud-arrange-reference-tools").onclick();
   const reference = e.ids.get("hud-arrange-reference"), action = e.ids.get("hud-arrange-reference-action");
+  const apply = e.ids.get("hud-arrange-apply-alignment");
   assert.deepEqual(reference.children.map(({ value }) => value), ["", "#pedals", "#steering", "#race-menu"]);
   reference.value = "#pedals";
   reference.onchange();
   assert.ok(action.children.find(({ value }) => value === "width").disabled);
   action.value = "width";
   action.onchange();
+  assert.equal(apply.disabled, true);
+  apply.onclick();
   assert.equal(e.writes.length, 0);
   action.value = "right";
   action.onchange();
+  apply.onclick();
   assert.equal(e.ids.get("piece").getBoundingClientRect().right, 836);
+  assert.equal(action.children.find(({ value }) => value === "below").disabled, false);
+  action.value = "below";
+  action.onchange();
+  apply.onclick();
+  assert.ok(Math.abs(e.ids.get("piece").getBoundingClientRect().top - 390) < 1e-6, "uses the bottom edge of the whole pedal pair");
   assert.ok(e.writes.every(({ id }) => id === "piece"));
 });
 
@@ -395,17 +449,21 @@ test("a session lock protects geometry and can be undone", () => {
   assert.equal(e.writes.at(-1).v.x, 1);
 });
 
-test("expanded preview restores paint after a toggle and when leaving Arrange", () => {
+test("expanded preview restores paint when it ends or when leaving Arrange", () => {
   const e = editor();
   const lap = e.doc.createElement("div");
   lap.id = "hud-lap"; lap.textContent = "2/5";
   e.doc.body.appendChild(lap);
   e.api.setEditing(true);
   const button = e.ids.get("hud-arrange-expanded-preview");
+  const end = e.ids.get("hud-arrange-end-preview");
+  assert.equal(end.hidden, true);
   button.onclick();
   assert.equal(lap.textContent, "78/78");
   assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), true);
-  button.onclick();
+  assert.equal(end.hidden, false);
+  end.onclick();
+  assert.equal(end.hidden, true);
   assert.equal(lap.textContent, "2/5");
   button.onclick();
   e.api.setEditing(false, true, false);
@@ -426,16 +484,20 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   rel.appendChild(player);
   e.api.setEditing(true);
   const tools = e.ids.get("hud-arrange-move"), preview = e.ids.get("hud-arrange-expanded-preview");
+  const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
   assert.equal(tools.textContent, "Show tools");
-  assert.equal(e.doc.activeElement, tools);
+  assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
   assert.equal(ahead.textContent, "▲ NOR 12.8s");
   assert.equal(rel.children.filter(el => !el.hidden).length, 5);
   assert.equal(strat.children.filter(el => !el.hidden).length, 5);
   tools.onclick();
-  preview.onclick();
+  e.ids.get("hud-arrange-reference-tools").onclick();
+  assert.equal(preview.hidden, true, "only one End preview action appears");
+  end.onclick();
+  assert.equal(e.doc.activeElement, tools);
   assert.deepEqual(rel.children, [player]);
   assert.equal(player.hidden, false);
   assert.equal(ahead.getAttribute("data-pit"), "IN");
@@ -449,17 +511,18 @@ test("expanded preview keeps a HUD write made while it was up", () => {
   e.doc.body.appendChild(lap);
   e.api.setEditing(true);
   const button = e.ids.get("hud-arrange-expanded-preview");
+  const end = e.ids.get("hud-arrange-end-preview");
   button.onclick();
   assert.equal(lap.textContent, "78/78");
   lap.textContent = "3/5";
-  button.onclick();
+  end.onclick();
   assert.equal(lap.textContent, "3/5", "the live write wins over the captured text");
   const delta = e.doc.createElement("div");
   delta.id = "hud-delta"; delta.hidden = false;
   e.doc.body.appendChild(delta);
   button.onclick();
   delta.hidden = true;
-  button.onclick();
+  end.onclick();
   assert.equal(delta.hidden, true, "a live hide made during the preview survives");
   assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
 });
@@ -471,6 +534,65 @@ test("Fit with no map or tower leaves the expanded preview as it found it", () =
   assert.ok(fit, "the Fit button exists");
   fit.onclick();
   assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), false);
+});
+
+test("successful Fit leaves the user's expanded preview choice in place", () => {
+  for (const prior of [true, false]) {
+    const e = editor("sectors", {
+      on: ["pos", "lap", "time", "best", "delta", "sectors"],
+      rect: { left: 710, top: 71, width: 50, height: 52 },
+      references: { map: { left: 16, top: 8, width: 170, height: 160 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+    });
+    const lap = e.doc.createElement("div");
+    lap.id = "hud-lap";
+    lap.textContent = "2/5";
+    e.doc.body.appendChild(lap);
+    e.api.setEditing(true);
+    const preview = e.ids.get("hud-arrange-expanded-preview");
+    if (prior) preview.onclick();
+    e.ids.get("hud-arrange-fit").onclick();
+    assert.ok(e.writes.length, "Fit successfully changed the layout");
+    assert.equal(e.doc.body.hasAttribute("data-hud-expanded-preview"), prior);
+    assert.equal(e.ids.get("hud-arrange-end-preview").hidden, !prior);
+    assert.equal(lap.textContent, prior ? "78/78" : "2/5");
+  }
+});
+
+test("Presets has its own tab when the iPhone HUD preset is available", () => {
+  for (const available of [true, false]) {
+    const e = editor("piece", { phonePreset: available ? {} : null });
+    e.api.setEditing(true);
+    e.ids.get("hud-arrange-move").onclick();
+    const trigger = e.ids.get("hud-arrange-preset-tools");
+    const panel = e.ids.get("hud-arrange-preset-tools-panel");
+    const button = e.ids.get("hud-arrange-phone-preset");
+    assert.ok(panel.contains(button));
+    assert.equal(trigger.hidden, !available);
+    assert.equal(panel.hidden, true);
+    if (available) {
+      trigger.onclick();
+      assert.equal(panel.hidden, false);
+      assert.equal(trigger.getAttribute("aria-pressed"), "true");
+    }
+  }
+});
+
+test("the iPhone HUD preset and Fit leave a locked panel and its draft history alone", () => {
+  const e = editor("sectors", {
+    phonePreset: { sectors: { x: 0, y: 0, s: 100 } },
+    on: ["pos", "lap", "time", "best", "delta", "sectors"],
+    references: { map: { left: 16, top: 8, width: 170, height: 160 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+  });
+  e.api.setEditing(true);
+  e.ids.get("hud-arrange-lock").onclick();
+  e.ids.get("hud-arrange-phone-preset").onclick();
+  assert.match(e.ids.get("hud-arrange-hint").textContent, /Unlock a panel/);
+  e.ids.get("hud-arrange-fit").onclick();
+  assert.match(e.ids.get("hud-arrange-hint").textContent, /No visible, unlocked panels/);
+  assert.equal(e.writes.length, 0);
+  const undo = e.ids.get("hud-arrange-undo");
+  undo.onclick();
+  assert.equal(undo.disabled, true, "only the lock created an Undo entry");
 });
 
 test("Notch right fits an Edge space readout to the right gutter above the island", () => {
@@ -496,6 +618,29 @@ test("Notch right fits an Edge space readout to the right gutter above the islan
   assert.equal(placed.right, 836);
   assert.ok(placed.bottom <= 130);
   assert.deepEqual(map.getBoundingClientRect(), mapBefore);
+});
+
+test("Fit keeps custom Notch right Edge space Gaps in the map stack", () => {
+  for (const { island, edge, start, expectedLeft } of [
+    { island: "right", edge: true, start: { left: 28, top: 194 }, expectedLeft: 16 },
+    { island: "right", edge: false, start: { left: 28, top: 194 }, expectedLeft: 192 },
+    { island: "right", edge: true, start: { left: 192, top: 8 }, expectedLeft: 192 },
+    { island: "left", edge: true, start: { left: 28, top: 194 }, expectedLeft: 192 },
+  ]) {
+    const e = editor("gaps", {
+      island, phone: true, layoutWidth: 852, layoutHeight: 393,
+      insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
+      on: ["pos", "lap", "time", "best", "delta"],
+      rect: { ...start, width: 94, height: 24 },
+      references: { map: { left: 16, top: 8, width: 170, height: 160 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+    });
+    e.api.setEditing(true);
+    if (edge) e.ids.get("hud-arrange-edge").onclick();
+    e.ids.get("hud-arrange-fit").onclick();
+    const gaps = e.ids.get("gaps").getBoundingClientRect();
+    assert.ok(Math.abs(gaps.left - expectedLeft) < 1e-6, JSON.stringify({ island, edge, start, gaps }));
+    assert.ok(Math.abs(gaps.top - (expectedLeft === 16 ? 174 : 8)) < 1e-6);
+  }
 });
 
 test("Fit moves Sectors and Limits together to the notch-left pedal edge and Undo restores both", () => {
@@ -552,6 +697,31 @@ test("Fit preserves stock notch banks, follows edited pedals and honors safe mod
   }
 });
 
+test("Fit preserves a clear custom column that already aligns with the pedals", () => {
+  const e = editor("sectors", {
+    island: "left", phone: true, layoutWidth: 852, layoutHeight: 393,
+    insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
+    on: ["pos", "lap", "time", "best", "delta", "sectors", "limits"],
+    rect: { left: 744, top: 60, width: 92, height: 40 },
+    movable: { limits: { left: 744, top: 104, width: 92, height: 14 } },
+    references: { map: { left: 56, top: 8, width: 174, height: 174 }, tower: { left: 376, top: 8, width: 240, height: 44 } },
+    controls: { pausebtn: { left: 791, top: 8, width: 45, height: 40 },
+      "btn-brake": { left: 739, top: 160, width: 97, height: 121 } },
+  });
+  e.api.setEditing(true);
+  const pick = e.ids.get("hud-arrange-element"), edge = e.ids.get("hud-arrange-edge");
+  edge.onclick();
+  pick.value = "limits";
+  pick.onchange();
+  edge.onclick();
+  const draftWrites = e.writes.length;
+  e.ids.get("hud-arrange-fit").onclick();
+  assert.equal(e.writes.length, draftWrites);
+  assert.equal(e.ids.get("sectors").getBoundingClientRect().top, 60);
+  assert.equal(e.ids.get("limits").getBoundingClientRect().top, 104);
+  assert.match(e.ids.get("hud-arrange-hint").textContent, /already fit/);
+});
+
 test('editor: keyboard entry selects a readout, focuses the selector and moves with arrows', () => {
   const e = editor(); e.api.setEditing(true);
   assert.equal(e.api.selected(), 'piece'); assert.equal(e.doc.activeElement.id, 'hud-arrange-element');
@@ -560,6 +730,54 @@ test('editor: keyboard entry selects a readout, focuses the selector and moves w
   e.fire('keydown', { key: 'ArrowDown', shiftKey: true, target: e.ids.get('hud-arrange-move') });
   assert.equal(e.writes.at(-1).v.y, 5);
   e.fire('keydown', { key: 'Escape' }); assert.equal(e.api.isEditing(), false);
+});
+
+test("editor focuses its selector and restores the launcher after the modal transition", () => {
+  const tasks = [];
+  const e = editor("piece", { queueMicrotask: task => tasks.push(task) });
+  const settings = e.ids.get("pmsettings"), launcher = settings.appendChild(e.doc.createElement("button"));
+  e.viewport.UiLayers = { top: () => settings.hidden ? e.ids.get("hud-arrange-bar") : settings };
+  const tickFocus = () => { for (const task of tasks.splice(0)) task(); };
+  e.api.setEditing(true, true, true, { opener: launcher });
+  assert.equal(e.doc.activeElement, null);
+  tickFocus();
+  assert.equal(e.doc.activeElement.id, "hud-arrange-element");
+  e.api.setEditing(false);
+  assert.notEqual(e.doc.activeElement, launcher);
+  tickFocus();
+  assert.equal(e.doc.activeElement, launcher);
+  e.api.setEditing(true, true, true, { opener: launcher });
+  e.api.setEditing(false, false);
+  tickFocus();
+  assert.equal(e.doc.activeElement, launcher, "an interrupted editor does not steal focus");
+});
+
+test("the touch control switch follows device changes and reads the layout selected when loading ends", async () => {
+  let finishLoad, receivedEntry;
+  const options = {
+    desktop: true,
+    async switchToButtons(entry, active) {
+      await new Promise(resolve => { finishLoad = resolve; });
+      if (active()) receivedEntry = entry();
+      return active();
+    },
+  };
+  const e = editor("piece", options), launcher = e.ids.get("pm-hud-details-sum");
+  e.api.setEditing(true, true, true, { side: "left", opener: launcher });
+  const button = e.ids.get("hud-arrange-switch");
+  assert.ok(button.hidden);
+  options.desktop = false;
+  e.fire("resize");
+  e.tick();
+  assert.equal(button.hidden, false);
+  const switched = button.onclick();
+  const notch = e.ids.get("hud-arrange-notch-guide");
+  notch.value = "right";
+  notch.onchange();
+  finishLoad();
+  await switched;
+  assert.equal(receivedEntry.side, "right");
+  assert.equal(receivedEntry.opener, launcher);
 });
 
 test('editor: title preview restores shell visibility on normal and interrupted exits without saving it', () => {
@@ -795,7 +1013,7 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
   e.api.setEditing(true);
   const header = e.ids.get('hud-arrange-header'), toggle = e.ids.get('hud-arrange-move');
   const tools = e.ids.get('hud-arrange-tools');
-  assert.deepEqual(header.children.map(el => el.id), [
+  assert.deepEqual(header.children.filter(el => !el.hidden).map(el => el.id), [
     'hud-arrange-element', 'hud-arrange-notch-guide', 'hud-arrange-move', 'hud-arrange-cancel', 'hud-arrange-done',
   ]);
   assert.equal(tools.hidden, true);
