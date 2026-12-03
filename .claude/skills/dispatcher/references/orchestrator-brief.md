@@ -175,7 +175,7 @@ round 2).
   ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `scratch/`; act reversibly and
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
-  AskUserQuestion); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
+  AskUserQuestion while he is active, else the Needs comment); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE`, onto the status page; #7837 F3),
   `pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n` line → `WATCH #n`
@@ -183,7 +183,7 @@ round 2).
   and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,
   not "land.yml has it" (#7837 F1); at most 3 orchestrator-requested syncs at once while the CI queue is deep (F4);
   red or conflict → the owner, else one `CONTINUE PR`; green draft 30+ min, idle owner → nudge to land; fixable gate
-  row or voided `config-ok` → the owner (Bryce-only: AskUserQuestion); a merge → one line, archive the worker.
+  row or voided `config-ok` → the owner (Bryce-only: AskUserQuestion while he is active, else Needs); a merge → one line, archive the worker.
 
 ## Status page
 
@@ -229,7 +229,8 @@ is a cache of it.
 - **Stable rules from the 2026-11-30 playbook:** bodies go through a file written in an EARLIER call (`-F
   body=@<abs file>`) and the API path is spelled literally (a `$VAR` in it is refused); a hook or classifier refusal is
   final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
-  `AskUserQuestion` only while he is active in the session.
+  `AskUserQuestion` only while he is active in the session; his answer reaches the worker only as a reply on the
+  PR or issue starting `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6, the one relay form).
 
 ## Cross-host requests
 
