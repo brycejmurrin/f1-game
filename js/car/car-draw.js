@@ -1612,7 +1612,8 @@ const CarDraw = (function () {
     // #5387: each warm-built mesh once at a zero matrix (TLX mints at first draw).
     let _primeArmed = 0;   // 0 off, 1 armed, 2 primed (held)
     const _primeZ = new Float32Array(16);
-    // = game.js `const _wheelOpts` (cockpit-wheels pins it)
+    // = game.js `const _wheelOpts` (cockpit-wheels pins it). Cockpit wheels share it:
+    // both writes set emissive, then draw, before the other runs.
     const _primeWheelOpts = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
     function primeRace(paint, night) {
       if (!_primeArmed || carModelBuf || !G.cars || !G.cars.length) return 0;
@@ -1635,6 +1636,11 @@ const CarDraw = (function () {
       if (ws === "retro" && typeof CarMesh.primeRetroDigits === "function") { CarMesh.primeRetroDigits(Z); n += 40; }
       if (paint) {
         const co = coOpt(paint), cars = G.cars;
+        // #6485: one silhouette per team, drawn once per car inside the shadow bubble. The bunched
+        // start only binds the cars ahead of the camera, so a rear team's caster — or the second
+        // car of a team — mints a bind group when the field strings out. Build every caster here;
+        // primeCast draws each one on every car-map slot (and no-ops once that has happened).
+        if (gfx.primeCast && shadowCastersWanted() === true) gfx.primeCast(cars.map(c => c && teamMesh(c.team, c, true)));
         _primeWheelOpts.emissive = night ? 0.12 : 0;
         const wo = coOpt(_primeWheelOpts);
         // #6485: shared stripe (4/car, per colour) + far wheels (2F 2R/rival), at most-in-view counts; any car may fit an AI compound.
@@ -1742,8 +1748,8 @@ const CarDraw = (function () {
       // Queued with the field's decals and flushed after the car loop. The player
       // cockpit is the one queued decal that renders the PLAYER's setup parts.
       queueCarDecals(c.team, base, carDecalNum(c.team, c), true, true);
-      _cockpitWheelOpts.emissive = nite ? 0.12 : 0;
-      drawPlayerWheels(c, base, dt, _cockpitWheelOpts, true, 0.30, 1.4);
+      _primeWheelOpts.emissive = nite ? 0.12 : 0;
+      drawPlayerWheels(c, base, dt, _primeWheelOpts, true, 0.30, 1.4);
       // VISOR: the phone in the hand is the wheel — the bodywork stays, the
       // steering wheel and the dash on it do not. What a car with its wheel
       // unclipped shows instead: the column, its quick-release boss and the
@@ -2314,7 +2320,6 @@ const CarDraw = (function () {
 
     // ── cockpit-opts ────────────────────────────────────────────────
     const _cockpitOpts = { doubleSided: true, roughness: 0.88, metalness: 0.04, specular: 0.14, emissive: 0 };
-    const _cockpitWheelOpts = { roughness: 0.55, metalness: 0.30, specular: 0.45, emissive: 0, doubleSided: true };
 
     // The render loop drains the decal queue once per frame, after the bodies.
     function beginDecals() { _decalCount = 0; }

@@ -328,7 +328,7 @@
     // as tlx.js's no-track begin() path. coordinateSystem pinned so the
     // renderer's first-render sync never calls updateProjectionMatrix() and
     // clobbers the manual projection.
-    const shadowCam = new THREE.PerspectiveCamera();
+    const _primeFar = new THREE.Matrix4().makeTranslation(1e6, 1e6, 1e6); let _carPrimed = false; const shadowCam = new THREE.PerspectiveCamera();
     shadowCam.matrixAutoUpdate = false;
     shadowCam.matrixWorldAutoUpdate = false;
     shadowCam.coordinateSystem = renderer.coordinateSystem;
@@ -1346,7 +1346,7 @@
           try { renderer.setRenderTarget(prev); } catch (_) { /* already unbound */ }
         }
         return n;
-      },
+      }, primeCarCasters(meshes) { /* #6485: one draw of each shared car caster on every car-map slot, off-frustum; autoClear stays off so the live map the lit pass samples is not wiped. */ if (_carPrimed) return 1; if (!carRT || !S.carEnabled || _passOpen || !meshes || !meshes.length) return 0; const uniq = [], seen = new Set(); for (let i = 0; i < meshes.length; i++) { const g = meshes[i] && meshes[i].geo; if (!g || seen.has(g)) continue; seen.add(g); uniq.push(meshes[i]); } if (!uniq.length) return 0; const slots = meshes.length; let pl = pools.get(carRT); if (!pl) { pl = { pool: [], used: 0, prevUsed: 0 }; pools.set(carRT, pl); } const slotPool = pl.pool, all = castScene.children, kids = []; const prevT = renderer.getRenderTarget(), auto0 = renderer.autoClear, depth0 = renderer._callDepth; let draws = 0; try { for (let u = 0; u < uniq.length; u++) { const geo = uniq[u].geo; kids.length = 0; for (let i = 0; i < slots; i++) { let m = slotPool[i]; if (!m) { m = new THREE.Mesh(geo, depthMat); m.matrixAutoUpdate = false; m.frustumCulled = false; slotPool[i] = m; all.push(m); } m.geometry = geo; m.__lastGeo = geo; m.matrix.copy(_primeFar); m.matrixWorld.copy(_primeFar); m.visible = true; kids.push(m); } castScene.children = kids; renderer.autoClear = false; renderer.setRenderTarget(carRT); renderer.render(castScene, shadowCam); draws += slots; } } catch (e) { try { Log.warn("gfx", "TLX: car caster prime failed", e); } catch (_) { /* Log is optional */ } draws = 0; } finally { castScene.children = all; for (let i = 0; i < slotPool.length; i++) if (slotPool[i]) slotPool[i].visible = false; if (depth0 !== undefined) renderer._callDepth = depth0; renderer.autoClear = auto0; try { renderer.setRenderTarget(prevT); } catch (_) { /* already unbound */ } if (draws) { pl.prevUsed = Math.max(pl.prevUsed | 0, slots); _carPrimed = true; } } return draws; },
       carShadowKeep, lampShadowKeep,
       sunSize: SUN_SIZE,
       // EXPORTED FOR THE SAME REASON sunSize IS: tsl-lit's PCF taps are offsets
