@@ -44,13 +44,23 @@ const PhotoStudio = (function () {
   }
   const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
   const logWarn = (msg) => { if (typeof Log !== "undefined") Log.warn("ui", msg); };
+  // typeof on a const still in TDZ throws while photo-studio-ui.js evaluates (#7923 m6).
+  function bodyRef() {
+    try { return typeof PhotoStudioBody !== "undefined" ? PhotoStudioBody : null; } catch (_) { return null; }
+  }
+  function sampling() {
+    const b = bodyRef();
+    return b && b.sampling;
+  }
 
+  // PhotoStudioBody reads PhotoLibrary at call time, so the two may evaluate in either order (#8294).
+  const BODY = ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"];
   function ensureBody() {
-    if (typeof PhotoStudioBody !== "undefined") return Promise.resolve(true);
+    if (bodyRef()) return Promise.resolve(true);
     if (_load) return _load;
     if (typeof ScriptLoader === "undefined") return Promise.resolve(false);
-    _load = ScriptLoader.create().load(["js/ui/photo-studio-ui.js"], [], { strict: true }).then(() => {
-      if (typeof PhotoStudioBody === "undefined") { _load = null; logWarn("photo studio body did not load"); return false; }
+    _load = ScriptLoader.create().load(BODY, [BODY], { strict: true }).then(() => {
+      if (!bodyRef()) { _load = null; logWarn("photo studio body did not load"); return false; }
       if (newest) newest();
       return true;
     }).catch((e) => {
@@ -84,7 +94,7 @@ const PhotoStudio = (function () {
     let /** @type {ReturnType<typeof PhotoStudioBody.create> | null} */ mine = null;
     /** Guarded creation: bare `G` so check-gctx's scanRealFactories finds PhotoStudioBody. */
     const body = () => {
-      if (mine || typeof PhotoStudioBody === "undefined") return mine;
+      if (mine || !bodyRef()) return mine;
       mine = PhotoStudioBody.create(G, deps);
       if (newest === body) live = mine;
       return mine;
@@ -101,7 +111,7 @@ const PhotoStudio = (function () {
       });
     };
     return {
-      loaded: () => typeof PhotoStudioBody !== "undefined", ensureLoaded: ensureBody,
+      loaded: () => !!bodyRef(), ensureLoaded: ensureBody,
       open: wait("open"), close: (...args) => mine && mine.close(...args), capture: wait("capture"),
       state: () => { const r = mine || body(); return r && typeof r.state === "function" ? r.state() : { open: false, generation: 0, source: null, subject: false, aspect: "scene", grid: false, postcard: false, busy: false, captured: false, width: 0, height: 0, background: !!background() }; },
       contactSheet: wait("contactSheet"), album: wait("album"),
@@ -117,7 +127,7 @@ const PhotoStudio = (function () {
     album: () => { const r = live; return r && r.album ? r.album() : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.album ? impl.album() : Promise.reject(new Error("Photo library unavailable")); }); },
     contactSheet: (times, seek, cancelled) => { const r = live; return r && r.contactSheet ? r.contactSheet(times, seek, cancelled) : ensureBody().then(() => { const impl = newest && newest(); return impl && impl.contactSheet ? impl.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")); }); },
     state: () => { const r = live; return r && r.state ? r.state() : { open: false }; },
-    ensureLoaded: ensureBody, loaded: () => typeof PhotoStudioBody !== "undefined",
+    ensureLoaded: ensureBody, loaded: () => !!bodyRef(), sampling,
   });
 })();
 Object.freeze(PhotoStudio);

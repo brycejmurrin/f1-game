@@ -187,6 +187,8 @@ window.PhysicsConsts = {
                                      //   1/0.26 ≈ 3.8 s to 1/0.14 ≈ 7.1 s of deploy (5.0 s at ersDeploy 0.5).
   REGEN_LO: 0.085, REGEN_HI: 0.155,  // energy/s recovered: worst -> best regen
   REGEN_FULL_V: 20,   // m/s (standard pace): recovery reaches its full rate here, fading to 0 at a stop
+  REGEN_BRAKE_MUL: 1.6,   // braking harvest = coast rate × this × min(1, REGEN_PEDAL_K·brakeLvl):
+  REGEN_PEDAL_K: 1.5,     //   0.2 pedal → 0.3 of it, ≥ 2/3 pedal → all of it; the player only, the AI keeps 1 (#7922 m3)
   OT_TIME_LO: 3.2, OT_TIME_HI: 5.2,  // seconds of push a full Overtake allowance buys: worst -> best deploy
   OT_GAP: 1.0,         // s behind the car ahead AT THE DETECTION LINE (B7.2.3(c))
   OT_MJ: 0.5,          // the Overtake allowance, MJ, spent over the following lap

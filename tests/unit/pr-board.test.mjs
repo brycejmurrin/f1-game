@@ -34,6 +34,10 @@ test("suggest: ready PR waits for overall CI success even after guards pass", ()
     assert.match(decide(row, ctx()).why, /full tier is not green/);
   }
   assert.equal(suggest({ ...base, ci: "failure" }, ctx()), "FIX");
+  // #8268: a pass that needed a re-run is red (rule 9): FIX with a fresh commit, never LAND or READY.
+  assert.equal(suggest({ ...base, ci: "retried" }, ctx()), "FIX");
+  assert.equal(decide({ ...base, ci: "retried" }, ctx()).why, "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit");
+  assert.equal(suggest({ ...base, draft: true, ci: "retried" }, ctx()), "FIX");
 });
 
 test("suggest: LAND needs the gate; a pending or absent gate waits", () => {
@@ -119,12 +123,19 @@ test("decide returns a reason with every action", () => {
 });
 
 test("ciState: none, live beats finished, newest conclusion otherwise", () => {
-  assert.deepEqual(ciState([]), { state: "none", runId: null });
+  assert.deepEqual(ciState([]), { state: "none", runId: null, green: false, retried: false });
   assert.equal(ciState([{ id: 1, status: "completed", conclusion: "failure" }, { id: 2, status: "in_progress" }]).state, "in_progress");
   assert.equal(ciState([{ id: 1, status: "queued" }]).state, "queued");
   assert.equal(ciState([{ id: 1, status: "completed", conclusion: "failure" }, { id: 2, status: "completed", conclusion: "success" }]).state, "success");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "timed_out" }]).state, "failure");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "cancelled" }]).state, "cancelled");
+  // #8268: one reader (tools/ci/lib/green.mjs). First-attempt green; a retried pass keeps state success (needs-sync
+  // mirrors merge-gate's own retry rule on it) but is never green.
+  assert.deepEqual(ciState([{ id: 1, status: "completed", conclusion: "cancelled" }, { id: 2, status: "completed", conclusion: "success", run_attempt: 1 }]),
+    { state: "success", runId: 2, green: true, retried: false }, "a cancelled sibling a newer run replaced is not a red");
+  assert.deepEqual(ciState([{ id: 3, status: "completed", conclusion: "success", run_attempt: 2 }]),
+    { state: "success", runId: 3, green: false, retried: true });
+  assert.equal(ciState([{ id: 3, path: ".github/workflows/pages.yml", status: "completed", conclusion: "failure" }]).state, "none", "only ci.yml counts on the board");
   assert.equal(ciState([{ id: 5, status: "completed", conclusion: "skipped" }]).state, "none");
   // rule 8: the cancelled draft-run beside a live sibling is dedupe, not a red
   assert.equal(ciState([{ id: 4, status: "completed", conclusion: "cancelled" }, { id: 6, status: "queued" }]).state, "queued");

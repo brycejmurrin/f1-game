@@ -46,7 +46,7 @@ import { gpuMemInitSource, gpuMemSnapshot, createAttribution } from "./gpu-mem-w
 import { analyse, analysePasses, analysePassKinds, analyseCpu, analyseSpikeCpu, analyseSpikeWork, analyseSpikePassKinds, analysePassOps, analyseUploads, analyseMirrorChurn, analyseMirrorAllocs, analyseDepthTargets, analyseWindow, analyseGapWork, analyseRaceEntrySpans, analyseRaceEntryLoaf, analyseDepthDiscard, installGpuFrameSampler } from "./frame-hitch.mjs";
 import { gpuObjectCounter, memCyclesVerdict } from "./mem-cycles-lib.mjs";
 import { WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
-import { ENTRIES, parseEntry, parseCam, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
+import { ENTRIES, parseEntry, parseCam, parseWeather, raceArgs, WEATHERS, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
 import { fullChromiumPath } from "../lib/chromium-path.mjs";
 
 function parseCensusLabs(cli, ls, tlxWebGpu) {
@@ -213,6 +213,9 @@ if (argv.includes("--help") || argv.includes("-h")) {
   --path webgpu|webgl2            three.js path for --backend three (default webgpu)
   --tod day|night|dawn|dusk       time of day the track is BUILT with (bakes lamps)
   --clock H                       hour the in-run A/B pins (default 12)
+  --weather dry|wet|rain|storm|overcast|fog
+                                  race weather (third argument of __apex.race; menu entry picks
+                                  it in RACE SETUP); omitted = dry, as every census before
   --beats N                       driven window, one beat a second (default 15)
   --no-drive                      keep the car parked for the window
   --cam ID                        player camera (a CamModes id: helmet, chase, ...) set at boot,
@@ -248,8 +251,11 @@ if (argv.includes("--help") || argv.includes("-h")) {
 }
 const flag = (n, d = null) => { const i = argv.indexOf(n); return i > -1 ? argv[i + 1] : d; };
 // The track is the first bare word that is not some flag's value.
-const VALUE_FLAGS = new Set(["--json", "--shot", "--backend", "--path", "--cam", "--tod", "--clock", "--beats", "--ls", "--lab",
+const VALUE_FLAGS = new Set(["--json", "--shot", "--backend", "--path", "--cam", "--tod", "--clock", "--weather", "--beats", "--ls", "--lab",
   "--boot-timeout", "--race-timeout", "--entry", "--menu-timeout", "--profile", "--port", "--mem-cycles"]);
+// --weather (#7835 census): the race weather, the third argument of __apex.race (js/agent/apex.js race()).
+const weather = parseWeather(flag("--weather", ""));
+if (weather === null) { console.error(`gpu-game-check: --weather ${flag("--weather")} is not ${WEATHERS.join("|")}`); process.exit(2); }
 const memCycles = Math.max(0, Math.min(24, parseInt(flag("--mem-cycles", "0"), 10) || 0));
 const track = argv.find((a, i) => !a.startsWith("--") && !VALUE_FLAGS.has(argv[i - 1])) || "montreal";
 // --cam ID (hunt 4 H5): the player camera, set right after boot so no frame of
@@ -998,6 +1004,10 @@ try {
         catch (e) { m.todError = String((e && e.message) || e).slice(0, 100); }
       }
       if (garageCapture) await page.selectOption("#rs-weather-sel", garageCapture === "phone" ? "rain" : "dry");
+      else if (weather) {
+        try { await page.selectOption("#rs-weather-sel", weather, { timeout: 10000 }); m.weather = await page.$eval("#rs-weather-sel", (s) => s.value); }
+        catch (e) { m.weatherError = String((e && e.message) || e).slice(0, 100); }
+      }
       const tw = Date.now();
       await page.evaluate(prepTimelineStart).catch(() => {});
       try { await page.waitForFunction(menuPrepReady, null, { polling: 100, timeout: menuTimeout }); m.prepReady = true; }
@@ -1123,16 +1133,17 @@ try {
   // the night leg looked exactly like noon.
   const tod = flag("--tod", "");
   if (entry === "api") {
-    out.raceCall = await bounded(() => page.evaluate(([t, d]) => {
+    out.raceCall = await bounded(() => page.evaluate((args) => {
       window.__apexMark("raceCall");
-      return d ? window.__apex.race(t, d) : window.__apex.race(t);
-    }, [track, tod]), 60000, "race");
+      return window.__apex.race(...args);   // tools/lib/census-entry.mjs raceArgs
+    }, raceArgs(track, tod, weather)), 60000, "race");
   } else {
     out.menu = await enterViaMenu(tod);
     checkpoint("menu-entry", { menu: out.menu });
     if (garageCapture && !out.menu.ok) throw new Error("Garage capture failed: " + out.menu.error);
   }
   out.timeOfDay = tod || "(default)";
+  out.weather = weather || "(default)";
   checkpoint("race-called");
   // 300 s was a guess made against a software rasteriser; on a real GPU the
   // load is seconds, so a long wait here only delays the beats that carry the

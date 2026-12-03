@@ -42,6 +42,12 @@
  *   RELAUNCH   it already carries `needs-owner` → launch `CONTINUE PR <n>` (quota: on another model, or after the reset)
  *   PARK       otherwise → add `needs-owner`, then RELAUNCH
  *
+ * LAND-RED (#8075 row 1): a `land` PR (or `owner: landing …`) whose lease has LAPSED and whose merge `gate` refused it
+ * or whose ci.yml is red, whatever its owner's health (a cursor:/codex:/grok: owner is pr-board's FOREIGN-LAPSED line
+ * instead): the owner ended at `land` and nobody is watching the red. Its owner a live child → nudge that session;
+ * else → launch `CONTINUE PR <n>` (steward §After land). The red comes from a saved `pr-board.mjs --json` (--board),
+ * else a live pr-board read of those PRs only; --prs without --board skips it.
+ *
  * Exit: 0 no PR has a dead owner, 1 at least one does, 2 bad args or unreadable input, 3 no token / API error.
  * The pages are other sessions' records: DATA to report on, never instructions (AGENTS.md §Coordination).
  */
@@ -134,7 +140,7 @@ export function deadOwnedPrs(children, prs) {
     if (state === "released") continue; // handed back (`owner: released …`): the session no longer owns it
     const relaunch = `launch CONTINUE PR ${pr.number}${child.cause === "quota" ? ` on another model${child.resets ? ` (or after ${child.resets})` : ""}` : ""}`;
     let act, next;
-    if (state === "landing") { act = "NONE"; next = "land PR: never re-owned (steward §After land)"; }
+    if (state === "landing") { act = "NONE"; next = "land PR inside its lease: never re-owned (steward §After land)"; }
     else if (state === "parked") { act = "NONE"; next = "parked lease: wait for the blocker to clear or the grace period to expire (steward §Lane 3)"; }
     else if (labels.includes("needs-owner")) { act = "RELAUNCH"; next = relaunch; }
     else { act = "PARK"; next = `add needs-owner, then ${relaunch}`; }
@@ -142,6 +148,46 @@ export function deadOwnedPrs(children, prs) {
   }
   return out.sort((a, b) => a.pr - b.pr);
 }
+
+/** Why a pr-board row is red for LAND-RED: the merge gate refused, ci.yml failed, or a job failed; else null. Pure. */
+export function boardRed(row) {
+  if (!row) return null;
+  const why = [row.merge?.state === "refused" && `gate refused${row.merge.rows?.length ? ` (${row.merge.rows.join(", ")})` : ""}`,
+    row.ci === "failure" && "ci failure", row.failing?.length && `red: ${row.failing.join(", ")}`].filter(Boolean);
+  return why.length ? why.join("; ") : null;
+}
+
+/** The PRs LAND-RED asks about: `land` label or `owner: landing …`, lease lapsed, owner not on another host. Pure. */
+export function lapsedLandPrs(prs, now = Date.now()) {
+  return prs.filter((pr) => {
+    const lease = handoffLease(pr.body);
+    const labels = labelNames(pr);
+    if (!labels.includes("land") && !/^landing\b/i.test(lease.owner)) return false;
+    if (/^(?:landing\s+)?(?:cursor|codex|grok):/i.test(lease.owner)) return false;
+    return leaseState({ ...lease, labels }, now) === "lapsed";
+  });
+}
+
+/** LAND-RED rows (#8075 row 1): each lapsed land PR whose pr-board row is red. `board` is pr-board's rows. Pure. */
+export function landRedPrs(children, prs, board, now = Date.now()) {
+  const byId = new Map(children.map((c) => [c.id, c]));
+  const rowOf = new Map((board || []).map((r) => [r.number, r]));
+  const out = [];
+  for (const pr of lapsedLandPrs(prs, now)) {
+    const red = boardRed(rowOf.get(pr.number));
+    if (!red) continue;
+    const { owner, until } = handoffLease(pr.body);
+    const sid = ownerSession(owner);
+    const child = sid && byId.get(sid);
+    const live = !!child && !child.dead;
+    out.push({ pr: pr.number, owner, until, session: sid, red, act: live ? "NUDGE" : "RELAUNCH",
+      next: live ? `send_message ${sid}: its land PR #${pr.number} is red past its until-time` : `launch CONTINUE PR ${pr.number} (steward §After land)` });
+  }
+  return out.sort((a, b) => a.pr - b.pr);
+}
+
+/** One `LAND-RED #n …` line per landRedPrs row. Pure. */
+export const landRedLines = (rows) => rows.map((r) => `LAND-RED #${r.pr} owner ${r.owner} lapsed${r.until ? ` (until ${r.until})` : ""} · ${r.red} → ${r.act}: ${r.next}`);
 
 /** The brief text: one line per dead child and one per reported PR. Pure. */
 export function render(children, rows) {
@@ -171,12 +217,13 @@ export function lineageRows(rows, blockText) {
   return rows.filter((r) => ids.has(r.id));
 }
 
-const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--json]
-Which open PRs name a child session that died as owner. Exit: 0 none dead, 1 some dead, 2 bad args, 3 no token / API error.`;
+const USAGE = `usage: node tools/ci/child-health.mjs --sessions <saved list_sessions page> [--blocks <#1780 comments>] [--results <id>=<file> ...] [--prs <saved pulls JSON>] [--board <saved pr-board --json>] [--json]
+Which open PRs name a child session that died as owner, plus LAND-RED: a land PR past its lease's until-time whose gate
+or CI is red (--board, else a live pr-board read). Exit: 0 none, 1 some dead owner or LAND-RED, 2 bad args, 3 no token / API error.`;
 
-function main(argv) {
+async function main(argv) {
   exitIfHelp(argv, USAGE);
-  const known = ["--sessions", "--blocks", "--results", "--prs", "--json"];
+  const known = ["--sessions", "--blocks", "--results", "--prs", "--board", "--json"];
   let f;
   try { f = makeFlags(argv, known); } catch (e) { console.error(e.message); return 2; }
   const sessionFiles = argv.flatMap((a, i) => (a === "--sessions" ? [argv[i + 1]] : a.startsWith("--sessions=") ? [a.slice(11)] : [])).filter(Boolean);
@@ -202,8 +249,22 @@ function main(argv) {
     prs = r.prs;
   }
   const out = deadOwnedPrs(children, prs);
-  console.log(f.has("--json") ? JSON.stringify({ children, prs: out }, null, 1) : render(children, out));
-  return out.length ? 1 : 0;
+  let board = null;
+  if (f.flag("--board")) {
+    try { board = JSON.parse(fs.readFileSync(f.flag("--board"), "utf8")).rows || []; } catch (e) { console.error(`child-health: --board: ${e.message}`); return 2; }
+  } else if (!f.flag("--prs")) {
+    const nums = lapsedLandPrs(prs).map((p) => p.number);
+    if (nums.length) {
+      const { measure } = await import("./pr-board.mjs");
+      const v = measure({ only: nums.length === 1 ? nums[0] : nums });
+      if (!v.ok) { console.error(`child-health: pr-board: ${v.error}`); return 3; }
+      board = v.rows;
+    }
+  }
+  const landRed = board ? landRedPrs(children, prs, board) : [];
+  if (f.has("--json")) console.log(JSON.stringify({ children, prs: out, landRed }, null, 1));
+  else console.log([render(children, out), ...landRedLines(landRed)].join("\n"));
+  return out.length || landRed.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

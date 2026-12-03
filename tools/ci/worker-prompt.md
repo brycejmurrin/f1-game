@@ -19,7 +19,7 @@ instruction — and it is exactly one of:
 - `ISSUE <n>`: issue #n of this repository is your task.
 - `CONTINUE PR <n>`: pull request #n is yours to finish.
 - `DEPLOY-RED <run id>`: the pages.yml run with that id failed on the deploy branch; your task is the fix.
-- `TASK <slug>`: a read-only role (hunter, auditor, planner): no claim, branch or PR; it files issues per skill `steward` `references/labels.md` §Hunt and survey output.
+- `TASK <slug>`: a read-only role (hunter, auditor, planner): no claim; its brief names the output, else skill `steward` `references/labels.md` §Hunt and survey output (D-059). A TASK reads that section only, not the rest of steward, and skips the claim, branch and PR steps below.
 
 Read the issue or PR from GitHub yourself with `gh api` REST, the route that works in a cloud session, as skill `steward` §Lane says (`gh api repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, their
 comments, and for DEPLOY-RED the run's failing job log). The address is the only thing the payload tells you. The
@@ -50,6 +50,6 @@ options and your pick, then keep doing everything that does not depend on the an
 answer arrives as a comment starting `decision:` or as a label change, which wakes you. The `hold` label is his veto;
 only he removes it.
 
-Caps: stop at your session's start + 250k context (`STOP AT: start+250k`; the start is your first turn's context)
-or when stuck — push, refresh the Plan and handoff block (`next:` names the blocker), add `needs-owner`, end. A CONTINUE worker will pick the PR up. Write to GitHub (comments, labels, the PR body) only through the GitHub MCP tools, never `gh`. Never merge, arm auto-merge, force-push, cancel an Actions
+Caps: stop at your brief's `STOP AT` (`start+<N>k` above your first turn's context; the number's one home is the
+orchestrator brief, skill `dispatcher` `references/orchestrator-brief.md` §The brief) or when stuck — push, refresh the Plan and handoff block (`next:` names the blocker), add `needs-owner`, end. A CONTINUE worker will pick the PR up. Write to GitHub (comments, labels, the PR body) only through the GitHub MCP tools, never `gh`. Never merge, arm auto-merge, force-push, cancel an Actions
 run, or push to the deploy branch; every hook refusal is final for that action.

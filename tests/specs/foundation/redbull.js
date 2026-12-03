@@ -3,15 +3,14 @@
 // Registered by tests/specs/circuit-foundation.spec.js, which narrows by APEX_CIRCUITS; this
 // file's name IS the circuit id (tools/ci/select-specs.mjs routes an edit here to that circuit).
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../../helpers/fixtures.js";
+import { BOOT_MS, collectPageErrors } from "../../helpers/fixtures.js";
 
 const TOL = 0.18;
 
 export default function register() {
   test("Red Bull Ring owns a safe migrated alpine foundation", async ({ page }) => {
     test.setTimeout(240000);
-    const pageErrors = [];
-    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const pageErrors = collectPageErrors(page);
 
     await page.goto("/");
     // BOOT_MS, not a hand-rolled 15 s: a SwiftShader boot here measures 11-33 s (2026-09-01).

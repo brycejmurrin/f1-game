@@ -1,12 +1,11 @@
 // @ts-check
 import { readFile } from "node:fs/promises";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
-import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, clickLive, bootApex } from "../helpers/fixtures.js";
 import { LANDSCAPE } from "../helpers/iphone15.mjs";
 
 async function boot(page) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 async function openGraphics(page) {

@@ -9,7 +9,7 @@
 //
 // COST: one Red Bull Ring build per backend (the lightest season circuit), a
 // handful of frames at the 0.5 render-scale floor with the car frozen.
-import { test, expect, BOOT_MS, TRACK_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, TRACK_MS, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 import { awaitPresentedFrame } from "../helpers/presented-canvas.js";
 
 const FRAME_MS = TRACK_MS;
@@ -109,8 +109,7 @@ async function mirrorRace(page, backend = "webgl2") {
       localStorage.setItem("apex26.camMode", "3"); // cockpit — shipped default is helmet (19)
     } catch (_) {}
   });
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   // A saved preference is only a request: cold initialization can fall back.
   // Never report the GLX mirror as TLX coverage after that fallback.
   const binding = await page.evaluate(() => ({
@@ -388,8 +387,7 @@ test.describe("HUD rear-view mirror", () => {
         localStorage.setItem("apex26.hudMirror", '"on"');
         localStorage.setItem("apex26.camMode", "3");
       });
-      await page.goto("/");
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page);
       const prepared = await page.evaluate(async () => {
         const a = window.__apex;
         // prepareRace gives up after 30 s of wall clock (mirror-pass.js), and that

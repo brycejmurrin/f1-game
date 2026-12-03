@@ -23,9 +23,10 @@ the only writes are the step-4 review and the step-5 label. A forked subagent's 
 3. Try to refute each against the tree at the PR head. Re-run only cheap proofs (one `node --test <file>`, a grep, a
    file read) yourself: a forked skill is a subagent and cannot spawn agent `finding-verifier`. Check the diff against AGENTS.md and the
    path-scoped `.claude/rules/`, and ask what a phone at 844×390 would hit that the change never touched.
-4. Post ONE review with `pull_request_review_write` event COMMENT (never APPROVE or REQUEST_CHANGES: nothing here
-   approves or merges; if that tool is absent, post nothing and report it: a `gh` write is recorded as Bryce's own act): a table of CLAIM | VERDICT (holds / stale / refuted / unproven) | EVIDENCE (file:line, or
+4. Post ONE review with `gh api -X POST repos/brycejmurrin/f1-game/pulls/<n>/reviews -f event=COMMENT -F body=@scratch/<file>`
+   (the agents' REST write route since the GitHub MCP retired, skill `steward` §Lane; never APPROVE or
+   REQUEST_CHANGES: nothing here approves or merges): a table of CLAIM | VERDICT (holds / stale / refuted / unproven) | EVIDENCE (file:line, or
    command and exit) | SEVERITY, ending with the attribution footer from the system prompt.
 5. A `refuted` high-severity row that contradicts a Plan item the author ticked also gets the `needs-decision`
-   label (MCP `issue_write`: the live list plus it, skill `steward` `references/labels.md`; never `gh`) and nothing else.
+   label (the one-label `gh api` recipe in skill `steward` `references/labels.md`, never a whole-list replace) and nothing else.
 6. Final message: PR, counts by verdict, review link. The author or skill `steward` acts on it.

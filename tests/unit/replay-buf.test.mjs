@@ -1160,3 +1160,19 @@ test("window() hands out one scratch result, refilled with the live window on ea
   assert.equal(w, empty, "the same reference across calls");
   assert.deepEqual([w.t0, w.t1, w.frames, w.cars, w.bytes], [1, 1 + 1 / R.HZ, 2, 2, R.frameBytes(2) * 2]);
 });
+
+// #8343 row 7: sample stored a non-finite raceT; the next finite sample read it as a
+// rewind (time < newest) and cleared the whole ring.
+test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
+  const R = boot(), field = cars(2), api = R.create({ cars: field, netPlay: { active: () => false } });
+  api.reset(field);
+  for (let i = 0; i < R.HZ * 2; i++) api.sample(i / R.HZ, field);
+  const before = api.window().frames;
+  assert.ok(before > 0);
+  for (const bad of [Infinity, -Infinity, NaN]) assert.equal(api.sample(bad, field), false, String(bad));
+  assert.equal(api.window().frames, before, "the bad clocks wrote nothing");
+  api.sample(2, field);
+  assert.equal(api.window().frames, before + 1, "the next finite sample appends instead of clearing");
+  api.reset(field);
+  assert.notEqual(api.sample(0, field), false, "t = 0 stays a valid clock");
+});

@@ -1135,7 +1135,7 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   const arriving = home.active ? null : driveOut ? stepDriveOut(holdDriveOut) : preview ? stepPreview(dt) : arrival.step(dt, arrivalHeld());
   if (handoff && !driveOut && !preview && !home.active && !(arriving && arriving.active)) fireHandoff();   // the show ended or was skipped
   const context = heldCtx || garageCtx();
-  const photoSample = typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling;
+  const photoSample = typeof PhotoStudio !== "undefined" && PhotoStudio.sampling ? PhotoStudio.sampling() : null;
   if (photoSample) context.sceneNow = photoSample.garageTime ??= context.sceneNow;
   const sceneTime = context.sceneNow;
   context.showLaneBays = !!(arriving && arriving.active);

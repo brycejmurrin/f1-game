@@ -6,13 +6,12 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex, collectPageErrors } from "../helpers/fixtures.js";
 
 // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s
 // (boot-guard specs, 2026-09-01) and the 8 s wait failed 9 of 33 tests solo.
 async function startRace(page) {
-  await page.goto("/");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => window.__apex.go());
@@ -22,8 +21,7 @@ const cars = (page) => page.evaluate(() => window.__apex.cars());
 
 test.describe("Apex 26 — collisions", () => {
   test("two overlapping cars push apart and settle without exploding", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const ids = await page.evaluate(() => window.__apex.pair(0.3, 55));
     // Start clearly overlapped (pair() sets x = +0.6 / -0.6, ~1.2 m apart).
@@ -61,8 +59,7 @@ test.describe("Apex 26 — collisions", () => {
   });
 
   test("a jammed pack digs out and resumes speed", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const ids = await page.evaluate(() => window.__apex.jam(5));
     await step(page, 360);   // ~6 s — generous margin (AI dig-out has randomness)
@@ -90,8 +87,7 @@ test.describe("Apex 26 — collisions", () => {
   });
 
   test("a full pack racing for 10 s never piles off-track or NaNs", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     await page.evaluate(() => window.__apex.setInput({ steer: 0, throttle: true }));
     await step(page, 600);

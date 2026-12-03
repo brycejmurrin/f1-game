@@ -418,3 +418,32 @@ test("settings search: a target with no select is queried once until a session r
   assert.equal(S.find("quokka").length, 1, "a select that mounted late is found in the next session");
 });
 
+// #8339: the Home scene row is a chip group; "night" must focus Night garage,
+// not the group's first chip (Mix environments).
+test("a search for a chip's own name focuses that chip in a chip-group row", () => {
+  const h = boot();
+  h.ctx.Search.register("t-8339", [{ id: "t-home-scene", label: "Home scene", page: "appearance", target: "as-homeScene", aliases: "garage night studio circuit pitlane background" }]);
+  const group = h.el("div", "as-homeScene", h.dom.document.querySelector("#pm-panel-appearance"));
+  const chips = {};
+  for (const [id, text] of [["auto", "Mix environments"], ["garage", "Garage"], ["night", "Night garage"], ["pitlane", "Pit lane"]]) {
+    chips[id] = h.el("button", "as-scene-" + id, group); chips[id].textContent = text;
+  }
+  for (const [query, want] of [["night", "night"], ["garage", "garage"], ["pitlane", "pitlane"], ["home scene", "auto"]]) {
+    h.search.value = query; h.search.oninput();
+    const result = [...h.index.querySelectorAll("button")].find((b) => b.dataset.settingResult && b.textContent.startsWith("Home scene"));
+    assert.ok(result, query);
+    result.onclick();
+    assert.equal(h.dom.document.activeElement?.id, chips[want].id, `${query} → ${chips[want].textContent}`);
+    h.nav.back();
+  }
+});
+// #8334 row 13: writers that replace a data-i18n string must write the catalog's string.
+test("the settings breadcrumb root and the title CAREER door keep their data-i18n strings", () => {
+  const h = boot();
+  h.ctx.I18n = { t: (k, v, d) => (k === "settings.title" ? "AJUSTES" : d) };
+  h.nav.show("driving");
+  assert.ok(h.dom.document.querySelector("#dlg-settings").textContent.startsWith("AJUSTES › "), h.dom.document.querySelector("#dlg-settings").textContent);
+  h.nav.show("home");
+  assert.equal(h.dom.document.querySelector("#dlg-settings").textContent, "AJUSTES");
+  assert.match(read("js/ui/title-menu.js"), /setText\(label, [^;]*I18n\.t\("title\.career"/, "refresh() writes title.career through the catalog");
+});

@@ -568,7 +568,7 @@
       } catch (e) { AA = null; try { Log.warn("gfx", "TLX TRAA build failed, FXAA kept —", e); } catch (_) { /* harness */ } }
     }
     // The TAA runs on a frame with nothing else claiming the final pass: no ?viz=, no fixed/cover targets, no SGSR.
-    const taaLive = () => !!(AA && !viz && !phys && !(typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling) && !(ctx.wantSpatialUpscale && ctx.wantSpatialUpscale()));
+    const taaLive = () => !!(AA && !viz && !phys && !(typeof PhotoStudio !== "undefined" && PhotoStudio.sampling && PhotoStudio.sampling()) && !(ctx.wantSpatialUpscale && ctx.wantSpatialUpscale()));
     const taaVelocity = !!(velocityStoreDiscard && AA?.state().velocity);
 
     // Frames a lazy block may stay shut before its targets are disposed.

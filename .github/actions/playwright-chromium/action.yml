@@ -43,4 +43,21 @@ runs:
     - name: Install Chromium on cache miss
       if: steps.pwcache.outputs.cache-hit != 'true'
       shell: bash
-      run: npx playwright install ${{ inputs.with-deps == 'true' && '--with-deps' || '' }} chromium
+      # RETRIED (2026-12-03, CI review #8353): five of the review's eight
+      # re-run-hidden reds were this download, not a test: run 46606377878
+      # (hud-layout 1of4 + 4of4, photo-studio-conditions), 46606419911
+      # (boot-guard), 46607503727 (terrain-over-road 2of3), all "Request to
+      # https://cdn.playwright.dev/…/chrome-linux64.zip timed out after
+      # 30000ms" at 08:2xZ on 2026-12-01. A CDN blip fails one attempt; three
+      # with backoff keep it from costing a whole leg and a re-run.
+      env:
+        WITH_DEPS: ${{ inputs.with-deps == 'true' && '--with-deps' || '' }}
+      run: |
+        for n in 1 2 3; do
+          # shellcheck disable=SC2086 # WITH_DEPS is empty or one flag
+          npx playwright install $WITH_DEPS chromium && exit 0
+          echo "::warning::playwright install attempt $n failed; retrying in $((n * 20)) s"
+          sleep $((n * 20))
+        done
+        echo "::error::playwright install failed 3 times (cdn.playwright.dev)"
+        exit 1

@@ -972,6 +972,12 @@ window.SpotifyMusic = (function () {
       playChosen();
     },
     stop() {
+      // A race end calls stop() and then start() before the player-state
+      // listener or the remote poll writes `paused`. Those two stay the only
+      // places that clear it, and only once playback is confirmed. A pause
+      // that never lands keeps reading paused until that next event.
+      paused = true;
+      emit();
       if (mode() === "remote") {
         if (BACKEND.active()) {
           const gen = sessionGen;

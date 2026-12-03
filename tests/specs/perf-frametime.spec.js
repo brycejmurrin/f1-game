@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { test, expect, BOOT_MS, awaitTrackBuild } from "../helpers/fixtures.js";
+import { test, expect, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import {
   SCENARIO,
@@ -45,8 +45,7 @@ test.describe("perf frametime — SwiftShader race regression", () => {
       } catch (_) { /* private mode */ }
     }, SCENARIO.gfxPreset);
 
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(({ track, tod, wx }) => window.__apex.race(track, tod, wx), {
       track: SCENARIO.track,
       tod: SCENARIO.tod,

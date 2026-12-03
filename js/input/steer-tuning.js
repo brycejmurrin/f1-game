@@ -168,6 +168,8 @@ const { $, store, clamp } = G;
 // The store, read as numbers: a stored notch counts only as a finite number,
 // else its default, since clamp lets a string through to a NaN car (#6620).
 const numStore = { get(k, d) { const v = store.get(k, d); return typeof v === "number" && isFinite(v) ? v : d; } };
+// tiltDeg reads via Number() ("5" is notch 5, #5900); car, fold and chip share it (#8343).
+const storedTiltDeg = () => clamp(+store.get("tiltDeg", 8) || 8, SLIDER_MIN, SLIDER_MAX);
 if ((typeof BrakeCue !== "undefined") && BrakeCue.create) BrakeCue.create(G);
 if ((typeof DrivingCues !== "undefined") && DrivingCues.create) DrivingCues.create(G);
 
@@ -533,7 +535,7 @@ function matchPreset() {
     // An UNSET key is its effective value (applySteerTuning's fallback = PRESETS.standard), never
     // the candidate's own: on a fresh install FEEL › SIM matched PRO on four keys and lit the
     // PRO chip over STANDARD assists (B·H11 hunt).
-    if (Object.keys(PRESET_STORE).every((k) => numStore.get(k, PRESETS.standard[k]) === p[k])) return name;
+    if (Object.keys(PRESET_STORE).every((k) => (k === "tiltDeg" ? storedTiltDeg() : numStore.get(k, PRESETS.standard[k])) === p[k])) return name;
   }
   return null;
 }
@@ -565,7 +567,7 @@ function matchSteerLevel() {
 // Mirror the granular store values back onto the simplified controls so the two
 // views never disagree (presets, Advanced edits and macros all stay in sync).
 function refreshMacros() {
-  const ts = clamp(Number(store.get("tiltDeg", 8)) || 8, SLIDER_MIN, SLIDER_MAX);   // 8: the shipped default (PRESETS.standard); Number(): a stored string reached innerHTML (#5900)
+  const ts = storedTiltDeg();
   if ($("pm-tiltsimple")) { $("pm-tiltsimple").value = ts; $("pm-tiltsimple-v").textContent = ts; }
   const lvl = matchSteerLevel();
   SettingRow.paint($("pm-feel"), lvl || "custom", FEEL_VALUES);
@@ -609,7 +611,7 @@ function applySteerTuning() {
   const rate    = clamp(numStore.get("steerRate",  2), SLIDER_MIN, SLIDER_MAX);
   const expo    = clamp(numStore.get("steerExpo",  6), SLIDER_MIN, SLIDER_MAX);
   const smooth  = clamp(numStore.get("steerSmooth", 3), SLIDER_MIN, SLIDER_MAX);
-  const tiltdeg = clamp(Number(store.get("tiltDeg", 8)) || 8, SLIDER_MIN, SLIDER_MAX);   // 8→25° for full lock (tiltDegFromRange: 56.5 - 4.5*(v-1))
+  const tiltdeg = storedTiltDeg();   // 8→25° for full lock (tiltDegFromRange: 56.5 - 4.5*(v-1))
   const lock    = clamp(numStore.get("steerLock",  7), SLIDER_MIN, SLIDER_MAX);
   const spdsteer = clamp(numStore.get("steerSpeed", 7), SLIDER_MIN, SLIDER_MAX);
   const help    = clamp(numStore.get("drivingHelp", 1), SLIDER_MIN, SLIDER_MAX);   // default: assist OFF
@@ -665,7 +667,9 @@ function applySteerTuning() {
   const dragSmooth  = clamp(numStore.get("dragSmooth", 1), SLIDER_MIN, SLIDER_MAX);
   const steerRate2  = clamp(numStore.get("digitalRate", 5), SLIDER_MIN, SLIDER_MAX);
   const returnRaw = store.get("digitalRecenterRate", 0);
-  const returnRate = Number.isInteger(returnRaw) ? clamp(returnRaw, 0, SLIDER_MAX) : 0;
+  // "6" is notch 6, not FOLLOW (#8343)
+  const returnN = typeof returnRaw == "string" ? +returnRaw : returnRaw;
+  const returnRate = Number.isInteger(returnN) ? clamp(returnN, 0, SLIDER_MAX) : 0;
   const analogSpd   = clamp(numStore.get("analogSpeedSteer", 1), SLIDER_MIN, SLIDER_MAX);
   const haptics     = clamp(numStore.get("haptics", 6), SLIDER_MIN, SLIDER_MAX);
   const padDz       = storedPadDeadzone();

@@ -107,3 +107,65 @@ test("leaving Settings before Arrange HUD loads keeps the editor closed until th
   h.btn.onclick();
   assert.equal(opens, 1);
 });
+
+test("the Settings hub opens Arrange and both switches apply the outgoing draft before opening the same notch layout", async () => {
+  const h = harness(() => Promise.resolve(true));
+  const nav = node("pm-settings-index"), display = node("pm-open-display");
+  nav.insertBefore(display, null);
+  const lookup = h.G.$;
+  h.G.$ = id => id === display.id ? display : id === h.btn.id ? null : lookup(id);
+  h.define();
+  const steps = [];
+  let toButtons;
+  let finishLoad;
+  let ready = async () => false;
+  const controller = h.ctx.DockLayout.arrangeDoor(h.G, change => {
+    toButtons = change;
+    return {
+      isEditing: () => false,
+      setEditing: (on, restore, accept, entry) => steps.push([on ? "open HUD" : "apply HUD", entry && { ...entry }]),
+    };
+  }, {
+    ready: () => ready(),
+    apply: () => steps.push(["apply buttons"]),
+    open: entry => steps.push(["open buttons", entry]),
+  });
+  const hub = nav.children.find(el => el.id === "pm-arrange-layout");
+  hub.onclick();
+  await h.settle();
+  assert.deepEqual(steps, [["open HUD", { opener: hub }]]);
+  let side = "left";
+  const entry = () => ({ side, opener: hub });
+  assert.equal(await toButtons(entry, () => true), false, "a failed load leaves the draft open");
+  ready = async () => true;
+  assert.equal(await toButtons(entry, () => false), false, "a stale switch cannot reopen an editor");
+  assert.deepEqual(steps, [["open HUD", { opener: hub }]]);
+  ready = () => new Promise(resolve => { finishLoad = resolve; });
+  const switched = toButtons(entry, () => true);
+  side = "right";
+  finishLoad(true);
+  assert.equal(await switched, true);
+  assert.equal(await controller.switchMode("hud", entry, () => true), true);
+  assert.deepEqual(steps, [
+    ["open HUD", { opener: hub }], ["apply HUD", undefined], ["open buttons", entry()], ["apply buttons"], ["open HUD", entry()],
+  ]);
+});
+
+test("a Settings route change invalidates a pending Arrange request even if the player comes back", async () => {
+  const h = harness(() => Promise.resolve(true));
+  const lookup = h.G.$;
+  h.G.$ = id => id === h.btn.id ? null : lookup(id);
+  let leave, complete, opened = 0;
+  h.ctx.SettingsNav = { onLeave: fn => { leave = fn; } };
+  h.ctx.ScriptLoader.create = () => ({ load: () => new Promise(resolve => { complete = resolve; }) });
+  const btn = h.ctx.DockLayout.arrangeDoor(h.G, () => ({ isEditing: () => false, setEditing: () => { opened++; } }));
+  btn.onclick();
+  leave();
+  h.ctx.HudArrange = {};
+  complete(true);
+  await h.settle();
+  assert.equal(opened, 0);
+  assert.equal(btn.getAttribute("aria-busy"), null);
+  btn.onclick();
+  assert.equal(opened, 1);
+});

@@ -90,7 +90,8 @@ const TRANSIENT = {
   "ps-resolution": "Photo Studio export size for this session. A fresh session starts at Standard.",
 };
 // CLAUDE LINK (#5259) sits in the hub but opens the bridge dialog, not a settings page: it has no rows to visit.
-const DOORS = "#pm-settings-index button[id]:not(#pm-claude-link)";
+// ARRANGE HUD & CONTROLS (#8351) opens the arrange editor over a race preview, also not a settings page.
+const DOORS = "#pm-settings-index button[id]:not(#pm-claude-link):not(#pm-arrange-layout)";
 async function visitPages(page) {
   await page.evaluate(() => document.getElementById("mb-settings").click());
   const doors = await page.evaluate((sel) => [...document.querySelectorAll(sel)].map((b) => b.id), DOORS);
