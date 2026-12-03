@@ -1,7 +1,8 @@
 // merge-train throughput rows from the CI and process review (PR #8353, rows 3-6).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS } from "../../tools/ci/merge-train.mjs";
+import fs from "node:fs";
+import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY } from "../../tools/ci/merge-train.mjs";
 
 const sha = (c) => c.repeat(40);
 const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, labels: [{ name: "land" }], ...o });
@@ -46,4 +47,35 @@ test("row 6: carRefusalsOf names only cars whose own rows refuse at the train's 
   };
   assert.deepEqual(carRefusalsOf({ manifest: m, cars, gateOf }), [{ pr: 7, why: "plan: open item: watch train #8313" }]);
   assert.deepEqual(asked, [5, 7, 9], "a moved car (#8) is not read; an unreadable verdict (#9) names no car");
+});
+
+test("row 5: the fold guards are scoped by the paths a car adds; unknown paths run them all", () => {
+  for (const g of FOLD_GUARDS) assert.ok(fs.existsSync(g.test), g.test);
+  const names = (c) => foldGuardsFor(c).map((g) => g.test.split("/").pop());
+  assert.deepEqual(names(null), FOLD_GUARDS.map((g) => g.test.split("/").pop()));
+  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs"]);
+  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs"]);
+  assert.deepEqual(names(["docs/VERIFICATION.md"]), []);
+  // every must-shrink baseline the fold re-derives is also screened (its test is a never-grow count)
+  const reg = JSON.parse(fs.readFileSync(SHRINK_REGISTRY, "utf8")).baselines.map((b) => b.test);
+  for (const t of reg) assert.ok(FOLD_GUARDS.some((g) => g.test === t), `${t} is a FOLD_GUARDS row`);
+});
+
+test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scrubbed of a parent test context", () => {
+  const calls = [];
+  const run = (exe, argv, o) => { calls.push({ argv, env: o.env, cwd: o.cwd }); return argv.includes("--base") ? { status: 1, stdout: "eagerCodeBytes: raised past its absorb\nratchets: 1 raise refused\n" } : { status: 0, stdout: "" }; };
+  const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
+  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["--test", "tests/unit/transition-direct-calls.test.mjs"]]);
+  for (const c of calls) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
+  assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
+  assert.deepEqual(foldGuards({ cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" });
+});
+
+test("row 5: bothChecks needs both; the first refusal is the verdict", () => {
+  const seen = [];
+  const a = (ok) => (o) => { seen.push(o.k); return { ok, evidence: ok ? "a ok" : "a red" }; };
+  assert.deepEqual(bothChecks(a(true), () => ({ ok: true, evidence: "b ok" }))({ k: 1 }), { ok: true, evidence: "b ok" });
+  assert.deepEqual(bothChecks(a(false), () => assert.fail("not run"))({ k: 2 }), { ok: false, evidence: "a red" });
+  assert.deepEqual(bothChecks(a(true), () => ({ ok: false, evidence: "b red" }))({ k: 3 }), { ok: false, evidence: "b red" });
+  assert.deepEqual(seen, [1, 2, 3]);
 });

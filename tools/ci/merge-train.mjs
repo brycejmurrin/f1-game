@@ -751,11 +751,54 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     // gen row does before its ratchets (without it every car read red on a missing js/track/circuit-meta.js).
     const p = prepare ? prepare({ cwd: wt }) : { ok: true };
     if (!p?.ok) return record(false, p?.evidence || "gen:check fails on the fold");
-    const r = check({ cwd: wt });
+    // The paths this car adds to the fold (FOLD GUARDS run a scoped guard only when the car touches its scope).
+    const d = parent ? git(["diff", "--name-only", parent, tree]) : null;
+    const changed = d && d.status === 0 ? String(d.stdout || "").split("\n").filter(Boolean) : null;
+    const r = check({ cwd: wt, changed });
     return record(Boolean(r?.ok), r?.ok ? "" : r?.evidence || "over a ratchet");
   };
   return { accept, cleanup };
 }
+
+/* FOLD GUARDS (#8353 row 5, ~13 train reds a week): two reds exist only on the fold, where every car was green alone.
+ * Cars each under an entry's absorb add up past it (#8317, 20 cars: eagerCodeBytes +6,842 B against 5,000), which only
+ * ci.yml's `ratchets.mjs --base <PR base>` sees; and never-grow counts kept outside ratchets.json (the quitToMenu count,
+ * the waitForFunction and skill-ToC lints: 10 trains on 11-28) that ratchetsOnMerge does not run. So the screen also
+ * runs, on each cumulative fold, `ratchets.mjs --base HEAD` (the worktree's HEAD is the tip: the fold's summed raises
+ * against the tip's ceilings, exactly ci.yml's step) and each never-grow guard whose scope the car touches (a guard
+ * outside the car's paths cannot turn red by its merge; `changed` unread runs every guard). No threshold moves: the
+ * guards are the tests the train's own CI runs. */
+export const FOLD_GUARDS = Object.freeze([
+  { test: "tests/unit/transition-direct-calls.test.mjs", scope: /^js\/|^tests\/unit\/fixtures\/transition-direct-calls\.json$/ },
+  { test: "tests/unit/wait-polling.test.mjs", scope: /^(?:tests|tools)\// },
+  { test: "tests/unit/skill-progressive.test.mjs", scope: /^\.claude\/skills\// },
+]);
+/** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
+export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
+/** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
+ *  untrustedEnv (PR code runs here). → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync }) {
+  const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test] }))];
+  const e = { ...env };
+  delete e.APEX_RATCHET_ABSOLUTE;
+  delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
+  const bad = [];
+  for (const s of steps) {
+    const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
+    if (r.error || r.status !== 0) {
+      const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
+      bad.push(`${s.name}: ${r.error ? r.error.message : tail || `exit ${r.status}`}`);
+    }
+  }
+  return bad.length ? { ok: false, evidence: `red on the fold: ${bad.join("; ")}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold` };
+}
+/** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
+export const bothChecks = (a, b) => (o) => {
+  const x = a(o);
+  if (!x?.ok) return x;
+  return b(o);
+};
 
 /* CAR CAP BY RETEST SECONDS (#6686 finding 5; #6610, #6538 and #6662 refused retest=FAIL retest-broad, ~458 s, at
  * 18:26–18:30Z 2026-11-25). A train whose retest row refuses for breadth closes `stale` and is rebuilt from the same
@@ -1853,7 +1896,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   const onto = trains[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
-  const ratchets = check || gate.ratchetsOnMerge;
+  const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv() }));
   const prepare = gen || (gate ? ({ cwd: wt }) => {
     const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
     const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");

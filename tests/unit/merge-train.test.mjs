@@ -527,8 +527,9 @@ test("screenAccept: a car rides only when the screen measured it green at this v
 test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the tip; a red car is left out and the fold stays put", () => {
   const r = repo();
   try {
-    const seen = [], out = [];
-    const check = ({ cwd }) => {
+    const seen = [], out = [], changed = [];
+    const check = ({ cwd, changed: ch }) => {
+      changed.push(ch);
       seen.push({ head: spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim(), files: fs.readdirSync(cwd).filter((f) => f.endsWith(".txt")).sort() });
       return fs.existsSync(path.join(cwd, "d.txt")) ? { ok: false, evidence: "over a ratchet on the merge result: d.txt" } : { ok: true, evidence: "hold" };
     };
@@ -546,6 +547,7 @@ test("screenFold measures each CUMULATIVE fold on a worktree whose HEAD is the t
     assert.deepEqual(out, [{ pr: 1, head: r.h1, ok: true, why: "" }, { pr: 2, head: r.h2, ok: false, why: "over a ratchet on the merge result: d.txt" }]);
     assert.deepEqual(seen, [{ head: r.base, files: ["a.txt", "b.txt", "c.txt"] }, { head: r.base, files: ["a.txt", "b.txt", "c.txt", "d.txt"] }], "car 2 is measured on top of car 1");
     assert.equal(built, 2, "gen runs before each check (the built files are not in the tree)");
+    assert.deepEqual(changed, [["c.txt"], ["d.txt"]], "#8353 row 5: each check hears the paths that car adds to the fold");
     assert.equal(r.g("show", `${f.head}:c.txt`), "one");
     assert.equal(fs.existsSync(path.join(r.dir, "artifacts", "merge-train", "screen-wt")), false, "the worktree is removed");
     // the build reads the screen's verdicts back and folds the very same train with no PR code
