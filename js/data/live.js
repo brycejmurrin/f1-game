@@ -38,8 +38,8 @@ const DataLive = (function () {
 
   // OpenF1's own live window: 30 min before date_start until 30 min after
   // date_end (https://openf1.org/ FAQ). Without a date_end (an old cached
-  // session row) the length is guessed: a race 4 h, anything else 2 h.
-  const LIVE_PAD_MS = 30 * 60 * 1000;
+  // session row) the length is guessed: a race RACE_MS (4 h), anything else 2 h.
+  const { LIVE_PAD_MS, RACE_MS } = DataTabUtils;
   function sessionStatus(meta, now) {
     const start = Date.parse(meta && meta.dateStart);
     if (!isFinite(start)) return "LIVE";
@@ -51,7 +51,7 @@ const DataLive = (function () {
     }
     if (start - LIVE_PAD_MS > at) return "UPCOMING";
     const type = String((meta && meta.type) || "").toLowerCase();
-    end = start + (type === "race" ? 4 : 2) * 60 * 60 * 1000;
+    end = start + (type === "race" ? RACE_MS : 2 * 60 * 60 * 1000);
     return at <= end ? "LIVE" : "COMPLETED";
   }
 
