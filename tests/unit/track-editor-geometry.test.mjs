@@ -468,7 +468,10 @@ test("SPIRAL: Ls 0 (or omitted) is the pre-spiral stamp byte for byte; a spirall
     assert.ok(r.pts.length <= 200);
     for (let i = 0; i < r.pts.length; i++) { const a = r.pts[i], b = r.pts[(i + 1) % r.pts.length]; assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1]) >= ST.SPACING - 1e-9, `t ${t}: spacing at ${i}`); }
   }
-  // 71 of these 120 used to commit a rejoin that added crossings. Those now refuse; the rest still splice.
+  // The old bound (ok >= 100) counted 71 splices that committed a rejoin adding crossings (#8330). Those now
+  // refuse, so the same population is ok + crossed and keeps its 100 floor; the clean-only count is a new floor
+  // (49 measured at 92d93f1f).
+  assert.ok(ok + crossed >= 100, ok + crossed + "/120 spiralled splices reached a rejoin (clean or refused for crossing)");
   assert.ok(ok >= 45, ok + "/120 spiralled splices rejoined without a new crossing");
   assert.ok(crossed >= 60, crossed + "/120 refused a rejoin that only added crossings");
 });
