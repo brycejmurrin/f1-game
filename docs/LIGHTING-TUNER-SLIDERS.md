@@ -692,7 +692,7 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `rainStreak` | RAIN STREAK LEN | 0.04 … 2.44 | 1 | — | ✓ | particles.js |
 | `rainSpeed` | RAIN FALL SPEED | 0.04 … 2.44 | 1 | — | ✓ | particles.js×2 |
 | `drizzleCount` | DRIZZLE DENSITY | 0 … 1 | 0.3 | — | ✓ | particles.js×2 |
-| `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×3 |
+| `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×2 |
 | `drizzleSpeed` | DRIZZLE FALL SPEED | 0 … 1 | 0.6 | — |   | particles.js×2 |
 | `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — |   | particles.js×2 |
 | `rainWind` | RAIN WIND | -3 … 3 | 0.18 | — | ✓ | particles.js×2 |

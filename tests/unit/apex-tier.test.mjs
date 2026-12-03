@@ -273,7 +273,7 @@ function todayForm(src) {
   for (const [now, was] of swaps) { assert.equal(src.split(now).length, 2, "one site: " + now.trim()); src = src.replace(now, was); }
   return src;
 }
-function streaks(src, { feature, mobileTier = false } = {}) {
+function streaks(src, { feature, mobileTier = false, apexTier = true } = {}) {
   const rng = makeRng(0x7919);
   const seededMath = Object.assign(Object.create(Math), { random: () => rng.unit() });
   const ctx = vm.createContext({
@@ -285,7 +285,7 @@ function streaks(src, { feature, mobileTier = false } = {}) {
   });
   const P = vm.runInContext(src + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
   const frames = [];
-  P.init({ mobileTier, drawParticles: (data, floats, additive) => { if (!additive) frames.push(Float32Array.from(data.subarray(0, floats))); } });
+  P.init({ mobileTier, apexTier, drawParticles: (data, floats, additive) => { if (!additive) frames.push(Float32Array.from(data.subarray(0, floats))); } });
   P.rainSeed(false); P.rainShow(true);
   for (let f = 0; f < 6; f++) { P.rainUpdate(1 / 60, [100 + f * 0.9, 5 + f * 0.05, -30 - f * 0.4], 1); P.draw(); }
   return { frames, P };
@@ -300,6 +300,8 @@ test("rainHi off draws today's streaks byte for byte (no GfxQuality, feature fal
     assert.equal(run.frames.length, base.length, label);
     run.frames.forEach((f, i) => assert.ok(bytes(f).equals(bytes(base[i])), `${label}: frame ${i} is byte-identical`));
   }
+  const blocked = streaks(PARTICLES, { feature: (n) => n === "rainHi", apexTier: false }).frames;
+  blocked.forEach((f, i) => assert.ok(bytes(f).equals(bytes(base[i])), `GLX / WGX / a non-desktop TLX (no apexTier) frame ${i}: rainHi never applies`));
   const phoneOff = streaks(PARTICLES, { mobileTier: true }).frames;
   const phone = streaks(PARTICLES, { feature: (n) => n === "rainHi", mobileTier: true }).frames;
   assert.ok(phone.length > 0 && phone.length === phoneOff.length);

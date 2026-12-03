@@ -70,7 +70,8 @@ const Particles = (function () {
     // Tight pool on the mobile memory tier: fewer live quads, same behaviour.
     _mobile = !!(gfx && gfx.mobileTier);
     _rainHi = 0;
-    try { if (!_mobile && globalThis.GfxQuality.feature("rainHi") === true) _rainHi = 1; } catch (_) { /* no GfxQuality: off */ }
+    // Only where the installed renderer says apexTier (TLX on a desktop-class adapter), the same gate as hdUrl.
+    try { if (!_mobile && gfx.apexTier === true && globalThis.GfxQuality.feature("rainHi")) _rainHi = 1; } catch (_) { /* off */ }
     MAX = _mobile ? 96 : 256;
     FLARE_MAX = (_mobile ? 24 : 48) + LAMP_RESERVE;
     _fl = new Float32Array(FLARE_MAX * 8);
@@ -646,7 +647,7 @@ const Particles = (function () {
   function rainSeed(drizzle) {
     const LT = _lt();
     const dzCount = LT.drizzleCount ?? 0.3;
-    const dzLen   = LT.drizzleLen   != null ? LT.drizzleLen   : 0.5;
+    const dzLen = LT.drizzleLen ?? 0.5;
     const dzSpeed = LT.drizzleSpeed ?? 0.6;
     // TIERED, like the pool (MAX 96 vs 256): every shown drop is six CPU-written
     // vertices a frame. LT.rainCount is 450-650 across the wet presets. The
