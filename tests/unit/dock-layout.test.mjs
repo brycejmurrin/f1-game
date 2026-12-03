@@ -44,6 +44,12 @@ function loadDock(insets = {}) {
 const DL = loadDock();
 assert.ok(DL && DL.clampXY, "DockLayout IIFE must assign the global");
 
+const GUIDE_VIEW_WIDTH = Object.freeze({
+  iphone15: 852, iphone15plus: 932, iphone17: 874, iphone17max: 956, iphone18pro: 874,
+  iphone18max: 956, iphoneair: 912, iphone17e: 844, safe: 0,
+});
+const IPHONE15_CUTOUT = Object.freeze({ refW: 852, inset: 11.42, depth: 36.64, length: 124.88 });
+
 function memStore(init) {
   const bag = Object.assign({}, init || {});
   return {
@@ -261,6 +267,47 @@ test("intentional moves stop with the WHOLE button inside the safe area (#7726)"
   assert.equal(small.el.getBoundingClientRect().left, 59, "an undersized target stays wholly within the safe inset");
 });
 
+test("#8220 iPhone 15 device guide keeps cutout proportions at every landscape height (#8220)", () => {
+  const { ctx } = bootCreate({ cutoutGuide: true });
+  const root = ctx.document.documentElement;
+  const { refW, inset, depth, length } = IPHONE15_CUTOUT;
+  const cssPx = (prop) => parseFloat(root.style.getPropertyValue(prop)) / 100 * refW;
+  for (const h of [393, 368, 283]) {
+    root.clientHeight = h;
+    ctx.DockLayout.cutoutGuide(root, "iphone15");
+    assert.equal(root.getAttribute("data-hud-cutout-guide"), "iphone15", "height " + h);
+    assert.ok(Math.abs(cssPx("--cutout-inset") - inset) < 0.05);
+    assert.ok(Math.abs(cssPx("--cutout-depth") - depth) < 0.05);
+    assert.ok(Math.abs(cssPx("--cutout-length") - length) < 0.05);
+    const ratio = cssPx("--cutout-length") / cssPx("--cutout-depth");
+    assert.ok(Math.abs(ratio - length / depth) < 0.01, "height " + h + " keeps island aspect");
+  }
+  root.clientWidth = 800;
+  ctx.DockLayout.cutoutGuide(root, "iphone15");
+  assert.equal(root.getAttribute("data-hud-cutout-guide"), "safe", "unknown display width paints safe");
+});
+
+test("#8221 left-notch correction keeps both steering targets inside safe insets (#8221)", () => {
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  const root = D.__doc.documentElement;
+  root.clientWidth = 852;
+  root.clientHeight = 393;
+  root.getAttribute = (key) => (key === "data-hud-island" ? "left" : null);
+  const left = dockWithButton("btn-steer-left", 24, 200, 92, 92);
+  const right = dockWithButton("btn-steer-right", 736, 200, 92, 92, left.dock);
+  left.dock.querySelectorAll = () => [left.el, right.el];
+  const bag = D.normalize({ buttons: { L: { x: 0.001, y: 0 } } });
+  const read = () => ({ l: left.el.getBoundingClientRect(), r: right.el.getBoundingClientRect() });
+  D.apply("buttons", bag, { L: left.dock });
+  let a = read();
+  assert.ok(a.l.left >= 52 - 0.5, "left arrow clears the cutout edge");
+  assert.ok(a.r.right <= 828 + 0.5, "opposite arrow stays inside the measured island bound");
+  D.apply("buttons", bag, { L: left.dock });
+  const b = read();
+  assert.deepEqual([b.l.left, b.l.top, b.r.left, b.r.right], [a.l.left, a.l.top, a.r.left, a.r.right],
+    "a second paint does not re-shift the layout");
+});
+
 test("the opt-in iPhone 15 profile permits edge placement below the left cutout", () => {
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
   const root = D.__doc.documentElement;
@@ -389,11 +436,18 @@ function bootCreate(opts = {}) {
   if (opts.cutoutGuide) {
     const attrs = new Map(), props = new Map();
     ctx.document.documentElement = {
+      clientWidth: opts.viewW ?? 852,
+      clientHeight: opts.viewH ?? 393,
       setAttribute: (k, v) => attrs.set(k, v),
       getAttribute: (k) => attrs.get(k), removeAttribute: (k) => attrs.delete(k),
-      style: { setProperty: (k, v) => props.set(k, v), getPropertyValue: (k) => props.get(k) },
+      style: {
+        setProperty: (k, v) => props.set(k, v),
+        getPropertyValue: (k) => props.get(k) ?? "",
+        removeProperty: (k) => props.delete(k),
+      },
     };
-    vm.runInNewContext(fs.readFileSync(absSrc("js/core/mat4.js"), "utf8") + "\n" + fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx);
+    const exportSrc = fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8").replace(/^const SettingsExport/, "var SettingsExport");
+    vm.runInNewContext(fs.readFileSync(absSrc("js/core/mat4.js"), "utf8") + "\n" + exportSrc, ctx);
   }
   if (!opts.lazyToolbar) installToolbar(ctx);
   loadDom(ctx);
@@ -414,17 +468,21 @@ test("the device guide updates both editors without changing the saved dock layo
   const { ctx, store, listeners, api } = bootCreate({ subscribe: true, cutoutGuide: true });
   const root = ctx.document.documentElement;
   const original = api.bag();
+  const widths = GUIDE_VIEW_WIDTH;
   const choose = (id, bulk = false) => {
+    root.clientWidth = widths[id] || 852;
     store.set("hudCutoutGuide", id);
     listeners[0](bulk ? { keys: ["hudCutoutGuide"] } : { key: "hudCutoutGuide" });
-    assert.equal(root.getAttribute("data-hud-cutout-guide"), id);
+    assert.equal(store.get("hudCutoutGuide"), id);
+    assert.equal(root.getAttribute("data-hud-cutout-guide"), id === "safe" || root.clientWidth === widths[id] ? id : "safe",
+      "saved choice can paint safe on a non-catalog width");
   };
-  const length = () => parseFloat(root.style.getPropertyValue("--cutout-length"));
+  const lengthPx = () => parseFloat(root.style.getPropertyValue("--cutout-length")) / 100 * root.clientWidth;
   assert.equal(root.getAttribute("data-hud-cutout-guide"), "iphone15");
   choose("iphone17");
-  const standard = length();
+  const standard = lengthPx();
   choose("iphone18pro", true);
-  assert.ok(length() < standard, "same viewport, shorter island");
+  assert.ok(lengthPx() < standard, "same viewport, shorter island");
   choose("iphone17e");
   assert.equal(parseFloat(root.style.getPropertyValue("--cutout-inset")), 0);
   choose("safe");

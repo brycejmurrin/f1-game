@@ -35,7 +35,7 @@ exitIfHelp(process.argv[1]?.endsWith("/gen-slider-doc.mjs") ? process.argv.slice
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { ROOT, emit, isMain, readRepo, replaceBlock } from "./gen-lib.mjs";
+import { ROOT, emit, isMain, runMain, readRepo, replaceBlock } from "./gen-lib.mjs";
 import { loadTuneDefs } from "../lighting/slider-effect.mjs";
 
 export const TARGET = "docs/LIGHTING-TUNER-SLIDERS.md";
@@ -214,11 +214,4 @@ export function render(existing) {
   return replaceBlock(intro, "tune-defs", renderBlock(rows));
 }
 
-if (isMain(import.meta.url)) {
-  try {
-    process.exitCode = emit(TARGET, render(readRepo(TARGET)));
-  } catch (e) {
-    process.stderr.write(String(e.message || e) + "\n");
-    process.exitCode = 2;
-  }
-}
+if (isMain(import.meta.url)) runMain(() => emit(TARGET, render(readRepo(TARGET))));

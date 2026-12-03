@@ -8,6 +8,10 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harness.mjs";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
+// The owner's iPhone 15 landscape window (852x393), not the 844x390 iPhone 12-14 cell.
+const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
+const OWNER_VIEWPORT = { width: VW, height: VH };
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const argv = process.argv.slice(2);
@@ -26,7 +30,7 @@ try {
   browser = await launchChromium({
     args: ["--use-angle=swiftshader", "--disable-background-timer-throttling"],
   });
-  const ctxOpts = { viewport: { width: 844, height: 390 } };
+  const ctxOpts = { viewport: OWNER_VIEWPORT };
   if (mode === "render") ctxOpts.recordVideo = { dir: ROOT + "/scratch/profiles/vid" };
   const context = await browser.newContext(ctxOpts);
   const page = await context.newPage();

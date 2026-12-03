@@ -28,6 +28,8 @@ import {
   readStringLiteral,
   deadLocaleKeys,
   generate,
+  stale,
+  write,
 } from "../../tools/gen/gen-locales.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -147,6 +149,15 @@ test("allowlist file exists and is reviewed-shape (no silent hide)", () => {
   assert.equal(typeof doc.sites, "object");
   // Ship tree has no non-en locales yet — lists stay empty on purpose.
   assert.equal(doc.keep.length + doc.identical.length + doc.unknown.length, 0);
+});
+
+test("gen-locales write() leaves up-to-date files untouched (#7886 m1: a second gen keeps mtimes)", (t) => {
+  if (stale(ROOT).length) return t.skip("locale files are stale in this tree; the --check gate reports that");
+  const rels = Object.keys(generate(ROOT));
+  const before = rels.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs);
+  const states = write(ROOT);
+  assert.deepEqual(Object.values(states), rels.map(() => "fresh"));
+  assert.deepEqual(rels.map((rel) => fs.statSync(path.join(ROOT, rel)).mtimeMs), before);
 });
 
 test("gen-locales extractMessageCalls keeps tr/hT and comma-heavy I18n.t defaults", () => {

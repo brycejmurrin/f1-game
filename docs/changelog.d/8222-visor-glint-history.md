@@ -1,0 +1,1 @@
+Fixed: fully occluded lamp candidates no longer allocate Helmet glint visibility easing history and evict a partially visible source (#8222).

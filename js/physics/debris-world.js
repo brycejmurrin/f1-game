@@ -417,10 +417,11 @@ function capOverride() {
 function capFor() {
   const o = capOverride();
   if (o != null) return o;
-  return (G.gfx && G.gfx.mobileTier) ? CAP_MOBILE : CAP_DESKTOP;
+  return tierCap(CAP_MOBILE, CAP_DESKTOP);
 }
-function marbleCapFor() { return (G.gfx && G.gfx.mobileTier) ? MARBLE_CAP_MOBILE : MARBLE_CAP_DESKTOP; }
-function furnCapFor() { return (G.gfx && G.gfx.mobileTier) ? FURN_CAP_MOBILE : FURN_CAP_DESKTOP; }
+function tierCap(m, d) { return G.gfx && G.gfx.mobileTier ? m : d; }   // the one phone-tier read (#7898 A)
+function marbleCapFor() { return tierCap(MARBLE_CAP_MOBILE, MARBLE_CAP_DESKTOP); }
+function furnCapFor() { return tierCap(FURN_CAP_MOBILE, FURN_CAP_DESKTOP); }
 
 // The one Rapier chain that had no catch (step()'s trap below and _load's
 // both do): a throw from the trimesh/collider build would reject race entry
@@ -1202,10 +1203,6 @@ function drainForces(cars) {
 }
 
 // ── render (ONE guarded call in game.js's render loop, after the cars) ──────
-const _drawOpts = { roughness: 0.6, metalness: 0.2, specular: 0.35 };
-const _marbleOpts = { roughness: 0.9, metalness: 0.0, specular: 0.1 };
-const _coneOpts = { roughness: 0.55, metalness: 0.0, specular: 0.3, emissive: 0.08 };
-const _panelOpts = { roughness: 0.7, metalness: 0.1, specular: 0.25 };  // B2 armco slab
 
 // GEOMETRY, factored out of the mesh builders so the instanced batches can be
 // built from the same data — createInstancedBatch takes {pos,nrm,col,idx} and
@@ -1237,16 +1234,19 @@ function panelGeom() {
   return out;
 }
 
+// drawPool descriptors (#7898 A). Shards and marbles: per-body scale. Cones: scale 1 and
+// NO liveness test (a cone is in the world or not). B2 panels: armco slab at scale 1.
+const _pools = { shard: { key: "shard", geom: shardGeom, opts: { roughness: 0.6, metalness: 0.2, specular: 0.35 } },
+  marble: { key: "marble", geom: marbleGeom, opts: { roughness: 0.9, metalness: 0, specular: 0.1 } },
+  cone: { key: "cone", geom: coneGeom, opts: { roughness: 0.55, metalness: 0, specular: 0.3, emissive: 0.08 }, all: true, unitScale: true },
+  panel: { key: "panel", geom: panelGeom, opts: { roughness: 0.7, metalness: 0.1, specular: 0.25 }, unitScale: true } };
 function draw() {
   if (!world) return;
-  if (_slots.length) DebrisDraw.drawPool(G.gfx, "shard", shardGeom, capFor(), _drawOpts, _slots, true, false, _drawPoseGen);
-  // A2 marbles — tiny cube, per-body scale.
-  if (_marbles.length) DebrisDraw.drawPool(G.gfx, "marble", marbleGeom, marbleCapFor(), _marbleOpts, _marbles, true, false, _drawPoseGen);
-  // A3 cones — shared cone at scale 1, and NO liveness test: a cone is either
-  // in the world or it is not.
-  if (_furn.length) DebrisDraw.drawPool(G.gfx, "cone", coneGeom, furnCapFor(), _coneOpts, _furn, false, true, _drawPoseGen);
-  // B2 promoted barrier panels — shared armco slab at scale 1.
-  if (_panels.length) DebrisDraw.drawPool(G.gfx, "panel", panelGeom, PANEL_CAP, _panelOpts, _panels, true, true, _drawPoseGen);
+  const P = DebrisDraw.drawPool, g = G.gfx, n = _drawPoseGen;
+  if (_slots.length) P(g, _pools.shard, capFor(), _slots, n);
+  if (_marbles.length) P(g, _pools.marble, marbleCapFor(), _marbles, n);
+  if (_furn.length) P(g, _pools.cone, furnCapFor(), _furn, n);
+  if (_panels.length) P(g, _pools.panel, PANEL_CAP, _panels, n);
 }
 
 // ── status (for __apex.debris and tests) ────────────────────────────────────
