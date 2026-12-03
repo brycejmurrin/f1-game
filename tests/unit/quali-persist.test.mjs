@@ -216,9 +216,11 @@ test("a driven simulate persists; an active netPlay session does not", () => {
 
 test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race uses fresh", () => {
   const open = symbolSource("function openQuali(fresh, netDone)");
-  const commit = symbolSource("function openQualiBody(fresh, netDone)");
-  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ qualiNet\.clearPeers\(\); return ensureScenery\(idx\); \},\s*\(\) => openQualiBody\(fresh, netDone\)/,
-    "scenery must finish before the synchronous qualifying commit; peer times clear in prepare");
+  const commit = symbolSource("async function openQualiBody(");
+  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ qualiNet\.clearPeers\(\);/,
+    "peer times clear only at the start of a new request");
+  assert.match(open, /return paced \? null : ensureScenery\(idx\); \},\s*\(current\) => openQualiBody\(/,
+    "the standard entry awaits scenery before committing");
   // Not after the load: a rival's one-shot QUALI that lands during the scenery
   // download was wiped there, and the guest's sheet waited for it forever.
   assert.doesNotMatch(commit, /clearPeers/, "the commit must not wipe a rival time that arrived mid-load");

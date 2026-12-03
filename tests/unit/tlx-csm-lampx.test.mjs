@@ -363,19 +363,24 @@ test("lampXDriver: lamp change rebuilds now, unchanged keeps, a car-only change 
     end: (k) => { log.push(["end", k]); },
     keep: (k, idx) => { log.push(["keep", k, idx]); return true; } });
   let car = 7;
+  const hashed = [];
   const I = { L: lights([[0, 10, 0, 5, 40], [10, 10, 0, 5, 40], [20, 10, 0, 5, 40]]), nRec: 3, tailFrom: 3, lum: null,
-    eye: [5, 2, 0], primary: 0, frameNo: 0, carKey: () => car, cast: (reach, r2) => log.push(["cast", reach.slice(), r2]) };
+    eye: [5, 2, 0], primary: 0, frameNo: 0, carKey: (x) => { hashed.push(x); return car; }, cast: (reach, r2) => log.push(["cast", reach.slice(), r2]) };
   assert.equal(D.pass(I), 2);
+  assert.deepEqual(hashed.splice(0), [10, 20], "new lamp maps need an initial hash");
   assert.deepEqual(log.map((r) => r[0]), ["begin", "cast", "end", "begin", "cast", "end"]);
   assert.deepEqual(Array.from(log[1][1]), [10, 10, 0, 48], "reach = the lamp + rad + 8");
   log.length = 0; I.frameNo = 1;
   assert.equal(D.pass(I), 0);
+  assert.deepEqual(hashed.splice(0), [20], "the alternate slot defers without scanning cars");
   assert.deepEqual(JSON.parse(JSON.stringify(log)), [["keep", 0, 1], ["keep", 1, 2]]);
   log.length = 0; car = 8; I.frameNo = 1;   // car-only: slot 0 waits on odd frames, slot 1 (frameNo + 1 even) builds
   D.pass(I);
+  assert.deepEqual(hashed.splice(0), [20], "car changes still scan only the due slot");
   assert.deepEqual(log.map((r) => r[0] + (typeof r[1] === "number" ? r[1] : "")), ["keep0", "begin1", "cast", "end1"]);
   log.length = 0; I.frameNo = 2;
   D.pass(I);
+  assert.deepEqual(hashed.splice(0), [10], "the deferred car change is picked up on the next due slot");
   assert.deepEqual(log.map((r) => r[0] + (typeof r[1] === "number" ? r[1] : "")), ["begin0", "cast", "end0", "keep1"]);
   // out of the pool + pad: no map, no arm
   log.length = 0; I.eye = [500, 2, 0];
