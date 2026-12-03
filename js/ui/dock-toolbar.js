@@ -250,7 +250,7 @@ const DockToolbar = (() => {
       doneBtn.id = "dock-edit-done";
       toolsPanel = document.createElement("div");
       toolsPanel.id = "dock-edit-tools";
-      toolsPanel.className = "scroll-y";
+      toolsPanel.className = "pane";
       editBar.appendChild(toolsPanel);
       row = toolsPanel;
       for (const [name, label] of [["size", "Size & shape"], ["align", "Align"], ["presets", "Presets"]]) {

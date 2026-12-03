@@ -98,7 +98,6 @@ export const KNOWN = {
   "dh-gdeltacell": "per-metric tag beside .dh-gcell, which carries the cell layout",
   "hud-gap": "both #hud-gap-ahead / -behind are styled by .hud-gaps > div",
   "lt-preview-btn": "styled by .lt-preview-row .opt-btn; state is toggled by id",
-  "scroll-y": "touch Arrange tools scrolling is styled by #dock-edit-tools; MenuNav and ScrollFade query this class through shared selector constants",
   // The one name here that IS styled: .music-row button reaches it by element
   // type, which a name-only scan cannot see. Left in KNOWN rather than fixed,
   // because the rule is right where it belongs.
