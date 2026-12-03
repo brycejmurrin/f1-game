@@ -102,11 +102,13 @@ const DebrisDraw = (function () {
   // Pack one pool's live bodies to the front and draw them in one call. Packing
   // is not optional: WebGL2 has no baseInstance, so an instanced draw always
   // starts at instance 0 and a visible subset can only be expressed by position.
-  function drawPool(gfx, key, geom, cap, opts, list, liveOnly, unitScale, generation) {
+  // pool: { key, geom, opts, all, unitScale } (#7898 A); `all` draws dead bodies too (cones)
+  function drawPool(gfx, pool, cap, list, generation) {
+    const { key, geom, opts, all, unitScale } = pool;
     const b = poolBatch(gfx, key, geom, cap);
     if (!b) {
       const mesh = poolMesh(gfx, key, geom);
-      for (const s of list) if (!liveOnly || s.live) drawBody(s.body, unitScale ? 1 : s.scale, mesh, opts, gfx);
+      for (const s of list) if (all || s.live) drawBody(s.body, unitScale ? 1 : s.scale, mesh, opts, gfx);
       return;
     }
     const m = _bMat[key], room = b.instances | 0;
@@ -114,7 +116,7 @@ const DebrisDraw = (function () {
     let dirty = false;
     let n = 0;
     for (const s of list) {
-      if (liveOnly && !s.live) continue;
+      if (!all && !s.live) continue;
       if (n >= room) break;
       const p = slotPose(s, unitScale ? 1 : s.scale, generation);
       if (ids[n] !== p.id || versions[n] !== p.version) {

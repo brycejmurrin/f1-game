@@ -178,7 +178,7 @@
     const shadowOn = !!(SHD && SHD.S.enabled && SHD.sunTex);
     const carShadowOn = !!(shadowOn && SHD.S.carEnabled && SHD.carTex);
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
-    // GRAPHICS: EXTREME shadow extras (tlx-shadow.js csmMath, through shadowSys.x): JS gates, so with both off no
+    // GRAPHICS: EXTREME shadow extras (tlx-shadow-math.js csmMath, through shadowSys.x): JS gates, so with both off no
     // node below exists and every lit program is the pre-extras one. CSMX = 2 far sun cascades, LAMPXX = 2 more lamps.
     const SHX = SHD && SHD.x ? SHD.x : null;
     const CSMX = !!(shadowOn && SHX && SHX.csmN >= 2 && SHX.csmTex[0] && SHX.csmTex[1]);
@@ -737,10 +737,10 @@
     const flipUV = (u) => vec2(u.x, u.y.oneMinus());
     // CSM far cascades (CSMX only): after the near map has run, a fragment it does not fully cover (w0 < 1: its
     // 0.62..0.84 fade band, past its box, or past its far plane) takes cascade 1, and cascade 2 where cascade 1 fades
-    // (FADE bands, tlx-shadow.js csmWeight is the JS twin). Each cascade: the near map's world bias rescaled to its
+    // (FADE bands, tlx-shadow-math.js csmWeight is the JS twin). Each cascade: the near map's world bias rescaled to its
     // texel (csmBiasK), a fixed 4-tap PCF at 0.75 texel, no PCSS, no car map (cascade 1 carries the far cars itself:
     // tlx-shadow.js's car layer draws them into its depth).
-    // BAND DITHER (CSM_DJ > 0, tlx-shadow.js CSM.DITHER / csmJitter): every band's distance moves by
+    // BAND DITHER (CSM_DJ > 0, tlx-shadow-math.js CSM.DITHER / csmJitter): every band's distance moves by
     // (ign - 0.5) x 2 DJ x its width on a world-anchored DITHER_CELL grid, so the ring where one map hands to the next
     // is broken up instead of a line; the same taps, one ignoise. 0 (apex26.tlxCsmDither=0) builds no dither node.
     const CSM_DJ = CSMX ? +SHX.csmDither || 0 : 0;

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
@@ -14,8 +14,7 @@ export const verificationMarker = (receipt) => `[tooling-fast] = verification ${
  * A tree match survives committing the exact dirty bytes that were tested. */
 export function verificationIdentity(root) {
   try {
-    const r = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
-    return { root: fs.realpathSync(root), head: r.status === 0 ? r.stdout.trim() : null, tree: workTreeId(root) };
+    return { root: fs.realpathSync(root), head: gitTry(["rev-parse", "HEAD"], { cwd: root }) || null, tree: workTreeId(root) };
   } catch { return { root: null, head: null, tree: null }; }
 }
 

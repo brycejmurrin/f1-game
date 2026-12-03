@@ -951,9 +951,11 @@ test("updateCar does not allocate AiDrive ctx literals", () => {
   }
 });
 
-test("AiDrive re-exports the AiStart launch and start-calm policy by identity (#6920 U4.2)", () => {
-  for (const n of ["launchPlan", "launchMul", "launchDone", "startCalm", "startCalmS", "startGapT"])
-    assert.equal(A[n], S[n], n + " is AiStart's own function");
+test("the launch and start-calm policy has one home, AiStart: AiDrive no longer re-exports it (#6920 U4.2, #7897)", () => {
+  for (const n of ["launchPlan", "launchMul", "launchDone", "startCalm", "startCalmS", "startGapT"]) {
+    assert.equal(typeof S[n], "function", n + " is AiStart's own function");
+    assert.equal(A[n], undefined, n + " is not re-exported by AiDrive");
+  }
 });
 
 test("pacePhase is a zero-mean drift whose amplitude falls with consistency", () => {
@@ -1166,17 +1168,17 @@ test("attackOK: a straight is always a place to pass; a corner entry only at its
 // THE FIRST LAP (2026-10-01): a launching car, and for 20 s from the green,
 // leaves more headway and attacks at half the quality; nothing after.
 test("startCalm: full while launching, fades out by calmUntil, never for a car that did not launch", () => {
-  assert.equal(A.startCalm(true, undefined, 1), 1);
-  assert.equal(A.startCalm(false, 24, 5), 1, "well inside the window");
-  const fade = A.startCalm(false, 24, 20);
+  assert.equal(S.startCalm(true, undefined, 1), 1);
+  assert.equal(S.startCalm(false, 24, 5), 1, "well inside the window");
+  const fade = S.startCalm(false, 24, 20);
   assert.ok(fade > 0 && fade < 1, `fading: ${fade}`);
-  assert.equal(A.startCalm(false, 24, 24), 0, "and gone at calmUntil");
-  assert.equal(A.startCalm(false, undefined, 3), 0, "placed at speed, no launch: no calm");
-  assert.equal(A.startCalmS(), 24);
-  assert.ok(A.startGapT(1) > 0.4 && A.startGapT(0) === 0);
-  assert.equal(A.startGapT(1), 0.42, "lap-1 headway bump is pinned");
+  assert.equal(S.startCalm(false, 24, 24), 0, "and gone at calmUntil");
+  assert.equal(S.startCalm(false, undefined, 3), 0, "placed at speed, no launch: no calm");
+  assert.equal(S.startCalmS(), 24);
+  assert.ok(S.startGapT(1) > 0.4 && S.startGapT(0) === 0);
+  assert.equal(S.startGapT(1), 0.42, "lap-1 headway bump is pinned");
   assert.equal(A.startQWinBonus, undefined, "qWin does not widen on calm — headway only (the always-0 helper is gone)");
-  assert.equal(A.startCalm(false, 32, 30), 0.2, "calm fades over 10 s, not a step");
+  assert.equal(S.startCalm(false, 32, 30), 0.2, "calm fades over 10 s, not a step");
   const t = { craft: 0.75 };
   const zone = { traits: t, speed: 46, blockerSpeed: 40, roll: 0.5, kAhead: 0, toTurnIn: 80, attackQ: 0.55 };
   assert.equal(A.attackOK(zone), true, "a good zone on lap 20");
@@ -1607,9 +1609,9 @@ test("queue pressure: time held behind one car lowers the pass bar, craft spends
 });
 
 test("the AI's lateral envelope carries the car's downforce, and the yaw budget does not", () => {
-  // Rising with speed like the player's aeroGrip (1 + 0.65 (v/vTop)^2).
+  // Rising with speed like the player's aeroGrip (1 + DOWNFORCE (v/vTop)^2): one number for both (#7922).
   assert.equal(A.lateralScale(0, 0.5, 1, 1, 72), 1);
-  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - 1.65) < 1e-9);
+  assert.ok(Math.abs(A.lateralScale(72, 0.5, 1, 1, 72) - (1 + PhysicsConsts.DOWNFORCE)) < 1e-9);
   assert.ok(A.lateralScale(50, 0.5, 1, 1, 72) > A.lateralScale(30, 0.5, 1, 1, 72));
   // Yaw keeps the old calm taper: falling with speed, 0.72 at the top.
   assert.ok(Math.abs(A.yawScale(72, 0.5, 1, 1, 72) - 0.72) < 1e-9);
@@ -1617,7 +1619,11 @@ test("the AI's lateral envelope carries the car's downforce, and the yaw budget 
   // A fast corner the old flat envelope took well under the top speed is now
   // flat out; a hairpin barely moves.
   assert.ok(A.cornerSpeed(0.004, 22, 1, 72) > 72 * 0.99);
-  assert.ok(Math.abs(A.cornerSpeed(0.05, 22, 1, 72) / Math.sqrt(22 / 0.05) - 1) < 0.05);
+  // A hairpin's gain is the closed form 1/sqrt(1 - L*D/(k*V^2)) of the flat solve (#7922: +6.0 % at
+  // r = 20 m with DOWNFORCE 1.3, where 0.65 gave +2.9 %), a fraction of a 250 m corner's.
+  const D = PhysicsConsts.DOWNFORCE, gain = (k) => A.cornerSpeed(k, 22, 1, 72) / Math.sqrt(22 / k);
+  assert.ok(Math.abs(gain(0.05) - 1 / Math.sqrt(1 - 22 * D / (0.05 * 72 * 72))) < 1e-12);
+  assert.ok(gain(0.05) < 1.07 && gain(0.004) > 1.25, "slow corners barely move, fast ones carry the wings");
 });
 
 test("passSideClosed: the lane closes only when the car can no longer REACH it", () => {

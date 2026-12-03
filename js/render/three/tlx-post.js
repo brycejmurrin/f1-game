@@ -858,6 +858,7 @@
       _mirTex = null;
       if (P && P.mirror) P.mirror.tex.value = blackTex;
       if (P && P.fxaa && P.fxaa.mirTex) P.fxaa.mirTex.value = blackTex;
+      if (P && P.mirror && P.mirror.grade) P.mirror.grade.tex.value = blackTex;
     }
     // The rect / hdr / flip uniforms are shared by the mirror pass and the
     // FXAA fold (tsl-post.js mirrorU); false = no mirror this frame.
@@ -877,10 +878,23 @@
     try { _mirFold = localStorage.getItem("apex26.tlxMirFold") !== "0"; } catch (_) { /* no storage: on */ }
     function fxaaMirror(on) {
       const FX = P.fxaa;
-      const fold = !!(on && _mirFold && FX.mirTex && mirrorUniforms());
-      FX.U.mir.value = fold ? 1 : 0;
-      FX.mirTex.value = fold ? _mirTex : blackTex;   // never hold a dead mirror target
-      return fold;
+      const graded = on && _mirFold && FX.mirTex && mirrorUniforms() ? gradeMirror() : null;
+      FX.U.mir.value = graded ? 1 : 0;
+      FX.mirTex.value = graded || blackTex;   // never hold a dead mirror target
+      return !!graded;
+    }
+    // #7813: the fold's inset takes the composite's FULL grade (mirrorTone) in a rect-sized pass ahead of FXAA, then
+    // the fold samples it 1:1 (still ONE canvas pass). Inlined in the FXAA program it lost CI llvmpipe's device.
+    let _mirGradeRT = null;   // made once (1x1 until a graded frame sizes it); dispose() frees it (ownRT)
+    const mirGradeTarget = () => _mirGradeRT || (_mirGradeRT = makeRT(1, 1, THREE.UnsignedByteType));
+    function gradeMirror() {
+      const G = P.mirror && P.mirror.grade, rt = G && mirGradeTarget();
+      if (!G) return null;
+      const w = Math.max(1, Math.round(_mirRect[2])), h = Math.max(1, Math.round(_mirRect[3]));
+      if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
+      rt.texture.name = "TLXPostMirrorGrade"; G.tex.value = _mirTex;
+      runPass(G.mat, rt);
+      return rt.texture;
     }
     // Viewport, not scissor: the quad covers exactly the viewport. A target's
     // own .viewport is what three reads when one is bound; the renderer's is
@@ -1858,14 +1872,20 @@
 
     async function warmMirror(tex) {
       if (!P.mirror || viz) return;
+      const G = P.mirror.grade, previousGrade = G && G.tex.value;
       const target = renderer.getRenderTarget(), previousTex = P.mirror.tex.value;
       try {
         P.mirror.tex.value = tex;   // use the live mipmapped mirror sampling state
         setQuadMat(P.mirror.mat);
         renderer.setRenderTarget((typeof ctx.softDest === "function" ? ctx.softDest() : null) || null);
         await renderer.compileAsync(quad, quad.camera);
+        if (G && _mirFold && P.fxaa && P.fxaa.mirTex) {   // #7813: the fold's grade pre-pass, on its own target
+          G.tex.value = tex; setQuadMat(G.mat); renderer.setRenderTarget(mirGradeTarget());
+          await renderer.compileAsync(quad, quad.camera);
+        }
       } finally {
         P.mirror.tex.value = previousTex;
+        if (G) G.tex.value = previousGrade;
         renderer.setRenderTarget(target);
       }
     }

@@ -23,7 +23,7 @@ const GripDrill = (function () {
   const LEAD_M = 650;        // the start, metres before the apex: flat out, then the whole braking zone
   // Tiers from the VM reference runs (tests/data/learn-drill-refs.json "grip", #6559 §1e rule 4): silver = their
   // median clean rim use, gold = the best clean one; pinned by tests/unit/drill-grip-vm.test.mjs.
-  const MEDALS = Object.freeze({ silver: 45, gold: 52, goldGateS: 0.15 });
+  const MEDALS = Object.freeze({ silver: 44, gold: 47, goldGateS: 0.15 });
   const VARIANTS = Object.freeze([
     { id: "vline", label: "V-line", task: "Brake hard in a straight line, release, then turn" },
     { id: "trail", label: "Trail", task: "Turn in while you bleed the brake off" },

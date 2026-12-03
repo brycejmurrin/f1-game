@@ -49,7 +49,7 @@ live_sha=""
 try=1
 while :; do
   live_html="$(curl -fsS --max-time 20 "${SITE_URL%/}/index.html?_=$$-$try" 2>/dev/null || true)"
-  live_sha="$(printf '%s' "$live_html" | sed -n 's/.*<meta name="apex-sha" content="\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1)"
+  live_sha="$(printf '%s' "$live_html" | bash "$(dirname "${BASH_SOURCE[0]}")/pages-live-sha.sh" --parse)"
   [ -n "$live_sha" ] && break
   [ "$try" -ge "$PAGES_READ_TRIES" ] && break
   echo "live apex-sha read $try/$PAGES_READ_TRIES empty at ${SITE_URL}; retrying in ${PAGES_READ_DELAY}s" >&2

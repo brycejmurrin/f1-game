@@ -14,12 +14,23 @@ const ProgressBackup = (function () {
 "use strict";
 
 const GHOST_KEY = "ghost.v1", GHOST_MAX_BYTES = 512 * 1024, GHOST_MIN_SAMPLES = 8;
+const GHOST_CLASS_ID_MAX = 4096;
+const ghostEncoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
 const MASTERY_MAX = 63;   // js/race/race-insights.js keeps the last 63 entries
 const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
 const clone = (v) => JSON.parse(JSON.stringify(v));
+
+function ghostIdOk(id) {
+  if (ID_RE.test(id)) return id !== "__proto__";
+  // Expanded IDs are Ghost.setTrack()'s v2:<circuit>:<canonical class JSON> keys.
+  if (id.length > GHOST_CLASS_ID_MAX || !id.startsWith("v2:")) return false;
+  const sep = id.indexOf(":", 3);
+  if (sep < 0 || !ID_RE.test(id.slice(3, sep)) || id[sep + 1] !== "{") return false;
+  try { return isObj(JSON.parse(id.slice(sep + 1))); } catch (_) { return false; }
+}
 
 // The same validity rule as js/car/ghost.js valid(): a finite positive time and
 // three equal-length monotone sample arrays.
@@ -58,7 +69,7 @@ function collect() {
   const ghosts = s.get(GHOST_KEY, null);
   if (isObj(ghosts)) {
     const keep = {};
-    for (const [id, g] of Object.entries(ghosts)) if (ID_RE.test(id) && ghostOk(g)) keep[id] = g;
+    for (const [id, g] of Object.entries(ghosts)) if (ghostIdOk(id) && ghostOk(g)) keep[id] = g;
     if (Object.keys(keep).length) out.ghosts = clone(keep);
   }
   for (const k of ["onboarded", "onboardRaces", "pitTaught"]) {
@@ -120,7 +131,7 @@ function apply(bag) {
       const merged = isObj(local) ? clone(local) : {};
       let moved = false;
       for (const [id, g] of Object.entries(bag.ghosts)) {
-        if (!ID_RE.test(id) || !ghostOk(g)) { r.rejected++; continue; }
+        if (!ghostIdOk(id) || !ghostOk(g)) { r.rejected++; continue; }
         const have = merged[id];
         if (ghostOk(have) && have.time <= g.time) {
           // Retry the merged map once, preserving the faster session lap.
@@ -129,7 +140,10 @@ function apply(bag) {
           continue;
         }
         const next = Object.assign({}, merged, { [id]: clone(g) });
-        if (JSON.stringify(next).length * 2 > GHOST_MAX_BYTES) { r.skipped++; continue; }   // local ghosts keep the budget
+        // Match Ghost's UTF-8 budget and its fallback where TextEncoder is absent.
+        const json = JSON.stringify(next);
+        const bytes = ghostEncoder ? ghostEncoder.encode(json).byteLength : json.length * 2;
+        if (bytes > GHOST_MAX_BYTES) { r.skipped++; continue; }   // local ghosts keep the budget
         merged[id] = next[id]; moved = true;
       }
       if (moved) put(GHOST_KEY, merged);

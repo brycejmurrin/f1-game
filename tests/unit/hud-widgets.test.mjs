@@ -24,7 +24,7 @@ test("WIDGETS exists, is frozen, and ELEMENTS is its 4-column view", () => {
 });
 
 test("derived sets equal the recorded literal lists", () => {
-  assert.deepEqual(J(ids("card")), ["flag", "gaps", "limits", "rel", "sectors", "strat"]);
+  assert.deepEqual(J(ids("card")), ["damage", "flag", "gaps", "limits", "rel", "sectors", "strat"]);
   assert.deepEqual(J(ids("clearCtrl")), ["inputs", "rel", "sectors"]);
   assert.deepEqual(J(HL.WIDGETS.filter((w) => w.clearReadout).sort((a, b) => a.clearReadout - b.clearReadout).map((w) => w.id)),
     ["map", "tyre", "gearbox", "speed", "limits", "announce", "damage", "rel", "strat", "inputs"]);
