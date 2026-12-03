@@ -98,9 +98,23 @@ const LANDMARK_SPECS = {
   canopy: {
     center: [0, 5, 0], size: [16, 10, 12],
   },
+  barn: {
+    center: [0, 0, 0], size: [10, 6, 16],
+    door: { offset: [0, 3.5, 8.05], size: [4, 4, 0.3] },
+    silo: { offset: [-8, 0, 0], radius: 2.2, height: 9 },
+  },
+  farmstead: {
+    buildings: [
+      { center: [0, 0, 0], size: [9, 5, 8] },
+      { center: [0, 0, 20], size: [7, 4, 14] },
+    ],
+  },
+  silo: {
+    center: [0, 0, 0], radius: 3, height: 14,
+  },
 };
 
-test("LandmarkKit emits all six finite forms only into the caller stage", () => {
+test("LandmarkKit emits every finite form only into the caller stage", () => {
   const { emitted, kit } = landmarkHarness();
   const stage = { id: "caller-owned" };
 
@@ -115,6 +129,60 @@ test("LandmarkKit emits all six finite forms only into the caller stage", () => 
     entry.center.every(Number.isFinite) &&
     entry.args.flat(Infinity).filter((value) => typeof value === "number")
       .every(Number.isFinite)));
+});
+
+// Farm-buildings family (#7874 m3): center is the FOOT; the body rises half
+// its height along basis u, the roof prism sits on the body top, and offsets
+// are [r, u, t] from the foot. dijon / silverstone / redbull adopted it at
+// exact graph parity, so these pin the emission order and the mat courses.
+test("LandmarkKit farm family seats bodies on the foot and roofs on the body top", () => {
+  const { emitted, kit } = landmarkHarness();
+  const basis = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const stage = { _mat: 7 };
+
+  assert.equal(kit.barn(stage, {
+    ...LANDMARK_SPECS.barn, basis, mat: 1,
+    roof: { size: [10.4, 3.4, 16], mat: 2 },
+    door: { ...LANDMARK_SPECS.barn.door, mat: 1 },
+    silo: { ...LANDMARK_SPECS.barn.silo, mat: 3 },
+  }), true);
+  assert.deepEqual(emitted.map((e) => e.kind), ["box", "prism", "box", "cylinder"]);
+  assert.deepEqual([...emitted[0].center], [0, 3, 0]);
+  assert.deepEqual([...emitted[1].center], [0, 6, 0]);
+  assert.deepEqual([...emitted[1].args[0]], [10.4, 3.4, 16]);
+  assert.deepEqual([...emitted[2].center], [0, 3.5, 8.05]);
+  assert.deepEqual([...emitted[3].center], [-8, 0, 0]);
+  assert.equal(stage._mat, 0, "a form that set a mat resets it");
+
+  emitted.length = 0;
+  const untouched = { _mat: 5 };
+  assert.equal(kit.barn(untouched, { center: [0, 0, 0], size: [8, 5, 12], roof: false }), true);
+  assert.deepEqual(emitted.map((e) => e.kind), ["box"], "roof:false is a flat-topped shed");
+  assert.equal(untouched._mat, 5, "no mat given: stage._mat is left alone");
+
+  emitted.length = 0;
+  const mats = [];
+  const seen = landmarkHarness({
+    box: (st) => { mats.push(["box", st._mat]); return true; },
+    prism: (st) => { mats.push(["prism", st._mat]); return true; },
+  });
+  assert.equal(seen.kit.farmstead({}, { ...LANDMARK_SPECS.farmstead, mat: 4, roofMat: 6 }), true);
+  assert.deepEqual(mats, [["box", 4], ["box", 4], ["prism", 6], ["prism", 6]],
+    "both bodies, then both roofs: one material switch per course");
+});
+
+test("LandmarkKit farm family rejects bad parts without emission", () => {
+  const { emitted, kit } = landmarkHarness();
+  const foot = { center: [0, 0, 0], size: [10, 6, 16] };
+  assert.equal(kit.barn({}, { ...foot, door: { offset: [0, NaN, 0], size: [1, 1, 1] } }), false);
+  assert.equal(kit.barn({}, { ...foot, door: { offset: [0, 1, 0], size: [1, 0, 1] } }), false);
+  assert.equal(kit.barn({}, { ...foot, silo: { radius: 0, height: 9 } }), false);
+  assert.equal(kit.barn({}, { ...foot, roof: { size: [1, -1, 1] } }), false);
+  assert.equal(kit.farmstead({}, { buildings: [] }), false);
+  assert.equal(kit.farmstead({}, { buildings: Array(5).fill(foot) }), false);
+  assert.equal(kit.farmstead({}, { buildings: [foot, { center: [0, 0], size: [1, 1, 1] }] }), false);
+  assert.equal(kit.silo({}, { center: [0, 0, 0], radius: 2, height: -1 }), false);
+  assert.equal(emitted.length, 0);
 });
 
 test("LandmarkKit uses a prism for sawtooth roofs", () => {
