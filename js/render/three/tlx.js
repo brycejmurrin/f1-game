@@ -5493,8 +5493,25 @@ const TLX = (function () {
         // reuse (three re-uploads into the existing GPU texture when .version moves), without the create.
         // The garage's 1.5 s trace tick created one per tick: a fresh texture whenever its pool entry was gone.
         // false = the caller creates instead. Feature-detected: GLX has one too (#7550); WGX has none.
-        refillTexture(h, src) {
+        // `at` {x, y}: src is a SUBRECT at that top-left pixel (#7945 m1, the garage's 256×128 trace): it uploads into its own
+        // small texture that copyTextureToTexture copies in (three regenerates the mips); false = the caller refills in full.
+        refillTexture(h, src, at) {
           const t = h && h.tex;
+          if (at) {
+            const x = at.x | 0, y = at.y | 0, w = src ? src.width : 0, hh = src ? src.height : 0;
+            if (!t || !t.__tlxUp || !(w > 0 && hh > 0) || _isBitmap(src) || t.__tlxPoolBmp || typeof renderer.copyTextureToTexture !== "function"
+                || x < 0 || y < 0 || x + w > t.__tlxPoolW || y + hh > t.__tlxPoolH) return false;
+            let sub = t.__tlxSub;
+            if (!sub || sub.image !== src) {
+              if (sub) sub.dispose();
+              sub = t.__tlxSub = Object.assign(new THREE.Texture(src), { flipY: true, premultiplyAlpha: true, colorSpace: THREE.NoColorSpace,
+                generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });   // the atlas's flags; a copy source only
+            }
+            sub.needsUpdate = true;
+            // flipY: GPU rows run bottom-up on both backends, so the region's top-left pixel lands at H - y - h.
+            renderer.copyTextureToTexture(sub, t, null, (t.__tlxSubAt || (t.__tlxSubAt = new THREE.Vector2())).set(x, t.__tlxPoolH - y - hh));
+            return true;
+          }
           if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
           t.image = src;
           t.onUpdate = releaseTexSource;
@@ -5527,6 +5544,7 @@ const TLX = (function () {
         },
         freeTexture(t) {
           if (t && t.tex) {
+            if (t.tex.__tlxSub) { t.tex.__tlxSub.dispose(); t.tex.__tlxSub = null; }   // refillTexture's subrect source
             // Pooled or disposed (retireTexture); disposal also releases its
             // decal materials (disposePooled).
             retireTexture(t.tex, typeof performance !== "undefined" ? performance.now() : Date.now());
