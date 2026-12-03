@@ -497,6 +497,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `bounded-cache.js` | `BoundedCache` | tag | BoundedCache — a key→mesh cache bounded to `max` most-recent entries (#7516; lifted out of CarDraw.create so car3d / car-mesh / car-wheels can share it). |
 | `car-draw.js` | `CarDraw` | tag | CarDraw: the car-drawing seam out of js/game.js — the bounded mesh / livery-atlas caches (team, body, player, cockpit, wheel pairs), the player's resolved… |
 | `car-hero.js` | `CarHero` | LAZY_GFX_HI | CarHero: the desktop EXTREME car detail (GfxQuality feature "heroCar" and the detail-2 tessellation). |
+| `decal-cache.js` | `DecalCache` | LAZY_DECAL_CACHE | DecalCache: the DEFERRED 2048 livery atlas upgrade out of js/car/car-draw.js (#8015 m1, #7489 P6). |
 
 **`js/input/`**
 
