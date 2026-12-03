@@ -3890,6 +3890,7 @@ function introBuild(go) {
   const prior = mp && mp.step ? mp.step : null;
   if (join) mp.owner = live;
   clearTimeout(flybyBuildTimer); _menuGate.generation++;
+  RaceEntryProfile.noteFallback("unbuilt");   // RACE! builds and warms the world: P3's fallback (compileVerdict)
   const info0 = loadingInfo();   // its readMs: a real race's flyby is planned for the length it will run (a 24 s plan is re-planned mid-flyby)
   introCover(info0, n);
   let prepared = false, stage = "build:scenery";   // where a release stopped (afterGarageOut logs it)
@@ -3941,7 +3942,7 @@ function introWarm(go) {
   const n = ++_introRun, settings = entrySettings();
   const live = () => n === _introRun && state === "menu" && settings === entrySettings() && key === menuKey(trackIdx);
   const info = loadingInfo(), cold = _warmKey !== key;
-  if (cold) introCover(info, n); else studioOpen(n, info);
+  if (cold) { RaceEntryProfile.noteFallback("unwarmed"); introCover(info, n); } else studioOpen(n, info);   // RACE! starting a warm is P3's fallback (compileVerdict)
   let prepared = false;
   (async () => { try {
       await RaceEntryProfile.spanAsync("introWarm", async () => {
