@@ -23,7 +23,7 @@
 //
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 
 // Circuits with `banked: true` (raised outer edge through the fast corners).
 const BANKED_TRACKS = ["zandvoort", "madrid"];
@@ -106,8 +106,7 @@ test.describe("Apex 26 — elevation & banking tracks", () => {
 
   for (const id of BANKED_TRACKS) {
     test(`${id}: banked corner is drivable and stays on the road`, async ({ page }) => {
-      const errors = [];
-      page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+      const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
       await startRace(page, id);
       const r = await page.evaluate(() => {
         // The two highest-curvature corners carry the banking (~19 m radius). Drive

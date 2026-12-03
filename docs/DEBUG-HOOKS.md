@@ -561,13 +561,15 @@ display label such as `"TV SIDE"` — returns `false`.
 __apex.camera();            // → { mode:"chase", index:0, modes:[…,"trackside","rival","pitwall","drone","tv","helmet"] }
 __apex.camera("hood");      // → { mode:"hood", index:4 }
 __apex.camera("tcam");      // → { mode:"tcam", index:11 }
-__apex.camera("trackside"); // → { mode:"trackside", index:14 }
-__apex.camera("drone");     // → { mode:"drone", index:17 }
+__apex.camera("trackside"); // → { mode:"trackside", index:13 }
+__apex.camera("drone");     // → { mode:"drone", index:16 }
 __apex.camera(3);           // switch by index → cockpit
-__apex.camera("tv");        // live director meta-mode (index 18)
+__apex.camera("tv");        // live director meta-mode (index 17)
 __apex.pitCamAuto();        // → false (default): the camera stays put in the pits
 __apex.pitCamAuto(true);    // opt in: auto-cut to PIT WALL on pit entry, restore on exit
 ```
+
+The `index` is the `CAM_MODES` array index (19 modes). A saved profile still skips the retired visor slot, so trackside is 14 on disk (`toSaved` in `js/camera/mode-switch.js`) and 13 from this hook.
 
 A camera cut eases in over ~0.35 s (a brief gentle glide); onboard cams
 (cockpit/hood/tcam) lock instantly to the car so they never lag into the
@@ -3859,7 +3861,7 @@ gets the resolution, with `scaleM` giving the metres for each digit. This is a
 real render target read out of the depth buffer the raster already builds — not
 a synthesised shading model — and reading it needs no shape recognition.
 
-**Any camera, not just the live one.** `{camera:"cockpit"}` (any of the 20
+**Any camera, not just the live one.** `{camera:"cockpit"}` (any of the 19
 `CAM_MODES` — chase, cockpit, hood, heli, overhead, side, tcam, rear, trackside, tv, helmet, …) or
 `{orbit:{az,el,dist}}` computes the shot fresh from the car's position, without
 moving it or waiting for a render. That is the text version of `apex-capture`'s
@@ -4816,7 +4818,7 @@ rasters in `js/agent/agentview-raster.js`) — `world()`, `field()`, `trackInfo(
 `js/track/tracks.js` and the scenery modules, and a CLI at `tools/shot/agent.mjs`.
 **Reference documentation is `docs/DEBUG-HOOKS.md` → "Agent world view"**; the
 API also describes itself via `__apex.agentHelp()`. Tests:
-`tests/specs/agent-view.spec.js` (`node tools/ci/test-bg.mjs hooks`, 119 `test(` calls on 2026-10-26).
+`tests/specs/agent-view.spec.js` (`node tools/ci/test-bg.mjs --spec tests/specs/agent-view.spec.js`; a whole group runs on the PR via `node tools/ci/remote-group.mjs`. 119 `test(` calls on 2026-10-26).
 This document keeps the research and the reasoning — §2's audit describes the
 state of the codebase **before** the work, and is retained because it explains
 why the design is shaped the way it is.
@@ -5575,7 +5577,7 @@ can reach four situations the suite **structurally cannot**:
 | a human judging how it looks | no eyes |
 
 So use the console for **exploration, device-specific bugs, and judgement**;
-use background test suites (`node tools/ci/test-bg.mjs <group>`) or unit tests (`npm run test:tooling-fast`) for anything you want to stay fixed. See
+use one spec (`node tools/ci/test-bg.mjs --spec tests/specs/<file>.spec.js`; a whole group runs on the PR via `node tools/ci/remote-group.mjs`) or unit tests (`npm run test:tooling-fast`) for anything you want to stay fixed. See
 [DEBUG-HOOKS.md](DEBUG-HOOKS.md) for the full `__apex` reference.
 
 ---
