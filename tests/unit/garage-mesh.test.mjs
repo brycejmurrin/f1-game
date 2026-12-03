@@ -205,6 +205,17 @@ test("every garage mesh carries exactly one material id per vertex", () => {
   assert.deepEqual(bad, []);
 });
 
+test("the centre furniture rides in the shell's draw record (#7945 m2)", () => {
+  // inside.mid is always true and the mid props draw with the shell's MAT_I + SHELL_OPTS, so
+  // rebuild() appends them to the shell buffer: 17 records from inside the bay, not 18.
+  const { GarageScene, draws } = harness();
+  GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
+  assert.equal(draws.length, 17, "garage draw records from inside the bay");
+  const src = read("js/garage/scene.js");
+  assert.match(src, /appendBuf\(shell, g\.mid\); g\.mid = acc\(\);\n\s*shellMesh = _gfx\.createMesh\(shell\);/,
+    "mid appended after the shell (shell-then-mid order at depth ties), before the upload");
+});
+
 test("no horizontal surface carries a wall-keyed material", () => {
   // The trap that cost this file its first bug. matWallLike()
   // (js/render/glx/shaders/glsl-lit.js) is true for CONCRETE / BRICK / METAL / WOOD /
