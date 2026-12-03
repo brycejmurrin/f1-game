@@ -119,6 +119,7 @@ function loadHarness(options = {}) {
   if (options.settingsExport !== false) {
     ensureM4(ctx);
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
+    vm.runInContext(src("js/career/save-file.js"), ctx, { filename: absSrc("js/career/save-file.js") });   // the doors read through SaveFile (#7933 m3)
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }
   vm.runInContext(src("js/career/team-identity.js"), ctx, { filename: absSrc("js/career/team-identity.js") });

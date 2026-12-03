@@ -177,6 +177,7 @@ const SaveFile = (function () {
       const top = name === "career" ? careerV() : 1;
       if (v === null) { skipped.push({ section: name, key: null, reason: "invalid-version" }); continue; }
       if (v > top) { skipped.push({ section: name, key: null, reason: "newer-version" }); continue; }
+      if (jsonBytes(s.data) > SECTION_CAP[name]) { skipped.push({ section: name, key: null, reason: "too-large" }); continue; }
       const out = Object.assign({}, s, { data: name === "career" ? careerRows(s.data, skipped) : Object.assign({}, s.data) });
       sections[name] = out;
     }
@@ -189,14 +190,25 @@ const SaveFile = (function () {
   function byteSize(text) {
     return typeof Blob === "function" ? new Blob([text]).size : text.length * 3;
   }
+  // Each legacy format's LOAD cap (the numbers its own picker and writer use, #6478-8). The reader owns them
+  // now (#7933 m3), so a door that hands over a parsed object is held to its cap too.
+  const CAREER_CAP = 5 * 1024 * 1024;
+  const FILE_CAP = Object.freeze({ "apex26-settings-v1": 8 * 1024 * 1024, "apex26-garage-v1": 1024 * 1024,
+    "apex26-career-v1": CAREER_CAP, "apex26-career-backup-v1": CAREER_CAP, "apex26-recovery-v1": CAREER_CAP });
+  const SECTION_CAP = Object.freeze({ settings: 8 * 1024 * 1024, garage: 1024 * 1024, career: CAREER_CAP, progress: 8 * 1024 * 1024 });
+  const ENVELOPE_CAP = MAX_BYTES;   // one file, the settings file's cap; each section also meets its own
+  const jsonBytes = (v) => { try { return byteSize(JSON.stringify(v)); } catch (_) { return Infinity; } };
 
   function read(input) {
-    let f = input;
+    let f = input, bytes = null;
     if (typeof input === "string") {
-      if (byteSize(input) > MAX_BYTES) return { ok: false, reason: "too-large" };
+      bytes = byteSize(input);
+      if (bytes > ENVELOPE_CAP) return { ok: false, reason: "too-large" };
       try { f = JSON.parse(input); } catch (_) { return { ok: false, reason: "bad-json" }; }
     }
     if (!isObj(f)) return { ok: false, reason: "not-object" };
+    const cap = f.format === FORMAT ? ENVELOPE_CAP : typeof f.format === "string" && has(FILE_CAP, f.format) ? FILE_CAP[f.format] : MAX_BYTES;
+    if ((bytes == null ? jsonBytes(f) : bytes) > cap) return { ok: false, reason: "too-large" };
     const skipped = [];
     let out;
     if (f.format === FORMAT) {
@@ -212,5 +224,125 @@ const SaveFile = (function () {
       sections: out.sections, skipped };
   }
 
-  return Object.freeze({ migrate, read, ttlbVersion, FORMAT, V, SECTIONS, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
+  // ── THE APPLIER (#6602 P4, phase 6; #7933 m3) ─────────────────────────
+  // ONE corruption policy over read()'s sections: a file-level fault is refused (read), a bad section or row
+  // is skipped and named, the rest applies. Each section applies ATOMICALLY through the writer that already
+  // owns it: settings + progress (applySettings: writePreferences' snapshot/rollback), garage (applyGarage's
+  // one-unit write) and career (applyCareer → CareerBackup.applyWithUndo: every replaced slot gets a restore
+  // point first, all destination revisions are preflighted). This module adds the policy, not a new writer.
+  // apply(readResult, { G, only, revisions, target, rawText }) →
+  //   { ok, reason, applied, skipped, failed, rows: [{section, key, reason}], sections: {settings?, garage?, career?} }
+  //   SYNCHRONOUS for settings/progress/garage (the receipt and the reload follow in the same tick, as before);
+  //   a Promise of it only when a career section applies (CareerBackup.applyWithUndo is async).
+  // applied/skipped/failed are totals (the receipt counts); `rows` names every skip read() and the recovery
+  // policy found. `only` limits it to the sections one door owns; `target` {flavour, i} is RECOVER SLOT's.
+  const CAREER_EXTRAS = Object.freeze({ season: "season", badges: "badges", "daily.v1": "daily", records: "records" });
+  const body = () => (typeof SettingsExportBody !== "undefined" ? SettingsExportBody : null);
+  // The read already ran the settings ladder; stamp the steering sheet current so applySettings's own rung
+  // (SaveFile.migrate) does not scale an imported PACE a second time (SteerTuning.migrateValues keys off it).
+  function settingsFile(sec, progress, rd) {
+    const settings = Object.assign({}, sec ? sec.data : {});
+    if (isObj(settings.steering) && typeof SteerTuning !== "undefined" && Number.isInteger(SteerTuning.STEER_SCHEMA)) {
+      settings.steering = Object.assign({}, settings.steering, { steerSchema: SteerTuning.STEER_SCHEMA });
+    }
+    const file = { format: "apex26-settings-v1", mode: sec ? sec.mode : "all", settings };
+    if (rd.device) file.device = rd.device;
+    if (sec && sec.markers && sec.markers.buttonResponseSchema !== undefined) file.buttonResponseSchema = sec.markers.buttonResponseSchema;
+    if (progress && progress.data.ttlb !== undefined) file.ttlb = progress.data.ttlb;
+    if (progress && progress.data.progress !== undefined) file.progress = progress.data.progress;
+    return file;
+  }
+  function careerFile(sec) {
+    const careers = {}, file = { format: "apex26-career-v1", careers };
+    for (const k of Object.keys(sec.data)) {
+      if (has(CAREER_EXTRAS, k)) file[CAREER_EXTRAS[k]] = sec.data[k];
+      else careers[k] = sec.data[k];
+    }
+    return file;
+  }
+  // RECOVER SLOT (P4): the file restores ONE slot, so its career row is the row a bad part costs. A refused
+  // row is skipped and named and the rest of the file (its standalone season) still restores; before #7933
+  // m3 one bad row refused the whole file. → { ok, reason?, envelope (null: nothing left), skipped: rows }
+  const RECOVERY_FILE_FAULT = new Set(["bad-slot", "too-large", "bad-json", "wrong-format", "empty-recovery"]);
+  function recovery(input, target, rawText) {
+    const rd = isObj(input) && input.ok === true && isObj(input.sections) ? input : read(input);
+    if (!rd.ok) return { ok: false, reason: rd.reason, envelope: null, skipped: [] };
+    if (rd.kind !== "recovery") return { ok: false, reason: "wrong-format", envelope: null, skipped: [] };
+    const rows = rd.skipped.slice();
+    const rec = rd.sections.career && rd.sections.career.recovery;
+    const file = { format: "apex26-recovery-v1" };
+    if (rec && rec.career !== undefined) file.career = rec.career;
+    if (rec && rec.season !== undefined) file.season = rec.season;
+    if (file.career == null && file.season == null) return { ok: true, envelope: null, skipped: rows };
+    let r = CareerBackup.recoveryEnvelope(file, target, rawText);
+    if (!r.ok && file.career != null && !RECOVERY_FILE_FAULT.has(r.reason)) {
+      rows.push({ section: "career", key: "career", reason: r.reason });
+      delete file.career;
+      if (file.season == null) return { ok: true, envelope: null, skipped: rows };
+      r = CareerBackup.recoveryEnvelope(file, target, rawText);
+    }
+    return r.ok ? { ok: true, envelope: r.envelope, skipped: rows } : { ok: false, reason: r.reason, envelope: null, skipped: rows };
+  }
+  function apply(rd, opts) {
+    const o = opts || {};
+    if (!rd || !rd.ok) return { ok: false, reason: (rd && rd.reason) || "not-read", applied: 0, skipped: 0, failed: 0, rows: [], sections: {} };
+    const want = (name) => !o.only || o.only.includes(name);
+    const rows = rd.skipped.filter((r) => r.section == null || want(r.section));
+    const out = { ok: true, reason: null, applied: 0, skipped: rows.length, failed: 0, rows, sections: {} };
+    const add = (name, r) => {
+      out.sections[name] = r;
+      if (!r || !r.ok) { out.failed++; if (!out.reason) out.reason = (r && r.reason) || "refused"; return; }
+      out.applied += r.applied || 0; out.skipped += r.skipped || 0; out.failed += r.failed || 0;
+    };
+    const S = rd.sections, B = body();
+    if (!B) return Object.assign(out, { ok: false, reason: "saves body unavailable" });
+    if ((S.settings && want("settings")) || (S.progress && want("progress"))) {
+      add("settings", B.applySettings(settingsFile(want("settings") ? S.settings : null, want("progress") ? S.progress : null, rd), o.G));
+    }
+    if (S.garage && want("garage")) add("garage", B.applyGarage({ format: "apex26-garage-v1", garage: S.garage.data }));
+    // A door's refusal stays a refusal only when nothing of its own applied.
+    // `finish` (a door's mapping) runs in the same tick: the career doors' callers count microtasks.
+    const done = () => { if (out.reason && !out.applied) out.ok = false; return o.finish ? o.finish(out) : out; };
+    if (!S.career || !want("career")) return done();
+    if (!S.career.recovery) return B.applyCareer(careerFile(S.career), o.revisions).then((r) => { add("career", r); return done(); });
+    const plan = o.target ? recovery(rd, o.target, o.rawText) : { ok: false, reason: "bad-slot", skipped: [] };
+    out.rows = rows.concat(plan.skipped.filter((r) => !rows.includes(r)));
+    out.skipped += out.rows.length - rows.length;
+    if (!plan.ok) { add("career", plan); return Promise.resolve(done()); }
+    if (!plan.envelope) return Promise.resolve(done());
+    return CareerBackup.applyWithUndo(plan.envelope, Object.assign({ flavours: [o.target.flavour],
+      otherFlavourConfirmed: true, rawText: o.rawText, recovery: true }, o.recoveryOptions)).then((r) => {
+      add("career", r && r.ok ? Object.assign({}, r, { applied: Array.isArray(r.applied) ? r.applied.length
+        : (r.written || []).length + (r.selectionWritten ? 1 : 0), skipped: (r.rejected || []).length }) : r);
+      return done();
+    });
+  }
+  // ONE DOOR, one section family: what the SAVES & DATA load buttons call. The door's receipt keeps that
+  // section's own result shape (counts, preferences/leaderboards/progress); a file carrying none of the
+  // door's sections is refused as before ("not an apex26-…-v1 file"). → the door result (career: a Promise).
+  const DOOR = Object.freeze({ settings: ["settings", "progress"], garage: ["garage"], career: ["career"] });
+  const DOOR_FORMAT = Object.freeze({ settings: "apex26-settings-v1", garage: "apex26-garage-v1", career: "apex26-career-v1" });
+  function applyDoor(door, input, opts) {
+    const only = DOOR[door];
+    const refused = (reason) => ({ ok: false, reason, applied: 0, skipped: 0, failed: 0 });
+    if (!only) return refused("unknown door");
+    const rd = read(input);
+    if (!rd.ok) return refused(rd.reason === "too-large" ? "too-large" : `not an ${DOOR_FORMAT[door]} file`);
+    // Each door still takes its own legacy format (and the new envelope); one LOAD FILE for all is #7933 m4.
+    if (rd.format !== FORMAT && rd.format !== DOOR_FORMAT[door]) return refused(`not an ${DOOR_FORMAT[door]} file`);
+    const mine = only.filter((n) => rd.sections[n]);
+    const mineSkipped = rd.skipped.filter((r) => only.includes(r.section));
+    if (!mine.length && !mineSkipped.length) return refused(`not an ${DOOR_FORMAT[door]} file`);
+    return apply(rd, Object.assign({}, opts, { only, finish: (x) => doorResult(x, door, mineSkipped) }));
+  }
+  function doorResult(r, door, mineSkipped) {
+    const refused = (reason) => ({ ok: false, reason, applied: 0, skipped: 0, failed: 0 });
+    const own = r.sections[door];
+    if (!own) return Object.assign(refused(r.reason), { ok: r.ok, skipped: r.skipped, rows: r.rows });
+    if (!own.ok) return Object.assign({}, own, { rows: r.rows });
+    return Object.assign({}, own, { skipped: (own.skipped || 0) + mineSkipped.length, rows: r.rows });
+  }
+
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, ttlbVersion, FORMAT, V, SECTIONS,
+    FILE_CAP, SECTION_CAP, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();

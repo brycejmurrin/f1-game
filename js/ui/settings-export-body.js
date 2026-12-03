@@ -628,8 +628,9 @@ function careerReady() {
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
 }
 // A snapshot armed before the bundle landed holds no revisions: take it at apply time.
-const loadCareer = (file, revisions) => careerReady().then(() => applyCareer(file,
-  revisions && Object.keys(revisions.expectedRevisions).length ? revisions : undefined));
+// The doors read through SaveFile (#7933 m3): one reader, one skip-the-bad-part policy, the same writers.
+const loadCareer = (file, revisions) => careerReady().then(() => SaveFile.applyDoor("career", file, {
+  revisions: revisions && Object.keys(revisions.expectedRevisions).length ? revisions : undefined }));
 // Freeze all possible destinations before opening the asynchronous picker.
 function careerRevisions() {
   const expectedRevisions = {};
@@ -1134,13 +1135,13 @@ function create(G) {
     cancel.textContent = "CANCEL RESTORE";
     const settingsLoad = loadBtn("pm-settings-load", "LOAD SETTINGS FILE",
       "Read an apex26-settings file back in. Only allowlisted keys are written; the garage, career and accounts are never touched.",
-      (obj) => applySettings(obj, G), "SETTINGS", null, SETTINGS_MAX_BYTES);
+      (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS", null, SETTINGS_MAX_BYTES);
     cancel.onclick = () => { clearReview(); receipt("Restore cancelled."); settingsLoad.focus(); };
     result.hidden = !result.textContent;
     sections[1].append(restoreHelp, settingsLoad, cancel,
       groupHead("GARAGE FILE"),
       loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",
-        applyGarage, "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
       groupHead("CAREER FILE"),
       loadBtn("pm-career-load", "LOAD CAREER FILE", "Replace career slots only, with protection against changes made after confirmation.",
         loadCareer, "CAREER SAVES", careerRevisions,
@@ -1211,7 +1212,7 @@ function create(G) {
         garageExport, () => `apex26-garage-${stamp()}.json`),
       loadBtn("cs-garage-load", "LOAD GARAGE FILE",
         "Read an apex26-garage file back in. Career money, results and lap records are never touched.",
-        applyGarage, "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
       resetBtn);
     return wrap;
   }
@@ -1228,7 +1229,7 @@ function create(G) {
         collectCareer, () => `apex26-career-${stamp()}.json`),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
-        applyCareer, "CAREER SAVES", careerRevisions,
+        (obj, revisions) => SaveFile.applyDoor("career", obj, { revisions }), "CAREER SAVES", careerRevisions,
         saveCap(CAREER_FORMAT)));
     const protection = document.createElement("button");
     protection.type = "button";
