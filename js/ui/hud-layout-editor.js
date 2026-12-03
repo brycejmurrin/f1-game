@@ -324,9 +324,24 @@ const HudLayoutEditor = (() => {
   }
 
   function applyPhonePreset(store) {
+    if (typeof Dom !== "undefined" && Dom.isDesktop(typeof document !== "undefined" ? document : null)) {
+      return { ok: false, failed: true, applied: 0 };
+    }
     const layout = store.get("hudLayout", null);
     const mode = store.get("hudIslandLayout", "off");
-    const standard = layout?.v === 4 ? layout.standard : { other: HudLayout.arrangeSnapshot("other", "standard") };
+    let standard;
+    if (layout?.v === 4) standard = layout.standard;
+    else if (layout?.standard) {
+      standard = {
+        helmet: layout.standard.helmet ?? HudLayout.arrangeSnapshot("helmet", "standard"),
+        other: layout.standard.other ?? HudLayout.arrangeSnapshot("other", "standard"),
+      };
+    } else {
+      standard = {
+        other: HudLayout.arrangeSnapshot("other", "standard"),
+        helmet: HudLayout.arrangeSnapshot("helmet", "standard"),
+      };
+    }
     const helmet = { ...standard?.helmet, ...phoneHelmetPreset() };
     const dock = DockLayout.load(store);
     dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
@@ -404,6 +419,10 @@ const HudLayoutEditor = (() => {
     phoneApply.onclick = async () => {
       phoneApply.disabled = true;
       try {
+        if (typeof Dom !== "undefined" && Dom.isDesktop(document)) {
+          phoneStatus.textContent = "The phone preset could not be applied here.";
+          return;
+        }
         const result = await applyPhonePreset(store);
         if (!result.ok || result.failed || result.applied !== 5) {
           phoneStatus.textContent = "The phone preset could not be applied here.";

@@ -2315,6 +2315,123 @@ test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDes
   assert.match(clear[0], /!Dom\.isDesktop\(doc\)/, "clearReadouts broadcast map path keys off Dom");
 });
 
+const PHONE_CONSTS = EDITOR.match(/  const PHONE_HELMET = \{[\s\S]*?\n  \};\n  const PHONE_BUTTONS = \{[\s\S]*?\n  \};/)[0];
+const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  \}/)[0];
+const APPLY_PHONE_PRESET = EDITOR.match(/function applyPhonePreset\(store\) \{[\s\S]*?\n  \}/)[0];
+
+function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
+  const stored = {};
+  for (const [k, v] of disk) stored[k.replace(/^apex26\./, "")] = JSON.parse(v);
+  const cls = new Set(desktop ? ["desktop"] : []);
+  const { ctx, written } = load(stored, {
+    phone: true,
+    doc: {
+      body: { classList: { contains: (c) => cls.has(c) } },
+    },
+  });
+  ctx.DockLayout = { load: () => ({ buttons: { controls: {} } }) };
+  ctx.SettingsExport = {
+    FORMAT: "apex26-settings-v1",
+    applySettings(file) {
+      const layout = file?.settings?.hud?.hudLayout;
+      if (layout) store.set("hudLayout", layout);
+      if (file?.settings?.hud?.hudIslandLayout) store.set("hudIslandLayout", file.settings.hud.hudIslandLayout);
+      if (file?.settings?.display?.hudBtnScale) store.set("hudBtnScale", file.settings.display.hudBtnScale);
+      if (file?.settings?.display?.hudBtnShape) store.set("hudBtnShape", file.settings.display.hudBtnShape);
+      if (file?.settings?.driving?.dockLayout) store.set("dockLayout", file.settings.driving.dockLayout);
+      ctx.lastApply = file;
+      return { ok: true, applied: 5 };
+    },
+  };
+  loadDom(ctx);
+  vm.runInContext(PHONE_CONSTS + "\n" + PHONE_PRESET_HELPERS + "\n" + APPLY_PHONE_PRESET + "; this.applyPhonePreset = applyPhonePreset;", ctx,
+    { filename: absSrc("js/ui/hud-layout-editor.js") });
+  const store = ctx.GameStore.store;
+  return { applyPhonePreset: () => ctx.applyPhonePreset(store), disk, store, ctx, written };
+}
+
+const SHIPPED_SPEED = { x: -22.451413341158062, y: -4.60209892602974, s: 100 };
+const PHONE_MAP = { x: -5.2887323, y: 0, s: 135.9375, edge: true };
+const assertSpeedShipped = (speed, label) => {
+  assert.equal(speed?.x, SHIPPED_SPEED.x, label + " x");
+  assert.equal(speed?.y, SHIPPED_SPEED.y, label + " y");
+  assert.equal(speed?.s, SHIPPED_SPEED.s, label + " s");
+};
+
+test("#8140 aligned phone preset seeds Standard Helmet, keeps off-preset SPEED and refuses desktop writes", () => {
+  const cases = [
+    { name: "no saved layout", disk: new Map() },
+    { name: "legacy layout without v4", disk: new Map([["apex26.hudLayout", JSON.stringify({ standard: { helmet: { speed: SHIPPED_SPEED }, other: {} } })]]) },
+  ];
+  for (const { disk } of cases) {
+    const snap = new Map(disk);
+    const { applyPhonePreset, store } = bootPhoneApply({ disk: snap });
+    const result = applyPhonePreset();
+    assert.equal(result.ok, true, "phone apply succeeds");
+    assert.equal(result.applied, 5);
+    const layout = store.get("hudLayout");
+    assert.ok(layout?.v === 4 && layout.standard?.helmet, "standard helmet is seeded");
+    assertSpeedShipped(layout.standard.helmet.speed, "SPEED stays outside the preset overlay");
+    const map = layout.standard.helmet.map;
+    assert.equal(map.x, PHONE_MAP.x, "preset map x");
+    assert.equal(map.y, PHONE_MAP.y, "preset map y");
+    assert.equal(map.s, PHONE_MAP.s, "preset map s");
+    assert.equal(map.edge, PHONE_MAP.edge, "preset map edge");
+    const reloadDisk = new Map();
+    reloadDisk.set("apex26.hudLayout", JSON.stringify(layout));
+    const reloaded = bootPhoneApply({ disk: reloadDisk });
+    assertSpeedShipped(reloaded.store.get("hudLayout").standard.helmet.speed, "SPEED survives reload");
+  }
+  const desktopDisk = new Map([["apex26.touchCurve", JSON.stringify(0.5)], ["apex26.hudBtnShape", JSON.stringify("round")]]);
+  const beforeDesktop = new Map(desktopDisk);
+  const desktop = bootPhoneApply({ disk: desktopDisk, desktop: true });
+  const refused = desktop.applyPhonePreset();
+  assert.equal(refused.ok, false);
+  assert.equal(refused.applied, 0);
+  assert.deepEqual(desktopDisk, beforeDesktop, "a refused desktop apply writes nothing");
+});
+
+test("#8141 notch undo restores inherit so only the edited bank is owned", () => {
+  const rootAttrs = { "data-hud-island": "right" };
+  const bodyAttrs = {};
+  const { H, written } = load3({
+    stored: { hudLayout: { v: 4, standard: { helmet: { map: { x: 7, y: 0, s: 100 } }, other: {} } } },
+    rootAttrs, bodyAttrs,
+  });
+  const choose = (side) => { bodyAttrs["data-hud-edit-island"] = side; };
+  const inherit = () => H.arrangeSnapshot("helmet", "standard")._inherit === 1;
+  H.holdArrangePreview(true);
+  choose("left");
+  assert.ok(inherit(), "Track Map on Notch left starts inheriting Shared");
+  const undoLeft = H.arrangeSnapshot("helmet", "standard");
+  H.set("map", { s: 130 }, "helmet", "standard", true);
+  H.restoreSnapshot("helmet", "standard", undoLeft);
+  assert.ok(inherit(), "Undo returns the left bank to inheriting");
+  assert.equal(written.hudLayout.byIsland?.left, undefined, "Undo does not own the left bank");
+
+  choose("right");
+  const undoRight = H.arrangeSnapshot("helmet", "standard");
+  H.set("map", { s: 150 }, "helmet", "standard", true);
+  H.restoreSnapshot("helmet", "standard", undoRight);
+  assert.ok(inherit(), "pointer-cancel style restore keeps the right bank inheriting");
+
+  choose("right");
+  H.set("map", { s: 150 }, "helmet", "standard", true);
+  H.holdArrangePreview(false);
+  assert.equal(H.commit(), true, "Apply commits the right notch draft");
+  assert.equal(written.hudLayout.byIsland?.right?.standard?.helmet?.map?.s, 150, "Apply keeps the right bank owned");
+  assert.equal(written.hudLayout.byIsland?.left, undefined, "Apply does not write the untouched left bank");
+  assert.equal(H.get("map", "helmet", "standard").s, 150, "right notch still paints its bank");
+  choose("left");
+  assert.equal(H.get("map", "helmet", "standard").s, 100, "left still tracks Shared before the resize");
+  choose("off");
+  H.set("map", { s: 110 }, "helmet", "standard", false);
+  choose("left");
+  assert.equal(H.get("map", "helmet", "standard").s, 110, "a Shared resize moves the inheriting left bank too");
+  choose("right");
+  assert.equal(H.get("map", "helmet", "standard").s, 150, "the owned right bank keeps its size");
+});
+
 test("visible pit cues and controls reserve room against movable HUD panels", () => {
   const pit = { left: 260, top: 256, right: 400, bottom: 290, width: 140, height: 34 };
   const work = { left: 260, top: 296, right: 410, bottom: 340, width: 150, height: 44 };
