@@ -16,13 +16,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("lap row key handler leaves descendant button activation to the browser", () => {
   const source = fs.readFileSync(path.join(ROOT, "js/data/real-race-tab.js"), "utf8");

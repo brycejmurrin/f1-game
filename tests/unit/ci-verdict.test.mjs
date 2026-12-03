@@ -4,10 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { verdict, summary, ADVISORY } from "../../tools/ci/ci-verdict.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("success and skipped needed jobs pass", () => {
   const v = verdict({

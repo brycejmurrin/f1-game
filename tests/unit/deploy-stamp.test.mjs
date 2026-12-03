@@ -12,11 +12,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { STAGE_ROOT_FILES } from "../../tools/desktop/stage-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const pages = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
 const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 

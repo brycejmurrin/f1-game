@@ -12,10 +12,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { CIRCUIT_FILTERED_TESTS } from "../../tools/ci/select-specs.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const require = createRequire(import.meta.url);
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 

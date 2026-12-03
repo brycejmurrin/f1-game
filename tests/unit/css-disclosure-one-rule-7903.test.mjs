@@ -3,9 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const css = (f) => fs.readFileSync(path.join(ROOT, "css", f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const count = (s) => (s.match(/::-webkit-details-marker\s*[,{]/g) || []).length;
 const GATED = new Set(["experience.css", "garage-experience.css", "watch-transport.css"]);

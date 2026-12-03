@@ -25,11 +25,9 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ADAPTED, ADAPTED_PAGE_GROUPS } from "../../tools/ci/twinned-specs.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const group = process.env.APEX_VM_PAGE_GROUP || "";
 const groupSpecs = group && ADAPTED_PAGE_GROUPS[group];
 if (group && !groupSpecs) throw new Error(`unknown APEX_VM_PAGE_GROUP=${group}`);

@@ -11,11 +11,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { isBad, severity, findingHead, summarize, readAudit, DEFAULT_DIR } from "../../tools/ui/audit-summary.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const CLI = path.join(ROOT, "tools/ui/audit-summary.mjs");
 const el = (n, extra = {}) => ({ el: `#btn-${n}`, ...extra });
 const row = (screen, viewport, o = {}) => ({ screen, viewport, ...o });

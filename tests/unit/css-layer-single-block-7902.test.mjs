@@ -5,9 +5,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const src = fs.readFileSync(path.join(ROOT, "css/tuner.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 test("tuner.css: one top-level block per layer, components before hud", () => {
