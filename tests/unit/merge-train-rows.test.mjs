@@ -1,0 +1,98 @@
+// merge-train throughput rows from the CI and process review (PR #8353, rows 3-6).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
+
+const sha = (c) => c.repeat(40);
+const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, labels: [{ name: "land" }], ...o });
+const okRows = () => Object.fromEntries(["open", "hold", "plan", "ci", "config", "raise"].map((k) => [k, { ok: true, evidence: "" }]));
+
+test("row 6: carRowsOnly reads a refusal of the car rows alone", () => {
+  assert.deepEqual([...CAR_GATE_ROWS], ["config", "raise"]);
+  const line = (rows) => `= merge-gate refused — ${rows} pr=#9 sha=${sha("a")} tip=${sha("b")}`;
+  assert.equal(carRowsOnly(line("open=ok hold=ok plan=ok ci=ok base=ok config=FAIL raise=FAIL gen=ok ratchets=ok retest=ok")), true);
+  assert.equal(carRowsOnly(line("open=ok config=FAIL raise=ok gen=ok")), true);
+  assert.equal(carRowsOnly(line("config=FAIL raise=FAIL ratchets=FAIL")), false, "a fold red is the train's");
+  assert.equal(carRowsOnly(line("config=FAIL retest=WAIT")), false);
+  assert.equal(carRowsOnly(line("config=ok raise=FAIL")), false, "raise alone is not the car read");
+  assert.equal(carRowsOnly("= merge-gate waiting — config=FAIL"), false);
+  assert.equal(carRowsOnly(""), false);
+});
+
+test("row 6: one car's own refusal closes the train stale (no bisect); no named car keeps it red", () => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }] };
+  const cars = new Map([[5, pull(sha("b"))], [7, pull(sha("c"))]]);
+  const why = "= merge-gate refused — open=ok config=FAIL raise=FAIL gen=ok ratchets=ok retest=ok pr=#90";
+  const d = trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: why, carRefusals: [{ pr: 7, why: "plan: open item" }] });
+  assert.equal(d.close, true);
+  assert.equal(d.outcome, "stale");
+  assert.deepEqual(d.carRefused, [{ pr: 7, why: "plan: open item" }]);
+  assert.equal(d.why, "only the car rows refused: #7 (plan: open item); no bisect, the rest ride the next fold onto the tip and that car waits until its own rows pass");
+  assert.equal(trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: why, carRefusals: [] }).outcome, "red", "a purity refusal no car repeats stays red");
+  const fold = "= merge-gate refused — config=FAIL raise=FAIL ratchets=FAIL";
+  assert.equal(trainDisposition({ manifest: m, cars, ciConclusion: "success", gate: "failure", gateWhy: fold, carRefusals: [{ pr: 7, why: "x" }] }).outcome, "red", "a fold row also refused: the train's red");
+});
+
+test("row 6: carRefusalsOf names only cars whose own rows refuse at the train's head", () => {
+  const m = { base: sha("a"), cars: [{ pr: 5, head: sha("b") }, { pr: 7, head: sha("c") }, { pr: 8, head: sha("d") }, { pr: 9, head: sha("e") }] };
+  const cars = new Map([[5, pull(sha("b"))], [7, pull(sha("c"))], [8, pull(sha("f"))], [9, pull(sha("e"))]]);
+  const asked = [];
+  const gateOf = (pr, head) => {
+    asked.push(pr);
+    if (pr === 9) return { error: "HTTP 502" };
+    const rows = okRows();
+    if (pr === 7) rows.plan = { ok: false, evidence: "open item: watch train #8313" };
+    return { head, rows };
+  };
+  assert.deepEqual(carRefusalsOf({ manifest: m, cars, gateOf }), [{ pr: 7, why: "plan: open item: watch train #8313" }]);
+  assert.deepEqual(asked, [5, 7, 9], "a moved car (#8) is not read; an unreadable verdict (#9) names no car");
+});
+
+test("row 5: the fold guards are scoped by the paths a car adds; unknown paths run them all", () => {
+  for (const g of FOLD_GUARDS) assert.ok(fs.existsSync(g.test), g.test);
+  const names = (c) => foldGuardsFor(c).map((g) => g.test.split("/").pop());
+  assert.deepEqual(names(null), FOLD_GUARDS.map((g) => g.test.split("/").pop()));
+  assert.deepEqual(names(["js/core/log.js"]), ["transition-direct-calls.test.mjs"]);
+  assert.deepEqual(names(["tests/unit/merge-train.test.mjs", ".claude/skills/steward/SKILL.md"]), ["wait-polling.test.mjs", "skill-progressive.test.mjs"]);
+  assert.deepEqual(names(["docs/VERIFICATION.md"]), []);
+  assert.deepEqual(names([".claude/agents/worker.md"]), ["skill-progressive.test.mjs"], "skill-progressive also walks .claude/agents");
+  // every must-shrink baseline the fold re-derives is also screened (its test is a never-grow count)
+  const reg = JSON.parse(fs.readFileSync(SHRINK_REGISTRY, "utf8")).baselines.map((b) => b.test);
+  for (const t of reg) assert.ok(FOLD_GUARDS.some((g) => g.test === t), `${t} is a FOLD_GUARDS row`);
+});
+
+test("row 5: foldGuards runs ratchets.mjs --base HEAD and the scoped guards, scrubbed of a parent test context", () => {
+  const calls = [];
+  const run = (exe, argv, o) => { calls.push({ argv, env: o.env, cwd: o.cwd }); return argv.includes("--base") ? { status: 1, stdout: "eagerCodeBytes: raised past its absorb\nratchets: 1 raise refused\n" } : { status: 0, stdout: "" }; };
+  const v = foldGuards({ cwd: "/wt", changed: ["js/core/log.js"], env: { NODE_TEST_CONTEXT: "child", APEX_RATCHET_ABSOLUTE: "1", KEEP: "y" }, run });
+  assert.deepEqual(calls.map((c) => c.argv), [["tools/check/ratchets.mjs", "--base", "HEAD"], ["--test", "tests/unit/transition-direct-calls.test.mjs"]]);
+  for (const c of calls) { assert.equal(c.cwd, "/wt"); assert.deepEqual(c.env, { KEEP: "y" }); }
+  assert.deepEqual(v, { ok: false, evidence: "red on the fold: ratchets.mjs --base: eagerCodeBytes: raised past its absorb | ratchets: 1 raise refused" });
+  assert.deepEqual(foldGuards({ cwd: "/wt", changed: [], run: () => ({ status: 0 }) }), { ok: true, evidence: "ratchets.mjs --base hold on the fold" });
+});
+
+test("row 5: bothChecks needs both; the first refusal is the verdict", () => {
+  const seen = [];
+  const a = (ok) => (o) => { seen.push(o.k); return { ok, evidence: ok ? "a ok" : "a red" }; };
+  assert.deepEqual(bothChecks(a(true), () => ({ ok: true, evidence: "b ok" }))({ k: 1 }), { ok: true, evidence: "b ok" });
+  assert.deepEqual(bothChecks(a(false), () => assert.fail("not run"))({ k: 2 }), { ok: false, evidence: "a red" });
+  assert.deepEqual(bothChecks(a(true), () => ({ ok: false, evidence: "b red" }))({ k: 3 }), { ok: false, evidence: "b red" });
+  assert.deepEqual(seen, [1, 2, 3]);
+});
+
+test("row 4: split bisect — the bisect train takes only suspects, the train stacked on it only the others", () => {
+  const sus = new Set([1, 2, 3, 4]);
+  const prs = [1, 5, 2, 6, 3, 7, 4];
+  const run = (acc) => prs.map((pr) => [pr, acc({ car: { pr } })]);
+  const bis = run(bisectAccept({ suspects: sus, cap: 2, mode: "suspects" }));
+  assert.deepEqual(bis.filter(([, a]) => a.ok).map(([p]) => p), [1, 2], "two of the four suspects, nothing else");
+  assert.equal(bis.find(([p]) => p === 5)[1].why, `${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)`);
+  assert.equal(bis.find(([p]) => p === 3)[1].why.startsWith(`${WAITING}: `), true);
+  const oth = run(bisectAccept({ suspects: sus, cap: 2, mode: "others", under: 8400 }));
+  assert.deepEqual(oth.filter(([, a]) => a.ok).map(([p]) => p), [5, 6, 7], "every other car, at full size");
+  assert.equal(oth.find(([p]) => p === 1)[1].why, `${WAITING}: the next train (it rode the red train; train #8400 under this one carries the bisect half)`);
+  const mixed = run(bisectAccept({ suspects: sus, cap: 2 }));
+  assert.deepEqual(mixed.filter(([, a]) => a.ok).map(([p]) => p), [1, 5, 2, 6, 7], "the default is the old mixed train");
+  assert.equal(bisectAccept({ suspects: new Set(), cap: 2, mode: "suspects" }), null, "no bisect: no wrapper");
+});
