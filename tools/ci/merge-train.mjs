@@ -112,6 +112,19 @@ export function trainManifest(body) {
   return j.rebased === true ? { base, cars, rebased: true, ...rest } : { base, cars, ...rest };
 }
 
+/* STACKED RATCHET BASE (#8239, train #8238 red 2026-12-02): a stacked train (`-on<N>`) is a PR into the deploy branch
+ * whose head sits on train N's head, so while N is unlanded its refs/pull/<n>/merge diffs against the tip BEFORE N and
+ * `ratchets.mjs --base` saw both trains' growth against one absorb (+4302 of #8237 + +2386 of its own vs 5000 B). The
+ * ratchet base of a train is its manifest's fold base when that is on the head's line but not yet in the PR base:
+ * exactly the commits the train itself adds. A plain train (fold base = an older or equal tip) keeps the PR base, so
+ * it never counts another train's growth either. → the base to diff against. Pure but for `isAncestor`. */
+export function trainRatchetBase({ ref, body, base, isAncestor }) {
+  if (!String(ref || "").startsWith(TRAIN_PREFIX)) return base;
+  const fold = trainManifest(body)?.base;
+  if (!fold || fold === String(base || "").toLowerCase()) return base;
+  return isAncestor(fold, "HEAD") && !isAncestor(fold, base) ? fold : base;
+}
+
 /* FAILED SPECS RIDE ON (#7916 m4, #7517 phase 4, Bryce D3 A). A red train's failing spec files used to be forgotten:
  * the next train (half the cars, bisect) ran only what ITS diff routed, so a red on a spec the half did not route
  * vanished and the bisect blamed the wrong half. Now the red close records them (`failed` in the result mark, read
@@ -1509,6 +1522,7 @@ async function stackStep({ request, cwd, log, running, now, carGate = null, open
 }
 
 const USAGE = `usage: node tools/ci/merge-train.mjs --plan|--screen --out <file>|--build [--screen-file <file>] [--max <n>]
+  --ratchet-base <base>  print the base ci.yml's ratchet step diffs a train PR against (TRAIN_REF, TRAIN_BODY env)
   --plan   print the next train from live GitHub state (cars, dropped with why, bisect cap); writes nothing but git objects
   --screen land.yml's train-screen job (read-only token): fold the next train's candidates onto the tip, run merge-gate's
            ratchetsOnMerge on each cumulative fold (PR code), write the per-car verdicts to <file>
@@ -1617,6 +1631,14 @@ export function firstFailure({ request, sha, ciRun = null, failed = [], jobLog, 
 }
 
 export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
+  // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
+  const rb = argv.indexOf("--ratchet-base");
+  if (rb >= 0) {
+    const base = argv[rb + 1] || "", git = gitIn(cwd);
+    const isAncestor = (a, b) => git(["merge-base", "--is-ancestor", a, b]).status === 0;
+    log(trainRatchetBase({ ref: process.env.TRAIN_REF, body: process.env.TRAIN_BODY, base, isAncestor }));
+    return 0;
+  }
   if (argv.includes("--help") || argv.includes("-h") || !(argv.includes("--plan") || argv.includes("--build") || argv.includes("--screen"))) { log(USAGE); return argv.includes("--help") || argv.includes("-h") ? 0 : 1; }
   const i = argv.indexOf("--max");
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;

@@ -14,7 +14,7 @@ import {
   readScreen, screenAccept, screenFold, screenMain, soloLane, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, screenTipSide, planTrain,
-  UNLABELED_TRAIN_MIN, unlabeledTrain,
+  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
@@ -1784,4 +1784,41 @@ test("main --build culprit comment (#8075 row 6): a red close tells each car the
   const { firstFailure } = await import("../../tools/ci/merge-train.mjs");
   assert.equal(firstFailure({ request: () => ({ json: { jobs: [] } }), sha: sha("e"), ciRun: { id: 5 }, jobLog: () => "", gateWhy: "= merge-gate refused — ratchets=FAIL" }), "the gate: = merge-gate refused — ratchets=FAIL");
   assert.equal(firstFailure({ request: () => ({ json: { jobs: [qjob] } }), sha: sha("e"), ciRun: { id: 5, html_url: "https://evil.example/x" }, failed: [QX], jobLog: () => QSPEC }), `job \`Selected specs (change-aware gate)\` (failure) — \`${QX}\` — run https://github.com/brycejmurrin/f1-game/actions/runs/5`, "a spec red names its first failed spec; a foreign link is not echoed");
+});
+
+// #8239 (train #8238 red 2026-12-02): a stacked train's PR merge is built on the tip BEFORE the train under it, so a
+// ratchet diff against that tip counted both trains' growth (+4302 of #8237 and +2386 of its own vs one 5000 B absorb).
+test("trainRatchetBase: a stacked train diffs against its parent train's head, so the parent's growth is not counted twice", async () => {
+  const r = repo();
+  try {
+    const bytes = (rev) => r.g("ls-tree", "-r", "-l", rev).split("\n").reduce((n, l) => n + Number(l.split(/\s+/)[3] || 0), 0);
+    const ABSORB = 5000;
+    const car = (name, f, n) => { r.g("switch", "-qc", name, r.base); fs.writeFileSync(path.join(r.dir, f), "x".repeat(n)); r.g("add", "."); r.g("commit", "-qm", name); return r.g("rev-parse", "HEAD"); };
+    const c37 = car("car-8237", "cars37.txt", 4302), c38 = car("car-8238", "cars38.txt", 2386);
+    const parent = foldCars({ base: r.base, cars: [{ pr: 7915, head: c37, ref: "car-8237" }], cwd: r.dir });
+    const stacked = foldCars({ base: parent.head, cars: [{ pr: 8196, head: c38, ref: "car-8238" }], cwd: r.dir });
+    // refs/pull/<n>/merge: the stacked head merged into the tip, which does not have the parent train yet
+    r.g("switch", "-q", "--detach", r.base);
+    r.g("merge", "-q", "--no-ff", "-m", "Merge into tip", stacked.head);
+    const prBase = r.g("rev-parse", "HEAD^1"), merge = r.g("rev-parse", "HEAD");
+    assert.equal(prBase, r.base);
+    assert.ok(bytes(merge) - bytes(prBase) > ABSORB, "the old base sees both trains: the red of #8238 reproduces");
+    const body = trainBody({ base: parent.head, cars: stacked.cars, onto: 8237 });
+    const isAncestor = (a, b) => gitIn(r.dir)(["merge-base", "--is-ancestor", a, b]).status === 0;
+    const ref = `${TRAIN_PREFIX}20261202T0953-8196-on8237`;
+    const picked = trainRatchetBase({ ref, body, base: prBase, isAncestor });
+    assert.equal(picked, parent.head);
+    assert.equal(bytes(merge) - bytes(picked), 2386, "only the stacked train's own car is counted");
+    // The CLI ci.yml calls prints the same base.
+    const env = { TRAIN_REF: process.env.TRAIN_REF, TRAIN_BODY: process.env.TRAIN_BODY }, out = [];
+    Object.assign(process.env, { TRAIN_REF: ref, TRAIN_BODY: body });
+    try { assert.equal(await main(["--ratchet-base", prBase], { cwd: r.dir, log: (l) => out.push(l) }), 0); }
+    finally { for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    assert.deepEqual(out, [parent.head]);
+    // Unchanged elsewhere: not a train, a plain train on an older tip, a parent already landed in the PR base, no manifest.
+    assert.equal(trainRatchetBase({ ref: "claude/x", body, base: prBase, isAncestor }), prBase);
+    assert.equal(trainRatchetBase({ ref, body: trainBody({ base: r.base, cars: parent.cars }), base: parent.head, isAncestor }), parent.head);
+    assert.equal(trainRatchetBase({ ref, body, base: parent.head, isAncestor }), parent.head);
+    assert.equal(trainRatchetBase({ ref, body: "no manifest", base: prBase, isAncestor }), prBase);
+  } finally { r.rm(); }
 });
