@@ -151,7 +151,7 @@ test("a command past the first page of 100 is served, and the poll window moves 
   for (let i = 0; i < 4 && !served; i++) served += await b.api.pollOnce();
   assert.equal(served, 1, "the command on page 2 was never served");
   assert.equal(gh.thread.filter((c) => c.body.includes('"re":999')).length, 1);
-  const polls = gh.calls.filter((c) => !c.opts.method || c.opts.method === "GET");
+  const polls = gh.calls.filter((c) => (!c.opts.method || c.opts.method === "GET") && /\/comments\?/.test(c.url));   // not the lease's issue read
   const sinces = polls.map((c) => new URL(c.url).searchParams.get("since"));
   assert.equal(sinces[0], HELLO_AT);
   assert.ok(sinces[1] > HELLO_AT, `the second poll reads past the hello (${sinces[1]})`);
@@ -160,6 +160,37 @@ test("a command past the first page of 100 is served, and the poll window moves 
   const lastPage = gh.calls.at(-1);
   assert.equal(gh.calls.length, before + 1, "a quiet poll posts nothing");
   assert.ok(new URL(lastPage.url).searchParams.get("since") > sinces[1]);
+});
+
+test("driver lease: under a live lease only the named driver's `by` runs; others get not-driver; no or lapsed lease is open (#7921 m4)", async () => {
+  const gh = fakeGitHub();
+  const body = "Bridge for iPhone.\ndriver: cloud:cse_A\nlease-until: 2999-01-01T00:00:00Z\n";
+  const fetch0 = gh.fetch;
+  gh.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET" ? { status: 200, ok: true, json: async () => ({ body }), headers: { get: () => null } } : fetch0(url, opts));
+  const b = load({ tok: "tok", gh, apex: { perf: () => ({ fps: 60 }) } });
+  await flush();
+  const replies = () => gh.thread.filter((c) => c.body.startsWith("```apex-result")).map((c) => JSON.parse(c.body.replace(/```apex-result\n|\n```/g, "")));
+  gh.thread.push(cmd(201, { cmd: "ping", by: "cloud:cse_A" }), cmd(202, { cmd: "ping", by: "cursor:bc-9" }), cmd(203, { cmd: "ping" }));
+  gh.bump();
+  assert.equal(await b.api.pollOnce(), 3);
+  await b.api.drain();
+  const r = Object.fromEntries(replies().filter((x) => x.re).map((x) => [x.re, x]));
+  assert.equal(r[201].ok, true, "the named driver runs");
+  for (const id of [202, 203]) {
+    assert.equal(r[id].error, "not-driver", id + " is refused");
+    assert.equal(r[id].driver, "cloud:cse_A");
+    assert.equal(r[id].until, "2999-01-01T00:00:00.000Z");
+  }
+  const { leaseOf, notDriver } = b.api;
+  assert.equal(leaseOf("no lease here"), null);
+  assert.equal(leaseOf("driver: cloud:x\n").until, Infinity, "a driver with no readable lease-until holds (fail closed)");
+  assert.equal(leaseOf("driver: cloud:x\nlease-until: soon").until, Infinity);
+  assert.equal(leaseOf("  driver: cloud:x"), null, "the line must start the row");
+  const past = leaseOf("driver: cloud:x\nlease-until: 2020-01-01T00:00:00Z");
+  assert.equal(notDriver(past, { cmd: "ping" }, Date.now()), null, "a lapsed lease leaves the link open");
+  assert.equal(notDriver(null, { cmd: "ping" }, Date.now()), null, "no driver line: every OWNER command, as before");
+  assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:x" }, Date.now()), null);
+  assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:y" }, Date.now()).until, null);
 });
 
 test("a token GitHub rejects never links, and is forgotten so the box asks again", async () => {
