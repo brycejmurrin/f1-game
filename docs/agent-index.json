@@ -600,6 +600,7 @@
         "tests/unit/spotter-lifecycle.test.mjs",
         "tests/unit/tyre-squeal-race-vm.test.mjs",
         "tests/unit/tyre-squeal-slip.test.mjs",
+        "tests/unit/voice-ladder.test.mjs",
         "tests/unit/voice-pack.test.mjs",
         "tests/unit/wind-speed.test.mjs"
       ],
