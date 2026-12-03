@@ -1021,7 +1021,7 @@ let livBoxGen = -1;
 // #6754: the box only moves with the viewport (csViewGen) or UI SIZE, so a shape already measured under this key
 // skips CssZoom.of + clientWidth/Height (forced style + layout on freshly built cards). Inline style: no layout.
 let livBoxKey = "", livBoxDone = {};
-const livUiKey = () => { try { return document.documentElement.style.getPropertyValue("--ui-scale"); } catch (_) { return ""; } };
+const livUiKey = () => UiScale.env().ui;   // the inline UI SIZE wish (HudEnv, js/ui/scale.js); 0 = unset
 function fitLivSwatches(container, team) {
   if (typeof LiveryTex === "undefined") return;
   const sws = [...container.querySelectorAll(".cs-liv-row .cs-liv-swatch")], livs = getLiveries(team);
