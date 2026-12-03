@@ -1,10 +1,10 @@
 // tools/shot/agent.mjs --vm honours --seed (#5674): the VM route used to drop it and boot game-vm's default ?seed=1.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { main } from '../../tools/shot/agent.mjs';
+import { mkTmpDir } from '../helpers/tmp-dir.mjs';
 
 async function vmBootOpts(argv, atmosphere = {}) {
   const booted = [];
@@ -42,9 +42,8 @@ test('agent help --vm and car --vm reach createGame with the seed instead of bei
   assert.ok(car.booted[0].track);
 });
 
-test('agent --vm output receipts count the UTF-8 bytes written to disk', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'apex-agent-output-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+test('agent --vm output receipts count the UTF-8 bytes written to disk', async () => {
+  const dir = mkTmpDir('apex-agent-output-');
   const out = join(dir, 'atmosphere.json');
   const atmosphere = { description: 'Dusk — 24°C' };
   const { stdout, exited } = await vmBootOpts(['monza', 'atmosphere', '--vm', '--out', out], atmosphere);
