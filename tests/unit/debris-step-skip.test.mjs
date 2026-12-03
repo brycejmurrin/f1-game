@@ -347,7 +347,7 @@ function debrisDrawHarness(instancing = true) {
     } };
   };
   return { calls, gfx, slot,
-    draw: (list, generation, cap = 24, liveOnly = true) => drawPool(gfx, "cone", () => ({}), cap, {}, list, liveOnly, false, generation) };
+    draw: (list, generation, cap = 24, liveOnly = true) => drawPool(gfx, { key: "cone", geom: () => ({}), opts: {}, all: !liveOnly, unitScale: false }, cap, list, generation) };
 }
 
 test("debris draw: unchanged sleeping cones retain poses and upload once while drawing every frame", () => {

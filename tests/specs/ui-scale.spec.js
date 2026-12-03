@@ -25,7 +25,7 @@
 import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 import { LANDSCAPE, PORTRAIT, W844, HOUSE_PORTRAIT } from "../helpers/iphone15.mjs";
 import { pinPreviousLookTitle } from "../helpers/look-pin.mjs";
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { readFileSync } from "node:fs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { settleLayout } from "../../tools/ui/explorer/transitions.mjs";
@@ -1158,7 +1158,7 @@ test.describe("Broadcast map control clearance", () => {
 test("UI inspector verifies real scale bindings, persistence and CSS provenance", async ({ page }, testInfo) => {
   const { installInspector, inspectPage, diffInspections } = await import("../../tools/ui/explorer/inspector.mjs");
   const { writeFileSync } = await import("node:fs");
-  const errors = []; page.on("pageerror", e => errors.push(e.message));
+  const errors = collectPageErrors(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
@@ -1277,7 +1277,7 @@ test("UI inspector explains adaptive CSS changes without confusing layout with s
 test("UI inspector keeps flattened Garage tabs actionable through a viewport sweep", async ({ page }, testInfo) => {
   const { inspectResponsive } = await import("../../tools/ui/explorer/inspector.mjs");
   const { writeFileSync } = await import("node:fs");
-  const errors = []; page.on("pageerror", e => errors.push(e.message));
+  const errors = collectPageErrors(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/"); await page.waitForFunction(() => !!window.__apex, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
@@ -1435,8 +1435,7 @@ test.describe("Race setup adaptive task", () => {
   for (const textSize of ["large", "larger"]) {
     test(`race setup preserves an editable task across constrained layouts (${textSize})`, async ({ page }, testInfo) => {
       const { inspectSettled } = await import("../../tools/ui/explorer/inspector.mjs");
-      const errors = [];
-      page.on("pageerror", error => errors.push(error.message));
+      const errors = collectPageErrors(page);
       await page.addInitScript(size => {
         localStorage.setItem("apex26.textSize", JSON.stringify(size));
       }, textSize);

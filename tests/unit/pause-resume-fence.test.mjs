@@ -39,17 +39,28 @@ const PhonePad = globalThis.PhonePad = load("js/input/phone-pad.js", "PhonePad")
 
 const STEP = 1000 / 60;
 
-function bootInput() {
+function bootInput({ coarse = false, webdriver = false } = {}) {
   const listeners = {};
   const clock = { t: 0 };
   const layers = { open: false };
-  const el = () => ({
-    addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
-    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [],
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
-    setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
-  });
+  const byId = new Map();
+  function el(id) {
+    if (id && byId.has(id)) return byId.get(id);
+    const events = {};
+    const element = {
+      addEventListener(t, f) { (events[t] ||= []).push(f); }, removeEventListener() {}, style: {}, dataset: {},
+      fire(t, data) {
+        const event = { type: t, preventDefault() {}, stopPropagation() {}, ...data };
+        for (const f of events[t] || []) f(event);
+      },
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [],
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+      setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
+    };
+    if (id) byId.set(id, element);
+    return element;
+  }
   class FakeEvent { constructor(type, init) { this.type = type; Object.assign(this, init || {}); } }
   const sb = {
     Math, Object, Array, Number, isFinite, JSON, Map, Set, Date,
@@ -58,7 +69,8 @@ function bootInput() {
     addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
     dispatchEvent: (e) => { for (const f of listeners[e.type] || []) f(e); return true; },
     removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
-    navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    navigator: { webdriver }, screen: {}, innerWidth: 852, innerHeight: 393, devicePixelRatio: 3,
+    matchMedia: () => ({ matches: coarse, addEventListener() {} }),
     KeyboardEvent: FakeEvent, Event: FakeEvent,
     // A race with the pause card closed or open: anyOpen()/navOpen() follow it.
     UiLayers: { inRace: () => true, anyOpen: () => layers.open, navOpen: () => layers.open, top: () => null },
@@ -73,11 +85,12 @@ function bootInput() {
   const ctx = vm.createContext(sb);
   const src = (f) => read(f).replace(/^const\b/gm, "var");
   for (const f of ["js/core/mat4.js", "js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js",
-    "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+    "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/ui/experience.js"])
     vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const Input = vm.runInContext("Input", ctx);
   const tiltChanges = { n: 0 };
-  Input.init(el(), { onPause() {}, onPadLost() {}, onPhoneTiltChange() { tiltChanges.n++; } });
+  const canvas = el();
+  Input.init(canvas, { onPause() {}, onPadLost() {}, onPhoneTiltChange() { tiltChanges.n++; } });
   Input.reset();
   const key = (k, down) => (listeners[down ? "keydown" : "keyup"] || [])
     .forEach((f) => f({ key: k, code: k, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
@@ -85,7 +98,8 @@ function bootInput() {
   // closes it and calls Input.invalidateRemoteDrive() (game.js setPaused).
   const pause = () => { layers.open = true; Input.poll(); };
   const resume = () => { layers.open = false; Input.invalidateRemoteDrive(); Input.poll(); };
-  return { Input, key, clock, pause, resume, layers, tiltChanges };
+  const experience = vm.runInContext("UiExperience", ctx);
+  return { Input, key, clock, pause, resume, layers, tiltChanges, experience, canvas, right: el("btn-steer-right") };
 }
 
 test("#6268: keys held into Pause stop driving under the card and the steering ramp restarts on Resume", () => {
@@ -129,6 +143,52 @@ test("#6268: a held brake key and look-back yield to the pause card too", () => 
   resume();
   assert.equal(Input.braking(), true, "the held brake is still down for Resume");
 });
+
+// The same production countdown gate as tickBody: the simulation reads no
+// steering until resumeHolding() becomes false. The VM sets webdriver only
+// for the production bypass case.
+for (const mode of ["buttons", "touch"]) {
+  for (const route of ["driving", "bypass", "pause", "countdown", "held", "held bypass"]) {
+    test(`${mode}: ${route} preserves the right steering state on the first live tick`, () => {
+      const bypass = route.includes("bypass");
+      const { Input, clock, pause, resume, experience, canvas, right } = bootInput({ coarse: true, webdriver: bypass });
+      const fireDrag = (type, clientX) => canvas.fire(type, { changedTouches: [{ identifier: 1, clientX, clientY: 130 }] });
+      const fireButton = (type) => right.fire(type, { pointerId: 1, pointerType: "touch" });
+      const release = () => mode === "touch" ? fireDrag("touchend", 430) : fireButton("pointerup");
+      const tick = () => { clock.t += STEP; return Input.steer(STEP / 1000); };
+
+      Input.setSteerMode(mode);
+      Input.poll();
+      if (mode === "touch") { fireDrag("touchstart", 200); fireDrag("touchmove", 430); }
+      else fireButton("pointerdown");
+      for (let i = 0; i < 50; i++) tick();
+      assert.equal(tick(), 1, "precondition: holding right has reached full lock");
+      if (route === "driving") {
+        release();
+        const first = tick();
+        assert.ok(first > 0 && first < 1, "normal release still ramps towards centre");
+        assert.ok(tick() < first, "steering continues to unwind");
+        return;
+      }
+
+      const plate = [];
+      pause();
+      assert.equal(tick(), 0, "the pause card gates steering");
+      if (route === "pause" || route === "bypass") release();
+      experience.resumeArm({ state: "race", handoverCount: v => plate.push(v) }, true);
+      resume();
+      let frames = 0;
+      while (experience.resumeHolding(STEP / 1000)) {
+        assert.ok(++frames < 80, "the countdown ends");
+        clock.t += STEP;
+        Input.poll();
+        if (route === "countdown" && frames === 60) release();
+      }
+      assert.deepEqual(plate, bypass ? [] : [3, 2, 1, null]);
+      assert.equal(tick(), route.startsWith("held") ? 1 : 0, "first live steering sample");
+    });
+  }
+}
 
 // A phone and a desktop on a 30 ms wire; the desktop dash names its surface.
 function pair({ phoneFence = true } = {}) {

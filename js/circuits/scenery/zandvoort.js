@@ -239,7 +239,7 @@
           hedge(s, Math.min(s + step * 0.88, s1), side, gJ, hJ, col);
         }
       };
-      marramHedge(0.10, 0.22, 1,  26, 1.6, marramT);
+      marramHedge(0.10, 0.19, 1,  26, 1.6, marramT);   // ends at Hugenholtz: its outside backs onto the paddock (#7920)
       marramHedge(0.22, 0.55, 1,  32, 1.1, marramT);   // mid-lap thin
       marramHedge(0.20, 0.58, -1, 28, 1.1, marramG);   // mid-lap thin
       marramHedge(0.55, 0.85, 1,  26, 1.5, marramG);
@@ -335,14 +335,16 @@
         });
       };
 
-      grandstandEx(0.01,  1,  16, 36, null, orange,
-        { livery: "steel", tiers: 2, roof: "cantilever", suites: true, endWalls: true, pylons: true }); // main pit straight R (largest, permanent grandstand)
+      grandstandEx(0.01, -1,  16, 36, null, orange,
+        { livery: "steel", tiers: 2, roof: "cantilever", suites: true, endWalls: true, pylons: true }); // main pit straight L, facing the pits (largest, permanent grandstand)
       duneDeck("zandvoort-deck-tarzan", 0.05, 1, 14, 5,
         { rows: 7, fascia: [0.96, 0.42, 0.02] });   // Tarzan hairpin R
       grandstandEx(0.09, -1,  14, 26, null, orange,
         { livery: "orange", roof: "flat" }); // Tarzan exit L
-      grandstandEx(0.205, 1,   26, 38, null, orange,
-        { livery: "steel", tiers: 2, roof: "cantilever", endWalls: true }); // Hugenholtz banked outside (+1)
+      // Hugenholtz's outside (+1) backs onto the pit building (OSM: Pitgebouw 18-46 m off the
+      // straight, the hairpin 43 m), so its stand stands inside the bowl (#7920).
+      grandstandEx(0.205, -1,  14, 38, null, orange,
+        { livery: "steel", tiers: 2, roof: "cantilever", endWalls: true }); // Hugenholtz inside (-1)
       duneDeck("zandvoort-deck-hugenholtz", 0.236, 1, 16, 5,
         { rows: 6, fascia: [0.92, 0.90, 0.86] });   // Hugenholtz exit R
       grandstandEx(0.48, -1,  28, 34, null, orange,
@@ -782,7 +784,7 @@
       gantry(0.005, 7.5, [0.12, 0.13, 0.16]);
       gantry(0.99,  6.5, [0.14, 0.14, 0.18]);
 
-      for (const [s, side, buntDist] of [[0.01, 1, 16], [0.205, 1, 26], [0.915, 1, 28], [0.588, 1, 14]]) {
+      for (const [s, side, buntDist] of [[0.01, -1, 16], [0.915, 1, 28], [0.588, 1, 14]]) {
         const a = anchor(K(s), side, buntDist);
         if (onTrack(a.c[0], a.c[2], 6)) continue;
         const b = [a.r, a.u, a.t];

@@ -7,7 +7,7 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 
 // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s
 // (boot-guard specs, 2026-09-01) and the 8 s wait failed 9 of 33 tests solo.
@@ -185,8 +185,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("drift into a wall stays stable (no NaN, no fly-off)", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0.9 });   // very slidey
@@ -220,8 +219,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("sandwiched between two rivals: player stays on track, no merge, no NaN", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0 });
@@ -308,8 +306,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("five-car pileup around the player stays bounded and finite", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.setPhysics({ drift: 0.2 });
@@ -357,8 +354,7 @@ test.describe("Apex 26 — collisions (deep)", () => {
   });
 
   test("driver↔AI contact never NaNs or desyncs prog/s for the player", async ({ page }) => {
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await startRace(page);
     const r = await page.evaluate(() => {
       window.__apex.jump(0.3, 45, 0);

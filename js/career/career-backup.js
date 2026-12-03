@@ -257,8 +257,19 @@ const CareerBackup = (function () {
     return { ok: true, name: name };
   }
 
+  // One read of the store's boot snapshot (#8218). Absent on a stub store, so
+  // those exports stay synchronous. A pending or unread mirror must not download.
+  function recoveryBlock() {
+    const s = store();
+    const st = s && typeof s.recoveryStatus === "function" ? s.recoveryStatus() : null;
+    if (!st || (st.known && !st.pending)) return null;
+    return { ok: false, reason: st.reason || "recovery-pending" };
+  }
+
   // async: a sync throw becomes a rejection, so EXPORT's .finally re-enables (#6544 r3).
   async function exportAll() {
+    const blocked = recoveryBlock();
+    if (blocked) return blocked;
     const skipped = [];
     const envelope = build(skipped);
     // Preserve raw future careers for recovery, but never download extras that
@@ -846,13 +857,45 @@ const CareerBackup = (function () {
       for (const day of Object.keys(Object.assign({}, b, a)).sort()) out.days[day] = mergeDayEntry(a[day], b[day]);
     }
     const sa = isObj(local.streak) ? local.streak : null, sb = isObj(incoming.streak) ? incoming.streak : null;
-    if (sa || sb) {
-      const la = sa && typeof sa.last === "string" ? sa.last : "", lb = sb && typeof sb.last === "string" ? sb.last : "";
-      out.streak = !sb ? sa : !sa ? sb
-        : lb > la ? sb : la > lb ? sa
-        : ((sb.count | 0) > (sa.count | 0) ? sb : sa);
-    }
+    if (sa || sb) out.streak = mergeStreak(sa, sb, out.days);
     return out;
+  }
+  // #8161: a streak is the run of played days ending at `last`. Picking the later of the two
+  // streaks dropped the other side's run: a Nov 26–30 file restored into a Dec 1 profile read
+  // 1, not 6. Union both runs with every played day either side kept, then count back from the
+  // newer `last`: adjacent runs join, a real gap still breaks, a longer saved run is kept.
+  const DAY_MS = 86400000;
+  function dayNum(day) {
+    const t = typeof day === "string" && DAY_RE.test(day) ? Date.parse(day + "T00:00:00Z") : NaN;
+    // A real calendar day only: "2026-02-31" parses (as Mar 3) but no lap ever wrote it.
+    return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === day ? Math.round(t / DAY_MS) : null;
+  }
+  function mergeStreak(sa, sb, days) {
+    const runs = [];
+    let last = null, lastKey = null;
+    for (const st of [sa, sb]) {
+      const end = st ? dayNum(st.last) : null;
+      if (end == null) continue;
+      const n = Number.isInteger(st.count) && st.count > 0 ? st.count : 0;
+      if (n) runs.push([end - n + 1, end]);
+      if (last == null || end > last || (end === last && n > (lastKey.count | 0))) { last = end; lastKey = st; }
+    }
+    if (last == null) return sa || sb;
+    for (const k of Object.keys(isObj(days) ? days : {})) {
+      if (!isObj(days[k]) || !((days[k].laps | 0) > 0)) continue;   // recordDay writes laps >= 1
+      const d = dayNum(k);
+      if (d != null && d <= last) runs.push([d, d]);
+    }
+    runs.sort((x, y) => y[1] - x[1]);   // newest end first
+    let start = null;   // the earliest day of the run that reaches `last`
+    for (const [a, b] of runs) {
+      if (start == null) { if (b >= last && a <= last) start = a; continue; }
+      if (b >= start - 1) start = Math.min(start, a);
+    }
+    // No played day reaches `last` (a count-0 streak): keep it as saved.
+    const kept = Number.isInteger(lastKey.count) && lastKey.count > 0 ? lastKey.count : 0;
+    // cleanDaily drops a count past 1e5 (the local side never passed it: clamp both branches).
+    return { count: Math.min(start == null ? kept : last - start + 1, 1e5), last: lastKey.last };
   }
   // The records book has no first-class writer yet (a pass-through key), so
   // there is no "better" to compute: the import fills only the entries this

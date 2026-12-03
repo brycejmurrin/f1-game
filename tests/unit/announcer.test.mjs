@@ -65,6 +65,8 @@ function load({ api = true, voices = [], stored = {}, soundOn = true, lore = tru
   // it; `lore: false` is how a test asks for the derived-only floor, which is
   // what a circuit with no row still gets.
   if (lore) vm.runInContext(read("js/data/circuit-lore.js"), ctx, { filename: absSrc("js/data/circuit-lore.js") });
+  // The wrap-up's margin reads the classified clock (RaceControl.classifiedT, #7930 m4).
+  vm.runInContext(read("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });
   vm.runInContext(read("js/audio/announcer-recorded.js"), ctx, { filename: absSrc("js/audio/announcer-recorded.js") });
   vm.runInContext(read("js/audio/announcer.js"), ctx, { filename: absSrc("js/audio/announcer.js") });
   const A = vm.runInContext("Announcer", ctx);

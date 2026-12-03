@@ -145,17 +145,27 @@ let gitDateCache = null;
 /** Oldest commit date the clone holds per docs/notes file, from ONE `git log` (a per-note `git log --follow` took
  *  455 s on a CI runner). */
 function gitDates() {
-  if (gitDateCache) return gitDateCache;
-  gitDateCache = new Map();
+  if (!gitDateCache) gitDateCache = noteGitDates(ROOT);
+  return gitDateCache;
+}
+
+/** The `git log` behind gitDates() in repository `cwd`. Mid-merge it also walks MERGE_HEAD: the pre-commit guard of a
+ *  sync merge runs before the merge commit exists, so HEAD alone has no commit for an undated note the merged-in side
+ *  added, and dateOf() fell to 1970 and called it stale (#8151, FLYBY-FRAME-REPORT-852.md from #7965). */
+export function noteGitDates(cwd) {
+  const out = new Map();
+  const run = (args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   try {
+    let revs = ["HEAD"];
+    try { run(["rev-parse", "-q", "--verify", "MERGE_HEAD"]); revs = ["HEAD", "MERGE_HEAD"]; } catch { /* not merging */ }
     let date = null;
-    for (const line of git(["log", "--format=%x00%cs", "--name-only", "--", "docs/notes"]).split("\n")) {
+    for (const line of run(["log", ...revs, "--format=%x00%cs", "--name-only", "--", "docs/notes"]).split("\n")) {
       if (line.startsWith("\0")) { date = line.slice(1).trim(); continue; }
       const f = line.trim();
-      if (f && date) gitDateCache.set(f, date);   // log is newest-first, so the last write per file is its oldest commit
+      if (f && date) out.set(f, date);   // log is newest-first, so the last write per file is its oldest commit
     }
   } catch { /* no git: every undated note is dated today */ }
-  return gitDateCache;
+  return out;
 }
 
 /** `Kind:`, `Re-measure-by:` and `Summary:` from a note's first 20 lines; the H1; the Supersedes pin. */

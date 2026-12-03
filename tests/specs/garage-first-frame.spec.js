@@ -4,7 +4,7 @@
 // started (or became visible) on that input. Covers reduce-motion on and off
 // (Home vt race + TLX noEnv HDR path). Each test starts a fresh TLX page.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
 import { frameContent, screenshotPixels } from "../helpers/visual-oracle.js";
 import { toMenu } from "../helpers/shared-page.js";
@@ -207,9 +207,8 @@ test.describe("garage touch gesture lifecycle", () => {
   test.setTimeout(180_000);
   const pageErrors = new WeakMap();
   test.beforeEach(async ({ page }) => {
-    const errors = [];
+    const errors = collectPageErrors(page);
     pageErrors.set(page, errors);
-    page.on("pageerror", error => errors.push(error.message));
     await page.addInitScript(() => {
       localStorage.setItem("apex26.gfxBackend", "three");
       localStorage.setItem("apex26.tlxForceGL", "1");

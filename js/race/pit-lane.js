@@ -345,7 +345,7 @@ var PitLane = (function () {
       const wear = G.tyres.spent(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== recommendedTread(c);
       const caution = G.cautionInfo ? G.cautionInfo() : null;
-      const free = !!caution && caution.level >= 2 && caution.level < 4 && wear >= 0.35;
+      const free = !!caution && RaceControl.pitWindowOpen(caution.level) && wear >= 0.35;
       return wear >= CUE_WEAR || wrongTread || free || compoundDue(c);
     }
     // `frac` is the distance BAR's fill (js/ui/hud.js --pit-dist): 0 at the

@@ -65,6 +65,26 @@ test("writeRefs rewrites tests/data/learn-drill-refs.json byte for byte (#7925 m
   assert.ok(fs.readFileSync(REFS).equals(before), "the default target was not touched");
 });
 
+// Shrink-only tree counts over tests/specs (#8024, #7925 m7): page errors go through `collectPageErrors(page, { tag,
+// whole })` or the `pageErrors` fixture (tests/helpers/fixtures.js). Left: vr-emulated's String(e && e.message || e)
+// and telemetry-compare's detached onPageError. A migration lowers the ceiling in the same change.
+const SPEC_DIR = path.join(ROOT, "tests", "specs");
+const PAGEERROR_COPIES = [
+  { what: "raw pageerror listener in a spec (use collectPageErrors from tests/helpers/fixtures.js)", ceiling: 2,
+    re: /\.on\(\s*["']pageerror["']/g },
+];
+
+for (const { what, ceiling, re } of PAGEERROR_COPIES) {
+  test(`${what}: only shrinks (ceiling ${ceiling})`, () => {
+    const files = fs.readdirSync(SPEC_DIR, { recursive: true }).filter((f) => /\.(mjs|cjs|js|ts)$/.test(f));
+    assert.ok(files.length >= 100, `found ${files.length} spec files; the scan has gone blind`);
+    let n = 0;
+    for (const f of files) n += count(read(SPEC_DIR, f), re);
+    assert.ok(n <= ceiling, `${n} > ${ceiling}: ${what}`);
+    assert.equal(n, ceiling, `migrated — lower the ceiling to ${n}`);
+  });
+}
+
 // Shrink-only tree counts over tests/unit (m10): a migration lowers the ceiling in the same change.
 const UNIT_COPIES = [
   { what: "inline node CLI wrapper (use nodeRun from tests/helpers/node-run.mjs)", ceiling: 47,

@@ -1402,6 +1402,7 @@
         "tests/specs/data-lifecycle.spec.js",
         "tests/specs/dev-tools-dom.spec.js",
         "tests/specs/gpu-capture.spec.js",
+        "tests/specs/hd-delivery.spec.js",
         "tests/specs/headless-api.spec.js",
         "tests/specs/logging.spec.js",
         "tests/specs/map-hooks.spec.js",
@@ -1824,6 +1825,7 @@
         "tests/unit/real-race.test.mjs",
         "tests/unit/save-durability.test.mjs",
         "tests/unit/save-file-golden.test.mjs",
+        "tests/unit/save-file-read.test.mjs",
         "tests/unit/save-health-locale.test.mjs",
         "tests/unit/save-integrity-phase2.test.mjs",
         "tests/unit/screen-looks.test.mjs",
@@ -2896,6 +2898,11 @@
       "path": "js/career/restore-points.js",
       "global": "CareerRestorePoints",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/save-file.js",
+      "global": "SaveFile",
+      "roster": "LAZY_SAVES_DATA"
     },
     {
       "path": "js/career/save-migrate.js",
@@ -4988,6 +4995,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-shadow-math.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-shadow.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
@@ -5191,6 +5203,11 @@
       "path": "js/track/core/surface.js",
       "global": "TrackSurface",
       "roster": "tag"
+    },
+    {
+      "path": "js/track/core/terrain-query.js",
+      "global": "TrackTerrainQuery",
+      "roster": "LAZY_TRACK_BUILD"
     },
     {
       "path": "js/track/scenery/api-wrap.js",

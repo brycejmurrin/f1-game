@@ -288,28 +288,26 @@ const RESET_INFO = Object.freeze({
   graphics: "Graphics quality, renderer, resolution and feature overrides. Defaults adapt to this device.",
   files: "All game preferences, control bindings and controller profiles. Saves, best laps, garage builds, photos, favourite circuits and saved appearance profiles stay saved.",
 });
-const RESET_INPUT = new Set("autoThrottle steerMode mirrorControls dockLayout tiltCurve touchSteeringGuide touchCurve padCurve touchRange touchDragSpeed dragSmooth digitalRate analogSpeedSteer haptics triggerHaptics padDeadzone padGasDeadzone padBrakeDeadzone padSaturation padLabels padAxes padProfiles padRest throttleLatch pedalSlide touchButtonProfiles holdMode lookBackLatch hudBtnScale hudBotKeep hudBtnOpacity hudBtnShape".split(" "));
-const RESET_AIDS = new Set("manual autoThrottle aeroMode drivingCoach conditionCues brakeCue lineBrakeCue adaptiveButtons gripSteer audioCues drivingHelp raceLine".split(" "));
-const RESET_ACCESS = new Set("textSize uiContrast cvdMode captions captionSize captionPos captionBg captionSpeakerInk".split(" "));
-const RESET_LINE_DISPLAY = new Set(["drivingLinePalette", "drivingLineOpacity"]);
-const RESET_UI = new Set("uiScale hudScale hudPanelOpacity portraitOk".split(" "));
-const RESET_ADVANCED = new Set("tiltCurve touchCurve padCurve touchRange touchDragSpeed dragSmooth digitalRate analogSpeedSteer haptics triggerHaptics padDeadzone padGasDeadzone padBrakeDeadzone padSaturation".split(" "));
+// Which reset pages own a row beyond its group: the row's own `scope` tags in SPEC (settings-export.js, #7923).
+// input: Controls; aids: Driving; access: Accessibility; line, ui: HUD & Camera; advanced: Advanced.
+// autoThrottle is both input and aids: Controls and Driving each reset it.
+const scoped = (row, tag) => !!row.scope && row.scope.includes(tag);
 function resetInfo(section) { return Object.hasOwn(RESET_INFO, section) ? RESET_INFO[section] : null; }
 function resetOwns(row, section) {
   if (row.info || row.k === "favTracks" || row.k === "appearanceProfiles") return false;
   if (section === "files") return true;
   if (row.k === "controlButtonPresets") return false;
-  const steering = row.group === "steering" && !RESET_AIDS.has(row.k);
-  if (section === "advanced") return steering || RESET_ADVANCED.has(row.k);
-  if (section === "controls") return steering || row.group === "controls" || RESET_INPUT.has(row.k);
-  if (section === "driving") return row.k === "preset" || RESET_AIDS.has(row.k);
-  if (section === "a11y") return row.group === "a11y" || RESET_ACCESS.has(row.k);
+  const steering = row.group === "steering" && !scoped(row, "aids");
+  if (section === "advanced") return steering || scoped(row, "advanced");
+  if (section === "controls") return steering || row.group === "controls" || scoped(row, "input");
+  if (section === "driving") return row.k === "preset" || scoped(row, "aids");
+  if (section === "a11y") return row.group === "a11y" || scoped(row, "access");
   if (section === "appearance") {
     if (row.k === "garageLook" || row.k === "crewLook" || row.k === "garageMood") return false;
-    return (row.group === "appearance" && !RESET_ACCESS.has(row.k)) || row.k === "uiScale";
+    return (row.group === "appearance" && !scoped(row, "access")) || row.k === "uiScale";
   }
-  if (section === "display") return (row.group === "hud" || row.group === "camera" || RESET_LINE_DISPLAY.has(row.k) || RESET_UI.has(row.k)) && row.k !== "uiScale" && !RESET_INPUT.has(row.k);
-  if (section === "graphics") return row.group === "display" && !RESET_UI.has(row.k) && !RESET_INPUT.has(row.k);
+  if (section === "display") return (row.group === "hud" || row.group === "camera" || scoped(row, "line") || scoped(row, "ui")) && row.k !== "uiScale" && !scoped(row, "input");
+  if (section === "graphics") return row.group === "display" && !scoped(row, "ui") && !scoped(row, "input");
   return section === "audio" && row.group === "audio";
 }
 function resetSettings(section) {
@@ -360,28 +358,7 @@ function applySettings(file, G) {
   if (!file || file.format !== FORMAT) return { ok: false, reason: `not an ${FORMAT} file`, applied: 0, skipped: 0 };
   // A file is player input: a non-object `settings` or group is "nothing here",
   // never a value to assign into (strict mode throws on a primitive, #2191).
-  const groups = isObj(file.settings) ? Object.assign({}, file.settings) : {};
-  // Legacy: REDUCE MOTION lived under appearance before ACCESSIBILITY.
-  if (isObj(groups.appearance) && Object.prototype.hasOwnProperty.call(groups.appearance, "motion")
-      && (groups.a11y == null || isObj(groups.a11y))
-      && !(groups.a11y && Object.prototype.hasOwnProperty.call(groups.a11y, "motion"))) {
-    groups.a11y = Object.assign({}, groups.a11y, { motion: groups.appearance.motion });
-  }
-  // Old changes-only files can carry the line-speed flag in the predictive slider row.
-  const oldCue = groups.steering?.brakeCue;
-  if (oldCue === "on" || oldCue === "off") {
-    if ((groups.driving == null || isObj(groups.driving)) && !Object.hasOwn(groups.driving || {}, "lineBrakeCue")) {
-      groups.driving = { ...groups.driving, lineBrakeCue: oldCue };
-    }
-    groups.steering = { ...groups.steering };
-    delete groups.steering.brakeCue;
-  }
-  // A STEERING SHEET FROM AN OLDER SCHEMA (#5004): the boot migration never runs over imported values (this
-  // device is already at STEER_SCHEMA), so the file's own version runs the same ladder here first: a v2 PACE 3
-  // is 0.750 of ground speed there and would read as 0.527 on today's grid.
-  if (isObj(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
-    groups.steering = SteerTuning.migrateValues(groups.steering.steerSchema, groups.steering);
-  }
+  const groups = SaveFile.migrate("settings", 1, file.settings).data;   // legacy shapes + steerSchema (#7933 m1)
   // A FILE FROM THE OTHER KIND OF DEVICE (#5005): a desktop's renderer, quality and resolution pinned on the
   // phone boot desktop graphics. Every perDevice row stays this device's own; the receipt counts them skipped.
   const device = isObj(file.device) ? file.device : null;
@@ -475,8 +452,9 @@ function applyGarage(file) {
   const prepared = {};
   let applied = 0, skipped = 0, failed = 0, droppedLiveries = 0, remappedLiveries = 0;
   for (const k of Object.keys(g)) {
-    if (!isGarageKey(k)) { skipped++; continue; }
-    const v = garageValue(k, g[k]);
+    const sheet = k.startsWith("careerSetup.") ? "setup." + k.slice(12) : null;   // a pre-#7937-m4 file: same key and size rule
+    if (!isGarageKey(sheet || k)) { skipped++; continue; }
+    const v = garageValue(sheet || k, g[k]);
     if (v === undefined) { skipped++; continue; }
     if (k.indexOf("livery.custom.") === 0 && Array.isArray(g[k])) droppedLiveries += g[k].length - v.length;
     prepared[k] = v;
@@ -645,6 +623,10 @@ function careerExtraReason(name, v) {
 }
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons await
 // it so futureCareerSlot / poisonedCareerMoney never run without their gate.
+function careerMirror() {
+  const s = typeof GameStore !== "undefined" ? GameStore.store : null;
+  return !s || typeof s.recoveryStatus !== "function" ? { pending: false, known: true, reason: null } : s.recoveryStatus();
+}
 function careerReady() {
   if (typeof CareerBackup !== "undefined") return Promise.resolve(true);
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
@@ -912,6 +894,23 @@ function create(G) {
     };
     return b;
   };
+  // #8218: both CAREER FILE buttons stay closed until the mirror snapshot is known.
+  // collectCareer is synchronous, so the download still starts on the fresh tap.
+  function careerSaveBtn(id, title) {
+    const label = "SAVE CAREER FILE";
+    const button = saveBtn(id, label, title, collectCareer, () => `apex26-career-${stamp()}.json`);
+    let watched = false;
+    const arm = () => {
+      const st = careerMirror();
+      const open = !!(st.known && !st.pending);
+      button.disabled = !open;
+      button.textContent = open ? label : label + " — " + (st.pending ? "PREPARING BACKUP…" : "NOT READY — A COMPLETE BACKUP CANNOT BE READ YET");
+      const ready = st.pending && typeof GameStore !== "undefined" && GameStore.store && GameStore.store.mirror && GameStore.store.mirror.ready;
+      if (ready && typeof ready.then === "function" && !watched) { watched = true; ready.then(arm, arm); }
+    };
+    arm();
+    return button;
+  }
   const loadBtn = (id, label, title, apply, what, snapshot, maxBytes) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -1138,8 +1137,7 @@ function create(G) {
       saveBtn("pm-garage-save", "SAVE GARAGE FILE", "Parts, setups, liveries and your team. Career progress and settings are excluded.",
         garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
-      saveBtn("pm-career-save", "SAVE CAREER FILE", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded.",
-        () => careerReady().then(collectCareer), () => `apex26-career-${stamp()}.json`));
+      careerSaveBtn("pm-career-save", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded."));
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
@@ -1245,9 +1243,7 @@ function create(G) {
     wrap.id = "cr-career-file";
     wrap.className = "sel-edit-row";
     wrap.append(
-      saveBtn("cr-career-save", "SAVE CAREER FILE",
-        "All six career slots and which one is live. Settings, garage builds and accounts stay out.",
-        collectCareer, () => `apex26-career-${stamp()}.json`),
+      careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
         applyCareer, "CAREER SAVES", careerRevisions,

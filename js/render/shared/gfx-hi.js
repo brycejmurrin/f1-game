@@ -78,9 +78,9 @@ const GfxHi = (function () {
   }
 
   // ── ShadowPass: the EXTREME extras (TLX gfx.shadowX, null on every other path). The backend plans the far sun
-  // cascades and the extra floodlight maps (tlx-shadow.js csmPlanner / lampXDriver); this side only casts into them.
+  // cascades and the extra floodlight maps (tlx-shadow-math.js csmPlanner / lampXDriver); this side only casts into them.
   // Far cascades take terrain, road and the chunked props; only the mid one (i 0) the instanced batches. Their car
-  // layer and the extra lamps read the pooled caster field through fld (tlx-shadow.js fieldCars; castR(j, null) = the
+  // layer and the extra lamps read the pooled caster field through fld (tlx-shadow-math.js fieldCars; castR(j, null) = the
   // silhouette, castR(j, far) = the shared low-poly rival body). p: ShadowPass's pooled state and casters
   // (mats / cars / ok / teams / ctr / reach are its live arrays; n() its caster count).
   function shadow(G, deps, p) {

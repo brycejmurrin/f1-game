@@ -6,7 +6,7 @@
 // record is a golden: an order change fails here until the golden is rewritten
 // on purpose (APEX_SW_GOLDEN=write), in the same diff that changes the order.
 // "same-bytes" is the ordinary deploy (pages.yml never stamps sw.js); "changed-
-// bytes" is a deploy that edited sw.js. #7492 phase 2b is carved against this.
+// bytes" is a deploy that edited sw.js. #7492 phases 2b and 3 changed its install row (#7918 m7).
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
@@ -86,12 +86,18 @@ test("the N -> N+1 update machine matches its golden (#7520 M1)", async () => {
   assert.deepEqual(got, want, "the update order changed: rewrite the golden with APEX_SW_GOLDEN=write only if that is intended");
 });
 
-test("today's order: an unchanged sw.js installs nothing until the chip reload (#7520 M1)", async () => {
-  const ev = await run(false);
-  const at = (e) => ev.indexOf(e);
-  const nudge = at(`update sw.js?v=${N}: byte-identical, nothing installs`);
-  const reload = at(`navigate /?b=${N + 1} served by W1(sw.js?v=${N})`);
-  const install = at(`register sw.js?v=${N + 1}: install starts W2(sw.js?v=${N + 1})`);
-  assert.ok(nudge > 0 && reload > nudge && install > reload, JSON.stringify(ev, null, 1));
-  assert.equal(ev.at(-1), `lazy load served by W2(sw.js?v=${N + 1})`);
+// #7918 m7 (#7492 D1 A): the check that finds N+1 registers sw.js?v=<N+1>, a new script URL, so
+// the new worker installs BEFORE the chip tap even when sw.js is byte-identical (the old update()
+// nudge installed nothing), and the chip reload then finds it already in charge.
+test("an unchanged sw.js installs the new build when the chip is ready, not after the reload (#7918 m7)", async () => {
+  for (const changed of [false, true]) {
+    const ev = await run(changed);
+    const at = (e) => ev.indexOf(e);
+    const install = at(`register sw.js?v=${N + 1}: install starts W2(sw.js?v=${N + 1})`);
+    const found = at("update check finds a newer build");
+    const reload = at(`navigate /?b=${N + 1} served by W2(sw.js?v=${N + 1})`);
+    assert.ok(install > 0 && found > install && reload > found, JSON.stringify(ev, null, 1));
+    assert.ok(!ev.some((e) => e.startsWith("update sw.js")), "no update() on the old URL");
+    assert.equal(ev.at(-1), `lazy load served by W2(sw.js?v=${N + 1})`);
+  }
 });

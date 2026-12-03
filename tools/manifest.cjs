@@ -296,7 +296,7 @@ const FULL = [
   "js/physics/vehicle.js", // tick scratch bags; loads before player-forces.js
   "js/physics/player-forces.js", // human combined-slip / Fy / yaw integrate (carve-headroom A); uses GripSteer after muF
   "js/physics/ai-strategy.js", // tyre-wear pace + stint planner; called directly (AiStrategy.*)
-  "js/physics/ai-start.js",   // AiStart: launch plan + lap-1 calm policy (AiDrive re-exports)
+  "js/physics/ai-start.js",   // AiStart: launch plan + lap-1 calm policy (game.js calls it directly)
   "js/physics/ai-drive.js",
   "js/physics/ai-band.js",   // gap catch-up vs scripted fixed pace (carve-headroom D)
   "js/physics/ai-pace.js",   // AiPace: the AI-only vmax stages of updateCar (#7258)
@@ -617,6 +617,7 @@ const TRACK_VM = [
   "js/track/core/line.js",
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -953,6 +954,7 @@ const HARD_EDGES = [
   ["js/core/mat4.js", "js/physics/wall-clamp.js"],       // WallClamp binds M4.clamp at eval
   ["js/physics/wall-end-face.js", "js/physics/wall-clamp.js"],   // WallClamp calls WallEndFace.apply(…)
   ["js/physics/wall-clamp.js", "js/game.js"],            // updateCar calls WallClamp.apply(…)
+  ["js/physics/ai-start.js", "js/game.js"],         // updateCar calls AiStart for the launch and lap-1 calm (#7897)
   ["js/physics/ai-drive.js", "js/game.js"],         // updateCar calls AiDrive for AI racecraft
   ["js/physics/ai-band.js", "js/game.js"],          // updateCar calls AiBand for pace catch-up
   ["js/physics/ai-pace.js", "js/game.js"],          // updateCar calls AiPace for the AI-only vmax stages
@@ -1013,6 +1015,7 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
+    "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post.js",
@@ -1464,6 +1467,7 @@ const LAZY_UI_PRESETS_EDGES = [
 const LAZY_SAVES_DATA = [
   "js/ui/save-health.js",         // Files and the storage failure banner share the same disclosure.
   "js/ui/progress-backup.js",      // ProgressBackup (#5992): the settings file's `progress` section; read at call time
+  "js/career/save-file.js",        // SaveFile (#7933 m1-m2): the one migration ladder + the any-format reader; read at call time
   "js/ui/settings-export-body.js", // SettingsExportBody: destructures SettingsExport._core (FULL) at eval
 ];
 const LAZY_SAVES_DATA_EDGES = [["js/ui/save-health.js", "js/ui/settings-export-body.js"]];
@@ -1510,6 +1514,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/landmark-kit.js",
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",

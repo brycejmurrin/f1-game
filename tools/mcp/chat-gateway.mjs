@@ -70,8 +70,10 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
     routes=result;return routes;
   }
   const server=new Server({name:'apex-chat-gateway',version:'1.0.0'},{capabilities:{tools:{}}});
-  async function call(request){
+  async function call(request,signal){
+    const waitSignal=request.name==='apex_tools__apex_job_status'&&request.arguments?.wait>0?signal:undefined;
     const run=async()=>{
+      waitSignal?.throwIfAborted();
       if(request.name===RELEASE){
         if(debugAttached)return {isError:true,content:[{type:'text',text:'Detach the JavaScript debugger before releasing its browser.'}]};
         if(owner){const name=owner;await (await clients.get(name)).close();clients.delete(name);owner=null;}
@@ -94,7 +96,8 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
       // Reserve debugger state until a response establishes the outcome. A
       // rejected transport request may have reached an already attached target.
       if(attaching)debugAttached=true;
-      const response=await client.callTool({name:route.original,arguments:request.arguments||{}},undefined,{timeout:180000});
+      waitSignal?.throwIfAborted();
+      const response=await client.callTool({name:route.original,arguments:request.arguments||{}},undefined,{timeout:180000,...(waitSignal?{signal:waitSignal}:{})});
       if(attaching && response.isError)debugAttached=previouslyAttached;
       if(browser&&!previousOwner&&route.upstream==='apex-tools'&&preflightRefusal(response))owner=null;
       if(!response.isError&&request.name==='playwright_official__browser_close')owner=null;
@@ -104,7 +107,7 @@ export async function createGateway({root=path.resolve(path.dirname(fileURLToPat
     const result=queue.then(run,run);queue=result.catch(()=>{});return result;
   }
   server.setRequestHandler(ListToolsRequestSchema,async()=>({tools:[...(await catalog()).values()].map(r=>r.tool)}));
-  server.setRequestHandler(CallToolRequestSchema,request=>call(request.params));
+  server.setRequestHandler(CallToolRequestSchema,(request,{signal})=>call(request.params,signal));
   return {server,catalog,call,close:async()=>{await Promise.allSettled([...clients.values()].map(async p=>(await p).close()));clients.clear();owner=null;}};
 }
 if(isMain(import.meta.url)){

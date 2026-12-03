@@ -138,6 +138,20 @@ const OPENF1_STUB = JSON.stringify([]);
 // specs navigate to "/" themselves and would drop a query string.
 const LOG_SPEC = process.env.APEX_LOG || "";
 
+/**
+ * Collect the page's uncaught errors into an array from this moment on (#7925 m7): the hand-rolled
+ * `page.on("pageerror", …)` listener ~20 specs copied. Each entry is `tag + e.message`, or `tag + String(e)` with
+ * `whole` (the "Error: " prefixed form); the caller may push console errors into the same array. Prefer
+ * the `pageErrors` fixture when the listener can start with the test; this is for a listener registered mid-test
+ * or a formatted entry. A raw `page.on("pageerror"` in a spec is counted shrink-only in
+ * tests/unit/test-helper-ratchets.test.mjs.
+ */
+export function collectPageErrors(page, { tag = "", whole = false } = {}) {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(tag + (whole ? String(e) : e.message)));
+  return errors;
+}
+
 // SHIPPED DEFAULTS, the one opt-out of the three pins below and of the
 // factory-seat pin in loadTrack. A test tagged with it (`{ tag:
 // SHIPPED_DEFAULTS_TAG }`, tests/specs/shipped-defaults.spec.js) boots exactly
@@ -259,9 +273,7 @@ const pwTest = base.extend({
    * @type {string[]}
    */
   pageErrors: async ({ page }, use) => {
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    await use(errors);
+    await use(collectPageErrors(page));
   },
 
   /**
