@@ -132,6 +132,21 @@ test("stamps: insert, wrap past the start line, every kind, and a refusal that n
   assert.equal(no.ok, false); assert.match(no.reason, /no room/);
 });
 
+test("splice: a REPLACE whose every rejoin adds a crossing is refused and leaves the loop unstamped (#8330)", () => {
+  const { ST, S } = bootEditor();
+  const base = ellipse();
+  const copy = base.map((p) => [p[0], p[1]]);
+  const knots = (P) => S.crossings(P.map((q) => q[0]), P.map((q) => q[1]), P.length, 3).length;
+  assert.equal(knots(base), 0, "the oval starts uncrossed");
+  // Hairpin on the tight end. Every fill back onto the oval crosses it, so the
+  // old fallback committed that first knot and reported success.
+  const r = ST.splice(base, 0, 1, "hairpin", {});
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "the stamp would cross the track — pick a longer span or a smaller stamp");
+  assert.equal(r.pts, undefined);
+  assert.deepEqual(base, copy);
+});
+
 test("seedFromSegments: a straights-and-turns list becomes a closed ~25 m-spaced loop", () => {
   const { ST, S } = bootEditor();
   const segs = [{ t: 0, l: 900 }, { t: 90, l: 120 }, { t: 0, l: 500 }, { t: 90, l: 120 }, { t: 0, l: 900 }, { t: 90, l: 120 }, { t: 0, l: 500 }, { t: 90, l: 120 }];
@@ -272,7 +287,9 @@ test("stamps: a CORNER spliced into a 25 m loop BUILDS at the requested radius (
   const { ST, S, C, ctx } = bootEditor();
   const base = S.resample(ellipse(36, 900, 500), 25);
   for (const R of [30, 45, 100, 300]) for (const dir of [1, -1]) {
-    const r = ST.splice(base, 40, 46, "corner", { R, deg: 90, dir });
+    // R 300 on span 40–46 only rejoins by crossing the oval; a longer span still builds the radius.
+    const i0 = R === 300 ? (dir > 0 ? 68 : 22) : 40, i1 = R === 300 ? (dir > 0 ? 76 : 32) : 46;
+    const r = ST.splice(base, i0, i1, "corner", { R, deg: 90, dir });
     assert.equal(r.ok, true, r.reason);
     const tr = rawBuild(ctx, C, r.pts);
     const built = midArcRadius(tr, r.pts[r.sel[0] - 1], r.pts[r.sel[1]]);
@@ -439,16 +456,21 @@ test("SPIRAL: Ls 0 (or omitted) is the pre-spiral stamp byte for byte; a spirall
     assert.ok(minChord(ST.sample(kind, { R, deg, Ls, dir: 1 }, { x: 0, z: 0, th: 0 })) >= ST.SPACING, `${kind} R ${R} ${deg}° Ls ${Ls}: spacing`);
   }
   const rnd = S.rng(5), kinds = Object.keys(CURVED);
-  let ok = 0;
+  let ok = 0, crossed = 0;
   for (let t = 0; t < 120; t++) {
     const base = TR.generate(t).pts, N = base.length, i0 = Math.floor(rnd() * N), i1 = (i0 + Math.floor(rnd() * 5)) % N;
     const r = ST.splice(base, i0, i1, kinds[t % 4], { R: 15 + rnd() * 200, deg: 10 + rnd() * 200, dir: rnd() < 0.5 ? 1 : -1, Ls: 20 + rnd() * 60 });
-    if (!r.ok) continue;
+    if (!r.ok) {
+      if (String(r.reason).indexOf("cross the track") >= 0) crossed++;
+      continue;
+    }
     ok++;
     assert.ok(r.pts.length <= 200);
     for (let i = 0; i < r.pts.length; i++) { const a = r.pts[i], b = r.pts[(i + 1) % r.pts.length]; assert.ok(Math.hypot(b[0] - a[0], b[1] - a[1]) >= ST.SPACING - 1e-9, `t ${t}: spacing at ${i}`); }
   }
-  assert.ok(ok >= 100, ok + "/120 spiralled splices");
+  // 71 of these 120 used to commit a rejoin that added crossings. Those now refuse; the rest still splice.
+  assert.ok(ok >= 45, ok + "/120 spiralled splices rejoined without a new crossing");
+  assert.ok(crossed >= 60, crossed + "/120 refused a rejoin that only added crossings");
 });
 
 test("SPIRAL: a spiralled CORNER builds at its radius (±5 %, R 30–300) and the curvature steps at its ends drop ≥ 30 %", () => {
