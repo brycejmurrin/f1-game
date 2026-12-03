@@ -526,6 +526,11 @@
       "presentation": "native",
       "preserve": "Unknown measurement; threshold and advisory semantics"
     },
+    "tools/ci/bless-artifacts.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One line per staged/merged baseline with its shard; ::error:: and exit 1 on a merge refusal"
+    },
     "tools/ci/bot-pr-body.mjs": {
       "action": "protocol-only",
       "presentation": "native",
