@@ -7,10 +7,17 @@
  * consumer — practice rewind, checkpoint retry today; reset(), re-sim replay and
  * a VS FRIEND resync later (#6860 phases 2-5) — goes through the same three calls.
  *
- *   SimState.register(name, { capture(G), restore(data, G, opts), clear?(G), order? })
+ *   SimState.register(name, { capture(G), restore(data, G, opts), clear?(G), order?, life? })
  *   SimState.capture(G)              → { v, parts: { name: data } }
  *   SimState.restore(snap, G, opts)  → restores every registered part the snapshot holds
  *   SimState.clear(G)                → every part's clear()
+ *   SimState.describe()              → [{ name, order, life, clears }] in run order
+ *
+ * LIFE says what a part's state lives for (#7397 P2, #7931 member 1): "race"
+ * (the default) is captured and restored with the race; "reset" is a side
+ * world with no snapshot, whose capture is null and whose restore resets it.
+ * The census of module and closure lets that no part owns yet is
+ * tests/unit/sim-state-coverage.test.mjs (shrink-only).
  *
  * ORDER IS A CONTRACT: parts run by ascending `order`, then registration order.
  * The reset-only side worlds (IncidentSim, DebrisWorld: order -10) hand their
@@ -29,22 +36,26 @@
 "use strict";
 var SimState = (function () {
   const VERSION = 1;
-  const parts = [];   // { name, capture, restore, clear, order, seq }
+  const LIFE = Object.freeze({ race: "captured and restored with the race", reset: "no snapshot: restore resets it" });
+  const parts = [];   // { name, capture, restore, clear, order, life, seq }
   let seq = 0;
 
   function register(name, spec) {
     if (typeof name !== "string" || !name) throw new Error("SimState.register: a name is required");
     if (!spec || typeof spec.capture !== "function" || typeof spec.restore !== "function")
       throw new Error("SimState.register(" + name + "): capture and restore are required");
+    const life = spec.life === undefined ? "race" : spec.life;
+    if (!Object.hasOwn(LIFE, life)) throw new Error("SimState.register(" + name + "): unknown life " + JSON.stringify(life));
     const at = parts.findIndex((p) => p.name === name);
     const p = { name, capture: spec.capture, restore: spec.restore, clear: spec.clear || null,
-      order: Number.isFinite(spec.order) ? spec.order : 0, seq: at >= 0 ? parts[at].seq : seq++ };
+      order: Number.isFinite(spec.order) ? spec.order : 0, life, seq: at >= 0 ? parts[at].seq : seq++ };
     if (at >= 0) parts[at] = p; else parts.push(p);   // re-registering (a lazy bundle re-evaluated) replaces
     parts.sort((a, b) => a.order - b.order || a.seq - b.seq);
     return name;
   }
   const names = () => parts.map((p) => p.name);
   const has = (name) => parts.some((p) => p.name === name);
+  const describe = () => parts.map((p) => ({ name: p.name, order: p.order, life: p.life, clears: !!p.clear }));
 
   function capture(G) {
     const out = {};
@@ -164,10 +175,10 @@ var SimState = (function () {
   // reset()/prime() and no snapshot, and IncidentSim's takeovers are keyed to
   // ticks that no longer exist. Restoring clears marbles and live takeovers
   // rather than putting them back — the honest difference from a time machine.
-  register("incidents", { order: -10, capture: () => null,
+  register("incidents", { order: -10, life: "reset", capture: () => null,
     restore: () => { if (typeof IncidentSim !== "undefined") IncidentSim.reset(); },
     clear: () => { if (typeof IncidentSim !== "undefined") IncidentSim.reset(); } });
-  register("debris", { order: -10, capture: () => null,
+  register("debris", { order: -10, life: "reset", capture: () => null,
     restore: () => { if (typeof DebrisWorld !== "undefined") DebrisWorld.reset(); },
     clear: () => { if (typeof DebrisWorld !== "undefined") DebrisWorld.reset(); } });
   // The seeded stream position (game.js simSeed): without it a rewind
@@ -217,6 +228,18 @@ var SimState = (function () {
     },
   });
 
-  return Object.freeze({ register, names, has, capture, restore, clear, VERSION,
+  // SECTOR VALIDITY (#7397 D2 A, #7931 member 3): game.js lapRec.sectorValid,
+  // false while the player's next split is timed from a reversed entry. RETRY
+  // LAP and the practice rewind put the sector clock back (the clock part), so
+  // the flag that says whether that clock may be scored comes back with it.
+  // Read off LapRecord.current() (the bag game.js owns), not a G member.
+  // LapRecord is FULL and this file LAZY, as with CarFields above.
+  const lapBag = () => LapRecord.current();
+  register("sectorValid", {
+    capture: () => { const r = lapBag(); return r && typeof r.sectorValid === "boolean" ? r.sectorValid : null; },
+    restore: (d) => { const r = lapBag(); if (r && typeof d === "boolean") r.sectorValid = d; },
+  });
+
+  return Object.freeze({ register, names, has, describe, capture, restore, clear, VERSION, LIFE,
     jsonClone, captureCar, applyCar, KEEP_FORWARD, RUNTIME, DEEP, STATE, STATIC });
 })();
