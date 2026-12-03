@@ -1,7 +1,7 @@
 // @ts-check
 // Season mode: round progression, points accumulation, standings panel visibility.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { saveSharedCard } from "../helpers/share-card.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
@@ -85,8 +85,7 @@ test.describe("Season — mode flags", () => {
       localStorage.setItem("apex26.track", JSON.stringify(0));
       localStorage.setItem("apex26.seasonCfg", JSON.stringify({ trackIds: ["monaco"] }));
     });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     await page.locator("#mb-season").click();
     // the canonical circuit name is "MONACO" (js/circuits/monaco.js)
@@ -176,8 +175,7 @@ test.describe("Season — standings panel", () => {
         teamPts: { custom: 25 },
       }));
     });
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));   // see startSeasonRace
     await page.locator("#mb-season").click();
     await page.locator("#select").waitFor({ state: "visible" });

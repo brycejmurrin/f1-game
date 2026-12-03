@@ -2,7 +2,7 @@
 // Tests for the headless control loop API: __apex.headless(), __apex.obs(),
 // __apex.act(), __apex.reset(). These verify the API contract and that a
 // tight control loop can step physics and read observations in one round-trip.
-import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -58,8 +58,7 @@ test.describe("__apex.obs()", () => {
   test.use({ viewport: LANDSCAPE });
 
   test("returns null before track load", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     const v = await page.evaluate(() => window.__apex.obs());
     expect(v).toBeNull();
   });
@@ -297,8 +296,7 @@ test.describe("__apex.reset()", () => {
   });
 
   test("returns false when player not yet initialised", async ({ page }) => {
-    await page.goto("/");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     // reset() requires both track and player; on a fresh page either may be null
     // depending on race between track load and player initialisation.
     // Verify: it either returns false (safe) or a valid obs (also fine).
