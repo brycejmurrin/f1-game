@@ -2645,7 +2645,7 @@ test("fix 70: a newer local season survives an older file's season", async () =>
 
 // #5992: the settings file's `progress` section (js/ui/progress-backup.js rides LAZY_SAVES_DATA before the body).
 function loadProgressBackup(ctx) {
-  for (const path of ["js/race/race-insights.js", "js/ui/progress-backup.js"]) {
+  for (const path of ["js/race/mastery-store.js", "js/ui/progress-backup.js"]) {
     vm.runInContext(read(path), ctx, { filename: absSrc(path) });
   }
 }

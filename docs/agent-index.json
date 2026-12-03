@@ -4631,6 +4631,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/mastery-store.js",
+      "global": "MasteryStore",
+      "roster": "tag"
+    },
+    {
       "path": "js/race/overtake-mode.js",
       "global": "OvertakeMode",
       "roster": "tag"
@@ -4683,7 +4688,7 @@
     {
       "path": "js/race/race-insights.js",
       "global": "RaceInsights",
-      "roster": "tag"
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/race/race-radio.js",

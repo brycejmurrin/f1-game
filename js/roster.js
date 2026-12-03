@@ -358,6 +358,7 @@
     "js/race/ceremony.js",
     "js/race/stopped-cars.js",
     "js/race/retired-card.js",
+    "js/race/race-insights.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js"
   ],
