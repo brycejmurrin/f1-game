@@ -80,6 +80,7 @@ import { ciState } from "./pr-board.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { trainBoardable } from "./lib/merge-status.mjs";
 import { ciRecordedBase, localMergeGenCheck, newerTipPaths } from "./merge-gate.mjs";
+import { RED } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const VERDICTS = ["conflict", "union-conflict", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"];
@@ -198,7 +199,7 @@ export function gateMergeRefusal(statuses) {
 }
 
 /** Job conclusions that make an earlier attempt red (as merge-gate's ci row reads them; a cancelled job is not one). */
-const RED_JOB = new Set(["failure", "timed_out", "startup_failure"]);
+const RED_JOB = RED;
 
 /** Jobs of one run (or one of its attempts) whose conclusion is in `bad`, paged through `request`.
  *  @returns {{ failed?: number, error?: string }} */

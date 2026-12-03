@@ -45,6 +45,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { FAILED_JOB } from "./lib/conclusions.mjs";
 
 export const RECORD_TITLE = "apex-selected";
 export const LEG_PREFIX = "Selected specs (change-aware gate)";
@@ -150,7 +151,7 @@ export function decide(q) {
   const named = (jobs, n) => jobs.filter((j) => strip(j.name) === n);
   const one = (jobs, n) => { const a = named(jobs, n); return a.length === 1 && a[0].conclusion === "success" ? a[0] : null; };
   // Which candidates tested this (base, tree)? Each needs its jobs and its tooling A record.
-  const failedJob = (jobs) => jobs.some((j) => /^(failure|timed_out)$/.test(j.conclusion));
+  const failedJob = (jobs) => jobs.some((j) => FAILED_JOB.has(j.conclusion));
   const clean = (r, jobs) => r.conclusion === "success" || (r.conclusion === "cancelled" && !failedJob(jobs));
   const matched = [];
   for (const r of others) {
