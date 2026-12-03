@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
-  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
+  configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
@@ -3066,6 +3066,13 @@ test("#5407 #5597 retestPlan: the files both sides select plus the touched unit 
   assert.equal(gateEstimate([], { run: () => ({ status: 1, stdout: "" }) }), null);
   assert.equal(gateEstimate([], { run: () => ({ status: 0, stdout: "null" }) }), null);
   assert.equal(gateEstimate([], { run: () => ({ status: 0, stdout: "not json" }) }), null);
+  // An unmeasured file whose source declares a test past the 300 s per-file cap costs that declared timeout (#8279,
+  // ai-field-spread-vm SIGKILLed at 300.1 s, 09:00Z 2026-12-03); one inside the cap, or unreadable, costs as before.
+  const est = (unmeasured, src) => gateEstimate(unmeasured, { run: () => ({ status: 0, stdout: JSON.stringify({ ms: 40_000, unmeasured }) }), read: (f) => { if (!(f in src)) throw new Error("ENOENT"); return src[f]; } });
+  assert.equal(est([U("slow")], { [U("slow")]: 'test("x", { timeout: 240_000 }, f);\ntest("full distance", { timeout: 600_000 }, f);' }), 600_000);
+  assert.equal(est([U("fine")], { [U("fine")]: 'test("x", { timeout: 120_000 }, f);' }), 40_000);
+  assert.equal(est([U("gone")], {}), 40_000);
+  assert.equal(declaredTimeoutMs("test('a', { timeout: 300_000 }); setTimeout(f, 900000); const o = { timeout:5 }"), 300_000);
 });
 
 test("#5407 evaluate: the retest row is local (never --trusted), waits with a pending ci row, and a refused re-test refuses the gate", () => {

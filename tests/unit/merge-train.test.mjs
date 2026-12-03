@@ -13,7 +13,7 @@ import {
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
-  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, foldTipSide, planTrain,
+  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
@@ -1236,31 +1236,26 @@ test("planTrain wiring (#6686 finding 4): a held or draft train is not in flight
   } finally { f.rm(); }
 });
 
-test("foldTipSide (merge-train-throughput): the bound's tip side is what the fold base gained since each fold car's merge base; unreadable → null (every file)", () => {
+test("screenTipSide (merge-train-throughput): the bound's tip side is what the row meets after the train's own CI — nothing onto the tip, running train N's diff when stacked; unreadable → null (every file)", () => {
   const r = repo();
   try {
-    // Tip work after the cars branched: the fold base gained a.txt.
-    fs.writeFileSync(path.join(r.dir, "a.txt"), "tip\n"); r.g("commit", "-qam", "tip work");
-    const tip = r.g("rev-parse", "HEAD");
     const g = gitIn(r.dir);
-    assert.deepEqual(foldTipSide({ base: tip, head: r.h1, git: g }), ["a.txt"], "the first car: the tip work its CI never met");
-    // A car synced onto the tip met it already: nothing on its side.
-    r.g("switch", "-qc", "synced", tip); fs.writeFileSync(path.join(r.dir, "e.txt"), "e\n"); r.g("add", "."); r.g("commit", "-qm", "synced car");
-    const synced = r.g("rev-parse", "HEAD"); r.g("switch", "-q", "main");
-    assert.deepEqual(foldTipSide({ base: tip, head: synced, git: g }), []);
-    // A kept car (a second parent on the fold's first-parent chain) brings its own side along.
-    const f = foldCars({ base: tip, cars: [{ pr: 1, head: r.h1, ref: "one" }], cwd: r.dir });
-    assert.deepEqual(foldTipSide({ base: tip, parent: f.head, head: synced, git: g }), ["a.txt"]);
-    // Stacked onto a running train N: N's own cars are on the side of a car that branched before them.
-    assert.deepEqual(foldTipSide({ base: f.head, head: r.h2, git: g }), ["a.txt", "c.txt"]);
-    assert.equal(foldTipSide({ base: tip, head: sha("0"), git: g }), null, "an unreadable merge base reads every file");
-    // retestBudget hands it to the bound with the fold's paths.
+    assert.deepEqual(screenTipSide({ base: r.base, git: g }), [], "a fold onto the deploy tip: its CI runs on that very tip");
+    // Train N: the fold of car one onto the tip, its manifest naming that base.
+    const f = foldCars({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }], cwd: r.dir });
+    const N = { number: 50, head: { sha: f.head }, body: renderManifest({ base: r.base, cars: [{ pr: 1, head: r.h1, ref: "one" }] }) };
+    assert.deepEqual(screenTipSide({ base: f.head, onto: N, git: g }), ["c.txt"], "stacked on N: N's merge is the tip merge its retest row meets");
+    assert.equal(screenTipSide({ base: r.h2, onto: N, git: g }), null, "a base that is not N's head: unknown");
+    assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: "no manifest" }, git: g }), null, "no manifest: unknown");
+    assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: renderManifest({ base: sha("0"), cars: [] }) }, git: g }), null, "an unreadable diff: unknown");
+    // retestBudget hands it to the bound with the fold's own paths.
     const asked = [];
-    const b = retestBudget({ base: tip, cwd: r.dir, bound: (p, o) => { asked.push([p, o]); return { ms: 1, files: [], how: "" }; }, limitMs: 336_000 });
-    b({ tree: r.g("rev-parse", `${synced}^{tree}`), kept: 1, car: { pr: 9, head: synced }, parent: f.head });
-    assert.deepEqual(asked, [[["e.txt"], { newer: ["a.txt"] }]]);
-    b({ tree: r.g("rev-parse", `${synced}^{tree}`), kept: 1 });
-    assert.deepEqual(asked[1][1], { newer: null }, "no car → no tip side → every file (strict)");
+    const b = retestBudget({ base: f.head, newer: ["c.txt"], cwd: r.dir, bound: (p, o) => { asked.push([p, o]); return { ms: 1, files: [], how: "" }; }, limitMs: 336_000 });
+    b({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
+    assert.deepEqual(asked, [[["d.txt"], { newer: ["c.txt"] }]]);
+    const strict = [];
+    retestBudget({ base: f.head, cwd: r.dir, bound: (p, o) => { strict.push(o); return { ms: 1, files: [], how: "" }; }, limitMs: 1 })({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
+    assert.deepEqual(strict, [{ newer: null }], "no tip side handed in → every file (strict)");
   } finally { r.rm(); }
 });
 

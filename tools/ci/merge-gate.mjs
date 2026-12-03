@@ -875,13 +875,35 @@ export function gateSelection(paths, { root = ROOT, run = spawnSync } = {}) {
   try { return JSON.parse(r.stdout); } catch (e) { return { error: `tooling-fast selection unreadable: ${e.message}` }; }
 }
 
+/** The longest per-test `timeout: <ms>` a unit file's source declares (node:test options) → ms, or 0. Pure. */
+export function declaredTimeoutMs(text) {
+  let max = 0;
+  for (const m of String(text || "").matchAll(/\btimeout\s*:\s*(\d[\d_]*)\b/g)) max = Math.max(max, Number(m[1].replace(/_/g, "")) || 0);
+  return max;
+}
+
 /** The gate checkout's measured wall time for `files` at RETEST_JOBS workers (tooling-fast's committed timings) → ms,
- *  or null when it cannot be read (the re-test then runs against its timeout, which refuses the same way). */
-export function gateEstimate(files, { root = ROOT, run = spawnSync } = {}) {
-  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { process.stdout.write(JSON.stringify(m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}).criticalPathMs)); })`;
+ *  or null when it cannot be read (the re-test then runs against its timeout, which refuses the same way).
+ *  An UNMEASURED file (no committed timing: the gate-only suites, #8279's ai-field-spread-vm at 09:00Z 2026-12-03,
+ *  SIGKILLed at the 300 s per-file cap) used to cost 0. When its source declares a test timeout past the row's per-file
+ *  cap (RETEST_FILE_TIMEOUT_S), it cannot be shown to finish inside it, so it costs that declared timeout: no new
+ *  number, the file's own. Shared by the retest row and the screen's bound (retestBound), so both refuse it alike. */
+export function gateEstimate(files, { root = ROOT, run = spawnSync, read = (f) => fs.readFileSync(path.join(root, f), "utf8") } = {}) {
+  const src = `import(${JSON.stringify(path.join(root, "tools/ci/tooling-fast.mjs"))}).then((m) => { const e = m.estimateToolingFast(JSON.parse(process.argv[1]), m.loadTimings(), ${RETEST_JOBS}); process.stdout.write(JSON.stringify({ ms: e.criticalPathMs, unmeasured: e.unmeasured || [] })); })`;
   const r = run(process.execPath, ["--input-type=module", "-e", src, JSON.stringify(files)], { cwd: root, encoding: "utf8", timeout: 60_000, maxBuffer: 16 << 20 });
   if (r.error || r.status !== 0) return null;
-  try { const ms = JSON.parse(r.stdout); return Number.isFinite(ms) ? ms : null; } catch { return null; }
+  let out;
+  try { out = JSON.parse(r.stdout); } catch { return null; }
+  const ms = typeof out === "number" ? out : out?.ms;
+  if (!Number.isFinite(ms)) return null;
+  let slow = 0;
+  for (const f of Array.isArray(out?.unmeasured) ? out.unmeasured : []) {
+    let text = "";
+    try { text = read(f); } catch { continue; }
+    const t = declaredTimeoutMs(text);
+    if (t > RETEST_FILE_TIMEOUT_S * 1000) slow = Math.max(slow, t);
+  }
+  return Math.max(ms, slow);
 }
 
 /**
@@ -925,7 +947,7 @@ export function retestSelect({ newer = [], pr = [], select = gateSelection, exis
 
 /**
  * The most a fold's own `paths` can make the retest row run (#6686 finding 5). With `newer` (the tip-side paths the
- * screen can read: merge-train's retestBudget, the commits between each car's merge base and the fold base) the bound
+ * screen can read: merge-train's screenTipSide, nothing onto the deploy tip or running train N's diff when stacked) the bound
  * is retestSelect on exactly those inputs, so it equals the plan retestOnMerge makes for the same tip and PR paths (a
  * widened union: the touched tests/unit files the row runs against its timeout). Without `newer` (unreadable) the tip side is read
  * as reaching every file: the plan is the PR side's own selection, or only the touched tests/unit files when that
