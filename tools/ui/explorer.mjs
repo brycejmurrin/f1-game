@@ -11,7 +11,7 @@ import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs"
 import { chromiumArgsForBackend } from "../shot/probe-page.mjs";
 import { SCREENS } from "./menu-screens.mjs";
 import { validateScenario } from "./explorer/core.mjs";
-import { MODE_TITLES, MISSIONS, MISSION_REPLAY_BOUNDS, missionBrief, missionReplayOutcome, missionReplayPlan } from "./explorer/catalog.mjs";
+import { MODE_TITLES, MISSIONS, MISSION_REPLAY_BOUNDS, missionBrief, missionReplayOutcome, missionReplayPlan, missionRunDirectory } from "./explorer/catalog.mjs";
 import { explore } from "./explorer/modes.mjs";
 import { writeReport, missingEvidence } from "./explorer/report.mjs";
 import { openSession } from "./explorer/browser.mjs";
@@ -27,7 +27,7 @@ const HELP = `UI explorer — one Chromium, bounded captures, offline HTML evide
   node tools/ui/explorer.mjs all [--out DIR] [--max-shots 25]
   node tools/ui/explorer.mjs missions|atlas|transitions|responsive|faults|accessibility|scene
   node tools/ui/explorer.mjs replay scenario.json [--url http://127.0.0.1:3456/]
-  node tools/ui/explorer.mjs replay --mission settings-persistence [--out DIR] [--max-shots 1..5]
+  node tools/ui/explorer.mjs replay --mission settings-persistence [--out NEW-DIR] [--max-shots 1..5]
     [--timeout-seconds 30..180] [--dry-run]   # deadline for guided actions and evidence after page boot
   node tools/ui/explorer.mjs minimize scenario.json [--max-attempts 8]
   node tools/ui/explorer.mjs scene --repro scene.repro.json [--reference image.jpg]
@@ -130,7 +130,10 @@ export function parseOptions(argv) {
   if (!sceneViews.length || sceneViews.length > 8 || sceneViews.some((v) => v !== null && (!Number.isFinite(v) || Math.abs(v) > 360))) throw new Error("--scene-views requires original or angles -360..360 (max8)");
   const sceneBackend = flag("--scene-backend", "webgl2");
   if (!["three", "webgl2"].includes(sceneBackend)) throw new Error("--scene-backend must be webgl2 or three");
-  const outDir = path.resolve(flag("--out", namedMission ? path.join(ROOT, "artifacts/ui-missions", mission, "run") : path.join(ROOT, "artifacts/ui-explorer")));
+  const output = flag("--out", null);
+  const outDir = path.resolve(output ?? (namedMission
+    ? path.join(missionRunDirectory(path.join(ROOT, "artifacts/ui-missions", mission)), "run")
+    : path.join(ROOT, "artifacts/ui-explorer")));
   const relative = path.relative(ROOT, outDir);
   const outside = relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
   if (!outside && !/^(artifacts|scratch)([\\/]|$)/.test(relative)) throw new Error("Inside the repository, --out must be under artifacts/ or scratch/");
@@ -146,6 +149,15 @@ export function parseOptions(argv) {
 export function deferral(reason) { return Object.assign(new Error(reason), { exitCode: 75 }); }
 export function loadDeferral(load = os.loadavg()[0]) {
   return load >= 3 ? deferral("Browser deferred: load average is >=3; do not start another software-rendered run") : null;
+}
+
+function replayOutputOccupied(outDir) {
+  return `Named replay output already exists: ${outDir}. Choose a fresh --out directory or request a new mission plan.`;
+}
+
+export function claimMissionOutput(outDir) {
+  fs.mkdirSync(path.dirname(outDir), { recursive: true });
+  fs.mkdirSync(outDir);
 }
 
 /** Coverage per observation, then issue lines; no findings never implies complete verification. */
@@ -208,6 +220,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (opts.namedMission) {
     const { assertSafeOut } = await import("../mcp/apex-tools-mcp.mjs");
     try { assertSafeOut(opts.outDir); } catch (e) { console.error(e.message); return 2; }
+    if (fs.lstatSync(opts.outDir, { throwIfNoEntry: false })) { console.error(replayOutputOccupied(opts.outDir)); return 2; }
     plan = missionReplayPlan(opts.namedMission, opts.outDir, opts);
     if (opts.dryRun) { console.log(JSON.stringify({ ok: true, browser: false, planOnly: true, ...plan })); return 0; }
   }
@@ -224,6 +237,13 @@ export async function main(argv = process.argv.slice(2)) {
   const refused = acquireLock("ui-explorer"); if (refused) throw deferral(`Browser occupied: ${JSON.stringify(refused)}`);
   let browser;
   try {
+    if (plan) {
+      try { claimMissionOutput(opts.outDir); }
+      catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        console.error(replayOutputOccupied(opts.outDir)); return 2;
+      }
+    }
     const server = opts.url ? null : await startStaticServer(ROOT);
     const url = opts.url || server.url;
     browser = await launchChromium({ args: chromiumArgsForBackend("three") });

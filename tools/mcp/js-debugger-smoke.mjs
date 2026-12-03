@@ -256,9 +256,10 @@ try {
   // T10: a busy page is reported, and cancel (terminateExecution) frees it.
   await call("debugger_run", { expression: "(() => { const t = Date.now(); while (Date.now() - t < 60000) {} })()" });
   state = await until(s => s.pageUnresponsive === true);
-  await call("debugger_control", { action: "cancel" });
-  state = await call("debugger_state");
-  check("pageUnresponsive reported; cancel terminates the script", () => assert.equal(state.operations.at(-1).status, "cancelled"));
+  const termination = await call("debugger_control", { action: "cancel" });
+  assert.equal(termination.operations.at(-1).cancelRequested, true);
+  state = await until(s => s.operations.at(-1).status === "cancelled");
+  check("pageUnresponsive reported; CDP confirms script termination", () => assert.equal(state.operations.at(-1).status, "cancelled"));
   assert.equal(await page.evaluate(() => 1 + 1), 2);
   // T7: worker targets are listed on request.
   await page.evaluate(() => { window.w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => {}, 1000)"]))); });

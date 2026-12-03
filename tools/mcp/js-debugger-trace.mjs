@@ -13,14 +13,12 @@ const RING = "__apexDbgLog";
 const CLEAR_SNAPSHOT_CHARS = 2 * 1024 * 1024; // Leave room below the CDP message limit.
 const CLEAR_STATUS_BYTES = 2048; // Enough for the escaped, clipped CDP diagnostic and flags.
 
-function retainClearSnapshot(body) {
+function retainClearSnapshot(body, root) {
   const serialized = JSON.stringify(body);
   if (Buffer.byteLength(serialized, "utf8") + CLEAR_STATUS_BYTES <= DEBUGGER_RESULT_BYTES) return body;
   let artifact;
   try {
-    artifact = saveOutputArtifact(serialized, {
-      root: fileURLToPath(new URL("../..", import.meta.url)), tool: "debugger-logpoint-clear",
-    });
+    artifact = saveOutputArtifact(serialized, { root, tool: "debugger-logpoint-clear" });
   } catch (e) {
     throw Error(`Could not retain logpoint snapshot (${clip(e.message, 300)}). No logpoint hits were cleared.`);
   }
@@ -94,7 +92,7 @@ export function traceMethods() {
       return { id, breakpointId: bp.id, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}),
         note: "Never pauses. Read with debugger_logpoint_read; remove with debugger_remove_breakpoint {id:breakpointId}. Ring lives in the page and is lost on reload." };
     },
-    async readLogpoints({ id, clear = false, limit = 50 } = {}) {
+    async readLogpoints({ id, clear = false, limit = 50, recoveryDigest } = {}) {
       const cdp = this.connected(), generation = this.attachGeneration;
       this.notPaused();
       const ids = id ? [id] : [...this.logpoints.keys()];
@@ -115,9 +113,9 @@ export function traceMethods() {
       })) throw Error("CDP did not return a complete logpoint snapshot");
       const body = { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...snapshot[k] })), cleared: false };
       if (!clear) return body;
-      const retained = retainClearSnapshot(body);
+      const retained = retainClearSnapshot(body, this.evidenceRoot);
       const evidence = retained.artifact && this.registerLogpointClearEvidence(cdp, generation, retained.artifact, {
-        id, logpointCount: body.logpoints.length,
+        id, logpointCount: body.logpoints.length, recoveryDigest,
       });
       if (evidence) retained.receiptId = evidence.receiptId;
       const watermarks = body.logpoints.filter(row => row.hits).map(row => [row.id, row.hits]);

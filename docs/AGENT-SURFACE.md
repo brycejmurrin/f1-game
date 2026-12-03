@@ -231,7 +231,7 @@ apex-tools HTTP `3713` (`127.0.0.1` only). Design / refuses:
 | Garage capture matrix preflight | `apex_garage_plan` with explicit shot/time limits; capture only through the parent-owned garage workflow | planning as rendered evidence |
 | Semantic controls, CSS, hit targets and live/saved UI bindings | `apex_ui_inspect` on one local catalog screen; optional bounded viewport sequence | probe completion as a UI pass |
 | Compare saved UI inspections | `apex_ui_diff` with matching viewport sequences | unrelated screenshots as semantic evidence |
-| Named player navigation scenario | Discover goals and IDs with `apex_catalog {section:"missions"}`. Use `apex_ui_mission_plan`, then run its named replay with the shared browser lock. The action and evidence deadline starts after page boot. | scenario preparation as interaction verification |
+| Named player navigation scenario | Discover goals and IDs with `apex_catalog {section:"missions"}`. Use `apex_ui_mission_plan`, then run its named replay with the shared browser lock. Each plan gets a fresh evidence directory. The action and evidence deadline starts after page boot. | scenario preparation as interaction verification |
 | Heap growth, memory lifecycle, GPU allocations or renderer diagnostics | `apex_job_start {kind: memory_census \| gpu_memory_census \| renderer_probe \| vm_lifecycle}` (bounded, holds the lock), then `node tools/perf/diagnostics.mjs` for capabilities and saved-report queries; `apex_profile` for CPU/copy spans and `debugger_*` for source state | heap growth alone as a leak; software GPU timing as player hardware evidence |
 | Tiny car inspect JPEG | `tools/car/carshot.mjs` (soft→CDP clip) | full `apex-capture` sweep |
 | Interactive host browser | **playwright-official** (`browser_*`) | `test-bg.mjs`; chrome-devtools at the same time |
@@ -461,11 +461,11 @@ serial or parallel mesh measurement); the one-shot ladder is
 
 Not wrapped as their own `apex_*` tool: `profile.mjs --mode hitch|trace` (hitch wraps `gfx/frame-hitch.mjs`, trace writes a Perfetto JSON; `--base <ref>` prints `incomparable` when the base lacks the `apex26.wgxCapture` key, #2674) and the three.js Inspector (`?inspector=1`, `__apex.inspector()`, see §three.js Inspector below).
 
-Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
+Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. The Apex server runs up to two VM calls at a time across `apex_agent` and `apex_eval`. Check `apex_status.vmRunners` when the server returns `vm_busy`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
 
 For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
-Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. The server checks the artifact again at read time.
+Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. Tool-only clients can call `apex_job_status {jobId,evidence:{role}}` to get base64-encoded bytes. For the next page, pass `nextOffset` as `evidence.offset` and keep the returned `evidence.version`. A changed file requires a new first page.
 
 Pins the wrap always applies (you cannot override them):
 
@@ -585,6 +585,8 @@ The complete [tool reference and debugging workflow](research/AGENT-JS-DEBUGGER-
 covers discovery, breakpoints, locals, stepping, exception pauses and cleanup.
 
 If an oversized logpoint clear loses its reply, `debugger_state {evidenceOnly:true}` can recover its saved artifact reference without repeating the clear. The debugger keeps eight recent receipts across target detach and reattach for up to 48 hours or until its process exits. Use `output_read` to retrieve the saved values.
+
+For recovery across process restarts in the same workspace, generate a private 64-character lowercase hexadecimal key. Supply it as `recoveryKey` on `debugger_logpoint_read {clear:true}`, then reuse it with `debugger_state {evidenceOnly:true}`. The debugger records the receipt before clearing and reports an interrupted clear as `unconfirmed`. Restart receipts expire after 48 hours.
 
 
 ### Combined track survey galleries

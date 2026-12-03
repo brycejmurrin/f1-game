@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOptions, main } from "../../tools/ui/explorer.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { claimMissionOutput, parseOptions, main } from "../../tools/ui/explorer.mjs";
 import { MISSIONS, missionBrief, missionReplayOutcome, missionReplayPlan, MODE_TITLES } from "../../tools/ui/explorer/catalog.mjs";
 import { validateScenario } from "../../tools/ui/explorer/core.mjs";
 import { runSessionWork } from "../../tools/ui/explorer/modes.mjs";
 import { matchesOracle, checkFeedback, performAction, installFault, inspectUI, captureSceneDiagnostics } from "../../tools/ui/explorer/browser.mjs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 test("explorer CLI rejects unbounded probes, typo modes and credential URLs before browser acquisition", () => {
   for (const args of [["all", "--max-shots", "26"], ["all", "--max-shots", "NaN"], ["all", "--max-attempts", "0"], ["all", "--frac", "1.1"], ["all", "--out"], ["all", "--modes", "typo"], ["all", "--url", "https://secret:password@example.com/"], ["all", "--unknown"], ["all", "extra"]]) assert.throws(() => parseOptions(args));
@@ -46,6 +50,22 @@ test("named replay selects one canonical mission and has bounded local flags", (
   assert.equal(legacy.file, "scenario.json");
   assert.equal(legacy.namedMission, null);
   assert.equal(legacy.maxShots, 0);
+});
+
+test("named replay claims its output once and refuses a used directory before browser work", () => {
+  const named = ["replay", "--mission", "first-race"];
+  assert.notEqual(parseOptions(named).outDir, parseOptions(named).outDir);
+  const out = path.join(mkTmpDir("named-replay-output-"), "plan", "run");
+  claimMissionOutput(out);
+  const report = path.join(out, "report.json");
+  fs.writeFileSync(report, '{"previous":true}');
+  assert.throws(() => claimMissionOutput(out), { code: "EEXIST" });
+  const result = spawnSync(process.execPath, [absSrc("tools/ui/explorer.mjs"), ...named, "--out", out, "--dry-run"], {
+    encoding: "utf8", timeout: 15000, env: { ...process.env, APEX_SUBAGENT: "1" },
+  });
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(result.stderr, /Named replay output already exists/);
+  assert.equal(fs.readFileSync(report, "utf8"), '{"previous":true}');
 });
 
 test("the named replay session deadline closes its context and waits for the active work", async () => {

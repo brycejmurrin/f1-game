@@ -590,7 +590,9 @@ test('a named mission dry-run plan executes directly without a scenario file or 
   const result = callCli('apex_ui_mission_plan', { mission: 'settings-persistence', out, maxShots: 2, timeoutSeconds: 45, dryRun: true });
   assert.equal(result.status, 0, result.stderr);
   const plan = JSON.parse(result.stdout);
-  assert.deepEqual(plan.argv.slice(2), ['replay', '--mission', 'settings-persistence', '--out', path.join(out, 'run'), '--max-shots', '2', '--timeout-seconds', '45']);
+  const planDir = path.dirname(path.resolve(ROOT, plan.scenario));
+  assert.equal(path.dirname(planDir), out);
+  assert.deepEqual(plan.argv.slice(2), ['replay', '--mission', 'settings-persistence', '--out', path.join(planDir, 'run'), '--max-shots', '2', '--timeout-seconds', '45']);
   assert.equal(plan.written, false);
   assert.equal(fs.existsSync(out), false);
   const run = spawnSync(plan.argv[0], [...plan.argv.slice(1), '--dry-run'], {
@@ -606,6 +608,24 @@ test('a named mission dry-run plan executes directly without a scenario file or 
   assert.deepEqual(replay.limits, plan.limits);
   assert.deepEqual(replay.evidence, plan.evidence);
   assert.equal(fs.existsSync(out), false);
+});
+
+test('named mission plans isolate evidence and scenario snapshots under a shared output parent', () => {
+  const out = mkTmpDir('apex-named-plans-');
+  const plans = ['first-race', 'settings-persistence', 'first-race'].map(mission => {
+    const result = callCli('apex_ui_mission_plan', { mission, out }, { APEX_MCP_MOCK: '0' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  });
+  assert.equal(new Set(plans.map(plan => plan.evidence.reportJson)).size, plans.length);
+  assert.equal(new Set(plans.map(plan => plan.scenario)).size, plans.length);
+  for (const plan of plans) {
+    assert.equal(plan.written, true);
+    const snapshot = path.resolve(ROOT, plan.scenario);
+    assert.equal(path.dirname(path.dirname(snapshot)), out);
+    assert.equal(JSON.parse(fs.readFileSync(snapshot)).id, plan.mission);
+    assert.equal(fs.existsSync(path.dirname(plan.evidence.reportJson)), false, 'the browser-run directory is reserved for replay');
+  }
 });
 
 test('garage plan uses canonical frame/paint/team selectors and explicit budgets without a browser', () => {

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
-import { apexBrowserRunnerCanCancel, EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
+import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
 import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, reapStaleLock } from './job-admission.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
@@ -212,9 +212,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     if (message.method === 'notifications/cancelled') {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
-      // These Apex handlers suppress the reply after the child observes abort.
-      const tool = pending.get(id)?.name;
-      if (server === 'apex-tools' && (tool === 'apex_job_status' || apexBrowserRunnerCanCancel(tool))) pending.delete(id);
+      // Apex suppresses the reply to every dispatched tool call after abort.
+      if (server === 'apex-tools' && pending.get(id)?.method === 'tools/call') pending.delete(id);
     }
     if (message.method === 'tools/call') {
       const name = message.params?.name;

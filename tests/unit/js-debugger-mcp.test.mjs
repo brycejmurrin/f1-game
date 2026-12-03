@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, unlinkSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
 import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
@@ -426,8 +427,9 @@ test("temporary collection refuses occupied or repeated positions before touchin
   assert.equal(c.calls.length, before, "invalid collections must neither install probes nor run their trigger");
   assert.equal(s.breakpoints.get(picked.id).condition, "speed > 100");
 });
-async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars = 200 } = {}) {
+async function attachedLogpoint({ expression = "sample", maxHits = 100, maxChars = 200, evidenceRoot } = {}) {
   const { s, c } = await attached();
+  if (evidenceRoot) s.evidenceRoot = evidenceRoot;
   const context = createContext({ performance: { now: () => 1 } });
   const r = await callTool(s, "debugger_logpoint", { url: frame.url, line: 4, expression, maxHits, maxChars });
   assert.equal(r.isError, false);
@@ -567,6 +569,65 @@ test("recent evidence receipts are bounded, expire, and are separate from operat
   t.mock.timers.tick(ARTIFACT_TTL_MS);
   const expired = await callTool(s, "debugger_state", { evidenceOnly: true });
   assert.deepEqual(expired.structuredContent.evidenceReceipts, []);
+});
+test("a fresh debugger recovers only receipts under the preselected recovery capability", async t => {
+  const root = mkdtempSync("artifacts/debugger-restart-test-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const recoveryKey = randomBytes(32).toString("hex");
+  const { s, c, id, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
+  const value = "🧪".repeat(225);
+  for (let i = 0; i < 150; i++) run(value);
+  const before = c.calls.length;
+  assert.equal((await callTool(s, "debugger_logpoint_read", { id, recoveryKey })).isError, true);
+  assert.equal((await callTool(s, "debugger_logpoint_read", { id, clear: true, recoveryKey: "g".repeat(64) })).isError, true);
+  assert.equal(c.calls.length, before);
+  const restarted = new DebugSession({ evidenceRoot: root });
+  const query = key => callTool(restarted, "debugger_state", { evidenceOnly: true, recoveryKey: key });
+  let during;
+  let evaluations = 0;
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate" && ++evaluations === 2) during = (await query(recoveryKey)).structuredContent.evidenceReceipts[0];
+    return evaluate(method, params);
+  };
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey });
+  assert.equal(result.isError, false);
+  assert.equal(during.status, "unconfirmed");
+  assert.equal(during.receiptId, result.structuredContent.receiptId);
+  const recovered = (await query(recoveryKey)).structuredContent;
+  assert.equal(recovered.scope, "debugger-recovery");
+  const [receipt] = recovered.evidenceReceipts;
+  assert.deepEqual(receipt, { ...during, status: "cleared" });
+  assert.equal(readOutputCollection({ root, artifact: receipt.artifact.path, pointer: "/logpoints/0/items", limit: 1 }).items[0].v, value);
+  assert.deepEqual((await query(randomBytes(32).toString("hex"))).structuredContent.evidenceReceipts, []);
+  assert.deepEqual((await callTool(restarted, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts, []);
+  assert.equal((await callTool(restarted, "debugger_state", { recoveryKey })).isError, true);
+
+  const dir = `${root}/artifacts/debugger-receipts`;
+  const [file] = readdirSync(dir);
+  assert.equal(statSync(dir).mode & 0o077, 0);
+  assert.equal(statSync(`${dir}/${file}`).mode & 0o077, 0);
+  const restored = readFileSync(`${dir}/${file}`, "utf8");
+  assert.equal(restored.includes(recoveryKey), false);
+  writeFileSync(`${dir}/${file}`, JSON.stringify({ ...receipt, artifact: { ...receipt.artifact, path: "artifacts/agent-output/../private.json" } }));
+  assert.deepEqual((await query(recoveryKey)).structuredContent.evidenceReceipts, []);
+  writeFileSync(`${dir}/${file}`, restored);
+  t.mock.timers.enable({ apis: ["Date"], now: receipt.expiresAt });
+  assert.deepEqual((await query(recoveryKey)).structuredContent.evidenceReceipts, []);
+});
+test("failed durable receipt storage leaves the target ring untouched", async t => {
+  const root = mkdtempSync("artifacts/debugger-restart-test-");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(`${root}/artifacts`);
+  mkdirSync(`${root}/outside`, { mode: 0o700 });
+  symlinkSync("../outside", `${root}/artifacts/debugger-receipts`, "dir");
+  const { s, c, id, context, run } = await attachedLogpoint({ maxHits: 300, maxChars: 500, evidenceRoot: root });
+  for (let i = 0; i < 150; i++) run("🧪".repeat(225));
+  const before = c.calls.length;
+  const result = await callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300, recoveryKey: randomBytes(32).toString("hex") });
+  assert.equal(result.isError, true);
+  assert.equal(c.calls.length - before, 1);
+  assert.equal(context.__apexDbgLog[id].n, 150);
+  assert.deepEqual(readdirSync(`${root}/outside`), []);
 });
 test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", async () => {
   for (const replaced of [true, false]) {

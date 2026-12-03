@@ -119,6 +119,14 @@ const CANDIDATES = 6;
 const AMBIGUOUS = 4;   // more same-named top-level declarations than this: references refuse to pick one
 const BODY_LINES = 40;   // definition body cap (maxLines raises it)
 const FN_KINDS = new Set([5, 6, 9, 12]);   // class, method, constructor, function
+// Classic and module scripts. Data blocks, import maps and speculation rules are not JavaScript source.
+const INLINE_JS_TYPES = new Set([
+  "", "module",
+  "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript",
+  "text/ecmascript", "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2",
+  "text/javascript1.3", "text/javascript1.4", "text/javascript1.5", "text/jscript", "text/livescript",
+  "text/x-ecmascript", "text/x-javascript",
+]);
 // Diagnostics worth an agent's attention with checkJs off project-wide: unknown names,
 // "did you mean" typos, wrong arity, assigning a const, calling a non-function, redeclaring.
 // TS2339 (property missing) is left out: expando objects make it noise (2026-10-18 probe).
@@ -225,10 +233,11 @@ const isShorthand = (line, col) => /^[\w$]+\s*[,}]/.test(line.slice(col)) && !/(
 // lines, so a block comment, a multi-line template and `x\n  * y` are all classified
 // right (the per-line heuristic it replaces was fooled by each, review 2026-10-18).
 const REGEX_AFTER = /(^|[(,=:[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))\s*$/;
-export function codeMask(text) {
+export function codeMask(text, { htmlComments = false } = {}) {
   const mask = new Uint8Array(text.length), stack = [];   // stack: "tpl" | brace depth (number) of a ${…}
   let i = 0;
   const skipTo = (end, k) => { for (; k < text.length && !end(k); k++) mask[k] = 1; return k; };
+  const lineEnd = k => text[k] === "\n" || text[k] === "\r";
   while (i < text.length) {
     const c = text[i], top = stack[stack.length - 1];
     if (top === "tpl") {
@@ -237,7 +246,12 @@ export function codeMask(text) {
       if (c === "$" && text[i + 1] === "{") { mask[i] = mask[i + 1] = 1; i += 2; stack.push(0); continue; }
       mask[i++] = 1; continue;
     }
-    if (c === "/" && text[i + 1] === "/") { i = skipTo(k => text[k] === "\n", i); continue; }
+    if (c === "/" && text[i + 1] === "/") { i = skipTo(lineEnd, i); continue; }
+    // Classic scripts allow HTML-like line comments. A closing marker must start a line.
+    if (htmlComments && (text.startsWith("<!--", i) || (text.startsWith("-->", i) &&
+      !text.slice(Math.max(text.lastIndexOf("\n", i - 1), text.lastIndexOf("\r", i - 1)) + 1, i).trim()))) {
+      i = skipTo(lineEnd, i); continue;
+    }
     if (c === "/" && text[i + 1] === "*") { const e = text.indexOf("*/", i + 2), end = e < 0 ? text.length : e + 2; mask.fill(1, i, end); i = end; continue; }
     if (c === "'" || c === '"') {
       let k = i + 1;
@@ -554,7 +568,16 @@ export class Lsp {
       visitParents(this.astOf(file), (node, parents) => {
         if (node.type !== "MemberExpression") return;
         const parent = parents.at(-1);
-        if (parent?.type === "AssignmentExpression" && parent.left === node) return;
+        if (parent?.type === "AssignmentExpression" && parent.left === node) {
+          if (parent.operator === "=" && this.commonJsMember(file, node)) {
+            const exports = this.commonJsExports(file);
+            for (const token of [node.object, node.property]) {
+              const offset = token.range[0] + quotedKeyOffset(token);
+              if (exports.at.get(offset)?.write === parent) t.memberTags.set(offset, "def");
+            }
+          }
+          return;
+        }
         const tag = parent?.type === "VariableDeclarator" && parent.init === node ? "alias"
           : "use";
         t.memberTags.set(node.property.range[0] + quotedKeyOffset(node.property), tag);
@@ -718,11 +741,18 @@ export class Lsp {
   }
   // The source of the symbol declared at a position (a function body, an object, a const), capped.
   async bodyAt(file, { line, character }, maxLines = BODY_LINES) {
-    const ch = this.chain(await this.outlineOf(file), line, character);
-    const node = [...ch].reverse().find(n => n.selectionRange.start.line === line) || ch.at(-1);
-    if (!node) return null;
-    const { start, end } = node.range, lines = this.textLines(file), n = end.line - start.line + 1, shown = Math.min(n, maxLines);
-    return lines.slice(start.line, start.line + shown).map((t, i) => `${String(start.line + i + 1).padStart(6)}  ${t}`).join("\n")
+    const t = this.textOf(file);
+    const cjs = this.commonJsExports(file).at.get(t.starts[line] + character)?.write;
+    let from, to;
+    if (cjs) { from = cjs.loc.start.line - 1; to = cjs.loc.end.line - 1; }
+    else {
+      const ch = this.chain(await this.outlineOf(file), line, character);
+      const node = [...ch].reverse().find(n => n.selectionRange.start.line === line) || ch.at(-1);
+      if (!node) return null;
+      from = node.range.start.line; to = node.range.end.line;
+    }
+    const lines = t.lines, n = to - from + 1, shown = Math.min(n, maxLines);
+    return lines.slice(from, from + shown).map((text, i) => `${String(from + i + 1).padStart(6)}  ${text}`).join("\n")
       + (n > shown ? `\n        … ${n - shown} more lines (maxLines)` : "");
   }
   // Resolve public object properties by their actual lexical bindings. Keep all
@@ -773,6 +803,65 @@ export class Lsp {
       if (definitions.length === 1) return definitions[0].node.id;
     }
     return property.key;
+  }
+  commonJsMember(file, node) {
+    if (node?.type !== "MemberExpression" || node.optional || !/\.(?:c)?js$/.test(file)) return null;
+    const key = n => {
+      if (n?.type !== "MemberExpression" || n.optional) return null;
+      if (!n.computed) return n.property.name;
+      return n.property.type === "Literal" && typeof n.property.value === "string" ? n.property.value : null;
+    };
+    const name = key(node);
+    if (name == null) return null;
+    const moduleExports = n => key(n) === "exports" && this.isGlobalHead(file, n.object, "module");
+    if (moduleExports(node)) return { name: null, shorthand: false };
+    if (moduleExports(node.object)) return { name, shorthand: false };
+    if (this.isGlobalHead(file, node.object, "exports")) return { name, shorthand: true };
+    return null;
+  }
+  commonJsExports(file) {
+    const t = this.textOf(file);
+    if (t.commonJsExports) return t.commonJsExports;
+    const at = new Map(), writes = [];
+    t.commonJsExports = { at, writes };
+    if (!/\.(?:c)?js$/.test(file) || !(t.text.includes("module") || t.text.includes("exports"))) return t.commonJsExports;
+    const members = [];
+    let replaced = false, moduleRebound = false, exportsRebound = false;
+    visitParents(this.astOf(file), (node, parents) => {
+      if (node.type === "AssignmentExpression") {
+        moduleRebound ||= this.isGlobalHead(file, node.left, "module");
+        exportsRebound ||= this.isGlobalHead(file, node.left, "exports");
+      }
+      const member = this.commonJsMember(file, node);
+      if (!member) return;
+      const parent = parents.at(-1);
+      const write = parent?.type === "AssignmentExpression" && parent.left === node ? parent : null;
+      if (member.name === null && write) replaced = true;
+      members.push({ ...member, node, write: write?.operator === "=" ? write : null });
+    });
+    if (moduleRebound) return t.commonJsExports;
+    for (const member of members) {
+      if (member.shorthand && (replaced || exportsRebound)) continue;
+      const { name, node, write } = member;
+      at.set(node.property.range[0] + quotedKeyOffset(node.property), member);
+      if (name === null) {
+        at.set(node.object.range[0], member);
+        if (write) writes.push(write);
+      }
+    }
+    return t.commonJsExports;
+  }
+  commonJsTargets({ file, line0, col0 }) {
+    const { at, writes } = this.commonJsExports(file), member = at.get(this.textOf(file).starts[line0] + col0);
+    if (!member) return [];
+    const assignments = member.write ? [member.write] : member.name === null ? writes : [];
+    return [...new Set(assignments.map(assign => {
+      const key = assign.left.property;
+      return member.name === null ? key : this.propertyTarget(file, { key, value: assign.right });
+    }))].map(target => {
+      const range = { start: { line: target.loc.start.line - 1, character: target.loc.start.column + quotedKeyOffset(target) } };
+      return { uri: this.uriOf(file), range };
+    });
   }
   exportsIn(file, range) {
     let initializer = null;
@@ -1349,6 +1438,18 @@ export class Lsp {
   async at(args, method, extra = {}) {
     await this.prepare();
     const c = await this.candidates(args);
+    if (args.file && ["textDocument/definition", "textDocument/hover"].includes(method)) {
+      const query = c.cands[0], targets = this.commonJsTargets(query);
+      if (targets.length) {
+        const note = targets.length === 1 ? "CommonJS export assignment" : "CommonJS export assignments; runtime order can vary";
+        if (method === "textDocument/definition") return { ...c, p: query, result: targets, note };
+        const target = targets.length === 1 ? targets[0].range.start : { line: query.line0, character: query.col0 };
+        this.ensureOpen(query.file);
+        const textDocument = { uri: this.uriOf(query.file) };
+        const hover = await this.request(method, { textDocument, position: target, ...extra });
+        return { ...c, p: { file: query.file, line0: target.line, col0: target.character }, result: hover, note };
+      }
+    }
     if (c.parts.length === 2 && this.facadeOf(c.parts[0])) return { ...c, ...(await this.facade(c.parts, method, extra)) };
     if (c.parts.length > 1) {
       const owner = c.parts.slice(0, -1).join(".");
@@ -1820,7 +1921,7 @@ export class Lsp {
     add("", /\.(?:html|js|mjs)$/); add("worker", /\.(?:js|mjs)$/);
     return this._outside = out.filter(f => !f.startsWith(`${this.src}/`));
   }
-  outsideNote(a, p, scope) {
+  async outsideNote(a, p, scope) {
     const symbol = a.symbol || /^[\w$]+/.exec((this.textLines(p.file)[p.line0] || "").slice(p.col0))?.[0];
     if (!symbol || !/^[\w$.]+$/.test(symbol)) return [];
     // A position query names a bare identifier: only a script GLOBAL can be used by another page or the
@@ -1830,16 +1931,40 @@ export class Lsp {
       if (!variable || variable.scope?.type !== "global") return [];
     }
     const parts = symbol.split("."), esc = x => x.replace(/[$]/g, "\\$");
-    const re = new RegExp(`(?<![\\w$])${parts.map(esc).join("\\s*\\??\\.\\s*")}(?![\\w$])`, "g"), hits = [];
-    for (const f of this.outsideFiles()) {
+    const re = new RegExp(`(?<![\\w$])${parts.map(esc).join("\\s*\\??\\.\\s*")}(?![\\w$])`, "g");
+    const inlineHits = [], scriptHits = [], files = new Set(this.outsideFiles());
+    let inlineScriptRegions;
+    // A named page can be nested even though automatic discovery is limited to root pages.
+    if (scope && /\.html$/i.test(scope) && !scope.startsWith(`${this.src}/`)) files.add(scope);
+    for (const f of files) {
       if (!inScope(f, scope)) continue;
       let text;
       try { text = fs.readFileSync(path.join(this.root, f), "utf8"); } catch { continue; }
       if (!text.includes(parts.at(-1))) continue;
-      for (const m of text.matchAll(re)) hits.push(`${f}:${text.slice(0, m.index).split("\n").length}`);
+      if (!/\.html$/i.test(f)) {
+        for (const m of text.matchAll(re)) scriptHits.push(`${f}:${text.slice(0, m.index).split("\n").length}`);
+        continue;
+      }
+      // Initialize and tools/list can run from a copied MCP directory without the shell generator.
+      inlineScriptRegions ??= (await import("../gen/gen-shell.mjs")).inlineScriptRegions;
+      const newlines = text.matchAll(/\r\n?|\n/g);
+      let next = newlines.next(), line = 1;
+      for (const { start, body, type, inTemplate } of inlineScriptRegions(text)) {
+        if (inTemplate || !INLINE_JS_TYPES.has(type) || !body.includes(parts.at(-1))) continue;
+        const mask = codeMask(body, { htmlComments: type !== "module" });
+        for (const m of body.matchAll(re)) {
+          if (mask[m.index]) continue;
+          const offset = start + m.index;
+          while (!next.done && next.value.index < offset) { line++; next = newlines.next(); }
+          inlineHits.push(`${f}:${line}`);
+        }
+      }
     }
-    if (!hits.length) return [];
-    return [`${hits.length} text match${hits.length === 1 ? "" : "es"} of ${symbol} outside ${this.src}/ (inline scripts, service worker, other pages; not indexed, verify each): ${hits.slice(0, 6).join(", ")}${hits.length > 6 ? ", …" : ""}`];
+    const note = (hits, label, description) => `${hits.length} ${label} match${hits.length === 1 ? "" : "es"} of ${symbol} outside ${this.src}/ (${description}; not indexed, verify each): ${hits.slice(0, 6).join(", ")}${hits.length > 6 ? ", …" : ""}`;
+    return [
+      ...(inlineHits.length ? [note(inlineHits, "inline script text", "text evidence")] : []),
+      ...(scriptHits.length ? [note(scriptHits, "text", "inline scripts, service worker, other pages")] : []),
+    ];
   }
   /** #6492: the destructure and element-access uses of `h.member` the checker and textRefs miss: `{ key: local } = h`
    *  (renamed or defaulted, any head), a scenery callback's `{ member } = api` (SCENERY_API) and `h["member"]`. Rows: the
@@ -2311,7 +2436,7 @@ export async function callTool(lsp, name, a = {}) {
         const zero = !locs.length && (a.symbol || p) ? lsp.zeroUseRows(a, p, scope) : null;
         if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
         else if (!locs.length) notes.push(...lsp.zeroUseNote(a, p, scope));
-        if (p) notes.push(...lsp.outsideNote(a, p, scope));
+        if (p) notes.push(...await lsp.outsideNote(a, p, scope));
         const unfiltered = locs.length;
         if (scope) {
           const scopedLocs = locs.filter(l => inScope(lsp.rel(l.uri), scope));
@@ -2392,7 +2517,7 @@ export async function callTool(lsp, name, a = {}) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
           notes.push(/^[\w$]/.test(ln[p.col0] || "") ? `nothing resolvable at ${pos(p)} ("${w}")` : `${pos(p)} is not on a name (column ${p.col0 + 1} of "${ln.trim().slice(0, 60)}"); point the column at the symbol`);
         }
-        if (!isDef && p) notes.push(...lsp.outsideNote(a, p, scope));
+        if (!isDef && p) notes.push(...await lsp.outsideNote(a, p, scope));
         const viaAlias = r.list.filter(l => l.via).length;
         if (viaAlias) notes.push(`${viaAlias} of them through a destructure or alias (\`const { x } = Head\`, \`const K = Head\`) — grep would not count those`);
         const extraRows = isDef ? r.tags.filter(t => t !== "def").length : 0, defs = r.total - extraRows;
@@ -2438,11 +2563,11 @@ export async function handleRpc(lsp, msg) {
 
 // A long-lived server keeps the code it started with. After a pull, a sync or an edit of the tool, answers came
 // from the old code with no sign (2026-11-20: one session's server missed every fix on its own branch). Say so.
-const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs"].map(f => path.join(ROOT, f));
+const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs", "tools/gen/gen-shell.mjs"].map(f => path.join(ROOT, f));
 const mtimeOf = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 const STARTED = SELF_FILES.map(mtimeOf);
 export function staleNote(r, now = SELF_FILES.map(mtimeOf)) {
-  const changed = SELF_FILES.filter((f, i) => now[i] !== STARTED[i]);
+  const changed = SELF_FILES.filter((f, i) => i < now.length && now[i] !== STARTED[i]);
   const text = r?.result?.content?.[0];
   if (!changed.length || !text || typeof text.text !== "string") return r;
   text.text += `\n(apex-lsp: ${changed.map(f => path.relative(ROOT, f)).join(", ")} changed since this server started; this answer comes from the old code. Restart the MCP server, or run node tools/mcp/lsp-mcp.mjs for the current code.)`;

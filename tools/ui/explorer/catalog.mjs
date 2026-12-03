@@ -1,4 +1,5 @@
 // @doc UI explorer mission recipes and independent-browser task briefs.
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 export const MISSION_REPLAY_BOUNDS = Object.freeze({ minShots: 1, maxShots: 5, minTimeoutSeconds: 30, maxTimeoutSeconds: 180 });
@@ -18,6 +19,10 @@ export const MISSIONS = [
       { type: "assert", oracle: { type: "binding", selector: "#pm-uitheme-sel", runtime: "light", saved: "light" } }, check("Light theme survived reload")],
     oracle: { type: "binding", selector: "#pm-uitheme-sel", runtime: "light", saved: "light" } },
 ];
+
+export function missionRunDirectory(root) {
+  return path.join(root, `replay-${randomUUID()}`);
+}
 
 export function missionReplayPlan(mission, out, { maxShots = MISSION_REPLAY_BOUNDS.maxShots, timeoutSeconds = MISSION_REPLAY_BOUNDS.maxTimeoutSeconds } = {}) {
   return { mission: mission.id, goal: mission.goal, oracle: mission.oracle.type,

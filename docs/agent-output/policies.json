@@ -2066,6 +2066,11 @@
       "presentation": "shared-levels",
       "preserve": "Exit/isError, daemon identity, cleanup failure"
     },
+    "tools/mcp/js-debugger-evidence.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Private restart receipts, artifact identity, clear outcome, expiry, and bounded discovery"
+    },
     "tools/mcp/js-debugger-http.mjs": {
       "action": "protocol-only",
       "presentation": "native",

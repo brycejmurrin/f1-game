@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { DebugSession } from "./js-debugger-session.mjs";
 import { nodeTest } from "./js-debugger-node.mjs";
 import { DEBUGGER_RESULT_BYTES } from "./js-debugger-workflow.mjs";
+import { recoveryDigest } from "./js-debugger-evidence.mjs";
 import { isMain } from "../lib/is-main.mjs";
 
 const str = (description, maxLength = 4000) => ({ type: "string", minLength: 1, maxLength, description });
@@ -12,6 +13,8 @@ const integer = (description, minimum = 1, maximum = 1000000) => ({ type: "integ
 const endpoint = str("Loopback Chrome debugging origin, e.g. http://127.0.0.1:9222");
 const token = str("Current pause.token from debugger_state; invalid after resume, step, reload or detach");
 const expression = str("JavaScript expression", 16000);
+const recoveryKey = { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$",
+  description: "A caller-generated secret of 32 random bytes encoded as lowercase hexadecimal. Supply the same key when clearing and when recovering receipts after restart." };
 // destructiveHint where the call can lose page state or run page JavaScript: detach (drops owned
 // breakpoints, resumes), control (cancel terminates a running script), evaluate/run (JS can mutate the page),
 // breakpoint (its condition is JavaScript evaluated in the frame on every hit), logpoint (its expression is
@@ -36,7 +39,8 @@ export const TOOLS = [
   def("debugger_detach", "Remove owned breakpoints, reset exception pauses, resume, disable and detach. Reports cleanup failures; never closes the browser."),
   def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict. Use evidenceOnly to recover saved logpoint clear receipts without contacting the target.",
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
-      evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives target detach within this debugger session. Use without operationId." } }, [], true),
+      evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives detach. Pass a recoveryKey to read its receipts across a debugger restart. Use without operationId." },
+      recoveryKey }, [], true),
   def("debugger_incident", "Save the latest exception-log entry, current Apex state and a JPEG of the attached local page under scratch/debug-incidents. Call after an exception while the page is running; the screenshot is later than the failing frame. Never launches a browser.", {}, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
@@ -46,7 +50,7 @@ export const TOOLS = [
   def("debugger_breakpoint", "Set a URL breakpoint, optionally conditional. ONE-based line/column; URL breakpoints survive reload. Pass the URL without its ?v= query (or a bare repo path) so a reload with a different ?v= still binds. Conditions execute page JavaScript on every hit. Setting the same location again replaces it. Empty locations + warning = wrong URL or script not parsed.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), condition: { type: "string", maxLength: 4000, description: "JavaScript evaluated in the frame on every hit; pauses when truthy" } }, ["url", "line"]),
   def("debugger_remove_breakpoint", "Remove a breakpoint created by this debugger session.", { id: str("Breakpoint id") }, ["id"]),
-  def("debugger_control", "Pause on the next JS statement, resume, step over/into/out, or cancel (terminate the running script). Steps and pause wait up to waitMs (default 1500) for the new pause, so the reply carries the NEW token; a step may finish without pausing.",
+  def("debugger_control", "Pause on the next JS statement, resume, step over/into/out, or request cancellation of current execution. An acknowledged cancel request adds cancelRequested on tracked operations; read debugger_state for the evaluation outcome. Steps and pause wait up to waitMs (default 1500) for the new pause token. A step may finish without pausing.",
     { action: { type: "string", enum: ["pause", "resume", "over", "into", "out", "cancel"] }, pauseToken: token, waitMs: integer("Wait for the next pause after a step/pause (default 1500; 0 = do not wait)", 0, 10000) }, ["action"]),
   def("debugger_exceptions", "Configure pause-on-exceptions for this session: none, uncaught or all.", { state: { type: "string", enum: ["none", "uncaught", "all"] } }, ["state"]),
   def("debugger_evaluate", "Evaluate in a paused stack frame (frame = zero-based index). Side effects rejected by default (V8 also refuses localStorage reads: retry with allowSideEffects:true). Exceptions are tool errors.",
@@ -57,7 +61,7 @@ export const TOOLS = [
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), expression: str("Expression to record, e.g. `speed`", 1000),
       maxHits: integer("Ring size (default 100)", 1, 300), maxChars: integer("Max chars per value (default 200)", 10, 500) }, ["url", "line", "expression"]),
   def("debugger_logpoint_read", "Read (and optionally clear) logpoint hits: total hit count plus the newest `limit` retained values. Page must be running. A clear retains oversized snapshots for output_read and preserves hits recorded after the snapshot. Recover a lost receipt with debugger_state {evidenceOnly:true}.",
-    { id: str("Logpoint id (default: all)", 20), clear: { type: "boolean" }, limit: integer("Newest values per logpoint (default 50)", 1, 300) }, [], false),
+    { id: str("Logpoint id (default: all)", 20), clear: { type: "boolean" }, limit: integer("Newest values per logpoint (default 50)", 1, 300), recoveryKey }, [], false),
   def("debugger_exception_log", "Record caught or uncaught exceptions and auto-resume. See debugger_state if resume fails. Actions start|read|clear|stop. Oversized entries are saved for output_read before clear or stop discards them.",
     { action: { type: "string", enum: ["start", "read", "clear", "stop"] }, state: { type: "string", enum: ["all", "uncaught"] }, max: integer("Retained entries (default 100)", 1, 300) }, ["action"]),
   def("debugger_listeners", "Count event listeners by type on window, document or a CSS selector (first match) via DOMDebugger.getEventListeners. For leak hunts across restarts.",
@@ -144,11 +148,13 @@ export async function callTool(session, name, args = {}) {
     validate(tool, args);
     const a = args;
     if (name === "debugger_state" && a.evidenceOnly && a.operationId !== undefined) throw Error("evidenceOnly and operationId must be requested separately");
+    const digest = a.recoveryKey === undefined ? undefined : recoveryDigest(a.recoveryKey);
+    if (digest && !(a.evidenceOnly || a.clear)) throw Error("recoveryKey requires evidenceOnly:true or clear:true");
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
-      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState() : session.stateWithHealth(undefined, a.operationId),
+      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest) : session.stateWithHealth(undefined, a.operationId),
       debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
-      debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints(a),
+      debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),
       debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => session.listeners(a), debugger_instances: () => session.instances(a),
       debugger_source: () => session.source(a.scriptId, a.startLine ?? 1, a.count ?? 40, { url: a.url, endLine: a.endLine }),
       debugger_breakpoint: () => session.setBreakpoint(a.url, a.line, a.column, a.condition),

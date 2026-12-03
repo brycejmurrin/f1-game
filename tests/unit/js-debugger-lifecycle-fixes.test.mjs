@@ -49,6 +49,100 @@ class MemorySocket extends EventTarget {
   close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
 }
 
+test("an acknowledged termination request preserves each actual evaluation outcome and releases its remote group", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  socket.hold = req => req.method === "Runtime.terminateExecution" || req.params?.expression?.startsWith("fixture");
+  const outcomes = [
+    { name: "fixtureEarly", status: "completed", result: { result: { type: "number", value: 7 } }, beforeAcknowledgment: true },
+    { name: "fixturePromise", status: "completed", result: { result: { type: "number", value: 9 } } },
+    { name: "fixtureTerminated", status: "cancelled", error: { message: "Execution was terminated" } },
+    { name: "fixtureThrown", status: "exception", result: { result: { type: "object", subtype: "error" },
+      exceptionDetails: { text: "Uncaught", exception: { type: "object", description: "Error: Execution was terminated" } } } },
+  ];
+  for (const outcome of outcomes) {
+    const { operationId } = (await callTool(session, "debugger_run", { expression: outcome.name, awaitPromise: true })).structuredContent;
+    const evaluation = socket.calls.find(req => req.params?.expression === outcome.name);
+    const cancel = callTool(session, "debugger_control", { action: "cancel" });
+    const termination = socket.calls.findLast(req => req.method === "Runtime.terminateExecution");
+    const replied = () => socket.message({ id: evaluation.id, ...(outcome.error ? { error: outcome.error } : { result: outcome.result }) });
+    if (outcome.beforeAcknowledgment) { replied(); await turn(); }
+    socket.message({ id: termination.id, result: {} });
+    const ack = (await cancel).structuredContent;
+    assert.equal(ack.operations.find(op => op.id === operationId).status, outcome.beforeAcknowledgment ? "completed" : "pending");
+    assert.equal(ack.operations.find(op => op.id === operationId).cancelRequested, true);
+    if (!outcome.beforeAcknowledgment) { replied(); await turn(); }
+    const { operations } = (await callTool(session, "debugger_state", { operationId })).structuredContent;
+    const operation = operations.find(op => op.id === operationId);
+    assert.equal(operation.status, outcome.status);
+    assert.equal(operation.cancelRequested, true);
+    assert.equal(operation.result?.result?.value, outcome.result?.result?.value);
+    if (outcome.error) assert.equal(operation.error, outcome.error.message);
+    const group = evaluation.params.objectGroup;
+    assert.equal(session.operationGroups.has(group), false);
+    assert.equal(socket.calls.filter(req => req.method === "Runtime.releaseObjectGroup" && req.params.objectGroup === group).length, 1);
+  }
+});
+
+test("an unsupported termination request leaves an evaluation tracked and able to finish", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  socket.hold = req => req.method === "Runtime.terminateExecution" || req.params?.expression === "stillRunning()";
+  const { operationId } = (await callTool(session, "debugger_run", { expression: "stillRunning()" })).structuredContent;
+  const cancel = callTool(session, "debugger_control", { action: "cancel" });
+  const request = socket.calls.findLast(req => req.method === "Runtime.terminateExecution");
+  socket.message({ id: request.id, error: { message: "Runtime.terminateExecution is unavailable on this target" } });
+  const result = await cancel;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error, "Runtime.terminateExecution is unavailable on this target");
+  assert.equal(session.state().operations[0].status, "pending");
+  assert.equal(session.state().operations[0].cancelRequested, undefined);
+  const evaluation = socket.calls.find(req => req.params?.expression === "stillRunning()");
+  socket.message({ id: evaluation.id, result: { result: { type: "string", value: "finished" } } });
+  await turn();
+  const { operations } = (await callTool(session, "debugger_state", { operationId })).structuredContent;
+  assert.equal(operations[0].result.result.value, "finished");
+  assert.equal(operations[0].cancelRequested, undefined);
+});
+
+test("failed and zero-wait steps preserve actual CDP pause attribution", async t => {
+  const socket = new MemorySocket(), client = new Cdp(socket);
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const pause = reason => socket.message({ method: "Debugger.paused", params: { reason, callFrames: [frame] } });
+  pause("other");
+  const start = session.state().pause;
+  socket.hold = req => req.method === "Debugger.stepInto";
+  const failed = callTool(session, "debugger_control", { action: "into", pauseToken: start.token, waitMs: 1000 });
+  const attempted = socket.calls.findLast(req => req.method === "Debugger.stepInto");
+  socket.message({ id: attempted.id, error: { message: "fixture step refused" } });
+  assert.equal((await failed).structuredContent.error, "fixture step refused");
+  assert.equal(session.state().pause.token, start.token);
+  socket.message({ method: "Debugger.resumed", params: {} });
+  pause("other");
+  const unrelated = session.state().pause;
+  assert.equal(unrelated.cause, start.cause);
+  assert.notEqual(unrelated.token, start.token);
+
+  socket.hold = () => false;
+  const waitForPause = session.waitForPause.bind(session);
+  let waits = 0;
+  session.waitForPause = (...args) => { waits++; return waitForPause(...args); };
+  const noWait = await callTool(session, "debugger_control", { action: "out", pauseToken: unrelated.token, waitMs: 0 });
+  assert.equal(noWait.structuredContent.paused, false);
+  assert.equal(noWait.structuredContent.note, "Step sent without waiting. Read debugger_state for the next pause.");
+  assert.equal(waits, 0);
+  pause("other");
+  assert.equal(session.state().pause.cause, start.cause);
+  pause("step");
+  assert.equal(session.state().pause.cause, "step");
+});
+
 test("a failed temporary breakpoint batch rolls back only entries installed by that batch", async t => {
   const client = new FakeCdp();
   const session = new DebugSession({ discover: async () => [target], open: async () => client });

@@ -8,10 +8,10 @@ import { runningEndpoint } from "./debug-chrome.mjs";
 import { recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
 import { pathSuffixRegex, SESSION_PAUSED, workflowMethods } from "./js-debugger-workflow.mjs";
 import { ARTIFACT_TTL_MS, saveOutputArtifact } from "../agent/output.mjs";
+import { DEBUGGER_EVIDENCE_ROOT, RECENT_EVIDENCE_LIMIT, recoverClearReceipts, storeClearReceipt } from "./js-debugger-evidence.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
-const RECENT_EVIDENCE_LIMIT = 8;
 
 export const DIAG_STAGE_RECEIPT_SCHEMA = 1;
 
@@ -152,8 +152,9 @@ function operationResult(result, id) {
 const REGISTRY = "__apexDbgClients";
 const registerExpression = (gen, pid) => `(()=>{var M=globalThis.${REGISTRY}||(Object.defineProperty(globalThis,"${REGISTRY}",{value:{},configurable:true}),globalThis.${REGISTRY});var o=Object.entries(M).map(function(e){return {gen:e[0],pid:e[1].pid,since:e[1].since}});M[${JSON.stringify(gen)}]={pid:${pid},since:Date.now()};return o})()`;
 const unregisterExpression = gen => `(()=>{var M=globalThis.${REGISTRY};if(M)delete M[${JSON.stringify(gen)}];return true})()`;
+const activeOperation = operation => ["pending", "paused", "unknown"].includes(operation.status);
 export class DebugSession {
-  constructor({ discover = targets, open = Cdp.open, sharedEndpoint = runningEndpoint } = {}) {
+  constructor({ discover = targets, open = Cdp.open, sharedEndpoint = runningEndpoint, evidenceRoot = DEBUGGER_EVIDENCE_ROOT } = {}) {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
     this.cdp = null; this.pause = null; this.autoResumePause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
@@ -161,6 +162,7 @@ export class DebugSession {
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
     this.recentEvidence = [];
+    this.evidenceRoot = evidenceRoot;
     this.profiling = null; this.generation = randomUUID();
   }
   resetPause() {
@@ -169,8 +171,8 @@ export class DebugSession {
     if (token && this.cdp && !this.cdp.closed) this.cdp.send("Runtime.releaseObjectGroup", { objectGroup: token }).catch(() => {});
   }
   // T8/T11: a run whose context or target is gone can never finish; say so instead of staying pending.
-  abortOperations(reason, status = "aborted") {
-    for (const o of this.operations.values()) if (["pending", "paused", "unknown"].includes(o.status)) Object.assign(o, { status, error: reason });
+  abortOperations(reason) {
+    for (const o of this.operations.values()) if (activeOperation(o)) Object.assign(o, { status: "aborted", error: reason });
   }
   markOperations(from, to) { for (const o of this.operations.values()) if (o.status === from) o.status = to; }
   connected() {
@@ -187,19 +189,27 @@ export class DebugSession {
   ownsAttachment(client, generation) {
     return !!client && this.cdp === client && !client.closed && this.attachGeneration === generation && this.clientGeneration === generation;
   }
-  registerLogpointClearEvidence(client, generation, artifact, { id, logpointCount }) {
+  registerLogpointClearEvidence(client, generation, artifact, { id, logpointCount, recoveryDigest }) {
     this.assertAttachment(client, generation);
     const savedAt = Date.now();
     const receipt = { receiptId: randomUUID(), kind: "logpoint-clear", status: "pending", artifact: { ...artifact },
       savedAt, expiresAt: savedAt + ARTIFACT_TTL_MS, attachmentGeneration: generation,
       target: { id: clip(this.target?.id, 120), type: clip(this.target?.type, 40) }, ...(id ? { logpointId: id } : {}), logpointCount };
+    let recordOutcome;
+    if (recoveryDigest) {
+      try { recordOutcome = storeClearReceipt(this.evidenceRoot, recoveryDigest, receipt); }
+      catch (e) { throw Error(`Could not retain restart receipt (${clip(e.message, 300)}). No logpoint hits were cleared.`); }
+    }
     this.recentEvidence.push(receipt);
     if (this.recentEvidence.length > RECENT_EVIDENCE_LIMIT) this.recentEvidence.shift();
     return { receiptId: receipt.receiptId, finish: status => {
-      if (this.ownsAttachment(client, generation)) receipt.status = status;
+      if (!this.ownsAttachment(client, generation)) return;
+      receipt.status = status;
+      try { recordOutcome?.(status); } catch { /* the durable pending receipt still represents an uncertain restart outcome */ }
     } };
   }
-  evidenceState() {
+  evidenceState(recoveryDigest) {
+    if (recoveryDigest) return { scope: "debugger-recovery", evidenceReceipts: recoverClearReceipts(this.evidenceRoot, recoveryDigest) };
     const now = Date.now();
     // The saved evidence outlives attachments. Losing one ends observation of its pending clear.
     const evidenceReceipts = this.recentEvidence.filter(row => row.expiresAt > now).reverse().map(row => ({
@@ -253,7 +263,8 @@ export class DebugSession {
         ...(this.profiling.cleanupPending ? { cleanupPending: true } : {}) } : null,
       breakpointCount: this.breakpoints.size, breakpoints: [...this.breakpoints.values()].slice(0, 20).map(b => ({ ...b, url: clip(b.url, 300) })),
       operations: ops.map(o => o.id === detailedId ? o : { id: o.id, status: o.status,
-        ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}) }) };
+        ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}),
+        ...(o.cancelRequested ? { cancelRequested: true } : {}) }) };
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
   async stateWithHealth(probeMs = 1500, operationId) {
@@ -344,7 +355,7 @@ export class DebugSession {
       client = await this.open(ws.href); current(); this.cdp = client; this.clientGeneration = attachGeneration;
       this.lastEndpoint = endpoint;   // stored only after a successful connect
       this.lost = null; this.target = { id: target.id, type: target.type, url: clip(target.url, 1000), title: clip(target.title, 200) };
-      this.generation = randomUUID(); this.stepping = false; this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
+      this.generation = randomUUID(); this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
       client.on("Debugger.scriptParsed", s => {
         if (this.cdp !== client) return;
         if (this.scripts.size >= 2000 && !this.scripts.has(s.scriptId)) this.forgetScript(this.evictable());
@@ -357,9 +368,8 @@ export class DebugSession {
         const owned = (event.hitBreakpoints || []).some(id => this.breakpoints.has(id));
         // Every client with Debugger enabled sees every pause; say when nothing of ours explains it.
         const cause = owned ? "breakpoint" : ["exception", "promiseRejection"].includes(event.reason) ? "exception"
-          : event.reason === "Break on start" ? "start" : this.stepping ? "step"
+          : event.reason === "Break on start" ? "start" : event.reason === "step" ? "step"
           : "unowned: a debugger statement, a pause request, or ANOTHER debugger client on this target";
-        this.stepping = false;
         this.pause = { token: `${this.generation}:${++this.sequence}`, reason: event.reason, cause,
           exception: ["exception", "promiseRejection"].includes(event.reason) ? this.remember(exceptionPreview(event.data)) : undefined,
           ...(autoResumeError ? { autoResumeError } : {}),
@@ -605,26 +615,33 @@ export class DebugSession {
     const methods = { pause: "Debugger.pause", resume: "Debugger.resume", over: "Debugger.stepOver", into: "Debugger.stepInto", out: "Debugger.stepOut" };
     const client = this.connected(), generation = this.attachGeneration;
     if (action === "cancel") {
-      // Runtime.terminateExecution ends the running script with an uncatchable termination.
+      const requested = [...this.operations.values()].filter(activeOperation);
+      // Termination can arrive after a script returns or while its promise is idle.
+      // An acknowledgement is not the result of any particular evaluation.
       await client.send("Runtime.terminateExecution");
       this.assertAttachment(client, generation);
-      this.abortOperations("cancelled by debugger_control cancel", "cancelled");
-      return this.state();
+      for (const operation of requested) operation.cancelRequested = true;
+      return { ...this.state(), note: "Termination request acknowledged. Read debugger_state for the evaluation outcome." };
     }
     if (action !== "pause") this.paused(token);
     else if (this.pause) return this.state();
     const before = this.pause?.token;
-    this.stepping = ["over", "into", "out"].includes(action);
+    const step = ["over", "into", "out"].includes(action);
     await client.send(methods[action]);
     this.assertAttachment(client, generation);
     // CDP events, not command acknowledgments, prove the new pause. If resumed
     // has not arrived yet, remove the old frame handles before returning.
     if (action !== "pause" && this.pause?.token === before) { this.resetPause(); this.markOperations("paused", "pending"); }
     // A step normally lands within milliseconds: wait for it so the reply carries the new token.
-    if (this.stepping || action === "pause") await this.waitForPause(waitMs);
+    const waitEnded = (step || action === "pause") && waitMs > 0 ? await this.waitForPause(waitMs) : null;
     this.assertAttachment(client, generation);
+    // Some inspectors send "other" for a step. Infer it only from a new
+    // pause observed by this acknowledged, waiting control request.
+    if (step && waitEnded === "paused" && this.pause?.reason === "other" && !this.pause.hitBreakpoints.length && this.pause.token !== before) this.pause.cause = "step";
     const st = this.state();
-    if (this.stepping && !st.paused) st.note = `No pause within ${waitMs} ms of the step: execution ran on (the stepped frame returned to non-JS) or is still running. Read debugger_state.`;
+    if (step && !st.paused) st.note = waitMs > 0
+      ? `No pause within ${waitMs} ms of the step: execution ran on (the stepped frame returned to non-JS) or is still running. Read debugger_state.`
+      : "Step sent without waiting. Read debugger_state for the next pause.";
     return st;
   }
   async exceptions(state) { await this.connected().send("Debugger.setPauseOnExceptions", { state }); return { state }; }
@@ -670,7 +687,7 @@ export class DebugSession {
     return this.run(expression, awaitPromise, timeoutMs);
   }
   run(expression, awaitPromise = false, timeoutMs = 600000, onComplete) {
-    const client = this.connected();
+    const client = this.connected(), attachGeneration = this.attachGeneration;
     if (this.pause) throw Error("Use debugger_evaluate while paused");
     // T5: a pending/unknown run no longer blocks. It is marked abandoned (its late result is
     // dropped); the page JS it started is NOT cancelled.
@@ -684,9 +701,10 @@ export class DebugSession {
     // T9: a response past timeoutMs marks the op timedOut/unknown but stays tracked; a late
     // response (the page finished after the deadline) still lands here.
     let completion;
-    const canSettle = () => this.generation === generation && ["pending", "paused", "unknown"].includes(operation.status);
+    const canSettle = () => this.ownsAttachment(client, attachGeneration) && activeOperation(operation);
     const settle = (err, r) => {
-      if (err) {
+      const terminated = err && /^execution (?:was )?terminated\.?$/i.test(err.message);
+      if (err && !terminated) {
         if (canSettle()) Object.assign(operation, { status: "unknown", error: clip(err.message), ...(/timed out/.test(err.message) ? { timedOut: true } : {}) });
         return;
       }
@@ -704,8 +722,9 @@ export class DebugSession {
         // or detach; neither timeout nor abandonment cancels page JavaScript.
         if (canSettle()) {
           try {
-            Object.assign(operation, { status: r.exceptionDetails ? "exception" : "completed",
-              result: operationResult(r, id), ...(operation.timedOut ? { late: true } : {}), ...(cleanupError ? { cleanupError } : {}) });
+            const outcome = terminated ? { status: "cancelled", error: clip(err.message) }
+              : { status: r.exceptionDetails ? "exception" : "completed", result: operationResult(r, id) };
+            Object.assign(operation, outcome, operation.timedOut ? { late: true } : {}, cleanupError ? { cleanupError } : {});
             onComplete?.();
           } catch (e) {
             Object.assign(operation, { status: "unknown", error: `Could not retain operation result: ${clip(e.message)}`,

@@ -118,19 +118,24 @@ test("T9: Cdp keeps a timed-out call's id so the late response reaches the handl
   socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify({ id: 1, result: { result: { value: 9 } } }) }));
   assert.deepEqual(got, [null, { result: { value: 9 } }]); assert.equal(c.pending.size, 0);
 });
-test("T10: state reports pageUnresponsive when a long run blocks Runtime.evaluate; cancel terminates the script", async () => {
+test("T10: state reports pageUnresponsive and distinguishes a termination request from its result", async () => {
   const { s, c } = await attached();
+  let ended;
   c.send = async function (method, params, timeout) {
     this.calls.push({ method, params, timeout });
     if (method === "Runtime.evaluate" && params.expression === "1") throw Error("Runtime.evaluate response timed out");
-    if (method === "Runtime.evaluate") return new Promise(() => {});
+    if (method === "Runtime.evaluate") return new Promise((_, reject) => { ended = reject; });
     return {};
   };
   s.run("for(;;){}"); s.operations.get(1).startedAt -= 5000;
   const st = (await callTool(s, "debugger_state")).structuredContent;
   assert.equal(st.pageUnresponsive, true); assert.match(st.pageNote, /cancel/);
-  const cancelled = await callTool(s, "debugger_control", { action: "cancel" });
-  assert.equal(c.calls.at(-1).method, "Runtime.terminateExecution"); assert.equal(cancelled.isError, false);
+  const requested = await callTool(s, "debugger_control", { action: "cancel" });
+  assert.equal(c.calls.at(-1).method, "Runtime.terminateExecution"); assert.equal(requested.isError, false);
+  assert.equal(s.operations.get(1).status, "pending");
+  assert.equal(s.operations.get(1).cancelRequested, true);
+  ended(Error("Execution was terminated"));
+  await new Promise(setImmediate);
   assert.equal(s.operations.get(1).status, "cancelled");
   s.run("quick()"); // fresh pending op younger than 2 s is not probed
   c.send = async () => { throw Error("must not probe"); };

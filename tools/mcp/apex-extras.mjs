@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { profileOptionProblem } from "../perf/lib.mjs";
 import { sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
@@ -52,6 +52,26 @@ export async function thumbBlock(png, width = 640) {
   const buf = await sharp(png).resize({ width, withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer();
   return { type: "image", data: buf.toString("base64"), mimeType: "image/jpeg" };
 }
+
+const EVIDENCE_TYPES = {
+  shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
+  report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
+  findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
+  index: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD layout index" },
+};
+const EVIDENCE_PAGE_DEFAULT = 4096;
+const EVIDENCE_PAGE_MAX = 16384;
+const EVIDENCE_VERSION = /^sha256:[0-9a-f]{64}$/;
+export const JOB_EVIDENCE_INPUT_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["role"],
+  description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
+  properties: {
+    role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
+    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.shot.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
+    limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
+    version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
+  },
+};
 
 export function createExtras(ctx) {
   const { ROOT, toolResult, refuse, acquireLock, releaseLock, occupancyRefuse, assertSafeOut,
@@ -665,12 +685,6 @@ export function createExtras(ctx) {
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
     hud_mock: { index: (out) => out.index, report: (out) => out.report },
   };
-  const EVIDENCE_TYPES = {
-    shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
-    report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
-    findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
-    index: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD layout index" },
-  };
   const evidencePath = (p) => {
     const file = confined(p);
     if (!file) return null;
@@ -715,7 +729,7 @@ export function createExtras(ctx) {
         const body = JSON.parse(text);
         if (!body || typeof body !== "object") return null;
       } else if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
-      return { ...meta, text };
+      return { ...meta, bytes, text };
     } catch { return null; }
   }
   const SEV = { high: 0, medium: 1, low: 2, info: 3 };
@@ -785,20 +799,44 @@ export function createExtras(ctx) {
     result.content.push(...links);
     return result;
   }
+  function resolveJobEvidence(j, role) {
+    if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    const log = readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP);
+    if (!log) return null;
+    const { out } = ctx.splitOut(log.toString("utf8"));
+    return jobEvidence(j.kind, out, role);
+  }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;
-    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/(shot|report|findings|index)$/.exec(uri);
-    if (!match || match[0] !== uri || !validJobId(match[1])) return null;
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})$/.exec(uri);
+    if (!match || match[0] !== uri || !validJobId(match[1]) || !Object.hasOwn(EVIDENCE_TYPES, match[2])) return null;
     const [, id, role] = match;
-    const j = findJob(id);
-    if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
-    const bytes = readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP);
-    if (!bytes) return null;
-    const { out } = ctx.splitOut(bytes.toString("utf8"));
-    const evidence = jobEvidence(j.kind, out, role);
+    const evidence = resolveJobEvidence(findJob(id), role);
     if (!evidence) return null;
-    return evidence.bytes === undefined ? { uri, mimeType: evidence.mimeType, text: evidence.text }
-      : { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") };
+    return evidence.text === undefined ? { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") }
+      : { uri, mimeType: evidence.mimeType, text: evidence.text };
+  }
+  function jobEvidencePage(j, { role, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version }) {
+    if (version !== undefined && !EVIDENCE_VERSION.test(version)) {
+      return refuse("bad_args", "Invalid evidence version.", "Pass the version from a prior page unchanged.");
+    }
+    if (offset > 0 && version === undefined) {
+      return refuse("bad_args", "Evidence offsets above zero need a version.", "Start at offset 0, then pass nextOffset and version.");
+    }
+    const evidence = resolveJobEvidence(j, role);
+    if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
+      "Check apex_job_status with just the jobId for completed evidence links.");
+    const currentVersion = `sha256:${createHash("sha256").update(evidence.bytes).digest("hex")}`;
+    if (version !== undefined && version !== currentVersion) {
+      return refuse("job_evidence_changed", "Job evidence changed since the previous page.", "Restart at offset 0 without the previous version.");
+    }
+    const totalBytes = evidence.bytes.length;
+    if (offset > totalBytes) return refuse("bad_args", "Evidence offset exceeds the file size.", "Pass nextOffset from a prior page or an offset within totalBytes.");
+    const page = evidence.bytes.subarray(offset, offset + limit);
+    const end = offset + page.length;
+    return toolResult({ ok: true, jobId: j.id, evidence: { role, uri: jobEvidenceUri(j.id, role), name: evidence.name,
+      mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
+      nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
   }
   /** Measured ~4.3 s/cell on SwiftShader for layout-audit geometry (ui_matrix 2026-10-10). */
   const UI_MATRIX_MS_PER_CELL = 4300;
@@ -981,12 +1019,15 @@ export function createExtras(ctx) {
     if (!validJobId(id)) return badJobId(id);
     const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
-    return jobDetail(j);
+    return args.evidence === undefined ? jobDetail(j) : jobEvidencePage(j, args.evidence);
   }
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
+    if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit"].some((key) => args[key] !== undefined))) {
+      return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
+    }
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
     }

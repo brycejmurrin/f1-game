@@ -298,6 +298,81 @@ test("ES module outlines separate exports, re-exports and private object keys", 
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("CommonJS whole exports and named writes lead to their source and bodies", async () => {
+  const { dir, w } = lspFixture("lsp-cjs-exports-");
+  const exportFile = "fixtures/backend.cjs";
+  w("jsconfig.json", jsconfig());
+  w("src/anchor.js", "const Anchor = {};\n");
+  w(exportFile, `"use strict";
+/** Converts a sample. */
+function convert(sample) {
+  return sample + 1;
+}
+module.exports = {
+  convert,
+};
+const preview = module["exports"];
+module.exports["action"] = convert;
+`);
+  w("fixtures/importer.cjs", `const backend = require("./backend.cjs");\nbackend.convert(2);\n`);
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/anchor.js", idleMs: 0 });
+  const call = async (name, args) => {
+    const answer = await callTool(lsp, name, args);
+    assert.equal(answer.isError, false, answer.content[0].text);
+    return answer.content[0].text.split("\n");
+  };
+  const assignment = `${exportFile}:6:8  [def] module.exports = {`;
+  try {
+    for (const at of [{ file: exportFile, line: 6, column: 8 }, { file: exportFile, line: 9, column: 25 },
+      { file: exportFile, symbol: "module.exports", line: 9 }]) {
+      const answer = await call("lsp_definition", { ...at, body: true, maxLines: 2 });
+      assert.equal(answer[1], assignment);
+      assert.deepEqual(answer.slice(-3).map(row => row.trim()), ["6  module.exports = {", "7    convert,", "… 1 more lines (maxLines)"]);
+    }
+    const named = await call("lsp_definition", { file: exportFile, symbol: "module.exports.action", body: true });
+    assert.equal(named[1], `${exportFile}:3:10  [def] function convert(sample) {`);
+    assert.deepEqual(named.slice(-3).map(row => row.trim()), ["3  function convert(sample) {", "4    return sample + 1;", "5  }"]);
+
+    const hover = await call("lsp_hover", { file: exportFile, line: 9, column: 25 });
+    assert.equal(hover.find(row => row.startsWith("at ")), `at ${assignment}`);
+    const namedHover = await call("lsp_hover", { file: exportFile, symbol: "module.exports.action" });
+    assert.equal(namedHover.find(row => row.startsWith("at ")), `at ${named[1]}`);
+    const alias = await call("lsp_definition", { file: "fixtures/importer.cjs", symbol: "backend", body: true });
+    assert.deepEqual(alias.slice(-3).map(row => row.trim()), ["6  module.exports = {", "7    convert,", "8  };"]);
+    const importedMember = await call("lsp_definition", { file: "fixtures/importer.cjs", symbol: "backend.convert" });
+    assert.equal(importedMember[1], named[1]);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("CommonJS source anchors keep competing whole writes and decline shadowed or detached wrappers", async () => {
+  const { dir, w } = lspFixture("lsp-cjs-competing-");
+  const file = "fixtures/choices.cjs";
+  w("src/anchor.js", "const Anchor = {};\n");
+  w(file, `module.exports = { first: true };
+if (pickOther) module["exports"] = { other: true };
+const current = module.exports;
+exports.detached = 1;
+function shadow(module, exports) {
+  module.exports = {};
+  exports.local = 2;
+}
+`);
+  w("fixtures/shorthand.cjs", "function made() {}\nexports.exposed = made;\n");
+  w("fixtures/rebound.cjs", "module = alternate;\nmodule.exports = 5;\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/anchor.js", idleMs: 0 });
+  const targets = (file, line, column) => lsp.commonJsTargets({ file, line0: line - 1, col0: column - 1 }).map(result =>
+    [result.range.start.line + 1, result.range.start.character + 1]);
+  try {
+    assert.deepEqual(targets(file, 3, 24), [[1, 8], [2, 24]]);
+    assert.deepEqual(targets(file, 2, 24), [[2, 24]]);
+    assert.deepEqual(targets(file, 4, 9), []);
+    assert.deepEqual(targets(file, 6, 10), []);
+    assert.deepEqual(targets(file, 7, 11), []);
+    assert.deepEqual(targets("fixtures/shorthand.cjs", 2, 9), [[1, 10]]);
+    assert.deepEqual(targets("fixtures/rebound.cjs", 2, 8), []);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("an unresolved window factory and a known missing object member have distinct errors", async () => {
   const { dir, w } = lspFixture("lsp-dynamic-window-");
   w("src/a.js", "window.Runtime = Factory.create();\nwindow.Literal = { present: 1 };\nwindow.Runtime = null;\n");

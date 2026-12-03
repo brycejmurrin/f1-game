@@ -33,7 +33,7 @@ import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
-import { createExtras, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
+import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
@@ -446,7 +446,7 @@ const CATALOG = [
   {
     name: "apex_ui_mission_plan",
     kind: "tree",
-    description: "Tree — plan one named UI replay from apex_catalog section missions. Returns the local CLI command, expected evidence and enforced shot/session limits. Dry run writes nothing. The parent runs the command with the existing explorer browser lock. Skill: survey-ui-matrix.",
+    description: "Tree — plan one named UI replay from apex_catalog section missions. Returns the local CLI command, unique evidence paths and enforced shot/session limits. Dry run writes nothing. The parent runs the command with the existing explorer browser lock. Skill: survey-ui-matrix.",
     inputSchema: UI_MISSION_SCHEMA,
   },
   {
@@ -1018,13 +1018,14 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Completed HUD jobs can link verified evidence for resources/read. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Completed HUD jobs expose verified evidence through resources/read or evidence byte pages. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
       kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "No jobId: skip this many matches (default 0). Use nextOffset for the next page. Incompatible with cursor." },
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
+      evidence: JOB_EVIDENCE_INPUT_SCHEMA,
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
@@ -2200,6 +2201,9 @@ export function browserTimeoutMs(name, args = {}) {
   return 180000;
 }
 
+const VM_CAPACITY = 2;
+let activeVmRunners = 0;
+
 function handleStatus(args = {}) {
   if (args.dryRun) {
     return toolResult({
@@ -2219,6 +2223,7 @@ function handleStatus(args = {}) {
       mock: true,
       lock,
       browserJob: null,
+      vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
       chromeDaemon: { up: false, port: null },
       testBg: { recorded: false, running: [] },
       playwright,
@@ -2240,6 +2245,7 @@ function handleStatus(args = {}) {
     ok: true,
     lock,
     browserJob,
+    vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
     chromeDaemon: { up: chromePort != null, port: chromePort },
     debugChrome: { up: debugEndpoint != null, endpoint: debugEndpoint },
     testBg: testBgStatus(),
@@ -2722,7 +2728,13 @@ function dispatch(name, args = {}, { signal = null } = {}) {
       .then((r) => (name === "apex_hud_mock" ? hudMockResult(r, args) : hudResult(name, r, args))).finally(releaseLock);
   }
   if (vm) {
-    const run = runSpawn(argv, { timeoutMs: agent ? 60000 : browserTimeoutMs(name, args), env, signal });
+    if (signal?.aborted) return refuse("cancelled", "The VM call was cancelled before launch.", "Retry when ready.");
+    if (activeVmRunners >= VM_CAPACITY) {
+      return refuse("vm_busy", "Both local VM slots are in use.", "Wait for a VM call to finish. Check apex_status.vmRunners before retrying.");
+    }
+    activeVmRunners++;
+    // runSpawn settles after cancellation cleanup, so a disconnected client cannot free the slot early.
+    const run = runSpawn(argv, { timeoutMs: agent ? 60000 : browserTimeoutMs(name, args), env, signal }).finally(() => activeVmRunners--);
     return agent ? run.then((r) => agentReceipt(r, true)) : run;
   }
   if (kind === "browser") {
@@ -2838,7 +2850,8 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
-    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object"), browserJob: S(["object", "null"]) } },
+    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object"),
+    browserJob: S(["object", "null"]), vmRunners: S("object") } },
   apex_catalog: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tracks: S("array"), cams: S("array"), tods: S("array"),
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },
@@ -2855,7 +2868,7 @@ const OUTPUT_SCHEMAS = {
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
   apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
-    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
@@ -2925,7 +2938,9 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  return denseSchema(t);
+  const schema = denseSchema(t);
+  if (t.name === "apex_job_status") schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
+  return schema;
 }
 function listTools(compact = true) {
   return CATALOG.map((t) => compact ? ({
@@ -3128,7 +3143,7 @@ async function handleRpc(msg) {
     // notifications/cancelled: stop the call and send no response for it.
     // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/cancellation
     if (method === "notifications/cancelled" && isObject(msg.params)) {
-      const ctl = inflight.get(String(msg.params.requestId));
+      const ctl = inflight.get(msg.params.requestId);
       if (ctl) { log(`cancelled request ${msg.params.requestId}: ${msg.params.reason || "no reason"}`); ctl.abort(); }
     }
     return null;
@@ -3154,18 +3169,19 @@ async function handleRpc(msg) {
     if (typeof params.name !== "string" || !params.name) return rpcError(mid, -32602, "tools/call needs a string name");
     if (Object.hasOwn(params, "arguments") && !isObject(params.arguments)) return rpcError(mid, -32602, "tools/call arguments must be an object");
     const ctl = new AbortController();
-    inflight.set(String(mid), ctl);
+    inflight.set(mid, ctl);
     try {
       const result = syncStructured(await dispatch(params.name, params.arguments ?? {}, { signal: ctl.signal }));
       return ctl.signal.aborted ? null : { jsonrpc: "2.0", id: mid, result };
     } catch (e) {
+      if (ctl.signal.aborted) return null;
       return {
         jsonrpc: "2.0",
         id: mid,
         error: { code: -32000, message: String(e.message || e).slice(0, 2000) },
       };
     } finally {
-      inflight.delete(String(mid));
+      if (inflight.get(mid) === ctl) inflight.delete(mid);
     }
   }
   if (method === "resources/list") {

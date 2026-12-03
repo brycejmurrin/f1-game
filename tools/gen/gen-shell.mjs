@@ -116,20 +116,22 @@ const CSP_DIRECTIVES = (scriptHashes) => [
   "form-action 'self'",
 ].join("; ");
 
-/** Every inline <script> body in the shell (no src attribute), in order.
+/** Every inline <script> body with its original offset and element context, in order.
  *  Scan HTML tokens, not script-shaped text in comments/attributes/raw text.
  *  Never strip comments globally: <!-- inside script data belongs to its hash.
  *  https://html.spec.whatwg.org/multipage/parsing.html#script-data-state
  *  https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/script-src
  */
-export function inlineScripts(html) {
-  const out = [];
+export function* inlineScriptRegions(html) {
   // Quoted values can contain > or even <script>. Consume the whole tag.
   const tokens = /<!--[\s\S]*?(?:-->|--!>|$)|<![^>]*>|<\?[^>]*>|<\/?([a-z][a-z0-9:-]*)(?=[\t\n\f\r />])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
   const rawText = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
+  let templateDepth = 0;
   for (let m; (m = tokens.exec(html));) {
-    if (!m[1] || m[0].startsWith("</")) continue;
-    const name = m[1].toLowerCase();
+    if (!m[1]) continue;
+    const name = m[1].toLowerCase(), closing = m[0].startsWith("</");
+    if (name === "template") templateDepth = closing ? Math.max(0, templateDepth - 1) : templateDepth + 1;
+    if (closing) continue;
     if (name === "plaintext") break;
     if (!rawText.has(name)) continue;
     const start = tokens.lastIndex;
@@ -140,11 +142,17 @@ export function inlineScripts(html) {
     tokens.lastIndex = close ? end.lastIndex : html.length;
     if (name !== "script") continue;
     // Attribute names, not substrings such as data-src or title="src=...".
-    const attrs = [...m[2].matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g)];
+    const attrs = [...m[2].matchAll(/([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)];
     if (attrs.some((a) => a[1].toLowerCase() === "src")) continue;
-    out.push(body.replace(/\r\n?/g, "\n"));
+    const rawType = attrs.find(a => a[1].toLowerCase() === "type")?.[2] || "";
+    const type = (/^["']/.test(rawType) ? rawType.slice(1, -1) : rawType).trim().toLowerCase();
+    yield { start, body, type, inTemplate: templateDepth > 0 };
   }
-  return out;
+}
+
+/** Inline bodies for CSP hashing, with HTML newline normalization. */
+export function inlineScripts(html) {
+  return Array.from(inlineScriptRegions(html), ({ body }) => body.replace(/\r\n?/g, "\n"));
 }
 
 /** CSP source expression for one inline script body. */

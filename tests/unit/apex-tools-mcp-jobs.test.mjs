@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
@@ -130,19 +131,22 @@ test("resources/list and resources/read serve the agent references", () => {
 test("completed HUD job links resolve through MCP to the verified, bounded evidence", async (t) => {
   const { default: sharp } = await import("sharp");
   const root = fs.mkdtempSync(path.join(ROOT, "artifacts", "job-evidence-test-"));
-  const outDir = path.join(root, "hud");
+  const outDir = path.join(root, "fixtures", "hud");
   const jobDir = path.join(ROOT, "artifacts", "logs", "apex-jobs");
   const records = [];
   t.after(() => {
     for (const file of records) fs.rmSync(file, { force: true });
     fs.rmSync(root, { recursive: true, force: true });
   });
-  fs.mkdirSync(outDir);
+  fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(jobDir, { recursive: true });
   const file = (name) => path.join(outDir, name);
   const rel = (abs) => path.relative(ROOT, abs);
   const png = await sharp({ create: { width: 30, height: 20, channels: 3, background: "#263610" } }).png().toBuffer();
-  const report = JSON.stringify({ findings: [{ severity: "high", kind: "overlap", cell: "sample", detail: "observed" }] });
+  const report = JSON.stringify({ findings: [{ severity: "high", kind: "overlap", cell: "sample",
+    detail: 'observed 🏁 fixtures/hud with "quotes"' }], padding: "x".repeat(16500) });
+  const reportBytes = Buffer.from(report);
+  const split = reportBytes.indexOf(Buffer.from("🏁")) + 1;
   const markdown = "# HUD index\n\nMeasure the chosen cell.\n";
   fs.writeFileSync(file("sample.png"), png);
   fs.writeFileSync(file("report.json"), report);
@@ -193,6 +197,49 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual([failedRead, wrongRole, malformed].map((result) => result.error.code), [-32002, -32002, -32002]);
   assert.ok(templates.result.resourceTemplates.some(({ uriTemplate }) => uriTemplate === "apex://job-evidence/{jobId}/{role}"));
 
+  const evidence = (id, role, page = {}) => stats({ jobId: id, evidence: { role, ...page } });
+  const [first, binary, listed] = ask(evidence(shot, "report", { limit: split }), evidence(shot, "shot"), ["tools/list", {}]);
+  const firstPage = first.result.structuredContent.evidence;
+  const firstVersion = `sha256:${createHash("sha256").update(reportBytes).digest("hex")}`;
+  assert.deepEqual(JSON.parse(first.result.content[0].text), first.result.structuredContent);
+  assert.deepEqual([firstPage.uri, firstPage.offset, firstPage.bytes, firstPage.totalBytes, firstPage.nextOffset, firstPage.version],
+    [reportUri, 0, split, reportBytes.length, split, firstVersion]);
+  assert.equal(firstPage.encoding, "base64");
+  assert.deepEqual(Buffer.from(firstPage.data, "base64"), reportBytes.subarray(0, split));
+  assert.deepEqual(Buffer.from(binary.result.structuredContent.evidence.data, "base64"), png);
+  const published = listed.result.tools.find((tool) => tool.name === "apex_job_status").inputSchema.properties.evidence;
+  assert.deepEqual(published.required, ["role"]);
+  assert.deepEqual(Object.keys(published.properties), ["role", "offset", "limit", "version"]);
+
+  const [middle, eof, ...invalid] = ask(evidence(shot, "report", { offset: firstPage.nextOffset, version: firstVersion, limit: 16384 }),
+    evidence(shot, "report", { offset: reportBytes.length, version: firstVersion }),
+    evidence(shot, "report", { offset: 7 }), evidence(shot, "report", { limit: 16385 }),
+    evidence(shot, "report", { offset: reportBytes.length + 1, version: firstVersion }),
+    evidence(shot, "report", { version: `sha256:${"g".repeat(64)}` }),
+    evidence(shot, "report", { path: "fixtures/hud/report.json" }),
+    stats({ evidence: { role: "report" } }), stats({ jobId: shot, wait: 1, evidence: { role: "report" } }),
+    stats({ jobId: shot, offset: 0, evidence: { role: "report" } }));
+  assert.deepEqual(invalid.map(({ result }) => [result.structuredContent.error, result.isError]), invalid.map(() => ["bad_args", true]));
+  const middlePage = middle.result.structuredContent.evidence;
+  assert.deepEqual([middlePage.offset, middlePage.bytes, middlePage.nextOffset, middlePage.version],
+    [split, 16384, split + 16384, firstVersion]);
+  const eofPage = eof.result.structuredContent.evidence;
+  assert.deepEqual([eofPage.offset, eofPage.bytes, eofPage.nextOffset, eofPage.data], [reportBytes.length, 0, null, ""]);
+  const [last] = ask(evidence(shot, "report", { offset: middlePage.nextOffset, version: firstVersion }));
+  const lastPage = last.result.structuredContent.evidence;
+  assert.equal(lastPage.nextOffset, null);
+  assert.deepEqual(Buffer.concat([firstPage, middlePage, lastPage].map((page) => Buffer.from(page.data, "base64"))), reportBytes);
+
+  const changedReport = report.replace("observed", "modified");
+  fs.writeFileSync(file("report.json"), changedReport);
+  const [changed, changedResource, wrongJob, wrongEvidenceRole] = ask(evidence(shot, "report", { offset: split, version: firstVersion }),
+    get(reportUri), evidence(failed, "report"), evidence(mock, "shot"));
+  assert.equal(changed.result.structuredContent.error, "job_evidence_changed");
+  assert.equal(Object.hasOwn(changed.result.structuredContent, "evidence"), false);
+  assert.equal(changedResource.result.contents[0].text, changedReport);
+  assert.deepEqual([wrongJob, wrongEvidenceRole].map(({ result }) => result.structuredContent.error),
+    ["job_evidence_unavailable", "job_evidence_unavailable"]);
+
   // A link from a prior status must never serve bytes that fail current validation.
   fs.writeFileSync(file("sample.png"), png.subarray(0, 24));
   fs.writeFileSync(file("report.json"), "not JSON");
@@ -207,8 +254,9 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   fs.writeFileSync(neighbor, report);
   fs.rmSync(file("report.json"));
   fs.symlinkSync(neighbor, file("report.json"));
-  const [escaped, withoutLink] = ask(get(reportUri), stats({ jobId: shot }));
+  const [escaped, withoutLink, escapedPage] = ask(get(reportUri), stats({ jobId: shot }), evidence(shot, "report"));
   assert.equal(escaped.error.code, -32002);
+  assert.equal(escapedPage.result.structuredContent.error, "job_evidence_unavailable");
   assert.deepEqual(withoutLink.result.content.map(({ type }) => type), ["text"]);
 });
 

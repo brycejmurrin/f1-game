@@ -548,12 +548,54 @@ test("scoped supplemental caller scans and fallback hints stay inside the reques
     const page = await query("lsp_references", "Head.hint", "index.html");
     assert.deepEqual(lsp.memberTextHits("hint", "src/core.js"), []);
     assert.deepEqual(lsp.memberTextHits("hint").map(row => row.file), ["src/outside.js"]);
-    assert.deepEqual(lsp.outsideNote({ symbol: "Head.hint" }, null, "src/core.js"), []);
+    assert.deepEqual(await lsp.outsideNote({ symbol: "Head.hint" }, null, "src/core.js"), []);
     assert.equal(scoped.split("\n")[0].split("; ").at(-1), 'scope path "src/core.js": 1 of 1 resolved references)');
     assert.equal(page.split("; ").at(-1).split(")")[0], "not indexed, verify each");
     assert.equal(page.split("\n")[0].split("): ").at(-1), "index.html:1)");
   } finally {
     lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HTML hints report only JavaScript text in inline script bodies at original source lines", async () => {
+  const { dir, w } = lspFixture("lsp-inline-hints-");
+  const page = "fixtures/page.html", sideScript = "standalone.js";
+  w(page, [
+    "<!-- <script>Head.hint();</script> -->",
+    '<div title="<script>Head.hint()</script>">Head.hint()</div>',
+    "<style><script>Head.hint();</script></style>",
+    "<textarea><script>Head.hint();</script></textarea>",
+    "<template><template><script>Head.hint();</script></template></template>",
+    '<script src="external.js">Head.hint();</script>',
+    '<script type="application/json">{"probe":"Head.hint()"}</script>',
+    "<script type=importmap>{\"imports\":{\"Head.hint\":\"./x.js\"}}</script>",
+    '<script title="quoted >" data-src="inline">',
+    "  // Head.hint();",
+    "  /*",
+    "     Head.hint();",
+    "  */",
+    '  const label = "Head.hint()";',
+    "  const pattern = /Head.hint/;",
+    "  const example = `Head.hint() ${Head.hint()}`;",
+    "  <!-- Head.hint();",
+    "  --> Head.hint();",
+    "  Head.hint();",
+    "</script>",
+    '<script TYPE=" Module ">Head?.hint();</script>',
+    "<SCRIPT TYPE=text/javascript1.5>Head.hint();</SCRIPT>",
+  ].join("\r\n"));
+  w(sideScript, "// Head.hint();\nHead.hint();\n");
+  const lsp = new Lsp({ root: dir, src: "src" });
+  const args = { symbol: "Head.hint" };
+  try {
+    assert.deepEqual(await lsp.outsideNote(args, null, page), [
+      `4 inline script text matches of Head.hint outside src/ (text evidence; not indexed, verify each): ${page}:16, ${page}:19, ${page}:21, ${page}:22`,
+    ]);
+    const legacy = [`2 text matches of Head.hint outside src/ (inline scripts, service worker, other pages; not indexed, verify each): ${sideScript}:1, ${sideScript}:2`];
+    assert.deepEqual(await lsp.outsideNote(args, null, sideScript), legacy);
+    assert.deepEqual(await lsp.outsideNote(args, null), legacy, "automatic page discovery stays bounded");
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
