@@ -271,8 +271,8 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__apex-tools__apex_track_audit", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "status" } },
       { tool_name: "mcp__github__get_me", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1", tool_input: { expr: "1", vm: true } },
       { tool_name: "mcp__js-debugger__debugger_node_test", agent_id: "a1" }, { tool_name: "mcp__js-debugger__output_read", agent_id: "a1" },
-      { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "verify_all" } },
-      { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "verify_change_fast" } },
+      ...["frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"]
+        .map((kind) => ({ tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind } })),
       { tool_name: "mcp__apex-tools__apex_eval", agent_type: "reviewer", tool_input: { expr: "1" } },
       { tool_name: "mcp__chrome-devtools__new_page", transcript_path: "/p/subagents/agent-x.jsonl" }])
       assert.equal(mb(p).status, 0, JSON.stringify(p));

@@ -425,7 +425,7 @@ export function createExtras(ctx) {
     if (!LIST_RE.test(s) || s.startsWith("-")) throw Object.assign(new Error(what), { refuse: refuse("bad_args", `${what} must be ids, commas and * only`, "e.g. settings,garage") });
     return s;
   };
-  /** kind → argv and environment. Every flag is fixed here; callers pick values only. */
+  /** kind → argv and environment. The browser guard reads explicit browser: false for Node-only cases. */
   function jobPlan(kind, a) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
@@ -514,14 +514,14 @@ export function createExtras(ctx) {
         const site = list(a.site, "site");
         return { argv: nodeArgv("shot/flicker-gate.mjs", "--out", path.join(ROOT, "artifacts", "flicker-gate"), ...(site ? site.split(",").flatMap((x) => ["--site", x]) : [])) };
       }
-      case "frame_fleet": return { argv: nodeArgv("shot/frame-report.mjs", "--fleet") };
+      case "frame_fleet": return { browser: false, argv: nodeArgv("shot/frame-report.mjs", "--fleet") };
       case "parts_sweep": {
-        try { return { argv: nodeArgv("car/parts-sweep.mjs", "--json", ...carFilterArgv(a)) }; }
+        try { return { browser: false, argv: nodeArgv("car/parts-sweep.mjs", "--json", ...carFilterArgv(a)) }; }
         catch (e) { throw Object.assign(e, { refuse: refuse("bad_args", e.message, "Use canonical category and team ids from apex_catalog.") }); }
       }
       case "livery_contrast": {
         const t = list(a.team, "team");
-        return { argv: nodeArgv("car/livery-contrast.mjs", "--json", ...(t ? [`--team=${t}`] : [])) };
+        return { browser: false, argv: nodeArgv("car/livery-contrast.mjs", "--json", ...(t ? [`--team=${t}`] : [])) };
       }
       // The sync apex_verify_change_fast outran both the host's ~180 s cap and its own 600 s (a two-commit diff, 2026-10-10).
       // Pinned exactly like the sync tool: --fast --json, never --wait.
@@ -529,16 +529,16 @@ export function createExtras(ctx) {
         if (a.since != null && (typeof a.since !== "string" || a.since.startsWith("-"))) {
           throw Object.assign(new Error("since"), { refuse: refuse("bad_args", "since must be a git ref, not a flag", 'e.g. {"since":"HEAD~2"}.') });
         }
-        return { argv: nodeArgv("ci/verify-change.mjs", "--fast", "--json", ...(a.since ? ["--since", String(a.since)] : []), ...(a.staged ? ["--staged"] : [])) };
+        return { browser: false, argv: nodeArgv("ci/verify-change.mjs", "--fast", "--json", ...(a.since ? ["--since", String(a.since)] : []), ...(a.staged ? ["--staged"] : [])) };
       }
-      case "verify_all": return { argv: nodeArgv("track/verify-track.cjs", "--all", "--quiet") };
-      case "float_all": return { argv: nodeArgv("track/float-audit.cjs", "--all") };
+      case "verify_all": return { browser: false, argv: nodeArgv("track/verify-track.cjs", "--all", "--quiet") };
+      case "float_all": return { browser: false, argv: nodeArgv("track/float-audit.cjs", "--all") };
       // Every circuit built twice (~4 s each): 52 outran apex_graph_parity's
       // 180 s cap at ~46 (2026-10-05). BASE goes by env, never argv.
       case "graph_parity_all": {
         const base = String(a.base || "");
         if (!REF_RE.test(base) || base.startsWith("-")) throw Object.assign(new Error("base"), { refuse: refuse("bad_args", "graph_parity_all needs base: a git ref", 'e.g. {"kind":"graph_parity_all","base":"HEAD~1"} — never omit it (a clean tree passes vacuously).') });
-        return { argv: nodeArgv("track/graph-parity.cjs", "--all"), env: { BASE: base } };
+        return { browser: false, argv: nodeArgv("track/graph-parity.cjs", "--all"), env: { BASE: base } };
       }
       default: throw Object.assign(new Error("kind"), { refuse: refuse("bad_args", `unknown job kind ${kind}`, `One of: ${JOB_KINDS.join(", ")}.`) });
     }
@@ -867,6 +867,9 @@ export function createExtras(ctx) {
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
     const browser = apexJobUsesBrowser(kind);
+    if (browser !== (plan.browser !== false)) {
+      return refuse("job_browser_policy_mismatch", `Job plan and gateway admission disagree for ${kind}.`, "Check the Apex job browser policy before retrying.");
+    }
     const est = estimateLayoutJobMs(kind, plan.argv);
     if (args.dryRun) {
       return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser, ...(est || {}) });
