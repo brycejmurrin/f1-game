@@ -139,6 +139,19 @@ test("lineTransition gives normal and incident motion the same chequered-flag ru
   assert.equal(c.lapTime, 0);
 });
 
+test("a chequered flag already out still counts during a red hold", () => {
+  const R = load({ active: () => false });
+  const winner = { lap: 4, finishT: 100, finished: true };
+  const follower = { lap: 2, lapTime: 60, finished: false };
+  const cars = [winner, follower];
+  R.beginLineStep(cars, false);
+  R.lineTransition(follower, 999, 1, 2, 1000, 3, cars, 101);
+  R.endLineStep();
+  assert.equal(winner.finishT, 100);
+  assert.equal(follower.finished, true, "the lapped follower takes the flag already out");
+  assert.equal(follower.finishT, 101);
+});
+
 // updateCar adds the WHOLE step to lapTime (and raceT) before it tests the
 // line, so a lap used to be timed at the end of the step it crossed in — up to
 // 1/60 s late, and two cars crossing in one step tied on finishT. With `dt`

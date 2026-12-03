@@ -205,26 +205,71 @@ test("a queue held under the red flag is parked, not wedged: no AI accrues stuck
   } finally { m.close(); }
 });
 
-test("the restart grid is the order when the red flag flew, not after the field braked for it (#5783 H1)", async () => {
-  // VM, Monza: cars passed one another while braking for the red (all within 1.8 s of the flag) and
-  // redFlagRestart's prog sort at the restart kept every swap on the grid. Here the "pass" is two
-  // AI cars swapped on the road after the flag is shown.
-  const m = await createGame({ track: "monza" });
-  try {
-    const G = m.G, A = m.apex;
-    A.go(); m.step(240);
-    G.applyCaution({ level: 4, cause: "test" });
-    m.step(2, 1 / 60);   // a frame of presentation ticks: race control is read with the flag out
-    assert.equal(G.cautionLevel(), 4, "the red flag is flying");
-    const rank = () => G.cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
-    const atFlag = rank();
-    const ai = atFlag.filter((c) => !c.human);
-    const [x, y] = [ai[1], ai[2]];
-    for (const k of ["s", "prog", "lap", "x"]) { const t = x[k]; x[k] = y[k]; y[k] = t; }   // y now leads x on the road
-    assert.ok(rank().indexOf(y) < rank().indexOf(x), "the precondition: the swap is a pass by prog");
-    G.cmd.setState("race", "test");
-    assert.equal(G.redFlagRestart(), true);
-    const ix = (list) => list.map((c) => G.cars.indexOf(c));
-    assert.deepEqual(ix(rank()), ix(atFlag), "grid boxes in the order at the flag");
-  } finally { m.close(); }
-});
+for (const flag of ["before", "none", "after"]) {
+  test(`Monza final-lap crossing with red flag ${flag}`, async () => {
+    const m = await createGame({ track: "monza", carMeshes: false, search: "?seed=1" });
+    try {
+      const { G, apex: A } = m;
+      await m.race("monza", "day", "dry", { laps: 3 });
+      m.step(60);
+      const player = G.player, L = G.track.total;
+      for (const [i, c] of G.cars.entries()) if (c !== player && !c.retired) A.retire(i);
+      A.jump((L - 2) / L, 70, 0);
+      player.lap = 3; player.prog = 3 * L - 2;
+      const red = () => G.applyCaution({ level: 4, cause: "test" });
+      if (flag === "before") red();
+      m.step(4);
+      assert.equal(player.lap, 4, "the leader actually crossed the line");
+      assert.equal(player.finished, flag !== "before", "a red can interrupt only a flag that has yet to fall");
+      if (flag === "after") red();
+      if (flag !== "before") {
+        for (let i = 0; i < 240 && G.state === "race"; i++) m.step(1);
+        assert.equal(G.state, "results", "a finish taken on green stands");
+        return;
+      }
+      assert.equal(G.cautionLevel(), 4);
+      assert.equal(G.resultT, 0, "no results countdown during the red hold");
+      for (let i = 0; i < 960 && G.state === "race"; i++) m.step(1);
+      assert.equal(G.state, "count", "race control reaches the automatic standing restart");
+      assert.equal(player.lap, 2, "the grid is behind the line at the start of the original final lap");
+      A.go();
+      A.setInput({ throttle: true, steer: 0 });
+      for (let i = 0; i < 600 && player.lap === 2; i++) m.step(1);
+      assert.equal(player.lap, 3, "the first crossing re-enters the final lap");
+      assert.equal(player.finished, false);
+      assert.equal(G.resultT, 0);
+      A.jump((L - 2) / L, 70, 0);
+      m.step(4);
+      assert.equal(player.finished, true, "the next green final-lap crossing can finish");
+    } finally { m.close(); }
+  });
+}
+
+for (const action of ["automatic restart", "manual restart", "cleared before restart"]) {
+  test(`red-flag order snapshot when using ${action} (#5783 H1)`, async () => {
+    // Simulate two cars swapping places while braking for the red.
+    const m = await createGame({ track: "monza", search: "?seed=1" });
+    try {
+      const { G, apex: A } = m;
+      A.go(); m.step(240);
+      const rank = () => G.cars.filter((c) => !c.retired).sort((a, b) => b.prog - a.prog);
+      const atFlag = rank();
+      G.applyCaution({ level: 4, cause: "test" });
+      assert.equal(G.cautionLevel(), 4, "the red flag is flying");
+      const ai = atFlag.filter((c) => !c.human);
+      const [x, y] = [ai[1], ai[2]];
+      for (const k of ["s", "prog", "lap", "x"]) { const t = x[k]; x[k] = y[k]; y[k] = t; }
+      const afterPass = rank();
+      assert.equal(afterPass[atFlag.indexOf(x)], y, "precondition: the passing car takes the previous leader's slot");
+      if (action === "automatic restart") {
+        for (let i = 0; i < 960 && G.state === "race"; i++) m.step(1);
+      } else {
+        if (action === "cleared before restart") G.applyCaution({ level: 0 });
+        assert.equal(G.redFlagRestart(), true);
+      }
+      assert.equal(G.state, "count");
+      const ix = (list) => list.map((c) => G.cars.indexOf(c));
+      assert.deepEqual(ix(rank()), ix(action === "cleared before restart" ? afterPass : atFlag));
+    } finally { m.close(); }
+  });
+}

@@ -24,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { cachedResult, linterVersion } from "../lib/lint-cache.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const SCAN_DIRS = ["tests/unit", "tests/helpers"];
@@ -82,7 +83,15 @@ export function isAbsoluteExpr(expr) {
   return mentionsRoot(expr);
 }
 
+const LINT_VERSION = linterVersion(import.meta.url);
+
+/** lintSource through the shared result cache (tools/lib/lint-cache.mjs, #7917 m2): same result, one espree parse per
+ *  file content across processes. */
 export function lintSource(src, file = "<src>") {
+  return cachedResult({ namespace: "vm-filename-lint", version: LINT_VERSION, file, src: String(src) }, () => lintSourceUncached(src, file));
+}
+
+export function lintSourceUncached(src, file = "<src>") {
   const { ast, calls } = findVmCalls(src);
   if (!ast) return { file, parseError: true, sites: [] };
   const sites = [];
