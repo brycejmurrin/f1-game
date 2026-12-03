@@ -1351,7 +1351,8 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
   }
   // Row 5 expanded: an opaque fill, so a light car behind it cannot lower the ratio.
   const open = ruleFor(cs, '#cs-cam[aria-expanded="true"]');
-  assert.match(open.decls.get("background"), /^#[0-9a-f]{3,6}$/i, "the open chip's fill is opaque");
+  const fill = open.decls.get("background");
+  assert.equal(resolveColor(fill, tokens, "#ffffff"), resolveColor(fill, tokens, "#000000"), "the open chip's fill is opaque");
   AA(resolveColor(open.decls.get("color"), tokens, "#ffffff"), resolveColor(open.decls.get("background"), tokens, "#ffffff"), "CAMERA open");
   // Row 12: accent red as text goes through --red-ink (red mixed toward --text).
   assert.equal(decl(tokens, ":root", "--red-ink"), "color-mix(in srgb, var(--red) 55%, var(--text))");
