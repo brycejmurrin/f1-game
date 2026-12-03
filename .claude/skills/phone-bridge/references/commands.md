@@ -47,7 +47,7 @@ in `js/agent/apex-bridge.js`), not this table.
 | `set` | a control (`id` / `text` / `data`) and `value`; or `key` (a SETTINGS FILE key) and `value` | control: `{set, value, screen}` through its own UI (a SettingRow's chevron, a select's change, a checkbox's click, a range's input + change); key: `{key, was, now, reload: true}` |
 | `key` | `key` (Escape, Enter, Space, Tab, arrows, Home, End, PageUp, PageDown, Backspace), `id`, `shift` | `{key, to, prevented, screen}`: keydown + keyup on the focused element (or `id`) |
 | `scroll` | `id` (else the page) and one of `by` px, `to` top / bottom, `into` true | `{scrolled, top, height, view}` |
-| `nav` | `flow` tt / race, `track`, `weather`, `tod`, `entry` setup / garage / daily, `go` (default true) | `{ok, screen, state, ms, steps:[{step, ok, screen, ms}], door}`; starts on the title; `door` = `menuPrep().door` |
+| `nav` | `flow` tt / race, `track`, `weather`, `tod`, `entry` setup / garage / daily, `go` (default true); or `to` season / learn / data / watch / studio / help / garage / settings, plus `tab` for settings | `{ok, screen, state, ms, steps:[{step, ok, screen, ms}], door}`; starts on the title; `door` = `menuPrep().door` |
 | `rects` | `ids[]` (1–40 element ids, never a selector) | `{viewport, screen, rects:[{id, x, y, w, h, visible, fontSize}]}` from `getBoundingClientRect` on the device; `{id, missing}` / `{id, refused}` (a denied id, whether or not it is in the page) |
 | `overlaps` | `ids[]` as `rects` | `{screen, checked, skipped, overlaps:[{a, b, x, y, w, h, area}]}`: every visible pair that intersects (#6518 SPEED vs STEER RIGHT) |
 | `drive` | ONE of `to` "box", `laps` 1-5, `seconds` 1-600; `ms` cap (240 000); `wait` false; `handsOff` true; or `stop` / `status` true | `{ok, screen, state, reason, inBox, pit, laps, steps:[{phase, t, s, kph}], pitActions}` (outer `ms` too): `value.ok` = goal met; `reason` box / laps / seconds / timeout / missed / lane-closed / touch / paused / state:… (§Driving) |
@@ -100,6 +100,12 @@ step's `error`: the outer `ok` only says the command ran. A synthetic tap has no
 haptics, tilt permission and fullscreen behave as before the first real touch. `door` is the world behind the garage
 door: `built` (the circuit id built), `dark`, `readyFor` (the circuit, tod and weather the menu prep readied) and
 `want` (the session asked for) and `driveOut`; `readyFor` ≠ the asked tod / weather is the wrong world.
+
+Every other title door: `{"cmd":"nav","args":{"to":"season"}}` taps that door and waits for its screen (`season`,
+`learn`, `datahub` (DATA HUB and WATCH), `studio` (PHOTO STUDIO), `help`, `garage`, `settings`). With `to:"settings"`,
+`tab` opens one settings page: `controls driving display appearance a11y audio graphics visual progress credits
+advanced` (ADVANCED goes through CONTROLS). SAVES & DATA is a denied door and has no tab. `to` takes no flow, track,
+weather, tod, entry or go. The route table is `ROUTES` / `TABS` in `js/agent/apex-bridge.js`.
 
 #5835 drive-out world, all three entries (one comment each; Bryce on the title screen first, a `reload` between):
 
