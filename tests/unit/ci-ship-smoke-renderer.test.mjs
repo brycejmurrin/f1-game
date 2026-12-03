@@ -84,13 +84,18 @@ test("the timings merge is its own workflow, and never pushes to the deploy bran
   assert.match(timings, /git fetch -q origin "\$TIMINGS_BRANCH"/);
   // The train's gate runs ci.yml as a reusable workflow, so its junit lands in
   // the PAGES run; a workflow_run on "CI" alone never sees those samples.
-  // THE TRAIN ONLY (2026-09-30): listening to "CI" as well created a run per
-  // PR completion that the job's `if:` then skipped — 119 skipped runs in
-  // seven hours, queued one at a time, after the `branches:` filter landed.
-  assert.match(timings, /workflows: \["Deploy to GitHub Pages"\]/,
-    "the Pages train's gate is the one full smoke run on the tip, and the only trigger worth a run");
-  assert.doesNotMatch(timings, /workflows: \[[^\]]*"CI"/,
-    "a workflow_run on CI fires for every PR completion and skips (2026-09-29: 119 in 7 h)");
+  // TRAIN CI TOO (2026-12-03, #8353): since train-first Pages reuses the train
+  // PR's verdict and uploads no junit, so the train's own CI run (a
+  // pull_request run on train/**) is the one that measures the folded tip.
+  // Listening to "CI" is safe ONLY with the trigger-level branch filter: without
+  // it every PR completion started a run the `if:` skipped (2026-09-29: 119 in 7 h).
+  const wr = parseYaml(timings).on.workflow_run;
+  assert.deepEqual(wr.workflows, ["Deploy to GitHub Pages", "CI"], "the Pages run and the train's CI run are the runs that measure the tip");
+  assert.deepEqual(wr.branches, ["claude/f1-game-project-26h3ng", "train/**"],
+    "a workflow_run on CI without the branch filter fires for every PR completion and skips (2026-09-29: 119 in 7 h)");
+  const admit = parseYaml(timings).jobs.merge.if;
+  for (const clause of ["startsWith(github.event.workflow_run.head_branch, 'train/')", "head_repository.full_name == github.repository"])
+    assert.ok(admit.includes(clause), `the job's if: must keep ${clause} (a CI run only from a same-repo train/ head; a fork may carry the name)`);
 });
 
 test("the ship filter is ONE job whose answer every smoke shard reads", () => {
