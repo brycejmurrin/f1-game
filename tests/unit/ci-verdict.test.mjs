@@ -168,6 +168,23 @@ test("ci.yml wiring (#2664): REQUIRE_SUCCESS only on a non-draft PR run, naming 
   assert.match(body, /'CI \(draft fast tier\)' \|\| 'CI' \}\}/, "a draft run's success must not carry the required name");
 });
 
+// #7886 m2: the aggregator job checks out only its own script; that stays enough only while the
+// script imports nothing but node: builtins and the job runs nothing else from the tree.
+test("ci.yml ci-verdict: a one-file sparse checkout of a self-contained script", async () => {
+  const fs = await import("node:fs");
+  const { parse } = await import("yaml");
+  const job = parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8")).jobs["ci-verdict"];
+  const co = job.steps.filter((st) => String(st.uses || "").startsWith("actions/checkout@"));
+  assert.equal(co.length, 1, "one checkout");
+  assert.equal(co[0].with["sparse-checkout"], "tools/ci/ci-verdict.mjs");
+  assert.equal(co[0].with["sparse-checkout-cone-mode"], false, "non-cone: just the file, not tools/ci");
+  for (const st of job.steps.filter((x) => x.run)) assert.equal(st.run.trim(), "node tools/ci/ci-verdict.mjs", "the job runs only the checked-out script");
+  const src = fs.readFileSync(path.join(ROOT, "tools/ci/ci-verdict.mjs"), "utf8");
+  const specs = [...src.matchAll(/^\s*import\b[^;]*?from\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']/gm)].map((m) => m[1] || m[2]);
+  const outside = specs.filter((spec) => !spec.startsWith("node:"));
+  assert.ok(specs.length > 0 && outside.length === 0, `ci-verdict.mjs imports ${outside.join(", ")}: the sparse checkout must list it`);
+});
+
 // #3507: a green CI must say which jobs executed and which were skipped.
 test("summary lists executed vs skipped jobs and names the required set", () => {
   const needs = { guards: { result: "success" }, smoke: { result: "success" }, "node-suites": { result: "skipped" }, sweeps: { result: "skipped" } };

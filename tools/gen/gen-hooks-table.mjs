@@ -36,7 +36,7 @@
  *   node tools/gen/gen-hooks-table.mjs --check    # exit 1 when committed ≠ generated
  */
 import { createRequire } from "node:module";
-import { argGate, emit, isMain, readRepo, replaceBlock } from "./gen-lib.mjs";
+import { argGate, emit, isMain, runMain, readRepo, replaceBlock } from "./gen-lib.mjs";
 import { ensureBuilt } from "./ensure-built.mjs";
 
 const require = createRequire(import.meta.url);
@@ -288,12 +288,10 @@ export function render(existing, live, play = []) {
 }
 
 if (isMain(import.meta.url)) {
-  try {
+  await runMain(async () => {
     const gated = argGate(process.argv.slice(2));   // --help / a bad flag answer before the boot
-    if (gated !== null) process.exitCode = gated;
-    else { const { live, play } = await liveSurface(); process.exitCode = emit(TARGET, render(readRepo(TARGET), live, play)); }
-  } catch (e) {
-    process.stderr.write(String(e.message || e) + "\n");
-    process.exitCode = 2;
-  }
+    if (gated !== null) return gated;
+    const { live, play } = await liveSurface();
+    return emit(TARGET, render(readRepo(TARGET), live, play));
+  });
 }

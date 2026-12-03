@@ -14,7 +14,7 @@ window.ScreenArranger = (function () {
   function restoreFocus(root, invoker) {
     const focusable = el => el?.isConnected && !el.disabled && el.getClientRects().length &&
       !el.closest('[hidden], [inert], dialog:not([open]), [aria-disabled="true"]');
-    const target = focusable(invoker) ? invoker : Array.from(root.querySelectorAll("button,select,input,summary,[tabindex]")).find(focusable);
+    const target = focusable(invoker) ? invoker : Array.from(root.querySelectorAll(Dom.FOCUSABLE)).find(focusable);
     target?.focus({preventScroll:true});
   }
 

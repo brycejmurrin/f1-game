@@ -14,25 +14,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { strictFlags } from "../lib/cli-args.mjs";
+import { testcases, normaliseSpec, isSpecFile, testcaseCount } from "../lib/junit.mjs";
+
+export { testcaseCount };
 
 /** Walk every <testcase> with a failure/error child. Yields {name, file}:
  *  `file` is the normalised tests/specs path, or "" when the case has no
  *  classname or one that is not a spec (a setup / import / reporter error). */
 function* failedCases(xml) {
-  // Self-closing testcases are passes; a block has children only on failure
-  // or when the reporter attached output.
-  for (const m of String(xml).matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
-    const attrs = m[1] || "", body = m[2] || "";
-    if (!/<(?:failure|error)\b/.test(body)) continue;
-    const cn = /\bclassname="([^"]*)"/.exec(attrs);
-    const name = /\bname="([^"]*)"/.exec(attrs)?.[1] || "";
-    let file = "";
-    if (cn) {
-      file = cn[1].split(" ")[0].replace(/^\.\//, "");
-      if (!file.startsWith("tests/")) file = "tests/" + file;
-      if (!/\.spec\.js$/.test(file)) file = "";
-    }
-    yield { name, file };
+  for (const tc of testcases(xml)) {
+    if (!tc.failed) continue;
+    yield { name: tc.name || "", file: isSpecFile(tc.spec) ? tc.spec : "" };
   }
 }
 
@@ -57,18 +49,14 @@ export function unattributedFailuresFrom(xml) {
  *  shows were collected and run. The selected-gate verdict checks every PLANNED spec is in this set (#5403). */
 export function testedSpecsFrom(xml) {
   const out = new Set();
+  // A tag scan, not testcases(): an opening tag counts even when the file is cut off before its close.
   for (const m of String(xml).matchAll(/<testcase\b[^>]*?\bclassname="([^"]*)"/g)) {
-    let file = m[1].split(" ")[0].replace(/^\.\//, "");
-    if (!file.startsWith("tests/")) file = "tests/" + file;
-    if (/\.spec\.js$/.test(file)) out.add(file);
+    const file = normaliseSpec(m[1]);
+    if (isSpecFile(file)) out.add(file);
   }
   return [...out].sort();
 }
 
-/** Number of <testcase> elements: a junit with none ran no test body. */
-export function testcaseCount(xml) {
-  return (String(xml).match(/<testcase\b/g) || []).length;
-}
 
 /** Every junit.xml under the per-run reporter folders (root/test-results-NNN/). */
 export function failedSpecsUnder(root, reader = failedSpecsFrom) {

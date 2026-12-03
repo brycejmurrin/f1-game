@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { resolveChromium, normalizeBrowserFlavor } from "../../tools/lib/chromium-path.mjs";
+import { fullChromiumPath, resolveChromium, normalizeBrowserFlavor } from "../../tools/lib/chromium-path.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 test("a headless shell answers when the full Chromium archive was never unpacked", () => {
@@ -42,4 +42,22 @@ test("explicit browser flavor selects only its archive while executable environm
     rmSync(path.join(root, "chromium-999999"), { recursive: true });
     assert.equal(resolveChromium({ ...opts, browserFlavor: "chromium" }), undefined);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("fullChromiumPath: APEX_CHROMIUM, then full Chromium only — never the shell or a system Chrome", () => {
+  const root = mkTmpDir("pw-full-");
+  const full = path.join(root, "chromium-999999/chrome-linux64/chrome");
+  const shell = path.join(root, "chromium_headless_shell-999999/chrome-headless-shell-linux64/chrome-headless-shell");
+  const sys = path.join(root, "bin/chromium");
+  for (const file of [full, shell, sys]) { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, "#!/bin/sh\n"); chmodSync(file, 0o755); }
+  const opts = { env: { PATH: path.join(root, "bin") }, roots: [root], systemPaths: [] };
+  try {
+    assert.equal(fullChromiumPath(opts), full);
+    assert.equal(fullChromiumPath({ ...opts, env: { ...opts.env, APEX_CHROMIUM: sys } }), sys);
+    assert.equal(fullChromiumPath({ ...opts, env: { ...opts.env, APEX_CHROMIUM: "/missing/chrome" } }), full);
+    rmSync(path.join(root, "chromium-999999"), { recursive: true });
+    assert.equal(fullChromiumPath(opts), null, "shell and PATH Chrome are not the GPU tools' browser");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -296,7 +296,7 @@ const FULL = [
   "js/physics/vehicle.js", // tick scratch bags; loads before player-forces.js
   "js/physics/player-forces.js", // human combined-slip / Fy / yaw integrate (carve-headroom A); uses GripSteer after muF
   "js/physics/ai-strategy.js", // tyre-wear pace + stint planner; called directly (AiStrategy.*)
-  "js/physics/ai-start.js",   // AiStart: launch plan + lap-1 calm policy (AiDrive re-exports)
+  "js/physics/ai-start.js",   // AiStart: launch plan + lap-1 calm policy (game.js calls it directly)
   "js/physics/ai-drive.js",
   "js/physics/ai-band.js",   // gap catch-up vs scripted fixed pace (carve-headroom D)
   "js/physics/ai-pace.js",   // AiPace: the AI-only vmax stages of updateCar (#7258)
@@ -953,6 +953,7 @@ const HARD_EDGES = [
   ["js/core/mat4.js", "js/physics/wall-clamp.js"],       // WallClamp binds M4.clamp at eval
   ["js/physics/wall-end-face.js", "js/physics/wall-clamp.js"],   // WallClamp calls WallEndFace.apply(…)
   ["js/physics/wall-clamp.js", "js/game.js"],            // updateCar calls WallClamp.apply(…)
+  ["js/physics/ai-start.js", "js/game.js"],         // updateCar calls AiStart for the launch and lap-1 calm (#7897)
   ["js/physics/ai-drive.js", "js/game.js"],         // updateCar calls AiDrive for AI racecraft
   ["js/physics/ai-band.js", "js/game.js"],          // updateCar calls AiBand for pace catch-up
   ["js/physics/ai-pace.js", "js/game.js"],          // updateCar calls AiPace for the AI-only vmax stages
@@ -1013,6 +1014,7 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
+    "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post.js",

@@ -106,23 +106,34 @@ const DockLayout = (function () {
   const GUIDE_KEY = "hudCutoutGuide";
   function cutoutGuide(root, id) {
     const guides = SettingsExport.CUTOUT_GUIDES;
-    const [mode, , width, height, inset, depth, length] = guides.find(([key]) => key === id) || guides[0];
-    root.setAttribute("data-hud-cutout-guide", mode);
-    if (mode === "safe") return;
-    root.style.setProperty("--cutout-inset", inset / width * 100 + "vw");
-    root.style.setProperty("--cutout-depth", depth / width * 100 + "vw");
-    root.style.setProperty("--cutout-length", length / height * 100 + "svh");
+    const [mode, , width, , inset, depth, length] = guides.find(([key]) => key === id) || guides[0];
+    const vw = root.clientWidth || (typeof window !== "undefined" ? window.innerWidth : width);
+    // Without the catalog viewport width, the physical display origin is unknown.
+    const paint = mode === "safe" || vw !== width ? "safe" : mode;
+    if (root.getAttribute("data-hud-cutout-guide") === paint) return;
+    root.setAttribute("data-hud-cutout-guide", paint);
+    root.style.removeProperty("--cutout-inset");
+    root.style.removeProperty("--cutout-depth");
+    root.style.removeProperty("--cutout-length");
+    if (paint === "safe") return;
+    const scale = 100 / width;
+    root.style.setProperty("--cutout-inset", inset * scale + "vw");
+    root.style.setProperty("--cutout-depth", depth * scale + "vw");
+    root.style.setProperty("--cutout-length", length * scale + "vw");
   }
 
   const ISLAND_TELEMETRY = new Set(["tyre", "damage", "sectors", "limits"]);
   const ISLAND_MAP_GROUP = new Set(["map", "gaps", "flag", "announce"]);
   // iPhone 15 at 852 × 393 CSS px, with 4px beyond the estimated idle cutout.
   const ISLAND_EDGE = Object.freeze({ left: 52, right: 800, top: 130, bottom: 263 });
-  function islandSide(win, doc, setting) {
-    if (setting === "off" || doc.body?.hasAttribute?.("data-dock-edit")) return "";
+  const ISLAND_OPEN_INSET = 16;
+  function islandSide(win, doc, setting, preview) {
+    if (setting === "off") return "";
     const root = doc.documentElement;
     const w = root.clientWidth || win.innerWidth, h = root.clientHeight || win.innerHeight;
     if (w !== 852 || h !== 393 || win.devicePixelRatio !== 3 || !/\biPhone\b/.test(win.navigator?.userAgent || "")) return "safe";
+    if (setting === "safe") return "safe";
+    if (preview != null) return preview === "left" || preview === "right" ? preview : "safe";
     // #8058 measured secondary/270 with the island on the right. This mapping
     // is specific to the opted-in iPhone profile.
     const o = win.screen?.orientation;
@@ -133,19 +144,28 @@ const DockLayout = (function () {
   function islandBounds(side, pad) {
     if (!side) return null;
     if (side === "safe") return { left: pad.sal, right: pad.vw - pad.sar, bottom: pad.vh - pad.sab };
-    return { left: 24, right: side === "right" ? ISLAND_EDGE.right : 828, bottom: pad.vh, leftCutout: side === "left" };
+    return { left: side === "right" ? ISLAND_OPEN_INSET : 24, right: 828, bottom: pad.vh, cutout: side };
+  }
+  function islandHudBand(width) {
+    const viewport = typeof window !== "undefined" && window.visualViewport;
+    const right = viewport?.width > 0 ? (viewport.offsetLeft || 0) + viewport.width : width;
+    return { right: Math.min(width - ISLAND_OPEN_INSET, right), bottom: ISLAND_EDGE.top };
   }
   // Work from the saved widget box. These corrections never enter storage.
-  function islandWidget(id, r, bounds, side, width, doc) {
+  function islandWidget(id, r, bounds, side, width, doc, edge, sideLayout) {
     if (ISLAND_TELEMETRY.has(id) && r.left >= width / 2) {
       if (side === "right" && r.bottom > ISLAND_EDGE.top) {
         bounds.right = Math.min(bounds.right, ISLAND_EDGE.right);
         return 0;
       }
-      const inset = side === "left" ? 8 : 12, shift = 24 - inset;
+      const inset = ISLAND_OPEN_INSET, shift = 24 - inset;
       bounds.right = Math.min(width - inset, bounds.right + shift);
-      if (side === "right") bounds.bottom = Math.min(bounds.bottom, ISLAND_EDGE.top);
-      return shift;
+      if (side === "right") {
+        const band = islandHudBand(width);
+        if (edge) bounds.right = band.right;
+        bounds.bottom = Math.min(bounds.bottom, band.bottom);
+      }
+      return sideLayout ? 0 : shift;
     }
     if (side !== "left" || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
     bounds.left = Math.max(bounds.left, ISLAND_EDGE.left);
@@ -193,13 +213,13 @@ const DockLayout = (function () {
   }
   // Use the whole button inside browser insets (#7726). The measured iPhone
   // profile supplies its own outer bounds and keeps a 44px target in the inset.
-  function limits(pad, r, dx, dy) {
+  function limits(pad, r, dx, dy, rightEdge) {
     const left = r.left - dx, right = r.right - dx, top = r.top - dy, bottom = r.bottom - dy;
-    const target = pad.island?.leftCutout == null ? Infinity : 44;
+    const target = pad.island?.cutout ? 44 : Infinity;
     const w = Math.min(target, r.width), h = Math.min(target, r.height);
     return {
       left: Math.max((pad.island?.left ?? 0) - left, pad.sal + w - right),
-      right: Math.min((pad.island?.right ?? pad.vw) - right, pad.vw - pad.sar - w - left),
+      right: Math.min(rightEdge - right, pad.vw - pad.sar - w - left),
       top: Math.max(-top, pad.sat + h - bottom),
       bottom: Math.min((pad.island?.bottom ?? pad.vh) - bottom, pad.vh - pad.sab - h - top),
     };
@@ -211,6 +231,8 @@ const DockLayout = (function () {
     for (const side of SIDES) {
       const el = docks?.[side];
       if (!el) continue;
+      // With the island on the left, the opposite dock can reach the telemetry edge.
+      const rightEdge = island?.cutout === "left" && inboard(side) < 0 ? pad.vw - ISLAND_OPEN_INSET : island?.right ?? pad.vw;
       const z = zoomOf(el), home = translations.get(el) || ZERO;
       const anchor = { x: home.x * z / (inboard(side) * pad.w), y: -home.y * z / pad.h };
       const g = pad[side] = { z, anchor, base: fullRange(), drag: fullRange(), controls: {} };
@@ -221,9 +243,11 @@ const DockLayout = (function () {
         if (!(r.width > 0 && r.height > 0)) continue;
         // Subtract the old CSS translations at TODAY's zoom: size, shape,
         // rotation and a new fit may have changed the untransformed anchor.
-        entry.range = limits(pad, r, home.x * z + pos.x * bz, home.y * z + pos.y * bz);
+        const dx = home.x * z + pos.x * bz, dy = home.y * z + pos.y * bz;
+        entry.range = limits(pad, r, dx, dy, rightEdge);
+        if (island?.cutout) entry.home = { left: r.left - dx, right: r.right - dx, top: r.top - dy, bottom: r.bottom - dy };
         intersect(g.base, entry.range);
-        intersect(g.drag, limits(pad, r, home.x * z, home.y * z));
+        intersect(g.drag, limits(pad, r, home.x * z, home.y * z, rightEdge));
       }
       intersect(g.drag, g.base);
     }
@@ -280,15 +304,37 @@ const DockLayout = (function () {
       el.style[property] = individual ? tx + "px " + ty + "px" : "translate(" + tx.toFixed(1) + "px, " + ty.toFixed(1) + "px)";
     }
   }
-  function clearLeftCutout(el, g) {
-    let shift = 0;
-    for (const button of Object.values(g.controls)) {
-      if (!button.range) continue;
-      const r = button.el.getBoundingClientRect();
-      if (r.top < ISLAND_EDGE.bottom && r.bottom > ISLAND_EDGE.top) shift = Math.max(shift, ISLAND_EDGE.left - r.left);
-    }
+  function clearCutout(el, g, pad) {
+    const left = pad.island.cutout === "left";
+    const sign = left ? 1 : -1;
     const home = translations.get(el) || ZERO;
-    if (shift > 0) translate(el, home.x + shift / g.z, home.y, false);
+    let needed = 0, room = Infinity;
+    const colliding = [];
+    for (const button of Object.values(g.controls)) {
+      if (!button.home) continue;
+      const pos = translations.get(button.el) || ZERO;
+      const x = home.x * g.z + pos.x * button.z, y = home.y * g.z + pos.y * button.z;
+      const r = button.home, range = button.range;
+      const available = Math.max(0, left ? range.right - x : x - range.left);
+      room = Math.min(room, available);
+      if (r.top + y >= ISLAND_EDGE.bottom || r.bottom + y <= ISLAND_EDGE.top) continue;
+      const shift = left ? ISLAND_EDGE.left - (r.left + x) : r.right + x - ISLAND_EDGE.right;
+      if (shift > 0) {
+        needed = Math.max(needed, shift);
+        colliding.push({ button, shift, available });
+      }
+    }
+    if (!needed) return;
+    // Keep the dock together when it fits. Apply any remaining correction to
+    // the colliding buttons so a distant control cannot be pushed offscreen.
+    const group = Math.min(needed, room);
+    if (group) translate(el, home.x + sign * group / g.z, home.y, false);
+    for (const { button, shift, available } of colliding) {
+      const rest = Math.min(shift, available) - group;
+      if (rest <= 0) continue;
+      const pos = translations.get(button.el) || ZERO;
+      translate(button.el, pos.x + sign * rest / button.z, pos.y, true);
+    }
   }
   // A gesture passes geometry measured at touchdown. Repaint without further
   // layout reads; normal paints re-evaluate bounds after a rotation or refit.
@@ -325,7 +371,7 @@ const DockLayout = (function () {
           : withinRange(value, side, pad, b.range, p);
         translate(b.el, q.x * sx / b.z, q.y * sy / b.z, true);
       }
-      if (pad.island?.leftCutout && g && inboard(side) > 0) clearLeftCutout(el, g);
+      if (pad.island?.cutout && g) clearCutout(el, g, pad);
     }
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
@@ -350,13 +396,14 @@ const DockLayout = (function () {
     const editPreview = () => document.body?.getAttribute?.("data-hud-edit-island");
     function paint(options, updateHud) {
       const root = document.documentElement;
-      const side = islandSide(window, document, store?.get(ISLAND_KEY, "off"));
+      const preview = editPreview() ?? (editing ? editSide || "off" : undefined);
+      const side = islandSide(window, document, store?.get(ISLAND_KEY, "off"), preview);
       const changed = (root.getAttribute?.("data-hud-island") || "") !== side;
       if (changed) {
         if (side) root.setAttribute("data-hud-island", side);
         else root.removeAttribute("data-hud-island");
       }
-      apply(schemeOf(), bag, docks(), options, editPreview() ?? (editing ? editSide : side));
+      apply(schemeOf(), bag, docks(), options, preview ?? side);
       if ((changed || updateHud) && typeof HudLayout !== "undefined") HudLayout.apply();
     }
     let shape = applyShape(store && store.get ? store.get(SHAPE_KEY, null) : null);
@@ -517,7 +564,10 @@ const DockLayout = (function () {
       if (G.announce) G.announce("Dock layout reset for " + s.toUpperCase(), 2, "coach");
     };
 
-    function viewportChanged() { if (toolbar?.dragging()) toolbar.cancelDrag(); else paint(); }
+    function viewportChanged() {
+      syncGuide();
+      if (toolbar?.dragging()) toolbar.cancelDrag(); else paint();
+    }
     // apply() bakes the fractions into PIXELS of the pad at paint time, so a
     // rotation must repaint: a portrait offset kept its pixels in landscape and
     // pushed the dock off the top (the header promises relative placement).
@@ -663,6 +713,6 @@ const DockLayout = (function () {
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
     clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
-    islandSide, islandBounds, islandWidget,
+    islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide,
   });
 })();

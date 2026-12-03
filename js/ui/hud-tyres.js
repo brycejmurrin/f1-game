@@ -30,6 +30,15 @@ const HudTyres = (function () {
     return band(+info.tempS, +info.tempOpt, win);
   }
 
+  // Put the next action first so a narrow card never clips the box lap.
+  function compactPlan(plan) {
+    if (plan.next === undefined) return plan.text;
+    if (plan.next === null) return plan.stops ? "PLAN DONE" : "NO STOP";
+    if (plan.state === "soon") return "BOX NEXT LAP";
+    const box = plan.state === "now" || plan.state === "cheap" ? "BOX NOW" : "BOX L" + plan.next;
+    return plan.code ? box + " · " + plan.code : box;
+  }
+
   const NAMES = {
     S: () => I18n.t("hud.tyre.name.soft", null, "Soft"),
     M: () => I18n.t("hud.tyre.name.medium", null, "Medium"),
@@ -100,6 +109,6 @@ const HudTyres = (function () {
   }
 
   // BAND_FRAC / NAMES stay module-local — paint/label/band cover the chip API.
-  return { band, state, label, compoundChip, paint };
+  return { band, state, label, compoundChip, compactPlan, paint };
 })();
 Object.freeze(HudTyres);

@@ -675,10 +675,13 @@ function buildTTResults() {
   if (els.resMenu) { els.resMenu.textContent = tr("results.menu", null, "MENU"); els.resMenu.dataset.friend = ""; }   // a friend race's NEW FRIEND ROOM label (and action) must not outlive it
   els.resultsTitle.textContent = tr("results.ttTitle", { track: track.def.name }, "{track} — TIME TRIAL");
   winnerChip(els, "");
-  const best = G.player.best;
+  const sessionBest = G.player.best;
+  const classBest = G.records.acceptedBest ? G.records.acceptedBest() : sessionBest;
+  const best = isFinite(classBest) ? classBest : sessionBest;
+  const classNewRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
 
-  // headline: your best lap this session (green if it set a new track record)
-  const { row: head } = pairRow(G.ttNewRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.yourBest", null, "YOUR BEST"),
+  // headline: your best lap this session in the active setup class (green if it set a new track record)
+  const { row: head } = pairRow(classNewRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.yourBest", null, "YOUR BEST"),
     isFinite(best) ? lapClock(G, best) : "-");
   head.className = "res-row you";
   head.style.fontSize = "var(--fs-5)";   // follows TEXT SIZE; a px here did not (UI contract gap 23)

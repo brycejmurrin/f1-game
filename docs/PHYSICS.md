@@ -220,9 +220,15 @@ so garage brakes spend the friction ellipse. Measured end to end:
 
 | aero part | load | top speed | downforce given up | net grip at 70 m/s |
 |---|---|---|---|---|
-| `minimal` | 0.00 | +5.5 % | 42 % | −16.0 % |
-| `medium` | 0.41 | +9.6 % | 57 % | −21.4 % |
-| `ground_effect` | 1.00 | +15.5 % | 78 % | −27.3 % |
+| `minimal` | 0.00 | +5.5 % | 42 % | −23.2 % |
+| `medium` | 0.41 | +9.6 % | 57 % | −31.4 % |
+| `ground_effect` | 1.00 | +15.5 % | 78 % | −43.0 % |
+
+Net grip is `(1 + D·(1 − loss)·q²) / (1 + D·q²) − 1` at `D = DOWNFORCE` 1.3 (#7922; it read −16.0 / −21.4 /
+−27.3 % at 0.65): the same share of a bigger aero term, so open flaps cost more grip in a fast corner. The
+lateral μ is `LAT_MAX·(1 + DOWNFORCE·min(1, (v/vTop)²))` for the player AND the AI (`AI_DF` reads
+`PhysicsConsts.DOWNFORCE`), keyed on speed only: ~2.3 g at rest, ~4.6 g at 230 km/h; Suzuka Spoon 176 km/h
+vs a real 186 (`tools/check/corner-speeds.mjs`, `tests/unit/speed-keyed-downforce-vm.test.mjs`).
 
 The SETUP sheet's rake (rear minus front ride height, from the team's default)
 adds `RH_GAIN = 0.06` of load per unit of rake ON TOP of the wing's normalised
@@ -756,7 +762,7 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   held line inside the band arms `humanYieldT` at a quarter rate (1.2 s of rub,
   then the AI concedes) and the concession holds while the pair is alongside;
   the post-pass lockout applies when the player passes an AI too.
-- **The first lap** (`AiDrive.startCalm`): a launching car, and for 20 s from
+- **The first lap** (`AiStart.startCalm`): a launching car, and for 20 s from
   the green, +0.2 s of headway and half the attack quality; `c.calmUntil` is
   set when the launch ends, so a car placed at speed is never calm.
 - **Street circuits keep the old passing game** (`track.street`). Every gate
@@ -770,7 +776,7 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   next-corner level election and the first-lap calm all stay). After: monaco
   settled 50, conversion 4.8 %, swap-back 13 %, AI-AI contact 73 (base 83).
 
-- **A standing start is a launch** (`AiDrive.launchPlan` / `launchMul`). Every
+- **A standing start is a launch** (`AiStart.launchPlan` / `launchMul`). Every
   AI car used to accelerate identically, so a 22-car grid held its 8 m pitch for
   fifteen seconds and braked for T1 as one train (measured: median gap 8.0–8.6 m
   from t=1 to t=15, all speeds within 2 m/s). Each car now draws, per race, a

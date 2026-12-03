@@ -8,8 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
+import { STOPS_WAIT } from "./lib/conclusions.mjs";
 
-const BAD = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+const BAD = STOPS_WAIT;
 const labels = (p) => (p.labels || []).map((l) => typeof l === "string" ? l : l.name);
 const realCi = (r, sha) => r.head_sha === sha && r.name === "CI" && !/^CI ignored: /.test(r.display_title || "");
 const newest = (xs) => [...xs].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0) || b.id - a.id)[0];
