@@ -691,6 +691,7 @@
     "// #6564: the shipped QUALIFYING grid default, its headless tier fallback; VM, ~10 s.",
     "tests/unit/grid-default-vm.test.mjs",
     "tests/unit/group-junit-per-process.test.mjs",
+    "tests/unit/guards-record.test.mjs",
     "tests/unit/harness-display.test.mjs",
     "// APEX HD delivery (#7919 C0): the one gate to assets/hd/ and the sw.js exclusions.",
     "tests/unit/hd-delivery.test.mjs",

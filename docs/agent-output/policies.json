@@ -746,6 +746,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/guards-record.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "Shell callers parse stdout: `<mode> <base> <tree>` (record) or one job id (job), or nothing on no match; always exit 0"
+    },
     "tools/ci/lib/deploy-tip.mjs": {
       "action": "keep-native",
       "presentation": "native",
