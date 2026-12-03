@@ -713,6 +713,7 @@ const ApexBridge = (function () {
   // construction never the garage, saves or accounts), written the way a settings-file import writes it. Most screens
   // read a stored key at the next reload, so that reply says `reload: true` (send `reload` after the last one).
   const SET_KEY_DENY = /token|career|save|slot|lobby|net|relay|turn|spotify|account/i;
+  const settingsApi = () => (typeof SettingsExport !== "undefined" && Array.isArray(SettingsExport.SPEC) ? SettingsExport : null);
   const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
   async function setControl(el, what, want) {
     if (el.tagName === "SELECT") {
@@ -743,8 +744,8 @@ const ApexBridge = (function () {
   // version) or a `noImport` one, a row's `normalize` first, then its type and `oneOf`. Tables (an object or computed
   // default) are set on their own screen, and a row with no default to type-check needs a `oneOf`.
   function setKey(key, value) {
-    const SE = typeof SettingsExport !== "undefined" ? SettingsExport : null, S = gs();
-    if (!SE || !Array.isArray(SE.SPEC) || !S) throw new Error("the settings store is not up");
+    const SE = settingsApi(), S = gs();
+    if (!SE || !S) throw new Error("the settings store is not up");
     if (typeof key !== "string" || SET_KEY_DENY.test(key)) throw new Error("key not allowed: " + key);
     const row = SE.SPEC.find((r) => r && r.k === key);
     if (!row || row.info || row.noImport) throw new Error("not a settings key: " + key + " (the SPEC rows in js/ui/settings-export.js)");
@@ -771,6 +772,59 @@ const ApexBridge = (function () {
     const [el, what] = findEl(a);
     usable(el, what);
     return { set: what, value: await setControl(el, what, a.value), screen: screenNow() };
+  }
+  // SETTINGS (#6582 unit 4, #7921 m2). `settings {op}` over the SettingsExport.SPEC rows minus SET_KEY_DENY:
+  // `read` every row's effective value (stored, else the shipped default) and whether it is CHANGED; `diff` only the
+  // changed rows with their default; `snapshot` copies the stored values into this page's memory (never the disk, never
+  // a comment); `restore` writes back each row that moved since the snapshot, the way it was stored. `keys` (names) or
+  // `group` narrows any op. read / diff / snapshot are READs; restore is an ACTION and says `reload: true`.
+  let _settingsSnap = null;
+  const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function settingsRows(a) {
+    const SE = settingsApi(), S = gs();
+    if (!SE || !S) throw new Error("the settings store is not up");
+    const keys = a.keys == null ? null : Array.isArray(a.keys) && a.keys.every((k) => typeof k === "string") ? a.keys : null;
+    if (a.keys != null && !keys) throw new Error("settings.keys must be a list of key names");
+    if (a.group != null && typeof a.group !== "string") throw new Error("settings.group must be a string");
+    const rows = SE.SPEC.filter((r) => r && typeof r.k === "string" && !SET_KEY_DENY.test(r.k)
+      && (!keys || keys.includes(r.k)) && (a.group == null || r.group === a.group));
+    const unknown = keys ? keys.filter((k) => !rows.some((r) => r.k === k)) : [];
+    return { S, rows, unknown };
+  }
+  const storedOf = (S, r) => { const v = r.lane === "raw" ? S.raw("apex26." + r.k) : S.get(r.k, undefined); return v === undefined ? null : v; };
+  function defaultOfRow(r) {
+    if (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has && SettingsDefaults.has(r.k)) return SettingsDefaults.get(r.k);
+    return typeof r.def === "function" ? undefined : r.def;   // a computed default needs the game: unknown here
+  }
+  function settings(args) {
+    const a = args || {}, op = a.op || "read";
+    if (!["read", "diff", "snapshot", "restore"].includes(op)) throw new Error("settings.op must be read, diff, snapshot or restore");
+    const { S, rows, unknown } = settingsRows(a);
+    const extra = unknown.length ? { unknown } : {};
+    if (op === "snapshot") {
+      _settingsSnap = { at: Date.now(), values: rows.filter((r) => !r.info && !r.noImport).map((r) => [r, storedOf(S, r)]) };
+      return Object.assign({ op, keys: _settingsSnap.values.length, at: _settingsSnap.at }, extra);
+    }
+    if (op === "restore") {
+      if (!_settingsSnap) throw new Error("no snapshot on this page: send settings {op:\"snapshot\"} first");
+      const want = new Set(rows.map((r) => r.k)), restored = [], failed = [];
+      for (const [r, v] of _settingsSnap.values) {
+        if (!want.has(r.k) || sameJson(storedOf(S, r), v)) continue;
+        const ok = r.lane === "raw" ? (v === null ? S.rawDel("apex26." + r.k) : S.rawSet("apex26." + r.k, String(v))) : S.set(r.k, v === null ? undefined : v);
+        (ok === false ? failed : restored).push(r.k);
+      }
+      return Object.assign({ op, restored, failed, from: _settingsSnap.at, reload: restored.length > 0 }, extra);
+    }
+    const out = {};
+    let changed = 0;
+    for (const r of rows) {
+      const stored = storedOf(S, r), def = defaultOfRow(r);
+      const diff = stored !== null && !r.info && def !== undefined && !sameJson(stored, def);
+      if (diff) changed++;
+      if (op === "diff" && !diff) continue;
+      out[r.k] = op === "diff" ? { value: stored, def } : Object.assign({ value: stored !== null ? stored : def === undefined ? null : def }, diff ? { changed: true } : {}, r.group ? { group: r.group } : {});
+    }
+    return Object.assign({ op, rows: rows.length, changed, settings: out }, _settingsSnap ? { snapshotAt: _settingsSnap.at } : {}, extra);
   }
   // KEY / SCROLL. `key` sends one keydown + keyup (synthetic: not trusted, so it never ends a `drive`) to the focused
   // element or a named one; `scroll` moves a visible element, or the page, by px, to its top / bottom, or brings an
@@ -1084,6 +1138,7 @@ const ApexBridge = (function () {
     tap,
     nav,
     set,
+    settings,
     key,
     scroll,
     screen: () => ({ screen: screenNow(), state: gameState() }),
@@ -1227,6 +1282,7 @@ const ApexBridge = (function () {
     if (c === "ledger") return Object.keys(a).length === 0;
     if (READ_CMDS.has(c)) return true;
     if (c === "drive") return !!(a.stop || a.status);
+    if (c === "settings") return a.op !== "restore";
     if (c !== "call" || !own(CALL_READ, a.method) || !callAllowed(a.method)) return false;
     return CALL_READ[a.method](Array.isArray(a.args) ? a.args : []);
   }

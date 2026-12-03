@@ -795,6 +795,40 @@ test("set: a control through its own UI path, or a SETTINGS FILE key through the
   assert.equal((await b.api.handle({ cmd: "set", args: { key: "radioChat" } })).error, "set needs a value");
 });
 
+test("settings: read / diff the SPEC rows minus the deny list; snapshot and restore in page memory only (#7921 m2)", async () => {
+  const w = wideDom();
+  w.extra.SettingsExport.SPEC.push({ k: "careerSlot", lane: "json", def: 0 }, { k: "bridgeToken", lane: "raw", def: null });
+  const b = load({ search: "", extra: w.extra });
+  const S = (args) => b.api.handle({ cmd: "settings", args });
+  const r0 = await S({});
+  assert.equal(r0.ok, true);
+  assert.equal(r0.value.changed, 0);
+  assert.equal(r0.value.settings.radioChat.value, "normal", "an unset key reads as its default");
+  assert.equal("careerSlot" in r0.value.settings || "bridgeToken" in r0.value.settings, false, "the set deny list holds for reads");
+  assert.equal(r0.value.settings.sndTune.value, null, "a computed default is unknown on the bridge");
+  assert.equal((await S({ op: "snapshot" })).value.keys, 7, "info and noImport rows are never snapshot");
+  const sizeBefore = w.store.size;
+  await b.api.handle({ cmd: "set", args: { key: "radioChat", value: "chatty" } });
+  await b.api.handle({ cmd: "set", args: { key: "buildWorker", value: "0" } });
+  const d = await S({ op: "diff" });
+  assert.deepEqual(plain(d.value.settings), { radioChat: { value: "chatty", def: "normal" }, buildWorker: { value: "0", def: "1" } });
+  assert.equal(d.value.changed, 2);
+  assert.deepEqual(plain((await S({ op: "diff", keys: ["radioChat", "nope"] })).value), { op: "diff", rows: 1, changed: 1,
+    settings: { radioChat: { value: "chatty", def: "normal" } }, snapshotAt: d.value.snapshotAt, unknown: ["nope"] });
+  const rs = await S({ op: "restore" });
+  assert.deepEqual(plain(rs.value.restored).sort(), ["buildWorker", "radioChat"]);
+  assert.equal(rs.value.reload, true);
+  assert.equal(w.store.size, sizeBefore, "restore puts back unset keys as unset");
+  assert.equal((await S({ op: "diff" })).value.changed, 0);
+  assert.equal((await S({ op: "restore" })).value.restored.length, 0, "nothing moved: nothing written");
+  assert.equal((await S({ op: "wipe" })).ok, false);
+  assert.equal((await S({ keys: "radioChat" })).ok, false);
+  const fresh = load({ search: "", extra: w.extra });
+  assert.equal((await fresh.api.handle({ cmd: "settings", args: { op: "restore" } })).error, 'no snapshot on this page: send settings {op:"snapshot"} first');
+  assert.equal(b.api.isRead({ cmd: "settings", args: { op: "diff" } }), true);
+  assert.equal(b.api.isRead({ cmd: "settings", args: { op: "restore" } }), false);
+});
+
 test("key goes to the focused element (allow-listed keys only); scroll moves the page or a visible element", async () => {
   const w = wideDom();
   const b = load({ search: "", extra: w.extra });
