@@ -970,6 +970,7 @@
     "tests/unit/offline-precache-check.test.mjs",
     "// Round-2: a slow/offline navigation to controller.html never gets the game shell; controller.html is precached as optional.",
     "tests/unit/offline-precache-nav.test.mjs",
+    "tests/unit/open-pr-claims.test.mjs",
     "// updateCar OT ahead-scan gate: skip the O(n) walk when gapAhead is unused.",
     "// #8019 D1/D2: orch-restore rebuilds scratch/orch from #1780/#7148 (offline fixture), lint --routine, playbook size; < 1 s.",
     "tests/unit/orch-restore.test.mjs",
