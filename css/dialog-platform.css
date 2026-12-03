@@ -1,7 +1,7 @@
 @layer components {
 /* Apex 26 — dialog platform styles. Load order: tools/manifest.cjs CSS. */
 /* ---------- a screen that is a <dialog> ----------
-   Migrated modals (js/game/topmodal.js) keep `.screen`/`.dim` and every rule
+   Migrated modals (js/ui/modal.js) keep `.screen`/`.dim` and every rule
    above, and only need the UA dialog styling taken back off: a <dialog> arrives
    with `margin: auto`, a solid border, 1em of padding, `background: canvas`,
    `color: canvastext` and `width/height: fit-content`, none of which a

@@ -786,6 +786,7 @@
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
@@ -954,6 +955,7 @@
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
@@ -1177,6 +1179,7 @@
         "tests/unit/agent-determinism-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
@@ -1811,7 +1814,6 @@
         "tests/unit/layout-presets.test.mjs",
         "tests/unit/legend-parts-seed.test.mjs",
         "tests/unit/legends-team.test.mjs",
-        "tests/unit/medal-ledger.test.mjs",
         "tests/unit/overlay-feed.test.mjs",
         "tests/unit/overlay-publisher.test.mjs",
         "tests/unit/overlay-render.test.mjs",
@@ -4623,11 +4625,6 @@
     {
       "path": "js/race/marshal-panels.js",
       "global": "MarshalPanels",
-      "roster": "LAZY_RACE_SESSION"
-    },
-    {
-      "path": "js/race/medal-ledger.js",
-      "global": "MedalLedger",
       "roster": "LAZY_RACE_SESSION"
     },
     {
