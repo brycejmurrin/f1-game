@@ -171,6 +171,31 @@ test("LandmarkKit farm family seats bodies on the foot and roofs on the body top
     "both bodies, then both roofs: one material switch per course");
 });
 
+test("LandmarkKit farm offsets follow a tilted basis in r, u, t order (parity-critical)", () => {
+  const { emitted, kit } = landmarkHarness();
+  const g = Math.atan(0.03), r = [Math.cos(0.4), 0, -Math.sin(0.4)];
+  const u = [0, Math.cos(g), -Math.sin(g)], t = [Math.sin(0.4), Math.sin(g), Math.cos(0.4)];
+  const vadd = (p, v, s) => [p[0] + v[0] * s, p[1] + v[1] * s, p[2] + v[2] * s];
+  const foot = [12.5, 3.25, -40.75], basis = [r, u, t];
+  const stage = {};
+  assert.equal(kit.farmstead(stage, {
+    basis, mat: 1, roofMat: 2,
+    buildings: [{ center: foot, size: [10, 6, 16],
+      door: { offset: [0, 3.5, 8.05], size: [4, 4, 0.3], mat: 3 },
+      silo: { offset: [-8, 0, -2], radius: 2.2, height: 9, mat: 4 } }],
+  }), true);
+  assert.deepEqual(emitted.map((e) => e.kind), ["box", "prism", "box", "cylinder"]);
+  assert.deepEqual([...emitted[0].center], vadd(foot, u, 3));
+  assert.deepEqual([...emitted[1].center], vadd(foot, u, 6));
+  assert.deepEqual([...emitted[2].center], vadd(vadd(foot, u, 3.5), t, 8.05));
+  assert.deepEqual([...emitted[3].center], vadd(vadd(foot, r, -8), t, -2));
+  assert.equal(stage._mat, 0, "farmstead resets the mat it set");
+
+  emitted.length = 0;
+  assert.equal(kit.silo({}, { center: foot, basis, offset: [18, 0, -8], radius: 3, height: 14 }), true);
+  assert.deepEqual([...emitted[0].center], vadd(vadd(foot, r, 18), t, -8));
+});
+
 test("LandmarkKit farm family rejects bad parts without emission", () => {
   const { emitted, kit } = landmarkHarness();
   const foot = { center: [0, 0, 0], size: [10, 6, 16] };
