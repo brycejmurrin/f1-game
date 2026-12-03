@@ -1572,3 +1572,57 @@ test("the home touch editor previews the race dock and restores the title when i
     assert.deepEqual(calls, [true, false]);
   }
 });
+
+// #8396: the bridge's real press() (js/agent/apex-bridge.js) sends pointerdown + pointerup and then a click
+// with detail 1 (#8384). In edit mode the click handler selects only on detail 0, so a bridge tap must select
+// on the pointer pair, and the button underneath must never see the press or the click.
+function bridgePress() {
+  const src = fs.readFileSync(path.join(ROOT, "js/agent/apex-bridge.js"), "utf8");
+  const m = /\n {2}function press\(el\) \{\n[\s\S]*?\n {2}\}\n/.exec(src);
+  assert.ok(m, "press() is a top-level function of the bridge IIFE");
+  // Browser defaults for a constructed event: no pointerId/clientX/detail in the init reads 0.
+  const init = (type, o) => ({ type, pointerId: 0, clientX: 0, clientY: 0, detail: 0, ...o });
+  const ctx = {
+    PointerEvent: function (type, o) { Object.assign(this, init(type, o)); },
+    MouseEvent: function (type, o) { Object.assign(this, init(type, o)); },
+  };
+  // Named and offset so V8 attributes the snippet to press()'s real lines in the bridge (coverage, breakpoints).
+  const lineOffset = src.slice(0, m.index).split("\n").length - 1;
+  return vm.runInNewContext(m[0] + "; press", ctx, { filename: absSrc("js/agent/apex-bridge.js"), lineOffset });
+}
+
+test("a bridge tap through press() selects a .touchbtn in dock edit mode, and the button never fires (#8396)", () => {
+  const press = bridgePress();
+  const { api, made, els, docL } = bootCreate();
+  const seen = [];
+  const btn = (id) => ({
+    id, tagName: "BUTTON", className: "touchbtn", closest() { return this; }, setAttribute() {}, removeAttribute() {},
+    // Document capture first (the edit-mode listeners), then the button's own handler unless capture stopped it.
+    dispatchEvent(e) {
+      let stopped = false;
+      Object.assign(e, { target: this, preventDefault() {}, stopImmediatePropagation() { stopped = true; } });
+      docL[e.type]?.(e);
+      if (!stopped) seen.push(id + ":" + e.type);
+      return true;
+    },
+    click() { this.dispatchEvent({ type: "click", detail: 0 }); },
+  });
+  for (const id of ["btn-throttle", "btn-boost"]) els[id] = btn(id);
+  els["dock-right"].contains = (el) => el === els["btn-throttle"] || el === els["btn-boost"];
+  els["dock-left"].contains = () => false;
+  api.setEditing(true);
+  const target = () => made[0].querySelector("[data-k=target]").value;
+  press(els["btn-boost"]);
+  assert.equal(target(), "btn-boost", "the pointer pair's release selects (onPointerUp → pick)");
+  press(els["btn-throttle"]);
+  assert.equal(target(), "btn-throttle");
+  // pointerup passes through as it does for a human tap (onPointerUp only selects); the press and the click are stopped.
+  assert.deepEqual(seen, ["btn-boost:pointerup", "btn-throttle:pointerup"], "edit mode swallows pointerdown and click: BOOST never toggles");
+  seen.length = 0;
+  // The click alone (detail 1) selects nothing: selection rides the pointer pair, as for a human tap.
+  els["btn-boost"].dispatchEvent({ type: "click", detail: 1 });
+  assert.equal(target(), "btn-throttle", "a detail-1 click is the pointer tap's echo, not a second selection");
+  api.setEditing(false);
+  press(els["btn-boost"]);
+  assert.deepEqual(seen, ["btn-boost:pointerdown", "btn-boost:pointerup", "btn-boost:click"], "outside edit mode the button sees one press");
+});
