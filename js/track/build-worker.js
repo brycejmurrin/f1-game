@@ -4,7 +4,8 @@
 
    A classic worker, not a module: it importScripts the SAME files the page
    runs (ApexRoster.TRACK_VM, the tools/manifest.cjs TRACK_VM list the Node VM
-   builds with), so the build is the unchanged Tracks.build. Its gfx is a
+   builds with; its circuit files swapped for the picker stubs, each build posting
+   its one circuit's file), so the build is the unchanged Tracks.build. Its gfx is a
    RECORDER: each createMesh / createChunkedMesh / createInstancedBatch stores
    its arguments and returns a token, and the page replays the tokens against
    the real backend (TrackBuildClient.replay) — immutable TLX packing and bins are prepared here when requested;
@@ -81,6 +82,22 @@ function sceneryOnce(url) {
   p = p.finally(() => { _sceneryFlight.delete(url); });
   _sceneryFlight.set(url, p);
   return p;
+}
+
+// ONE CIRCUIT PER BUILD (#7918 m8, #7492 P6): init imports the picker stubs (circuit-meta.js), not every
+// js/circuits/ file. A build or preview names its circuit's file; the first import hydrates the stub in
+// place, as the page's ensureCircuit does, so Tracks.LIST indexes and the def stay the page's.
+// A resident def returns null: no await, so no extra turn before the build.
+function circuitOnce(m) {
+  const def = m.circuit ? Tracks.LIST[m.idx] : null;
+  if (!def || def.id !== m.id || Tracks.circuitPayloadResident(def)) return null;
+  return sceneryOnce(m.circuit).then(() => {
+    const all = self.TrackDefs || [];
+    for (let i = all.length - 1; i >= 0; i--) {
+      const d = all[i];
+      if (d && d.id === m.id && d.path && d.path.pts && d.path.pts.length) { Tracks.hydrate(d); return; }
+    }
+  });
 }
 
 // Relative URLs resolve against the PAGE (init's `base`), not this script:
@@ -192,6 +209,8 @@ async function build(m, job) {
     // The page's desktop detail level; Tracks.build resolves it (TrackDetail.resolve) onto track._detail*.
     trackDetail: { detail: m.detail | 0, detailFeatures: m.detailFeatures || {} },
   };
+  const hydrating = circuitOnce(m);
+  if (hydrating) await hydrating;
   if (m.scenery && !_scenery.has(m.scenery)) await sceneryOnce(m.scenery);
   const def = Tracks.LIST[m.idx];
   if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
@@ -275,6 +294,8 @@ self.onmessage = async (e) => {
       // Race-select hero: centreline-only, no meshes / GPU. The page adopts the
       // typed arrays into Tracks.previewCL so TrackMaps.compute stays off the
       // open's long task (D·DP5 / iPhone 15 hitch).
+      const hydrating = circuitOnce(m);
+      if (hydrating) await hydrating;
       const def = Tracks.LIST[m.idx];
       if (!def || def.id !== m.id) throw new Error("worker track list differs at " + m.idx + " (" + (def && def.id) + " != " + m.id + ")");
       if (def._metaOnly || !(def.path && def.path.pts && def.path.pts.length)) {
