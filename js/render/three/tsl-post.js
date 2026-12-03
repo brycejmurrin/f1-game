@@ -53,12 +53,13 @@
     const CSL = !!ctx.contactSS;   // APEX contactSS: tlx.js passes it only on a desktop-class adapter
     const GIM = typeof window !== "undefined" && window.TLXShaders && window.TLXShaders.gi || null;
     // URL-only A/B (D-027), latched at graph build. Default keeps the shipped graph.
-    let ssrReceiverEarly = false;
+    let labs = [];
     try {
-      const labs = new URLSearchParams(location.search).get("lab");
-      ssrReceiverEarly = !!labs && labs.split(",").some((lab) => lab.trim() === "ssrReceiverEarly");
+      labs = (new URLSearchParams(location.search).get("lab") || "").split(",").map((lab) => lab.trim());
     } catch (_) { /* no location in Node / VM */ }
+    const ssrReceiverEarly = labs.includes("ssrReceiverEarly");
     const ssrReceiverKey = ssrReceiverEarly ? "+ssr-receiver-early" : "";
+    const bloomUpPairs = ctx.webgpu === true && !VP.enabled && labs.includes("bloomUpPairs");
 
     // GL bottom-left uv -> the node system's top-left texture space.
     const TL = (u) => vec2(u.x, u.y.oneMinus());
@@ -205,13 +206,33 @@
       const mat = passMaterial(Fn(() => {
         const suv = vec2(VP.uv(V)).toVar();
         const vUV = vec2(suv.x, suv.y.oneMinus()).toVar();
-        const t = vec2(U.texel.mul(spread)).toVar();
-        const tp = (x, y) => vec3(tex.sample(TL(vUV.add(t.mul(vec2(x, y))))).rgb);
-        const s = tp(-1, 1).add(tp(1, 1)).add(tp(-1, -1)).add(tp(1, -1))
-          .add(tp(0, 1).add(tp(0, -1)).add(tp(-1, 0)).add(tp(1, 0)).mul(2.0))
-          .add(tp(0, 0).mul(4.0));
-        return vec4(s.div(16.0), 1.0);
-      })(), key || (additive ? "tlx-post-up-add" : "tlx-post-up"));
+        const tent = () => {
+          const t = vec2(U.texel.mul(spread)).toVar();
+          const tp = (x, y) => vec3(tex.sample(TL(vUV.add(t.mul(vec2(x, y))))).rgb);
+          return tp(-1, 1).add(tp(1, 1)).add(tp(-1, -1)).add(tp(1, -1))
+            .add(tp(0, 1).add(tp(0, -1)).add(tp(-1, 0)).add(tp(1, 0)).mul(2.0))
+            .add(tp(0, 0).mul(4.0)).div(16.0);
+        };
+        if (!bloomUpPairs) return vec4(tent(), 1.0);
+        const s = vec3(0.0).toVar();
+        If(spread.equal(1.0), () => {
+          // #8112: at unit spread, three linear taps give four texels the per-axis
+          // weights [1-f, 2-f, 1+f, f]. Pair adjacent texels by phase f to get
+          // two linear taps per axis. Use native full-texture clamp-to-edge.
+          const sourcePixel = vUV.div(U.texel).sub(0.5).toVar();
+          const base = floor(sourcePixel).toVar(), phase = fract(sourcePixel).toVar();
+          const lowWeight = vec2(3.0).sub(phase.mul(2.0)).toVar();
+          const highWeight = vec2(1.0).add(phase.mul(2.0)).toVar();
+          const lo = base.sub(0.5).add(vec2(2.0).sub(phase).div(lowWeight)).mul(U.texel).toVar();
+          const hi = base.add(1.5).add(phase.div(highWeight)).mul(U.texel).toVar();
+          const tap = (uv) => tex.sample(TL(uv)).level(0).rgb;
+          s.assign(tap(lo).mul(lowWeight.x.mul(lowWeight.y))
+            .add(tap(vec2(hi.x, lo.y)).mul(highWeight.x.mul(lowWeight.y)))
+            .add(tap(vec2(lo.x, hi.y)).mul(lowWeight.x.mul(highWeight.y)))
+            .add(tap(hi).mul(highWeight.x.mul(highWeight.y))).div(16.0));
+        }).Else(() => { s.assign(tent()); });
+        return vec4(s, 1.0);
+      })(), (key || (additive ? "tlx-post-up-add" : "tlx-post-up")) + (bloomUpPairs ? "+bloom-up-pairs" : ""));
       if (additive) {
         m8Additive(mat);
       }
@@ -635,6 +656,8 @@
     // build; otherwise the composite program is byte-identical to the SDR one (tests/unit/tlx-aa.test.mjs).
     const HDR_OUT = +ctx.hdrPeak > 1;
     if (HDR_OUT) C.hdrPeak = uniform(+ctx.hdrPeak);
+    const hdrPeakEarly = HDR_OUT && labs.includes("hdrPeakEarly");
+    const hdrPeakKey = hdrPeakEarly ? "+hdr-peak-early" : "";
     const acesTonemap = (x0) => {
       const x = max(x0, vec3(0.0));
       return clamp(x.mul(C.acesA.mul(x).add(C.acesB))
@@ -712,8 +735,15 @@
         c.assign(toneMap(xw));
         // hdrOut: the curve stretched to the display's peak takes over only in the SDR curve's top (0.7..1 out):
         // shadows and mid-tones are today's pixels, highlights rise towards hdrPeak (tests/unit/tlx-aa.test.mjs).
-        const hi = toneMap(xw.div(C.hdrPeak)).mul(C.hdrPeak);
-        c.addAssign(max(hi.sub(c), vec3(0.0)).mul(smoothstep(0.7, 1.0, c)));
+        const liftHighlights = () => {
+          const hi = toneMap(xw.div(C.hdrPeak)).mul(C.hdrPeak);
+          c.addAssign(max(hi.sub(c), vec3(0.0)).mul(smoothstep(0.7, 1.0, c)));
+        };
+        if (hdrPeakEarly) {
+          // The stretch contributes zero when all three SDR channels are at or
+          // below the shoulder. Negate the full test so unordered values keep the old path.
+          If(c.r.lessThanEqual(0.7).and(c.g.lessThanEqual(0.7)).and(c.b.lessThanEqual(0.7)).not(), liftHighlights);
+        } else liftHighlights();
       });
       If(hdr.lessThanEqual(0.5), () => {
         c.assign(clamp(c.div(max(C.whitePoint, float(1e-3))), vec3(0.0), vec3(1.0)));
@@ -1202,12 +1232,12 @@
     }
     const composite = {
       U: C, V: compV, tex: { bloom: bloomTexN, ssao: ssaoTexN, godray: godrayTexN }, grOffTex,
-      mat: passMaterial(compositeFrag(false), "tlx-post-comp" + ssrReceiverKey),
+      mat: passMaterial(compositeFrag(false), "tlx-post-comp" + ssrReceiverKey + hdrPeakKey),
     };
     // tlx-post.js swaps composite.mat between these two per frame (the shed / cinema can turn the extras off).
     if (HI && GIM && (HI.ssrHi || HI.ssgi)) {
       composite.matBase = composite.mat;
-      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + ssrReceiverKey);
+      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + ssrReceiverKey + hdrPeakKey);
       composite.tex.gi = giTexN; composite.giOffTex = giOffTex;
     }
 
@@ -1478,14 +1508,14 @@
      *    frame's look. */
     const mirror = {
       tex: mirrorTex, U: mirrorU,
-      mat: passMaterial(Fn(() => vec4(mirrorTone(mirrorSample(mirrorTex)), 1.0))(), "tlx-post-mirror"),
+      mat: passMaterial(Fn(() => vec4(mirrorTone(mirrorSample(mirrorTex)), 1.0))(), "tlx-post-mirror" + hdrPeakKey),
       // #7813: the FXAA fold's inset, graded ahead of FXAA into a target the size of the mirror rect (tlx-post.js
       // gradeMirror): the same mirrorTone on the same mirror target. That target IS rect-sized, so screenCoordinate /
       // rect.zw is its own uv, top-left as in mirrorSample; the flip stays with the fold's tap. Implicit derivatives
       // pick the mirror's mip as the fold's explicit ones did.
       grade: { tex: mirrorGradeTex,
         mat: passMaterial(Fn(() => vec4(mirrorTone(vec3(mirrorGradeTex.sample(vec2(screenCoordinate).div(mirrorU.rect.zw)).rgb)
-          .toVar()), 1.0))(), "tlx-post-mirror-grade") },
+          .toVar()), 1.0))(), "tlx-post-mirror-grade" + hdrPeakKey) },
     };
     // The inset's two halves, shared by this pass (the SGSR path) and the FXAA
     // fold: the flipped tap at this fragment, then the composite's grade, tone

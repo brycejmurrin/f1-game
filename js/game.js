@@ -9005,21 +9005,28 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // RACE SETTINGS — js/race/race-settings.js (RaceSettings.create above).
 
 // ── qualifying ───────────────────────────────────────────────────────────────
-// The sheet opens BEFORE the session with the field already simulated, so the
-// player can see what they have to beat and choose whether to drive it or take
-// the simulated time. `q-done` flips the foot from DRIVE/SIMULATE to TO THE GRID.
-// Latched and caught like startRace, but never re-thrown: none of its callers
-// await it, so a rejection reached the global error overlay with the settings
-// screen already hidden and NO menu under it. The menu is where it lands.
+// Qualifying opens with a simulated field. Experiment: hand off a live selector build under the loading card.
+const qualiPacedBuild = (() => { try { return new URLSearchParams(location.search).get("lab")?.split(",").includes("qualiPacedBuild"); } catch (_) { return false; } })();
 function openQuali(fresh, netDone) {
   const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
-  // The scenery may download first: cover it as startRaceCovered does, or the
-  // screen sits blank between RACE settings and the sheet.
+  const valid = () => key === entrySettings() + "|" + !!fresh, paced = qualiPacedBuild && state === "menu";
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
-  // Peer times clear in prepare (a NEW request only): a rival's one-shot QUALI
-  // that lands during the scenery load must survive to the sheet.
-  return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return ensureScenery(idx); },
-    () => openQualiBody(fresh, netDone), () => key === entrySettings() + "|" + !!fresh,
+  // Only a new request clears peers, before any await that can receive their results.
+  return sessionEntry.begin("quali", key, () => { qualiNet.clearPeers(); return paced ? null : ensureScenery(idx); },
+    async (current) => {
+      if (paced) {
+        const live = () => current() && valid() && state === "menu" && !gfxContextLost();
+        const p = _menuGate.prep;
+        if (p?.step && p.building && !p.owner && p.want === idx && p.bkey === buildKey(idx)) p.owner = live;
+        clearTimeout(flybyBuildTimer); _menuGate.generation++;
+        await ensureScenery(idx);
+        if (p?.owner === live) await p.step.catch(() => false);
+        if (live() && !builtWorldFits(Tracks.LIST[idx])) await loadTrackStepped(idx, live);
+        if (!current()) return false;
+        if (!live() || !builtWorldFits(Tracks.LIST[idx])) throw new Error("qualifying track preparation interrupted");
+      }
+      return openQualiBody(fresh, netDone);
+    }, valid,
     (e) => { if (e) Log.error("game", "openQuali failed", e); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); })   // armed so the quit cancels the lobby (friendQualifying would gate every later quali save)
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }

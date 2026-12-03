@@ -256,6 +256,11 @@
     // CANVAS rect, and the cover's logical rect IS the canvas, so the scene filled
     // the square and every reader stretched it h/side (iPhone, 2026-10-26).
     const webgpu = !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);
+    let velocityStoreDiscard = false;
+    try {
+      const labs = webgpu && new URLSearchParams(location.search).get("lab");
+      velocityStoreDiscard = !!labs && labs.split(",").some((lab) => lab.trim() === "velocityStoreDiscard");
+    } catch (_) { /* URL-only lab, off without a browser location */ }
     if (ctx.fixedTargets && ctx.vp && ctx.vp.enabled && ctx.vp.scope) viewportScope = ctx.vp.scope();
     let VP = viewportScope || ctx.vp || null;
     const fixed = !!(ctx.fixedTargets && VP && VP.enabled);
@@ -525,7 +530,7 @@
       chunks: ctx.chunks, shadow,
       sceneTex: sceneRT.texture, sceneTagTex, sceneDepthTex,
       dirtTex, whiteTex, blackTex,
-      trackMaterial, vp: phys ? VP : null, hdrPeak,
+      trackMaterial, vp: phys ? VP : null, hdrPeak, webgpu,
       hi, ownTexture, contactSS: !!ctx.contactSS,
     }, ex || {});
     // A desktop extra that fails to build must not cost the chain: first without this PR's extras (velocity, SSGI
@@ -564,6 +569,7 @@
     }
     // The TAA runs on a frame with nothing else claiming the final pass: no ?viz=, no fixed/cover targets, no SGSR.
     const taaLive = () => !!(AA && !viz && !phys && !(typeof PhotoStudioBody !== "undefined" && PhotoStudioBody.sampling) && !(ctx.wantSpatialUpscale && ctx.wantSpatialUpscale()));
+    const taaVelocity = !!(velocityStoreDiscard && AA?.state().velocity);
 
     // Frames a lazy block may stay shut before its targets are disposed.
     // Eight presents is ~130 ms at 60 Hz: long enough that a one-frame gate
@@ -1717,6 +1723,7 @@
     // storeOp hint of vendored patch 17 (A-P2W, discardHint). apex26.tlxTagDiscard="0" always keeps it.
     const _tagDiscard = ctx.tagDiscard !== false;   // create()'s one read (TLXUtil.tagDiscardOn), shared with the shadow system
     let _tagKeep = true, _tagDiscards = 0, _invTag = null, _invBoth = null;
+    let _velocityDiscards = 0;
     const isGpu = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);
     let _gpuArmed = false;   // A-P2W: depthBegin put patch 17's hint on sceneRT
     function needsTag(opts, F) {
@@ -1764,6 +1771,12 @@
       const ux = Math.fround(sun.ndcx * 0.5 + 0.5), uy = Math.fround(sun.ndcy * 0.5 + 0.5);
       return ux >= 0 && ux <= 1 && uy >= 0 && uy <= 1;
     }
+    function needsVelocity(F) {
+      if (!F.invVP || !F.viewProj) return false;
+      const G = P.gi;
+      return (taaVelocity && taaLive()) || (_hiLive?.motionBlur && G?.motionBlur?.velocity) ||
+        (_hiLive?.ssgi && G?.ssgi && G.giAcc?.velocity && P.composite.matHi && F.invProj && F.proj);
+    }
     // Before the scene pass (tlx.js present): decide, and tell an MSAA target whether to resolve depth.
     function depthBegin(opts, F) {
       // Decide which desktop passes will read these attachments before the scene sets its store ops.
@@ -1773,7 +1786,11 @@
       _tagKeep = !_tagDiscard || !tagOn || (sceneRT.samples | 0) > 0 || needsTag(opts, F);   // A-P2
       // A-P2W: WebGPU fixes a storeOp when the pass BEGINS, so the same decision rides on the
       // target as patch 17's hint before the scene render; depthEnd takes it off. Single-sample only.
-      _gpuArmed = discardHint(sceneRT, _tagKeep ? 0 : 2, !_depthKeep && (sceneRT.samples | 0) === 0);
+      // The MRT still draws velocity (and updates motion history). Skip only
+      // its store when no live post pass can sample it on this frame.
+      const dropVelocity = velocityStoreDiscard && velTex && !viz && !F.noEnv &&
+        !(sceneRT.samples | 0) && !needsVelocity(F);
+      _gpuArmed = discardHint(sceneRT, (_tagKeep ? 0 : 2) | (dropVelocity ? 4 : 0), !_depthKeep && (sceneRT.samples | 0) === 0);
       return _depthKeep;
     }
     // WebGPU leg (vendored three patch 17): store nothing of the attachments in `colorMask` (bit i =
@@ -1797,6 +1814,7 @@
     // (WebGL2: invalidate; WebGPU: depthBegin's hint already did it, count it and take it off).
     function depthEnd() {
       if (_gpuArmed) {
+        if (sceneRT.apexDiscardColor & 4) _velocityDiscards++;
         discardHintOff();
         if (!_tagKeep) _tagDiscards++;
         if (!_depthKeep && (sceneRT.samples | 0) === 0) _depthDiscards++;
@@ -1972,6 +1990,7 @@
         ssrQuality: P.composite.U.ssrQuality.value,
         depth: { discard: _depthDiscard, kept: _depthKeep, discards: _depthDiscards },   // A-P1: the last frame's call
         tag: { discard: _tagDiscard, kept: _tagKeep, discards: _tagDiscards },   // A-P2
+        velocityStore: { on: velocityStoreDiscard, discards: _velocityDiscards },
         blocks: { ssao: _last.ssao, bloom: _last.bloom, shafts: _last.shafts,
                   ssr: _last.ssr, fxaa: _last.fxaa, sgsr: _last.sgsr },
         aa: { traa: !!AA, taa: _last.taa, hdrPeak, ldr: hdrPeak > 1 ? "rgba16f" : "rgba8", state: AA ? AA.state() : null },

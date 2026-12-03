@@ -1106,9 +1106,9 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     let leftBot = bcast && _hudTop ? layoutRect(_hudTop).bottom : 0;
     if (mmR && mmR.width) leftBot = Math.max(leftBot, mmR.bottom);
     if (gapsR && gapsR.width) leftBot = Math.max(leftBot, gapsR.bottom);
+    const dockL = _dockL ? _dockL.getBoundingClientRect() : null;
     // Gaps strip alone (centre flag clears it; TYRES must not lift the flag).
     hStyle(root, "--hud-gaps-b", ((gapsR && gapsR.width ? gapsR.bottom : 0) / chromeZ).toFixed(1) + "px");
-    const dockL = _dockL ? _dockL.getBoundingClientRect() : null;
     // Phone landscape: when the dock-top TYRES anchor would cover the map (HUD
     // 150% broadcast survey), stack TYRES under the left column and extend
     // --hud-left-h so REL / STRATEGY follow. MOVE & SIZE (data-hl-user) wins.
@@ -1381,8 +1381,10 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   // The paint pass measured it under the zoom the cap pass published, so it is
   // the painted tower's length — never re-divide by a lagging currentCSSZoom
   // (ui-redesign: mmCss 142 = 110×staleZoom/zTop).
-  if (_hudTop) void _hudTop.offsetHeight;
-  if (els.minimap) void els.minimap.offsetHeight;
+  if (!_fitRectReuse || !(_dockR || els.hudSectors)) {
+    if (_hudTop) void _hudTop.offsetHeight;
+    if (els.minimap) void els.minimap.offsetHeight;
+  }
   hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
   // The steer cap rides WITH the shared one (set()'s test): absent together, else explicit (never a fall-back
   // to --hud-z-dock). New PAINTED zoom (min()-ed) refits TYRES/LIMITS once.
@@ -1571,7 +1573,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     const br = bot && !bot.hidden ? bot.getBoundingClientRect() : null;
     hStyle(root, "--hud-cluster-y", (br && br.height ? br.top : vpH()).toFixed(1) + "px");
   }
-  radioPaintedCollapse(root);   // terminal: nothing after it may re-run radioTopSlot (hud-metrics-layout.test)
+  radioPaintedCollapse(root, false);   // the remaining clearance reads flush the terminal collapse
   mirrorClear(root);
   if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
   if (els.minimap) void els.minimap.offsetHeight;

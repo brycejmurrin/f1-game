@@ -1307,6 +1307,7 @@ const TLX = (function () {
       // ?lab=postSubmit (URL only, one boot, no storage key: D-027): the post chain submits its passes' command buffers
       // in one call (tlx-post.js SUBMIT HOLD, vendor PATCHES.md §21). OFF until a phone A/B; __tlx.postSubmit(on) flips it for the session.
       let _postSubmitOn = labOn("postSubmit");
+      const _skyCacheExactWarm = isWebGPU() && labOn("skyCacheExactWarm");   // hardware A/B, off by default
 
       // M9 GPU frame timer state
       // supported only where three's timestamp-query feature is present: the
@@ -3626,8 +3627,8 @@ const TLX = (function () {
         if (_instRootOn) for (let i = 0; i < _instRegistry.length; i++) if (!_instRegistry[i].visible) visit(_instRegistry[i]);
         return out;
       }
-      function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly) {   // mirrorOnly: startMirrorWarm (B-F3.1)
-        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: 0 };
+      function drawWarmStage(usePost, useTag, opts, mirrorWarmed, mirrorOnly, skyDrawn = 0) {   // mirrorOnly: startMirrorWarm (B-F3.1)
+        const drawn = { mirror: 0, scene: 0, post: 0, casts: 0, sky: skyDrawn };
         if (!usePost || !post || !post.sceneTarget) { _mirWarmUnswap(); return drawn; }
         // r187 reads a bound target's OWN scissorTest (Renderer._renderScene: `scissorTest = renderTarget.scissorTest`);
         // renderer.setScissorTest() only gates the canvas, so the 1x1 rect needs the target's flag set beside it.
@@ -3659,7 +3660,7 @@ const TLX = (function () {
           if (lit && lit.setSsrMrt) lit.setSsrMrt(false);
           if (fx && fx.setSsrMrt) fx.setSsrMrt(false);
           if (shadowSys && shadowSys.drawWarm) drawn.casts = shadowSys.drawWarm();
-          if (typeof sky !== "undefined" && sky && sky.cacheDrawWarm) drawn.sky = sky.cacheDrawWarm(renderer);   // cacheWarm's compile keys depth on; the bake has none
+          if (!skyDrawn && typeof sky !== "undefined" && sky && sky.cacheDrawWarm) drawn.sky = sky.cacheDrawWarm(renderer);
         } finally {
           _mirWarmUnswap();
           sRT.scissor.copy(sSc); sRT.scissorTest = sST;
@@ -3814,8 +3815,16 @@ const TLX = (function () {
         _tStage = performance.now();
         if (casterWarmOn() && shadowSys && shadowSys.warm) { _gpuLastOperation = "compile-shadow"; await shadowSys.warm(casterSources()); }
         _warmStages.shadow = Math.round(performance.now() - _tStage); _tStage = performance.now();
-        // The sky's E1 cloud-bake program on its own target (MRT null), so no re-bake links it mid-race.
-        if (typeof sky !== "undefined" && sky && sky.cacheWarm) { _gpuLastOperation = "compile-sky-cache"; await sky.cacheWarm(renderer); }
+        // The depthless draw uses the bake's pipeline key. WebGPU compileAsync uses renderer.depth.
+        let skyDrawn = 0;
+        if (typeof sky !== "undefined" && sky) {
+          if (typeof _skyCacheExactWarm !== "undefined" && _skyCacheExactWarm && !_deviceLost &&
+              usePost && post && post.sceneTarget && !_postF.noEnv && drawWarmOn() && sky.cacheDrawWarm) {
+            _gpuLastOperation = "warm-draw-sky-cache";
+            try { skyDrawn = sky.cacheDrawWarm(renderer); } catch (_) { /* the compile warm can still run */ }
+          }
+          if (!skyDrawn && sky.cacheWarm) { _gpuLastOperation = "compile-sky-cache"; await sky.cacheWarm(renderer); }
+        }
         _warmStages.sky = Math.round(performance.now() - _tStage); _tStage = performance.now();   // its own row: it was counted inside "mirror"
         _warmStages.mirror = null;
         if (wantMirrorWarm()) {
@@ -3828,7 +3837,7 @@ const TLX = (function () {
           // Its own guard: a draw that throws costs the draw warm, never a re-run of the compiles above.
           try {
             _gpuLastOperation = "warm-draw";
-            _warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null);
+            _warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null, false, skyDrawn);
             if (post && post.warmSettled) await post.warmSettled();   // the queued canvas compiles, before the live present can race them
             await _gpuSettled(5000);   // the driver's first-draw work is GPU-process side: wait it out here
           } catch (e) {
@@ -4408,13 +4417,16 @@ const TLX = (function () {
       // exactly the synchronous peak game.js frees the old track to avoid.
       function releaseGeometry(geo) {
         if (!geo) return;
-        let w = 0;
-        for (let i = 0; i < meshPool.length; i++) {
-          const m = meshPool[i];
-          if (m.geometry !== geo) { meshPool[w++] = m; continue; }
-          dropWrapper(m, null, true);
+        // acquireMesh registers the geometry before inserting any wrapper.
+        if (meshByGeo.has(geo)) {
+          let w = 0;
+          for (let i = 0; i < meshPool.length; i++) {
+            const m = meshPool[i];
+            if (m.geometry !== geo) { meshPool[w++] = m; continue; }
+            dropWrapper(m, null, true);
+          }
+          meshPool.length = w;
         }
-        meshPool.length = w;
         meshByGeo.delete(geo);
         if (shadowSys && shadowSys.releaseGeometry) shadowSys.releaseGeometry(geo);   // its parked casters too
         _coDrop(geo, !_ownershipFreeDepth);   // R1: its coalesced runs (often the instanced lit program's last holder)
@@ -5290,6 +5302,7 @@ const TLX = (function () {
         multiDraw: () => ({ supported: false, on: false }),
         multiDrawStats: () => ({ supported: false, on: false }),
         get isWebGPU() { return isWebGPU(); },
+        isSoftwareRaster() { return softwareGL || _softAdapter; },
 
         // lifecycle / capability
         init() { return true; },             // already initialised by create()
@@ -5452,11 +5465,17 @@ const TLX = (function () {
           return { __tlx: true, geo: buildGeometry(data), chunked: true, count: (data.idx && data.idx.length) || 0 };
         },
         createTexture(src, opts) {
-          // A retired same-size texture takes this source in place (see _texPool):
-          // its settings below are already these, and needsUpdate re-uploads.
+          // A same-size pooled texture already has the settings below.
+          const canvasSource = typeof src?.getContext === "function";
           let t = takePooledTexture(src);
-          if (t) { t.image = src; _texStat.reused++; }
-          else { t = new THREE.Texture(src); _texStat.made++; }
+          if (t) {
+            t.image = src; _texStat.reused++;
+            if (!t.matrixAutoUpdate && !canvasSource) t.matrixAutoUpdate = true;   // pool kinds distinguish bitmaps, not canvases from images
+          } else {
+            t = new THREE.Texture(src); _texStat.made++;
+            // Canvas atlas UVs belong to geometry/shaders. Source changes leave this matrix intact.
+            if (canvasSource) { t.updateMatrix(); t.matrixAutoUpdate = false; }
+          }
           t.__tlxScope = (typeof TLXShaders !== "undefined" && TLXShaders.memScope ? TLXShaders.memScope.current() : "boot");   // a pooled texture takes the NEW scope
           // Borrow sources by default. A caller-created bitmap must stay open
           // for three's flipY checks/reuploads, then close when its texture dies
@@ -5513,6 +5532,7 @@ const TLX = (function () {
           const t = h && h.tex;
           if (!t || !src || src.width !== t.__tlxPoolW || src.height !== t.__tlxPoolH || _isBitmap(src) !== !!t.__tlxPoolBmp) return false;
           t.image = src;
+          if (!t.matrixAutoUpdate && typeof src.getContext !== "function") t.matrixAutoUpdate = true;
           t.onUpdate = releaseTexSource;
           t.needsUpdate = true;
           // A spare re-filled before its first draw (draft spares park and refill unseen) would otherwise mint its GPU

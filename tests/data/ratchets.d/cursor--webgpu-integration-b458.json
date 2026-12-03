@@ -1,23 +1,27 @@
 {
   "files": {
+    "js/game.js": {
+      "codeLines": 15,
+      "lines": 7
+    },
     "js/render/three/tlx-post.js": {
-      "lines": 16
+      "lines": 35
     },
     "js/render/three/tlx-shadow.js": {
       "lines": 3
     },
     "js/render/three/tlx.js": {
-      "lines": 16
+      "lines": 36
     },
     "js/ui/hud.js": {
-      "codeLines": 10,
-      "lines": 12
+      "codeLines": 12,
+      "lines": 14
     }
   },
   "tree": {
     "assertPins": 3,
-    "assertPinsAll": 4,
-    "eagerCodeBytes": 1956,
+    "assertPinsAll": 5,
+    "eagerCodeBytes": 2919,
     "vmSrcLoads": -1
   }
 }

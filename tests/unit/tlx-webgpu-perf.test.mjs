@@ -401,38 +401,61 @@ test("W6: the draw warm compiles the canvas passes on both sides of the upscale 
   assert.deepEqual(built, [], "no pipeline is built by a live present after the draw warm");
 });
 
-test("W7: the sky cache bake is warmed by a draw keyed like cacheStep's (depth off), not only by compileAsync (depth on)", async (t) => {
+test("W7: the depthless sky draw alone warms the live WebGPU key and preserves bake state", async (t) => {
   // r187 compileAsync keys the render context's depth from renderer.depth; render() from the target's depthBuffer,
   // and the cache targets have none. Census 41021224706 built the bake's pipeline mid-race from cacheStep.
   vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
   const fg = makeFakeGL(64, 64);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
-  const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true, cacheSize: 64 });
-  t.after(() => { sky.dispose(); renderer.dispose(); });
-  let into = null;
+  t.after(() => renderer.dispose());
+  const gpu = new THREE.WebGPUBackend({ canvas: fg.canvas });
+  gpu.renderer = renderer;
+  gpu.attributeUtils.getVertexBufferLayoutCacheKey = () => "same bake layout";
+  const previousTarget = new THREE.RenderTarget(8, 8), previousMRT = TSL.mrt({ output: TSL.vec4(0) });
+  t.after(() => previousTarget.dispose());
+  renderer.setRenderTarget(previousTarget);
+  renderer.setMRT(previousMRT);
+  let stage, keys;
+  const builds = pipelineBuilds(renderer);
   const getForRender = renderer._pipelines.getForRender;
   renderer._pipelines.getForRender = function (ro, ...rest) {
-    if (into && ro.material.customProgramCacheKey && ro.material.customProgramCacheKey() === "tlx-sky-cache") into.add(ro.context.depth);
+    if (ro.material.customProgramCacheKey() === "tlx-sky-cache") {
+      for (const tex of ro.context.textures) gpu.get(tex).format = "rgba16float";
+      assert.equal(renderer.getMRT(), null);
+      assert.equal(renderer.getRenderTarget().depthBuffer, false);
+      keys[stage] = gpu.getRenderCacheKey(ro);
+    }
     return getForRender.call(this, ro, ...rest);
   };
-  const warmed = new Set(), live = new Set();
-  into = warmed;
-  await sky.cacheWarm(renderer);                                   // the compile stage (tlx.js runProgramWarmStages)
-  if (sky.cacheDrawWarm) sky.cacheDrawWarm(renderer);              // the draw stage (drawWarmStage)
-  into = live;
-  sky.uniforms.cloud.value = 0.5;
-  sky.cacheStep(renderer);                                          // the race's first bake band
-  into = null;
-  assert.deepEqual([...live], [false], "the bake renders with no depth attachment");
-  assert.ok(warmed.has(false), `the warm built the bake's no-depth pipeline (warm saw depth ${[...warmed]})`);
+  const T = globalThis.TLXShaders;
+  for (const compile of [true, false]) {
+    const sky = T.sky(THREE, TSL, { chunks: T.chunks(THREE, TSL), cache: true, cacheSize: 64 });
+    t.after(() => sky.dispose());
+    keys = {};
+    if (compile) { stage = "compile"; await sky.cacheWarm(renderer); }
+    const before = sky.cacheState(), autoClear = renderer.autoClear;
+    stage = "draw";
+    assert.equal(sky.cacheDrawWarm(renderer), 1);
+    assert.deepEqual(sky.cacheState(), before, "zero-height draw advances no cache band");
+    assert.equal(renderer.getRenderTarget(), previousTarget);
+    assert.equal(renderer.getMRT(), previousMRT);
+    assert.equal(renderer.autoClear, autoClear);
+    builds.length = 0;
+    stage = "live";
+    sky.uniforms.cloud.value = 0.5;
+    sky.cacheStep(renderer);
+    assert.ok(keys.live && keys.draw === keys.live, "the draw and live WebGPU cache keys match");
+    if (compile) assert.notEqual(keys.compile, keys.live, "compileAsync uses the extra depth key");
+    assert.deepEqual(builds, [], "the first live bake creates no pipeline in the fixture");
+  }
 });
 
 
 test("W8: the production draw warm awaits the queued canvas compiles before it settles and opens the live present", () => {
   // drawWarm only QUEUES the SGSR/FXAA canvas compiles (serialised); _gpuSettled waits on submitted GPU work, not on them.
   const src = read("js/render/three/tlx.js");
-  const i = src.indexOf("_warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null);");
+  const i = src.indexOf("_warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null,");
   assert.ok(i > 0, "the entry draw warm call is where the test expects it");
   const after = src.slice(i, src.indexOf("_gpuSettled(5000)", i));
   assert.match(after, /await post\.warmSettled\(\)/, "warmSettled is awaited between drawWarmStage and _gpuSettled");
