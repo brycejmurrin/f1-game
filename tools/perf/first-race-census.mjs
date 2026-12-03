@@ -13,8 +13,8 @@
 //        [--ls "apex26.k=v ..."] [--json artifacts/perf/first-race-census.json]
 //
 // Output: `= first-race-census track=… api=… warm=… pre=N post=M sync=S misses=K dist=…m docs=D navigations=N` and one line per pipeline built
-// after lights-out: `  +<s> <state> key=<matCache key|-> <obj> <mat> rt=<target> sx=<±1> attrs=<…> <build ms>`. A run whose final
-// read finds no hook prints `= first-race-census FAILED hookLost …` and exits 1.
+// after lights-out: `  +<s> <state> key=<matCache key|-> <obj> <mat> rt=<target> sx=<±1> attrs=<…> <build ms>`.
+// An invalid run saves a partial JSON receipt, prints FAILED plus the reason, and exits 1.
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/first-race-census.mjs") ? process.argv.slice(2) : [], "Usage: node tools/perf/first-race-census.mjs [options]\nFirst-race pipeline census: TLX WebGPU on Lavapipe, one driven first lap; every createRenderPipeline after\n--help prints this and exits 0.");
 import { startStaticServer, launchChromium, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
@@ -48,11 +48,11 @@ export function parseArgs(argv) {
 
 // Page side, after boot: name every pipeline three's backend builds, stamped with the game state it landed in.
 export function hookPipelines() {
-  const P = window.__frc = { pipes: [], lightsAt: null };
   const T = typeof GLX !== "undefined" ? GLX.__tlx : null, be = T && T.renderer && T.renderer.backend;
   if (!be || typeof be.createRenderPipeline !== "function") return "no three backend";
+  const P = { pipes: [], lightsAt: null, backend: be, wrapper: null };
   const o = be.createRenderPipeline;
-  be.createRenderPipeline = function (ro, promises) {
+  P.wrapper = be.createRenderPipeline = function (ro, promises) {
     const a = performance.now();
     try { return o.apply(this, arguments); } finally {
       try {
@@ -69,11 +69,11 @@ export function hookPipelines() {
       } catch (_) { /* naming is best-effort; the build itself already returned */ }
     }
   };
+  window.__frc = P;
   // Lights-out by the clock too: a race whose first frame builds nothing still marks it.
   (function poll() { try { if (P.lightsAt == null && window.__apex.info().state === "race") P.lightsAt = performance.now(); } catch (_) { /* booting */ }
     if (P.lightsAt == null) requestAnimationFrame(poll); })();
-  let api = null; try { api = T.backendState().api; } catch (_) { /* older TLX */ }
-  return "ok " + (api || (be.isWebGPUBackend ? "webgpu" : "webgl2"));
+  return "ok " + (be.isWebGPUBackend ? "webgpu" : be.isWebGLBackend ? "webgl2" : "unknown");
 }
 
 // Page side: per-stage ms of the last count frames and the first race frames (#3673 goal 3: the device's first race frame
@@ -118,11 +118,29 @@ export function installScript(cpu) {
 })();`;
 }
 
-/** The console summary and exit code of one run. A run whose final read found no window.__frc is hookLost: a failed
- * census, never "0 late pipelines" (#5283). Pure: the unit test runs it. */
+/** Page-side receipt. Verify the wrapper is still bound to the current backend. */
+export function readPost() {
+  const P = window.__frc, D = window.__lfDrive || {};
+  const T = typeof GLX !== "undefined" ? GLX.__tlx : null, be = T?.renderer?.backend;
+  let ms = null;
+  try { ms = T?.memState?.(); } catch (_) { /* material diagnostics are optional */ }
+  return { hookActive: !!(P?.wrapper && P.backend === be && be.createRenderPipeline === P.wrapper),
+    api: be?.isWebGPUBackend === true ? "webgpu" : be?.isWebGLBackend === true ? "webgl2" : null,
+    pipes: P?.pipes ?? null, lightsAt: P?.lightsAt ?? null, prev: window.__frcPrev || [],
+    dist: D.dist ?? null, off: D.off, err: D.err, matMissKeys: ms?.matMissKeys,
+    frames: window.__frcFrames || null, mat: ms ? [ms.matHit, ms.matMiss, ms.matEvict] : null };
+}
+
+/** The console summary and exit code of a complete or partial census. */
 export function summarize(r, o) {
   const post = r.post || {};
-  const hookLost = !Array.isArray(post.pipes);
+  const hookLost = post.hookActive !== true || !Array.isArray(post.pipes);
+  const targetDist = o.lap * 50;
+  const failures = [];
+  if (hookLost) failures.push("hookLost");
+  if (post.api !== "webgpu") failures.push("wrongBackend");
+  if (!Number.isFinite(post.dist) || post.dist < targetDist) failures.push("incompleteDrive");
+  if (r.error) failures.push(r.error.stage);
   const docs = [...(post.prev || []), { pipes: post.pipes || [], lightsAt: post.lightsAt }];
   const all = docs.flatMap((d) => d.pipes || []);
   const late = [], groups = [];
@@ -130,8 +148,8 @@ export function summarize(r, o) {
   const missNew = (post.matMissKeys || []).filter((k) => !((r.pre || {}).matMissKeys || []).includes(k));
   const navs = (r.navigations || []).length;
   const lines = [];
-  lines.push(`= first-race-census${hookLost ? " FAILED hookLost" : ""} track=${o.track} tod=${o.tod || "default"} hook=${r.hook} lavapipe=${o.lavapipe} ` +
-    `pre=${all.length - late.length} post=${late.length} sync=${late.filter((p) => !p.async).length} groups=${groups.length} misses=${missNew.length} dist=${post.dist}m` +
+  lines.push(`= first-race-census${failures.length ? " FAILED " + failures.join(",") : ""} track=${o.track} tod=${o.tod || "default"} hook=${r.hook} lavapipe=${o.lavapipe} ` +
+    `pre=${all.length - late.length} post=${late.length} sync=${late.filter((p) => !p.async).length} groups=${groups.length} misses=${missNew.length} dist=${Number.isFinite(post.dist) ? Math.round(post.dist) + "m" : "unknown"}` +
     ` docs=${docs.length} navigations=${navs}` +
     // matMiss / matEvict deltas over the lap: an evicted warm material is re-minted as a NEW identity, so its pipelines build again.
     (r.pre && r.pre.mat && post.mat ? ` matMiss=+${post.mat[1] - r.pre.mat[1]} matEvict=+${post.mat[2] - r.pre.mat[2]} (pre ${r.pre.mat.join("/")})` : ""));
@@ -139,8 +157,11 @@ export function summarize(r, o) {
   const evs = [["wx-flip " + o.wxFlip, r.wxFlipAt], ["cam-flip " + o.camFlip, r.camFlipAt], ["finish", r.finishAt]].filter((e) => e[1] != null);
   for (const [i, [name, at]] of evs.entries()) { const end = i + 1 < evs.length ? evs[i + 1][1] : Infinity;
     lines.push(`  ${name} at ${at}ms: ${all.filter((p) => p.at >= at && p.at < end).length} pipelines built after it`); }
-  if (hookLost) lines.push("  hookLost: the final read found no window.__frc (the document was replaced and the hook did not re-install); navigations: " +
+  if (hookLost) lines.push("  hookLost: no active pipeline hook on the final document; navigations: " +
     JSON.stringify(r.navigations || []));
+  if (post.api !== "webgpu") lines.push(`  wrongBackend: expected TLX WebGPU, read ${post.api || "no TLX backend"}`);
+  if (failures.includes("incompleteDrive")) lines.push(`  incompleteDrive: ${post.dist ?? "unknown"}m of ${targetDist}m`);
+  if (r.error) lines.push(`  ${r.error.stage}: ${r.error.message}`);
   for (const p of groups) lines.push(`  +${((p.at - (p.lightsAt || p.at)) / 1000).toFixed(1)}s x${p.n} ${p.state} key=${p.key || "-"} ${p.obj} ${p.mat} ` +
     `rt=${p.rt} sx=${p.sx} tr=${p.transparent} attrs=${p.attrs}${p.indexed ? " idx" : ""} ${p.ms}ms${p.async ? " async" : ""}`);
   for (const k of missNew) lines.push(`  miss ${k}`);
@@ -148,7 +169,7 @@ export function summarize(r, o) {
   if (fr) for (const [i, row] of [...fr.count.slice(-3), ...fr.race.slice(0, 6)].entries()) lines.push(`  frame ${i} ${row[0]} ${row[1]}ms ${JSON.stringify(row[2])}`);
   if (r.profiles) lines.push("profiles: " + r.profiles.join(" ") + "  (node tools/perf/cpuprofile-summary.mjs <file>)");
   lines.push("json: " + o.json);
-  return { hookLost, lines, exitCode: hookLost ? 1 : 0 };
+  return { hookLost, failures, lines, exitCode: failures.length ? 1 : 0 };
 }
 
 /** The pipelines built after lights-out (state "race"), grouped by what a pre-mint keys on. Pure: the unit test runs it. */
@@ -163,14 +184,15 @@ export function latePipelines(pipes, lightsAt) {
 }
 
 async function run(o) {
-  const server = await startStaticServer(process.cwd());
-  let browser = null;
+  let server, browser, page, stage = "server";
   const out = { started: new Date().toISOString(), ...o };
   try {
+    server = await startStaticServer(process.cwd());
+    stage = "browser";
     browser = await launchChromium(o.lavapipe ? { args: [...WEBGPU_LAVAPE_CHROMIUM_ARGS, "--headless=new"], env: { ...process.env, ...WEBGPU_LAVAPE_ENV } }
       : { args: ["--enable-unsafe-webgpu", "--disable-background-timer-throttling"] });
     const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true });
-    const page = await ctx.newPage();
+    page = await ctx.newPage();
     await page.addInitScript((ls) => {
       window.__TEST_MODE = true;
       localStorage.setItem("apex26.gfxBackend", "three");
@@ -188,49 +210,64 @@ async function run(o) {
     const profs = {};
     if (o.cpu) { const cdp = await ctx.newCDPSession(page); await cdp.send("Profiler.enable"); await cdp.send("Profiler.setSamplingInterval", { interval: 100 });
       cdp.on("Profiler.consoleProfileFinished", (e) => { profs[e.title] = e.profile; }); }
+    stage = "boot";
     await gotoGame(page, server.url, 180000);
-    await page.waitForFunction(() => typeof GLX !== "undefined" && GLX.__tlx && GLX.__tlx.renderer, null, { polling: 200, timeout: 180000 });
     // The init script hooks once the backend exists; a TLX without createRenderPipeline never reports ok.
     out.hook = await page.waitForFunction(() => window.__frcHook, null, { polling: 100, timeout: 10000 }).then((h) => h.jsonValue()).catch(() => "no three backend");
     out.hookFrames = await page.evaluate(() => (window.__frcFrames ? "ok" : "no PerfSpans"));
+    if (out.hook !== "ok webgpu") return out;
     // The device's entry (devicefarm-iphone.mjs KICK_API): race() and the lights run out on their own. --go skips the
     // countdown, so state is "race" before the entry warm even starts and every warm build reads as post-lights.
+    stage = "raceEntry";
     await page.evaluate(async ([t, tod, cam, go]) => { const A = window.__apex; await (tod ? A.race(t, tod, "dry") : A.race(t, undefined, "dry"));
       try { A.camera(cam); } catch (_) { /* unknown mode: keep default */ }
       if (go) A.go(); }, [o.track, o.tod, o.cam, o.go]);
     await page.waitForFunction(raceGate, null, { polling: 500, timeout: 300000 });
     out.pre = await page.evaluate(() => { let ms = null; try { ms = GLX.__tlx.memState(); } catch (_) { /* none */ }
       return { matMissKeys: ms && ms.matMissKeys, mat: ms && [ms.matHit, ms.matMiss, ms.matEvict], warm: ms && ms.warm }; });
+    stage = "drive";
     await page.evaluate(() => window.__lfDrive.start());
     // --wx-flip <weather>: drive half the distance in the entry weather, flip live (__apex.weather), drive the rest.
     // Every pipeline stamped at or after out.wxFlipAt is one the first wet (or dry) frames compiled mid-race.
     if (o.wxFlip) {
-      await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 25, { polling: 2000, timeout: o.lap * 3000 }).catch(() => {});
+      await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 25, { polling: 2000, timeout: o.lap * 3000 });
       out.wxFlipAt = await page.evaluate((w) => { const t = Math.round(performance.now()); window.__apex.weather(w); return t; }, o.wxFlip);
     }
     // --cam-flip <mode>: cut to another camera at three quarters distance (a camera the entry warm did not draw with).
     if (o.camFlip) {
-      await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 37.5, { polling: 2000, timeout: o.lap * 4500 }).catch(() => {});
+      await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 37.5, { polling: 2000, timeout: o.lap * 4500 });
       out.camFlipAt = await page.evaluate((c) => { const t = Math.round(performance.now()); window.__apex.camera(c); return t; }, o.camFlip);
     }
-    await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 50, { polling: 2000, timeout: o.lap * 6000 }).catch(() => {});
+    await page.waitForFunction((m) => window.__lfDrive.dist >= m, o.lap * 50, { polling: 2000, timeout: o.lap * 6000 });
     await page.evaluate(() => window.__lfDrive.stop());
     // --finish: take the flag (results camera, ceremony, results sheet) and let it draw for 12 s.
     if (o.finish) {
+      stage = "finish";
       out.finishAt = await page.evaluate(() => { const t = Math.round(performance.now()); window.__apex.finishRace({ ceremony: true }); return t; });
       await page.waitForTimeout(12000);
     }
+    stage = "profiles";
     if (o.cpu) { mkdirSync("artifacts/profiles", { recursive: true });
       out.profiles = Object.entries(profs).map(([k, p]) => { const f = `artifacts/profiles/first-race-${k}.cpuprofile`; writeFileSync(f, JSON.stringify(p)); return f; }); }
-    out.post = await page.evaluate(() => { const P = window.__frc || null, D = window.__lfDrive || {}; let ms = null; try { ms = GLX.__tlx.memState(); } catch (_) { /* none */ }
-      // No P = the hook is lost: pipes stays null so summarize() fails the census instead of printing post=0.
-      return { pipes: P ? P.pipes : null, lightsAt: P ? P.lightsAt : null, prev: window.__frcPrev || [], dist: Math.round(D.dist || 0), off: D.off, err: D.err,
-        matMissKeys: ms && ms.matMissKeys, frames: window.__frcFrames || null, mat: ms && [ms.matHit, ms.matMiss, ms.matEvict] }; });
+  } catch (e) {
+    out.error = { stage, message: String(e?.message || e) };
   } finally {
+    if (page && !page.isClosed()) {
+      let timer;
+      try {
+        out.post = await Promise.race([page.evaluate(readPost), new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("final page read timed out")), 10000);
+        })]);
+      } catch (e) {
+        out.error ??= { stage: "readPost", message: String(e?.message || e) };
+      } finally { clearTimeout(timer); }
+    }
+    const { failures, exitCode } = summarize(out, o);
+    out.verdict = { failures, exitCode };
     mkdirSync(path.dirname(o.json), { recursive: true });
     writeFileSync(o.json, JSON.stringify(out, null, 1));
     if (browser) await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 15000))]);
-    if (server.close) server.close();
+    if (server?.close) server.close();
   }
   return out;
 }

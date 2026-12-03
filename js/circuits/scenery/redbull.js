@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["redbull"] =
   function (api) {
-      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound } = api;
+      const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound, landmarkKit } = api;
       // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
       // Ask the same question first, so a hill that overlaps a parallel stretch
       // is skipped instead of staged and dropped (295 per build here
@@ -669,15 +669,22 @@
           size: [42, 18, 38],
           basis: b,
         }, (stage) => {
-          addBox(stage, vadd(a.c, a.u, 4.5), [18, 9, 24], [0.52, 0.32, 0.18], b);
-          addPrism(stage, vadd(a.c, a.u, 9), [22, 5.5, 27], [0.34, 0.18, 0.12], b);
+          if (!landmarkKit) return;
+          // Barn + deep-eaved roof + silo (landmarkKit farm family, #7874 m3).
           // Silo clear of the barn eaves — was clipping the roof prism (clip-audit
-          // severe 3.78 m at frac 0.55).
+          // severe 3.78 m at frac 0.55). Its cone cap stays here (no kit cone).
+          landmarkKit.barn(stage, {
+            center: a.c, size: [18, 9, 24], color: [0.52, 0.32, 0.18], basis: b,
+            roof: { size: [22, 5.5, 27], color: [0.34, 0.18, 0.12] },
+            silo: { offset: [18, 0, -8], radius: 3.0, height: 14, color: [0.68, 0.70, 0.68], segments: 8 },
+          });
           const silo = vadd(vadd(a.c, a.r, 18), a.t, -8);
-          addCyl(stage, silo, 3.0, 14, [0.68, 0.70, 0.68], 8, b);
           addCone(stage, vadd(silo, a.u, 14), 3.1, 2.6, [0.40, 0.42, 0.40], 8, b);
-          addBox(stage, vadd(vadd(vadd(a.c, a.r, -13), a.t, 5), a.u, 2.5),
-                 [8, 5, 12], [0.64, 0.48, 0.28], b);
+          // Flat-topped implement shed.
+          landmarkKit.barn(stage, {
+            center: vadd(vadd(a.c, a.r, -13), a.t, 5), size: [8, 5, 12],
+            color: [0.64, 0.48, 0.28], basis: b, roof: false,
+          });
         });
       }
 

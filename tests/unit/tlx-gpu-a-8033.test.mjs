@@ -18,7 +18,7 @@ const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/t
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/shared/assets.js", "js/core/mat4.js", "js/render/shared/puddles.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js",
   "js/render/three/tsl-post.js", "js/render/three/tsl-aa.js", "js/render/three/tlx-post.js", "js/render/three/tsl-lit.js",
-  "js/render/three/tsl-surface.js"])
+  "js/render/three/tsl-surface.js", "js/render/three/tsl-viewport.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 const PUDDLES_K = vm.runInThisContext("Puddles.K");
 
@@ -38,7 +38,7 @@ function fragWgsl(renderer, mesh) {
 }
 
 // The post chain (the tsl-gi.test.mjs rig): `features` forced on by name, contactSS picks the long contact march.
-async function postWgsl(features, contactSS = false) {
+async function postWgsl(features, contactSS = false, search = "") {
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
@@ -49,6 +49,8 @@ async function postWgsl(features, contactSS = false) {
   globalThis.GfxQuality = { detail: () => 0, FEATURES, feature: (n) => on.has(n) };
   const had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
+  const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { configurable: true, value: { search } });
   const identity = new THREE.Matrix4().elements;
   let post;
   try {
@@ -58,6 +60,7 @@ async function postWgsl(features, contactSS = false) {
   } finally {
     T.post = orig;
     if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage;
+    if (location) Object.defineProperty(globalThis, "location", location); else delete globalThis.location;
     delete globalThis.GfxQuality;
   }
   const q = (mat) => fragWgsl(renderer, new THREE.QuadMesh(mat));
@@ -79,11 +82,113 @@ function block(src, at) {
   throw new Error("unbalanced block");
 }
 
+async function withPostGraph(check) {
+  const fake = makeFakeGL(64, 32);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const targets = [], textures = [], materials = [], viewports = [];
+  const previousLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  try {
+    await renderer.init();
+    const T = window.TLXShaders;
+    const target = () => {
+      const rt = new THREE.RenderTarget(64, 32);
+      targets.push(rt);
+      return rt.texture;
+    };
+    const build = (search, { webgpu = true, fixed = false, hdrPeak = 1, agx = false } = {}) => {
+      Object.defineProperty(globalThis, "location", { configurable: true, value: { search } });
+      const depth = new THREE.DepthTexture(64, 32);
+      textures.push(depth);
+      const vp = fixed ? T.viewport(THREE, THREE.TSL, { enabled: true }).scope() : null;
+      if (vp) viewports.push(vp);
+      return T.post(THREE, THREE.TSL, {
+        chunks: T.chunks(THREE, THREE.TSL), blackTex: target(), whiteTex: target(), sceneTex: target(),
+        sceneDepthTex: depth, webgpu, vp, hdrPeak, agx,
+        ownTexture: (tex) => textures.push(tex), trackMaterial: (mat) => materials.push(mat),
+      });
+    };
+    check(build, (mat) => fragWgsl(renderer, new THREE.QuadMesh(mat)));
+  } finally {
+    if (previousLocation) Object.defineProperty(globalThis, "location", previousLocation);
+    else delete globalThis.location;
+    for (const vp of viewports) vp.dispose();
+    for (const mat of materials) mat.dispose();
+    for (const t of [...textures, ...targets]) t.dispose();
+    renderer.dispose();
+  }
+}
+
+test("#8112: four bloom taps only on native WebGPU, unpadded targets and exact unit spread", async () => {
+  await withPostGraph((build, wgsl) => {
+    const lab = "?lab=hdrPeakEarly,bloomUpPairs";
+    const base = build("");
+    const candidate = build(lab);
+    const gl = build(lab, { webgpu: false });
+    const fixed = build(lab, { fixed: true });
+    const fixedBase = build("", { fixed: true });
+    const taps = (s) => [s.match(/\btextureSample\(/g)?.length || 0, s.match(/\btextureSampleLevel\(/g)?.length || 0];
+    const program = (p, select) => wgsl(select(p).mat);
+    for (const select of [(p) => p.upAdd, (p) => p.upFinal, (p) => p.upAddFixed[0], (p) => p.upFinalFixed]) {
+      const legacyMat = select(base).mat, activeMat = select(candidate).mat;
+      assert.equal(activeMat.customProgramCacheKey(), legacyMat.customProgramCacheKey() + "+bloom-up-pairs");
+      assert.equal(activeMat.blending, legacyMat.blending);
+      assert.equal(activeMat.blendSrc, legacyMat.blendSrc);
+      assert.equal(activeMat.blendDst, legacyMat.blendDst);
+      const active = wgsl(activeMat);
+      const unitSpread = /if \([^{}\n]*== 1\.0[^{}\n]*\) \{/.exec(active);
+      assert.ok(unitSpread, "unit spread comparison is exact");
+      const paired = block(active, active.indexOf("{", unitSpread.index));
+      assert.deepEqual(taps(paired), [0, 4], "unit spread uses four level-0 samples");
+      const otherwise = active.indexOf("else", unitSpread.index + unitSpread[0].length - 1 + paired.length);
+      assert.ok(otherwise > 0);
+      assert.deepEqual(taps(block(active, active.indexOf("{", otherwise))), [9, 0], "other values keep the nine-tap tent");
+      assert.deepEqual(taps(wgsl(legacyMat)), [9, 0]);
+      assert.ok(program(base, select) === program(gl, select), "WebGL2 material stays on the shipped graph");
+      assert.ok(program(fixedBase, select) === program(fixed, select), "physical targets keep their viewport-mapped graph");
+      assert.equal(select(gl).mat.customProgramCacheKey(), legacyMat.customProgramCacheKey());
+      assert.equal(select(fixed).mat.customProgramCacheKey(), legacyMat.customProgramCacheKey());
+    }
+    assert.equal(candidate.upAdd.mat.blending, THREE.CustomBlending);
+    assert.equal(candidate.upFinal.mat.blending, THREE.NoBlending);
+  });
+});
+
+test("HDR peak lab guards the shoulder assignment in the ACES and AgX post and mirror shaders", async () => {
+  await withPostGraph((build, wgsl) => {
+    const entry = (mat) => {
+      const s = wgsl(mat);
+      return s.slice(s.indexOf("@fragment"));
+    };
+    const shoulder = (line) => line.includes("smoothstep(") && /0\.7(?!\d)/.test(line);
+    for (const agx of [false, true]) {
+      const lab = "?lab=hdrPeakEarly";
+      const hdr = build("", { hdrPeak: 2.5, agx });
+      const candidate = build(lab, { hdrPeak: 2.5, agx });
+      const sdr = build("", { agx });
+      const sdrWithLab = build(lab, { agx });
+      for (const select of [(p) => p.composite.mat, (p) => p.mirror.mat, (p) => p.mirror.grade.mat]) {
+        const base = select(hdr), active = select(candidate);
+        assert.equal(active.customProgramCacheKey(), base.customProgramCacheKey() + "+hdr-peak-early");
+        assert.equal(select(sdrWithLab).customProgramCacheKey(), select(sdr).customProgramCacheKey());
+        assert.ok(entry(select(sdr)) === entry(select(sdrWithLab)), "the SDR fragment entry stays identical");
+        const activeSrc = entry(active);
+        const guard = activeSrc.split("\n").find((line) => line.includes("if") && (line.match(/<= 0\.7/g)?.length || 0) === 3);
+        assert.ok(guard, "gate tests the SDR shoulder threshold in all three channels");
+        const gatedStretch = block(activeSrc, activeSrc.indexOf("{", activeSrc.indexOf(guard))).split("\n").find(shoulder);
+        const baseStretch = entry(base).split("\n").find(shoulder);
+        assert.ok(baseStretch && gatedStretch);
+        assert.equal(gatedStretch.search(/\S/), baseStretch.search(/\S/) + 1, "the whole stretched tone curve runs inside the guard");
+      }
+    }
+  });
+});
+
 const post = await postWgsl(["ssrHi", "gtao", "dof", "ssaoHi"]);
 const postLong = await postWgsl(["gtao"], true);
+const postReceiverEarly = await postWgsl(["ssrHi", "gtao", "dof", "ssaoHi"], false, "?lab=postSubmit,ssrReceiverEarly");
 
 test("#7939 m1: the SSR receiver depth is read once, behind the free gates, and reused for the view position", () => {
-  for (const [name, src] of [["base", post.base], ["hi", post.hi]]) {
+  for (const [name, src] of [["base", post.base], ["hi", post.hi], ["lab base", postReceiverEarly.base], ["lab hi", postReceiverEarly.hi]]) {
     assert.ok(src, `${name} composite built`);
     const gate = src.match(/if \( \( (nodeVar\d+) < 0\.9999 \) \) \{/);
     assert.ok(gate, `${name}: the sky gate tests a depth var`);
@@ -105,6 +210,29 @@ test("#7939 m1: the SSR receiver depth is read once, behind the free gates, and 
     assert.match(head, new RegExp(`\\( \\( ${D} \\* 2\\.0 \\) - 1\\.0 \\)`), `${name}: P reconstructs from the read depth`);
     // The two neighbour taps for the normal stay (2 reads at shifted uvs).
     assert.equal((head.match(new RegExp(`textureLoad\\( ${depthU},`, "g")) || []).length, 2, `${name}: the dpx/dpy neighbour taps`);
+  }
+});
+
+test("SSR receiver lab moves the exact-zero road and car tests ahead of the normal taps", () => {
+  for (const variant of ["base", "hi"]) {
+    const beforeNormal = (src) => {
+      const sky = src.match(/if \( \( nodeVar\d+ < 0\.9999 \) \) \{/);
+      assert.ok(sky, `${variant}: sky gate exists`);
+      const body = block(src, src.indexOf("{", sky.index));
+      const firstTap = body.indexOf("textureLoad(");
+      assert.ok(firstTap > 0, `${variant}: normal depth taps exist`);
+      assert.match(body.slice(firstTap), /if \( \( nodeVar\d+ > 0\.001 \) \) \{[\s\S]*?for \(/,
+        `${variant}: the full mask threshold still protects the march`);
+      return body.slice(0, firstTap);
+    };
+    const baseline = beforeNormal(post[variant]);
+    const lab = beforeNormal(postReceiverEarly[variant]);
+    const roadFade = /smoothstep\( \( object\.nodeUniform\d+ \* 2\.8 \)/;
+    const carFade = /smoothstep\( -3\.0, -1\.0, /;
+    const gates = [baseline, lab].map((shader) => [roadFade.test(shader), carFade.test(shader)]);
+    assert.deepEqual(gates, [[false, false], [true, true]], `${variant}: the lab guards both near fades`);
+    assert.equal((lab.match(/nodeVar\d+ > 0\.0 \)/g) || []).length, 2,
+      `${variant}: both road and car tag weights must be nonzero`);
   }
 });
 

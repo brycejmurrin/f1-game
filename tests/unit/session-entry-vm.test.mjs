@@ -407,6 +407,87 @@ test("paced track completion abandons canceled and superseded worlds before adop
   }
 });
 
+test("paced qualifying adopts the matching selector build and reuses the resident world", async () => {
+  const h = await createGame({ carMeshes: false, search: "?seed=1&lab=qualiPacedBuild" });
+  try {
+    const tracks = h.sandbox.Tracks, sync = tracks.build;
+    const bundles = vm.runInContext("LazyBundles.live()", h.ctx), need = bundles.need;
+    let showSheets;
+    const sheetGate = new Promise((resolve) => { showSheets = resolve; });
+    bundles.need = (names, opts) => names.includes("qualiSheet")
+      ? sheetGate.then(() => need(names, opts)) : need(names, opts);
+    h.G.trackIdx = tracks.LIST.findIndex((t) => t.id === "monza");
+    const doc = h.sandbox.document;
+    doc.getElementById("race-settings").hidden = false;
+    doc.getElementById("select").hidden = true;
+    doc.getElementById("overlay").hidden = true;
+    let release, live, pacedCalls = 0, syncCalls = 0;
+    tracks.build = (...args) => { syncCalls++; return sync(...args); };
+    tracks.buildPaced = (def, opts, ownsBuild) => new Promise((resolve) => {
+      pacedCalls++;
+      live = ownsBuild;
+      release = () => resolve(live() ? sync(def, opts) : null);
+    });
+    h.G.scheduleFlybyTrack();
+    h.flushTimers();
+    assert.ok(await h.settle(() => !!release), "the selector already entered a cold build");
+    assert.equal(pacedCalls, 1);
+    doc.getElementById("race-settings").hidden = true;
+    assert.equal(live(), false, "the selector loses its old owner when Race Settings closes");
+    h.G.netPlay.rivalDriverIds = () => ["rival:0"];
+    const entry = h.made.QualiNet.openQualiForNet(() => {});
+    await tick();
+    assert.equal(live(), true, "qualifying takes ownership of the compatible build");
+    assert.equal(doc.getElementById("loading").hidden, false);
+    assert.equal(doc.getElementById("quali").hidden, true);
+    h.made.QualiNet.onPeerQuali({ driverId: "rival:0", t: 80 });
+    release();
+    await tick();
+    assert.equal(h.G.track, null, "the selector cannot publish before the qualifying bundle is ready");
+    assert.equal(doc.getElementById("quali").hidden, true);
+    showSheets();
+    await entry;
+    assert.equal(doc.getElementById("quali").hidden, false);
+    assert.equal(doc.getElementById("loading").hidden, true);
+    assert.equal(doc.getElementById("q-go").disabled, false, "the peer time arrived during the joined build");
+    const world = h.G.track;
+    assert.ok(world && world.def.id === "monza");
+    await h.made.QualiNet.openQualiForNet(() => {});
+    assert.strictEqual(h.G.track, world, "the next entry keeps the matching resident world");
+    assert.deepEqual([pacedCalls, syncCalls], [1, 0]);
+  } finally { h.close(); }
+});
+
+test("paced qualifying cannot publish a late world or sheet after quitting", async () => {
+  const h = await createGame({ carMeshes: false, search: "?seed=1&lab=qualiPacedBuild" });
+  try {
+    const tracks = h.sandbox.Tracks, sync = tracks.build;
+    let release, live, built, frees = 0;
+    tracks.buildPaced = (def, opts, ownsBuild) => new Promise((resolve) => {
+      live = ownsBuild;
+      release = () => { built = sync(def, opts); resolve(built); };
+    });
+    const free = tracks.free;
+    tracks.free = (world, gfx) => { if (world === built) frees++; return free(world, gfx); };
+    const entry = h.made.QualiNet.openQualiForNet(() => {});
+    assert.ok(await h.settle(() => !!release), "cold qualifying started a stepped build");
+    assert.ok(live());
+    const doc = h.sandbox.document;
+    assert.equal(doc.getElementById("quali").hidden, true);
+    h.G.quitToMenu();
+    const cars = h.G.cars;
+    assert.equal(live(), false);
+    release();
+    await entry;
+    assert.equal(frees, 1, "the stale build returned a world and the loader freed it");
+    assert.notStrictEqual(h.G.track, built);
+    assert.strictEqual(h.G.cars, cars);
+    assert.equal(h.G.session, "race");
+    assert.equal(doc.getElementById("quali").hidden, true);
+    assert.equal(doc.getElementById("loading").hidden, true);
+  } finally { h.close(); }
+});
+
 test("custom-track production observer runs only once the committed entry still owns the generation", async () => {
   const source = gameSource();
   const observer = source.slice(source.indexOf("  if (!_customTrackStarts.has(request))"), source.indexOf("  request.catch", source.indexOf("  if (!_customTrackStarts.has(request))")));
