@@ -1510,44 +1510,6 @@ function aiSetup(team) {
   return CareerAiDev.fittedOf(career, team);
 }
 
-const TOP_TIER = 1;      // tier 0-1: the seats worth taking
-const MID_TIER = 3;      // tier 2-3: where the climbers are
-
-function rolloverMarket() {
-  // The moves are RECORDED, not just made. The market has always swapped seats
-  // and the player never learned about it — the grid simply looked different
-  // next year, which reads as the game being inconsistent rather than as a
-  // story. `career.moves` is what the season summary prints.
-  career.moves = [];
-  const swaps = Math.floor(rnd(career.year, "mkt", "n") * 3);   // 0, 1 or 2
-  for (let i = 0; i < swaps; i++) {
-    const seats = gridSeats().filter((s) => Teams.isReal(s.team) && !isPlayerSeat(s));
-    const rate = (s) => DriverRatings.overall(ratingOf(s));
-    const top = seats.filter((s) => s.team.tier <= TOP_TIER)
-      .sort((a, b) => rate(a) - rate(b))[0];
-    const mid = seats.filter((s) => s.team.tier > TOP_TIER && s.team.tier <= MID_TIER)
-      .sort((a, b) => rate(b) - rate(a))[0];
-    // Nobody has earned the move — a swap that downgrades the top team is a bug,
-    // not a story, and this is also the natural stop after the first trade.
-    if (!top || !mid || rate(mid) <= rate(top)) break;
-    career.moves.push({
-      code: mid.driver.code, name: mid.driver.name,
-      from: mid.team.id, fromName: mid.team.name,
-      to: top.team.id, toName: top.team.name,
-      out: top.driver.code, outName: top.driver.name,
-    });
-    swapSeats(top, mid);
-  }
-}
-function swapSeats(a, b) {
-  career.seats[a.id] = driverRec(b.driver);
-  career.seats[b.id] = driverRec(a.driver);
-  const da = career.dev[a.id];
-  const db = career.dev[b.id];
-  if (db) career.dev[a.id] = db; else delete career.dev[a.id];
-  if (da) career.dev[b.id] = da; else delete career.dev[b.id];
-}
-
 const HIRE_MIN = 12;          // nobody drives for nothing
 const HIRE_RAISE_MAX = 0.45;  // the steepest ask a good year can produce
 
@@ -1609,36 +1571,18 @@ function hirePending() {
     salary: hire.salary }, hire.pending) : null;
 }
 
-function marketValue(dStand) {
-  const me = seasonDriverId(career.team, career.seat);
-  const i = dStand.findIndex((r) => r.id === me);
-  const n = dStand.length;
-  const pct = n > 1 ? (n - 1 - Math.max(i, 0)) / (n - 1) : 1;
-  return clamp(0.5 * career.rep + 0.5 * pct * 100, 0, 100);
+// The driver market lives in js/career/career-market.js (#7879 m2); Career hands it its own helpers.
+let marketApi = null;
+function market() {
+  return marketApi || (marketApi = CareerMarket.create({
+    data: () => career, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
+    seasonDriverId, salaryFor, goalFor, ambition, teamOf,
+  }));
 }
-function offerBar(tier) { return 92 - tier * 18; }
-
-function offerFrom(team, years) {
-  return {
-    teamId: team.id, years,
-    salary: salaryFor(team, career.rep),
-    goal: goalFor(team, ambition(), career.year),
-  };
-}
-function makeOffers(mv) {
-  if (career.flavour === "myteam") return [];
-  const years = clamp(1 + Math.floor(mv / 40), 1, 3);
-  const mine = teamOf(career.team);
-  const out = [];
-  if (mine) out.push(offerFrom(mine, years));
-  const willing = Teams.LIST
-    .filter((t) => Teams.isReal(t) && t.id !== career.team && mv >= offerBar(t.tier))
-    .sort((a, b) => a.tier - b.tier
-      || rnd(career.year, "offer", a.id) - rnd(career.year, "offer", b.id));
-  const extra = Math.floor(rnd(career.year, "offer", "n") * 3);   // 0-2 beyond the renewal
-  for (const t of willing.slice(0, extra)) out.push(offerFrom(t, years));
-  return out;
-}
+const rolloverMarket = () => market().rolloverMarket();
+const marketValue = (dStand) => market().marketValue(dStand);
+const makeOffers = (mv) => market().makeOffers(mv);
+const offerBar = (tier) => CareerMarket.offerBar(tier);
 function offers() { return career ? career.offers : []; }
 
 function weakerSeat(team) {
@@ -1696,7 +1640,7 @@ function acceptOffer(i, reviewed) {
     const seat = preview.seat;
     career.team = team.id;
     career.seat = seat;
-    // DEVELOPMENT FOLLOWS THE DRIVER (docs/CAREER.md); unlike swapSeats() the seats
+    // DEVELOPMENT FOLLOWS THE DRIVER (docs/CAREER.md); unlike CareerMarket's swapSeats() the seats
     // do not trade, so the AI taking the old seat starts clean.
     const newId = seasonDriverId(career.team, career.seat);
     if (career.dev && oldId !== newId) {

@@ -141,6 +141,7 @@ const BUNDLES = {
     "js/career/regulations.js": () => typeof Regulations !== "undefined",
     "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
     "js/career/experience.js": () => typeof CareerExperience !== "undefined",
+    "js/career/career-market.js": () => typeof CareerMarket !== "undefined",   // Career.rollover(): the career screen awaits this bundle first
   }, () => {   // mirrors career.js engage()
     if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
     if (Career.applyRegs() && Career.save) Career.save({ migration: true });

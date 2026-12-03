@@ -56,7 +56,7 @@ function boot(disk) {
       setLegality: (_t, id) => state.legality.push(id) },
   });
   for (const f of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js", "js/career/save-migrate.js",
-    "js/core/store.js", "js/career/career-planning.js", "js/career/career.js"])
+    "js/core/store.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   return { Career: vm.runInContext("Career", ctx), store: vm.runInContext("GameStore.store", ctx), state };
 }

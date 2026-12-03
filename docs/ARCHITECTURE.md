@@ -225,6 +225,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `regulations.js` | `Regulations` | LAZY_CAREER | career regulation eras. |
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
+| `career-market.js` | `CareerMarket` | LAZY_CAREER | CAREER driver market: the winter seat swaps (career.moves), market value and the offer ladder. |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
 
 **`js/ui/`**

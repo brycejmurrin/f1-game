@@ -1422,13 +1422,14 @@ const LAZY_CAREER_UI = [
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
 
-// Career-only bodies (15.6 KB stripped): AI winter development, era regulations, the experience ledger. No boot
+// Career-only bodies: AI winter development, era regulations, the experience ledger, the driver market. No boot
 // stub (a stub would defeat the consumers' typeof guards): ensureCareerBody() loads them at idle, at the career
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
   "js/career/ai-dev.js",
   "js/career/experience.js",
+  "js/career/career-market.js", // CareerMarket: the driver market Career.rollover()/marketValue() create at call time (#7879 m2)
 ];
 const LAZY_CAREER_EDGES = [];
 
