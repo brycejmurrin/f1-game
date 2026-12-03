@@ -1643,7 +1643,7 @@ test("train-shrink: a stale-baseline row is no car red, unless the same signatur
   assert.equal(classifyRed({ fails: new Map(), tipNames: () => [] }), null, "no tooling block read: the red stands");
 });
 
-test("train-shrink: a halved cap bounds only the red train's cars; the rest of the queue boards at full size", async () => {
+test("train-shrink: a halved cap bounds only the red train's cars; the rest of the queue boards the stacked train (split bisect)", async () => {
   const { bisectAccept } = await import("../../tools/ci/merge-train.mjs");
   const acc = bisectAccept({ suspects: new Set([1, 2, 3, 4, 5, 6]), cap: 3 });
   const took = Array.from({ length: 12 }, (_, i) => i + 1).filter((pr) => acc({ car: { pr } }).ok);
@@ -1665,11 +1665,31 @@ test("train-shrink: a halved cap bounds only the red train's cars; the rest of t
     assert.equal(r.error, undefined, r.error);
     const aboard = r.cars.map((c) => c.pr);
     assert.equal(r.cap, 1, "a red train of 2 halves its own cars to 1");
-    assert.equal(aboard.filter((n) => n === 3 || n === 4).length, 1, "one of the red train's cars rides");
-    assert.deepEqual(aboard.filter((n) => ![3, 4].includes(n)).sort(), [1, 2, 5], "every car that never rode the red train boards");
+    assert.equal(aboard.length, 1, JSON.stringify(aboard));
+    assert.ok([3, 4].includes(aboard[0]), "one of the red train's cars rides");
+    // SPLIT BISECT (#8353 row 4): the bisect train carries only suspects; every other car rides the train stacked on it
+    assert.deepEqual(r.dropped.filter((d) => d.why.startsWith("parallel: ")).map((d) => d.pr).sort(), [1, 2, 5], JSON.stringify(r.dropped));
     assert.ok(r.dropped.some((d) => [3, 4].includes(d.pr) && d.why.includes("it rode the red train")), JSON.stringify(r.dropped));
     const s = await planTrain({ request, cwd: f.dir, now, carGate: ok, bisect: false });
     assert.deepEqual(s.cars.map((c) => c.pr).sort(), [1, 2, 3, 4, 5], "the screen measures every car; the build applies the cap");
+  } finally { f.rm(); }
+});
+
+test("split bisect (#8353 row 4): a bisect with no suspect left to board folds the other cars as one mixed train", async () => {
+  const f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    // a red train of ONE car: that car is excluded until its head changes, so no suspect can board
+    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-3" }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [{ pr: 3, head: f.heads[3], ref: "car-3" }] }) };
+    const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    const logs = [];
+    const r = await planTrain({ request, cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l) });
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual(r.cars.map((c) => c.pr).sort(), [1, 2, 4, 5], "the others never wait on a bisect that cannot run");
+    assert.ok(logs.includes("  split bisect: no suspect boards, so the other cars fold as one mixed train"), logs.join("\n"));
   } finally { f.rm(); }
 });
 

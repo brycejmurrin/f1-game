@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY } from "../../tools/ci/merge-train.mjs";
+import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
 
 const sha = (c) => c.repeat(40);
 const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, labels: [{ name: "land" }], ...o });
@@ -78,4 +78,20 @@ test("row 5: bothChecks needs both; the first refusal is the verdict", () => {
   assert.deepEqual(bothChecks(a(false), () => assert.fail("not run"))({ k: 2 }), { ok: false, evidence: "a red" });
   assert.deepEqual(bothChecks(a(true), () => ({ ok: false, evidence: "b red" }))({ k: 3 }), { ok: false, evidence: "b red" });
   assert.deepEqual(seen, [1, 2, 3]);
+});
+
+test("row 4: split bisect — the bisect train takes only suspects, the train stacked on it only the others", () => {
+  const sus = new Set([1, 2, 3, 4]);
+  const prs = [1, 5, 2, 6, 3, 7, 4];
+  const run = (acc) => prs.map((pr) => [pr, acc({ car: { pr } })]);
+  const bis = run(bisectAccept({ suspects: sus, cap: 2, mode: "suspects" }));
+  assert.deepEqual(bis.filter(([, a]) => a.ok).map(([p]) => p), [1, 2], "two of the four suspects, nothing else");
+  assert.equal(bis.find(([p]) => p === 5)[1].why, `${PARALLEL}: the train stacked on this one (it did not ride the red train; the bisect train carries only its suspects)`);
+  assert.equal(bis.find(([p]) => p === 3)[1].why.startsWith(`${WAITING}: `), true);
+  const oth = run(bisectAccept({ suspects: sus, cap: 2, mode: "others", under: 8400 }));
+  assert.deepEqual(oth.filter(([, a]) => a.ok).map(([p]) => p), [5, 6, 7], "every other car, at full size");
+  assert.equal(oth.find(([p]) => p === 1)[1].why, `${WAITING}: the next train (it rode the red train; train #8400 under this one carries the bisect half)`);
+  const mixed = run(bisectAccept({ suspects: sus, cap: 2 }));
+  assert.deepEqual(mixed.filter(([, a]) => a.ok).map(([p]) => p), [1, 5, 2, 6, 7], "the default is the old mixed train");
+  assert.equal(bisectAccept({ suspects: new Set(), cap: 2, mode: "suspects" }), null, "no bisect: no wrapper");
 });

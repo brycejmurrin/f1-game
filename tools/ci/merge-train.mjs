@@ -25,8 +25,9 @@
 //                                                        train, open the next from the cars the screen found green
 //
 // Bisect on red (trainHistory): a closed, unmerged train of n cars lets at most floor(n/2) of ITS cars ride the next
-// train (every other car boards at full size: bisectAccept), so the suspect set halves each round; a car that was alone
-// in a red train is left out until its head changes. A red no car caused (a test that also fails on the base, a stale
+// train, so the suspect set halves each round; a car that was alone in a red train is left out until its head changes.
+// SPLIT BISECT (#8353 row 4): the bisect train carries only that suspect half, and every other car rides the train
+// stacked on it (bisectAccept modes), so a red bisect never holds a green car that was not a suspect. A red no car caused (a test that also fails on the base, a stale
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
 // (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
@@ -204,13 +205,24 @@ export function waitingRows({ cands, aboard, named, cap, suspects = new Set() })
   const seen = new Set([...aboard.map((c) => c.pr), ...named.map((d) => d.pr)]);
   return cands.filter((c) => !seen.has(c.pr)).map((c) => ({ pr: c.pr, why: `${WAITING}: the next train (${suspects.has(c.pr) && cap < TRAIN_MAX ? `it rode the red train; this one takes ${cap} of its cars (bisect)` : "this one is full"})` }));
 }
+/** The reason prefix of a green car that did not ride the red train, left out of the bisect train: it rides the train
+ *  stacked on it (SPLIT BISECT). Not WAITING: it is not passed over, so it counts toward no starvation bound. */
+export const PARALLEL = "parallel";
 /** foldCars' accept for the bisect: at most `cap` of the red train's cars (`suspects`) board; any other car only
- *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car. */
-export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null }) {
+ *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car.
+ *  SPLIT BISECT (#8353 row 4: the train after a red train was red again 16 of 42 times, 38% against 21% overall, and on
+ *  11-28 eleven green cars waited ~4.6 h each behind five red bisect trains): `mode` "suspects" lets ONLY the suspect
+ *  half board the bisect train, and every other car is left for the train stacked on it (TWO TRAINS IN FLIGHT: its
+ *  speculative CI runs beside the bisect train's, and a red bisect rebases it onto the tip, never halving it); `mode`
+ *  "others" is that stacked train: no suspect boards it (they wait on the bisect's verdict), every other car at full
+ *  size. "all" (default) is the old mixed train. */
+export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null, mode = "all", under = 0 }) {
   if (!suspects.size || cap >= TRAIN_MAX) return accept;
   let took = 0;
   return (x) => {
     const sus = suspects.has(x.car.pr);
+    if (mode === "suspects" && !sus) return { ok: false, why: `${PARALLEL}: the train stacked on this one (it did not ride the red train; the bisect train carries only its suspects)` };
+    if (mode === "others" && sus) return { ok: false, why: `${WAITING}: the next train (it rode the red train; train #${under || "?"} under this one carries the bisect half)` };
     if (sus && took >= cap) return { ok: false, why: `${WAITING}: the next train (it rode the red train; this one takes ${cap} of its cars, bisect)` };
     const a = accept ? accept(x) : { ok: true };
     if (a?.ok && sus) took++;
@@ -968,7 +980,17 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${c.pr}/head:refs/remotes/origin/pr/${c.pr}`]);
     ready.push(c);
   }
-  const fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptFor ? acceptFor(base) : null }) });
+  // SPLIT BISECT (#8353 row 4): the bisect train takes only suspects; the train stacked on it takes only the others. A
+  // bisect train with no suspect left to board (excluded, conflicting, screened red) folds as the old mixed train, so
+  // the other cars never wait on a bisect that cannot run.
+  const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
+  const mode = !bisecting ? "all" : onto ? "others" : "suspects";
+  const acceptOn = acceptFor ? acceptFor(base) : null;
+  let fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+  if (!fold.error && mode === "suspects" && !fold.cars.length && ready.some((c) => !hist.suspects.has(c.pr))) {
+    log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
+    fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
+  }
   if (fold.error) return { error: fold.error };
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
   // A lone ORPHAN (green gate, unarmed, no land run: soloLane) rides a 1-car train; nothing else would land it (#6528).
