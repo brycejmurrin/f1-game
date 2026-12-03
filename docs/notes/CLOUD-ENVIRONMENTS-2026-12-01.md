@@ -6,6 +6,27 @@ Kind: how-to · Re-measure-by: 2027-03-01
 
 Asked by Bryce 2026-12-01 ~05:10Z: record the environment setup in the repo so later sessions know it exists.
 
+## Update 2026-12-03: H and Full Access
+
+Bryce started an orchestrator from his phone on 2026-12-03 07:11Z. On that account the W and I ids
+below do not resolve: `list_environments` shows Default, m, Q, Y, H, Full Access, 2, Meh and Test,
+and `create_session` into W failed "not found". At 07:30Z he picked:
+
+| role | environment | why |
+|---|---|---|
+| `worker` | Full Access | unrestricted network, no `APEX_ROLE`; no setup script yet, so the SessionStart hook installs `node_modules` (~3 s) |
+| `orchestrator` | H | unrestricted network, `APEX_ROLE=orchestrator`; setup script installs the Codex/Cursor/Grok CLIs |
+
+H's setup script gained the `npm ci` step below (Bryce's approval card, 2026-12-03 ~07:31Z), so it now
+runs the vendor CLI installs first, then the repo install. A session launched into H inherits
+`APEX_ROLE=orchestrator`, so only the orchestrator runs there. The 07:24Z PR sentinel launched into H
+was stood down for that reason.
+
+Full Access can take the same setup script from its Settings page (claude.ai/code → Full Access → Edit →
+Setup script). `update_environment` edits only the environment the calling session runs in.
+
+The tables and evidence below record the 2026-12-01 W and I environments.
+
 ## The roles
 
 `tests/data/fleet-roles.json` maps each fleet role to its environment. Fleet code names an
