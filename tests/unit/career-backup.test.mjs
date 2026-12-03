@@ -1950,6 +1950,18 @@ test("Daily merge preserves nine classes and remains exportable", async () => {
   assert.deepEqual(JSON.parse(target.disk.get("apex26.daily.v1")), merged);
 });
 
+test("EXPORT saves SaveFile.write's envelope of the backup (#8404): LOAD FILE reads it as the backup itself", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  const exported = await h.CareerBackup.exportAll();
+  assert.equal(exported.ok, true);
+  const SF = vm.runInContext("SaveFile", h.ctx);
+  assert.deepEqual([exported.file.format, exported.file.kind, exported.file.build], ["apex26-save", "backup", "test-build"]);
+  const back = JSON.parse(JSON.stringify(SF.read(JSON.stringify(exported.file))));
+  assert.deepEqual(back.sections, JSON.parse(JSON.stringify(SF.read(exported.envelope).sections)));
+  assert.equal(Object.keys(back.sections.career.data).filter((k) => /^career\.(driver|myteam)\.[0-2]$/.test(k)).length, 6);
+});
+
 test("merging valid Daily histories preserves their entire day union", async () => {
   const h = loadHarness();
   const days = offset => Object.fromEntries(Array.from({ length: 120 }, (_, i) => [

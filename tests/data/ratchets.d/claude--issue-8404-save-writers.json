@@ -1,0 +1,17 @@
+{
+  "files": {
+    "js/ui/select-screen.js": {
+      "lines": -13
+    },
+    "js/ui/settings-export-body.js": {
+      "lines": -11
+    }
+  },
+  "tree": {
+    "assertPins": 5,
+    "assertPinsAll": 5,
+    "eagerCodeBytes": -106,
+    "typeofGuards": 4,
+    "vmSrcLoads": -1
+  }
+}

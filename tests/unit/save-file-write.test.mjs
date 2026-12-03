@@ -65,6 +65,42 @@ test("write: a recovery file or an unknown format is never written into a backup
   assert.deepEqual(Object.keys(w.file.sections), ["garage"]);
 });
 
+test("write kind recovery (#8404): the broken-storage export is an envelope RECOVER SLOT reads as the legacy file", () => {
+  const SF = boot();
+  const legacy = fixture("recovery-v1.json");
+  const persistence = { durable: false, reason: "QuotaExceededError" };
+  const w = SF.write({ recovery: { ...legacy, persistence }, garage: fixture("garage-v1.json") }, { kind: "recovery", build: "b1" });
+  assert.equal(w.ok, true);
+  assert.deepEqual([w.file.format, w.file.kind, w.file.build], ["apex26-save", "recovery", "b1"]);
+  assert.deepEqual(Object.keys(w.file.sections), ["career"], "a recovery file carries only the live career");
+  assert.deepEqual(plain(w.file.persistence), persistence);
+  const back = plain(SF.read(JSON.stringify(w.file, null, SF.SAVE_INDENT)));
+  const want = plain(SF.read(legacy));
+  assert.deepEqual([back.kind, back.sections, back.skipped], [want.kind, want.sections, want.skipped]);
+  assert.equal(plain(SF.preview(back)).door, "recovery", "LOAD FILE sends it to RECOVER SLOT");
+  assert.equal(SF.write({ recovery: { ...legacy, career: null } }, { kind: "recovery" }).reason, "nothing-to-save");
+  assert.equal(SF.write({ g: fixture("garage-v1.json") }, { kind: "recovery" }).reason, "nothing-to-save", "a recovery never takes a backup's files");
+});
+
+test("download (#8404): the one sink saves the file as write measured it; a native failure never falls back to an anchor", async () => {
+  const SF = boot();
+  const ctx = vm.createContext({ Math, Object, Array, Number, JSON, Map, Set, Date, String, RegExp, Error, Blob, Promise, setTimeout: () => 0,
+    Log: { info() {}, warn() {}, debug() {}, error() {} } });
+  seedSaveFile(ctx);
+  const anchors = [];
+  Object.assign(ctx, { URL: { createObjectURL: (b) => (anchors.push(b), "blob:x"), revokeObjectURL() {} },
+    document: { body: { appendChild() {} }, createElement: () => ({ click() { anchors.push(this.download); }, remove() {} }) } });
+  const file = SF.write({ g: fixture("garage-v1.json") }).file;
+  const r = plain(await vm.runInContext("SaveFile", ctx).download(file, "a.json"));
+  assert.deepEqual(r, { ok: true, name: "a.json" });
+  assert.equal(await anchors[0].text(), JSON.stringify(file, null, SF.SAVE_INDENT));
+  assert.equal(anchors[1], "a.json");
+  const err = new Error("Share canceled");
+  ctx.NativeDownload = { viable: () => true, saveBlob: async () => { throw err; } };
+  ctx.document.createElement = () => assert.fail("a native failure must not fall back to an anchor");
+  await assert.rejects(vm.runInContext("SaveFile", ctx).download(file, "b.json"), (e) => e === err);
+});
+
 test("write: a section over its load cap is left out and named; the file over the envelope cap is refused", () => {
   const SF = boot();
   const big = "x".repeat(SF.SECTION_CAP.garage + 1);
@@ -154,13 +190,11 @@ test("settingsView: the settings review reads a settings file or the envelope th
   assert.equal(SF.settingsView(fixture("garage-v1.json")), null);
 });
 
-// THE PIN (#6602 phase 10 Done-when): only SaveFile.write builds a save file. A js/ file that both names a save
-// format and holds a download sink is a writer; the two left are named here and shrink, never grow.
-const REMAINING_LEGACY_WRITERS = Object.freeze({
-  "js/career/career-backup.js": "CareerBackup.exportAll (CAREER MODES SAVE CAREER FILE): its screen does not load LAZY_SAVES_DATA",
-  "js/ui/select-screen.js": "the storage-failure recovery export (apex26-recovery-v1): eager, runs when the store is broken",
-});
-test("pin: only SaveFile.write builds a save file; the legacy writers left are named", () => {
+// THE PIN (#6602 phase 10 Done-when; #8404 retired the last two legacy writers): only SaveFile.write builds a save
+// file and only SaveFile.download saves it. A js/ file that both names a save format and holds a download sink is a
+// writer; save-file.js is the one left.
+const WRITERS = Object.freeze(["js/career/save-file.js"]);
+test("pin: only SaveFile.write builds a save file and SaveFile.download saves it", () => {
   const files = [];
   const walk = (d) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) {
     const p = d + "/" + e.name;
@@ -170,11 +204,18 @@ test("pin: only SaveFile.write builds a save file; the legacy writers left are n
   const SAVE_FORMAT = /apex26-(settings|garage|career|career-backup|recovery)-v1|apex26-save\b/;
   const SINK = /saveBlob\(|\.download\s*=/;
   const writers = files.filter((f) => { const s = read(f); return SAVE_FORMAT.test(s) && SINK.test(s); }).sort();
-  assert.deepEqual(writers, Object.keys(REMAINING_LEGACY_WRITERS).sort());
+  assert.deepEqual(writers, WRITERS);
   const built = files.filter((f) => f !== "js/career/save-file.js" && /format:\s*"apex26-save"/.test(read(f)));
   assert.deepEqual(built, [], "no file but save-file.js builds the envelope");
   const body = read("js/ui/settings-export-body.js");
   const dl = body.slice(body.indexOf("async function download("), body.indexOf("function settingsScope("));
   assert.match(dl, /SaveFile\.saveable\(obj\)/, "every SAVES & DATA button's download goes through SaveFile.write");
   assert.doesNotMatch(dl, /JSON\.stringify\(obj\b/, "no collector file is downloaded as-is");
+  assert.match(dl, /SaveFile\.download\(w\.file/, "the body saves through the one sink");
+  const backup = read("js/career/career-backup.js"), exp = backup.slice(backup.indexOf("async function exportAll("), backup.indexOf("function validate("));
+  assert.match(exp, /SaveFile\.write\(\{ career: envelope \}/, "CAREER MODES EXPORT writes through SaveFile.write");
+  assert.match(exp, /SaveFile\.download\(w\.file/, "and saves through its sink");
+  const sel = read("js/ui/select-screen.js"), rec = sel.slice(sel.indexOf("const exportRecovery ="), sel.indexOf('if ($("save-retry"))'));
+  assert.match(rec, /SaveFile\.write\([\s\S]*kind: "recovery"/, "the recovery export writes through SaveFile.write");
+  assert.match(rec, /SaveFile\.download\(w\.file/, "and saves through its sink");
 });

@@ -365,8 +365,9 @@ function create(G) {
         if (err === "too-large") { announce("IMPORT FAILED — TOO LARGE"); return; }
         if (!obj) { announce("IMPORT FAILED — BAD FILE"); return; }
         // A SAVES & DATA file (career, settings, garage or the apex26-save envelope) goes to its ONE LOAD FILE (#7933 m4).
-        if (SAVES_DATA_FORMATS.includes(obj.format)) { announce("USE LOAD FILE IN SAVES & DATA FOR THIS FILE"); return; }
-        const recovery = obj.format === "apex26-recovery-v1";
+        // A recovery file: the legacy one, or the broken-storage export's apex26-save envelope (kind "recovery", #8404).
+        const recovery = obj.format === "apex26-recovery-v1" || (obj.format === "apex26-save" && obj.kind === "recovery");
+        if (!recovery && SAVES_DATA_FORMATS.includes(obj.format)) { announce("USE LOAD FILE IN SAVES & DATA FOR THIS FILE"); return; }
         if (recovery && slot == null) { announce("CHOOSE RECOVER SLOT FOR A RECOVERY FILE"); return; }
         if (!recovery && slot != null) { announce("USE RESTORE " + modeName.toUpperCase() + " SAVES FOR A CAREER BACKUP"); return; }
         const stage = (v) => {

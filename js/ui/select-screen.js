@@ -122,31 +122,18 @@ const exportRecovery = async () => {
   const button = $("save-export");
   if (button) button.disabled = true;
   try {
-    const payload = {
+    // SaveFile writes and saves it (#8404): the one writer lives in LAZY_SAVES_DATA, fetched like any script,
+    // so a broken store still loads it. The file is the apex26-save envelope, kind "recovery" (RECOVER SLOT).
+    if (typeof SaveFile === "undefined" && typeof SettingsExport !== "undefined" && SettingsExport.ready) await SettingsExport.ready();
+    if (typeof SaveFile === "undefined") throw new Error("save file bundle did not load");
+    const w = SaveFile.write({ recovery: {
       format: "apex26-recovery-v1",
-      exportedAt: new Date().toISOString(),
-      build: (window.__APEX_BUILD || null),
       career: typeof Career !== "undefined" && Career.data ? Career.data() : null,
       season: G.season || null,
       persistence: { durable: false, reason: writeFailed() || store.broken || "unknown" },
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const name = "apex26-recovery-" + Date.now() + ".json";
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-      await NativeDownload.saveBlob(blob, name);
-    } else {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = name;
-      document.body.appendChild(a); a.click(); a.remove();
-      // 10 s, matching js/ui/settings-export.js and js/agent/apex.js. A 0 ms revoke
-      // races the browser's own fetch of the blob it was just handed: Safari and
-      // several Android browsers read the href asynchronously after click(), so the
-      // URL can be dead before the save starts. This is SAVE RECOVERY — the one
-      // export path a player whose localStorage has failed still has — so losing
-      // the download here loses the save.
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    }
+    } }, { kind: "recovery", build: window.__APEX_BUILD || null });
+    if (!w.ok) { if (G.announce) G.announce("NO CAREER TO RECOVER"); return; }
+    await SaveFile.download(w.file, "apex26-recovery-" + Date.now() + ".json");
     if (G.announce) G.announce("RECOVERY EXPORTED");
   } catch (e) {
     if (G.announce) G.announce(typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "RECOVERY EXPORT CANCELLED" : "RECOVERY EXPORT FAILED");
