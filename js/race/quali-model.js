@@ -73,17 +73,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9734, albert_park: 0.9687, anderstorp: 1.0001, bahrain: 0.9692, baku: 0.9946, brands_hatch: 0.9923,
-    buddh: 1.0021, buenos_aires: 0.9884, catalunya: 0.9802, cota: 0.9628, dijon: 0.9654, donington: 0.9959,
-    estoril: 0.9764, fuji: 0.9589, hockenheim: 0.9831, hungaroring: 0.9728, imola: 0.9912, indianapolis: 0.9815,
-    interlagos: 0.9737, istanbul: 0.9676, jacarepagua: 0.9816, jeddah: 1.0002, jerez: 0.9715, korea: 0.9622,
-    kyalami: 0.9810, madrid: 0.9691, magny_cours: 0.9886, mexico: 0.9698, miami: 0.9740, monaco: 0.9840,
-    mont_tremblant: 0.9904, montreal: 0.9940, monza: 0.9948, mosport: 0.9517, mugello: 1.0070, nurburgring: 0.9778,
-    okayama: 0.9871, paul_ricard: 0.9622, portimao: 1.0022, qatar: 1.0142, redbull: 0.9726, sepang: 0.9854,
-    shanghai: 0.9748, silverstone: 0.9768, singapore: 0.9756, sochi: 0.9686, spa: 0.9920, suzuka: 0.9726,
-    vegas: 0.9835, watkins_glen: 0.9990, zandvoort: 0.9908, zolder: 0.9626,
+    abudhabi: 0.9734, albert_park: 0.9687, anderstorp: 1.0001, bahrain: 0.9693, baku: 0.9946, brands_hatch: 0.9922,
+    buddh: 1.0021, buenos_aires: 0.9884, catalunya: 0.9799, cota: 0.9625, dijon: 0.9651, donington: 0.9959,
+    estoril: 0.9761, fuji: 0.9586, hockenheim: 0.9831, hungaroring: 0.9732, imola: 0.9913, indianapolis: 0.9809,
+    interlagos: 0.9739, istanbul: 0.9679, jacarepagua: 0.9818, jeddah: 1.0000, jerez: 0.9712, korea: 0.9621,
+    kyalami: 0.9810, madrid: 0.9684, magny_cours: 0.9883, mexico: 0.9691, miami: 0.9740, monaco: 0.9846,
+    mont_tremblant: 0.9904, montreal: 0.9928, monza: 0.9951, mosport: 0.9508, mugello: 1.0070, nurburgring: 0.9778,
+    okayama: 0.9873, paul_ricard: 0.9624, portimao: 1.0024, qatar: 1.0141, redbull: 0.9727, sepang: 0.9854,
+    shanghai: 0.9747, silverstone: 0.9774, singapore: 0.9755, sochi: 0.9679, spa: 0.9920, suzuka: 0.9723,
+    vegas: 0.9832, watkins_glen: 0.9990, zandvoort: 0.9913, zolder: 0.9623,
   };
-  const CALIB_DEFAULT = 0.9806;
+  const CALIB_DEFAULT = 0.9804;
   // @gen-quali-calib end
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
