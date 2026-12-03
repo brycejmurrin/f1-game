@@ -446,3 +446,64 @@ for (const language of ["WGSL", "GLSL"]) test(`TRAA with the velocity attachment
     renderer.dispose();
   }
 });
+
+test("TRAA early rejection lab guards existing filtered reads without replacing the history targets", async () => {
+  const fake = makeFakeGL(64, 32);
+  const renderer = new THREE.WebGPURenderer({ canvas: fake.canvas, context: fake.gl, forceWebGL: true });
+  const ldr = new THREE.RenderTarget(64, 32);
+  const vel = new THREE.RenderTarget(64, 32, { type: THREE.HalfFloatType, format: THREE.RGFormat });
+  const depth = new THREE.DepthTexture(64, 32);
+  const targets = [], materials = [], controllers = [];
+  const previousLocation = window.location;
+  try {
+    await renderer.init();
+    renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+    const build = (Builder, mat) => {
+      const b = new Builder(new THREE.QuadMesh(mat), renderer);
+      b.camera = new THREE.PerspectiveCamera(); b.scene = new THREE.Scene(); b.build();
+      return b.fragmentShader;
+    };
+    for (const velocity of [false, true]) {
+      for (const lab of [false, true]) {
+        window.location = new URL(lab ? "https://example.test/?lab=other,traaRejectEarly" : "https://example.test/");
+        const firstMaterial = materials.length;
+        const aa = A.taa(THREE, THREE.TSL, {
+          ldrTex: ldr.texture, depthTex: depth, velTex: velocity ? vel.texture : null,
+          runPass() {}, ownRT(rt) { targets.push(rt); return rt; },
+          trackMaterial(mat) { materials.push(mat); },
+        });
+        controllers.push(aa);
+        const resolveMat = materials.slice(firstMaterial).find((mat) => mat.name === "tlx-post-traa");
+        assert.ok(resolveMat);
+        assert.equal(aa.state().rejectEarly, lab);
+        const { vp, inv } = viewProj([0, 2, 0], [0, 2, -10], persp(1, 2, 0.1, 1000));
+        const history = aa.resolve({ eye: [0, 2, 0], viewProj: vp, invVP: inv }, 64, 32, null, true);
+        assert.equal(aa.state().resets, 1);
+        assert.equal(history.texture.format, THREE.RGBAFormat, "history retains view depth in alpha");
+        assert.equal(history.texture.type, THREE.HalfFloatType);
+        const wgsl = build(THREE.WGSLNodeBuilder, resolveMat);
+        const level0Depths = wgsl.split("\n").filter((line) => line.includes("textureSampleLevel("))
+          .map((line) => line.search(/\S/));
+        const implicitReads = wgsl.match(/\btextureSample\(/g)?.length || 0;
+        assert.equal(implicitReads, lab ? 1 : velocity ? 11 : 10);
+        if (lab) {
+          // One optional velocity read after the reset gate, one history read after
+          // projection acceptance, and eight neighboring reads after depth acceptance.
+          assert.deepEqual(level0Depths, [...(velocity ? [2] : []), 3, ...Array(8).fill(4)]);
+          const glsl = build(THREE.GLSLNodeBuilder, resolveMat);
+          assert.equal(glsl.match(/\btextureLod\(/g)?.length, velocity ? 10 : 9);
+        } else {
+          assert.deepEqual(level0Depths, []);
+        }
+      }
+    }
+  } finally {
+    if (previousLocation === undefined) delete window.location;
+    else window.location = previousLocation;
+    for (const aa of controllers) aa.dispose();
+    for (const mat of materials) mat.dispose();
+    for (const rt of [ldr, vel, ...targets]) rt.dispose();
+    depth.dispose();
+    renderer.dispose();
+  }
+});

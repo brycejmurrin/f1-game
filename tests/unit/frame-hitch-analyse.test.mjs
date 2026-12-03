@@ -19,8 +19,10 @@
 // to contain the thing, and the right verdict about one built not to.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { absSrc } from "../helpers/abs-src.mjs";
 import fs from "node:fs";
-import { analyse, analyseHeap, analyseAlloc, analyseCpu, analyseSpikeCpu, analyseSpikeWork, analyseSpikePassKinds, analysePassOps, analyseUploads, analyseMirrorChurn, analyseWindow, analyseGapWork, analyseRaceEntrySpans, analyseRaceEntryLoaf, raceEntrySpanList, analyseDepthDiscard } from "../../tools/gfx/frame-hitch.mjs";
+import vm from "node:vm";
+import { analyse, analyseHeap, analyseAlloc, analyseCpu, analyseSpikeCpu, analyseSpikeWork, analyseSpikePassKinds, analysePassOps, analyseUploads, analyseMirrorChurn, analyseWindow, analyseGapWork, analyseRaceEntrySpans, analyseRaceEntryLoaf, raceEntrySpanList, analyseDepthDiscard, installGpuFrameSampler } from "../../tools/gfx/frame-hitch.mjs";
 
 // A frame series: `spikeEvery` frames apart, `spikeMs` long, `baseMs` otherwise.
 function series(frames, baseMs, spikeEvery, spikeMs) {
@@ -325,6 +327,72 @@ test("analysePassOps tallies each attachment's load>store and the median submits
   assert.equal(o.storedPerFrame, 2.5);                // the scene colour + 1.5 FXAA
   assert.equal(o.discardedPerFrame, 2);               // the scene tag + depth
   assert.match(analysePassOps([], []).note, /no per-frame store inventory/);
+});
+
+test("pass inventory joins submit calls, command buffers and host time to drawing callbacks", () => {
+  const ops = [...Array.from({ length: 10 }, () => ["d:clear>discard"]), []];
+  const buffers = [4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 99];
+  const calls = [4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 99];
+  const time = [0.4, 0.4, 0.4, 0.4, 0, 0, 0, 0, 0, 0, 50];
+  const split = analysePassOps(ops, calls, buffers, time);
+  const grouped = analysePassOps(ops, calls.map((n) => n / 2), buffers, time);
+  assert.equal(split.scope, "render callbacks with a pass");
+  assert.equal(split.frames, 10);
+  assert.equal(split.medianSubmits, 0, "zero-submit render rows remain in the median");
+  assert.equal(split.medianSubmitWallMs, 0);
+  assert.equal(split.totalSubmits, 16, "submit-only callbacks do not enter the pass inventory");
+  assert.equal(grouped.totalSubmits, 8);
+  assert.equal(split.totalCommandBuffers, 16);
+  assert.equal(grouped.totalCommandBuffers, 16);
+  buffers[0] = null;
+  assert.equal(analysePassOps(ops, calls, buffers, time).totalCommandBuffers, null,
+    "do not estimate the size of a command-buffer iterable");
+});
+
+function gpuSampler(renderer, timer) {
+  const GLX = renderer ? { __tlx: { renderer } } : {};
+  const window = { __apex: { gpuTimer: () => timer } };
+  vm.runInNewContext(`(${installGpuFrameSampler.toString()})()`, { GLX, window }, { filename: absSrc("tools/gfx/frame-hitch.mjs") });
+  return { GLX, sampler: window.__gpuFrameSampler };
+}
+
+test("TLX GPU samples are unique source frames after settle within one renderer/window", () => {
+  const pool = { frames: [9], lastValue: 3 };
+  const renderer = { info: { frame: 10 }, backend: { isWebGPUBackend: true, timestampQueryPool: { render: pool } } };
+  const timer = { supported: true, on: true, ms: 3, samples: 1, sampleAt: 30 };
+  const { GLX, sampler } = gpuSampler(renderer, timer);
+  assert.equal(sampler.start().afterFrame, 10);
+  assert.equal(sampler.sample().ms, null, "retained result predates the window");
+  pool.frames = [10]; pool.lastValue = 80;
+  Object.assign(timer, { ms: 80, samples: 2, sampleAt: 60 });
+  assert.equal(sampler.sample().ms, null, "an old source frame resolving late is still old");
+  renderer.info.frame = 11; pool.frames = [11]; pool.lastValue = 4; timer.ms = 4;
+  assert.equal(sampler.sample().ms, 4);
+  assert.equal(sampler.sample().ms, null, "polling this result again does not add a sample");
+  pool.frames = [12];
+  assert.equal(sampler.sample().ms, null, "this frame is beyond the current window end");
+  renderer.info.frame = 12;
+  const sameTime = sampler.sample();
+  assert.equal(sameTime.frame, 12);
+  assert.equal(sameTime.ms, 4, "another frame with the same duration is a separate sample");
+  GLX.__tlx.renderer = { ...renderer };
+  assert.equal(sampler.sample().state, "freshness unavailable");
+  assert.equal(sampler.sample().ms, null);
+  sampler.start();
+  timer.on = false;
+  assert.equal(sampler.sample().state, "timer inactive");
+});
+
+test("GPU sampling retains the legacy WebGL2 and WGX timer behavior", () => {
+  for (const r of [{ backend: { isWebGLBackend: true } }, null]) {
+    const timer = { supported: true, on: true, ms: 7 };
+    const { sampler } = gpuSampler(r, timer);
+    assert.equal(sampler.start().source, "legacy-timer");
+    assert.equal(sampler.sample().ms, 7);
+    assert.equal(sampler.sample().ms, 7);
+    timer.ms = -1;
+    assert.equal(sampler.sample().ms, -1);
+  }
 });
 
 test("analyseUploads ranks the sampled upload sites by KB a frame and classes them by three's function names (perf hunt 6)", () => {

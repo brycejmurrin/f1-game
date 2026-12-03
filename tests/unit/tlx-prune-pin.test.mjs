@@ -73,6 +73,30 @@ test("a pinned wrapper survives every prune, not just the first", () => {
   assert.deepEqual(P.meshPool, [keep]);
 });
 
+test("releasing a geometry with no pooled wrappers bypasses only the pool scan", () => {
+  const P = pool(), neverDrawn = {}, freed = {}, stillLive = {}, cleanup = [];
+  const keep = P.add(stillLive, "road", 0);
+  const a = P.add(freed, "rig", 0), b = P.add(freed, "rig", 0);
+  let visits = 0;
+  const wrapped = new Proxy(P.meshPool, { get(target, key, receiver) {
+    if (key === "0") visits++;
+    return Reflect.get(target, key, receiver);
+  } });
+  const lift = new Function("meshPool", "meshByGeo", "dropWrapper", "shadowSys", "_coDrop", "_decalDrop", "_ownershipFreeDepth",
+    fnSource(SRC, "function releaseGeometry(geo) {") + "\nreturn releaseGeometry;");
+  const release = lift(wrapped, P.meshByGeo, m => P.dropped.push(m), { releaseGeometry: g => cleanup.push(["shadow", g]) },
+    (g, defer) => cleanup.push(["coalesced", g, defer]), g => cleanup.push(["decal", g]), 1);
+  release(neverDrawn);
+  assert.equal(visits, 0, "no unrelated wrappers visited");
+  assert.deepEqual(P.meshPool, [keep, a, b]);
+  assert.deepEqual(cleanup, [["shadow", neverDrawn], ["coalesced", neverDrawn, false], ["decal", neverDrawn]]);
+  release(freed);
+  assert.deepEqual(P.dropped, [a, b]);
+  assert.deepEqual(P.meshPool, [keep], "every occurrence of the freed geometry is compacted out");
+  assert.equal(P.meshByGeo.has(freed), false);
+  assert.equal(P.meshByGeo.has(stillLive), true);
+});
+
 test("TLX exports pinMesh and car-draw pins the deploy-only draws through the feature-detected hook", () => {
   const tlx = SRC.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
   assert.ok(/pinMesh\(m\) \{[^}]*__tlxPin = true/.test(tlx), "tlx.js pinMesh sets the geometry's __tlxPin");

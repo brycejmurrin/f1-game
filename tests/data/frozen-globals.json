@@ -231,7 +231,8 @@
     "TLXDebug",
     "TLXMirror",
     "TLXMatPack",
-    "TLXXr"
+    "TLXXr",
+    "PackDecode"
   ],
   "mutable": [
     "GLX",

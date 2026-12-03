@@ -19,6 +19,9 @@ const SceneryCity = (function () {
   const matBox = (m) => m ? massBox(m) : unitBox;
   // billboard-face styles whose model never reads `side` (the panel default does: its strut).
   const FACE_STYLES = new Set(["trivision", "arched", "led", "fascia", "banner", "monopole", "tower"]);
+  // The facade surface's id fraction (create() FACADE_HD): exact in the half-float `mat` stream at every wall
+  // id (1.25, 2.25, 13.25), under the 0.5 every fragment rounds at. tsl-lit.js FACADE_FRAC reads the same value.
+  const FACADE_FRAC = 0.25;
 
   function create(ctx) {
     const { out, glassBuf, def, theme, NIGHT, MAT, lod,
@@ -79,6 +82,15 @@ const SceneryCity = (function () {
     // a two-step cornice under the roofline, chamfered corner piers, and balconies on a hash.
     // Every piece is a detail() unit box (instanced, sunk-checked) or a guarded primitive.
     const HI = typeof TrackModels !== "undefined" && TrackModels.propsHi(ctx.track);   // VM harnesses may omit models.js
+    // FACADE SURFACE (#7875 m4, #6515): a day wall MASS (not its rails, panes or mullions) carries its own surface
+    // id, the wall material plus FACADE_FRAC in the id's fraction, the way FOLIAGE carries its sway weight. Every
+    // fragment stage rounds the id, so GLX, WGX and a TLX program without the facade branch shade the wall as
+    // its CONCRETE / BRICK / STONE layer exactly as before (pack layer included); TLX's desktop detail program
+    // (tsl-lit.js FACADE_HD) reads the fraction and lays a storey/bay window grid on the faces no pane covers.
+    // Built only at EXTREME props detail (propsHi, never a phone) on a circuit whose def opts in with
+    // cityStyle.facadeHd (Monaco, Bryce's pilot pick M11); everywhere else facadeSurf(m) === m, byte for byte.
+    const FACADE_HD = HI && !NIGHT && !!(def && def.cityStyle && def.cityStyle.facadeHd === true);
+    const facadeSurf = (m) => (FACADE_HD && (m === MAT.CONCRETE || m === MAT.BRICK || m === MAT.STONE) ? m + FACADE_FRAC : m);
     const hiFacade = (p, b, k, side, yBase, sw, sh, sd, rows, fh, railH, winH, nm, mull) => {
       const jBase = vadd(p.c, p.r, -side * (sw / 2 + 0.20));
       for (let r = 0; r < rows; r++) {
@@ -194,9 +206,10 @@ const SceneryCity = (function () {
           : [0.42 + cv * 0.12, 0.42 + cv * 0.11, 0.41 + cv * 0.10];
         const wmat = facadeMat(dayWall);
         out._mat = wmat; glassBuf._mat = MAT.GLASS;
-        const ok = ctx.instance(UNIT_BOX + ":" + wmat,                                      // solid wall mass
+        const wsurf = facadeSurf(wmat);   // the mass only: its details below keep wmat
+        const ok = ctx.instance(UNIT_BOX + ":" + wsurf,                                     // solid wall mass
           { o: vadd(p.c, p.u, yBase + sh / 2), r: p.r, u: p.u, t: p.t, s: [sw, sh, sd], col: dayWall },
-          massBox(wmat), { kind: "buildingMass", k, side }) > 0;
+          massBox(wsurf), { kind: "buildingMass", k, side }) > 0;
         // DAY must match NIGHT: a rejected wall mass must not leave orphan
         // facade rails / panes / mullions (the open-face / skeletal-slab look
         // on Vegas/Baku/Sochi/Imola — W4-AUDIT 2026-08, survey 2026-10-05).
@@ -486,7 +499,7 @@ const SceneryCity = (function () {
       const sec = (yb, sw, sh, sd, seed, to, ro) => {
         const cen = vadd(vadd(vadd(a.c, a.u, yb + sh / 2), b[2], to || 0), b[0], ro || 0);
         const prevMat = out._mat;
-        out._mat = bmat;
+        out._mat = facadeSurf(bmat);
         const okB = addBox(out, cen, [sw, sh, sd], bodyCol, b);
         out._mat = prevMat;
         if (okB === false) return false;
@@ -663,7 +676,7 @@ const SceneryCity = (function () {
       } else { // setback
         const setH = h * 0.84;
         if (sec(0, w, setH, d, k * 3.7 + side * 1.9) === false) return;   // body rejected -> drop its dependents
-        out._mat = bmat;
+        out._mat = facadeSurf(bmat);
         addBox(out, vadd(a.c, a.u, setH + (h - setH) / 2), [w * 0.72, h - setH, d * 0.72], bodyCol, b);
         out._mat = MAT.METAL;
         addBox(out, vadd(a.c, a.u, h + 0.5), [w * 0.5, 1.0, d * 0.5], cap, b);
@@ -930,6 +943,6 @@ const SceneryCity = (function () {
              cityFront, house, motorhome, tower, billboard };
   }
 
-  return { create };
+  return { create, FACADE_FRAC };
 })();
 Object.freeze(SceneryCity);

@@ -46,7 +46,7 @@ test("fitHud publishes gaps-bottom and tyre-stack for the left/centre columns", 
 // collapse the gearbox's doing, not the harness's).
 test("radioPaintedCollapse collapses a radio card painted over the gearbox or the speed readout", () => {
   const R = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
-  const run = (obstacleId, obstacleRect) => {
+  const run = (obstacleId, obstacleRect, flush) => {
     const dom = makeDom(), root = dom.documentElement;
     const tower = dom.document.createElement("div"); tower._rect = R(250, 8, 300, 54);
     const els = { announce: dom.byId("announce"), flag: dom.byId("hud-flag"), hudSectors: dom.byId("hud-sectors"),
@@ -63,17 +63,19 @@ test("radioPaintedCollapse collapses a radio card painted over the gearbox or th
       sb, { filename: absSrc("js/ui/hud-radio-lane.js") });
     const lane = sb.lane.create({ els }, { vpW: () => 844, vpH: () => 390, top: () => tower, docks: () => [], fitKey: () => "",
       write: { hStyle: (el, key, value) => el.style.setProperty(key, value), hUnstyle: (el, key) => el.style.removeProperty(key), hToggle() {} } });
-    lane.radioPaintedCollapse(root);
-    return { collapsed: els.announce.hasAttribute("data-lane-collapsed"), w: root.style.getPropertyValue("--announce-lane-w") };
+    let forced = 0;
+    Object.defineProperty(els.announce, "offsetHeight", { get() { forced++; return 0; } });
+    lane.radioPaintedCollapse(root, flush);
+    return { collapsed: els.announce.hasAttribute("data-lane-collapsed"), w: root.style.getPropertyValue("--announce-lane-w"), forced };
   };
   // Clear of the card (bottom right): the card stays open.
-  assert.deepEqual(run("hud-gearbox", R(600, 300, 120, 60)), { collapsed: false, w: "220px" },
+  assert.deepEqual(run("hud-gearbox", R(600, 300, 120, 60)), { collapsed: false, w: "220px", forced: 0 },
     "a card clear of SPEED/GEAR stays open (control)");
   // Under the card: the gearbox, then the speed readout alone.
-  assert.deepEqual(run("hud-gearbox", R(400, 300, 120, 60)), { collapsed: true, w: "0px" },
+  assert.deepEqual(run("hud-gearbox", R(400, 300, 120, 60)), { collapsed: true, w: "0px", forced: 1 },
     "a radio card painted over #hud-gearbox collapses to the hanging lane");
-  assert.deepEqual(run("hud-speed", R(400, 300, 120, 60)), { collapsed: true, w: "0px" },
-    "a radio card painted over #hud-speed collapses to the hanging lane");
+  assert.deepEqual(run("hud-speed", R(400, 300, 120, 60), false), { collapsed: true, w: "0px", forced: 0 },
+    "the fit publishes collapse without a separate synchronous flush");
 });
 
 test("CSS: flag and announce clear the gaps strip; tyre stack; strat under REL", () => {

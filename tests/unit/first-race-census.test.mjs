@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { parseArgs, latePipelines, hookFrames, summarize, installScript } from "../../tools/perf/first-race-census.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { parseArgs, latePipelines, hookFrames, summarize, installScript, readPost } from "../../tools/perf/first-race-census.mjs";
 
 test("parseArgs: defaults to a Lavapipe monza lap and refuses unknown flags", () => {
   const o = parseArgs([]);
@@ -39,10 +40,10 @@ test("hookFrames: per-stage ms per game frame, summed over repeated stages, last
   } finally { delete globalThis.window; delete globalThis.PerfSpans; globalThis.performance = perf; }
 });
 
-const O = { track: "monza", tod: null, lavapipe: true, json: "artifacts/perf/first-race-census.json" };
+const O = parseArgs([]);
 
 test("summarize: a final read without pipes is hookLost and exits 1, never post=0", () => {
-  const lost = summarize({ hook: "ok webgpu", post: { pipes: null, dist: 4900 }, navigations: [{ atMs: 1, url: "a" }, { atMs: 9, url: "a" }] }, O);
+  const lost = summarize({ hook: "ok webgpu", post: { pipes: null, api: "webgpu", dist: 4900 }, navigations: [{ atMs: 1, url: "a" }, { atMs: 9, url: "a" }] }, O);
   assert.equal(lost.hookLost, true);
   assert.equal(lost.exitCode, 1);
   assert.match(lost.lines[0], /FAILED hookLost/);
@@ -52,10 +53,31 @@ test("summarize: a final read without pipes is hookLost and exits 1, never post=
 
 test("summarize: a clean read counts late pipes across documents and exits 0", () => {
   const p = (at, state) => ({ at, state, key: "k", mat: "M:", obj: "Mesh:", sx: 1, attrs: "position", rt: "canvas", ms: 1 });
-  const r = summarize({ hook: "ok webgpu", post: { pipes: [p(10, "count"), p(20, "race")], lightsAt: 15, prev: [{ pipes: [p(5, "race")], lightsAt: 1 }], dist: 5000 } }, O);
+  const r = summarize({ hook: "ok webgpu", post: { hookActive: true, api: "webgpu", pipes: [p(10, "count"), p(20, "race")],
+    lightsAt: 15, prev: [{ pipes: [p(5, "race")], lightsAt: 1 }], dist: 5000 } }, O);
   assert.equal(r.hookLost, false);
   assert.equal(r.exitCode, 0);
   assert.match(r.lines[0], /pre=1 post=2 .* docs=2/);
+});
+
+test("summarize: refuse inactive hooks, WebGL2 and distances below the full target", () => {
+  const valid = { hookActive: true, api: "webgpu", pipes: [], dist: O.lap * 50 };
+  for (const [patch, reason] of [
+    [{ hookActive: false }, "hookLost"],
+    [{ api: "webgl2" }, "wrongBackend"],
+    [{ dist: 0 }, "incompleteDrive"],
+    [{ dist: valid.dist - 0.1 }, "incompleteDrive"],
+  ]) {
+    // A boot-time success does not prove the final document meets the census contract.
+    const r = summarize({ hook: "ok webgpu", post: { ...valid, ...patch } }, O);
+    assert.equal(r.exitCode, 1);
+    assert.deepEqual(r.failures, [reason]);
+  }
+  const zero = summarize({ hook: "ok webgpu", post: valid }, O);
+  assert.equal(zero.exitCode, 0);
+  const failed = summarize({ post: valid, error: { stage: "finish", message: "page closed" } }, O);
+  assert.equal(failed.exitCode, 1);
+  assert.deepEqual(failed.failures, ["finish"]);
 });
 
 test("installScript: hooks once the backend exists, and a reload carries the earlier document's pipes", async () => {
@@ -74,14 +96,18 @@ test("installScript: hooks once the backend exists, and a reload carries the ear
     vm.runInContext(installScript(false), ctx, { filename: "first-race-census:install-script" });
     return {
       w, fire: (t) => (ls[t] || []).forEach((f) => f()),
-      boot: () => { backend = { createRenderPipeline() { return 1; } }; w.GLX = { __tlx: { renderer: { backend }, backendState: () => ({ api: "webgpu" }) } }; },
+      boot: (webgpu = true) => { backend = { isWebGPUBackend: webgpu, isWebGLBackend: !webgpu, createRenderPipeline() { return 1; } };
+        w.GLX = { __tlx: { renderer: { backend } } }; },
       build: () => backend.createRenderPipeline({ material: {}, object: {}, geometry: {}, context: {} }),
+      read: () => vm.runInContext(`(${readPost.toString()})()`, ctx, { filename: absSrc("tools/perf/first-race-census.mjs") }),
     };
   };
   const tick = () => new Promise((r) => setTimeout(r, 20));
   const a = doc();
   await tick();
   assert.equal(a.w.__frcHook, undefined, "no backend yet: not hooked");
+  assert.equal(a.read().hookActive, false);
+  assert.equal(a.read().pipes, null);
   a.boot(); await tick();
   assert.match(a.w.__frcHook, /^ok webgpu/);
   a.build(); a.build();
@@ -92,4 +118,8 @@ test("installScript: hooks once the backend exists, and a reload carries the ear
   assert.equal(b.w.__frcPrev[0].pipes.length, 2);
   b.build();
   assert.equal(b.w.__frc.pipes.length, 1, "the new document re-hooked");
+  assert.equal(b.read().hookActive, true);
+  b.boot(false);
+  assert.equal(b.read().api, "webgl2");
+  assert.equal(b.read().hookActive, false, "a replaced backend no longer has the old wrapper");
 });
