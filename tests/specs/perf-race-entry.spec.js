@@ -97,6 +97,10 @@ test.describe("perf race-entry — SwiftShader stage table", () => {
       description: `wall=${practice.wallMs}ms ${formatStageTable(practice.stages)}`,
     });
     test.info().annotations.push({
+      type: "perf-race-entry-compile",   // #6609 step 9: evidence for compile-in-P2 before its caps tighten
+      description: JSON.stringify({ race: race.stages && race.stages.compile, practice: practice.stages && practice.stages.compile }),
+    });
+    test.info().annotations.push({
       type: "perf-race-entry-diff",
       description: markdownDiffTable(diff),
     });

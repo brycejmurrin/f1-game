@@ -75,6 +75,57 @@ function slab(xMin, xMax) {
   ].map(p => Float32Array.from(p));
 }
 
+function groupFixture(search) {
+  const frustumSource = read("js/render/shared/frustum.js");
+  const cellSource = read("js/render/shared/inst-cells.js");
+  // eslint-disable-next-line no-new-func
+  const { Frustum, InstCells } = new Function("location",
+    frustumSource + "\n" + cellSource + "\nreturn { Frustum, InstCells };")({ search });
+  const cells = Array.from({ length: 65 }, (_, i) => ({
+    mn: [30 * i - 2, 0, -4], mx: [30 * i + 2, i === 23 ? 120 : 8, 4],
+  }));
+  function collect(batch, planes, eye, cd, fog, allowGroups) {
+    const keys = new Int32Array(batch.length);
+    let tests = 0;
+    const length = InstCells.collectVisible(planes, batch, keys, (...args) => {
+      tests++;
+      return Frustum.aabbInFrustum(...args);
+    }, eye, cd, fog, allowGroups);
+    return { ids: Array.from(keys.subarray(0, length)), tests };
+  }
+  return { cells, collect };
+}
+
+test("coherent groups preserve visible leaf order and reduce AABB tests under the lab", () => {
+  const { cells, collect } = groupFixture("?lab=other,instCellGroups");
+  for (const [planes, eye, cd, fog] of [
+    [slab(60, 220), null, 0, null],
+    [slab(-100, 2000), [0, 3, 0], 135, null],
+    [slab(-100, 2000), [0, 3, 0], 0, [0.02, 0.04]],
+  ]) {
+    const flat = collect(cells, planes, eye, cd, fog, false);
+    const grouped = collect(cells, planes, eye, cd, fog, true);
+    assert.deepEqual(grouped.ids, flat.ids);
+    assert.ok(grouped.tests < flat.tests);
+    if (fog) assert.ok(grouped.ids.includes(23), "a high leaf can remain visible above the fog wall");
+  }
+  assert.deepEqual(collect(cells, slab(1918, 1922), null, 0, null, true).ids, [64],
+    "the last, ungrouped leaf survives at the exact boundary");
+});
+
+test("the lab leaves default, small and dispersed cell sweeps flat", () => {
+  const lab = groupFixture("?lab=instCellGroups");
+  const defaultRun = groupFixture("");
+  const planes = slab(60, 220);
+  const withoutLab = defaultRun.collect(defaultRun.cells, planes, null, 0, null, true);
+  assert.equal(withoutLab.tests, defaultRun.cells.length);
+  const dispersed = lab.cells.map((_, i) => lab.cells[(29 * i) % lab.cells.length]);
+  for (const cells of [dispersed, lab.cells.slice(0, 24)]) {
+    const flat = lab.collect(cells, planes, null, 0, null, false);
+    assert.deepEqual(lab.collect(cells, planes, null, 0, null, true), flat);
+  }
+});
+
 test("a moved camera over the same cells neither repacks nor uploads", () => {
   const { cullInstances, batch, writes } = load();
   assert.equal(cullInstances(batch, slab(0, 26)), 3);        // cells at x 5, 15, 25

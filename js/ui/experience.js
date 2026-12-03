@@ -236,7 +236,7 @@ const UiExperience = (function () {
       braking: "BRAKING", trail: "TRAIL BRAKING", slalom: "SLALOM", launch: "LAUNCH",
     });
     function goalValues() {
-      return Object.entries(RaceInsights.DRILLS).filter(([id]) => !RaceInsights.needsRivals(id) && id !== "groove")
+      return Object.entries(MasteryStore.DRILLS).filter(([id]) => !MasteryStore.needsRivals(id) && id !== "groove")
         .map(([id, label]) => [id, SOLO_GOAL[id] || String(label).toUpperCase()]);
     }
     function wire(id, fn) { const b = $(id); if (b) b.onclick = fn; }
@@ -297,7 +297,7 @@ const UiExperience = (function () {
       if (!intro) return;
       intro.hidden = !wantedPractice;
       if (wantedPractice) {
-        if (RaceInsights.needsRivals(deps.coach.practiceGoal())) deps.coach.setPracticeGoal("free");
+        if (MasteryStore.needsRivals(deps.coach.practiceGoal())) deps.coach.setPracticeGoal("free");
         paintGoal();
         if (goal) goal.focus({ preventScroll: true });
       }

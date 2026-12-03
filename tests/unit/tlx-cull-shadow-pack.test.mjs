@@ -40,14 +40,16 @@ function load() {
   vm.runInContext(read("js/render/shared/frustum.js").replace(/^const Frustum/m, "var Frustum"), ctx, { filename: absSrc("js/render/shared/frustum.js") });
   vm.runInContext(read("js/render/shared/inst-cells.js").replace(/^const InstCells/m, "var InstCells"), ctx, { filename: absSrc("js/render/shared/inst-cells.js") });
   Object.assign(ctx, { _mirActive: false, frameEye: null, frameCullDist: 0, frameCullFog: null });
+  Object.assign(ctx, { _softAdapter: false, isWebGPU: () => false, _skipBatchesPin: false, _forceBatches: false,
+    _forceHw: new Set(), _passBatch: b => b });
   ctx.TLXShaders = { aabbInFrustum: ctx.Frustum.aabbInFrustum };
   ctx._writeInstanceMatrices = (imesh, m, c, n) => { imesh.gpu = Array.from(m.subarray(0, n * 16)); };
-  ctx.skipBatches = () => false;
   // tlx-shadow castInstanced's read, as shipped: packMatrices for a culled cast.
   ctx.shadowSys = { castInstanced: (b, count) => { const src = count !== undefined && b.packMatrices ? b.packMatrices : b.srcMatrices;
     casts.push(Array.from({ length: count === undefined ? b.instances : count }, (_, i) => src[i * 16 + 12])); } };
-  vm.runInContext(fnSource(tlx, "function cellDroppedHead(batch, ks, kN) {") + "\n" + cull + "\n" + cast + "\nthis.cullInstances = cullInstances; this.castShadowInstanced = castShadowInstanced;"
-    + "\nthis.record = function (rec, n, b) {" + rec[0] + "};", ctx);
+  vm.runInContext(["cellDroppedHead", "skipBatches", "cullPassInstances"].map(name => fnSource(tlx, "function " + name + "(")).join("\n")
+    + "\n" + cull + "\n" + cast + "\nthis.cullInstances = cullInstances; this.cullPassInstances = cullPassInstances; this.castShadowInstanced = castShadowInstanced;"
+    + "\nthis.record = function (rec, n, b) {" + rec[0] + "};", ctx, { filename: absSrc("js/render/three/tlx.js") });
   return { ctx, casts };
 }
 
@@ -60,6 +62,35 @@ function batchOf(ctx) {
 }
 const P = (minX) => [[1, 0, 0, -minX], [-1, 0, 0, 200], [0, 1, 0, 100], [0, -1, 0, 100], [0, 0, 1, 100], [0, 0, -1, 100]].map((p) => new Float32Array(p));
 const xsOf = (arr, n) => Array.from({ length: n }, (_, i) => arr[i * 16 + 12]);
+
+test("software WebGPU with batches shed skips ignored camera and shadow packs and keeps the force paths", () => {
+  const { ctx, casts } = load();
+  Object.assign(ctx, { _softAdapter: true, isWebGPU: () => true });
+  const b = batchOf(ctx);
+  b.visible = 4;
+  assert.equal(ctx.cullPassInstances(b, null, { upload: false }), 0);
+  assert.equal(b.visible, 4, "the ignored shadow cull preserves the camera count");
+  ctx.castShadowInstanced(b, 0);
+  assert.equal(casts.length, 0);
+  assert.equal(ctx.cullPassInstances(b, null), 0);
+  assert.equal(b.visible, 0, "the game mirror recorder copies no ignored instances");
+  assert.equal(b.imesh.gpu, undefined);
+  assert.equal(b._cullPlanes, undefined);
+  assert.equal(ctx.cullPassInstances(null, null), 0);
+
+  const cases = [
+    { _forceBatches: true },
+    { _forceHw: new Set(["batches"]) },
+    { isWebGPU: () => false },
+    { _softAdapter: false, _skipBatchesPin: true },
+  ];
+  for (const flags of cases) {
+    Object.assign(ctx, { _softAdapter: true, isWebGPU: () => true, _forceBatches: false, _forceHw: new Set() }, flags);
+    const fresh = batchOf(ctx);
+    assert.equal(ctx.cullPassInstances(fresh, P(0)), 2);
+    assert.deepEqual(xsOf(fresh.imesh.gpu, 2), [20, 30]);
+  }
+});
 
 test("a cache-hit mirror cull after a sun-shadow cull records the MIRROR's pack, not the shadow's", () => {
   const { ctx, casts } = load();
@@ -97,7 +128,7 @@ function radialRig(backend, enabled) {
     localStorage: { getItem: () => enabled ? null : "0" },
     frameEye: [0, 0, 0], frameCullDist: 0, frameCullFog: [0, 0.018],
     _mirActive: false, _mirEncoder: null, _mirEye: [700, 0, 0], _mirCull: 100, _mirFog: null,
-    _mirFreeze: false, ctxGone: () => false, _passBatch: b => b, identInstanceBuf: null,
+    _mirFreeze: false, ctxGone: () => false, _passBatch: b => b, identInstanceBuf: null, _softAdapter: false,
     gl: { ARRAY_BUFFER: 1, bindBuffer() {}, bufferSubData() { writes++; } },
     device: { queue: { writeBuffer() { writes++; } } },
     _writeInstanceMatrices() { writes++; },

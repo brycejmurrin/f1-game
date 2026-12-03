@@ -40,6 +40,30 @@ seedLogGlobal();
 seedStoreGlobal();   // perf.js persists the sentinel through GameStore.store's raw lane
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
 
+test("software raster query uses a renderer's fast path and retains the legacy flags", () => {
+  const context = vm.createContext({
+    Log: { info() {} },
+    GameStore: { store: { raw: () => null } },
+  });
+  const governor = vm.runInContext(SRC + ";PerfGov", context, { filename: absSrc("js/perf/governor.js") });
+  let diagnostics = 0;
+  const renderer = {
+    soft: true,
+    isSoftwareRaster() { return this.soft; },
+    backendState() { diagnostics++; return { softwareGL: true }; },
+  };
+  governor.init(renderer);
+  diagnostics = 0;
+  assert.equal(governor.softwareRaster(), true);
+  renderer.soft = false;
+  assert.equal(governor.softwareRaster(), false);
+  assert.equal(diagnostics, 0, "the render hot path does not collect diagnostics");
+  for (const flags of [{ softwareGL: true }, { softAdapter: true }, {}]) {
+    governor.init({ backendState: () => flags });
+    assert.equal(governor.softwareRaster(), !!(flags.softwareGL || flags.softAdapter));
+  }
+});
+
 test("software GL UI readback deferral preserves the Document receiver", async (t) => {
   function readbackDeferred(visible, softwareGL = true) {
     const document = {

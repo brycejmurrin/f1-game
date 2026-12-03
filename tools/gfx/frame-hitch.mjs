@@ -753,17 +753,57 @@ export function analysePassKinds(passSig, passes) {
   };
 }
 
-// THE STORE INVENTORY of a steady frame: each attachment signature with its
-// load>store ops, averaged over the frames that encoded a pass, plus the median
-// queue.submit count. "WxH/format:load>store" names what a tile GPU writes
-// back; ">discard" is an attachment patch 17 (or MSAA) kept on chip.
-export function analysePassOps(opsSig, submits) {
-  const frames = (opsSig || []).filter((f) => Array.isArray(f) && f.length);
+// Page init script shared by the GPU censuses. Three's render query pool
+// publishes the latest frame ID and its summed render-pass time together.
+// The timer's sampleAt is the time the result arrived, which can be after an
+// A/B toggle even when the underlying renderer frame was submitted before it.
+export function installGpuFrameSampler() {
+  let windowStart = null;
+  const renderer = () => {
+    const r = typeof GLX !== "undefined" ? GLX?.__tlx?.renderer : null;
+    return r?.backend?.isWebGPUBackend === true ? r : null;
+  };
+  const pool = (r) => r?.backend?.timestampQueryPool?.render;
+  const resolvedFrame = (p) => p?.frames?.at(-1) ?? null;
+  window.__gpuFrameSampler = {
+    start() {
+      const r = renderer();
+      const frame = r?.info?.frame;
+      const afterFrame = Number.isInteger(frame) ? Math.max(frame, resolvedFrame(pool(r)) ?? -1) : null;
+      windowStart = { renderer: r, backend: r?.backend, afterFrame, lastFrame: afterFrame };
+      return { source: r ? "three-render-frame" : "legacy-timer", afterFrame };
+    },
+    sample() {
+      let timer = null;
+      try { timer = window.__apex?.gpuTimer?.(); } catch (_) { /* timer unavailable */ }
+      const r = renderer();
+      if (windowStart && !windowStart.renderer && !r) return { source: "legacy-timer", ms: timer?.ms ?? null };
+      const unavailable = { source: "three-render-frame", state: "freshness unavailable", ms: null, frame: null };
+      if (!r || r !== windowStart?.renderer || r.backend !== windowStart.backend || windowStart.afterFrame == null) return unavailable;
+      if (!timer?.supported || !timer.on) return { ...unavailable, state: timer?.supported ? "timer inactive" : "unsupported" };
+      const p = pool(r), frame = resolvedFrame(p), ms = p?.lastValue;
+      if (!Number.isInteger(r.info?.frame) || p?.isDisposed) return unavailable;
+      if (!Number.isInteger(frame) || frame <= windowStart.lastFrame || frame > r.info.frame ||
+          !(timer.ms > 0) || !Number.isFinite(ms) || ms <= 0) {
+        return { ...unavailable, state: "no fresh resolved frame", frame };
+      }
+      windowStart.lastFrame = frame;
+      return { source: "three-render-frame", state: "fresh", ms, frame };
+    },
+  };
+}
+
+// THE STORE INVENTORY: each attachment's load>store ops, and queue submit
+// metrics from the same rAF callbacks. "WxH/format:load>store" names what a
+// tile GPU writes back; ">discard" is an attachment kept on chip.
+export function analysePassOps(opsSig, submits, commandBuffers, submitWallMs) {
+  const frames = [];
+  for (const [i, ops] of (opsSig || []).entries()) if (Array.isArray(ops) && ops.length) frames.push(i);
   if (frames.length < 10) return { note: "no per-frame store inventory recorded" };
   const m = new Map();
   let stored = 0, discarded = 0;
-  for (const f of frames) {
-    for (const pass of f) {
+  for (const i of frames) {
+    for (const pass of opsSig[i]) {
       m.set(pass, (m.get(pass) || 0) + 1);
       for (const a of pass.split("+")) {
         if (a.endsWith(">store")) stored++;
@@ -773,10 +813,18 @@ export function analysePassOps(opsSig, submits) {
   }
   const rows = [...m.entries()].map(([pass, c]) => ({ pass, perFrame: +(c / frames.length).toFixed(2) }))
     .sort((a, b) => b.perFrame - a.perFrame);
-  const subs = (submits || []).filter((v) => v > 0).sort((a, b) => a - b);
+  const values = (series) => frames.map((i) => series?.[i]).filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
+  const subs = values(submits), buffers = values(commandBuffers), wall = values(submitWallMs);
+  const median = (v) => v.length ? v[Math.floor(v.length / 2)] : null;
+  const total = (v) => v.length === frames.length ? v.reduce((sum, x) => sum + x, 0) : null;
   return {
     frames: frames.length,
-    medianSubmits: subs.length ? subs[Math.floor(subs.length / 2)] : null,
+    scope: "render callbacks with a pass",
+    medianSubmits: median(subs),
+    totalSubmits: total(subs),
+    medianCommandBuffers: buffers.length === frames.length ? median(buffers) : null,
+    totalCommandBuffers: total(buffers),
+    medianSubmitWallMs: median(wall) == null ? null : +median(wall).toFixed(3),
     storedPerFrame: +(stored / frames.length).toFixed(2),
     discardedPerFrame: +(discarded / frames.length).toFixed(2),
     rows: rows.slice(0, 24),
@@ -1188,12 +1236,14 @@ async function main() {
       // the rising edges are the allocation rate, the falling edges are the
       // collections, and the question is whether the falls land on the spikes.
       const heap = new Float32Array(CAP);
-      let n = 0, armed = false;
+      let n = 0, armed = false, inCallback = false;
       const raw = window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame = function (cb) {
         return raw(function (ts) {
           const a = performance.now();
+          inCallback = true;
           try { return cb(ts); } finally {
+            inCallback = false;
             const b = performance.now();
             if (armed && n < CAP) {
               t0[n] = a; dur[n] = b - a;
@@ -1209,10 +1259,14 @@ async function main() {
                 // Bounded: only the first 4,000 frames keep their composition,
                 // which is ~35 s of racing and plenty of both kinds of frame.
                 if (n < 4000) passSig.push(sigCur);
-                if (n < 600) opsSig.push(opsCur);
-                subPerFrame[n] = subCur > 32767 ? 32767 : subCur;
+                if (n < 600) {
+                  opsSig.push(opsCur);
+                  submits.push(subHook ? subCur : null);
+                  commandBuffers.push(subHook ? buffersCur : null);
+                  submitWallMs.push(subHook ? submitWallCur : null);
+                }
               }
-              passCur = 0; sigCur = []; opsCur = []; subCur = 0;
+              passCur = 0; sigCur = []; opsCur = []; subCur = 0; buffersCur = 0; submitWallCur = 0;
               n++;
             }
           }
@@ -1366,10 +1420,8 @@ async function main() {
       // THE STORE INVENTORY (#2649 / #3681 audit): every attachment's load>store op, and the queue.submit
       // count per frame (three r186 submits once per renderer.render()). A tile GPU pays per stored byte,
       // so "which attachments does a steady frame store" is the bandwidth question a pass count cannot answer.
-      const SUB_CAP = 60000;
-      const subPerFrame = new Int16Array(SUB_CAP);
-      let subCur = 0;
-      const opsSig = [];             // parallel to passSig, first 600 frames
+      let subCur = 0, buffersCur = 0, submitWallCur = 0, subHook = false;
+      const opsSig = [], submits = [], commandBuffers = [], submitWallMs = [];   // first 600 callbacks
       let opsCur = [];
       function opsOf(desc) {
         try {
@@ -1390,7 +1442,7 @@ async function main() {
         if (CE && typeof CE.beginRenderPass === "function") {
           const origBRP = CE.beginRenderPass;
           CE.beginRenderPass = function (desc) {
-            if (armed) {
+            if (armed && inCallback) {
               passCur++; if (sigCur.length < 64) sigCur.push(sigOf(desc));
               if (opsCur.length < 64) opsCur.push(opsOf(desc));
             }
@@ -1400,7 +1452,15 @@ async function main() {
         const QP = window.GPUQueue && window.GPUQueue.prototype;
         if (QP && typeof QP.submit === "function") {
           const origSub = QP.submit;
-          QP.submit = function () { if (armed) subCur++; return origSub.apply(this, arguments); };
+          QP.submit = function (buffers) {
+            if (!armed || !inCallback) return origSub.apply(this, arguments);
+            subCur++;
+            if (buffersCur !== null) buffersCur = Array.isArray(buffers) ? buffersCur + buffers.length : null;
+            const t = performance.now();
+            try { return origSub.apply(this, arguments); }
+            finally { submitWallCur += performance.now() - t; }
+          };
+          subHook = true;
         }
       } catch (_) { /* no WebGPU in this context: the pass series stays empty */ }
 
@@ -1504,6 +1564,7 @@ async function main() {
         selftestKb,
         arm() {
           armed = true; n = 0; longtasks.length = 0; gov.length = 0;
+          opsSig.length = 0; submits.length = 0; commandBuffers.length = 0; submitWallMs.length = 0;
           armAt = performance.now(); counts.clear(); kinds.length = 0;
           heap.fill(0);
           // DRIFT, NOT A SNAPSHOT — docs/notes/PERF-FINDINGS.md 2o's own rule:
@@ -1524,7 +1585,7 @@ async function main() {
           passes: Array.from(passPerFrame.subarray(0, Math.min(n, PASS_CAP))),
           passSig,
           opsSig,
-          submits: Array.from(subPerFrame.subarray(0, Math.min(n, SUB_CAP))),
+          submits, commandBuffers, submitWallMs,
           backend: (() => {
             // eslint-disable-next-line no-undef
             try { const t = (typeof GLX !== "undefined") && GLX && GLX.__tlx; return t && t.backendState ? t.backendState() : null; }
@@ -1613,7 +1674,7 @@ async function main() {
     out.backend = d.backend;
     out.passes = analysePasses(d.passes || [], d.t0 || [], d.dur || [], out.spikeThresholdMs);
     out.passKinds = analysePassKinds(d.passSig || [], d.passes || []);
-    out.passOps = analysePassOps(d.opsSig || [], d.submits || []);
+    out.passOps = analysePassOps(d.opsSig, d.submits, d.commandBuffers, d.submitWallMs);
     out.layout = analyseLayout(d.layoutMs || [], d.layoutN || [], d.t0 || [], d.dur || [], out.spikeThresholdMs);
     out.heap = analyseHeap(d.heap || [], d.t0 || [], d.dur || [], out.spikeThresholdMs);
     out.alloc = allocProfile

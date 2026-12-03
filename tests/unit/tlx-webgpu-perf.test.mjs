@@ -42,6 +42,69 @@ const { code: utilsCode, imports: utilsImports } = vmod.closure([vmod.classWith(
 const uctx = { Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array, Float32Array,
   GPUBufferUsage: { INDEX: 16, VERTEX: 32, STORAGE: 128 }, ...bindImports(utilsImports, THREE, CORE) };
 const AttributeUtils = vm.runInNewContext(`${utilsCode};${vmod.classWith("createAttribute", "updateAttribute", "getVertexBufferLayout").id.name}`, uctx, { filename: absSrc(VENDOR) });
+
+test("the r187 uniform upload lab bridges eligible gaps with identical GPU bytes", () => {
+  const bindingClass = vmod.classWith("updateBinding", "createBindGroupIndex");
+  const vendor = vmod.closure([bindingClass]);
+  const BindingUtils = vm.runInNewContext(`${vendor.code};${bindingClass.id.name}`,
+    bindImports(vendor.imports, THREE, CORE), { filename: absSrc(VENDOR) });
+  const utilPath = "js/render/three/tlx-util.js";
+  const U = vm.runInNewContext(read(utilPath) + "\nTLXUtil;", { Float32Array }, { filename: absSrc(utilPath) });
+  const mirror = Float32Array.from({ length: 24 }, (_, i) => (i + 1) * 1.25);
+  const ranges = [{ start: 1, count: 2 }, { start: 3, count: 1 }, { start: 8, count: 3 }, { start: 16, count: 2 }];
+  const binding = { isNodeUniformsGroup: true, buffer: mirror, _updateRanges: ranges,
+    get updateRanges() { return this._updateRanges; } };
+  let writes = [], fail = false;
+  const initial = new Float32Array(mirror);
+  for (const { start, count } of ranges) initial.fill(0, start, start + count);
+  const data = { buffer: new Uint8Array(initial.buffer.slice(0)) };
+  const backend = {
+    isWebGPUBackend: true,
+    get: () => data,
+    device: { queue: { writeBuffer(buffer, offset, array, start, count) {
+      if (fail) throw new Error("queue failure");
+      const size = array.BYTES_PER_ELEMENT;
+      const bytes = new Uint8Array(array.buffer, array.byteOffset + start * size, count * size);
+      buffer.set(bytes, offset);
+      writes.push([offset, bytes.length]);
+    } } },
+  };
+  const utils = backend.bindingUtils = new BindingUtils(backend);
+  const original = utils.updateBinding;
+  assert.equal(U.installUboRangeMerge(backend, "188"), false);
+  assert.equal(utils.updateBinding, original);
+  utils.updateBinding(binding);
+  assert.deepEqual(writes, [[4, 12], [32, 12], [64, 8]]);
+  const baseline = data.buffer.slice();
+  data.buffer.set(new Uint8Array(initial.buffer));
+  writes = [];
+  assert.equal(U.installUboRangeMerge(backend, THREE.REVISION), true);
+  const patched = utils.updateBinding;
+  assert.equal(U.installUboRangeMerge(backend, THREE.REVISION), true);
+  assert.equal(utils.updateBinding, patched, "installation is idempotent");
+  utils.updateBinding(binding);
+  assert.deepEqual(writes, [[4, 40], [64, 8]]);
+  assert.deepEqual(data.buffer, baseline);
+  assert.equal(binding.updateRanges, ranges);
+
+  writes = [];
+  binding.isNodeUniformsGroup = false;
+  utils.updateBinding(binding);
+  assert.deepEqual(writes, [[4, 12], [32, 12], [64, 8]]);
+  binding.isNodeUniformsGroup = true;
+  const unsorted = [ranges[2], ranges[0]];
+  binding._updateRanges = unsorted;
+  writes = [];
+  utils.updateBinding(binding);
+  assert.deepEqual(writes, [[32, 12], [4, 8]]);
+  assert.equal(binding.updateRanges, unsorted);
+
+  fail = true;
+  binding._updateRanges = ranges;
+  assert.throws(() => utils.updateBinding(binding), /queue failure/);
+  assert.equal(binding.updateRanges, ranges, "queue errors restore the original array");
+});
+
 function gpu() {
   const data = new WeakMap(), bufs = new Map();
   const backend = {
@@ -143,25 +206,73 @@ test("W2: a widening view regrows the merge index O(log) times and releases each
   assert.equal(g.index.array.length, 64 * 3, "capped at the record's whole index count");
 });
 
-test("W3: castShadowChunked casts the visible chunks as one merged caster, with the per-chunk path as fallback", () => {
+function shadowChunkCaster(shadowSys, chunkedSys, merge, csmIndexSlot = false) {
   const TLX = read("js/render/three/tlx.js");
   const at = TLX.indexOf("castShadowChunked(mesh, model, reach) {");
   const body = TLX.slice(at, TLX.indexOf("shadowEnd()", at));
+  return new Function("shadowSys", "chunkedSys", "_chunkMerge", "_shMergeWrap", "_csmIndexSlot",
+    `return { ${body.trim().replace(/,\s*$/, "")} }.castShadowChunked;`)(shadowSys, chunkedSys, merge, { __tlx: true, geo: null }, csmIndexSlot);
+}
+
+test("W3: castShadowChunked casts the visible chunks as one merged caster, with the per-chunk path as fallback", () => {
   // Lift the method over stubs: the real chunk system, a counting shadow system.
   const sys = chunkedSys(), mesh = record(10);
   const casts = [];
   const shadowSys = { S: { depthPassOn: true, lightVP: new Float32Array(16) },
     castShadow: (w, m) => casts.push(w.geo), castShadowChunked() { throw new Error("not the chunked fallback"); } };
   const chunked = { ...sys, cull: (m, vp, reach, r) => { for (let i = 0; i < m.chunks.length; i++) sys.visList[i] = m.chunks[i]; return m.chunks.length; } };
-  const lift = (merge) => new Function("shadowSys", "chunkedSys", "_chunkMerge", "_shMergeWrap",
-    `return { ${body.trim().replace(/,\s*$/, "")} };`)(shadowSys, chunked, merge, { __tlx: true, geo: null });
-  lift(true).castShadowChunked(mesh, null, null);
+  shadowChunkCaster(shadowSys, chunked, true)(mesh, null, null);
   assert.equal(casts.length, 1, "10 visible chunks -> ONE caster (one pool slot, RenderObject and bind group)");
   assert.equal(casts[0].drawRange.count, 30, "drawing every visible chunk's triangles");
   assert.equal(casts[0], mesh._tlxMv[2].geo, "merge slot 2, beside the main (0) and mirror (1) slots");
   casts.length = 0;
-  lift(false).castShadowChunked(mesh, null, null);
+  shadowChunkCaster(shadowSys, chunked, false)(mesh, null, null);
   assert.equal(casts.length, 10, "apex26.tlxChunkMerge=0: a caster per chunk, as before");
+});
+
+test("the CSM lab isolates the first static cascade's index uploads and releases its slot on free", () => {
+  const SHADOW = read("js/render/three/tlx-shadow.js");
+  const at = SHADOW.indexOf("get firstStaticCascade()");
+  const getter = SHADOW.slice(at, SHADOW.indexOf("shadowEnd:", at)).trim();
+  const csmRT = [{}, {}], csmStaticRT = [{}], sun = {}, lamp = {};
+  const shadowSys = new Function("csmRT", "csmStaticRT", `
+    let target, _csmCarsOpen;
+    const S = { depthPassOn: true, lightVP: new Float32Array(16) };
+    return { S, ${getter} setPass(rt, cars) { target = rt; _csmCarsOpen = cars; } };
+  `)(csmRT, csmStaticRT);
+  const span = (a, b) => Array.from({ length: b - a }, (_, i) => a + i);
+  for (const lab of [false, true]) {
+    const released = [], sys = chunkedSys({ releaseAttribute: a => released.push(a) });
+    const mesh = record(48, 100), q = gpu();
+    let vis, g;
+    const chunked = { ...sys, cull() { vis.forEach((id, i) => { sys.visList[i] = mesh.chunks[id]; }); return vis.length; } };
+    shadowSys.castShadow = w => { g = w.geo; q.sync(g.index); };
+    const cast = shadowChunkCaster(shadowSys, chunked, true, lab);
+    function draw(target, ids, slot, cars = false) {
+      shadowSys.setPass(target, cars);
+      vis = ids;
+      const w0 = q.written;
+      cast(mesh, null, null);
+      assert.equal(g, mesh._tlxMv[slot].geo);
+      assert.deepEqual(q.decode(g.index, ids.length * 300, g.drawRange.start), want(mesh, ids));
+      return q.written - w0;
+    }
+    const slot = lab ? 3 : 2, first = span(4, 24), other = span(25, 44);
+    draw(csmRT[0], first, slot);
+    draw(sun, other, 2);
+    const rewrite = draw(csmStaticRT[0], first, slot);
+    assert.equal(rewrite, lab ? 0 : 12000, "a repeated cascade set survives the unrelated sun draw with the lab");
+    draw(csmRT[0], other, 2, true);
+    draw(csmRT[1], other, 2);
+    draw(lamp, other, 2);
+    const slotGeo = mesh._tlxMv[slot].geo, old = slotGeo.index;
+    draw(csmStaticRT[0], span(0, 44), slot);
+    assert.equal(mesh._tlxMv[slot].geo, slotGeo);
+    assert.ok(released.includes(old), "growing the slot releases the old index attribute");
+    const freed = new Set();
+    sys.free(mesh, freed);
+    assert.ok(freed.has(slotGeo), "the track free releases the cascade geometry with every other slot");
+  }
 });
 
 test("W4: setSsrMrt with an unchanged state walks no material", () => {
@@ -290,38 +401,61 @@ test("W6: the draw warm compiles the canvas passes on both sides of the upscale 
   assert.deepEqual(built, [], "no pipeline is built by a live present after the draw warm");
 });
 
-test("W7: the sky cache bake is warmed by a draw keyed like cacheStep's (depth off), not only by compileAsync (depth on)", async (t) => {
+test("W7: the depthless sky draw alone warms the live WebGPU key and preserves bake state", async (t) => {
   // r187 compileAsync keys the render context's depth from renderer.depth; render() from the target's depthBuffer,
   // and the cache targets have none. Census 41021224706 built the bake's pipeline mid-race from cacheStep.
   vm.runInThisContext(read("js/render/three/tsl-sky.js"), { filename: absSrc("js/render/three/tsl-sky.js") });
   const fg = makeFakeGL(64, 64);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
-  const sky = globalThis.TLXShaders.sky(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), cache: true, cacheSize: 64 });
-  t.after(() => { sky.dispose(); renderer.dispose(); });
-  let into = null;
+  t.after(() => renderer.dispose());
+  const gpu = new THREE.WebGPUBackend({ canvas: fg.canvas });
+  gpu.renderer = renderer;
+  gpu.attributeUtils.getVertexBufferLayoutCacheKey = () => "same bake layout";
+  const previousTarget = new THREE.RenderTarget(8, 8), previousMRT = TSL.mrt({ output: TSL.vec4(0) });
+  t.after(() => previousTarget.dispose());
+  renderer.setRenderTarget(previousTarget);
+  renderer.setMRT(previousMRT);
+  let stage, keys;
+  const builds = pipelineBuilds(renderer);
   const getForRender = renderer._pipelines.getForRender;
   renderer._pipelines.getForRender = function (ro, ...rest) {
-    if (into && ro.material.customProgramCacheKey && ro.material.customProgramCacheKey() === "tlx-sky-cache") into.add(ro.context.depth);
+    if (ro.material.customProgramCacheKey() === "tlx-sky-cache") {
+      for (const tex of ro.context.textures) gpu.get(tex).format = "rgba16float";
+      assert.equal(renderer.getMRT(), null);
+      assert.equal(renderer.getRenderTarget().depthBuffer, false);
+      keys[stage] = gpu.getRenderCacheKey(ro);
+    }
     return getForRender.call(this, ro, ...rest);
   };
-  const warmed = new Set(), live = new Set();
-  into = warmed;
-  await sky.cacheWarm(renderer);                                   // the compile stage (tlx.js runProgramWarmStages)
-  if (sky.cacheDrawWarm) sky.cacheDrawWarm(renderer);              // the draw stage (drawWarmStage)
-  into = live;
-  sky.uniforms.cloud.value = 0.5;
-  sky.cacheStep(renderer);                                          // the race's first bake band
-  into = null;
-  assert.deepEqual([...live], [false], "the bake renders with no depth attachment");
-  assert.ok(warmed.has(false), `the warm built the bake's no-depth pipeline (warm saw depth ${[...warmed]})`);
+  const T = globalThis.TLXShaders;
+  for (const compile of [true, false]) {
+    const sky = T.sky(THREE, TSL, { chunks: T.chunks(THREE, TSL), cache: true, cacheSize: 64 });
+    t.after(() => sky.dispose());
+    keys = {};
+    if (compile) { stage = "compile"; await sky.cacheWarm(renderer); }
+    const before = sky.cacheState(), autoClear = renderer.autoClear;
+    stage = "draw";
+    assert.equal(sky.cacheDrawWarm(renderer), 1);
+    assert.deepEqual(sky.cacheState(), before, "zero-height draw advances no cache band");
+    assert.equal(renderer.getRenderTarget(), previousTarget);
+    assert.equal(renderer.getMRT(), previousMRT);
+    assert.equal(renderer.autoClear, autoClear);
+    builds.length = 0;
+    stage = "live";
+    sky.uniforms.cloud.value = 0.5;
+    sky.cacheStep(renderer);
+    assert.ok(keys.live && keys.draw === keys.live, "the draw and live WebGPU cache keys match");
+    if (compile) assert.notEqual(keys.compile, keys.live, "compileAsync uses the extra depth key");
+    assert.deepEqual(builds, [], "the first live bake creates no pipeline in the fixture");
+  }
 });
 
 
 test("W8: the production draw warm awaits the queued canvas compiles before it settles and opens the live present", () => {
   // drawWarm only QUEUES the SGSR/FXAA canvas compiles (serialised); _gpuSettled waits on submitted GPU work, not on them.
   const src = read("js/render/three/tlx.js");
-  const i = src.indexOf("_warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null);");
+  const i = src.indexOf("_warmStages.drawn = drawWarmStage(usePost, useTag, opts, _warmStages.mirror !== null,");
   assert.ok(i > 0, "the entry draw warm call is where the test expects it");
   const after = src.slice(i, src.indexOf("_gpuSettled(5000)", i));
   assert.match(after, /await post\.warmSettled\(\)/, "warmSettled is awaited between drawWarmStage and _gpuSettled");

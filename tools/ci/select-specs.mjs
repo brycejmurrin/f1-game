@@ -34,7 +34,7 @@ import { ADAPTED, ADAPTED_RUNNER, isTwinned, twinOf } from "./twinned-specs.mjs"
 import { FAT_UI_SPEC } from "./fat-shard.mjs";
 import { changedPaths, firstParentChanges } from "../lib/changed-files.mjs";
 import { readImpactPins, specsAffectedByImpact } from "../lib/impact-map.mjs";
-import { changeKind, readyBrowserExempt } from "./change-kind.mjs";
+import { changeKind, readyBrowserExempt, DOCS_ONLY, isSelectorDocs } from "./change-kind.mjs";
 import { expandScript } from "../gen/gen-test-groups.mjs";
 import { referencesIn } from "../check/cross-file-paths.mjs";
 import { loadQuarantine } from "../../tests/helpers/flaky-policy.mjs";
@@ -1374,19 +1374,19 @@ export function racingCircuitIds(changed) {
   return [...ids].sort();
 }
 
-// DOCS-ONLY IS "NOTHING TO SELECT", NOT "UNMATCHED". ci.yml's own push trigger
-// already ignores these paths, so a docs commit never reaches the selected gate
-// by push — but pages.yml CALLS the workflow, and workflow_call does not honour
-// paths-ignore. So the DEPLOY path saw a docs diff, matched no rule, and failed
-// closed: a red Pages run for a change that ships no code. Measured on an
-// AGENTS.md-only deploy. This list mirrors ci.yml's paths-ignore deliberately —
-// if one grows, so must the other, and select-specs.test.mjs pins that.
-export const DOCS_ONLY = [/^docs\//, /\.md$/, /^\.claude\//, /^\.cursor\//];
+// DOCS-ONLY IS "NOTHING TO SELECT", NOT "UNMATCHED". The deploy push's own trigger
+// (pages.yml since 2026-10-16; ci.yml has no paths-ignore) already ignores these
+// paths, but workflow_call does not honour paths-ignore, so the DEPLOY path saw a
+// docs diff, matched no rule, and failed closed: a red Pages run for a change that
+// ships no code. Measured on an AGENTS.md-only deploy. The list (DOCS_ONLY) lives
+// in change-kind.mjs beside the other three prose owners and is re-exported here;
+// select-specs.test.mjs pins it to pages.yml's paths-ignore.
+export { DOCS_ONLY };
 // ...but a path under those trees is prose only when change-kind says so: a
 // hook script or settings.json is executable config (audit W31 row 3), and
 // tooling-fast's docs-only mode reads this same predicate.
 export const isDocsOnly = (changed) =>
-  changed.length > 0 && changed.every((f) => DOCS_ONLY.some((re) => re.test(f))) && changeKind(changed) === "docs";
+  changed.length > 0 && changed.every(isSelectorDocs) && changeKind(changed) === "docs";
 
 // SOURCE → SPEC pins that must run as AFFECTED (rank 2), not merely routed.
 // career.spec.js declares 540 s/test, so the modes-group path rule alone puts

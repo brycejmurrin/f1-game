@@ -1299,6 +1299,8 @@
      * taps sit inside non-uniform branches. The plain-JS twin of the weights is TLXShaders.matDetailMath (node
      * tests: tests/unit/tlx-mat-detail.test.mjs). */
     const MAT_DETAIL = !!(MAT_MAPS && matAlbedoNode && ctx.detail && ctx.detail.matDetail);
+    // The facade surface (fragment below): any desktop detail program (tlx.js litDetail), unless asked off.
+    const FACADE_HD = !!(ctx.detail && (ctx.detail.matDetail || ctx.detail.envAll) && ctx.detail.facadeHd !== false);
     const MD_DETAIL_FREQ = 4.7, MD_DETAIL_AMT = 0.35, MD_POM_STEPS = 6, MD_POM_DEPTH = 0.045, MD_HEX_GAIN = 3;
     const mdHex = (mid) => ctx.detail.hexTiling === false ? float(0).equal(1) : mid.equal(8.0).or(mid.equal(9.0)).or(mid.equal(11.0)).or(mid.equal(16.0));
     // Triangle grid (Mikkelsen's TriangleGrid): barycentric weights (sum 1) and the three lattice vertices.
@@ -2196,6 +2198,22 @@
             : applyMaterialTex(surfaceId, albedo, rough, wp, Nvary, vd);
           albedo.assign(packedTex.xyz);
           rough.assign(packedTex.w);
+        }
+        // FACADE SURFACE (#7875 m4): a CONCRETE/BRICK/STONE wall mass with city.js FACADE_FRAC (0.25) in its id gets a
+        // 2.8 m bay x 3.4 m storey window grid over its layer; other programs round the id. Footprints before the If.
+        if (FACADE_HD) {
+          const fhN = normalize(Nvary).toVar(), fhMid = floor(matA.add(0.5)).toVar(), fhFr = matA.sub(fhMid);
+          const fhUV = vec2(dot(wp, normalize(vec3(fhN.z.negate(), 0.0, fhN.x.add(1e-4)))).div(2.8), wp.y.div(3.4)).toVar();
+          const fhFw = max(fwidth(fhUV.x), fwidth(fhUV.y)).toVar();
+          If(fhFr.greaterThan(0.15).and(fhFr.lessThan(0.35)).and(abs(fhN.y).lessThan(0.5))
+            .and(fhMid.equal(1.0).or(fhMid.equal(2.0)).or(fhMid.equal(13.0))), () => {
+            const c = fract(fhUV), e = max(fhFw, 0.002);
+            const box = (v, a, b) => smoothstep(e.negate().add(a), e.add(a), v).mul(smoothstep(e.negate().add(b), e.add(b), v).oneMinus());
+            // Past ~0.4 cells a pixel: the grid's mean coverage (0.64 x 0.56), not a strobing pattern.
+            const k = mix(box(c.x, 0.18, 0.82).mul(box(c.y, 0.30, 0.86)), float(0.358), smoothstep(0.12, 0.42, fhFw));
+            albedo.assign(mix(albedo, vec3(0.10, 0.12, 0.15).mul(hash21(floor(fhUV)).mul(0.6).add(0.7)), k));
+            rough.assign(mix(rough, 0.12, k));
+          });
         }
 
         // Silverstone pilot. Work in metres along/across the road so the repair seams
@@ -3649,7 +3667,7 @@
     return { makeMaterial, makeViz, releaseMaterial, uniforms: U, sharedUniforms: SHARED_UNIFORMS, updateFrame, updateView, setEnvStr, setEnvCube, setLampGrid, setLampGridColors, setLampBake, setCrowdExcite,
              decalLight: { shadow: decalShadow, pool: decalPool },
              setSsrMrt, setMaterialMaps, hasMaterialMaps: !!matAlbedoNode, MAX_LIGHTS,
-             detail: { matDetail: MAT_DETAIL, envAll: ENV_ALL }, carSurf: !!CSN,
+             detail: { matDetail: MAT_DETAIL, envAll: ENV_ALL }, facadeHd: FACADE_HD, carSurf: !!CSN,
              get surface() { const s = sfn(); return s ? s.uniforms : null; }, setTrackWear: (t) => !!sfn() && sfn().setTrackWear(t) };
   }
 
