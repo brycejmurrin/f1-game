@@ -64,7 +64,7 @@ test("a phone never opens the door (it keeps the preview)", async () => {
   assert.deepEqual(r.built.map((c) => c.id), ["me:prev"]);
 });
 
-test("a failed load asks again only after the pause, never per frame", async () => {
+test("a failed load asks again only after a doubling pause, never per frame", async () => {
   const r = rig({ loads: false });
   r.draw(); await settle();
   for (let i = 0; i < 20; i++) r.draw();
@@ -73,6 +73,10 @@ test("a failed load asks again only after the pause, never per frame", async () 
   r.advance(5001);
   r.draw(); await settle();
   assert.deepEqual(r.asks, ["decalCache", "decalCache"], "past it the next draw retries");
+  r.advance(5001); r.draw(); await settle();
+  assert.equal(r.asks.length, 2, "a second miss doubles the pause (10 s)");
+  r.advance(5000); r.draw(); await settle();
+  assert.equal(r.asks.length, 3, "…and retries once it has passed");
   assert.deepEqual(r.built.map((c) => c.id), ["me:prev"], "the preview kept drawing throughout");
 });
 

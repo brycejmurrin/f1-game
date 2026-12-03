@@ -720,9 +720,10 @@ const CarDraw = (function () {
     // This stub keeps its cheap gates, so a phone, a mobile tier and a live paint draft never open the door; the
     // first desktop ask opens it (LazyBundles `decalCache`) and draws the preview meanwhile — the same preview it
     // drew while the idle slot waited. Every player draw asks again (a cache hit reschedules, idempotently), so
-    // the first draw after the load schedules; a failed load asks again after HIRES_DOOR_RETRY_MS.
-    const HIRES_DOOR_RETRY_MS = 5000;
-    let _hi = null, _hiAsk = null, _hiAskAfter = 0;
+    // the first draw after the load schedules; a failed load asks again after a pause that doubles per miss
+    // (5 s up to 60 s: an offline session does not re-fetch and warn every 5 s of draws).
+    const HIRES_DOOR_RETRY_MS = 5000, HIRES_DOOR_RETRY_MAX_MS = 60000;
+    let _hi = null, _hiAsk = null, _hiAskAfter = 0, _hiAskWait = HIRES_DOOR_RETRY_MS;
     function hiRes() {
       if (_hi || typeof DecalCache === "undefined") return _hi;
       return (_hi = DecalCache.create({ G, Log, host: {
@@ -739,9 +740,8 @@ const CarDraw = (function () {
       if (hi) { hi.schedule(team, num, key, rival); return; }
       const lb = typeof LazyBundles !== "undefined" && LazyBundles.live();   // absent in a bare VM: preview only
       if (_hiAsk || !lb || Date.now() < _hiAskAfter) return;
-      _hiAsk = Promise.resolve(lb.ensureBundle("decalCache")).then((ok) => {
-        if (!ok) _hiAskAfter = Date.now() + HIRES_DOOR_RETRY_MS;
-      }, () => { _hiAskAfter = Date.now() + HIRES_DOOR_RETRY_MS; }).then(() => { _hiAsk = null; });
+      const miss = () => { _hiAskAfter = Date.now() + _hiAskWait; _hiAskWait = Math.min(_hiAskWait * 2, HIRES_DOOR_RETRY_MAX_MS); };
+      _hiAsk = Promise.resolve(lb.ensureBundle("decalCache")).then((ok) => { if (!ok) miss(); }, miss).then(() => { _hiAsk = null; });
     }
     const reapHiResGrave = () => { if (_hi) _hi.reap(); };
     function getCarDecalTexture(team, num, isPlayer, allowHiRes) {
