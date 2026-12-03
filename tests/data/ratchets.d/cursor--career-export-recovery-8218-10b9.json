@@ -1,10 +1,11 @@
 {
   "files": {
     "js/ui/settings-export-body.js": {
-      "lines": 1
+      "lines": 18
     }
   },
   "tree": {
-    "eagerCodeBytes": 377
+    "eagerCodeBytes": 209,
+    "typeofGuards": 2
   }
 }

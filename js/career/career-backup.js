@@ -257,8 +257,19 @@ const CareerBackup = (function () {
     return { ok: true, name: name };
   }
 
+  // One read of the store's boot snapshot (#8218). Absent on a stub store, so
+  // those exports stay synchronous. A pending or unread mirror must not download.
+  function recoveryBlock() {
+    const s = store();
+    const st = s && typeof s.recoveryStatus === "function" ? s.recoveryStatus() : null;
+    if (!st || (st.known && !st.pending)) return null;
+    return { ok: false, reason: st.reason || "recovery-pending" };
+  }
+
   // async: a sync throw becomes a rejection, so EXPORT's .finally re-enables (#6544 r3).
   async function exportAll() {
+    const blocked = recoveryBlock();
+    if (blocked) return blocked;
     const skipped = [];
     const envelope = build(skipped);
     // Preserve raw future careers for recovery, but never download extras that
