@@ -22,8 +22,30 @@ runs the vendor CLI installs first, then the repo install. A session launched in
 `APEX_ROLE=orchestrator`, so only the orchestrator runs there. The 07:24Z PR sentinel launched into H
 was stood down for that reason.
 
-Full Access can take the same setup script from its Settings page (claude.ai/code → Full Access → Edit →
-Setup script). `update_environment` edits only the environment the calling session runs in.
+Full Access got the `npm ci` setup script at ~07:35Z from a session running in it
+(`session_01BEw9UFPVuzzsV8dWjNM7Wm`), on Bryce's approval card. `update_environment` edits only the
+environment the calling session runs in. Its dry run from the checkout's parent exited 0 and added 170
+packages.
+
+Evidence from fresh containers (platform `env_manager_log`, UTC):
+- **H**, `session_01BEw9UJ6K8yxuU57kvN3s41`:
+  - clone 07:34:41–07:35:02;
+  - "Running setup script" 07:35:02 → "Setup script completed" 07:35:20, with output "ensure-built:
+    js/track/circuit-meta.js built (missing)" and "added 170 packages in 3s";
+  - then "Starting Claude Code";
+  - "Saving setup for next time" (building checkpoint);
+  - `codex`, `cursor-agent` and `grok` present;
+  - no `artifacts/session-install.log`; SessionStart "node_modules: fresh".
+- **Full Access**, `session_01BEw9UJuCS7aHoBbvMiMz8S`:
+  - clone 07:35:55–07:36:09;
+  - "Running setup script" 07:36:09 → "Setup script completed" 07:36:13, with the same output and
+    "added 170 packages in 4s";
+  - then "Starting Claude Code";
+  - checkpoint saved.
+
+`tests/unit/agent-scope-hooks.test.mjs` read `APEX_ROLE` from the process. Run in an orchestrator
+environment, its Cursor shell-guard case let `config-ok` through and failed (1 of 10). It now pins the
+role off, as the file's other guard cases already do.
 
 The tables and evidence below record the 2026-12-01 W and I environments.
 

@@ -455,7 +455,8 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
 
 test("Cursor shell-guard allows gh api issue comments and one label, and denies config-ok and a merge", () => {
   const guard = (command) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], {
-    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+    // A Cursor worker's view: pin the role off, or an orchestrator environment (APEX_ROLE=orchestrator, e.g. H) lets config-ok through.
+    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: "", APEX_ORCH_ENV: "" } });
   const verdict = (command) => {
     const r = guard(command);
     let body = {};
