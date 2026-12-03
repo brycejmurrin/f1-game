@@ -1336,6 +1336,8 @@ function realStrategy() {
   if (!realStrategy.v) {
     const c = realTyreContext();
     vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
+    // cautionWindow reads RaceControl.pitWindowOpen at call time (#7930 m5): the real flag vocabulary beside it.
+    vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), c, { filename: absSrc("js/race/race-control.js") });
     realStrategy.v = c.AiStrategy;
   }
   return realStrategy.v;

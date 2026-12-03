@@ -41,12 +41,14 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-                   "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"]) {
+                   "js/car/parts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
+                   "js/race/race-control.js"]) {   // cautionWindow reads RaceControl.pitWindowOpen at call time (#7930 m5)
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
-  return { A: vm.runInContext("AiStrategy", ctx), D: vm.runInContext("AiDrive", ctx), T: vm.runInContext("TyreModel", ctx) };
+  return { A: vm.runInContext("AiStrategy", ctx), D: vm.runInContext("AiDrive", ctx), T: vm.runInContext("TyreModel", ctx),
+    RC: vm.runInContext("RaceControl", ctx) };
 }
-const { A, D, T } = load();
+const { A, D, T, RC } = load();
 
 // Pit loss as a fraction of a lap: the 23.6 s measured at Monza over a ~160 s lap.
 const PIT_LOSS_LAPS = 23.6 / 160;
@@ -609,4 +611,6 @@ test("one reach rule each: pitNow fires caution/cover/undercut exactly where cau
   assert.ok(fired.caution > 0 && fired.cover > 0 && fired.undercut > 0, "the grid reaches every rule: " + JSON.stringify(fired));
   assert.equal(A.cautionWindow(2) && A.cautionWindow(3), true, "VSC and SC are the free stop");
   assert.equal(A.cautionWindow(1) || A.cautionWindow(4), false, "a yellow is not, nor a red flag");
+  // ONE vocabulary (#7930 m5): the pit wall's window IS race control's, level by level.
+  for (const lv of Object.values(RC.LEVEL)) assert.equal(A.cautionWindow(lv), RC.pitWindowOpen(lv), `level ${lv}`);
 });
