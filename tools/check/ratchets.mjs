@@ -265,13 +265,16 @@ function pinWalk(m) {
 }
 
 /** Under CI (GITHUB_ACTIONS=true or CI=true) the checkout is clean except for what tests write while they run, so a
- *  pin snapshot reads the committed tree (HEAD's blobs) and never an untracked or modified working-tree file (#8473:
- *  #8464's phantom +5 in run 47197412761). Locally the working tree counts, staged, unstaged and untracked alike. */
-export const pinCommittedOnly = (env = process.env) => env.GITHUB_ACTIONS === "true" || env.CI === "true";
+ *  pin snapshot reads the INDEX (committed plus staged blobs) and never an untracked or unstaged working-tree file
+ *  (#8473: #8464's phantom +5 in run 47197412761). The index, not HEAD: merge-gate judges a PR in a `merge --no-commit`
+ *  worktree, where the change under judgment is staged and nothing is committed. Locally the working tree counts,
+ *  staged, unstaged and untracked alike. */
+export const pinIndexOnly = (env = process.env) => env.GITHUB_ACTIONS === "true" || env.CI === "true";
 
 const pinGit = (...a) => cp.execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 });
 
-/** The texts of `rels` at `ref` in ONE `git cat-file --batch` call, as Map rel -> text (a path absent at ref is left out). */
+/** The texts of `rels` at `ref` (a commit, or "" for the index's stage 0) in ONE `git cat-file --batch` call, as
+ *  Map rel -> text (a path absent there is left out). */
 function blobsAt(ref, rels) {
   const out = new Map();
   if (!rels.length) return out;
@@ -290,16 +293,16 @@ function blobsAt(ref, rels) {
   return out;
 }
 
-/** ONE read of a pin metric's files (#8473): {name, committed, counts: Map rel -> n}. pinSites, pinCount, pinDelta
+/** ONE read of a pin metric's files (#8473): {name, indexOnly, counts: Map rel -> n}. pinSites, pinCount, pinDelta
  *  and pinVerdict all judge from one snapshot, so a verdict's value and its growth never come from two moments. */
 export async function pinSnapshot(name, { env = process.env } = {}) {
   const m = PIN_METRICS[name];
   if (!m) throw new Error(`ratchets: unknown pin metric "${name}"`);
-  const committed = pinCommittedOnly(env);
+  const indexOnly = pinIndexOnly(env);
   const counts = new Map();
-  if (committed) {
-    const rels = pinGit("ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--", ...m.dirs).split("\0").filter((f) => f && pinFile(m, f));
-    for (const [rel, t] of blobsAt("HEAD", rels)) counts.set(rel, await m.count(t, rel));
+  if (indexOnly) {
+    const rels = [...new Set(pinGit("ls-files", "-z", "--cached", "--", ...m.dirs).split("\0").filter((f) => f && pinFile(m, f)))];
+    for (const [rel, t] of blobsAt("", rels)) counts.set(rel, await m.count(t, rel));
   } else {
     for (const rel of pinWalk(m)) {
       let t;
@@ -307,7 +310,7 @@ export async function pinSnapshot(name, { env = process.env } = {}) {
       counts.set(rel, await m.count(t, rel));
     }
   }
-  return { name, committed, counts };
+  return { name, indexOnly, counts };
 }
 
 /** Per-file counts of a pin metric, as [[rel, n]] (n > 0), from one snapshot (pinSnapshot). */
@@ -324,13 +327,13 @@ export async function pinCount(name, { env = process.env, snap } = {}) {
 }
 
 /** The pin growth since <ref> and the files behind it: {delta, files: [[rel, +n|-n]]}. The NOW side of every file is
- *  read from the snapshot (never re-read), so `value - delta` is the base value of the same tree. Committed-only
- *  snapshots diff <ref> against HEAD; working-tree ones add staged, unstaged and untracked files. */
+ *  read from the snapshot (never re-read), so `value - delta` is the base value of the same tree. Index-only
+ *  snapshots diff <ref> against the index (--cached); working-tree ones add unstaged and untracked files. */
 export async function pinDeltaFiles(name, ref, { env = process.env, snap } = {}) {
   const m = PIN_METRICS[name];
   const s = snap ?? await pinSnapshot(name, { env });
-  const changed = s.committed
-    ? pinGit("diff", "--name-only", "-z", "--no-renames", ref, "HEAD", "--", ...m.dirs).split("\0")
+  const changed = s.indexOnly
+    ? pinGit("diff", "--cached", "--name-only", "-z", "--no-renames", ref, "--", ...m.dirs).split("\0")
     : [...pinGit("diff", "--name-only", "-z", "--no-renames", ref, "--", ...m.dirs).split("\0"),
       ...pinGit("ls-files", "-z", "--others", "--exclude-standard", "--", ...m.dirs).split("\0")];
   const rels = [...new Set(changed.filter((f) => f && pinFile(m, f)))].sort();
@@ -388,7 +391,7 @@ export async function pinVerdict(name, { env = process.env, data = load() } = {}
   const snap = await pinSnapshot(name, { env });
   const value = await pinCount(name, { snap });
   const mode = ratchetMode(env);
-  const row = { metric: name, value, ceiling, slackMax, over: Math.max(0, value - ceiling), slack: ceiling - value, mode: mode.mode, why: mode.why, inherited: false, committedOnly: snap.committed };
+  const row = { metric: name, value, ceiling, slackMax, over: Math.max(0, value - ceiling), slack: ceiling - value, mode: mode.mode, why: mode.why, inherited: false, indexOnly: snap.indexOnly };
   if (mode.mode === "absolute") return { ...row, ok: row.over === 0, looseOk: row.slack <= slackMax };
   let baseCeiling = ceiling;
   try { const b = loadAt(mode.base).tree?.[name]; if (b !== undefined) baseCeiling = entry(b, `tree ${name} at base`).ceiling; } catch { /* base predates the entry */ }
