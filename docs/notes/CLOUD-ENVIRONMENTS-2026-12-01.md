@@ -14,7 +14,7 @@ and `create_session` into W failed "not found". At 07:30Z he picked:
 
 | role | environment | why |
 |---|---|---|
-| `worker` | Full Access | unrestricted network, no `APEX_ROLE`; no setup script yet, so the SessionStart hook installs `node_modules` (~3 s) |
+| `worker` | Full Access | unrestricted network, no `APEX_ROLE`; setup script runs `npm ci` (added ~07:35Z, below) |
 | `orchestrator` | H | unrestricted network, `APEX_ROLE=orchestrator`; setup script installs the Codex/Cursor/Grok CLIs |
 
 H's setup script gained the `npm ci` step below (Bryce's approval card, 2026-12-03 ~07:31Z), so it now

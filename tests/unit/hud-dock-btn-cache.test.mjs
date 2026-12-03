@@ -46,7 +46,7 @@ function boot({ portrait = false, extra = {} } = {}) {
   };
   Object.assign(sb, extra);
   sb.window = sb;
-  for (const f of ["js/ui/live-region.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/ui/hud-readouts.js", "js/ui/hud.js", "js/race/overtake-mode.js"]) {
+  for (const f of ["js/ui/live-region.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js", "js/ui/hud-readouts.js", "js/ui/hud.js", "js/race/overtake-mode.js"]) {
     loadDom(sb);
     vm.runInNewContext(src(f), sb, { filename: absSrc(f) });
   }

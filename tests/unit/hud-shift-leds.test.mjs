@@ -47,7 +47,7 @@ function boot(extra = {}) {
   };
   sb.window = sb;
   loadDom(sb);
-  for (const f of ["js/ui/live-region.js", "js/ui/hud-skin.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/ui/hud-readouts.js", "js/ui/hud.js", "js/race/overtake-mode.js"]) {
+  for (const f of ["js/ui/live-region.js", "js/ui/hud-skin.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js", "js/ui/hud-readouts.js", "js/ui/hud.js", "js/race/overtake-mode.js"]) {
     vm.runInNewContext(src(f), sb, { filename: absSrc(f) });
   }
   const $ = (id) => dom.byId(id);
