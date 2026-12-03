@@ -12,7 +12,8 @@
 // label on the PR, and on the issue the `claimed` label plus one `claims #<n> — <owner>` comment unless a claim
 // comment exists. The claim is read FIRST: an older claim by another owner refuses before anything is opened
 // (stand down, steward §Lane 1), unless a later `releases #<n>` voided it or it is scoped to named picks
-// ("pick 8 only"), which blocks no other member (#8252). <owner> defaults to this
+// ("pick 8 only", "(PR A: R2, R4)", "(scope: …)"), which blocks no other member (#8252, #8471), or every `PR #<m>` it
+// names has merged. <owner> defaults to this
 // cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
 // bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
 import { spawnSync } from "node:child_process";
@@ -32,14 +33,34 @@ export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|res
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
 /** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252). */
 export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
-/** A claim that scopes itself to named picks or members ("pick 8 only", "members 1, 3 only") blocks no other member. */
-export const SCOPED_RE = /\b(?:picks?|members?|m)\s*#?\d+(?:\s*(?:,|and|&|\+|\/)\s*(?:m\s*)?#?\d+)*\s+only\b/i;
+/** An id a scoped claim names: `8`, `#8`, `m5`, `R7`, `member 3`, `pick 2` (#8471 widened the prefixes). */
+const ID = String.raw`(?:(?:picks?|members?|m|r)\s*)?#?\d+`;
+/** The joiners between ids: `,` `and` `&` `+` `/` `then` (#8471). */
+const JOIN = String.raw`\s*(?:,|\band\b|&|\+|\/|\bthen\b)\s*`;
+/**
+ * A claim that scopes itself to named picks or members blocks no other member. Two shapes (#8252, #8471):
+ *   - ids then `only`: "pick 8 only", "members 1, 3 only", "pick R7 then R10 only";
+ *   - a parenthetical on the claim line: "(PR A: R2, R4, R5, R6)" or "(scope: remaining m5 readers — …)".
+ * A member named without `only` on a later line ("Scope: member 1 (…), one carve per PR") still blocks.
+ */
+export const SCOPED_RE = new RegExp(String.raw`\b(?:picks?|members?|m|r)\s*#?\d+(?:${JOIN}${ID})*\s+only\b`, "i");
+/** The claim-line parenthetical scope: `(PR <X>: …)` or `(scope: …)`. Tested against the `claims #n` line only. */
+export const SCOPE_PAREN_RE = /\((?:PR\s+#?\w+|scope)\s*:\s*[^)\s]/i;
+/** Is this claim body scoped? Pure. */
+export const isScoped = (body, n) => {
+  const line = String(body || "").split("\n").find((l) => claimRe(n).test(l)) || "";
+  return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line);
+};
+/** The PR numbers a claim body names as `PR #<n>` (open-pr.mjs writes one into its own claim). Pure. */
+export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)\b/g)].map((m) => Number(m[1]));
 /**
  * Walk the issue's comments in order: claims, scoped claims, releases. Pure.
  * Returns the BLOCKING claim (the oldest unscoped claim no later release voided) as {owner, url}, or null, plus
- * `scoped` (live scoped claims) and `released` (voided claims) for the log.
+ * `scoped` (live scoped claims) and `released` (voided claims) for the log. `merged` (optional, a Set of PR numbers
+ * the CALLER read as merged) voids a claim whose body names `PR #<n>` and every such PR is merged (#8471); a voided
+ * claim lands in `released` with `merged: [n…]`.
  */
-export const claimState = (comments, n) => {
+export const claimState = (comments, n, { merged } = {}) => {
   const live = [], released = [];
   for (const c of comments || []) {
     const body = c.body || "";
@@ -49,7 +70,11 @@ export const claimState = (comments, n) => {
       continue;
     }
     const m = claimRe(n).exec(body);
-    if (m) live.push({ owner: m[1] || "?", url: c.html_url || "", scoped: SCOPED_RE.test(body) });
+    if (!m) continue;
+    const claim = { owner: m[1] || "?", url: c.html_url || "", scoped: isScoped(body, n) };
+    const prs = claimPrs(body);
+    if (merged && prs.length && prs.every((p) => merged.has(p))) released.push({ ...claim, merged: prs });
+    else live.push(claim);
   }
   return { blocking: live.find((x) => !x.scoped) || null, scoped: live.filter((x) => x.scoped), released };
 };
@@ -80,8 +105,15 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   if (issue.error) { log(`open-pr: reading issue #${n} failed: ${issue.error}`); return 3; }
   let comments;
   try { comments = getAll(call, `issues/${n}/comments`); } catch (e) { log(`open-pr: reading #${n}'s comments failed: ${e.message}`); return 3; }
-  const state = claimState(comments, n), first = state.blocking;
-  for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was released (not blocking)`);
+  // A claim naming `PR #<m>` stops blocking once every such PR merged (#8471): read those PRs, keep claimState pure.
+  const merged = new Set();
+  for (const m of new Set(comments.filter((c) => claimRe(n).test(c.body || "")).flatMap((c) => claimPrs(c.body)))) {
+    const r = call(`pulls/${m}`);
+    if (r.error) { log(`open-pr: reading PR #${m} failed: ${r.error}`); return 3; }
+    if (r.json?.merged_at) merged.add(m);
+  }
+  const state = claimState(comments, n, { merged }), first = state.blocking;
+  for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR #${x.merged.join(", #")}` : "released"} (not blocking)`);
   for (const x of state.scoped) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks (not blocking other members)`);
   if (first && first.owner !== owner) {
     log(`open-pr refused: #${n} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
