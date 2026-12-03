@@ -7240,7 +7240,9 @@ test("TLX draw records are pooled, one fixed shape, reset through resetRecs (TLX
   // must drop every reference the slot held.
   const a = src.indexOf("const _recPool = [];"), b = src.indexOf("drawList.n = 0;", src.indexOf("function resetRecs", a));
   const end = src.indexOf("}", b) + 1;
-  const lib = new Function(src.slice(a, end) + "; return { pushRec, resetRecs, pool: () => _recPool, list: () => drawList };")();
+  const lib = new Function("isWebGPU", "labOn",
+    src.slice(a, end) + "; return { pushRec, resetRecs, pool: () => _recPool, list: () => drawList };")(
+    () => false, () => false);
   const drawList = lib.list();
   lib.pushRec("G1", "M1", "MAT1", 0.7, 0.4, 1, null, null);
   const slot = drawList[0];
