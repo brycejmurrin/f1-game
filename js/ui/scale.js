@@ -196,15 +196,10 @@ const UiScale = (() => {
     function applyPanelOpacity() {
       paintOpacity("hudPanelOpacity", "--hud-panel-a", $("pm-panelopacity"), $("pm-panelopacity-v"), $("pm-panelopacity-r"));
     }
-    {
-      const el = $("pm-btnopacity");
-      if (el) el.oninput = (e) => { store.set("hudBtnOpacity", opacityIn(+e.target.value)); applyBtnOpacity(); };
-      const rev = $("pm-btnopacity-r");
-      if (rev) rev.onclick = () => { store.set("hudBtnOpacity", null); applyBtnOpacity(); };
-      const pel = $("pm-panelopacity");
-      if (pel) pel.oninput = (e) => { store.set("hudPanelOpacity", opacityIn(+e.target.value)); applyPanelOpacity(); };
-      const prev = $("pm-panelopacity-r");
-      if (prev) prev.onclick = () => { store.set("hudPanelOpacity", null); applyPanelOpacity(); };
+    for (const [el, rev, key, apply] of [[$("pm-btnopacity"), $("pm-btnopacity-r"), "hudBtnOpacity", applyBtnOpacity],
+      [$("pm-panelopacity"), $("pm-panelopacity-r"), "hudPanelOpacity", applyPanelOpacity]]) {
+      if (el) el.oninput = (e) => { store.set(key, opacityIn(+e.target.value)); apply(); };
+      if (rev) rev.onclick = () => { store.set(key, null); apply(); };
     }
     const uiEl = $("pm-uiscale");
     // UI SIZE zooms the sheet that holds its own slider: applying on every `input` re-zoomed it under the thumb (#5256).
@@ -218,21 +213,26 @@ const UiScale = (() => {
       uiEl.onchange = (e) => { store.set("uiScale", fromSlider("uiScale", e.target.value)); applyUiScale(); };
     }
     const hudEl = $("pm-hudscale");
+    // A size drag writes up to three keys: one store.batch per input, applied after its notifies (#7924 m4).
     if (hudEl) hudEl.oninput = (e) => {
-      pinPainted("hudBtnScale");
-      if (!held || held.key !== hudKey()) held = { key: hudKey(), max: Infinity };
-      store.set("hudBotKeep", null);
-      store.set("hudScale", fromSlider("hudScale", e.target.value));
+      store.batch(() => {
+        pinPainted("hudBtnScale");
+        if (!held || held.key !== hudKey()) held = { key: hudKey(), max: Infinity };
+        store.set("hudBotKeep", null);
+        store.set("hudScale", fromSlider("hudScale", e.target.value));
+      });
       refreshFit();
     };
     applyBtnOpacity();
     applyPanelOpacity();
     const btnEl = $("pm-btnscale");
     if (btnEl) btnEl.oninput = (e) => {
-      const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-      if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
-      pinPainted("hudScale");
-      store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      store.batch(() => {
+        const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
+        if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+        pinPainted("hudScale");
+        store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      });
       refreshFit();
     };
     // Revert restores this axis's independent default.

@@ -15,13 +15,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { profileOptionProblem } from "../perf/lib.mjs";
 import { sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import {
   estimateSurveyMs,
+  pngBytesProblem,
   surveyTerminalState,
   normalizeSurveyTracks,
   shouldSurveyAsync,
@@ -39,7 +40,9 @@ import { processTree, killTreeAndWait, alive } from "../lib/process-tree.mjs";
 export { processTree, killTreeAndWait } from "../lib/process-tree.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticsJobSpec } from "./diagnostics-tools.mjs";
 import { carFilterArgv } from "./catalog-discovery.mjs";
-import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareBirth } from "./job-admission.mjs";
+import { apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
+import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
+  readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus } from "./job-admission.mjs";
 
 /** An MCP image block for a PNG: a 640-px JPEG thumbnail, so an agent sees the
  *  frame in the result instead of spending a Read on it. */
@@ -49,6 +52,26 @@ export async function thumbBlock(png, width = 640) {
   const buf = await sharp(png).resize({ width, withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer();
   return { type: "image", data: buf.toString("base64"), mimeType: "image/jpeg" };
 }
+
+const EVIDENCE_TYPES = {
+  shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
+  report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
+  findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
+  index: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD layout index" },
+};
+const EVIDENCE_PAGE_DEFAULT = 4096;
+const EVIDENCE_PAGE_MAX = 16384;
+const EVIDENCE_VERSION = /^sha256:[0-9a-f]{64}$/;
+export const JOB_EVIDENCE_INPUT_SCHEMA = {
+  type: "object", additionalProperties: false, required: ["role"],
+  description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
+  properties: {
+    role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
+    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.shot.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
+    limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
+    version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
+  },
+};
 
 export function createExtras(ctx) {
   const { ROOT, toolResult, refuse, acquireLock, releaseLock, occupancyRefuse, assertSafeOut,
@@ -402,11 +425,11 @@ export function createExtras(ctx) {
     if (!LIST_RE.test(s) || s.startsWith("-")) throw Object.assign(new Error(what), { refuse: refuse("bad_args", `${what} must be ids, commas and * only`, "e.g. settings,garage") });
     return s;
   };
-  /** kind → {argv, browser}. Every flag is fixed here; callers pick values only. */
+  /** kind → argv and environment. The browser guard reads explicit browser: false for Node-only cases. */
   function jobPlan(kind, a) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
-      case "survey_track": return { browser: true, argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
+      case "survey_track": return { argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
       case "shot_survey": {
         let tracks, designsAbs;
         try {
@@ -445,7 +468,7 @@ export function createExtras(ctx) {
           ...(Array.isArray(a.fracs) && a.fracs.length ? ["--fracs", a.fracs.join(",")] : []),
           ...(a.planArgs && Object.keys(a.planArgs).length ? ["--plan-json", JSON.stringify(a.planArgs)] : []),
         );
-        return { browser: true, argv };
+        return { argv };
       }
       // apex_hud_shot / apex_hud_survey route here by default (host MCP calls
       // die at ~60-120 s; a cell is ~2 min). The server builds and pins the
@@ -460,7 +483,7 @@ export function createExtras(ctx) {
             refuse: refuse("bad_args", `${kind} jobs start from apex_${kind} (its default route)`, `Call apex_${kind}; it returns a jobId unless async:false.`),
           });
         }
-        return { browser: true, argv };
+        return { argv };
       }
       // Profiler (tools/perf/profile.mjs): a browser job, started by apex_job_start or the direct apex_profile tool (both
       // guarded as browser tools). The argv is built from typed fields.
@@ -477,19 +500,19 @@ export function createExtras(ctx) {
           if (!REF_RE.test(base) || base.startsWith("-")) throw Object.assign(new Error("base"), { refuse: refuse("bad_args", "base must be a git ref, not a flag", 'e.g. {"kind":"profile","base":"origin/main"}.') });
           argv.push("--base", base);
         }
-        return { browser: true, argv };
+        return { argv };
       }
       case "ui_gallery": {
         const s = list(a.screens, "screens"), v = list(a.viewports, "viewports");
-        return { browser: true, argv: nodeArgv("ui/layout-audit.mjs", "--gallery", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : [])) };
+        return { argv: nodeArgv("ui/layout-audit.mjs", "--gallery", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : [])) };
       }
       case "ui_matrix": {
         const s = list(a.screens, "screens"), v = list(a.viewports, "viewports"), sc = list(a.scale, "scale");
-        return { browser: true, argv: nodeArgv("ui/layout-audit.mjs", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : []), ...(sc ? [`--scale=${sc}`] : [])) };
+        return { argv: nodeArgv("ui/layout-audit.mjs", "--jobs=1", ...(s ? [`--screens=${s}`] : []), ...(v ? [`--viewports=${v}`] : []), ...(sc ? [`--scale=${sc}`] : [])) };
       }
       case "flicker_gate": {
         const site = list(a.site, "site");
-        return { browser: true, argv: nodeArgv("shot/flicker-gate.mjs", "--out", path.join(ROOT, "artifacts", "flicker-gate"), ...(site ? site.split(",").flatMap((x) => ["--site", x]) : [])) };
+        return { argv: nodeArgv("shot/flicker-gate.mjs", "--out", path.join(ROOT, "artifacts", "flicker-gate"), ...(site ? site.split(",").flatMap((x) => ["--site", x]) : [])) };
       }
       case "frame_fleet": return { browser: false, argv: nodeArgv("shot/frame-report.mjs", "--fleet") };
       case "parts_sweep": {
@@ -531,13 +554,14 @@ export function createExtras(ctx) {
   const callCli = process.argv[2] === "call";
   const jobManifestPath = (id) => path.join(JOB_DIR, `${id}.json`);
   const jobCancelPath = (id) => path.join(JOB_DIR, `${id}.cancelled`);
+  const jobExitPath = (id) => path.join(JOB_DIR, `${id}.exit`);
   const publishManifest = (id, meta) => publishJobManifest(jobManifestPath(id), meta);
   const writeJobManifest = (j) => {
     reconcileCancellation(j);
     try {
       publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
-        birth: j.birth || null, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
+        birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
       return true;
@@ -546,35 +570,21 @@ export function createExtras(ctx) {
   const readJobManifest = (id) => {
     try { return JSON.parse(fs.readFileSync(jobManifestPath(id), "utf8")); } catch { return null; }
   };
-  const readCancellation = (id) => {
-    try { return JSON.parse(fs.readFileSync(jobCancelPath(id), "utf8")); } catch { return null; }
-  };
+  const readCancellation = (id) => readJobCancellation(jobCancelPath(id));
   // A marker is authoritative across one-shot and persistent owners. Terminal
   // cancellation does not mean its descendants have finished shutting down.
   const cleanupPending = (j) => {
-    const marker = readCancellation(j.id);
-    return Boolean(marker?.cleanup && !marker.cleanup.complete);
+    const cleanup = jobCleanupStatus(jobCancelPath(j.id));
+    return cleanup === "pending" || (cleanup === null && j.state === "cancelled");
   };
   const ownerGone = (owner) => jobOwnerGone(owner, processBirth);
   const takeAdmission = () => {
     if (failedAdmissionRelease) { failedAdmissionRelease(); failedAdmissionRelease = null; }
     return takeJobAdmission(path.join(JOB_DIR, ".admission"), { pid: process.pid, birth: processBirth(process.pid) }, processBirth);
   };
-  const ownedCleanup = (cleanup) => {
-    const owned = [], unknown = [];
-    for (const pid of cleanup.pids || []) {
-      if (!alive(pid)) continue;
-      const recorded = cleanup.identities?.find((identity) => identity.pid === pid)?.birth;
-      const current = processBirth(pid);
-      if (!recorded || !current || recorded.split(":", 1)[0] !== current.split(":", 1)[0]) unknown.push(pid);
-      // Missing or incompatible schemes cannot establish ownership or death.
-      else if (recorded === current) owned.push(pid); // same-scheme mismatch: original is gone
-    }
-    return { owned, unknown };
-  };
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
-    if (!j.browser || j.lockReleased) return;
+    if (!j.browser || j.lockReleased || jobs.get(j.id) !== j) return;
     if (!cleanupPending(j)) {
       if (j.cleanupWatcher) { clearInterval(j.cleanupWatcher); j.cleanupWatcher = null; }
       j.lockReleased = true; releaseLock(); return;
@@ -595,7 +605,10 @@ export function createExtras(ctx) {
     if (cancelled) Object.assign(j, { state: "cancelled", exit: cancelled.exit ?? j.exit, ended: cancelled.ended ?? j.ended });
     return j;
   };
-  const exitFileFor = (log) => log.replace(/\.log$/, ".exit");
+  const diskExitReceipt = (meta) => {
+    const file = jobExitPath(meta.id);
+    return confined(file, { mayBeMissing: true }) ? readJobExitReceipt(file) : null;
+  };
   const refreshDiskJob = (meta) => {
     reconcileCancellation(meta);
     if (meta?.state === "starting") {
@@ -607,16 +620,13 @@ export function createExtras(ctx) {
     // The one-shot caller may die before its exit handler runs. The wrapper's
     // .exit is authoritative even when its orphaned shell remains a zombie:
     // kill(pid, 0) reports that zombie as alive and otherwise pins two slots.
-    let exit = meta.exit;
-    let recordedExit = false;
-    try {
-      const exitAbs = typeof meta.log === "string" ? confined(exitFileFor(meta.log), { mayBeMissing: true }) : null;
-      const code = exitAbs ? Number(fs.readFileSync(exitAbs, "utf8")) : NaN;
-      if (Number.isInteger(code)) { exit = code; recordedExit = true; }
-    } catch { /* no exit file: a job from before the wrapper, or the sh itself was killed */ }
+    const receipt = diskExitReceipt(meta);
+    let exit = receipt ?? meta.exit;
     // A live PID whose start differs from the launch record is a reused PID: the job is gone.
-    if (!recordedExit && alive(meta.pid) && compareBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
-    if (exit == null) try {
+    if (receipt == null && alive(meta.pid) && compareJobBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
+    // Only pre-receipt manifests can fall back to the log; a modern wrapper can
+    // die after its child printed a success line but before the child's verdict exists.
+    if (exit == null && !meta.exitReceipt && receipt === undefined) try {
       const text = fs.readFileSync(confined(meta.log), "utf8");
       const last = text.trim().split("\n").filter(Boolean).pop() || "";
       if (/"ok"\s*:\s*true/.test(last)) exit = 0;
@@ -649,12 +659,12 @@ export function createExtras(ctx) {
         if (m.id !== f.slice(0, -5) || !["done", "failed", "cancelled"].includes(m.state) || cleanupPending(m)) continue;
         // Only files under artifacts/ or scratch/ are ever removed or read.
         const logAbs = confined(m.log) || "";
-        const exitAbs = typeof m.log === "string" ? confined(exitFileFor(m.log)) || "" : "";
+        const exitAbs = confined(jobExitPath(m.id));
         if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
           for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
           continue;
         }
-        if (m.state === "failed" && logAbs && !fs.existsSync(exitAbs)) {
+        if (m.state === "failed" && !m.exitReceipt && logAbs && diskExitReceipt(m) === undefined) {
           const o = ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
           if (o && o.ok === true) { m.state = "done"; m.exit = 0; publishJobManifest(mf, m); }
         }
@@ -669,11 +679,90 @@ export function createExtras(ctx) {
   /** A finished survey's parsed result can run past 100 KB (hud_survey: every cell); a client then drops the whole reply.
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
+  const JOB_REPORT_CAP = 5 * 1024 * 1024;
+  const JOB_RESULT_WINDOW = 64 * 1024;
+  const JOB_RESULT_CAP = 5 * 1024 * 1024;
+  const JOB_EVIDENCE = {
+    hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
+    hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
+    hud_mock: { index: (out) => out.index, report: (out) => out.report },
+  };
+  const evidencePath = (p) => {
+    const file = confined(p);
+    if (!file) return null;
+    const base = path.relative(fs.realpathSync(ROOT), file).split(path.sep)[0];
+    return base === "artifacts" || base === "scratch" ? file : null;
+  };
+  const readRegularEvidenceFile = (file, read) => {
+    if (!file) return null;
+    let fd;
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const stat = fs.fstatSync(fd);
+      return stat.isFile() && Number.isSafeInteger(stat.size) && stat.size > 0 ? read(fd, stat.size) : null;
+    } catch { return null; }
+    finally { if (fd !== undefined) fs.closeSync(fd); }
+  };
+  const readEvidenceBytes = (file, limit) => readRegularEvidenceFile(file, (fd, size) => {
+    if (size > limit) return null;
+    const bytes = Buffer.allocUnsafe(size + 1);
+    const n = fs.readSync(fd, bytes);
+    return n === size ? bytes.subarray(0, n) : null;
+  });
+  const jobEvidenceUri = (id, role) => `apex://job-evidence/${id}/${role}`;
+  const evidenceLogPath = (j) => {
+    const log = evidencePath(path.join(JOB_DIR, `${j.id}.log`));
+    return log === evidencePath(j.log) ? log : null;
+  };
+  function readResultWindow(fd, size, limit) {
+    const start = Math.max(0, size - limit);
+    // Include the preceding byte so a result starting exactly at the window boundary survives.
+    const position = Math.max(0, start - 1);
+    const bytes = Buffer.allocUnsafe(size - position + 1);
+    const n = fs.readSync(fd, bytes, 0, bytes.length, position);
+    if (n !== size - position) return null;
+    const window = bytes.subarray(0, n);
+    const newline = start > 0 ? window.indexOf(0x0a) : -1;
+    if (start > 0 && newline < 0) return null;
+    const { out } = ctx.splitOut(window.toString("utf8", newline + 1));
+    return out !== null && typeof out === "object" ? out : null;
+  }
+  // Durable HUD jobs print their final JSON after progress text. Bound the result window, not the log.
+  const readJobEvidenceOutput = (j) => readRegularEvidenceFile(evidenceLogPath(j), (fd, size) => {
+    const out = readResultWindow(fd, size, JOB_RESULT_WINDOW);
+    return out ?? (size > JOB_RESULT_WINDOW ? readResultWindow(fd, size, JOB_RESULT_CAP) : null);
+  });
+  function jobEvidence(kind, out, role) {
+    if (!out || typeof out !== "object") return null;
+    const select = JOB_EVIDENCE[kind]?.[role];
+    const type = EVIDENCE_TYPES[role];
+    if (!select || !type) return null;
+    const dir = evidencePath(out.out);
+    const file = evidencePath(select(out));
+    if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
+    const rel = path.relative(dir, file);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+    const bytes = readEvidenceBytes(file, type.limit);
+    if (!bytes) return null;
+    try {
+      const meta = { name: path.basename(file), mimeType: type.mimeType, description: type.description, size: bytes.length };
+      if (role === "shot") return pngBytesProblem(bytes) ? null : { ...meta, bytes };
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (role === "report") {
+        const body = JSON.parse(text);
+        if (!body || typeof body !== "object") return null;
+      } else if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+      return { ...meta, bytes, text };
+    } catch { return null; }
+  }
   const SEV = { high: 0, medium: 1, low: 2, info: 3 };
   const topFindings = (reportPath, n = 10) => {
-    if (typeof reportPath !== "string") return null;
+    const report = confined(reportPath);
+    if (!report) return null;
     try {
-      const f = JSON.parse(fs.readFileSync(path.resolve(ROOT, reportPath), "utf8")).findings;
+      const stat = fs.statSync(report);
+      if (!stat.isFile() || stat.size > JOB_REPORT_CAP) return null;
+      const f = JSON.parse(fs.readFileSync(report, "utf8")).findings;
       if (!Array.isArray(f) || !f.length) return null;
       const rows = [...f].sort((a, b) => (SEV[a.severity] ?? 9) - (SEV[b.severity] ?? 9)).slice(0, n)
         .map((x) => ({ severity: x.severity, kind: x.kind, cell: x.cell, detail: String(x.detail || "").slice(0, 200) }));
@@ -695,31 +784,78 @@ export function createExtras(ctx) {
     return { truncated: true, bytes, keys: Object.keys(o), ...small, ...(top ? { topFindings: top.rows, findingsTotal: top.total } : {}),
       hint: `full result: ${logRel} (jq on the log); per-cell data is in the report named above` };
   };
-  const jobView = (j, full = false) => {
+  const jobView = (j) => {
     j = reconcileCancellation(j);
-    // log = the CLI's stdout, where every job CLI reports; stderr beside it.
-    // (Until 2026-10-05 log named the stderr file, which stayed 0 bytes for
-    // verify_all / float_all while the output sat in an unreported .out.)
+    // log is the CLI's stdout, with stderr beside it.
     const logRel = j.log.startsWith(ROOT) ? path.relative(ROOT, j.log) : j.log;
     const errRel = j.err ? (j.err.startsWith(ROOT) ? path.relative(ROOT, j.err) : j.err) : (j.stderr || "");
-    const v = { jobId: j.id, kind: j.kind, state: j.state, exit: j.exit, elapsedMs: (j.ended || Date.now()) - j.started,
+    return { jobId: j.id, kind: j.kind, state: j.state, exit: j.exit, elapsedMs: (j.ended || Date.now()) - j.started,
       log: logRel, stderr: errRel, argv: j.argv, durable: true, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
-    if (full) {
-      // A manifest's log names are data: read them only under artifacts/ or scratch/.
-      const logAbs = confined(logRel);
-      const errAbs = confined(errRel);
-      v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
-      if (j.state !== "running" && logAbs) {
-        try {
-          const o = ctx.splitOut(fs.readFileSync(logAbs, "utf8"));
-          if (o.out != null) v.out = capJobOut(o.out, logRel);
-          // The tail of a finished job that parsed IS the out (a hud_shot dump came back twice, ~10 KB each): keep one.
-          if (v.out != null && j.state === "done") delete v.tail;
-        } catch { /* no log */ }
-      }
-    }
-    return v;
   };
+  const findJob = (id) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
+  function jobDetail(j) {
+    const v = jobView(j);
+    const logAbs = confined(v.log);
+    const links = [];
+    if (v.state !== "running" && logAbs) {
+      try {
+        const evidenceOut = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind) ? readJobEvidenceOutput(j) : null;
+        const out = evidenceOut ?? ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
+        if (out != null) v.out = capJobOut(out, v.log);
+        if (evidenceOut) {
+          for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
+            const evidence = jobEvidence(j.kind, evidenceOut, role);
+            if (!evidence) continue;
+            const { name, mimeType, description, size } = evidence;
+            links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
+          }
+        }
+      } catch { /* no log or evidence */ }
+    }
+    if (v.state !== "done" || v.out == null) {
+      const errAbs = confined(v.stderr);
+      v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
+    }
+    const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
+    result.content.push(...links);
+    return result;
+  }
+  function resolveJobEvidence(j, role) {
+    if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    return jobEvidence(j.kind, readJobEvidenceOutput(j), role);
+  }
+  function readJobEvidence(uri) {
+    if (typeof uri !== "string") return null;
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})$/.exec(uri);
+    if (!match || match[0] !== uri || !validJobId(match[1]) || !Object.hasOwn(EVIDENCE_TYPES, match[2])) return null;
+    const [, id, role] = match;
+    const evidence = resolveJobEvidence(findJob(id), role);
+    if (!evidence) return null;
+    return evidence.text === undefined ? { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") }
+      : { uri, mimeType: evidence.mimeType, text: evidence.text };
+  }
+  function jobEvidencePage(j, { role, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version }) {
+    if (version !== undefined && !EVIDENCE_VERSION.test(version)) {
+      return refuse("bad_args", "Invalid evidence version.", "Pass the version from a prior page unchanged.");
+    }
+    if (offset > 0 && version === undefined) {
+      return refuse("bad_args", "Evidence offsets above zero need a version.", "Start at offset 0, then pass nextOffset and version.");
+    }
+    const evidence = resolveJobEvidence(j, role);
+    if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
+      "Check apex_job_status with just the jobId for completed evidence links.");
+    const currentVersion = `sha256:${createHash("sha256").update(evidence.bytes).digest("hex")}`;
+    if (version !== undefined && version !== currentVersion) {
+      return refuse("job_evidence_changed", "Job evidence changed since the previous page.", "Restart at offset 0 without the previous version.");
+    }
+    const totalBytes = evidence.bytes.length;
+    if (offset > totalBytes) return refuse("bad_args", "Evidence offset exceeds the file size.", "Pass nextOffset from a prior page or an offset within totalBytes.");
+    const page = evidence.bytes.subarray(offset, offset + limit);
+    const end = offset + page.length;
+    return toolResult({ ok: true, jobId: j.id, evidence: { role, uri: jobEvidenceUri(j.id, role), name: evidence.name,
+      mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
+      nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
+  }
   /** Measured ~4.3 s/cell on SwiftShader for layout-audit geometry (ui_matrix 2026-10-10). */
   const UI_MATRIX_MS_PER_CELL = 4300;
   const UI_GALLERY_MS_PER_CELL = 1500;
@@ -748,9 +884,13 @@ export function createExtras(ctx) {
     const kind = String(args.kind || "");
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
+    const browser = apexJobUsesBrowser(kind);
+    if (browser !== (plan.browser !== false)) {
+      return refuse("job_browser_policy_mismatch", `Job plan and gateway admission disagree for ${kind}.`, "Check the Apex job browser policy before retrying.");
+    }
     const est = estimateLayoutJobMs(kind, plan.argv);
     if (args.dryRun) {
-      return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser: plan.browser, ...(est || {}) });
+      return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser, ...(est || {}) });
     }
     if (mockMode()) return toolResult({ ok: true, mock: true, kind, argv: plan.argv, env: plan.env, ...(est || {}) });
     let admission;
@@ -775,7 +915,7 @@ export function createExtras(ctx) {
         const who = [...memRunning, ...diskRunning].map((j) => `${j.id} (${j.kind}, ${Math.round((Date.now() - (j.started || Date.now())) / 1000)}s)`).join(", ");
         return refuse("jobs_busy", `${memRunning.length + diskRunning.length} jobs already running: ${who}`, "At most 2 run at once. apex_job_status {jobId} to watch one; apex_job_cancel {jobId} to free a slot.");
       }
-      if (plan.browser) { const took = acquireLock(`apex_job:${kind}`); if (took) return took; browserLocked = true; }
+      if (browser) { const took = acquireLock(`apex_job:${kind}`); if (took) return took; browserLocked = true; }
       fs.mkdirSync(JOB_DIR, { recursive: true });
       for (let attempt = 0; attempt < 8; attempt++) {
         id = `${kind}-${Date.now().toString(36)}-${process.pid}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -796,7 +936,7 @@ export function createExtras(ctx) {
       }
       started = Date.now();
       fs.writeFileSync(manifestFd, JSON.stringify({ id, kind, state: "starting", exit: null, pid: null,
-        owner: { pid: process.pid, birth: processBirth(process.pid) }, browser: plan.browser, started, ended: null,
+        owner: { pid: process.pid, birth: processBirth(process.pid) }, exitReceipt: true, browser, started, ended: null,
         argv: plan.argv, log: path.relative(ROOT, log), stderr: path.relative(ROOT, err) }));
       fs.closeSync(manifestFd); manifestFd = undefined;
     } catch (e) { return spawnFailed(e); }
@@ -806,8 +946,14 @@ export function createExtras(ctx) {
     }
     try {
       const env = plan.env ? { ...process.env, ...plan.env } : process.env;
-      const exitFile = exitFileFor(log);
-      child = spawnJob("/bin/sh", ["-c", 'read -r gate || exit 125; [ "$gate" = go ] || exit 125; "$@"; c=$?; printf %s "$c" > "$APEX_JOB_EXIT_FILE"; exit $c', "sh", ...plan.argv],
+      const exitFile = jobExitPath(id);
+      const script = [
+        'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
+        '"$@"; c=$?',
+        'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
+        'exit "$c"',
+      ].join("; ");
+      child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
         { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile }, stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
@@ -816,7 +962,7 @@ export function createExtras(ctx) {
     try { child.unref(); } catch { /* */ }
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
-    const j = { id, kind, argv: plan.argv, browser: plan.browser, child, pid: child.pid, birth, state: "running", exit: null, started, ended: null, log, err };
+    const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err };
     jobs.set(id, j);
     // The wrapper waits on stdin until running publication succeeds. If the
     // owner dies in the spawn/publication window, EOF prevents any workload.
@@ -850,27 +996,62 @@ export function createExtras(ctx) {
       hint: "apex_job_status {jobId} for progress (works across call processes via disk manifest); result in out when done.",
     });
   }
+  const jobStartTime = (j) => Number.isSafeInteger(j.started) && j.started > 0 ? j.started : 0;
+  const compareJobHistory = (a, b) => jobStartTime(b) - jobStartTime(a) || a.id.localeCompare(b.id, "en");
+  const cursorFilters = (args) => [args.state ?? null, args.kind ?? null];
+  const encodeJobCursor = (job, args) => Buffer.from(JSON.stringify([jobStartTime(job), job.id, ...cursorFilters(args)])).toString("base64url");
+  const decodeJobCursor = (encoded, args) => {
+    try {
+      const bytes = Buffer.from(encoded, "base64url");
+      if (bytes.toString("base64url") !== encoded) return null;
+      const tuple = JSON.parse(bytes.toString("utf8"));
+      if (!Array.isArray(tuple) || tuple.length !== 4) return null;
+      const [started, id, state, kind] = tuple;
+      const [needState, needKind] = cursorFilters(args);
+      if (!Number.isSafeInteger(started) || started < 0 || typeof id !== "string" || !validJobId(id) || state !== needState || kind !== needKind) return null;
+      return { started, id };
+    } catch { return null; }
+  };
   function jobStatus(args) {
     if (!args.jobId) {
+      const cursor = args.cursor === undefined ? undefined : decodeJobCursor(args.cursor, args);
+      if (cursor === null) return refuse("bad_args", "Invalid job history cursor or filters.", "Pass nextCursor from the previous page with the same state and kind.");
+      if (cursor && args.offset !== undefined) return refuse("bad_args", "Choose cursor or offset for job history.", "Pass cursor to continue a page or offset to jump to a position.");
       pruneJobs();
-      const fromDisk = listDiskJobs();
-      const merged = new Map(fromDisk.map((j) => [j.id, j]));
+      const merged = new Map(listDiskJobs().map((j) => [j.id, j]));
       for (const j of jobs.values()) merged.set(j.id, j);
-      // Newest first and bounded: a long-lived checkout accumulates every job ever started (dozens of manifests).
-      const all = [...merged.values()].map(reconcileCancellation).filter((j) => !args.state || j.state === args.state).sort((a, b) => (b.started || 0) - (a.started || 0));
-      const limit = Math.min(Number(args.limit) || 20, 200);
-      return toolResult({ ok: true, jobs: all.slice(0, limit).map((j) => jobView(j)), total: all.length, ...(all.length > limit ? { hint: `${all.length - limit} older job(s) not shown; pass limit (max 200) or state.` } : {}) });
+      const all = [...merged.values()].map(reconcileCancellation)
+        .filter((j) => (!args.state || j.state === args.state) && (!args.kind || j.kind === args.kind))
+        .sort(compareJobHistory);
+      const limit = args.limit ?? 20;
+      let offset = args.offset ?? 0;
+      if (cursor) {
+        const firstAfter = all.findIndex((j) => compareJobHistory(j, cursor) > 0);
+        offset = firstAfter < 0 ? all.length : firstAfter;
+      }
+      const page = all.slice(offset, offset + limit);
+      const end = offset + page.length;
+      const hasMore = end < all.length;
+      return toolResult({ ok: true, jobs: page.map((j) => jobView(j)), total: all.length, offset, limit, count: page.length,
+        nextOffset: hasMore ? end : null, nextCursor: hasMore ? encodeJobCursor(page.at(-1), args) : null,
+        ...(hasMore ? { hint: `${all.length - end} older job(s) not shown; pass nextCursor as cursor with the same filters, or use nextOffset.` } : {}) });
     }
     const id = String(args.jobId);
     if (!validJobId(id)) return badJobId(id);
-    const j = reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
+    const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
-    return toolResult({ ok: j.state !== "failed", ...jobView(j, true) }, { isError: j.state === "failed" });
+    return args.evidence === undefined ? jobDetail(j) : jobEvidencePage(j, args.evidence);
   }
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
+    if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit"].some((key) => args[key] !== undefined))) {
+      return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
+    }
+    if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
+      return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
+    }
     const wait = Math.min(Math.max(Number(args.wait) || 0, 0), 300);
     if (!wait || !args.jobId || !validJobId(args.jobId)) return jobStatus(args);   // synchronous, as before: only a wait returns a promise
     return waitForJob(args, wait, signal);
@@ -919,40 +1100,48 @@ export function createExtras(ctx) {
       // Signal the root's tree only while the root is provably the process jobStart launched (birth recorded
       // at launch). An unproven root with no earlier cleanup record is refused; a reused PID is never signalled.
       const prior = readCancellation(j.id);
-      const rootPid = j.child?.pid || j.pid;
-      const root = Number.isInteger(rootPid) && rootPid > 0 && alive(rootPid) ? compareBirth(j.birth, processBirth(rootPid)) : "gone";
-      if (root === "unknown" && !prior) {
-        return refuse("job_identity_unknown", `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
-          "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+      const unknownCleanup = () => refuse("job_cleanup_unknown", `job ${j.id} has no readable cleanup snapshot; nothing was signalled`,
+        "Inspect the durable cancellation marker and its process identities before retrying.");
+      if (prior === undefined || (prior === null && j.state === "cancelled")) return unknownCleanup();
+      if (prior === null) {
+        const rootPid = j.child?.pid || j.pid;
+        const root = Number.isInteger(rootPid) && rootPid > 0 && alive(rootPid) ? compareJobBirth(j.birth, processBirth(rootPid)) : "gone";
+        if (root === "unknown") {
+          return refuse("job_identity_unknown", `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
+            "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+        }
+        const tree = root === "same" ? processTree(rootPid) : [];
+        const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities: tree.map((pid) => ({ pid, birth: processBirth(pid) })), complete: false } };
+        // First canceller wins; a peer canceller reads the complete marker or none (#5695).
+        publishJobFileOnce(jobCancelPath(j.id), marker);
       }
-      const tree = [...new Set([...(prior?.cleanup?.pids || []), ...(root === "same" ? processTree(rootPid) : [])])];
-      const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities: tree.map((pid) => ({ pid, birth: processBirth(pid) })), complete: false } };
-      // First canceller wins; a peer canceller reads the complete marker or none (#5695).
-      publishJobFileOnce(jobCancelPath(j.id), marker);
-      j.cancelTree = readCancellation(j.id)?.cleanup?.pids || tree;
       reconcileCancellation(j);
       const cancellation = readCancellation(j.id);
-      const cleanup = cancellation.cleanup || { pids: j.cancelTree };
-      const { owned, unknown } = ownedCleanup(cleanup);
-      const left = owned.length ? await killJobTree(owned) : { survivors: [] };
-      const remaining = [...new Set([...left.survivors, ...unknown])];
-      survivors = remaining.length;
-      const finished = { ...cancellation, cleanup: { ...cleanup, complete: survivors === 0, survivors: remaining } };
-      // Atomic replacement prevents other owners observing a truncated marker.
-      publishJobManifest(jobCancelPath(j.id), finished);
+      const cleanup = cancellation?.cleanup;
+      const candidates = jobCleanupProcesses(cleanup);
+      if (!candidates) return unknownCleanup();
+      const { owned, unknown } = candidates;
+      if (cleanup.complete === true) survivors = 0;
+      else {
+        const left = owned.length ? await killJobTree(owned) : { survivors: [] };
+        survivors = new Set([...left.survivors, ...unknown]).size;
+        // Incomplete attempts leave the original snapshot intact. In particular,
+        // a delayed canceller cannot undo another owner's durable completion.
+        if (survivors === 0) publishJobManifest(jobCancelPath(j.id), { ...cancellation, cleanup: { ...cleanup, complete: true, survivors: [] } });
+      }
       j.ended = Date.now();
       writeJobManifest(j);
       if (survivors === 0) releaseJobLock(j);
-    }
+    } else if (j.state === "cancelled") survivors = 0;
     return toolResult({ ok: survivors == null || survivors === 0, ...jobView(j), survivors });
   }
   process.on("exit", () => {
     // Durable jobs outlive one-shot `call`; only the long-lived serve process reaps them.
     if (!callCli) {
       for (const j of jobs.values()) if (jobActive(j)) {
-        const cleanup = readCancellation(j.id)?.cleanup;
-        if (cleanup) {
-          for (const pid of ownedCleanup(cleanup).owned) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
+        const cancelled = readCancellation(j.id);
+        if (cancelled !== null || j.state === "cancelled") {
+          for (const pid of jobCleanupProcesses(cancelled?.cleanup)?.owned || []) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
         } else {
           try { process.kill(-j.child.pid, "SIGKILL"); } catch { /* gone */ }
         }
@@ -998,6 +1187,7 @@ export function createExtras(ctx) {
       ...(scale != null ? [`--scale=${scale}`] : []));
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv });
     if (mockMode()) return toolResult({ ok: true, mock: true, argv });
+    if (signal?.aborted) return refuse("cancelled", "UI fit was cancelled before launch.", "Retry with a new request when ready.");
     const took = acquireLock("apex_ui_fit"); if (took) return took;
     try {
       const r = await runSpawn(argv, { timeoutMs: 180000, signal });
@@ -1029,6 +1219,7 @@ export function createExtras(ctx) {
     const argv = nodeArgv("ui/layout-audit.mjs", `--screen=${u.screen}`, `--viewport=${u.viewport}`, `--out=${outDir}`, "--force");
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, argv });
     if (mockMode()) return toolResult({ ok: true, mock: true, argv });
+    if (signal?.aborted) return refuse("cancelled", "UI shot was cancelled before launch.", "Retry with a new request when ready.");
     const took = acquireLock("apex_ui_shot"); if (took) return took;
     try {
       const r = await runSpawn(argv, { timeoutMs: 180000, signal });
@@ -1042,6 +1233,7 @@ export function createExtras(ctx) {
 
   return {
     thumbBlock,
+    readJobEvidence,
     sessionInfo,
     /** Server shutdown: close the track session (it holds the browser lock); resolves once its tree is gone. */
     closeAll(reason) {

@@ -46,10 +46,9 @@ const KNOWN_UNOWNED = {
   ],
   "js/race/damage.js": [],
   "js/race/lap-record.js": ["live"],   // the newest bag current() hands SimState's sectorValid part: a handle, not race state
-  "js/race/pit-lane.js": [
-    "_cautionMemo", "_flagMemo", "_flagStep", "_lastCue", "_pitReads", "_treadMemo", "_wetLast", "tyreCat",
-    "zone", "zoneFor"
-  ],
+  "js/race/pit-lane.js": ["_lastCue", "tyreCat", "zone", "zoneFor"],
+  // the per-step flag/caution/tread memo moved with the STRATEGY half (#7883 R10)
+  "js/race/pit-strategy.js": ["_cautionMemo", "_flagMemo", "_flagStep", "_pitReads", "_treadMemo", "_wetLast"],
   "js/race/weather-arc.js": [
     "_grooveH", "_sv", "_sw", "arc", "base", "changeable", "grooveEnd", "memo", "ownT", "plan"
   ],

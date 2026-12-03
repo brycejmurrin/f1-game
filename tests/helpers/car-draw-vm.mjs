@@ -19,7 +19,8 @@
  * js/data/legends.js's twelve-seat LEGENDS entry, the menu's widest pick.
  * `career`: null (no career) or { teamId: fitted setup } — Career.aiSetup's
  * R&D shelves; v.careerOn(map) engages one later. Every team's factory build is
- * WORKS (each category "w:<id>"), and resolveSetup lays a setup over it. */
+ * WORKS (each category "w:<id>"), and resolveSetup lays a setup over it.
+ * `decalCache: false` leaves js/car/decal-cache.js (LAZY_DECAL_CACHE) unloaded: car-draw's stub then asks its door. */
 import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "./seed-log.mjs";
@@ -34,7 +35,8 @@ const CATALOG = ["aero", "floor", "engine", "ers", "gearbox", "suspension", "bra
 
 export const WORKS = Object.freeze(Object.fromEntries(CATALOG.map((c) => [c.id, "w:" + c.id])));
 
-export function carDrawVm({ casters = false, cam = "chase", legends = false, playerParts = { aero: "hi-df", tyres: "soft" }, career = null, livery = null, carMesh = null } = {}) {
+export { run as runInVm };
+export function carDrawVm({ casters = false, cam = "chase", legends = false, playerParts = { aero: "hi-df", tyres: "soft" }, career = null, livery = null, carMesh = null, decalCache = true } = {}) {
   const rec = { builds: [], wheels: 0, freed: 0, draws: [], flaps: [], mats: [] };
   const stored = { hudMirror: "on" };
   const classes = new Set();
@@ -130,6 +132,8 @@ export function carDrawVm({ casters = false, cam = "chase", legends = false, pla
   }
   run(ctx, "js/car/field-lod.js");
   run(ctx, "js/car/bounded-cache.js");
+  // LAZY_DECAL_CACHE: resident unless `decalCache: false` (the door test loads it itself through a LazyBundles stub).
+  if (decalCache) run(ctx, "js/car/decal-cache.js");
   run(ctx, "js/car/car-draw.js");
   run(ctx, "js/render/shared/canvas-css-size.js");   // CanvasCssSize.dprBase: the mirror target's DPR
   run(ctx, "js/render/shared/mirror-pass.js");

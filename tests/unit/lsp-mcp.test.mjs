@@ -8,6 +8,7 @@
 // then tens–hundreds of ms per tool (docs/notes/LSP-MCP-TIMEOUT-2026-10-19.md).
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { nativeMcpConfig } from "../helpers/agent-output-launch.mjs";
+import { lspFixture, jsconfig } from "../helpers/lsp-fixture.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -206,11 +207,17 @@ test("tsc --lsp starts on the first call, exits when idle, and restarts on deman
     assert.equal(lsp.proc, null, "nothing spawned before a tool call");
     const first = await callTool(lsp, "lsp_symbols", { query: "GameHud" });
     assert.match(first.content[0].text, /js\/ui\/hud\.js/);
+    const source = lsp.textOf("js/ui/hud.js");
+    assert.ok(lsp.lexicalRefs("js/ui/hud.js").size > 0);
+    const memberIndex = lsp._memberIndex = new Map();
     const pid = lsp.proc.pid;
     await new Promise(r => lsp.proc.once("exit", r));
     assert.equal(lsp.ready, null, "idle exit resets the client");
+    assert.equal(lsp.lines.size, 0, "idle exit releases source, AST and lexical caches");
+    assert.equal(lsp._memberIndex, memberIndex, "the compact member index can be reused");
     const again = await callTool(lsp, "lsp_symbols", { query: "GameHud" });
-    assert.match(again.content[0].text, /js\/ui\/hud\.js/);
+    assert.equal(again.content[0].text, first.content[0].text);
+    assert.notEqual(lsp.textOf("js/ui/hud.js"), source);
     assert.notEqual(lsp.proc.pid, pid);
   } finally { lsp.stop(); }
 });
@@ -407,4 +414,206 @@ test("fileScopedSymbol: a declaration beats a bare call above it; method shortha
   assert.deepEqual(at("go(1);\nfunction go(x) { return x; }"), { file: "package.json", line: 2, column: 10 });
   assert.deepEqual(at("go(1);\nconst o = {\n  go(x) { return x; },\n};"), { file: "package.json", line: 3, column: 3 });
   assert.deepEqual(at("go(1);\nif (go === 2) go(3);"), { file: "package.json", line: 1, column: 1 }, "no declaration: the first use");
+});
+
+test("fileScopedSymbol resolves the exact receiver and keeps the requested member line", () => {
+  const at = (src, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+    { symbol: "Alpha.ping", file: "package.json", ...options });
+  assert.deepEqual(at("const ping = 1;\nBeta.ping(); Alpha.ping();"), { file: "package.json", line: 2, column: 20 });
+  assert.deepEqual(at("/*\nAlpha.ping();\n*/\nAlpha?.\n  ping();", { line: 5 }), { file: "package.json", line: 5, column: 3 });
+  assert.throws(() => at("Beta.ping(); Bag . Alpha.ping();"), /Alpha\.ping does not appear/);
+  assert.throws(() => at("Alpha.ping();\nBeta.ping();", { line: 2 }), /Alpha\.ping does not appear .* at line 2/);
+});
+
+test("file-scoped symbol matching skips non-code and accepts quoted access", () => {
+  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+    { symbol, file: "package.json", ...options });
+  assert.deepEqual(at("/*\nfunction go() {}\n*/\nconst sample = `\nfunction go() {}\n`;\ngo();", "go"),
+    { file: "package.json", line: 7, column: 1 });
+  assert.deepEqual(at("/*\nAlpha['ping']();\n*/\nAlpha?.[\n  'ping'\n]();", "Alpha.ping"),
+    { file: "package.json", line: 5, column: 4 });
+  assert.deepEqual(at('const x = Alpha["ping"]();', "Alpha.ping", { line: 1 }), { file: "package.json", line: 1, column: 18 });
+  assert.throws(() => at("", "go", { file: "../outside.js" }), { message: "file must be inside the workspace: ../outside.js" });
+});
+
+test("bracket positions reach an untyped façade and the body uses the selected column", async () => {
+  const { dir, w } = lspFixture("lsp-nav-positions-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", 'function wrap(G) {\n  G["endRace"] = () => {};\n}\nconst decoy = 1; function wanted() {\n  return 42;\n}\n');
+  const contract = "types/game-ctx.d.ts";
+  w(contract, "interface GameCtx {\n  endRace(): void;\n}\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  const define = async args => {
+    const result = await callTool(lsp, "lsp_definition", { file: "src/core.js", ...args });
+    assert.equal(result.isError, false, result.content[0].text);
+    return result.content[0].text;
+  };
+  try {
+    const positional = await define({ line: 2, column: 6 });
+    assert.equal(positional.split("\n")[1].split("  ")[0], `${contract}:2:3`);
+    assert.equal(await define({ symbol: "G.endRace", line: 2 }), positional);
+    const body = await define({ symbol: "wanted", body: true });
+    assert.deepEqual(body.split("\n\n").at(-1).split("\n").slice(2).map(line => line.trim()), ["5    return 42;", "6  }"]);
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("off-index reference and caller hints honor the same path scope", async () => {
+  const { dir, w, git } = lspFixture("lsp-scoped-external-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", "const Core = {};");
+  w("outside/entry.mjs", "export function fetchThing() {}\n");
+  w("scripts/inside.mjs", 'import { fetchThing } from "../outside/entry.mjs";\nfetchThing();\n');
+  w("reference/elsewhere.mjs", 'import { fetchThing } from "../outside/entry.mjs";\nfetchThing();\n');
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "fixture");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  try {
+    for (const tool of ["lsp_references", "lsp_callers"]) {
+      const result = await callTool(lsp, tool, { file: "outside/entry.mjs", symbol: "fetchThing", path: "scripts" });
+      assert.equal(result.isError, false, result.content[0].text);
+      const summary = result.content[0].text.split("\n")[0].split("; ");
+      assert.equal(summary.find(note => note.startsWith("git grep")), "git grep -lw fetchThing: 1 other file: scripts/inside.mjs (verify each)");
+    }
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("workspace symbol aliases do not hide an out-of-range page message", async () => {
+  const location = { uri: "file:///workspace/symbols.js", range: { start: { line: 1, character: 0 } } };
+  const lsp = { prepare: async () => {}, symbols: async () => [
+    { name: "clamp", location }, { name: "clamp", location: { ...location, range: { start: { line: 2, character: 0 } } } },
+  ], rel: () => "fixtures/symbols.js", tag: (_file, line) => line === 1 ? "def" : "alias", armIdle() {} };
+  const result = await callTool(lsp, "lsp_symbols", { query: "clamp", limit: 3, offset: 99999 });
+  assert.equal(result.isError, false);
+  assert.deepEqual(result.content[0].text.split("\n"), ["offset 99999 is past the last of 1 row for clamp",
+    "+ 1 alias (const x = Y.x / destructuring) — 1 of clamp, e.g. fixtures/symbols.js:3:1"]);
+});
+
+test("reference ownership excludes callbacks that start after the reference on the same line", async () => {
+  const lsp = new Lsp();
+  const range = (start, end) => ({ start: { line: 0, character: start }, end: { line: 0, character: end } });
+  lsp.outlineOf = async () => [{ name: "Factory.create() callback", kind: 12, range: range(22, 40), selectionRange: range(22, 22) }];
+  assert.equal(await lsp.where("fixture.js", 0, 4), "top level");
+  assert.equal(await lsp.where("fixture.js", 0, 30), "Factory.create() callback");
+  assert.equal(await lsp.where("fixture.js", 0, 40), "top level");
+});
+
+test("scoped supplemental reference patterns skip out-of-scope file analysis", () => {
+  const lsp = new Lsp();
+  lsp.mtimes.set("fixtures/in.js", "a"); lsp.mtimes.set("fixtures/out.js", "b");
+  const reads = [];
+  lsp.textOf = file => { reads.push(file); return { text: "Head.create()" }; };
+  lsp.astOf = () => null;
+  assert.deepEqual(lsp.patternRows("Head", "create", "fixtures/in.js"), { rows: [], others: [] });
+  assert.deepEqual(reads, ["fixtures/in.js"]);
+});
+
+test("repeated declarations page across raw sections without inner page footers", async () => {
+  const lsp = new Lsp();
+  lsp.prepare = async () => {};
+  lsp.repeatedIifeDecl = () => [{ file: "stub.js" }, { file: "stub.js" }, { file: "active.js" }];
+  lsp.outlineRows = async ({ file }) => ({
+    file, rows: file === "stub.js" ? Array.from({ length: 2001 }, (_, i) => `member ${i + 1}`) : ["active member"],
+  });
+  const ask = async (offset, limit) => {
+    const result = await callTool(lsp, "lsp_outline", { symbol: "Audio", offset, limit });
+    assert.equal(result.isError, false);
+    return result.content[0].text.split("\n");
+  };
+  const heading = "multiple declarations of Audio; runtime load order may determine the implementation";
+  assert.deepEqual(await ask(2000, 2), [heading, "member 2000", "member 2001", "… 2 more rows (offset: 2002)"]);
+  assert.deepEqual(await ask(2002, 2), [heading, "active.js", "active member"]);
+  assert.deepEqual(await ask(2004, 2), [heading, "offset 2004 is past the last of 2004 rows"]);
+});
+
+test("scoped supplemental caller scans and fallback hints stay inside the requested path", async () => {
+  const { dir, w } = lspFixture("lsp-scoped-hints-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", "const Head = { make() { return 1; }, hint() { return 2; } };\n");
+  w("src/wanted.js", 'function wanted() { return Head["make"](); }\n');
+  w("src/outside.js", "const value = other.hint();\n");
+  w("index.html", "<script>Head.hint()</script>\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  const patternRows = lsp.patternRows.bind(lsp), scopes = [];
+  lsp.patternRows = (head, member, scope) => { scopes.push(scope); return patternRows(head, member, scope); };
+  const query = async (name, symbol, path) => {
+    const result = await callTool(lsp, name, { symbol, path });
+    assert.equal(result.isError, false, result.content[0].text);
+    return result.content[0].text;
+  };
+  try {
+    const callers = await query("lsp_callers", "Head.make", "src/wanted.js");
+    assert.deepEqual(scopes, ["src/wanted.js"]);
+    assert.deepEqual(callers.split("\n").slice(1), ["src/wanted.js:1  wanted  ×1"]);
+    const refs = await query("lsp_references", "Head.make", "src/wanted.js");
+    assert.deepEqual(refs.split("\n").slice(1).map(row => row.split("  ")[0]), ["src/wanted.js:1:34"]);
+    const scoped = await query("lsp_references", "Head.hint", "src/core.js");
+    const page = await query("lsp_references", "Head.hint", "index.html");
+    assert.deepEqual(lsp.memberTextHits("hint", "src/core.js"), []);
+    assert.deepEqual(lsp.memberTextHits("hint").map(row => row.file), ["src/outside.js"]);
+    assert.deepEqual(await lsp.outsideNote({ symbol: "Head.hint" }, null, "src/core.js"), []);
+    assert.equal(scoped.split("\n")[0].split("; ").at(-1), 'scope path "src/core.js": 1 of 1 resolved references)');
+    assert.equal(page.split("; ").at(-1).split(")")[0], "not indexed, verify each");
+    assert.equal(page.split("\n")[0].split("): ").at(-1), "index.html:1)");
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("HTML hints report only JavaScript text in inline script bodies at original source lines", async () => {
+  const { dir, w } = lspFixture("lsp-inline-hints-");
+  const page = "fixtures/page.html", sideScript = "standalone.js";
+  w(page, [
+    "<!-- <script>Head.hint();</script> -->",
+    '<div title="<script>Head.hint()</script>">Head.hint()</div>',
+    "<style><script>Head.hint();</script></style>",
+    "<textarea><script>Head.hint();</script></textarea>",
+    "<template><template><script>Head.hint();</script></template></template>",
+    '<script src="external.js">Head.hint();</script>',
+    '<script type="application/json">{"probe":"Head.hint()"}</script>',
+    "<script type=importmap>{\"imports\":{\"Head.hint\":\"./x.js\"}}</script>",
+    '<script title="quoted >" data-src="inline">',
+    "  // Head.hint();",
+    "  /*",
+    "     Head.hint();",
+    "  */",
+    '  const label = "Head.hint()";',
+    "  const pattern = /Head.hint/;",
+    "  const example = `Head.hint() ${Head.hint()}`;",
+    "  <!-- Head.hint();",
+    "  --> Head.hint();",
+    "  Head.hint();",
+    "</script>",
+    '<script TYPE=" Module ">Head?.hint();</script>',
+    "<SCRIPT TYPE=text/javascript1.5>Head.hint();</SCRIPT>",
+  ].join("\r\n"));
+  w(sideScript, "// Head.hint();\nHead.hint();\n");
+  const lsp = new Lsp({ root: dir, src: "src" });
+  const args = { symbol: "Head.hint" };
+  try {
+    assert.deepEqual(await lsp.outsideNote(args, null, page), [
+      `4 inline script text matches of Head.hint outside src/ (text evidence; not indexed, verify each): ${page}:16, ${page}:19, ${page}:21, ${page}:22`,
+    ]);
+    const legacy = [`2 text matches of Head.hint outside src/ (inline scripts, service worker, other pages; not indexed, verify each): ${sideScript}:1, ${sideScript}:2`];
+    assert.deepEqual(await lsp.outsideNote(args, null, sideScript), legacy);
+    assert.deepEqual(await lsp.outsideNote(args, null), legacy, "automatic page discovery stays bounded");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("closure distinguishes a bounded frontier from a completed alias scan", async () => {
+  const lsp = new Lsp(), file = "chain.js", uri = lsp.uriOf(file);
+  const loc = line => ({ uri, range: { start: { line, character: 0 } } });
+  lsp.mtimes.set(file, "stamp");
+  lsp.ensureOpen = () => {};
+  lsp.tag = (_file, line) => line === 2 ? "use" : "def";
+  lsp.request = async (_, { position }) => [loc(position.line + 1)];
+  assert.deepEqual(await lsp.memberClosure([loc(0)], { rounds: 1 }), { rows: [loc(1)], limited: true });
+  assert.deepEqual(await lsp.memberClosure([loc(0)], { rounds: 2 }), { rows: [loc(1), loc(2)], limited: false });
 });

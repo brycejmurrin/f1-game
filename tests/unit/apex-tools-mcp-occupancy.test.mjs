@@ -70,6 +70,20 @@ test("playwright occupancy matches `playwright test` tokens, not MCP JSON", asyn
   assert.deepEqual(scan.pids, [2]);
 });
 
+test("isolated Playwright MCP Chromium is busy only under the live server's process tree", async () => {
+  const { scanPlaywrightLines } = await import("../../tools/ci/playwright-occupancy.mjs");
+  const parent = "137 1 S node /opt/@playwright/mcp/cli.js --isolated --headless";
+  const helper = "138 137 S node /opt/browser-process-helper.js";
+  const owned = "260 138 S /opt/chrome-linux/chrome --user-data-dir=/tmp/playwright_chromiumdev_profile-Owned";
+  const unrelated = "261 1 S /opt/chrome-linux/chrome --user-data-dir=/tmp/playwright_chromiumdev_profile-Unrelated";
+  const scan = (...rows) => scanPlaywrightLines(rows.join("\n"));
+  assert.deepEqual(scan(parent, unrelated).pids, [137]);
+  assert.equal(scan(parent, unrelated).busy, false);
+  assert.deepEqual(scan(owned, helper, parent, unrelated).pids, [260, 137]);
+  assert.equal(scan(owned, helper, parent).hostBrowser, true);
+  assert.equal(scan(owned, helper, parent.replace(" S ", " Z ")).busy, false);
+});
+
 test("browser tool target=deploy → local_only", () => {
   const r = callCli("apex_eval", { track: "monza", expr: "a.info()", target: "deploy", dryRun: true });
   assert.equal(r.status, 1, r.stderr);

@@ -1205,6 +1205,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
+  "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
   "js/race/radio-lines.js",
@@ -1234,6 +1235,7 @@ const LAZY_RACE_SESSION = [
 const LAZY_RACE_SESSION_EDGES = [
   ["js/ui/podium-beat.js", "js/race/podium-beat.js"], // RacePodium.create mounts PodiumBeat
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
+  ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
   ["js/race/radio-lines.js", "js/race/race-radio.js"],
   ["js/race/race-facts.js", "js/race/race-radio.js"],
   ["js/race/spotter.js", "js/race/race-radio.js"],
@@ -1512,6 +1514,13 @@ const LAZY_PACK_DECODE = [
   "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
 ];
 const LAZY_PACK_DECODE_EDGES = [];
+// DEFERRED 2048 LIVERY ATLAS (#8015 m1, #7489 P6; the same 2026-12-02 15:54Z lazy decision on #8036). The idle-slot
+// hi-res upgrade out of car-draw.js; its stub schedulePlayerHiRes opens the `decalCache` door (LazyBundles BUNDLES)
+// on the first desktop ask and draws the preview meanwhile. A phone never asks (LiveryTex.IS_PHONE).
+const LAZY_DECAL_CACHE = [
+  "js/car/decal-cache.js", // DecalCache: the hi-res scheduler, its books, the bitmap upload and the preview grave (call time only)
+];
+const LAZY_DECAL_CACHE_EDGES = [];
 
 // TRACK BUILD toolkit (~535 KB raw / ~170 KB gzip). Title never runs a byte of
 // these — only Tracks.build / buildPaced (after ensureScenery) does. Order IS
@@ -2060,6 +2069,7 @@ const GROUP_TIERS = {
   LAZY_RESULTS_SHEET: { tier: "race", where: "page" },
   LAZY_GFX_HI: { tier: "home", where: "page" },
   LAZY_PACK_DECODE: { tier: "home", where: "page" },
+  LAZY_DECAL_CACHE: { tier: "home", where: "page" },
   LAZY_TRACK_BUILD: { tier: "race", where: "page" },
   OVERLAY_PAGE: { tier: "tool", where: "page" },     // overlay.html's own tags
   TRACK_WORKER_EXTRA: { tier: "race", where: "worker" },
@@ -2379,6 +2389,7 @@ module.exports = {
   LAZY_RESULTS_SHEET, LAZY_RESULTS_SHEET_EDGES,
   LAZY_GFX_HI, LAZY_GFX_HI_EDGES,
   LAZY_PACK_DECODE, LAZY_PACK_DECODE_EDGES,
+  LAZY_DECAL_CACHE, LAZY_DECAL_CACHE_EDGES,
   LAZY_TRACK_BUILD, LAZY_TRACK_BUILD_EDGES,
   SCENERY_DIR, LAZY_SCENERY, sceneryPath,
   PATHS, circuitPath, isCircuitDefFile,

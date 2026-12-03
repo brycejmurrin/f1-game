@@ -4,9 +4,13 @@ import { loadParts } from "../car/parts-sweep.mjs";
 import { customizationEnums } from "../car/lib/customization-plan.mjs";
 import { loadAtlas } from "../car/livery-contrast.mjs";
 import { TARGETS, CAM_ALIAS, STATIONS, FIELD_STATIONS } from "../shot/lib/garage-camera-catalog.mjs";
+import { listSurveyLocations } from "../lib/survey-scenarios.mjs";
+import { MISSIONS } from "../ui/explorer/catalog.mjs";
 
+const SECTIONS = ["parts", "liveries", "garage", "locations", "missions"];
 export const DISCOVERY_SCHEMA = {
-  section: { type: "string", enum: ["parts", "liveries", "garage"], description: "Optional focused catalog; omitted preserves the existing general catalog." },
+  section: { type: "string", enum: SECTIONS, description: "Optional focused catalog; omitted preserves the existing general catalog." },
+  track: { type: "string", minLength: 1, maxLength: 32, description: "Canonical circuit id, required for section locations only." },
   category: { type: "string", description: "Canonical part category id; parts section only." },
   team: { type: "string", description: "Canonical team id. Parts use supplier/team availability; liveries include that team's default." },
   filter: { type: "string", maxLength: 80, description: "Case-insensitive literal id/name/field search." },
@@ -94,19 +98,34 @@ function liveryRows(args) {
   for (const id of Liveries.FIELDS) rows.push({ kind: "field", id, ...(enums[id] ? { values: enums[id] } : {}), stations: FIELD_STATIONS[id] || [] });
   return { rows, limitation: "Canonical universal/team catalog only; optional Legends runtime additions, custom player liveries and saved selections are not loaded. Fields without values have no enum exposed by the canonical loader." };
 }
-export function discoverCatalog(args = {}) {
-  if (!["parts", "liveries", "garage"].includes(args.section)) fail("section must be parts, liveries or garage");
-  if (args.section !== "parts" && (args.category !== undefined || args.categories !== undefined)) fail("category applies only to parts");
-  if (args.section === "garage" && args.team !== undefined) fail("garage camera stations are team-independent");
-  const offset = args.offset ?? 0, limit = args.limit ?? 25;
-  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) fail("offset must be an integer 0..100000");
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) fail("limit must be an integer 1..100");
-  if (args.filter !== undefined && (typeof args.filter !== "string" || args.filter.length > 80)) fail("filter must be a string of at most 80 characters");
-  const data = args.section === "parts" ? partRows(args) : args.section === "liveries" ? liveryRows(args) : { rows: [
+function garageRows() {
+  return { rows: [
     ...Object.entries(STATIONS).map(([id, camera]) => ({ kind: "station", id, ...camera, fields: Object.keys(FIELD_STATIONS).filter((field) => FIELD_STATIONS[field].includes(id)) })),
     ...Object.entries(CAM_ALIAS).map(([id, camera]) => ({ kind: "alias", id, camera })),
     ...Object.entries(TARGETS).map(([id, target]) => ({ kind: "target", id, target })),
   ] };
+}
+function locationRows({ track }) {
+  if (typeof track !== "string" || !track) fail("track is required for section locations");
+  return { track, rows: listSurveyLocations(track, null, { oneTrack: true }) };
+}
+function missionRows() {
+  return { rows: MISSIONS.map(({ id, goal, actions, oracle }) => ({ id, goal, actionCount: actions.length, oracleType: oracle.type })),
+    planTool: "apex_ui_mission_plan" };
+}
+const rowBuilders = { parts: partRows, liveries: liveryRows, garage: garageRows, locations: locationRows, missions: missionRows };
+export function discoverCatalog(args = {}) {
+  if (!SECTIONS.includes(args.section)) fail(`section must be one of ${SECTIONS.join(", ")}`);
+  if (args.section !== "parts" && (args.category !== undefined || args.categories !== undefined)) fail("category applies only to parts");
+  if (args.section === "garage" && args.team !== undefined) fail("garage camera stations are team-independent");
+  if (args.section === "locations" && args.team !== undefined) fail("team does not apply to survey locations");
+  if (args.section === "missions" && args.team !== undefined) fail("team does not apply to UI missions");
+  if (args.section !== "locations" && args.track !== undefined) fail("track applies only to section locations");
+  const offset = args.offset ?? 0, limit = args.limit ?? 25;
+  if (!Number.isInteger(offset) || offset < 0 || offset > 100000) fail("offset must be an integer 0..100000");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) fail("limit must be an integer 1..100");
+  if (args.filter !== undefined && (typeof args.filter !== "string" || args.filter.length > 80)) fail("filter must be a string of at most 80 characters");
+  const data = rowBuilders[args.section](args);
   const needle = (args.filter || "").toLowerCase();
   const rows = data.rows.filter((row) => !needle || JSON.stringify(row).toLowerCase().includes(needle));
   return plain({ ok: true, section: args.section, ...data, rows: rows.slice(offset, offset + limit), total: rows.length, offset, limit,

@@ -159,7 +159,7 @@ function bootScale(stored = {}, opts = {}) {
   for (const id of ["pm-panelopacity", "pm-btnopacity"]) el(id)._row = el(id + "-row");
   const store = {
     get: (k, d) => (k in stored ? stored[k] : d),
-    set: (k, v) => { if (v === null) delete stored[k]; else stored[k] = v; },
+    set: (k, v) => { if (v === null) delete stored[k]; else stored[k] = v; }, batch: (fn) => fn(),
     raw: () => null, rawSet: () => {},
   };
   const ctx = vm.createContext({
@@ -319,7 +319,7 @@ function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1 }) {
   vm.runInContext(scaleJs.replace(/^const UiScale\b/m, "var UiScale"), ctx, { filename: absSrc("js/ui/scale.js") });
   const el = (id) => ({ id, value: "", textContent: "", hidden: true, classList: { toggle() {}, contains: () => false }, closest: () => null });
   // GameStore semantics: set(k, undefined) REMOVES the key (null would be stored as JSON null).
-  const store = { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { if (v === undefined) delete stored[k]; else stored[k] = v; }, raw: () => null, rawSet() {} };
+  const store = { get: (k, d) => (k in stored ? stored[k] : d), set: (k, v) => { if (v === undefined) delete stored[k]; else stored[k] = v; }, batch: (fn) => fn(), raw: () => null, rawSet() {} };
   vm.runInContext("UiScale", ctx).create({ $: el, els: {}, store, gfx: { setRenderScale: (v) => { live = v; calls.scale.push(v); }, getRenderScale: () => live, setDprBoost: (n) => { calls.dpr.push(n); return false; } }, updateTrackPreview() {} });
   calls.stored = stored;
   return calls;

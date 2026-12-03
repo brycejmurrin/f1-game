@@ -2,10 +2,48 @@
 // and the paint verdicts (not only the CSS tokens).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { diffAudits, diffVerdict, formatDiff } from "../../tools/ui/audit-diff.mjs";
 import { paintInsets, judgePaint } from "../../tools/lib/paint-floor.mjs";
+import { createLayoutAuditTimings } from "../../tools/ui/layout-audit-timings.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const row = (o = {}) => ({ screen: "hud", viewport: "ios-phone", rootPresent: true, clipped: [], ...o });
+
+test("layout phase receipt keeps a stalled phase distinct from completed work", () => {
+  const out = mkTmpDir("layout-timings-");
+  const read = () => JSON.parse(readFileSync(path.join(out, "timings-test.json"), "utf8"));
+  let now = 1000;
+  const logs = [];
+  const timings = createLayoutAuditTimings(out, { runId: "test", now: () => now, log: (line) => logs.push(line) });
+  const startup = timings.sequence("startup");
+  startup.start("static-build");
+  now += 35;
+  startup.start("server-bind");
+  now += 2;
+  startup.start("browser-launch");
+  assert.deepEqual(read().lastCompleted, { phase: "server-bind", scope: "startup", startedMs: 35, durationMs: 2 });
+  assert.deepEqual(read().active, [{ phase: "browser-launch", scope: "startup", startedMs: 37 }]);
+  assert.equal(read().phases["browser-launch"], undefined, "stalled startup is not a completed timing");
+
+  now += 120000;
+  startup.complete(new Error("browser launcher stalled"));
+  const receipt = read();
+  assert.equal(receipt.lastCompleted.phase, "server-bind");
+  assert.deepEqual(receipt.lastFailure, { phase: "browser-launch", scope: "startup", startedMs: 37, durationMs: 120000, error: "browser launcher stalled" });
+  assert.deepEqual(receipt.active, []);
+  assert.deepEqual(receipt.phases["browser-launch"], { completed: 0, failed: 1, totalMs: 120000, maxMs: 120000 });
+
+  for (let i = 0; i < 10; i++) {
+    const cell = timings.sequence(`viewport/cell-${i}`);
+    cell.start("geometry-probe");
+    now += 2;
+    cell.complete();
+  }
+  assert.equal(read().phases["geometry-probe"].completed, 10);
+  assert.equal(logs.filter((line) => line.includes("geometry-probe")).length, 1, "stderr does not repeat per cell");
+});
 
 test("#8142: a rootPresent:false row is reported non-clean, even when the baseline had it too", () => {
   const d = diffAudits({ rows: [row()] }, { rows: [row({ rootPresent: false })] });

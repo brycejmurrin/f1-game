@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing } from "../../tools/ci/needs-sync.mjs";
+import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability } from "../../tools/ci/needs-sync.mjs";
+import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const T0 = "2026-10-16T08:00:00Z", T1 = "2026-10-16T09:00:00Z";
@@ -32,7 +33,7 @@ test("decideSync: a stray `distance` fact changes nothing (the verdict went with
   assert.equal(decideSync({ behind: true, conflict: true, ci: "success", distance: true }).verdict, "conflict");
 });
 test("exit codes and verdict line", () => {
-  assert.deepEqual(VERDICTS, ["conflict", "union-conflict", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"]);
+  assert.deepEqual(VERDICTS, ["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"]);
   assert.equal(exitCode({ ok: true, verdict: "tip-crossed" }), 0, "tip-crossed is a sync");
   assert.equal(exitCode({ ok: true, verdict: "gate-refused" }), 0, "gate-refused is a sync");
   assert.equal(exitCode({ ok: true, verdict: "union-conflict" }), 0, "union-conflict is a sync");
@@ -480,4 +481,97 @@ test("needsSync: the local merge runs only on a green head nothing else decided,
   assert.equal(needsSync("pr", { fetch: false, readGit: alias(repo(["f.txt", "x\n"], ["f.txt", "y\n"])), request: greenApi("2100-01-01T00:00:00Z", () => []), mergeCheck }).verdict, "conflict");
   assert.equal(n, 0);
   assert.equal(needsSync("pr", { fetch: false, readGit: rg(), request: greenApi("2100-01-01T00:00:00Z", () => []) }).verdict, "no", "pr-board's call: no mergeCheck");
+});
+
+// #8412 github-dirty: a criss-cross (several merge bases) merges clean locally while GitHub reads the PR dirty
+// (#8391: three bases, `mergeable:false` for hours, needs-sync said `no` and sync-pr exited 4).
+
+const runIn = (dir) => (args) => { const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" }); return { code: r.status, out: (r.stdout || "").trim(), err: (r.stderr || "").trim() }; };
+
+/** base → tip side t1, pr side p1; each side merges the other (criss-cross: bases t1 and p1); then the tip moves on. */
+function crissCross({ single = false } = {}) {
+  const dir = mkTmpDir("needs-sync-xx-");
+  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
+  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+  put("f.txt", "base\n"); g("add", "."); g("commit", "-qm", "base");
+  g("checkout", "-qb", "pr"); put("p.txt", "p1\n"); g("add", "."); g("commit", "-qm", "p1");
+  g("checkout", "-q", "deploy"); put("t.txt", "t1\n"); g("add", "."); g("commit", "-qm", "t1");
+  const t1 = g("rev-parse", "HEAD"), p1 = g("rev-parse", "pr");
+  if (!single) {
+    g("merge", "-q", "--no-ff", "-m", "tip takes p1", "pr");
+    g("checkout", "-q", "pr"); g("merge", "-q", "--no-ff", "-m", "sync t1", t1);
+    g("checkout", "-q", "deploy");
+  }
+  put("t2.txt", "t2\n"); g("add", "."); g("commit", "-qm", "t2");
+  g("update-ref", "refs/remotes/origin/deploy", "deploy"); g("update-ref", "refs/remotes/origin/pr", "pr");
+  return { readGit: alias(runIn(dir)), t1, p1 };
+}
+
+/** The API: no CI runs, a green tip, one open PR whose full read carries `pr`. */
+const api = (pr, calls = []) => (p) => {
+  calls.push(p);
+  if (p.startsWith("actions/workflows/")) return { json: { workflow_runs: [] } };
+  if (p.startsWith("pulls?head=")) return { json: [{ number: 8391, base: { ref: DEPLOY }, labels: [] }] };
+  if (p === "pulls/8391") return pr.error ? { error: pr.error } : { json: pr };
+  return { json: {} };
+};
+
+test("VERDICTS: github-dirty is a sync verdict (exit 0)", () => {
+  assert.deepEqual([VERDICTS, SYNC_VERDICTS].map((l) => l.filter((v) => v === "github-dirty").length), [1, 1]);
+  assert.equal(exitCode({ ok: true, verdict: "github-dirty" }), 0);
+});
+
+test("decideSync: GitHub dirty with several bases = github-dirty; one base, or behind a conflict / red tip, does not", () => {
+  const githubDirty = { bases: ["6c07971e00", "0a8adf0f00", "4e23b2eb00"], evidence: "mergeable:false/dirty" };
+  const d = decideSync({ behind: true, conflict: false, ci: "success", githubDirty });
+  assert.equal(d.verdict, "github-dirty");
+  assert.equal(d.why, "GitHub reports the PR mergeable:false/dirty while the local merge is clean: 3 merge bases (6c07971e, 0a8adf0f, 4e23b2eb), a criss-cross git's ort merges and GitHub's check does not; sync once, so the tip becomes the one merge base");
+  assert.equal(decideSync({ behind: true, conflict: false, ci: "success", githubDirty: { bases: ["a"], evidence: "x" } }).verdict, "no");
+  assert.equal(decideSync({ behind: true, conflict: true, githubDirty }).verdict, "conflict");
+  assert.equal(decideSync({ behind: true, conflict: false, githubDirty, tip: { state: "code-red", evidence: "e" } }).verdict, "tip-red");
+  assert.equal(decideSync({ behind: false, conflict: false, githubDirty }).verdict, "no");
+});
+
+test("githubMergeability: false or dirty is dirty; null is unknown; true/clean is clean", () => {
+  assert.deepEqual(githubMergeability({ mergeable: false, mergeable_state: "dirty" }), { dirty: true, known: true, evidence: "mergeable:false/dirty" });
+  assert.equal(githubMergeability({ mergeable: null, mergeable_state: "unknown" }).known, false);
+  assert.equal(githubMergeability({ mergeable: null, mergeable_state: "unknown" }).dirty, false);
+  assert.deepEqual(githubMergeability({ mergeable: true, mergeable_state: "clean" }), { dirty: false, known: true, evidence: "mergeable:true/clean" });
+});
+
+test("mergeBases: the criss-cross fixture has two bases; a plain branch has one", () => {
+  const xx = crissCross();
+  const b = mergeBases("origin/deploy", "origin/pr", xx.readGit);
+  assert.deepEqual([...b.bases].sort(), [xx.t1, xx.p1].sort());
+  assert.equal(mergeBases("origin/deploy", "origin/pr", crissCross({ single: true }).readGit).bases.length, 1);
+});
+
+test("needsSync: criss-cross + GitHub dirty = github-dirty (local merge clean), and sync-pr accepts it without --force-clean-behind", () => {
+  const xx = crissCross();
+  const v = needsSync("pr", { fetch: false, readGit: xx.readGit, request: api({ mergeable: false, mergeable_state: "dirty" }) });
+  assert.equal(v.ok, true); assert.equal(v.behind, true); assert.equal(v.conflict, false);
+  assert.equal(v.verdict, "github-dirty", v.why);
+  assert.equal(v.mergeBases.length, 2);
+  assert.equal(exitCode(v), 0);
+  assert.equal(syncRefusal(v), null, "no force flag needed");
+  assert.equal(forceCleanBehindWarning(v), null, "no override warning");
+});
+
+test("needsSync: criss-cross but GitHub clean, unknown, unreadable or offline stays no (with a note when undecided)", () => {
+  const xx = crissCross();
+  assert.equal(needsSync("pr", { fetch: false, readGit: xx.readGit, request: api({ mergeable: true, mergeable_state: "clean" }) }).verdict, "no");
+  const pending = needsSync("pr", { fetch: false, readGit: xx.readGit, request: api({ mergeable: null, mergeable_state: "unknown" }) });
+  assert.equal(pending.verdict, "no"); assert.equal(pending.note, "2 merge bases (criss-cross); GitHub has not computed mergeability yet (mergeable:null/unknown): re-run for github-dirty");
+  const err = needsSync("pr", { fetch: false, readGit: xx.readGit, request: api({ error: "HTTP 502" }) });
+  assert.equal(err.verdict, "no"); assert.equal(err.note, "2 merge bases (criss-cross); PR unreadable (HTTP 502): github-dirty cannot be detected");
+  const off = needsSync("pr", { fetch: false, offline: true, readGit: xx.readGit });
+  assert.equal(off.verdict, "no"); assert.equal(off.note, "2 merge bases (criss-cross); offline: GitHub's mergeability not read, github-dirty cannot be detected; offline: CI state not read, only a conflict can be detected");
+});
+
+test("needsSync: a single merge base never reads the PR (a clean single-base merge is what GitHub sees)", () => {
+  const calls = [];
+  const v = needsSync("pr", { fetch: false, readGit: crissCross({ single: true }).readGit, request: api({ mergeable: false, mergeable_state: "dirty" }, calls) });
+  assert.equal(v.verdict, "no");
+  assert.ok(!calls.some((p) => p.startsWith("pulls")), calls.join(" "));
 });
