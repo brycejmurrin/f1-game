@@ -304,9 +304,9 @@ test("the mirror / PiP inset takes the composite's colour grade and dither on al
 // #7673: the inset must run the composite's grade STAGES in the composite's order — exposure, the HDR grade behind
 // the same gate, the curve, the colour grade, the dither — on TLX (both mirror source types) and GLX. Each list is
 // read from the program text, so a stage dropped from (or added to) one side fails here.
-test("mirror-vs-main grade parity: the inset runs the composite's grade stages in order (GLX; TLX composite, #7673)", () => {
+test("mirror-vs-main grade parity: the inset runs the composite's grade stages in order (TLX and GLX, #7673)", () => {
   // Each stage call with its first two arguments, in source order: the mirror must list the composite's stages, in
-  // the composite's order (GLX; TLX composite pinned, TLX inset on the base path).
+  // the composite's order, keyed on its OWN target type (mirrorU.hdr where the composite reads C.sceneHdr).
   const calls = (text, names) => [...text.matchAll(new RegExp(`\\b(${names.join("|")})\\((?=([^,()]*)(?:, ([\\w.]+))?)`, "g"))]
     .map((m) => [m[1], m[3] || ""].join(" ").trim());
   const raw = readFileSync(new URL("../../js/render/three/tsl-post.js", import.meta.url), "utf8");
@@ -314,11 +314,11 @@ test("mirror-vs-main grade parity: the inset runs the composite's grade stages i
   const comp = raw.slice(raw.indexOf("c.mulAssign(C.exposure);", compStart), raw.indexOf("return vec4(c, 1.0);", compStart));
   const tone = /function mirrorTone\(c\) \{([\s\S]*?)\n    \}/.exec(raw)[1];
   const TS = ["hdrGradeT", "toneOutT", "colourGradeT", "ditherT"];
-  assert.deepEqual(calls(comp, TS), ["hdrGradeT", "toneOutT C.sceneHdr", "colourGradeT", "ditherT fragXY"], "TLX composite stages");
-  // TLX inset: the base tone path for now (the full sequence failed to link on CI's llvmpipe, #7693); parity there is
-  // a follow-up. Pinned so the follow-up flips this to the composite's list on purpose.
-  assert.deepEqual(calls(tone, TS), ["colourGradeT", "ditherT vec2"], "TLX mirror: base tone path");
-  assert.match(tone, /const t = vec3\(toneMap\(c\.mul\(C\.exposure\)\.div\(C\.whitePoint\)\)\)\.toVar\(\);[\s\S]*return select\(mirrorU\.hdr\.greaterThan\(0\.5\), t, c\);\s*$/);
+  const tlx = { comp: calls(comp, TS), mir: calls(tone, TS).map((x) => x.replace("mirrorU.hdr", "C.sceneHdr")) };
+  assert.deepEqual(tlx, { comp: ["hdrGradeT", "toneOutT C.sceneHdr", "colourGradeT", "ditherT fragXY"],
+    mir: ["hdrGradeT", "toneOutT C.sceneHdr", "colourGradeT", "ditherT vec2"] }, "TLX mirror = composite stages");
+  assert.match(tone, /^\s*const t = vec3\(c\.mul\(C\.exposure\)\)\.toVar\(\);[\s\S]*?If\(C\.hdrGradeOn\.greaterThan\(0\.5\)\.and\(mirrorU\.hdr\.greaterThan\(0\.5\)\)\.and\(C\.sceneHdr\.greaterThan\(0\.5\)\),[\s\S]*return t;\s*$/,
+    "the composite's exposure and HDR-grade gate (on the mirror's target type); graded on BOTH types, no raw passthrough");
   // GLX: COMPOSITE_FS main from the grade up to the flare vs MIRROR_FS main (nested calls read innermost first).
   const glComp = /const COMPOSITE_FS = `([\s\S]*?)`;\n/.exec(GLSL)[1];
   const glMir = /const MIRROR_FS = `([\s\S]*?)`;/.exec(GLSL)[1];

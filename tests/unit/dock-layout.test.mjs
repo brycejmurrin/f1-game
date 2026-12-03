@@ -85,16 +85,16 @@ test("usablePad reads the layout viewport (documentElement.client*), never the v
 
 test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknown devices", () => {
   const pad = { vw: 852, vh: 393, sal: 59, sar: 59, sab: 20 };
-  const bounds = ({ orientation, userAgent = "iPhone", island = "iphone15", arranging = false }) => {
+  const bounds = ({ orientation, userAgent = "iPhone", island = "iphone15", preview }) => {
     const win = { innerWidth: pad.vw, innerHeight: pad.vh, devicePixelRatio: 3, navigator: { userAgent }, screen: { orientation } };
-    const doc = { documentElement: {}, body: { hasAttribute: () => arranging } };
-    return DL.islandBounds(DL.islandSide(win, doc, island), pad);
+    return DL.islandBounds(DL.islandSide(win, { documentElement: {} }, island, preview), pad);
   };
   const right = { type: "landscape-secondary", angle: 270 }, left = { type: "landscape-primary", angle: 90 };
-  const rightBounds = { left: 24, right: 800, bottom: 393, leftCutout: false };
-  const leftBounds = { left: 24, right: 828, bottom: 393, leftCutout: true };
+  const rightBounds = { left: 16, right: 828, bottom: 393, cutout: "right" };
+  const leftBounds = { left: 24, right: 828, bottom: 393, cutout: "left" };
   assert.deepEqual({ ...bounds({ orientation: right }) }, rightBounds);
   assert.deepEqual({ ...bounds({ orientation: left }) }, leftBounds);
+  assert.deepEqual({ ...bounds({ orientation: right, preview: "left" }) }, leftBounds);
   assert.deepEqual({ ...bounds({ orientation: left, island: "island-left" }) }, leftBounds);
   assert.deepEqual({ ...bounds({ orientation: right, island: "island-right" }) }, rightBounds);
   for (const island of ["safe", "island-left"]) {
@@ -104,7 +104,7 @@ test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknow
   assert.deepEqual({ ...bounds({ userAgent: "Android", orientation: { type: "landscape-primary", angle: 90 } }) },
     { left: 59, right: 793, bottom: 373 });
   assert.equal(bounds({ island: "off" }), null);
-  assert.equal(bounds({ arranging: true }), null);
+  assert.deepEqual({ ...bounds({ orientation: right, preview: "off" }) }, { left: 59, right: 793, bottom: 373 });
 });
 
 test("clampXY accepts signed offsets while bounding malformed imports", () => {
@@ -319,6 +319,39 @@ test("the opt-in iPhone 15 profile permits edge placement below the left cutout"
   assert.deepEqual([left, bottom], [24, 393]);
 });
 
+test("the right cutout limits a pedal only while its height overlaps the island", () => {
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  const root = D.__doc.documentElement;
+  root.clientWidth = 852; root.clientHeight = 393;
+  root.getAttribute = key => key === "data-hud-island" ? "right" : null;
+  const { dock, el } = dockWithButton("btn-throttle", 680, 240, 112, 95);
+  const bag = D.normalize({ buttons: { R: { x: -1 } } });
+  for (let paint = 0; paint < 2; paint++) {
+    D.apply("buttons", bag, { R: dock });
+    assert.equal(el.getBoundingClientRect().right, 800);
+  }
+  bag.buttons.R.y = -1;
+  D.apply("buttons", bag, { R: dock });
+  const { right, bottom } = el.getBoundingClientRect();
+  assert.deepEqual([right, bottom], [828, 393]);
+});
+
+test("cutout clearance preserves an opposite steering target at the outer edge (#8221)", () => {
+  const { dock, el: left } = dockWithButton("btn-steer-left", 24, 245, 92, 92);
+  const { el: right } = dockWithButton("btn-steer-right", 736, 245, 92, 92, dock);
+  dock.querySelectorAll = () => [left, right];
+  const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
+  const root = D.__doc.documentElement;
+  root.clientWidth = 852; root.clientHeight = 393;
+  root.getAttribute = key => key === "data-hud-island" ? "left" : null;
+  const bag = D.normalize({ buttons: { gap: 4 } });
+  for (let paint = 0; paint < 2; paint++) {
+    D.apply("buttons", bag, { L: dock });
+    assert.equal(left.getBoundingClientRect().left, 52);
+    assert.equal(right.getBoundingClientRect().right, 828);
+  }
+});
+
 test("Bryce's saved dock offsets leave no button under the 59/20 insets at 852x393 (#7726)", () => {
   const exp = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-live-export-2026-11-26.json"), "utf8"));
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
@@ -465,7 +498,7 @@ function bootCreate(opts = {}) {
 }
 
 test("the device guide updates both editors without changing the saved dock layout", () => {
-  const { ctx, store, listeners, api } = bootCreate({ subscribe: true, cutoutGuide: true });
+  const { ctx, store, listeners, api, winL } = bootCreate({ subscribe: true, cutoutGuide: true });
   const root = ctx.document.documentElement;
   const original = api.bag();
   const widths = GUIDE_VIEW_WIDTH;
@@ -479,6 +512,13 @@ test("the device guide updates both editors without changing the saved dock layo
   };
   const lengthPx = () => parseFloat(root.style.getPropertyValue("--cutout-length")) / 100 * root.clientWidth;
   assert.equal(root.getAttribute("data-hud-cutout-guide"), "iphone15");
+  root.clientWidth = 393;
+  winL.resize();
+  assert.equal(root.getAttribute("data-hud-cutout-guide"), "safe");
+  root.clientWidth = 852;
+  winL.orientationchange();
+  assert.equal(root.getAttribute("data-hud-cutout-guide"), "iphone15");
+  assert.ok(Math.abs(lengthPx() - IPHONE15_CUTOUT.length) < 0.05);
   choose("iphone17");
   const standard = lengthPx();
   choose("iphone18pro", true);
@@ -880,6 +920,59 @@ test("a pointerdown on #dock-right starts a drag while editing, and the move shi
   docL.pointermove(ev({ clientX: 260, clientY: 700 }));   // 40 px toward the centre
   docL.pointerup(ev({ clientX: 240, clientY: 700 }));
   assert.equal(api.bag().buttons.R.x, 60 / 400, "the final movement can arrive with the release");
+});
+
+test("notch-side touch editing reaches past browser insets and saves the same painted bounds", () => {
+  const { api, ctx, docL, els, made, sets, winL } = bootCreate({ cutoutGuide: true,
+    scalePrefs: { hudIslandLayout: "iphone15" }, saved: { buttons: {} },
+  });
+  const root = ctx.document.documentElement;
+  root.clientWidth = 852; root.clientHeight = 393;
+  const orientation = { type: "landscape-secondary", angle: 270 };
+  Object.assign(ctx.window, { devicePixelRatio: 3, navigator: { userAgent: "iPhone" }, screen: { orientation } });
+  const insets = { "--sal": 59, "--sar": 59, "--sab": 20 };
+  ctx.getComputedStyle = () => ({ getPropertyValue: key => (insets[key] ?? 0) + "px" });
+  const { dock: right, el: gas } = dockWithButton("btn-throttle", 681, 268, 112, 105);
+  const { dock: left, el: steer } = dockWithButton("btn-steer-left", 59, 270, 112, 103);
+  els["dock-right"] = right; els["dock-left"] = left;
+  right.contains = el => el === gas; left.contains = el => el === steer;
+  for (const el of [gas, steer]) {
+    el.closest = () => el;
+    el.setAttribute = el.removeAttribute = () => {};
+    els[el.id] = el;
+  }
+  api.setEditing(true);
+  const field = key => made[0].querySelector("[data-k=" + key + "]");
+  const choose = side => { field("notch").value = side; field("notch").onchange(); };
+  const drag = (target, dx, dy) => {
+    const { left, top } = target.getBoundingClientRect();
+    const at = (x, y) => ({ target, pointerId: 1, pointerType: "touch",
+      clientX: left + 20 + x, clientY: top + 20 + y, preventDefault() {} });
+    docL.pointerdown(at(0, 0));
+    docL.pointermove(at(dx, dy));
+    docL.pointerup(at(dx, dy));
+  };
+  choose("right");
+  drag(gas, 70, 40);
+  drag(steer, -70, 0);
+  const rightRect = gas.getBoundingClientRect();
+  assert.deepEqual([rightRect.right, rightRect.bottom], [828, 393]);
+  assert.equal(steer.getBoundingClientRect().left, 16);
+  choose("left");
+  drag(steer, -70, 40);
+  drag(gas, 70, 40);
+  const leftRect = steer.getBoundingClientRect();
+  const leftGas = gas.getBoundingClientRect();
+  assert.deepEqual([leftRect.left, leftRect.bottom], [24, 393]);
+  assert.deepEqual([leftGas.right, leftGas.bottom], [836, 393]);
+  assert.equal(sets.length, 0, "the edits remain staged");
+  field("done").onclick();
+  assert.equal(sets.length, 1);
+  assert.deepEqual(gas.getBoundingClientRect(), rightRect, "the right preview matches the saved race layout");
+  orientation.type = "landscape-primary"; orientation.angle = 90;
+  winL.orientationchange();
+  assert.deepEqual(steer.getBoundingClientRect(), leftRect, "the left preview matches after rotation");
+  assert.deepEqual(gas.getBoundingClientRect(), leftGas, "the left-notch pedal reaches the same edge in the race");
 });
 
 test("dragging a customized pedal dock reaches the safe edges and keeps individual edits independent", () => {

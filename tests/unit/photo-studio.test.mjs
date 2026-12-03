@@ -536,8 +536,9 @@ test("preparation survives only an owned Photo subject swap and restores usable 
     observe() {}
     disconnect() { notify = null; }
   }
-  vm.runInNewContext(fs.readFileSync(absSrc("js/ui/screen-arranger.js"), "utf8"),
-    { window:win, document:dom.document, MutationObserver }, { filename:absSrc("js/ui/screen-arranger.js") });
+  // restoreFocus reads Dom.FOCUSABLE (#7899): dom.js loads first, as in the page.
+  vm.runInContext(fs.readFileSync(absSrc("js/ui/screen-arranger.js"), "utf8"),
+    loadDom({ window:win, document:dom.document, MutationObserver }), { filename:absSrc("js/ui/screen-arranger.js") });
   const api = win.ScreenArranger;
   const buttons = () => [...root.querySelectorAll("button")];
   const start = () => buttons().find(el => el.textContent === "Start arranging");

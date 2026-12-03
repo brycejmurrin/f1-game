@@ -56,12 +56,19 @@ test("label: compound, heat, laps left in words; ok heat is silent", () => {
   assert.equal(H.label("W", "ok", null, 0), "Wet tyres");
 });
 
-test("paint with extra writes the aria-label, plan appended", () => {
+test("compact plan leads with the pit action, while the chip speaks the full plan", () => {
   const H = load();
   const attrs = {};
   const el = { dataset: {}, setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: (k) => attrs[k] ?? null };
-  H.paint(el, { tempS: 60, tempOpt: 90, tempWindow: 15 }, { code: "M", lapsLeft: 5, spent: 0.2, plan: "BOX L12" });
-  assert.equal(attrs["aria-label"], "Medium tyres, cold, about 5 laps left, BOX L12");
+  const plan = { text: "PLAN 1-STOP · BOX L12 H", next: 12, code: "H", stops: 1 };
+  assert.equal(H.compactPlan(plan), "BOX L12 · H");
+  assert.equal(H.compactPlan({ ...plan, state: "soon" }), "BOX NEXT LAP");
+  assert.equal(H.compactPlan({ ...plan, state: "now" }), "BOX NOW · H");
+  assert.equal(H.compactPlan({ ...plan, state: "cheap", code: "" }), "BOX NOW");
+  assert.equal(H.compactPlan({ ...plan, next: null }), "PLAN DONE");
+  assert.equal(H.compactPlan({ ...plan, next: null, stops: 0 }), "NO STOP");
+  H.paint(el, { tempS: 60, tempOpt: 90, tempWindow: 15 }, { code: "M", lapsLeft: 5, spent: 0.2, plan: plan.text });
+  assert.equal(attrs["aria-label"], "Medium tyres, cold, about 5 laps left, PLAN 1-STOP · BOX L12 H");
 });
 
 test("compoundChip and paint: COLOURBLIND CUES stamps data-compound on the code chip", () => {

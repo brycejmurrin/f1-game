@@ -22,7 +22,8 @@
  * physics step, and nothing derived from curvature or the racing line (AGENTS.md
  * §Physics). One `create(G, deps)`; the module never reaches into game.js.
  *
- * deps: flyingStart (the instance that created this one), setPaused(p, why).
+ * deps: flyingStart (the instance that created this one), setPaused(p, why),
+ * recompute() — the fitted setup, after the snapshot restore and before rearm (#8159).
  * G.records is read live (re-created when the race-session bundle lands). A real
  * race and a setup trial never get a flying start (FlyingStart's realRace dep),
  * so they never hold a drop-in to retry.
@@ -67,6 +68,11 @@ var LapRetry = (function () {
       if (keep.sectorLast) { G.sectorLast.length = 0; G.sectorLast.push(...keep.sectorLast); }   // no setter: in place, as SimState's clock part does
       if (keep.sectorBests) G.sectorBests = keep.sectorBests;
       if (keep.fieldSectorBests && G.fieldSectorBests) G.fieldSectorBests.splice(0, G.fieldSectorBests.length, ...keep.fieldSectorBests);
+      // The drop-in snapshot is the car from before WORK ON CAR. Recompute the
+      // fitted sheet onto it before rearm and records.begin, so bias, roll, ERS
+      // and the timing class are the setup just fitted (#8159). SimState's
+      // capture is unchanged: the sheet lives in the garage, not the snapshot.
+      call(deps.recompute);
       fs.rearm();
       // startRace's TT arm: records.begin() restarts InputGhost, Ghost.startLap() the pose ghost.
       if (G.records && G.records.begin) G.records.begin();

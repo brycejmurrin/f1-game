@@ -3475,7 +3475,7 @@ setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
 const daily = DailyChallenge.create(G);   // the day's time-trial plan (js/race/daily-challenge.js)
 const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
-function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused }; }   // setPaused: its RETRY LAP (js/race/lap-retry.js, #6965)
+function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
 var jumpStartPenalty = JumpStartPenalty.create(G, {
   autoThrottle, inputOf, launchT0: () => launchT0, soundOn: () => soundOn, isQuali, isTimeTrial,
@@ -5531,14 +5531,14 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     // SQUEEZED (AiDrive.squeezeEase / squeezeBrake): touching a car we must
     // yield to, with no lane to yield into — back out under its speed, brake
     // dabbed, until we are clear. The pass latch below reads it too.
-    if (alongO && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // sbsLimits' commitT floor: below it no bag is filled
-      const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, alongO, S.pvA, scriptPace(c), paceVmax(alongO), scriptPace(alongO)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
-      if (c.sbsT > sbl.commitT && c.passOf !== alongO && alongO._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, alongO._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
+    const ao = alongO?._qOf !== c ? alongO : null; if (ao && c.sbsT > AiDrive.SBS_COMMIT_MIN) {   // ao: alongside unless it queues on US (then IT yields; both yielding capped each to the other, 54→18 m/s at Monza #8151). sbsLimits' commitT floor: below it no bag is filled
+      const sb = AiDrive.sbsArgs(!!track.street, aiT, vT, ao, S.pvA, scriptPace(c), paceVmax(ao), scriptPace(ao)), sbl = AiDrive.sbsLimits(sb);   // pooled; one concede feeds commitT and ease
+      if (c.sbsT > sbl.commitT && c.passOf !== ao && ao._snapSpeed >= c.speed - 0.5 * vT / VMAX) vmax = Math.min(vmax, ao._snapSpeed * sbl.ease);   // COMMIT OR YIELD: tuck in behind
     }
-    squeezed = (c.contactT || 0) > 0 && !!alongO && AiDrive.sideYieldsA(-alongDprog, c.x, alongO._snapX, c.kTurn) &&
+    squeezed = c.contactT > 0 && !!ao && AiDrive.sideYieldsA(-alongDprog, c.x, ao._snapX, c.kTurn) &&
         (alongDx <= 0 ? Math.min(roomR, roadR) : Math.min(roomL, roadL)) < AiDrive.minLatGap(hw, !!track.street);
     if (squeezed) {
-      vmax = Math.min(vmax, alongO._snapSpeed * AiDrive.squeezeEase(!!track.street));
+      vmax = Math.min(vmax, ao._snapSpeed * AiDrive.squeezeEase(!!track.street));
       if (!unstuckActive) { braking = true; brakeLvl = Math.max(brakeLvl, AiDrive.squeezeBrake()); }
     }
     // when wedged in/stopped, power out instead of braking
@@ -6392,6 +6392,10 @@ function updateCarAdvance(c, dt, ranked, S) {
       restartTTRecorders();
     }
     c.incidentInvalidLap = false;   // the new lap starts clean
+    // An out-lap that OPENS under the pit limiter stays ineligible for the whole
+    // lap (#8162). pitState "out" never re-sets this flag, and Bahrain's line sits
+    // in the window, so the clear above handed the lap back the tick the limiter lifted.
+    if (c.isPlayer && isTimeTrial() && pits.held(c)) c.incidentInvalidLap = true;
     c._secT0 = 0;   // …and the FIELD's S1 reference, or it measures across the reset
     if (c.isPlayer) { lapRec.sectorIdx = 0; lapRec.sectorStartT = 0; }
     // Never on a 1-lap session: that crossing is the START crossing, and a qualifying flying lap is not a final lap.

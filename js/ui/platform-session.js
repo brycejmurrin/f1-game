@@ -290,11 +290,11 @@ function wirePhone() {
 
 function wireLifecycle() {
 // UPDATE READY: re-read version.json when the app comes back (≤ 1 per 10 min)
-// and when a newer worker takes control; the chip shows in the menus only and
+// and when a newer worker takes control; the chip shows in the menus and on results (D3 A, #7918) and
 // reloads once the store and ghosts are flushed.
 const updates = UpdateCheck.create({
   inRace: () => UiLayers.inRace(),
-  state: () => G.state,          // "results" (podium, cooldown lap) is not a menu (#5070)
+  state: () => G.state,          // menus and "results" show the chip; count / race hide it (#5070, #7918 D3 A)
   cover: () => $("loading"),     // the race-entry cover: hide before the lights, not 2 s into them
   chip: () => $("update-chip"),
   persist: () => { Ghost.flush(); if (typeof InputGhost !== "undefined") InputGhost.flush(); return store.mirrorFlush && store.mirrorFlush(); },

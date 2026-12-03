@@ -1,11 +1,14 @@
 # Autódromo Internacional Nelson Piquet (Jacarepaguá) — Visual Design Brief
 
-**Setting:** DAY, modern theme (Rio coastal flat, Barra da Tijuca). ~5.03 km, 11 turns, **anticlockwise in racing space** (see direction note).
+**Setting:** DAY, modern theme (Rio coastal flat, Barra da Tijuca). ~4.93 km as built (by length the 1996-2005 modified GP circuit; the 1978-95 original ran 5.031 km with 11 turns), **anticlockwise in racing space** (see direction note).
 
 ## 1. Setting
 Built 1971–77 on reclaimed marshland in Jacarepaguá / Barra da Tijuca, on **Cabo Pombeba** projecting into the **Lagoa de Jacarepaguá**, and demolished in **November 2012** for the 2016 Olympic Park. The district sits between the **Maciço da Tijuca** and the **Serra da Pedra Branca**. Two facts drive the scenery: (1) forested granite massifs rising from the flat coastal plain; (2) exposure — no tall trees inland, only low sandy **restinga** scrub and coconut palms on the lagoon shore.
 
 Sources: [Wikipedia — Autódromo Internacional Nelson Piquet](https://en.wikipedia.org/wiki/Aut%C3%B3dromo_Internacional_Nelson_Piquet); [Wikipedia — Jacarepaguá](https://en.wikipedia.org/wiki/Jacarepagu%C3%A1); [racetrackworld.com](https://racetrackworld.com/south-america-race-tracks/brazil-race-tracks/jacarepagua/); [STATS F1](https://www.statsf1.com/en/jacarepagua.aspx).
+
+### Layout note (#7920)
+The upstream trace (bacinger `br-1977`, "stated 5031 m") projects to 4967 m and builds 4913 m. Wikipedia lists the original GP circuit (1978-95) at 5.031 km / 11 turns and the modified GP circuit (1996-2005) at 4.933 km / 13 turns; the built lap matches the modified one within 0.4 %, so `lengthKm` is 4.933. UNCERTAIN: which corners changed. Re-trace the 1978-89 lap only from a dated source.
 
 ### Direction note (UNCERTAIN / projection)
 External listings (STATS F1, racetrackworld) say **clockwise**. This def keeps `reverse: false` because the projected `[x,z]` OSM trace winds CW while racing-space east/north is the historic anticlockwise GP lap (same projection mirror as `f1-track-accuracy.spec.js`). Do not flip `reverse` or frame keys without a rendered lap.

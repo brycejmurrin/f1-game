@@ -1,0 +1,1 @@
+Fixed: On the default renderer the rear-view mirror and the broadcast picture-in-picture now take the same IMAGE & COLOUR grade as the frame around them (lift, gamma, gain, the tone zones, toe and shoulder, and the HDR highlight stretch), matching the WebGL2 fallback since #7673 (#7813).
