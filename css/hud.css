@@ -2196,7 +2196,7 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
   background: var(--hud-strip-bg);
   border-radius: var(--r-sm);
   font-family: var(--font-hud);
-  font-size: var(--fs-micro);
+  font-size: calc(var(--fs-micro) * var(--hl-type, 1));
   font-weight: 800;
   letter-spacing: 0.06em;
   color: var(--text);
@@ -2226,7 +2226,7 @@ body:not([data-hud-hide~="limits"]) #hud-limits:not([hidden]) ~ :is(#hud-damage,
 body:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(2.6em + 3px); }
 body.desktop:not([data-hud-hide~="inputs"]):has(> :where(#hud) > #hud-inputs:not([hidden])) :is(#hud-damage, #hud-rel) { --rc-inputs-h: calc(3.9em + 3px); }
 body:not([data-hud-hide~="damage"]) #hud-damage:not([hidden]) ~ #hud-rel { --rc-damage-h: 3.3em; }
-#hud-damage svg { width: 1.6em; height: 2.9em; flex: none; }
+#hud-damage svg { font-size: var(--fs-micro); width: 1.6em; height: 2.9em; flex: none; }
 #hud-damage [data-part] { fill: color-mix(in srgb, var(--text) 18%, transparent); stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 0.6; }
 #hud-damage [data-part="body"] { fill: none; }
 #hud-damage [data-part="knock"][data-lvl="0"] { display: none; }
