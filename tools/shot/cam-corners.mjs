@@ -4,12 +4,11 @@
 // @doc Straight-vs-corner camera swing on Monaco, Spa, Suzuka, Monza, and Zandvoort.
 //
 //   node tools/shot/cam-corners.mjs
-import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { parseFlags } from "../lib/cli-args.mjs";
+import { loadCameraRig } from "./lib/camera-rig.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
@@ -25,17 +24,7 @@ const SPEED = 55;
 function boot() {
   const Tracks = buildContext(undefined, { quiet: true });
   const ctx = Tracks._vmContext;
-  const run = (rel) => {
-    const src = fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/^const\b/gm, "var");
-    vm.runInContext(src, ctx, { filename: rel });
-  };
-  for (const f of [
-    "js/camera/fov-mode.js",
-    "js/camera/feel.js",
-    "js/camera/extra-rigs.js",
-    "js/camera/vantage-ride.js",
-    "js/camera/vantage.js",
-  ]) run(f);
+  loadCameraRig(ctx, { constToVar: true });
   ctx.GameCams.init({ vmax: 72 });
   return { Tracks, cams: ctx.GameCams, feel: ctx.CamFeel };
 }
