@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootEditor, design, ellipse } from "../helpers/editor-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
@@ -48,6 +48,7 @@ function boot(opts = {}) {
   sb.GameStore = vm.runInContext("GameStore", ctx);
   ensureM4(ctx);
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
+  seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
   const SettingsExport = vm.runInContext("SettingsExport", ctx);
   const G = { gfx: { isMobile: false }, soundOn: false };

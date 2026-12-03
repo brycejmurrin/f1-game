@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const source = fs.readFileSync(path.join(ROOT, 'js/ui/settings-export.js'), 'utf8');
@@ -30,6 +31,7 @@ function boot() {
   ctx.window = ctx;
   for (const path of ['js/core/mat4.js','js/physics/consts.js','js/garage/setup-tune.js','js/garage/setup-presets.js','js/input/controller-profiles.js']) vm.runInContext(fs.readFileSync(ROOT + '/' + path, 'utf8'), ctx, { filename: absSrc(path) });
   vm.runInContext(source, ctx, { filename: absSrc("js/ui/settings-export.js") });
+  seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   const api = vm.runInContext('SettingsExport', ctx);
   const tune = vm.runInContext('SetupTune.defaults("mercedes")', ctx);
