@@ -5,6 +5,10 @@
  * 189.7 s alone on a quiet 4-core box (its timing entry in tests/data/tooling-fast-timings.json).
  * The declared timeout stays 600 s: in CI's vm-b2 job, beside the rest of the group, the race
  * ran past 300 s (PR #8390 run 47080656805, job 144164350206), so a 300 s timeout fails a green race.
+ * It then ran past 600 s there too (train #8408, run 47116540805, job 144289362472) on a vm-b2 that
+ * measured 600-800 s green and 1013-1330 s on a slow runner, against vm-b1's ~350 s. So it RUNS ALONE:
+ * it sits in test:game-vm-b1 (ci.yml vm-b1) and in tests/groups.json isolatedFiles, which runs it in
+ * its own phase before the pool (tools/ci/run-node-group.mjs nodeGroupPhases), never beside a sibling.
  *
  * Run: node --test tests/unit/ai-field-spread-full-vm.test.mjs
  */

@@ -2401,6 +2401,7 @@
       "files": [
         "tests/unit/aero-zones-vm.test.mjs",
         "tests/unit/agent-hooks-vm.test.mjs",
+        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
         "tests/unit/ai-rescue-retire-vm.test.mjs",
@@ -2468,7 +2469,6 @@
         "tests/unit/agent-determinism-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
-        "tests/unit/ai-field-spread-full-vm.test.mjs",
         "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
@@ -3293,6 +3293,7 @@
   "isolatedFiles": [
     "tests/unit/catalog-discovery.test.mjs",
     "tests/unit/car-shade.test.mjs",
-    "tests/unit/game-vm.test.mjs"
+    "tests/unit/game-vm.test.mjs",
+    "tests/unit/ai-field-spread-full-vm.test.mjs"
   ]
 }
