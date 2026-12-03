@@ -30,7 +30,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
    Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
    `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the
    owner stopped: read the head and the newest comments first. Adopt only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a release, then an adopt)
-   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854). A PR with no until-time is
+   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854; `pr-board` prints it `FOREIGN-LAPSED`). A PR with no until-time is
    judged as before: a commit or comment under 2 h old means the owner is alive. Name the head sha you adopt in the
    comment, write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.

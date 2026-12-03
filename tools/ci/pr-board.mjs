@@ -67,6 +67,11 @@
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  *
+ * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
+ * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
+ * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
+ * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
+ *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
  * is DEGRADED: one PR's own read (detail, runs, check-runs, jobs) failed (a GitHub 5xx on one run's jobs, #7824
@@ -334,6 +339,7 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const bad = degraded(result).length;
   const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
+  lines.push(...foreignLapsedLines(foreignLapsed(result.rows)));
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
@@ -523,6 +529,30 @@ export function ownerGone(rows, sessions) {
 /** One line per gone owner: `OWNER-GONE #n <owner> (<why>) → WATCH #n`. Pure. */
 export const ownerGoneLines = (gone) => gone.map((g) => `OWNER-GONE #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
 
+/** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
+const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
+/** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "Bryce's Codex thread" };
+
+/** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
+ *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
+ *  nobody re-owns it on silence. Pure. @returns {{ number: number, owner: string, host: string, why: string, route: string }[]} */
+export function foreignLapsed(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    const owner = String(r.owner || "-").trim();
+    const m = FOREIGN_OWNER.exec(owner);
+    if (!m) continue;
+    const why = [r.lease === "lapsed" && "lease lapsed", r.land && r.merge?.state === "refused" && "land, gate refused"].filter(Boolean);
+    if (!why.length) continue;
+    const host = m[1].toLowerCase();
+    out.push({ number: r.number, owner, host, why: why.join("; "), route: FOREIGN_ROUTE[host] });
+  }
+  return out;
+}
+/** One line per foreignLapsed row: `FOREIGN-LAPSED #n <owner> (<why>) → <route>`. Pure. */
+export const foreignLapsedLines = (rows) => rows.map((f) => `FOREIGN-LAPSED #${f.number} ${f.owner} (${f.why}) → ${f.route}`);
+
 function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -560,8 +590,9 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
 line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
 
---brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
-and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
+--brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
+then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
+land gate refused it (the table prints them too; --json adds foreignLapsed), and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,
 auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verdict (READY: Structural guards),
 the merge-gate verdict (MERGE: land.yml's \`gate\` commit status, the required check: state, age, measured tip; flags
@@ -618,11 +649,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
   const gone = sessionRows ? ownerGone(v.rows, sessionRows) : [];
   const goneBy = new Map(gone.map((g) => [g.number, g]));
+  const foreign = foreignLapsed(v.rows);
+  const foreignBy = new Map(foreign.map((f) => [f.number, f]));
   if (args.brief) console.log(brief(v, { sync }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
+    for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
     for (const l of ownerGoneLines(gone)) console.log(l);
