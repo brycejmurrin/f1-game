@@ -57,6 +57,11 @@ test("foldTable takes the CI median, keeps an unsampled old entry, drops unliste
   assert.deepEqual(out, { "fx-a": 200, "fx-keep": 780 });
 });
 
+test("foldTable carries a gate-only VM suite's old entry over (the retest estimate reads it, #8353 row 7)", () => {
+  const out = foldTable({ "fx-a": [100] }, { "vm-x": 250000, "fx-gone": 1 }, ["fx-a"], ["vm-x", "vm-unmeasured"]);
+  assert.deepEqual(out, { "fx-a": 100, "vm-x": 250000 });
+});
+
 test("predictShards: a measured table balances what an empty one cannot", () => {
   const files = ["f1", "f2", "f3", "f4", "f5", "f6"];
   const truth = { f1: 600, f2: 500, f3: 400, f4: 300, f5: 200, f6: 100 };
