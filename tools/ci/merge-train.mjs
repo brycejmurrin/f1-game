@@ -1720,13 +1720,47 @@ export function firstFailure({ request, sha, ciRun = null, failed = [], jobLog, 
   } catch (e) { return `unread (${String(e?.message || e).split("\n")[0]})`; }
 }
 
+/** One open train's live state, read the way the build judges it: its cars, its CI check and run (a cancelled run's
+ *  jobs, a running run's fail-fast job), its `gate` status, and trainDisposition's verdict `d`. The build acts on `d`;
+ *  the screen reads it to see a train that is certain to close (EARLY SCREEN, #8353 row 3). GitHub reads only. */
+export async function readTrainState(t, { request = api, now = Date.now(), log = (s) => void s, carGate = null, jobLog = ghJobLog, quarantine = () => new Set() } = {}) {
+  const m = trainManifest(t.body);
+  const cars = new Map(), unread = [];
+  for (const c of m?.cars || []) { const r = request(`pulls/${c.pr}`); if (r.error) unread.push({ pr: c.pr, error: r.error }); else cars.set(c.pr, r.json); }
+  const runs = request(`commits/${t.head.sha}/check-runs?check_name=CI&per_page=20`);
+  const ci = (runs.json?.check_runs || []).find((r) => r.app?.slug === "github-actions");
+  const ciConclusion = ci?.status === "completed" ? ci.conclusion : "";
+  let ciRun = null, cancellation = null, runNote = "";
+  if (!ciConclusion || ciConclusion === "cancelled") {
+    const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=20`);
+    if (wr.error) runNote = ` (its CI run could not be read: ${wr.error})`;
+    else {
+      ciRun = newestRun(wr.json);
+      if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
+    }
+  }
+  let early = null;
+  if (!ciConclusion && ciRun?.id && ciRun.status !== "completed") {
+    const jr = request(`actions/runs/${ciRun.id}/jobs?filter=latest&per_page=100`);
+    if (!jr.error) { try { early = failFastJob({ jobs: jr.json?.jobs || [], jobLog, quarantine: quarantine() }); } catch (e) { log(`  (fail-fast read of run ${ciRun.id} failed: ${String(e?.message || e).split("\n")[0]}; the train waits for its run)`); } }
+  }
+  const g = gateStatus(t.head.sha, request);
+  const orphan = unlabeledTrain(t, now);
+  // ONE CAR'S OWN REFUSAL (#8353 row 6): read the cars' own rows only when nothing but the car rows refused.
+  const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
+    ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
+  const d = orphan ? { close: true, outcome: "stale", why: orphan }
+    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+  return { m, cars, ciConclusion, ciRun, runNote, g, d };
+}
+
 export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
   if (argv.includes("--help") || argv.includes("-h") || !(argv.includes("--plan") || argv.includes("--build") || argv.includes("--screen"))) { log(USAGE); return argv.includes("--help") || argv.includes("-h") ? 0 : 1; }
   const i = argv.indexOf("--max");
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;
   const build = argv.includes("--build");
   const argOf = (k) => { const j = argv.indexOf(k); return j >= 0 ? argv[j + 1] || "" : null; };
-  if (argv.includes("--screen") && !build) return screenMain({ argv, out: argOf("--out"), request, cwd, log, now, max });
+  if (argv.includes("--screen") && !build) return screenMain({ argv, out: argOf("--out"), request, cwd, log, now, max, carGate, jobLog, readQuarantineOf });
   const screenFile = argOf("--screen-file");
   let q = null;
   const quarantine = () => (q ??= readQuarantineOf({ cwd, now }));
@@ -1740,33 +1774,8 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
     }
     const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
     for (const t of trains) {
-      const m = trainManifest(t.body);
-      const cars = new Map(), unread = [];
-      for (const c of m?.cars || []) { const r = request(`pulls/${c.pr}`); if (r.error) unread.push({ pr: c.pr, error: r.error }); else cars.set(c.pr, r.json); }
-      const runs = request(`commits/${t.head.sha}/check-runs?check_name=CI&per_page=20`);
-      const ci = (runs.json?.check_runs || []).find((r) => r.app?.slug === "github-actions");
-      const ciConclusion = ci?.status === "completed" ? ci.conclusion : "";
-      let ciRun = null, cancellation = null, runNote = "";
-      if (!ciConclusion || ciConclusion === "cancelled") {
-        const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=20`);
-        if (wr.error) runNote = ` (its CI run could not be read: ${wr.error})`;
-        else {
-          ciRun = newestRun(wr.json);
-          if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
-        }
-      }
-      let early = null;
-      if (!ciConclusion && ciRun?.id && ciRun.status !== "completed") {
-        const jr = request(`actions/runs/${ciRun.id}/jobs?filter=latest&per_page=100`);
-        if (!jr.error) { try { early = failFastJob({ jobs: jr.json?.jobs || [], jobLog, quarantine: quarantine() }); } catch (e) { log(`  (fail-fast read of run ${ciRun.id} failed: ${String(e?.message || e).split("\n")[0]}; the train waits for its run)`); } }
-      }
-      const g = gateStatus(t.head.sha, request);
-      const orphan = unlabeledTrain(t, now);
-      // ONE CAR'S OWN REFUSAL (#8353 row 6): read the cars' own rows only when nothing but the car rows refused.
-      const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
-        ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
-      let d = orphan ? { close: true, outcome: "stale", why: orphan }
-        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+      const { m, cars, ciRun, runNote, g, d: d0 } = await readTrainState(t, { request, now, log, carGate, jobLog, quarantine });
+      let d = d0;
       if (!d.close) {
         if (d.unreadable) log(`  train #${t.number}: ${d.why}`);
         if (!running) { running = t; runNoteOf = runNote; }
@@ -1895,7 +1904,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
 
 /** `--screen`: the train-screen job. Skips (writes `{skip}`) while a train is open: the build closes it first and the
  *  next run screens. `check` defaults to merge-gate's ratchetsOnMerge, `gen` to gen:check (both run the fold's own scripts). Exit 0 with a file written, 1 on an error. */
-export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null }) {
+export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine }) {
   if (!out) { log(USAGE); return 1; }
   const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify(j)}\n`); };
   const open = listPulls(request, "open");
@@ -1903,20 +1912,33 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const skip = (why) => { write({ skip: why }); log(`= merge-train screen skipped — ${why}`); return 0; };
   if (trains.length > 1) return skip(`trains ${trains.map((p) => `#${p.number}`).join(",")} are open`);
+  // EARLY SCREEN (#8353 row 3: after a red or stale close the lane sat empty p50 17 min, up to 27, because the only
+  // screen was stacked on the dead train's head; run 47038669898 closed #8321 and #8322 opened 27 min later). The open
+  // train is read the way the build judges it (readTrainState); once it is certain to close, the screen measures what
+  // the build will need next as if it were already closed: the fold onto the tip, or the rebase of the train stacked
+  // on it. The build closes it and opens the next train in the same run. A close that waits on a re-read (a car merged
+  // outside the train: the train itself may have merged) is not certain, and screens as before.
+  let closing = null;
+  if (trains.length === 1) {
+    const st = await readTrainState(trains[0], { request, now, log, carGate, jobLog, quarantine: () => readQuarantineOf({ cwd, now }) });
+    if (st.d.close && !st.d.outside) closing = st.d;
+  }
+  const live = closing ? [] : trains;
+  if (closing) log(`  train #${trains[0].number} is certain to close (${closing.outcome}: ${closing.why}): the screen measures the fold the next train needs, onto the tip`);
   // Two trains in flight (#6584): one open train → screen the next onto its head; a stacked train → the build acts on it.
   const ls = listStacks(request);
   // FALLBACK: refs unreadable → never stack this run (one open train: skip as before; none: screen onto the tip).
-  if (ls.error) { log(stackSkipped(ls.error)); if (trains.length) return skip(`train #${trains[0].number} is open (stacked refs unreadable)`); }
+  if (ls.error) { log(stackSkipped(ls.error)); if (live.length) return skip(`train #${live[0].number} is open (stacked refs unreadable)`); }
   let due = null; // #6652 nit 2: a stacked train whose rebase onto the tip is due (no train open): screen THAT fold
   if (!ls.error && ls.refs.length) {
     const stacked = `train ${ls.refs[0].prs.map((n) => `#${n}`).join(",")} is stacked${trains.length ? ` on #${trains[0].number}` : ""}: the build promotes, restacks or rebases it`;
-    if (trains.length) return skip(stacked);
+    if (live.length) return skip(stacked);
     const [x] = pickStacks(ls.refs);
     const sr = await readStackState({ request, git: gitIn(cwd), x, running: null, carGate });
     if (sr.degraded || sr.invalid || sr.plan.act !== "rebase") return skip(sr.degraded || sr.invalid ? `${stacked} (${sr.degraded || sr.invalid})` : stacked);
     due = { x, ...sr };
   }
-  const onto = trains[0] || null;
+  const onto = live[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
   const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv() }));
   const prepare = gen || (gate ? ({ cwd: wt }) => {

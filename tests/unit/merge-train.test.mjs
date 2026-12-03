@@ -576,7 +576,8 @@ test("main --build --screen-file: a missing or invalid screen opens no train; a 
     assert.deepEqual(writes, []);
     // --screen while a train is open AND one is stacked on it (#6584) writes a skip and measures nothing
     const stacked = `refs/heads/train-next/${sha("e")}-4-6`;
-    const open = (p) => (p.startsWith("pulls?state=open") ? { json: [{ number: 9, head: { ref: `${TRAIN_PREFIX}x`, sha: sha("e") } }] }
+    // a train with a manifest and no verdict yet (its car unread, no CI read) is not certain to close (#8353 row 3)
+    const open = (p) => (p.startsWith("pulls?state=open") ? { json: [{ number: 9, head: { ref: `${TRAIN_PREFIX}x`, sha: sha("e") }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: sha("a"), cars: [{ pr: 4, head: sha("4") }] }) }] }
       : p.startsWith("git/matching-refs/heads/train-next/") ? { json: [{ ref: stacked, object: { sha: sha("f") } }] } : { error: `unexpected ${p}` });
     const code = await screenMain({ out: path.join(dir, "s.json"), request: open, log: () => {}, check: () => assert.fail("no screen while a train is stacked"), gen: () => assert.fail("no gen") });
     assert.equal(code, 0);
@@ -861,6 +862,41 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
   };
   return { root, dir, remote, g, rg, base, heads, N, state, writes, opened, request, screen, screenFile, stacks, build, merge, rm: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
+
+test("EARLY SCREEN (#8353 row 3): a train certain to close is screened past, so the build opens the next train in the run that closes it", async () => {
+  const okGate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const screen = (f, logs = []) => screenMain({ out: f.screenFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: okGate });
+  // no stack: a running train is screened ON (stacked on its head); a red one is screened PAST, onto the tip
+  let f = stackFixture();
+  try {
+    assert.equal(await screen(f), 0);
+    assert.deepEqual(readScreen(fs.readFileSync(f.screenFile, "utf8")).stack, { pr: 100, head: f.N.head }, "still running: stacked as before");
+    f.state.ci = "failure";
+    const logs = [];
+    assert.equal(await screen(f, logs), 0);
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ tip: sc.tip, stack: sc.stack, rebase: sc.rebase }, { tip: f.base, stack: undefined, rebase: undefined });
+    assert.deepEqual(sc.cars.map((c) => c.pr), [1, 2, 3, 4, 5], "the fold onto the tip, the closing train's cars included");
+    assert.ok(logs.includes("  train #100 is certain to close (red: CI failure on the train head): the screen measures the fold the next train needs, onto the tip"), logs.join("\n"));
+    const r = await f.build();
+    assert.equal(r.code, 0, r.logs.join("\n"));
+    assert.notEqual(r.logs.indexOf("= merge-train closed #100 (red): CI failure on the train head"), -1, r.logs.join("\n"));
+    affix(r.logs.at(-1), "= merge-train opened #200 — cars=#1,#2,#3,#4,#5 ");
+  } finally { f.rm(); }
+  // a stack on it: the screen measures the stack's rebase onto the tip, and the build rebases it in the same run
+  f = stackFixture();
+  try {
+    f.screen([3, 4]);
+    await f.build();
+    const [[ref]] = f.stacks();
+    f.state.ci = "failure";
+    assert.equal(await screen(f), 0);
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.deepEqual({ tip: sc.tip, rebase: sc.rebase, cars: sc.cars.map((c) => c.pr) }, { tip: f.base, rebase: ref, cars: [3, 4] });
+    const r = await f.build();
+    assert.equal(r.logs.at(-1), "= merge-train opened #201 — rebased #3,#4 (the train under it closed unmerged (red, stale or by hand))", r.logs.join("\n"));
+  } finally { f.rm(); }
+});
 
 test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land PR while N runs; once N merges THAT PR is promoted (no new PR, no new run)", async () => {
   const f = stackFixture();
