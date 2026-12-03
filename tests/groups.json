@@ -24,6 +24,7 @@
     "tests/unit/aero-zones-turns.test.mjs",
     "// Host configs — the three MCP catalogs, Claude rules → Cursor .mdc via",
     "// gen-cursor-rules, the hooks — asserted instead of described; under a second.",
+    "tests/unit/agent-card-authority.test.mjs",
     "tests/unit/agent-config.test.mjs",
     "tests/unit/agent-experiment.test.mjs",
     "tests/unit/agent-inbox.test.mjs",
@@ -2001,6 +2002,7 @@
     },
     "test:docs-guards": {
       "files": [
+        "tests/unit/agent-card-authority.test.mjs",
         "tests/unit/agent-config.test.mjs",
         "tests/unit/agent-scope-hooks.test.mjs",
         "tests/unit/agent-surface.test.mjs",
