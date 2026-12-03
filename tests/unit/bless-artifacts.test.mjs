@@ -84,3 +84,22 @@ test("browser-group.yml: shards upload staged files only; one bless job publishe
     "path: artifacts/blessed-baselines/",
   ]);
 });
+
+test("the bless job's sparse checkout holds bless-artifacts.mjs and every file it imports", () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/browser-group.yml"), "utf8");
+  const bless = wf.slice(wf.indexOf("\n  bless:"));
+  const block = bless.slice(bless.indexOf("sparse-checkout: |") + "sparse-checkout: |".length).split("\n").slice(1);
+  const sparse = block.slice(0, block.findIndex((l) => !/^ {12}\S/.test(l))).map((l) => l.trim());
+  // Walk the relative-import closure from the helper; each file must sit under a sparse path (cone mode: a dir).
+  const seen = new Set();
+  const walk = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    for (const [, spec] of src.matchAll(/^import\s[^;]*?from\s+"(\.{1,2}\/[^"]+)"/gm)) walk(path.posix.join(path.posix.dirname(rel), spec));
+  };
+  walk("tools/ci/bless-artifacts.mjs");
+  const outside = [...seen].filter((f) => !sparse.some((d) => f.startsWith(d + "/")));
+  assert.deepEqual(outside, [], `sparse-checkout ${JSON.stringify(sparse)} misses an import`);
+  assert.ok(seen.has("tools/lib/cli-args.mjs"), "the walk found the helper's imports");
+});
