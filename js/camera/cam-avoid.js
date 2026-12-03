@@ -3,7 +3,7 @@
  * circuits only had a soft ground floor, so heli / side / cinematic / low could
  * sit inside a grandstand or tower. This module steps the eye toward the road
  * when it is inside a solid prop box, then lifts over any remaining roof using
- * FlybySeq.clearEye (same solid set as the flyby planner). Broadcast-only —
+ * FlybyClear.clearEye (same solid set as the flyby planner). Broadcast-only —
  * never touches car forces. */
 const CamAvoid = (function () {
   "use strict";
@@ -19,17 +19,17 @@ const CamAvoid = (function () {
 
   function applies(mode) { return !!MODES[mode]; }
 
-  /** True when FlybySeq reports the eye inside a solid prop (building, stand…). */
+  /** True when FlybyClear reports the eye inside a solid prop (building, stand…). */
   function blocked(track, eye, margin) {
-    if (!track || typeof FlybySeq === "undefined" || !FlybySeq.insideProp) return null;
-    return FlybySeq.insideProp(track, eye, margin == null ? MARGIN : margin);
+    if (!track || typeof FlybyClear === "undefined" || !FlybyClear.insideProp) return null;
+    return FlybyClear.insideProp(track, eye, margin == null ? MARGIN : margin);
   }
 
   const _rs = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 10 };
   const _pr = { s: 0, lat: 0, k: 0, heading: 0, dist: 0 };
 
   /**
-   * THE ROAD IS ALWAYS CLEAR (the rule FlybySeq.onRoadPose states for the
+   * THE ROAD IS ALWAYS CLEAR (the rule FlybyClear.onRoadPose states for the
    * planner). A prop box whose footprint holds the road surface under the eye
    * is a gantry, bridge or tunnel mouth — or the axis-aligned box of an angled
    * structure — not a wall: cars drive through it. Without this the eye was
@@ -92,8 +92,8 @@ const CamAvoid = (function () {
       }
     }
     // The step-in can end on the corridor edge, under a different overhead box.
-    if (typeof FlybySeq !== "undefined" && FlybySeq.clearEye && !roadClear(track, eye, MARGIN)) {
-      FlybySeq.clearEye(track, eye, MARGIN);
+    if (typeof FlybyClear !== "undefined" && FlybyClear.clearEye && !roadClear(track, eye, MARGIN)) {
+      FlybyClear.clearEye(track, eye, MARGIN);
     }
     return eye;
   }
