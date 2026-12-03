@@ -13,13 +13,16 @@ paths:
   class of defect).
 - Gate: `node tools/gfx/gfx-probe.mjs --backend three --tlx-webgpu --lavapipe montreal`,
   then the same with `--ls apex26.tlxForceHw=env` (and `sky`/`batches`/
-  `chunked`/`shadow` when touched) — `gpuErrors` 0 in every run. Then dispatch
-  `gpu-census.yml` on `macos-latest` and read its Verdict step: a software
-  probe is not evidence about a player's machine (two shipped defects were
-  invisible to every software test). One census run per branch — a second
-  queues, a third replaces it; dispatch A/B arms sequentially. Dispatch
-  `ci.yml` with `renderer_macos: true` when a gfx spec or its launch config
-  changed.
+  `chunked`/`shadow` when touched) — `gpuErrors` 0 in every run. Then request
+  `gpu-census.yml` on `macos-latest` (push an edit of
+  `.github/gpu-census-request.json`; a worker cannot dispatch it) and read its
+  Verdict step: a software probe is not evidence about a player's machine (two
+  shipped defects were invisible to every software test).
+  One census run per branch — a second queues, a third replaces it; request A/B
+  arms sequentially. When a gfx spec or its
+  launch config changed, `renderer_macos` must run: a ready PR whose diff selects
+  `renderer` runs it; a draft asks with `needs-orchestrator`. Both routes: skill
+  `renderer-debug` `references/phone-reports.md` §Requesting the census.
 - For a hardware screenshot, run `node tools/gfx/gfx-probe.mjs --backend three
   --tlx-webgpu --hardware <track>`. This selects full Chromium, avoids
   software-adapter pins and refuses to proceed unless WebGPU reports an

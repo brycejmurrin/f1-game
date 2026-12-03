@@ -1771,7 +1771,8 @@ const Input = (function () {
   function btnVal(pad, i) {
     const b = pad.buttons && pad.buttons[i];
     if (b == null) return 0;
-    return typeof b === "object" ? b.value : b;
+    const v = typeof b === "object" ? b.value : b;
+    return Number.isFinite(v) ? v : 0;   // NaN kept a menu press consumed (#8343)
   }
   function btnDown(pad, i) {
     const b = pad.buttons && pad.buttons[i];

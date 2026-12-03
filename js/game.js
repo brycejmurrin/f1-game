@@ -9013,6 +9013,9 @@ $("mb-settings").onclick = () => { ensureAudio().then(() => { if (soundOn) GameA
 // screen already hidden and NO menu under it. The menu is where it lands.
 function openQuali(fresh, netDone) {
   const key = entrySettings() + "|" + !!fresh, idx = trackIdx;
+  // The newest request key. openQualiBody's prompt reads it, so a superseded
+  // start (a fresh-flag flip included) cannot take Back or commit over the next one.
+  sessionEntry.qualiKey = key;
   // The scenery may download first: cover it as startRaceCovered does, or the
   // screen sits blank between RACE settings and the sheet.
   if (!loadingScreen.phase()) loadingScreen.building(loadingInfo());
@@ -9024,6 +9027,17 @@ function openQuali(fresh, netDone) {
     .catch((e) => Log.debug("game", "openQuali rejected (handled by onFail): " + (e && e.message || e))); // menu callers fire and forget; recovery above already landed the failure
 }
 function openQualiBody(fresh, netDone) {
+  // The request key is entry settings plus fresh. A newer start writes sessionEntry.qualiKey;
+  // a settings drift with no new start still mismatches mine. Either one must not commit or take Back (#8216).
+  const mine = entrySettings() + "|" + !!fresh, a = LoadingScreen.failed, stale = () => sessionEntry.qualiKey !== mine || mine !== entrySettings() + "|" + !!fresh;
+  return (async () => {
+  let sheets = false;
+  do {
+    sheets = await lazyBundles.need(["qualiSheet"]);
+    if (sheets || stale()) break;
+  } while (await a() === "retry" && !stale());
+  if (stale()) return false;
+  if (!sheets) { loadingScreen.stop(); qualiSheet.close(); if (netDone) qualiNet.arm(netDone); quitToMenu(); announce("QUALIFYING FAILED TO LOAD — RETRY", 3, "info"); return false; }
   session = "quali";
   // Reached from race settings this is already "menu"; reached from the results
   // screen it would still say "results". No race is running while the sheet is
@@ -9040,6 +9054,7 @@ function openQualiBody(fresh, netDone) {
   loadingScreen.stop();
   qualiSheet.open(quali.rows());
   qualiNet.refreshQualiGate();   // the gate's state is only knowable once netDone is armed
+  })();
 }
 function closeQualiToGrid() {
   qualiSheet.close();

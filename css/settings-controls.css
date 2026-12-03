@@ -457,7 +457,7 @@ body[data-density="compact"] #pmsettings-inner .pm-groups .set-row > div > butto
 }
 /* METRICS fold: a quiet column, not a 2-up plate grid. Two or three
    rows fit without a scroll cage — the sheet pane already scrolls. The HUD
-   fold shares the column but holds labelled CHIP ROWS (js/ui/opt-group.js),
+   fold shares the column but holds labelled CHIP ROWS (static role="group" DOM in index.html),
    each its own role=group — hence the child combinator: a descendant match
    would stack every chip row into a column too. */
 #pm-metrics-details > [role="group"],

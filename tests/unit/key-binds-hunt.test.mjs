@@ -456,6 +456,37 @@ test("I-09: a right/middle mouse button neither presses a hold button nor fires 
   assert.equal(taps, 1);
 });
 
+test("#8337: a bridge-style tap fires wireTap once; a detail-0 click with no pointerdown still fires once", () => {
+  const ctx = vm.createContext({ Math, Set, Map, Object, Array, document: null });
+  vm.runInContext(read("js/input/pedal-travel.js"), ctx, { filename: absSrc("js/input/pedal-travel.js") });
+  vm.runInContext(read("js/input/hold-buttons.js"), ctx, { filename: absSrc("js/input/hold-buttons.js") });
+  const InputHoldButtons = vm.runInContext("InputHoldButtons", ctx);
+  const els = {};
+  ctx.document = { getElementById: (id) => (els[id] ||= {
+    l: {},
+    addEventListener(t, f) { this.l[t] = f; },
+    setPointerCapture() {},
+    click() { if (this.l.click) this.l.click({ type: "click", detail: 0 }); },
+  }) };
+  const hb = InputHoldButtons.create({ clamp: (v, a, b) => Math.min(b, Math.max(a, v)), beforeReleaseAll() {} });
+  let taps = 0;
+  hb.wireTap("btn-boost", () => { taps++; });
+  const el = els["btn-boost"];
+  el.l.pointerdown({ pointerType: "touch", button: 0 });
+  if (el.l.pointerup) el.l.pointerup({ pointerType: "touch", button: 0 });
+  el.l.click({ type: "click", detail: 1 });
+  assert.equal(taps, 1, "a detail-1 click after pointerdown does not fire again");
+  taps = 0;
+  el.l.click({ type: "click", detail: 0 });
+  assert.equal(taps, 1, "a detail-0 click with no pointerdown still fires once");
+  taps = 0;
+  el.l.keydown({ code: "Enter", key: "Enter", repeat: false, preventDefault() {}, stopPropagation() {} });
+  assert.equal(taps, 1, "Enter still activates once");
+  taps = 0;
+  el.l.keydown({ code: "Space", key: " ", repeat: false, preventDefault() {}, stopPropagation() {} });
+  assert.equal(taps, 1, "Space still activates once");
+});
+
 test("hold teardown detects hidden ancestors while visible capture steals keep their hold", () => {
   for (const teardown of ["hidden", "display"]) {
     const ancestor = { hidden: false, display: "block", visibility: "visible" };

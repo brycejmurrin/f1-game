@@ -341,10 +341,12 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
     assert.ok(s.permissions.ask.includes(rule), `ask must hold ${rule}`);
   assert.ok(s.permissions.allow.includes("Bash"), "bare Bash stays allowed");
   // Bare Bash makes a Bash(...) allow dead in the default mode, but auto mode drops broad allows (bare Bash) and keeps
-  // narrow ones, so ONE narrow entry lives: the REST ready flip the auto-mode classifier refused (Bryce 2026-12-01
-  // "Add the allow rule"). bash-guard and the ready-gate still judge the flip.
+  // narrow ones, so TWO narrow entries live, each one an act the auto-mode classifier refused and Bryce then granted:
+  // the REST ready flip (2026-12-01 "Add the allow rule") and closing an issue (2026-12-03 "Add standing rule", after
+  // the #7914 close). bash-guard and the ready-gate still judge both.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
-    ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)"], "the one narrow Bash(...) allow: the ready flip");
+    ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
+      "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)"], "the narrow Bash(...) allows: the ready flip and an issue close");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });
@@ -388,4 +390,18 @@ test("#8056 P1: a same-command quoted heredoc body is judged on its text; a body
     for (const writer of [`printf 'decision: x' > ${f}`, `bash -c 'echo decision: x > ${f}'`, "cp x $D", `tee ${f} < /dev/null`, `gh release download v1 -O ${f}`, `gh run download 1 -D ${dir}`])
       refused(`cat > ${f} <<'EOF'\nok\nEOF\n${writer}\n${post}`, /does not exist yet/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 5d. Gate provenance (docs/notes/GATE-PROVENANCE-2026-12-03.md): GitHub label names are case-insensitive, so `HOLD`,
+// `Config-OK` or `Priority` (and a %-encoded path name) are the same owner-only write and are refused the same way.
+test("5d. owner-only and orchestrator-only labels are matched case-insensitively and %-decoded", () => {
+  const WORKER = { APEX_ROLE: "", CLAUDE_CODE_CHILD_SESSION: "1" };
+  const got = [], want = [];
+  for (const cmd of ["gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=HOLD'", "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Config-OK'",
+    "gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Priority'", "gh api -X DELETE repos/a/b/issues/7/labels/Hold",
+    "gh api -X DELETE repos/a/b/issues/7/labels/config%2Dok", "gh api repos/a/b/issues -f title=t -f 'labels[]=HOLD'"]) {
+    got.push(`${cmd} → ${run(cmd, {}, WORKER).status}`); want.push(`${cmd} → 2`);
+  }
+  got.push(`land → ${run("gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Land'", {}, WORKER).status}`); want.push("land → 0");
+  assert.deepEqual(got, want);
 });

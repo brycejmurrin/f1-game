@@ -946,6 +946,45 @@ test("menus.css text colours clear AA over the darkest sheet ground", () => {
   assert.equal(decl(menus, "#customize .cz-sep", "color"), "var(--dim)", "the separator label uses the dim-text token, not a bespoke alpha");
 });
 
+// #8334 findings 1, 2, 6. --fs-micro is 14px, so these labels need 4.5:1.
+// ax-none keeps the dash and the strike; ot-cool keeps --dim and the left
+// stripe and does not fade the plate; the garage orbit hint sits on --carbon.
+test("no-aero, earned-overtake, and the orbit hint clear AA (#8334)", () => {
+  const tokens = cssRules(read("css/tokens.css"));
+  const hud = cssRules(readCssSource("css/hud.css"));
+  const garage = cssRules(readCssSource("css/carsetup.css"));
+  const scene = decl(tokens, ":root", "--bg");
+  const plateSel = "#hud-ot:is(.ot-off, .ot-cool), #hud-aero:is(.ax-off, .ax-none)";
+  const plateInk = decl(hud, plateSel, "background");
+  assert.equal(scene, "#0c0c14", "the dark scene behind the HUD plate");
+  assert.equal(plateInk, "rgba(8, 8, 14, 0.78)", "idle aero and overtake chips share the fixed plate");
+  assert.equal(decl(tokens, ":is(#hud, #announce, #game-metrics)", "--dim"), decl(tokens, ":root", "--dim"),
+    "the HUD restates --dim, so a chip's var(--dim) is the token this check resolves");
+  const plate = blend(plateInk, scene);
+  const sky = blend(plateInk, "#ffffff");
+  const aa = (sel, bg, label) => {
+    assert.equal(decl(hud, sel, "color"), "var(--dim)", `${sel} uses --dim`);
+    const c = resolveColor(decl(hud, sel, "color"), tokens, bg);
+    const ratio = contrast(c, bg);
+    assert.ok(ratio >= 4.5, `${sel} ${label} is ${ratio.toFixed(2)}:1; AA needs 4.5:1`);
+  };
+  aa("#hud-aero.ax-none", plate, "over the HUD plate");
+  aa("#hud-aero.ax-none", sky, "over the plate on a light sky");
+  aa("#hud-ot.ot-cool", plate, "over the HUD plate");
+  aa("#hud-ot.ot-cool", sky, "over the plate on a light sky");
+  assert.equal(decl(hud, "#hud-aero.ax-none", "border"), "1px dashed var(--plate-line)", "ax-none keeps the dash");
+  assert.equal(decl(hud, "#hud-aero.ax-none", "text-decoration"), "line-through", "ax-none keeps the strike");
+  assert.equal(decl(hud, "#hud-ot.ot-cool", "opacity"), null, "ot-cool does not fade the chip or its plate");
+  assert.equal(decl(hud, "#hud-ot.ot-cool", "border-left"), "3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent)", "ot-cool keeps the left stripe");
+  assert.equal(decl(garage, "#cs-cam-panel", "background"), "var(--carbon)", "the orbit hint sits on the camera panel");
+  const carbon = resolveColor(decl(tokens, ":root", "--carbon"), tokens, scene);
+  assert.equal(carbon, "#15151E", "the garage carbon the finding measures");
+  assert.equal(decl(garage, ".cs-view-hint", "color"), "var(--dim)", "the orbit hint uses --dim");
+  const hint = resolveColor(decl(garage, ".cs-view-hint", "color"), tokens, carbon);
+  const hintRatio = contrast(hint, carbon);
+  assert.ok(hintRatio >= 4.5, `.cs-view-hint is ${hintRatio.toFixed(2)}:1 on ${carbon}; AA needs 4.5:1`);
+});
+
 test("menu touch targets are token-sized, and the touch ladder lifts every token to ≥ 44px", () => {
   const tokens = cssRules(read("css/tokens.css"));
   const menus = cssRules(readCssSource("css/menus.css"));
@@ -1293,37 +1332,27 @@ test("every <dialog> has one [autofocus], on the non-alt .bigbtn when there is o
   assert.equal(footOf("duel-picker").includes("autofocus"), true, "Duel picker has an autofocus (its dismiss)");
 });
 
-// #8334 rows 1, 2, 5, 6, 12: small text that sat on a translucent plate or a
-// faded chip, measured over the worst ground it can sit on (white sky, a light
-// turntable) and the darkest (--bg). 14px text needs 4.5:1.
-test("HUD chips, garage camera bar and red labels clear AA over light and dark ground (#8334)", () => {
+// #8334 rows 5, 12 (rows 1, 2, 6: the test above): small text on a translucent
+// plate, measured over the worst ground (a light turntable) and the darkest (--bg).
+test("garage camera bar and red labels clear AA over light and dark ground (#8334)", () => {
   const tokens = cssRules(read("css/tokens.css"));
-  const hud = cssRules(readCssSource("css/hud.css"));
   const cs = cssRules(readCssSource("css/carsetup.css"));
   const tok = (name) => resolveColor(decl(tokens, ":root", name), tokens, "#000000");
-  const [bg, carbon, text, dim, red] = ["--bg", "--carbon", "--text", "--dim", "--red"].map(tok);
+  const [bg, carbon, text, red] = ["--bg", "--carbon", "--text", "--red"].map(tok);
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const over = (h, a, ground) => "#" + rgb(h).map((v, i) => hex2(v * a + rgb(ground)[i] * (1 - a))).join("");
   const AA = (ink, ground, what) => assert.ok(contrast(ink, ground) >= 4.5, `${what}: ${contrast(ink, ground).toFixed(2)}:1`);
+  // Row 5: CAMERA / PHOTO resting = 62% --text on (½ the 74% carbon plate + ½ --bg).
+  assert.equal(decl(cs, "#cs-cam, #cs-photo", "background"), "color-mix(in srgb, var(--plate-strong) 50%, var(--bg))");
+  assert.match(decl(tokens, ":root", "--plate-strong"), /var\(--carbon\) 74%, transparent/);
   for (const ground of ["#ffffff", bg]) {
-    // Rows 1–2: the idle chips' fixed plate; no element opacity fades it.
-    const plate = blend("rgba(8, 8, 14, 0.78)", ground);
-    assert.equal(decl(hud, "#hud-aero.ax-none", "color"), "var(--dim)");
-    assert.equal(decl(hud, "#hud-ot.ot-cool", "opacity"), null, "no element opacity on the earned chip");
-    AA(dim, plate, `idle chip over ${ground}`);
-    // Row 5: CAMERA / PHOTO resting = 62% --text on (½ the 74% carbon plate + ½ --bg).
-    assert.equal(decl(cs, "#cs-cam, #cs-photo", "background"), "color-mix(in srgb, var(--plate-strong) 50%, var(--bg))");
-    assert.match(decl(tokens, ":root", "--plate-strong"), /var\(--carbon\) 74%, transparent/);
-    const a = 0.5 * 0.74 + 0.5;
-    const camPlate = "#" + rgb(ground).map((g, i) => hex2(0.37 * rgb(carbon)[i] + 0.5 * rgb(bg)[i] + (1 - a) * g)).join("");
+    const camPlate = "#" + rgb(ground).map((g, i) => hex2(0.37 * rgb(carbon)[i] + 0.5 * rgb(bg)[i] + 0.13 * g)).join("");
     AA(over(text, 0.62, camPlate), camPlate, `CAMERA resting over ${ground}`);
   }
-  // Row 5 expanded: a solid fill, so the ground no longer matters.
+  // Row 5 expanded: an opaque fill, so a light car behind it cannot lower the ratio.
   const open = ruleFor(cs, '#cs-cam[aria-expanded="true"]');
-  AA(resolveColor(open.decls.get("color"), tokens, "#000000"), resolveColor(open.decls.get("background"), tokens, "#000000"), "CAMERA open");
-  // Row 6: "drag to orbit" on the carbon bar.
-  assert.equal(decl(cs, ".cs-view-hint", "color"), "var(--dim)");
-  AA(dim, carbon, "drag to orbit");
+  assert.match(open.decls.get("background"), /^#[0-9a-f]{3,6}$/i, "the open chip's fill is opaque");
+  AA(resolveColor(open.decls.get("color"), tokens, "#ffffff"), resolveColor(open.decls.get("background"), tokens, "#ffffff"), "CAMERA open");
   // Row 12: accent red as text goes through --red-ink (red mixed toward --text).
   assert.equal(decl(tokens, ":root", "--red-ink"), "color-mix(in srgb, var(--red) 55%, var(--text))");
   const ink = "#" + rgb(red).map((v, i) => hex2(0.55 * v + 0.45 * rgb(text)[i])).join("");

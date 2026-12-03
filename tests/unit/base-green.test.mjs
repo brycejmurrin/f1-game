@@ -1,7 +1,8 @@
 // base-green.test.mjs — the one question the delta gate asks on a deploy push.
 //
-// tools/ci/base-green.sh says whether a sha was gated green (a completed,
-// successful ci.yml or pages.yml run on that exact head_sha). Only `green`
+// tools/ci/base-green.sh says whether a sha was gated green: first-attempt
+// green over its ci.yml and pages.yml runs (tools/ci/lib/green.mjs, #8268;
+// the reader's own cases: green-reader.test.mjs). Only `green`
 // may narrow the node plan or the sweeps on a push: `red` and `unknown` run
 // everything. Exercised against a fake `gh` on PATH, so every branch of the
 // verdict is driven by a fixture rather than trusted.
@@ -31,16 +32,23 @@ function run(body, sha = SHA, extraEnv = {}) {
     return { out: r.stdout.trim(), err: r.stderr, status: r.status };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-const runs = (...rows) => JSON.stringify({ workflow_runs: rows.map(([path, status, conclusion]) => ({ path, status, conclusion })) });
+const runs = (...rows) => JSON.stringify({ workflow_runs: rows.map(([path, status, conclusion, over = {}], i) => ({ id: i + 1, run_attempt: 1, path, status, conclusion, ...over })) });
 
-test("green: a completed successful ci.yml or pages.yml run on the sha", () => {
+test("green: the newest run of every gate workflow on the sha passed on its first attempt", () => {
   assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success"])).out, "green");
-  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "failure"], [".github/workflows/pages.yml", "completed", "success"])).out, "green",
-    "a later deploy of the same sha is a gate too");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success"], [".github/workflows/pages.yml", "completed", "success"])).out, "green");
+  assert.equal(run(runs([".github/workflows/pages.yml", "completed", "success"])).out, "green", "a deploy of the sha is a gate too");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "cancelled"], [".github/workflows/ci.yml", "completed", "success"])).out, "green",
+    "a cancelled run that a newer run replaced is not a red");
 });
 
-test("red: runs exist, none succeeded — including a run of another workflow succeeding", () => {
+test("red: a gate workflow's newest run failed, was cancelled, or passed only on a re-run", () => {
   assert.equal(run(runs([".github/workflows/ci.yml", "completed", "failure"])).out, "red");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "failure"], [".github/workflows/pages.yml", "completed", "success"])).out, "red",
+    "#8268: a green pages.yml does not cure a red ci.yml on the same sha");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success", { run_attempt: 2 }])).out, "red", "a retried pass is red (rule 9)");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success"], [".github/workflows/ci.yml", "completed", "failure"])).out, "red",
+    "the newest run decides: an older green under a newer red is red");
   assert.equal(run(runs([".github/workflows/ci.yml", "completed", "cancelled"], [".github/workflows/docs-guards.yml", "completed", "success"])).out, "red",
     "docs-guards is not the gate");
 });
@@ -48,6 +56,8 @@ test("red: runs exist, none succeeded — including a run of another workflow su
 test("unknown: no gate run yet, an in-progress one, an API error, a bad body, no sha, no gh", () => {
   assert.equal(run(runs()).out, "unknown");
   assert.equal(run(runs([".github/workflows/ci.yml", "in_progress", null])).out, "unknown");
+  assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success"], [".github/workflows/pages.yml", "in_progress", null])).out, "unknown",
+    "a gate workflow still running: the verdict is not in");
   assert.equal(run(null).out, "unknown", "API failure");
   assert.equal(run("not json").out, "unknown");
   assert.equal(run(runs([".github/workflows/ci.yml", "completed", "success"]), "").out, "unknown", "empty sha");

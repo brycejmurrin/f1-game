@@ -837,8 +837,10 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
    sitting above a blue button reads as two unrelated systems, which is what
    made the old palette hard to learn: the state you were in and the control
    you press for it were never the same colour. */
-/* IDLE = A STRIPE, NOT AN OUTLINE: an outline read as a disabled button; the
-   left stripe is the tower's "readout" mark (visual review 2026-10-14). */
+/* IDLE = A STRIPE, NOT AN OUTLINE. The full 1px outline was the CHASE / PAUSE
+   button look, beside round OT / AERO buttons of the same name — the chips read
+   as disabled buttons. A left stripe in the chip's own hue is the tower's and
+   sector plate's "readout" mark (visual review 2026-10-14). */
 #hud-ot { --ot-hue: #ffd21a; }   /* the OT button's yellow (css/overlays.css), declared once */
 #hud-ot.ot-off { color: var(--dim); border-left: 3px solid color-mix(in srgb, var(--ot-hue) 50%, transparent); }
 #hud-ot.ot-armed { color: #2b2400; background: var(--ot-hue); animation: pulse var(--hud-pulse) infinite; }
@@ -859,8 +861,10 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
 }
 #hud-aero.ax-armed { color: #04202e; background: repeating-linear-gradient(135deg, transparent 0 3px, #04202e 3px 5px), var(--aero-hue); }
 #hud-aero.ax-open { color: #d6efff; background: #083e78; box-shadow: inset 0 0 0 2px var(--zone), 0 0 14px rgba(50,175,255,0.55); }
-/* No qualifying straight, no active aero at all (Monaco). Struck through:
-   "not on this track", not "not yet". */
+/* A circuit with no qualifying straight has no activation zone and therefore no
+   active aero at all — Monaco. Struck through, because the difference between
+   "not here, yet" and "not on this track" is the difference between waiting and
+   never pressing the button again. */
 #hud-aero.ax-none { color: var(--dim); border: 1px dashed var(--plate-line); text-decoration: line-through; }
 /* The idle states carry no fill of their own, so their dim ink sat straight on
    the scene — unreadable over sky once MOVE & SIZE's cockpit layout lifts the

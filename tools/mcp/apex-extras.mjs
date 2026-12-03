@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { profileOptionProblem } from "../perf/lib.mjs";
 import { sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
@@ -869,20 +870,31 @@ export function createExtras(ctx) {
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
-  function jobStatusWait(args) {
+  function jobStatusWait(args, signal) {
     const wait = Math.min(Math.max(Number(args.wait) || 0, 0), 300);
     if (!wait || !args.jobId || !validJobId(args.jobId)) return jobStatus(args);   // synchronous, as before: only a wait returns a promise
-    return waitForJob(args, wait);
+    return waitForJob(args, wait, signal);
   }
-  async function waitForJob(args, wait) {
-    const t0 = Date.now();
+  async function waitForJob(args, wait, signal) {
+    const t0 = performance.now();
+    const deadline = t0 + wait * 1000;
     const active = () => { const j = reconcileCancellation(jobs.get(String(args.jobId))) || loadDiskJob(String(args.jobId)); return j ? jobActive(j) : false; };
-    while (active() && Date.now() - t0 < wait * 1000) await new Promise((r) => setTimeout(r, 1000));
+    let remaining;
+    try {
+      while (!signal?.aborted && active() && (remaining = deadline - performance.now()) > 0) {
+        await delay(Math.min(1000, remaining), undefined, { signal: signal ?? undefined });
+      }
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+    }
+    if (signal?.aborted) {
+      return refuse("cancelled", "Stopped waiting for the job.", "Call apex_job_status with the same jobId to check its progress.");
+    }
     const { wait: _w, ...rest } = args;
     const r = jobStatus(rest);
     try {
       const b = JSON.parse(r.content[0].text);
-      b.waitedS = Math.round((Date.now() - t0) / 1000);
+      b.waitedS = Math.round((performance.now() - t0) / 1000);
       if (b.state === "running" || b.cleanupPending) b.stillRunning = true;
       r.content[0].text = JSON.stringify(b);
     } catch { /* leave the reply as it is */ }
@@ -1055,7 +1067,7 @@ export function createExtras(ctx) {
         if (b.ok === false || b.dryRun || b.mock) return r;
         return toolResult({ ...b, routed: "apex_job_start profile", hint: "Runs in the background: apex_job_status {jobId, wait:100} until state is done; then `node tools/perf/query.mjs` on the artifact named in the log." });
       },
-      apex_job_status: (a) => jobStatusWait(a),
+      apex_job_status: (a, { signal } = {}) => jobStatusWait(a, signal),
       apex_job_cancel: (a) => jobCancel(a),
       apex_ui_fit: (a, o) => uiFit(a, o),
       apex_ui_shot: (a, o) => uiShot(a, o),

@@ -33,18 +33,19 @@ name: Spec timings
 # logged "timings: committed record + bot/spec-timings overlay"), so the planner
 # does not wait for a hand merge of tests/data/spec-timings.json.
 on:
-  workflow_run:   # zizmor: ignore[dangerous-triggers] trusted-only: the job's `if` admits the deploy branch (checked out by name, never the triggering PR's head) or a dispatch
+  workflow_run:   # zizmor: ignore[dangerous-triggers] trusted-only: the job's `if` admits the deploy branch or a same-repo train/** branch (checked out by name, never the triggering run's head) or a dispatch
     # "Deploy to GitHub Pages" too (2026-09-24): pages.yml runs ci.yml as a
     # REUSABLE workflow, so the train's gate uploads its junit into the Pages
-    # run — and a `workflow_run` on "CI" never fires for it. The train is the
-    # one gate that runs the whole smoke suite on the deploy tip every time.
-    # THE TRAIN ONLY (2026-09-30). With "CI" here too, every PR run's
-    # completion still created a run of this workflow that the job's `if:`
-    # then skipped — 119 skipped runs in seven hours on 2026-09-29, each one
-    # queued in the one-at-a-time group below, AFTER the `branches:` filter
-    # was added. The train runs on the deploy branch by construction and is
-    # the one gate that runs the whole smoke suite, so it is the record.
-    workflows: ["Deploy to GitHub Pages"]
+    # run — and a `workflow_run` on "CI" never fires for it.
+    # "CI" ON TRAIN BRANCHES (2026-12-03, CI review #8353 next-in-line): since
+    # train-first (12-01) Pages reuses the train PR's gate verdict and runs no
+    # browser leg, so its runs carry no junit and this feed went dead at
+    # 2026-12-01 22:32Z (0 of 24 sampled Pages runs fed a sample). The train's
+    # own CI run (event pull_request, head train/<stamp>-…, e.g. run 47068403017)
+    # is now the run that measures the folded tip and uploads
+    # spec-timings-junit-*. The `branches:` filter keeps every other PR's CI run
+    # from starting this workflow at all (the 2026-09-29 skipped-run flood).
+    workflows: ["Deploy to GitHub Pages", "CI"]
     types: [completed]
     # FILTERED AT THE TRIGGER, not only by the job's `if:` (2026-09-29). Every
     # PR's CI run fired this workflow and the job then skipped: 354 runs in
@@ -53,7 +54,7 @@ on:
     # workflow_run matches the triggering run's head branch, the same test as
     # the `if:` below, which stays as the dispatch-aware guard.
     # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#running-a-workflow-based-on-the-branch-of-another-workflow
-    branches: [claude/f1-game-project-26h3ng]
+    branches: [claude/f1-game-project-26h3ng, "train/**"]
   workflow_dispatch:
 
 # Read the triggering run's artifacts; write only the side branch below.
@@ -89,13 +90,23 @@ jobs:
     # is a name, and a fork can carry a branch of the same name, so the branch
     # test alone does not say the run measured the deploy branch.
     # https://docs.github.com/en/webhooks/webhook-events-and-payloads#workflow_run
+    # A train/** run is a pull_request run by construction (the train is a PR
+    # into the deploy branch), so it is admitted by name AND by its head
+    # repository: only a same-repo push can make a train/ branch here; a fork's
+    # PR carries a fork head repository and stays out. Nothing from the
+    # triggering run is checked out or executed: the job checks out the deploy
+    # branch by name and only parses the junit XML it downloads.
     if: >-
       ${{ github.event_name == 'workflow_dispatch'
-          || (github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
-              && github.event.workflow_run.head_repository.full_name == github.repository
-              && github.event.workflow_run.event != 'pull_request'
-              && github.event.workflow_run.event != 'pull_request_target'
-              && github.event.workflow_run.conclusion == 'success') }}
+          || (github.event.workflow_run.head_repository.full_name == github.repository
+              && github.event.workflow_run.conclusion == 'success'
+              && ((github.event.workflow_run.name == 'Deploy to GitHub Pages'
+                   && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
+                   && github.event.workflow_run.event != 'pull_request'
+                   && github.event.workflow_run.event != 'pull_request_target')
+                  || (github.event.workflow_run.name == 'CI'
+                      && startsWith(github.event.workflow_run.head_branch, 'train/')
+                      && github.event.workflow_run.event == 'pull_request'))) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1   # zizmor: ignore[artipacked] this job force-pushes the bot/spec-timings side branch
         with:
@@ -134,14 +145,12 @@ jobs:
           mkdir -p junit-in
           if [ -z "${RUN_ID:-}" ]; then
             # A dispatch has no triggering run: take the newest successful
-            # train (pages.yml, the same workflow the trigger above names) on
-            # the deploy branch instead. ci.yml has no push trigger, so its
-            # runs on that branch name are pull_request runs; pages.yml runs on
-            # push, schedule and dispatch, and the jq keeps those events only.
-            RUN_ID=$(gh run list --workflow=pages.yml --branch=claude/f1-game-project-26h3ng \
-                       --status=success --limit=20 --json databaseId,event \
-                       --jq '[.[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch")][0].databaseId // empty' || true)
-            echo "dispatch: newest successful train run is ${RUN_ID:-none}"
+            # train CI run (ci.yml on a train/** head, event pull_request; the
+            # run that uploads junit since train-first, 2026-12-01).
+            RUN_ID=$(gh run list --workflow=ci.yml --status=success --event=pull_request --limit=100 \
+                       --json databaseId,headBranch \
+                       --jq '[.[] | select(.headBranch | startswith("train/"))][0].databaseId // empty' || true)
+            echo "dispatch: newest successful train CI run is ${RUN_ID:-none}"
           fi
           case "${RUN_ID:-}" in "") echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;; esac
           gh run download "$RUN_ID" --pattern 'spec-timings-junit-*' --dir junit-in || true

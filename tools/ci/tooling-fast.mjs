@@ -26,6 +26,7 @@
  *   node tools/ci/tooling-fast.mjs                  # full suite, serial
  *   node tools/ci/tooling-fast.mjs --changed        # vs origin/<deploy> (else local <deploy>; neither: exit 4), untracked files included: affected files only
  *   node tools/ci/tooling-fast.mjs --changed --no-sync-shortcut  # a HEAD that is a pure deploy-tip merge selects gen:check + docs only; this selects the branch diff (preflip-probe)
+ *   node tools/ci/tooling-fast.mjs --changed --with-vm  # also the gate-only game-vm suites that name a changed path (minutes each)
  *   node tools/ci/tooling-fast.mjs --jobs=3         # …three at a time
  *   node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg  # detached: pid + the ONE wait-for line to arm; log artifacts/logs/floor-<branch>.log (#8052)
  *   node tools/ci/tooling-fast.mjs --last           # that log's verdict and FAIL blocks again (never pgrep, never tail a task .output)
@@ -1053,6 +1054,46 @@ export function topicalPool(groups = loadGroups().groups, floor = TOOLING_FAST_F
   return [...out].sort();
 }
 
+/** The CI-only VM group: test:game-vm (= vm-a ∪ vm-b1 ∪ vm-b2). Its suites boot the game and run for minutes, so
+ *  the floor never runs them and before #8353 row 7 `--changed` could not reach them either: about half of the red
+ *  unit jobs in the review's sample were these files, one branch red five times on ai-field-spread-vm. */
+export const GATE_VM_GROUP = "test:game-vm";
+
+/** test:game-vm files that are in neither the floor nor the topical pool. */
+export function gateVmPool(groups = loadGroups().groups, floor = TOOLING_FAST_FILES, topical = topicalPool(groups, floor)) {
+  const have = new Set([...floor, ...topical]);
+  return [...new Set(groups[GATE_VM_GROUP]?.files || [])].filter((f) => !have.has(f)).sort();
+}
+
+let _vmPinIndex = null;
+function vmPinIndex() {
+  if (!_vmPinIndex) _vmPinIndex = buildToolingFastPinIndex(gateVmPool());
+  return _vmPinIndex;
+}
+
+/** The gate-only VM suites a diff reaches: a changed path one of them names EXACTLY (no directory walk: a VM file
+ *  that names one js/physics/ file is not evidence for every other one), or a changed VM file itself. Reported as
+ *  `vm` beside the selection, never folded into `files`: the merge gate's retest and the CI guards shards read
+ *  `files`, and these suites have their own CI jobs. `--with-vm` runs them locally. */
+export function gateVmMatches(changed, { vmFiles, index } = {}) {
+  const pool = vmFiles || gateVmPool();
+  if (!pool.length) return [];
+  const set = new Set(pool);
+  const idx = index || (vmFiles ? buildToolingFastPinIndex(pool) : vmPinIndex());
+  const out = new Set();
+  for (const f of changed) {
+    const norm = String(f).replace(/\\/g, "/");
+    if (set.has(norm)) out.add(norm);
+    if (!/\.[^/]+$/.test(norm)) continue;
+    for (const t of idx.get(norm) || []) if (set.has(t)) out.add(t);
+  }
+  return [...out].sort();
+}
+
+/** Every css/ edit runs the floor's whole-tree CSS scans (tests/unit/css-*): they read css/ by directory, so no
+ *  file pin names the edited sheet and a CSS-only change selected 0 of them (#8353 row 7, run 46819631368). */
+export const CSS_SCAN_TEST_RE = /^tests\/unit\/css-[^/]+\.test\.mjs$/;
+
 const RATCHET_FRAGMENT = /^tests\/data\/ratchets\.d\/[^/]+\.json$/;
 const TESTS_DATA_RE = /^tests\/data\//;
 
@@ -1066,8 +1107,16 @@ function helpersNaming(rel, root = ROOT) {
   }).map((n) => `tests/helpers/${n}`);
 }
 
-/** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. */
+/** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
+ *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
+ *  gets none unless it passes `vmFiles` too. */
 export function selectToolingFastChanged(changed, opts = {}) {
+  const sel = selectFloorChanged(changed, opts);
+  if (!changed.length || (opts.allFiles && !opts.vmFiles)) return sel;
+  return { ...sel, vm: gateVmMatches(changed, { vmFiles: opts.vmFiles }) };
+}
+
+function selectFloorChanged(changed, opts = {}) {
   const allFiles = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   const tfSet = new Set(allFiles);
   const pool = (opts.topicalFiles || (opts.allFiles ? [] : topicalPool())).filter((f) => !tfSet.has(f));
@@ -1202,6 +1251,7 @@ export function selectToolingFastChanged(changed, opts = {}) {
     if (benignNarrow.has(norm)) continue;
     if (dataPinned.has(norm)) { for (const t of dataPinned.get(norm)) selected.add(t); continue; }
     if (tfSet.has(norm) || poolSet.has(norm)) selected.add(norm);
+    if (norm.startsWith("css/")) for (const t of [...allFiles, ...pool]) if (CSS_SCAN_TEST_RE.test(t)) selected.add(t);
     // A file edit has a precise dependency key and may also inherit its
     // nearest directory pins. Do not fall through to the bare top-level
     // `js`/`css`/`tools` key: those generic pins describe the whole tree and
@@ -1273,16 +1323,26 @@ export function changedHeader(meta, fileCount) {
     `${meta.because ? ` because=${meta.because}` : ""} shards=${(meta.shards || []).join(",") || "none"}` +
     `${meta.base ? ` base=${meta.base.ref}@${String(meta.base.sha).slice(0, 12)}` : ""}`;
 }
+/** The `--changed` line naming the gate-only VM suites the diff reaches: run (`--with-vm`) or the command that runs
+ *  them. CI runs them in the vm-a / vm-b jobs either way; this line is how a local floor learns they are in play. */
+export function gateVmLine(vm, withVm) {
+  if (!vm || !vm.length) return null;
+  const names = vm.map((f) => path.basename(f)).slice(0, 6).join(", ") + (vm.length > 6 ? ", …" : "");
+  return withVm
+    ? `[tooling-fast] --with-vm: +${vm.length} gate-only VM suite(s) that name a changed path (${names})`
+    : `[tooling-fast] ${vm.length} gate-only VM suite(s) name a changed path (${names}); CI runs them in vm-a/vm-b. ` +
+      "Run them too: node tools/ci/tooling-fast.mjs --changed --with-vm --jobs=3 --quiet --bg";
+}
 export const EMPTY_DIFF_MESSAGE = `[tooling-fast] --changed: EMPTY diff against origin/${DEPLOY_BRANCH} — nothing was selected, nothing verified (exit 3).\n` +
   `  Commit or stage your edit, \`git fetch origin ${DEPLOY_BRANCH}\` if the ref is stale, or run without --changed for the whole floor.`;
 
 /** Flags the CLI accepts. Anything else (incl. `--help` typo forms) must ERROR —
  *  never silently start the suite: `--help` used to launch all 300+ files. */
 const TOOLING_FAST_FLAGS = Object.freeze([
-  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--bg", "--last", "--help", "-h",
+  "--jobs", "--order", "--record", "--test-timeout", "--file-timeout", "--shard", "--changed", "--bail", "--quiet", "--stop", "--print-scope", "--no-sync-shortcut", "--with-vm", "--bg", "--last", "--help", "-h",
 ]);
 
-export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
+export const TOOLING_FAST_USAGE = `usage: node tools/ci/tooling-fast.mjs [--stop] [--jobs=N] [--changed] [--with-vm] [--no-sync-shortcut] [--bail] [--quiet] [--shard=i/n] [--order=list|longest-first] [--record] [--test-timeout=S] [--file-timeout=S] [file…]
        node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # detached; logs to artifacts/logs/floor-<branch>.log, prints the pid and ONE wait-for line to arm
        node tools/ci/tooling-fast.mjs --last          # re-print the last --bg run's verdict and FAIL blocks (exit 0 pass, 1 fail, 2 no log, 3 still running)
        node tools/ci/tooling-fast.mjs --print-scope   # CI guards: mode=full|changed for this event and diff
@@ -1355,6 +1415,7 @@ export function parseToolingFastArgv(argv) {
     bail: argv.includes("--bail"),
     quiet: argv.includes("--quiet"),
     noSyncShortcut: argv.includes("--no-sync-shortcut"),
+    withVm: argv.includes("--with-vm"),
     stop: argv.includes("--stop"),
     bg: argv.includes("--bg"),
     last: argv.includes("--last"),
@@ -1496,9 +1557,13 @@ if (isMain) {
       : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
     if (scoped?.impure.length) console.log(`[tooling-fast] sync merge: ${scoped.paths.length} path(s) from the tip, ${scoped.impure.length} decided by the merge (${scoped.impure.slice(0, 6).join(", ")}${scoped.impure.length > 6 ? ", …" : ""}); --no-sync-shortcut selects the branch diff`);
     files0 = changedMeta.files;
+    const vm = (changedMeta.vm || []).filter((f) => !files0.includes(f));
+    if (vm.length && parsed.withVm) files0 = [...files0, ...vm];
     const wide = widenedLine(changedMeta, files0.length);
     if (wide) console.log(wide);
     console.log(changedHeader(changedMeta, files0.length));
+    const vmLine = gateVmLine(vm, parsed.withVm);
+    if (vmLine) console.log(vmLine);
     if (changedMeta.reason === "empty") {
       // An empty diff selects zero files and the runner printed `= run passed (0 passed, 0 failed)` with exit 0: a
       // vacuous green that read as proof. Nothing was verified, so say so and fail (exit 3, distinct from a test failure).
