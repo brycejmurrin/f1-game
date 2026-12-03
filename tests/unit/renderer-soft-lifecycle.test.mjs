@@ -74,6 +74,7 @@ function postHarness(factoryThrows = false) {
   // and god-ray select tlx-post calls at init / present.
   vm.runInNewContext(read("js/render/shared/post-common.js"), sandbox,
     { filename: absSrc("js/render/shared/post-common.js") });
+  vm.runInNewContext(read("js/render/three/tlx-post-discard.js"), sandbox, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   vm.runInNewContext(read("js/render/three/tlx-post.js"), sandbox,
     { filename: absSrc("js/render/three/tlx-post.js") });
   return {
@@ -163,6 +164,7 @@ test("TLX post sheds SSAO targets after closed presents and does not grow them a
     performance: { now: () => 0 },
   };
   vm.runInNewContext(read("js/render/shared/post-common.js"), sandbox, { filename: absSrc("js/render/shared/post-common.js") });
+  vm.runInNewContext(read("js/render/three/tlx-post-discard.js"), sandbox, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   vm.runInNewContext(read("js/render/three/tlx-post.js"), sandbox, { filename: absSrc("js/render/three/tlx-post.js") });
   const chain = sandbox.window.TLXShaders.postChain(THREE, {}, {
     renderer: { backend: {}, autoClear: true, setRenderTarget() {} },

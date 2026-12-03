@@ -5010,6 +5010,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-post-discard.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-post.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
