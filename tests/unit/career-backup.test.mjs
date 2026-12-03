@@ -123,6 +123,7 @@ function loadHarness(options = {}) {
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }
   vm.runInContext(src("js/career/team-identity.js"), ctx, { filename: absSrc("js/career/team-identity.js") });
+  vm.runInContext(src("js/career/career-market.js"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(src("js/career/career.js"), ctx, { filename: absSrc("js/career/career.js") });
   vm.runInContext(src("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
   return {
