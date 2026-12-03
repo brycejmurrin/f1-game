@@ -166,12 +166,19 @@ test("driver lease: under a live lease only the named driver's `by` runs; others
   const gh = fakeGitHub();
   const body = "Bridge for iPhone.\ndriver: cloud:cse_A\nlease-until: 2999-01-01T00:00:00Z\n";
   const fetch0 = gh.fetch;
-  gh.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET" ? { status: 200, ok: true, json: async () => ({ body }), headers: { get: () => null } } : fetch0(url, opts));
+  let issueStatus = 500, author = "OWNER";
+  gh.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET"
+    ? { status: issueStatus, ok: issueStatus === 200, json: async () => ({ body, author_association: author }), headers: { get: () => null } } : fetch0(url, opts));
   const b = load({ tok: "tok", gh, apex: { perf: () => ({ fps: 60 }) } });
   await flush();
   const replies = () => gh.thread.filter((c) => c.body.startsWith("```apex-result")).map((c) => JSON.parse(c.body.replace(/```apex-result\n|\n```/g, "")));
   gh.thread.push(cmd(201, { cmd: "ping", by: "cloud:cse_A" }), cmd(202, { cmd: "ping", by: "cursor:bc-9" }), cmd(203, { cmd: "ping" }));
   gh.bump();
+  // The first lease read fails: nothing runs and nothing is refused; the same commands come back on the next poll.
+  assert.equal(await b.api.pollOnce(), 0);
+  await b.api.drain();
+  assert.equal(replies().filter((x) => x.re).length, 0, "no command ran or was refused without a lease read");
+  issueStatus = 200;
   assert.equal(await b.api.pollOnce(), 3);
   await b.api.drain();
   const r = Object.fromEntries(replies().filter((x) => x.re).map((x) => [x.re, x]));
@@ -183,6 +190,8 @@ test("driver lease: under a live lease only the named driver's `by` runs; others
   }
   const { leaseOf, notDriver } = b.api;
   assert.equal(leaseOf("no lease here"), null);
+  assert.equal(leaseOf("Format:\n```\ndriver: <host>:<id>\nlease-until: <ISO>\n```\ndriver: cloud:real\n").driver, "cloud:real", "a fenced example is not the lease");
+  assert.equal(leaseOf("```\ndriver: cloud:x\n```\n"), null);
   assert.equal(leaseOf("driver: cloud:x\n").until, Infinity, "a driver with no readable lease-until holds (fail closed)");
   assert.equal(leaseOf("driver: cloud:x\nlease-until: soon").until, Infinity);
   assert.equal(leaseOf("  driver: cloud:x"), null, "the line must start the row");
@@ -191,6 +200,17 @@ test("driver lease: under a live lease only the named driver's `by` runs; others
   assert.equal(notDriver(null, { cmd: "ping" }, Date.now()), null, "no driver line: every OWNER command, as before");
   assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:x" }, Date.now()), null);
   assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:y" }, Date.now()).until, null);
+  // Only an OWNER-authored issue's body is a lease.
+  const gh2 = fakeGitHub(), f2 = gh2.fetch;
+  gh2.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET"
+    ? { status: 200, ok: true, json: async () => ({ body, author_association: "NONE" }), headers: { get: () => null } } : f2(url, opts));
+  const b2 = load({ tok: "tok", gh: gh2, apex: {} });
+  await flush();
+  gh2.thread.push(cmd(301, { cmd: "ping", by: "cursor:bc-9" }));
+  gh2.bump();
+  assert.equal(await b2.api.pollOnce(), 1);
+  await b2.api.drain();
+  assert.equal(JSON.parse(gh2.thread.at(-1).body.replace(/```apex-result\n|\n```/g, "")).ok, true, "a non-OWNER issue names no driver");
 });
 
 test("a token GitHub rejects never links, and is forgotten so the box asks again", async () => {

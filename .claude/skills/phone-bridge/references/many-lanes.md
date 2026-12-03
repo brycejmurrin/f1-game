@@ -10,7 +10,10 @@ same block seconds apart because the hand-over of who drives crossed in flight, 
   (`{"cmd":"ping","by":"cloud:cse_…"}`) and answers every other one `{ok:false, error:"not-driver", driver, until}`.
   No `driver:` line, or a `lease-until` in the past, leaves the link open to every OWNER command. A `driver:` with no
   readable `lease-until` holds until the body changes. A poll that finds commands reads the body before running them,
-  at most every 60 s (`LEASE_MS`), so a hand-over takes up to a minute to hold. Hand-over is a body edit by the current
+  at most every 60 s (`LEASE_MS`), so a hand-over takes up to a minute to hold. Until one body read has succeeded on
+  the link, commands wait (unrun, not refused). Only an OWNER-authored bridge issue's body counts, and lines inside a
+  ``` fence never do, so a format example in the body is safe. The lease keeps honest lanes apart; it is not a
+  security boundary (every lane posts as the OWNER and `by` is self-asserted). Hand-over is a body edit by the current
   driver; the new driver posts nothing until it has read the edited body. A lane that needs a reading asks the driver
   in a plain comment naming the command. Send `by` on every command even with no lease: it costs nothing, and a lease
   added mid-run then holds.
