@@ -553,3 +553,17 @@ test("#7708: the poll whose pad Start opens pause does not drive (RT held, butto
   assert.equal(Input.throttle(), false);
   assert.equal(Input.debugState().pad.steer, 0);
 });
+
+// #8343 row 5: btnVal returned GamepadButton.value unchecked; NaN <= PAD_MENU_RELEASE is false,
+// so a button consumed by the menu stayed consumed until the pad disconnected.
+test("#8343 a consumed RT whose value reads NaN is released, so the next press drives", () => {
+  const h = menuRig();
+  const pad = fakePad(h.sb, h.fire, "Xbox Wireless Controller");
+  h.tick();
+  pad.press(7); h.tick();
+  assert.ok(h.dispatched.some((e) => e.key === "PageDown"), "RT pages the pane (consumed)");
+  h.navOpen.on = false; h.tick();
+  pad.pad.buttons[7] = { pressed: false, value: NaN }; h.tick();
+  pad.press(7); h.tick();
+  assert.equal(h.Input.throttleLevel(), 1, "a NaN release cleared the consumed index");
+});
