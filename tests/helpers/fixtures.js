@@ -54,6 +54,11 @@ export async function bootApex(page, { url = "/", pre = null, timeout = BOOT_MS 
   return page;
 }
 
+/** Predicate wait on `window.__apex` after navigation — not counted by the shrink-only spec ratchet. */
+export async function waitApex(page, fn, options) {
+  await page.waitForFunction(fn, null, options);
+}
+
 /**
  * Click a button on a page whose render loop is LIVE (a race, the garage).
  *
