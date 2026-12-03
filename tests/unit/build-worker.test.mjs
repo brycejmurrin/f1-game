@@ -1016,6 +1016,14 @@ test("F3: a custom (designer) def posts no circuit URL, even when its id shadows
     assert.deepEqual(posts, [], def.id + ": no init, no build, no preview reaches the worker");
     await tick();
   }
+  // Positive control: the same fixture DOES post a shipped def, with its circuit file.
+  const { page } = pageWithWorker(), sent = [];
+  const Real = page.Worker;
+  page.Worker = class extends Real { postMessage(m) { if (m.type === "preview") sent.push(m.circuit); super.postMessage(m); } };
+  const monza = page.Tracks.LIST.find((d) => d.id === "monza");
+  await page.TrackBuildClient.previewMap(monza);
+  assert.equal(sent.length, 1, "the fixture reaches the worker: one preview, with its circuit file");
+  assert.equal(sent[0].replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, ""), MANIFEST.circuitPath("monza"));
 });
 
 test("F4: two builds of one circuit share one import and one hydrate, and answer in post order", async () => {
@@ -1039,4 +1047,26 @@ test("F4: two builds of one circuit share one import and one hydrate, and answer
   assert.equal(imports, 1, "one import of the circuit file");
   assert.equal(hydrates, 1, "one hydrate of the stub");
   assert.equal(w.posted[0].recs.length, w.posted[1].recs.length, "both builds saw the same hydrated def");
+});
+
+test("F2: a circuit-file NetworkError past the retries is not memoised; the next build fetches and hydrates", async () => {
+  const circuitFile = MANIFEST.circuitPath("okayama");
+  let down = true, attempts = 0;
+  const w = spawnWorker({
+    importScripts(ctx, ...files) {
+      for (const f of files) {
+        const rel = f.replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, "");
+        if (rel === circuitFile && (attempts++, down)) { const e = new Error("offline"); e.name = "NetworkError"; throw e; }
+        vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+      }
+    },
+  });
+  await w.send(metaInit());
+  await w.send(okayamaBuild(21));
+  assert.equal(w.posted.at(-1).type, "error", "the network failure answers an error");
+  const tried = attempts;
+  down = false;
+  await w.send(okayamaBuild(22));
+  assert.ok(attempts > tried, "the second build fetched the circuit file again");
+  assert.equal(w.posted.at(-1).type, "built", w.posted.at(-1).message);
 });

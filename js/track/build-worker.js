@@ -90,14 +90,18 @@ function sceneryOnce(url) {
 // A resident def returns null: no await, so no extra turn before the build.
 // One promise per circuit id (#8426 review F4): two builds of one circuit share the import AND the hydrate,
 // in post order. A file that pushes no path for the id rejects (#8426 review F2): the build answers an error
-// and the page builds in steps, never a stub-def world. The rejection stays memoised: no re-import.
+// and the page builds in steps, never a stub-def world. That rejection stays memoised (a re-import would
+// redeclare); a NetworkError past importScriptsRetry's retries evicts, so a later build fetches again.
 const _circuitFlight = new Map();
 function circuitOnce(m) {
   const def = m.circuit ? Tracks.LIST[m.idx] : null;
   if (!def || def.id !== m.id || Tracks.circuitPayloadResident(def)) return null;
   let p = _circuitFlight.get(m.id);
   if (p) return p;
-  p = sceneryOnce(m.circuit).then(() => {
+  p = sceneryOnce(m.circuit).catch((e) => {
+    if (e && e.name === "NetworkError") _circuitFlight.delete(m.id);
+    throw e;
+  }).then(() => {
     const all = self.TrackDefs || [];
     for (let i = all.length - 1; i >= 0; i--) {
       const d = all[i];
