@@ -53,7 +53,7 @@ const PhotoStudio = (function () {
     return b && b.sampling;
   }
 
-  // PhotoLibrary evaluates before PhotoStudioBody, which destructures it (tools/manifest.cjs LAZY_UI_PRESETS_EDGES).
+  // PhotoStudioBody reads PhotoLibrary at call time, so the two may evaluate in either order (#8294).
   const BODY = ["js/ui/photo-library.js", "js/ui/photo-studio-ui.js"];
   function ensureBody() {
     if (bodyRef()) return Promise.resolve(true);

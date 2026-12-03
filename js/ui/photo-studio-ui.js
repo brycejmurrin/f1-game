@@ -2,8 +2,8 @@
 /* PhotoStudioBody — LAZY_UI_PRESETS (#4978 row 5). The FULL stub js/ui/photo-studio.js keeps
  * background()/create() for the title; this file is the capture UI + library. */
 const PhotoStudioBody = (function () {
-// The album and the file hand-off: js/ui/photo-library.js (evaluated first, LAZY_UI_PRESETS_EDGES).
-const { LIMIT, newestPhotoFirst, library, blobOf, download } = PhotoLibrary;
+// The album and file hand-off: js/ui/photo-library.js, read at CALL time so the lazy group loads in either order (#8294).
+const library = (...a) => PhotoLibrary.library(...a), blobOf = (...a) => PhotoLibrary.blobOf(...a), download = (...a) => PhotoLibrary.download(...a), newestPhotoFirst = (a, b) => PhotoLibrary.newestPhotoFirst(a, b);
 const CAPTURE_MS = 8000;   // a frame readback that has not come back by then never will (a hidden tab, a stalled loop)
 const CAPTURE_RETRY_FRAMES = 8, CAPTURE_RETRY_MS = 1000;   // a capture draw skipped by a shader warm is retried this long
 // One frame, or a timer where rAF is paused (a hidden tab), whichever comes first.
@@ -1061,7 +1061,7 @@ function create(G, deps) {
         if (gen === st.generation) say("Saved to My Photos on this device.");
       } catch (_) {
         session.unshift({ ...entry, at: Math.max(entry.at, session.length ? session[0].at + 1 : 0), needsOrder: true });
-        session.splice(LIMIT);
+        session.splice(PhotoLibrary.LIMIT);
         if (gen === st.generation) say("Device storage is unavailable. Saved for this visit; download to keep it.");
       }
       if (st.open) await paintLibrary();   // the album is shared across Studio visits
@@ -1089,7 +1089,7 @@ function create(G, deps) {
     E["ps-library-error"].hidden = !!photos;
     if (!photos && !session.length) return;
     photos = photos || [];
-    photos = photos.concat(session).sort(newestPhotoFirst).slice(0, LIMIT);
+    photos = photos.concat(session).sort(newestPhotoFirst).slice(0, PhotoLibrary.LIMIT);
     if (!photos.length) { box.appendChild(mk("p", { className: "adv-help", textContent: "Capture a frame and save it here. Photos stay on this device." })); return; }
     for (const p of photos) {
       const bg = button("MENU BACKGROUND", () => chooseBackground(p.background || p.thumb, p.aspect));
@@ -1142,7 +1142,7 @@ function create(G, deps) {
     const seen = new Set();
     return photos.concat(session).sort(newestPhotoFirst)
       .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
-      .slice(0, LIMIT).map((p) => Object.freeze({ id: String(p.id), title: text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
+      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
   }
   async function contactSheet(times, seek, cancelled) {
     const out = mk("canvas"); out.width = 1536; out.height = 342;

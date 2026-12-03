@@ -2051,3 +2051,9 @@ test("PhotoLibrary: newest first with an id tiebreak; visit-only photos sort aft
   assert.equal(L.orderVisitPhotos([{ id: "x", at: 7 }], session), 8);
   assert.deepEqual(session.map((p) => [p.id, p.at, "needsOrder" in p]), [["s1", 8, false], ["s2", 3, false]]);
 });
+
+test("PhotoStudioBody evaluates before PhotoLibrary exists: the lazy group may load in either order (#8294 red)", () => {
+  const ctx = vm.createContext({ console });
+  assert.doesNotThrow(() => vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }));
+  assert.equal(typeof ctx.PhotoStudioBody, "object");
+});
