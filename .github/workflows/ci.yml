@@ -447,11 +447,15 @@ jobs:
           RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
           RATCHET_MODE: ${{ (github.event_name == 'push' || inputs.concurrency_key != '') && '--advisory' || '' }}
           EVENT: ${{ github.event_name }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
         run: |
           base="$RATCHET_BASE"
           # The event base can lag the base that this PR merge was built on;
           # count only this PR's ceiling changes, not intervening ship raises.
           [ "$EVENT" = pull_request ] && base="$(bash tools/ci/ci-pr-base.sh "$base")"
+          # A stacked train counts only its own cars, not the unlanded train under it (#8239).
+          case "$EVENT:$TRAIN_REF" in pull_request:train/*) b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" && [ -n "$b" ] && base="$b" ;; esac
           case "$base" in 0000000000000000000000000000000000000000|"") base=origin/claude/f1-game-project-26h3ng ;; esac
           git cat-file -e "$base^{commit}" 2>/dev/null || base=origin/claude/f1-game-project-26h3ng
           echo "ratchet base: $base ${RATCHET_MODE:+(advisory)}"
@@ -565,11 +569,15 @@ jobs:
           RATCHET_BASE: ${{ github.event.pull_request.base.sha || (github.event_name == 'push' && github.ref_name == 'claude/f1-game-project-26h3ng' && github.event.before) || (inputs.concurrency_key != '' && github.sha) || 'origin/claude/f1-game-project-26h3ng' }}
           RATCHET_MODE: ${{ (github.event_name == 'push' || inputs.concurrency_key != '') && '--advisory' || '' }}
           EVENT: ${{ github.event_name }}
+          TRAIN_REF: ${{ github.event.pull_request.head.ref }}
+          TRAIN_BODY: ${{ github.event.pull_request.body }}
         run: |
           base="$RATCHET_BASE"
           # The event base can lag the base that this PR merge was built on;
           # count only this PR's ceiling changes, not intervening ship raises.
           [ "$EVENT" = pull_request ] && base="$(bash tools/ci/ci-pr-base.sh "$base")"
+          # A stacked train counts only its own cars, not the unlanded train under it (#8239).
+          case "$EVENT:$TRAIN_REF" in pull_request:train/*) b="$(node tools/ci/merge-train.mjs --ratchet-base "$base")" && [ -n "$b" ] && base="$b" ;; esac
           case "$base" in 0000000000000000000000000000000000000000|"") base=origin/claude/f1-game-project-26h3ng ;; esac
           git cat-file -e "$base^{commit}" 2>/dev/null || base=origin/claude/f1-game-project-26h3ng
           echo "ratchet base: $base ${RATCHET_MODE:+(advisory)}"
@@ -979,8 +987,49 @@ jobs:
           # which a depth-1 clone cannot show. Same trade as sweeps-parts.
           fetch-depth: 0
           filter: blob:none
-      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      # A READY FLIP REUSES THIS SLICE'S DRAFT VERDICT (CI review 2026-12-03 row 10, PR #8353). A draft runs its needed
+      # vm-a*/vm-b* rows (above), and the ready run on the same head re-ran them: about 125 runner-h a week with the
+      # sweeps half. reuse-draft-fast.sh answers for the run (ready_for_review, a green ci.yml run on this head on
+      # attempt 1 whose tooling A recorded the SAME base this merge ref sits on: the same bytes); this row then reuses
+      # only when that run's own job for THIS slice planned and ran its suites and passed. page-a/page-b/slow never
+      # run on a draft, so they find no job and run here. The ready run's `CI` still has to conclude success: the
+      # reused row reports green in its place, exactly as the guard shards do.
+      - name: Was this slice already green as a draft?
+        id: reuse
         if: matrix.needed != 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_ACTION: ${{ github.event.action }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SLICE: ${{ matrix.slice }}
+        run: |
+          set -u
+          verdict="$(bash tools/ci/reuse-draft-fast.sh)"
+          run="$(printf '%s\n' "$verdict" | sed -n 's/^run=//p')"
+          if [ "$(printf '%s\n' "$verdict" | sed -n 's/^reuse=//p')" != true ] || [ -z "$run" ]; then
+            echo "reuse=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # The ${...} inside the single quotes is a JS template literal, not shell (SC2016 is intended).
+          # shellcheck disable=SC2016
+          ran="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" 2>/dev/null \
+            | node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
+                let jobs = []; try { jobs = JSON.parse(s).jobs || []; } catch (_) {}
+                const mine = jobs.filter((j) => j.name === `Pure-node unit suites (${process.env.SLICE})`);
+                const step = (j, n) => (j.steps || []).find((x) => x.name === n);
+                const ok = mine.length === 1 && mine[0].conclusion === "success"
+                  && step(mine[0], "Plan the slices for this diff")?.conclusion === "success"
+                  && step(mine[0], "Pure-node unit suites")?.conclusion === "success";
+                process.stdout.write(ok ? "yes" : "no");
+              });')" || ran=no
+          if [ "$ran" = yes ]; then
+            echo "reusing draft run $run: its $SLICE row planned, ran and passed on this head and base"
+            { echo "reuse=true"; echo "run=$run"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "draft run $run did not run and pass the $SLICE row: the row runs"
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+        if: matrix.needed != 'false' && steps.reuse.outputs.reuse != 'true'
       # WHICH SCRIPTS DOES THIS PR NEED? (2026-09-30) On a pull request the
       # four multi-minute scripts (game-vm-a, game-vm-b, vm-page, node-slow)
       # run only when tools/ci/pick-tests.mjs routes the PR's diff to a group
@@ -1000,7 +1049,7 @@ jobs:
       # unknown previous tip, a first push, a force push or a nightly run
       # everything, as before.
       - name: Plan the slices for this diff
-        if: matrix.needed != 'false'
+        if: matrix.needed != 'false' && steps.reuse.outputs.reuse != 'true'
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -1037,9 +1086,10 @@ jobs:
       # release never changes the measurement. APEX_REQUIRE_TOOLS below makes their absence a failure
       # on that slice instead of a skip.
       - name: Python image deps for the slow slice (Pillow, numpy)
-        if: matrix.needed != 'false' && matrix.slice == 'slow'
+        if: matrix.needed != 'false' && matrix.slice == 'slow' && steps.reuse.outputs.reuse != 'true'
         run: python3 -m pip install --disable-pip-version-check --user "pillow==11.3.0" "numpy==2.3.2"
       - name: Pure-node unit suites
+        if: steps.reuse.outputs.reuse != 'true'
         env:
           SLICE: ${{ matrix.slice }}
           NEEDED: ${{ matrix.needed }}
@@ -1191,6 +1241,13 @@ jobs:
               fi
               ;;
           esac
+      # A reused row says which draft run it stands on (the reuse step above).
+      - name: Reused draft
+        if: steps.reuse.outputs.reuse == 'true'
+        env:
+          SLICE: ${{ matrix.slice }}
+          RUN: ${{ steps.reuse.outputs.run }}
+        run: echo "SKIPPED slice $SLICE — draft run $RUN already ran it green on this head SHA and base"
 
   sweeps-parts:
     name: Parts option-resolution census
@@ -2417,13 +2474,16 @@ jobs:
       # merge tree, ran the same plan green on attempt 1 with nothing dropped, no run on those bytes is red, and the
       # deploy tip has not moved since that base, the selected legs skip; everything else on the full tier runs. Every
       # doubt, a draft, and the Pages call are reuse=false. The rules: tools/ci/reuse-draft-selected.mjs.
+      # NOT ON A READY FLIP (CI review 2026-12-03 row 10, PR #8353): it hit 0 of 20 sampled ready runs. A flip's
+      # candidates are its draft runs, and drafts run no selected leg (rule 6 fails), so the lookup only cost API
+      # calls. A ready PR's later push (synchronize) and a train PR (opened) still ask.
       - name: Name the dropped specs
         id: dropped_names
         if: ${{ steps.sel.outcome == 'success' }}
         run: node tools/ci/dropped-group-runs.mjs --names --sel sel.json >> "$GITHUB_OUTPUT"
       - name: Reuse a passed verdict on the same tree?
         id: reuse_selected
-        if: ${{ steps.sel.outcome == 'success' && github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(fromJSON('["ready_for_review","synchronize","opened","reopened"]'), github.event.action) && inputs.concurrency_key == '' }}
+        if: ${{ steps.sel.outcome == 'success' && github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(fromJSON('["synchronize","opened","reopened"]'), github.event.action) && inputs.concurrency_key == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_EVENT_ACTION: ${{ github.event.action }}
@@ -2810,6 +2870,11 @@ jobs:
       group: ${{ (github.event_name == 'pull_request' && inputs.concurrency_key == '' && matrix.lane >= 0) && format('selected-lane-{0}', matrix.lane) || format('selected-run-{0}-{1}', github.run_id, strategy.job-index) }}
       queue: max
     timeout-minutes: ${{ matrix.timeout }}
+    # actions:read for the early exit below (it lists this run's jobs). A job that names permissions gets ONLY what it
+    # names, hence contents too.
+    permissions:
+      contents: read
+      actions: read
     # playwright.config.js's 45-min CI globalTimeout must never undercut the plan's own per-shard cap (nightly shards run 60).
     env:
       APEX_GLOBAL_TIMEOUT_MIN: ${{ matrix.timeout }}
@@ -2817,6 +2882,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # STOP A LEG WHOSE RUN IS ALREADY RED (CI review 2026-12-03 row 8, PR #8353). No `needs: guards` above, on
+      # purpose; instead each leg on a PR reads this run's jobs here and again just before its spec, and FAILS (never
+      # passes) when a guard, node-suite, sweep or lint job has failed: 16 of 21 sampled failed runs ran every browser
+      # leg green after the run was decided. Node from the runner image, no npm ci: the script imports builtins only.
+      # A PR run only: the train's (Pages call) and the nightly's legs run whole. Rules: tools/ci/leg-early-exit.mjs.
+      - name: Is this run already red? (before setup)
+        if: inputs.concurrency_key == '' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ci/leg-early-exit.mjs
       - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
       # The same lockfile-keyed cache smoke and driving-model restore in 2-5 s;
       # this job installed from scratch (17-33 s per shard, `--with-deps` entering
@@ -2854,6 +2929,12 @@ jobs:
       - name: Mesa llvmpipe + Xvfb
         if: inputs.gl != 'swiftshader'
         uses: ./.github/actions/mesa-xvfb
+      # The same question after setup and the browser install (1-3 min): the last exit before the spec's minutes.
+      - name: Is this run already red? (before the spec)
+        if: inputs.concurrency_key == '' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/ci/leg-early-exit.mjs
       # Marker and JUnit artifacts diagnose which planned shards ran. A failed
       # or cancelled shard remains red even when it failed before this marker.
       - name: Mark the run step reached

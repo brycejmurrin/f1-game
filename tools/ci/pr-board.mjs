@@ -73,6 +73,14 @@
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  *
+ * FOREIGN-LAPSED (#8075 row 3): one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line per open PR whose owner is on
+ * another host (cursor:, codex:, grok:) and whose lease lapsed, or which carries `land` with a refused merge gate. Its
+ * liveness is unknown here, so the orchestrator routes it to that host's runner (DAD for cursor/grok, #7854) and never
+ * re-owns it on silence. --brief and the table print them; --json adds `foreignLapsed` per row.
+ * NEEDS-ORCH (#8075 row 9): --brief (without --pr) adds one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open issue
+ * or PR carrying `needs-orchestrator`: the age of its newest non-orchestrator comment, `acked` when an
+ * `orchestrator-ack:` comment is newer, STALE past ACK_DEADLINE_MIN (one LIGHT cycle).
+ *
  * Exit: 0 printed (--alarm: none stalled), 1 --alarm found a stalled PR, 2 bad args (or --pr is not open
  * into the deploy branch), 3 no token / the open-PR LIST read failed (no rows), 4 printed every row but at least one
  * is DEGRADED: one PR's own read (detail, runs, check-runs, jobs) failed (a GitHub 5xx on one run's jobs, #7824
@@ -94,6 +102,7 @@ import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { workflowVerdict } from "./lib/green.mjs";
 import { staleGateTrain } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
@@ -139,31 +148,20 @@ export function ageLabel(at, now = Date.now()) {
 }
 
 export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "RETRIGGER", "WAIT", "NONE"];
-const LIVE = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 const BAD_JOB = RED;
 
 /**
- * ci.yml state on one head sha from its runs (the API list for `head_sha`).
- * A live run wins over any finished one (a rerun, or the draft/ready dedupe whose
- * cancelled sibling is not a red); otherwise the newest run's conclusion decides.
- * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null }}
+ * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
+ * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
+ * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
+ * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
+ * (`success` for a retried pass too) because needs-sync.mjs mirrors merge-gate's own retry rule on it.
+ * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
  */
 export function ciState(runs) {
   const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
-  if (!list.length) return { state: "none", runId: null };
-  const byId = (a, b) => (b.id || 0) - (a.id || 0);
-  const live = list.filter((r) => LIVE.has(r.status)).sort(byId);
-  if (live.length) {
-    const running = live.find((r) => r.status === "in_progress");
-    return { state: running ? "in_progress" : "queued", runId: (running || live[0]).id ?? null };
-  }
-  const newest = [...list].sort(byId)[0];
-  const c = newest.conclusion;
-  const state = c === "success" ? "success"
-    : BAD_JOB.has(c) ? "failure"
-    : c === "cancelled" ? "cancelled"
-    : "none"; // skipped / neutral / null: not evidence of green
-  return { state, runId: newest.id ?? null };
+  const v = workflowVerdict(list);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
 }
 
 /** The check-suite ids of the ci.yml runs on a head (merge-gate ciSuitesFor's pin), or null when none carries one. */
@@ -171,6 +169,9 @@ function ciSuites(runs) {
   const ids = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true)).map((r) => r.check_suite_id).filter((x) => x != null);
   return ids.length ? new Set(ids) : null;
 }
+
+/** The board's ci column: the raw state, except a retried pass reads `retried` (red, never LAND/READY). */
+const ciColumn = (ci) => (ci.retried ? "retried" : ci.state);
 
 /** ready-gate.mjs's planVerdict says open: the same rule `ready-gate --pr` exits 1 on. */
 const planOpen = (row) => !!(row.plan && row.plan.state === "open");
@@ -191,6 +192,7 @@ export function decide(row) {
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
+  if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
   const gateOk = row.ready === "passed";
   if (!row.draft) {
@@ -269,10 +271,10 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ci.state,
+      ci: ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
-      fullTier: ci.state === "success" && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
+      fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
       ciCredit: credit ? credit.ok : null,
       ciCreditWhy: credit ? credit.evidence : null,
       failing,
@@ -342,7 +344,7 @@ export function render(result, { now = Date.now() } = {}) {
  * the required check) with its age and measured tip; the flags carry its STALE / REFUSED / ARM-RACE (#7837 F1).
  * `sync` is the optional { [number]: needsSync verdict } the CLI gathers for SYNC/FIX rows.
  */
-export function brief(result, { sync = {}, now = Date.now() } = {}) {
+export function brief(result, { sync = {}, now = Date.now(), needsOrch = null } = {}) {
   const lines = result.rows.map((r) => {
     const plan = !r.plan || r.plan.state === "none" ? "-" : `${r.plan.items - r.plan.open.length}/${r.plan.items}`;
     const nowItem = (r.plan?.open || []).find((t) => /^\*\*now:\*\*/.test(t));
@@ -360,6 +362,8 @@ export function brief(result, { sync = {}, now = Date.now() } = {}) {
   const bad = degraded(result).length;
   const flagged = (w) => result.rows.filter((r) => (r.mergeFlags || []).some((f) => f.startsWith(w))).length;
   const merge = ["STALE", "REFUSED", "ARM-RACE", "CLEAN-UNARMED"].filter((w) => flagged(w)).map((w) => `${flagged(w)} ${w}`).join(", ");
+  lines.push(...foreignLapsedLines(foreignLapsed(result.rows)));
+  if (needsOrch) lines.push(...(needsOrch.error ? [`NEEDS-ORCH unknown (read error: ${needsOrch.error})`] : needsOrchLines(needsOrch.rows)));
   lines.push(`= pr-board: ${result.rows.length} open${tally ? ` (${tally})` : ""}${merge ? `; merge gate: ${merge}` : ""}${bad ? `, ${bad} degraded (a read failed)` : ""}`);
   return lines.join("\n");
 }
@@ -551,6 +555,67 @@ export function ownerGone(rows, sessions) {
 /** One line per gone owner: `OWNER-GONE #n <owner> (<why>) → WATCH #n`. Pure. */
 export const ownerGoneLines = (gone) => gone.map((g) => `OWNER-GONE #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
 
+/** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
+const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
+/** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "Bryce's Codex thread" };
+
+/** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
+ *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;
+ *  nobody re-owns it on silence. Pure. @returns {{ number: number, owner: string, host: string, why: string, route: string }[]} */
+export function foreignLapsed(rows) {
+  const out = [];
+  for (const r of rows || []) {
+    const owner = String(r.owner || "-").trim();
+    const m = FOREIGN_OWNER.exec(owner);
+    if (!m) continue;
+    const why = [r.lease === "lapsed" && "lease lapsed", r.land && r.merge?.state === "refused" && "land, gate refused"].filter(Boolean);
+    if (!why.length) continue;
+    const host = m[1].toLowerCase();
+    out.push({ number: r.number, owner, host, why: why.join("; "), route: FOREIGN_ROUTE[host] });
+  }
+  return out;
+}
+/** One line per foreignLapsed row: `FOREIGN-LAPSED #n <owner> (<why>) → <route>`. Pure. */
+export const foreignLapsedLines = (rows) => rows.map((f) => `FOREIGN-LAPSED #${f.number} ${f.owner} (${f.why}) → ${f.route}`);
+
+/** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
+ *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
+export const ACK_DEADLINE_MIN = 30;
+const ORCH_COMMENT = /^\s*orchestrator(?:-ack)?:/i;
+const ACK_COMMENT = /^\s*orchestrator-ack:/i;
+
+/** NEEDS-ORCH row for one open issue or PR carrying `needs-orchestrator` (#8075 row 9). The request is the newest
+ *  comment that does not start with `orchestrator:` / `orchestrator-ack:` (none: the item's own creation); it reads
+ *  `acked` when an `orchestrator-ack:` comment is newer than it (a standing thread such as #7854 whose every request was
+ *  answered), else `pending`, and `STALE` once older than ACK_DEADLINE_MIN. Pure. */
+export function needsOrchRow(item, comments, now = Date.now()) {
+  const list = [...(Array.isArray(comments) ? comments : [])].sort((a, b) => Date.parse(a?.created_at || 0) - Date.parse(b?.created_at || 0));
+  const asks = list.filter((c) => !ORCH_COMMENT.test(String(c?.body || "")));
+  const acks = list.filter((c) => ACK_COMMENT.test(String(c?.body || "")));
+  const at = asks.length ? asks[asks.length - 1].created_at : item.created_at || null;
+  const lastAck = acks.length ? acks[acks.length - 1].created_at : null;
+  const acked = !!lastAck && Date.parse(lastAck) >= Date.parse(at || 0);
+  const ageMin = (now - Date.parse(at || "")) / 60000;
+  const state = acked ? "acked" : Number.isFinite(ageMin) && ageMin > ACK_DEADLINE_MIN ? "STALE" : "pending";
+  return { number: item.number, kind: item.pull_request ? "PR" : "issue", title: String(item.title || ""), at, age: ageLabel(at, now), state,
+    ...(Array.isArray(comments) ? {} : { readError: comments?.error || "comments unread" }) };
+}
+/** `NEEDS-ORCH #n <age> <state> (<kind>) — <title>`. Pure. */
+export const needsOrchLines = (rows) => rows.map((r) => `NEEDS-ORCH #${r.number} ${r.age} ${r.readError ? "unknown" : r.state} (${r.kind}) — ${clip(r.title, 60)}${r.state === "STALE" && !r.readError ? ` → orchestrator-ack: within ${ACK_DEADLINE_MIN} min` : ""}${r.readError ? ` (read error: ${r.readError})` : ""}`);
+
+/** Every open issue and PR carrying `needs-orchestrator`, with its newest comment page. GET only.
+ *  https://docs.github.com/en/rest/issues/issues#list-repository-issues */
+export function measureNeedsOrch(snap, now = Date.now()) {
+  const r = snap.get("issues?labels=needs-orchestrator&state=open&per_page=100");
+  if (r.error) return { error: r.error, rows: [] };
+  const rows = (r.json || []).map((it) => {
+    const c = it.comments ? snap.comments(it.number, it.comments) : { json: [] };
+    return needsOrchRow(it, c.error ? { error: c.error } : c.json, now);
+  });
+  return { rows: rows.sort((a, b) => a.number - b.number) };
+}
+
 function parseArgs(argv) {
   const out = { json: false, only: null, alarm: false, brief: false, sessions: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -588,7 +653,10 @@ closed or merged number with a stderr note; a single --pr that is not open exits
 --sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
 line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
 
---brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item)
+--brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
+then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
+land gate refused it (the table prints them too; --json adds foreignLapsed), one \`NEEDS-ORCH #n <age> acked|pending|STALE\`
+line per open issue or PR carrying needs-orchestrator (STALE: no orchestrator-ack: within ${ACK_DEADLINE_MIN} min; skipped with --pr),
 and a \`= pr-board: <n> open (<tally>)\` line: what an orchestrator acts on, ~1 KB for 7 PRs against ~10 KB of --json.
 Read-only board of every open PR into ${DEPLOY}: draft/ready, mergeable_state,
 auto-merge (method), ci.yml state on the head, failing jobs, the ready-gate verdict (READY: Structural guards),
@@ -646,11 +714,14 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const syncLine = (n) => (sync[n].ok ? `${verdictLine(sync[n])} (${sync[n].why})` : `= sync needed: unknown (${sync[n].error})`);
   const gone = sessionRows ? ownerGone(v.rows, sessionRows) : [];
   const goneBy = new Map(gone.map((g) => [g.number, g]));
-  if (args.brief) console.log(brief(v, { sync }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
+  const foreign = foreignLapsed(v.rows);
+  const foreignBy = new Map(foreign.map((f) => [f.number, f]));
+  if (args.brief) console.log(brief(v, { sync, needsOrch: args.only == null ? measureNeedsOrch(snapshot) : null }));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);
+    for (const l of foreignLapsedLines(foreign)) console.log(l);
   }
   if (sessionRows && !args.json) {
     for (const l of ownerGoneLines(gone)) console.log(l);

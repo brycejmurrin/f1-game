@@ -49,14 +49,8 @@ const BASELINE = {
   "js/input/phone-pad-page": 1,
   "js/physics/ai-strategy": 2,
   "js/race/driving-coach": 2,
-  "js/race/engineer": 1,
-  "js/race/marshal-panels": 6,
-  "js/race/pit-lane": 2,
-  "js/race/race-control": 11,
   "js/race/race-insights": 4,
   "js/race/race-radio": 35,
-  "js/ui/hud-readouts": 5,
-  "js/ui/hud": 12,
 };
 
 test("no file spells more numeric flag-level compares than its baseline", () => {

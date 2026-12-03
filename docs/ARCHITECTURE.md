@@ -333,6 +333,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mesh.js` | `TrackMesh` | tag | TrackMesh: the kerb/banking band + the road/terrain/floor mesh builders for the tracks engine. upOf() is the shared per-node up-basis, hash() the dete… |
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |
+| `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
 
 **`js/track/scenery/`**
 
@@ -365,7 +366,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `circuit-meta.js` | `TrackDefs` | tag | GENERATED circuit meta (tools/gen/gen-circuit-meta.mjs): picker TrackDefs for the title/menu wall; full defs hydrate via LAZY_CIRCUIT. |
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
-| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers / terrainY. |
+| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js). |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
 
 **`js/race/`**
@@ -404,7 +405,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `damage-handling.js` | `DamageHandling` | LAZY_RACE_SESSION | DAMAGE → HANDLING (#1578): the ONE setting-gated read of the Damage readout (js/race/damage.js) that reaches the driving model. |
 | `duel.js` | `Duel` | LAZY_RACE_SESSION | DUEL: a practice race against ONE rival with his rating lifted. |
 | `session-records.js` | `SessionRecords` | LAZY_RACE_SESSION | Comparable time-trial classes and lap configuration continuity. |
-| `medal-ledger.js` | `MedalLedger` | LAZY_RACE_SESSION | MedalLedger — one pure answer to "which tier is this result" (#6961, U4.3 of #6920). |
 | `pit-geom.js` | `PitGeom` | LAZY_RACE_SESSION | PIT GEOMETRY (PitGeom): the lane window, box row and widths the state machine reads, including the surface curvature channel entryRunM. |
 | `session-kind.js` | `SessionKind` | LAZY_RACE_SESSION | SESSION KIND (#7930 member 2, #7506 phase 2, decision D1 A): one pure answer to "what kind of session is this, and which session-level rules apply", derived… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |

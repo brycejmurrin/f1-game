@@ -56,7 +56,7 @@ agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preTool
 Write the Hand-off block at the first push and add `lane:codex`; the same `land` label lands you. Owner line
 `owner: codex:<session id> until <ISO UTC>`, and the orchestrator route: §Every non-Claude host below. A Codex draft is
 never re-owned on silence alone (its liveness cannot be read): a lapsed lease goes to the orchestrator through
-`needs-orchestrator` and waits for an explicit release (#7854 Codex review). AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
+`needs-orchestrator` and waits for an explicit release (#7854 Codex review); `pr-board` prints it `FOREIGN-LAPSED`. AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
@@ -91,12 +91,12 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
   before the launch, not after it.
 - **Owner format** (SKILL.md §Lane 3), the same for every host: the Hand-off fence holds `head:`, `next:` and
   `owner: <host>:<id> until <ISO UTC>`, host `cloud` | `cursor` | `codex` | `grok`, at most 4 h ahead; at `land` it
-  reads `owner: landing <host>:<id>`, a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
+  reads `owner: landing <host>:<id> until <ISO UTC>` (lapsed past it), a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads
   all four. An expired lease alone is not proof the owner stopped: read the head and the newest comments first.
 - **Run acts** (cancel, re-run, dispatch): one rule for every host, SKILL.md §CI.
 - **Asking the Claude orchestrator** (#7854 P1): add the `needs-orchestrator` label to your PR or issue with ONE comment
-  saying what you need. The orchestrator answers at its :19/:49 cycle in a comment starting `orchestrator-ack:`; the
-  asking host then removes the label. A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
+  saying what you need (protocol, ack deadline: skill `dispatcher` [`other-hosts.md`](../../dispatcher/references/other-hosts.md#cross-host-requests-and-ownership)).
+  A Cursor worker that cannot label or comment writes the ask in `next:`, and DAD or a Claude lane adds the label.
 
 ## `LAND_TOKEN` and the ruleset
 

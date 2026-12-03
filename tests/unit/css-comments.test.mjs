@@ -126,3 +126,16 @@ test("braces balance once comments are stripped", () => {
   }
   assert.deepEqual(bad, [], "unbalanced braces after comment stripping");
 });
+
+test("every js/ path a stylesheet cites exists (#8331 row 3)", () => {
+  // The 2026 restructure moved js/game/* into js/ui/, js/lighting/ and js/data/;
+  // design comments kept the old paths, so the next editor opened a missing file.
+  const missing = [];
+  for (const f of FILES) {
+    const src = fs.readFileSync(path.join(CSS_DIR, f), "utf8");
+    for (const p of new Set(src.match(/\bjs\/[\w./-]+\.js\b/g) || [])) {
+      if (!fs.existsSync(path.join(ROOT, p))) missing.push(`css/${f}: ${p}`);
+    }
+  }
+  assert.deepEqual(missing, [], "a CSS comment cites a js/ file that does not exist");
+});

@@ -4,7 +4,7 @@
 // Hook/control checks use headless builds; the representative pixel check explicitly renders.
 // Modes: chase, far, drift, cockpit, hood, overhead, heli, reverse, side,
 //        cinematic, low, tcam, rear, trackside, rival, pitwall, drone, helmet.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { frameContent, frameDelta, screenshotPixels } from "../helpers/visual-oracle.js";
 import { awaitCaptureReady, screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
 
@@ -52,8 +52,7 @@ test.describe("Apex 26 — player camera modes", () => {
 
   test("camera rigs have finite distinct poses and representative views render distinct frames", async ({ page, loadTrack }) => {
     test.slow();   // render-project test on CPU GL: needs more than the default budget
-    const errors = [];
-    page.on("pageerror", (e) => errors.push("PAGEERROR: " + e.message));
+    const errors = collectPageErrors(page, { tag: "PAGEERROR: " });
     await page.setViewportSize({ width: 640, height: 360 });
     await loadTrack("monza", "day", "dry", { headless: true });
     await page.evaluate(() => { window.__apex.jump(0.0, 50, 0); window.__apex.snapCam(); });

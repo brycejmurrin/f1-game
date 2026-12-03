@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { loadQuarantine, flakyVerdict, armed, QUARANTINE, signatureOk, errorLine, bareMatcherSignature, windowProblem } from "../helpers/flaky-policy.mjs";
 import { shards, fit } from "../../tools/ci/select-specs.mjs";
+import { gitIn } from "../helpers/git-fixture-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILE = JSON.parse(fs.readFileSync(QUARANTINE, "utf8"));
@@ -39,15 +40,36 @@ test("every quarantine row names a spec that exists and carries since/owner/why"
   }
 });
 
+/**
+ * The UTC day a quarantine row's `expires` is judged against: the checked-out
+ * commit's committer date, not the wall clock. One commit gives one verdict, so
+ * a train or a PR run that straddles 00:00Z cannot turn red mid-run on a row that
+ * was live when its commit was made (CI review 2026-12-03 row 2: trains #8317 and
+ * #8318). The next commit after the deadline still blocks, so every fresh push,
+ * sync and train fold enforces it. Falls back to the clock only outside a git tree.
+ */
+function quarantineDay({ git = () => gitIn(ROOT)("log", "-1", "--format=%cI", "HEAD"), now = () => new Date() } = {}) {
+  let t = NaN;
+  try { t = Date.parse(String(git()).trim()); } catch {}
+  return (Number.isFinite(t) ? new Date(t) : now()).toISOString().slice(0, 10);
+}
+
+test("quarantineDay reads the commit date in UTC, and the clock only without git", () => {
+  assert.equal(quarantineDay({ git: () => "2026-12-05T17:30:00-08:00\n", now: () => new Date("2027-01-01T00:00:00Z") }), "2026-12-06");
+  assert.equal(quarantineDay({ git: () => "2026-12-05T23:59:59Z", now: () => new Date("2026-12-06T00:10:00Z") }), "2026-12-05");
+  assert.equal(quarantineDay({ git: () => { throw new Error("not a git tree"); }, now: () => new Date("2026-12-06T00:10:00Z") }), "2026-12-06");
+});
+
 test("no quarantine row is past its expiry: an expired row is inert, so it must be deleted, never re-dated", () => {
   // loadQuarantine drops a row the day after `expires`, silently: on 2026-11-10
   // eight of ten rows were dead weight that still read as protection (audit W27).
-  // This runs on the REAL clock on purpose, like knowledge-retention: the cure
-  // is to delete the row (the test then blocks on a retry, which is the policy)
-  // or to land fresh failed-run evidence with a new deadline.
-  const today = new Date().toISOString().slice(0, 10);
+  // Judged on the commit's date (quarantineDay), not the clock: the cure is to
+  // delete the row (the test then blocks on a retry, which is the policy) or to
+  // land fresh failed-run evidence with a new deadline. The status board warns
+  // two days ahead (tools/ci/status-board.mjs quarantineExpiryWarning).
+  const today = quarantineDay();
   const expired = FILE.quarantine.filter((row) => row.expires < today).map((row) => `${row.spec} › ${row.title} (expired ${row.expires})`);
-  assert.deepEqual(expired, [], "delete the expired rows from tests/data/flaky-quarantine.json (AGENTS.md rule 9: a pass on retry is a red)");
+  assert.deepEqual(expired, [], `delete the expired rows from tests/data/flaky-quarantine.json (AGENTS.md rule 9: a pass on retry is a red; judged on the commit date ${today})`);
 });
 
 function verifyQuarantineTitles(rows, listSpecs) {
@@ -354,4 +376,12 @@ test("a bare-matcher signature and an over-long window are both refused", () => 
   assert.equal(windowProblem({ since: "2026-11-01", expires: "2027-01-30" }), "window is 90 days, the cap is 14");
   assert.equal(windowProblem({ since: "2026-11-10", expires: "2026-11-01" }), "expires is before since");
   assert.equal(windowProblem({ since: "2026-11-20", expires: "2026-12-04" }), "");
+});
+
+test("the status board warns two days before a quarantine row's deadline", async () => {
+  const { quarantineExpiryWarning } = await import("../../tools/ci/status-board.mjs");
+  const rows = [{ spec: "tests/specs/track-switch-memory.spec.js", expires: "2026-12-05" }, { spec: "tests/specs/engine-audio-offline.spec.js", expires: "2026-12-10" }];
+  assert.equal(quarantineExpiryWarning(rows, Date.parse("2026-12-02T12:00:00Z")), "");
+  const due = quarantineExpiryWarning(rows, Date.parse("2026-12-03T09:00:00Z"));
+  assert.equal(due.split(" — ")[0], "quarantine rows due within 2 days: track-switch-memory (expires 2026-12-05)", "only the row due within two days is named");
 });

@@ -68,19 +68,18 @@ case "$HEAD" in ""|0000000000000000000000000000000000000000) no "no PR head sha"
 command -v gh >/dev/null 2>&1 || no "no gh"
 BASE="${CURRENT_BASE:-$(current_base)}"
 [ -n "$BASE" ] || no "this run's base SHA is unknown — run the fast tier"
-json="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&status=success&per_page=30" 2>/dev/null)" || no "runs API failed"
-hit="$(printf '%s' "$json" | node -e '
-  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
-    let runs = []; try { runs = JSON.parse(s).workflow_runs || []; } catch (_) {}
-    const self = process.env.GITHUB_RUN_ID || "";
-    const r = runs.find((x) => x.status === "completed" && x.conclusion === "success"
-      && String(x.id) !== self && x.path === ".github/workflows/ci.yml"
-      && x.event === "pull_request");
-    if (r) process.stdout.write(`${r.id} ${Number.isInteger(r.run_attempt) && r.run_attempt > 0 ? r.run_attempt : "unknown"}`);
-  });')"
-[ -n "$hit" ] || no "no green PR ci.yml run on $HEAD"
-attempt="${hit#* }"; hit="${hit%% *}"
-[ "$attempt" = 1 ] || no "ci.yml run $hit passed on attempt $attempt, not its first — run the fast tier"
+# FIRST-ATTEMPT GREEN (#8268, one reader: tools/ci/lib/green.mjs). The NEWEST other ci.yml pull_request run on
+# this head decides: it must have passed on run_attempt 1. An older green under a newer red, or a pass on a re-run,
+# is not reused (AGENTS.md rule 9).
+json="$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&per_page=30" 2>/dev/null)" || no "runs API failed"
+verdict="$(printf '%s' "$json" | node "$(dirname "${BASH_SOURCE[0]}")/lib/green.mjs" --workflows ci.yml --event pull_request --exclude "${GITHUB_RUN_ID:-}" 2>/dev/null)" || verdict=unknown
+rest="${verdict#* }"; hit="${rest%% *}"; why="${rest#* }"
+case "$verdict" in
+  green\ *) ;;
+  pending\ *) no "$why, not a verdict yet — run the fast tier" ;;
+  red\ *) no "$why — run the fast tier" ;;
+  *) no "no green PR ci.yml run on $HEAD" ;;
+esac
 
 # A GREEN RUN IS NOT A RUN THAT TESTED ANYTHING (#2184, 2026-10-15). A skipped
 # job reports success, so a run whose fast-tier jobs skipped (until 2026-11-03 a

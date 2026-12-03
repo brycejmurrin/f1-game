@@ -4,6 +4,7 @@
 // network-blocked), a small circular GPS lap per driver so the map + dots draw.
 import { test, expect } from "@playwright/test";
 import { createRequire } from "node:module";
+import { collectPageErrors } from "../helpers/fixtures.js";
 
 const { LAZY_DATA } = createRequire(import.meta.url)("../../tools/manifest.cjs");
 
@@ -171,8 +172,7 @@ test("a lane can be removed from the tray before loading", async ({ page }) => {
 });
 
 test("mobile replay expansion preserves scrubbing, focus and parent telemetry", async ({ page }) => {
-  const errors = [];
-  page.on("pageerror", error => errors.push(error.message));
+  const errors = collectPageErrors(page);
   await page.setViewportSize({width:390,height:844});
   await dataReady(page);
   for (const file of ["tokens", "components", "dialogs", "data"]) {
