@@ -38,6 +38,7 @@ Visit 4 and visit 5 match on every byte count. The step from visit 1 to visit 4 
 - `Assets._models` is one entry per manifest model id (28), not per visit. `js/assets/pack-index.mjs` holds no GPU cache. `js/workers/bitmap-decode-*.js` keeps no circuit map.
 - `ensureCircuit` / `fetchScenery` call `loadBackendScripts` without `strict: true` (`js/core/lazy-bundles.js:232`, `:297`; skip only when `strict && evaluated.has`, `js/core/script-loader.js:283-284`). Happy-path switches did not show a second eval. Failure-path only.
 - `Tracks.free` (`js/track/tracks.js:490-503`) frees the GPU meshes it uploaded. CPU `pos`/`idx` stay on the live track by `dropRibbonCpuIfReady` (`js/track/tracks.js:826-838`). That is the deferred #1647 mirror, not a second world: Bahrain's second and third visits hold the same 35 MB.
+- Late slice reports, read against this run and not ranked. `BAY_CACHE` stops at 48 (`js/track/scenery/pits.js:18-22`). `previewCL` drops past two shells (`js/track/tracks.js:41`). The build worker's scenery-script set is the struck row in `docs/notes/RUNTIME-HUNT-CIRCUIT-SWITCH-2026-11-27.md`. `TrackScenery` / `TrackDefs` staying resident is that same struck row (eviction freed 0.2 MB). Spa and Silverstone scenery are plain functions (`js/circuits/scenery/spa.js:7`, `silverstone.js:7`); `build-props.js:2293-2297` already runs those inline and names the closure as perf hunt 7's biggest single step. Monaco, which does yield, had 0 rAF gaps at 40 ms. `prepareChunks` drains its generator in one loop (`js/render/three/tlx-chunked.js:538-542`). Driving-line streams only grow (`js/render/three/tlx.js:3135-3147`). None of these climbed on the Bahrain revisit.
 
 ## Hand-off
 
@@ -47,4 +48,4 @@ Still owed, same as #7464: a phone series and a Metal heap snapshot. This box ca
 
 ## Tools used: lsp 15 · grep 7 · read 20 · subagents 9
 
-Subagents (composer-2.5, read-only): prior-art, `js/assets` pack-index, `js/core/lazy-bundles.js`, `js/render/shared/assets.js`, `js/workers`, `js/game.js` `dropTrackWorld`. Three more (`js/track`, `js/render`, `js/circuits`) had not returned when this note was written; the lead traced `Tracks.free`, the TLX ledger, and `Assets.modelsReady` directly. Their self-reported tool lines are not added into the counts above.
+Subagents (composer-2.5, read-only), all nine back: prior-art, `js/assets` pack-index, `js/core/lazy-bundles.js`, `js/render/shared/assets.js`, `js/workers`, `js/game.js` `dropTrackWorld`, `js/track`, `js/render`, `js/circuits`. The three late reports are the bullet above. Their self-reported lsp/grep/read lines are not added into the counts above.
