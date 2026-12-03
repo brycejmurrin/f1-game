@@ -328,7 +328,7 @@ const UpdateCheck = (function () {
     return allowed();
   }
   // SETTINGS BOOT DIAGNOSTICS (#7918 m9): one line from index.html's boot trail (window.__apexBoot).
-  // prev is the boot before the guard's retry reload; "" when neither boot hit an error.
+  // prev is the boot before this one (prev.retry: the guard's retry reload); "" when neither boot hit an error.
   const STAGE_TEXT = { shell: "loading scripts", scripts: "scripts ran", backend: "renderer bound", load: "page loaded", title: "title shown" };
   function bootReport(b) {
     if (!b) return "";
@@ -338,7 +338,7 @@ const UpdateCheck = (function () {
       return label + ": stopped at " + (STAGE_TEXT[f.stage] || f.stage) + ", first error (" + f.kind + ") " + f.msg
         + (r.missing ? ". Missing global: " + r.missing : "") + ".";
     };
-    return [one(b.prev, "Previous boot (before an automatic retry)"), one(b, "This boot")].filter(Boolean).join(" ");
+    return [one(b.prev, b.prev && b.prev.retry ? "Previous boot (before an automatic retry)" : "Previous boot"), one(b, "This boot")].filter(Boolean).join(" ");
   }
 
   // True when the load may go ahead; a refusal is explained to the player once.

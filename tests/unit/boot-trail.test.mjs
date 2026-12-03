@@ -101,3 +101,13 @@ test("a clean boot reports nothing, and no PerformanceObserver still reaches loa
   a.fire("error", { target: { tagName: "SCRIPT", src: "https://x.test/js/circuits/monaco.js", dataset: { apexLazy: "1" } } });
   assert.equal(a.win.__apexBoot.first, null);
 });
+
+test("a caught pre-title error then a manual reload is a previous boot, not an automatic retry", () => {
+  const store = {};
+  const a = boot(store);
+  a.fire("error", { message: "boom", error: new Error("boom") });
+  assert.equal(store["apex26.scriptRetry"], undefined, "no retry was armed");
+  const b = boot(store);
+  assert.equal(b.win.__apexBoot.prev.retry, false);
+  assert.equal(UpdateCheck.bootReport(b.win.__apexBoot), "Previous boot: stopped at loading scripts, first error (error) boom.");
+});
