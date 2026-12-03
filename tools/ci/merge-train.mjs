@@ -972,7 +972,7 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -996,6 +996,12 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
     if (RED_CONCLUSIONS.has(ciRun.conclusion)) return { close: true, outcome: "red", why: `the CI run on the train head ended ${ciRun.conclusion} before its CI check completed` };
   }
   if (gate === "failure" && broadRetest(gateWhy)) return { close: true, outcome: "stale", why: "the gate refused only its retest row, as too broad to re-test (a base too old): no bisect, the cars ride the next fold onto the tip" };
+  // ONE CAR'S OWN REFUSAL (#8353 row 6; #8313, #8234): only the car rows refused and the builder's own read names the
+  // cars whose trusted rows fail. Those cars are the cause, not the fold: close stale, no bisect; planTrain's carVerdict
+  // leaves them out until their rows pass. A car-row refusal no car repeats (the purity proof) stays red.
+  if (gate === "failure" && carRowsOnly(gateWhy) && carRefusals.length) {
+    return { close: true, outcome: "stale", carRefused: carRefusals, why: `only the car rows refused: ${carRefusals.map((c) => `#${c.pr} (${c.why})`).join(", ")}; no bisect, the rest ride the next fold onto the tip and ${carRefusals.length > 1 ? "those cars wait" : "that car waits"} until ${carRefusals.length > 1 ? "their" : "its"} own rows pass` };
+  }
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
   if (gate === "success" && stuck) return stuckGreen(stuck);
   return { close: false };
@@ -1011,6 +1017,32 @@ export function broadRetest(desc) {
   const words = d.split(/\s+/);
   const bad = words.filter((w) => /^[a-z]+=(?:FAIL|WAIT)$/.test(w));
   return words.includes(RETEST_BROAD) && bad.length === 1 && bad[0] === "retest=FAIL";
+}
+
+/** The train gate's car rows (merge-gate: a train's config and raise rows are its cars' own, trainRow). */
+export const CAR_GATE_ROWS = Object.freeze(["config", "raise"]);
+/** A `gate` description refusing ONLY car rows: `<row>=FAIL` on config (and raise, which follows it) and no other
+ *  `=FAIL` or `=WAIT`. Pure. */
+export function carRowsOnly(desc) {
+  const d = String(desc || "");
+  if (!d.startsWith("= merge-gate refused — ")) return false;
+  const bad = d.split(/\s+/).filter((w) => /^[a-z]+=(?:FAIL|WAIT)$/.test(w)).map((w) => w.split("=")[0]);
+  return bad.includes("config") && bad.every((r) => CAR_GATE_ROWS.includes(r));
+}
+
+/** The cars of a train whose OWN trusted rows refuse now (carVerdict through `gateOf`, merge-gate evaluate trusted as a
+ *  train car). A car that moved or merged is trainDisposition's; an unreadable verdict (a gate error) names no car. */
+export function carRefusalsOf({ manifest, cars, gateOf }) {
+  const out = [];
+  for (const c of manifest?.cars || []) {
+    const p = cars.get(c.pr);
+    if (!p || p.merged_at || String(p.head?.sha || "").toLowerCase() !== c.head) continue;
+    const v = gateOf(c.pr, c.head);
+    if (!v || v.error) continue;
+    const cv = carVerdict(v, c.head);
+    if (!cv.ok) out.push({ pr: c.pr, why: cv.why });
+  }
+  return out;
 }
 
 /** Minutes a train's `gate` success may stay unarmed before the builder closes it (about two train cycles). */
@@ -1665,8 +1697,11 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       }
       const g = gateStatus(t.head.sha, request);
       const orphan = unlabeledTrain(t, now);
+      // ONE CAR'S OWN REFUSAL (#8353 row 6): read the cars' own rows only when nothing but the car rows refused.
+      const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
+        ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
       let d = orphan ? { close: true, outcome: "stale", why: orphan }
-        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
       if (!d.close) {
         if (d.unreadable) log(`  train #${t.number}: ${d.why}`);
         if (!running) { running = t; runNoteOf = runNote; }
@@ -1696,6 +1731,10 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
+      }
+      for (const c of d.carRefused || []) { // ONE CAR'S OWN REFUSAL (#8353 row 6): that car hears why it was left out
+        const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} closed (stale) — this PR's own gate rows refused: ${c.why}.\n\nThe other cars ride the next fold onto the tip with no bisect; this PR boards again once its own rows pass (an open Plan item other than \`land:\` refuses the plan row while it rides).\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+        if (r.error) log(`  (refusal comment on #${c.pr} not posted: ${r.error})`);
       }
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
