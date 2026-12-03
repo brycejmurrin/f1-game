@@ -337,3 +337,81 @@ test("a settings-spoiled TT lap cannot replace accepted timing, including the ne
     assert.equal(g.G.ttLaps.length, 2);
   } finally { g.close(); }
 });
+
+// #8162: an out-lap that opens under the pit limiter (pitState "out" — the machine
+// does not re-latch the flag) used to clear incidentInvalidLap at Bahrain's line,
+// which sits in the pit window, and then set the TT best once the limiter lifted.
+test("a Bahrain pit-limited out-lap stays ineligible through the final crossing (#8162)", async () => {
+  const g = await createGame({ track: "bahrain" });
+  try {
+    g.G.daily.stop();
+    g.G.timeTrial = true;
+    g.G.raceWeather = "dry";
+    await g.G.startRace();
+    g.apex.go();
+    g.apex.headless(true);
+    const { G } = g, p = G.player, L = G.track.total;
+    const heldAt = (metres) => {
+      const s = ((L + metres) % L + L) % L;
+      g.apex.jump(s / L, 25, 0, { keepLap: true });
+      p.pitState = "out";
+      p.incidentInvalidLap = false;
+      return !!G.pits.held(p);
+    };
+    let openAt = null;
+    for (let m = -8; m >= -500 && openAt == null; m -= 10) {
+      if (heldAt(m) && heldAt(m + 25)) openAt = m;
+    }
+    p.pitState = "none";
+    p.incidentInvalidLap = false;
+    let report = { opened: openAt != null };
+    if (openAt != null) {
+      armLap(g, 90);
+      crossLine(g);
+      const cleanBest = p.best, cleanRecord = G.ttRecord;
+      p.pitState = "out";
+      p.incidentInvalidLap = false;
+      p.lapTime = (Number.isFinite(cleanBest) ? cleanBest : 90) + 10;
+      g.apex.jump(((L + openAt) % L) / L, 25, 0, { keepLap: true });
+      p.pitState = "out";
+      p.incidentInvalidLap = false;
+      const from = p.lap;
+      let heldOnCross = false;
+      for (let i = 0; i < 600 && p.lap === from; i++) {
+        g.apex.step(1 / 60, 1);
+        if (p.lap !== from) heldOnCross = !!G.pits.held(p);
+      }
+      p.pitState = "none";
+      g.apex.jump((L - 30) / L, 40, 0, { keepLap: true });
+      const invalidAfterLeave = p.incidentInvalidLap;
+      const left = !G.pits.held(p);
+      p.lapTime = 5;
+      const beforeFinal = p.lap;
+      for (let i = 0; i < 600 && p.lap === beforeFinal; i++) g.apex.step(1 / 60, 1);
+      report = {
+        opened: true,
+        heldOnCross,
+        left,
+        invalidAfterLeave,
+        crossed: p.lap !== beforeFinal,
+        bestFinite: Number.isFinite(cleanBest),
+        best: p.best,
+        record: G.ttRecord,
+        cleanBest,
+        cleanRecord,
+      };
+    }
+    assert.deepEqual(report, {
+      opened: true,
+      heldOnCross: true,
+      left: true,
+      invalidAfterLeave: true,
+      crossed: true,
+      bestFinite: true,
+      best: report.cleanBest,
+      record: report.cleanRecord,
+      cleanBest: report.cleanBest,
+      cleanRecord: report.cleanRecord,
+    });
+  } finally { g.close(); }
+});
