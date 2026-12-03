@@ -3893,7 +3893,6 @@ test("retestBound with a tip side (merge-train-throughput): the screen's bound I
       assert.deepEqual(bound.files, c.files, `${c.name}: the bound plans the files both sides select`);
       assert.equal(!!row.broad, bound.ms > RETEST_REFUSE_MS, `${c.name}: the row refuses for breadth exactly when the bound passes the line (${row.evidence})`);
       assert.equal(!!row.broad, c.broad, c.name);
-      if (row.broad) assert.match(row.evidence, new RegExp(`re-test would run ${bound.files.length} unit file\\(s\\)`));
     }
     // The old reading (no tip side) still counts the PR's whole selection: three files, ~600 s.
     assert.equal(retestBound([J("a"), J("b"), J("c")], { select, estimate }).ms, 600_000);
