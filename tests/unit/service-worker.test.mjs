@@ -1787,7 +1787,7 @@ async function runRepair({ onLine, fetchImpl, names = ["apex26-320", "other-proj
   const failed = "https://x.test/js/a.js?v=1";
   const caches = new Map(names.map((n) => [n, new Set([failed, "https://x.test/js/b.js?v=2", "__apex_install_settled__"])]));
   const open = async (n) => { if (!caches.has(n)) caches.set(n, new Set()); const c = caches.get(n); return { delete: async (u) => c.delete(u) }; };
-  const calls = { reload: 0, shown: [] };
+  const calls = { reload: 0, shown: [], boot: { src: "" }, saved: 0 };
   const store = new Map();
   const ctx = vm.createContext({
     window: { addEventListener: (type, fn) => { if (type === "error") listeners.error = fn; } },
@@ -1798,6 +1798,9 @@ async function runRepair({ onLine, fetchImpl, names = ["apex26-320", "other-proj
     fetch: fetchImpl,
     show: (...a) => calls.shown.push(a),
     recordError: () => {},
+    // #7918 m9: the boot trail is declared above the sliced block; the repair records the failed src and saves it.
+    boot: calls.boot,
+    saveBoot: () => { calls.saved++; },
     Promise,
   });
   ctx.window.caches = ctx.caches;
@@ -1835,6 +1838,10 @@ test("the broken-install repair drops only the failed URL from apex26- generatio
   }
   for (const n of ["apex26-voice", "other-proj"]) assert.equal(r.entries[n].length, 3, n + " untouched (#4479, shared origin)");
   assert.equal(r.calls.reload, 1);
+  // #7918 m9: the trail names the failed tag and is saved as an automatic retry before the reload.
+  assert.equal(r.calls.boot.src, "https://x.test/js/a.js?v=1");
+  assert.equal(r.calls.boot.retry, 1);
+  assert.ok(r.calls.saved >= 1, "trail saved before the reload");
 });
 
 // ── The error catcher's reason serializer (same inline shell, other half) ──

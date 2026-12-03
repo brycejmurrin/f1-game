@@ -201,6 +201,7 @@ The session side of the phone bridge (skill phone-bridge): read-only watchers of
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **bridge/overlay.mjs** | Phone-bridge overlay: a `dom` reply's element boxes drawn over a `snap` JPEG as one SVG, from files or the issue. | phone-bridge |
 | **bridge/watch.mjs** | Phone-bridge watcher for Monitor: one line per new OWNER `apex-result`/hello; rate-limit backoff; never posts. | phone-bridge |
 
 ### `tools/check/`

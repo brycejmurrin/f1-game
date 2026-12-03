@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-1w1yl/TNcaFZP0XfX2zkL2S38GnupgOV68Xh6JN4HBg=' 'sha256-63DOtKbAFjuLShpe6j+y09XKhwCoHWjv5i/dwaPLCUE=' 'sha256-rRCUE+YvfRr2q8WXGMvSesHb84Lhqt92fxdk9ppVtck=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-1w1yl/TNcaFZP0XfX2zkL2S38GnupgOV68Xh6JN4HBg=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-rRCUE+YvfRr2q8WXGMvSesHb84Lhqt92fxdk9ppVtck=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -427,8 +427,40 @@
       window.__apexErrors.push({ t: Date.now(), kind: kind, msg: String(msg || "").slice(0, 400),
                                  detail: String(detail || "").slice(0, 800) });
       if (window.__apexErrors.length > 40) window.__apexErrors.shift();
+      if (kind !== "lazy-script") bootFirst(kind, msg);
     } catch (_) { /* never let reporting be the thing that throws */ }
   }
+  // BOOT TRAIL (#7918 m9). The scriptRetry reload below wipes the page, and the
+  // first boot error went with it: a healed boot could not say what had broken,
+  // or how far it got. The trail (stage reached, first error, first missing
+  // global) rides sessionStorage across that one reload; the next boot reads it
+  // back as __apexBoot.prev and Settings shows it (UpdateCheck.bootReport).
+  // Stages only advance: shell → scripts (DOMContentLoaded) → backend → load → title.
+  var BOOT_KEY = "apex26.bootTrail", STAGES = ["shell", "scripts", "backend", "load", "title"];
+  var boot = window.__apexBoot = { stage: "shell", first: null, missing: "", src: "", done: false, prev: null };
+  try { boot.prev = JSON.parse(sessionStorage.getItem(BOOT_KEY) || "null"); sessionStorage.removeItem(BOOT_KEY); } catch (_) {}
+  function saveBoot() {
+    try { sessionStorage.setItem(BOOT_KEY, JSON.stringify({ stage: boot.stage, first: boot.first, missing: boot.missing, src: boot.src, retry: !!boot.retry, t: Date.now() })); } catch (_) {}
+  }
+  function bootStage(s) {
+    if (boot.done || STAGES.indexOf(s) <= STAGES.indexOf(boot.stage)) return;
+    boot.stage = s; boot.done = s === "title";
+  }
+  function bootFirst(kind, msg) {
+    if (boot.done) return;
+    // Chrome/Firefox "X is not defined", Safari "Can't find variable: X": the first names the missing eager global.
+    var m = /Can't find variable: ([\w$]+)|([\w$]+) is not defined/.exec(msg);
+    if (m && !boot.missing) boot.missing = m[1] || m[2];
+    if (!boot.first) boot.first = { stage: boot.stage, kind: kind, msg: String(msg).slice(0, 200) };
+    saveBoot();
+  }
+  try { document.addEventListener("DOMContentLoaded", function () { bootStage("scripts"); }); } catch (_) {}
+  window.addEventListener("load", function () { bootStage("load"); });
+  try {
+    new PerformanceObserver(function (l) {
+      l.getEntries().forEach(function (e) { bootStage(e.name === "backend:bound" ? "backend" : e.name === "title:shown" ? "title" : ""); });
+    }).observe({ type: "mark", buffered: true });
+  } catch (_) { /* no observer: the trail stops at "load" */ }
   window.__apexReportError = function (where, err) {
     var text = serializeReason(err);
     recordError("caught", "Caught @ " + where + ": " + text, err && err.stack);
@@ -512,6 +544,8 @@
     // degradation path. Reloading stepped on all of it.
     if (el.dataset && el.dataset.apexLazy === "1") { recordError("lazy-script", el.src, "injected at runtime; graceful fallback applies"); return; }
     scriptFailed = true;
+    if (!boot.src) boot.src = el.src;
+    recordError("script", "Module failed to load: " + el.src, "shell tag");   // saves the trail before any reload
     var already;
     try { already = sessionStorage.getItem(RETRY_KEY); } catch (_) { already = "1"; }
     if (already) {
@@ -522,6 +556,7 @@
     }
     try { sessionStorage.setItem(RETRY_KEY, "1"); } catch (_) {}
     window.__apexScriptRepair = 1;
+    boot.retry = 1; saveBoot();   // only this reload is "an automatic retry"; a manual one after a caught error is not
     var go = function () { location.reload(); };
     // OFFLINE IS NOT A BROKEN INSTALL. With no network a missing shell-tag entry
     // is a cache miss, and sweeping apex26-* would delete the only copy of the
