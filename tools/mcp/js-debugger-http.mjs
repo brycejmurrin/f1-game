@@ -4,6 +4,7 @@ import { DebugSession } from "./js-debugger-session.mjs";
 import { handleRpc, TOOLS } from "./js-debugger-mcp.mjs";
 
 const DEFAULT_PORT = 3714;
+const SHUTDOWN_DRAIN_MS = 250;
 export function debuggerPort(raw = process.env.APEX_DEBUGGER_PORT) {
   if (raw === undefined) return DEFAULT_PORT;
   if (!/^\d+$/.test(String(raw)) || Number(raw) < 0 || Number(raw) > 65535) throw Error("APEX_DEBUGGER_PORT must be 0..65535 (0 only for serve-http)");
@@ -77,10 +78,18 @@ export async function startDebuggerHttp({ port = debuggerPort(), session = new D
         // An incomplete upload has not dispatched a debugger command. Do not
         // let it hold a paused Chrome hostage while waiting for a body timeout.
         for (const req of uploads) req.destroy();
-        await Promise.allSettled([...pending]);
-        const cleanup = await session.detach();
-        server.closeAllConnections(); await stopped;
-        return cleanup;
+        // Give quick replies a chance to finish. Long evaluations and profile
+        // stops must not delay detaching an owned target during shutdown.
+        let deadline;
+        try {
+          if (pending.size) await Promise.race([Promise.allSettled([...pending]),
+            new Promise(resolve => { deadline = setTimeout(resolve, SHUTDOWN_DRAIN_MS); })]);
+          return await session.detach();
+        } finally {
+          clearTimeout(deadline);
+          server.closeAllConnections();
+          await stopped;
+        }
       })();
       return closePromise;
     },

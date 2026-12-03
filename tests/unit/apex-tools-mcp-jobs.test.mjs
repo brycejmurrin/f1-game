@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, MCP, rpc, callCli, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
@@ -192,6 +193,83 @@ test("a job's reported log is the file holding its output, and status tails it",
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
+test("job history merges memory and disk, filters before paging, and resumes past new arrivals", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-history-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {} });
+  const { ctx } = extrasCtx({ ROOT: fake, spawnJob: () => child });
+  const { handlers } = createExtras(ctx);
+  const body = (r) => JSON.parse(r.content[0].text);
+  const status = (args = {}) => body(handlers.apex_job_status(args));
+  const ids = (p) => p.jobs.map((j) => j.jobId);
+  const { jobId: memory } = body(handlers.apex_job_start({ kind: "float_all" }));
+  assert.equal(typeof memory, "string");
+  child.emit("exit", 0, null);
+  const dir = "artifacts/logs/apex-jobs";
+  const memoryManifest = path.join(fake, dir, `${memory}.json`);
+  const record = JSON.parse(fs.readFileSync(memoryManifest, "utf8"));
+  fs.writeFileSync(memoryManifest, JSON.stringify({ ...record, state: "failed", exit: 7 }));
+  const write = (kind, n, state, started) => {
+    const id = jid(kind, n);
+    const base = `${dir}/${id}`;
+    fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({ id, kind, state, started, ended: started + 1,
+      exit: state === "done" ? 0 : 7, log: `${base}.log`, stderr: `${base}.err`, exitReceipt: true, argv: [] }));
+    return id;
+  };
+  const tied = record.started - 2000;
+  const last = write("float_all", 602, "done", tied);
+  const middle = write("float_all", 601, "done", tied);
+  const other = write("verify_all", 600, "done", tied);
+  const failed = write("float_all", 603, "failed", tied - 1);
+  for (let n = 610; n < 630; n++) write("verify_all", n, "done", tied - n);
+
+  const first = status();
+  assert.deepEqual(ids(first).slice(0, 5), [memory, middle, last, other, failed]);
+  assert.deepEqual([first.total, first.offset, first.limit, first.count, first.nextOffset], [25, 0, 20, 20, 20]);
+  assert.equal(typeof first.nextCursor, "string");
+  assert.equal(first.jobs[0].state, "done");
+  assert.equal(Object.hasOwn(first.jobs[0], "out"), false);
+  assert.deepEqual(ids(status({ state: "failed", kind: "float_all" })), [failed]);
+  assert.deepEqual(ids(status({ state: "running", kind: "float_all" })), []);
+
+  const filters = { state: "done", kind: "float_all", limit: 2 };
+  const filtered = status(filters);
+  assert.deepEqual(ids(filtered), [memory, middle]);
+  assert.deepEqual([filtered.total, filtered.count, filtered.nextOffset], [3, 2, 2]);
+  const end = status({ ...filters, offset: filtered.nextOffset });
+  assert.deepEqual(ids(end), [last]);
+  assert.deepEqual([end.total, end.count, end.nextOffset, end.nextCursor], [3, 1, null, null]);
+  const past = status({ ...filters, offset: 99 });
+  assert.deepEqual([past.jobs, past.total, past.count, past.nextOffset, past.nextCursor], [[], 3, 0, null, null]);
+
+  const newer = write("float_all", 604, "done", record.started + 1);
+  assert.deepEqual(ids(status(filters)), [newer, memory]);
+  const continued = status({ ...filters, cursor: filtered.nextCursor });
+  assert.deepEqual(ids(continued), [last]);
+  assert.deepEqual([continued.total, continued.offset, continued.count, continued.nextCursor], [4, 3, 1, null]);
+  fs.rmSync(path.join(fake, dir, `${middle}.json`));
+  assert.deepEqual(ids(status({ ...filters, cursor: filtered.nextCursor })), [last]);
+  assert.equal(status({ ...filters, state: "failed", cursor: filtered.nextCursor }).error, "bad_args");
+  assert.equal(status({ ...filters, cursor: filtered.nextCursor, offset: 0 }).error, "bad_args");
+
+  const detail = status({ jobId: memory, state: "failed", limit: 1 });
+  assert.equal(detail.state, "done");
+  assert.equal(detail.exit, 0);
+  assert.equal(Object.hasOwn(detail, "count"), false);
+  assert.equal(Object.hasOwn(detail, "nextCursor"), false);
+});
+
+test("job history validates bounded list options through the MCP tool", () => {
+  const jobId = jid("float_all", 608);
+  const bad = [{ kind: "unlisted" }, { offset: -1 }, { offset: 0.5 }, { offset: 100001 }, { limit: 0 }, { limit: 201 },
+    { cursor: "invalid" }, { cursor: "a".repeat(257) }, { jobId, kind: "float_all", wait: 1 }, { jobId, offset: 0 }, { jobId, cursor: "invalid" }];
+  const results = callTools(bad.map((args) => ["apex_job_status", args]));
+  assert.deepEqual(results.map(({ body, isError }) => [body.error, isError]), bad.map(() => ["bad_args", true]));
+  const [list] = callTools([["apex_job_status", { offset: 100000, limit: 200, kind: "float_all" }]]);
+  assert.deepEqual([list.body.ok, list.body.count, list.body.nextOffset, list.body.nextCursor], [true, 0, null, null]);
+});
+
 test("aborting a job-status wait leaves the durable job running", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
@@ -288,6 +366,26 @@ exec /bin/mv "$@"
     assert.deepEqual(bigS.out.counts, { total: 4000 }, "headline keys survive");
     assert.ok(bigS.out.keys.includes("cells") && !("cells" in bigS.out), "the big array is named, not returned");
     assert.ok(JSON.stringify(bigS).length < 40000, `status reply stays small (${JSON.stringify(bigS).length})`);
+
+    const report = { findings: [{ severity: "high", kind: "unsafe", cell: "owned", detail: "inside report" }] };
+    const reportJson = JSON.stringify(report);
+    const insideRel = `${path.relative(fake, dir)}/report.json`;
+    fs.writeFileSync(path.join(fake, insideRel), reportJson);
+    fs.writeFileSync(path.join(fake, "outside-report.json"), reportJson);
+    const linkRel = `${path.relative(fake, dir)}/linked-report.json`;
+    fs.symlinkSync(path.join(fake, "outside-report.json"), path.join(fake, linkRel));
+    const log = path.join(fake, bigS.log);
+    const payload = JSON.parse(fs.readFileSync(log, "utf8"));
+    const withReport = (reportPath) => {
+      fs.writeFileSync(log, JSON.stringify({ ...payload, report: reportPath }));
+      return body(second.handlers.apex_job_status({ jobId: big.jobId })).out;
+    };
+    assert.deepEqual(withReport(insideRel).topFindings, report.findings);
+    assert.equal(withReport("outside-report.json").topFindings, undefined);
+    assert.equal(withReport(linkRel).topFindings, undefined);
+    assert.equal(withReport(path.dirname(insideRel)).topFindings, undefined);
+    fs.writeFileSync(path.join(fake, insideRel), JSON.stringify({ ...report, pad: "0".repeat(5 * 1024 * 1024) }));
+    assert.equal(withReport(insideRel).topFindings, undefined);
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 

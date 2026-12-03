@@ -258,6 +258,81 @@ test("an unresolved window factory and a known missing object member have distin
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("window factory members resolve through the exported callable and its return bindings", async () => {
+  const { dir, w } = lspFixture("lsp-window-factory-");
+  w("jsconfig.json", jsconfig());
+  w("src/factory.js", `const Factory = (() => {
+  function create() {
+    function actual() { return 1; }
+    function internal() { return { privateMember() {} }; }
+    const api = Object.freeze({ race: actual });
+    return api;
+  }
+  return { create };
+})();
+`);
+  w("src/boot.js", `window.runtime = null;
+window.runtime = Factory.create();
+runtime.race();
+window.runtime.race();
+function shadows(runtime) { return runtime.race(); }
+`);
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/boot.js", idleMs: 0 });
+  const call = async (name, args) => {
+    const result = await callTool(lsp, name, args);
+    return { error: result.isError, text: result.content[0].text };
+  };
+  try {
+    const definition = await call("lsp_definition", { symbol: "runtime.race", body: true });
+    assert.equal(definition.error, false, definition.text);
+    assert.equal(definition.text.split("\n")[1], "src/factory.js:3:14  [def] function actual() { return 1; }");
+    const refs = await call("lsp_references", { symbol: "runtime.race", format: "concise" });
+    assert.equal(refs.error, false, refs.text);
+    assert.deepEqual(refs.text.split("\n").slice(1), ["src/boot.js:3:9  [use] (top level)", "src/boot.js:4:16  [use] (top level)", "src/factory.js:3:14  [def] (Factory › create)"]);
+    const missing = await call("lsp_definition", { symbol: "runtime.privateMember" });
+    assert.deepEqual(missing, { error: true, text: "window.runtime (src/boot.js:1) has no member privateMember in its statically resolved factory returns" });
+    for (const [line, column] of [[3, 9], [4, 16]]) {
+      const at = await call("lsp_definition", { file: "src/boot.js", line, column });
+      assert.equal(at.error, false, at.text);
+      assert.equal(at.text.split("\n")[1], definition.text.split("\n")[1]);
+    }
+    const shadowed = await call("lsp_definition", { file: "src/boot.js", line: 5, column: 44 });
+    assert.equal(shadowed.error, false, shadowed.text);
+    assert.equal(shadowed.text.split(" ", 2).join(" "), "0 definitions");
+    assert.deepEqual(shadowed.text.split("\n").slice(1).filter(row => row.startsWith("src/")), []);
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("window factory navigation preserves partial results and declines ambiguous factories", async () => {
+  const { dir, w } = lspFixture("lsp-window-factory-uncertain-");
+  w("src/a.js", `const Branch = { create(dynamic) {
+  if (dynamic) return unknown();
+  return {
+    visible() {},
+  };
+} };
+const Replaced = { create: () => ({ wrong: true }) };
+const Duplicate = { create: () => ({ wrong: true }) };
+`);
+  w("src/b.js", `const Duplicate = { create: () => ({ wrong: false }) };
+Replaced.create = unknown;
+window.BranchApi = Branch.create(flag);
+window.ReplacedApi = Replaced.create();
+window.DuplicateApi = Duplicate.create();
+function install(Branch) { window.ShadowApi = Branch.create(); }
+`);
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+  try {
+    lsp.scan(true);
+    const resolve = (head, member) => lsp.textFallback([head, member], "textDocument/definition");
+    assert.deepEqual((await resolve("BranchApi", "visible")).p, { file: "src/a.js", line0: 3, col0: 4 });
+    for (const [head, member, line, factory] of [["BranchApi", "missing", 3, "Branch"],
+      ["ReplacedApi", "wrong", 4, "Replaced"], ["DuplicateApi", "wrong", 5, "Duplicate"], ["ShadowApi", "visible", 6, "Branch"]]) {
+      await assert.rejects(resolve(head, member), { message: `window.${head} (src/b.js:${line}): cannot verify member ${member}; unresolved values at src/b.js:${line} (${factory}.create())` });
+    }
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // Field test 2026-10-30 (scratch/mcp-field-lsp-debugger-gateway.md A): callers at an
 // exported declaration kept only the export's uses; an out-of-range file+line answered
 // for another name; Head.member references lost the [def] behind a destructured re-export.

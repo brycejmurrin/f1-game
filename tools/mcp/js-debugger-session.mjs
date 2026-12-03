@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Cdp, localUrl, targets } from "./js-debugger-cdp.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
-import { pathSuffixRegex, workflowMethods } from "./js-debugger-workflow.mjs";
+import { pathSuffixRegex, SESSION_PAUSED, workflowMethods } from "./js-debugger-workflow.mjs";
 import { saveOutputArtifact } from "../agent/output.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
@@ -154,7 +154,7 @@ const unregisterExpression = gen => `(()=>{var M=globalThis.${REGISTRY};if(M)del
 export class DebugSession {
   constructor({ discover = targets, open = Cdp.open, sharedEndpoint = runningEndpoint } = {}) {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
-    this.cdp = null; this.pause = null; this.sequence = 0;
+    this.cdp = null; this.pause = null; this.autoResumePause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
     this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
     this.operationGroups = new Set();
@@ -163,7 +163,7 @@ export class DebugSession {
   }
   resetPause() {
     const token = this.pause?.token;
-    this.pause = null; this.objects.clear();
+    this.pause = null; this.autoResumePause = null; this.objects.clear();
     if (token && this.cdp && !this.cdp.closed) this.cdp.send("Runtime.releaseObjectGroup", { objectGroup: token }).catch(() => {});
   }
   // T8/T11: a run whose context or target is gone can never finish; say so instead of staying pending.
@@ -310,7 +310,7 @@ export class DebugSession {
       client = await this.open(ws.href); current(); this.cdp = client; this.clientGeneration = attachGeneration;
       this.lastEndpoint = endpoint;   // stored only after a successful connect
       this.lost = null; this.target = { id: target.id, type: target.type, url: clip(target.url, 1000), title: clip(target.title, 200) };
-      this.generation = randomUUID(); this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
+      this.generation = randomUUID(); this.stepping = false; this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
       client.on("Debugger.scriptParsed", s => {
         if (this.cdp !== client) return;
         if (this.scripts.size >= 2000 && !this.scripts.has(s.scriptId)) this.forgetScript(this.evictable());
@@ -318,11 +318,7 @@ export class DebugSession {
         for (const b of s.resolvedBreakpoints || []) this.resolveBreakpoint(b.breakpointId, b.location);
       });
       client.on("Debugger.breakpointResolved", b => { if (this.cdp === client) this.resolveBreakpoint(b.breakpointId, b.location); });
-      client.on("Debugger.paused", event => {
-        if (this.cdp !== client) return;
-        // Exception log mode records and resumes: the page never visibly stops.
-        if (recordException(this, event)) return;
-        this.resetPause();
+      const publishPause = (event, autoResumeError) => {
         this.markOperations("pending", "paused");
         const owned = (event.hitBreakpoints || []).some(id => this.breakpoints.has(id));
         // Every client with Debugger enabled sees every pause; say when nothing of ours explains it.
@@ -332,15 +328,41 @@ export class DebugSession {
         this.stepping = false;
         this.pause = { token: `${this.generation}:${++this.sequence}`, reason: event.reason, cause,
           exception: ["exception", "promiseRejection"].includes(event.reason) ? this.remember(exceptionPreview(event.data)) : undefined,
+          ...(autoResumeError ? { autoResumeError } : {}),
           hitBreakpoints: event.hitBreakpoints || [],
           frames: event.callFrames.slice(0, 10).map((f, index) => ({ index, functionName: clip(f.functionName, 200),
             url: clip(f.url || this.scripts.get(f.location.scriptId)?.url, 1000), scriptId: f.location.scriptId,
             line: f.location.lineNumber + 1, column: f.location.columnNumber + 1, callFrameId: f.callFrameId,
             scopes: f.scopeChain.slice(0, 6).map(s => ({ type: s.type, name: clip(s.name, 100), object: this.remember(s.object) })) })) };
+        client.emit(SESSION_PAUSED);
+      };
+      client.on("Debugger.paused", event => {
+        if (this.cdp !== client) return;
+        this.resetPause();
+        if (!recordException(this, event)) { publishPause(event); return; }
+        // Keep ordinary logged exceptions invisible. If resume fails and no
+        // newer pause/resume or attachment superseded it, expose real handles.
+        this.autoResumePause = event;
+        const stillCurrent = () => this.autoResumePause === event && this.cdp === client &&
+          !client.closed && this.attachGeneration === attachGeneration;
+        client.send("Debugger.resume").then(() => {
+          if (stillCurrent()) this.autoResumePause = null;
+        }, error => {
+          if (!stillCurrent()) return;
+          this.autoResumePause = null;
+          const detail = clip(error.message, 300);
+          if (!/not paused|can only perform operation while paused/i.test(detail)) {
+            publishPause(event, detail || "Debugger.resume failed");
+          }
+        });
       });
       client.on("Debugger.resumed", () => { if (this.cdp !== client) return; this.resetPause(); this.markOperations("paused", "pending"); });
       client.on("Runtime.executionContextsCleared", () => { if (this.cdp !== client) return; this.resetPause(); this.clearScripts(); this.abortOperations("aborted: context destroyed (page reload or navigation)"); });
-      client.on("Inspector.detached", e => { if (this.cdp === client) this.lost = e?.reason || "inspector detached"; });
+      client.on("Inspector.detached", e => {
+        if (this.cdp !== client) return;
+        this.autoResumePause = null;
+        this.lost = e?.reason || "inspector detached";
+      });
       client.on("Runtime.executionContextDestroyed", event => {
         if (this.cdp !== client) return;
         const wasPaused = !!this.pause;
@@ -394,17 +416,25 @@ export class DebugSession {
   }
   // T13: detach ALWAYS drops the local session, however the CDP cleanup fares (a wedged page, a
   // timed-out evaluate): cleanup runs under one deadline, failures are reported, the daemon stays attachable.
-  async detach(deadlineMs = 4000) {
+  detach(deadlineMs = 4000) {
+    const client = this.cdp;
+    if (client && this.detaching?.client === client) return this.detaching.done;
+    const done = this.detachClient(client, deadlineMs);
+    if (client) {
+      const cleanup = this.detaching = { client, done };
+      const clear = () => { if (this.detaching === cleanup) this.detaching = null; };
+      done.then(clear, clear);
+    }
+    return done;
+  }
+  async detachClient(client, deadlineMs) {
     const detachGeneration = ++this.attachGeneration;
     this.connecting = false;
-    const client = this.cdp;
-    if (!client) { this.pause = null; this.operations.clear(); return { detached: true, cleanupErrors: [] }; }
+    if (!client) { this.resetPause(); this.operations.clear(); return { detached: true, cleanupErrors: [] }; }
     const cleanupErrors = [], cleanupWarnings = [];
     let resumedEventObserved = false, timer;
     const observed = () => { resumedEventObserved = true; };
     client.on("Debugger.resumed", observed);
-    // Drop an active CPU/heap sample so the next attach is not refused.
-    try { await this.stopProfilingQuiet(); } catch { /* best-effort */ }
     // Reset exception pauses and owned breakpoints before resuming the program.
     this.exceptionLog = null;
     const commands = [["Debugger.setPauseOnExceptions", { state: "none" }],
@@ -417,21 +447,23 @@ export class DebugSession {
       const ids = JSON.stringify([...this.logpointRings]);
       commands.push(["Runtime.evaluate", { expression: `(function(ids){var R=globalThis.__apexDbgLog;if(!R)return false;ids.forEach(function(id){delete R[id]});if(!Object.keys(R).length)delete globalThis.__apexDbgLog;return true})(${ids})`, returnByValue: true, silent: true }]);
     }
-    const wasPaused = !!this.pause;
+    const wasPaused = !!(this.pause || this.autoResumePause);
     const cleanup = async () => {
+      const profileCleanup = this.stopProfilingQuiet().catch(() => {});
       await Promise.all(commands.map(async ([method, params]) => {
         try {
           const result = await client.send(method, params, 1000);
           if (result?.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "page evaluation failed");
         } catch (e) { cleanupErrors.push(`${method}: ${clip(e.message)}`); }
       }));
-      for (const method of [...(wasPaused ? ["Debugger.resume"] : []), "Debugger.disable"]) {
+      for (const method of [...(wasPaused && !resumedEventObserved ? ["Debugger.resume"] : []), "Debugger.disable"]) {
         try { await client.send(method, {}, 1000); } catch (e) {
           // Closing the CDP session below disables the domain anyway, so a slow
           // Debugger.disable (full software-GL frames) is a warning, not a failed cleanup.
           (method === "Debugger.disable" ? cleanupWarnings : cleanupErrors).push(`${method}: ${clip(e.message)}`);
         }
       }
+      await profileCleanup;
     };
     try {
       await Promise.race([cleanup().catch(e => { cleanupErrors.push(clip(e.message)); }),
@@ -444,7 +476,7 @@ export class DebugSession {
       // A target-close event can make a new attach possible while old cleanup is
       // still settling. Never let that old detach erase the replacement session.
       if (this.attachGeneration === detachGeneration) {
-        this.cdp = null; this.target = null; this.pause = null; this.objects.clear(); this.exceptionLog = null; this.profiling = null;
+        this.cdp = null; this.target = null; this.resetPause(); this.exceptionLog = null; this.profiling = null;
         this.breakpoints.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.scripts.clear(); this.operationGroups.clear(); this.operations.clear(); this.connecting = false;
       }
     }
@@ -533,9 +565,11 @@ export class DebugSession {
   }
   async control(action, token, waitMs = 1500) {
     const methods = { pause: "Debugger.pause", resume: "Debugger.resume", over: "Debugger.stepOver", into: "Debugger.stepInto", out: "Debugger.stepOut" };
+    const client = this.connected(), generation = this.attachGeneration;
     if (action === "cancel") {
       // Runtime.terminateExecution ends the running script with an uncatchable termination.
-      await this.connected().send("Runtime.terminateExecution");
+      await client.send("Runtime.terminateExecution");
+      this.assertAttachment(client, generation);
       this.abortOperations("cancelled by debugger_control cancel", "cancelled");
       return this.state();
     }
@@ -543,12 +577,14 @@ export class DebugSession {
     else if (this.pause) return this.state();
     const before = this.pause?.token;
     this.stepping = ["over", "into", "out"].includes(action);
-    await this.connected().send(methods[action]);
+    await client.send(methods[action]);
+    this.assertAttachment(client, generation);
     // CDP events, not command acknowledgments, prove the new pause. If resumed
     // has not arrived yet, remove the old frame handles before returning.
     if (action !== "pause" && this.pause?.token === before) { this.resetPause(); this.markOperations("paused", "pending"); }
     // A step normally lands within milliseconds: wait for it so the reply carries the new token.
     if (this.stepping || action === "pause") await this.waitForPause(waitMs);
+    this.assertAttachment(client, generation);
     const st = this.state();
     if (this.stepping && !st.paused) st.note = `No pause within ${waitMs} ms of the step: execution ran on (the stepped frame returned to non-JS) or is still running. Read debugger_state.`;
     return st;
@@ -595,7 +631,7 @@ export class DebugSession {
     this.assertAttachment(client, generation);
     return this.run(expression, awaitPromise, timeoutMs);
   }
-  run(expression, awaitPromise = false, timeoutMs = 600000) {
+  run(expression, awaitPromise = false, timeoutMs = 600000, onComplete) {
     const client = this.connected();
     if (this.pause) throw Error("Use debugger_evaluate while paused");
     // T5: a pending/unknown run no longer blocks. It is marked abandoned (its late result is
@@ -632,6 +668,7 @@ export class DebugSession {
           try {
             Object.assign(operation, { status: r.exceptionDetails ? "exception" : "completed",
               result: operationResult(r, id), ...(operation.timedOut ? { late: true } : {}), ...(cleanupError ? { cleanupError } : {}) });
+            onComplete?.();
           } catch (e) {
             Object.assign(operation, { status: "unknown", error: `Could not retain operation result: ${clip(e.message)}`,
               ...(cleanupError ? { cleanupError } : {}) });

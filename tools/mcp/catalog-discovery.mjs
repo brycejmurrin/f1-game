@@ -5,8 +5,9 @@ import { customizationEnums } from "../car/lib/customization-plan.mjs";
 import { loadAtlas } from "../car/livery-contrast.mjs";
 import { TARGETS, CAM_ALIAS, STATIONS, FIELD_STATIONS } from "../shot/lib/garage-camera-catalog.mjs";
 import { listSurveyLocations } from "../lib/survey-scenarios.mjs";
+import { MISSIONS } from "../ui/explorer/catalog.mjs";
 
-const SECTIONS = ["parts", "liveries", "garage", "locations"];
+const SECTIONS = ["parts", "liveries", "garage", "locations", "missions"];
 export const DISCOVERY_SCHEMA = {
   section: { type: "string", enum: SECTIONS, description: "Optional focused catalog; omitted preserves the existing general catalog." },
   track: { type: "string", minLength: 1, maxLength: 32, description: "Canonical circuit id, required for section locations only." },
@@ -108,12 +109,17 @@ function locationRows({ track }) {
   if (typeof track !== "string" || !track) fail("track is required for section locations");
   return { track, rows: listSurveyLocations(track, null, { oneTrack: true }) };
 }
-const rowBuilders = { parts: partRows, liveries: liveryRows, garage: garageRows, locations: locationRows };
+function missionRows() {
+  return { rows: MISSIONS.map(({ id, goal, actions, oracle }) => ({ id, goal, actionCount: actions.length, oracleType: oracle.type })),
+    planTool: "apex_ui_mission_plan" };
+}
+const rowBuilders = { parts: partRows, liveries: liveryRows, garage: garageRows, locations: locationRows, missions: missionRows };
 export function discoverCatalog(args = {}) {
   if (!SECTIONS.includes(args.section)) fail(`section must be one of ${SECTIONS.join(", ")}`);
   if (args.section !== "parts" && (args.category !== undefined || args.categories !== undefined)) fail("category applies only to parts");
   if (args.section === "garage" && args.team !== undefined) fail("garage camera stations are team-independent");
   if (args.section === "locations" && args.team !== undefined) fail("team does not apply to survey locations");
+  if (args.section === "missions" && args.team !== undefined) fail("team does not apply to UI missions");
   if (args.section !== "locations" && args.track !== undefined) fail("track applies only to section locations");
   const offset = args.offset ?? 0, limit = args.limit ?? 25;
   if (!Number.isInteger(offset) || offset < 0 || offset > 100000) fail("offset must be an integer 0..100000");

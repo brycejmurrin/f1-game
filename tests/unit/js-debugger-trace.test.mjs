@@ -124,6 +124,78 @@ test("exception logging keeps auto-resuming after a failed stop and retries CDP"
   assert.equal(session.exceptionLog, null);
 });
 
+test("failed exception logging starts restore the previous policy and history", async t => {
+  const { session, cdp } = await attached(t);
+  const send = cdp.send.bind(cdp);
+  let rejectAll = true;
+  cdp.send = async (method, params) => {
+    if (method === "Debugger.setPauseOnExceptions" && params.state === "all" && rejectAll) throw Error("injected mode rejection");
+    return send(method, params);
+  };
+  assert.equal((await callTool(session, "debugger_exception_log", { action: "start" })).isError, true);
+  assert.equal((await callTool(session, "debugger_exception_log", { action: "read" })).isError, true);
+  rejectAll = false;
+  await tool(session, "debugger_exceptions", { state: "all" });
+  throwRemote(cdp, { type: "string", value: "ordinary exception pause" });
+  const state = await tool(session, "debugger_state");
+  assert.equal(state.pause.exception.value, "ordinary exception pause");
+  await tool(session, "debugger_control", { action: "resume", pauseToken: state.pause.token });
+
+  await tool(session, "debugger_exception_log", { action: "start", state: "uncaught", max: 2 });
+  throwRemote(cdp, { type: "string", value: "retained entry" });
+  rejectAll = true;
+  assert.equal((await callTool(session, "debugger_exception_log", { action: "start", max: 10 })).isError, true);
+  const log = await tool(session, "debugger_exception_log", { action: "read" });
+  assert.equal(log.state, "uncaught");
+  assert.deepEqual(log.entries.map(row => row.message), ["retained entry"]);
+});
+
+test("automatic exception resume cannot publish a pause after an authoritative resume or newer pause", async t => {
+  const { session, cdp } = await attached(t);
+  const send = cdp.send.bind(cdp);
+  let resume;
+  cdp.send = async (method, params) => {
+    if (method === "Debugger.resume" && resume) {
+      const { promise } = resume;
+      return promise;
+    }
+    return send(method, params);
+  };
+  await tool(session, "debugger_exception_log", { action: "start" });
+  resume = Promise.withResolvers();
+  throwRemote(cdp, { type: "string", value: "obsolete exception" });
+  cdp.emit("Debugger.resumed");
+  resume.reject(Error("late failure after resume"));
+  assert.equal((await tool(session, "debugger_state")).paused, false);
+
+  resume = Promise.withResolvers();
+  throwRemote(cdp, { type: "string", value: "older exception" });
+  cdp.emit("Debugger.paused", { reason: "other", callFrames: [] });
+  const token = (await tool(session, "debugger_state")).pause.token;
+  resume.reject(Error("late failure after newer pause"));
+  const state = await tool(session, "debugger_state");
+  assert.equal(state.pause.token, token);
+  assert.equal(state.pause.reason, "other");
+  assert.equal(state.pause.autoResumeError, undefined);
+  assert.equal((await tool(session, "debugger_exception_log", { action: "read" })).total, 2);
+  resume = null;
+});
+
+test("CDP explicitly reporting execution is running does not restore a logged exception pause", async t => {
+  const { session, cdp } = await attached(t);
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params) => {
+    if (method === "Debugger.resume") throw Error("Can only perform operation while paused.");
+    return send(method, params);
+  };
+  await tool(session, "debugger_exception_log", { action: "start" });
+  throwRemote(cdp, { type: "string", value: "already resumed" });
+  const state = await tool(session, "debugger_state");
+  assert.equal(state.paused, false);
+  assert.equal(state.pause, null);
+  assert.equal((await tool(session, "debugger_exception_log", { action: "read" })).total, 1);
+});
+
 test("listener counts include custom event types named after inherited object properties", async t => {
   const { session, cdp } = await attached(t);
   cdp.listenerTypes = ["constructor", "toString", "__proto__", "__proto__", "click"];

@@ -135,6 +135,8 @@ const answered = r => Array.isArray(r) ? r.length > 0
 
 const sourceStamp = stat => `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}:${stat.ino}`;
 const sourceLanguage = file => /\.(?:[cm]?js|[cm]?ts)$/.test(file);
+// tsgo reports a string-literal member at the name, after the opening quote.
+const quotedKeyOffset = node => node.type === "Literal" && typeof node.value === "string" ? 1 : 0;
 const objectName = n => n?.type === "Identifier" ? n.name : n?.type === "MemberExpression" && !n.computed ? `${objectName(n.object)}.${objectName(n.property)}` : "";
 const iife = n => n?.type === "CallExpression" && ["FunctionExpression", "ArrowFunctionExpression"].includes(n.callee?.type) ? n.callee : null;
 
@@ -553,7 +555,7 @@ export class Lsp {
         if (parent?.type === "AssignmentExpression" && parent.left === node) return;
         const tag = parent?.type === "VariableDeclarator" && parent.init === node ? "alias"
           : "use";
-        t.memberTags.set(node.property.range[0], tag);
+        t.memberTags.set(node.property.range[0] + quotedKeyOffset(node.property), tag);
       });
     }
     const memberTag = t.memberTags.get(t.starts[line0] + col0);
@@ -568,8 +570,9 @@ export class Lsp {
       t.callees = new Set();
       visit(this.astOf(file), n => {
         if (n.type !== "CallExpression" && n.type !== "NewExpression") return;
-        const id = n.callee.type === "MemberExpression" && !n.callee.computed ? n.callee.property : n.callee;
-        if (id.type === "Identifier") t.callees.add(id.range[0]);
+        const member = n.callee.type === "MemberExpression" ? n.callee : null;
+        const id = member?.property || n.callee, quote = quotedKeyOffset(id);
+        if (member?.computed ? quote : id.type === "Identifier") t.callees.add(id.range[0] + quote);
       });
     }
     return t.callees.has(t.starts[line0] + col0) ? "call" : "other";
@@ -824,18 +827,29 @@ export class Lsp {
   // A module's members (an IIFE's inner declarations, or an object literal's keys), exported first.
   async outline({ file, symbol, all = false, offset = 0, limit = MAX_ROWS, concise = false }) {
     await this.prepare();
+    const paginate = (heading, rows) => {
+      if (offset > 0 && offset >= rows.length) return `${heading}\noffset ${offset} is past the last of ${rows.length} rows`;
+      const next = offset + limit;
+      return `${heading}\n${rows.slice(offset, next).join("\n")}${rows.length > next ? `\n… ${rows.length - next} more rows (offset: ${next})` : ""}`;
+    };
+    if (symbol && !file) {
+      const declarations = this.repeatedIifeDecl(symbol, true);
+      if (declarations.length > 1) {
+        const rows = [];
+        for (const declaredFile of new Set(declarations.map(d => d.file))) {
+          const section = await this.outlineRows({ file: declaredFile, symbol, all, concise });
+          rows.push(section.file);
+          for (const row of section.rows) rows.push(row);
+        }
+        return paginate(`multiple declarations of ${symbol}; runtime load order may determine the implementation`, rows);
+      }
+    }
+    const outline = await this.outlineRows({ file, symbol, all, concise });
+    return paginate(outline.file, outline.rows);
+  }
+  async outlineRows({ file, symbol, all, concise }) {
     let f = file && path.relative(this.root, path.resolve(this.root, file)), roots, only = null;
     if (symbol) {
-      if (!file) {
-        const declarations = this.repeatedIifeDecl(symbol, true);
-        const files = [...new Set(declarations.map(d => d.file))];
-        if (declarations.length > 1) {
-          const pages = [];
-          for (const declaredFile of files) pages.push(await this.outline({ file: declaredFile, symbol, all, offset: 0, limit: 2000, concise }));
-          const rows = pages.join("\n").split("\n"), page = rows.slice(offset, offset + limit);
-          return `multiple declarations of ${symbol}; runtime load order may determine the implementation\n${page.join("\n")}${rows.length > offset + page.length ? `\n… ${rows.length - offset - page.length} more rows (offset: ${offset + page.length})` : ""}`;
-        }
-      }
       const g = this.windowDecl(symbol);
       if (file) { f = this.inRoot(file); roots = (await this.outlineOf(f)).filter(r => r.name === symbol); }
       else if (g?.kind === "window") { f = g.file; only = symbol; roots = await this.outlineOf(f); }
@@ -862,13 +876,8 @@ export class Lsp {
       }
       return [...byLine.values()].map(({ m, names }) => row({ ...m, name: names.join(", "), kind: isFn(m) && !FN_KINDS.has(m.kind) ? 12 : m.kind }, tag));
     };
-    const paginate = out => {
-      const pageRows = out.slice(offset, offset + limit);
-      const page = offset > 0 && offset >= out.length ? `offset ${offset} is past the last of ${out.length} rows` : pageRows.join("\n");
-      return `${f}\n${page}${out.length > offset + limit ? `\n… ${out.length - offset - limit} more rows (offset: ${offset + limit})` : ""}`;
-    };
     const moduleRows = !symbol && this.moduleOutline(f, roots, all, row);
-    if (moduleRows) return paginate(moduleRows);
+    if (moduleRows) return { file: f, rows: moduleRows };
     const out = [], group = (title, members, exported, showRest, assigned) => {
       const descendants = [];
       const collect = nodes => { for (const node of nodes) { descendants.push(node); collect(node.children || []); } };
@@ -949,7 +958,7 @@ export class Lsp {
       if (fn) group(`window.${name}  :${i + 1}  IIFE module`, fn.children || [], this.exportsIn(f, fn.range), false, assigned);
       else group(`window.${name}  :${i + 1}  object`, members, new Set(members.map(m => m.name)), false, assigned);
     }
-    return paginate(out);
+    return { file: f, rows: out };
   }
 
   // `overrides` (Map file → text) builds the index from those texts instead of the working tree: the HEAD baseline of
@@ -1324,10 +1333,12 @@ export class Lsp {
           if (key && head && /^[A-Za-z_$][\w$]*$/.test(head)) { m = [null, head]; member = String(key); }
         });
       }
-      if (m && member && (this.facadeOf(m[1]) || /^[A-Z]/.test(m[1]))) {
+      let qualifiedHead = m && (this.facadeOf(m[1]) || /^[A-Z]/.test(m[1])) ? m[1] : null;
+      if (!qualifiedHead && member && /\.\s*$/.test(before)) qualifiedHead = this.windowReceiverAt(first.p);
+      if (qualifiedHead && member) {
         try {
-          const q = await this.at({ symbol: `${m[1]}.${member}`, _qualified: true }, method, extra);
-          if (answered(q.result)) return { ...q, note: [`answered as ${m[1]}.${member} (the checker cannot type ${m[1]} at ${first.p.file}:${first.p.line0 + 1})`, q.note].filter(Boolean).join("; ") };
+          const q = await this.at({ symbol: `${qualifiedHead}.${member}`, _qualified: true }, method, extra);
+          if (answered(q.result)) return { ...q, note: [`answered as ${qualifiedHead}.${member} (the checker cannot type ${qualifiedHead} at ${first.p.file}:${first.p.line0 + 1})`, q.note].filter(Boolean).join("; ") };
         } catch { /* keep the honest empty answer below */ }
       }
     }
@@ -1462,6 +1473,80 @@ export class Lsp {
     const near = nearNames(name, pool);
     return near.length ? `; did you mean ${near.join(" / ")}?` : "";
   }
+  windowReceiverAt({ file, line0, col0 }) {
+    let head = null;
+    visit(this.astOf(file), n => {
+      if (n.type !== "MemberExpression" || n.computed || n.property.loc.start.line - 1 !== line0 || n.property.loc.start.column !== col0) return;
+      const name = objectName(n.object).replace(/^window\./, "");
+      if (this.isGlobalHead(file, n.object, name) && this.windowDecl(name)?.kind === "window") head = name;
+    });
+    return head;
+  }
+  factorySlotWritten(file, binding, member) {
+    for (const f of binding.scope.type === "global" ? this.mtimes.keys() : [file]) {
+      if (f.endsWith(".ts") || !this.textOf(f).text.includes(binding.name)) continue;
+      const refs = this.lexicalRefs(f);
+      let written = false;
+      visit(this.astOf(f), n => {
+        const target = n.type === "AssignmentExpression" ? n.left :
+          n.type === "UpdateExpression" || n.type === "UnaryExpression" && n.operator === "delete" ? n.argument : null;
+        if (written || target?.type !== "MemberExpression" || target.object.type !== "Identifier" || target.object.name !== binding.name) return;
+        const receiver = refs.get(target.object.range[0]);
+        if (receiver !== binding && (f === file || receiver !== null)) return;
+        const key = target.computed ? target.property.value : target.property.name;
+        written = key === undefined || String(key) === member;
+      });
+      if (written) return true;
+    }
+    return false;
+  }
+  // Follow a window assignment's Factory.create() through a unique lexical or
+  // script-global object and its own exported callable, never a similarly named method.
+  windowFactoryMembers(file, init) {
+    const callee = init?.callee;
+    if (init?.type !== "CallExpression" || init.optional || callee.type !== "MemberExpression" ||
+      callee.computed || callee.optional || callee.object.type !== "Identifier") return null;
+    const receiver = callee.object, member = callee.property.name;
+    let binding = this.lexicalRefs(file).get(receiver.range[0]);
+    if (binding === null || binding?.scope.type === "global") {
+      const sources = [];
+      for (const f of this.mtimes.keys()) {
+        if (f.endsWith(".ts") || !this.textOf(f).text.includes(receiver.name)) continue;
+        const global = [...this.lexicalRefs(f).values()].find(v => v?.name === receiver.name && v.scope.type === "global");
+        if (global) sources.push({ file: f, binding: global });
+      }
+      if (sources.length !== 1) return null;
+      ({ file, binding } = sources[0]);
+    }
+    const decl = binding?.defs?.length === 1 ? binding.defs[0] : null;
+    if (decl?.type !== "Variable" || decl.parent?.kind !== "const" || decl.node.id.type !== "Identifier" ||
+      this.factorySlotWritten(file, binding, member)) return null;
+    const exported = this.objectMembers(file, decl.node.init);
+    if (exported.uncertain) return null;
+    const slots = exported.nodes.filter(p => String(p.key.name ?? p.key.value) === member);
+    if (slots.length !== 1 || slots[0].kind !== "init") return null;
+    let fn = slots[0].value;
+    if (fn.type === "Identifier") {
+      const target = this.lexicalRefs(file).get(fn.range[0]);
+      if (target?.defs?.length !== 1 || target.references.some(r => r.isWrite() && !r.init)) return null;
+      const node = target.defs[0].node;
+      fn = node.type === "VariableDeclarator" ? node.init : node;
+    }
+    const callable = n => ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(n?.type);
+    if (!callable(fn) || fn.async || fn.generator) return null;
+    let values, fallsThrough = false;
+    if (fn.body.type === "BlockStatement") {
+      values = [];
+      visitParents(fn.body, (n, parents) => {
+        if (n.type === "ReturnStatement" && !parents.some(callable)) values.push(n.argument);
+      });
+      fallsThrough = !["ReturnStatement", "ThrowStatement"].includes(fn.body.body.at(-1)?.type);
+    } else values = [fn.body];
+    const shapes = values.map(value => this.objectMembers(file, value));
+    return { file, anchor: `${objectName(callee)} at ${file}:${fn.loc.start.line}`,
+      nodes: [...new Set(shapes.flatMap(shape => shape.nodes))],
+      uncertain: fallsThrough || !values.length || shapes.some(shape => shape.uncertain) };
+  }
   async textFallback(parts, method, head, extra = {}) {
     const [h, member] = [parts.slice(0, -1).join("."), parts.at(-1)];
     const d = this.windowDecl(h) || this.repeatedIifeDecl(h);
@@ -1475,7 +1560,8 @@ export class Lsp {
     if (!d) throw Error(`symbol not found: ${h} is not a global the checker or a window.${h} assignment declares${this.didYouMean(h, this.globalNames()) || this.elsewhere(h)}`);
     // Read the actual assignment/initializer and its exported object. A later
     // object or an internal helper is never evidence of a member on this owner.
-    const defs = [], unresolved = new Set();
+    const defs = [], unresolved = new Set(), factories = new Set();
+    let populatedOwners = 0;
     const owners = d.kind === "window" ? this.windowDecl(h, true).filter(x => x.kind === "window")
       : d.kind === "script" ? this.repeatedIifeDecl(h, true) : [d];
     for (const owner of owners) {
@@ -1490,20 +1576,22 @@ export class Lsp {
         }
       });
       for (const init of candidates) {
-        const fn = init?.type === "CallExpression" && ["FunctionExpression", "ArrowFunctionExpression"].includes(init.callee.type) ? init.callee : null;
-        const returns = fn ? fn.body.type === "BlockStatement"
-          ? fn.body.body.filter(n => n.type === "ReturnStatement").map(n => n.argument) : [fn.body] : [init];
-        for (const value of returns) {
-          const resolved = this.objectMembers(owner.file, value);
-          const found = { ...resolved, nodes: resolved.nodes.filter(p => String(p.key.name ?? p.key.value) === member) };
-          if (found.uncertain) {
-            const factory = !fn && init?.type === "CallExpression" ? objectName(init.callee) : "";
-            unresolved.add(`${owner.file}:${owner.line0 + 1}${factory ? ` (${factory}())` : ""}`);
-          }
-          for (const prop of found.nodes) {
-            const at = this.propertyTarget(owner.file, prop);
-            defs.push({ uri: this.uriOf(owner.file), range: { start: { line: at.loc.start.line - 1, character: at.loc.start.column } } });
-          }
+        // A boot-time null placeholder contributes no API members.
+        if (owner.kind === "window" && init?.type === "Literal" && init.value === null) continue;
+        populatedOwners++;
+        const factory = owner.kind === "window" ? this.windowFactoryMembers(owner.file, init) : null;
+        const { nodes, uncertain, file = owner.file } = factory || this.objectMembers(owner.file, init);
+        if (factory) factories.add(factory.anchor);
+        if (uncertain) {
+          const call = init?.type === "CallExpression" ? objectName(init.callee) : "";
+          unresolved.add(`${owner.file}:${owner.line0 + 1}${call ? ` (${call}())` : ""}`);
+        }
+        for (const prop of nodes) {
+          if (String(prop.key.name ?? prop.key.value) !== member) continue;
+          const at = this.propertyTarget(file, prop), uri = this.uriOf(file);
+          const start = { line: at.loc.start.line - 1, character: at.loc.start.column };
+          if (!defs.some(d => d.uri === uri && d.range.start.line === start.line && d.range.start.character === start.character))
+            defs.push({ uri, range: { start } });
         }
       }
     }
@@ -1521,7 +1609,7 @@ export class Lsp {
     if (!defs.length) {
       const owner = `${d.kind === "window" ? `window.${h}` : h} (${d.file}:${d.line0 + 1})`;
       if (unresolved.size) throw Error(`${owner}: cannot verify member ${member}; unresolved values at ${[...unresolved].slice(0, 6).join(", ")}`);
-      throw Error(`${owner} has no member ${member}`);
+      throw Error(`${owner} has no member ${member}${factories.size ? " in its statically resolved factory returns" : ""}`);
     }
     // B2 (2026-11-20): a placeholder global (js/race/session-stub.js `var PitLane = { zoneOf: () => null }`) came first
     // and was reported as THE declaration, and the real module's shorthand export was never followed to its function
@@ -1534,7 +1622,8 @@ export class Lsp {
       for (const x of defs.slice(before)) if (x.targetUri && !x.uri) { x.uri = x.targetUri; x.range = x.targetSelectionRange || x.targetRange; }
     }
     const qualifications = [];
-    if (owners.length > 1 || defs.length > 1) qualifications.push("multiple assignments/member contributions; candidates shown; runtime load order may determine the winner");
+    if (factories.size) qualifications.push(`factory return: ${[...factories].slice(0, 6).join(", ")}`);
+    if (populatedOwners > 1 || defs.length > 1) qualifications.push("multiple assignments/member contributions; candidates shown; runtime load order may determine the winner");
     if (unresolved.size) qualifications.push("a spread or dynamic source participates in overwrite order; candidates shown in source order");
     const ownerNote = d.kind === "cjs" ? `text match: ${d.file} ends in module.exports, so the checker scopes ${h} to that file`
       : d.kind === "script" ? `text match: repeated top-level var ${h} IIFEs form a reinjected browser global`
@@ -1588,21 +1677,21 @@ export class Lsp {
   // `typeof H !== "undefined" ? H : {}`, `(typeof H !== "undefined" && H) || {}`,
   // and `H || {}` / `window.H || {}` (e.g. `const PC = …` then `PC.VMAX`).
   /** The note a semantic zero gets when text still finds `.name` accesses: [] when it finds none. */
-  zeroUseNote(a, p) {
+  zeroUseNote(a, p, scope) {
     const name = a.symbol ? a.symbol.split(".").at(-1) : /^[\w$]+/.exec((this.textLines(p.file)[p.line0] || "").slice(p.col0))?.[0];
-    const hits = this.memberTextHits(name);
+    const hits = this.memberTextHits(name, scope);
     if (!hits.length) return [];
     const at = hits.slice(0, 6).map(h => `${h.file}:${h.line0 + 1}`).join(", ");
     return [`0 semantic uses, but ${hits.length} text match${hits.length === 1 ? "" : "es"} of .${name} (a member on an object the checker cannot type, e.g. a factory's return; verify each): ${at}${hits.length > 6 ? ", …" : ""}`];
   }
   // A semantic zero whose `.name` text accesses exist: those sites AS ROWS, so the header counts them. A header
   // reading "0 references" over a note listing 11 sites (refs penaltyWhy, 2026-11-20) taught agents to grep instead.
-  zeroUseRows(a, p) {
+  zeroUseRows(a, p, scope) {
     // A qualified Head.member answer already ran the head-aware text fallback, which drops shadowed and unguarded
     // heads on purpose: there, every-`.member` rows would add exactly those. Rows only for a bare name or a position.
     if (a.symbol && a.symbol.includes(".")) return null;
     const name = a.symbol ? a.symbol.split(".").at(-1) : /^[\w$]+/.exec((this.textLines(p.file)[p.line0] || "").slice(p.col0))?.[0];
-    const hits = this.memberTextHits(name);
+    const hits = this.memberTextHits(name, scope);
     if (!hits.length) return null;
     const uses = hits.map(h => ({ uri: this.uriOf(h.file), range: { start: { line: h.line0, character: h.col0 }, end: { line: h.line0, character: h.col0 + name.length } } }));
     return { uses, note: `0 semantic uses; all ${hits.length} row${hits.length === 1 ? " is a text match" : "s are text matches"} of .${name} (a member on an object the checker cannot type; verify each)` };
@@ -1680,7 +1769,7 @@ export class Lsp {
     add("", /\.(?:html|js|mjs)$/); add("worker", /\.(?:js|mjs)$/);
     return this._outside = out.filter(f => !f.startsWith(`${this.src}/`));
   }
-  outsideNote(a, p) {
+  outsideNote(a, p, scope) {
     const symbol = a.symbol || /^[\w$]+/.exec((this.textLines(p.file)[p.line0] || "").slice(p.col0))?.[0];
     if (!symbol || !/^[\w$.]+$/.test(symbol)) return [];
     // A position query names a bare identifier: only a script GLOBAL can be used by another page or the
@@ -1692,6 +1781,7 @@ export class Lsp {
     const parts = symbol.split("."), esc = x => x.replace(/[$]/g, "\\$");
     const re = new RegExp(`(?<![\\w$])${parts.map(esc).join("\\s*\\??\\.\\s*")}(?![\\w$])`, "g"), hits = [];
     for (const f of this.outsideFiles()) {
+      if (!inScope(f, scope)) continue;
       let text;
       try { text = fs.readFileSync(path.join(this.root, f), "utf8"); } catch { continue; }
       if (!text.includes(parts.at(-1))) continue;
@@ -1706,7 +1796,7 @@ export class Lsp {
    *  (a `bag` or `deps` argument): not followed, so the caller states it instead of a silent short count. */
   patternRows(h, member, scope = null) {
     const rows = [], others = [], unwrap = n => { while (n?.type === "ParenthesizedExpression") n = n.expression; return n; };
-    const loc = (f, id, via) => ({ uri: this.uriOf(f), range: { start: { line: id.loc.start.line - 1, character: id.loc.start.column } }, ...(via ? { via } : {}) });
+    const loc = (f, id, via) => ({ uri: this.uriOf(f), range: { start: { line: id.loc.start.line - 1, character: id.loc.start.column + quotedKeyOffset(id) } }, ...(via ? { via } : {}) });
     for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts") && (!scope || inScope(f, scope))).sort()) {
       if (!this.textOf(f).text.includes(member)) continue;
       const ast = this.astOf(f);
@@ -1739,10 +1829,10 @@ export class Lsp {
   /** `.name` member accesses in code (not comments or strings) across the tree: the bounded text cross-check that
    *  keeps a semantic zero from reading as "unused" when the member sits on an object the checker cannot type,
    *  e.g. one a factory returns (`chunkedSys.mergeVisible(`, #5674). Rows: { file, line0, col0 }. */
-  memberTextHits(name) {
+  memberTextHits(name, scope) {
     if (!/^[A-Za-z_$][\w$]*$/.test(name || "")) return [];
     const re = new RegExp(`\\.${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"), out = [];
-    for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts")).sort()) {
+    for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts") && inScope(f, scope)).sort()) {
       const { text } = this.textOf(f);
       if (!text.includes(name)) continue;
       for (const m of text.matchAll(re)) {
@@ -1792,7 +1882,7 @@ export class Lsp {
       else visit(this.astOf(f), n => {
         if (n.type !== "MemberExpression" || !validHead(n.object)) return;
         const member = n.computed && n.property.type === "Literal" ? n.property.value : !n.computed && n.property.type === "Identifier" ? n.property.name : null;
-        if (member === name) add(f, n.property.loc.start.line - 1, n.property.loc.start.column);
+        if (member === name) add(f, n.property.loc.start.line - 1, n.property.loc.start.column + quotedKeyOffset(n.property));
       });
       if (parts.length < 2) continue;
       const bindings = [];
@@ -1872,7 +1962,7 @@ export class Lsp {
   // destructures `const { x } = Head` elsewhere), an alias binding's (its uses, tagged `via`), and a definition hop
   // from each export or alias row. A destructured member re-exported by a shorthand (`return { x }`) is the same
   // member under the next module's name: `refs TrackSpline.curvature` answered 16 of the 68 sites that
-  // `refs Tracks.curvature` found (B13, 2026-11-20). Bounded rounds; returns only the rows not in `locs`.
+  // `refs Tracks.curvature` found (B13, 2026-11-20). Bounded rounds; returns new rows and says if a frontier remains.
   async memberClosure(locs, { seed = null, includeDeclaration = true, rounds = 6 } = {}) {
     const norm = l => l.targetUri ? { uri: l.targetUri, range: l.targetSelectionRange || l.targetRange } : l;
     const key = l => `${l.uri}\u0000${l.range.start.line}:${l.range.start.character}`;
@@ -1894,8 +1984,9 @@ export class Lsp {
     const defsAt = async (uri, position) => (await request("textDocument/definition", uri, position)).filter(l => js(l) && tagOf(l) === "def");
     let frontier = [...all];
     if (seed) for (const d of await defsAt(this.uriOf(seed.file), { line: seed.line0, character: seed.col0 })) add(d, frontier);
+    const expandable = l => js(l) && !expanded.has(key(l)) && ["def", "export", "alias"].includes(tagOf(l));
     for (let round = 0; round < rounds && frontier.length; round++) {
-      const jobs = frontier.filter(l => js(l) && !expanded.has(key(l)) && ["def", "export", "alias"].includes(tagOf(l)));
+      const jobs = frontier.filter(expandable);
       for (const l of jobs) expanded.add(key(l));
       const found = await Promise.all(jobs.map(async l => {
         const tag = tagOf(l), out = [];
@@ -1911,7 +2002,7 @@ export class Lsp {
       frontier = [];
       for (const batch of found) for (const r of batch) if (js(r)) add(r, frontier);
     }
-    return includeDeclaration ? added : added.filter(l => tagOf(l) !== "def");
+    return { rows: includeDeclaration ? added : added.filter(l => tagOf(l) !== "def"), limited: frontier.some(expandable) };
   }
   rank(l) { return TAG_RANK[this.tag(this.rel(l.uri), l.range.start.line, l.range.start.character)]; }
   // Location rows, paged (offset/limit). References carry the enclosing function
@@ -2131,7 +2222,9 @@ export async function callTool(lsp, name, a = {}) {
         // The same closure refs uses (def, export and alias rows, re-exports in both directions), so callers and
         // references agree whichever module names the member. A symbol query anchored at an outside use also hops
         // to the [def]: `callers Career.inCareer` said 21 functions while the declaration's position gave 37.
-        const locs = [...all, ...await lsp.memberClosure(all, { seed: a.symbol && p ? p : null, includeDeclaration: false })];
+        const closure = await lsp.memberClosure(all, { seed: a.symbol && p ? p : null, includeDeclaration: false });
+        if (closure.limited) notes.push("PARTIAL: alias traversal reached its maximum depth; more uses may exist");
+        const locs = [...all, ...closure.rows];
         const reached = new Set(locs.map(locationKey));   // before the use filter: export and alias rows count as followed
         // Export and alias routes may reach the same use more than once.
         // Keep distinct columns on a line, and never count declarations as calls.
@@ -2143,7 +2236,7 @@ export async function callTool(lsp, name, a = {}) {
         locs.length = 0; locs.push(...uses);
         const parts = a.symbol?.split(".");
         if (parts?.length === 2) {
-          const { rows: extraRows, others } = lsp.patternRows(...parts);
+          const { rows: extraRows, others } = lsp.patternRows(...parts, scope);
           const fresh = extraRows.filter(l => tagOf(l) === "use" && !seen.has(locationKey(l)));
           for (const l of fresh) { seen.add(locationKey(l)); locs.push(l); }
           notes.push(...lsp.patternNote(...parts, others.filter(o => !reached.has(locationKey(o))), fresh.length));
@@ -2159,15 +2252,15 @@ export async function callTool(lsp, name, a = {}) {
           locs.length = 0; locs.push(...own);
           notes.push(lsp.partialNote(p.file, p.line0, p.col0));
         }
-        const zero = !locs.length && (a.symbol || p) ? lsp.zeroUseRows(a, p) : null;
+        const zero = !locs.length && (a.symbol || p) ? lsp.zeroUseRows(a, p, scope) : null;
         if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
-        else if (!locs.length) notes.push(...lsp.zeroUseNote(a, p));
-        if (p) notes.push(...lsp.outsideNote(a, p));
+        else if (!locs.length) notes.push(...lsp.zeroUseNote(a, p, scope));
+        if (p) notes.push(...lsp.outsideNote(a, p, scope));
         const unfiltered = locs.length;
         if (scope) {
           const scopedLocs = locs.filter(l => inScope(lsp.rel(l.uri), scope));
           locs.length = 0; locs.push(...scopedLocs);
-          notes.push(`scope path "${scope}": ${locs.length} of ${unfiltered} resolved uses`);
+          notes.push(`scope path "${scope}": ${locs.length} uses shown; ${unfiltered - locs.length} resolved uses outside scope`);
         }
         const groups = new Map();
         for (const l of locs) {
@@ -2196,8 +2289,9 @@ export async function callTool(lsp, name, a = {}) {
         // A repeated `var X` IIFE global (a real module beside its session-stub.js placeholder) is a text match on the
         // head only: its def rows are real code, and their own-file calls were dropped without the closure (B2).
         if (!isDef && Array.isArray(resolved) && !(at.note && /text match/.test(at.note) && !/repeated top-level var/.test(at.note))) {
-          const more = await lsp.memberClosure(resolved, { seed: a.symbol && p ? p : null, includeDeclaration: a.includeDeclaration !== false });
-          if (more.length) resolved = [...resolved, ...more];
+          const closure = await lsp.memberClosure(resolved, { seed: a.symbol && p ? p : null, includeDeclaration: a.includeDeclaration !== false });
+          if (closure.limited) notes.push("PARTIAL: alias traversal reached its maximum depth; more references may exist");
+          if (closure.rows.length) resolved = [...resolved, ...closure.rows];
         }
         if (scope) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [], unfiltered = list.length;
@@ -2226,7 +2320,7 @@ export async function callTool(lsp, name, a = {}) {
         if (!isDef && p) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [];
           const uses = list.filter(l => { const u = l.targetUri || l.uri, s = (l.targetSelectionRange || l.range).start; return lsp.tag(lsp.rel(u), s.line, s.character) === "use"; });
-          const zero = !uses.length ? lsp.zeroUseRows(a, p) : null;
+          const zero = !uses.length ? lsp.zeroUseRows(a, p, scope) : null;
           if (zero) {
             const key = l => `${l.targetUri || l.uri}\u0000${(l.targetSelectionRange || l.range).start.line}:${(l.targetSelectionRange || l.range).start.character}`, have = new Set(list.map(key));
             const fresh = zero.uses.filter(l => !have.has(key(l)) && (!scope || inScope(lsp.rel(l.uri), scope)));
@@ -2234,14 +2328,14 @@ export async function callTool(lsp, name, a = {}) {
           }
         }
         const r = await lsp.locRows(resolved, { limit, offset, declFirst: isDef, where: !isDef, concise: a.format === "concise", render: !a.files });
-        if (!isDef && p && !r.tags.includes("use")) notes.push(...lsp.zeroUseNote(a, p));
+        if (!isDef && p && !r.tags.includes("use")) notes.push(...lsp.zeroUseNote(a, p, scope));
         const summary = a.files ? `\n${r.byFile.map(([f, n]) => `${f} ${n}`).join("\n")}` : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
         const self = isDef && r.total === 1 && p && r.rows[0].startsWith(`${pos(p)} `);
         if (!r.total && a.file && p) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
           notes.push(/^[\w$]/.test(ln[p.col0] || "") ? `nothing resolvable at ${pos(p)} ("${w}")` : `${pos(p)} is not on a name (column ${p.col0 + 1} of "${ln.trim().slice(0, 60)}"); point the column at the symbol`);
         }
-        if (!isDef && p) notes.push(...lsp.outsideNote(a, p));
+        if (!isDef && p) notes.push(...lsp.outsideNote(a, p, scope));
         const viaAlias = r.list.filter(l => l.via).length;
         if (viaAlias) notes.push(`${viaAlias} of them through a destructure or alias (\`const { x } = Head\`, \`const K = Head\`) — grep would not count those`);
         const extraRows = isDef ? r.tags.filter(t => t !== "def").length : 0, defs = r.total - extraRows;

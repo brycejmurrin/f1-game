@@ -299,7 +299,10 @@ export async function createGateway({
   function call(request, signal) {
     const {name, arguments: args = {}} = request;
     if (isStatusWait(name, args)) return statusWait(name, args, signal);
-    if (APEX_READS.has(name)) return routeFor(name).then(route => dispatch(route, args, signal));
+    // The pinned agent VM branch cannot launch Chromium. Keep it available under a live browser owner or queue.
+    if (APEX_READS.has(name) || (name === 'apex_tools__apex_agent' && args?.vm === true)) {
+      return routeFor(name).then(route => dispatch(route, args, signal));
+    }
     const run = () => orderedCall(name, args, signal);
     // Navigation remains independent of browser discovery. Diagnostics joins both lanes: it must
     // wait for browser work and keep the compiler's temporary diagnostic state private from readers.

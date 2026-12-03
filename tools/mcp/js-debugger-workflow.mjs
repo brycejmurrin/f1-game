@@ -74,28 +74,46 @@ export function pathSuffixRegex(rel) {
   return tails.length > 1 ? `(?:^|/)${tails[0]}$|^(?:${tails.slice(1).join("|")})$` : `(?:^|/)${tails[0]}$`;
 }
 export const frameLine = (f, url) => `${f.functionName || "(anonymous)"} ${url || f.url || f.location.scriptId}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`;
+export const SESSION_PAUSED = Symbol("debugger session paused");
+
+function validateTemporaryPositions(session, points, label, kind) {
+  const requested = new Set();
+  for (const { url, line, column = 1 } of points) {
+    const position = JSON.stringify([url, line, column]);
+    const location = `${clip(url, 300)}:${line}:${column}`;
+    if (requested.has(position)) throw Error(`${label} needs distinct ${kind} positions. Repeated position ${location}.`);
+    if (session.breakpointAt(url, line, column)) throw Error(`${label} would replace an existing breakpoint at ${location}. Choose a different position.`);
+    requested.add(position);
+  }
+}
 
 export function workflowMethods() {
   return {
-    // Resolve on the next Debugger.paused for this client (the session's own handler runs first,
-    // so this.pause is already the new pause) or after ms.
-    waitForPause(ms) {
-      if (this.pause) return Promise.resolve(true);
-      const client = this.cdp;
+    // Wait for an inspectable pause, including one surfaced after automatic resume fails.
+    waitForPause(ms, triggerCompletion) {
+      if (this.pause) return Promise.resolve("paused");
+      const client = this.cdp, generation = this.attachGeneration;
       return new Promise(resolve => {
-        let timer;
-        const done = v => { clearTimeout(timer); client.removeListener("Debugger.paused", hit); client.removeListener("disconnect", lost); resolve(v); };
-        const hit = () => setImmediate(() => { if (this.pause) done(true); });
-        const lost = () => done(false);
-        timer = setTimeout(() => done(!!this.pause), ms);
-        client.on("Debugger.paused", hit); client.once("disconnect", lost);
+        const isPaused = () => this.cdp === client && this.attachGeneration === generation && !!this.pause;
+        const done = reason => {
+          clearTimeout(timer); client.removeListener(SESSION_PAUSED, hit); client.removeListener("disconnect", lost);
+          triggerCompletion?.removeEventListener("settled", settled);
+          resolve(reason);
+        };
+        const hit = () => queueMicrotask(() => { if (isPaused()) done("paused"); });
+        const lost = () => done("disconnected");
+        const settled = () => done(isPaused() ? "paused" : "triggerCompleted");
+        const timer = setTimeout(() => done(isPaused() ? "paused" : "timeout"), ms);
+        client.on(SESSION_PAUSED, hit); client.once("disconnect", lost);
+        triggerCompletion?.addEventListener("settled", settled);
       });
     },
     async pauseDigest(frames = 1, maxLocals = 40) {
       const pause = this.pause, cdp = this.connected();
       const raw = pause.frames.map(f => ({ scopeChain: f.scopes }));
       const out = { paused: true, token: pause.token, reason: pause.reason, cause: pause.cause,
-        ...(pause.exception ? { exception: pause.exception } : {}), hitBreakpoints: pause.hitBreakpoints,
+        ...(pause.exception ? { exception: pause.exception } : {}),
+        ...(pause.autoResumeError ? { autoResumeError: pause.autoResumeError } : {}), hitBreakpoints: pause.hitBreakpoints,
         stack: pause.frames.map(f => `${f.functionName || "(anonymous)"} ${f.url || f.scriptId}:${f.line}:${f.column}`), locals: [] };
       for (let i = 0; i < Math.min(frames, raw.length); i++) {
         try { out.locals.push({ frame: i, vars: await frameLocals(cdp, raw[i].scopeChain, { max: maxLocals, objectGroup: pause.token }) }); }
@@ -106,47 +124,60 @@ export function workflowMethods() {
     },
     // debugger_break: set breakpoints, optionally run a trigger, wait for the first pause and return
     // stack + locals in one response. Leaves the page paused (token in the reply) unless resume:true.
-    async breakAndInspect({ breakpoints = [], trigger, awaitPromise = false, timeoutMs = 10000, executionTimeoutMs = 600000, frames = 1, maxLocals = 40, resume = false, keep = !resume }) {
-      this.connected();
+    async breakAndInspect({ breakpoints = [], trigger, awaitPromise = false, stopOnTriggerComplete = false, timeoutMs = 10000,
+      executionTimeoutMs = 600000, frames = 1, maxLocals = 40, resume = false, keep = !resume }) {
+      const client = this.connected(), generation = this.attachGeneration;
+      const current = () => this.assertAttachment(client, generation);
+      if (!keep) validateTemporaryPositions(this, breakpoints, "Temporary break workflow", "breakpoint");
       if (this.pause && trigger) await this.verifyPause();
+      current();
       if (this.pause && trigger) throw Error("Already paused: inspect the current pause or resume first (debugger_control resume)");
       const set = [];
       for (const b of breakpoints) {
         const bp = await this.setBreakpoint(b.url, b.line, b.column ?? 1, b.condition ?? "");
+        current();
         set.push({ id: bp.id, url: bp.url ?? bp.urlRegex, line: b.line, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}) });
       }
       // Already paused (Node's Break on start, a previous hit) and no trigger: run to the next pause.
       if (this.pause && !trigger) {
         const at = this.pause.token;
-        await this.connected().send("Debugger.resume");
+        await client.send("Debugger.resume");
+        current();
         if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
       }
       // A quick breakpoint hit can be inspected for much longer than the
       // pause-wait deadline. Keep the trigger's response budget independent.
-      const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs) : null;
+      const completion = trigger && stopOnTriggerComplete ? new EventTarget() : null;
+      const onComplete = completion ? () => completion.dispatchEvent(new Event("settled")) : undefined;
+      const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs, onComplete) : null;
       const started = Date.now();
-      let hit = await this.waitForPause(timeoutMs);
-      // A trigger that already settled cannot pause later; stop waiting.
+      const waitEnded = await this.waitForPause(timeoutMs, completion);
+      current();
       const op = operation && this.operations.get(operation.operationId);
       const body = { breakpoints: set, waitedMs: Date.now() - started };
       if (op) body.operation = { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) };
-      if (!hit) {
-        return { ...body, paused: false, note: `No pause within ${timeoutMs} ms. ${set.some(b => !b.locations.length) ? "Some breakpoints have no locations (see warning). " : ""}${op?.status === "completed" ? "The trigger completed without reaching a breakpoint (check the condition and line)." : ""}`.trim(),
-          ...(keep ? {} : await this.dropAll(set)) };
+      if (!this.pause) {
+        const note = waitEnded === "triggerCompleted" ? "The trigger settled before any pause; stopped waiting (stopOnTriggerComplete:true)."
+          : `No pause within ${timeoutMs} ms.${op?.status === "completed" ? " The trigger completed (check the condition and line)." : ""}`;
+        return { ...body, paused: false, note: `${note}${set.some(b => !b.locations.length) ? " Some breakpoints have no locations (see warning)." : ""}`,
+          ...(keep ? {} : await this.dropAll(set, current)) };
       }
       const digest = await this.pauseDigest(Math.min(3, frames), maxLocals);
+      current();
       Object.assign(body, digest);
       if (resume) {
         try {
-          const at = this.pause?.token;
-          await this.connected().send("Debugger.resume");
+          const at = digest.token;
+          if (this.pause?.token !== at) throw Error("Pause changed while reading locals; read debugger_state again");
+          await client.send("Debugger.resume");
+          current();
           if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
           body.resumed = true;
           if (this.pause) Object.assign(body, await this.pauseDigest(Math.min(3, frames), maxLocals));
           else { body.paused = false; body.token = undefined; }
         }
         catch (e) { body.resumeError = clip(e.message, 300); }
-        if (!keep) Object.assign(body, await this.dropAll(set));
+        if (!keep) Object.assign(body, await this.dropAll(set, current));
       }
       return body;
     },
@@ -166,14 +197,7 @@ export function workflowMethods() {
     async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }) {
       const client = this.connected(), generation = this.attachGeneration;
       this.notPaused();
-      const requested = new Set();
-      for (const { url, line, column = 1 } of logpoints) {
-        const position = JSON.stringify([url, line, column]);
-        const location = `${clip(url, 300)}:${line}:${column}`;
-        if (requested.has(position)) throw Error(`Collection needs distinct logpoint positions. Repeated position ${location}.`);
-        if (this.breakpointAt(url, line, column)) throw Error(`Collection would replace an existing breakpoint at ${location}. Choose a different position.`);
-        requested.add(position);
-      }
+      validateTemporaryPositions(this, logpoints, "Collection", "logpoint");
       const set = [];
       const current = () => this.assertAttachment(client, generation);
       const dropMine = () => this.dropAll(set.map(s => ({ id: s.breakpointId, logpoint: s.id })), current);

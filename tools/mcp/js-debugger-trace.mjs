@@ -5,9 +5,46 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { saveOutputArtifact } from "../agent/output.mjs";
+import { DEBUGGER_RESULT_BYTES } from "./js-debugger-workflow.mjs";
 
 const clip = (s, max = 2000) => String(s ?? "").slice(0, max);
 const RING = "__apexDbgLog";
+const CLEAR_SNAPSHOT_CHARS = 2 * 1024 * 1024; // Leave room below the CDP message limit.
+const CLEAR_STATUS_BYTES = 2048; // Enough for the escaped, clipped CDP diagnostic and flags.
+
+function retainClearSnapshot(body) {
+  const serialized = JSON.stringify(body);
+  if (Buffer.byteLength(serialized, "utf8") + CLEAR_STATUS_BYTES <= DEBUGGER_RESULT_BYTES) return body;
+  let artifact;
+  try {
+    artifact = saveOutputArtifact(serialized, {
+      root: fileURLToPath(new URL("../..", import.meta.url)), tool: "debugger-logpoint-clear",
+    });
+  } catch (e) {
+    throw Error(`Could not retain logpoint snapshot (${clip(e.message, 300)}). No logpoint hits were cleared.`);
+  }
+  const receipt = { cleared: false, truncated: true, artifact, logpointCount: body.logpoints.length,
+    note: 'Read the pre-clear snapshot with output_read {artifact: artifact.path, format:"page"}.' };
+  const summary = { ...receipt, logpoints: body.logpoints.map(({ items, ...row }) => ({ ...row, items: [], itemsInArtifact: items.length })) };
+  return Buffer.byteLength(JSON.stringify(summary), "utf8") + CLEAR_STATUS_BYTES <= DEBUGGER_RESULT_BYTES ? summary : receipt;
+}
+
+function retainExceptionLog(body) {
+  const serialized = JSON.stringify(body);
+  if (Buffer.byteLength(serialized, "utf8") <= DEBUGGER_RESULT_BYTES) return body;
+  let artifact;
+  try {
+    artifact = saveOutputArtifact(serialized, {
+      root: fileURLToPath(new URL("../..", import.meta.url)), tool: "debugger-exception-log",
+    });
+  } catch (e) {
+    throw Error(`Could not retain exception log (${clip(e.message, 300)}). Entries are still available. Retry read, clear or stop.`);
+  }
+  const { entries, ...receipt } = body;
+  return { ...receipt, entries: [], entriesInArtifact: entries.length, truncated: true, artifact,
+    note: 'Read the saved exceptions with output_read {artifact:artifact.path, format:"collection", pointer:"/entries"}.' };
+}
 
 function exceptionMessage(data) {
   const value = data?.description ?? data?.unserializableValue ??
@@ -28,10 +65,10 @@ export function logpointCondition(id, expression, maxHits, maxChars) {
     + `__apexDbgL.n++;if(__apexDbgL.items.length>=${maxHits})__apexDbgL.items.shift();__apexDbgL.items.push({i:__apexDbgL.n,t:Math.round(performance.now()),v:__apexDbgS});}catch(__apexDbgE){}return false})()`;
 }
 
-// Called first in Debugger.paused. True = handled (recorded + auto-resumed), no pause surfaced.
+// True when exception-log mode recorded the event and should attempt to resume it.
 export function recordException(session, event) {
   const log = session.exceptionLog;
-  if (!log || !["exception", "promiseRejection"].includes(event.reason)) return false;
+  if (!log || log.stopped || !["exception", "promiseRejection"].includes(event.reason)) return false;
   const top = (event.callFrames || []).slice(0, 5).map(f => `${f.functionName || "(anon)"} ${f.url || session.scripts.get(f.location.scriptId)?.url || f.location.scriptId}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`);
   const message = exceptionMessage(event.data);
   const f0 = event.callFrames?.[0];
@@ -41,7 +78,6 @@ export function recordException(session, event) {
   if (log.entries.length >= log.max) log.entries.shift();
   log.entries.push({ n: log.total, reason: event.reason, uncaught: event.data?.uncaught ?? null, message,
     at: f0 ? `${f0.url || session.scripts.get(f0.location.scriptId)?.url || f0.location.scriptId}:${f0.location.lineNumber + 1}` : null, stack: top });
-  session.cdp?.send("Debugger.resume").catch(() => {});
   return true;
 }
 
@@ -63,33 +99,71 @@ export function traceMethods() {
       this.notPaused();
       const ids = id ? [id] : [...this.logpoints.keys()];
       if (id && !this.logpoints.has(id)) throw Error("Unknown logpoint id; set one with debugger_logpoint");
-      const expr = `(function(ids,clear,limit){var R=globalThis.${RING}||{},o={};ids.forEach(function(k){var L=R[k];`
-        + `o[k]=L?{hits:L.n,retained:L.items.length,items:L.items.slice(-limit)}:{hits:0,retained:0,items:[]};if(clear&&L){L.n=0;L.items.length=0}});return o})(${JSON.stringify(ids)},${!!clear},${limit})`;
+      const token = clear ? randomUUID() : null;
+      const expr = `(function(ids,limit,token,budget){var R=globalThis.${RING}||{},o={},size=0;for(var k of ids){var L=R[k];`
+        + `o[k]=L?{hits:L.n,retained:L.items.length,items:L.items.slice(-limit)}:{hits:0,retained:0,items:[]};`
+        + `if(token&&(size+=JSON.stringify(o[k]).length+k.length+4)>budget)return null}`
+        + `if(token)for(var k of ids){if(o[k].hits)R[k].clearToken=token}return o})(${JSON.stringify(ids)},${limit},${JSON.stringify(token)},${CLEAR_SNAPSHOT_CHARS})`;
       const r = await cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, silent: true }, 5000);
       this.assertAttachment(cdp, generation);
       if (r.exceptionDetails) throw Error(`Logpoint read failed: ${clip(r.exceptionDetails.text)}`);
-      return { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...r.result.value[k] })), cleared: !!clear };
+      const snapshot = r.result?.value;
+      if (snapshot === null && clear) throw Error("Logpoint snapshot exceeds the transport budget. Limit the read or select a logpoint ID before clearing.");
+      if (!snapshot || typeof snapshot !== "object" || ids.some(k => {
+        const row = snapshot[k];
+        return !Number.isSafeInteger(row?.hits) || row.hits < 0 || !Array.isArray(row.items);
+      })) throw Error("CDP did not return a complete logpoint snapshot");
+      const body = { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...snapshot[k] })), cleared: false };
+      if (!clear) return body;
+      const retained = retainClearSnapshot(body);
+      const watermarks = body.logpoints.filter(row => row.hits).map(row => [row.id, row.hits]);
+      if (!watermarks.length) return { ...retained, cleared: true };
+      // Validate the entire snapshot first. A reload or a competing clear can replace a ring.
+      // Discard only captured hits and renumber new ones as if recording continued after clear.
+      const trim = `(function(marks,token){var R=globalThis.${RING}||{};for(var [id,n] of marks){var L=R[id];`
+        + `if(!L||L.clearToken!==token||L.n<n)return false}for(var [id,n] of marks){var L=R[id];`
+        + `L.items=L.items.filter(item=>item.i>n);L.items.forEach(item=>item.i-=n);L.n-=n;delete L.clearToken}`
+        + `return true})(${JSON.stringify(watermarks)},${JSON.stringify(token)})`;
+      try {
+        this.notPaused();
+        const result = await cdp.send("Runtime.evaluate", { expression: trim, returnByValue: true, silent: true }, 5000);
+        this.assertAttachment(cdp, generation);
+        if (result.exceptionDetails || typeof result.result?.value !== "boolean") throw Error("CDP did not acknowledge logpoint clear");
+        if (!result.result.value) return { ...retained, ok: false, clearStatus: "snapshot-changed", error: "Logpoint rings changed before clear. The captured snapshot is available." };
+      } catch (e) {
+        return { ...retained, ok: false, cleared: null, clearStatus: "unconfirmed", error: `Logpoint clear could not be confirmed (${clip(e.message, 300)}). The captured snapshot is available.` };
+      }
+      return { ...retained, cleared: true };
     },
     async exceptionLogControl({ action, state = "all", max = 100 }) {
       const cdp = this.connected(), generation = this.attachGeneration;
       if (action === "start") {
         if (!["all", "uncaught"].includes(state)) throw Error("state must be all (caught+uncaught) or uncaught");
-        this.exceptionLog = { state, max, total: 0, counts: Object.create(null), entries: [] };
-        await cdp.send("Debugger.setPauseOnExceptions", { state });
-        return { started: true, state, max, note: "Exception pauses are recorded and auto-resumed. Do not rely on debugger_exceptions pauses while this runs." };
+        const previous = this.exceptionLog;
+        if (previous?.stopped && previous.entries.length) throw Error("The stopped exception log has retained entries. Retry read, clear or stop before starting a new log.");
+        const next = this.exceptionLog = { state, max, total: 0, counts: Object.create(null), entries: [] };
+        try {
+          await cdp.send("Debugger.setPauseOnExceptions", { state });
+          this.assertAttachment(cdp, generation);
+        } catch (error) {
+          if (this.exceptionLog === next) this.exceptionLog = previous;
+          throw error;
+        }
+        return { started: true, state, max, note: "Exception pauses are recorded and auto-resumed. If resume fails, inspect the pause and token with debugger_state." };
       }
       const log = this.exceptionLog;
       if (!log) { if (action === "stop") return { stopped: true, active: false }; throw Error("Exception log is not running; call with action:start"); }
-      if (action === "stop") {
+      if (action === "stop" && !log.stopped) {
         // Exceptions can still arrive while CDP is armed. Keep recording and auto-resuming
         // until the remote mode change is acknowledged, so a failed stop remains retryable.
         await cdp.send("Debugger.setPauseOnExceptions", { state: "none" });
         this.assertAttachment(cdp, generation);
-        this.exceptionLog = null;
+        log.stopped = true;
       }
-      const body = { active: true, state: log.state, total: log.total, retained: log.entries.length, counts: log.counts, entries: log.entries };
-      if (action === "clear") { Object.assign(log, { total: 0, counts: Object.create(null), entries: [] }); return { ...body, cleared: true }; }
-      if (action === "stop") return { ...body, active: false, stopped: true };
+      const body = retainExceptionLog({ active: !log.stopped, state: log.state, total: log.total, retained: log.entries.length,
+        counts: log.counts, entries: log.entries, ...(log.stopped ? { stopped: true } : {}), ...(action === "clear" ? { cleared: true } : {}) });
+      if (action === "clear") Object.assign(log, { total: 0, counts: Object.create(null), entries: [] });
+      if (action === "stop") this.exceptionLog = null;
       return body;
     },
     async listeners({ target = "window", detail = 0 }) {

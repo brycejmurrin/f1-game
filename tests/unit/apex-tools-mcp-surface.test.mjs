@@ -1,5 +1,5 @@
 // apex-tools-mcp-surface.test.mjs — apex-tools MCP (local CLI wrap): status, job waits, compact descriptions, UI inspector, garage plan and server lifecycle.
-// APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
+// APEX_MCP_MOCK=1, dryRun, or a Node VM probe — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
 import "../helpers/git-fixture-env.mjs";
 import { describe, test } from "node:test";
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, LOCK, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // 2026-10-10: "does the running server need a restart?" was a guess all session. apex_status now says: the server's start time, and
@@ -103,6 +103,95 @@ test("apex_agent describe without an id is refused up front, with the id forms",
   assert.match(bad.fix, /corner:T3/);
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.argv.slice(-4), ["monza", "describe", "--id", "corner:T3"]);
+});
+
+test("apex_agent publishes a typed VM mode and validates frame and renderer requests before dispatch", () => {
+  const [help, plan, browser, ...invalid] = callTools([
+    ["apex_help", { tool: "apex_agent" }],
+    ["apex_agent", { track: "bahrain", command: "track", what: "corners", vm: true, dryRun: true }],
+    ["apex_agent", { command: "render", vm: false, dryRun: true }],
+    ...["render", "frame", "plan", "visible"].map(command => ["apex_agent", { command, vm: true, dryRun: true }]),
+    ["apex_agent", { command: "describe", vm: true, dryRun: true }],
+    ["apex_agent", { vm: true, backend: "webgl2", dryRun: true }],
+    ["apex_agent", { vm: true, track: "not-a-circuit", dryRun: true }],
+    ["apex_agent", { vm: true, url: "http://127.0.0.1:3456", dryRun: true }],
+    ["apex_agent", { vm: "true", dryRun: true }],
+  ]).map(r => r.body);
+  assert.equal(help.inputSchema.properties.vm.type, "boolean");
+  assert.match(help.inputSchema.properties.vm.description, /no renderer and no browser lock/);
+  assert.deepEqual(plan.argv.slice(-5), ["bahrain", "track", "--what", "corners", "--vm"]);
+  assert.equal(plan.mode, "vm");
+  assert.equal(plan.renderer, null);
+  assert.equal(browser.mode, "browser");
+  assert.equal(browser.renderer, "three");
+  assert.equal(browser.argv.includes("--vm"), false);
+  assert.equal(invalid.length, 9);
+  for (const result of invalid) {
+    assert.equal(result.ok, false);
+    assert.equal(result.argv, undefined);
+  }
+  assert.equal(invalid[7].error, "url_not_supported");
+  for (const result of invalid.slice(0, 4)) assert.match(result.message, /requires a drawn browser frame/);
+});
+
+test("apex_agent runs the real Bahrain VM beside simulated browser occupancy without taking its lock", () => {
+  const liveBrowser = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n" +
+    "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-apex-test --headless\n";
+  const call = (args) => {
+    const r = spawnSync(process.execPath, [MCP, "call", "apex_agent", JSON.stringify(args)], {
+      encoding: "utf8", cwd: ROOT, timeout: 30000,
+      env: { ...process.env, APEX_MCP_MOCK: "0", APEX_MCP_PS: liveBrowser, APEX_SUBAGENT: "1", APEX_BROWSER_LOCK: LOCK },
+    });
+    assert.ifError(r.error);
+    return { status: r.status, body: JSON.parse(r.stdout) };
+  };
+  const browser = call({ track: "bahrain", command: "track", dryRun: true });
+  assert.equal(browser.status, 1);
+  assert.equal(browser.body.error, "playwright_live");
+  const vm = call({ track: "bahrain", command: "track", what: "corners", vm: true });
+  assert.equal(vm.status, 0, vm.body.stderr);
+  assert.equal(vm.body.mode, "vm");
+  assert.equal(vm.body.renderer, null);
+  assert.equal(vm.body.out.track.id, "bahrain");
+  assert.equal(vm.body.out.corners.length, 13);
+  assert.ok(vm.body.out.source);
+  assert.equal(fs.existsSync(LOCK), false);
+});
+
+test("chat gateway dispatches the agent VM while a browser call holds the ordered queue", async () => {
+  const { createGateway } = await import("../../tools/mcp/chat-gateway.mjs");
+  const browserStarted = Promise.withResolvers();
+  const browserReleased = Promise.withResolvers();
+  const forwarded = [];
+  const gateway = await createGateway({ connect: async upstream => ({
+    listTools: async () => ({ tools: [{ name: upstream === "apex-tools" ? "apex_agent" : "probe", description: "Browser test fixture", inputSchema: { type: "object" } }] }),
+    callTool: async request => {
+      forwarded.push(request);
+      if (upstream === "chrome-devtools") {
+        browserStarted.resolve();
+        await browserReleased.promise;
+      }
+      return { content: [], structuredContent: { ok: true } };
+    },
+    close: async () => {},
+  }) });
+  const browser = gateway.call({ name: "chrome_devtools__probe" });
+  try {
+    await browserStarted.promise;
+    const agent = { name: "apex_tools__apex_agent", arguments: { vm: true, command: "track" } };
+    const vm = gateway.call(agent);
+    await new Promise(setImmediate);
+    assert.deepEqual(forwarded[1], { name: "apex_agent", arguments: agent.arguments });
+    assert.equal((await vm).structuredContent.ok, true);
+    browserReleased.resolve();
+    await browser;
+    assert.equal((await gateway.call({ ...agent, arguments: { vm: false } })).isError, true);
+    assert.deepEqual(forwarded.map(call => call.name), ["probe", "apex_agent"]);
+  } finally {
+    browserReleased.resolve();
+    await browser;
+    await gateway.close();
+  }
 });
 
 test("a CLI that fails with its own {error, message, fix} has them lifted out of `out`", async () => {
@@ -524,16 +613,18 @@ test('canonical catalog and car filters integrate with the published MCP schemas
 
 test('named circuit locations are discoverable through the paged browser-free catalog', () => {
   const args = { section: 'locations', track: 'bahrain', limit: 1 };
-  const first = JSON.parse(callCli('apex_catalog', args).stdout);
+  const [firstPage, secondPage, match, missingTrack] = callTools([
+    ['apex_catalog', args], ['apex_catalog', { ...args, offset: 1 }],
+    ['apex_catalog', { ...args, filter: 'sakhir tower' }], ['apex_catalog', { section: 'locations' }],
+  ]);
+  const first = firstPage.body, second = secondPage.body, filtered = match.body;
   assert.equal(first.ok, true);
   assert.equal(first.browser, false);
   assert.equal(first.rows[0].track, 'bahrain');
-  assert.equal(first.nextOffset, 1);
-  const second = JSON.parse(callCli('apex_catalog', { ...args, offset: first.nextOffset }).stdout);
+  assert.equal(first.nextOffset, second.offset);
   assert.notEqual(second.rows[0].id, first.rows[0].id);
-  const filtered = JSON.parse(callCli('apex_catalog', { ...args, filter: 'sakhir tower' }).stdout);
   assert.equal(filtered.rows[0].id, 'bahrain/sakhir-tower');
-  assert.equal(callCli('apex_catalog', { section: 'locations' }).status, 1);
+  assert.equal(missingTrack.body.error, 'bad_args');
 });
 
 test('the four diagnostics job kinds stay on apex_job_start (the apex_diagnostics wrap left 2026-11-03)', async () => {

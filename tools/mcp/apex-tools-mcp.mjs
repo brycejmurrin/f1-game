@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
+import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
@@ -530,7 +531,7 @@ const CATALOG = [
     name: "apex_catalog",
     week: 8,
     kind: "tree",
-    description: "Tree — every valid track/camera/UI id the apex_* tools accept. Use section:locations with a track for paged turn and scenery targets accepted by apex_shot_survey.location. Read-only, no browser.",
+    description: "Tree — canonical track, camera and UI ids. Use section:locations with a track for shot targets, or section:missions for guided UI scenarios. Read-only, no browser.",
     inputSchema: { type: "object", properties: { dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
   {
@@ -679,13 +680,14 @@ const CATALOG = [
   {
     name: "apex_agent",
     week: 2,
-    description: "Browser (lock first) — agent.mjs world/track/scene/rollout via harness. COLD-BOOTS a browser on EVERY call (help 4 s, world detail:brief ~100 s on SwiftShader); for repeated reads use apex_track op:eval on a persistent session. Skill: agent-view.",
+    description: "Browser (lock first) — agent.mjs COLD-BOOTS Chromium with the three renderer by default. Set vm:true for structured game data from the local Node VM, without Chromium or a browser lock. Render, frame, plan and visible require a browser. Skill: agent-view.",
     inputSchema: {
       type: "object",
       properties: {
         track: { type: "string" },
         command: { type: "string" },
-        detail: { type: "string" },
+        vm: { type: "boolean", description: "Use the Node VM with no renderer and no browser lock. Supported for help, world, track, field, atmosphere, objective, describe, query, scene, rollout, car, survey, and model. No URL or renderer overrides." },
+        detail: { type: "string", description: "Use brief for a small world reply or summary for model. VM replies over 48 KiB are refused; use limit for supported row lists." },
         at: { type: "number" },
         speed: { type: "number" },
         lateral: { type: "number" },
@@ -1015,10 +1017,13 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. No jobId lists every job this server started. Skill: check-changes.",
+    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
-      limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: newest N jobs (default 20)." },
+      kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
+      offset: { type: "integer", minimum: 0, maximum: 100000, description: "No jobId: skip this many matches (default 0). Use nextOffset for the next page. Incompatible with cursor." },
+      cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
+      limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
@@ -1757,14 +1762,18 @@ function buildArgv(name, args) {
       return argv;
     }
     case "apex_agent": {
+      const command = args.command || "world";
       // agent.mjs refuses a describe with no id, but only after a ~100 s browser boot. Say so before it.
-      if (String(args.command || "") === "describe" && !args.id) {
+      if (command === "describe" && !args.id) {
         badArgs("apex_agent describe needs id", 'Pass {"command":"describe","id":"corner:T3"}: ids look like "prop:12", "corner:T3", "car:4", "span:2" (scene / track / field return them).');
+      }
+      if (args.vm === true && AGENT_FRAME_COMMANDS.includes(command)) {
+        badArgs(`apex_agent ${command} requires a drawn browser frame`, 'Use a structured command such as {"command":"scene","vm":true}, or omit vm for a browser call.');
       }
       const argv = [
         ...nodeTool("shot/agent.mjs"),
         String(args.track || "monza"),
-        String(args.command || "world"),
+        command,
       ];
       const flags = [
         ["detail", args.detail],
@@ -1782,6 +1791,7 @@ function buildArgv(name, args) {
       for (const [k, v] of flags) {
         if (v != null && v !== "") argv.push(`--${k}`, String(v));
       }
+      if (args.vm === true) argv.push("--vm");
       return argv;
     }
     case "apex_select_specs": {
@@ -2141,7 +2151,7 @@ async function handleCatalog(args = {}) {
     hudDevices: keep(enumOf("apex_hud_shot", "device")), hudCams: keep(enumOf("apex_hud_shot", "cam")),
     jobKinds: keep(JOB_KINDS),
     uiScreens: keep(ui.screens), uiViewports: keep(ui.viewports), ...(ui.error ? { uiError: ui.error } : {}),
-    hint: "`node tools/shot/shot-survey.mjs --list-locations --track <id>` lists named shot targets; apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
+    hint: "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios. apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
   });
 }
 /** When this server process started, and the source files it loaded (tools/mcp/*.mjs plus the tools/lib modules they import).
@@ -2354,6 +2364,19 @@ function dryRunBody(name, argv, env = {}) {
       : null;
   }
   return toolResult(body);
+}
+
+const AGENT_VM_MAX_REPLY_BYTES = 48 * 1024;
+function agentReceipt(result, vm) {
+  const mode = vm ? "vm" : "browser";
+  const renderer = vm ? null : "three";
+  const bytes = Buffer.byteLength(result.content[0].text);
+  if (vm && bytes > AGENT_VM_MAX_REPLY_BYTES) {
+    return toolResult({ ok: false, error: "output_truncated", mode, renderer, bytes, maxBytes: AGENT_VM_MAX_REPLY_BYTES,
+      message: "The agent VM result exceeded the 48 KiB reply limit.",
+      fix: 'Use detail:"brief" for world, detail:"summary" for model, a narrower query, or a smaller limit. Use the agent CLI with --vm --out for a full local artifact.' }, { isError: true });
+  }
+  return toolResult({ ...result.structuredContent, mode, renderer }, { isError: result.isError });
 }
 
 // ── apex_garage: a persistent garage-angles --serve child ─────────────────
@@ -2622,9 +2645,10 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   }
 
   const kind = toolKind(known);
-  // apex_eval {vm:true} boots the Node VM, never Chromium: no browser lock, no occupancy refusal (#5674), the same
-  // verdict mcp-browser-guard and chat-gateway give it. Its other args keep the browser gate (local only, no url).
-  const locks = kind === "browser" && !(name === "apex_eval" && args.vm === true);
+  // The pinned VM routes stay local and take no browser lock or occupancy gate.
+  const agent = name === "apex_agent";
+  const vm = args.vm === true && (agent || name === "apex_eval");
+  const locks = kind === "browser" && !vm;
   const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
   if (gated) return gated;
 
@@ -2648,11 +2672,15 @@ function dispatch(name, args = {}, { signal = null } = {}) {
       const busy = occupancyRefuse();
       if (busy) return busy;
     }
-    return dryRunBody(name, argv, env);
+    const result = dryRunBody(name, argv, env);
+    return agent ? agentReceipt(result, vm) : result;
   }
 
   const hud = name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock";
-  if (mockMode()) return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+  if (mockMode()) {
+    if (agent) return agentReceipt(mockSuccess(name, argv, env), vm);
+    return name === "apex_hud_mock" ? hudMockMock(argv) : hud ? hudMock(name, argv, args) : mockSuccess(name, argv, env);
+  }
 
   if (launchesBrowser) {
     const took = acquireLock(name);
@@ -2676,13 +2704,17 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return runSpawn(argv, { timeoutMs: HUD_TIMEOUT_MS(name, args), env, signal })
       .then((r) => (name === "apex_hud_mock" ? hudMockResult(r, args) : hudResult(name, r, args))).finally(releaseLock);
   }
-  if (kind === "browser" && !locks) return runSpawn(argv, { timeoutMs: browserTimeoutMs(name, args), env, signal });
+  if (vm) {
+    const run = runSpawn(argv, { timeoutMs: agent ? 60000 : browserTimeoutMs(name, args), env, signal });
+    return agent ? run.then((r) => agentReceipt(r, true)) : run;
+  }
   if (kind === "browser") {
     const took = acquireLock(name);
     if (took) return took;
     // Released when the child exits — after a cancel too, never while a
     // Chromium still runs.
     const run = runSpawn(argv, { timeoutMs: browserTimeoutMs(name, args), env, signal }).finally(releaseLock);
+    if (agent) return run.then((r) => agentReceipt(r, false));
     // apex_shot: attach the frame as a thumbnail so the caller sees it in the
     // result (image:false opts out). The path is on shot.mjs's "wrote" line.
     if (name !== "apex_shot" || args.image === false) return run;
@@ -2795,6 +2827,8 @@ const OUTPUT_SCHEMAS = {
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_help: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), description: S("string"),
     inputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
+  apex_agent: { ...CLI_RESULT_SCHEMA, properties: { ...CLI_RESULT_SCHEMA.properties,
+    mode: { type: "string", enum: ["browser", "vm"] }, renderer: { enum: ["three", null] } } },
   apex_doctor: cliOut({ ok: S("boolean"), mode: S("string"), checks: S("array"), summary: S("object") }),
   apex_pick_tests: cliOut({ reason: S("string"), receipts: S("array"), unclaimed: S("array"), files: S("array"), groups: S("array") }),
   apex_select_specs: cliOut({ reason: S("string"), changed: S("number"), groups: S("array"), selected: S("array"), skipped: S("array"),
@@ -2802,8 +2836,10 @@ const OUTPUT_SCHEMAS = {
   apex_bump_cache_check: cliOut({ consistent: S("boolean"), mode: S("string"), tagCount: S("number"), assetMismatches: S("array"),
     shellBuild: S("number"), versionJson: S("number") }),
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
-  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"), error: S("string"),
-    message: S("string"), fix: S("string") } },
+  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
+    total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]),
+    error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
   apex_hud_mock: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), out: S("string"), sheet: S(["string", "null"]), cells: S("array"), error: S("string"), message: S("string"), fix: S("string") } },
@@ -2995,7 +3031,7 @@ const ROUTE_PROSE = [
     "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
-    "one __apex expr without a browser: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
+    "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
     "valid ids: apex_catalog; full text of any tool: apex_help; readiness: apex_doctor; offline viewer page: apex_viewer; " +
     "plans with no browser: garage shots apex_garage_plan, a UI scenario apex_ui_mission_plan; two saved inspections: apex_ui_diff. " +
     "Plain CLIs (no wrap): circuit health `node tools/track/audit-circuit.cjs <id> --json`, car parts `node tools/car/parts-ladder.mjs --json`, " +

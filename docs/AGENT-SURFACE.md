@@ -231,7 +231,7 @@ apex-tools HTTP `3713` (`127.0.0.1` only). Design / refuses:
 | Garage capture matrix preflight | `apex_garage_plan` with explicit shot/time limits; capture only through the parent-owned garage workflow | planning as rendered evidence |
 | Semantic controls, CSS, hit targets and live/saved UI bindings | `apex_ui_inspect` on one local catalog screen; optional bounded viewport sequence | probe completion as a UI pass |
 | Compare saved UI inspections | `apex_ui_diff` with matching viewport sequences | unrelated screenshots as semantic evidence |
-| Named player navigation scenario | `apex_ui_mission_plan`, then parent-owned replay with its outer deadline and shared browser lock | scenario preparation as interaction verification |
+| Named player navigation scenario | Discover goals and IDs with `apex_catalog {section:"missions"}`. Use `apex_ui_mission_plan`, then run the replay with its outer deadline and shared browser lock. | scenario preparation as interaction verification |
 | Heap growth, memory lifecycle, GPU allocations or renderer diagnostics | `apex_job_start {kind: memory_census \| gpu_memory_census \| renderer_probe \| vm_lifecycle}` (bounded, holds the lock), then `node tools/perf/diagnostics.mjs` for capabilities and saved-report queries; `apex_profile` for CPU/copy spans and `debugger_*` for source state | heap growth alone as a leak; software GPU timing as player hardware evidence |
 | Tiny car inspect JPEG | `tools/car/carshot.mjs` (soft→CDP clip) | full `apex-capture` sweep |
 | Interactive host browser | **playwright-official** (`browser_*`) | `test-bg.mjs`; chrome-devtools at the same time |
@@ -448,9 +448,10 @@ through this server. What that means on this surface:
   (`claude -p --cloud`, `node tools/ci/cursor-agents.mjs launch|followup|cancel|archive|delete`),
   which the bash guard may refuse inside an agent session as a fallback.
 
-`apex_catalog` retains its general response when `section` is omitted. For focused
-discovery use `section: "parts"`, `"liveries"` or `"garage"`, with optional literal
-`filter`, `offset` and `limit` (default 25, maximum 100). Parts support canonical
+`apex_catalog` retains its general response when `section` is omitted. Focused
+sections include `parts`, `liveries`, `garage`, `locations`, and `missions`, with
+optional literal `filter`, `offset`, and `limit` (default 25, maximum 100).
+Locations require a circuit ID. Missions list goals and plan IDs. Parts support canonical
 `category` and `team` filters and expose cost, stat multipliers and supplier/team
 restrictions. This does not evaluate career ownership. Livery discovery excludes
 optional Legends additions and saved custom paint. `apex_job_start` parts_sweep
@@ -460,7 +461,9 @@ serial or parallel mesh measurement); the one-shot ladder is
 
 Not wrapped as their own `apex_*` tool: `profile.mjs --mode hitch|trace` (hitch wraps `gfx/frame-hitch.mjs`, trace writes a Perfetto JSON; `--base <ref>` prints `incomparable` when the base lacks the `apex26.wgxCapture` key, #2674) and the three.js Inspector (`?inspector=1`, `__apex.inspector()`, see §three.js Inspector below).
 
-Timing (#2673): `apex_agent` cold-boots a browser on every call (`help` ~4 s, `world` `detail:brief` ~100 s on SwiftShader), so repeated reads go through `apex_track op:eval` on a persistent session. `apex_job_status {wait}` is held by the host to ~120 s whatever the schema allows: pass `wait` ≤ 100. HUD job `estimateMs` scales by boot groups and cells (`killAfterMs` is the generous kill budget, not an estimate).
+Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null`. It has a 60-second execution deadline and a 48 KiB reply limit. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
+
+For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
 Pins the wrap always applies (you cannot override them):
 

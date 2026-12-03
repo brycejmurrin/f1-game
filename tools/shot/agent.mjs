@@ -44,6 +44,8 @@ import { realpathSync } from "node:fs";
 import { chromiumArgsForBackend, installProbeInit } from "./probe-page.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
+
+export const AGENT_FRAME_COMMANDS = Object.freeze(["render", "frame", "plan", "visible"]);
 // The owner's iPhone 15 landscape window (852x393), not the 844x390 iPhone 12-14 cell.
 const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
 const OWNER_VIEWPORT = { width: VW, height: VH };
@@ -287,10 +289,9 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const BOOT_MS = 45000, TRACK_MS = 45000;
 
   // `car` is carView() JSON (measured geometry, no frame), so it runs in the VM too.
-  const RASTERS = new Set(["render", "frame", "plan", "visible"]);
   // main() returns runVm()'s promise or the browser route's, so a caller can await the whole command.
   async function runVm() {
-    if (RASTERS.has(cmd)) {
+    if (AGENT_FRAME_COMMANDS.includes(cmd)) {
       console.error(`agent: "${cmd}" reads the last drawn frame — there is none in the Node VM; drop --vm for it`);
       process.exit(2);
     }

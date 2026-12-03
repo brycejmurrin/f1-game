@@ -658,11 +658,15 @@ export function createExtras(ctx) {
   /** A finished survey's parsed result can run past 100 KB (hud_survey: every cell); a client then drops the whole reply.
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
+  const JOB_REPORT_CAP = 5 * 1024 * 1024;
   const SEV = { high: 0, medium: 1, low: 2, info: 3 };
   const topFindings = (reportPath, n = 10) => {
-    if (typeof reportPath !== "string") return null;
+    const report = confined(reportPath);
+    if (!report) return null;
     try {
-      const f = JSON.parse(fs.readFileSync(path.resolve(ROOT, reportPath), "utf8")).findings;
+      const stat = fs.statSync(report);
+      if (!stat.isFile() || stat.size > JOB_REPORT_CAP) return null;
+      const f = JSON.parse(fs.readFileSync(report, "utf8")).findings;
       if (!Array.isArray(f) || !f.length) return null;
       const rows = [...f].sort((a, b) => (SEV[a.severity] ?? 9) - (SEV[b.severity] ?? 9)).slice(0, n)
         .map((x) => ({ severity: x.severity, kind: x.kind, cell: x.cell, detail: String(x.detail || "").slice(0, 200) }));
@@ -846,16 +850,45 @@ export function createExtras(ctx) {
       hint: "apex_job_status {jobId} for progress (works across call processes via disk manifest); result in out when done.",
     });
   }
+  const jobStartTime = (j) => Number.isSafeInteger(j.started) && j.started > 0 ? j.started : 0;
+  const compareJobHistory = (a, b) => jobStartTime(b) - jobStartTime(a) || a.id.localeCompare(b.id, "en");
+  const cursorFilters = (args) => [args.state ?? null, args.kind ?? null];
+  const encodeJobCursor = (job, args) => Buffer.from(JSON.stringify([jobStartTime(job), job.id, ...cursorFilters(args)])).toString("base64url");
+  const decodeJobCursor = (encoded, args) => {
+    try {
+      const bytes = Buffer.from(encoded, "base64url");
+      if (bytes.toString("base64url") !== encoded) return null;
+      const tuple = JSON.parse(bytes.toString("utf8"));
+      if (!Array.isArray(tuple) || tuple.length !== 4) return null;
+      const [started, id, state, kind] = tuple;
+      const [needState, needKind] = cursorFilters(args);
+      if (!Number.isSafeInteger(started) || started < 0 || typeof id !== "string" || !validJobId(id) || state !== needState || kind !== needKind) return null;
+      return { started, id };
+    } catch { return null; }
+  };
   function jobStatus(args) {
     if (!args.jobId) {
+      const cursor = args.cursor === undefined ? undefined : decodeJobCursor(args.cursor, args);
+      if (cursor === null) return refuse("bad_args", "Invalid job history cursor or filters.", "Pass nextCursor from the previous page with the same state and kind.");
+      if (cursor && args.offset !== undefined) return refuse("bad_args", "Choose cursor or offset for job history.", "Pass cursor to continue a page or offset to jump to a position.");
       pruneJobs();
-      const fromDisk = listDiskJobs();
-      const merged = new Map(fromDisk.map((j) => [j.id, j]));
+      const merged = new Map(listDiskJobs().map((j) => [j.id, j]));
       for (const j of jobs.values()) merged.set(j.id, j);
-      // Newest first and bounded: a long-lived checkout accumulates every job ever started (dozens of manifests).
-      const all = [...merged.values()].map(reconcileCancellation).filter((j) => !args.state || j.state === args.state).sort((a, b) => (b.started || 0) - (a.started || 0));
-      const limit = Math.min(Number(args.limit) || 20, 200);
-      return toolResult({ ok: true, jobs: all.slice(0, limit).map((j) => jobView(j)), total: all.length, ...(all.length > limit ? { hint: `${all.length - limit} older job(s) not shown; pass limit (max 200) or state.` } : {}) });
+      const all = [...merged.values()].map(reconcileCancellation)
+        .filter((j) => (!args.state || j.state === args.state) && (!args.kind || j.kind === args.kind))
+        .sort(compareJobHistory);
+      const limit = args.limit ?? 20;
+      let offset = args.offset ?? 0;
+      if (cursor) {
+        const firstAfter = all.findIndex((j) => compareJobHistory(j, cursor) > 0);
+        offset = firstAfter < 0 ? all.length : firstAfter;
+      }
+      const page = all.slice(offset, offset + limit);
+      const end = offset + page.length;
+      const hasMore = end < all.length;
+      return toolResult({ ok: true, jobs: page.map((j) => jobView(j)), total: all.length, offset, limit, count: page.length,
+        nextOffset: hasMore ? end : null, nextCursor: hasMore ? encodeJobCursor(page.at(-1), args) : null,
+        ...(hasMore ? { hint: `${all.length - end} older job(s) not shown; pass nextCursor as cursor with the same filters, or use nextOffset.` } : {}) });
     }
     const id = String(args.jobId);
     if (!validJobId(id)) return badJobId(id);
@@ -867,6 +900,9 @@ export function createExtras(ctx) {
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
+    if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
+      return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
+    }
     const wait = Math.min(Math.max(Number(args.wait) || 0, 0), 300);
     if (!wait || !args.jobId || !validJobId(args.jobId)) return jobStatus(args);   // synchronous, as before: only a wait returns a promise
     return waitForJob(args, wait, signal);

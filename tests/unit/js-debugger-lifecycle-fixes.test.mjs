@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import vm from "node:vm";
+import fs from "node:fs";
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { readOutputArtifact } from "../../tools/agent/output.mjs";
@@ -112,6 +113,84 @@ test("detach invalidates an attach pending in discovery", async () => {
   await assert.rejects(attaching, /cancelled.*detach/i);
   assert.equal(opens, 0, "a stale discovery must not open a socket");
   assert.equal(session.state().connected, false);
+});
+
+test("a logged exception's failed resume cannot publish on a replacement attachment", async t => {
+  const oldClient = new FakeCdp(), newClient = new FakeCdp();
+  const clients = [oldClient, newClient];
+  const session = new DebugSession({ discover: async () => [target], open: async () => clients.shift() });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  await session.exceptionLogControl({ action: "start" });
+  const firstResume = Promise.withResolvers();
+  const send = oldClient.send.bind(oldClient);
+  let auto = true;
+  oldClient.send = async (method, params) => {
+    if (method === "Debugger.resume" && auto) { auto = false; return firstResume.promise; }
+    return send(method, params);
+  };
+  oldClient.emit("Debugger.paused", { reason: "promiseRejection", data: { type: "number", value: 1 }, callFrames: [frame] });
+  await session.detach();
+  await session.attach(endpoint, "t");
+  firstResume.reject(Error("late failure on closed client"));
+  await turn();
+  const state = session.state();
+  assert.equal(state.connected, true);
+  assert.equal(state.paused, false);
+  assert.equal(session.cdp, newClient);
+});
+
+test("a waiting break workflow never inspects or clears a replacement attachment", async t => {
+  const oldClient = new FakeCdp(), newClient = new FakeCdp();
+  const clients = [oldClient, newClient];
+  const session = new DebugSession({ discover: async () => [target], open: async () => clients.shift() });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const oldRun = deferred();
+  const send = oldClient.send.bind(oldClient);
+  oldClient.send = async (method, params) => {
+    if (method === "Runtime.evaluate" && params.expression === "old()") return oldRun.promise;
+    return send(method, params);
+  };
+  const stale = callTool(session, "debugger_break", { breakpoints: [], trigger: "old()", stopOnTriggerComplete: true, timeoutMs: 2000, resume: true });
+  await session.detach();
+  await session.attach(endpoint, "t");
+  newClient.emit("Debugger.paused", { reason: "other", callFrames: [frame] });
+  const token = session.pause.token;
+  oldRun.resolve({ result: { type: "number", value: 1 } });
+  const result = await stale;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error, "Debugger attachment changed during the request. Read debugger_state again.");
+  assert.equal(oldClient.listenerCount("disconnect"), 1, "the old wait listener is retired");
+  assert.equal(session.pause.token, token);
+  assert.ok(!newClient.calls.some(call => call.method === "Debugger.resume"));
+});
+
+test("detach shares one bounded cleanup and resumes even if stopping the profiler never replies", { timeout: 2000 }, async () => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  await session.attach(endpoint, "t");
+  await session.profileControl({ action: "start", kind: "cpu" });
+  client.emit("Debugger.paused", { reason: "other", callFrames: [frame] });
+  const send = client.send.bind(client);
+  const profileStop = deferred();
+  client.send = async (method, params) => {
+    await send(method, params);
+    if (method === "Profiler.stop") return profileStop.promise;
+    if (method === "Debugger.resume") client.emit("Debugger.resumed");
+    return {};
+  };
+  const first = session.detach(50), second = session.detach(50);
+  try {
+    assert.equal(first, second);
+    const clean = await first;
+    assert.equal(clean.detached, true);
+    assert.equal(clean.resumedEventObserved, true);
+    assert.deepEqual(clean.cleanupErrors, ["cleanup deadline 50 ms exceeded; local session dropped"]);
+    assert.equal(client.calls.filter(r => r.method === "Profiler.stop").length, 1);
+    assert.equal(client.calls.filter(r => r.method === "Debugger.resume").length, 1);
+    assert.equal(client.closed, true);
+  } finally { profileStop.resolve({}); }
 });
 
 test("a late open is closed and cannot replace a newer attachment", async () => {
@@ -407,6 +486,45 @@ test("large operation values and exceptions remain retrievable after newer runs 
   } finally {
     await session.detach();
     for (const artifact of artifacts) rmSync(artifact, { force: true });
+  }
+});
+
+test("oversized exception logs survive a storage failure during clear or stop", async t => {
+  const { session, client } = await attachedPage();
+  t.after(() => session.detach());
+  const entries = Array.from({ length: 300 }, (_, i) => ({ message: "é\"".repeat(600), n: i + 1 }));
+  for (const action of ["clear", "stop"]) {
+    const start = await callTool(session, "debugger_exception_log", { action: "start", max: 300 });
+    assert.equal(start.isError, false);
+    Object.assign(session.exceptionLog, { total: entries.length, entries: [...entries] });
+    const stops = () => client.calls.filter(c => c.method === "Debugger.setPauseOnExceptions" && c.params.state === "none").length;
+    const before = stops();
+    const write = fs.writeFileSync;
+    const deny = t.mock.method(fs, "writeFileSync", (file, ...args) => {
+      if (typeof file === "string" && file.includes("/debugger-exception-log-")) throw Error("could not save fixture");
+      return write(file, ...args);
+    });
+    const failed = await callTool(session, "debugger_exception_log", { action });
+    deny.mock.restore();
+    assert.equal(failed.isError, true);
+    assert.deepEqual(session.exceptionLog.entries, entries);
+    if (action === "stop") {
+      const rejectedStart = await callTool(session, "debugger_exception_log", { action: "start" });
+      assert.equal(rejectedStart.isError, true);
+      assert.deepEqual(session.exceptionLog.entries, entries);
+    }
+
+    const retried = await callTool(session, "debugger_exception_log", { action });
+    assert.equal(retried.isError, false, retried.content[0].text);
+    const receipt = retried.structuredContent;
+    assert.equal(receipt.retained, entries.length);
+    assert.equal(receipt[action === "clear" ? "cleared" : "stopped"], true);
+    assert.equal(receipt.active, action === "clear");
+    const artifact = receipt.artifact.path;
+    t.after(() => rmSync(artifact, { force: true }));
+    assert.deepEqual(JSON.parse(readFileSync(artifact, "utf8")).entries, entries);
+    assert.equal(stops() - before, action === "stop" ? 1 : 0);
+    assert.deepEqual(session.exceptionLog?.entries, action === "clear" ? [] : undefined);
   }
 });
 
