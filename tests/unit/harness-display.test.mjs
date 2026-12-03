@@ -223,7 +223,9 @@ test("hung direct Browser.close and shutdown retain the owned group until bounde
 test("failed connect and unexpected disconnect close BrowserServer ownership", async () => {
   const { launchChromium, shutdown } = await import(pathToFileURL(harnessPath).href);
   const failed = fakeChromium({ connectFails: true });
-  await assert.rejects(launchChromium({ executablePath: "/fixture/chrome" }, failed), /connection failed/);
+  const phases = [];
+  await assert.rejects(launchChromium({ executablePath: "/fixture/chrome" }, { ...failed, onPhase: (...args) => phases.push(args) }), /connection failed/);
+  assert.deepEqual(phases, [["browser-launch", "started"], ["browser-launch", "completed"], ["browser-connect", "started"]]);
   assert.equal(failed.calls.filter(([name]) => name === "owner.close").length, 1);
   const f = fakeChromium();
   const browser = await launchChromium({ executablePath: "/fixture/chrome" }, f);

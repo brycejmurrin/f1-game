@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * @doc Sync the deploy tip? conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed | tip-red | no.
+ * @doc Sync the deploy tip? conflict|union-conflict|github-dirty|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no.
  * @section runner
  * @skill steward
  *
@@ -18,6 +18,13 @@
  *              text, calls the PR dirty and never merges it (#5922, #5778). The same paths are
  *              re-merged as plain text (`git merge-file` on the three blobs); a conflict there is
  *              this verdict. sync-pr runs it as a normal sync: its local merge applies the union.
+ *   github-dirty  merge-tree is clean, but the tip and the head have MORE THAN ONE merge base (`git merge-base
+ *              --all`: a criss-cross left by earlier sync merges) AND GitHub reports the open PR `mergeable:false` /
+ *              `mergeable_state:dirty`. git's ort merges the bases recursively and comes out clean; GitHub's
+ *              mergeability check does not, so it never merges the PR (#8412: #8391 sat dirty for hours with three
+ *              bases while this said `no`). A sync is the cure: its merge commit makes the tip the one merge base.
+ *              The PR is read only when there are several bases (a single-base clean merge is what GitHub sees);
+ *              offline, an unreadable PR or a `mergeable` GitHub has not computed yet (null) stays `no` with a note.
  *   stale-red  the newest ci.yml run on the branch head failed AND the deploy tip gained
  *              a commit after that run started, OR the run's recorded merge base (the
  *              tooling A `apex-guards` annotation, merge-gate ciRecordedBase) is not the
@@ -65,7 +72,7 @@
  *              PR merges as it stands, and a clean refresh buys a full tier that repeats
  *              the old verdict. (The `distance` verdict went with merge-gate's distance
  *              row on 2026-11-03: gen and ratchets run on the real merge result.)
- * Exit: 0 sync needed (conflict | union-conflict | stale-red | retest-refused | gate-refused | tip-crossed), 1 no sync needed (no | tip-red), 2 bad args, 3 could not
+ * Exit: 0 sync needed (conflict | union-conflict | github-dirty | stale-red | retest-refused | gate-refused | tip-crossed), 1 no sync needed (no | tip-red), 2 bad args, 3 could not
  * decide (fetch / git / merge-tree failed). The API half degrades: no token or an API
  * error leaves ci "unknown", so only `conflict` can fire (the line says so).
  * Needs the merge base: a shallow clone must be deep enough for `git merge-tree`.
@@ -83,19 +90,21 @@ import { ciRecordedBase, localMergeGenCheck, newerTipPaths } from "./merge-gate.
 import { RED } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const VERDICTS = ["conflict", "union-conflict", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"];
+export const VERDICTS = ["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"];
 /** The verdicts that mean "sync now" (exit 0). */
-export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
+export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
 
 /**
  * The verdict from the facts. Pure.
- * @param {{ behind: boolean, conflict: boolean, unionConflicts?: string[], ci?: string, runStartedAt?: string|null, tipNewestAt?: string|null,
+ * @param {{ behind: boolean, conflict: boolean, unionConflicts?: string[], githubDirty?: { bases: string[], evidence: string }|null, ci?: string, runStartedAt?: string|null, tipNewestAt?: string|null,
  *   failedJobs?: number|null, jobsError?: string|null, attempt?: number, retryFailedJobs?: number|null,
  *   tip?: { state: string, evidence: string }|null, retest?: { refused: boolean, tipMerges?: number, commits?: string[] }|null,
  *   boardable?: boolean,
  *   gate?: { refused: boolean, rows: string[] }|null, ciBase?: string, baseMoved?: boolean, baseMoves?: number,
  *   merge?: { rows: string[], evidence: string }|null }} f
  *   unionConflicts = `merge=union` paths whose plain-text merge conflicts (unionTextConflicts()).
+ *   githubDirty = the merge bases and GitHub's mergeability evidence when the PR reads dirty while the local merge is
+ *   clean and criss-crossed (null: one base, not read, or GitHub not dirty).
  *   tipNewestAt = committer date of the newest commit on the tip that the branch lacks; tip = tipState() of the deploy
  *   branch's newest completed pages.yml run (null: not read).
  *   failedJobs = jobs of a `cancelled` newest run that concluded `failure` (null: not read); jobsError = why not.
@@ -107,7 +116,7 @@ export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "stale
  *   and whether (how many) first-parent tip commits the head lacks lie past it (#5832).
  *   merge = mergeCrossing() of a local merge onto the tip: the merge-gate rows (gen / ratchets) it FAILs (null: not run
  *   or unreadable).
- * @returns {{ verdict: "conflict"|"union-conflict"|"stale-red"|"retest-refused"|"gate-refused"|"tip-crossed"|"tip-red"|"no", why: string }}
+ * @returns {{ verdict: "conflict"|"union-conflict"|"github-dirty"|"stale-red"|"retest-refused"|"gate-refused"|"tip-crossed"|"tip-red"|"no", why: string }}
  */
 export function decideSync(f) {
   if (!f.behind) return { verdict: "no", why: "the branch already contains the deploy tip" };
@@ -116,6 +125,11 @@ export function decideSync(f) {
   if (f.unionConflicts?.length) {
     const shown = f.unionConflicts.slice(0, 3).join(", ") + (f.unionConflicts.length > 3 ? ` +${f.unionConflicts.length - 3}` : "");
     return { verdict: "union-conflict", why: `merge=union path(s) ${shown} conflict as text: git's union driver merges them, GitHub does not, so it reports the PR dirty and never merges it` };
+  }
+  if (f.githubDirty?.bases?.length > 1) {
+    const b = f.githubDirty.bases;
+    const shown = b.slice(0, 3).map((x) => String(x).slice(0, 8)).join(", ") + (b.length > 3 ? ` +${b.length - 3}` : "");
+    return { verdict: "github-dirty", why: `GitHub reports the PR ${f.githubDirty.evidence} while the local merge is clean: ${b.length} merge bases (${shown}), a criss-cross git's ort merges and GitHub's check does not; sync once, so the tip becomes the one merge base` };
   }
   const ran = Date.parse(f.runStartedAt || ""), tipAt = Date.parse(f.tipNewestAt || "");
   const timeMoved = !!(ran && tipAt && tipAt > ran);
@@ -176,6 +190,34 @@ export function gateRetestRefusal(statuses) {
   const refused = g?.state === "failure" && g?.creator?.login === "github-actions[bot]" && d.startsWith("= merge-gate refused — ")
     && rows.has("ci=ok") && rows.has("gen=ok") && rows.has("retest=FAIL");
   return { refused, evidence: d };
+}
+
+/**
+ * The merge bases of `tip` and `head` (`git merge-base --all`). More than one is a criss-cross. `readGit` injectable.
+ * @returns {{ bases: string[], error?: string }}
+ */
+export function mergeBases(tip, head, readGit = git) {
+  const r = readGit(["merge-base", "--all", tip, head]);
+  if (r.code !== 0) return { bases: [], error: `merge-base --all failed: ${r.err || r.out || `exit ${r.code}`}` };
+  return { bases: String(r.out || "").split("\n").map((x) => x.trim()).filter(Boolean) };
+}
+
+/**
+ * GitHub's mergeability of one PR (`pulls/<n>`), read as dirty only on `mergeable === false` or `mergeable_state ===
+ * "dirty"`; `mergeable: null` (GitHub has not computed it yet) is unknown, not dirty. Pure.
+ * @returns {{ dirty: boolean, known: boolean, evidence: string }}
+ */
+export function githubMergeability(pr) {
+  const m = pr?.mergeable, st = pr?.mergeable_state;
+  const dirty = m === false || st === "dirty";
+  return { dirty, known: dirty || m === true, evidence: `mergeable:${m === undefined ? "?" : m}/${st || "?"}` };
+}
+
+/** The open PR of `branch` into the deploy branch (the pulls list), or { error }. */
+function openPr(request, branch) {
+  const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=open&per_page=10`);
+  if (p.error) return { error: p.error };
+  return { pr: Array.isArray(p.json) ? p.json.find((x) => x?.base?.ref === DEPLOY) || null : null };
 }
 
 /** The merge-result rows of merge-gate (LOCAL_ROWS) that a sync can cure, as the summary line spells them. */
@@ -293,13 +335,17 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (m.code !== 0 && m.code !== 1) return { ok: false, error: `git merge-tree failed (${m.code}): ${m.err || m.out}` };
     conflict = m.code === 1;
   }
-  let unionConflicts = [], note0 = null;
+  let unionConflicts = [], note0 = null, bases = [];
   if (behind && !conflict) {
     const u = unionTextConflicts(tip.out, head.out, readGit);
     if (u.error) note0 = `union paths unchecked (${u.error}): a union-conflict cannot be detected`;
     unionConflicts = u.paths;
+    // #8412: a criss-cross (several merge bases) merges clean here and can still read dirty on GitHub.
+    const mb = mergeBases(tip.out, head.out, readGit);
+    if (mb.error) note0 = note0 ? `${note0}; ${mb.error}` : `${mb.error}: github-dirty cannot be detected`;
+    bases = mb.bases;
   }
-  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false;
+  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false, githubDirty = null;
   let ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
   const addNote = (t) => { note = note ? `${note}; ${t}` : t; };
   if (behind && !offline) {
@@ -307,6 +353,22 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     snap?.save();
     if (t.error) addNote(`deploy tip state unreadable (${t.error}): tip-red cannot be detected`);
     else deployTip = t;
+  }
+  if (behind && !conflict && !unionConflicts.length && bases.length > 1) {
+    const crisscross = `${bases.length} merge bases (criss-cross)`;
+    if (offline) addNote(`${crisscross}; offline: GitHub's mergeability not read, github-dirty cannot be detected`);
+    else {
+      const o = openPr(request, branch);
+      const full = o.pr?.number ? request(`pulls/${o.pr.number}`) : null;
+      snap?.save();
+      if (o.error || full?.error) addNote(`${crisscross}; PR unreadable (${o.error || full.error}): github-dirty cannot be detected`);
+      else if (!o.pr) addNote(`${crisscross}; no open PR into ${DEPLOY}: github-dirty cannot be detected`);
+      else {
+        const g = githubMergeability(full.json);
+        if (g.dirty) githubDirty = { bases, evidence: g.evidence };
+        else if (!g.known) addNote(`${crisscross}; GitHub has not computed mergeability yet (${g.evidence}): re-run for github-dirty`);
+      }
+    }
   }
   if (behind && !conflict && !offline) {
     const r = request(`actions/workflows/ci.yml/runs?head_sha=${head.out}&per_page=20`);
@@ -356,8 +418,8 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
           if (t.error) addNote(`the retest window is unreadable (${t.error}): retest-refused cannot be confirmed`);
           retest = { ...retest, tipMerges: t.error ? 0 : t.commits.length, commits: t.error ? [] : t.commits };
           // #7837 F4: a train car is not synced for retest alone. An unreadable PR keeps the old verdict (sync).
-          const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=open&per_page=10`);
-          const pr = p.error || !Array.isArray(p.json) ? null : p.json.find((x) => x?.base?.ref === DEPLOY);
+          const p = openPr(request, branch);
+          const pr = p.pr || null;
           if (p.error) addNote(`PR unreadable (${p.error}): whether a train can board it is unknown`);
           const labels = (pr?.labels || []).map((l) => l?.name || l);
           boardable = !!pr && trainBoardable({ draft: pr.draft, land: labels.includes("land"), hold: labels.includes("hold"), armed: !!pr.auto_merge, branch });
@@ -367,7 +429,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     }
   } else if (offline) addNote("offline: CI state not read, only a conflict can be detected");
   const tipNewestAt = behind ? readGit(["log", "-1", "--format=%cI", `${head.out}..${tip.out}`]).out || null : null;
-  const facts = { behind, conflict, unionConflicts, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable };
+  const facts = { behind, conflict, unionConflicts, githubDirty, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable };
   let d = decideSync(facts), merge = null;
   // tip-crossed: only a green head nothing else decided, and only when the caller asked (it runs gen:check). The
   // merge is merge-gate's own throw-away worktree (no ci time: its retest row is not this verdict's).
@@ -376,7 +438,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (c.error) addNote(`the local merge onto the tip is unreadable (${c.error}): tip-crossed cannot be detected`);
     else { merge = c; d = decideSync({ ...facts, merge }); }
   }
-  return { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, ...d, note };
+  return { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, mergeBases: bases, githubDirty, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, ...d, note };
 }
 
 /** The one verdict line. */

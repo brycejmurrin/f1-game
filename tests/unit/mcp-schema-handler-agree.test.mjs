@@ -42,7 +42,7 @@ test("ui-tools schemas declare no arg the dispatcher always refuses", async () =
   for (const s of [UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA]) {
     assert.ok(!("target" in s.properties) && !("url" in s.properties), "deploy/url are always refused, so not advertised");
   }
-  assert.match(UI_MISSION_SCHEMA.properties.timeoutSeconds.description, /advisory/i);
+  assert.match(UI_MISSION_SCHEMA.properties.timeoutSeconds.description, /enforced.*replay CLI.*after the page boots/i);
 });
 
 test("lsp_symbols with an offset past the last row says so, not 'no symbol matches'", async () => {

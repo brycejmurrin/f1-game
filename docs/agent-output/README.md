@@ -152,6 +152,9 @@ omitted rows and identify the source pointer. A native upstream `nextCursor`
 still means another upstream page; retrieve omitted rows in the saved page
 before moving that cursor. Summary normalization may display text JSON under
 `data`, but its source pointer uses the original `text` field.
+The requested row `limit` is an upper bound. A page returns the whole rows
+that fit within 256 KiB and advances `nextOffset` by the rows returned. Use
+byte pages if an individual row exceeds that budget.
 
 Schemas advertise both the original full result and the bounded presentation
 envelope. Full results preserve their original content and structured data.

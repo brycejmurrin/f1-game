@@ -250,12 +250,13 @@ const LayoutPresets = (function () {
     const st = shapes(), a = studio(), s = store();
     if (!a || !s || !st.separate || (now !== "wide" && now !== "tall") || st.live === now) return false;
     const cur = a.snapshot(), out = pick(cur), park = st.park;
-    s.set(SHAPES_KEY, { v: 2, mode: "separate", live: now, park: out });
+    // The shapes write rides applySnapshot's one store.batch (#7924 m4): a rotation is one summary, not 1 + up to 20 notifies.
+    const prelude = () => s.set(SHAPES_KEY, { v: 2, mode: "separate", live: now, park: out });
     // A HUD layout is offsets of one screen shape (#6598): the first rotation parks it and the other shape starts shipped, not on top-bar offsets.
-    if (!park && out.hudLayout) { undoSnap = null; a.applySnapshot(Object.assign(cur, { hudLayout: null }), { history: false }); paint(); return true; }
-    if (!park || JSON.stringify(park) === JSON.stringify(out)) return false;
+    if (!park && out.hudLayout) { undoSnap = null; a.applySnapshot(Object.assign(cur, { hudLayout: null }), { history: false, prelude }); paint(); return true; }
+    if (!park || JSON.stringify(park) === JSON.stringify(out)) { prelude(); return false; }
     if (undoSnap) undoSnap = null;   // its snapshot is the other orientation's
-    a.applySnapshot(Object.assign(cur, park), { history: false });
+    a.applySnapshot(Object.assign(cur, park), { history: false, prelude });
     paint();
     return true;
   }
