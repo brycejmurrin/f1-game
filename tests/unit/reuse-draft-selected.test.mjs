@@ -127,7 +127,9 @@ test("ci.yml wiring: select asks on non-draft PR runs, the legs skip on a reuse,
   const jobs = parseYAML(ciWorkflow).jobs;
   const step = jobs.select.steps.find((s) => s.id === "reuse_selected");
   assert.ok(step && /reuse-draft-selected\.mjs/.test(step.run));
-  for (const a of ["ready_for_review", "synchronize", "opened", "reopened"]) assert.match(step.if, new RegExp(`"${a}"`));
+  // A ready flip does not ask (CI review 2026-12-03 row 10): its candidates are draft runs, which run no selected leg.
+  const asks = JSON.parse((/fromJSON\('(\[[^\]]*\])'\)/.exec(step.if) || [])[1] || "null");
+  assert.deepEqual(asks, ["synchronize", "opened", "reopened"], "a ready flip has no draft legs to reuse");
   assert.match(step.if, /!github\.event\.pull_request\.draft/, "a draft never reuses (selected-verdict reds it)");
   assert.match(step.env.PR_HEAD_REF, /pull_request\.head\.ref/, "the PR's branch is a candidate source (b)");
   assert.match(step.if, /inputs\.concurrency_key == ''/, "the train never reuses a PR's legs");
