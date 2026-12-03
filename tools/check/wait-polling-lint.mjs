@@ -39,6 +39,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { cachedResult, linterVersion } from "../lib/lint-cache.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -73,7 +74,15 @@ const OPTIONLESS_OK = new Map([
 ]);
 const isSpec = (file) => /^tests\/specs\//.test(String(file).replace(/\\/g, "/"));
 
+const LINT_VERSION = linterVersion(import.meta.url);
+
+/** lintSource through the shared result cache (tools/lib/lint-cache.mjs, #7917 m2): same result, one espree parse per
+ *  file content across processes. */
 export function lintSource(src, file = "<src>") {
+  return cachedResult({ namespace: "wait-polling-lint", version: LINT_VERSION, file, src: String(src) }, () => lintSourceUncached(src, file));
+}
+
+export function lintSourceUncached(src, file = "<src>") {
   // Module first, then script: a sloppy-mode .cjs (`with`, `var await`) is not a
   // module, and a file neither parses was linted by nothing (WP1).
   let ast;

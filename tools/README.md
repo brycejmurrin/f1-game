@@ -107,6 +107,7 @@ Shared harnesses and helpers other tools load: the browser+server harness, the t
 | **lib/js-strip.mjs** | Dependency-free JS comment/whitespace stripper; the boot wall's eagerCodeBytes ratchet measures its output. | — |
 | **lib/junit.mjs** | One reader for Playwright junit.xml: `<testcase>` walk, XML attribute decoding, spec-path normalisation. | — |
 | **lib/lint-bins.mjs** | Locates the pinned lint binaries (actionlint, zizmor, glslang, naga, shellcheck) and defines what an absent one means. | — |
+| **lib/lint-cache.mjs** | Content-sha-keyed disk cache of per-file linter results, shared by the tree linters (#7917 m2, #8021). | — |
 | **lib/mem-census.mjs** | Page-side memory census (track WeakRefs, decoded audio, render objects, forced GC) for the CLI and its spec. | — |
 | **lib/node-compile-cache.cjs** | NODE_COMPILE_CACHE env for tooling-fast / run-group child processes (off under coverage). | — |
 | **lib/output-paths.mjs** | Path-containment helpers for the `artifacts/` vs `scratch/` output contract; gated by `output-paths.spec.js`. | — |
