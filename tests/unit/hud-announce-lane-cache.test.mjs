@@ -328,3 +328,29 @@ test("placed radio skips auto-lane inputs and remeasures immediately when restor
   assert.equal(keyReads, 2);
   assert.ok(tower._gbr > 0, "the first automatic tick drops the stale geometry");
 });
+
+test("radio top slot reads its obstacles before publishing lane styles", () => {
+  const h = boot({ phone: true });
+  const root = h.sb.document.documentElement, tower = h.sb.document.querySelector(".hud-top");
+  const dock = h.sb.document.createElement("div"), button = h.sb.document.createElement("div");
+  dock.appendChild(button);
+  tower._rect = { left: 170, right: 380, top: 6, bottom: 56, width: 210, height: 50 };
+  const events = [];
+  button.getBoundingClientRect = () => {
+    events.push("dock read");
+    return { left: 690, right: 742, top: 18, bottom: 65, width: 52, height: 47 };
+  };
+  const lane = h.sb.HudRadioLane.create({ els: h.els }, {
+    vpW: () => 844, vpH: () => 390, fitKey: () => "",
+    top: () => tower, docks: () => [dock], write: {
+      hStyle(el, name, value) { events.push(name); el.style.setProperty(name, value); },
+      hUnstyle(el, name) { el.style.removeProperty(name); },
+      hToggle(el, name, on) { el.classList.toggle(name, on); },
+    },
+  });
+  lane.radioTopSlot(root, false);
+  const firstWrite = events.indexOf("--announce-lane-x");
+  assert.ok(firstWrite > 0, "fixture publishes changed root lane styles");
+  assert.ok(events.lastIndexOf("dock read") < firstWrite, "the lane write does not invalidate style between obstacle reads");
+  assert.equal(root.style.getPropertyValue("--radio-top-x"), "388.0px");
+});

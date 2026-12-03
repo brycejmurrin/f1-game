@@ -11,7 +11,7 @@
               grandstandEx, building, motorhome, hedge: hedgeApi, billboard, mountain, anchor, vadd, addBox, marshalPost, fence, guardrail, tyreWall, addCyl, addCone, addPrism, addFrustum,
               forestEdge, ATM, modelGroup, overheadSpan, groundPatch,
               bleacher, broadleafFall, plane,
-              groundedSegments, recordBarrier, circuitKit,
+              groundedSegments, recordBarrier, circuitKit, landmarkKit,
               signBoard, seat, bankedKerbStrip,
               spectatorHill, cameraTower, sponsorHoarding, bakedModel, along, terrainYAt,
               bush } = api;
@@ -957,14 +957,15 @@
         const a = anchor(kk, side, dist);
         if (onTrack(a.c[0], a.c[2], 20)) return;
         const b = [a.r, a.u, a.t];
-        out._mat = MAT.WOOD;
-        addBox(out, vadd(a.c, a.u, 3), [10, 6, 16], [0.52, 0.24, 0.18], b);              // body
-        out._mat = MAT.RUST;
-        addPrism(out, vadd(a.c, a.u, 6), [10.4, 3.4, 16], [0.34, 0.20, 0.16], b);        // pitched roof
-        out._mat = MAT.WOOD;
-        addBox(out, vadd(vadd(a.c, a.u, 3.5), a.t, 8.05), [4, 4, 0.3], [0.30, 0.16, 0.12], b); // door
+        // Timber barn, pitched roof, end door and a silo (landmarkKit farm
+        // family, #7874 m3); the silo's cone cap stays here (no kit cone).
+        if (!landmarkKit || !landmarkKit.barn(out, {
+          center: a.c, size: [10, 6, 16], color: [0.52, 0.24, 0.18], basis: b, mat: MAT.WOOD,
+          roof: { size: [10.4, 3.4, 16], color: [0.34, 0.20, 0.16], mat: MAT.RUST },
+          door: { offset: [0, 3.5, 8.05], size: [4, 4, 0.3], color: [0.30, 0.16, 0.12], mat: MAT.WOOD },
+          silo: { offset: [-side * 8, 0, 0], radius: 2.2, height: 9, color: [0.72, 0.72, 0.74], mat: MAT.METAL },
+        })) return;
         out._mat = MAT.METAL;
-        addCyl(out, vadd(a.c, a.r, -side * 8), 2.2, 9, [0.72, 0.72, 0.74], 10, b);        // silo
         addCone(out, vadd(vadd(a.c, a.r, -side * 8), a.u, 9), 2.4, 2.2, [0.60, 0.60, 0.62], 10, b);
         out._mat = 0;
       }

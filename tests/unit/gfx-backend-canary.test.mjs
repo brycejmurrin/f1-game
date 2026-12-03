@@ -1649,6 +1649,83 @@ test("the Verdict names stale A/B captures and the GLX drain mode (hunt 4 I1/I2)
   assert.doesNotMatch(r.out, /STALE/);
 });
 
+test("native census captures require a completed render, a moving marker and visible canvas", async () => {
+  const source = fnSource(read("tools/gfx/gpu-game-check.mjs"), "async function captureFreshFrame(");
+  let presents = 1, advance = false, fence = "stale", warming = false, visible = true;
+  const canvas = { width: 100, height: 50, getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 50 }) };
+  const GLX = {
+    __tlx: { backendState: () => ({ presents }) },
+    softPresent: () => false,
+    async awaitSoftPresent(ms, mode) { assert.equal(mode, "frame"); if (advance) presents++; return fence; },
+  };
+  const readFrame = vm.runInNewContext(`${source}\ncaptureFreshFrame`, {
+    GLX, window: { __apex: { info: () => ({ warming }) } }, performance: { now: () => 0, timeOrigin: 1 },
+    document: { visibilityState: "visible", getElementById: () => canvas }, innerWidth: 100, innerHeight: 50,
+    getComputedStyle: () => ({ display: "block", visibility: visible ? "visible" : "hidden", opacity: "1" }),
+  }, { filename: absSrc("tools/gfx/gpu-game-check.mjs") });
+  const capture = () => readFrame(true);
+  assert.equal((await capture()).reason, "no completed native render");
+  fence = "frame";
+  assert.equal((await capture()).reason, "native render marker did not advance");
+  advance = true;
+  warming = true;
+  assert.equal((await capture()).reason, "renderer warming");
+  warming = false;
+  visible = false;
+  assert.equal((await capture()).reason, "native game canvas is not visible");
+  visible = true;
+  const good = await capture();
+  assert.equal(good.fresh, true);
+  assert.equal(good.gen, good.genBefore + 1);
+  const next = await capture();
+  assert.ok(next.gen > good.gen);
+  GLX.awaitSoftPresent = async () => 0;   // Older/native hooks without the frame fence cannot certify a capture.
+  assert.equal((await capture()).reason, "native frame fence unavailable");
+});
+
+test("A/B pixels need distinct capture receipts, matched RGB images and an actual scene in the canvas", () => {
+  const source = read("tools/gfx/gpu-game-check.mjs");
+  const freshness = vm.runInNewContext("(" + fnSource(source, "function abFrameFreshness(") + ")",
+    {}, { filename: absSrc("tools/gfx/gpu-game-check.mjs") });
+  const compare = vm.runInNewContext([
+    fnSource(source, "function hasNativeScenePixels("), fnSource(source, "function compareAbImages("), "compareAbImages",
+  ].join("\n"), {}, { filename: absSrc("tools/gfx/gpu-game-check.mjs") });
+  const native = (gen) => ({ mode: "native", fresh: true, gen, genBefore: gen - 1, marker: "TLX completed present", epoch: 1, scene: [0, 0, 1, 1] });
+  assert.equal(freshness(Array.from({ length: 3 }, () => ({ mode: "native" }))), "native completed-render marker unavailable or changed");
+  assert.equal(freshness([native(1), native(1), native(2)]), "native render markers did not increase in capture order");
+  assert.equal(freshness([native(2), native(1), native(3)]), "native render markers did not increase in capture order");
+  assert.equal(freshness([native(1), { ...native(2), epoch: 2 }, native(3)]), "native completed-render marker unavailable or changed");
+  const frames = [native(1), native(2), native(3)];
+  assert.equal(freshness(frames), null);
+  const soft = (gen) => ({ mode: "soft", gen, genBefore: gen - 1 });
+  assert.equal(freshness([soft(1), soft(2), soft(3)]), null);
+  assert.equal(freshness([soft(1), { ...soft(2), genBefore: 2 }, soft(3)]), "soft blit generations did not advance");
+  const raw = (width, height) => ({ info: { width, height, channels: 3 }, data: Buffer.alloc(width * height * 3) });
+  const black = raw(8, 8), scene = raw(8, 8);
+  black.data[0] = 100;   // A changing edge badge does not prove actual scene pixels.
+  scene.data[(4 * 8 + 4) * 3] = 100;
+  assert.throws(() => compare(frames, [scene, raw(4, 16), scene]), /dimensions/);
+  assert.throws(() => compare(frames, [scene, scene, black]), /lacks visible scene pixels/);
+  const equivalent = compare(frames, [scene, scene, scene]);
+  assert.equal(equivalent.freshFrames, true);
+  assert.equal(equivalent.aboveFloor, false);
+  assert.equal(equivalent.pixels.width, 8);
+  assert.equal(equivalent.pixels.ofTotal, 64);
+});
+
+test("census labs accept only named experiments and skip the relay on control legs", () => {
+  const parseLabs = vm.runInNewContext("(" + fnSource(read("tools/gfx/gpu-game-check.mjs"), "function parseCensusLabs(") + ")",
+    {}, { filename: absSrc("tools/gfx/gpu-game-check.mjs") });
+  const ls = ["apex26.gfxDetail=2", "apex26.measureLabs=bloomUpPairs,ssrReceiverEarly"];
+  const selected = parseLabs(["ssrReceiverEarly,qualiPacedBuild"], ls, true);
+  assert.deepEqual(Array.from(selected.selected), ["ssrReceiverEarly", "qualiPacedBuild", "bloomUpPairs"]);
+  assert.deepEqual(Array.from(selected.storage), ["apex26.gfxDetail=2"]);
+  assert.equal(parseLabs([], ls, false).selected.length, 0);
+  assert.equal(parseLabs(["ssrReceiverEarly"], [], false).error, "--lab requires --backend three --path webgpu");
+  assert.ok(parseLabs([""], [], true).error.startsWith("unknown lab"));
+  assert.ok(parseLabs(["ssrReceiverEarly&fullIntro=1"], [], true).error.startsWith("unknown lab"));
+});
+
 test("the Verdict prints the driven window and a skipped A/B, not the end-of-run ring alone (hunt 4 I4)", () => {
   const script = verdictScript();
   const hw = { anyHardware: true, runs: [] };
@@ -6932,7 +7009,7 @@ test("selector retains a different circuit during compilation, then releases it 
   // LAZY_CIRCUIT + LAZY_TRACK_BUILD: stepped loader awaits both before buildPaced.
   const ensureCircuit = async () => {};
   const ensureTrackBuild = async () => true;
-  const loadTrackStepped = eval("(async function(idx, live){" + fnBody(src, "loadTrackStepped") + "})");
+  const loadTrackStepped = eval("(" + fnSource(src, "async function loadTrackStepped(") + ")");
   const ensureScenery = async () => {}, menuSlice = async () => {}, menuFinish = async () => {}, garagePrewarm = async () => {};
   const kickRaceBundles = () => {};
   const menuIdle = () => { throw new Error("the stepped build must not wait for menu idle"); };
@@ -7240,7 +7317,9 @@ test("TLX draw records are pooled, one fixed shape, reset through resetRecs (TLX
   // must drop every reference the slot held.
   const a = src.indexOf("const _recPool = [];"), b = src.indexOf("drawList.n = 0;", src.indexOf("function resetRecs", a));
   const end = src.indexOf("}", b) + 1;
-  const lib = new Function(src.slice(a, end) + "; return { pushRec, resetRecs, pool: () => _recPool, list: () => drawList };")();
+  const lib = new Function("isWebGPU", "labOn",
+    src.slice(a, end) + "; return { pushRec, resetRecs, pool: () => _recPool, list: () => drawList };")(
+    () => false, () => false);
   const drawList = lib.list();
   lib.pushRec("G1", "M1", "MAT1", 0.7, 0.4, 1, null, null);
   const slot = drawList[0];

@@ -86,7 +86,7 @@ const SaveSchemaRegistry = (function () {
     "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 2, "career"),
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
-    "circuitMastery": entry("js/race/race-insights.js", "json", 1, "json"),
+    "circuitMastery": entry("js/race/mastery-store.js", "json", 1, "json"),
     // LEARN drill medals (#6559 §1b): {"<drill>|<variant>": {best, medal, n}}; never career currency.
     "learnMedals.v1": entry("js/learn-drills/drill-card.js", "json", 1, "json"),
     "customTeam": entry("js/career/custom-team.js", "json", 1, "json"),

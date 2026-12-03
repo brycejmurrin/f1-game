@@ -234,16 +234,18 @@ function withStore(ls, fn) {
     value: { getItem: (k) => (k in ls ? ls[k] : null), setItem() {}, removeItem() {} } });
   try { return fn(); } finally { if (had) Object.defineProperty(globalThis, "localStorage", had); else delete globalThis.localStorage; }
 }
-async function rig(t, features, tsl = TSL) {
+async function rig(t, features, tsl = TSL, { webgpu = false, search = null, ...postOpts } = {}) {
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
+  if (webgpu) renderer.backend.isWebGPUBackend = true;   // the decisions only: rendering still uses fake WebGL2
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping;
   const identity = new THREE.Matrix4().elements;
   const shadow = { sunTex: new THREE.DepthTexture(1, 1), S: { enabled: true, lightVP: identity, lampLightVP: identity, lampArmed: false, lampIdx: -1 } };
   const T = globalThis.TLXShaders, orig = T.post;
-  let P = null, photo = null;
+  let P = null, photo = null, shaderWebgpu;
   T.post = (...a) => {
+    shaderWebgpu = a[2].webgpu;
     P = orig(...a);
     const make = P.makePhotoFocus;
     P.makePhotoFocus = () => (photo = make());
@@ -254,12 +256,20 @@ async function rig(t, features, tsl = TSL) {
   // detail 0 + per-name forcing: the plan builds exactly `features` (the apex26.gfxx.<name>=1 path, WebGL2 here).
   globalThis.GfxQuality = { detail: () => 0, FEATURES: Q.FEATURES, feature: (n) => on.has(n) };
   const mats = [];
+  const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
   let post;
   try {
+    if (search !== null) Object.defineProperty(globalThis, "location", { configurable: true, value: { search } });
     post = withStore({}, () => T.postChain(THREE, tsl, { renderer, isMobile: false,
       chunks: T.chunks(THREE, TSL), shadow, viz: null, ssrTag: true, softDest: () => null,
-      wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 }));
-  } finally { T.post = orig; }
+      wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0, ...postOpts }));
+  } finally {
+    T.post = orig;
+    if (search !== null) {
+      if (hadLocation) Object.defineProperty(globalThis, "location", hadLocation);
+      else delete globalThis.location;
+    }
+  }
   post.resize(320, 180);
   t.after(() => { post.dispose(); renderer.dispose(); delete globalThis.GfxQuality; });
   const lights = new Float32Array(15 * 14);
@@ -267,7 +277,7 @@ async function rig(t, features, tsl = TSL) {
   const frame = { invProj: identity, proj: identity, invVP: identity, viewProj: identity, upVS: [0, 1, 0],
     eye: [0, 0, 0], sunDir: [0, 1, 0], sunColor: [1, 1, 1], sunVS: [0, 0, -1], time: 0, cloud: 0, lights };
   const opts = { ssao: 0.8, contact: 0.5, godray: 0.8, bloom: 0.5, reflect: 0.5, carReflect: 0.3, mist: 0.5, lampVol: 0.5 };
-  return { P, post, fg, mats, present: (o, F = frame) => post.present(o || opts, F), on, shadow, photo: () => photo, frame, renderer };
+  return { P, post, fg, mats, present: (o, F = frame) => post.present(o || opts, F), on, shadow, photo: () => photo, frame, renderer, shaderWebgpu };
 }
 
 test("ordinary TLX photo frames probe scene depth once, keep it on zoom, and use DoF for capture", async (t) => {
@@ -549,4 +559,65 @@ test("the chain on (faked) native WebGPU: a velocity attachment, accumulation th
   post.present(opts, { ...frame, eye: [0, 0, 50] });
   assert.equal(post.state().motion.giAcc.resets, 3, "a resize resets it");
   assert.equal(post.setAgx(false), true, "the writer reports this chain's state (the flag is read once at build)");
+});
+
+const VELOCITY_LAB = "?lab=ssrReceiverEarly,velocityStoreDiscard";
+const QUIET_POST = { bloom: 0, reflect: 0, carReflect: 0, flareMul: 0 };
+function velocityFrame(h, F = h.frame) {
+  const rt = h.post.sceneTarget();
+  h.post.depthBegin(QUIET_POST, F);
+  const mask = rt.apexDiscardColor | 0;
+  h.post.depthEnd();
+  assert.equal((rt.apexDiscardColor | 0) & 4, 0, "the per-pass hint clears");
+  h.present(QUIET_POST, F);
+  return { mask, ...h.post.state() };
+}
+
+test("velocity store lab switches only the store when a single-sample frame upscales instead of using TRAA", async (t) => {
+  let upscale = true;
+  const opts = { webgpu: true, traa: true, wantSpatialUpscale: () => upscale };
+  const shipped = await rig(t, [], TSL, opts);
+  assert.equal(shipped.shaderWebgpu, true, "TSL receives the renderer's WebGPU decision");
+  assert.equal(velocityFrame(shipped).mask, 2, "default discards only the unused tag");
+  assert.deepEqual(shipped.post.state().velocityStore, { on: false, discards: 0 });
+  const lab = await rig(t, [], TSL, { ...opts, search: VELOCITY_LAB });
+  const tex = lab.post.sceneTarget().textures[2];
+  const scaled = velocityFrame(lab);
+  assert.equal(scaled.mask, 6, "discard tag and unused velocity");
+  assert.equal(scaled.blocks.sgsr, true);
+  assert.equal(scaled.aa.taa, false);
+  assert.deepEqual(scaled.velocityStore, { on: true, discards: 1 });
+  assert.equal(lab.post.sceneTarget().textures[2], tex, "MRT still writes the same texture");
+  await lab.post.warm(QUIET_POST, lab.frame);
+  assert.equal(lab.post.state().velocityStore.discards, 1, "program warm does not arm a velocity discard");
+  upscale = false;
+  const temporal = velocityFrame(lab);
+  assert.equal(temporal.mask, 2, "TRAA needs velocity again");
+  assert.equal(temporal.aa.taa, true);
+  assert.equal(temporal.velocityStore.discards, 1);
+});
+
+test("velocity store lab retains live GI and motion blur readers and protected paths", async (t) => {
+  const opts = { webgpu: true, traa: true, search: VELOCITY_LAB, wantSpatialUpscale: () => true };
+  const gi = await rig(t, ["ssgi"], TSL, opts);
+  const withGi = velocityFrame(gi);
+  assert.equal(withGi.motion.giAcc.velocity, true);
+  assert.equal(withGi.hi.ran.gi, true);
+  assert.equal(withGi.mask & 4, 0);
+  const withoutGi = velocityFrame(gi, { ...gi.frame, invVP: null });
+  assert.equal(withoutGi.mask & 4, 4, "spatial GI without matrices cannot run the velocity-reading accumulate pass");
+  assert.equal(velocityFrame(gi, { ...gi.frame, invProj: null }).mask & 4, 4, "no GI without its projection matrix");
+  const blur = await rig(t, ["motionBlur"], TSL, opts);
+  const withBlur = velocityFrame(blur);
+  assert.equal(withBlur.hi.ran.mblur, true);
+  assert.equal(withBlur.motion.mblurVel, true);
+  assert.equal(withBlur.mask & 4, 0);
+  assert.equal(velocityFrame(blur, { ...blur.frame, noEnv: true }).mask & 4, 0, "garage remains protected");
+  for (const [label, extra] of [["WebGL2", { webgpu: false }], ["MSAA", { sceneSamples: 4 }],
+    ["debug viz", { viz: "scene" }], ["colour hint off", { tagDiscard: false }]]) {
+    const h = await rig(t, [], TSL, { ...opts, ...extra });
+    assert.equal(h.shaderWebgpu, extra.webgpu !== false, label);
+    assert.equal(velocityFrame(h).mask & 4, 0, label);
+    assert.equal(h.post.state().velocityStore.discards, 0, label);
+  }
 });

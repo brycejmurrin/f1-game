@@ -17,32 +17,9 @@ var Announcer = (function () {
   // VOICE_CHANNELS entry like any other.
   const CHANNEL = "announcer";
 
-  // DANIEL, by name, and the chain behind him. The request was "the Daniel
-  // voice or the British guy": Daniel is Apple's en-GB male and exists only on
-  // macOS/iOS, so on every other platform the name is worthless and the LANGUAGE
-  // is what carries the character. Ordered, first match wins, and a player's
-  // explicit pick in settings always outranks the whole list.
-  const GB = (v) => /^en[-_]?GB/i.test(v.lang || "");
-  const PREFERRED = Object.freeze([
-    // APPLE'S DOWNLOADABLE VARIANTS OF THE SAME VOICE. The compact "Daniel" is
-    // what ships; Enhanced and Premium are the same character at a quality the
-    // compact one cannot reach, and a player who has downloaded one should hear
-    // it rather than the version that happens to sort first.
-    (v) => /^daniel\b/i.test(v.name) && /\((enhanced|premium)\)/i.test(v.name),
-    // MICROSOFT'S NEURAL VOICES — the top quality tier of the curated
-    // cross-platform list (readium/speech), and en-GB male is Ryan or Thomas.
-    // "Online" is in the NAME, which is exactly why these were unreachable
-    // while this channel inherited the radio's localService filter.
-    (v) => /\b(ryan|thomas)\b/i.test(v.name) && /\(natural\)/i.test(v.name) && GB(v),
-    (v) => /\(natural\)/i.test(v.name) && GB(v) && !/\b(sonia|libby|maisie)\b/i.test(v.name),
-    (v) => /^google uk english male/i.test(v.name),   // Chrome's own, also remote
-    (v) => /^daniel\b/i.test(v.name) && GB(v),
-    (v) => /^daniel\b/i.test(v.name),
-    (v) => /^(arthur|oliver|george|malcolm)\b/i.test(v.name),   // other en-GB males across platforms
-    (v) => GB(v) && !/female/i.test(v.name),
-    (v) => GB(v),
-    (v) => /^en/i.test(v.lang || ""),
-  ]);
+  // DANIEL, by name, and the chain behind him: the ladder is
+  // RadioVoice.VOICE_LADDER.announcer, the fourth channel of the one voice
+  // table (#7934 m3). A player's explicit pick in settings always outranks it.
 
   /** The device voice this channel should use when the player has not picked
    *  one. Pure over the list, so the test can hand it any platform's voices. */
@@ -52,11 +29,8 @@ var Announcer = (function () {
       const exact = all.find((v) => v.name === chosenName);
       if (exact) return exact;          // the player's pick, honoured even if odd
     }
-    for (const want of PREFERRED) {
-      const hit = all.find(want);
-      if (hit) return hit;
-    }
-    return null;                        // nothing English: let the platform choose
+    // null: nothing English, let the platform choose.
+    return RadioVoice.ladderVoice(CHANNEL, all);
   }
 
   // ── THE SCRIPT ───────────────────────────────────────────────────────────
@@ -884,8 +858,8 @@ var Announcer = (function () {
     };
   }
 
-  // fit / PREFERRED stay module-local: script() and pickVoice() use them; no
-  // outside caller reaches for Announcer.fit or Announcer.PREFERRED.
+  // fit stays module-local: script() uses it; no outside caller reaches for
+  // Announcer.fit. The voice ladder lives in RadioVoice.VOICE_LADDER.
   return { create, inert, script, rows, seconds, pickVoice, storyRows, wrapRows, CHANNEL };
 })();
 Object.freeze(Announcer);

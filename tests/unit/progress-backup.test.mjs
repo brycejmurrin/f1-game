@@ -36,7 +36,7 @@ function device(disk = {}, globals = {}) {
   const ctx = vm.createContext(sb);
   seedSaveMigrate(ctx);
   vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
-  vm.runInContext(read("js/race/race-insights.js"), ctx, { filename: absSrc("js/race/race-insights.js") });
+  vm.runInContext(read("js/race/mastery-store.js"), ctx, { filename: absSrc("js/race/mastery-store.js") });
   ensureM4(ctx);
   vm.runInContext(read("js/ui/progress-backup.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/progress-backup.js") });
   const GameStore = vm.runInContext("GameStore", ctx);

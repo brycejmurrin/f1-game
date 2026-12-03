@@ -35,7 +35,7 @@
         tree, bush, hedge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower,
         billboard, sponsorHoarding, groundPatch, ridge,
-        modelGroup, seat, vadd, MAT, addPrism, floodMast } = api;
+        modelGroup, seat, vadd, MAT, floodMast, landmarkKit } = api;
 
       // 1. PALETTE — dry summer Burgundy. Pale limestone, bleached grass,
       //    hedgerow much darker than the open slope. Nothing here is glossy:
@@ -158,6 +158,18 @@
       // its own terrainYAt sample. No yard pad — a 24 m slab on this hillside
       // buried up to 5.5 m (ground-audit) and shared a bottom plane with the
       // house/barn (flatCoplanar). Barn is gapped along t so walls never kiss.
+      // House + barn bodies, then their roofs (each prism ON its body top):
+      // the landmarkKit farm family (#7874 m3).
+      const ferme = (stage, b, foot, hs, hc, barn, bs, bc) => landmarkKit &&
+        landmarkKit.farmstead(stage, {
+          basis: b, mat: MAT.STONE, roofMat: MAT.ROOF,
+          buildings: [
+            { center: foot, size: hs, color: hc,
+              roof: { size: [hs[0] + 0.3, 1.4, hs[2] + 0.3], color: [0.42, 0.28, 0.22] } },
+            { center: barn, size: bs, color: bc,
+              roof: { size: [bs[0] + 0.3, 1.2, bs[2] + 0.3], color: [0.38, 0.26, 0.20] } },
+          ],
+        });
       const farmstead = (s, side, dist, seed, opts) => {
         const h = hash(seed), h2 = hash(seed * 7 + 3);
         if (!spotClear(s, side, dist, 26)) return;
@@ -180,18 +192,8 @@
           center: vadd(foot, a.u, Math.max(hh, bh) * 0.55),
           size: [Math.max(hw, bw) + 8, Math.max(hh, bh) + 6, hd + bd + 14],
           basis: b,
-        }, (stage) => {
-          stage._mat = MAT.STONE;
-          seat.box(stage, foot, [hw, hh, hd], wall, b);
-          seat.box(stage, barn, [bw, bh, bd], barnW, b);
-          stage._mat = MAT.ROOF;
-          // Roof prism sits ON the body top (addPrism at absolute height).
-          addPrism(stage, vadd(foot, a.u, hh), [hw + 0.3, 1.4, hd + 0.3],
-            [0.42, 0.28, 0.22], b);
-          addPrism(stage, vadd(barn, a.u, bh), [bw + 0.3, 1.2, bd + 0.3],
-            [0.38, 0.26, 0.20], b);
-          stage._mat = 0;
-        }, req ? { required: true } : undefined);
+        }, (stage) => ferme(stage, b, foot, [hw, hh, hd], wall, barn, [bw, bh, bd], barnW),
+        req ? { required: true } : undefined);
         treeAt(s - 0.005, side, dist - 15, 8.4 + h * 3.0, FOLS[Math.floor(h * 4) & 3]);
         treeAt(s + 0.009, side, dist + 3, 7.2 + h2 * 3.4, FOLS[(Math.floor(h2 * 4) + 1) & 3]);
         bushAt(s + 0.002, side, dist - 8, FOL_D);
@@ -473,17 +475,8 @@
             center: vadd(foot, a.u, Math.max(hh, bh) * 0.55),
             size: [Math.max(hw, bw) + 8, Math.max(hh, bh) + 6, hd + bd + 14],
             basis: b,
-          }, (stage) => {
-            stage._mat = MAT.STONE;
-            seat.box(stage, foot, [hw, hh, hd], FARM1, b);
-            seat.box(stage, barn, [bw, bh, bd], STONE, b);
-            stage._mat = MAT.ROOF;
-            addPrism(stage, vadd(foot, a.u, hh), [hw + 0.3, 1.4, hd + 0.3],
-              [0.42, 0.28, 0.22], b);
-            addPrism(stage, vadd(barn, a.u, bh), [bw + 0.3, 1.2, bd + 0.3],
-              [0.38, 0.26, 0.20], b);
-            stage._mat = 0;
-          }, { required: true });
+          }, (stage) => ferme(stage, b, foot, [hw, hh, hd], FARM1, barn, [bw, bh, bd], STONE),
+          { required: true });
           treeAt(s - 0.005, side, dist - 15, 8.4 + h * 3.0, FOL_D);
           treeAt(s + 0.009, side, dist + 3, 7.2 + h2 * 3.4, FOL);
           bushAt(s + 0.002, side, dist - 8, FOL_D);

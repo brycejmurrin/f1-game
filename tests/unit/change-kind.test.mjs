@@ -78,3 +78,20 @@ test("a git mv keeps the rename source so a js/ file leaving for docs/ still cla
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("the four prose-only owners are named in change-kind and disagree exactly where they mean to (#7408 row 26)", async () => {
+  const ck = await import("../../tools/ci/change-kind.mjs");
+  const ss = await import("../../tools/ci/select-specs.mjs");
+  const pr = await import("../../tools/ci/pages-rearm.mjs");
+  assert.equal(ss.DOCS_ONLY, ck.DOCS_ONLY, "select-specs re-exports the change-kind list");
+  // pages-rearm keeps pages.yml's filter itself (the workflows sparse-check-out that one file).
+  const row = (f) => [ck.isCiDocs(f), ck.isSelectorDocs(f), pr.isProse(f), ck.isDeployProse(f)];
+  //                                             ci     select pages  deploy
+  assert.deepEqual(row("docs/TESTING.md"),       [true,  true,  true,  true]);
+  assert.deepEqual(row("AGENTS.md"),             [true,  true,  true,  true]);
+  assert.deepEqual(row(".claude/skills/x/SKILL.md"), [true, true, true, true]);
+  assert.deepEqual(row(".claude/skills/x/run.mjs"), [false, true, true, false], "code to CI, prose to the filters");
+  assert.deepEqual(row(".codex/config.toml"),    [false, false, true, false], "only pages.yml ignores .codex/");
+  assert.deepEqual(row(".claude/hooks/x.md"),    [false, true,  true,  true], "a hook tree is never CI prose");
+  assert.deepEqual(row("tools/ci/deploy.mjs"),   [false, false, false, false]);
+});

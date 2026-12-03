@@ -88,6 +88,14 @@ export function formatCaptureFallbacks(sum) {
     : "");
 }
 
+// The loud line for a session whose frames carry NO TrackGraph prop batches (#8420): a stand with no crowd, fence or
+// tecpro in such a frame is the software fallback, not a renderer finding. null when the batches were drawn.
+export function skipBatchesWarning(sum) {
+  return sum && sum.skipBatches === true
+    ? "WARNING: skipBatches is true: TLX draws NO TrackGraph prop batches (crowd, risers, fences, tecpro) in these frames; a player's GPU draws them. Do not file a missing prop from them (#8420); apex26.tlxForceHw=batches restores them."
+    : null;
+}
+
 // Read, summarize and print in one call; returns the summary for the tool's JSON report.
 export async function reportCaptureFallbacks(page, trackId, log = console.log) {
   let state;

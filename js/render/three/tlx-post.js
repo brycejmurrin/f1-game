@@ -130,6 +130,7 @@
     // SSAO term (hunt D7).
     const shadow = ctx.shadow || null;
     const viz = (ctx.viz && POST_VIZ.indexOf(ctx.viz) >= 0) ? ctx.viz : null;
+    const inspectShafts = viz === "shafts" || viz === "godray";
     // The RT the viz branch last wrote — see presentedTarget().
     let _vizDest = null;
 
@@ -255,6 +256,11 @@
     // CANVAS rect, and the cover's logical rect IS the canvas, so the scene filled
     // the square and every reader stretched it h/side (iPhone, 2026-10-26).
     const webgpu = !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);
+    let velocityStoreDiscard = false;
+    try {
+      const labs = webgpu && new URLSearchParams(location.search).get("lab");
+      velocityStoreDiscard = !!labs && labs.split(",").some((lab) => lab.trim() === "velocityStoreDiscard");
+    } catch (_) { /* URL-only lab, off without a browser location */ }
     if (ctx.fixedTargets && ctx.vp && ctx.vp.enabled && ctx.vp.scope) viewportScope = ctx.vp.scope();
     let VP = viewportScope || ctx.vp || null;
     const fixed = !!(ctx.fixedTargets && VP && VP.enabled);
@@ -524,7 +530,7 @@
       chunks: ctx.chunks, shadow,
       sceneTex: sceneRT.texture, sceneTagTex, sceneDepthTex,
       dirtTex, whiteTex, blackTex,
-      trackMaterial, vp: phys ? VP : null, hdrPeak,
+      trackMaterial, vp: phys ? VP : null, hdrPeak, webgpu,
       hi, ownTexture, contactSS: !!ctx.contactSS,
     }, ex || {});
     // A desktop extra that fails to build must not cost the chain: first without this PR's extras (velocity, SSGI
@@ -563,6 +569,7 @@
     }
     // The TAA runs on a frame with nothing else claiming the final pass: no ?viz=, no fixed/cover targets, no SGSR.
     const taaLive = () => !!(AA && !viz && !phys && !(typeof PhotoStudio !== "undefined" && PhotoStudio.sampling && PhotoStudio.sampling()) && !(ctx.wantSpatialUpscale && ctx.wantSpatialUpscale()));
+    const taaVelocity = !!(velocityStoreDiscard && AA?.state().velocity);
 
     // Frames a lazy block may stay shut before its targets are disposed.
     // Eight presents is ~130 ms at 60 Hz: long enough that a one-frame gate
@@ -1151,6 +1158,26 @@
       _last.aoHi = 0; _last.rays = 0; _last.gi = false; _last.ssrHi = false; _last.dof = false; _last.mblur = false;
     }
 
+    function sunRayStrength(o) {
+      if (!shadow?.S?.enabled) return 0;
+      const strength = o.godray !== undefined ? o.godray : 0;
+      return inspectShafts ? Math.max(strength, 0.8) : strength;
+    }
+    function lampRayStrength(o, F, warming = false) {
+      const strength = (o.mist || 0) > 0 ? (o.lampVol || 0) : 0;
+      if (!(strength > 0) || inspectShafts || warming) return strength;
+      // Lamp records can survive a dimmer at zero. Use the RGB entering the
+      // march (including appended car lights), and keep even a faint emitter.
+      const lights = F.lights;
+      if (lights) for (let i = 0; i + 14 < lights.length; i += 15) {
+        if (lights[i + 3] !== 0 || lights[i + 4] !== 0 || lights[i + 5] !== 0) return strength;
+      }
+      return 0;
+    }
+    function shouldDrawGodrays(F, sun, lamps) {
+      return !!(P.godray && F.invVP && (sun > 0 || lamps > 0));
+    }
+
     /** Resolve the HDR scene to the canvas — the glx/post.js present() port.
      * F = tlx.js's latched frame state (proj/invProj/invVP/sunVS/upVS/skyHi/
      * skyLo/viewProj/sunDir/sunColor/eye/time/cloud/cloudSpeed/lights). */
@@ -1191,20 +1218,17 @@
       const bloomAmt = o.bloom !== undefined ? o.bloom : 0.55;
       let aoStr = o.ssao !== undefined ? o.ssao : 0;
       const contactStr = o.contact !== undefined ? o.contact : 0;
-      let grStr = o.godray !== undefined ? o.godray : 0;
-      // The godray march multiplies lamp in-scatter by the mist uniform, so
-      // with GROUND MIST at 0 it computes an exact 0 — skip arming it.
-      const lampVol = (o.mist || 0) > 0 ? (o.lampVol || 0) : 0;
+      const grStr = sunRayStrength(o);
+      const lampVol = lampRayStrength(o, F, !!compileJobs || _scissorWarm);
       // ?viz= bisect: force the inspected block live so there is something
       // to look at even on a frame whose gate would be closed.
       if (viz === "ssao") aoStr = Math.max(aoStr, 0.95);
-      if (viz === "shafts" || viz === "godray") grStr = Math.max(grStr, 0.8);
 
       // 0) SSAO + separable blur (js/render/glx/shaders/glsl-post.js). Runs when EITHER
       // knob is live — contact shadows ride in this pass.
       const wantAO = !!((aoStr > 0 || contactStr > 0) && F.invProj);
-      const sunGR = !!(S && S.enabled) && grStr > 0;
-      const wantGR = !!(P.godray && F.invVP && (sunGR || lampVol > 0));
+      const sunGR = grStr > 0;
+      const wantGR = shouldDrawGodrays(F, grStr, lampVol);
       // D7 (TLX-PERF-HUNT): with both blocks live the godray march writes the AO
       // term to its target's alpha and blur pair 1 blurs it with the AO kernel:
       // -3 half-res passes. ?viz=ssao keeps the standalone pair it blits. The
@@ -1709,6 +1733,7 @@
     // storeOp hint of vendored patch 17 (A-P2W, discardHint). apex26.tlxTagDiscard="0" always keeps it.
     const _tagDiscard = ctx.tagDiscard !== false;   // create()'s one read (TLXUtil.tagDiscardOn), shared with the shadow system
     let _tagKeep = true, _tagDiscards = 0, _invTag = null, _invBoth = null;
+    let _velocityDiscards = 0;
     const isGpu = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);
     let _gpuArmed = false;   // A-P2W: depthBegin put patch 17's hint on sceneRT
     function needsTag(opts, F) {
@@ -1745,9 +1770,7 @@
       if (_hiLive && (_hiLive.ssgi || _hiLive.dof || _hiLive.motionBlur)) return true;   // desktop tiers read scene depth
       if (taaLive() && F.invVP && F.viewProj) return true;   // TRAA reprojects from the scene depth
       if (((o.ssao !== undefined ? o.ssao : 0) > 0 || (o.contact !== undefined ? o.contact : 0) > 0) && F.invProj) return true;   // SSAO, contact, AO upsample
-      const S = shadow ? shadow.S : null;
-      const lampVol = (o.mist || 0) > 0 ? (o.lampVol || 0) : 0;
-      if (P.godray && F.invVP && ((!!(S && S.enabled) && (o.godray !== undefined ? o.godray : 0) > 0) || lampVol > 0)) return true;
+      if (shouldDrawGodrays(F, sunRayStrength(o), lampRayStrength(o, F))) return true;
       const car = o.carReflect != null ? o.carReflect : PostCommon.knob(o.tune || null, "carReflect");
       if (F.invProj && F.proj && F.upVS && ((o.reflect || 0) > 0.001 || car > 0.001)) return true;   // SSR's depthAt gate
       const sun = PostCommon.sunScreen(F.sunDir, F.viewProj, F.sunColor, _sunScr);   // present() recomputes it
@@ -1758,6 +1781,12 @@
       const ux = Math.fround(sun.ndcx * 0.5 + 0.5), uy = Math.fround(sun.ndcy * 0.5 + 0.5);
       return ux >= 0 && ux <= 1 && uy >= 0 && uy <= 1;
     }
+    function needsVelocity(F) {
+      if (!F.invVP || !F.viewProj) return false;
+      const G = P.gi;
+      return (taaVelocity && taaLive()) || (_hiLive?.motionBlur && G?.motionBlur?.velocity) ||
+        (_hiLive?.ssgi && G?.ssgi && G.giAcc?.velocity && P.composite.matHi && F.invProj && F.proj);
+    }
     // Before the scene pass (tlx.js present): decide, and tell an MSAA target whether to resolve depth.
     function depthBegin(opts, F) {
       // Decide which desktop passes will read these attachments before the scene sets its store ops.
@@ -1767,7 +1796,11 @@
       _tagKeep = !_tagDiscard || !tagOn || (sceneRT.samples | 0) > 0 || needsTag(opts, F);   // A-P2
       // A-P2W: WebGPU fixes a storeOp when the pass BEGINS, so the same decision rides on the
       // target as patch 17's hint before the scene render; depthEnd takes it off. Single-sample only.
-      _gpuArmed = discardHint(sceneRT, _tagKeep ? 0 : 2, !_depthKeep && (sceneRT.samples | 0) === 0);
+      // The MRT still draws velocity (and updates motion history). Skip only
+      // its store when no live post pass can sample it on this frame.
+      const dropVelocity = velocityStoreDiscard && velTex && !viz && !F.noEnv &&
+        !(sceneRT.samples | 0) && !needsVelocity(F);
+      _gpuArmed = discardHint(sceneRT, (_tagKeep ? 0 : 2) | (dropVelocity ? 4 : 0), !_depthKeep && (sceneRT.samples | 0) === 0);
       return _depthKeep;
     }
     // WebGPU leg (vendored three patch 17): store nothing of the attachments in `colorMask` (bit i =
@@ -1791,6 +1824,7 @@
     // (WebGL2: invalidate; WebGPU: depthBegin's hint already did it, count it and take it off).
     function depthEnd() {
       if (_gpuArmed) {
+        if (sceneRT.apexDiscardColor & 4) _velocityDiscards++;
         discardHintOff();
         if (!_tagKeep) _tagDiscards++;
         if (!_depthKeep && (sceneRT.samples | 0) === 0) _depthDiscards++;
@@ -1966,6 +2000,7 @@
         ssrQuality: P.composite.U.ssrQuality.value,
         depth: { discard: _depthDiscard, kept: _depthKeep, discards: _depthDiscards },   // A-P1: the last frame's call
         tag: { discard: _tagDiscard, kept: _tagKeep, discards: _tagDiscards },   // A-P2
+        velocityStore: { on: velocityStoreDiscard, discards: _velocityDiscards },
         blocks: { ssao: _last.ssao, bloom: _last.bloom, shafts: _last.shafts,
                   ssr: _last.ssr, fxaa: _last.fxaa, sgsr: _last.sgsr },
         aa: { traa: !!AA, taa: _last.taa, hdrPeak, ldr: hdrPeak > 1 ? "rgba16f" : "rgba8", state: AA ? AA.state() : null },
