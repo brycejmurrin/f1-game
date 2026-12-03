@@ -31,6 +31,9 @@ test("a 12-lap drill race with your car on the AI and the player's car parked", 
   assert.equal(G.frozen, true, "the live race is held while the drill decides");
   assert.equal(d.V.state().phase, "decide");
   assert.equal(/BOX[^]*STAY OUT/.test(d.S.shown() || ""), true, "the decision card is up with BOX and STAY OUT");
+  assert.notEqual(d.before.tyreWear, "real", "the saved wear starts off real, or a stage() write would be invisible");
+  assert.equal(G.raceTyreWear, "real", "the live model is real for the branches");
+  assert.equal(G.store.get("tyreWear", null), d.before.tyreWear, "stage() does not save tyre wear");
 });
 
 test("three calls: every right call is the faster branch, round 2 is BOX, gold saved in learnMedals.v1", () => {
@@ -94,6 +97,7 @@ test("a quit while a branch is half run still releases the hold, the freeze and 
   assert.equal(G.cautionInfo().level, 0);
   assert.equal(G.drills().active(), null);
   assert.equal(G.raceTyreWear, d.before.tyreWear, "stage()'s tyre wear is undone");
+  assert.equal(G.store.get("tyreWear", null), d.before.tyreWear, "the saved tyre wear is unchanged at the end");
   assert.equal(d.V.state(), null);
 });
 
