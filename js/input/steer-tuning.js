@@ -524,16 +524,32 @@ function clearPreset() { store.set("preset", "custom"); refreshPresetButtons(); 
 // (haptics, the per-device curves, pad dead zone, WEIGHT) leaves the chip alone:
 // PRO with a softer rumble is still exactly PRO on every key PRO sets.
 function clearPresetFor(key) { if (Object.prototype.hasOwnProperty.call(PRESET_STORE, key)) clearPreset(); }
+// tiltDeg is the one PRESET_STORE key read with Number(), not numStore. A stored
+// string "5" is notch 5 on the car and in the fold (#5900). numStore would treat
+// that string as unset and light STANDARD's 8 while the car stays at 5 (#8343).
+// 8 is the shipped default (PRESETS.standard). The `|| 8` is today's feel: 0 and
+// NaN already drove notch 8.
+function tiltNotch() {
+  return clamp(Number(store.get("tiltDeg", 8)) || 8, SLIDER_MIN, SLIDER_MAX);
+}
+// digitalRecenterRate: Number.isInteger dropped a stored "6" to 0, and 0 is
+// FOLLOW (#8343). A finite number or a numeric string is the notch; anything
+// else is 0. The missing-key default is 0, not 6.
+function recenterNotch(raw) {
+  const n = typeof raw === "number" ? raw : (typeof raw === "string" ? Number(raw) : NaN);
+  return Number.isFinite(n) ? clamp(n, 0, SLIDER_MAX) : 0;
+}
 // Which named bundle (if any) the live PRESET_STORE keys still equal. The chip
 // used to trust store.preset alone — a steerSchema migration that reset
 // drivingHelp/raceLine left preset:"rookie" painted while AIDS read OFF.
 function matchPreset() {
+  // tiltDeg shares tiltNotch with the car and the fold. Every other key is
+  // numStore: an UNSET key is its effective value (applySteerTuning's fallback
+  // = PRESETS.standard), never the candidate's own (B·H11 hunt).
+  const live = (k) => k === "tiltDeg" ? tiltNotch() : numStore.get(k, PRESETS.standard[k]);
   for (const name of ["rookie", "relax", "standard", "pro"]) {
     const p = PRESETS[name];
-    // An UNSET key is its effective value (applySteerTuning's fallback = PRESETS.standard), never
-    // the candidate's own: on a fresh install FEEL › SIM matched PRO on four keys and lit the
-    // PRO chip over STANDARD assists (B·H11 hunt).
-    if (Object.keys(PRESET_STORE).every((k) => numStore.get(k, PRESETS.standard[k]) === p[k])) return name;
+    if (Object.keys(PRESET_STORE).every((k) => live(k) === p[k])) return name;
   }
   return null;
 }
@@ -565,7 +581,7 @@ function matchSteerLevel() {
 // Mirror the granular store values back onto the simplified controls so the two
 // views never disagree (presets, Advanced edits and macros all stay in sync).
 function refreshMacros() {
-  const ts = clamp(Number(store.get("tiltDeg", 8)) || 8, SLIDER_MIN, SLIDER_MAX);   // 8: the shipped default (PRESETS.standard); Number(): a stored string reached innerHTML (#5900)
+  const ts = tiltNotch();
   if ($("pm-tiltsimple")) { $("pm-tiltsimple").value = ts; $("pm-tiltsimple-v").textContent = ts; }
   const lvl = matchSteerLevel();
   SettingRow.paint($("pm-feel"), lvl || "custom", FEEL_VALUES);
@@ -609,7 +625,7 @@ function applySteerTuning() {
   const rate    = clamp(numStore.get("steerRate",  2), SLIDER_MIN, SLIDER_MAX);
   const expo    = clamp(numStore.get("steerExpo",  6), SLIDER_MIN, SLIDER_MAX);
   const smooth  = clamp(numStore.get("steerSmooth", 3), SLIDER_MIN, SLIDER_MAX);
-  const tiltdeg = clamp(Number(store.get("tiltDeg", 8)) || 8, SLIDER_MIN, SLIDER_MAX);   // 8→25° for full lock (tiltDegFromRange: 56.5 - 4.5*(v-1))
+  const tiltdeg = tiltNotch();   // 8→25° for full lock (tiltDegFromRange: 56.5 - 4.5*(v-1))
   const lock    = clamp(numStore.get("steerLock",  7), SLIDER_MIN, SLIDER_MAX);
   const spdsteer = clamp(numStore.get("steerSpeed", 7), SLIDER_MIN, SLIDER_MAX);
   const help    = clamp(numStore.get("drivingHelp", 1), SLIDER_MIN, SLIDER_MAX);   // default: assist OFF
@@ -664,8 +680,7 @@ function applySteerTuning() {
   const touchDrag   = clamp(numStore.get("touchDragSpeed", 1), SLIDER_MIN, SLIDER_MAX);
   const dragSmooth  = clamp(numStore.get("dragSmooth", 1), SLIDER_MIN, SLIDER_MAX);
   const steerRate2  = clamp(numStore.get("digitalRate", 5), SLIDER_MIN, SLIDER_MAX);
-  const returnRaw = store.get("digitalRecenterRate", 0);
-  const returnRate = Number.isInteger(returnRaw) ? clamp(returnRaw, 0, SLIDER_MAX) : 0;
+  const returnRate = recenterNotch(store.get("digitalRecenterRate", 0));
   const analogSpd   = clamp(numStore.get("analogSpeedSteer", 1), SLIDER_MIN, SLIDER_MAX);
   const haptics     = clamp(numStore.get("haptics", 6), SLIDER_MIN, SLIDER_MAX);
   const padDz       = storedPadDeadzone();
@@ -701,26 +716,19 @@ function applySteerTuning() {
   if ((typeof BrakeCue !== "undefined")) BrakeCue.setLevel(cue);
   const audioCues = clamp(numStore.get("audioCues", 1), SLIDER_MIN, SLIDER_MAX);
   if ((typeof DrivingCues !== "undefined")) DrivingCues.setLevel(audioCues);
-  $("pm-rate").value    = rate;    $("pm-rate-v").textContent    = rate;
-  $("pm-expo").value    = expo;    $("pm-expo-v").textContent    = expo;
-  $("pm-smooth").value  = smooth;  $("pm-smooth-v").textContent  = smooth;
-  $("pm-lock").value    = lock;    $("pm-lock-v").textContent    = lock;
-  $("pm-speedsteer").value = spdsteer; $("pm-speedsteer-v").textContent = spdsteer;
-  if ($("pm-weight")) { $("pm-weight").value = weight; $("pm-weight-v").textContent = weight; }
-  if ($("pm-adaptbtn")) { $("pm-adaptbtn").value = adapt; $("pm-adaptbtn-v").textContent = adaptLabel(adapt); }
-  if ($("pm-brakecue")) { $("pm-brakecue").value = cue; $("pm-brakecue-v").textContent = ((typeof BrakeCue !== "undefined") && BrakeCue.labelOf) ? BrakeCue.labelOf(cue) : (cue <= 1 ? "OFF" : "CUE " + cue); }
-  if ($("pm-gripsteer")) {
-    $("pm-gripsteer").value = grip;
-    $("pm-gripsteer-v").textContent = ((typeof GripSteer !== "undefined") && GripSteer.labelOf) ? GripSteer.labelOf(grip) : (grip <= 1 ? "OFF" : "GRIP " + grip);
-  }
-  if ($("pm-audiocues")) {
-    $("pm-audiocues").value = audioCues;
-    $("pm-audiocues-v").textContent = ((typeof DrivingCues !== "undefined") && DrivingCues.labelOf)
-      ? DrivingCues.labelOf(audioCues) : (audioCues <= 1 ? "OFF" : "CUES " + audioCues);
-  }
-  $("pm-help").value    = help;    $("pm-help-v").textContent    = help;
+  paintRow("pm-rate", rate);
+  paintRow("pm-expo", expo);
+  paintRow("pm-smooth", smooth);
+  paintRow("pm-lock", lock);
+  paintRow("pm-speedsteer", spdsteer);
+  paintRow("pm-weight", weight);
+  paintRow("pm-adaptbtn", adapt, adaptLabel(adapt));
+  paintRow("pm-brakecue", cue, ((typeof BrakeCue !== "undefined") && BrakeCue.labelOf) ? BrakeCue.labelOf(cue) : (cue <= 1 ? "OFF" : "CUE " + cue));
+  paintRow("pm-gripsteer", grip, ((typeof GripSteer !== "undefined") && GripSteer.labelOf) ? GripSteer.labelOf(grip) : (grip <= 1 ? "OFF" : "GRIP " + grip));
+  paintRow("pm-audiocues", audioCues, ((typeof DrivingCues !== "undefined") && DrivingCues.labelOf) ? DrivingCues.labelOf(audioCues) : (audioCues <= 1 ? "OFF" : "CUES " + audioCues));
+  paintRow("pm-help", help);
   paintPace(pace);
-  $("pm-line").value    = line;    $("pm-line-v").textContent    = lineLabel(line);
+  paintRow("pm-line", line, lineLabel(line));
   paintRow("pm-tiltcurve", tiltCurve);
   paintRow("pm-touchcurve", touchCurve);
   paintRow("pm-padcurve", padCurve);

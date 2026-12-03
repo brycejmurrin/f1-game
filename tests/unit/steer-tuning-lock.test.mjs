@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/input/steer-tuning.js"), "utf8");
@@ -81,4 +83,94 @@ test("every slider read in applySteerTuning goes through numStore, not a raw sto
   const at = SRC.indexOf("function applySteerTuning(");
   const body = SRC.slice(at, SRC.indexOf("\n}\n", at));
   assert.doesNotMatch(body, /clamp\(store\.get\(/, "a raw store.get inside clamp lets a string through");
+});
+
+// #8343 findings 3 and 4. tiltDeg "5" must not count as STANDARD's 8, and a
+// stored recenter "6" must not fall through to FOLLOW (notch 0). The module
+// boots against a stub DOM the way steer-presets.test.mjs does.
+const STANDARD_NUM = {
+  steerSmooth: 3, steerRate: 2, steerExpo: 6, steerLock: 7, steerSpeed: 7,
+  drivingHelp: 1, raceLine: 0, adaptiveButtons: 6, brakeCue: 1, audioCues: 1, gripSteer: 1,
+};
+
+function bootDisk(disk) {
+  const els = {};
+  const noop = () => {};
+  const mk = (id) => ({
+    id, value: "", textContent: "", hidden: false, oninput: null, onclick: null,
+    classList: {
+      flags: {},
+      toggle(name, on) { this.flags[name] = !!on; },
+      add: noop, remove: noop, contains: () => false,
+    },
+    setAttribute() {}, getAttribute: () => null, addEventListener() {},
+  });
+  const $ = (id) => (els[id] ||= mk(id));
+  const calls = {};
+  const note = (name) => (...args) => { (calls[name] ||= []).push(args); };
+  const folds = [];
+  const sb = {
+    Math, Object, Array, Number, String, JSON, isFinite,
+    Log: { info: noop, warn: noop, debug: noop, error: noop },
+    Input: new Proxy({
+      setTiltSensitivity: note("tilt"),
+      setKeyRampOut: note("ramp"),
+    }, { get: (target, key) => target[key] || noop }),
+    SettingRow: { wire: noop, paint: noop, labels: () => [] },
+    Dom: { paintFold(el, rows) { folds.push([el.id, rows]); } },
+    GameAudio: { uiSelect: noop },
+  };
+  sb.window = { matchMedia: () => ({ matches: false }), addEventListener: noop };
+  const ctx = vm.createContext(sb);
+  vm.runInContext(SRC, ctx, { filename: absSrc("js/input/steer-tuning.js") });
+  const store = {
+    get: (k, d) => (Object.prototype.hasOwnProperty.call(disk, k) ? disk[k] : d),
+    set: (k, v) => { disk[k] = v; },
+  };
+  vm.runInContext("SteerTuning", ctx).create({
+    $, store, soundOn: false, clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+  });
+  const lit = ["rookie", "relax", "standard", "pro"].filter((n) => $("pm-preset-" + n).classList.flags.active);
+  const feel = folds.filter((f) => f[0] === "adv-feel-sum").pop();
+  const last = (name) => (calls[name] && calls[name].length ? calls[name][calls[name].length - 1][0] : undefined);
+  return { disk, lit, tilt: last("tilt"), ramp: last("ramp"), fold: feel && feel[1] };
+}
+
+function standardDisk(tiltDeg) {
+  return { steerSchema: 5, preset: "standard", ...STANDARD_NUM, tiltDeg };
+}
+
+test("tiltDeg string \"5\" with the other STANDARD keys numeric: matchPreset() is null and sensitivity is tiltDegFromRange(5)", () => {
+  const tiltDegFromRange = extractFn("tiltDegFromRange");
+  const ui = bootDisk(standardDisk("5"));
+  assert.deepEqual(ui.lit, []);
+  assert.equal(ui.disk.preset, "custom");
+  assert.equal(ui.tilt, tiltDegFromRange(5));
+  assert.equal(ui.fold[2][1], "TILT 5");
+});
+
+test("a numeric tiltDeg 5 stays notch 5, and numeric 8 with the other STANDARD keys still lights STANDARD", () => {
+  const tiltDegFromRange = extractFn("tiltDegFromRange");
+  const five = bootDisk(standardDisk(5));
+  assert.deepEqual(five.lit, []);
+  assert.equal(five.tilt, tiltDegFromRange(5));
+  const eight = bootDisk(standardDisk(8));
+  assert.deepEqual(eight.lit, ["standard"]);
+  assert.equal(eight.disk.preset, "standard");
+  assert.equal(eight.tilt, tiltDegFromRange(8));
+});
+
+test("digitalRecenterRate string \"6\" recenters at steerReturnRateFromSlider(6), not FOLLOW", () => {
+  const steerReturnRateFromSlider = extractFn("steerReturnRateFromSlider");
+  const ui = bootDisk({ steerSchema: 5, digitalRecenterRate: "6" });
+  assert.equal(ui.ramp, steerReturnRateFromSlider(6));
+});
+
+test("a numeric digitalRecenterRate 6 keeps its ramp, a missing key stays FOLLOW, and a non-numeric value stays 0", () => {
+  const steerReturnRateFromSlider = extractFn("steerReturnRateFromSlider");
+  assert.equal(bootDisk({ steerSchema: 5, digitalRecenterRate: 6 }).ramp, steerReturnRateFromSlider(6));
+  assert.equal(bootDisk({ steerSchema: 5 }).ramp, steerReturnRateFromSlider(0));
+  assert.equal(bootDisk({ steerSchema: 5, digitalRecenterRate: "fast" }).ramp, steerReturnRateFromSlider(0));
+  assert.equal(bootDisk({ steerSchema: 5, digitalRecenterRate: 6.5 }).ramp, steerReturnRateFromSlider(6.5));
+  assert.equal(bootDisk({ steerSchema: 5, digitalRecenterRate: "6.5" }).ramp, steerReturnRateFromSlider(6.5));
 });
