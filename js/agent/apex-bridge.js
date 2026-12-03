@@ -13,6 +13,14 @@
    (server time, so a reload never replays old commands). A command is a fenced `apex-cmd` JSON block; the answer is a
    fenced `apex-result` block naming the command's comment id.
 
+   DRIVER LEASE (#6582 unit 9, D1). When the issue body names `driver: <host>:<id>` and `lease-until: <ISO>`, only a
+   command whose fence carries `"by":"<that driver>"` runs; any other is answered `not-driver`. No driver line, or a
+   lease past its time, leaves the link open to every OWNER command as before. A driver with no readable lease-until
+   holds until the body changes (fail closed). A poll that finds commands reads the body first, at most every LEASE_MS;
+   until one read has succeeded on this link, commands wait unrun (not refused) and the next poll tries again. Only an
+   OWNER-authored issue's body counts, and lines inside a ``` fence never do. The lease is cooperative (every session
+   posts as the OWNER and `by` is self-asserted): it keeps honest lanes apart, it is not a security boundary.
+
    NO EVAL. A command is one of CMDS. `call` reaches any __apex method but the CALL_DENY ones; `tap` / `set` / `nav`
    press or set any visible, enabled control outside the TAP_DENY areas (UI NAVIGATION below); `key` / `scroll` act
    on the focused element or a visible one. Saves, career, garage files, every lobby / net hook and the link's own
@@ -1220,6 +1228,32 @@ const ApexBridge = (function () {
     }
   }
 
+  // DRIVER LEASE. leaseOf: the issue body's driver / lease-until lines (null: no driver). notDriver: the refusal for a
+  // command under a live lease that another host sent, else null. Both pure.
+  const LEASE_MS = 60000;
+  function leaseOf(body) {
+    const text = String(body || "").replace(/^```[\s\S]*?^```/gm, "");   // a format example in a fence is not the lease
+    const d = /^driver:[ \t]*(\S+)[ \t]*$/m.exec(text);
+    if (!d) return null;
+    const u = /^lease-until:[ \t]*(\S+)[ \t]*$/m.exec(text), t = u ? Date.parse(u[1]) : NaN;
+    return { driver: d[1], until: Number.isFinite(t) ? t : Infinity };
+  }
+  function notDriver(lease, msg, now) {
+    if (!lease || lease.until <= now || (msg && msg.by === lease.driver)) return null;
+    return { ok: false, error: "not-driver", driver: lease.driver, until: Number.isFinite(lease.until) ? new Date(lease.until).toISOString() : null };
+  }
+  // Stamps leaseAt only on success: a failed read is retried on the next poll that has commands, and the last good
+  // lease stays (run.leaseKnown false until the first success holds every command back).
+  async function readLease(run) {
+    try {
+      const r = await gh("", { run });
+      if (!r.ok) return;
+      const issue = (await r.json()) || {};
+      run.lease = issue.author_association === "OWNER" ? leaseOf(issue.body) : null;
+      run.leaseAt = Date.now(); run.leaseKnown = true;
+    } catch (_) { /* keep the last lease: a failed read never opens the link */ }
+  }
+
   // The owner's apex-cmd comments created at or after `cutoff` (ISO, server time) that are not in `seen`, oldest first.
   function pickCommands(comments, cutoff, seen) {
     const out = [];
@@ -1294,6 +1328,13 @@ const ApexBridge = (function () {
     let newest = run.since;
     for (const c of page || []) if (c && c.created_at > newest) newest = c.created_at;
     const cmds = pickCommands(page, run.cutoff, run.seen);
+    if (cmds.length && Date.now() - run.leaseAt >= LEASE_MS) await readLease(run);
+    if (cmds.length && !run.leaseKnown) {
+      // Never read the lease on this link: run nothing, keep the window and drop the ETag so the same page comes back.
+      run.etag = null; run.backoff = Math.max(run.backoff, Date.now() + POLL_MS);
+      say("could not read the driver lease; " + cmds.length + " command(s) wait");
+      return 0;
+    }
     for (const c of cmds) {
       if (_run !== run) break;
       dispatch(run, c);
@@ -1328,6 +1369,12 @@ const ApexBridge = (function () {
   }
   function dispatch(run, c) {
     run.seen.add(c.id);
+    const refused = notDriver(run.lease, c.msg, Date.now());
+    if (refused) {
+      run.last = { id: c.id, cmd: c.msg && c.msg.cmd, busy: false, refused: refused.error };   // the status comment shows it
+      track(run, reply(run, Object.assign({ re: c.id, cmd: c.msg && c.msg.cmd }, refused)));
+      return;
+    }
     run.last = { id: c.id, cmd: c.msg && c.msg.cmd, busy: true };
     run.activeAt = Date.now();
     if (!run.statusSlow) armStatus(STATUS_BUSY_MS);   // busy: the next edit within 15 s (not while rate-limited)
@@ -1530,6 +1577,7 @@ const ApexBridge = (function () {
     const run = _run = { issue, token: tok, cutoff: null, since: null, etag: null, seen: new Set(), served: 0, backoff: 0, timer: null, state: "connecting",
       lastRes: { status: 200, headers: null }, errors: 0, activeAt: 0, poll: null, pollWhy: null,   // POLLING
       queue: [], acting: null, running: 0, inflight: new Set(), outbox: [], dropped: 0,   // CONCURRENCY
+      lease: null, leaseAt: 0, leaseKnown: false,   // DRIVER LEASE
       gpuTouched: false, gpu0: gpuStored(),   // GPU CAPTURE (#7491): stored before the link? stop() leaves it
       last: null, statusId: 0, statusTimer: null, statusDue: 0, statusBusy: null, statusAgain: null, statusSlow: false, statusAt: 0, onVis: null, wake: null, wakePending: null, wakeErr: null };
     paintBadge();
@@ -1685,7 +1733,7 @@ const ApexBridge = (function () {
   boot();
   return { V, REPO, CALL_DENY, CALL_DENY_PREFIX, callAllowed, TAP_DENY, CMDS, issueOf, handle, pickCommands, pollOnce, start, stop, boot, frames, facts, display, geom, tokenShape,
     status: () => (_run ? postStatus(_run) : Promise.resolve(null)), statusDue: () => (_run ? _run.statusDue : 0), BATCH_MAX,
-    READ_CMDS, CALL_READ, isRead, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
+    READ_CMDS, CALL_READ, isRead, leaseOf, notDriver, PLANS, PLAN_STEPS_MAX, planSteps, drain, OUTBOX_TRIES, OUTBOX_MAX,
     outbox: () => (_run ? _run.outbox.length : 0), backoff: () => (_run ? _run.backoff : 0),
     pollDelay, POLL_MS, POLL_BUSY_MS, HIDDEN_POLL_MS, REQ_MS, BUSY_TAIL_MS, RATE_LOW, RATE_FLOOR, RATE_MAX_WAIT_MS,
     pollPlan: () => (_run ? pollPlan(_run, Date.now()) : null),
