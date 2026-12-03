@@ -435,6 +435,19 @@ async function openCache(name) {
   if (!known || !known.includes(name)) invalidateCacheOrder();
   return caches.open(name);
 }
+// A RUNTIME PUT NEVER CREATES A GENERATION (#7918 m7, #7492 P1). An old worker that has
+// read a newer version.json used to open apex26-<N+1> for its runtime puts before that
+// build installed: an orphan whenever the install never ran, and a marker-less cache
+// shellAtLeast() and the sweep had to reason about. A worker writes its OWN build's
+// generation (registered as sw.js?v=<build>; an evicted one is re-created and repaired,
+// #6629), or one an install already made; a newer one is skipped and the page keeps its
+// response. A registration URL without a build keeps the old rule. null: no write.
+async function runtimeCache() {
+  const name = await currentCacheName();
+  const own = ownBuild();
+  if (Number.isSafeInteger(own) && own > 0 && cacheBuild(name) > own && !(await caches.keys()).includes(name)) return null;
+  return openCache(name);
+}
 // `found`, when given, learns the name of the ordered cache that answered (promoteHit).
 async function matchPreferCurrent(req, accept, found) {
   let ordered;
@@ -1766,7 +1779,8 @@ function packNetworkFirst(event, req, fixedCache, staleFirst) {
           const had = tag && await caches.match(req, { cacheName: fixedCache });
           if (had && had.headers.get("etag") === tag) return;
         }
-        const cache = await openCache(fixedCache || await currentCacheName());
+        const cache = fixedCache ? await openCache(fixedCache) : await runtimeCache();
+        if (!cache) return;
         await cache.put(req, copy);
         if (fixedCache === VOICE_CACHE) await pruneVoiceCache(cache).catch(() => {});
       })().catch(noteCacheWriteFail);
@@ -1886,8 +1900,8 @@ function packCacheFirst(event, req, hash) {
   let cacheWrite = Promise.resolve();
   function store(copy) {
     cacheWrite = (async () => {
-      const cache = await openCache(await currentCacheName());
-      await cache.put(req, copy);
+      const cache = await runtimeCache();
+      if (cache) await cache.put(req, copy);
     })().catch(noteCacheWriteFail);
   }
   const response = (async () => {
@@ -2131,8 +2145,8 @@ self.addEventListener("fetch", (event) => {
     const copy = res.clone();
     cacheWrite = (async () => {
       if (!verified) await verifyHashedResponse(key, copy);
-      const cache = await openCache(await currentCacheName());
-      await cache.put(key, copy);
+      const cache = await runtimeCache();
+      if (cache) await cache.put(key, copy);
     })().catch(noteCacheWriteFail);
   };
   const response = (async () => {

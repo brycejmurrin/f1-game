@@ -66,7 +66,7 @@ test('a boot whose shell guard did not report success re-checks after the 30 s b
 });
 // #5070: the chip stayed live through the "results" ceremony (one tap reloaded mid-podium) and
 // hid only on the 2 s follow timer, so it painted over GAS into the start lights.
-test('UPDATE READY stands down outside the menus at once and refuses a reload mid-ceremony (#5070)', async () => {
+test('UPDATE READY stands down at the lights at once and refuses a reload there (#5070); results offers it (D3 A)', async () => {
   let observed = null;
   const chip = { hidden: true, setAttribute() {} };
   const cover = { hidden: true };
@@ -85,12 +85,34 @@ test('UPDATE READY stands down outside the menus at once and refuses a reload mi
   assert.equal(chip.hidden, true, 'START raises the cover: the chip hides with no timer tick');
   cover.hidden = true; state = 'count'; observed.fn();
   assert.equal(chip.hidden, true, 'lights: still hidden');
-  state = 'results'; api.render();
-  assert.equal(chip.hidden, true, 'podium / cooldown lap: not a menu');
-  assert.equal(await api.apply(), false, 'a tap mid-ceremony does not reload');
+  assert.equal(await api.apply(), false, 'a tap at the lights does not reload');
   assert.equal(replaced, 0);
+  // #7918 m7, #7492 D3 A: results offers it too (a worker that took over there refuses
+  // lazy loads, and a hidden chip left those doors dead); only the player's tap reloads.
+  state = 'results'; api.render();
+  assert.equal(chip.hidden, false, 'results: offered (D3 A)');
   state = 'menu'; api.render();
   assert.equal(chip.hidden, false, 'back on the title: offered again');
   assert.equal(await api.apply(), true); assert.equal(replaced, 1);
+  api.stop();
+});
+
+// #7918 m7 (#7492 phase 3 Done-when): ready > booted on results is a visible, announced signal.
+test('UPDATE READY on results is visible and spoken once; the lights hide it again (D3 A)', async () => {
+  const chip = { hidden: true, setAttribute() {} };
+  const said = [];
+  let state = 'results';
+  const sb = vm.createContext({ Promise, Number, Date, Object, URLSearchParams, navigator: {},
+    setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
+    LiveRegion: { say: (msg, kind) => said.push([msg, kind]) } });
+  vm.runInContext(source + ';globalThis.U = UpdateCheck;', sb, { filename: absSrc('js/ui/update-check.js') });
+  const api = sb.U.create({ booted: 100, chip: () => chip, state: () => state, inRace: () => state === 'race' || state === 'count' });
+  api.markReady(101);
+  assert.equal(chip.hidden, false, 'shown on results');
+  assert.deepEqual(said, [['UPDATE READY', 'save']], 'announced');
+  api.render();
+  assert.equal(said.length, 1, 'once per build');
+  state = 'count'; api.render();
+  assert.equal(chip.hidden, true, 'the lights hide it');
   api.stop();
 });
