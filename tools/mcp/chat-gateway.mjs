@@ -8,7 +8,8 @@ import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema, ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import {hostToolNamesSchema, doctorWithCatalog} from './doctor-catalog.mjs';
 import {apexBrowserRunnerCanCancel, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import { isMain } from "../lib/is-main.mjs";
@@ -314,13 +315,20 @@ export async function createGateway({
     return result;
   }
 
-  const server = new Server({name: 'apex-chat-gateway', version: '1.0.0'}, {capabilities: {tools: {}}});
+  const server = new Server({name: 'apex-chat-gateway', version: '1.0.0'}, {capabilities: {tools: {}, resources: {}}});
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const {routes, unavailable} = await catalogSnapshot();
     return {tools: [...routes.values()].map(r => r.tool),
       ...(unavailable.length ? {_meta: {'apex/gateway-discovery': {unavailable}}} : {})};
   });
   server.setRequestHandler(CallToolRequestSchema, (request, {signal}) => call(request.params, signal));
+  // Apex owns its resource URI allowlist and reads evidence without a browser.
+  server.setRequestHandler(ListResourcesRequestSchema, async (request, {signal}) =>
+    (await upstream(APEX)).listResources(request.params, {signal, timeout: discoveryTimeoutMs}));
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async (request, {signal}) =>
+    (await upstream(APEX)).listResourceTemplates(request.params, {signal, timeout: discoveryTimeoutMs}));
+  server.setRequestHandler(ReadResourceRequestSchema, async (request, {signal}) =>
+    (await upstream(APEX)).readResource(request.params, {signal, timeout: discoveryTimeoutMs}));
   return {server, catalog: async () => (await catalogSnapshot()).routes, call, close: async () => {
     closed = true;
     await Promise.allSettled([...clients.values()].map(async pending => (await pending).close()));

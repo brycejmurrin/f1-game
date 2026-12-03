@@ -134,7 +134,7 @@ test("apex_agent publishes a typed VM mode and validates frame and renderer requ
   for (const result of invalid.slice(0, 4)) assert.match(result.message, /requires a drawn browser frame/);
 });
 
-test("apex_agent runs the real Bahrain VM beside simulated browser occupancy without taking its lock", () => {
+test("apex_agent runs the real Bahrain VM beside simulated browser occupancy without taking its lock", t => {
   const liveBrowser = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n" +
     "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-apex-test --headless\n";
   const call = (args) => {
@@ -155,6 +155,18 @@ test("apex_agent runs the real Bahrain VM beside simulated browser occupancy wit
   assert.equal(vm.body.out.track.id, "bahrain");
   assert.equal(vm.body.out.corners.length, 13);
   assert.ok(vm.body.out.source);
+  const full = call({ track: "bahrain", command: "model", detail: "full", limit: 1000, vm: true });
+  const artifact = full.body.artifact?.path;
+  if (artifact) t.after(() => fs.rmSync(path.join(ROOT, artifact), { force: true }));
+  assert.equal(full.status, 0, full.body.stderr);
+  assert.equal(full.body.ok, true);
+  assert.equal(full.body.truncated, true);
+  assert.equal(full.body.out, undefined);
+  assert.ok(full.body.artifact.bytes > full.body.maxBytes);
+  const saved = JSON.parse(fs.readFileSync(path.join(ROOT, artifact), "utf8"));
+  assert.equal(saved.out.track.id, "bahrain");
+  assert.equal(saved.out.detail, "full");
+  assert.equal(saved.mode, "vm");
   assert.equal(fs.existsSync(LOCK), false);
 });
 
@@ -571,6 +583,29 @@ test('named UI mission plans cannot supply actions or unbounded capture budgets'
   assert.equal(b.planOnly, true); assert.equal(b.written, false);
   assert.equal(b.limits.missions, 1); assert.equal(b.limits.maxShots, 2); assert.equal(b.limits.timeoutMs, 60000);
   assert.ok(b.argv.includes('replay'));
+});
+
+test('a named mission dry-run plan executes directly without a scenario file or browser', () => {
+  const out = path.join(mkTmpDir('apex-named-replay-'), 'planned');
+  const result = callCli('apex_ui_mission_plan', { mission: 'settings-persistence', out, maxShots: 2, timeoutSeconds: 45, dryRun: true });
+  assert.equal(result.status, 0, result.stderr);
+  const plan = JSON.parse(result.stdout);
+  assert.deepEqual(plan.argv.slice(2), ['replay', '--mission', 'settings-persistence', '--out', path.join(out, 'run'), '--max-shots', '2', '--timeout-seconds', '45']);
+  assert.equal(plan.written, false);
+  assert.equal(fs.existsSync(out), false);
+  const run = spawnSync(plan.argv[0], [...plan.argv.slice(1), '--dry-run'], {
+    cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...process.env, APEX_SUBAGENT: '1' },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const replay = JSON.parse(run.stdout);
+  assert.equal(replay.browser, false);
+  assert.equal(replay.planOnly, true);
+  assert.equal(replay.mission, plan.mission);
+  assert.equal(replay.oracle, 'binding');
+  assert.deepEqual(replay.limits, { missions: 1, actions: 13, maxShots: 2, timeoutMs: 45000, timeoutScope: 'guided-actions-and-evidence-after-boot' });
+  assert.deepEqual(replay.limits, plan.limits);
+  assert.deepEqual(replay.evidence, plan.evidence);
+  assert.equal(fs.existsSync(out), false);
 });
 
 test('garage plan uses canonical frame/paint/team selectors and explicit budgets without a browser', () => {

@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseOptions, main } from "../../tools/ui/explorer.mjs";
-import { MISSIONS, missionBrief, MODE_TITLES } from "../../tools/ui/explorer/catalog.mjs";
+import { MISSIONS, missionBrief, missionReplayOutcome, missionReplayPlan, MODE_TITLES } from "../../tools/ui/explorer/catalog.mjs";
 import { validateScenario } from "../../tools/ui/explorer/core.mjs";
+import { runSessionWork } from "../../tools/ui/explorer/modes.mjs";
 import { matchesOracle, checkFeedback, performAction, installFault, inspectUI, captureSceneDiagnostics } from "../../tools/ui/explorer/browser.mjs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
@@ -23,6 +24,57 @@ test("shipped missions are validated data with a real goal oracle", () => {
   assert(b.task.includes("visible controls only"));
   assert(!b.task.includes("#mb-race"), "blind brief must not leak the scripted solution");
   assert.throws(() => missionBrief(MISSIONS[0], "javascript:alert(1)"));
+});
+
+test("named replay selects one canonical mission and has bounded local flags", () => {
+  const command = ["replay", "--mission", "settings-persistence"];
+  const opts = parseOptions([...command, "--max-shots=2", "--timeout-seconds", "45", "--dry-run"]);
+  assert.equal(opts.namedMission.id, "settings-persistence");
+  assert.equal(opts.file, null);
+  assert.deepEqual(opts.modes, ["missions"]);
+  assert.equal(opts.maxShots, 2);
+  assert.equal(opts.timeoutSeconds, 45);
+  assert.equal(opts.dryRun, true);
+  for (const flags of [
+    ["replacement.json"], ["--scenario", "replacement.json"], ["--modes", "atlas"], ["--url", "http://127.0.0.1:3456"],
+    ["--settings", "prefs.json"], ["--max-shots", "0"], ["--max-shots", "6"], ["--timeout-seconds", "29"],
+    ["--timeout-seconds", "181"], ["--timeout-seconds", "31.5"], ["--dry-run=true"],
+  ]) assert.throws(() => parseOptions([...command, ...flags]), Error, flags.join(" "));
+  assert.throws(() => parseOptions(["replay", "--mission", "unknown"]), /Unknown --mission/);
+  assert.throws(() => parseOptions(["replay", "scenario.json", "--dry-run"]), /require replay --mission/);
+  const legacy = parseOptions(["replay", "scenario.json", "--max-shots=0", "--url", "http://127.0.0.1:3456"]);
+  assert.equal(legacy.file, "scenario.json");
+  assert.equal(legacy.namedMission, null);
+  assert.equal(legacy.maxShots, 0);
+});
+
+test("the named replay session deadline closes its context and waits for the active work", async () => {
+  const events = [];
+  const closed = Promise.withResolvers();
+  const session = { context: { close: async () => { events.push("closed"); closed.resolve(); } } };
+  await assert.rejects(runSessionWork(session, async () => {
+    events.push("work started");
+    await closed.promise;
+    events.push("work settled");
+    throw new Error("context closed");
+  }, 10), /exceeded .* evidence deadline/);
+  assert.deepEqual(events, ["work started", "closed", "work settled"]);
+});
+
+test("named replay outcome reports observed goal and action count, or the session failure", () => {
+  const plan = missionReplayPlan(MISSIONS[0], "artifacts/missions", { timeoutSeconds: 35 });
+  const outcome = (status, records, reason) => missionReplayOutcome(plan, { capabilities: [{ id: "missions", status, records, reason }] });
+  const success = outcome("passed", [{ id: "first-race-final", details: { goalReached: true, timings: [{}, {}] } }]);
+  assert.deepEqual({ status: success.status, goalReached: success.goalReached, actionsCompleted: success.actionsCompleted, evidence: success.evidence }, {
+    status: "passed", goalReached: true, actionsCompleted: 2, evidence: { reportJson: "artifacts/missions/report.json", reportHtml: "artifacts/missions/index.html" },
+  });
+  const actionError = outcome("failed", [{ id: "first-race-final", details: { goalReached: false, timings: [{}], error: "Goal missing" } }]);
+  assert.equal(actionError.goalReached, false);
+  assert.equal(actionError.reason, "Goal missing");
+  const deadline = outcome("failed", [], "Evidence deadline");
+  assert.equal(deadline.goalReached, null);
+  assert.equal(deadline.actionsCompleted, null);
+  assert.equal(deadline.reason, "Evidence deadline");
 });
 
 test("replay uses actionable Playwright controls instead of direct DOM click", async () => {

@@ -418,6 +418,63 @@ test("fileScopedSymbol resolves the exact receiver and keeps the requested membe
   assert.throws(() => at("Alpha.ping();\nBeta.ping();", { line: 2 }), /Alpha\.ping does not appear .* at line 2/);
 });
 
+test("file-scoped symbol matching skips non-code and accepts quoted access", () => {
+  const at = (src, symbol, options = {}) => fileScopedSymbol({ root: ROOT, textLines: () => src.split("\n") },
+    { symbol, file: "package.json", ...options });
+  assert.deepEqual(at("/*\nfunction go() {}\n*/\nconst sample = `\nfunction go() {}\n`;\ngo();", "go"),
+    { file: "package.json", line: 7, column: 1 });
+  assert.deepEqual(at("/*\nAlpha['ping']();\n*/\nAlpha?.[\n  'ping'\n]();", "Alpha.ping"),
+    { file: "package.json", line: 5, column: 4 });
+  assert.deepEqual(at('const x = Alpha["ping"]();', "Alpha.ping", { line: 1 }), { file: "package.json", line: 1, column: 18 });
+  assert.throws(() => at("", "go", { file: "../outside.js" }), { message: "file must be inside the workspace: ../outside.js" });
+});
+
+test("bracket positions reach an untyped façade and the body uses the selected column", async () => {
+  const { dir, w } = lspFixture("lsp-nav-positions-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", 'function wrap(G) {\n  G["endRace"] = () => {};\n}\nconst decoy = 1; function wanted() {\n  return 42;\n}\n');
+  const contract = "types/game-ctx.d.ts";
+  w(contract, "interface GameCtx {\n  endRace(): void;\n}\n");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  const define = async args => {
+    const result = await callTool(lsp, "lsp_definition", { file: "src/core.js", ...args });
+    assert.equal(result.isError, false, result.content[0].text);
+    return result.content[0].text;
+  };
+  try {
+    const positional = await define({ line: 2, column: 6 });
+    assert.equal(positional.split("\n")[1].split("  ")[0], `${contract}:2:3`);
+    assert.equal(await define({ symbol: "G.endRace", line: 2 }), positional);
+    const body = await define({ symbol: "wanted", body: true });
+    assert.deepEqual(body.split("\n\n").at(-1).split("\n").slice(2).map(line => line.trim()), ["5    return 42;", "6  }"]);
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("off-index reference and caller hints honor the same path scope", async () => {
+  const { dir, w, git } = lspFixture("lsp-scoped-external-");
+  w("jsconfig.json", jsconfig());
+  w("src/core.js", "const Core = {};");
+  w("outside/entry.mjs", "export function fetchThing() {}\n");
+  w("scripts/inside.mjs", 'import { fetchThing } from "../outside/entry.mjs";\nfetchThing();\n');
+  w("reference/elsewhere.mjs", 'import { fetchThing } from "../outside/entry.mjs";\nfetchThing();\n');
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "fixture");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/core.js", idleMs: 0 });
+  try {
+    for (const tool of ["lsp_references", "lsp_callers"]) {
+      const result = await callTool(lsp, tool, { file: "outside/entry.mjs", symbol: "fetchThing", path: "scripts" });
+      assert.equal(result.isError, false, result.content[0].text);
+      const summary = result.content[0].text.split("\n")[0].split("; ");
+      assert.equal(summary.find(note => note.startsWith("git grep")), "git grep -lw fetchThing: 1 other file: scripts/inside.mjs (verify each)");
+    }
+  } finally {
+    lsp.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("workspace symbol aliases do not hide an out-of-range page message", async () => {
   const location = { uri: "file:///workspace/symbols.js", range: { start: { line: 1, character: 0 } } };
   const lsp = { prepare: async () => {}, symbols: async () => [

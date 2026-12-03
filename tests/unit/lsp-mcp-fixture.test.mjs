@@ -193,6 +193,58 @@ test("diagnostic delta skips compiler startup only for a proven unchanged projec
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("dirty files outside diagnostics can skip overlays only with a closed compiler file list", async () => {
+  const { dir, w, git } = lspFixture("lsp-dirty-delta-");
+  const original = "export const version = 1;\n", changed = "export const version = 2;\n";
+  w(".gitignore", "fixtures/ignored.mjs\npackage.json\n");
+  w("jsconfig.json", jsconfig());
+  w("src/a.js", "/** @type {import('../fixtures/ignored.mjs').version} */\nlet optional;\n");
+  w("fixtures/probe.mjs", original);
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
+  const fallback = Error("compiler fallback selected");
+  lsp.prepare = async () => { throw fallback; };
+  const diagnose = () => lsp.diagnose("src/a.js");
+  const unchanged = "0 new since HEAD in src/a.js (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)";
+  const remove = file => fs.unlinkSync(path.join(dir, file));
+  try {
+    w("fixtures/probe.mjs", changed);
+    assert.equal(await diagnose(), unchanged);
+    assert.equal(lsp.proc, null);
+
+    // This ignored path does not enter Git status. The live compiler input
+    // list catches it as soon as the existing import starts resolving to it.
+    w("fixtures/ignored.mjs", original);
+    await assert.rejects(diagnose(), fallback);
+    remove("fixtures/ignored.mjs");
+    assert.equal(await diagnose(), unchanged);
+
+    w("package.json", '{"type":"module"}\n');
+    await assert.rejects(diagnose(), fallback);
+    remove("package.json");
+
+    w("fixtures/new.mjs", original);
+    await assert.rejects(diagnose(), fallback);
+    remove("fixtures/new.mjs");
+    w("jsconfig.json", jsconfig({ include: ["src/excluded.js"] }));
+    await assert.rejects(diagnose(), fallback);
+    w("jsconfig.json", jsconfig());
+
+    // A real external dependency cannot be proven irrelevant even when the
+    // only dirty path has the same extension and status as the first case.
+    w("src/a.js", "const dependency = () => import('../fixtures/probe.mjs');\n");
+    w("fixtures/probe.mjs", original);
+    git("add", "-A"); git("commit", "-qm", "import external dependency");
+    w("fixtures/probe.mjs", changed);
+    await assert.rejects(diagnose(), fallback);
+    if (process.platform !== "win32") {
+      remove("fixtures/probe.mjs");
+      fs.symlinkSync("../src/a.js", path.join(dir, "fixtures/probe.mjs"));
+      await assert.rejects(diagnose(), fallback);
+    }
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("failed alias expansion is a retryable error in both callers and references", async () => {
   const { dir, w } = lspFixture("lsp-alias-retry-");
   const decl = "src/a.js", other = "src/b.js";

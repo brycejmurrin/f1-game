@@ -6,7 +6,7 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { listScreenIds } from '../ui/menu-screens.mjs';
 import { diffInspections } from '../ui/explorer/inspector.mjs';
-import { MISSIONS } from '../ui/explorer/catalog.mjs';
+import { MISSIONS, MISSION_REPLAY_BOUNDS, missionReplayPlan } from '../ui/explorer/catalog.mjs';
 
 const size = { type: 'object', additionalProperties: false, required: ['width', 'height'], properties: {
   width: { type: 'integer', minimum: 240, maximum: 3840 }, height: { type: 'integer', minimum: 240, maximum: 2160 },
@@ -39,8 +39,9 @@ export const UI_DIFF_SCHEMA = { type: 'object', additionalProperties: false, req
 export const UI_MISSION_SCHEMA = { type: 'object', additionalProperties: false, required: ['mission'], properties: {
   mission: { type: 'string', enum: MISSIONS.map(m => m.id) },
   out: { type: 'string', description: 'Directory under artifacts/ or scratch/ for a canonical scenario and future evidence.' },
-  maxShots: { type: 'integer', minimum: 1, maximum: 5 },
-  timeoutSeconds: { type: 'integer', minimum: 30, maximum: 180, description: 'Advisory: reported in limits.timeoutMs; the explorer enforces its own cap.' },
+  maxShots: { type: 'integer', minimum: MISSION_REPLAY_BOUNDS.minShots, maximum: MISSION_REPLAY_BOUNDS.maxShots },
+  timeoutSeconds: { type: 'integer', minimum: MISSION_REPLAY_BOUNDS.minTimeoutSeconds, maximum: MISSION_REPLAY_BOUNDS.maxTimeoutSeconds,
+    description: 'Enforced by the named replay CLI for guided actions and evidence after the page boots.' },
   dryRun: { type: 'boolean' }
 } };
 
@@ -123,13 +124,13 @@ export function createUITools(ctx) {
         const out = assertSafeOut(args.out || `artifacts/ui-missions/${mission.id}`);
         const scenario = assertSafeOut(path.join(out, 'scenario.json'));
         const evidence = assertSafeOut(path.join(out, 'run'));
-        const maxShots = args.maxShots ?? 5;
-        const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'replay', scenario, '--out', evidence, '--max-shots', String(maxShots)];
+        const plan = missionReplayPlan(mission, evidence, args);
+        const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'replay', '--mission', mission.id, '--out', evidence,
+          '--max-shots', String(plan.limits.maxShots), '--timeout-seconds', String(plan.limits.timeoutMs / 1000)];
         if (!args.dryRun && !mockMode()) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(scenario, JSON.stringify(mission, null, 2) + '\n'); }
-        return toolResult({ ok: true, browser: false, planOnly: true, mission: mission.id, goal: mission.goal,
+        return toolResult({ ok: true, browser: false, planOnly: true, ...plan,
           scenario: path.relative(ROOT, scenario), written: !args.dryRun && !mockMode(), argv,
-          limits: { missions: 1, actions: mission.actions.length, maxShots, timeoutMs: (args.timeoutSeconds ?? 180) * 1000 },
-          limitation: 'Planning is not a playtest result. Run the pinned CLI as the parent with the stated outer timeout; the CLI owns the browser lock. Guided replay is separate from independent player discovery.' });
+          limitation: 'The named replay command loads the catalog mission directly and takes the existing explorer browser lock. Its session deadline starts after page boot. This plan has no runtime verdict.' });
       } catch (e) { return bad(e); }
     },
     async apex_ui_inspect(args = {}, { signal } = {}) {

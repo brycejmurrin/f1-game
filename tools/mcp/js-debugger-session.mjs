@@ -7,10 +7,11 @@ import { Cdp, localUrl, targets } from "./js-debugger-cdp.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { recordException, traceMethods, profileMethods } from "./js-debugger-trace.mjs";
 import { pathSuffixRegex, SESSION_PAUSED, workflowMethods } from "./js-debugger-workflow.mjs";
-import { saveOutputArtifact } from "../agent/output.mjs";
+import { ARTIFACT_TTL_MS, saveOutputArtifact } from "../agent/output.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
+const RECENT_EVIDENCE_LIMIT = 8;
 
 export const DIAG_STAGE_RECEIPT_SCHEMA = 1;
 
@@ -159,6 +160,7 @@ export class DebugSession {
     this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
+    this.recentEvidence = [];
     this.profiling = null; this.generation = randomUUID();
   }
   resetPause() {
@@ -178,9 +180,33 @@ export class DebugSession {
     return client;
   }
   assertAttachment(client, generation) {
-    if (this.cdp !== client || client.closed || this.attachGeneration !== generation || this.clientGeneration !== generation) {
+    if (!this.ownsAttachment(client, generation)) {
       throw Error("Debugger attachment changed during the request. Read debugger_state again.");
     }
+  }
+  ownsAttachment(client, generation) {
+    return !!client && this.cdp === client && !client.closed && this.attachGeneration === generation && this.clientGeneration === generation;
+  }
+  registerLogpointClearEvidence(client, generation, artifact, { id, logpointCount }) {
+    this.assertAttachment(client, generation);
+    const savedAt = Date.now();
+    const receipt = { receiptId: randomUUID(), kind: "logpoint-clear", status: "pending", artifact: { ...artifact },
+      savedAt, expiresAt: savedAt + ARTIFACT_TTL_MS, attachmentGeneration: generation,
+      target: { id: clip(this.target?.id, 120), type: clip(this.target?.type, 40) }, ...(id ? { logpointId: id } : {}), logpointCount };
+    this.recentEvidence.push(receipt);
+    if (this.recentEvidence.length > RECENT_EVIDENCE_LIMIT) this.recentEvidence.shift();
+    return { receiptId: receipt.receiptId, finish: status => {
+      if (this.ownsAttachment(client, generation)) receipt.status = status;
+    } };
+  }
+  evidenceState() {
+    const now = Date.now();
+    // The saved evidence outlives attachments. Losing one ends observation of its pending clear.
+    const evidenceReceipts = this.recentEvidence.filter(row => row.expiresAt > now).reverse().map(row => ({
+      ...row, target: { ...row.target }, artifact: { ...row.artifact },
+      status: row.status === "pending" && !this.ownsAttachment(this.cdp, row.attachmentGeneration) ? "unconfirmed" : row.status,
+    }));
+    return { scope: "debugger-session", evidenceReceipts };
   }
   paused(token) {
     this.connected();
@@ -231,12 +257,20 @@ export class DebugSession {
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
   async stateWithHealth(probeMs = 1500, operationId) {
-    const st = this.state(true, operationId), now = Date.now();
-    if (st.connected && !st.paused && [...this.operations.values()].some(o => o.status === "pending" && now - o.startedAt > 2000)) {
-      try { await this.cdp.send("Runtime.evaluate", { expression: "1", silent: true }, probeMs); st.pageUnresponsive = false; }
-      catch { st.pageUnresponsive = true; st.pageNote = `Page did not answer Runtime.evaluate within ${probeMs} ms: a long loop is running. Wait, or debugger_control {action:"cancel"} (terminateExecution); chunk long loops.`; }
+    const st = this.state(true, operationId), now = Date.now(), client = this.cdp, generation = this.attachGeneration;
+    if (!st.connected || st.paused || this.clientGeneration !== generation) return st;
+    const pending = [...this.operations.values()].filter(o => o.status === "pending" && now - o.startedAt > 2000);
+    if (!pending.length) return st;
+    let probeFailed = false;
+    try { await client.send("Runtime.evaluate", { expression: "1", silent: true }, probeMs); }
+    catch { probeFailed = true; }
+    const fresh = this.state(true, operationId);
+    if (fresh.connected && !fresh.paused && this.cdp === client && this.attachGeneration === generation &&
+        pending.some(o => o.status === "pending")) {
+      fresh.pageUnresponsive = probeFailed;
+      if (probeFailed) fresh.pageNote = `Page did not answer Runtime.evaluate within ${probeMs} ms: a long loop is running. Wait, or debugger_control {action:"cancel"} (terminateExecution); chunk long loops.`;
     }
-    return st;
+    return fresh;
   }
   async incident() {
     const cdp = this.connected();
@@ -507,8 +541,12 @@ export class DebugSession {
     }
     if (!scriptId) throw Error("debugger_source needs scriptId, or url (+ startLine/endLine)");
     if (endLine) count = Math.min(200, Math.max(1, endLine - startLine + 1));
-    if (!this.scripts.has(scriptId)) throw Error("Unknown/stale scriptId; list scripts again");
-    const r = await this.connected().send("Debugger.getScriptSource", { scriptId });
+    const script = this.scripts.get(scriptId);
+    if (!script) throw Error("Unknown/stale scriptId; list scripts again");
+    const client = this.connected(), generation = this.attachGeneration;
+    const r = await client.send("Debugger.getScriptSource", { scriptId });
+    this.assertAttachment(client, generation);
+    if (this.scripts.get(scriptId) !== script) throw Error("Script changed during debugger_source; list scripts again");
     const lines = (r.scriptSource || "").split("\n");
     return { scriptId, startLine, totalLines: lines.length,
       source: lines.slice(startLine - 1, startLine - 1 + count).map((s, i) => `${startLine + i}: ${clip(s, 1000)}`).join("\n") };

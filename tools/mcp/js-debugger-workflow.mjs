@@ -47,12 +47,13 @@ function valueSummary(v) {
 // Scope types worth printing: the global/script scopes are the whole window/module table.
 const LOCAL_SCOPES = new Set(["local", "block", "closure", "catch", "module", "with"]);
 /** Read up to `max` variables from the frame's local-ish scopes; inner scopes win on name clashes. */
-export async function frameLocals(cdp, scopeChain, { max = 40, objectGroup, closures = 1, timeout = 3000 } = {}) {
+export async function frameLocals(cdp, scopeChain, { max = 40, objectGroup, closures = 1, timeout = 3000, checkPause } = {}) {
   const out = {};
   let n = 0, closureSeen = 0, truncated = false;
   for (const scope of scopeChain || []) {
     if (!LOCAL_SCOPES.has(scope.type) || !scope.object?.objectId) continue;
     if (scope.type === "closure" && ++closureSeen > closures) continue;
+    checkPause?.();
     const r = await cdp.send("Runtime.getProperties", { objectId: scope.object.objectId, ownProperties: true,
       generatePreview: true, ...(objectGroup ? { objectGroup } : {}) }, timeout);
     for (const p of r.result || []) {
@@ -110,15 +111,16 @@ export function workflowMethods() {
     },
     async pauseDigest(frames = 1, maxLocals = 40) {
       const pause = this.pause, cdp = this.connected();
+      const checkPause = () => this.paused(pause.token);
       const raw = pause.frames.map(f => ({ scopeChain: f.scopes }));
       const out = { paused: true, token: pause.token, reason: pause.reason, cause: pause.cause,
         ...(pause.exception ? { exception: pause.exception } : {}),
         ...(pause.autoResumeError ? { autoResumeError: pause.autoResumeError } : {}), hitBreakpoints: pause.hitBreakpoints,
         stack: pause.frames.map(f => `${f.functionName || "(anonymous)"} ${f.url || f.scriptId}:${f.line}:${f.column}`), locals: [] };
       for (let i = 0; i < Math.min(frames, raw.length); i++) {
-        try { out.locals.push({ frame: i, vars: await frameLocals(cdp, raw[i].scopeChain, { max: maxLocals, objectGroup: pause.token }) }); }
+        try { out.locals.push({ frame: i, vars: await frameLocals(cdp, raw[i].scopeChain, { max: maxLocals, objectGroup: pause.token, checkPause }) }); }
         catch (e) { out.locals.push({ frame: i, error: clip(e.message, 300) }); }
-        if (this.pause !== pause) { out.note = "Execution resumed while locals were read; token is stale"; break; }
+        checkPause();
       }
       return out;
     },
@@ -132,54 +134,68 @@ export function workflowMethods() {
       if (this.pause && trigger) await this.verifyPause();
       current();
       if (this.pause && trigger) throw Error("Already paused: inspect the current pause or resume first (debugger_control resume)");
-      const set = [];
-      for (const b of breakpoints) {
-        const bp = await this.setBreakpoint(b.url, b.line, b.column ?? 1, b.condition ?? "");
-        current();
-        set.push({ id: bp.id, url: bp.url ?? bp.urlRegex, line: b.line, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}) });
-      }
-      // Already paused (Node's Break on start, a previous hit) and no trigger: run to the next pause.
-      if (this.pause && !trigger) {
-        const at = this.pause.token;
-        await client.send("Debugger.resume");
-        current();
-        if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
-      }
-      // A quick breakpoint hit can be inspected for much longer than the
-      // pause-wait deadline. Keep the trigger's response budget independent.
-      const completion = trigger && stopOnTriggerComplete ? new EventTarget() : null;
-      const onComplete = completion ? () => completion.dispatchEvent(new Event("settled")) : undefined;
-      const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs, onComplete) : null;
-      const started = Date.now();
-      const waitEnded = await this.waitForPause(timeoutMs, completion);
-      current();
-      const op = operation && this.operations.get(operation.operationId);
-      const body = { breakpoints: set, waitedMs: Date.now() - started };
-      if (op) body.operation = { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) };
-      if (!this.pause) {
-        const note = waitEnded === "triggerCompleted" ? "The trigger settled before any pause; stopped waiting (stopOnTriggerComplete:true)."
-          : `No pause within ${timeoutMs} ms.${op?.status === "completed" ? " The trigger completed (check the condition and line)." : ""}`;
-        return { ...body, paused: false, note: `${note}${set.some(b => !b.locations.length) ? " Some breakpoints have no locations (see warning)." : ""}`,
-          ...(keep ? {} : await this.dropAll(set, current)) };
-      }
-      const digest = await this.pauseDigest(Math.min(3, frames), maxLocals);
-      current();
-      Object.assign(body, digest);
-      if (resume) {
-        try {
-          const at = digest.token;
-          if (this.pause?.token !== at) throw Error("Pause changed while reading locals; read debugger_state again");
+      const placed = [];
+      const dropPlaced = () => this.dropAll(placed, current);
+      try {
+        for (const b of breakpoints) {
+          placed.push(await this.setBreakpoint(b.url, b.line, b.column ?? 1, b.condition ?? ""));
+          current();
+        }
+        // Already paused (Node's Break on start, a previous hit) and no trigger: run to the next pause.
+        if (this.pause && !trigger) {
+          const at = this.pause.token;
           await client.send("Debugger.resume");
           current();
           if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
-          body.resumed = true;
-          if (this.pause) Object.assign(body, await this.pauseDigest(Math.min(3, frames), maxLocals));
-          else { body.paused = false; body.token = undefined; }
         }
-        catch (e) { body.resumeError = clip(e.message, 300); }
-        if (!keep) Object.assign(body, await this.dropAll(set, current));
+        // Inspection can outlast the pause-wait deadline. Keep the trigger's response budget independent.
+        const completion = trigger && stopOnTriggerComplete ? new EventTarget() : null;
+        const onComplete = completion ? () => completion.dispatchEvent(new Event("settled")) : undefined;
+        const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs, onComplete) : null;
+        const started = Date.now();
+        const waitEnded = await this.waitForPause(timeoutMs, completion);
+        current();
+        const op = operation && this.operations.get(operation.operationId);
+        const set = placed.map(b => ({ id: b.id, url: b.url ?? b.urlRegex, line: b.line, locations: b.locations, ...(b.warning ? { warning: b.warning } : {}) }));
+        const body = { breakpoints: set, waitedMs: Date.now() - started };
+        if (op) body.operation = { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) };
+        if (this.pause) {
+          let digest = await this.pauseDigest(Math.min(3, frames), maxLocals);
+          current();
+          if (resume) {
+            const at = digest.token;
+            try { await client.send("Debugger.resume"); }
+            catch (e) { body.resumeError = clip(e.message, 300); }
+            current();
+            if (!body.resumeError) {
+              if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
+              body.resumed = true;
+            }
+            if (this.pause?.token !== at) {
+              digest = this.pause ? await this.pauseDigest(Math.min(3, frames), maxLocals) : { ...digest, paused: false, token: undefined };
+              current();
+            }
+          }
+          Object.assign(body, digest);
+        } else {
+          const note = waitEnded === "triggerCompleted" ? "The trigger settled before any pause; stopped waiting (stopOnTriggerComplete:true)."
+            : `No pause within ${timeoutMs} ms.${op?.status === "completed" ? " The trigger completed (check the condition and line)." : ""}`;
+          const warning = set.some(b => !b.locations.length) ? " Some breakpoints have no locations (see warning)." : "";
+          Object.assign(body, { paused: false, note: note + warning });
+        }
+        if (!keep) Object.assign(body, await dropPlaced());
+        current();
+        return body;
+      } catch (error) {
+        if (keep || !placed.length) throw error;
+        current();
+        const cleanup = await dropPlaced();
+        current();
+        if (cleanup.removeErrors?.length) {
+          throw Error(`${clip(error.message, 500)}. Temporary breakpoints still armed. Use debugger_remove_breakpoint or debugger_detach. ${cleanup.removeErrors.join("; ")}`);
+        }
+        throw error;
       }
-      return body;
     },
     async dropAll(set, checkAttachment) {
       const removed = [], removeErrors = [];
@@ -187,7 +203,7 @@ export function workflowMethods() {
         try {
           checkAttachment?.();
           const bp = this.breakpoints.get(b.id);
-          if (!bp || (b.logpoint && bp.logpoint !== b.logpoint)) continue;
+          if (!bp || (b.logpoint ? bp.logpoint !== b.logpoint : bp !== b)) continue;
           await this.dropBreakpoint(bp); removed.push(b.id);
         } catch (e) { removeErrors.push(`${b.id}: ${clip(e.message, 200)}`); }
       }

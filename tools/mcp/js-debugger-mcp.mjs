@@ -34,8 +34,9 @@ export const TOOLS = [
   def("debugger_targets", "List targets at a local Chrome (--remote-debugging-port) or Node inspector (node --inspect-brk=PORT, incl. a node --test child) endpoint. Default: pages and node targets; targetType service_worker|worker|node|all. No browser is launched; endpoint defaults to the shared debug-chrome.mjs browser when it runs.", { endpoint, targetType: { type: "string", enum: ["page", "service_worker", "worker", "node", "all"] } }, [], true),
   def("debugger_attach", "Attach a target by id: a local page, worker, service worker or Node process. One session at a time. A Node --inspect-brk process is released and stops at Break on start (set breakpoints, then resume). Warns when another client already holds the target. endpoint may be omitted (last used, else the shared debug-chrome.mjs browser).", { endpoint, targetId: str("Target id from debugger_targets") }, ["targetId"]),
   def("debugger_detach", "Remove owned breakpoints, reset exception pauses, resume, disable and detach. Reports cleanup failures; never closes the browser."),
-  def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict.",
-    { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER) }, [], true),
+  def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict. Use evidenceOnly to recover saved logpoint clear receipts without contacting the target.",
+    { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
+      evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives target detach within this debugger session. Use without operationId." } }, [], true),
   def("debugger_incident", "Save the latest exception-log entry, current Apex state and a JPEG of the attached local page under scratch/debug-incidents. Call after an exception while the page is running; the screenshot is later than the failing frame. Never launches a browser.", {}, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
@@ -55,7 +56,7 @@ export const TOOLS = [
   def("debugger_logpoint", "Non-pausing breakpoint: records `expression` (page JavaScript evaluated in the frame) on each hit into a bounded page-side ring. For hot loops (NaN tracing). Read with debugger_logpoint_read.",
     { url: str(SCRIPT_URL, 1000), line: integer("Source line"), column: integer("Source column"), expression: str("Expression to record, e.g. `speed`", 1000),
       maxHits: integer("Ring size (default 100)", 1, 300), maxChars: integer("Max chars per value (default 200)", 10, 500) }, ["url", "line", "expression"]),
-  def("debugger_logpoint_read", "Read (and optionally clear) logpoint hits: total hit count plus the newest `limit` retained values. Page must be running. A clear retains oversized snapshots for output_read and preserves hits recorded after the snapshot.",
+  def("debugger_logpoint_read", "Read (and optionally clear) logpoint hits: total hit count plus the newest `limit` retained values. Page must be running. A clear retains oversized snapshots for output_read and preserves hits recorded after the snapshot. Recover a lost receipt with debugger_state {evidenceOnly:true}.",
     { id: str("Logpoint id (default: all)", 20), clear: { type: "boolean" }, limit: integer("Newest values per logpoint (default 50)", 1, 300) }, [], false),
   def("debugger_exception_log", "Record caught or uncaught exceptions and auto-resume. See debugger_state if resume fails. Actions start|read|clear|stop. Oversized entries are saved for output_read before clear or stop discards them.",
     { action: { type: "string", enum: ["start", "read", "clear", "stop"] }, state: { type: "string", enum: ["all", "uncaught"] }, max: integer("Retained entries (default 100)", 1, 300) }, ["action"]),
@@ -142,9 +143,11 @@ export async function callTool(session, name, args = {}) {
     if (!tool) throw Error(`Unknown tool: ${name}`);
     validate(tool, args);
     const a = args;
+    if (name === "debugger_state" && a.evidenceOnly && a.operationId !== undefined) throw Error("evidenceOnly and operationId must be requested separately");
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
-      debugger_detach: () => session.detach(), debugger_state: () => session.stateWithHealth(undefined, a.operationId), debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
+      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState() : session.stateWithHealth(undefined, a.operationId),
+      debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints(a),
       debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => session.listeners(a), debugger_instances: () => session.instances(a),
       debugger_source: () => session.source(a.scriptId, a.startLine ?? 1, a.count ?? 40, { url: a.url, endLine: a.endLine }),

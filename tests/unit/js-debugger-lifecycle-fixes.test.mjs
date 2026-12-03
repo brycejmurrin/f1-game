@@ -16,6 +16,7 @@ const target = { type: "page", id: "t", url: "about:blank", title: "fixture",
 const endpoint = "http://127.0.0.1:9222";
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 const turn = () => new Promise(resolve => setImmediate(resolve));
+const attachmentChanged = "Debugger attachment changed during the request. Read debugger_state again.";
 
 class FakeCdp extends EventEmitter {
   constructor() { super(); this.calls = []; this.closed = false; }
@@ -47,6 +48,187 @@ class MemorySocket extends EventTarget {
   }
   close() { this.readyState = 3; this.dispatchEvent(new Event("close")); }
 }
+
+test("a failed temporary breakpoint batch rolls back only entries installed by that batch", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const send = client.send.bind(client);
+  let refuseCleanup = false;
+  client.send = async (method, args) => {
+    await send(method, args);
+    if (method === "Debugger.removeBreakpoint" && refuseCleanup) throw Error("fixture remove refused");
+    if (method !== "Debugger.setBreakpointByUrl") return {};
+    if (args.lineNumber === 8) throw Error("fixture set refused");
+    return { breakpointId: `fixture-${args.lineNumber + 1}`, locations: [] };
+  };
+  const original = await callTool(session, "debugger_breakpoint", { url: frame.url, line: 3, condition: "marker > 1" });
+  assert.equal(original.isError, false);
+  const breakpoints = [{ url: frame.url, line: 7 }, { url: frame.url, line: 9 }];
+  const failed = await callTool(session, "debugger_break", { breakpoints, keep: false, trigger: "shouldNotRun()" });
+  assert.equal(failed.isError, true);
+  assert.equal(failed.structuredContent.error, "fixture set refused");
+  assert.deepEqual(session.state().breakpoints.map(row => [row.id, row.condition]), [["fixture-3", "marker > 1"]]);
+  assert.deepEqual(client.calls.filter(row => row.method === "Debugger.removeBreakpoint").map(row => row.params.breakpointId), ["fixture-7"]);
+  assert.equal(client.calls.some(row => row.params?.expression === "shouldNotRun()"), false);
+
+  refuseCleanup = true;
+  const refused = await callTool(session, "debugger_break", { breakpoints, keep: false });
+  assert.equal(refused.isError, true);
+  assert.equal(refused.structuredContent.error, "fixture set refused. Temporary breakpoints still armed. Use debugger_remove_breakpoint or debugger_detach. fixture-7: fixture remove refused");
+  assert.deepEqual(session.state().breakpoints.map(row => row.id), ["fixture-3", "fixture-7"]);
+  refuseCleanup = false;
+  await callTool(session, "debugger_remove_breakpoint", { id: "fixture-7" });
+
+  const kept = await callTool(session, "debugger_break", { breakpoints, keep: true });
+  assert.equal(kept.isError, true);
+  assert.deepEqual(session.state().breakpoints.map(row => row.id), ["fixture-3", "fixture-7"]);
+});
+
+test("a new pause invalidates old locals and the break workflow only removes its temporary breakpoint", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const query = deferred(), firstScope = deferred();
+  const send = client.send.bind(client);
+  client.send = async (method, args) => {
+    await send(method, args);
+    if (method === "Debugger.setBreakpointByUrl") return { breakpointId: "temporary", locations: [] };
+    if (method === "Runtime.getProperties" && args.objectId === "locals1") { query.resolve(); return firstScope.promise; }
+    return {};
+  };
+  const breaking = callTool(session, "debugger_break", { breakpoints: [{ url: frame.url, line: 4 }], trigger: "start()", keep: false });
+  await turn();
+  const old = { ...frame, scopeChain: [...frame.scopeChain, { type: "closure", object: { type: "object", objectId: "old-closure" } }] };
+  client.emit("Debugger.paused", { reason: "other", callFrames: [old], hitBreakpoints: ["temporary"] });
+  await query.promise;
+  client.emit("Debugger.resumed");
+  client.emit("Debugger.paused", { reason: "other", callFrames: [{ ...frame, callFrameId: "new-frame", scopeChain: [] }] });
+  const replacementToken = session.pause.token;
+  firstScope.resolve({ result: [{ name: "outdated", value: { type: "number", value: 42 } }] });
+  const result = await breaking;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error, "Stale or missing pauseToken; read debugger_state again");
+  assert.equal(client.calls.some(row => row.params?.objectId === "old-closure"), false);
+  assert.deepEqual(client.calls.filter(row => row.method === "Debugger.removeBreakpoint").map(row => row.params.breakpointId), ["temporary"]);
+  assert.equal(session.state().pause.token, replacementToken);
+  assert.equal(session.state().pause.frames[0].callFrameId, "new-frame");
+});
+
+test("source retrieval refuses a recycled script ID while a prior read is in flight", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const firstRead = deferred();
+  const send = client.send.bind(client);
+  let reads = 0;
+  client.send = async (method, args) => {
+    if (method === "Debugger.getScriptSource") return ++reads === 1 ? firstRead.promise : { scriptSource: "const replacement = 3;" };
+    return send(method, args);
+  };
+  const reportScript = () => client.emit("Debugger.scriptParsed", { scriptId: frame.location.scriptId, url: frame.url, startLine: 0, endLine: 1 });
+  reportScript();
+  const pending = callTool(session, "debugger_source", { scriptId: frame.location.scriptId });
+  client.emit("Runtime.executionContextsCleared");
+  reportScript();
+  firstRead.resolve({ scriptSource: "const discarded = 1;" });
+  assert.equal((await pending).structuredContent.error, "Script changed during debugger_source; list scripts again");
+  const fresh = await callTool(session, "debugger_source", { scriptId: frame.location.scriptId });
+  assert.equal(fresh.structuredContent.source, "1: const replacement = 3;");
+});
+
+test("a detached health probe returns fresh read-only state and does not probe the replacement", async t => {
+  const first = new FakeCdp(), next = new FakeCdp(), secondTarget = { ...target, id: "replacement" };
+  const clients = [first, next];
+  const session = new DebugSession({ discover: async () => [target, secondTarget], open: async () => clients.shift() });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const heldRun = deferred(), heldHealth = Promise.withResolvers();
+  const send = first.send.bind(first);
+  first.send = async (method, args) => {
+    await send(method, args);
+    if (method === "Runtime.evaluate" && args.expression === "pending()") return heldRun.promise;
+    if (method === "Runtime.evaluate" && args.expression === "1") return heldHealth.promise;
+    return {};
+  };
+  const run = await callTool(session, "debugger_run", { expression: "pending()" });
+  session.operations.get(run.structuredContent.operationId).startedAt = Date.now() - 3000;
+  const state = callTool(session, "debugger_state");
+  await turn();
+  assert.equal(first.calls.some(row => row.method === "Runtime.evaluate" && row.params.expression === "1"), true);
+  assert.equal((await callTool(session, "debugger_detach")).isError, false);
+  assert.equal((await callTool(session, "debugger_attach", { targetId: "replacement" })).isError, false);
+  heldHealth.reject(Error("old target left"));
+  heldRun.resolve({ result: { type: "undefined" } });
+  const fresh = (await state).structuredContent;
+  assert.equal(fresh.target.id, "replacement");
+  assert.equal(fresh.connected, true);
+  assert.equal(fresh.pageUnresponsive, undefined);
+  assert.deepEqual(fresh.operations, []);
+  assert.equal(next.calls.some(row => row.params.expression === "1"), false);
+});
+
+test("a partial profiler start disables the domain or exposes cleanup that can be retried", async t => {
+  const client = new FakeCdp();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const send = client.send.bind(client);
+  let refuseDisable = false;
+  client.send = async (method, args) => {
+    await send(method, args);
+    if (method === "Profiler.setSamplingInterval") throw Error("fixture interval refused");
+    if (method === "Profiler.disable" && refuseDisable) throw Error("fixture disable refused");
+    if (method === "Profiler.stop") throw Error("fixture sampler never started");
+    return {};
+  };
+  const failed = await callTool(session, "debugger_profile", { action: "start" });
+  assert.equal(failed.structuredContent.error, "fixture interval refused");
+  assert.deepEqual(client.calls.slice(-3).map(row => row.method), ["Profiler.enable", "Profiler.setSamplingInterval", "Profiler.disable"]);
+  assert.equal(session.state().profiling, null);
+
+  refuseDisable = true;
+  const uncertain = await callTool(session, "debugger_profile", { action: "start" });
+  assert.equal(uncertain.structuredContent.error, "fixture interval refused. Profiler cleanup unconfirmed (fixture disable refused). Retry debugger_profile stop or detach.");
+  assert.equal((await callTool(session, "debugger_profile", { action: "status" })).structuredContent.profiling.cleanupPending, true);
+  refuseDisable = false;
+  const retry = await callTool(session, "debugger_profile", { action: "stop", save: false });
+  assert.equal(retry.structuredContent.error, "fixture sampler never started");
+  assert.equal(session.state().profiling, null);
+  assert.deepEqual(client.calls.slice(-2).map(row => row.method), ["Profiler.stop", "Profiler.disable"]);
+});
+
+test("detach does not duplicate an in-flight profiler stop and an old profile cannot complete on a new attachment", async t => {
+  const first = new FakeCdp(), next = new FakeCdp();
+  const clients = [first, next];
+  const session = new DebugSession({ discover: async () => [target], open: async () => clients.shift() });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const send = first.send.bind(first), stop = deferred();
+  first.send = async (method, args) => {
+    await send(method, args);
+    if (method === "HeapProfiler.stopSampling") return stop.promise;
+    return {};
+  };
+  assert.equal((await callTool(session, "debugger_profile", { action: "start", kind: "heap" })).isError, false);
+  const stopping = callTool(session, "debugger_profile", { action: "stop", save: false });
+  await turn();
+  assert.equal(first.calls.filter(row => row.method === "HeapProfiler.stopSampling").length, 1);
+  assert.equal((await callTool(session, "debugger_detach")).isError, false);
+  assert.equal((await callTool(session, "debugger_attach", { targetId: "t" })).isError, false);
+  assert.equal((await callTool(session, "debugger_profile", { action: "start", kind: "cpu" })).isError, false);
+  stop.resolve({ profile: { head: { selfSize: 0 } } });
+  const result = await stopping;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error, attachmentChanged);
+  assert.equal(first.calls.filter(row => row.method === "HeapProfiler.stopSampling").length, 1);
+  assert.equal(first.calls.filter(row => row.method === "HeapProfiler.disable").length, 1);
+  assert.equal(session.state().profiling.kind, "cpu");
+  assert.equal(next.calls.some(row => row.method === "HeapProfiler.disable"), false);
+});
 
 test("a pending run preflight cannot evaluate on a target being detached", async t => {
   const socket = new MemorySocket(), client = new Cdp(socket);

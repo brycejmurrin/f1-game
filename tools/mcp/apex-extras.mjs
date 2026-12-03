@@ -22,6 +22,7 @@ import { sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import {
   estimateSurveyMs,
+  pngBytesProblem,
   surveyTerminalState,
   normalizeSurveyTracks,
   shouldSurveyAsync,
@@ -659,6 +660,64 @@ export function createExtras(ctx) {
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
   const JOB_REPORT_CAP = 5 * 1024 * 1024;
+  const JOB_EVIDENCE = {
+    hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
+    hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
+    hud_mock: { index: (out) => out.index, report: (out) => out.report },
+  };
+  const EVIDENCE_TYPES = {
+    shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
+    report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
+    findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
+    index: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD layout index" },
+  };
+  const evidencePath = (p) => {
+    const file = confined(p);
+    if (!file) return null;
+    const base = path.relative(fs.realpathSync(ROOT), file).split(path.sep)[0];
+    return base === "artifacts" || base === "scratch" ? file : null;
+  };
+  const readEvidenceBytes = (file, limit) => {
+    if (!file) return null;
+    let fd;
+    try {
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile() || stat.size < 1 || stat.size > limit) return null;
+      const bytes = Buffer.allocUnsafe(stat.size + 1);
+      const n = fs.readSync(fd, bytes);
+      return n === stat.size ? bytes.subarray(0, n) : null;
+    } catch { return null; }
+    finally { if (fd !== undefined) fs.closeSync(fd); }
+  };
+  const jobEvidenceUri = (id, role) => `apex://job-evidence/${id}/${role}`;
+  const evidenceLogPath = (j) => {
+    const log = evidencePath(path.join(JOB_DIR, `${j.id}.log`));
+    return log === evidencePath(j.log) ? log : null;
+  };
+  function jobEvidence(kind, out, role) {
+    if (!out || typeof out !== "object") return null;
+    const select = JOB_EVIDENCE[kind]?.[role];
+    const type = EVIDENCE_TYPES[role];
+    if (!select || !type) return null;
+    const dir = evidencePath(out.out);
+    const file = evidencePath(select(out));
+    if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
+    const rel = path.relative(dir, file);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+    const bytes = readEvidenceBytes(file, type.limit);
+    if (!bytes) return null;
+    try {
+      const meta = { name: path.basename(file), mimeType: type.mimeType, description: type.description, size: bytes.length };
+      if (role === "shot") return pngBytesProblem(bytes) ? null : { ...meta, bytes };
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (role === "report") {
+        const body = JSON.parse(text);
+        if (!body || typeof body !== "object") return null;
+      } else if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
+      return { ...meta, text };
+    } catch { return null; }
+  }
   const SEV = { high: 0, medium: 1, low: 2, info: 3 };
   const topFindings = (reportPath, n = 10) => {
     const report = confined(reportPath);
@@ -688,31 +747,59 @@ export function createExtras(ctx) {
     return { truncated: true, bytes, keys: Object.keys(o), ...small, ...(top ? { topFindings: top.rows, findingsTotal: top.total } : {}),
       hint: `full result: ${logRel} (jq on the log); per-cell data is in the report named above` };
   };
-  const jobView = (j, full = false) => {
+  const jobView = (j) => {
     j = reconcileCancellation(j);
-    // log = the CLI's stdout, where every job CLI reports; stderr beside it.
-    // (Until 2026-10-05 log named the stderr file, which stayed 0 bytes for
-    // verify_all / float_all while the output sat in an unreported .out.)
+    // log is the CLI's stdout, with stderr beside it.
     const logRel = j.log.startsWith(ROOT) ? path.relative(ROOT, j.log) : j.log;
     const errRel = j.err ? (j.err.startsWith(ROOT) ? path.relative(ROOT, j.err) : j.err) : (j.stderr || "");
-    const v = { jobId: j.id, kind: j.kind, state: j.state, exit: j.exit, elapsedMs: (j.ended || Date.now()) - j.started,
+    return { jobId: j.id, kind: j.kind, state: j.state, exit: j.exit, elapsedMs: (j.ended || Date.now()) - j.started,
       log: logRel, stderr: errRel, argv: j.argv, durable: true, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
-    if (full) {
-      // A manifest's log names are data: read them only under artifacts/ or scratch/.
-      const logAbs = confined(logRel);
-      const errAbs = confined(errRel);
-      v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
-      if (j.state !== "running" && logAbs) {
-        try {
-          const o = ctx.splitOut(fs.readFileSync(logAbs, "utf8"));
-          if (o.out != null) v.out = capJobOut(o.out, logRel);
-          // The tail of a finished job that parsed IS the out (a hud_shot dump came back twice, ~10 KB each): keep one.
-          if (v.out != null && j.state === "done") delete v.tail;
-        } catch { /* no log */ }
-      }
-    }
-    return v;
   };
+  const findJob = (id) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
+  function jobDetail(j) {
+    const v = jobView(j);
+    const logAbs = confined(v.log);
+    const errAbs = confined(v.stderr);
+    v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
+    const links = [];
+    if (v.state !== "running" && logAbs) {
+      try {
+        const evidenceLog = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind)
+          ? readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP) : null;
+        const logText = evidenceLog ? evidenceLog.toString("utf8") : fs.readFileSync(logAbs, "utf8");
+        const { out } = ctx.splitOut(logText);
+        if (out != null) v.out = capJobOut(out, v.log);
+        // A successful job that parsed already carries its output in out.
+        if (v.out != null && v.state === "done") delete v.tail;
+        if (evidenceLog && out != null) {
+          for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
+            const evidence = jobEvidence(j.kind, out, role);
+            if (!evidence) continue;
+            const { name, mimeType, description, size } = evidence;
+            links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
+          }
+        }
+      } catch { /* no log or evidence */ }
+    }
+    const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
+    result.content.push(...links);
+    return result;
+  }
+  function readJobEvidence(uri) {
+    if (typeof uri !== "string") return null;
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/(shot|report|findings|index)$/.exec(uri);
+    if (!match || match[0] !== uri || !validJobId(match[1])) return null;
+    const [, id, role] = match;
+    const j = findJob(id);
+    if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    const bytes = readEvidenceBytes(evidenceLogPath(j), JOB_REPORT_CAP);
+    if (!bytes) return null;
+    const { out } = ctx.splitOut(bytes.toString("utf8"));
+    const evidence = jobEvidence(j.kind, out, role);
+    if (!evidence) return null;
+    return evidence.bytes === undefined ? { uri, mimeType: evidence.mimeType, text: evidence.text }
+      : { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") };
+  }
   /** Measured ~4.3 s/cell on SwiftShader for layout-audit geometry (ui_matrix 2026-10-10). */
   const UI_MATRIX_MS_PER_CELL = 4300;
   const UI_GALLERY_MS_PER_CELL = 1500;
@@ -892,9 +979,9 @@ export function createExtras(ctx) {
     }
     const id = String(args.jobId);
     if (!validJobId(id)) return badJobId(id);
-    const j = reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
+    const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
-    return toolResult({ ok: j.state !== "failed", ...jobView(j, true) }, { isError: j.state === "failed" });
+    return jobDetail(j);
   }
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
@@ -1084,6 +1171,7 @@ export function createExtras(ctx) {
 
   return {
     thumbBlock,
+    readJobEvidence,
     sessionInfo,
     /** Server shutdown: close the track session (it holds the browser lock); resolves once its tree is gone. */
     closeAll(reason) {

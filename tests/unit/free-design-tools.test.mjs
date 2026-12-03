@@ -75,6 +75,29 @@ const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 const probeResult={content:[{type:'text',text:'fixture probe'}]};
 const mockUpstream=()=>({listTools:async()=>({tools:[probeTool]}),callTool:async()=>probeResult,close:async()=>{}});
 
+test('local stdio gateway lists and reads Apex resources without browser discovery', async () => {
+  const client = new Client({ name: 'apex-resource-test', version: '1' });
+  const transport = new StdioClientTransport({ command: process.execPath,
+    args: [path.join(root, 'tools/mcp/chat-gateway.mjs')], cwd: root, stderr: 'pipe' });
+  try {
+    await client.connect(transport, { timeout: 20000 });
+    assert.deepEqual(client.getServerCapabilities().resources, {});
+    const { resources } = await client.listResources();
+    const index = resources.find(resource => resource.name === 'debug-hooks');
+    assert.equal(index.uri, 'apex://debug-hooks');
+    const { resourceTemplates } = await client.listResourceTemplates();
+    assert.equal(resourceTemplates.find(template => template.name === 'debug-hooks-section').uriTemplate, 'apex://debug-hooks/{section}');
+    const content = (await client.readResource({ uri: index.uri })).contents;
+    assert.equal(content[0].mimeType, 'text/markdown');
+    assert.equal(content[0].uri, index.uri);
+    assert.ok(content[0].text.length > 100);
+    await assert.rejects(client.readResource({ uri: 'apex://missing-resource' }), { code: -32002 });
+  } finally {
+    await client.close();
+    await transport.close();
+  }
+});
+
 test('cancelling an Apex job-status wait interrupts it without dispatching a pre-aborted waiter', {timeout: 5000}, async () => {
   const started=Promise.withResolvers(), observed=Promise.withResolvers();
   const waitTool={name:'apex_job_status',description:'Tree',inputSchema:{type:'object'}};

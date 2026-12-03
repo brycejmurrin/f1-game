@@ -116,23 +116,40 @@ export function traceMethods() {
       const body = { logpoints: ids.map(k => ({ ...this.logpoints.get(k), ...snapshot[k] })), cleared: false };
       if (!clear) return body;
       const retained = retainClearSnapshot(body);
+      const evidence = retained.artifact && this.registerLogpointClearEvidence(cdp, generation, retained.artifact, {
+        id, logpointCount: body.logpoints.length,
+      });
+      if (evidence) retained.receiptId = evidence.receiptId;
       const watermarks = body.logpoints.filter(row => row.hits).map(row => [row.id, row.hits]);
-      if (!watermarks.length) return { ...retained, cleared: true };
+      if (!watermarks.length) {
+        evidence?.finish("cleared");
+        return { ...retained, cleared: true };
+      }
       // Validate the entire snapshot first. A reload or a competing clear can replace a ring.
       // Discard only captured hits and renumber new ones as if recording continued after clear.
       const trim = `(function(marks,token){var R=globalThis.${RING}||{};for(var [id,n] of marks){var L=R[id];`
         + `if(!L||L.clearToken!==token||L.n<n)return false}for(var [id,n] of marks){var L=R[id];`
         + `L.items=L.items.filter(item=>item.i>n);L.items.forEach(item=>item.i-=n);L.n-=n;delete L.clearToken}`
         + `return true})(${JSON.stringify(watermarks)},${JSON.stringify(token)})`;
+      let trimSent = false;
       try {
         this.notPaused();
+        trimSent = true;
         const result = await cdp.send("Runtime.evaluate", { expression: trim, returnByValue: true, silent: true }, 5000);
         this.assertAttachment(cdp, generation);
         if (result.exceptionDetails || typeof result.result?.value !== "boolean") throw Error("CDP did not acknowledge logpoint clear");
-        if (!result.result.value) return { ...retained, ok: false, clearStatus: "snapshot-changed", error: "Logpoint rings changed before clear. The captured snapshot is available." };
+        if (!result.result.value) {
+          evidence?.finish("snapshot-changed");
+          return { ...retained, ok: false, clearStatus: "snapshot-changed", error: "Logpoint rings changed before clear. The captured snapshot is available." };
+        }
       } catch (e) {
-        return { ...retained, ok: false, cleared: null, clearStatus: "unconfirmed", error: `Logpoint clear could not be confirmed (${clip(e.message, 300)}). The captured snapshot is available.` };
+        const status = trimSent ? "unconfirmed" : "not-dispatched";
+        evidence?.finish(status);
+        const outcome = trimSent ? "could not be confirmed" : "did not run";
+        return { ...retained, ok: false, cleared: trimSent ? null : false, clearStatus: status,
+          error: `Logpoint clear ${outcome} (${clip(e.message, 300)}). The captured snapshot is available.` };
       }
+      evidence?.finish("cleared");
       return { ...retained, cleared: true };
     },
     async exceptionLogControl({ action, state = "all", max = 100 }) {
@@ -364,8 +381,8 @@ function saveProfileArtifact(kind, body, root = fileURLToPath(new URL("../..", i
 const PROFILE_ACTIONS = ["start", "stop", "status", "hitch"];
 const PROFILE_KINDS = ["cpu", "heap"];
 const PROFILE_COMMANDS = {
-  cpu: { stop: "Profiler.stop", disable: "Profiler.disable" },
-  heap: { stop: "HeapProfiler.stopSampling", disable: "HeapProfiler.disable" },
+  cpu: { enable: "Profiler.enable", stop: "Profiler.stop", disable: "Profiler.disable" },
+  heap: { enable: "HeapProfiler.enable", stop: "HeapProfiler.stopSampling", disable: "HeapProfiler.disable" },
 };
 
 /**
@@ -403,6 +420,7 @@ export function profileMethods() {
         const r = await cdp.send("Runtime.evaluate", {
           expression, awaitPromise: true, returnByValue: true, silent: true,
         }, wait);
+        this.assertAttachment(cdp, generation);
         if (r.exceptionDetails) {
           throw Error(`Hitch sampler failed: ${clip(r.exceptionDetails.text || r.exceptionDetails.exception?.description, 300)}`);
         }
@@ -418,21 +436,30 @@ export function profileMethods() {
           throw Error(`Already profiling (${this.profiling.kind}); stop it first`);
         }
         const interval = Math.max(100, Math.min(100000, intervalUs | 0));
-        if (kind === "cpu") {
-          await cdp.send("Profiler.enable", {}, 5000);
+        const commands = PROFILE_COMMANDS[kind];
+        try {
+          await cdp.send(commands.enable, {}, 5000);
           this.assertAttachment(cdp, generation);
-          await cdp.send("Profiler.setSamplingInterval", { interval }, 5000);
+          if (kind === "cpu") {
+            await cdp.send("Profiler.setSamplingInterval", { interval }, 5000);
+            this.assertAttachment(cdp, generation);
+            await cdp.send("Profiler.start", {}, 5000);
+          } else {
+            // Include collected objects so short-lived allocations are visible in the sample.
+            await cdp.send("HeapProfiler.startSampling", { samplingInterval: Math.max(1000, interval * 32),
+              includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }, 5000);
+          }
           this.assertAttachment(cdp, generation);
-          await cdp.send("Profiler.start", {}, 5000);
-        } else {
-          await cdp.send("HeapProfiler.enable", {}, 5000);
+        } catch (error) {
           this.assertAttachment(cdp, generation);
-          // Allocation sampling counts garbage too (#6505): without the two flags only the survivors of the window
-          // are reported, and a hot short-lived allocator (heap numbers, scratch arrays) never shows up.
-          await cdp.send("HeapProfiler.startSampling", { samplingInterval: Math.max(1000, interval * 32),
-            includeObjectsCollectedByMajorGC: true, includeObjectsCollectedByMinorGC: true }, 5000);
+          const cleanupError = await cdp.send(commands.disable, {}, 2000).then(() => null, e => e);
+          this.assertAttachment(cdp, generation);
+          if (cleanupError) {
+            this.profiling = { kind, startedAt: Date.now(), intervalUs: interval, cleanupPending: true };
+            throw Error(`${clip(error.message, 500)}. Profiler cleanup unconfirmed (${clip(cleanupError.message, 300)}). Retry debugger_profile stop or detach.`);
+          }
+          throw error;
         }
-        this.assertAttachment(cdp, generation);
         this.profiling = { kind, startedAt: Date.now(), intervalUs: interval };
         return {
           ok: true, started: true, kind, intervalUs: interval,
@@ -442,17 +469,22 @@ export function profileMethods() {
       // stop
       const active = this.profiling;
       if (!active) throw Error("No active profile; start one first");
+      if (active.stopping) throw Error("Profile stop is already in progress");
       // Allow stop without matching kind: use the active kind.
       kind = active.kind;
       const commands = PROFILE_COMMANDS[kind];
       let raw, stopError, cleanupError;
+      active.stopping = true;
       try {
         raw = (await cdp.send(commands.stop, {}, 60000))?.profile;
       } catch (e) { stopError = e; }
-      // Disable against the original client even when stop fails. Do this before parsing
-      // or saving the profile, since a bad profile body must not prevent CDP cleanup.
+      // During detach, attachment cleanup owns the profiler. Otherwise disable
+      // before parsing or saving so malformed data cannot prevent CDP cleanup.
+      this.assertAttachment(cdp, generation);
       try { await cdp.send(commands.disable, {}, 2000); } catch (e) { cleanupError = e; }
+      this.assertAttachment(cdp, generation);
       if (this.profiling === active) {
+        active.stopping = false;
         if (stopError && cleanupError) active.cleanupPending = true;
         else this.profiling = null;
       }
@@ -481,7 +513,7 @@ export function profileMethods() {
       this.profiling = null;
       if (!active || !cdp || cdp.closed) return;
       const commands = PROFILE_COMMANDS[active.kind];
-      await cdp.send(commands.stop, {}, 2000).catch(() => {});
+      if (!active.stopping) await cdp.send(commands.stop, {}, 2000).catch(() => {});
       await cdp.send(commands.disable, {}, 1000).catch(() => {});
     },
   };

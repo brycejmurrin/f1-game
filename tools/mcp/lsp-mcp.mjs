@@ -24,13 +24,14 @@
  *   node tools/mcp/lsp-mcp.mjs refs Tracks.curvature | sym GameHud | hover X.y | diag js/game.js
  *   node tools/mcp/lsp-mcp.mjs --install-cloud-cwd-shim  # Cursor Cloud: /agent host cwd → tools/mcp/*
  */
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { buildIndex, checkFile } from "./member-check.mjs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { isMain } from "../lib/is-main.mjs";
 
 // espree / eslint-scope load on first use, not at module load: `npm ci` in session-start.sh rewrites
@@ -38,6 +39,7 @@ import { isMain } from "../lib/is-main.mjs";
 const lazyRequire = createRequire(import.meta.url);
 const parse = (...a) => lazyRequire("espree").parse(...a);
 const analyze = (...a) => lazyRequire("eslint-scope").analyze(...a);
+const execFileAsync = promisify(execFile);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -715,9 +717,9 @@ export class Lsp {
     return symbol;
   }
   // The source of the symbol declared at a position (a function body, an object, a const), capped.
-  async bodyAt(file, line0, maxLines = BODY_LINES) {
-    const ch = this.chain(await this.outlineOf(file), line0);
-    const node = [...ch].reverse().find(n => n.selectionRange.start.line === line0) || ch.at(-1);
+  async bodyAt(file, { line, character }, maxLines = BODY_LINES) {
+    const ch = this.chain(await this.outlineOf(file), line, character);
+    const node = [...ch].reverse().find(n => n.selectionRange.start.line === line) || ch.at(-1);
     if (!node) return null;
     const { start, end } = node.range, lines = this.textLines(file), n = end.line - start.line + 1, shown = Math.min(n, maxLines);
     return lines.slice(start.line, start.line + shown).map((t, i) => `${String(start.line + i + 1).padStart(6)}  ${t}`).join("\n")
@@ -985,11 +987,38 @@ export class Lsp {
       msg: m.called ? `${m.owner}.${m.member}() is called, but no declaration of it defines '${m.member}' (TypeError at run time)` : `${m.owner}.${m.member} is read, but no declaration of it defines '${m.member}' (always undefined)`,
       src: (lines[m.line0] || "").trim() }));
   }
+  async hasClosedDiagnosticFileList(config, requested, tracked, generated) {
+    // Loading the input graph is cheaper than checking the working and HEAD
+    // overlays. If the graph is broader than our proof, use ordinary diagnostics.
+    const { stdout, stderr } = await execFileAsync(this.cmd, ["--listFilesOnly", "--pretty", "false", "--project", config],
+      { cwd: this.root, encoding: "utf8", timeout: Math.min(this.timeout, 6000), killSignal: "SIGKILL", maxBuffer: 2 * 1024 * 1024 });
+    if (stderr.trim()) return false;
+    const files = stdout.trim().split(/\r?\n/);
+    if (!files.includes(requested)) return false;
+    const compilerPackage = path.dirname(path.dirname(fs.realpathSync(this.cmd)));
+    const nativePackages = path.resolve(compilerPackage, "../@typescript");
+    return files.every(f => {
+      if (!path.isAbsolute(f) || fs.realpathSync(f) !== f || !fs.lstatSync(f).isFile()) return false;
+      const rel = path.relative(this.root, f);
+      if (inScope(rel, this.src) || inScope(rel, "types")) return tracked.has(rel) || rel === generated;
+      const nativeLib = /^typescript-[^/]+\/lib\/lib\.[\w.-]+\.d\.ts$/.test(path.relative(nativePackages, f));
+      const compilerLib = path.dirname(f) === path.join(compilerPackage, "lib") && /^lib\.[\w.-]+\.d\.ts$/.test(path.basename(f));
+      return nativeLib || compilerLib;
+    });
+  }
   async unchangedDiagnosticBaseline(file, head, git) {
     if (head === null || !file.startsWith(`${this.src}/`)) return false;
     try {
       if (fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim()) !== fs.realpathSync(this.root)) return false;
-      if (git(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none"])) return false;
+      const statusArgs = ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none", "--no-renames"];
+      const status = git(statusArgs), dirty = status.split("\0").filter(Boolean);
+      // Existing source files outside the included trees can change contents
+      // without changing file-resolution topology. Additions, removals, type
+      // changes, configs and any compiler-tree modification take the full path.
+      if (dirty.some(entry => {
+        const rel = entry.slice(3);
+        return !/^[ M]{2} /.test(entry) || !/\.[cm]?js$/.test(rel) || inScope(rel, this.src) || inScope(rel, "types");
+      })) return false;
       // Status may omit assume-unchanged and sparse paths. Neither implies a worktree identical to HEAD.
       const index = git(["ls-files", "-v", "--stage", "-z"]).split("\0").filter(Boolean);
       if (index.some(entry => !entry.startsWith("H ") || entry.startsWith("H 160000 "))) return false;
@@ -1000,8 +1029,12 @@ export class Lsp {
         return path.basename(rel) !== "AGENTS.md" && [this.src, "types"].some(dir => rel.startsWith(`${dir}/`));
       })) return false;
       const tracked = new Set(index.filter(entry => entry.startsWith("H 100")).map(entry => entry.slice(entry.indexOf("\t") + 1)));
+      if (dirty.some(entry => {
+        const rel = entry.slice(3), absolute = path.join(this.root, rel);
+        return !tracked.has(rel) || !fs.lstatSync(absolute).isFile() || fs.realpathSync(absolute) !== absolute;
+      })) return false;
       const configs = configFiles(this.root, this.src);
-      let hasConfig = false;
+      const active = [];
       for (const absolute of configs) {
         if (!fs.existsSync(absolute)) continue; // the alternative root config can be absent
         const rel = path.relative(this.root, absolute);
@@ -1020,17 +1053,24 @@ export class Lsp {
         const extensions = Array.isArray(config.extends) ? config.extends : config.extends ? [config.extends] : [];
         if (extensions.some(spec => typeof spec !== "string" || !spec.startsWith(".") ||
           !fs.existsSync(resolveConfig(spec, path.dirname(absolute))))) return false;
-        hasConfig = true;
+        active.push(absolute);
       }
       const absolute = path.join(this.root, file);
-      if (!hasConfig || !tracked.has(file) || fs.readFileSync(absolute, "utf8") !== head) return false;
+      if (!active.length || !tracked.has(file) || fs.readFileSync(absolute, "utf8") !== head) return false;
       const ignored = git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", this.src, "types"]).split("\0").filter(Boolean);
-      if (!ignored.length) return true;
-      // The generated picker script is untracked by design. It can participate only when it matches a fresh render.
-      if (ignored.length !== 1 || ignored[0] !== "js/track/circuit-meta.js") return false;
-      const { generate } = await import("../gen/gen-circuit-meta.mjs");
-      const built = path.join(this.root, ignored[0]);
-      return fs.lstatSync(built).isFile() && fs.readFileSync(built, "utf8") === generate({ root: this.root });
+      if (ignored.length) {
+        // The generated picker script is untracked by design. It can participate only when it matches a fresh render.
+        if (ignored.length !== 1 || ignored[0] !== "js/track/circuit-meta.js") return false;
+        const { generate } = await import("../gen/gen-circuit-meta.mjs");
+        const built = path.join(this.root, ignored[0]);
+        if (!fs.lstatSync(built).isFile() || fs.readFileSync(built, "utf8") !== generate({ root: this.root })) return false;
+      }
+      if (!dirty.length) return true;
+      if (active.length !== 1 || path.dirname(active[0]) !== this.root) return false;
+      // Package metadata can affect module interpretation without appearing
+      // in the compiler's source list. An ignored or aliased manifest is unproven.
+      if (fs.existsSync(path.join(this.root, "package.json")) && !tracked.has("package.json")) return false;
+      return await this.hasClosedDiagnosticFileList(active[0], absolute, tracked, ignored[0]) && git(statusArgs) === status;
     } catch { return false; }
   }
   // ── Diagnostics an edit introduced: per-file // @ts-check, high-signal codes, minus HEAD's ──
@@ -1201,11 +1241,19 @@ export class Lsp {
   }
   /** #6491: a position query in a file outside the configured project: rows from other files are dropped (they came
    *  from whatever this tsc process had open) and the answer says so, with the files `git grep -lw` finds instead. */
-  partialNote(file, line0, col0) {
+  partialNote(file, line0, col0, scope) {
     const name = /^[\w$]+/.exec((this.textLines(file)[line0] || "").slice(col0))?.[0];
     let hits = [];
-    if (name) try { hits = execFileSync("git", ["grep", "-l", "-w", "-I", "-e", name, "--", "*.js", "*.mjs", "*.cjs", "*.ts", "*.html"], { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).split("\n").filter(f => f && f !== file); } catch { }
-    return `PARTIAL: ${file} is outside jsconfig (${this.src}/ only); importers are not indexed, only its own file is answered${name ? `; git grep -lw ${name}: ${hits.length ? `${hits.length} other file${hits.length === 1 ? "" : "s"}: ${hits.slice(0, 8).join(", ")}${hits.length > 8 ? ", …" : ""} (verify each)` : "no other file"}` : ""}`;
+    if (name) try {
+      hits = execFileSync("git", ["grep", "-l", "-w", "-I", "-e", name, "--", "*.js", "*.mjs", "*.cjs", "*.ts", "*.html"],
+        { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).split("\n").filter(f => f && f !== file && inScope(f, scope));
+    } catch (error) { if (error.status !== 1) hits = null; }
+    let note = `PARTIAL: ${file} is outside jsconfig (${this.src}/ only); importers are not indexed, only its own file is answered`;
+    if (!name) return note;
+    note += `; git grep -lw ${name}: `;
+    if (!hits) return `${note}search unavailable`;
+    if (!hits.length) return `${note}no other file${scope ? " in scope" : ""}`;
+    return `${note}${hits.length} other file${hits.length === 1 ? "" : "s"}: ${hits.slice(0, 8).join(", ")}${hits.length > 8 ? ", …" : ""} (verify each)`;
   }
   async symbols(query) {
     const res = ((await this.request("workspace/symbol", { query })) || []).filter(s => !this.stray(s.location?.uri));
@@ -1334,7 +1382,7 @@ export class Lsp {
         });
       }
       let qualifiedHead = m && (this.facadeOf(m[1]) || /^[A-Z]/.test(m[1])) ? m[1] : null;
-      if (!qualifiedHead && member && /\.\s*$/.test(before)) qualifiedHead = this.windowReceiverAt(first.p);
+      if (!qualifiedHead && member && /[.'"]\s*$/.test(before)) qualifiedHead = this.untypedReceiverAt(first.p);
       if (qualifiedHead && member) {
         try {
           const q = await this.at({ symbol: `${qualifiedHead}.${member}`, _qualified: true }, method, extra);
@@ -1473,12 +1521,15 @@ export class Lsp {
     const near = nearNames(name, pool);
     return near.length ? `; did you mean ${near.join(" / ")}?` : "";
   }
-  windowReceiverAt({ file, line0, col0 }) {
+  untypedReceiverAt({ file, line0, col0 }) {
     let head = null;
     visit(this.astOf(file), n => {
-      if (n.type !== "MemberExpression" || n.computed || n.property.loc.start.line - 1 !== line0 || n.property.loc.start.column !== col0) return;
+      if (n.type !== "MemberExpression" || n.property.loc.start.line - 1 !== line0) return;
+      const quote = quotedKeyOffset(n.property);
+      if ((n.computed && !quote) || n.property.loc.start.column + quote !== col0) return;
       const name = objectName(n.object).replace(/^window\./, "");
-      if (this.isGlobalHead(file, n.object, name) && this.windowDecl(name)?.kind === "window") head = name;
+      if ((n.object.type === "Identifier" && this.facadeOf(name)) ||
+        (this.isGlobalHead(file, n.object, name) && this.windowDecl(name)?.kind === "window")) head = name;
     });
     return head;
   }
@@ -2064,38 +2115,43 @@ export const TOOLS = [
  *  (only on `line` when one is given). Throws when the file does not name it. Pure over lsp.textLines. */
 export function fileScopedSymbol(lsp, a) {
   const names = a.symbol.split("."), leaf = names.at(-1), esc = leaf.replace(/[$]/g, "\\$");
-  if (!fs.existsSync(path.join(lsp.root, a.file))) throw Error(`no file ${a.file} in the workspace`);
-  const lines = lsp.textLines(a.file);
+  const file = path.relative(lsp.root, path.resolve(lsp.root, a.file));
+  if (file.startsWith("..") || path.isAbsolute(file)) throw Error(`file must be inside the workspace: ${a.file}`);
+  if (!fs.existsSync(path.join(lsp.root, file))) throw Error(`no file ${a.file} in the workspace`);
+  const lines = lsp.textLines(file), source = lines.join("\n"), mask = codeMask(source), starts = [0];
+  for (const line of lines) starts.push(starts.at(-1) + line.length + 1);
+  const locate = (line, column) => {
+    const { symbol, ...rest } = a;
+    return { ...rest, line: line + 1, column: column + 1 };
+  };
   const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
   if (names.length > 1) {
-    const parts = names.map(name => name.replace(/[$]/g, "\\$"));
-    const qualified = new RegExp(`(?<![\\w$])${parts.join("\\s*\\??\\.\\s*")}(?![\\w$])`, "g");
-    const source = lines.join("\n"), mask = codeMask(source);
-    const starts = [0];
-    for (const line of lines) starts.push(starts.at(-1) + line.length + 1);
+    const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
+    const member = name => `\\s*(?:\\??\\.\\s*(${name})(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"(${name})"|'(${name})')\\s*\\])`;
+    const qualified = new RegExp(`(?<![\\w$])${head}(?![\\w$])${parts.map(member).join("")}`, "gd");
     let index = 0;
     for (const match of source.matchAll(qualified)) {
       let before = match.index - 1;
       while (before >= 0 && /\s/.test(source[before])) before--;
       if (mask[match.index] || source[before] === ".") continue;
-      const pos = match.index + match[0].length - leaf.length;
+      const [dotted, doubleQuoted, singleQuoted] = match.indices.slice(-3);
+      const [pos] = dotted || doubleQuoted || singleQuoted;
       while (starts[index + 1] <= pos) index++;
-      if (mask[pos] || (a.line != null && index !== a.line - 1)) continue;
-      const { symbol, ...rest } = a;
-      return { ...rest, line: index + 1, column: pos - starts[index] + 1 };
+      if ((dotted && mask[pos]) || (a.line != null && index !== a.line - 1)) continue;
+      return locate(index, pos - starts[index]);
     }
-    throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
-  }
-  // Strong first (function/class/const/let/var), then weak (method shorthand `name(…) {`, key `name:`, `name =`), then a
-  // use: a bare call `name(x);` at a line start is not a declaration (#8079 review F5).
-  const strong = new RegExp(`\\b(?:function\\*?|class|const|let|var)\\s+(${esc})\\b`, "g");
-  const weak = new RegExp(`(?:^\\s*(?:async\\s+)?|[{,]\\s*)(${esc})\\b(?=\\s*(?:\\([^)]*\\)\\s*\\{|=(?!=)|:|$|[,;]))`, "g");
-  const use = new RegExp(`(?<![\\w$])${esc}(?![\\w$])`, "g");
-  for (const re of [strong, weak, use]) for (const i of rows) {
-    const ln = lines[i] || "";
-    // A use inside a comment or string is not code (`// Alpha.ping in a comment`): take the first one that is.
-    const m = [...ln.matchAll(re)].find((x) => !inCommentOrString(ln, x.index + x[0].lastIndexOf(leaf)));
-    if (m) { const { symbol, ...rest } = a; return { ...rest, line: i + 1, column: (m.index + m[0].lastIndexOf(leaf)) + 1 }; }
+  } else {
+    // Strong declarations first, then method or property declarations, then uses.
+    const name = `(${esc})(?![\\w$])`;
+    const strong = new RegExp(`\\b(?:function\\*?|class|const|let|var)\\s+${name}`, "gd");
+    const weak = new RegExp(`(?:^\\s*(?:async\\s+)?|[{,]\\s*)${name}(?=\\s*(?:\\([^)]*\\)\\s*\\{|=(?!=)|:|$|[,;]))`, "gd");
+    const use = new RegExp(`(?<![\\w$])${name}`, "gd");
+    for (const re of [strong, weak, use]) for (const i of rows) {
+      for (const match of (lines[i] || "").matchAll(re)) {
+        const [column] = match.indices[1];
+        if (!mask[starts[i] + column]) return locate(i, column);
+      }
+    }
   }
   throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
 }
@@ -2250,7 +2306,7 @@ export async function callTool(lsp, name, a = {}) {
         if (p && !lsp.inProject(p.file)) {
           const own = locs.filter(l => lsp.rel(l.uri) === p.file);
           locs.length = 0; locs.push(...own);
-          notes.push(lsp.partialNote(p.file, p.line0, p.col0));
+          notes.push(lsp.partialNote(p.file, p.line0, p.col0, scope));
         }
         const zero = !locs.length && (a.symbol || p) ? lsp.zeroUseRows(a, p, scope) : null;
         if (zero) { locs.push(...zero.uses); notes.push(zero.note); }
@@ -2293,21 +2349,22 @@ export async function callTool(lsp, name, a = {}) {
           if (closure.limited) notes.push("PARTIAL: alias traversal reached its maximum depth; more references may exist");
           if (closure.rows.length) resolved = [...resolved, ...closure.rows];
         }
+        const outside = !isDef && p && !lsp.inProject(p.file);
+        if (outside) {
+          const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [];
+          resolved = list.filter(l => lsp.rel(l.targetUri || l.uri) === p.file);
+          notes.push(lsp.partialNote(p.file, p.line0, p.col0, scope));
+        }
         if (scope) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [], unfiltered = list.length;
           resolved = list.filter(l => inScope(lsp.rel(l.targetUri || l.uri), scope));
           notes.push(`scope path "${scope}": ${resolved.length} of ${unfiltered} resolved ${isDef ? "definitions" : "references"}`);
         }
-        const made = !isDef && p ? lsp.factoryUses(p.file, p.line0, p.col0) : null;
+        const made = !isDef && p && !outside ? lsp.factoryUses(p.file, p.line0, p.col0) : null;
         if (made?.uses.length) {
           const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [], key = l => `${l.targetUri || l.uri}\u0000${(l.targetSelectionRange || l.range).start.line}:${(l.targetSelectionRange || l.range).start.character}`;
           const have = new Set(list.map(key)), fresh = made.uses.filter(l => !have.has(key(l)) && (!scope || inScope(lsp.rel(l.uri), scope)));
           if (fresh.length) { resolved = [...list, ...fresh]; notes.push(lsp.factoryNote({ ...made, uses: fresh })); }
-        }
-        if (!isDef && p && !lsp.inProject(p.file)) {
-          const list = Array.isArray(resolved) ? resolved : resolved ? [resolved] : [];
-          resolved = list.filter(l => lsp.rel(l.targetUri || l.uri) === p.file);
-          notes.push(lsp.partialNote(p.file, p.line0, p.col0));
         }
         const parts = a.symbol?.split(".");
         if (!isDef && parts?.length === 2) {
@@ -2331,7 +2388,7 @@ export async function callTool(lsp, name, a = {}) {
         if (!isDef && p && !r.tags.includes("use")) notes.push(...lsp.zeroUseNote(a, p, scope));
         const summary = a.files ? `\n${r.byFile.map(([f, n]) => `${f} ${n}`).join("\n")}` : !isDef && r.total > 40 ? `\nby file: ${r.byFile.slice(0, 8).map(([f, n]) => `${f} ${n}`).join(", ")}${r.byFile.length > 8 ? `, … ${r.byFile.length - 8} more files` : ""}` : "";
         const self = isDef && r.total === 1 && p && r.rows[0].startsWith(`${pos(p)} `);
-        if (!r.total && a.file && p) {
+        if (!r.total && a.file && p && (!scope || !result?.length)) {
           const ln = lsp.textLines(p.file)[p.line0] || "", w = /[\w$]+/.exec(ln.slice(p.col0))?.[0];
           notes.push(/^[\w$]/.test(ln[p.col0] || "") ? `nothing resolvable at ${pos(p)} ("${w}")` : `${pos(p)} is not on a name (column ${p.col0 + 1} of "${ln.trim().slice(0, 60)}"); point the column at the symbol`);
         }
@@ -2348,7 +2405,7 @@ export async function callTool(lsp, name, a = {}) {
         text = `${count}${!isDef ? ` in ${r.files} file${r.files === 1 ? "" : "s"}` : ""} ${head.replace("%SELF%", anchor)}${summary}${a.files ? "" : `\n${r.rows.join("\n")}${more(r.total, r.rows.length)}`}`;
         if (isDef && a.body) {
           const d = r.list.find(l => lsp.tag(lsp.rel(l.uri), l.range.start.line, l.range.start.character) === "def") || r.list[0];
-          const src = d && await lsp.bodyAt(lsp.rel(d.uri), d.range.start.line, a.maxLines || BODY_LINES);
+          const src = d && await lsp.bodyAt(lsp.rel(d.uri), d.range.start, a.maxLines || BODY_LINES);
           text += src ? `\n\n${lsp.rel(d.uri)}:\n${src}` : "\n\n(no declaration body found)";
         }
       }

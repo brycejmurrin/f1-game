@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, unlinkSync, existsSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
-import { readOutputCollection } from "../../tools/agent/output.mjs";
+import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
@@ -13,7 +13,7 @@ import {
 } from "../../tools/mcp/js-debugger-trace.mjs";
 import http from "node:http";
 import { debuggerRequest } from "../../tools/mcp/js-debugger-http.mjs";
-import { frame, paused, attached } from "../helpers/js-debugger-rig.mjs";
+import { FakeCdp, frame, paused, attached } from "../helpers/js-debugger-rig.mjs";
 
 /** Minimal V8 CPU profile: one hot sample with an 80 ms timeDelta (hitch). */
 function fixtureCpuProfile() {
@@ -456,6 +456,7 @@ test("A1: logpoint condition never pauses, records into a page ring, and read/cl
   assert.equal(read.structuredContent.cleared, true);
   assert.equal(ring.n, 0);
   assert.equal(ring.items.length, 0);
+  assert.deepEqual((await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts, []);
   paused(c); assert.equal((await callTool(s, "debugger_logpoint_read", {})).isError, true);
 });
 test("oversized logpoint clear saves exact values before trimming and preserves intervening hits", async t => {
@@ -485,6 +486,12 @@ test("oversized logpoint clear saves exact values before trimming and preserves 
   assert.equal(body.truncated, true);
   assert.equal(body.logpoints[0].itemsInArtifact, 300);
   assert.deepEqual(body.logpoints[0].items, []);
+  const { evidenceReceipts: [receipt] } = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent;
+  assert.equal(receipt.receiptId, body.receiptId);
+  assert.equal(receipt.status, "cleared");
+  assert.equal(receipt.logpointId, id);
+  assert.equal(receipt.logpointCount, 1);
+  assert.deepEqual(receipt.artifact, body.artifact);
   const saved = JSON.parse(readFileSync(artifact, "utf8"));
   assert.equal(saved.cleared, false);
   assert.deepEqual(saved.logpoints[0].items.map(i => i.v), Array.from({ length: 300 }, (_, i) => `${i + 1}:${value}`));
@@ -494,6 +501,72 @@ test("oversized logpoint clear saves exact values before trimming and preserves 
   const after = await callTool(s, "debugger_logpoint_read", { id });
   assert.equal(after.structuredContent.logpoints[0].hits, 2);
   assert.deepEqual(after.structuredContent.logpoints[0].items.map(({ i, v }) => [i, v]), [[1, "first new hit"], [2, "second new hit"]]);
+});
+test("an interrupted oversized clear receipt survives a new target attachment and a late old acknowledgment", async t => {
+  const { s, c, id, context, run, evaluate } = await attachedLogpoint({ maxHits: 300, maxChars: 500 });
+  const value = "🧪".repeat(225);
+  for (let i = 0; i < 150; i++) run(value);
+  const trimming = Promise.withResolvers(), releaseAck = Promise.withResolvers();
+  let evaluations = 0;
+  c.reply = async (method, params) => {
+    const result = await evaluate(method, params);
+    if (method === "Runtime.evaluate" && ++evaluations === 2) {
+      trimming.resolve();
+      await releaseAck.promise;
+    }
+    return result;
+  };
+  const pendingClear = callTool(s, "debugger_logpoint_read", { id, clear: true, limit: 300 });
+  t.after(() => { releaseAck.resolve(); });
+  await Promise.race([trimming.promise, pendingClear]);
+  const beforeReads = c.calls.length;
+  const pending = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.equal(pending.isError, false);
+  assert.equal(pending.structuredContent.scope, "debugger-session");
+  const [receipt] = pending.structuredContent.evidenceReceipts;
+  t.after(() => unlinkSync(receipt.artifact.path));
+  assert.equal(receipt.status, "pending");
+  assert.equal(receipt.target.id, "t");
+  assert.equal(c.calls.length, beforeReads);
+  assert.equal(context.__apexDbgLog[id].n, 0, "the target applied the clear before its response was lost");
+  const { items } = readOutputCollection({ artifact: receipt.artifact.path, pointer: "/logpoints/0/items", limit: 1 });
+  assert.equal(items[0].v, value);
+  const detached = await callTool(s, "debugger_detach");
+  assert.equal(detached.structuredContent.cleanupAcknowledged, true);
+  const detachedReceipt = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent.evidenceReceipts[0];
+  assert.deepEqual(detachedReceipt, { ...receipt, status: "unconfirmed" });
+
+  const replacement = new FakeCdp();
+  s.discover = async () => [{ type: "page", id: "replacement", url: "about:blank", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/replacement" }];
+  s.open = async () => replacement;
+  const reattached = await callTool(s, "debugger_attach", { targetId: "replacement" });
+  assert.equal(reattached.structuredContent.target.id, "replacement");
+  releaseAck.resolve();
+  const lost = await pendingClear;
+  assert.equal(lost.structuredContent.clearStatus, "unconfirmed");
+  assert.equal(lost.structuredContent.receiptId, receipt.receiptId);
+  const finalState = (await callTool(s, "debugger_state", { evidenceOnly: true })).structuredContent;
+  assert.deepEqual(finalState.evidenceReceipts, [detachedReceipt]);
+  assert.equal((await callTool(s, "debugger_state")).structuredContent.evidenceReceipts, undefined);
+  await callTool(s, "debugger_detach");
+});
+test("recent evidence receipts are bounded, expire, and are separate from operation lookup", async t => {
+  const { s, c } = await attached();
+  t.mock.timers.enable({ apis: ["Date"] });
+  const ids = [];
+  for (let i = 0; i < 10; i++) {
+    const artifact = { path: `artifacts/agent-output/fixture-${i}.json`, bytes: 140_000, kind: "json", tool: "debugger-logpoint-clear" };
+    const record = s.registerLogpointClearEvidence(c, s.attachGeneration, artifact, { logpointCount: 1 });
+    record.finish("cleared");
+    ids.push(record.receiptId);
+  }
+  const state = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.deepEqual(state.structuredContent.evidenceReceipts.map(row => row.receiptId), ids.slice(-8).reverse());
+  const mixed = await callTool(s, "debugger_state", { evidenceOnly: true, operationId: 1 });
+  assert.equal(mixed.isError, true);
+  t.mock.timers.tick(ARTIFACT_TTL_MS);
+  const expired = await callTool(s, "debugger_state", { evidenceOnly: true });
+  assert.deepEqual(expired.structuredContent.evidenceReceipts, []);
 });
 test("logpoint clear distinguishes a replaced ring from a lost acknowledgment", async () => {
   for (const replaced of [true, false]) {

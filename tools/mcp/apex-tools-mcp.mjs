@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
 import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
+import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
@@ -445,7 +446,7 @@ const CATALOG = [
   {
     name: "apex_ui_mission_plan",
     kind: "tree",
-    description: "Tree (no browser) — prepare one canonical first-race, customize-car or return-settings scenario, its pinned local replay command and explicit shot/time limits. Writes only the bundled scenario under artifacts/ or scratch/. Parent executes with the outer deadline and shared browser lock; planning is not a playtest pass. Skill: survey-ui-matrix.",
+    description: "Tree — plan one named UI replay from apex_catalog section missions. Returns the local CLI command, expected evidence and enforced shot/session limits. Dry run writes nothing. The parent runs the command with the existing explorer browser lock. Skill: survey-ui-matrix.",
     inputSchema: UI_MISSION_SCHEMA,
   },
   {
@@ -687,7 +688,7 @@ const CATALOG = [
         track: { type: "string" },
         command: { type: "string" },
         vm: { type: "boolean", description: "Use the Node VM with no renderer and no browser lock. Supported for help, world, track, field, atmosphere, objective, describe, query, scene, rollout, car, survey, and model. No URL or renderer overrides." },
-        detail: { type: "string", description: "Use brief for a small world reply or summary for model. VM replies over 48 KiB are refused; use limit for supported row lists." },
+        detail: { type: "string", description: "Use brief for a small world reply or summary for model. Successful VM replies over 48 KiB return a saved result for output_read. Use limit for supported row lists." },
         at: { type: "number" },
         speed: { type: "number" },
         lateral: { type: "number" },
@@ -1017,7 +1018,7 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Completed HUD jobs can link verified evidence for resources/read. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
       kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
@@ -1116,7 +1117,7 @@ function badArgs(message, fix) {
   });
 }
 
-function assertSafeOut(raw) {
+export function assertSafeOut(raw) {
   const s = String(raw || "");
   if (!s) badArgs("empty output path", "Pass a path under artifacts/ or scratch/.");
   const resolved = path.resolve(ROOT, s);
@@ -2370,13 +2371,29 @@ const AGENT_VM_MAX_REPLY_BYTES = 48 * 1024;
 function agentReceipt(result, vm) {
   const mode = vm ? "vm" : "browser";
   const renderer = vm ? null : "three";
-  const bytes = Buffer.byteLength(result.content[0].text);
-  if (vm && bytes > AGENT_VM_MAX_REPLY_BYTES) {
+  const body = { ...result.structuredContent, mode, renderer };
+  if (!vm) return toolResult(body, { isError: result.isError });
+  if (body.ok && body.out === null && body.stdout) {
+    return refuse("invalid_vm_result", "The VM exited without a complete JSON result.", "Try a smaller limit or a summary view.");
+  }
+  const serialized = JSON.stringify(body);
+  const bytes = Buffer.byteLength(serialized);
+  if (bytes > AGENT_VM_MAX_REPLY_BYTES) {
+    if (body.ok === true) {
+      try {
+        const artifact = saveOutputArtifact(serialized, { root: ROOT, tool: "apex-agent-vm" });
+        return toolResult({ ok: true, mode, renderer, exit: body.exit, durationMs: body.durationMs, truncated: true, artifact,
+          maxBytes: AGENT_VM_MAX_REPLY_BYTES, note: 'Read the saved VM result with output_read {artifact:artifact.path, format:"page"}.' });
+      } catch (e) {
+        return refuse("artifact_unavailable", `The VM ran successfully, but its result could not be saved: ${String(e.message || e).slice(0, 300)}`,
+          'Use detail:"brief" for world, detail:"summary" for model, or a smaller limit.');
+      }
+    }
     return toolResult({ ok: false, error: "output_truncated", mode, renderer, bytes, maxBytes: AGENT_VM_MAX_REPLY_BYTES,
       message: "The agent VM result exceeded the 48 KiB reply limit.",
       fix: 'Use detail:"brief" for world, detail:"summary" for model, a narrower query, or a smaller limit. Use the agent CLI with --vm --out for a full local artifact.' }, { isError: true });
   }
-  return toolResult({ ...result.structuredContent, mode, renderer }, { isError: result.isError });
+  return toolResult(body, { isError: result.isError });
 }
 
 // ── apex_garage: a persistent garage-angles --serve child ─────────────────
@@ -3079,10 +3096,12 @@ const RESOURCES = [
 ];
 const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
+  { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a bounded HUD report, findings, index, or screenshot." },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);
   if (fixed) return { uri, mimeType: fixed.mimeType, text: fixed.read() };
+  if (typeof uri === "string" && uri.startsWith("apex://job-evidence/")) return extras().readJobEvidence(uri);
   const m = /^apex:\/\/debug-hooks\/([a-z0-9-]+)$/.exec(uri || "");
   const section = m && hookSections().find((x) => x.slug === m[1]);
   return section ? { uri, mimeType: "text/markdown", text: section.text } : null;

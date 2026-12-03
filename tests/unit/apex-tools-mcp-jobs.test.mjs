@@ -127,6 +127,91 @@ test("resources/list and resources/read serve the agent references", () => {
   assert.equal(texts.join(""), fs.readFileSync(path.join(ROOT, "docs/DEBUG-HOOKS.md"), "utf8"));
 });
 
+test("completed HUD job links resolve through MCP to the verified, bounded evidence", async (t) => {
+  const { default: sharp } = await import("sharp");
+  const root = fs.mkdtempSync(path.join(ROOT, "artifacts", "job-evidence-test-"));
+  const outDir = path.join(root, "hud");
+  const jobDir = path.join(ROOT, "artifacts", "logs", "apex-jobs");
+  const records = [];
+  t.after(() => {
+    for (const file of records) fs.rmSync(file, { force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  fs.mkdirSync(outDir);
+  fs.mkdirSync(jobDir, { recursive: true });
+  const file = (name) => path.join(outDir, name);
+  const rel = (abs) => path.relative(ROOT, abs);
+  const png = await sharp({ create: { width: 30, height: 20, channels: 3, background: "#263610" } }).png().toBuffer();
+  const report = JSON.stringify({ findings: [{ severity: "high", kind: "overlap", cell: "sample", detail: "observed" }] });
+  const markdown = "# HUD index\n\nMeasure the chosen cell.\n";
+  fs.writeFileSync(file("sample.png"), png);
+  fs.writeFileSync(file("report.json"), report);
+  fs.writeFileSync(file("index.md"), markdown);
+  fs.writeFileSync(file("findings.md"), markdown);
+  const write = (kind, serial, state, fields) => {
+    const id = jid(kind, serial);
+    const log = path.join(jobDir, `${id}.log`);
+    const manifest = path.join(jobDir, `${id}.json`);
+    const now = Date.now();
+    fs.writeFileSync(log, JSON.stringify({ ok: state === "done", out: rel(outDir), ...fields }), { flag: "wx" });
+    records.push(log);
+    fs.writeFileSync(manifest, JSON.stringify({ id, kind, state, exit: state === "done" ? 0 : 1, started: now,
+      ended: now, argv: [], log: rel(log), stderr: `${rel(log)}.err`, exitReceipt: true }), { flag: "wx" });
+    records.push(manifest);
+    return id;
+  };
+  const reportPath = rel(file("report.json"));
+  const shot = write("hud_shot", 7301, "done", { report: reportPath, cells: [{ shot: rel(file("sample.png")), detail: "a".repeat(21000) }] });
+  const mock = write("hud_mock", 7302, "done", { report: reportPath, index: rel(file("index.md")), unrelated: rel(file("sample.png")) });
+  const failed = write("hud_shot", 7303, "failed", { report: reportPath });
+  const survey = write("hud_survey", 7304, "done", { findingsMd: rel(file("findings.md")) });
+  const asUri = (id, role) => `apex://job-evidence/${id}/${role}`;
+  const get = (uri) => ["resources/read", { uri }];
+  const stats = (args) => ["tools/call", { name: "apex_job_status", arguments: args }];
+  const ask = (...calls) => {
+    const replies = rpc(calls.map(([method, params], id) => ({ jsonrpc: "2.0", id, method, params })));
+    return calls.map((_, id) => replies.find((r) => r.id === id));
+  };
+  const shotUri = asUri(shot, "shot"), reportUri = asUri(shot, "report"), indexUri = asUri(mock, "index");
+  const findingsUri = asUri(survey, "findings");
+  const [details, listing, imageRead, reportRead, indexRead, findingsRead, failedRead, wrongRole, malformed, templates] = ask(
+    stats({ jobId: shot, wait: 1 }), stats({ kind: "hud_shot", state: "done", limit: 1 }),
+    get(shotUri), get(reportUri), get(indexUri), get(findingsUri), get(asUri(failed, "report")), get(asUri(mock, "shot")), get(`${reportUri}/../index`),
+    ["resources/templates/list", {}]);
+  const [output, shotLink, reportLink] = details.result.content;
+  assert.deepEqual(JSON.parse(output.text), details.result.structuredContent);
+  assert.equal(details.result.structuredContent.out.truncated, true);
+  assert.equal(details.result.structuredContent.out.report, reportPath);
+  assert.equal(details.result.structuredContent.waitedS, 0);
+  assert.deepEqual([shotLink, reportLink].map(({ type, uri, size }) => [type, uri, size]),
+    [["resource_link", shotUri, png.length], ["resource_link", reportUri, Buffer.byteLength(report)]]);
+  assert.deepEqual(listing.result.content.map(({ type }) => type), ["text"]);
+  assert.deepEqual(imageRead.result.contents, [{ uri: shotUri, mimeType: "image/png", blob: png.toString("base64") }]);
+  assert.deepEqual(reportRead.result.contents, [{ uri: reportUri, mimeType: "application/json", text: report }]);
+  assert.deepEqual(indexRead.result.contents, [{ uri: indexUri, mimeType: "text/markdown", text: markdown }]);
+  assert.deepEqual(findingsRead.result.contents, [{ uri: findingsUri, mimeType: "text/markdown", text: markdown }]);
+  assert.deepEqual([failedRead, wrongRole, malformed].map((result) => result.error.code), [-32002, -32002, -32002]);
+  assert.ok(templates.result.resourceTemplates.some(({ uriTemplate }) => uriTemplate === "apex://job-evidence/{jobId}/{role}"));
+
+  // A link from a prior status must never serve bytes that fail current validation.
+  fs.writeFileSync(file("sample.png"), png.subarray(0, 24));
+  fs.writeFileSync(file("report.json"), "not JSON");
+  fs.writeFileSync(file("index.md"), "a".repeat(512 * 1024 + 1));
+  fs.writeFileSync(file("findings.md"), Buffer.from([0xc3, 0x20]));
+  const [badImage, badReport, largeIndex, badFindings, badDetail, badMock] = ask(
+    get(shotUri), get(reportUri), get(indexUri), get(findingsUri), stats({ jobId: shot }), stats({ jobId: mock }));
+  assert.deepEqual([badImage, badReport, largeIndex, badFindings].map((result) => result.error.code), [-32002, -32002, -32002, -32002]);
+  assert.deepEqual([badDetail, badMock].map((r) => r.result.content.map(({ type }) => type)), [["text"], ["text"]]);
+
+  const neighbor = path.join(root, "neighbor.json");
+  fs.writeFileSync(neighbor, report);
+  fs.rmSync(file("report.json"));
+  fs.symlinkSync(neighbor, file("report.json"));
+  const [escaped, withoutLink] = ask(get(reportUri), stats({ jobId: shot }));
+  assert.equal(escaped.error.code, -32002);
+  assert.deepEqual(withoutLink.result.content.map(({ type }) => type), ["text"]);
+});
+
 test("server instructions name every tool they route to, and only real ones", () => {
   const out = rpc([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }]);
   const names = new Set(out.find((m) => m.id === 2).result.tools.map((t) => t.name));
