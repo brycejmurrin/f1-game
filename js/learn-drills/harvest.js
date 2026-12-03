@@ -21,7 +21,7 @@ const HarvestDrill = (function () {
   const MARK_M = 330;        // the marker, metres past the start (RaceInsights' overrun gate is 100 m further)
   const SPAN_M = 50;         // metres off the marker that score 0 %
   // Accuracy tiers (%) from the VM brake-point sweep (tests/data/learn-drill-refs.json "harvest", the rule in its "rule" field).
-  const MEDALS = Object.freeze({ bronze: 45.7, silver: 72.8, gold: 89.1, goldClean: true });
+  const MEDALS = Object.freeze({ bronze: 45.8, silver: 72.8, gold: 89.1, goldClean: true });
   const MJ = v => (v * (PhysicsConsts.ES_MJ || 4)).toFixed(2);
   const G0 = 9.81;
   // BRAKE BLEND, DISPLAY ONLY (#6550 addition 3a): how a deceleration (std m/s²) would split between the MGU-K and the
