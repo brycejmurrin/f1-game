@@ -51,12 +51,11 @@ test("DataTabUtils.driverLabel / driverIndex / canvasRatio / staleTracker", () =
 
 test("DataTabUtils owns the one LIVE_PAD_MS / RACE_MS live.js and schedule.js read", async () => {
   const U = vm.runInContext("DataTabUtils", host().ctx);
-  assert.equal(U.LIVE_PAD_MS, 30 * 60 * 1000);
-  assert.equal(U.RACE_MS, 4 * 3600 * 1000);
+  assert.deepEqual([U.LIVE_PAD_MS, U.RACE_MS], [30 * 60 * 1000, 4 * 3600 * 1000]);
   const { readFile } = await import("node:fs/promises");
   for (const f of ["live", "schedule"]) {
     const src = await readFile(new URL(`../../js/data/${f}.js`, import.meta.url), "utf8");
-    assert.doesNotMatch(src, /const (LIVE_PAD_MS|RACE_MS)\s*=/, f + ".js declares no copy");
+    assert.doesNotMatch(src, /(const|let|var) (LIVE_PAD_MS|RACE_MS)\s*=/, f + ".js declares no copy");
   }
 });
 
