@@ -43,6 +43,7 @@ import { raceGate } from "../lib/census-entry.mjs";
 import { writeFileSync } from "node:fs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { installGpuFrameSampler } from "./frame-hitch.mjs";
 
 const BACKENDS = ["tlx-gl", "tlx-gpu"];
 export function parseArgs(argv) {
@@ -254,6 +255,7 @@ async function runRow(browser, server, backend, track) {
     for (const [k, v] of extra) localStorage.setItem(k, v);
   }, [backend === "tlx-gl" ? "1" : "0", EXTRA]);
   await page.addInitScript(recorder);
+  await page.addInitScript(installGpuFrameSampler);
   await page.addInitScript(driver);
   await page.addInitScript(slowCalls);
   await page.addInitScript(() => { const L = window.__lfTier = []; let last = null; setInterval(() => { try { const t = PerfGov.tier(); if (t !== last) { L.push([Math.round(performance.now()), t, window.__apex && window.__apex.info ? window.__apex.info().state : ""]); last = t; } } catch (_) {} }, 250); });
@@ -298,7 +300,11 @@ async function runRow(browser, server, backend, track) {
       adapter: (() => { try { const c = document.createElement("canvas").getContext("webgl2"), d = c && c.getExtension("WEBGL_debug_renderer_info");
         const s = d ? String(c.getParameter(d.UNMASKED_RENDERER_WEBGL)) : ""; const l = c && c.getExtension("WEBGL_lose_context"); if (l) l.loseContext(); return s; } catch (_) { return ""; } })(), gpuTimer: (() => { try { return A.gpuTimer(true); } catch (_) { return null; } })() };
   });
-  await page.evaluate(() => { window.__apex.perf({ on: true, reset: true }); const H = window.__lf; H.ts = []; H.cb = []; H.lastT = -1; H.on = true; window.__lfSlow.on = true; });
+  await page.evaluate(() => {
+    window.__gpuFrameSampler.start();
+    window.__apex.perf({ on: true, reset: true });
+    const H = window.__lf; H.ts = []; H.cb = []; H.lastT = -1; H.on = true; window.__lfSlow.on = true;
+  });
   // Trace the middle TRACE s of the window.
   const pre = 4;
   await page.waitForTimeout(pre * 1000);
@@ -335,12 +341,14 @@ async function runRow(browser, server, backend, track) {
     const H = window.__lf; H.on = false; window.__lfDrive.stop(); const SC = window.__lfSlow; SC.on = false;
     const A = window.__apex, p = A.perf();
     const iv = []; for (let i = 1; i < H.ts.length; i++) iv.push(H.ts[i] - H.ts[i - 1]);
-    let gpuMs = null; try { gpuMs = A.gpuTimer().ms; } catch (_) {}
+    const gpuSample = window.__gpuFrameSampler.sample();
     const nf = Math.max(1, H.ts.length), counts = { frames: H.ts.length, perFrame: {} }; for (const k of Object.keys(SC.n)) counts.perFrame[k] = +(SC.n[k] / nf).toFixed(2);
     // Who creates GPU objects mid-race: the top call stacks per create* (count over the window).
     counts.who = {}; for (const k of Object.keys(SC.who)) counts.who[k] = Object.entries(SC.who[k]).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([st, n]) => ({ n, stack: st.slice(0, 260) }));
     return { iv, cb: H.cb, counts, spans: p.spans, loaf: p.loaf, drive: { frames: window.__lfDrive.frames, dist: Math.round(window.__lfDrive.dist), off: window.__lfDrive.off, err: window.__lfDrive.err },
-      tierLog: window.__lfTier, warm: (() => { try { const m = GLX.__tlx.memState(); return m && m.warm; } catch (_) { return null; } })(), gpuMs, slow: { calls: SC.slow, links: SC.links, pipes: SC.pipes, linkNames: SC.linkNames, pipeNames: SC.pipeNames }, gov: A.renderScale(), heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null };
+      tierLog: window.__lfTier, warm: (() => { try { const m = GLX.__tlx.memState(); return m && m.warm; } catch (_) { return null; } })(),
+      gpuMs: gpuSample.ms, gpuSample: gpuSample.source === "three-render-frame" ? gpuSample : undefined,
+      slow: { calls: SC.slow, links: SC.links, pipes: SC.pipes, linkNames: SC.linkNames, pipeNames: SC.pipeNames }, gov: A.renderScale(), heap: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null };
   });
   // The event poke: what the 12 s after one __apex call cost (a weather change, a camera cut).
   let poke = null;
@@ -364,15 +372,24 @@ async function runRow(browser, server, backend, track) {
       const set = await page.evaluate(({ cap, scale }) => { const A = window.__apex, T = GLX.__tlx; let capped = null; try { capped = T.capDpr(cap); } catch (e) { capped = String(e.message); }
         const r = A.renderScale(scale); return { capped, scale: r && r.scale }; }, st);
       await page.waitForTimeout(1500);
-      await page.evaluate(() => { const H = window.__lf; H.ts = []; H.cb = []; H.lastT = -1; H.on = true; });
-      const gpu = [];
-      for (let k = 0; k < Math.max(2, Math.round(STEP * 2)); k++) { await page.waitForTimeout(500); const g = await page.evaluate(() => { try { return window.__apex.gpuTimer().ms; } catch (_) { return null; } }); if (g > 0) gpu.push(g); }
+      const boundary = await page.evaluate(() => {
+        const H = window.__lf; H.ts = []; H.cb = []; H.lastT = -1; H.on = true;
+        return window.__gpuFrameSampler.start();
+      });
+      const gpu = [], gpuSamples = [];
+      for (let k = 0; k < Math.max(2, Math.round(STEP * 2)); k++) {
+        await page.waitForTimeout(500);
+        const sample = await page.evaluate(() => window.__gpuFrameSampler.sample());
+        if (sample.ms > 0) gpu.push(sample.ms);
+        if (sample.source === "three-render-frame") gpuSamples.push(sample);
+      }
       const r = await page.evaluate(() => { const H = window.__lf; H.on = false; const iv = []; for (let i = 1; i < H.ts.length; i++) iv.push(H.ts[i] - H.ts[i - 1]);
         const T = GLX.__tlx, c = T.renderer.domElement, ps = T.getPresentSize ? T.getPresentSize() : null; let post = null; try { const s = T.postState && T.postState(); post = s && { rtResizes: s.rtResizes }; } catch (_) {}
         return { iv, cb: H.cb, canvas: [c.width, c.height], present: ps && [ps.width, ps.height], post, tier: PerfGov.tier() }; });
       const ivd = dist(r.iv);
       sweep.push({ cap: st.cap, scale: st.scale, set, canvas: r.canvas, present: r.present, px: r.canvas[0] * r.canvas[1], tier: r.tier, post: r.post,
-        frame: Object.assign(ivd, { over33: +(r.iv.filter((x) => x > 33.4).length / Math.max(1, r.iv.length) * 100).toFixed(1) }), cpu: dist(r.cb), gpuMs: dist(gpu) });
+        frame: Object.assign(ivd, { over33: +(r.iv.filter((x) => x > 33.4).length / Math.max(1, r.iv.length) * 100).toFixed(1) }),
+        cpu: dist(r.cb), gpuMs: dist(gpu), ...(gpuSamples.length ? { gpuTiming: { ...boundary, samples: gpuSamples } } : {}) });
       log(`  sweep cap ${st.cap} scale ${st.scale} canvas ${r.canvas.join("x")} frame p50 ${ivd.p50} p95 ${ivd.p95} cpu p50 ${pct(r.cb, 0.5)} gpu p50 ${pct(gpu, 0.5)} (n ${gpu.length})`);
     }
     await page.evaluate(() => { try { window.__lfDrive.stop(); } catch (_) {} });
@@ -383,7 +400,7 @@ async function runRow(browser, server, backend, track) {
   // callback of frame n-1 -> its cost shows as interval iv[n-1] (ts[n]-ts[n-1]).
   const row = { ivs: got.iv.map((x) => Math.round(x)),
     env, frame: Object.assign(dist(got.iv), { over33: over(33.4), over50: over(50), over100: over(100), fps: +(1000 * got.iv.length / Math.max(1, got.iv.reduce((a, b) => a + b, 0))).toFixed(1) }),
-    cpu: dist(got.cb), counts: got.counts, alloc, sweep, poke, t: { bootMs, entryMs }, dsf: DSF, cpuThrottle: THROTTLE, spans: got.spans, slow: got.slow, tierLog: got.tierLog, warm: got.warm, drive: got.drive, gpuMs: got.gpuMs, govEnd: got.gov, heapMB: got.heap,
+    cpu: dist(got.cb), counts: got.counts, alloc, sweep, poke, t: { bootMs, entryMs }, dsf: DSF, cpuThrottle: THROTTLE, spans: got.spans, slow: got.slow, tierLog: got.tierLog, warm: got.warm, drive: got.drive, gpuMs: got.gpuMs, gpuSample: got.gpuSample, govEnd: got.gov, heapMB: got.heap,
     loaf: { supported: got.loaf && got.loaf.supported, n: loafE.length, top: loafE.slice().sort((a, b) => (b.duration || 0) - (a.duration || 0)).slice(0, 6) },
     trace: analyseTrace(events, f1 - f0), prof: cpuProf, console: cons,
   };

@@ -741,7 +741,7 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   }
   // real-replay left FULL with the real-race family (#4978 row 6: LAZY_REAL_RACE behind the RealRace stub), and the
   // coach body with the race session (#4748: LAZY_RACE_SESSION behind the FULL DrivingCoach façade).
-  for (const f of ["js/race/driving-coach-boot.js", "js/race/race-insights.js"]) {
+  for (const f of ["js/race/driving-coach-boot.js", "js/race/mastery-store.js"]) {
     assert.ok(MANIFEST.FULL.includes(f), `${f} must stay FULL (not moved with track-build)`);
   }
   assert.ok((MANIFEST.LAZY_REAL_RACE || []).includes("js/race/real-replay.js"), "real-replay is LAZY_REAL_RACE");

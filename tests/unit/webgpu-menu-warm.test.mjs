@@ -12,6 +12,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { fnSource } from "../helpers/fn-source.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -121,6 +122,49 @@ test("warm history preserves each activation's post work and excludes idle waits
   assert.equal(skipped.post, 0);
   assert.equal(skipped.postJobs, null);
   assert.deepEqual([...profile.snapshot().warmHistory], rig.history);
+});
+
+test("the opt-in WebGPU sky bake replaces only its redundant compile and keeps the warm order", async () => {
+  const gate = TLX.slice(TLX.indexOf("const _skyCacheExactWarm"), TLX.indexOf(";", TLX.indexOf("const _skyCacheExactWarm")) + 1);
+  const rig = new Function("flags", `
+    const isWebGPU = () => flags.gpu, labOn = name => flags.lab && name === "skyCacheExactWarm";
+    ${gate}
+    const events = [], _warmStages = {}, scene = {}, camera = {}, lit = null, fx = null, mirRT = null;
+    const _postF = { noEnv: flags.garage }, _deviceLost = flags.lost, _warmAt = 0;
+    let _gpuLastOperation;
+    const renderer = { setMRT() {}, setRenderTarget() {}, async compileAsync() { events.push("scene"); },
+      render() { events.push("draw"); } };
+    const post = { sceneTarget: () => ({ scissor: { clone() {}, set() {}, copy() {} } }),
+      async warm() { events.push("post"); }, drawWarm() { events.push("post draw"); } };
+    const shadowSys = { async warm() { events.push("shadows"); } };
+    const sky = { async cacheWarm() { events.push("sky compile"); }, cacheDrawWarm() {
+      if (flags.fail && !events.includes("draw")) { events.push("sky failure"); return 0; }
+      events.push("sky draw"); return 1;
+    } };
+    const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmShowSky = () => {};
+    const warmFxPrograms = async () => {}, warmLateLit = async () => {}, _ssrMrtNode = () => null;
+    const warmPlusOn = () => true, casterWarmOn = () => true, casterSources = () => [];
+    const wantMirrorWarm = () => true, warmMirrorStage = async () => events.push("mirror"), _mirWarmUnswap = () => {};
+    const drawWarmOn = () => flags.draw, _gpuSettled = async () => events.push("settle");
+    const TLXUtil = { safeDispose() {} }, Log = { warn() {} };
+    ${fnSource(TLX, "function drawWarmStage(")}
+    ${fnSource(TLX, "async function runProgramWarmStages(")}
+    return { run: () => runProgramWarmStages(true, true, {}, false), events, stages: _warmStages };`);
+  const before = ["scene", "post", "shadows"], after = ["mirror", "draw", "post draw"];
+  for (const [over, expected] of [
+    [{}, [...before, "sky draw", ...after, "settle"]],
+    [{ lab: false }, [...before, "sky compile", ...after, "sky draw", "settle"]],
+    [{ gpu: false }, [...before, "sky compile", ...after, "sky draw", "settle"]],
+    [{ garage: true }, [...before, "sky compile", ...after, "sky draw", "settle"]],
+    [{ lost: true }, [...before, "sky compile", ...after, "sky draw", "settle"]],
+    [{ draw: false }, [...before, "sky compile", "mirror"]],
+    [{ fail: true }, [...before, "sky failure", "sky compile", ...after, "sky draw", "settle"]],
+  ]) {
+    const h = rig({ lab: true, gpu: true, draw: true, ...over });
+    await h.run();
+    assert.deepEqual(h.events, expected, JSON.stringify(over));
+    assert.equal(h.stages.drawn?.sky, over.draw === false ? undefined : 1);
+  }
 });
 
 test("warmPlusOn is on for WebGPU only when where===menu (source behaviour)", () => {

@@ -146,7 +146,60 @@ const TLXUtil = (function () {
     try { return localStorage.getItem("apex26.tlxTagDiscard") !== "0"; } catch (_) { return true; }
   }
 
-  return { pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn };
+  // r187 reads its packed CPU mirror synchronously and already combines
+  // touching ranges. The lab also bridges small gaps in NodeUniformsGroup,
+  // whose unchanged bytes remain valid in the same packed mirror.
+  function installUboRangeMerge(backend, revision) {
+    const utils = backend?.bindingUtils, upload = utils?.updateBinding;
+    if (String(revision) !== "187" || !backend?.isWebGPUBackend || typeof upload !== "function") return false;
+    if (upload.__tlxUboRangeMerge) return true;
+    const gapLimit = 16 / Float32Array.BYTES_PER_ELEMENT;
+
+    function updateBinding(binding) {
+      if (!binding?.isNodeUniformsGroup) return upload.apply(this, arguments);
+      const ranges = binding.updateRanges;
+      if (!Array.isArray(ranges) || ranges.length < 2 || ranges !== binding._updateRanges) return upload.apply(this, arguments);
+      const mirror = binding.buffer;
+      if (!(mirror instanceof Float32Array)) return upload.apply(this, arguments);
+
+      let end = 0, hasSmallGap = false;
+      for (let i = 0; i < ranges.length; i++) {
+        const range = ranges[i];
+        if (!range || !Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.count)
+            || range.start < end || range.count <= 0 || range.start + range.count > mirror.length) {
+          return upload.apply(this, arguments);
+        }
+        const gap = range.start - end;
+        if (i > 0 && gap > 0 && gap <= gapLimit) hasSmallGap = true;
+        end = range.start + range.count;
+      }
+      if (!hasSmallGap || !Object.getOwnPropertyDescriptor(binding, "_updateRanges")?.writable) {
+        return upload.apply(this, arguments);
+      }
+
+      const merged = [];
+      let start = ranges[0].start;
+      end = start + ranges[0].count;
+      for (let i = 1; i < ranges.length; i++) {
+        const range = ranges[i];
+        if (range.start - end > gapLimit) {
+          merged.push({ start, count: end - start });
+          start = range.start;
+        }
+        end = range.start + range.count;
+      }
+      merged.push({ start, count: end - start });
+      binding._updateRanges = merged;
+      try { return upload.apply(this, arguments); }
+      finally { binding._updateRanges = ranges; }
+    }
+
+    updateBinding.__tlxUboRangeMerge = true;
+    utils.updateBinding = updateBinding;
+    return true;
+  }
+
+  return { pumpAnimation, texStandIn, readGlCapture, releaseObject, dropRenderObject, safeDispose, tagDiscardOn, installUboRangeMerge };
 })();
 
 Object.freeze(TLXUtil);

@@ -11,7 +11,7 @@
               bleacher, cypress, broadleafFall,
               building, tower, billboard,
               marshalPost, fence, guardrail, tyreWall, anchor, vadd,
-              addBox, addCyl, addCone, addPrism, addPyramid, terrainYAt, onTrack, forestEdge, backdrop,
+              addBox, addCyl, addCone, addPrism, addPyramid, terrainYAt, groundAt, onTrack, forestEdge, backdrop,
               MAT, modelGroup, overheadSpan, circuitKit, cameraTower, broadcastCompound, bakedModel } = api;
 
       // Pit side (def `pit.side`): the pits are on the driver's RIGHT of the main
@@ -66,6 +66,7 @@
           let ty = -Infinity;
           for (let j = 0; j < 17; j++) {
             const rr = j === 0 ? 0 : (j > 8 ? 0.42 : 0.21) * mw, aj = j * 0.7854;
+            // Raw on purpose (#7874): a skirt-height probe; a miss is no ground to clear (1819 misses).
             const y = terrainYAt(mx + Math.cos(aj) * rr, mz + Math.sin(aj) * rr);
             if (y != null && y > ty) ty = y;
           }
@@ -108,7 +109,7 @@
         for (const alongT of [-6, -3, 0, 3, 6]) {
           for (const sideOff of [-4, 0, 4]) {
             const q = vadd(vadd(a0.c, a0.t, alongT), a0.r, sideOff);
-            const g = terrainYAt(q[0], q[2]);
+            const g = groundAt(q[0], q[2]);
             if (g != null) hi = Math.max(hi, g);
           }
         }
@@ -267,6 +268,7 @@
         // so a sloping grade cannot bury the uphill seats (was 1.26 m deep).
         let grade = p.c[1];
         const sample = (x, z) => {
+          // Raw on purpose (#7874): a miss keeps the anchor grade (5 misses).
           const gy = terrainYAt(x, z);
           if (gy != null) grade = Math.max(grade, gy);
         };
@@ -783,8 +785,7 @@
           const pier = anchor(K(0.845), 1, 8.0);
           if (!onTrack(pier.c[0], pier.c[2], 3.0)) {
             const pb = [pier.r, pier.u, pier.t];
-            const gy = terrainYAt(pier.c[0], pier.c[2]);
-            const footY = gy != null ? gy : pier.c[1];
+            const footY = groundAt(pier.c[0], pier.c[2], { fallback: pier.c[1] });
             const roadY = py[pier.k];
             const topY = roadY + 0.55;
             // Pier stops 0.15 m under the cap centre so the crown plate does
@@ -833,8 +834,7 @@
         // crown seats under the upper ribbon — not a mid-gap blob at y≈13.
         // anchor() at dist 9.2 is terrain-seated; crown from lower-road py.
         const ca = anchor(K(0.437), side, 9.2), cb = [ca.r, ca.u, ca.t];
-        const gy = terrainYAt(ca.c[0], ca.c[2]);
-        const footY = gy != null ? gy : ca.c[1];
+        const footY = groundAt(ca.c[0], ca.c[2], { fallback: ca.c[1] });
         const crownY = py[kLo] + xoverClear - 0.15;
         const abutH = Math.max(6.0, crownY - footY);
         const midY = footY + abutH / 2;

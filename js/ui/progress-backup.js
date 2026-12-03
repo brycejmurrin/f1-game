@@ -16,7 +16,7 @@ const ProgressBackup = (function () {
 const GHOST_KEY = "ghost.v1", GHOST_MAX_BYTES = 512 * 1024, GHOST_MIN_SAMPLES = 8;
 const GHOST_CLASS_ID_MAX = 4096;
 const ghostEncoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
-const MASTERY_MAX = 63;   // js/race/race-insights.js keeps the last 63 entries
+const MASTERY_MAX = 63;   // js/race/mastery-store.js KEEP: the last 63 entries
 const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
@@ -54,7 +54,7 @@ function masteryOk(e) {
 function masteryEntries(raw) {
   if (!isObj(raw) || raw.version !== 1 || !Array.isArray(raw.entries)) return [];
   // Fold a single device's old tune classes before comparing devices by max completed.
-  return RaceInsights.normalizeMasteryEntries(raw.entries.filter(masteryOk).map(e =>
+  return MasteryStore.normalizeMasteryEntries(raw.entries.filter(masteryOk).map(e =>
     nonNegInt(e.completed) ? e : { ...e, completed: 0 })).filter(e => e.key.length <= 512);
 }
 

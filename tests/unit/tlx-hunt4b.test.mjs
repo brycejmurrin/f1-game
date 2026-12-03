@@ -1321,7 +1321,7 @@ async function godrayRig(t, { ls = {}, wgpu = true, aoFold = "0" } = {}) {
   t.after(() => { post.dispose(); renderer.dispose(); });
   const frame = { invProj: identity, proj: identity, invVP: identity, viewProj: identity,
     eye: [0, 0, 0], sunDir: [0, 1, 0], sunColor: [1, 1, 1], time: 0, cloud: 0 };
-  return { post, frame, present: (opts) => post.present(opts, frame) };
+  return { post, frame, renderer, sun: shadow.S, present: (opts) => post.present(opts, frame) };
 }
 
 test("godray11: default stays rgba16f; knob halves pair bytes on unfolded WebGPU frames", async (t) => {
@@ -1356,6 +1356,51 @@ test("godray11: WebGL2 leg never takes rg11b10 (scene11 / bloom11 WebGPU-only ga
   h.present({ ssao: 0, contact: 0, godray: 0.8, bloom: 0, reflect: 0, carReflect: 0, mist: 0 });
   assert.equal(h.post.state().formats.godray, "rgba16f");
   assert.equal(h.post.state().godray11, false);
+});
+
+test("lamp-only shafts skip the pass and depth store when no light emits", async (t) => {
+  const { post, frame, renderer, sun, present } = await godrayRig(t, { aoFold: "1" });
+  const draws = [];
+  const render = renderer.render.bind(renderer);
+  renderer.render = (...args) => {
+    draws.push(renderer.getRenderTarget()?.width ?? null);
+    return render(...args);
+  };
+  const opts = { ...OFF, bloom: 0, flareMul: 0, mist: 0.4, lampVol: 0.4, grLite: true };
+  const mast = [0, 8, 3, 0, 0, 0, 20, 0, -1, 0, 1, 0, 0, 1, 0];
+  const draw = (lights, extra) => {
+    draws.length = 0;
+    frame.lights = lights;
+    const o = { ...opts, ...extra };
+    const kept = post.depthBegin(o, frame);
+    post.depthEnd();
+    present(o);
+    return { kept, draws: draws.slice(), blocks: post.state().blocks };
+  };
+  const noLight = { kept: false, draws: [320, null], blocks: { ssao: false, bloom: false,
+    shafts: false, ssr: false, fxaa: true, sgsr: false } };
+  sun.enabled = false;
+  assert.deepEqual(draw([], {}), noLight, "no lamps: composite and FXAA still draw");
+  const faint = mast.slice();
+  faint[5] = 1e-7;
+  const lit = draw([...mast, ...faint], {});
+  assert.equal(lit.kept, true, "a faint emitter still needs depth");
+  assert.equal(lit.blocks.shafts, true);
+  assert.deepEqual(lit.draws, [160, 160, 160, 320, null]);
+  assert.deepEqual(draw(mast, {}), noLight, "zero RGB after a lit frame: no stale shafts or depth store");
+  const ao = draw(mast, { ssao: 0.5 });
+  assert.equal(ao.kept, true, "standalone AO still needs depth");
+  assert.equal(ao.blocks.ssao, true);
+  assert.equal(ao.blocks.shafts, false);
+  assert.deepEqual(ao.draws, [160, 160, 160, 320, null]);
+  const folded = draw(faint, { ssao: 0.5 });
+  assert.equal(folded.blocks.ssao, true);
+  assert.equal(folded.blocks.shafts, true);
+  assert.deepEqual(folded.draws, ao.draws, "AO still folds into a live shaft pass");
+  sun.enabled = true;
+  const sunny = draw(mast, { godray: 0.8 });
+  assert.equal(sunny.kept, true, "sun shafts still need depth");
+  assert.equal(sunny.blocks.shafts, true);
 });
 
 test("shadow depth-only on r187: no colour attachment on the phone maps, PCSS keeps R32F (#34782, #2649)", async (t) => {

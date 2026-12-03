@@ -25,6 +25,24 @@ const isDocs = (f) => {
 };
 const isCss = (f) => /^css\//.test(f);
 
+/* FOUR "PROSE-ONLY" OWNERS, ON PURPOSE (#7408 row 26; #7935 m7). Each answers a different question and a
+ * test pins each; they disagree by design (`.codex/config.toml` and `.claude/skills/x/run.mjs` are prose to
+ * pages.yml's push filter and code to the selector). Named here so a fifth copy has somewhere to look first.
+ *  - isCiDocs: may CI skip the code steps for this path? Narrowest under the agent trees: only Markdown is
+ *    prose there, hooks and settings never (tests/unit/change-kind.test.mjs).
+ *  - isSelectorDocs: is this path "nothing to select" for select-specs? Mirrors pages.yml's paths-ignore, which
+ *    workflow_call does not honour (tests/unit/select-specs.test.mjs pins the mirror); select-specs re-exports it
+ *    as DOCS_ONLY and ANDs it with changeKind(), so it never widens isCiDocs.
+ *  - pages-rearm.mjs `isProse` / `PROSE_GLOBS`: does pages.yml's push trigger ignore this path? It stays in
+ *    pages-rearm (not imported here) because the workflows sparse-check-out that one file alone, and importing it
+ *    would make pages-rearm selection infra (TRACKED); ci-pages-train.test.mjs pins it to pages.yml.
+ *  - isDeployProse: may deploy.mjs skip re-verifying a lost race? NARROW: docs/ and *.md only, never tests/ or
+ *    tools/, which can break a guard another session added (tests/unit/deploy-tool.test.mjs). */
+export const isCiDocs = isDocs;
+export const DOCS_ONLY = [/^docs\//, /\.md$/, /^\.claude\//, /^\.cursor\//];
+export const isSelectorDocs = (f) => DOCS_ONLY.some((re) => re.test(f));
+export const isDeployProse = (f) => /^docs\//.test(f) || /\.md$/.test(f);
+
 /** @param {string[]} files */
 export function changeKind(files) {
   const changed = files.filter(Boolean);

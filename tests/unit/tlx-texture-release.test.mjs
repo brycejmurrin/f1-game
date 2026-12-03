@@ -69,6 +69,38 @@ function liftTextures({ mobileTier = false, isMobile = false, initTexture = () =
     poolM.retire, poolM.take, poolM.stat, poolM.isBitmap, poolM.flush, poolM.age, poolM);
 }
 
+test("TLX canvas UV matrices are seeded once and stay static through repaint and reuse", async (t) => {
+  const { TSL } = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
+  const dynamic = new THREE.Texture();
+  dynamic.updateMatrix();
+  const matrixUpdates = t.mock.method(THREE.Texture.prototype, "updateMatrix");
+  const gfx = liftTextures();
+  const canvas = () => ({ width: 64, height: 32, getContext() {} });
+  const h = gfx.createTexture(canvas()), tex = h.tex;
+  const uv = TSL.texture(tex)._getMatrixUniform();
+  const identity = dynamic.matrix.elements;
+  assert.equal(tex.matrixAutoUpdate, false);
+  assert.equal(matrixUpdates.mock.callCount(), 1, "creation seeds the transform");
+  for (let i = 0; i < 4; i++) uv.update({});
+  assert.deepEqual(uv.value.elements, identity);
+  assert.equal(gfx.refillTexture(h, canvas()), true);
+  gfx.freeTexture(h);
+  const reused = gfx.createTexture(canvas());
+  assert.equal(reused.tex, tex);
+  uv.update({});
+  assert.deepEqual(uv.value.elements, identity);
+  assert.equal(matrixUpdates.mock.callCount(), 1, "object updates, repaint and pool reuse make no more writes");
+  for (const src of [new Bitmap(), { width: 16, height: 16 }, null])
+    assert.equal(gfx.createTexture(src).tex.matrixAutoUpdate, true, "other texture sources keep their standard UV updates");
+  gfx.freeTexture(reused);
+  const image = gfx.createTexture({ width: 64, height: 32 }).tex;
+  assert.equal(image, tex, "pool compatibility stays based on size and bitmap kind");
+  assert.equal(image.matrixAutoUpdate, true, "a reused texture with a non-canvas source updates normally");
+  const nextCanvas = gfx.createTexture(canvas());
+  assert.equal(gfx.refillTexture(nextCanvas, { width: 64, height: 32 }), true);
+  assert.equal(nextCanvas.tex.matrixAutoUpdate, true, "a non-canvas refill restores automatic UV updates too");
+});
+
 test("phone AI atlases snapshot before scratch reuse on STANDARD and HIGH, including pooled textures", () => {
   const { RecCtx } = loadCrests();
   for (const [isMobile, mobileTier] of [[true, true], [true, false], [false, false]]) {

@@ -11,7 +11,8 @@
 //
 //   node tools/perf/mesh-census.mjs [track=monaco] [--backend tlx|glx|both]
 //        [--frames 40] [--warm 30] [--tracks monaco,monza,spa] [--all]
-//        [--real-link] [--mobile] [--viewport WxH] [--preset low|medium|high|ultra]
+//        [--real-link] [--mobile] [--viewport WxH] [--preset low|medium|high|ultra|extreme]
+//        [--upload-census [--hardware]] [--lab NAME[,NAME]]
 //        [--json PATH] [--md PATH]
 //
 // Phone shape (#2631 / #2657, 2026-10-23): --mobile --viewport 844x390
@@ -25,8 +26,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { startStaticServer, launchChromium, shutdown } from "../lib/harness.mjs";
+import { startStaticServer, launchChromium, shutdown, WEBGPU_CHROMIUM_ARGS } from "../lib/harness.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { chromiumLaunchOptionsForBackend, classifyWebGpuAdapter } from "../shot/probe-page.mjs";
 import {
   aggregateRows, tableRows, formatBandTable, recommend, passKeyTotals, passTotalsFromKeys,
   groupTotals, formatGroups,
@@ -38,10 +40,14 @@ const require = createRequire(import.meta.url);
 const argv = process.argv.slice(2);
 exitIfHelp(argv, `usage: node tools/perf/mesh-census.mjs [track] [--backend tlx|glx|both] [--frames N] [--warm N]
                     [--tracks a,b,c] [--all] [--real-link] [--mobile] [--viewport WxH]
-                    [--preset low|medium|high|ultra] [--json PATH] [--md PATH]
+                    [--preset low|medium|high|ultra|extreme] [--upload-census [--hardware]] [--lab NAME[,NAME]]
+                    [--json PATH] [--md PATH]
   Triangles submitted per pass (main/mirror), by distance band (<150 m / ≥150 m) and
   source (ribbon vs props), at the chase camera. TLX also records draw calls,
-  renderer.info and culled/total chunk split. No renderer source edits.`);
+  renderer.info and culled/total chunk split. No renderer source edits.
+  --upload-census requires --backend tlx and uses TLX WebGPU with real links.
+  Counts uniform writes and depth-pass index writes. --hardware requires a
+  verified physical adapter. The default WebGPU arm uses SwiftShader.`);
 
 function flag(name, dflt) {
   for (let i = 0; i < argv.length; i++) {
@@ -50,13 +56,20 @@ function flag(name, dflt) {
   }
   return dflt;
 }
-const VALUED = new Set(["--backend", "--frames", "--warm", "--tracks", "--json", "--md", "--viewport", "--preset"]);
+const VALUED = new Set(["--backend", "--frames", "--warm", "--tracks", "--json", "--md", "--viewport", "--preset", "--lab"]);
 const positional = argv.filter((a, i) => !a.startsWith("--") && !VALUED.has(argv[i - 1]));
 const FRAMES = Math.max(8, +flag("--frames", 40) || 40);
 const WARM = Math.max(0, +flag("--warm", 30) || 30);
 const REAL_LINK = argv.includes("--real-link");
 const MOBILE = argv.includes("--mobile");
 const BACKEND = (flag("--backend", "both") || "both").toLowerCase();
+const UPLOAD_CENSUS = argv.includes("--upload-census");
+const HARDWARE = argv.includes("--hardware");
+const LAB = flag("--lab", "");
+if ((argv.includes("--lab") && !LAB) || (LAB && !/^[A-Za-z0-9]+(?:,[A-Za-z0-9]+)*$/.test(LAB))) {
+  console.error("--lab requires comma-separated alphanumeric lab names");
+  process.exit(2);
+}
 const JSON_OUT = flag("--json", null);
 const MD_OUT = flag("--md", null);
 const VIEWPORT = (() => {
@@ -65,8 +78,12 @@ const VIEWPORT = (() => {
   return { width: +m[1], height: +m[2] };
 })();
 const PRESET = flag("--preset", null);
-if (PRESET && !["low", "medium", "high", "ultra"].includes(PRESET)) {
-  console.error("--preset must be low, medium, high or ultra");
+if (PRESET && !["low", "medium", "high", "ultra", "extreme"].includes(PRESET)) {
+  console.error("--preset must be low, medium, high, ultra or extreme");
+  process.exit(2);
+}
+if ((UPLOAD_CENSUS && BACKEND !== "tlx") || (HARDWARE && !UPLOAD_CENSUS)) {
+  console.error("--upload-census requires --backend tlx, and --hardware requires --upload-census");
   process.exit(2);
 }
 const WAIT_MS = Math.max(90000, +process.env.APEX_PROFILE_WAIT_MS || 90000);
@@ -93,13 +110,14 @@ if (!backends.every((b) => b === "tlx" || b === "glx")) {
 }
 
 /** Init script: pick backend, stub TLX program links (SwiftShader speed). */
-function initScript({ backend, stub, mobile, preset }) {
+function initScript({ backend, stub, mobile, preset, uploadCensus }) {
   try {
     if (mobile) localStorage.setItem("apex26.forceMobileTier", "1");
     if (preset) localStorage.setItem("apex26.gfxPreset", JSON.stringify(preset));
     if (backend === "tlx") {
       localStorage.setItem("apex26.gfxBackend", "three");
-      localStorage.setItem("apex26.tlxForceGL", "1");
+      localStorage.setItem("apex26.tlxForceGL", uploadCensus ? "0" : "1");
+      if (uploadCensus) sessionStorage.setItem("apex26.wgxCapture", "0");
     } else {
       localStorage.setItem("apex26.gfxBackend", "glx");
     }
@@ -258,6 +276,7 @@ function installTlxWrap(bandM) {
       if (parent) { state.curPass = parent.pass; state.cam = parent.cam || state.cam; r.__meshCensusCam = state.cam; }
     }
     if (state.on) {
+      r.__meshUploadCensus?.recordDepthPass(t);
       const c1 = i.drawCalls | 0, t1 = i.triangles | 0;
       const dCalls = c1 >= c0 ? c1 - c0 : c1;
       const dTris = t1 >= t0 ? t1 - t0 : t1;
@@ -364,6 +383,132 @@ function installGlxWrap(bandM) {
   return true;
 }
 
+/** Count actual uploads within Three's synchronous backend calls. */
+export function installTlxUploadCensus() {
+  const renderer = window.renderer, backend = renderer?.backend, queue = backend?.device?.queue;
+  if (!backend?.isWebGPUBackend || !queue || typeof queue.writeBuffer !== "function"
+    || typeof backend.updateBinding !== "function" || typeof backend.updateAttribute !== "function") {
+    throw new Error("TLX upload census requires the live Three.js WebGPU uploader");
+  }
+  if (renderer.__meshUploadCensus) return;
+  const groups = Object.create(null), depthIndices = Object.create(null);
+  const state = { on: false, groups, depthIndices, recordDepthPass, dispose };
+  const originalBinding = backend.updateBinding, originalAttribute = backend.updateAttribute;
+  const originalWrite = queue.writeBuffer;
+  const indexUsage = GPUBufferUsage.INDEX;
+  let active = null;
+
+  function depthName(target) {
+    const depth = target?.depthTexture?.name;
+    return depth && target.textures?.length === 0
+      && /^TLX(?:Sun(?:Shadow|Cascade)|Lamp(?:Shadow|Static)|CarShadow)/.test(depth) ? depth : null;
+  }
+
+  function depthRow(depth) {
+    return depthIndices[depth] ||= { passes: 0, updates: 0, calls: 0, bytes: 0 };
+  }
+
+  function recordDepthPass(target) {
+    const depth = depthName(target);
+    if (state.on && depth) depthRow(depth).passes++;
+  }
+
+  function dispose() {
+    state.on = false;
+    backend.updateBinding = originalBinding;
+    backend.updateAttribute = originalAttribute;
+    queue.writeBuffer = originalWrite;
+    delete renderer.__meshUploadCensus;
+  }
+
+  function writeScope(buffer, row, write, receiver, args) {
+    const previous = active;
+    active = { buffer, row };
+    try { return write.apply(receiver, args); }
+    finally { active = previous; }
+  }
+
+  function projectRanges(binding, row) {
+    const ranges = binding.updateRanges, data = binding.buffer;
+    const unit = data?.BYTES_PER_ELEMENT;
+    if (!Array.isArray(ranges) || unit !== 4) return false;
+    if (!ranges.length) {
+      row.projectedCalls++;
+      row.projectedBytes += data.byteLength;
+      return true;
+    }
+    let end = 0, calls = 0, bytes = 0;
+    const gaps = [];
+    for (const { start, count } of ranges) {
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count)
+          || start < end || count <= 0 || start + count > data.length) {
+        return false;
+      }
+      const gap = (start - end) * unit;
+      if (end && gap) gaps.push(gap);
+      if (!end || gap > 16) calls++;
+      else bytes += gap;
+      bytes += count * unit;
+      end = start + count;
+    }
+    for (const gap of gaps) {
+      const bucket = gap > 16 ? ">16" : String(gap);
+      row.gaps[bucket] = (row.gaps[bucket] || 0) + 1;
+    }
+    row.projectedCalls += calls;
+    row.projectedBytes += bytes;
+    return true;
+  }
+
+  queue.writeBuffer = function (buffer, offset, data, dataOffset, size) {
+    const result = originalWrite.apply(this, arguments);
+    if (active?.buffer === buffer) {
+      const row = active.row;
+      const unit = data.BYTES_PER_ELEMENT || 1;
+      row.calls++;
+      row.bytes += size === undefined ? data.byteLength - (dataOffset || 0) * unit : size * unit;
+    }
+    return result;
+  };
+
+  backend.updateBinding = function (binding) {
+    if (!state.on || !binding?.isNodeUniformsGroup) return originalBinding.apply(this, arguments);
+    const buffer = this.get(binding)?.buffer;
+    if (!buffer) return originalBinding.apply(this, arguments);
+    const target = renderer.getRenderTarget();
+    const pass = target ? target.depthTexture?.name || target.texture?.name || "unnamed target" : "canvas";
+    const group = binding.groupNode?.name || binding.name || "unnamed group";
+    const byName = groups[pass] ||= Object.create(null);
+    const row = byName[group] ||= { updates: 0, calls: 0, bytes: 0, projectedCalls: 0,
+      projectedBytes: 0, unsupported: 0, gaps: Object.create(null) };
+    const beforeCalls = row.calls, beforeBytes = row.bytes;
+    const result = writeScope(buffer, row, originalBinding, this, arguments);
+    row.updates++;
+    // Three clears the ranges after updateBinding returns. Keep unsupported
+    // updates at their actual cost in the counterfactual.
+    if (!projectRanges(binding, row)) {
+      row.unsupported++;
+      row.projectedCalls += row.calls - beforeCalls;
+      row.projectedBytes += row.bytes - beforeBytes;
+    }
+    return result;
+  };
+
+  backend.updateAttribute = function (attribute) {
+    if (!state.on) return originalAttribute.apply(this, arguments);
+    const depth = depthName(renderer.getRenderTarget());
+    if (!depth) return originalAttribute.apply(this, arguments);
+    const buffer = this.get(this.getBufferAttribute(attribute))?.buffer;
+    if (!(buffer?.usage & indexUsage)) return originalAttribute.apply(this, arguments);
+    const row = depthRow(depth);
+    const result = writeScope(buffer, row, originalAttribute, this, arguments);
+    row.updates++;
+    return result;
+  };
+
+  renderer.__meshUploadCensus = state;
+}
+
 async function runOne(page, track, backend) {
   await page.evaluate((t) => { window.__apex.race(t); }, track);
   await page.waitForFunction((t) => {
@@ -395,6 +540,7 @@ async function runOne(page, track, backend) {
     const ok = await page.waitForFunction(() => !!window.renderer, null, { timeout: WAIT_MS, polling: 100 })
       .then(() => true, () => false);
     if (!ok) throw new Error("TLX: window.renderer missing (need ?three-devtools=1)");
+    if (UPLOAD_CENSUS) await page.evaluate(installTlxUploadCensus);
     await page.evaluate(installTlxWrap, BAND_M);
   } else {
     await page.evaluate(installGlxWrap, BAND_M);
@@ -403,18 +549,40 @@ async function runOne(page, track, backend) {
   const captured = await page.evaluate(async ({ n, backend, bandM }) => {
     const A = window.__apex, raf = () => new Promise((r) => requestAnimationFrame(r));
     const state = backend === "tlx" ? window.renderer.__meshCensus : document.getElementById("game").getContext("webgl2").__meshCensus;
+    const uploads = backend === "tlx" ? window.renderer.__meshUploadCensus : null;
+    const presents0 = uploads ? A.diag({ download: false }).env.backendState.presents : 0;
     state.rows.length = 0;
     state.infoSamples.length = 0;
     state.on = true;
     state.frames = 0;
     state.chunkDrawn = 0;
     state.chunkTotal = 0;
-    for (let i = 0; i < n; i++) {
-      A.setInput({ throttle: true, steer: 0.15 * Math.sin((i + 50) / 20) });
-      await raf();
+    if (uploads) uploads.on = true;
+    try {
+      for (let i = 0; i < n; i++) {
+        A.setInput({ throttle: true, steer: 0.15 * Math.sin((i + 50) / 20) });
+        await raf();
+      }
+    } finally {
+      state.on = false;
+      uploads?.dispose();
+      A.clearInput && A.clearInput();
     }
-    state.on = false;
-    A.clearInput && A.clearInput();
+    let uploadCensus = null;
+    if (uploads) {
+      const live = A.diag({ download: false }).env.backendState;
+      const native = window.renderer.backend;
+      const info = native.device?.adapterInfo || native.adapter?.info || {};
+      uploadCensus = {
+        groups: uploads.groups, depthIndices: uploads.depthIndices,
+        api: live.api, softAdapter: live.softAdapter, softBlit: live.softBlit, gpuErrors: live.gpuErrors,
+        presents: live.presents - presents0,
+        adapter: {
+          info: { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description },
+          isFallbackAdapter: info.isFallbackAdapter,
+        },
+      };
+    }
     let rendererInfo = null;
     if (backend === "tlx" && window.renderer && window.renderer.info) {
       const inf = window.renderer.info;
@@ -483,8 +651,20 @@ async function runOne(page, track, backend) {
       mirrorState,
       perf,
       backendLive: (A.info && A.info().gfx) || null,
+      uploadCensus,
     };
   }, { n: FRAMES, backend, bandM: BAND_M });
+  if (UPLOAD_CENSUS) {
+    const uploads = captured.uploadCensus;
+    if (uploads?.api !== "webgpu" || uploads.gpuErrors || !(uploads.presents > 0)) {
+      throw new Error("TLX upload census requires successful WebGPU presents");
+    }
+    const verdict = classifyWebGpuAdapter(uploads.adapter);
+    if (HARDWARE && (uploads.softAdapter || verdict !== "hardware")) {
+      throw new Error(`hardware WebGPU required; actual renderer adapter verdict=${verdict}`);
+    }
+    uploads.adapter.verdict = verdict;
+  }
 
   const agg = aggregateRows(captured.rows, { threshold: BAND_M });
   const bandTable = tableRows(agg, FRAMES);
@@ -529,7 +709,9 @@ async function runOne(page, track, backend) {
 
   return {
     track, backend, frames: FRAMES, warm: WARM, bandM: BAND_M,
-    stubbedLinks: backend === "tlx" && !REAL_LINK,
+    stubbedLinks: backend === "tlx" && !REAL_LINK && !UPLOAD_CENSUS,
+    ...(backend === "tlx" && LAB ? { lab: LAB } : {}),
+    ...(captured.uploadCensus ? { uploadCensus: captured.uploadCensus } : {}),
     mobileTier: MOBILE,
     viewport: VIEWPORT,
     preset: PRESET,
@@ -559,8 +741,11 @@ async function runOne(page, track, backend) {
 
 async function main() {
   const srv = await startStaticServer(ROOT);
+  const uploadOptions = HARDWARE ? chromiumLaunchOptionsForBackend("three", { gpu: "hardware" })
+    : { browserFlavor: "full", args: WEBGPU_CHROMIUM_ARGS };
   const browser = await launchChromium({
-    args: ["--use-angle=swiftshader", "--disable-background-timer-throttling"],
+    ...(UPLOAD_CENSUS ? uploadOptions : {}),
+    args: [...(UPLOAD_CENSUS ? uploadOptions.args : ["--use-angle=swiftshader"]), "--disable-background-timer-throttling"],
   });
   const results = [];
   const errors = [];
@@ -569,11 +754,13 @@ async function main() {
       for (const track of tracks) {
         process.stderr.write(`mesh-census ${backend} ${track}…\n`);
         const ctx = await browser.newContext({ viewport: VIEWPORT });
-        await ctx.addInitScript(initScript, { backend, stub: !REAL_LINK, mobile: MOBILE, preset: PRESET });
+        await ctx.addInitScript(initScript, { backend, stub: !REAL_LINK && !UPLOAD_CENSUS,
+          mobile: MOBILE, preset: PRESET, uploadCensus: UPLOAD_CENSUS });
         const page = await ctx.newPage();
         page.on("pageerror", (e) => errors.push(`${backend}/${track}: ${String(e).slice(0, 180)}`));
         const q = backend === "tlx" ? "three-devtools=1" : "gfx=glx";
-        await page.goto(srv.url + (srv.url.includes("?") ? "&" : "?") + q);
+        const labs = backend === "tlx" && LAB ? "&lab=" + encodeURIComponent(LAB) : "";
+        await page.goto(srv.url + (srv.url.includes("?") ? "&" : "?") + q + labs);
         await page.waitForFunction(() => window.__apex != null && typeof Tracks !== "undefined", null, {
           timeout: WAIT_MS, polling: 100,
         });
@@ -616,6 +803,8 @@ async function main() {
       recommendation: r.recommendation.summary,
       passFirst: r.recommendation.passFirst,
       lodPays: r.recommendation.lodPays,
+      ...(r.uploadCensus ? { uploadCensus: r.uploadCensus } : {}),
+      ...(r.lab ? { lab: r.lab } : {}),
     })),
     errors: errors.length, pageErrors: errors,
   };
@@ -647,7 +836,9 @@ function buildMarkdown(results, summary) {
     `Chase camera, ${summary.frames} measured frames, distance band ${summary.bandM} m, viewport ${summary.viewport.width}x${summary.viewport.height}` +
       `${summary.preset ? `, preset ${summary.preset}` : ""}${summary.mobile ? ", forced mobile tier" : ""}.`,
     "Shadow pass tabled on its own; env/post excluded from the band tables (#2631: first-scene must not be a shadow scene).",
-    "TLX forced onto three's WebGL2 path with stubbed program links under SwiftShader (same method as `tools/gfx/pass-census.mjs`).",
+    UPLOAD_CENSUS
+      ? "TLX WebGPU with real program links. The summary JSON contains actual writeBuffer calls and bytes, the ≤16-byte gap projection, and named depth-only index writes."
+      : "TLX forced onto three's WebGL2 path with stubbed program links under SwiftShader (same method as `tools/gfx/pass-census.mjs`).",
     "",
   ];
   for (const r of results) {

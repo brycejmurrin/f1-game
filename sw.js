@@ -734,6 +734,7 @@ async function precacheAssetLists() {
     "js/race/ceremony.js",
     "js/race/stopped-cars.js",
     "js/race/retired-card.js",
+    "js/race/race-insights.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js",
     // LAZY_TRACK_BUILD — scenery toolkit behind ensureScenery / first Tracks.build
@@ -914,6 +915,7 @@ async function precacheAssetLists() {
     "js/data/real-race-script.js",
     "js/data/real-race-fetch.js",
     "js/data/real-race-tab.js",
+    "js/data/session-select.js",
     "js/data/hub.js",
     // LAZY_NET — the multiplayer stack behind VS FRIEND
     "js/net/bytes.js",

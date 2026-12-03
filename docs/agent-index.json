@@ -1943,6 +1943,7 @@
         "tests/unit/driving-line-opts.test.mjs",
         "tests/unit/driving-line.test.mjs",
         "tests/unit/elevation-smoothness.test.mjs",
+        "tests/unit/facade-surface.test.mjs",
         "tests/unit/footprint-rejected-baseline.test.mjs",
         "tests/unit/grid-boxes.test.mjs",
         "tests/unit/ground-fallback-baseline.test.mjs",
@@ -3634,6 +3635,11 @@
       "roster": "LAZY_DATA"
     },
     {
+      "path": "js/data/session-select.js",
+      "global": "DataSessionSelect",
+      "roster": "LAZY_DATA"
+    },
+    {
       "path": "js/data/settings-defaults.js",
       "global": "SettingsDefaults",
       "roster": "tag"
@@ -4639,6 +4645,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/mastery-store.js",
+      "global": "MasteryStore",
+      "roster": "tag"
+    },
+    {
       "path": "js/race/overtake-mode.js",
       "global": "OvertakeMode",
       "roster": "tag"
@@ -4691,7 +4702,7 @@
     {
       "path": "js/race/race-insights.js",
       "global": "RaceInsights",
-      "roster": "tag"
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/race/race-radio.js",

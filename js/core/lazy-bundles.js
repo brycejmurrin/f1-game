@@ -177,6 +177,7 @@ const BUNDLES = {
     "js/data/real-race-script.js": () => typeof DataRealRaceScript !== "undefined",
     "js/data/real-race-fetch.js": () => typeof DataRealRaceFetch !== "undefined",
     "js/data/real-race-tab.js": () => typeof DataRealRace !== "undefined",
+    "js/data/session-select.js": () => typeof DataSessionSelect !== "undefined",
     "js/data/hub.js": () => typeof DataHub !== "undefined",
   }),
   // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits

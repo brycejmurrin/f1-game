@@ -82,7 +82,7 @@ test("loadTrackStepped matches loadTrack: menu skip, race/count arm", async () =
     const ensureTrackBuild = async () => true;
     let adopted = 0;
     const _loadTrackBody = () => { adopted++; };
-    const load = eval("(async function(idx, live){" + fnBody(SRC, "loadTrackStepped") + "})");
+    const load = eval("(" + symbolSource("async function loadTrackStepped(") + ")");
     const ok = await load(0, () => true);
     return { arms, ok, adopted };
   }
