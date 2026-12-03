@@ -777,7 +777,8 @@ const ApexBridge = (function () {
   // `read` every row's effective value (stored, else the shipped default) and whether it is CHANGED; `diff` only the
   // changed rows with their default; `snapshot` copies the stored values into this page's memory (never the disk, never
   // a comment); `restore` writes back each row that moved since the snapshot, the way it was stored. `keys` (names) or
-  // `group` narrows any op. read / diff / snapshot are READs; restore is an ACTION and says `reload: true`.
+  // `group` narrows any op; without `keys` a table reads as {table: <chars>}. read / diff are READs; snapshot and restore
+  // are ACTIONs (one at a time), and restore says `reload: true`.
   let _settingsSnap = null;
   const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function settingsRows(a) {
@@ -791,11 +792,19 @@ const ApexBridge = (function () {
     const unknown = keys ? keys.filter((k) => !rows.some((r) => r.k === k)) : [];
     return { S, rows, unknown };
   }
-  const storedOf = (S, r) => { const v = r.lane === "raw" ? S.raw("apex26." + r.k) : S.get(r.k, undefined); return v === undefined ? null : v; };
-  function defaultOfRow(r) {
-    if (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has && SettingsDefaults.has(r.k)) return SettingsDefaults.get(r.k);
-    return typeof r.def === "function" ? undefined : r.def;   // a computed default needs the game: unknown here
+  // What the PLAYER stored, null when never written. The store's get() and raw() answer the shipped default for a key
+  // SettingsDefaults names, which would make a snapshot record "the default" and a restore WRITE it: so getStored()
+  // for the JSON lane, and the disk itself for a raw key with a shipped default.
+  const shipped = (k) => typeof SettingsDefaults !== "undefined" && !!SettingsDefaults.has && SettingsDefaults.has(k);
+  function storedOf(S, r) {
+    const rk = "apex26." + r.k;
+    let v;
+    if (r.lane !== "raw") v = typeof S.getStored === "function" ? S.getStored(r.k) : S.get(r.k, undefined);
+    else if (shipped(r.k)) { try { v = localStorage.getItem(rk); } catch (_) { v = S.raw(rk); } }
+    else v = S.raw(rk);
+    return v === undefined ? null : v;
   }
+  const defaultOfRow = (r) => (shipped(r.k) ? SettingsDefaults.get(r.k) : typeof r.def === "function" ? undefined : r.def);   // a computed default needs the game
   function settings(args) {
     const a = args || {}, op = a.op || "read";
     if (!["read", "diff", "snapshot", "restore"].includes(op)) throw new Error("settings.op must be read, diff, snapshot or restore");
@@ -817,12 +826,18 @@ const ApexBridge = (function () {
     }
     const out = {};
     let changed = 0;
+    // As the SETTINGS FILE's collect(): normalize first, then the row's own `changed` test, else a JSON compare.
     for (const r of rows) {
-      const stored = storedOf(S, r), def = defaultOfRow(r);
-      const diff = stored !== null && !r.info && def !== undefined && !sameJson(stored, def);
+      const raw = storedOf(S, r), def = defaultOfRow(r);
+      const stored = raw !== null && r.normalize ? (r.normalize(raw) ?? null) : raw;
+      const diff = stored !== null && !r.info && def !== undefined && (r.changed ? !!r.changed(stored) : !sameJson(stored, def));
       if (diff) changed++;
       if (op === "diff" && !diff) continue;
-      out[r.k] = op === "diff" ? { value: stored, def } : Object.assign({ value: stored !== null ? stored : def === undefined ? null : def }, diff ? { changed: true } : {}, r.group ? { group: r.group } : {});
+      let value = op === "diff" ? stored : stored !== null ? stored : def === undefined ? null : def;
+      // A whole-SPEC read lists a table by size only (a reply is capped at MAX_REPLY): name it in `keys` to read it.
+      if (!a.keys && value !== null && typeof value === "object") value = { table: JSON.stringify(value).length };
+      out[r.k] = op === "diff" ? { value, def: !a.keys && def !== null && typeof def === "object" ? { table: JSON.stringify(def).length } : def }
+        : Object.assign({ value }, diff ? { changed: true } : {}, r.group ? { group: r.group } : {});
     }
     return Object.assign({ op, rows: rows.length, changed, settings: out }, _settingsSnap ? { snapshotAt: _settingsSnap.at } : {}, extra);
   }
@@ -1282,7 +1297,7 @@ const ApexBridge = (function () {
     if (c === "ledger") return Object.keys(a).length === 0;
     if (READ_CMDS.has(c)) return true;
     if (c === "drive") return !!(a.stop || a.status);
-    if (c === "settings") return a.op !== "restore";
+    if (c === "settings") return a.op == null || a.op === "read" || a.op === "diff";   // snapshot and restore are ACTIONs
     if (c !== "call" || !own(CALL_READ, a.method) || !callAllowed(a.method)) return false;
     return CALL_READ[a.method](Array.isArray(a.args) ? a.args : []);
   }
