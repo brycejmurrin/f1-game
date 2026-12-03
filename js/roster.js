@@ -985,6 +985,7 @@
     LAZY_SAVES_DATA: [
     "js/ui/save-health.js",
     "js/ui/progress-backup.js",
+    "js/career/save-file.js",
     "js/ui/settings-export-body.js"
   ],
     LAZY_SAVES_DATA_EDGES: [

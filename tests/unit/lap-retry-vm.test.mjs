@@ -124,3 +124,75 @@ test("the TT session survives: lap list and best are kept; outside a TT the butt
   assert.equal(LR().canRetry(), false, "a race never offers RETRY LAP");
   assert.equal(LR().retry(), false);
 });
+
+// #8159: WORK ON CAR (bias 62, ARBs 10/2, Overcharge) then RETRY LAP. The drop-in
+// snapshot predates the sheet, so without a recompute the scalars revert and the
+// timing class is a mix of the new modifiers and the old bias/roll/ERS.
+test("RETRY LAP recomputes the fitted setup before rearm (#8159)", async () => {
+  const teamWas = g.G.teamIdx;
+  const Teams = g.sandbox.Teams, tune = g.sandbox.SetupTune;
+  const merc = Teams.LIST.findIndex((t) => t.id === "mercedes");
+  let id = "mercedes", tuneWas = null, partsWas = null;
+  let report = { ready: false }, want = { ready: true };
+  try {
+    g.G.daily.stop();
+    g.G.teamIdx = merc;
+    g.G.simSeed(26);
+    const beforeCars = g.G.cars;
+    const started = g.apex.tt("bahrain", "day");
+    const built = await g.settle(() => g.G.cars !== beforeCars && g.G.state === "count", 8000);
+    pump(1);
+    const p0 = g.G.player;
+    id = p0 && p0.team && p0.team.id;
+    if (id) { tuneWas = tune.get(id); partsWas = { ...g.G.getTeamParts(id) }; }
+    const snap = () => {
+      const p = g.G.player, m = p.mods || {};
+      return {
+        bias: p.brakeBias, roll: p.rollBalance, deploy: p.ersDeploy, regen: p.ersRegen, aero: p.aeroLoad,
+        mods: { speed: m.speed, accel: m.accel, cornering: m.cornering, braking: m.braking },
+      };
+    };
+    if (started && built && id === "mercedes" && LR() && LR().hasSnapshot()) {
+      const before = snap();
+      tune.set(id, { brakeBias: 62, arbF: 10, arbR: 2 });
+      g.G.saveTeamParts(id, { ...g.G.getTeamParts(id), ers: "overcharge" });
+      // The numbers recomputePlayerMods writes, from the same public helpers
+      // (the function itself is game.js-local). WORK ON CAR persists the sheet;
+      // RETRY LAP has to put that sheet back on the restored car.
+      const team = g.G.player.team;
+      const setup = g.G.getTeamParts(id);
+      const { Parts, SetupTune, Career } = g.sandbox;
+      const ers = Parts.ersProfile(setup, team);
+      const sheet = SetupTune.mods(id);
+      const part = Parts.playerMods(setup, team, sheet);
+      const stats = Career.teamStats(team) || { speed: 85, accel: 85, cornering: 85, braking: 85 };
+      const mul = Parts.statMult;
+      const fitted = {
+        bias: SetupTune.brakeBias(id), roll: SetupTune.balance(id),
+        deploy: ers.deploy, regen: ers.regen,
+        aero: Parts.aeroLoad(setup, team, SetupTune.aero(id)),
+        mods: {
+          speed: mul(stats.speed) * part.speed, accel: mul(stats.accel) * part.accel,
+          cornering: mul(stats.cornering) * part.cornering, braking: mul(stats.braking) * part.braking,
+        },
+      };
+      const retried = !!LR().retry();
+      const after = snap();
+      report = {
+        ready: true, team: id, retried,
+        changed: JSON.stringify(before) !== JSON.stringify(fitted),
+        bias62: fitted.bias === 0.62, rollMoved: fitted.roll !== 0,
+        ...after, cls: g.G.records.current(), key: g.G.records.key(),
+      };
+      want = {
+        ready: true, team: "mercedes", retried: true, changed: true, bias62: true, rollMoved: true,
+        ...fitted, cls: g.G.records.current(), key: g.G.records.current(),
+      };
+    }
+  } finally {
+    if (tuneWas) tune.set(id, tuneWas);
+    if (partsWas) g.G.saveTeamParts(id, partsWas);
+    g.G.teamIdx = teamWas;
+  }
+  assert.deepEqual(report, want);
+});

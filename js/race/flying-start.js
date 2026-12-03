@@ -128,7 +128,7 @@ var FlyingStart = (function () {
     }
 
     const api = { update, stop, rearm, owns: (c) => !!(handover && handover.c === c), active: () => !!handover };
-    if (typeof LapRetry !== "undefined") retry = LapRetry.create(G, { flyingStart: api, setPaused: deps && deps.setPaused });
+    if (typeof LapRetry !== "undefined") retry = LapRetry.create(G, { flyingStart: api, setPaused: deps && deps.setPaused, recompute: deps && deps.recompute });
     api.retry = retry;
     return api;
   }

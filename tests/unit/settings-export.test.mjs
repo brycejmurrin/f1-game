@@ -18,7 +18,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
@@ -58,8 +58,8 @@ function boot(opts = {}) {
   if (opts.globals) Object.assign(sb, opts.globals);
   sb.window = sb;
   const ctx = ensureM4(vm.createContext(sb));
+  seedSaveMigrate(ctx);   // eager in the page
   if (opts.realStore) {
-    seedSaveMigrate(ctx);
     vm.runInContext(read("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
     sb.GameStore = vm.runInContext("GameStore", ctx);
   }
@@ -72,14 +72,12 @@ function boot(opts = {}) {
   if (opts.career || opts.careerLazy) ctx.Career = careerSlots;
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
-    vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
     vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   }
   // LAZY_CAREER_UI (#4748): CareerBackup is absent until CareerUI.ensureBackup injects it.
   if (opts.careerLazy) {
     vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
-    vm.runInContext(read("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
     sb.ensureBackupCalls = 0;
     // The inject lands a macrotask later, the way a <script> does.
@@ -105,6 +103,7 @@ function boot(opts = {}) {
   vm.runInContext(read("js/car/custom-liveries.js"), ctx, { filename: absSrc("js/car/custom-liveries.js") });
   vm.runInContext(read("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
   loadDom(ctx);
+  seedSaveFile(ctx);   // LAZY_SAVES_DATA beside the body: applySettings runs SaveFile.migrate (#7933 m1)
   vm.runInContext(read("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // the LAZY_SAVES_DATA body (#4748)
   const SettingsExport = vm.runInContext("SettingsExport", ctx);
   const G = { gfx: { isMobile: !!opts.mobile }, soundOn: false };
@@ -1005,17 +1004,23 @@ test("the garage file carries what the player BUILT, and nothing else in the nam
   assert.ok(!/parts|"livery(?:\.[^"]*)?":|setup\.|customTeam/.test(JSON.stringify(collect("all")).replace(/"excluded":"[^"]*"/, "")));
 });
 
-test("#5036: a career's own setup sheet round-trips through the garage file beside the free-play one", () => {
+test("#7937 m4: the garage file stops carrying a career's own setup sheet; an older garage file that has one still loads it", () => {
   const free = { arbF: 9, arbR: 3, rideF: 20, rideR: 70, brakeBias: 58 };
   const mine = { arbF: 4, arbR: 6, rideF: 25, rideR: 60, brakeBias: 56, seed: 4242 };
   const out = boot({ disk: { "apex26.setup.mercedes": JSON.stringify(free), "apex26.careerSetup.driver.0.mercedes": JSON.stringify(mine) } }).garage();
   assert.deepEqual(out.garage["setup.mercedes"], free);
-  assert.deepEqual(out.garage["careerSetup.driver.0.mercedes"], mine);
+  assert.equal(Object.keys(out.garage).some((k) => k.startsWith("careerSetup.")), false, "the sheet rides the CAREER file now (#7937 m1)");
+  // A file written before m4 (the garage carried the sheet): the reader stays, so nothing in it is lost.
+  const legacy = JSON.parse(JSON.stringify(out));
+  legacy.garage["careerSetup.driver.0.mercedes"] = mine;
+  legacy.garage["careerSetup.bad key"] = mine;              // not an id: skipped, as before
   const b = boot();
-  const r = b.loadGarage(out);
+  const r = b.loadGarage(legacy);
   assert.equal(r.ok, true);
+  assert.equal(r.skipped, 1);
   assert.deepEqual(JSON.parse(b.disk.get("apex26.setup.mercedes")), free, "the free-play choices come back unchanged");
-  assert.deepEqual(JSON.parse(b.disk.get("apex26.careerSetup.driver.0.mercedes")), mine, "the career choices and their seed stamp come back unchanged");
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.careerSetup.driver.0.mercedes")), mine, "an old file's career choices and seed stamp still load");
+  assert.equal(b.disk.has("apex26.careerSetup.bad key"), false);
 });
 
 test("an empty or blocked store still produces a valid garage file", () => {
