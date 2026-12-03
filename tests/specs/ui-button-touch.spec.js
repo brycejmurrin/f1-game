@@ -1010,7 +1010,8 @@ async function checkAdaptiveHudEditor(page, testInfo, sizes) {
   const bar = page.locator("#hud-arrange-bar");
   // #5198 (Bryce): the toolbar is FIXED-SIZE chrome like CAM / PAUSE, NOT scaled by TEXT SIZE / HUD SIZE. At
   // TEXT large + HUD 155 % it used to paint ~715x217 on his 393 px tall phone and hide the widgets being arranged.
-  expect(await bar.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), "toolbar text is fixed chrome, not TEXT SIZE (#5198)").toBe(13);
+  // 14 px is the shared HUD/touch Arrange console size in css/touch-controls.css (#8400); TEXT larger must not move it.
+  expect(await bar.evaluate(el => parseFloat(getComputedStyle(el).fontSize)), "toolbar text is fixed chrome, not TEXT SIZE (#5198)").toBe(14);
   for (const viewport of sizes) {
     await page.setViewportSize(viewport);
     await expect(bar).toBeVisible();
