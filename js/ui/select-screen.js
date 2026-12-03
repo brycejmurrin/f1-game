@@ -132,7 +132,7 @@ const exportRecovery = async () => {
       season: G.season || null,
       persistence: { durable: false, reason: writeFailed() || store.broken || "unknown" },
     } }, { kind: "recovery", build: window.__APEX_BUILD || null });
-    if (!w.ok) { if (G.announce) G.announce("NO CAREER TO RECOVER"); return; }
+    if (!w.ok) { if (G.announce) G.announce("NOTHING TO RECOVER"); return; }
     await SaveFile.download(w.file, "apex26-recovery-" + Date.now() + ".json");
     if (G.announce) G.announce("RECOVERY EXPORTED");
   } catch (e) {

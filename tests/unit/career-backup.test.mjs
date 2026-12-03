@@ -1962,6 +1962,18 @@ test("EXPORT saves SaveFile.write's envelope of the backup (#8404): LOAD FILE re
   assert.equal(Object.keys(back.sections.career.data).filter((k) => /^career\.(driver|myteam)\.[0-2]$/.test(k)).length, 6);
 });
 
+test("RECOVER SLOT plans the recovery export's season-only envelope (#8404): no live career, the season still restores", () => {
+  const h = loadHarness();
+  const SF = vm.runInContext("SaveFile", h.ctx);
+  const season = h.store.get("season", null) || { round: 0 };
+  const w = SF.write({ recovery: { format: "apex26-recovery-v1", career: null, season } }, { kind: "recovery" });
+  assert.equal(w.ok, true);
+  const plan = SF.recovery(JSON.stringify(w.file), { flavour: "driver", i: 0 });
+  assert.equal(plan.ok, true, String(plan.reason));
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.skipped)), []);
+  assert.ok(plan.envelope && plan.envelope.season, "the planned envelope carries the season");
+});
+
 test("merging valid Daily histories preserves their entire day union", async () => {
   const h = loadHarness();
   const days = offset => Object.fromEntries(Array.from({ length: 120 }, (_, i) => [

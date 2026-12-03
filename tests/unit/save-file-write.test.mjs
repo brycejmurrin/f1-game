@@ -78,7 +78,10 @@ test("write kind recovery (#8404): the broken-storage export is an envelope RECO
   const want = plain(SF.read(legacy));
   assert.deepEqual([back.kind, back.sections, back.skipped], [want.kind, want.sections, want.skipped]);
   assert.equal(plain(SF.preview(back)).door, "recovery", "LOAD FILE sends it to RECOVER SLOT");
-  assert.equal(SF.write({ recovery: { ...legacy, career: null } }, { kind: "recovery" }).reason, "nothing-to-save");
+  assert.equal(SF.write({ recovery: { ...legacy, career: null, season: null } }, { kind: "recovery" }).reason, "nothing-to-save");
+  const season = { round: 2 };
+  const alone = plain(SF.read(SF.write({ recovery: { format: "apex26-recovery-v1", career: null, season } }, { kind: "recovery" }).file));
+  assert.deepEqual([alone.skipped, alone.sections.career.recovery], [[], { season }], "no live career: the standalone season is still saved");
   assert.equal(SF.write({ g: fixture("garage-v1.json") }, { kind: "recovery" }).reason, "nothing-to-save", "a recovery never takes a backup's files");
 });
 

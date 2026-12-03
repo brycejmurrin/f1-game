@@ -422,6 +422,11 @@ const SaveFile = (function () {
       const mark = skipped.length;
       const got = LEGACY[f.format](f, skipped);
       keepNewer(f, got.sections.career, skipped, mark);
+      // A recovery with no live career still carries the standalone season (RECOVER SLOT restores it alone).
+      if (kind === "recovery" && f.career == null && isObj(f.season) && !got.sections.career) {
+        skipped.splice(mark);
+        got.sections.career = { v: careerV(), data: {}, recovery: { season: f.season } };
+      }
       if (!device && isObj(f.device) && (want("settings") || want("progress"))) device = f.device;
       for (const name of Object.keys(got.sections)) {
         if (!want(name) || has(sections, name)) continue;

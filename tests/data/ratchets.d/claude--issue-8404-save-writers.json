@@ -10,7 +10,7 @@
   "tree": {
     "assertPins": 5,
     "assertPinsAll": 5,
-    "eagerCodeBytes": -106,
+    "eagerCodeBytes": -108,
     "typeofGuards": 4,
     "vmSrcLoads": -1
   }
