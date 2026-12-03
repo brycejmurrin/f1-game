@@ -15,7 +15,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 
 ## Lane — a launched session
 
-A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: no PR, files issues per [`references/labels.md`](references/labels.md) §Hunt and survey output). It reads the issue or PR itself
+A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
 with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST (the GitHub MCP write route retired 2026-11-30) and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
 Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
