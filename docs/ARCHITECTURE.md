@@ -408,6 +408,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `session-records.js` | `SessionRecords` | LAZY_RACE_SESSION | Comparable time-trial classes and lap configuration continuity. |
 | `pit-geom.js` | `PitGeom` | LAZY_RACE_SESSION | PIT GEOMETRY (PitGeom): the lane window, box row and widths the state machine reads, including the surface curvature channel entryRunM. |
 | `session-kind.js` | `SessionKind` | LAZY_RACE_SESSION | SESSION KIND (#7930 member 2, #7506 phase 2, decision D1 A): one pure answer to "what kind of session is this, and which session-level rules apply", derived… |
+| `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): split from js/race/pit-lane.js, behaviour unchanged. |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |

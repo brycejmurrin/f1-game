@@ -54,6 +54,7 @@ function load() {
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });   // SessionKind (#7930)
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   return vm.runInContext("PitLane", ctx);
 }
@@ -259,6 +260,7 @@ function commitSession({ hw = 7, vTop = 60, total = 5386, weather = "dry", real 
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });   // SessionKind (#7930)
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   const track = real ? real.track : { total, n: 1346, def: {} };
@@ -1090,6 +1092,7 @@ function laneOn(straightM, total = 5386) {
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });   // SessionKind (#7930)
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   return { Pl, track, entry: Pl.entryRunM(track), zone: Pl.zoneOf(track) };
@@ -1148,6 +1151,7 @@ test("a circuit may still override the entry by hand", () => {
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-geom.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-geom.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8").replace(/^const RaceControl\b/m, "var RaceControl"), ctx, { filename: absSrc("js/race/race-control.js") });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(join(ROOT, "js/race/session-kind.js"), "utf8"), ctx, { filename: absSrc("js/race/session-kind.js") });   // SessionKind (#7930)
+  vm.runInContext(readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-strategy.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8"), ctx, { filename: absSrc("js/race/pit-lane.js") });
   const Pl = vm.runInContext("PitLane", ctx);
   assert.equal(Pl.zoneOf(track).lenM, 275 + P.EXIT_M, "an authored entryM was ignored");
@@ -1264,8 +1268,10 @@ test("planInfo reads the plan for the HUD: the stops, the next box lap, and the 
 test("planInfo paints a cheaper estimated stop, never FREE STOP", () => {
   // A caution with margin used to say FREE STOP — that oversold a point
   // estimate. The HUD must name the measured loss with a tilde.
-  const src = readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8");
-  assert.equal(/FREE STOP/.test(src), false, "FREE STOP must not remain in pit-lane.js");
+  // planInfo moved to js/race/pit-strategy.js (#7883 R10); neither half may say FREE STOP.
+  assert.equal(/FREE STOP/.test(readFileSync(join(ROOT, "js/race/pit-lane.js"), "utf8")), false, "FREE STOP must not remain in pit-lane.js");
+  const src = readFileSync(join(ROOT, "js/race/pit-strategy.js"), "utf8");
+  assert.equal(/FREE STOP/.test(src), false, "FREE STOP must not remain in pit-strategy.js");
   assert.match(src, /state = "cheap"/);
   assert.match(src, /CHEAPER STOP/);
   assert.match(src, /~.*s/);

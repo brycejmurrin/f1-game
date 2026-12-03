@@ -69,7 +69,7 @@ const SaveSchemaRegistry = (function () {
     { re: /^api\./, section: "cache", owner: "js/data/api-transport.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^realrace\./, section: "cache", owner: "js/data/real-race-fetch.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
-    { re: /^pitPlan\./, section: "device", owner: "js/race/pit-lane.js", lane: "json", v: 1, validate: validators.json },
+    { re: /^pitPlan\./, section: "device", owner: "js/race/pit-strategy.js", lane: "json", v: 1, validate: validators.json },
     { re: /^spotify\./, section: "device", owner: "js/audio/spotify.js", lane: "raw", v: 1, validate: validators.rawScalar },
     { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];

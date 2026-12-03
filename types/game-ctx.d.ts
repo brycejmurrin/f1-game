@@ -921,6 +921,7 @@ declare const DrivingCues: GameModuleFactory;
 declare const SoakRun: GameModuleFactory;
 declare const BenchRun: GameModuleFactory;
 declare const PitLane: GameModuleFactory;
+declare const PitStrategy: GameModuleFactory;
 declare const RaceEngineer: GameModuleFactory;
 declare const RaceRadio: GameModuleFactory;
 declare const CamModes: GameModuleFactory;

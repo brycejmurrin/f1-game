@@ -207,7 +207,7 @@ const slide = (() => {
   ctx.window = ctx;
   seedLog(ctx);
   ctx.Tracks = { sample: (_t, _s, out) => { out.hw = 7; return out; } };
-  for (const f of ["js/core/mat4.js", "js/race/pit-geom.js", "js/race/pit-lane.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  for (const f of ["js/core/mat4.js", "js/race/pit-geom.js", "js/race/pit-strategy.js", "js/race/pit-lane.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const pits = vm.runInContext("PitLane", ctx).create({ track: { total: 5386, n: 1346, def: {} }, vTop: () => 60, cars: [], ranked: [], tyres: { on: () => true } });
   const boxS = pits.zoneOf().boxS;
   assert.ok(boxS > 0, "the stub lane has a box time");
