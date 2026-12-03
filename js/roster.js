@@ -503,6 +503,7 @@
     "js/data/real-race-script.js",
     "js/data/real-race-fetch.js",
     "js/data/real-race-tab.js",
+    "js/data/session-select.js",
     "js/data/hub.js"
   ],
     LAZY_DATA_EDGES: [
@@ -580,6 +581,10 @@
     ],
     [
       "js/data/real-race-tab.js",
+      "js/data/hub.js"
+    ],
+    [
+      "js/data/session-select.js",
       "js/data/hub.js"
     ],
     [

@@ -1,5 +1,5 @@
 /* data-hub-picker.test.mjs — the session picker shared by LIVE, RESULTS and
- * TELEMETRY (js/data/hub.js buildPicker + ensureSession) against a late answer.
+ * TELEMETRY (js/data/session-select.js buildPicker + ensureSession, created by hub.js) against a late answer.
  *
  * Every tab reads one shared `sel`. A pick whose sessions request lands after
  * the player switched tabs used to run onPick on the detached picker, and its
@@ -127,7 +127,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   }
   const files = ["js/ui/dom.js", "js/data/schedule.js", "js/data/standings.js", "js/data/tab-utils.js", "js/data/results.js", "js/data/live.js"];
   if (realTelemetry) files.push("js/data/telemetry-model.js", "js/data/telemetry.js");
-  files.push("js/data/hub.js");
+  files.push("js/data/session-select.js", "js/data/hub.js");
   for (const f of files)
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const DataHub = vm.runInContext("DataHub", ctx);

@@ -1310,6 +1310,7 @@ const LAZY_DATA = [
   "js/data/real-race-script.js",
   "js/data/real-race-fetch.js",
   "js/data/real-race-tab.js",
+  "js/data/session-select.js",
   "js/data/hub.js",
 ];
 // hub.js calls Data*.create() at EVAL time, so every tab module must have

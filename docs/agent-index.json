@@ -3627,6 +3627,11 @@
       "roster": "LAZY_DATA"
     },
     {
+      "path": "js/data/session-select.js",
+      "global": "DataSessionSelect",
+      "roster": "LAZY_DATA"
+    },
+    {
       "path": "js/data/settings-defaults.js",
       "global": "SettingsDefaults",
       "roster": "tag"

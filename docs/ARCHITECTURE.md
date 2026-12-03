@@ -183,7 +183,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `garage-defaults.js` | `GarageDefaults` | tag | GarageDefaults: the SHIPPED DEFAULT garage (parts, liveries, setups, team/driver) in one file, as data. |
 | `garage-entrance-motion.js` | `GarageEntranceMotionData` | LAZY_RACE | Blender evaluated entrance curves. |
 | `garage-departure-motion.js` | `GarageDepartureMotion` | LAZY_RACE_SESSION | Blender-authored departure transforms. |
-| `tab-utils.js` | `DataTabUtils` | LAZY_DATA | shared Data Hub driver colors, lane identity counts and the OpenF1 live-window test. |
+| `tab-utils.js` | `DataTabUtils` | LAZY_DATA | shared Data Hub driver colors, lane identity counts, the OpenF1 live-window test and the hub's DOM helpers. |
 | `api-transport.js` | `F1Transport` | LAZY_DATA | paced API transport: bounded bodies, cache, timeouts, retries and cancellation. |
 | `api.js` | `F1API` | LAZY_DATA | F1API: Jolpica + OpenF1 endpoint mapping and session cache policy. |
 | `telemetry-context.js` | `DataTelemetryContext` | LAZY_DATA | optional lap context, retained separately from interpolated display samples. |
@@ -202,6 +202,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `real-race-script.js` | `DataRealRaceScript` | LAZY_DATA | pure OpenF1 race-script builder. |
 | `real-race-fetch.js` | `DataRealRaceFetch` | LAZY_DATA | real-race session cache and position traces. |
 | `real-race-tab.js` | `DataRealRace` | LAZY_DATA | DATA HUB RACE IT tab. |
+| `session-select.js` | `DataSessionSelect` | LAZY_DATA | Data Hub session picker and the shared YEAR / GP / SESSION selection. |
 | `hub.js` | `DataHub` | LAZY_DATA | DataHub: F1 data overlay (#datahub). |
 | `circuit-lore.js` | `CircuitLore` | LAZY_AUDIO | CIRCUIT LORE: the thing about each circuit a broadcast would say. |
 
@@ -1539,12 +1540,15 @@ after reopening. Legacy entries without coverage metadata are downloaded once
 more rather than potentially truncating a newly completed race.
 
 `hub.js` (`DataHub`, was `data.js`) is the DOM overlay (`#datahub` in
-index.html) and the shared session plumbing; each tab is its own module
+index.html) and the tab shell; each tab is its own module
 exposing `create(ctx) -> { load<Tab>, … }`, instantiated once by the shell
 with exactly the helpers it needs (`el`/`clear`/`spinner`/`emptyMsg` DOM
 builders, `ensureSession`/`buildPicker`/`invalidateOther` session plumbing,
-`COMPOUND`, `findTeam`/`cssColor`, message constants). All use the `F1API`
-global directly and load before hub.js.
+`COMPOUND`, `findTeam`/`cssColor`, message constants). The DOM helpers
+(`clear`, `fmtDateTime`, `teamChip`, `spinner`, `lockoutBlock`) live once in
+`DataTabUtils` (tab-utils.js); the session picker and the shared `sel`
+selection live in `DataSessionSelect` (session-select.js), which hub.js
+creates once (#7932). All use the `F1API` global directly and load before hub.js.
 
 | File | Global | Tab |
 |---|---|---|
