@@ -318,6 +318,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
 | `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
+| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: the results sheet's INCIDENTS & PENALTIES and COACH INSIGHT cards (#7923 m9b). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |

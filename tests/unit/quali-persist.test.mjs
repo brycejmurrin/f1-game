@@ -380,6 +380,7 @@ function loadSheet({ dom = false, globals = {} } = {}) {
   seedLog(ctx);
   withI18n(ctx);
   if (dom) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/dom.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/dom.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/results-coach.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-coach.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-sheet.js") });   // GameResultsSheet.row (#7052)
   vm.runInContext(SHEET_SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/quali-sheet.js") });
   return { sheet: ctx.QualiSheet.create(G), els, refreshed: () => refreshed };

@@ -5635,6 +5635,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/results-coach.js",
+      "global": "ResultsCoach",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/ui/results-sheet.js",
       "global": "GameResultsSheet",
       "roster": "LAZY_RESULTS_SHEET"
