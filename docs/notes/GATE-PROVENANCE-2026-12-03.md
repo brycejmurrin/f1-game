@@ -39,3 +39,15 @@ Owner-login label events by app: `claude` 677, none 368, `cursor` 100, `chatgpt-
 
 A heuristic, not proof: a PAT writer that posts no comment and no marked write near its label still reads as Bryce.
 Closing that needs a channel only he holds (no GitHub field separates his mobile click from a PAT write).
+Measured by DAD (#7854 c7374442962): DAD's `gh` is an owner personal token (since 2026-12-02), and some Cursor
+workers fall back to an unmarked owner-token tool on a 403 (#8366).
+
+## Planned end state (Bryce, ~09:58Z 2026-12-03, relayed by the orchestrator: "Land #8392 + separate IDs")
+
+This PR is the stopgap. The end state is a machine account (e.g. `apex-agents-bot`) holding a fine-grained token
+scoped to this repository. DAD's `gh`, Cursor's fallback writes and `LAND_TOKEN` all use it. Then every agent write
+has an actor other than `brycejmurrin`, and `byOwner`'s actor check alone separates his clicks. Identity setup is
+his, on his Needs list (#7148); no agent creates the account or the token.
+
+Follow-up once he confirms the switch: retire `scriptedShadow` / `byOwnerCorroborated` (and their gate wiring and
+tests), and re-measure: owner-login label events with no app marker should fall to his own clicks only.
