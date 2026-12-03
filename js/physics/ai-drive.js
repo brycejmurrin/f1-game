@@ -4,7 +4,7 @@ const AiDrive = (function () {
 
   const clamp = M4.clamp;
   const lerp = M4.lerp;
-  const { launchPlan, launchMul, launchDone, startCalm, startCalmS, startGapT, START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval
+  const { START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval; callers use AiStart.* directly (#7897)
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
 
   // ratings on the car (0..1), with a mid-grid default
@@ -1727,7 +1727,7 @@ const AiDrive = (function () {
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutBudget, digOutEscalated, digOutHeld,
     edgeHead, EDGE_KEEP_M, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,
-    launchPlan, launchMul, launchDone, startCalm, startCalmS, startGapT, pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
+    pacePhase, scriptPaceOf, trailStep, trailYieldStep, trailYieldEase, trailYieldCorner, squeezeEase, squeezeBrake,
     holdLineGap, defendOnce, lineFollow, attackOK, sideLevel,
     mistakeChance, mistakeTotal, mistakePhase, mistakeBrakeMul, mistakeGatherMul,
     lodLab,
