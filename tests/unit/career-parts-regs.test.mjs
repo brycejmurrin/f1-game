@@ -40,7 +40,7 @@ function load() {
   ctx.Tracks = { LIST: list, SEASON: list.slice(), seasonIndex(i) { return this.LIST.indexOf(this.SEASON[i]); } };
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js",
     "js/physics/consts.js", "js/car/parts.js", "js/career/save-migrate.js", "js/career/regulations.js",
-    "js/career/career-planning.js", "js/career/career.js"])
+    "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   ctx.GameStore.CAREER_V = vm.runInContext("SaveMigrate.CAREER_V", ctx);
   return { Career: vm.runInContext("Career", ctx), Parts: vm.runInContext("Parts", ctx), SaveMigrate: vm.runInContext("SaveMigrate", ctx) };

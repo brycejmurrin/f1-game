@@ -12,9 +12,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 const m = require("../../tools/manifest.cjs");
-const FILES = ["js/career/regulations.js", "js/career/ai-dev.js", "js/career/experience.js", "js/career/career-market.js"];
+const FILES = ["js/career/regulations.js", "js/career/ai-dev.js", "js/career/experience.js"];
 
-test("manifest: LAZY_CAREER is the four career bodies and none is in FULL", () => {
+test("manifest: LAZY_CAREER is the three career bodies and none is in FULL", () => {
   assert.deepEqual(m.LAZY_CAREER, FILES);
   assert.deepEqual(FILES.filter((f) => m.FULL.includes(f)), [], "none of them stays in FULL");
   assert.deepEqual(["js/career/career.js"].filter((f) => !m.FULL.includes(f)), [], "career.js stays FULL");
@@ -32,7 +32,7 @@ test("ensureCareerBody re-applies the regulations (and persists) once the bundle
   const calls = [];
   const career = { inCareer: () => true, applyRegs: () => { calls.push("apply"); return true; }, save: () => calls.push("save") };
   const { ctx, bundle } = makeBundle(career, async (c, paths, _e, opts) => {
-    c.Regulations = {}; c.CareerAiDev = {}; c.CareerExperience = {}; c.CareerMarket = {};
+    c.Regulations = {}; c.CareerAiDev = {}; c.CareerExperience = {};
     for (const f of paths) { assert.equal(opts.ready(f), true); opts.loaded.add(f); }
     return true;
   });
@@ -49,7 +49,7 @@ test("ensureCareerBody does not apply outside a career, and retries after a fail
   const career = { inCareer: () => false, applyRegs: () => { calls.push("apply"); return true; }, save: () => calls.push("save") };
   const { ctx, bundle } = makeBundle(career, async (c, paths, _e, opts) => {
     if (++attempts === 1) return false;
-    c.Regulations = {}; c.CareerAiDev = {}; c.CareerExperience = {}; c.CareerMarket = {};
+    c.Regulations = {}; c.CareerAiDev = {}; c.CareerExperience = {};
     for (const f of paths) opts.loaded.add(f);
     return true;
   });
@@ -63,6 +63,6 @@ test("ensureCareerBody does not apply outside a career, and retries after a fail
 test("already-resident modules (eager shell / game-vm) fetch and re-apply nothing", async () => {
   const career = { inCareer: () => true, applyRegs() { throw new Error("no re-apply"); } };
   const { ctx, bundle } = makeBundle(career, () => { throw new Error("no fetch"); });
-  ctx.Regulations = {}; ctx.CareerAiDev = {}; ctx.CareerExperience = {}; ctx.CareerMarket = {};
+  ctx.Regulations = {}; ctx.CareerAiDev = {}; ctx.CareerExperience = {};
   assert.equal(await bundle.ensureCareerBody(), true);
 });

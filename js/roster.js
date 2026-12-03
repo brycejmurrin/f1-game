@@ -945,8 +945,7 @@
     LAZY_CAREER: [
     "js/career/regulations.js",
     "js/career/ai-dev.js",
-    "js/career/experience.js",
-    "js/career/career-market.js"
+    "js/career/experience.js"
   ],
     LAZY_CAREER_EDGES: [],
     LAZY_UI_PRESETS: [

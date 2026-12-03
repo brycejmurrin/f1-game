@@ -2864,7 +2864,7 @@
     {
       "path": "js/career/career-market.js",
       "global": "CareerMarket",
-      "roster": "LAZY_CAREER"
+      "roster": "tag"
     },
     {
       "path": "js/career/career-planning-ui.js",

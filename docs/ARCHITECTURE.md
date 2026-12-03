@@ -213,6 +213,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `save-migrate.js` | `SaveMigrate` | tag | versioned save migration (SaveMigrate). |
 | `restore-points.js` | `CareerRestorePoints` | tag | CareerRestorePoints — bounded local history at explicit round/import boundaries. |
 | `career-planning.js` | `CareerPlanning` | tag | Career planning: pure projections and bounded choices; never changes Parts legality. |
+| `career-market.js` | `CareerMarket` | tag | CAREER driver market: the winter seat swaps (career.moves), market value and the offer ladder. |
 | `career.js` | `Career` | tag | CAREER core: the `apex26.career.<flavour>.0..2` saves (three DRIVER slots and three MY TEAM slots, one live at a time), the credits economy, driver an… |
 | `season-cal.js` | `SeasonCal` | tag | the SEASON CALENDAR and the WEEKEND FORMAT: which circuits a standalone championship visits and in what order, whether the weekend qualifies, whether … |
 | `badges.js` | `Badges` | tag | LICENCE BADGES: local achievements unlocked from facts the game already computes (a classified result, a pole, a daily streak), persisted at `apex26.badges`. |
@@ -225,7 +226,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `regulations.js` | `Regulations` | LAZY_CAREER | career regulation eras. |
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
-| `career-market.js` | `CareerMarket` | LAZY_CAREER | CAREER driver market: the winter seat swaps (career.moves), market value and the offer ladder. |
 | `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
 
 **`js/ui/`**

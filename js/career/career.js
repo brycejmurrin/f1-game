@@ -1572,16 +1572,12 @@ function hirePending() {
 }
 
 // The driver market lives in js/career/career-market.js (#7879 m2); Career hands it its own helpers.
-let marketApi = null;
-function market() {
-  return marketApi || (marketApi = CareerMarket.create({
-    data: () => career, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
-    seasonDriverId, salaryFor, goalFor, ambition, teamOf,
-  }));
-}
-const rolloverMarket = () => market().rolloverMarket();
-const marketValue = (dStand) => market().marketValue(dStand);
-const makeOffers = (mv) => market().makeOffers(mv);
+// Built once at eval (CareerMarket is FULL and loads first); every ctx read happens at call time.
+const market = CareerMarket.create({
+  data: () => career, rnd, gridSeats, isPlayerSeat, ratingOf, driverRec,
+  seasonDriverId, salaryFor, goalFor, ambition, teamOf,
+});
+const { rolloverMarket, marketValue, makeOffers } = market;
 const offerBar = (tier) => CareerMarket.offerBar(tier);
 function offers() { return career ? career.offers : []; }
 

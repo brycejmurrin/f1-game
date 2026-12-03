@@ -286,6 +286,7 @@ const FULL = [
   "js/fx/droplets.js",         // Droplets: onboard lens/visor rain overlay (game.js ticks it at render)
   "js/lighting/atmosphere.js",
   "js/career/career-planning.js", // bounded projections and save protection
+  "js/career/career-market.js", // CareerMarket: the driver market Career creates at call time (#7879 m2); eager so a cold Career.rollover() works (Bryce, decision A on #8453)
   "js/career/career.js",
   "js/career/season-cal.js",
   "js/career/badges.js",       // after season-cal: reads SeasonCal.REAL_2026 (call time)
@@ -866,6 +867,7 @@ const HARD_EDGES = [
   ["js/career/season-cal.js", "js/career/season-ui.js"], // the screen reads the season rules
   ["js/career/season-ui.js", "js/game.js"],      // game.js calls SeasonUI.create(G) at eval
   ["js/career/career-planning.js", "js/career/career.js"], // save protection runs during Career evaluation
+  ["js/career/career-market.js", "js/career/career.js"], // Career builds its market (CareerMarket.create) at eval
   ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], // creates the tune experiment controller at evaluation
   ["js/car/parts.js", "js/career/career.js"],     // Career.start seeds owned/fitted from Parts (call time, keep ordered)
   ["js/data/driver-ratings.js", "js/game.js"],   // makeCars reads DriverRatings for every car's skill
@@ -1422,14 +1424,13 @@ const LAZY_CAREER_UI = [
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
 
-// Career-only bodies: AI winter development, era regulations, the experience ledger, the driver market. No boot
+// Career-only bodies (15.6 KB stripped): AI winter development, era regulations, the experience ledger. No boot
 // stub (a stub would defeat the consumers' typeof guards): ensureCareerBody() loads them at idle, at the career
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
   "js/career/ai-dev.js",
   "js/career/experience.js",
-  "js/career/career-market.js", // CareerMarket: the driver market Career.rollover()/marketValue() create at call time (#7879 m2)
 ];
 const LAZY_CAREER_EDGES = [];
 
@@ -2181,6 +2182,7 @@ const FULL_TIERS = {
     "js/fx/droplets.js": "race",
     "js/lighting/atmosphere.js": "home",
     "js/career/career-planning.js": "career",
+    "js/career/career-market.js": "career",
     "js/career/career.js": "career",
     "js/career/season-cal.js": "menu",
     "js/career/badges.js": "menu",
