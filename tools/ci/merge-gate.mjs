@@ -919,21 +919,25 @@ export function gateEstimate(files, { root = ROOT, run = spawnSync, read = (f) =
 
 /**
  * Which unit files the re-test runs (#5597). `selection` is the gate's selection for (newer tip paths ∪ the PR's
- * paths): when it widens to the whole floor (an infra path), the touched tests/unit files of either side, and the
- * evidence says so. Otherwise the files BOTH `sides` select — `sides.newer` for the tip paths alone, `sides.pr` for the
- * PR's alone; a side that widens on its own reaches everything, so the other side's files stand, and two widened sides
- * leave `selection`'s — plus the touched tests/unit files, kept to files that exist in the merge result. A missing side
- * is read as the union selection (never fewer files than it). Pure. → { files, how }.
+ * paths): when it widens to the whole floor (an infra path), the touched tests/unit files, and the evidence says so.
+ * Otherwise the files BOTH `sides` select — `sides.newer` for the tip paths alone, `sides.pr` for the PR's alone; a side
+ * that widens on its own reaches everything, so the other side's files stand, and two widened sides leave
+ * `selection`'s — plus the touched tests/unit files, kept to files that exist in the merge result. In both modes a
+ * tests/unit file touched only on the TIP side counts only when the PR side selects it (#8389, #8297): the tip's own
+ * train already ran it, so it can cross only where the PR reaches it (a 600 s gate-only suite the tip added must not
+ * ride every older PR's re-test into the per-file SIGKILL). A missing side is read as the union selection (never fewer
+ * files than it). Pure. → { files, how }.
  */
 export function retestPlan({ newer = [], pr = [], selection, sides = {}, exists = () => true }) {
-  const touched = [...new Set([...newer, ...pr])].sort();
-  const literal = touched.filter((f) => UNIT_TEST.test(f) && exists(f));
-  if (!selection || selection.widened) {
-    return { files: literal, how: `the touched tests/unit files${selection?.widened ? ` (the selection widened: ${selection.widened})` : ""}` };
-  }
   const all = (side) => !side || !!side.widened;
   const n = sides.newer, p = sides.pr;
   const pSet = new Set(p?.files || []);
+  const prTouched = new Set(pr);
+  const touched = [...new Set([...newer, ...pr])].sort();
+  const literal = touched.filter((f) => UNIT_TEST.test(f) && exists(f) && (prTouched.has(f) || all(p) || pSet.has(f)));
+  if (!selection || selection.widened) {
+    return { files: literal, how: `the touched tests/unit files${selection?.widened ? ` (the selection widened: ${selection.widened})` : ""}` };
+  }
   const shared = all(n) && all(p) ? (selection.files || []) : all(n) ? p.files || [] : all(p) ? n.files || [] : (n.files || []).filter((f) => pSet.has(f));
   const files = [...new Set([...shared, ...literal])].filter((f) => exists(f)).sort();
   const count = (side) => (all(side) ? "every file" : `${(side.files || []).length}`);
@@ -942,15 +946,16 @@ export function retestPlan({ newer = [], pr = [], selection, sides = {}, exists 
 
 /**
  * The retest row's selection for a tip side `newer` and a PR side `pr` (#5597), shared by retestOnMerge and
- * retestBound so the screen's bound and the gate's plan cannot drift: the union selection, then each side's own when
- * the union does not widen, then retestPlan. `widened` true → the gate makes no breadth refusal (it re-tests only the
- * touched tests/unit files, unestimated). → { files, how, widened } | { error }.
+ * retestBound so the screen's bound and the gate's plan cannot drift: the union selection, then each side's own, then
+ * retestPlan. `widened` true → the plan is only the touched tests/unit files (the PR side's own, and the tip side's the
+ * PR side selects). → { files, how, widened } | { error }.
  */
 export function retestSelect({ newer = [], pr = [], select = gateSelection, exists = () => true }) {
   const sel = select([...new Set([...newer, ...pr])].sort());
   if (sel?.error) return { error: sel.error };
-  // Once per side (#5597): only a test both sides select can cross. A widened union keeps the touched-files plan.
-  const sides = sel?.widened ? {} : { newer: select(newer), pr: select(pr) };
+  // Once per side (#5597): only a test both sides select can cross. A widened union still reads the PR side, so a
+  // tip-only touched test the PR does not reach stays out (#8389).
+  const sides = { newer: select(newer), pr: select(pr) };
   const sideError = sides.newer?.error || sides.pr?.error;
   if (sideError) return { error: sideError };
   return { ...retestPlan({ newer, pr, selection: sel, sides, exists }), widened: !!sel?.widened };
@@ -960,7 +965,7 @@ export function retestSelect({ newer = [], pr = [], select = gateSelection, exis
  * The most a fold's own `paths` can make the retest row run (#6686 finding 5). With `newer` (the tip-side paths the
  * screen can read: merge-train's screenTipSide, nothing onto the deploy tip or running train N's diff when stacked) the bound
  * is retestSelect on exactly those inputs, so it equals the plan retestOnMerge makes for the same tip and PR paths (a
- * widened union: the touched tests/unit files the row runs against its timeout). Without `newer` (unreadable) the tip side is read
+ * widened union: the touched tests/unit files the PR side reaches, estimated at the row too). Without `newer` (unreadable) the tip side is read
  * as reaching every file: the plan is the PR side's own selection, or only the touched tests/unit files when that
  * selection widens. The gate's own selection and timings (gateSelection, gateEstimate).
  * → { ms, files, how } (ms null when unreadable) | { error }.
@@ -970,8 +975,7 @@ export function retestBound(paths, { newer = null, select = gateSelection, estim
   if (Array.isArray(newer)) {
     const plan = retestSelect({ newer: [...new Set(newer)].sort(), pr, select, exists });
     if (plan.error) return { error: plan.error };
-    // A widened union makes no breadth refusal at the row, but it still runs plan.files against RETEST_TIMEOUT_MS: a
-    // fold whose touched tests/unit files pass the line would time out red there, so the bound estimates them too.
+    // A widened union's plan is estimated at the row as well (#8389), so the bound and the row refuse the same folds.
     return { ms: plan.files.length ? estimate(plan.files) : 0, files: plan.files, how: plan.how };
   }
   const sel = select(pr);
@@ -1028,9 +1032,11 @@ export function retestOnMerge({ cwd, tip, head, ciAt, ciBase = "", ciTree = "", 
   if (plan.error) return row(false, `re-test not runnable: ${plan.error}`);
   const since = `${t.commits.length} tip merge(s) since the CI run${credited ? ` of the credited head ${String(credited).slice(0, 8)}` : ""} (${t.commits.slice(0, 3).map((c) => c.slice(0, 8)).join(", ")}${t.commits.length > 3 ? ", …" : ""})`;
   if (!plan.files.length) return row(true, `${since}: ${plan.how} names no unit test — nothing to re-test`);
-  // Too broad to finish inside the cap (tooling-fast's measured timings): refuse now instead of burning the runner
-  // into the same refusal. The cure is the one a timeout gets: sync, push, and the fresh CI run tests the combination.
-  const estMs = plan.widened ? null : estimate(plan.files);
+  // Too broad to finish inside the cap (tooling-fast's measured timings, and an unmeasured file's declared timeout past
+  // the per-file cap): refuse now instead of burning the runner into the same refusal or a SIGKILL. A widened union is
+  // estimated too (#8389: its touched files ran unestimated and a 600 s suite died at the per-file cap), the same
+  // estimate retestBound makes for it. The cure is the one a timeout gets: sync, push, and a fresh CI run.
+  const estMs = estimate(plan.files);
   if (Number.isFinite(estMs) && estMs > RETEST_REFUSE_MS) {
     return broadRow(`${since}; the re-test would run ${plan.files.length} unit file(s) (${plan.how}), measured ~${Math.round(estMs / 1000)} s at --jobs=${RETEST_JOBS}, over the ${RETEST_TIMEOUT_MS / 1000} s cap — too broad to re-test at merge: sync-pr.mjs and push, so a fresh CI run tests this combination`);
   }
