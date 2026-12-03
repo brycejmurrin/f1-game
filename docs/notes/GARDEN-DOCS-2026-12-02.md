@@ -4,7 +4,7 @@ Summary: five confirmed structure rows where a current skill or card still teach
 
 Kind: survey · Re-measure-by: 2027-01-03 · source:gardener
 
-Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0` (merge of #8322, 2026-12-02 22:02 -0800). `version.json` at that tip is `{ "build": 1695 }` and carries no sha. Read-only survey. No PR. Branch `cursor/garden-docs-032b`.
+Deploy tip read: `a5a27ba0cf4625cabe6f68a56f191f9c4ab668d0` (merge of #8322, 2026-12-02 22:02 -0800). `version.json` at that tip is `{ "build": 1695 }` and carries no sha. Read-only survey. No PR. Branch `cursor/garden-docs-032b`. Tracking issue: #8329. The create call returned no labels (`403 Resource not accessible by integration` on a follow-up label add). Intended labels: `tracking`, `source:gardener`, `area:tooling`.
 
 Eight slice hunters were launched (docs root, notes, process skills, game skills, agent cards, Cursor rule twins, agent-surface docs, plus prior-art). This note ranks only rows the lead re-read and a finding-verifier confirmed (10/10, 0 refuted). Hunter transcripts had not returned when the note was written, so their rows are not in the table.
 
