@@ -120,16 +120,6 @@ Payoff against risk. Collides is "none" on every row (file lists above).
 - Risk: pointer capture and the mid-drag preview flag share the closure.
 - lsp: `lsp_outline` DesignerCanvas → `create` `:52`, `thumb` `:864`. Verifier CONFIRMED the span.
 
-### 12. Sample index is spelled two ways and they disagree on a thin set
-
-- What/where: `js/editor/profile.js:82` and `js/editor/canvas.js:883` use `Math.round(s / total * n)`. `js/editor/fixes.js:145` uses `Math.round(s / (tr.total / tr.n))`. `fixes.js:382` matches the fixes spelling (`ds = tr.total / n`).
-- Hurts: at `total = 2500.1`, `n = 1000`, `s = 3.7501499999999997` the wrapped indices are 1 and 2. A uniform draw of 1e6 samples in `[0, total)` produced 0 disagreements. A structured sweep (`step = total/8000` over six lengths and seven `n`) produced 21. The verifier's probe used the rounded literal `3.75015`, where both sides return 2, and reported REFUTED. The exact value above still splits.
-- Player impact: a FIX and the elevation profile can point at neighbouring samples for the same arc position, rarely.
-- Shape: one `sampleIndex(s, total, n)` with a golden table that includes this triple. Record which spelling the table freezes.
-- Pin first: that triple, plus `s = 0` and `s = total`.
-- Risk: freezing the wrong spelling moves a FIX target by one node.
-- lsp: n/a (arithmetic). Bodies read. Lead `node -e` probe.
-
 ## Also confirmed, lower
 
 - `fmtKm`: `js/editor/designer.js:107`, `js/editor/profile.js:27`, and `km` at `js/editor/fixes.js:28` are the same `(m / 1000).toFixed(2) + " km"`. `lsp_symbols fmtKm` → those two `fmtKm` defs. Pin a 999 m and a 2500 m string.
@@ -151,6 +141,8 @@ Payoff against risk. Collides is "none" on every row (file lists above).
 - Hunted bugs stay off this list: `remapZones` start-line slide, pit-opening window, clearance first-pair, stamp chord versus the validator, title-door ghost tap, UNDO dropping country.
 - `js/editor/custom-tracks.js:37` now has `loopMax`. The old "no loopMax" note is stale.
 - Open #6559 is the drills epic. This list does not re-file it.
+- Open #8330 (hunt, same folders plus `js/agent`) already tracks `js/editor/profile.js:82`: the `round(s / total * n)` sample index sends the last half-node to index 0. The other spelling is `js/editor/fixes.js:145` (`round(s / (total / n))`). At `total = 2500.1`, `n = 1000`, `s = 3.7501499999999997` those wrapped indices are 1 and 2. A million uniform samples produced 0 splits. Not ranked here, so #8330 stays the ticket for `profile.js:82`.
+- #8330 also owns the Charge/grip "best saved from a no-medal run" bug (`charge.js:95`). Row 1 here is the separate `medals` function versus `medalOf`.
 
 ## Not covered
 
