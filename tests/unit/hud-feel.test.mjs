@@ -300,6 +300,37 @@ test("a latched BOOST that cannot deploy (box, limiter, caution) is marked held,
   assert.equal(els.btnBoost.dataset.held, undefined, "off is off, not held");
 });
 
+// #8334 row 4: lap > 1 with no SC, no low grip and the gate shut is the post-restart hold (otHoldLap).
+test("the post-restart Overtake hold names itself on the chip and in its accessible name", () => {
+  const { els, player, G, tick } = boot();
+  player.lap = 3; G.otEnabled = () => false; G.cautionInfo = () => ({ level: 0 });
+  tick();
+  assert.equal(els.ot.textContent, "OT · RESTART");
+  assert.equal(els.ot.getAttribute("aria-label"), "Overtake held after the restart — available from the next lap");
+  assert.equal(els.btnOT.getAttribute("data-state"), "race-control");
+});
+
+// #8334 row 3: the manual chip's name carries the zone and the distance the text shows.
+test("the manual aero chip's accessible name carries the zone phrase and rounded metres", () => {
+  const { els, G, tick } = boot();
+  G.raceAeroMode = "manual";
+  for (const [dz, text, label] of [
+    [0, "AERO ZONE", "Active aero manual, in the aero zone"],
+    [123, "AERO 123m", "Active aero manual, aero zone in 120 m"],
+    [900, "CORNER MODE", "Active aero manual, Corner Mode"],
+  ]) {
+    G.aeroZoneAhead = () => dz; tick();
+    assert.equal(els.aero.textContent, text);
+    assert.equal(els.aero.getAttribute("aria-label"), label);
+  }
+  G.aeroZoneAhead = () => 127; tick();
+  assert.equal(els.aero.getAttribute("aria-label"), "Active aero manual, aero zone in 130 m", "metres round to 10s, no per-frame chatter");
+  for (const [dz, m] of [[3, 10], [897, 890]]) {   // never "0 m" (that is in-zone) nor "900 m" (that is Corner Mode)
+    G.aeroZoneAhead = () => dz; tick();
+    assert.equal(els.aero.getAttribute("aria-label"), `Active aero manual, aero zone in ${m} m`);
+  }
+});
+
 test("automatic active aero identifies its mode while the manual control stays unavailable", () => {
   const { els, player, G, tick } = boot();
   G.raceAeroMode = "auto";

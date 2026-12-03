@@ -2187,8 +2187,8 @@ test("title settings, pause standings, and career modes stay reachable", () => {
     "OFF must stay fully opaque — faded red reads as dim again");
   assert.equal(decl(css("css/components.css"), 'button [data-fold="on"], summary [data-fold="on"]', "color"), "var(--gold)",
     "any menu ON word is gold — enabled, not merely selected");
-  assert.equal(decl(css("css/components.css"), 'button [data-fold="off"], summary [data-fold="off"]', "color"), "var(--red)",
-    "any menu OFF word is red");
+  assert.equal(decl(css("css/components.css"), 'button [data-fold="off"], summary [data-fold="off"]', "color"), "var(--red-ink)",
+    "any menu OFF word is red ink (#8334 row 12)");
   // THE ONE SELECTED LOOK (css/tokens.css): a chosen chip is plate-on + red
   // ring everywhere, so the Settings-only exceptions are gone — no word-only
   // MUSIC ON/OFF pair, no glow to switch off, no painted word inside a chip.

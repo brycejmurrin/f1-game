@@ -254,7 +254,7 @@ const TitleMenu = (function () {
       const cal = c ? (Career.calendar ? Career.calendar() : Tracks.SEASON) : null;   // the stamped season, not whatever this build ships
       if (btn) {
         const label = btn.querySelector(".mb-label");
-        setText(label, "CAREER MODES");
+        setText(label, typeof I18n !== "undefined" ? I18n.t("title.career", null, "CAREER MODES") : "CAREER MODES");   // keep data-i18n's string (#8334 row 13)
         const sub = $("mb-career-sub");
         if (sub) {
           if (!c) setText(sub, "DRIVER CAREER  ·  MY TEAM");

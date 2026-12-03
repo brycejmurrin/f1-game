@@ -362,6 +362,23 @@ test("TopModal non-dialog Tab wraps only the active layer's usable keyboard boun
   bar.hidden = true; last.focus(); assert.equal(tab().defaultPrevented, undefined);
 });
 
+// #8334 row 9: on My Team the first control is #cz-name. A Tab wrap or a focus
+// pull-back there opened the keyboard and took the pad's D-pad.
+test("TopModal Tab wrap and pull-back skip a leading text field; Shift+Tab still reaches it", () => {
+  const h = bootTopModal(["overlay", "hud-arrange-bar"]), bar = h.layer("hud-arrange-bar");
+  // All three <input>s: mini-dom returns selector-list matches grouped by part, not in document order.
+  const name = h.add(bar, "cz-name", { tag: "input", type: "text", y: 10 });
+  const save = h.add(bar, "save", { tag: "input", type: "button", y: 60 }), last = h.add(bar, "last", { tag: "input", type: "button", y: 110 });
+  for (const n of [name, save, last]) n.tabIndex = 0;
+  h.TopModal.wireLayer(bar);
+  const tab = (extra = {}) => { const e = { type: "keydown", key: "Tab", preventDefault() { this.defaultPrevented = true; }, ...extra }; bar.dispatchEvent(e); return e; };
+  last.focus(); tab(); assert.equal(h.focused(), "save", "a forward wrap lands past the text field");
+  name.focus(); tab({ shiftKey: true }); assert.equal(h.focused(), "last", "Shift+Tab from the field still wraps");
+  const stray = h.add(h.dom.body, "behind", { y: 300 });
+  stray.focus(); h.TopModal.onFocusIn({ target: stray });
+  assert.equal(h.focused(), "save", "pull-back lands on the first non-text control");
+});
+
 test("TopModal.onFocusIn pulls focus to the first SHOWN control, not the first in DOM order", () => {
   const h = bootTopModal(["select"]);
   const select = h.layer("select");
@@ -1313,4 +1330,34 @@ test("every <dialog> has one [autofocus], on the non-alt .bigbtn when there is o
   }
   assert.ok(checked >= 2, "checked the Season Setup and Customize commit sheets at least");
   assert.equal(footOf("duel-picker").includes("autofocus"), true, "Duel picker has an autofocus (its dismiss)");
+});
+
+// #8334 rows 5, 12 (rows 1, 2, 6: the test above): small text on a translucent
+// plate, measured over the worst ground (a light turntable) and the darkest (--bg).
+test("garage camera bar and red labels clear AA over light and dark ground (#8334)", () => {
+  const tokens = cssRules(read("css/tokens.css"));
+  const cs = cssRules(readCssSource("css/carsetup.css"));
+  const tok = (name) => resolveColor(decl(tokens, ":root", name), tokens, "#000000");
+  const [bg, carbon, text, red] = ["--bg", "--carbon", "--text", "--red"].map(tok);
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const over = (h, a, ground) => "#" + rgb(h).map((v, i) => hex2(v * a + rgb(ground)[i] * (1 - a))).join("");
+  const AA = (ink, ground, what) => assert.ok(contrast(ink, ground) >= 4.5, `${what}: ${contrast(ink, ground).toFixed(2)}:1`);
+  // Row 5: CAMERA / PHOTO resting = 62% --text on (½ the 74% carbon plate + ½ --bg).
+  assert.equal(decl(cs, "#cs-cam, #cs-photo", "background"), "color-mix(in srgb, var(--plate-strong) 50%, var(--bg))");
+  assert.match(decl(tokens, ":root", "--plate-strong"), /var\(--carbon\) 74%, transparent/);
+  for (const ground of ["#ffffff", bg]) {
+    const camPlate = "#" + rgb(ground).map((g, i) => hex2(0.37 * rgb(carbon)[i] + 0.5 * rgb(bg)[i] + 0.13 * g)).join("");
+    AA(over(text, 0.62, camPlate), camPlate, `CAMERA resting over ${ground}`);
+  }
+  // Row 5 expanded: an opaque fill, so a light car behind it cannot lower the ratio.
+  const open = ruleFor(cs, '#cs-cam[aria-expanded="true"]');
+  const fill = open.decls.get("background");
+  assert.equal(resolveColor(fill, tokens, "#ffffff"), resolveColor(fill, tokens, "#000000"), "the open chip's fill is opaque");
+  AA(resolveColor(open.decls.get("color"), tokens, "#ffffff"), resolveColor(open.decls.get("background"), tokens, "#ffffff"), "CAMERA open");
+  // Row 12: accent red as text goes through --red-ink (red mixed toward --text).
+  assert.equal(decl(tokens, ":root", "--red-ink"), "color-mix(in srgb, var(--red) 55%, var(--text))");
+  const ink = "#" + rgb(red).map((v, i) => hex2(0.55 * v + 0.45 * rgb(text)[i])).join("");
+  for (const ground of [bg, carbon, "#24242e"]) AA(ink, ground, `--red-ink over ${ground}`);
+  assert.equal(decl(cssRules(readCssSource("css/settings-controls.css")), /data-fold="off"/, "color"), "var(--red-ink)");
+  assert.equal(decl(cssRules(readCssSource("css/career.css")), ".cr-nr-round", "color"), "var(--red-ink)");
 });

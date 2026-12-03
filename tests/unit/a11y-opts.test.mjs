@@ -210,6 +210,12 @@ test("panel mounts five rows and wires them", () => {
   assert.equal(A.holdMode().throttle, "toggle");
   assert.equal(written.holdMode.throttle, "toggle");
   assert.equal(written.holdMode.lookBack, "hold");
+  // #8334 row 8: the region names itself with its own heading, not SETTINGS.
+  const panel = ids.get("pm-panel-a11y");
+  const heading = panel.children.find((n) => n.tagName === "H3");
+  assert.equal(heading.id, "pm-a11y-h");
+  assert.equal(heading.textContent, "ACCESSIBILITY");
+  assert.equal(panel.getAttribute("aria-labelledby"), "pm-a11y-h");
 });
 
 test("a HOLD/TOGGLE choice reaches Input and survives a reload (B·H11 settings audit)", () => {
