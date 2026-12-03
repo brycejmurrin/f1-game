@@ -746,6 +746,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/green.mjs": {
+      "action": "protocol-only",
+      "presentation": "native",
+      "preserve": "Shell callers case on stdout: `<green|red|pending> <run id> <why>`, `none` or `unknown`; always exit 0"
+    },
     "tools/ci/lib/guards-record.mjs": {
       "action": "protocol-only",
       "presentation": "native",

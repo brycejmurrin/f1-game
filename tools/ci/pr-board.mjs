@@ -96,6 +96,7 @@ import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
+import { workflowVerdict } from "./lib/green.mjs";
 
 export { DEPLOY };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
@@ -139,32 +140,24 @@ export function ageLabel(at, now = Date.now()) {
 }
 
 export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "WAIT", "NONE"];
-const LIVE = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 const BAD_JOB = RED;
 
 /**
- * ci.yml state on one head sha from its runs (the API list for `head_sha`).
- * A live run wins over any finished one (a rerun, or the draft/ready dedupe whose
- * cancelled sibling is not a red); otherwise the newest run's conclusion decides.
- * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null }}
+ * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
+ * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
+ * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
+ * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
+ * (`success` for a retried pass too) because needs-sync.mjs mirrors merge-gate's own retry rule on it.
+ * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
  */
 export function ciState(runs) {
   const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
-  if (!list.length) return { state: "none", runId: null };
-  const byId = (a, b) => (b.id || 0) - (a.id || 0);
-  const live = list.filter((r) => LIVE.has(r.status)).sort(byId);
-  if (live.length) {
-    const running = live.find((r) => r.status === "in_progress");
-    return { state: running ? "in_progress" : "queued", runId: (running || live[0]).id ?? null };
-  }
-  const newest = [...list].sort(byId)[0];
-  const c = newest.conclusion;
-  const state = c === "success" ? "success"
-    : BAD_JOB.has(c) ? "failure"
-    : c === "cancelled" ? "cancelled"
-    : "none"; // skipped / neutral / null: not evidence of green
-  return { state, runId: newest.id ?? null };
+  const v = workflowVerdict(list);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
 }
+
+/** The board's ci column: the raw state, except a retried pass reads `retried` (red, never LAND/READY). */
+const ciColumn = (ci) => (ci.retried ? "retried" : ci.state);
 
 /** ready-gate.mjs's planVerdict says open: the same rule `ready-gate --pr` exits 1 on. */
 const planOpen = (row) => !!(row.plan && row.plan.state === "open");
@@ -185,6 +178,7 @@ export function decide(row) {
   if (row.ownershipReadError) return { action: "WAIT", why: `ownership unknown (${row.ownershipReadError}): re-run the board` };
   if (row.mergeableState === "dirty") return { action: "SYNC", why: "merge conflict with the deploy branch" };
   if (row.ci === "failure") return { action: "FIX", why: "ci.yml failed on the head" };
+  if (row.ci === "retried") return { action: "FIX", why: "ci.yml passed only on a re-run: a red (rule 9), push a fresh commit" };
   if (row.ready === "failed") return { action: "FIX", why: "Structural guards failed on the head" };
   const gateOk = row.ready === "passed";
   if (!row.draft) {
@@ -255,10 +249,10 @@ export function evaluate(items, { now = Date.now(), deployTip = null } = {}) {
       mergeableState: pr.mergeable_state ?? null,
       armed: !!pr.auto_merge,
       mergeMethod: pr.auto_merge?.merge_method ?? null,
-      ci: ci.state,
+      ci: ciColumn(ci),
       ciRunId: ci.runId,
       ciAt: (it.runs || []).find((r) => r && r.id === ci.runId)?.created_at || null,
-      fullTier: ci.state === "success" && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
+      fullTier: ci.green === true && it.jobsRunId === ci.runId && fullTierPassed(it.jobs),
       failing,
       ready: gate.state,
       readyEvidence: gate.evidence,
