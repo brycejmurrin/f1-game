@@ -66,6 +66,7 @@ const PASSTHROUGH_FILES = new Set([
   "js/camera/cockpit-opts.js",
   "js/career/career.js",
   "js/race/pit-lane.js",
+  "js/race/pit-strategy.js",
 ]);
 
 /** Files whose DYNAMIC raw-localStorage writes are a relay or a sweep over keys owned elsewhere

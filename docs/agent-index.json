@@ -4675,6 +4675,11 @@
       "roster": "LAZY_RACE_SESSION"
     },
     {
+      "path": "js/race/pit-strategy.js",
+      "global": "PitStrategy",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/race/podium-beat.js",
       "global": "RacePodium",
       "roster": "LAZY_RACE_SESSION"
