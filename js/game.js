@@ -3475,7 +3475,7 @@ setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
 const daily = DailyChallenge.create(G);   // the day's time-trial plan (js/race/daily-challenge.js)
 const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
-function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused }; }   // setPaused: its RETRY LAP (js/race/lap-retry.js, #6965)
+function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
 var jumpStartPenalty = JumpStartPenalty.create(G, {
   autoThrottle, inputOf, launchT0: () => launchT0, soundOn: () => soundOn, isQuali, isTimeTrial,
@@ -6392,6 +6392,10 @@ function updateCarAdvance(c, dt, ranked, S) {
       restartTTRecorders();
     }
     c.incidentInvalidLap = false;   // the new lap starts clean
+    // An out-lap that OPENS under the pit limiter stays ineligible for the whole
+    // lap (#8162). pitState "out" never re-sets this flag, and Bahrain's line sits
+    // in the window, so the clear above handed the lap back the tick the limiter lifted.
+    if (c.isPlayer && isTimeTrial() && pits.held(c)) c.incidentInvalidLap = true;
     c._secT0 = 0;   // …and the FIELD's S1 reference, or it measures across the reset
     if (c.isPlayer) { lapRec.sectorIdx = 0; lapRec.sectorStartT = 0; }
     // Never on a 1-lap session: that crossing is the START crossing, and a qualifying flying lap is not a final lap.
