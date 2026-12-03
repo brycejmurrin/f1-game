@@ -89,7 +89,7 @@ const RETIRED = [
   [/send_later[^\n]*(?:50–55|50-55) min|50–55 min[^\n]*send_later/i, "the 50–55 min check-in timer (a lane ends at `land`; the dispatcher re-owns silence)"],
   [/3-min(?:ute)? tick/i, "the orchestrator tick"],
   [/\bSWEEP\b/, "the Merge Desk SWEEP hand-over"],
-  [/ready cap of/i, "the ready cap (retired 2026-10-16)"],
+  [/ready cap\b/i, "the ready cap (retired 2026-10-16; DAD's \"Merge Desk ready cap\" flipped #8294 to draft twice, #8360 row 10)"],
   [/guards on the STAGED commit/i, "the STAGED-commit claim (the guards read the working tree; AGENTS.md rule 12)"],
   [/READY to ORCH/, "the READY-to-orchestrator hand-over (the `land` label is the request)"],
   // 2026-11-03 (docs/plans/2026-11-03-agent-surface-reset.md §4.2–4.4, §6): the agent surface reset.

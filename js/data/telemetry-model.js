@@ -52,6 +52,10 @@ const DataTelemetryModel = (function () {
     while (lo < hi) { const m = (lo + hi) >> 1; if (before(m)) lo = m + 1; else hi = m; }
     return lo;
   }
+  // A lap's start instant (ms) and the instant `t` s into it, clamped to the lap's length.
+  // A lap with no dateStart is NaN in both, never a throw: callers test Number.isFinite (#7932).
+  function lapStartMs(lap) { return Date.parse(lap?.dateStart); }
+  function dateAtLapT(lap, t) { return lapStartMs(lap) + Math.min(t, lap?.lapDuration || t) * 1000; }
   function interp(xs, ys, x, end = xs.length) {
     if (!end || !isFinite(x)) return NaN;
     if (x <= xs[0]) return ys[0];
@@ -148,7 +152,7 @@ const DataTelemetryModel = (function () {
   // Circuit overlays use normalized distance along the GPS trace. A partial
   // or gapped lap would shift every range after the missing section.
   function mapLapFractions({ loc, lap }) {
-    const start = Date.parse(lap?.dateStart), end = start + lap?.lapDuration * 1000;
+    const start = lapStartMs(lap), end = start + lap?.lapDuration * 1000;
     if (!loc?.length || loc[0].date !== start || !Number.isFinite(end)) return null;
     const limit = Math.min(gapLimitMs(loc), 1500);
     if (end - loc.at(-1).date > limit) return null;
@@ -405,7 +409,7 @@ const DataTelemetryModel = (function () {
     return { driverColor, laneColors };
   }
 
-  return { create, speedUnit, speedValue, speedText, clamp, laneRole, summaryTime, signed, summaryValue, dcode, sessionShort, drsOpen, hasDrs,
+  return { create, bracket, lapStartMs, dateAtLapT, speedUnit, speedValue, speedText, clamp, laneRole, summaryTime, signed, summaryValue, dcode, sessionShort, drsOpen, hasDrs,
            CHANNELS, PADL, PADR, PADY, chartX, chanNorm, sampleAt, clipCar, cumDist,
            distAtT, timeAtDist, brakingDuel, locAt, locationAtDate, clipLocations, mapSpeedMax, mapSpeedColor, mapGearColor, mapLapFractions,
            dropStrays, locBounds, gapLimitMs, isGap };

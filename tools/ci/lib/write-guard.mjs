@@ -7,10 +7,10 @@
 // Each one refuses here what the guard's `rest_write` refuses for `gh api`: a body starting `decision:` (it reads as
 // Bryce's own decision), adding or removing an OWNER_ONLY_LABELS name (`config-ok`, `hold`: a token write reads as
 // his click), and replacing a whole label list (no CLI here sends one: labels go ONE name per POST/DELETE).
-// tests/unit/pr-write-clis.test.mjs reads bash-guard.py and fails when its OWNER_ONLY_LABELS set and this one differ.
+// tests/unit/pr-write-clis.test.mjs reads .claude/hooks/github_rules.py (the table both GitHub guards import) and fails when its OWNER_ONLY_LABELS set and this one differ.
 // Pure except sessionOwner (reads env).
 
-/** Labels only Bryce's own click adds or removes; mirrors bash-guard.py OWNER_ONLY_LABELS (unit-tested parity). */
+/** Labels only Bryce's own click adds or removes; mirrors .claude/hooks/github_rules.py OWNER_ONLY_LABELS (unit-tested parity). */
 export const OWNER_ONLY_LABELS = new Set(["config-ok", "hold"]);
 /** The guard's `decision:` test (bash-guard.py rest_write: re.match(r"\s*decision\s*:", b, re.I)). */
 export const DECISION_RE = /^\s*decision\s*:/i;

@@ -555,7 +555,7 @@
     // keeps FXAA: AA stays null and nothing below changes.
     if (ctx.traa && webgpu && window.TLXAA && TLXAA.taa) {
       try {
-        const aaCtx = { chunks: ctx.chunks, waterUV: P.fxaa.waterUV, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
+        const aaCtx = { chunks: ctx.chunks, waterUV: P.fxaa.waterUV, mirrorU: P.mirror && P.mirror.grade ? P.mirror.U : null, runPass: (m, t) => runPass(m, t), ownRT, rtSetSize, trackMaterial, dropRT: (rt) => dropRT(rt), ldrTex: ldrRT.texture, depthTex: sceneDepthTex };
         // Per-object velocity first; a throw keeps the camera-only TRAA, a second throw FXAA.
         if (velTex) { try { AA = TLXAA.taa(THREE, TSL, Object.assign({ velTex }, aaCtx)); } catch (_) { AA = null; } }
         if (!AA) AA = TLXAA.taa(THREE, TSL, aaCtx);
@@ -859,6 +859,7 @@
       if (P && P.mirror) P.mirror.tex.value = blackTex;
       if (P && P.fxaa && P.fxaa.mirTex) P.fxaa.mirTex.value = blackTex;
       if (P && P.mirror && P.mirror.grade) P.mirror.grade.tex.value = blackTex;
+      if (AA && AA.mirror) AA.mirror(null);
     }
     // The rect / hdr / flip uniforms are shared by the mirror pass and the
     // FXAA fold (tsl-post.js mirrorU); false = no mirror this frame.
@@ -882,6 +883,12 @@
       FX.U.mir.value = graded ? 1 : 0;
       FX.mirTex.value = graded || blackTex;   // never hold a dead mirror target
       return !!graded;
+    }
+    // #7948 m1: the TRAA twin of fxaaMirror: the history -> present copy carries the graded inset, so the present
+    // target takes one pass (copy) instead of two (copy, then mirrorPass). Same apex26.tlxMirFold=0 escape hatch.
+    function taaMirror() {
+      if (!AA || !AA.mirror) return false;
+      return AA.mirror(_mirFold && P.fxaa.mirTex && mirrorUniforms() ? gradeMirror() : null);   // fxaaMirror's gate: warmMirror compiled it
     }
     // #7813: the fold's inset takes the composite's FULL grade (mirrorTone) in a rect-sized pass ahead of FXAA, then
     // the fold samples it 1:1 (still ONE canvas pass). Inlined in the FXAA program it lost CI llvmpipe's device.
@@ -1587,13 +1594,16 @@
         if (AA && !useTaa) AA.skipped();
         _last.taa = false;
         if (useTaa) {
-          // TRAA: history <- resolve(ldr, history), history -> dest, the mirror inset on top (never jittered: its
-          // own camera, composited after the resolve). Its retained target may be the pre-AA LDR when drawing to the canvas.
+          // TRAA: history <- resolve(ldr, history), history -> dest with the mirror inset folded into that copy
+          // (#7948 m1; never jittered: its own camera, graded apart, after the resolve). No fold (tlxMirFold=0, no
+          // grade pass): the overlay on top as before. Its retained target may be the pre-AA LDR when drawing to the canvas.
           if (P.fxaa.mirTex) fxaaMirror(false);
           bindLens(null); bindWater(presentLens && presentLens.water);
+          const mirIn = taaMirror();
           AA.resolve(F, pW, pH, dest, !compileJobs && !_scissorWarm, P.fxaa.tex.value);
           _last.taa = true;
-          mirrorPass(dest);
+          if (mirIn) _mirComposites++;
+          else mirrorPass(dest);
           _lastPresentRT = dest || ldrRT;
           _last.sgsr = false;
         } else if (useUpscale) {

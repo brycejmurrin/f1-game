@@ -302,79 +302,102 @@ const RaceControl = (function () {
   }
 
 
+  // RACE CONTROL'S STATE IS ONE OBJECT (#7397 P3, #7931 member 1). Every field
+  // a race resets lives here, so reset() is `st = blankState()` and cannot
+  // forget one (a hand-written reset shipped a miss: lowGripNoted, RACE AGAIN in
+  // the wet). snapshot()/load() copy it whole. Four closure lets stay OUT on
+  // purpose, and the census test (sim-state-coverage.test.mjs) lists them:
+  // `enabled` (the player's CAUTIONS setting, read from the store, survives a
+  // reset), `_s8Done` (the once-per-display-frame stamp), and `gripWin` /
+  // `gripMemo` (the one-read-per-step memo stepGrip brackets).
+  function blankState() {
+    return {
+      caution: blank(),
+      queryT: 0,
+      // Stopped cars: own cadence (runs with DEBRIS off), picture, raised-the-flag.
+      stopQueryT: 0, stopPic: null, stopOwned: false,
+      capHoldT: 0,       // remaining re-arm suppression after a cap-forced drop
+      capHoldLevel: 0,   // the level that capped; escalations ABOVE it still fly
+      // The hard cap's EPISODE clock (#5715): time under any flag since the last
+      // GREEN. `sinceT` resets on every level change, so a picture hovering at a
+      // threshold (SC<->VSC, VSC<->YELLOW) restarted the cap each flip and held
+      // the race neutralised for good. Resets only on green, or on an escalation
+      // above the episode's peak (a real pile-up gets its own full cap).
+      flagAgeT: 0, flagPeak: 0,
+      replayOwned: false,     // recorded flags are pictures, not live race-control procedures
+      restartWanted: false,   // one-shot: the red procedure has run its course
+      // OVERTAKE after a neutralisation (Art. B7.2.2c): disabled while the Safety
+      // Car is out, re-enabled only once the field has crossed the Line after it
+      // comes in — approximated by the LEADER's next crossing. The leader's lap
+      // at the hand-back; null = no hold. A red flag's standing restart
+      // (redFlagRestart) rewinds the leader's lap by one and says so (rewound()),
+      // lowering the hold with it, so the first crossing after the resumption
+      // re-enables it (B7.2.2b). A declined restart (a car has finished) rewinds
+      // nothing, so the hold stays at the leader's lap (#2166).
+      otHoldLap: null,
+      lowGripNoted: false,   // the "LOW GRIP — OVERTAKE OFF" banner has run this race
+      // A SCRIPTED flag (js/race/real-race.js replays a real race's safety-car
+      // windows): while `held` is above GREEN the flag flies at least that high
+      // regardless of the hazard picture, exempt from the SC cap and the MIN_HOLD
+      // drop. Escalations above it (a real pile-up going RED) still fly; releasing
+      // it (hold(0)) hands the flag back to the hazard loop, which lowers it at
+      // its next query. Never the red flag: that runs its own procedure.
+      held: 0, heldCause: "",
+      // `held` is the MAX of two holders: the script's (hold()) and the STORM's
+      // (stormTick). Each keeps its own level; rehold() combines them.
+      scriptHeld: 0, scriptCause: "", wxHeld: 0,
+      // The hold is what keeps the flag up (#6628): set when a hold RAISES it, kept while the
+      // hazard picture alone would fly it lower, cleared on GREEN and when the picture
+      // carries it. rehold() steps down only an owned flag: a hazard SC stays out.
+      holdOwned: false,
+      // STORM: the shared race clock when the storm arrived, and whether it was
+      // there at the start (a storm START runs behind the SC for SC_START_S; one
+      // rolling in mid-race is neutralised until it eases back to rain, capped
+      // at SC_ROLL_S). null = no storm now.
+      stormSince: null, stormAtStart: false, stormLastT: 0,
+      // #8171: easing cue waits until the aggregate level leaves the safety car.
+      // wxR is a cue owed once the storm hold has let go.
+      wxR: 0,
+      // Last state broadcast to a guest, so only CHANGES are sent. Cleared on a
+      // reset, or the next race's first flag looks like a repeat and is never sent.
+      sent: "",
+    };
+  }
+  // A plain deep copy: every value in the state is a primitive, a plain object
+  // or an array (caution, caution.sectors, the stopped-cars picture).
+  function copyState(v) {
+    if (v === null || typeof v !== "object") return v;
+    if (Array.isArray(v)) return v.map(copyState);
+    const out = {};
+    for (const k of Object.keys(v)) out[k] = copyState(v[k]);
+    return out;
+  }
+
   /** @param {RaceControlPort} port */
   function createControl(port) {
     Log.info("game", "RaceControl.create");
-    let caution = blank();
-    let queryT = 0;
-    // Stopped cars: own cadence (runs with DEBRIS off), picture, raised-the-flag.
-    let stopQueryT = 0, stopPic = null, stopOwned = false;
-    let capHoldT = 0;       // remaining re-arm suppression after a cap-forced drop
-    let capHoldLevel = 0;   // the level that capped; escalations ABOVE it still fly
-    // The hard cap's EPISODE clock (#5715): time under any flag since the last
-    // GREEN. `sinceT` resets on every level change, so a picture hovering at a
-    // threshold (SC<->VSC, VSC<->YELLOW) restarted the cap each flip and held
-    // the race neutralised for good. Resets only on green, or on an escalation
-    // above the episode's peak (a real pile-up gets its own full cap).
-    let flagAgeT = 0, flagPeak = 0;
+    let st = blankState();
     function episode(level) {
-      if (level > flagPeak) { flagPeak = level; flagAgeT = 0; }
+      if (level > st.flagPeak) { st.flagPeak = level; st.flagAgeT = 0; }
     }
-    let replayOwned = false;   // recorded flags are pictures, not live race-control procedures
-    let restartWanted = false;   // one-shot: the red procedure has run its course
-    // OVERTAKE after a neutralisation (Art. B7.2.2c): disabled while the Safety
-    // Car is out, re-enabled only once the field has crossed the Line after it
-    // comes in — approximated by the LEADER's next crossing. The leader's lap
-    // at the hand-back; null = no hold. A red flag's standing restart
-    // (redFlagRestart) rewinds the leader's lap by one and says so (rewound()),
-    // lowering the hold with it, so the first crossing after the resumption
-    // re-enables it (B7.2.2b). A declined restart (a car has finished) rewinds
-    // nothing, so the hold stays at the leader's lap (#2166).
-    let otHoldLap = null;
-    let lowGripNoted = false;   // the "LOW GRIP — OVERTAKE OFF" banner has run this race
-    // A SCRIPTED flag (js/race/real-race.js replays a real race's safety-car
-    // windows): while `held` is above GREEN the flag flies at least that high
-    // regardless of the hazard picture, exempt from the SC cap and the MIN_HOLD
-    // drop. Escalations above it (a real pile-up going RED) still fly; releasing
-    // it (hold(0)) hands the flag back to the hazard loop, which lowers it at
-    // its next query. Never the red flag: that runs its own procedure.
-    let held = 0, heldCause = "";
-    // `held` is the MAX of two holders: the script's (hold()) and the STORM's
-    // (stormTick). Each keeps its own level; rehold() combines them.
-    let scriptHeld = 0, scriptCause = "", wxHeld = 0;
-    // The hold is what keeps the flag up (#6628): set when a hold RAISES it, kept while the
-    // hazard picture alone would fly it lower, cleared on GREEN and when the picture
-    // carries it. rehold() steps down only an owned flag: a hazard SC stays out.
-    let holdOwned = false;
-    // STORM: the shared race clock when the storm arrived, and whether it was
-    // there at the start (a storm START runs behind the SC for SC_START_S; one
-    // rolling in mid-race is neutralised until it eases back to rain, capped
-    // at SC_ROLL_S). null = no storm now.
-    let stormSince = null, stormAtStart = false, stormLastT = 0;
-    // #8171: easing cue waits until the aggregate level leaves the safety car.
-    // LEVEL.SC is that level; wxR is a cue owed once the storm hold has let go.
+    // LEVEL.SC is the level the storm's easing cue (st.wxR) waits to leave.
     const SC = LEVEL.SC;
-    let wxR = 0;
-    // Last state broadcast to a guest, so only CHANGES are sent.
-    let sent = "";
     const savedCaution = port.readCaution();
     let enabled = !(savedCaution === false || savedCaution === 0 || savedCaution === "0");
 
     function reset() {
-      caution = blank(); replayOwned = false;
-      held = 0; heldCause = ""; holdOwned = false;
-      scriptHeld = 0; scriptCause = ""; wxHeld = 0; wxR = 0; stormSince = null; stormAtStart = false; stormLastT = 0;
-      queryT = 0;
+      st = blankState();
       if (port.stoppedReset) port.stoppedReset();
-      stopQueryT = 0; stopPic = null; stopOwned = false;
-      capHoldT = 0; capHoldLevel = 0;
-      flagAgeT = 0; flagPeak = 0;
-      restartWanted = false;
-      otHoldLap = null;
-      lowGripNoted = false;   // update() only runs in a race, so its not-in-race clear never fired: RACE AGAIN in the wet lost the note
-      // Clear the change-detector too, or the next race's first flag looks like
-      // a repeat of the last one's and is never sent.
-      sent = "";
+    }
+    // The whole race-control state, copied (#7397 P3). load() takes a copy
+    // too, so a snapshot can be loaded twice. Not wired to SimState yet: the
+    // part's registration is #7931 member 2 (D2 A keeps RETRY LAP and the
+    // practice rewind from rewinding a deployed safety car).
+    function snapshot() { return copyState(st); }
+    function load(s) {
+      if (!s || typeof s !== "object" || !s.caution) return false;
+      st = Object.assign(blankState(), copyState(s));
+      return true;
     }
 
     // Every level change inside the machine goes through here: the log line,
@@ -383,7 +406,7 @@ const RaceControl = (function () {
       logFlag(prev, next);
       if (prev >= LEVEL.SC && next < LEVEL.SC) {
         const lap = port.leaderLap;
-        otHoldLap = lap === null ? null : (lap | 0);
+        st.otHoldLap = lap === null ? null : (lap | 0);
       }
     }
 
@@ -401,25 +424,25 @@ const RaceControl = (function () {
       // total/sectors ride in the payload, so they must be in the change key —
       // an evolving hazard picture at a constant level went un-republished and
       // froze the guest's counts.
-      const key = caution.level + "|" + caution.sector + "|" + caution.cause + "|" + caution.phase +
-        "|" + caution.total + "|" + (caution.sectors ? caution.sectors.join(",") : "");
-      if (key === sent) return;
-      sent = key;
+      const key = st.caution.level + "|" + st.caution.sector + "|" + st.caution.cause + "|" + st.caution.phase +
+        "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "");
+      if (key === st.sent) return;
+      st.sent = key;
       port.reportCaution({
-        level: caution.level, sector: caution.sector, frac: caution.frac,
-        cause: caution.cause, total: caution.total, sectors: caution.sectors,
-        sinceT: caution.sinceT, phase: caution.phase,
+        level: st.caution.level, sector: st.caution.sector, frac: st.caution.frac,
+        cause: st.caution.cause, total: st.caution.total, sectors: st.caution.sectors,
+        sinceT: st.caution.sinceT, phase: st.caution.phase,
       });
     }
 
     // Reset the live caution fields to GREEN in place (never `caution = blank()`,
     // which would also wipe `total`/`sectors` that callers still need to read).
     function dropToGreen() {
-      const prev = caution.level;
-      caution.level = 0; caution.sector = -1; caution.frac = 0;
-      caution.cause = ""; caution.sinceT = 0; caution.phase = "";
-      flagAgeT = 0; flagPeak = 0;
-      stopOwned = false; holdOwned = false;
+      const prev = st.caution.level;
+      st.caution.level = 0; st.caution.sector = -1; st.caution.frac = 0;
+      st.caution.cause = ""; st.caution.sinceT = 0; st.caution.phase = "";
+      st.flagAgeT = 0; st.flagPeak = 0;
+      st.stopOwned = false; st.holdOwned = false;
       flag(prev, 0);
     }
 
@@ -427,14 +450,14 @@ const RaceControl = (function () {
     // The hard-cap drop, shared by the live-query path and the debris-inactive
     // freeze path. Returns true when the flag just dropped to GREEN.
     function capDropIfExpired() {
-      if (caution.level === LEVEL.GREEN || isRed(caution.level)) return false;   // red runs its own procedure
+      if (st.caution.level === LEVEL.GREEN || isRed(st.caution.level)) return false;   // red runs its own procedure
       // The episode's PEAK sets the cap: an SC stepping down to a VSC is still
       // one neutralisation, capped at SC_MAX from when it was raised.
-      const cap = isNeutral(Math.max(flagPeak, caution.level)) ? SC_MAX : YELLOW_MAX;
-      if (Math.max(flagAgeT, caution.sinceT) < cap) return false;
-      capHoldLevel = Math.max(flagPeak, caution.level);   // the episode's peak capped — see the re-raise gate below
+      const cap = isNeutral(Math.max(st.flagPeak, st.caution.level)) ? SC_MAX : YELLOW_MAX;
+      if (Math.max(st.flagAgeT, st.caution.sinceT) < cap) return false;
+      st.capHoldLevel = Math.max(st.flagPeak, st.caution.level);   // the episode's peak capped — see the re-raise gate below
       dropToGreen();
-      capHoldT = CAP_REARM_HOLD;
+      st.capHoldT = CAP_REARM_HOLD;
       publish();
       return true;
     }
@@ -452,21 +475,21 @@ const RaceControl = (function () {
       // State reset BEFORE the ownership gate (a guest's mirror would keep the
       // last flag after the race). A lone lap (TT, quali) has no field to
       // protect: its own cones raised a VSC there. Same reset as "not racing".
-      if ((port.state !== "race" && !(replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
-        if (caution.level !== LEVEL.GREEN || capHoldT || replayOwned) reset();
-        lowGripNoted = false;
+      if ((port.state !== "race" && !(st.replayOwned && port.state === "count")) || port.timeTrial || port.session === "quali") {
+        if (st.caution.level !== LEVEL.GREEN || st.capHoldT || st.replayOwned) reset();
+        st.lowGripNoted = false;
         return;
       }
-      if (replayOwned) return;   // WATCH owns the whole flag snapshot, including GREEN and RED
+      if (st.replayOwned) return;   // WATCH owns the whole flag snapshot, including GREEN and RED
       // The LOW GRIP note, once a race, on every peer (it is read off the
       // shared weather, not the flag): the one place the player is told why the
       // Overtake button went dead in the wet. Retried until the banner takes it.
-      if (!lowGripNoted && lowGrip()) {
-        lowGripNoted = port.announce("LOW GRIP — OVERTAKE OFF", 3, "warning") !== false;
-        if (lowGripNoted) Log.info("race", "Overtake disabled why=low-grip raceT=" + (+port.raceT || 0).toFixed(1));
+      if (!st.lowGripNoted && lowGrip()) {
+        st.lowGripNoted = port.announce("LOW GRIP — OVERTAKE OFF", 3, "warning") !== false;
+        if (st.lowGripNoted) Log.info("race", "Overtake disabled why=low-grip raceT=" + (+port.raceT || 0).toFixed(1));
       }
       // Aged on a guest too (#7077 K6): apply() lands only on a change.
-      if (caution.level !== LEVEL.GREEN) { caution.sinceT += dt; flagAgeT += dt; }
+      if (st.caution.level !== LEVEL.GREEN) { st.caution.sinceT += dt; st.flagAgeT += dt; }
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
@@ -474,31 +497,31 @@ const RaceControl = (function () {
       if (enabled) stormTick();
       // A SCRIPTED held flag flies whether or not the hazard loop is switched
       // on: the player's CAUTIONS setting governs the sim, not a race replayed by script.
-      if (held > caution.level && !isRed(caution.level)) {
-        const prev = caution.level;
-        caution.level = held; caution.sector = -1; caution.frac = 0;
-        caution.cause = heldCause; caution.sinceT = 0; caution.phase = "";
-        episode(held);
-        holdOwned = true;
-        flag(prev, held);
+      if (st.held > st.caution.level && !isRed(st.caution.level)) {
+        const prev = st.caution.level;
+        st.caution.level = st.held; st.caution.sector = -1; st.caution.frac = 0;
+        st.caution.cause = st.heldCause; st.caution.sinceT = 0; st.caution.phase = "";
+        episode(st.held);
+        st.holdOwned = true;
+        flag(prev, st.held);
         publish();
       }
       // The re-arm hold ages every tick (#7077 K5): the quiet returns below froze it.
-      if (capHoldT > 0) {
-        capHoldT = Math.max(0, capHoldT - dt);
-        if (capHoldT === 0) capHoldLevel = 0;
+      if (st.capHoldT > 0) {
+        st.capHoldT = Math.max(0, st.capHoldT - dt);
+        if (st.capHoldT === 0) st.capHoldLevel = 0;
       }
       // A RED FLAG RUNS ITS PROCEDURE WHATEVER THE SWITCH SAYS: apply() can land
       // one with CAUTIONS off, and a red that never ages never restarts.
-      if (isRed(caution.level)) {
+      if (isRed(st.caution.level)) {
         // The red procedure: no hazard query, no cap — it ends in exactly ONE
         // restart request. The re-arm hold then keeps the same (not yet
         // cleared) picture from raising a second flag before game.js clears
         // the surface on the restart.
-        caution.phase = caution.sinceT < RED_STOP ? "stopping" : "held";
-        if (caution.sinceT >= RED_STOP + RED_HOLD) {
-          restartWanted = true;
-          capHoldLevel = LEVEL.RED; capHoldT = CAP_REARM_HOLD;
+        st.caution.phase = st.caution.sinceT < RED_STOP ? "stopping" : "held";
+        if (st.caution.sinceT >= RED_STOP + RED_HOLD) {
+          st.restartWanted = true;
+          st.capHoldLevel = LEVEL.RED; st.capHoldT = CAP_REARM_HOLD;
           dropToGreen();
         }
         publish();
@@ -508,23 +531,23 @@ const RaceControl = (function () {
       // applied before the guest took race control back on a disconnect) must
       // still age out at the hard cap, or its safety car stays out forever.
       if (!enabled) {
-        if (!(held && caution.level <= held)) capDropIfExpired();
+        if (!(st.held && st.caution.level <= st.held)) capDropIfExpired();
         return;
       }
-      stopQueryT += dt;
-      if (stopQueryT >= QUERY_EVERY) { stopQueryT -= QUERY_EVERY; stopPic = port.stopped ? port.stopped(QUERY_EVERY) : null; }
+      st.stopQueryT += dt;
+      if (st.stopQueryT >= QUERY_EVERY) { st.stopQueryT -= QUERY_EVERY; st.stopPic = port.stopped ? port.stopped(QUERY_EVERY) : null; }
       const debrisOn = DebrisWorld.active();
-      if (!debrisOn && !stopPic && !stopOwned) {
+      if (!debrisOn && !st.stopPic && !st.stopOwned) {
         // Debris inactive mid-flag: the LEVEL freezes (test-asserted) but keeps
         // AGEING, so the hard cap still fires (a trapped Rapier world pinned an SC).
-        if (!(held && caution.level <= held)) capDropIfExpired();
+        if (!(st.held && st.caution.level <= st.held)) capDropIfExpired();
         return;
       }
-      queryT += dt;
-      if (queryT < QUERY_EVERY) return;
+      st.queryT += dt;
+      if (st.queryT < QUERY_EVERY) return;
       // Subtract, don't zero: resetting to 0 made the real cadence
       // ceil(0.25/dt)·dt and the capHold debit ~6% short at 60/30 fps.
-      queryT -= QUERY_EVERY;
+      st.queryT -= QUERY_EVERY;
 
       const hz = debrisOn ? DebrisWorld.hazards() : NO_HAZARDS;
       // DebrisWorld proves a RED-worthy picture has at least two source cars.
@@ -539,10 +562,10 @@ const RaceControl = (function () {
         desired = LEVEL.YELLOW; dsector = hz.worst.sector; dfrac = hz.worst.frac; dcause = "YELLOW";
       }
       // Stopped cars fly only above what debris asks for.
-      const fromStop = !!stopPic && stopPic.level > desired;
-      if (fromStop) { desired = stopPic.level; dsector = stopPic.sector; dfrac = stopPic.frac; dcause = stopPic.cause; }
-      caution.total = hz.total + (stopPic ? stopPic.n : 0);
-      caution.sectors = hz.sectors.slice();
+      const fromStop = !!st.stopPic && st.stopPic.level > desired;
+      if (fromStop) { desired = st.stopPic.level; dsector = st.stopPic.sector; dfrac = st.stopPic.frac; dcause = st.stopPic.cause; }
+      st.caution.total = hz.total + (st.stopPic ? st.stopPic.n : 0);
+      st.caution.sectors = hz.sectors.slice();
       // v1: a networked race never goes red — the standing restart needs the
       // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
       if (desired === LEVEL.RED && port.networkActive()) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
@@ -551,41 +574,41 @@ const RaceControl = (function () {
       // hazard picture persists (one never-despawning shard held an SC all race).
       // capHold stops an instant re-raise from the SAME stale picture; new
       // hazards re-arm after it expires.
-      const lifted = held > LEVEL.GREEN && desired < held;
-      if (lifted) { desired = held; dsector = -1; dfrac = 0; dcause = heldCause; }
-      if (!(held && caution.level <= held) && capDropIfExpired()) return;
+      const lifted = st.held > LEVEL.GREEN && desired < st.held;
+      if (lifted) { desired = st.held; dsector = -1; dfrac = 0; dcause = st.heldCause; }
+      if (!(st.held && st.caution.level <= st.held) && capDropIfExpired()) return;
 
-      if (desired > caution.level) {
+      if (desired > st.caution.level) {
         // The hold suppresses a re-raise from the SAME stale picture, but must
         // never mask an ESCALATION: debris growing from a local yellow into a
         // safety-car pile has to fly, or the race runs green through a real
         // SC-worthy event for the length of the hold.
-        if (capHoldT > 0 && desired <= capHoldLevel && desired !== held) { publish(); return; }
-        const prev = caution.level;
-        caution.level = desired; caution.sector = dsector; caution.frac = dfrac;
-        caution.cause = dcause; caution.sinceT = 0;
-        caution.phase = desired === 4 ? "stopping" : "";
+        if (st.capHoldT > 0 && desired <= st.capHoldLevel && desired !== st.held) { publish(); return; }
+        const prev = st.caution.level;
+        st.caution.level = desired; st.caution.sector = dsector; st.caution.frac = dfrac;
+        st.caution.cause = dcause; st.caution.sinceT = 0;
+        st.caution.phase = desired === 4 ? "stopping" : "";
         episode(desired);
-        stopOwned = fromStop;
+        st.stopOwned = fromStop;
         flag(prev, desired);
-      } else if (desired < caution.level) {
-        if (caution.sinceT >= (isSC(caution.level) ? SC_HOLD : MIN_HOLD)) {
-          const prev = caution.level;
-          caution.level = desired;
-          if (desired !== 1) caution.sector = -1;
-          else if (dsector >= 0) caution.sector = dsector;
-          else if (hz.worst && hz.worst.sector >= 0) caution.sector = hz.worst.sector;
-          else caution.sector = 0;
-          caution.frac = dfrac; caution.cause = dcause; caution.sinceT = 0;
-          stopOwned = fromStop && desired > 0;
+      } else if (desired < st.caution.level) {
+        if (st.caution.sinceT >= (isSC(st.caution.level) ? SC_HOLD : MIN_HOLD)) {
+          const prev = st.caution.level;
+          st.caution.level = desired;
+          if (desired !== 1) st.caution.sector = -1;
+          else if (dsector >= 0) st.caution.sector = dsector;
+          else if (hz.worst && hz.worst.sector >= 0) st.caution.sector = hz.worst.sector;
+          else st.caution.sector = 0;
+          st.caution.frac = dfrac; st.caution.cause = dcause; st.caution.sinceT = 0;
+          st.stopOwned = fromStop && desired > 0;
           flag(prev, desired);
         }
       } else {
         // Ownership follows the source at an equal level too (#7088 F2: a stale yellow).
-        stopOwned = fromStop && desired > 0;
-        if (desired === 1 && dsector >= 0) { caution.sector = dsector; caution.frac = dfrac; }   // track the worst sector
+        st.stopOwned = fromStop && desired > 0;
+        if (desired === 1 && dsector >= 0) { st.caution.sector = dsector; st.caution.frac = dfrac; }   // track the worst sector
       }
-      holdOwned = lifted && caution.level <= held;
+      st.holdOwned = lifted && st.caution.level <= st.held;
       publish();
     }
 
@@ -595,23 +618,23 @@ const RaceControl = (function () {
     const num = (v) => (Number.isFinite(v) ? v : 0);
     function apply(d) {
       if (!d || typeof d !== "object") return false;
-      replayOwned = d.replay === true;   // an ordinary apply releases recorded ownership
-      holdOwned = false;   // the host's flag, not a local hold's
-      const prev = caution.level;
-      caution.level = Math.max(0, Math.min(4, d.level | 0));
-      caution.sector = Number.isInteger(d.sector) && d.sector >= -1 ? d.sector : -1;
-      caution.frac = num(d.frac);
-      caution.cause = typeof d.cause === "string" ? d.cause.slice(0, 64) : "";
-      caution.total = Math.max(0, num(d.total));
-      if (Array.isArray(d.sectors)) caution.sectors = d.sectors.slice(0, 3).map(num);
-      caution.sinceT = Math.max(0, num(d.sinceT));
-      caution.phase = typeof d.phase === "string" ? d.phase.slice(0, 16) : "";
+      st.replayOwned = d.replay === true;   // an ordinary apply releases recorded ownership
+      st.holdOwned = false;   // the host's flag, not a local hold's
+      const prev = st.caution.level;
+      st.caution.level = Math.max(0, Math.min(4, d.level | 0));
+      st.caution.sector = Number.isInteger(d.sector) && d.sector >= -1 ? d.sector : -1;
+      st.caution.frac = num(d.frac);
+      st.caution.cause = typeof d.cause === "string" ? d.cause.slice(0, 64) : "";
+      st.caution.total = Math.max(0, num(d.total));
+      if (Array.isArray(d.sectors)) st.caution.sectors = d.sectors.slice(0, 3).map(num);
+      st.caution.sinceT = Math.max(0, num(d.sinceT));
+      st.caution.phase = typeof d.phase === "string" ? d.phase.slice(0, 16) : "";
       // The episode clock off the wire: at least the host's time at this level
       // (a guest that takes race control over keeps capping from there).
-      if (caution.level === LEVEL.GREEN || prev === LEVEL.GREEN) { flagAgeT = 0; flagPeak = 0; }
-      if (caution.level > flagPeak) flagPeak = caution.level;
-      flagAgeT = Math.max(flagAgeT, caution.sinceT);
-      flag(prev, caution.level);
+      if (st.caution.level === LEVEL.GREEN || prev === LEVEL.GREEN) { st.flagAgeT = 0; st.flagPeak = 0; }
+      if (st.caution.level > st.flagPeak) st.flagPeak = st.caution.level;
+      st.flagAgeT = Math.max(st.flagAgeT, st.caution.sinceT);
+      flag(prev, st.caution.level);
       return true;
     }
 
@@ -621,29 +644,29 @@ const RaceControl = (function () {
     // hold) steps straight down to the new level rather than waiting on the
     // hazard loop — which with debris off, or the switch off, never lowers it.
     function hold(level, cause) {
-      scriptHeld = Math.max(0, Math.min(3, level | 0));
-      scriptCause = scriptHeld ? (typeof cause === "string" && cause ? cause.slice(0, 64) : LABEL[scriptHeld]) : "";
-      if (scriptHeld) Log.info("game", "RaceControl hold " + LABEL[scriptHeld] + " (" + scriptCause + ")");
+      st.scriptHeld = Math.max(0, Math.min(3, level | 0));
+      st.scriptCause = st.scriptHeld ? (typeof cause === "string" && cause ? cause.slice(0, 64) : LABEL[st.scriptHeld]) : "";
+      if (st.scriptHeld) Log.info("game", "RaceControl hold " + LABEL[st.scriptHeld] + " (" + st.scriptCause + ")");
       rehold();
-      return scriptHeld;
+      return st.scriptHeld;
     }
     // Combine the two holders into `held`, and step a flag the OLD hold raised
     // straight down to the new one (hold()'s rule, for either holder).
     function rehold() {
-      const prevHeld = held;
-      held = Math.max(scriptHeld, wxHeld);
-      heldCause = !held ? "" : scriptHeld >= wxHeld ? scriptCause : "STORM";
-      if (holdOwned && held < caution.level && caution.level <= prevHeld && !isRed(caution.level)) {
-        if (held === LEVEL.GREEN) dropToGreen();
+      const prevHeld = st.held;
+      st.held = Math.max(st.scriptHeld, st.wxHeld);
+      st.heldCause = !st.held ? "" : st.scriptHeld >= st.wxHeld ? st.scriptCause : "STORM";
+      if (st.holdOwned && st.held < st.caution.level && st.caution.level <= prevHeld && !isRed(st.caution.level)) {
+        if (st.held === LEVEL.GREEN) dropToGreen();
         else {
-          const prev = caution.level;
-          caution.level = held; caution.sector = -1; caution.frac = 0;
-          caution.cause = heldCause; caution.sinceT = 0; caution.phase = "";
-          flag(prev, held);
+          const prev = st.caution.level;
+          st.caution.level = st.held; st.caution.sector = -1; st.caution.frac = 0;
+          st.caution.cause = st.heldCause; st.caution.sinceT = 0; st.caution.phase = "";
+          flag(prev, st.held);
         }
         publish();
       }
-      return held;
+      return st.held;
     }
 
     // STORM → SAFETY CAR (js/race/storm.js). Heavy rain takes the drivers'
@@ -662,40 +685,40 @@ const RaceControl = (function () {
       const t = typeof port.raceT === "number" && Number.isFinite(port.raceT) ? port.raceT : 0;
       // A practice rewind (driving-coach restoreWorld) sets raceT back: carry the storm's start with it, or the
       // window measures t - stormSince across the jump and the SC stays out for the rewound span again (R2).
-      if (stormSince != null && t < stormLastT - 0.5) stormSince -= stormLastT - t;
-      stormLastT = t;
+      if (st.stormSince != null && t < st.stormLastT - 0.5) st.stormSince -= st.stormLastT - t;
+      st.stormLastT = t;
       const storm = S && S.is(port.raceWeather);
       // rehold() is the hold rule (#6628): an owned storm hold steps down now.
       // A hazard or script hold that still carries the SC leaves the level, and
       // this cue follows that result on the tick the level actually leaves it.
-      let fire = wxR && caution.level < SC;
+      let fire = st.wxR && st.caution.level < SC;
       if (!storm) {
-        if (stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
-        stormSince = null;
-        if (wxHeld) {
-          const b = caution.level;
-          wxHeld = 0; rehold();
-          fire = caution.level < b && caution.level < SC;
-          wxR = !fire && caution.level >= SC ? 1 : 0;
+        if (st.stormSince != null) Log.info("race", "storm eased raceT=" + t.toFixed(1));
+        st.stormSince = null;
+        if (st.wxHeld) {
+          const b = st.caution.level;
+          st.wxHeld = 0; rehold();
+          fire = st.caution.level < b && st.caution.level < SC;
+          st.wxR = !fire && st.caution.level >= SC ? 1 : 0;
         }
       }
-      if (fire) { wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
+      if (fire) { st.wxR = 0; port.announce("STORM EASING — SAFETY CAR IN THIS LAP", 3, "info"); }
       if (!storm) return;
-      if (stormSince == null) {
-        stormSince = t; stormAtStart = t < 2;
-        wxHeld = LEVEL.SC; wxR = 0; rehold();
-        Log.info("race", "storm SC deployed start=" + stormAtStart + " raceT=" + t.toFixed(1));
-        port.announce(stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
+      if (st.stormSince == null) {
+        st.stormSince = t; st.stormAtStart = t < 2;
+        st.wxHeld = LEVEL.SC; st.wxR = 0; rehold();
+        Log.info("race", "storm SC deployed start=" + st.stormAtStart + " raceT=" + t.toFixed(1));
+        port.announce(st.stormAtStart ? "STORM — START BEHIND THE SAFETY CAR" : "STORM — SAFETY CAR DEPLOYED", 3, "warning");
         return;
       }
-      if (wxHeld && t - stormSince >= (stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
-        wxHeld = 0; rehold();
+      if (st.wxHeld && t - st.stormSince >= (st.stormAtStart ? S.SC_START_S : S.SC_ROLL_S)) {
+        st.wxHeld = 0; rehold();
         Log.info("race", "storm SC in (visibility window over) raceT=" + t.toFixed(1));
       }
     }
 
     // The one-shot restart request at the end of a red-flag procedure.
-    function takeRestart() { const r = restartWanted; restartWanted = false; return r; }
+    function takeRestart() { const r = st.restartWanted; st.restartWanted = false; return r; }
 
     // The re-arm hold exists for the SAME uncleared hazard picture. game.js
     // clears the surface on the very tick it consumes the restart (both the
@@ -703,9 +726,9 @@ const RaceControl = (function () {
     // capHoldLevel 4 masked every lower level too, and — the countdown never
     // ticking update() — all 45 s of it landed on the green running after the
     // restart, where a lap-1 pile-up got no yellow, VSC or SC.
-    function clearHold() { capHoldT = 0; capHoldLevel = 0; if (port.stoppedReset) port.stoppedReset(); stopQueryT = 0; stopPic = null; stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557)
+    function clearHold() { st.capHoldT = 0; st.capHoldLevel = 0; if (port.stoppedReset) port.stoppedReset(); st.stopQueryT = 0; st.stopPic = null; st.stopOwned = false; }   // the restart re-grids: stale dwell must not flag it (#5557)
     // game.js redFlagRestart rewound the leader's lap: a pending hold follows it.
-    function rewound() { if (otHoldLap != null) otHoldLap -= 1; }
+    function rewound() { if (st.otHoldLap != null) st.otHoldLap -= 1; }
 
     // OVERTAKE (Art. B7.2.2): enabled once the leader has crossed the Line after
     // the start (b), disabled only by the SAFETY CAR or a red flag (c) — a local
@@ -732,29 +755,29 @@ const RaceControl = (function () {
     // nor in low grip. The lap-1 / after-SC line hold is otEnabled's, at use;
     // an allowance GRANTED while otEnabled is false is held by OvertakeMode
     // (lines/arm, _otHold) until it is true again (#6546 P9).
-    function otDetectOpen() { return caution.level < LEVEL.SC && !lowGrip(); }
+    function otDetectOpen() { return st.caution.level < LEVEL.SC && !lowGrip(); }
     function otEnabled() {
-      if (caution.level >= LEVEL.SC || lowGrip()) return false;
+      if (st.caution.level >= LEVEL.SC || lowGrip()) return false;
       const lap = port.leaderLap;
       if (!(lap > 1)) return false;
       // Never cleared here: a red flag's regrid rewinds the lap AFTER the drop,
       // so a read in between must not spend the hold. Laps only rise otherwise.
-      return otHoldLap == null || lap > otHoldLap;
+      return st.otHoldLap == null || lap > st.otHoldLap;
     }
 
     function info() {
       return {
-        level: caution.level, label: LABEL[caution.level] || "GREEN",
-        sector: caution.sector, frac: caution.frac, total: caution.total,
-        sectors: caution.sectors, sinceT: +caution.sinceT.toFixed(2),
-        cause: caution.cause, phase: caution.phase, enabled, lowGrip: lowGrip(),
+        level: st.caution.level, label: LABEL[st.caution.level] || "GREEN",
+        sector: st.caution.sector, frac: st.caution.frac, total: st.caution.total,
+        sectors: st.caution.sectors, sinceT: +st.caution.sinceT.toFixed(2),
+        cause: st.caution.cause, phase: st.caution.phase, enabled, lowGrip: lowGrip(),
       };
     }
 
     return {
-      update, apply, reset, setEnabled, otEnabled, otDetectOpen, lowGrip, stepGrip, info, hold,
-      get level() { return caution.level; },
-      get restartQueued() { return restartWanted; },
+      update, apply, reset, snapshot, load, setEnabled, otEnabled, otDetectOpen, lowGrip, stepGrip, info, hold,
+      get level() { return st.caution.level; },
+      get restartQueued() { return st.restartWanted; },
       takeRestart, clearHold, rewound,
       get enabled() { return enabled; },
     };
@@ -867,6 +890,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { RED: 4, create, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { RED: 4, create, blankState, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

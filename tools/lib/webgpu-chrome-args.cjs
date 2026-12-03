@@ -1,5 +1,5 @@
 "use strict";
-// Single source for WebGPU Chromium flags — harness.mjs, chrome-devtools-mcp.sh,
+// Single source for Chromium GPU flag sets (WebGPU, SwiftShader GL, hardware Vulkan) — harness.mjs, chrome-devtools-mcp.sh,
 // @doc Single source for WebGPU Chromium flags, shared by `harness.mjs`, `chrome-devtools-mcp.sh` and tests.
 // @skill mcp-probe
 // and tests must agree or MCP probes read "no adapter" while wgx-shot passes.
@@ -17,6 +17,26 @@ const WEBGPU_CHROMIUM_ARGS = [
 /** Extra flags for chrome-devtools-mcp (WebGL software path used by GLX/TLX). */
 const WEBGPU_CHROMIUM_MCP_EXTRA = [
   "--enable-unsafe-swiftshader",
+];
+
+/** Software WebGL2 through ANGLE SwiftShader: the GLX/TLX probe launch (tools/shot/probe-page.mjs).
+ *  --enable-unsafe-swiftshader: Chromium 1xx blocks automatic SwiftShader WebGL without it. */
+const SWIFTSHADER_GL_CHROMIUM_ARGS = [
+  "--use-angle=swiftshader",
+  "--enable-unsafe-swiftshader",
+  "--no-sandbox",
+];
+
+/** Linux headless Chromium's documented Vulkan setup for a HARDWARE attempt. This selects the Vulkan API,
+ *  not a software adapter: there is deliberately no --use-vulkan=swiftshader / --use-webgpu-adapter=swiftshader
+ *  pin, and probe-page's strict adapter check rejects SwiftShader if the OS falls back. macOS uses Metal and
+ *  must not receive --use-angle=vulkan. The unsafe flag exposes WebGPU on gated configs; it does not select
+ *  or create hardware. */
+const HARDWARE_VULKAN_LINUX_ARGS = [
+  "--enable-unsafe-webgpu",
+  "--enable-features=Vulkan",
+  "--use-angle=vulkan",
+  "--disable-vulkan-surface",
 ];
 
 // The "lavapipe" launch: it ASKS for Mesa lavapipe (native Vulkan, lvp ICD), but Dawn does not take it. WebGPU
@@ -83,6 +103,8 @@ if (require.main === module) {
 module.exports = {
   WEBGPU_CHROMIUM_ARGS,
   WEBGPU_CHROMIUM_MCP_EXTRA,
+  SWIFTSHADER_GL_CHROMIUM_ARGS,
+  HARDWARE_VULKAN_LINUX_ARGS,
   WEBGPU_LAVAPE_CHROMIUM_ARGS,
   WEBGPU_LAVAPE_ENV,
   WEBGPU_CENSUS_ADAPTER,
