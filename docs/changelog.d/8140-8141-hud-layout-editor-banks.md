@@ -1,0 +1,1 @@
+Fixed: HUD Aligned Phone Preset seeds the Standard Helmet set alongside Other before overlaying phone placements, gates desktop before any settings write, and notch-bank undo snapshots preserve inherit-vs-owned so Shared resize still drives an untouched bank.
