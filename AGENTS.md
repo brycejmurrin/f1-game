@@ -94,7 +94,7 @@ with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, o
 ## Coordination
 GitHub is the only state store; comments are the only inter-agent record. GitHub lands PRs; no session merges or
 arms: the `land` label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label;
-once Bryce has set it, only a later click of his own lifts it (an agent's hold: any removal). Bryce steers with his
+only Bryce's own clicks add or lift it (no agent adds or removes `hold`, on any route). Bryce steers with his
 own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing. A
 question for Bryce is the `needs-decision` label plus one comment; never a question to the user at the end of a turn.
 A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
