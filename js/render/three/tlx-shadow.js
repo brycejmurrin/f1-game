@@ -1376,6 +1376,9 @@
       flushOwnershipDropped,
       purgeCastersForGeos,
       castShadowChunked: cast,
+      get firstStaticCascade() {
+        return !!(S.depthPassOn && target && (target === csmStaticRT[0] || (target === csmRT[0] && !_csmCarsOpen)));
+      },
       shadowEnd: () => endPass(sunRT),
       carShadowEnd,
       lampShadowEnd,

@@ -60,7 +60,7 @@ test("ensureScenery awaits ensureTrackBuild before returning", () => {
 
 test("loadTrackStepped and lazyTrackEnsure gate on the track-build toolkit", () => {
   // game.js via symbolSource — source-pin-hygiene forbids raw reads under tests/.
-  assert.match(symbolSource("async function loadTrackStepped(idx, live)"), /ensureTrackBuild\(/);
+  assert.match(symbolSource("async function loadTrackStepped("), /ensureTrackBuild\(/);
   const apex = src("js/agent/apex.js");
   const lazy = apex.slice(apex.indexOf("function lazyTrackEnsure"), apex.indexOf("return o;\n}\n\n// Clear the starting-lights"));
   assert.match(lazy, /lb\.trackBuildResident\(\)/, "the loader's own residency check (#7147 row 6)");
