@@ -72,7 +72,7 @@ const KNOWN_GAP = {
   playwrightMcpStdio:
     "Cursor .mcp.json playwright-official (@playwright/mcp) is another browser and does not answer :3712/healthz",
   hostPlaywrightMcp:
-    "Managed browser MCP wrappers reserve apex-browser.lock for their launched browsers. Occupancy also detects live marked or isolated Playwright Chromium and allows idle MCP servers. Cursor --mcp-config JSON is ignored.",
+    "Managed browser MCP wrappers reserve apex-browser.lock for their launched browsers. Occupancy detects live marked or isolated Chromium from @playwright/mcp and allows idle MCP servers. Cursor --mcp-config JSON is ignored.",
   outsideLock: ["layout-audit", "cdmcp-*", "raw node tools/shot/apex-eval.mjs", "playwright-mcp"],
 };
 
