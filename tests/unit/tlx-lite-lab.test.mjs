@@ -36,6 +36,7 @@ function boot(search) {
   ctx.isWebGPU = () => !!(ctx.renderer && ctx.renderer.backend && ctx.renderer.backend.isWebGPUBackend);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/three/tlx-util.js"), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-util.js") });
   vm.runInContext(TLX_SRC, ctx, { filename: absSrc("js/render/three/tlx.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/three/tlx-shadow-math.js"), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(SH_SRC, ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   return ctx;
 }
@@ -113,6 +114,7 @@ test("present() applies the lite opts before the program warm reads them", () =>
 
 test("sunMapSize keeps the pre-B8 rule exactly: only isMobile picks 1024 (a forced mobile tier on a desktop does not)", () => {
   const ctx = vm.createContext({ window: {}, console });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/three/tlx-shadow-math.js"), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/three/tlx-shadow.js"), "utf8"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const size = (o) => vm.runInContext("window.TLXShaders.sunMapSize", ctx)(o);
   assert.deepEqual([size({ isMobile: true }), size({ mobileTier: true }), size({ mobileTier: true, softwareGL: true }), size({}), size({ softwareGL: true }), size({ isMobile: true, sunSize: 512 })],

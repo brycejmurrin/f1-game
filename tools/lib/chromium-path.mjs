@@ -224,6 +224,15 @@ export function resolveChromium({ env = process.env, roots = browserRoots(env), 
 /** The path alone — what launchOptions.executablePath takes. */
 export const chromiumPath = (opts) => resolveChromium(opts)?.path;
 
+/** FULL Playwright Chromium for the GPU tools (gpu-census, gpu-game-check): never the headless shell, which has
+ *  no GPU process, and never a system Chrome off PATH (a CI runner's google-chrome is not the build under test).
+ *  An explicit APEX_CHROMIUM wins; null lets the caller take `channel: "chromium"`. */
+export function fullChromiumPath({ env = process.env, ...opts } = {}) {
+  if (env.APEX_CHROMIUM && executableFile(env.APEX_CHROMIUM)) return env.APEX_CHROMIUM;
+  const r = resolveChromium({ env, ...opts, browserFlavor: "chromium" });
+  return r && !/^(PATH:|system$)/.test(r.source) ? r.path : null;
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const nativeOnly = args.includes("--native");

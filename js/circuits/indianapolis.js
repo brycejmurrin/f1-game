@@ -30,7 +30,12 @@
     country: "USA",
     night: false,
     theme: "modern",
-    lengthKm: 4.192,  // official F1 (2000-07) road course, 2.605 mi; the trace builds 4.075 km
+    // The trace is the 2008-13 MODIFIED Grand Prix road course (2.534 mi, 4.078 km),
+    // not the 2000-07 F1 one (2.605 mi, 4.192 km): its vertices sit within ~1 m of
+    // the current OSM IMS ways, which carry the post-2008 infield (#7920). The lap
+    // builds 4.073 km, so lengthKm states the layout that is driven. Re-trace the
+    // 2000-07 infield only from a dated source (docs/tracks/indianapolis.md).
+    lengthKm: 4.078,
     tyreSeverity: 0.68,  // US road course low deg; above model floor 0.4
     baseHW: 8,
     sceneryCoordinates: "racing",

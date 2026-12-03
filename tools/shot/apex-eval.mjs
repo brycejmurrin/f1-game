@@ -38,6 +38,10 @@ import { launchChromium, shutdown, sleep, startStaticServer } from "../lib/harne
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
+// The owner's iPhone 15 landscape window (852x393), not the 844x390 iPhone 12-14 cell.
+const { width: VW, height: VH } = BRYCE_WINDOWS.standalone;
+const OWNER_VIEWPORT = { width: VW, height: VH };
 import { isMain } from "../lib/is-main.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -172,7 +176,7 @@ const BOOT_MS = 45000;
     const browser = await launchChromium({
       args: ["--use-angle=swiftshader", "--enable-unsafe-webgpu", "--disable-background-timer-throttling"],
     });
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    const page = await browser.newPage({ viewport: OWNER_VIEWPORT });
     await page.addInitScript((be) => {
       try {
         localStorage.setItem("apex26.gfxBackend", be);

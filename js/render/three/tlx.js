@@ -5548,7 +5548,7 @@ const TLX = (function () {
         materialMapState: _mp.materialMapState,
 
         shadowBegin(vp) { if (shadowSys) shadowSys.shadowBegin(vp); },
-        castShadow(mesh, model) { if (shadowSys) shadowSys.castShadow(mesh, model); },
+        castShadow(mesh, model) { if (shadowSys) shadowSys.castShadow(mesh, model); }, primeCast(meshes) { return shadowSys && shadowSys.primeCarCasters ? shadowSys.primeCarCasters(meshes) : 0; },
         // reach = [x, y, z, r] (the lamp passes, shadow-pass.js): also drop chunks
         // whose AABB lies beyond r of that point. World space: props cast at identity.
         castShadowChunked(mesh, model, reach) {

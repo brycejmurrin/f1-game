@@ -48,7 +48,8 @@ The GLX files and the career UI (`REQUIRED_LAZY` in the generated `@gen-shell:sw
 `career-backup.js`, `career-planning-ui.js`, `career-ui.js`) in it are promoted to
 REQUIRED at install (`isRequiredLazy` in `sw.js`: offline without GLX is "graphics unavailable",
 without the career UI there is no career); TLX and its vendor dependency are the critical optional pool,
-scenery/data/fonts the background pool after it (WGX, editor, XR and camera editors are
+scenery/data/fonts the background pool after it (scenery only for `DEFAULT_CIRCUIT`, `monza` (the cold first race), plus the last 3 circuits the worker served a
+closure for, recorded in `apex26-meta`; any other closure is runtime-cached on pick, #7918 m4) (WGX, editor, XR and camera editors are
 `isRuntimeOnlyOptional`: seeded but never install-precached, pinned in `service-worker.test.mjs`), then SETTLED, then skipWaiting (the flag is read only once install settles). Required failures abort
 install; optional failures are recorded without making install incomplete.
 
@@ -62,8 +63,11 @@ The guard runs ONCE, at boot.
 **In-session update (`UpdateCheck`, `js/ui/update-check.js`; contract `docs/ARCHITECTURE.md`).** An
 installed iOS PWA usually RESUMES instead of cold-booting, so the boot guard never runs: UpdateCheck
 re-reads `version.json` when the tab is foregrounded (at most every `THROTTLE_MS`, a failed read
-retried after `FAIL_BACKOFF_MS`), shows the UPDATE READY chip (hidden during a race), and `apply()`
-reloads. Stale installed app = compare the PHONE's booted build with the live `version.json`
+retried after `FAIL_BACKOFF_MS`), registers `sw.js?v=<new build>` when it finds one (a new script URL, so
+the new worker installs before the tap even when `sw.js` bytes are unchanged; a controller older than the page
+re-registers the page's build once per throttle window), shows the UPDATE READY chip (menus and results,
+announced on results; hidden at the lights and in a race), and `apply()` reloads (#7918 m7). A runtime put never
+creates a generation newer than the worker's own `?v=` build (`runtimeCache()` in `sw.js`). Stale installed app = compare the PHONE's booted build with the live `version.json`
 (diagnose: workflow.md), never the live meta with the live json.
 The deploy stamps the build (`2000 + commit count`, `pages.yml`) into `version.json` and the meta; the
 committed numbers are not what is live. Live check: `bash tools/ci/pages-live-sha.sh <url>` / **deploy-research**.

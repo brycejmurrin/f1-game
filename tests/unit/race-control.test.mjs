@@ -139,6 +139,19 @@ test("lineTransition gives normal and incident motion the same chequered-flag ru
   assert.equal(c.lapTime, 0);
 });
 
+test("a chequered flag already out still counts during a red hold", () => {
+  const R = load({ active: () => false });
+  const winner = { lap: 4, finishT: 100, finished: true };
+  const follower = { lap: 2, lapTime: 60, finished: false };
+  const cars = [winner, follower];
+  R.beginLineStep(cars, false);
+  R.lineTransition(follower, 999, 1, 2, 1000, 3, cars, 101);
+  R.endLineStep();
+  assert.equal(winner.finishT, 100);
+  assert.equal(follower.finished, true, "the lapped follower takes the flag already out");
+  assert.equal(follower.finishT, 101);
+});
+
 // updateCar adds the WHOLE step to lapTime (and raceT) before it tests the
 // line, so a lap used to be timed at the end of the step it crossed in — up to
 // 1/60 s late, and two cars crossing in one step tied on finishT. With `dt`
@@ -1049,6 +1062,55 @@ test("all-DNF short runs retain zero-lap and finished-retired semantics", () => 
   assert.equal(car.classified, true);
   assert.deepEqual({ ...RC.shortRun([], 20) }, { laps: 0, of: 20 });
   assert.equal(RC.shortRun([car], 0), null);
+});
+
+test("classify(): shortened season — no chequered flag, a seven-lap runner is not classified", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000 };
+  const runner7 = { id: "R7", lap: 7, prog: 7000 };
+  const retired7 = { id: "X7", lap: 7, prog: 6900, retired: true };
+  const cars = [leader, runner7, retired7];
+  assert.equal(RC.flagOut(cars), false);
+  const order = RC.classify(cars, [], [leader, runner7], [retired7]);
+  assert.equal(runner7.classified, false, "no projected crossing without the flag");
+  assert.equal(retired7.classified, false, "seven completed laps miss the 90% floor");
+  assert.deepEqual(order.filter((c) => c.classified).map((c) => c.id), ["L"]);
+  assert.deepEqual({ ...RC.shortRun(cars, 12) }, { laps: 8, of: 12 });
+});
+
+test("classify(): shortened season — with the flag, an eight-lap runner still qualifies behind the leader", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000, finished: true, finishT: 100 };
+  const runner8 = { id: "R8", lap: 8, prog: 7990 };
+  const cars = [leader, runner8];
+  RC.classify(cars, [leader], [runner8], []);
+  assert.equal(runner8.classified, true, "pending crossing counts once the chequered is out");
+  const order = RC.classify(cars, [leader], [runner8], []).filter((c) => c.classified);
+  assert.deepEqual(order.map((c) => c.id), ["L", "R8"], "P2 slot for the eight-lap runner");
+});
+
+test("classify(): flag-taker later disqualified still leaves the chequered out for running cars", () => {
+  const RC = load(null);
+  const leader = { id: "L", lap: 9, prog: 9000, finished: true, finishT: 50 };
+  const dsq = { id: "D", lap: 9, prog: 9100, finished: true, finishT: 40, dsq: "stewards" };
+  const runner8 = { id: "R8", lap: 8, prog: 8000 };
+  const cars = [leader, dsq, runner8];
+  RC.classify(cars, [leader, dsq], [runner8], []);
+  assert.equal(dsq.classified, false);
+  assert.equal(runner8.classified, true, "a genuine flag-taker keeps the projection gate open");
+  assert.ok(RC.flagOut(cars));
+});
+
+test("classify(): zero-distance short run keeps the shortened scale at 0 of scheduled laps", () => {
+  const RC = load(null);
+  const a = { id: "A", lap: 0, prog: 0 };
+  const b = { id: "B", lap: 1, prog: 0, retired: true };
+  const cars = [a, b];
+  assert.deepEqual({ ...RC.shortRun(cars, 12) }, { laps: 0, of: 12 });
+  assert.equal(RC.flagOut(cars), false);
+  RC.classify(cars, [], [a], [b]);
+  assert.equal(a.classified, true, "winDone 0 keeps the sole runner classified until someone retires");
+  assert.equal(b.classified, false);
 });
 
 test("all-DNF fallback leaves flagged and no-flag running references unchanged", () => {

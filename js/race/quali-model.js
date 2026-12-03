@@ -73,17 +73,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9386, albert_park: 0.9278, anderstorp: 0.9428, bahrain: 0.9408, baku: 0.9582, brands_hatch: 0.9352,
-    buddh: 0.9308, buenos_aires: 0.9383, catalunya: 0.9359, cota: 0.9249, dijon: 0.9324, donington: 0.9534,
-    estoril: 0.9422, fuji: 0.9248, hockenheim: 0.9513, hungaroring: 0.9305, imola: 0.9701, indianapolis: 0.9461,
-    interlagos: 0.9390, istanbul: 0.9447, jacarepagua: 0.9314, jeddah: 0.9496, jerez: 0.9297, korea: 0.9320,
-    kyalami: 0.9438, madrid: 0.9355, magny_cours: 0.9467, mexico: 0.9293, miami: 0.9372, monaco: 0.9610,
-    mont_tremblant: 0.9638, montreal: 0.9480, monza: 0.9464, mosport: 0.9119, mugello: 0.9224, nurburgring: 0.9436,
-    okayama: 0.9415, paul_ricard: 0.9221, portimao: 0.9654, qatar: 0.9473, redbull: 0.9274, sepang: 0.9458,
-    shanghai: 0.9358, silverstone: 0.9213, singapore: 0.9454, sochi: 0.9379, spa: 0.9361, suzuka: 0.9260,
-    vegas: 0.9382, watkins_glen: 0.9583, zandvoort: 0.9485, zolder: 0.9385,
+    abudhabi: 0.9761, albert_park: 0.9707, anderstorp: 1.0001, bahrain: 0.9703, baku: 0.9950, brands_hatch: 0.9923,
+    buddh: 0.9797, buenos_aires: 0.9829, catalunya: 0.9858, cota: 0.9677, dijon: 0.9622, donington: 0.9967,
+    estoril: 0.9764, fuji: 0.9629, hockenheim: 0.9852, hungaroring: 0.9756, imola: 0.9973, indianapolis: 0.9868,
+    interlagos: 0.9740, istanbul: 0.9704, jacarepagua: 0.9816, jeddah: 0.9845, jerez: 0.9764, korea: 0.9652,
+    kyalami: 0.9861, madrid: 0.9717, magny_cours: 0.9834, mexico: 0.9661, miami: 0.9792, monaco: 0.9816,
+    mont_tremblant: 0.9933, montreal: 0.9863, monza: 0.9864, mosport: 0.9524, mugello: 0.9897, nurburgring: 0.9829,
+    okayama: 0.9879, paul_ricard: 0.9616, portimao: 1.0055, qatar: 1.0226, redbull: 0.9727, sepang: 0.9896,
+    shanghai: 0.9759, silverstone: 0.9788, singapore: 0.9765, sochi: 0.9686, spa: 0.9904, suzuka: 0.9676,
+    vegas: 0.9848, watkins_glen: 0.9990, zandvoort: 0.9908, zolder: 0.9661,
   };
-  const CALIB_DEFAULT = 0.9385;
+  const CALIB_DEFAULT = 0.9816;
   // @gen-quali-calib end
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
@@ -116,6 +116,7 @@ const Quali = (function () {
     let classMode = null;
     let _kCache = new Float64Array(0), _kCacheTrack = null;   // |curvature| per sample; _kCacheTrack is a def ID, never the track (see below)
     const _kAnon = new WeakMap();   // id-less tracks: keyed on the object, weakly, so it pins nothing (#4343)
+    const _gSmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0] };   // Tracks.sample scratch for the grade column of _kCache
 
     // The circuit now loaded, in the same form persistOrder() stamps.
     function hereId() { return (G.track && G.track.def && G.track.def.id) || null; }
@@ -186,6 +187,12 @@ const Quali = (function () {
       const accel = (shape ? G.aTop() / paceNow() * shape.pace : G.aTop()) * grip;
       const brake = G.BRAKE * grip;
       const vFree = shape ? shape.free : 0, cornerK = shape ? shape.corner : 1;
+      // X-MODE'S TOP SPEED, where the driven car opens it: inside the circuit's activation zones
+      // (game.js inAeroZone; vmax *= 1 + xVmaxGain·aeroX), never through the corners between them. At PACE 1
+      // few zones are long enough to reach it; at PACE 0.44 most are (the run to top speed scales with
+      // PACE), so a zone-blind model ran Monza's straights 4-10 % slow at the bottom notch (#8151).
+      const xMul = new Float64Array(m).fill(1);
+      if (shape && shape.xGain > 0 && track === G.track) for (const z of G.aeroZones) for (let i = Math.ceil(z.start / ds); i * ds < z.end; i++) xMul[i % m] = 1 + shape.xGain;
 
       // 1. cornering limit at each sample. The |curvature| samples are pure
       // track geometry — cached across the ~22 per-car calls of one sheet
@@ -203,24 +210,36 @@ const Quali = (function () {
       // through a WeakMap instead, which pins nothing.
       const _kId = (track && track.def && track.def.id) || null;
       const anon = _kId == null && track && typeof track === "object";
+      // kc[m + i]: THE GRADE, as the driven car feels it (game.js: clamp(-GRAVITY_SLOPE·slope, ±ACCEL/2), NOT
+      // pace-scaled). At PACE 0.44 the car pulls 3.1 m/s² and Monaco's climb takes up to 3.5 of it back, so a
+      // grade-blind model ran its opening sector ~20 % quick and drifted off the driven field as the slider fell (#8151).
       let kc = anon ? _kAnon.get(track) : (_kCacheTrack === _kId ? _kCache : null);
-      if (!kc || kc.length !== m) {
-        kc = new Float64Array(m);
-        for (let i = 0; i < m; i++) kc[i] = Math.abs(Tracks.curvature(track, (i / m) * total));
+      if (!kc || kc.length !== 2 * m) {
+        kc = new Float64Array(2 * m);
+        const gMax = PhysicsConsts.ACCEL * 0.5;
+        for (let i = 0; i < m; i++) {
+          kc[i] = Math.abs(Tracks.curvature(track, (i / m) * total));
+          Tracks.sample(track, (i / m) * total, _gSmp);
+          kc[m + i] = Math.max(-gMax, Math.min(gMax, -PhysicsConsts.GRAVITY_SLOPE * _gSmp.t[1]));
+        }
         if (anon) _kAnon.set(track, kc);
         else { _kCacheTrack = _kId; _kCache = kc; }
       }
       const v = new Float64Array(m);
+      // The driven AI's speed-keyed envelope (AiDrive.cornerSpeed: LAT_MAX·(1 + DOWNFORCE·(v/vTop)²), #7922):
+      // a flat sqrt(latMax/k) left the model ~12 % slow once the wings grew, past the CALIB sanity band.
+      const aero = typeof AiDrive !== "undefined" && AiDrive.cornerSpeed, pace = paceNow(), VMAX = PhysicsConsts.VMAX;
       for (let i = 0; i < m; i++) {
         const k = kc[i];
-        v[i] = k > 1e-5 ? Math.min(vCap, Math.sqrt(latMax / k) * cornerK) : vCap;
+        const cap = vCap * xMul[i];
+        v[i] = k > 1e-5 ? Math.min(cap, (aero ? AiDrive.cornerSpeed(k, latMax, pace, VMAX) : Math.sqrt(latMax / k)) * cornerK) : cap;
       }
 
       for (let pass = 0; pass < 2; pass++)
         for (let i = 0; i < m; i++) {
           const j = (i + 1) % m;
-          const a = vFree ? accel * Math.max(0.02, 1 - v[i] / vFree) : accel;
-          const reach = Math.sqrt(v[i] * v[i] + 2 * a * ds);
+          const a = (vFree ? accel * Math.max(0.02, 1 - v[i] / (vFree * xMul[i])) : accel) + kc[m + i];
+          const reach = Math.sqrt(Math.max(1, v[i] * v[i] + 2 * a * ds));
           if (v[j] > reach) v[j] = reach;
         }
 
@@ -228,7 +247,7 @@ const Quali = (function () {
       for (let pass = 0; pass < 2; pass++)
         for (let i = m - 1; i >= 0; i--) {
           const j = (i + 1) % m;
-          const reach = Math.sqrt(v[j] * v[j] + 2 * brake * ds);
+          const reach = Math.sqrt(v[j] * v[j] + 2 * Math.max(0.1 * brake, brake - kc[m + i]) * ds);
           if (v[i] > reach) v[i] = reach;
         }
 
@@ -264,7 +283,10 @@ const Quali = (function () {
     function carLap(c, track, grip, raw) {
       const k = c.tier != null && typeof AiDrive != "undefined" && AiDrive.paceTrim ? AiDrive.paceTrim(Teams.TIER_V[c.tier] * c.skill) : 1;
       const free = G.vTop() * Math.min(PhysicsConsts.BAND_CEIL || 1, c.tierV * c.skill * PhysicsConsts.diffRow(G.difficulty).ai * k);
-      const t = lapTime(track, free, grip, { pace: paceNow(), free, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
+      // A human seat reads the neutral AI wing here, not its live setup (aeroLoad follows the player's slider and
+      // the career on the device): the sheet is the same whichever seat is human (#5786), as wingFor() does for the grip.
+      const xGain = typeof G.xVmaxGain === "function" ? G.xVmaxGain(c.human ? { human: false } : c) : 0;
+      const t = lapTime(track, free, grip, { pace: paceNow(), free, xGain, corner: PACE_CORNER * Math.min(cornerCeil(), cornerFor(c.skill) * k) * wingFor(c) });
       return raw ? t : calibFor(track) * t;
     }
 

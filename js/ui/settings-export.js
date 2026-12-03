@@ -128,17 +128,17 @@ const SPEC = [
   // the `(pointer: coarse)` block of css/tokens.css owns the touch numbers so a
   // phone is right on its FIRST paint, and js/ui/scale.js mirrors them. null is
   // the honest default to report — a stored number is the change.
-  { k: "uiScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null follows viewport: 115% on fine-pointer windows at least 1600×900 CSS px, 70% on phones, 109% on other touch screens, 100% otherwise)" },
-  { k: "hudScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = 100%)" },
-  { k: "hudBtnScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = factory size: phone 143.25, tablet 125, fine pointer 100; displayed as 100%)" },
-  { k: "hudBotKeep", lane: "json", group: "display", def: null, src: "js/ui/scale.js gear row kept on BUTTON SIZE moves (null = none)" },
-  { k: "hudBtnOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js (null = 100%)" },
-  { k: "hudBtnShape", lane: "json", group: "display", def: null, src: "js/ui/dock-layout.js BUTTON SHAPE (null = AUTO)", oneOf: ["round", "squircle", "square", "arch", "shield", "paddle-left", "paddle-right", "leaf"] },
-  { k: "hudPanelOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js PANEL OPACITY (null = 100%; HIGH CONTRAST keeps plates solid)" },
+  { k: "uiScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null follows viewport: 115% on fine-pointer windows at least 1600×900 CSS px, 70% on phones, 109% on other touch screens, 100% otherwise)", scope: ["ui"] },
+  { k: "hudScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = 100%)", scope: ["ui"] },
+  { k: "hudBtnScale", lane: "json", group: "display", def: null, src: "js/ui/scale.js + css/tokens.css (null = factory size: phone 143.25, tablet 125, fine pointer 100; displayed as 100%)", scope: ["input"] },
+  { k: "hudBotKeep", lane: "json", group: "display", def: null, src: "js/ui/scale.js gear row kept on BUTTON SIZE moves (null = none)", scope: ["input"] },
+  { k: "hudBtnOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js (null = 100%)", scope: ["input"] },
+  { k: "hudBtnShape", lane: "json", group: "display", def: null, src: "js/ui/dock-layout.js BUTTON SHAPE (null = AUTO)", oneOf: ["round", "squircle", "square", "arch", "shield", "paddle-left", "paddle-right", "leaf"], scope: ["input"] },
+  { k: "hudPanelOpacity", lane: "json", group: "display", def: null, src: "js/ui/scale.js PANEL OPACITY (null = 100%; HIGH CONTRAST keeps plates solid)", scope: ["ui"] },
   { k: "motion", lane: "json", group: "a11y", def: null, src: "js/ui/title-fx.js REDUCE MOTION (null/auto = follow OS; reduce=ON; off; legacy on → auto)", oneOf: ["auto", "reduce", "off", "on"] },
   { k: "focusRing", lane: "json", group: "a11y", def: "high", src: "js/ui/a11y-opts.js KEYBOARD FOCUS", oneOf: ["standard", "high"] },
   { k: "cbCues", lane: "json", group: "a11y", def: "auto", src: "js/ui/a11y-opts.js COLOURBLIND CUES", oneOf: ["auto", "off", "on"] },
-  { k: "holdMode", lane: "json", group: "a11y", def: { throttle: "hold", lookBack: "hold" }, src: "js/ui/a11y-opts.js GAS / LOOK BACK hold mode" },
+  { k: "holdMode", lane: "json", group: "a11y", def: { throttle: "hold", lookBack: "hold" }, src: "js/ui/a11y-opts.js GAS / LOOK BACK hold mode", scope: ["input"] },
   { k: "titleIntro", lane: "json", group: "appearance", def: "full", src: "js/ui/title-fx.js TITLE INTRO (full | quick | off)", oneOf: ["full", "quick", "off"] },
   { k: "menuWash", lane: "json", group: "appearance", def: "full", src: "js/ui/title-fx.js MENU WASH (full | medium | soft | off)", oneOf: ["full", "medium", "soft", "off"] },
   { k: "titleButtonStyle", lane: "json", group: "appearance", def: "auto", src: "js/ui/title-fx.js BUTTON STYLE", oneOf: ["auto", "racing", "flat"] },
@@ -164,7 +164,7 @@ const SPEC = [
   { k: "spatialUpscale", lane: "raw", group: "display", def: "0", src: "js/ui/scale.js + GLX/WGX/TLX SGSR (UPSCALING-2026-09 §6–7; OFF by default)" },
   { k: "occlusionCull", lane: "raw", group: "display", def: "0", src: "js/ui/scale.js OCCLUSION row + GLX hardware depth queries (js/render/glx/chunked.js; GLX only, OFF by default)" },
   { k: "buildWorker", lane: "raw", group: "display", def: "1", src: "js/track/build-client.js BUILD IN BACKGROUND (unset = ON when multi-core; \"0\"/\"1\" force)", oneOf: ["0", "1"], perDevice: true },
-  { k: "portraitOk", lane: "raw", group: "display", def: "0", src: "js/game.js RACE IN PORTRAIT (\"1\" = race upright, else the rotate blocker)", oneOf: ["0", "1"] },
+  { k: "portraitOk", lane: "raw", group: "display", def: "0", src: "js/game.js RACE IN PORTRAIT (\"1\" = race upright, else the rotate blocker)", oneOf: ["0", "1"], scope: ["ui"] },
   { k: "debris", lane: "raw", group: "display", def: "0", src: "js/ui/post-fx-opts.js (PostFxOpts.debris) + js/physics/debris-world.js create() (only \"1\" is on)" },
   { k: "gfxSsao", lane: "raw", group: "display", def: () => typeof PostFxOpts !== "undefined" && !PostFxOpts.defaultSsao() ? "0" : "1", perDevice: true, src: "js/ui/post-fx-opts.js AMBIENT OCCLUSION (only \"0\" is off; game.js zeroes po.ssao + po.contact)", oneOf: ["0", "1"] },
   { k: "gfxGodrays", lane: "raw", group: "display", def: "1", src: "js/ui/post-fx-opts.js GOD-RAYS (only \"0\" is off; game.js zeroes po.godray + po.lampVol)", oneOf: ["0", "1"] },
@@ -237,44 +237,44 @@ const SPEC = [
   { k: "cockpitSeat", lane: "raw", group: "camera", def: "fwd", src: "js/camera/cockpit-opts.js CHOICES.seat", oneOf: ["std", "low", "high", "fwd"] },
   { k: "cockpitInterior", lane: "raw", group: "camera", def: "team", src: "js/camera/cockpit-opts.js CHOICES.interior", oneOf: ["carbon", "team", "suede", "ribbed", "classic"] },
   { k: "cockpitTurnChaseLead", lane: "raw", group: "camera", def: "0.4", src: "js/camera/cockpit-opts.js LEAD_DEFAULT" },
-  { k: "lookBackLatch", lane: "json", group: "camera", def: false, src: "js/camera/feel.js LOOK BACK LATCH (hold vs press-to-latch)" },
+  { k: "lookBackLatch", lane: "json", group: "camera", def: false, src: "js/camera/feel.js LOOK BACK LATCH (hold vs press-to-latch)", scope: ["input"] },
   { k: "speedVignette", lane: "json", group: "camera", def: false, src: "js/camera/feel.js SPEED VIGNETTE (off by default)" },
   { k: "impactHold", lane: "json", group: "camera", def: true, src: "js/camera/feel-fx.js IMPACT HOLD (feel.js row; #7095)" },
   // LIGHTING TUNER (js/lighting)
   { k: "lightTune", mergeDepth: 2, lane: "json", group: "lighting", def: {}, src: "js/lighting/knobs.js TUNE_DEFS (the file holds {\"track|tod|weather\":{knob:value}} edits)" },
   // DRIVING / RACE RULES (js/game.js, js/race/race-control.js)
-  { k: "steerMode", lane: "json", group: "driving", def: "buttons", oneOf: ["tilt", "buttons", "touch"], src: "js/game.js" },
-  { k: "manual", lane: "json", group: "driving", def: false, src: "js/game.js" },
-  { k: "autoThrottle", lane: "json", group: "driving", def: false, src: "js/game.js (XAG 107: a held accelerator is an input barrier)" },
-  { k: "mirrorControls", lane: "json", group: "driving", def: false, src: "js/game.js (left-handed dock)" },
+  { k: "steerMode", lane: "json", group: "driving", def: "buttons", oneOf: ["tilt", "buttons", "touch"], src: "js/game.js", scope: ["input"] },
+  { k: "manual", lane: "json", group: "driving", def: false, src: "js/game.js", scope: ["aids"] },
+  { k: "autoThrottle", lane: "json", group: "driving", def: false, src: "js/game.js (XAG 107: a held accelerator is an input barrier)", scope: ["input", "aids"] },
+  { k: "mirrorControls", lane: "json", group: "driving", def: false, src: "js/game.js (left-handed dock)", scope: ["input"] },
   { k: "dockLayout", lane: "json", group: "driving", def: null, src: "js/ui/dock-layout.js (touch control placement, spacing, layout, sizes and shapes by steering scheme)", whole: true,
     normalize: v => {
       if (v === null) return null;
       if (typeof DockLayout === "undefined" || !isObj(v) || Object.hasOwn(v, "v") || !DockLayout.SCHEMES.some(k => isObj(v[k]))) return undefined;
       const clean = DockLayout.normalize(v);
       return !clean.byIsland && DockLayout.SCHEMES.every(k => DockLayout.isIdentity(clean[k])) ? null : clean;
-    } },
+    }, scope: ["input"] },
   // PER-DEVICE STEERING (js/input/steer-tuning.js). Each defaults to the notch
   // that reproduces exactly what shipped, so an absent key is a no-op.
-  { k: "tiltCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider" },
-  { k: "touchSteeringGuide", lane: "json", group: "driving", def: "ring", oneOf: ["ring", "wheel"], src: "js/input/touch-button-actions.js (touch steering guide)" },
-  { k: "touchCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider" },
-  { k: "padCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider" },
-  { k: "touchRange", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js touchRangeFromSlider (0.12 of the long edge at 5)" },
-  { k: "touchDragSpeed", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js touchSpeedFromSlider (1 = off, the default; 10 = full ADAPTIVE BUTTONS shed on drag range)" },
-  { k: "dragSmooth", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js dragCutoffFromSlider (1 = filter off)" },
-  { k: "digitalRate", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js steerRateFromSlider (KEY_RAMP_IN)" },
+  { k: "tiltCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider", scope: ["input", "advanced"] },
+  { k: "touchSteeringGuide", lane: "json", group: "driving", def: "ring", oneOf: ["ring", "wheel"], src: "js/input/touch-button-actions.js (touch steering guide)", scope: ["input"] },
+  { k: "touchCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider", scope: ["input", "advanced"] },
+  { k: "padCurve", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js curveTrimFromSlider", scope: ["input", "advanced"] },
+  { k: "touchRange", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js touchRangeFromSlider (0.12 of the long edge at 5)", scope: ["input", "advanced"] },
+  { k: "touchDragSpeed", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js touchSpeedFromSlider (1 = off, the default; 10 = full ADAPTIVE BUTTONS shed on drag range)", scope: ["input", "advanced"] },
+  { k: "dragSmooth", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js dragCutoffFromSlider (1 = filter off)", scope: ["input", "advanced"] },
+  { k: "digitalRate", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js steerRateFromSlider (KEY_RAMP_IN)", scope: ["input", "advanced"] },
   { k: "digitalRecenterRate", lane: "json", group: "steering", def: 0, src: "js/input/steer-tuning.js steerReturnRateFromSlider",
     normalize: v => Number.isInteger(v) && v >= 0 && v <= 10 ? v : undefined },
-  { k: "analogSpeedSteer", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js analogSpeedFromSlider (1 = off)" },
-  { k: "haptics", lane: "json", group: "driving", def: 6, src: "js/input/steer-tuning.js (scales Input.vibrate and Input.rumble)" },
-  { k: "triggerHaptics", lane: "json", group: "driving", def: true, src: "js/input/steer-tuning.js (L2/R2 trigger-rumble; falls back to dual-rumble when off or unsupported)" },
-  { k: "padDeadzone", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js (percent of stick travel)" },
-  { k: "padGasDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of gas trigger or pedal travel)" },
-  { k: "padBrakeDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of brake trigger or pedal travel)" },
-  { k: "padSaturation", lane: "json", group: "driving", def: 0, src: "js/input/steer-tuning.js (percent short of the rim that is full lock)" },
-  { k: "padLabels", lane: "json", group: "driving", def: "auto", src: "js/ui/key-binds.js (Xbox/PlayStation/Nintendo button names)" },
-  { k: "padAxes", lane: "json", group: "driving", def: null, src: "js/ui/key-binds.js wheel wizard (axis indices + signs)" },
+  { k: "analogSpeedSteer", lane: "json", group: "driving", def: 1, src: "js/input/steer-tuning.js analogSpeedFromSlider (1 = off)", scope: ["input", "advanced"] },
+  { k: "haptics", lane: "json", group: "driving", def: 6, src: "js/input/steer-tuning.js (scales Input.vibrate and Input.rumble)", scope: ["input", "advanced"] },
+  { k: "triggerHaptics", lane: "json", group: "driving", def: true, src: "js/input/steer-tuning.js (L2/R2 trigger-rumble; falls back to dual-rumble when off or unsupported)", scope: ["input", "advanced"] },
+  { k: "padDeadzone", lane: "json", group: "driving", def: 5, src: "js/input/steer-tuning.js (percent of stick travel)", scope: ["input", "advanced"] },
+  { k: "padGasDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of gas trigger or pedal travel)", scope: ["input", "advanced"] },
+  { k: "padBrakeDeadzone", lane: "json", group: "driving", def: 12, normalize: pedalDeadzonePercent, src: "js/input/steer-tuning.js (percent of brake trigger or pedal travel)", scope: ["input", "advanced"] },
+  { k: "padSaturation", lane: "json", group: "driving", def: 0, src: "js/input/steer-tuning.js (percent short of the rim that is full lock)", scope: ["input", "advanced"] },
+  { k: "padLabels", lane: "json", group: "driving", def: "auto", src: "js/ui/key-binds.js (Xbox/PlayStation/Nintendo button names)", scope: ["input"] },
+  { k: "padAxes", lane: "json", group: "driving", def: null, src: "js/ui/key-binds.js wheel wizard (axis indices + signs)", scope: ["input"] },
   { k: "padProfiles", lane: "json", group: "driving", def: { v: 1, devices: [], legacyClaimed: false }, src: "js/input/controller-profiles.js",
     normalize: (v) => {
       if (typeof ControllerProfiles === "undefined" || !isObj(v) || ("v" in v && v.v !== 1)
@@ -288,8 +288,8 @@ const SPEC = [
       if (v.v === 1 && !("legacyClaimed" in v)) delete raw.legacyClaimed;
       const clean = ControllerProfiles.clean(raw);
       return clean.devices.length === raw.devices.length ? clean : undefined;
-    } },
-  { k: "conditionCues", lane: "json", group: "driving", def: true, src: "js/ui/condition-cue-controls.js" },
+    }, scope: ["input"] },
+  { k: "conditionCues", lane: "json", group: "driving", def: true, src: "js/ui/condition-cue-controls.js", scope: ["aids"] },
   { k: "padRest", lane: "json", group: "driving", def: 0, src: "js/ui/key-binds.js CALIBRATE STICK (steer-axis rest offset per pad: {[padId]: v}, |v| <= 0.5; a legacy scalar is adopted by the first pad that drives; 0 = uncalibrated)",
     // A legacy scalar OR the per-pad map (Input.setPadRest's rule); typeOk(map, 0) skipped every calibrated
     // pad on LOAD SETTINGS, so the stick drifted on the new device (B·H11 hunt). `freeShape`: normalize owns it.
@@ -301,31 +301,31 @@ const SPEC = [
       const out = {};
       for (const id of Object.keys(v).slice(0, 16)) if (ok(v[id])) out[id.slice(0, 120)] = v[id];
       return Object.keys(out).length ? out : undefined;
-    } },
-  { k: "aeroMode", lane: "json", group: "driving", def: "manual", src: "js/game.js" },
+    }, scope: ["input"] },
+  { k: "aeroMode", lane: "json", group: "driving", def: "manual", src: "js/game.js", scope: ["aids"] },
   { k: "drivingLine", lane: "json", group: "driving", def: "full", oneOf: ["off", "corner", "full"], src: "js/game.js" },
   // DRIVING LINE prefs (js/ui/driving-line-opts.js) — separate from the mode
   // above. NOT `brakeCue` — that row is the steering panel's 1-10 slider below.
   // The two shared one key until 6ee62f21; a settings file written before the
   // rename carries the slider's number, which driving-line-opts ignores.
-  { k: "drivingLinePalette", lane: "json", group: "driving", def: "f1", src: "js/ui/driving-line-opts.js" },
-  { k: "drivingLineOpacity", lane: "json", group: "driving", def: "normal", src: "js/ui/driving-line-opts.js" },
-  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js" },
+  { k: "drivingLinePalette", lane: "json", group: "driving", def: "f1", src: "js/ui/driving-line-opts.js", scope: ["line"] },
+  { k: "drivingLineOpacity", lane: "json", group: "driving", def: "normal", src: "js/ui/driving-line-opts.js", scope: ["line"] },
+  { k: "lineBrakeCue", lane: "json", group: "driving", def: "off", src: "js/ui/driving-line-opts.js", scope: ["aids"] },
   // APPEARANCE (js/ui/appearance-opts.js) — theme + dual accents
   { k: "uiTheme", lane: "json", group: "appearance", def: "dark", src: "js/ui/appearance-opts.js", oneOf: ["dark", "light", "system", "endurance", "drafting"] },
   { k: "menuAccent", lane: "json", group: "appearance", def: "ember", src: "js/ui/appearance-opts.js" },
   { k: "hudAccent", lane: "json", group: "appearance", def: "team", src: "js/ui/appearance-opts.js" },
   { k: "menuAccentHex", lane: "json", group: "appearance", def: "#e10600", src: "js/ui/appearance-opts.js" },
   { k: "hudAccentHex", lane: "json", group: "appearance", def: "#e10600", src: "js/ui/appearance-opts.js" },
-  { k: "textSize", lane: "json", group: "appearance", def: "normal", src: "js/ui/appearance-opts.js TEXT SIZE", oneOf: ["normal", "large", "larger"] },
-  { k: "uiContrast", lane: "json", group: "appearance", def: "off", src: "js/ui/appearance-opts.js HIGH CONTRAST", oneOf: ["off", "high"] },
+  { k: "textSize", lane: "json", group: "appearance", def: "normal", src: "js/ui/appearance-opts.js TEXT SIZE", oneOf: ["normal", "large", "larger"], scope: ["access"] },
+  { k: "uiContrast", lane: "json", group: "appearance", def: "off", src: "js/ui/appearance-opts.js HIGH CONTRAST", oneOf: ["off", "high"], scope: ["access"] },
   { k: "appIcon", lane: "json", group: "appearance", def: "default", src: "js/ui/appearance-opts.js APP ICON", oneOf: ["default", "A", "B", "C", "D", "E", "F"] },
-  { k: "cvdMode", lane: "json", group: "appearance", def: "off", src: "js/ui/appearance-opts.js COLOUR VISION", oneOf: ["off", "deutan", "protan", "tritan"] },
-  { k: "captions", lane: "json", group: "appearance", def: "on", src: "js/ui/captions.js CAPTIONS", oneOf: ["on", "off", "spoken"] },
-  { k: "captionSize", lane: "json", group: "appearance", def: "medium", src: "js/ui/captions.js CAPTION SIZE", oneOf: ["small", "medium", "large"] },
-  { k: "captionPos", lane: "json", group: "appearance", def: "auto", src: "js/ui/captions.js CAPTION POSITION", oneOf: ["auto", "top", "bottom", "mirror"] },
-  { k: "captionBg", lane: "json", group: "appearance", def: 82, src: "js/ui/captions.js CAPTION BACKGROUND (40–100)" },
-  { k: "captionSpeakerInk", lane: "json", group: "appearance", def: "on", src: "js/ui/captions.js SPEAKER COLOUR", oneOf: ["on", "off"] },
+  { k: "cvdMode", lane: "json", group: "appearance", def: "off", src: "js/ui/appearance-opts.js COLOUR VISION", oneOf: ["off", "deutan", "protan", "tritan"], scope: ["access"] },
+  { k: "captions", lane: "json", group: "appearance", def: "on", src: "js/ui/captions.js CAPTIONS", oneOf: ["on", "off", "spoken"], scope: ["access"] },
+  { k: "captionSize", lane: "json", group: "appearance", def: "medium", src: "js/ui/captions.js CAPTION SIZE", oneOf: ["small", "medium", "large"], scope: ["access"] },
+  { k: "captionPos", lane: "json", group: "appearance", def: "auto", src: "js/ui/captions.js CAPTION POSITION", oneOf: ["auto", "top", "bottom", "mirror"], scope: ["access"] },
+  { k: "captionBg", lane: "json", group: "appearance", def: 82, src: "js/ui/captions.js CAPTION BACKGROUND (40–100)", scope: ["access"] },
+  { k: "captionSpeakerInk", lane: "json", group: "appearance", def: "on", src: "js/ui/captions.js SPEAKER COLOUR", oneOf: ["on", "off"], scope: ["access"] },
   { k: "speedUnits", lane: "json", group: "appearance", def: "kmh", src: "js/ui/appearance-opts.js SPEED UNITS", oneOf: ["kmh", "mph"] },
   { k: "menuHelp", lane: "json", group: "appearance", def: "on", src: "js/ui/appearance-opts.js HELP TEXT (on = SHOW | off = HIDE)", oneOf: ["on", "off"] },
   { k: "homeScene", lane: "json", group: "appearance", def: "static", src: "js/ui/appearance-studio.js", oneOf: ["auto", "garage", "night", "studio", "track", "pitlane", "static", "photo"] },
@@ -348,11 +348,11 @@ const SPEC = [
   { k: "aiPace", lane: "json", group: "driving", def: "scripted", src: "js/game.js / js/physics/ai-band.js", oneOf: ["scripted", "catchup"] },
   // Keys real UI writes (checked against every store.set call site): player
   // preferences by the file's own definition, beside difficulty/raceGrid/caution.
-  { k: "drivingCoach", lane: "json", group: "driving", def: false, src: "js/race/driving-coach.js" },
-  { k: "throttleLatch", lane: "json", group: "driving", def: false, src: "js/game.js" },
-  { k: "pedalSlide", lane: "json", group: "driving", def: "instant", oneOf: ["instant", "ease"], src: "js/input/steer-tuning.js PEDAL SLIDE row → Input.setPedalSlide (#5996)" },
+  { k: "drivingCoach", lane: "json", group: "driving", def: false, src: "js/race/driving-coach.js", scope: ["aids"] },
+  { k: "throttleLatch", lane: "json", group: "driving", def: false, src: "js/game.js", scope: ["input"] },
+  { k: "pedalSlide", lane: "json", group: "driving", def: "instant", oneOf: ["instant", "ease"], src: "js/input/steer-tuning.js PEDAL SLIDE row → Input.setPedalSlide (#5996)", scope: ["input"] },
   { k: "touchButtonProfiles", lane: "json", group: "driving", def: null, perDevice: true, whole: true, src: "js/input/pedal-travel.js",
-    normalize: v => v === null ? null : typeof PedalTravel !== "undefined" ? PedalTravel.normalizeProfiles(v) : undefined },
+    normalize: v => v === null ? null : typeof PedalTravel !== "undefined" ? PedalTravel.normalizeProfiles(v) : undefined, scope: ["input"] },
   { k: "phoneButtonProfiles", lane: "json", group: "driving", def: { v: 1, buttons: {} }, perDevice: true, whole: true, src: "js/input/pedal-travel.js",
     normalize: v => v === null ? null : typeof PedalTravel !== "undefined" ? PedalTravel.normalizeProfiles(v, true) : undefined },
   { k: "controlButtonPresets", lane: "json", group: "controls", def: null, freeShape: true, whole: true, src: "js/input/controller-profiles.js",
@@ -394,15 +394,15 @@ const SPEC = [
   { k: "steerSpeed", lane: "json", group: "steering", def: 7, src: "js/input/steer-tuning.js" },
   { k: "carWeight", lane: "json", group: "steering", def: (G) => (G && G.gfx && G.gfx.isMobile) ? 10 : 5, src: "js/input/steer-tuning.js (10 on a touch device, 5 on a pointer — see the comment there)", perDevice: true },
   { k: "adaptiveButtons", lane: "json", group: "steering", def: 6, src: "js/input/steer-tuning.js",
-    subsystem: "the driving model: moves tests/data/physics-baseline.json" },
+    subsystem: "the driving model: moves tests/data/physics-baseline.json", scope: ["aids"] },
   { k: "brakeCue", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js",
-    normalize: v => v === "on" || v === "off" ? undefined : v },
-  { k: "gripSteer", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF; own-state cap via js/physics/grip-steer.js)" },
-  { k: "audioCues", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (js/audio/driving-cues.js; 1 = OFF)" },
-  { k: "drivingHelp", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF)" },
+    normalize: v => v === "on" || v === "off" ? undefined : v, scope: ["aids"] },
+  { k: "gripSteer", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF; own-state cap via js/physics/grip-steer.js)", scope: ["aids"] },
+  { k: "audioCues", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (js/audio/driving-cues.js; 1 = OFF)", scope: ["aids"] },
+  { k: "drivingHelp", lane: "json", group: "steering", def: 1, src: "js/input/steer-tuning.js (1 = OFF)", scope: ["aids"] },
   { k: "pace", lane: "json", group: "steering", def: 11, src: "js/input/steer-tuning.js PACE_DEF",
     subsystem: "GROUND-SPEED SCALE for every car: 1.06^(v-14), so notch 11 is 84% of reference and notch 7 is 67% — a 21% slower game" },
-  { k: "raceLine", lane: "json", group: "steering", def: 0, src: "js/input/steer-tuning.js" },
+  { k: "raceLine", lane: "json", group: "steering", def: 0, src: "js/input/steer-tuning.js", scope: ["aids"] },
   { k: "steerSchema", lane: "json", group: "steering", def: 1, info: true, src: "js/input/steer-tuning.js STEER_SCHEMA (migration version — boot writes the current one, so never a change)" },
   // CONTROLS (js/input/input.js tables, js/ui/key-binds.js)
   { k: "keys", lane: "json", group: "controls", def: null, src: "js/input/input.js KEY_ACTIONS", changed: () => !(typeof Input !== "undefined" && Input.keysAreDefault && Input.keysAreDefault()) },
@@ -474,9 +474,9 @@ function engineTable(fn) {
 // holds career saves, lap records and OAuth tokens under the same namespace,
 // and nothing outside these five shapes is ever read.
 const GARAGE_FORMAT = "apex26-garage-v1";
-// careerSetup.<flavour>.<slot>.<team> is a career's own setup sheet (#5036, SetupTune.keyFor):
-// it travels with the garage, and only applies where the slot holds the career whose seed it carries.
-const GARAGE_PREFIXES = ["parts.", "livery.", "setup.", "setupPresets.", "careerSetup."];   // + ".custom." under livery
+// careerSetup.<f>.<slot>.<team> (#5036) rides its slot in the CAREER file (#7937 m1-m3): the garage
+// neither writes nor resets it (m4); applyGarage still reads it from an older file.
+const GARAGE_PREFIXES = ["parts.", "livery.", "setup.", "setupPresets."];   // + ".custom." under livery
 const GARAGE_SINGLES = ["customTeam", "customLogo", "team", "driver"];
 const GARAGE_EXCLUDED = "career and season saves, lap records, ghosts, settings, tuners, control bindings, accounts";
 // A key is a garage key if it is one of the four singles or begins with a
@@ -603,7 +603,7 @@ function garageValue(k, v) {
     }
     return out;
   }
-  if (k.indexOf("setup.") === 0 || k.indexOf("careerSetup.") === 0) {
+  if (k.indexOf("setup.") === 0) {
     // SetupTune clamps each field on read; here only the size is bounded.
     return v && typeof v === "object" && !Array.isArray(v) && JSON.stringify(v).length <= 4096 ? v : undefined;
   }

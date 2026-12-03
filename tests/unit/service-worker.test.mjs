@@ -3131,3 +3131,82 @@ for (const [label, ahead] of [["the cache-name read", 1], ["the precached copy",
   assert.equal(harness.stores.has("apex26-322"), false);
   assert.ok(reads >= 2, "version.json was re-read after the mismatch");
 });
+
+// #7918 m4 (#6609 D2 b): the install precaches the scenery of the default circuit
+// plus the last 3 the player built, not all 52 closures. Circuit defs stay precached.
+const SCENERY_RE = /\/js\/circuits\/scenery\/([a-z0-9_]+)\.js/;
+async function installSceneryIds(h, calls) {
+  calls.length = 0;
+  await h.lifecycleEvent("install").done();
+  return [...new Set(calls.map((p) => (SCENERY_RE.exec(p) || [])[1]).filter(Boolean))].sort();
+}
+function sceneryHarness() {
+  const ordinary = installFetch(), calls = [];
+  const h = createHarness({ fetchImpl: async (request, init) => {
+    calls.push(new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`).pathname);
+    return ordinary(request, init);
+  } });
+  return { h, calls };
+}
+
+test("a first install precaches the default and cold first-race scenery, and every circuit def (#7918 m4)", async () => {
+  const { h, calls } = sceneryHarness();
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monza"]);
+  const defs = calls.filter((p) => /^\/js\/circuits\/[a-z0-9_]+\.js$/.test(p));
+  const declared = SW_SOURCE.match(/"js\/circuits\/[a-z0-9_]+\.js"/g).length;
+  assert.equal(defs.length, declared, "all circuit defs are still install-precached");
+  const status = JSON.parse(await h.stores.get("apex26-321").get(`${ORIGIN}/__apex_offline_status__`).text());
+  assert.deepEqual(status.optional.filter((u) => SCENERY_RE.test("/" + u)).map((u) => SCENERY_RE.exec("/" + u)[1]), ["bahrain", "monza"],
+    "an unplayed circuit's scenery is not counted missing offline (nor retried)");
+});
+
+test("scenery fetches record the last 3 built circuits; the next install keeps them (#7918 m4)", async () => {
+  const { h, calls } = sceneryHarness();
+  await h.lifecycleEvent("install").done();
+  for (const id of ["spa", "monza", "spa", "suzuka", "monaco"]) {
+    const ev = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/${id}.js?v=321`));
+    await ev.responsePromise;
+    await Promise.all(ev.lifetimes);
+  }
+  const recent = await h.stores.get("apex26-meta").get(`${ORIGIN}/__apex_recent_circuits__`).clone().json();
+  assert.deepEqual(recent, ["monaco", "suzuka", "spa"], "most recent first, deduplicated, at most 3");
+  h.stores.delete("apex26-321");
+  assert.deepEqual(await installSceneryIds(h, calls), ["bahrain", "monaco", "monza", "spa", "suzuka"]);
+  const unplayed = h.fetchEvent(new Request(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`));
+  assert.equal(await (await unplayed.responsePromise).text(), "asset", "an unplayed circuit is fetched on pick");
+  await Promise.all(unplayed.lifetimes);
+  assert.ok(h.stores.get("apex26-321").has(`${ORIGIN}/js/circuits/scenery/cota.js?v=321`), "and runtime-cached");
+});
+
+test("the SW's default circuit is the picker's first circuit (#7918 m4)", async () => {
+  const meta = await readFile(new URL("../../js/track/circuit-meta.js", import.meta.url), "utf8");
+  const first = /D\.push\(\{"id":"([a-z0-9_]+)"/.exec(meta)[1];
+  assert.equal(/const DEFAULT_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], first);
+  assert.equal(Number.isNaN(Number("meta")), true, "apex26-meta is never read as a build (cacheBuild)");
+});
+
+test("the cold first-race circuit is the one perf-sw-cache-hit races (#7918 m4)", async () => {
+  const spec = await readFile(new URL("../specs/perf-sw-cache-hit.spec.js", import.meta.url), "utf8");
+  const raced = /__apex\.race\("([a-z0-9_]+)"\)/.exec(spec)[1];
+  assert.equal(/const FIRST_RACE_CIRCUIT = "([a-z0-9_]+)"/.exec(SW_SOURCE)[1], raced);
+});
+
+// #7918 m7 (#7492 phase 2 Done-when): with version.json at N+1 under worker N, no apex26-<N+1>
+// cache is created by a runtime put; the page still gets its response. Its own build's
+// generation (evicted, then re-created and repaired, #6629) is still written.
+test("an old worker that read a newer version.json never creates apex26-<N+1> (#7918 m7)", async () => {
+  for (const [workerBuild, want] of [[321, false], [322, true]]) {
+    const h = createHarness({ workerURL: `${ORIGIN}/sw.js?v=${workerBuild}`, fetchImpl: async (request) => {
+      const url = new URL(typeof request === "string" ? request : request.url, `${ORIGIN}/`);
+      if (url.pathname.endsWith("/version.json")) return new Response('{"build":322}', { status: 200 });
+      return new Response("fresh", { status: 200 });
+    } });
+    h.stores.set("apex26-321", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+    for (const u of [`${ORIGIN}/assets/sfx.ogg`, `${ORIGIN}/assets/pack/manifest.json`, `${ORIGIN}/js/data/hub.js?v=322`]) {
+      const ev = h.fetchEvent(new Request(u));
+      assert.equal(await (await ev.responsePromise).text(), "fresh", u);
+      await Promise.all(ev.lifetimes);
+    }
+    assert.equal(h.stores.has("apex26-322"), want, `worker ${workerBuild}: apex26-322 ${want ? "is its own" : "is not created"}`);
+  }
+});

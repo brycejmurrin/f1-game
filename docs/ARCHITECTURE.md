@@ -225,6 +225,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `regulations.js` | `Regulations` | LAZY_CAREER | career regulation eras. |
 | `ai-dev.js` | `CareerAiDev` | LAZY_CAREER | AI constructor part development over career winters. |
 | `experience.js` | `CareerExperience` | LAZY_CAREER | CareerExperience: race brief, real season story and management navigation. |
+| `save-file.js` | `SaveFile` | LAZY_SAVES_DATA | SAVE FILE (#6602 P2/P3, phases 4-5; #7933 m1-m2). |
 
 **`js/ui/`**
 
@@ -735,6 +736,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-gi.js` | `TLXShaders` | DEFERRED:three | TLXShaders.gi: the desktop-tier screen-space passes of the TLX backend (GTAO, SSGI, DoF, motion blur) and their tier plan. |
 | `tsl-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.post: the TSL post-chain shaders for the TLX backend (M8). |
 | `tsl-aa.js` | `TLXAA` | DEFERRED:three | TLXAA: the desktop-tier anti-aliasing and output maths for TLX (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md, features traa / superSample / ss2x / hdrOut). |
+| `tlx-shadow-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.csmMath: the pure maths of the GRAPHICS: EXTREME shadow extras (far sun cascades and extra lamp maps), carved out of tlx-shadow.js (#7926 m4). |
 | `tlx-shadow.js` | `TLXShaders` | DEFERRED:three | TLXShaders.shadowSys: the three-map shadow subsystem for the TLX backend (M4). |
 | `tlx-chunked.js` | `TLXShaders` | DEFERRED:three | TLXShaders.chunked: the chunked-mesh subsystem for the TLX backend (M7). |
 | `tlx-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postChain: the post-processing ORCHESTRATION for the TLX backend (M8). |

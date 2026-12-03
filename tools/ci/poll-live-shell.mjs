@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { gitRun } from "../lib/git-run.mjs";
 
 // Budget: the verify-live job must finish (checkout + stamp + poll + byte
 // verify + optional issue) before GitHub kills it, or the clear poll error and
@@ -166,13 +166,8 @@ export function worstCasePollMs(opts = {}) {
 function defaultIsAncestor(ancestor, descendant) {
   if (!ancestor || !descendant) return false;
   if (ancestor === descendant) return true;
-  try {
-    execFileSync("git", ["cat-file", "-e", `${descendant}^{commit}`], { stdio: "ignore" });
-    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
+  const ok = (args) => gitRun(args, { cwd: process.cwd(), stdio: "ignore" }).code === 0;
+  return ok(["cat-file", "-e", `${descendant}^{commit}`]) && ok(["merge-base", "--is-ancestor", ancestor, descendant]);
 }
 
 async function defaultFetchText(url) {

@@ -98,7 +98,7 @@ const SceneryApiWrap = (function () {
     const doMirror = !!(def.reverse && def.sceneryLapMirror);
     if (doMirror || shiftS) {
       const shiftK = Math.round(shiftS * n);
-      const SK = (k) => (((Math.round(k) + shiftK) % n) + n) % n;
+      const SK = (k) => M4.wrapIndex(Math.round(k) + shiftK, n);
       const SS = (s) => TrackSpace.wrap01(s + shiftS);
       const remapS = doMirror ? RS : SS;
       for (const name of ["groundPatch", "waterField"]) {
