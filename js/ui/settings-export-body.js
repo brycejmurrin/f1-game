@@ -360,28 +360,7 @@ function applySettings(file, G) {
   if (!file || file.format !== FORMAT) return { ok: false, reason: `not an ${FORMAT} file`, applied: 0, skipped: 0 };
   // A file is player input: a non-object `settings` or group is "nothing here",
   // never a value to assign into (strict mode throws on a primitive, #2191).
-  const groups = isObj(file.settings) ? Object.assign({}, file.settings) : {};
-  // Legacy: REDUCE MOTION lived under appearance before ACCESSIBILITY.
-  if (isObj(groups.appearance) && Object.prototype.hasOwnProperty.call(groups.appearance, "motion")
-      && (groups.a11y == null || isObj(groups.a11y))
-      && !(groups.a11y && Object.prototype.hasOwnProperty.call(groups.a11y, "motion"))) {
-    groups.a11y = Object.assign({}, groups.a11y, { motion: groups.appearance.motion });
-  }
-  // Old changes-only files can carry the line-speed flag in the predictive slider row.
-  const oldCue = groups.steering?.brakeCue;
-  if (oldCue === "on" || oldCue === "off") {
-    if ((groups.driving == null || isObj(groups.driving)) && !Object.hasOwn(groups.driving || {}, "lineBrakeCue")) {
-      groups.driving = { ...groups.driving, lineBrakeCue: oldCue };
-    }
-    groups.steering = { ...groups.steering };
-    delete groups.steering.brakeCue;
-  }
-  // A STEERING SHEET FROM AN OLDER SCHEMA (#5004): the boot migration never runs over imported values (this
-  // device is already at STEER_SCHEMA), so the file's own version runs the same ladder here first: a v2 PACE 3
-  // is 0.750 of ground speed there and would read as 0.527 on today's grid.
-  if (isObj(groups.steering) && typeof SteerTuning !== "undefined" && SteerTuning.migrateValues) {
-    groups.steering = SteerTuning.migrateValues(groups.steering.steerSchema, groups.steering);
-  }
+  const groups = SaveFile.migrate("settings", 1, file.settings).data;   // legacy shapes + steerSchema (#7933 m1)
   // A FILE FROM THE OTHER KIND OF DEVICE (#5005): a desktop's renderer, quality and resolution pinned on the
   // phone boot desktop graphics. Every perDevice row stays this device's own; the receipt counts them skipped.
   const device = isObj(file.device) ? file.device : null;
@@ -475,8 +454,9 @@ function applyGarage(file) {
   const prepared = {};
   let applied = 0, skipped = 0, failed = 0, droppedLiveries = 0, remappedLiveries = 0;
   for (const k of Object.keys(g)) {
-    if (!isGarageKey(k)) { skipped++; continue; }
-    const v = garageValue(k, g[k]);
+    const sheet = k.startsWith("careerSetup.") ? "setup." + k.slice(12) : null;   // a pre-#7937-m4 file: same key and size rule
+    if (!isGarageKey(sheet || k)) { skipped++; continue; }
+    const v = garageValue(sheet || k, g[k]);
     if (v === undefined) { skipped++; continue; }
     if (k.indexOf("livery.custom.") === 0 && Array.isArray(g[k])) droppedLiveries += g[k].length - v.length;
     prepared[k] = v;
