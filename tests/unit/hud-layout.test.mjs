@@ -19,6 +19,7 @@ const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8")
 // harness evaluates the two together, in load order.
 const SRC = CAMG + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
+const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 
 test("HUD browser helper atomically holds producers, selects camera and refreshes the controlled HUD", async () => {
@@ -126,7 +127,7 @@ function load(stored = {}, opts = {}) {
   };
   vm.createContext(ctx);
   loadDom(ctx);
-  if (extra.editor) vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
+  if (extra.editor) vm.runInContext(EDITOR + "\nthis.HudLayoutEditor = HudLayoutEditor;", ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadUiShape(ctx);
   loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx);
   return { H: ctx.HudLayout, written, els, ctx };
@@ -156,6 +157,22 @@ test("a cold HUD shares the editor request, retries after failure and restores s
   assert.equal(attempts, 2, "the warm editor is reused");
   load({}, { ctx: { ScriptLoader: loader } });
   assert.equal(attempts, 2, "an ordinary race without customized colors needs no color policy");
+});
+
+test("the aligned phone HUD presets reserve damage height and have independent notch offsets", () => {
+  const { H, ctx, els } = load({}, { phone: true, editor: true });
+  const preset = ctx.HudLayoutEditor.phoneHelmetPreset;
+  const left = preset("left"), right = preset("right");
+  assert.ok(left.map.x > right.map.x && left.gaps.x > right.gaps.x);
+  assert.equal(left.sectors.x, right.sectors.x);
+  assert.equal(left.map.y, left.gaps.y);
+  assert.equal(left.damage.minHeight, right.damage.minHeight);
+  H.restoreSnapshot("helmet", "standard", right);
+  H.setCam("helmet");
+  assert.ok(els["#hud-damage"].hasAttribute("data-hl-height"));
+  assert.equal(els["#hud-damage"].props["--hl-height"], `calc(${right.damage.minHeight}vh / var(--hud-z, 1))`);
+  right.damage.minHeight = 2;
+  assert.equal(preset("right").damage.minHeight, left.damage.minHeight);
 });
 
 test("standard phone placements apply when fresh, respect explicit empty sets, and reset per camera", () => {
@@ -815,6 +832,55 @@ test("clearControls preserves manual placement and discards stale automatic clea
   ctx.HudLayout.fit();
   assert.deepEqual(rel.getBoundingClientRect(), stable, "repeated user placement stays stable");
   assert.equal(JSON.stringify(written), saved, "temporary correction never writes settings");
+});
+
+test("on Notch right a placed map can use the left gutter and expanded telemetry stays clear of the island", () => {
+  let island = "right", height = 42;
+  const viewport = { width: 852, height: 393 };
+  const doc = {
+    documentElement: { clientWidth: 852, clientHeight: 393, getAttribute: () => island },
+    querySelectorAll: () => [],
+  };
+  const insets = { "--sal": "59px", "--sar": "59px", "--sab": "20px" };
+  const { H, els, ctx, written } = load({}, { doc, ctx: { window: { visualViewport: viewport },
+    getComputedStyle: () => ({ getPropertyValue: key => insets[key] || "0px" }) },
+  });
+  vm.runInContext(DOCK, ctx, { filename: absSrc("js/ui/dock-layout.js") });
+  function piece(selector, x, y, w, measureHeight) {
+    const el = ctx.document.querySelector(selector);
+    el.setAttribute("data-hl-user", "");
+    el.setAttribute("data-hl-edge", "");
+    el.getBoundingClientRect = () => {
+      const left = x + (parseFloat(el.props["--hud-clear-x"]) || 0);
+      const top = y + (parseFloat(el.props["--hud-clear-y"]) || 0);
+      const h = measureHeight();
+      return { left, top, right: left + w, bottom: top + h, width: w, height: h };
+    };
+  }
+  piece("#minimap", 24, 8, 160, () => 160);
+  piece("#hud-sectors", 790, 70, 50, () => height);
+  const map = els["#minimap"], sectors = els["#hud-sectors"];
+  H.keepUser(852, 393);
+  assert.equal(map.getBoundingClientRect().left, 24);
+  assert.equal(sectors.getBoundingClientRect().right, 836);
+  height = 70;
+  H.keepUser(852, 393);
+  assert.ok(sectors.getBoundingClientRect().right <= 800, "an expanded readout that reaches the island moves inside it");
+  height = 42;
+  viewport.width = 810;
+  H.keepUser(852, 393);
+  assert.equal(sectors.getBoundingClientRect().right, 810, "the side gutter cannot expand beyond the visible viewport");
+  viewport.width = 852;
+  piece("#hud-damage", 652, 65, 64, () => 24);
+  H.keepUser(852, 393);
+  assert.equal(els["#hud-damage"].getBoundingClientRect().right, 724, "the shared layout gets the orientation offset");
+  written.hudLayout = { v: 4, byIsland: { right: { standard: { [H.shown()]: {} } } } };
+  H.keepUser(852, 393);
+  assert.equal(els["#hud-damage"].getBoundingClientRect().right, 716, "an explicitly saved side layout keeps its authored position");
+  island = "safe";
+  H.keepUser(852, 393);
+  assert.equal(map.getBoundingClientRect().left, 59);
+  assert.equal(sectors.getBoundingClientRect().right, 793);
 });
 
 // ---- per-style layouts, camera groups, hidden reasons, live origin ----------
@@ -2247,4 +2313,15 @@ test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDes
   const clear = lay.match(/function clearReadouts\([\s\S]*?\n  \}/);
   assert.ok(clear, "clearReadouts is present");
   assert.match(clear[0], /!Dom\.isDesktop\(doc\)/, "clearReadouts broadcast map path keys off Dom");
+});
+
+test("visible pit cues and controls reserve room against movable HUD panels", () => {
+  const pit = { left: 260, top: 256, right: 400, bottom: 290, width: 140, height: 34 };
+  const work = { left: 260, top: 296, right: 410, bottom: 340, width: 150, height: 44 };
+  const cue = { hidden: false, getBoundingClientRect: () => pit };
+  const button = { hidden: true, getBoundingClientRect: () => work };
+  const { H } = load({}, { doc: { querySelectorAll: sel => sel.includes("#hud-pit") ? [cue, button] : [] } });
+  assert.deepEqual([...H.ctrlRects()], [pit]);
+  button.hidden = false;
+  assert.deepEqual([...H.ctrlRects()], [pit, work]);
 });

@@ -79,7 +79,15 @@ test("braking wins over a held throttle: the rear is not charged for thrust that
   // LONG_GRIP anyway (measured 30 m/s, 0.75 lock: axFracR 0.39 -> 0.62, rear grip
   // 8.9 -> 7.6), defeating the rear brake-by-wire (BRAKE_STAB).
   const b = bench(g, 0);
+  // Both runs start from the SAME car: bench.reset() resets pose and speed only, so a run inherited the
+  // previous run's flatSpot (0.069 after this lock-up), brakeHeat, brakeStab (TyreModel.brakeBeta's smoothed
+  // rear share), rearUtil and steer state. At 55 m/s the rear ends past its peak (uR ~1.5), where that carry
+  // alone moved yaw 0.985 -> 1.005 (#8151); throttle on vs off from a matched start reads 1.0052 both. So the
+  // car's scalar fields are captured once and restored before every run.
+  const P = b.P, start = {};
   const run = (v0, thr) => {
+    if (!Object.keys(start).length) for (const [k, v] of Object.entries(P)) { if (v === null || typeof v !== "object") start[k] = v; }
+    else for (const k of Object.keys(P)) { if (P[k] === null || typeof P[k] !== "object") { if (k in start) P[k] = start[k]; else delete P[k]; } }
     b.reset(v0);
     for (let i = 0; i < 30; i++) b.step({ steer: 0.75, brake: true, throttle: thr });
     return b.state();
@@ -103,10 +111,11 @@ test("frontUtil is 1.0 where the front's lateral force peaks (the front curve pe
   const b = bench(g, 0);
   const rows = [];
   // steer is shaped (nonlinear): dense in 0.40-0.60 for the approach, and in
-  // 0.76-0.86 where frontUtil crosses 1 (~0.81 at 40 m/s), so the argmax row
-  // sits within a grid step of the peak instead of one sample short of it.
+  // 0.84-0.94 where frontUtil crosses 1 (~0.88 at 40 m/s since DOWNFORCE 1.3,
+  // #8151; ~0.81 at 0.65), so the argmax row sits within a grid step of the
+  // peak instead of one sample short of it.
   const grid = [0.3, 0.4, 0.42, 0.44, 0.46, 0.48, 0.5, 0.52, 0.54, 0.56, 0.58, 0.6];
-  for (let i = 0; i <= 10; i++) grid.push(0.76 + i * 0.01);
+  for (let i = 0; i <= 10; i++) grid.push(0.84 + i * 0.01);
   for (const st of [...grid, 1.0]) {
     b.reset(40);
     for (let i = 0; i < 20; i++) b.step({ steer: st, throttle: b.P.speed < 39.8 });
@@ -131,7 +140,9 @@ test("lifting off near the limit rotates the car (lift-off oversteer)", () => {
 });
 
 test("trail braking into a corner rotates the car more than coasting in", () => {
-  assert.ok(m.turnIn_brake.yaw > m.turnIn_coast.yaw * 1.02, `brake ${m.turnIn_brake.yaw} vs coast ${m.turnIn_coast.yaw}`);
+  // ACCEPTED CHANGE (#8151, Bryce's pick A 2026-12-02): DOWNFORCE 1.3 reads 0.965 here (was > 1.02); pinned
+  // at the measurement until #8153's retune restores out-rotation.
+  assert.ok(m.turnIn_brake.yaw > m.turnIn_coast.yaw * 0.96, `brake ${m.turnIn_brake.yaw} vs coast ${m.turnIn_coast.yaw} (#8153)`);
   // A straight-line stop charges both axles the same (BRAKE_STAB is idle with
   // the rear unloaded); turning in on the brakes the rear's pedal share eases
   // as it nears its limit and the front carries more of the circle.

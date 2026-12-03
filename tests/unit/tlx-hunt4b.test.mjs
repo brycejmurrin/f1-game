@@ -35,7 +35,7 @@ const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-viewport.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js",
   "js/render/three/tsl-aa.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post.js",
-  "js/render/three/tlx-shadow.js"])
+  "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 // ── A-W2 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -550,7 +550,8 @@ for (const fold of [true, false]) test(`FXAA capture replays the final full-size
   renderer.render = (object, camera) => {
     const mat = object.material, rt = renderer.getRenderTarget();
     draws.push({ mat, rt, source: mat === graph.fxaa.mat ? graph.fxaa.tex.value : null,
-      mirror: mat === graph.mirror.mat ? graph.mirror.tex.value : graph.fxaa.mirTex.value,
+      mirror: mat === graph.mirror.mat ? graph.mirror.tex.value
+        : mat === graph.mirror.grade.mat ? graph.mirror.grade.tex.value : graph.fxaa.mirTex.value,
       rect: mat === graph.mirror.mat ? (rt ? rt.viewport : renderer.getViewport(new THREE.Vector4())).toArray() : null });
     return render(object, camera);
   };
@@ -559,7 +560,16 @@ for (const fold of [true, false]) test(`FXAA capture replays the final full-size
   const canvasDraws = draws.filter((d) => !d.rt);
   assert.deepEqual(canvasDraws.map((d) => d.mat), fold ? [graph.fxaa.mat] : [graph.fxaa.mat, graph.mirror.mat]);
   assert.equal(canvasDraws[0].source, post.ldrTarget().texture);
-  assert.equal(canvasDraws.at(-1).mirror, mirror);
+  // #7813: the fold's inset is graded first (mirror.grade) from the mirror target into a target the size of the
+  // rect, and the fold samples that; the separate inset pass grades in place and needs no pre-pass.
+  const grade = draws.find((d) => d.mat === graph.mirror.grade.mat);
+  if (fold) {
+    assert.equal(grade.mirror, mirror, "the grade pre-pass reads the mirror target");
+    assert.equal(grade.rt.texture.name, "TLXPostMirrorGrade");
+    assert.deepEqual([grade.rt.width, grade.rt.height], [80, 48], "1:1 with the rect");
+  } else assert.equal(grade, undefined);
+  const shown = fold ? grade.rt.texture : mirror;
+  assert.equal(canvasDraws.at(-1).mirror, shown);
   assert.ok(draws.every((d) => d.rt?.texture.name !== "TLXPostFXAACapture"));
   draws.length = 0;
   const count = post.mirrorComposites();
@@ -579,7 +589,7 @@ for (const fold of [true, false]) test(`FXAA capture replays the final full-size
   assert.deepEqual(draws.map((d) => d.mat), canvasDraws.map((d) => d.mat));
   assert.ok(draws.every((d) => d.rt === readRT));
   assert.equal(draws[0].source, canvasDraws[0].source);
-  assert.equal(draws.at(-1).mirror, mirror);
+  assert.equal(draws.at(-1).mirror, shown);
   if (!fold) assert.deepEqual(draws.at(-1).rect, canvasDraws.at(-1).rect);
   assert.equal(renderer.getRenderTarget(), post.sceneTarget());
   assert.equal(renderer.getActiveCubeFace(), 2);

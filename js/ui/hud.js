@@ -1938,14 +1938,16 @@ function updateHud(force, dtMs) {
     const tyreShown = hudShown("tyre");
     const pl = (!practice && pit && pit.planInfo && (tyreShown || pitReadouts)) ? pit.planInfo(player, pitReadouts) : null;
     if (pitReadouts) pitReadouts.plan = pl;
-    if (els.plan) hText(els.plan, pl ? pl.text : "");
+    const ty = typeof HudTyres !== "undefined" && HudTyres;
+    if (els.plan) hText(els.plan, pl && ty && vpW() < 960 && els.tyre?.matches?.('body[data-hl-set="helmet"]:not(.desktop) #hud-tyre[data-hl-edge]')
+      ? ty.compactPlan(pl) : pl?.text || "");
     hData(els.tyre, "plan", pl && pl.state || null);
     // TYRE TEMPERATURE (js/ui/hud-tyres.js): the compound letter turns blue
     // when the set is below its window and red above it, with ❄/▲ after it for
     // anyone the hue does not reach — and the chip's aria-label (role="img")
     // says compound, heat, laps left and the plan in words.
-    if (typeof HudTyres !== "undefined" && tyreShown) {
-      HudTyres.paint(els.tyre, tyres.temperatureInfo?.(player),
+    if (ty && tyreShown) {
+      ty.paint(els.tyre, tyres.temperatureInfo?.(player),
         { code: player.tyre && player.tyre.code, lapsLeft: spent >= 1 ? null : left, spent, plan: pl && pl.text });
     }
   }

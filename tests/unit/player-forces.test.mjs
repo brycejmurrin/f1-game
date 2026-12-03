@@ -258,7 +258,8 @@ test("rear cue compares each axle to its own edge without changing any force int
       dt: DT, driverDelta, assistDelta: 0, lineDelta: 0, onThrottle: false, throttleLvl: 0, gearMult: 1, deploy: 0, braking: false,
       surfaceMu: 1, kerbGrip: 1, bankMu: 1, modsCornering: 1, modsBraking, loadF: pc.FRONT_WEIGHT, loadR: 1 - pc.FRONT_WEIGHT,
       vertLoad: 0, af: 3.2 * (1 - pc.FRONT_WEIGHT), ar: 3.2 * pc.FRONT_WEIGHT, sp: 1, steer: .5,
-      weatherGrip: 1, aeroDf: 1, dirtyMul: 1, coastCut: 0, vTopNow: 72, tune: TUNE, tyres: { gripMul: () => 1, axleSplit: () => ({ f: 1, r: 1 }) },
+      // aeroDf scales only the DOWNFORCE term: 0.65 / DOWNFORCE keeps this counterexample's 0.65 aero load (#7922).
+      weatherGrip: 1, aeroDf: 0.65 / pc.DOWNFORCE, dirtyMul: 1, coastCut: 0, vTopNow: 72, tune: TUNE, tyres: { gripMul: () => 1, axleSplit: () => ({ f: 1, r: 1 }) },
     });
     return { events: events.filter((e) => e[2] === "throttle"), force: [car.forceFront, car.forceRear, car.yawRateCur, car.vLat, car.head], car };
   }

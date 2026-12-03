@@ -66,7 +66,7 @@ test("rotation keeps foreground Settings above Pause until Settings closes", () 
   assert.equal(pausemenu.hidden, true, "pit work retains its existing pause ownership");
 });
 
-test("rotating a paused time trial leaves its HUD arrangement toolbar in the foreground", () => {
+test("rotating a paused race keeps HUD arrange and dock touch edits above the pause card", () => {
   const { document } = makeDom();
   const pausemenu = document.createElement("dialog"), pmsettings = document.createElement("dialog");
   pausemenu.hidden = pmsettings.hidden = true; // the editor temporarily hides both
@@ -81,6 +81,23 @@ test("rotating a paused time trial leaves its HUD arrangement toolbar in the for
   document.body.removeAttribute("data-hud-arrange");
   ctx.syncRotateBlocker(false);
   assert.equal(pausemenu.hidden, false, "an ordinary paused race still gets its card back");
+  const draft = { scheme: "gas-above", dirty: true };
+  let portrait = true;
+  ctx.getComputedStyle = () => ({ display: portrait ? "flex" : "none" });
+  for (const [label, on] of [["Race in Portrait on", true], ["Race in Portrait off", false]]) {
+    portrait = on;
+    document.body.setAttribute("data-dock-edit", "1");
+    draft.dirty = true;
+    ctx.syncRotateBlocker(false);
+    assert.equal(pausemenu.hidden, true, `${label}: reopening Pause would drop the dock draft`);
+    assert.equal(draft.scheme, "gas-above");
+    assert.ok(draft.dirty, `${label}: unsaved dock edits must survive rotation`);
+    assert.equal(document.body.hasAttribute("data-dock-edit"), true);
+  }
+  portrait = false;
+  document.body.removeAttribute("data-dock-edit");
+  ctx.syncRotateBlocker(false);
+  assert.equal(pausemenu.hidden, false, "closing the dock editor restores the pause card");
 });
 
 test('online Photo camera input integrates while shared physics continues; solo Photo holds physics', () => {

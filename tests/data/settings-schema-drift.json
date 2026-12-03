@@ -117,14 +117,6 @@
       "target": "pm-files-show-share"
     }
   ],
-  "resetKeysNotInSpec": {
-    "RESET_INPUT": [],
-    "RESET_AIDS": [],
-    "RESET_ACCESS": [],
-    "RESET_LINE_DISPLAY": [],
-    "RESET_UI": [],
-    "RESET_ADVANCED": []
-  },
   "registryExactShadowedBySpec": [
     {
       "key": "crewLook",

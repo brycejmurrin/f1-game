@@ -7,7 +7,7 @@
 // physics block, so load order matters (a HARD_EDGES entry in
 // tools/manifest.cjs).
 window.PhysicsConsts = {
-  REVISION: "2026-11-signed-road-gravity-1", // increment when comparable lap physics changes
+  REVISION: "2026-12-speed-keyed-downforce-1", // increment when comparable lap physics changes
   VMAX: 72,            // m/s base (~259 km/h) — F1 race pace; scales all speeds
                        //   (PACE and the vTop()/vStd() normalisers live in js/race/pace-math.js)
   ACCEL: 7,            // m/s^2 at low speed
@@ -17,7 +17,8 @@ window.PhysicsConsts = {
   REVERSE_ACCEL: 5,    // m/s^2 — how quickly the reverse crawl builds
   COAST_DRAG: 6,       // m/s^2 deceleration when off the throttle
   GRAVITY_SLOPE: 9,    // m/s^2 along-slope pull on elevation (~g, arcade-tuned)
-  LAT_MAX: 22,         // m/s^2 cornering grip
+  LAT_MAX: 22,         // m/s^2 cornering grip at rest (mechanical); the lateral mu is speed-keyed,
+                       //   LAT_MAX * (1 + DOWNFORCE * min(1, (v/vTop())^2)), player AND AI (DOWNFORCE below)
   STEER_VMAX: 15,      // lateral m/s at full lock, full speed (AI)
 
   FRONT_WEIGHT: 0.47,  // static front-axle load fraction (F1 is rear-biased)
@@ -64,9 +65,13 @@ window.PhysicsConsts = {
   // factor is 1 at each axle's static load).
   LOAD_SENS: 0.10,
 
-  // AERODYNAMIC DOWNFORCE rises with v² (~2 g slow, ~5 g fast corners). Lateral
-  // grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²) (js/physics/player-forces.js).
-  DOWNFORCE: 0.65,     // extra grip fraction at VMAX (0 = no wings)
+  // AERODYNAMIC DOWNFORCE rises with v² (~2.3 g slow, ~4.6 g at 230 km/h). Lateral
+  // grip is 1 + DOWNFORCE·aeroDf·min(1,(v/vTop())²) — keyed on SPEED only, never on
+  // curvature (docs/PHYSICS.md §Curvature channels) — for the player
+  // (js/physics/player-forces.js) and the AI (AiDrive.lateralScale reads this same
+  // number). 0.65 -> 1.3 (#7922, #6563 fix 1): Suzuka Spoon 157 -> 176 km/h against a
+  // real 186, Stowe 196 -> 233 against 239 (tools/check/corner-speeds.mjs, PACE 1).
+  DOWNFORCE: 1.3,      // extra grip fraction at VMAX (0 = no wings)
   AI_WING_GRIP: 0.055,  // AI only: the wing's share of corner grip (docs/PHYSICS.md, #5791)
 
   X_VMAX_GAIN_LO: 0.055,  // top-speed gain at full X-mode, smallest wing

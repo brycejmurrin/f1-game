@@ -11,7 +11,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { argGate } from "./gen-lib.mjs";
+import { argGate, ensureFile } from "./gen-lib.mjs";
 import { loadParts } from "../car/parts-sweep.mjs";
 import { isMain } from "../lib/is-main.mjs";
 import { walkSource } from "../lib/walk-source.mjs";
@@ -183,14 +183,23 @@ export function main(argv = process.argv.slice(2)) {
     process.stderr.write(`gen-locales: STALE — ${drift.join(", ")}\n`);
     return 1;
   }
-  const files = generate();
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(ROOT, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content);
-    process.stdout.write(`${rel}: written\n`);
+  for (const [rel, state] of Object.entries(write())) {
+    process.stdout.write(`${rel}: ${state === "fresh" ? "unchanged" : "written"}\n`);
   }
   return 0;
+}
+
+/**
+ * Write the generated locale files, touching only those whose bytes differ, so a
+ * second `npm run gen` leaves their mtimes alone (#7886 m1).
+ * @returns {Record<string, "fresh" | "missing" | "stale">} each file's state before the call
+ */
+export function write(root = ROOT) {
+  const out = {};
+  for (const [rel, content] of Object.entries(generate(root))) {
+    out[rel] = ensureFile(path.join(root, rel), content);
+  }
+  return out;
 }
 
 if (isMain(import.meta.url)) {

@@ -144,7 +144,7 @@
    top band at ~0.95 and dropped the gap chip on every phone (hud-mock
    2026-10-14); fitHud's key carries the flip, so the tower re-centres once. */
 #hud-delta[data-pending] #hud-delta-n { visibility: hidden; }
-body:not(.desktop) #hud-delta[data-pending] { display: none; }
+body:not(.desktop) #hud-delta[data-pending]:not([hidden]) { display: var(--hud-delta-pending-display, none); }
 /* THE LAP JUST DRIVEN: in a race the TIME box holds it for 3 s after the line
    (js/ui/hud.js, data-hold) — green when it is a personal best. Same digits,
    same slot: colour only, no width. */
@@ -2209,6 +2209,8 @@ body[data-helmet-cam]:not([data-helmet-visor="off"]) #hud::before {
   align-items: flex-start;
 }
 #hud-damage[data-col-compact] [data-dmg-text] { min-width: 0; overflow-wrap: anywhere; }
+#hud-damage[data-hl-width] { box-sizing: border-box; }
+#hud-damage[data-hl-width] [data-dmg-text] { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; }
 #hud-damage[hidden] { display: none; }
 /* THE RIGHT COLUMN IS A STACK: sectors, LIMITS, the INPUTS trace, this chip,
    and on desktop RELATIVE under them. A lower piece reserves a higher piece's
@@ -2539,6 +2541,20 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #hud-flag[data-hl-v4] { top: calc(100px + var(--sat) / var(--hud-z)) !important; left: 50% !important; transform: translateX(-50%) !important; }
 #hud-mirror[data-hl-v4] { top: calc(70px + var(--sat) / var(--hud-z)) !important; width: 180px; height: calc(180px * 2 / 7); }
 #announce[data-hl-v4] { top: calc(25svh / var(--hud-z)) !important; left: calc(50vw / var(--hud-z)) !important; right: auto !important; transform: none !important; width: max-content !important; min-height: 0 !important; }
+
+/* Keep the placed phone alerts inside the map rail. The live region still reads the full call. */
+:root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #announce[data-hl-edge] {
+  --hl-alert-max-width: calc(174px / var(--hud-z, 1) / var(--hl-s, 1));
+}
+:root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #announce[data-hl-edge] #announce-text {
+  -webkit-line-clamp: 2; overflow-wrap: anywhere;
+}
+:root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #hud-flag[data-hl-edge] {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+/* The aligned tower has room for five plates before Delta receives a value. */
+:root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"]:not([data-hud-hide~="delta"]) .hud-top[data-hl-v4] { --hud-delta-pending-display: block; }
+:root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] .hud-top[data-hl-v4] :is(#hud-time, #hud-best, #hud-delta-n) { min-width: 3.6em; }
 
 /* Optional panel dimensions keep the content minimum. Scale still transforms the whole widget. */
 [data-hl-width] { box-sizing: border-box; min-width: min-content; }

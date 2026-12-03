@@ -132,7 +132,12 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // Merge of those two (train #8126 + #7798): both change the 90 s lap, so the hash is the combined field.
 // DIGEST_REDFLAG and DIGEST_EPISODE re-recorded for #8139/#8147 (c.stintsAtFlag; see DIGEST_GRID).
 // merged field set: c.stintsAtFlag (#8185) + tip (#7798/#8126); orchestrator-approved
-const DIGEST_REDFLAG = "34858f1c0360fb0f1482ad07089baaaac715cb35b7fa70f03db9171fff49d97d";
+// DIGEST_EPISODE unchanged.
+// Re-recorded on the sync of #8151 (Bryce pick A, DOWNFORCE 1.3, c7334290176) onto f73f2079 (APEX_PRINT_DIGEST=1): the 90 s
+// Monza field reaches the flag in a different state; DIGEST_EPISODE unchanged.
+// Re-recorded for #8151 39a1c712 (no AI yield to a car alongside that queues on it): the 90 s Monza field moves; DIGEST_EPISODE unchanged.
+// Merged on the sync of #8151 onto the tip (c.stintsAtFlag + DOWNFORCE 1.3 + the mutual-yield fix): DIGEST_REDFLAG re-recorded, DIGEST_EPISODE is the tip value (APEX_PRINT_DIGEST=1).
+const DIGEST_REDFLAG = "5f533b36b1381585528c598c29e16e161907488e82d35f6e5dc10941a2e89eaf";
 const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
