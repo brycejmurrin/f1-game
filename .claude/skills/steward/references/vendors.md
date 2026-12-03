@@ -1,5 +1,14 @@
 # Per vendor, `LAND_TOKEN` and the ruleset
 
+## Contents
+
+- Claude cloud session (`lane:claude`, the default)
+- Cursor cloud agent (`lane:cursor`, self-contained issues only)
+- Codex thread (`lane:codex`, Bryce's own tool, pull-only)
+- Grok launcher (DAD)
+- Every non-Claude host
+- `LAND_TOKEN` and the ruleset
+
 ## Claude cloud session (`lane:claude`, the default)
 
 The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your head; no timers while it works
@@ -75,6 +84,11 @@ issue and for OWNED-path overlap and prefers replying to the live owner over a s
 
 ## Every non-Claude host
 
+- **Claim before launch** (#8360 row 10: Codex and Cursor took the same three issues within 6 minutes, 3 duplicate
+  PRs for ~4.1 h): before launching or starting work on an issue, DAD and a Codex thread run
+  `node tools/ci/open-pr.mjs --issue <n> --lane <cursor|codex> --owner <host>:<id> --title "<t>" --body-file <f> --dry-run`;
+  a refusal naming an older claim means stand down (SKILL.md §Lane 1: an older claim wins), then post the claim
+  before the launch, not after it.
 - **Owner format** (SKILL.md §Lane 3), the same for every host: the Hand-off fence holds `head:`, `next:` and
   `owner: <host>:<id> until <ISO UTC>`, host `cloud` | `cursor` | `codex` | `grok`, at most 4 h ahead; at `land` it
   reads `owner: landing <host>:<id> until <ISO UTC>` (lapsed past it), a hand-back `owner: released <host>:<id>`. `pr-board.mjs`'s LEASE column reads

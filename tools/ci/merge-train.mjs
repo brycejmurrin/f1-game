@@ -25,8 +25,9 @@
 //                                                        train, open the next from the cars the screen found green
 //
 // Bisect on red (trainHistory): a closed, unmerged train of n cars lets at most floor(n/2) of ITS cars ride the next
-// train (every other car boards at full size: bisectAccept), so the suspect set halves each round; a car that was alone
-// in a red train is left out until its head changes. A red no car caused (a test that also fails on the base, a stale
+// train, so the suspect set halves each round; a car that was alone in a red train is left out until its head changes.
+// SPLIT BISECT (#8353 row 4): the bisect train carries only that suspect half, and every other car rides the train
+// stacked on it (bisectAccept modes), so a red bisect never holds a green car that was not a suspect. A red no car caused (a test that also fails on the base, a stale
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
 // (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
@@ -217,13 +218,24 @@ export function waitingRows({ cands, aboard, named, cap, suspects = new Set() })
   const seen = new Set([...aboard.map((c) => c.pr), ...named.map((d) => d.pr)]);
   return cands.filter((c) => !seen.has(c.pr)).map((c) => ({ pr: c.pr, why: `${WAITING}: the next train (${suspects.has(c.pr) && cap < TRAIN_MAX ? `it rode the red train; this one takes ${cap} of its cars (bisect)` : "this one is full"})` }));
 }
+/** The reason prefix of a green car that did not ride the red train, left out of the bisect train: it rides the train
+ *  stacked on it (SPLIT BISECT). Not WAITING: it is not passed over, so it counts toward no starvation bound. */
+export const PARALLEL = "parallel";
 /** foldCars' accept for the bisect: at most `cap` of the red train's cars (`suspects`) board; any other car only
- *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car. */
-export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null }) {
+ *  passes `accept` (the screen's). Counts only the suspects it let through to a kept car.
+ *  SPLIT BISECT (#8353 row 4: the train after a red train was red again 16 of 42 times, 38% against 21% overall, and on
+ *  11-28 eleven green cars waited ~4.6 h each behind five red bisect trains): `mode` "suspects" lets ONLY the suspect
+ *  half board the bisect train, and every other car is left for the train stacked on it (TWO TRAINS IN FLIGHT: its
+ *  speculative CI runs beside the bisect train's, and a red bisect rebases it onto the tip, never halving it); `mode`
+ *  "others" is that stacked train: no suspect boards it (they wait on the bisect's verdict), every other car at full
+ *  size. "all" (default) is the old mixed train. */
+export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null, mode = "all", under = 0 }) {
   if (!suspects.size || cap >= TRAIN_MAX) return accept;
   let took = 0;
   return (x) => {
     const sus = suspects.has(x.car.pr);
+    if (mode === "suspects" && !sus) return { ok: false, why: `${PARALLEL}: the train stacked on this one once it runs, else the next train (it did not ride the red train; the bisect train carries only its suspects)` };
+    if (mode === "others" && sus) return { ok: false, why: `${WAITING}: the next train (it rode the red train; train #${under || "?"} under this one carries the bisect half)` };
     if (sus && took >= cap) return { ok: false, why: `${WAITING}: the next train (it rode the red train; this one takes ${cap} of its cars, bisect)` };
     const a = accept ? accept(x) : { ok: true };
     if (a?.ok && sus) took++;
@@ -749,7 +761,7 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0 }) => {
+  const accept = ({ car, tree, kept = 0, parent = "" }) => {
     const record = (ok, why) => { out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
     if (now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
@@ -764,11 +776,54 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     // gen row does before its ratchets (without it every car read red on a missing js/track/circuit-meta.js).
     const p = prepare ? prepare({ cwd: wt }) : { ok: true };
     if (!p?.ok) return record(false, p?.evidence || "gen:check fails on the fold");
-    const r = check({ cwd: wt });
+    // The paths this car adds to the fold (FOLD GUARDS run a scoped guard only when the car touches its scope).
+    const d = parent ? git(["diff", "--name-only", parent, tree]) : null;
+    const changed = d && d.status === 0 ? String(d.stdout || "").split("\n").filter(Boolean) : null;
+    const r = check({ cwd: wt, changed });
     return record(Boolean(r?.ok), r?.ok ? "" : r?.evidence || "over a ratchet");
   };
   return { accept, cleanup };
 }
+
+/* FOLD GUARDS (#8353 row 5, ~13 train reds a week): two reds exist only on the fold, where every car was green alone.
+ * Cars each under an entry's absorb add up past it (#8317, 20 cars: eagerCodeBytes +6,842 B against 5,000), which only
+ * ci.yml's `ratchets.mjs --base <PR base>` sees; and never-grow counts kept outside ratchets.json (the quitToMenu count,
+ * the waitForFunction and skill-ToC lints: 10 trains on 11-28) that ratchetsOnMerge does not run. So the screen also
+ * runs, on each cumulative fold, `ratchets.mjs --base HEAD` (the worktree's HEAD is the tip: the fold's summed raises
+ * against the tip's ceilings, exactly ci.yml's step) and each never-grow guard whose scope the car touches (a guard
+ * outside the car's paths cannot turn red by its merge; `changed` unread runs every guard). No threshold moves: the
+ * guards are the tests the train's own CI runs. */
+export const FOLD_GUARDS = Object.freeze([
+  { test: "tests/unit/transition-direct-calls.test.mjs", scope: /^js\/|^tests\/unit\/fixtures\/transition-direct-calls\.json$/ },
+  { test: "tests/unit/wait-polling.test.mjs", scope: /^(?:tests|tools)\// },
+  { test: "tests/unit/skill-progressive.test.mjs", scope: /^\.claude\/(?:skills|agents)\// },
+]);
+/** The guards a fold must hold for a car that changed `changed` (null: unknown, every guard). Pure. */
+export const foldGuardsFor = (changed) => FOLD_GUARDS.filter((g) => !Array.isArray(changed) || changed.some((f) => g.scope.test(f)));
+/** Run `ratchets.mjs --base HEAD` and the scoped FOLD_GUARDS in the fold worktree `cwd`. `env` is merge-gate's
+ *  untrustedEnv (PR code runs here). → { ok, evidence }. */
+export function foldGuards({ cwd, changed = null, env = {}, run = spawnSync }) {
+  const steps = [{ name: "ratchets.mjs --base", argv: ["tools/check/ratchets.mjs", "--base", "HEAD"] },
+    ...foldGuardsFor(changed).map((g) => ({ name: path.basename(g.test, ".test.mjs"), argv: ["--test", g.test] }))];
+  const e = { ...env };
+  delete e.APEX_RATCHET_ABSOLUTE;
+  delete e.NODE_TEST_CONTEXT; // a nested `node --test` exits 0 on a failing test under it (ratchetsOnMerge, 2026-10-21)
+  const bad = [];
+  for (const s of steps) {
+    const r = run(process.execPath, s.argv, { cwd, env: e, encoding: "utf8", timeout: 180_000, maxBuffer: 16 << 20 });
+    if (r.error || r.status !== 0) {
+      const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^#|^ok |^TAP/.test(l)).slice(-2).join(" | ").slice(0, 160);
+      bad.push(`${s.name}: ${r.error ? r.error.message : tail || `exit ${r.status}`}`);
+    }
+  }
+  return bad.length ? { ok: false, evidence: `red on the fold: ${bad.join("; ")}` } : { ok: true, evidence: `${steps.map((s) => s.name).join(", ")} hold on the fold` };
+}
+/** Two screen checks as one: both must hold; the first that refuses is the verdict (the second does not run). Pure. */
+export const bothChecks = (a, b) => (o) => {
+  const x = a(o);
+  if (!x?.ok) return x;
+  return b(o);
+};
 
 /* CAR CAP BY RETEST SECONDS (#6686 finding 5; #6610, #6538 and #6662 refused retest=FAIL retest-broad, ~458 s, at
  * 18:26–18:30Z 2026-11-25). A train whose retest row refuses for breadth closes `stale` and is rebuilt from the same
@@ -931,7 +986,17 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${c.pr}/head:refs/remotes/origin/pr/${c.pr}`]);
     ready.push(c);
   }
-  const fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptFor ? acceptFor(base) : null }) });
+  // SPLIT BISECT (#8353 row 4): the bisect train takes only suspects; the train stacked on it takes only the others. A
+  // bisect train with no suspect left to board (excluded, conflicting, screened red) folds as the old mixed train, so
+  // the other cars never wait on a bisect that cannot run.
+  const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
+  const mode = !bisecting ? "all" : onto ? "others" : "suspects";
+  const acceptOn = acceptFor ? acceptFor(base) : null;
+  let fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
+  if (!fold.error && mode === "suspects" && !fold.cars.length && ready.some((c) => !hist.suspects.has(c.pr))) {
+    log("  split bisect: no suspect boards, so the other cars fold as one mixed train");
+    fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn }) });
+  }
   if (fold.error) return { error: fold.error };
   skipped.push(...waitingRows({ cands, aboard: fold.cars, named: [...fold.dropped, ...skipped], cap: suspectCap, suspects: hist.suspects }));
   // A lone ORPHAN (green gate, unarmed, no land run: soloLane) rides a 1-car train; nothing else would land it (#6528).
@@ -978,7 +1043,7 @@ function cancelledJobs(run, request) {
  *  until the retest row refuses for breadth. Its other cars ride the next fold onto the tip. So does a `gate` failure
  *  whose only refused row is a retest too broad to run (`gateWhy` carries merge-gate's RETEST_BROAD word): a base too
  *  old to re-test is not the cars' red, and re-gating it can only grow the breadth. */
-export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null }) {
+export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = null, cancellation = null, stuck = null, gateWhy = "", unread = [], early = null, carRefusals = [] }) {
   if (!manifest) return { close: true, outcome: "stale", why: "no manifest" };
   // #7254 row 2: a car whose pulls/<n> read failed (a transient 403/404/5xx) is unknown, never "moved": closing would
   // delete a healthy train's branch. The train waits; the next build reads it again.
@@ -1002,6 +1067,12 @@ export function trainDisposition({ manifest, cars, ciConclusion, gate, ciRun = n
     if (RED_CONCLUSIONS.has(ciRun.conclusion)) return { close: true, outcome: "red", why: `the CI run on the train head ended ${ciRun.conclusion} before its CI check completed` };
   }
   if (gate === "failure" && broadRetest(gateWhy)) return { close: true, outcome: "stale", why: "the gate refused only its retest row, as too broad to re-test (a base too old): no bisect, the cars ride the next fold onto the tip" };
+  // ONE CAR'S OWN REFUSAL (#8353 row 6; #8313, #8234): only the car rows refused and the builder's own read names the
+  // cars whose trusted rows fail. Those cars are the cause, not the fold: close stale, no bisect; planTrain's carVerdict
+  // leaves them out until their rows pass. A car-row refusal no car repeats (the purity proof) stays red.
+  if (gate === "failure" && carRowsOnly(gateWhy) && carRefusals.length) {
+    return { close: true, outcome: "stale", carRefused: carRefusals, why: `only the car rows refused: ${carRefusals.map((c) => `#${c.pr} (${c.why})`).join(", ")}; no bisect, the rest ride the next fold onto the tip and ${carRefusals.length > 1 ? "those cars wait" : "that car waits"} until ${carRefusals.length > 1 ? "their" : "its"} own rows pass` };
+  }
   if (gate === "failure") return { close: true, outcome: "red", why: "gate failure on the train head (gen, ratchets, retest or a car row)" };
   if (gate === "success" && stuck) return stuckGreen(stuck);
   return { close: false };
@@ -1017,6 +1088,32 @@ export function broadRetest(desc) {
   const words = d.split(/\s+/);
   const bad = words.filter((w) => /^[a-z]+=(?:FAIL|WAIT)$/.test(w));
   return words.includes(RETEST_BROAD) && bad.length === 1 && bad[0] === "retest=FAIL";
+}
+
+/** The train gate's car rows (merge-gate: a train's config and raise rows are its cars' own, trainRow). */
+export const CAR_GATE_ROWS = Object.freeze(["config", "raise"]);
+/** A `gate` description refusing ONLY car rows: `<row>=FAIL` on config (and raise, which follows it) and no other
+ *  `=FAIL` or `=WAIT`. Pure. */
+export function carRowsOnly(desc) {
+  const d = String(desc || "");
+  if (!d.startsWith("= merge-gate refused — ")) return false;
+  const bad = d.split(/\s+/).filter((w) => /^[a-z]+=(?:FAIL|WAIT)$/.test(w)).map((w) => w.split("=")[0]);
+  return bad.includes("config") && bad.every((r) => CAR_GATE_ROWS.includes(r));
+}
+
+/** The cars of a train whose OWN trusted rows refuse now (carVerdict through `gateOf`, merge-gate evaluate trusted as a
+ *  train car). A car that moved or merged is trainDisposition's; an unreadable verdict (a gate error) names no car. */
+export function carRefusalsOf({ manifest, cars, gateOf }) {
+  const out = [];
+  for (const c of manifest?.cars || []) {
+    const p = cars.get(c.pr);
+    if (!p || p.merged_at || String(p.head?.sha || "").toLowerCase() !== c.head) continue;
+    const v = gateOf(c.pr, c.head);
+    if (!v || v.error) continue;
+    const cv = carVerdict(v, c.head);
+    if (!cv.ok) out.push({ pr: c.pr, why: cv.why });
+  }
+  return out;
 }
 
 /** Minutes a train's `gate` success may stay unarmed before the builder closes it (about two train cycles). */
@@ -1630,6 +1727,40 @@ export function firstFailure({ request, sha, ciRun = null, failed = [], jobLog, 
   } catch (e) { return `unread (${String(e?.message || e).split("\n")[0]})`; }
 }
 
+/** One open train's live state, read the way the build judges it: its cars, its CI check and run (a cancelled run's
+ *  jobs, a running run's fail-fast job), its `gate` status, and trainDisposition's verdict `d`. The build acts on `d`;
+ *  the screen reads it to see a train that is certain to close (EARLY SCREEN, #8353 row 3). GitHub reads only. */
+export async function readTrainState(t, { request = api, now = Date.now(), log = (s) => void s, carGate = null, jobLog = ghJobLog, quarantine = () => new Set() } = {}) {
+  const m = trainManifest(t.body);
+  const cars = new Map(), unread = [];
+  for (const c of m?.cars || []) { const r = request(`pulls/${c.pr}`); if (r.error) unread.push({ pr: c.pr, error: r.error }); else cars.set(c.pr, r.json); }
+  const runs = request(`commits/${t.head.sha}/check-runs?check_name=CI&per_page=20`);
+  const ci = (runs.json?.check_runs || []).find((r) => r.app?.slug === "github-actions");
+  const ciConclusion = ci?.status === "completed" ? ci.conclusion : "";
+  let ciRun = null, cancellation = null, runNote = "";
+  if (!ciConclusion || ciConclusion === "cancelled") {
+    const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=20`);
+    if (wr.error) runNote = ` (its CI run could not be read: ${wr.error})`;
+    else {
+      ciRun = newestRun(wr.json);
+      if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
+    }
+  }
+  let early = null;
+  if (!ciConclusion && ciRun?.id && ciRun.status !== "completed") {
+    const jr = request(`actions/runs/${ciRun.id}/jobs?filter=latest&per_page=100`);
+    if (!jr.error) { try { early = failFastJob({ jobs: jr.json?.jobs || [], jobLog, quarantine: quarantine() }); } catch (e) { log(`  (fail-fast read of run ${ciRun.id} failed: ${String(e?.message || e).split("\n")[0]}; the train waits for its run)`); } }
+  }
+  const g = gateStatus(t.head.sha, request);
+  const orphan = unlabeledTrain(t, now);
+  // ONE CAR'S OWN REFUSAL (#8353 row 6): read the cars' own rows only when nothing but the car rows refused.
+  const carRefusals = !orphan && m && g.state === "failure" && carRowsOnly(g.why)
+    ? carRefusalsOf({ manifest: m, cars, gateOf: carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }))) }) : [];
+  const d = orphan ? { close: true, outcome: "stale", why: orphan }
+    : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, carRefusals, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+  return { m, cars, ciConclusion, ciRun, runNote, g, d };
+}
+
 export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
   // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
   const rb = argv.indexOf("--ratchet-base");
@@ -1644,7 +1775,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
   const max = i >= 0 ? Math.max(1, Math.min(TRAIN_MAX, Number(argv[i + 1]) || TRAIN_MAX)) : TRAIN_MAX;
   const build = argv.includes("--build");
   const argOf = (k) => { const j = argv.indexOf(k); return j >= 0 ? argv[j + 1] || "" : null; };
-  if (argv.includes("--screen") && !build) return screenMain({ argv, out: argOf("--out"), request, cwd, log, now, max });
+  if (argv.includes("--screen") && !build) return screenMain({ argv, out: argOf("--out"), request, cwd, log, now, max, carGate, jobLog, readQuarantineOf });
   const screenFile = argOf("--screen-file");
   let q = null;
   const quarantine = () => (q ??= readQuarantineOf({ cwd, now }));
@@ -1658,30 +1789,8 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
     }
     const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
     for (const t of trains) {
-      const m = trainManifest(t.body);
-      const cars = new Map(), unread = [];
-      for (const c of m?.cars || []) { const r = request(`pulls/${c.pr}`); if (r.error) unread.push({ pr: c.pr, error: r.error }); else cars.set(c.pr, r.json); }
-      const runs = request(`commits/${t.head.sha}/check-runs?check_name=CI&per_page=20`);
-      const ci = (runs.json?.check_runs || []).find((r) => r.app?.slug === "github-actions");
-      const ciConclusion = ci?.status === "completed" ? ci.conclusion : "";
-      let ciRun = null, cancellation = null, runNote = "";
-      if (!ciConclusion || ciConclusion === "cancelled") {
-        const wr = request(`actions/workflows/ci.yml/runs?head_sha=${t.head.sha}&per_page=20`);
-        if (wr.error) runNote = ` (its CI run could not be read: ${wr.error})`;
-        else {
-          ciRun = newestRun(wr.json);
-          if (ciRun?.status === "completed" && ciRun.conclusion === "cancelled") cancellation = cancelledJobs(ciRun, request);
-        }
-      }
-      let early = null;
-      if (!ciConclusion && ciRun?.id && ciRun.status !== "completed") {
-        const jr = request(`actions/runs/${ciRun.id}/jobs?filter=latest&per_page=100`);
-        if (!jr.error) { try { early = failFastJob({ jobs: jr.json?.jobs || [], jobLog, quarantine: quarantine() }); } catch (e) { log(`  (fail-fast read of run ${ciRun.id} failed: ${String(e?.message || e).split("\n")[0]}; the train waits for its run)`); } }
-      }
-      const g = gateStatus(t.head.sha, request);
-      const orphan = unlabeledTrain(t, now);
-      let d = orphan ? { close: true, outcome: "stale", why: orphan }
-        : trainDisposition({ manifest: m, cars, ciConclusion, gate: g.state, gateWhy: g.why, ciRun, cancellation, unread, early, stuck: g.state === "success" ? stuckInputs(t, g, request, now) : null });
+      const { m, cars, ciRun, runNote, g, d: d0 } = await readTrainState(t, { request, now, log, carGate, jobLog, quarantine });
+      let d = d0;
       if (!d.close) {
         if (d.unreadable) log(`  train #${t.number}: ${d.why}`);
         if (!running) { running = t; runNoteOf = runNote; }
@@ -1711,6 +1820,10 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
+      }
+      for (const c of d.carRefused || []) { // ONE CAR'S OWN REFUSAL (#8353 row 6): that car hears why it was left out
+        const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} closed (stale) — this PR's own gate rows refused: ${c.why}.\n\nThe other cars ride the next fold onto the tip with no bisect; this PR boards again once its own rows pass (an open Plan item other than \`land:\` refuses the plan row while it rides).\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+        if (r.error) log(`  (refusal comment on #${c.pr} not posted: ${r.error})`);
       }
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
@@ -1806,7 +1919,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
 
 /** `--screen`: the train-screen job. Skips (writes `{skip}`) while a train is open: the build closes it first and the
  *  next run screens. `check` defaults to merge-gate's ratchetsOnMerge, `gen` to gen:check (both run the fold's own scripts). Exit 0 with a file written, 1 on an error. */
-export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null }) {
+export async function screenMain({ out, request = api, cwd = ROOT, log = console.log, now = Date.now(), max = TRAIN_MAX, check = null, gen = null, clock = Date.now, carGate = null, bound = null, limitMs = null, jobLog = ghJobLog, readQuarantineOf = readQuarantine }) {
   if (!out) { log(USAGE); return 1; }
   const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify(j)}\n`); };
   const open = listPulls(request, "open");
@@ -1814,22 +1927,35 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   const trains = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const skip = (why) => { write({ skip: why }); log(`= merge-train screen skipped — ${why}`); return 0; };
   if (trains.length > 1) return skip(`trains ${trains.map((p) => `#${p.number}`).join(",")} are open`);
+  // EARLY SCREEN (#8353 row 3: after a red or stale close the lane sat empty p50 17 min, up to 27, because the only
+  // screen was stacked on the dead train's head; run 47038669898 closed #8321 and #8322 opened 27 min later). The open
+  // train is read the way the build judges it (readTrainState); once it is certain to close, the screen measures what
+  // the build will need next as if it were already closed: the fold onto the tip, or the rebase of the train stacked
+  // on it. The build closes it and opens the next train in the same run. A close that waits on a re-read (a car merged
+  // outside the train: the train itself may have merged) is not certain, and screens as before.
+  let closing = null;
+  if (trains.length === 1) {
+    const st = await readTrainState(trains[0], { request, now, log, carGate, jobLog, quarantine: () => readQuarantineOf({ cwd, now }) });
+    if (st.d.close && !st.d.outside) closing = st.d;
+  }
+  const live = closing ? [] : trains;
+  if (closing) log(`  train #${trains[0].number} is certain to close (${closing.outcome}: ${closing.why}): the screen measures the fold the next train needs, onto the tip`);
   // Two trains in flight (#6584): one open train → screen the next onto its head; a stacked train → the build acts on it.
   const ls = listStacks(request);
   // FALLBACK: refs unreadable → never stack this run (one open train: skip as before; none: screen onto the tip).
-  if (ls.error) { log(stackSkipped(ls.error)); if (trains.length) return skip(`train #${trains[0].number} is open (stacked refs unreadable)`); }
+  if (ls.error) { log(stackSkipped(ls.error)); if (live.length) return skip(`train #${live[0].number} is open (stacked refs unreadable)`); }
   let due = null; // #6652 nit 2: a stacked train whose rebase onto the tip is due (no train open): screen THAT fold
   if (!ls.error && ls.refs.length) {
     const stacked = `train ${ls.refs[0].prs.map((n) => `#${n}`).join(",")} is stacked${trains.length ? ` on #${trains[0].number}` : ""}: the build promotes, restacks or rebases it`;
-    if (trains.length) return skip(stacked);
+    if (live.length) return skip(stacked);
     const [x] = pickStacks(ls.refs);
     const sr = await readStackState({ request, git: gitIn(cwd), x, running: null, carGate });
     if (sr.degraded || sr.invalid || sr.plan.act !== "rebase") return skip(sr.degraded || sr.invalid ? `${stacked} (${sr.degraded || sr.invalid})` : stacked);
     due = { x, ...sr };
   }
-  const onto = trains[0] || null;
+  const onto = live[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
-  const ratchets = check || gate.ratchetsOnMerge;
+  const ratchets = check || bothChecks(gate.ratchetsOnMerge, (o) => foldGuards({ cwd: o.cwd, changed: o.changed, env: gate.untrustedEnv() }));
   const prepare = gen || (gate ? ({ cwd: wt }) => {
     const r = spawnSync("npm", ["run", "-s", "gen:check"], { cwd: wt, env: gate.untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
     const tail = `${r.stdout || ""}\n${r.stderr || ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !/^>|^npm /.test(l)).slice(-2).join(" | ");

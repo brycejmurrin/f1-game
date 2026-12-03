@@ -120,6 +120,7 @@ function loadHarness(options = {}) {
   if (options.settingsExport !== false) {
     ensureM4(ctx);
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
+    vm.runInContext(src("js/career/save-file.js"), ctx, { filename: absSrc("js/career/save-file.js") });   // the doors read through SaveFile (#7933 m3)
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }
   vm.runInContext(src("js/career/team-identity.js"), ctx, { filename: absSrc("js/career/team-identity.js") });
@@ -2608,5 +2609,14 @@ test("Career.scored truth table; the slot helpers the harnesses inject match the
       assert.equal(Career.slotKey(f, i), careerSlots.slotKey(f, i));
       assert.equal(Career.slotIn(i), careerSlots.slotIn(i));
     }
+  }
+});
+
+// #7933 m4: a SAVES & DATA file chosen at a CAREER MODES RESTORE door is sent to the ONE LOAD FILE.
+test("RESTORE refuses a SAVES & DATA file and names LOAD FILE", async () => {
+  for (const format of ["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]) {
+    const ui = bootBackupUi();
+    await ui.selectBackup({ format, v: 1, sections: {} });
+    assert.equal(ui.notices.at(-1), "USE LOAD FILE IN SAVES & DATA FOR THIS FILE", format);
   }
 });

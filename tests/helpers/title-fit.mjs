@@ -58,8 +58,8 @@ export function liveStore() {
   return { json: { ...exp.json, uiScale: 61, titleLayout: LIVE_TITLE }, raw: exp.raw };
 }
 
-/** The legacy export as the store keys a boot writes: `json` through store.set, `raw` verbatim. One parser:
- *  tools/lib/bryce-phone.mjs ownerStore (#5218). */
+/** The legacy export as the store keys a boot writes: `json` through store.set, `raw` verbatim. One reader:
+ *  tools/lib/bryce-phone.mjs ownerStore (#5218), i.e. the game's SaveFile.read + SaveFile.toStorage (#7933 m6). */
 export function exportStore() {
   return ownerStore({ file: LEGACY_EXPORT }).store;
 }

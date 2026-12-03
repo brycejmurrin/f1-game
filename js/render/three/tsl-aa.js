@@ -211,7 +211,7 @@
    *   the mirror camera and the DOM HUD never see it). resolve(F, w, h, live): history <- TAA(ldr, history),
    *   then the history -> dest copy runs through runPass; returns the history RT the copy read. */
   function taa(THREE, TSL, ctx) {
-    const { Fn, If, uniform, texture, float, vec2, vec3, vec4, screenUV, clamp, max, min, abs, dot, length, select } = TSL;
+    const { Fn, If, uniform, texture, float, vec2, vec3, vec4, screenUV, screenCoordinate, mix, clamp, max, min, abs, dot, length, select } = TSL;
     const onePx = (v) => {
       const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
       t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
@@ -286,9 +286,34 @@
       const res = c.mul(wc).add(hc.mul(wh)).div(max(wc.add(wh), 1e-5));
       return vec4(select(a.greaterThanEqual(1.0), c, res), wCur);
     })(), "tlx-post-traa");
+    // #7948 m1: ctx.mirrorU (tsl-post.js mirrorU: rect / flip) folds the cockpit mirror into this copy, as the FXAA
+    // pass folds it (tsl-post.js fxaa.mat): the inset arrives GRADED (tlx-post.js gradeMirror, rect-sized) and
+    // overwrites its rect, so the present target takes ONE pass instead of copy + mirror overlay. The copy tap runs
+    // first, unconditionally (uniform control flow); the mirror tap uses explicit gradients inside the guard. The rect
+    // reads the undistorted fragment: the overlay it replaces never took the wet-visor offset.
+    const mirU = ctx.mirrorU || null;
+    // Linear, as tlx-post.js blackTex: the cold program must declare the gradient tap's sampler (a Nearest 1x1
+    // placeholder compiles the tap to textureLoad; tlx-mirror-inset.test.mjs).
+    const mirInit = mirU ? onePx(0) : null;
+    if (mirInit) mirInit.minFilter = mirInit.magFilter = THREE.LinearFilter;
+    const mirT = mirU ? texture(mirInit) : null;
+    const mirOn = uniform(0);
     const outMat = mk(Fn(() => {
       const uv = vec2(screenUV);
-      return vec4(max(outT.sample(ctx.waterUV ? ctx.waterUV(uv) : uv).rgb, vec3(0.0)), 1.0);
+      const res = vec3(max(outT.sample(ctx.waterUV ? ctx.waterUV(uv) : uv).rgb, vec3(0.0))).toVar();
+      if (mirT) {
+        const R = mirU.rect;
+        const mf = vec2(screenCoordinate).toVar();
+        const mp = mf.sub(R.xy).div(R.zw).toVar();
+        const mu = vec2(mix(mp.x, mp.x.oneMinus(), mirU.flip), mp.y).toVar();
+        const mx = vec2(mix(float(1), float(-1), mirU.flip).div(R.z), 0).toVar();
+        const my = vec2(0, float(1).div(R.w)).toVar();
+        If(mirOn.greaterThan(0.5).and(mf.x.greaterThanEqual(R.x)).and(mf.x.lessThan(R.x.add(R.z)))
+          .and(mf.y.greaterThanEqual(R.y)).and(mf.y.lessThan(R.y.add(R.w))), () => {
+          res.assign(mirT.sample(mu).grad(mx, my).rgb);
+        });
+      }
+      return vec4(res, 1.0);
     })(), "tlx-post-traa-out");
 
     let hist = null, cur = 0, W = 0, H = 0, frames = 0, resets = 0, lastOk = false, reset = true;
@@ -344,11 +369,22 @@
     }
     return {
       jitter, resolve,
+      // #7948 m1: the graded inset this frame's copy carries (null = none: the host draws its overlay). Returns
+      // whether the copy carries it; false when built without ctx.mirrorU.
+      mirror(graded) {
+        if (!mirT) return false;
+        mirT.value = graded || mirInit;   // never hold a dead mirror target
+        mirOn.value = graded ? 1 : 0;
+        return !!graded;
+      },
       copyLast(dest) {
-        // Warm draws can rebind outT, but only a live resolve advances cur.
+        // Warm draws can rebind outT, but only a live resolve advances cur. A capture keeps the overlay path
+        // (tlx-post.js captureFrame draws the mirror after): the fold is off for this copy.
         if (!hist) return;
         outT.value = hist[cur].texture;
-        ctx.runPass(outMat, dest);
+        const on = mirOn.value;
+        mirOn.value = 0;
+        try { ctx.runPass(outMat, dest); } finally { mirOn.value = on; }
       },
       // A frame presented without the TAA (viz, upscale, warm): the next TAA frame starts fresh.
       skipped() { curT.value = ctx.ldrTex; lastOk = false; },
@@ -356,6 +392,7 @@
       // TAA idle past the host's shed window: free the history pair (two post-size RGBA16F). The next
       // resolve() re-ensures and starts from reset, exactly as the first TAA frame of a session.
       release() {
+        if (mirT) { mirT.value = mirInit; mirOn.value = 0; }   // before the early return: mirror() can precede a resolve
         if (!hist) return;
         curT.value = ctx.ldrTex; histT.value = histInit; outT.value = outInit;
         for (const rt of hist) {
@@ -364,8 +401,8 @@
         }
         hist = null; W = 0; H = 0; reset = true; lastOk = false;
       },
-      state: () => ({ frames, resets, size: [W, H], jitter: [_jit[0], _jit[1]], held: !!hist, velocity: !!velT }),
-      dispose() { TLXUtil.safeDispose(histInit, outInit); },   // each in its own try: a dying device skipped outInit (#7334)
+      state: () => ({ frames, resets, size: [W, H], jitter: [_jit[0], _jit[1]], held: !!hist, velocity: !!velT, mirFold: !!(mirT && mirOn.value) }),
+      dispose() { TLXUtil.safeDispose(histInit, outInit, mirInit); },   // each in its own try: a dying device skipped outInit (#7334)
     };
   }
 

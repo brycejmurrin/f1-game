@@ -94,7 +94,9 @@ test("each host's hook config points at an executable guard that exists", () => 
 });
 
 // The one GitHub-tool table (github-mcp-guard.sh GUARDED) and the two matchers that route to it must be the same set:
-// the Codex door was missing issue_write until 2026-11-03 (plan §4.8).
+// the Codex door was missing issue_write until 2026-11-03 (plan §4.8). The comment and create tools (BODY_ONLY, the
+// `decision:` and create-label rules, #8360 row 9) reach the table on Codex and Cursor; Claude's GitHub MCP is
+// retired, so its matcher holds GUARDED minus BODY_ONLY until settings.json adds them.
 test("the three doors guard the same GitHub tool set", () => {
   const ops = (re) => [...re.matchAll(/[a-z_]+/g)].map((m) => m[0]).filter((w) => w.includes("_")).sort();
   const guard = fs.readFileSync(path.join(ROOT, ".claude/hooks/github-mcp-guard.sh"), "utf8");
@@ -102,7 +104,10 @@ test("the three doors guard the same GitHub tool set", () => {
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
   const claude = settings.hooks.PreToolUse.find((g) => g.hooks.some((h) => h.command.includes("github-mcp-guard.sh")));
   assert.ok(claude, "settings.json routes GitHub tools through github-mcp-guard.sh");
-  assert.deepEqual(ops(claude.matcher.match(/\(([^)]+)\)\$$/)[1]), guarded, "settings.json matcher");
+  const bodyOnly = ops(guard.match(/BODY_ONLY = "([a-z_|]+)"/)[1]);
+  const claudeOps = ops(claude.matcher.match(/\(([^)]+)\)\$$/)[1]);
+  assert.ok(claudeOps.every((o) => guarded.includes(o)), "settings.json matcher ⊆ GUARDED");
+  assert.deepEqual(guarded.filter((o) => !claudeOps.includes(o)).filter((o) => !bodyOnly.includes(o)), [], "settings.json matcher misses only BODY_ONLY tools");
   const codex = JSON.parse(fs.readFileSync(path.join(ROOT, ".codex/hooks.json"), "utf8")).hooks.PreToolUse
     .find((g) => g.hooks.some((h) => h.command.includes("mcp-guard.sh")));
   assert.deepEqual(ops(codex.matcher.match(/\(([a-z_|]+)\)\$$/)[1]), guarded, ".codex/hooks.json matcher");
@@ -190,6 +195,7 @@ test("Codex's MCP door guards legacy and hosted GitHub operations: an ask become
   for (const prefix of prefixes)
     for (const op of ["merge_pull_request", "enable_pr_auto_merge", "disable_pr_auto_merge", "update_pull_request", "update_pull_request_branch", "issue_write", "actions_run_trigger", ...writes])
       assert.ok(re.test(prefix + op), prefix + op);
+  for (const prefix of prefixes) for (const op of ["add_issue_comment", "create_pull_request", "pull_request_review_write", "add_reply_to_pull_request_comment"]) assert.ok(re.test(prefix + op), prefix + op);
   for (const n of ["mcp__github__pull_request_read", "Bash", "mcp__codex_apps__gitlab_merge_pull_request", "mcp__codex_apps__github_merge_pull_request_extra"])
     assert.ok(!re.test(n), `matcher must not catch ${n}`);
   for (const prefix of prefixes) {
