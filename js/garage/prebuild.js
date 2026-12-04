@@ -338,7 +338,8 @@ const GaragePrebuild = (function () {
     // A phone leaving the page (tab switch, app switch, bfcache) frees its title prebuild; the
     // next visit gets a fresh budget. Refused under an open garage (release() says so).
     if (typeof addEventListener === "function") {
-      addEventListener("pagehide", () => { if (phoneNow() && release()) phoneSpent = 0; });
+      // Menu only: mid-race the pit-garage room stays for the next stop (#5051, #7720).
+      addEventListener("pagehide", () => { if (!phoneNow() || G.state !== "menu") return; phoneSpent = 0; release(); });
     }
     // INTENT PREFETCH (#7706 Phase 4). A pointerdown on a door into the garage (GARAGE, the
     // select car card, START RACE) starts the CPU steps a few hundred ms before the click
@@ -354,21 +355,27 @@ const GaragePrebuild = (function () {
       intentBusy = true; intents++;
       const live = () => G.state === "menu" && !G.setupPreviewOn && !starting() && cam.prebuildKey() === key;
       const rec = { want: "intent", from, kind: kind(), key, t0: now(), carMs: 0, roomMs: 0, frameMs: 0, room: false, frames: false };
-      later(() => {
-        if (!live()) { intentBusy = false; return void finish(rec, "superseded"); }
-        if (gate.garageKey !== key) { gate.garageReady = false; gate.garageKey = key; }
-        let t = now();
-        if (cam.meshKey !== cam.previewKey()) { cam.prebuild("car"); rec.carMs = ms(now() - t); }
-        const roomHad = !!(prepped && prepped.key === key && prepped.room) || !!cam.roomReady();
-        prepped = { key, room: roomHad };
-        if (roomHad || !plan(want, kind()).room) { intentBusy = false; return void finish(rec, "ready"); }
-        later(() => {
-          intentBusy = false;
+      // try/finally: a build that throws must not leave intent switched off for the page.
+      const room = () => {
+        try {
           if (!live()) return void finish(rec, "superseded");
-          t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
+          const t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
           prepped = { key, room: true };
           finish(rec, "ready");
-        });
+        } finally { intentBusy = false; }
+      };
+      later(() => {
+        let queued = false;
+        try {
+          if (!live()) return void finish(rec, "superseded");
+          if (gate.garageKey !== key) { gate.garageReady = false; gate.garageKey = key; }
+          const t = now();
+          if (cam.meshKey !== cam.previewKey()) { cam.prebuild("car"); rec.carMs = ms(now() - t); }
+          const roomHad = !!(prepped && prepped.key === key && prepped.room) || !!cam.roomReady();
+          prepped = { key, room: roomHad };
+          if (roomHad || !plan(want, kind()).room) return void finish(rec, "ready");
+          queued = true; later(room);
+        } finally { if (!queued) intentBusy = false; }
       });
       return true;
     }

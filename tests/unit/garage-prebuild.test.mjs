@@ -443,6 +443,32 @@ test("intent prefetch: a press builds the car, then the room, one task apart; a 
   assert.equal(h.pre.intent("mb-garage"), false, "drawn already: nothing to prefetch");
 });
 
+test("intent prefetch: a build that throws does not switch intent off; pagehide frees nothing mid-race (review #8589)", async () => {
+  const timers = [];
+  const h = page({ timers });
+  const real = h.cam.prebuild;
+  h.cam.prebuild = () => { throw new Error("device lost"); };
+  assert.equal(h.pre.intent("mb-garage"), true);
+  assert.throws(() => timers.shift()(), /device lost/);
+  h.cam.prebuild = real;
+  assert.equal(h.pre.intent("mb-garage"), true, "the busy flag cleared in finally");
+  timers.shift()(); timers.shift()();
+  assert.deepEqual(h.built, ["car", "room"]);
+  // pagehide on a phone in a race keeps the garage (the next pit stop's room); on the menu it frees it.
+  const listeners = {};
+  const p = page({ listeners });
+  p.G.gfx.isMobile = true;
+  const go = p.pre.run(owned(p), "title");
+  await p.flush(2); p.gate.garageReady = true; await p.flush();
+  assert.equal(await go, true);
+  p.G.state = "race";
+  for (const fn of listeners.pagehide) fn();
+  assert.equal(p.cam.released, 0, "mid-race pagehide releases nothing");
+  p.G.state = "menu";
+  for (const fn of listeners.pagehide) fn();
+  assert.equal(p.cam.released, 1);
+});
+
 test("intent prefetch: refused or superseded off the menu, under an open garage, switched off; ignores the phone budget", async () => {
   const timers = [];
   const h = page({ timers });
