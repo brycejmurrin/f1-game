@@ -79,16 +79,18 @@ const HudLayout = (function () {
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
-  // stack above the tyre plate on the centre line. Not the landscape lane: a portrait screen has no side room.
+  // stack in the left column above the steer row, off the car (#8623 N2: on the centre line, read at 10 px, they sat
+  // on the chase car). Not the landscape lane: a portrait screen has no side room.
   // Shares hold from 360×780 to 430×932: the controls and the cluster are pixels, the offsets a share of the screen.
-  const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: 0, y: -33.4, s: 101.53846153846153 },
-    ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
+  const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
+    ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } };
+  const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
   const PHONE_PORTRAIT = { helmet: PHONE_STANDARD.helmet, other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Every factory seed a stored "other" entry may still hold: it was never moved, so it takes the one for this screen.
-  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER];
+  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT];
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
@@ -247,7 +249,7 @@ const HudLayout = (function () {
     const set = st.standard && st.standard.other;
     if (!set) return st;
     for (const id of Object.keys(PORTRAIT_OTHER)) {
-      if (set[id] && KNOWN_SEEDS.some((seed) => sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
+      if (set[id] && KNOWN_SEEDS.some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
     }
     return st;
   }
@@ -851,15 +853,15 @@ const HudLayout = (function () {
   }
   // The widest content a piece paints in a race, written for one synchronous measure and put back
   // (the text node's .data, so js/ui/hud.js hText keeps its node). SECTORS reads "--" until S1.
-  const MAX_TEXT = Object.freeze({ sectors: [".sec-val", "\u25b21:01.980"] });
   /** The painted rect of piece `id` with its widest race content (the editor's OVERLAP check uses it too). */
   function maxRect(id, el) {
-    const r = el.getBoundingClientRect(), m = MAX_TEXT[id];
-    if (!m || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const r = el.getBoundingClientRect();
+    if (id !== "sectors" || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const sample = "▲1:01.980";
     const put = [];
-    for (const n of el.querySelectorAll(m[0])) {
+    for (const n of el.querySelectorAll(".sec-val")) {
       const t = n.firstChild;
-      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = m[1]; } else { put.push([n, null, n.textContent]); n.textContent = m[1]; }
+      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = sample; } else { put.push([n, null, n.textContent]); n.textContent = sample; }
     }
     const w = el.getBoundingClientRect();
     for (const [n, d, txt] of put) { if (d != null) n.data = d; else n.textContent = txt; }

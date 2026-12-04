@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ROOT } from "./root.mjs";
+import { cleanEnv } from "./clean-env.mjs";
 export { ROOT };
 
 export const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
@@ -38,7 +39,7 @@ export function rpc(lines, env = {}) {
   const r = spawnSync(process.execPath, [MCP, "serve"], {
     encoding: "utf8",
     input: lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") + "\n",
-    env: { ...process.env, APEX_MCP_MOCK: "1", ...env },
+    env: { ...cleanEnv(), APEX_MCP_MOCK: "1", ...env },
     cwd: ROOT,
     timeout: 15000,
     // Batched schema-contract probes publish every tool schema and hundreds
@@ -59,7 +60,7 @@ export function callCli(name, args = {}, extraEnv = {}) {
     [MCP, "call", name, JSON.stringify(args)],
     {
       encoding: "utf8",
-      env: { ...process.env, APEX_MCP_MOCK: "1", ...extraEnv },
+      env: { ...cleanEnv(), APEX_MCP_MOCK: "1", ...extraEnv },
       cwd: ROOT,
       timeout: 15000,
     },

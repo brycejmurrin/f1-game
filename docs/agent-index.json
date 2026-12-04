@@ -4332,6 +4332,11 @@
       "roster": "LAZY_AGENT"
     },
     {
+      "path": "js/net/transport-rtc.js",
+      "global": "NetRtc",
+      "roster": "LAZY_NET"
+    },
+    {
       "path": "js/net/transport.js",
       "global": "NetTransport",
       "roster": "LAZY_NET"
@@ -5137,6 +5142,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-mat-detail-math.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-post.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
@@ -5285,6 +5295,11 @@
       "path": "js/track/core/spline.js",
       "global": "TrackSpline",
       "roster": "tag"
+    },
+    {
+      "path": "js/track/core/start-line.js",
+      "global": "TrackStartLine",
+      "roster": "LAZY_TRACK_BUILD"
     },
     {
       "path": "js/track/core/surface.js",

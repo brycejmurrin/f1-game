@@ -8,8 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8");
+// The audible gate lives on RadioVoice.audioOn (#7934 member 7): load the real
+// one into each rig's context so it reads that rig's GameAudio double.
+const RV_SRC = ["js/audio/radio-fx.js", "js/audio/radio-voice.js"].map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]);
+function withRV(ctx) { for (const [f, src] of RV_SRC) vm.runInNewContext(src, ctx, { filename: absSrc(f) }); return ctx; }
 
 function load() {
   const curvatureCalls = [];
@@ -41,7 +46,7 @@ function load() {
     _calls: [],
     curvatureCalls,
   };
-  vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
+  vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), withRV(ctx));
   return ctx;
 }
 
@@ -328,7 +333,7 @@ test("audio driving cues stay silent during a real-race WATCH (same gate as the 
     _calls: [],
     curvatureCalls,
   };
-  vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), ctx);
+  vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), withRV(ctx));
   const G = {
     paused: false, state: "race", soundOn: true,
     player: { s: 40, speed: 70, axEstSm: 0, finished: false, retired: false },

@@ -64,6 +64,7 @@ import {
   agentUsage,
 } from "../../tools/ci/cursor-agents.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const sse = (rows) => rows.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n`).join("\n");
 
@@ -1212,11 +1213,11 @@ test("real child transport uses argv/stdin without shell expansion and handles a
   const root = workspace(t);
   const bin = path.join(root, "fake-claude");
   fs.writeFileSync(bin, '#!/usr/bin/env node\nlet s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>console.log(JSON.stringify({argv:process.argv.slice(2),input:s})));\n', { mode: 0o700 });
-  const r = await runClaude(["auth", "status"], { cwd: root, env: { ...process.env, APEX_CLAUDE_BIN: bin }, input: "$(touch must-not-exist)" });
+  const r = await runClaude(["auth", "status"], { cwd: root, env: { ...cleanEnv(), APEX_CLAUDE_BIN: bin }, input: "$(touch must-not-exist)" });
   assert.equal(r.exit, 0);
   assert.deepEqual(JSON.parse(r.stdout), { argv: ["auth", "status"], input: "$(touch must-not-exist)" });
   assert.equal(fs.existsSync(path.join(root, "must-not-exist")), false);
-  const missing = await runClaude([], { env: { ...process.env, APEX_CLAUDE_BIN: path.join(root, "missing") } });
+  const missing = await runClaude([], { env: { ...cleanEnv(), APEX_CLAUDE_BIN: path.join(root, "missing") } });
   assert.equal(missing.error, "cli_unavailable"); assert.equal(missing.started, false);
   const cancelled = await runClaude([], { signal: AbortSignal.abort() });
   assert.equal(cancelled.error, "cancelled"); assert.equal(cancelled.started, false);

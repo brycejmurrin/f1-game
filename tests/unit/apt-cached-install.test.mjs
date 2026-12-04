@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { parse as parseYaml } from "yaml";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const SCRIPT = path.resolve("tools/ci/apt-cached-install.sh");
 
@@ -76,7 +77,7 @@ function fixture(t, { installed = [], want = [], cached = [], flags = [], source
     const r = spawnSync("bash", [SCRIPT, ...args], {
       encoding: "utf8", timeout: 20000,
       env: {
-        ...process.env, PATH: `${bin}:${process.env.PATH}`, STATE: state, APT_SUDO: "", APT_RETRY_SLEEP: "0",
+        ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, STATE: state, APT_SUDO: "", APT_RETRY_SLEEP: "0",
         APT_REACH: path.join(bin, "reach"), APT_RESOLVE: path.join(bin, "resolve"), APT_DOH: path.join(bin, "doh"),
         APT_HOSTS_FILE: path.join(state, "hosts"), RUNNER_TEMP: root,
         https_proxy: "", HTTPS_PROXY: "", http_proxy: "", HTTP_PROXY: "",

@@ -104,10 +104,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
-import { ciState } from "./pr-board.mjs";
+import { workflowVerdict } from "./lib/green.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
+import { STARVE_TRAINS } from "./merge-train.mjs";
 import { trainBoardable } from "./lib/merge-status.mjs";
-import { ciRecordedBase, localMergeGenCheck, newerTipPaths } from "./merge-gate.mjs";
+import { ciRecordedBase, localMergeGenCheck, newerTipPaths, retestBound, RETEST_REFUSE_MS } from "./merge-gate.mjs";
 import { RED } from "./lib/conclusions.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -116,11 +117,27 @@ export const VERDICTS = ["conflict", "union-conflict", "github-dirty", "stale-re
 export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
 
 /**
+ * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
+ * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
+ * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
+ * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
+ * (`success` for a retried pass too) because this module mirrors merge-gate's own retry rule on it. Defined here, not in
+ * pr-board.mjs, since #7935 m6: pr-board imports needs-sync, and the reverse import closed a cycle.
+ * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
+ */
+export function ciState(runs) {
+  const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
+  const v = workflowVerdict(list);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
+}
+
+/**
  * The verdict from the facts. Pure.
  * @param {{ behind: boolean, conflict: boolean, unionConflicts?: string[], githubDirty?: { bases: string[], evidence: string }|null, ci?: string, runStartedAt?: string|null, tipNewestAt?: string|null,
  *   failedJobs?: number|null, jobsError?: string|null, attempt?: number, retryFailedJobs?: number|null,
  *   tip?: { state: string, evidence: string }|null, retest?: { refused: boolean, tipMerges?: number, commits?: string[] }|null,
  *   boardable?: boolean,
+ *   screenAlone?: { ms: number, files: number, how: string, limitMs: number } | null,
  *   gate?: { refused: boolean, rows: string[] }|null, ciBase?: string, baseMoved?: boolean, baseMoves?: number,
  *   merge?: { rows: string[], evidence: string }|null }} f
  *   unionConflicts = `merge=union` paths whose plain-text merge conflicts (unionTextConflicts()).
@@ -132,7 +149,8 @@ export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "githu
  *   attempt = the newest run's run_attempt; retryFailedJobs = red jobs across its earlier attempts (green runs only).
  *   retest = gateRetestRefusal() of the head's newest `gate` status, plus tipMerges / commits: the tip merges
  *   merge-gate's retest window still names for this head (null: not read). boardable = a merge train can board the PR
- *   (read only when retest refused): retest-refused alone is then `no` (#7837 F4).
+ *   (read only when retest refused): retest-refused alone is then `no` (#7837 F4); screenAlone (a
+ *   screenDefersAlone() result: the train screen defers the car alone, #8583 A2) names the broad-car lane instead.
  *   gate = gateMergeRefusal() of the same status; ciBase / baseMoved / baseMoves = the newest run's recorded merge base
  *   and whether (how many) first-parent tip commits the head lacks lie past it (#5832).
  *   merge = mergeCrossing() of a local merge onto the tip: the merge-gate rows (gen / ratchets) it FAILs (null: not run
@@ -175,6 +193,13 @@ export function decideSync(f) {
   if (f.gate?.refused && gateRows.length) {
     return { verdict: "gate-refused", why: `the gate refused this head on ${gateRows.map((r) => `${r}=FAIL`).join(" ")} (the merge onto the tip): sync and push, so this head's CI tests the combination, then fix what it shows` };
   }
+  if (f.retest?.refused && f.boardable && f.screenAlone) {
+    // #8583 A2: the train screen defers this car ALONE (merge-train retestBudget: too broad to share a train). A sync
+    // would not change that (the screen measures the car's diff, not its CI); the broad-car lane boards it alone once
+    // STARVE_TRAINS trains have named it (merge-train.mjs broadLane), so the answer stays `no`, with the reason.
+    const a = f.screenAlone;
+    return { verdict: "no", why: `the gate's retest row refused this head, and the train screen defers it alone (retest bound ~${Math.round(a.ms / 1000)} s, ${a.files} unit file(s), over the gate's ${Math.round(a.limitMs / 1000)} s line): a sync changes neither; the broad-car lane gives it a 1-car train once ${STARVE_TRAINS} trains have passed it over` };
+  }
   if (f.retest?.refused && f.boardable) {
     return { verdict: "no", why: "the gate's retest row refused this head, but it is a train car (ready, land, no hold, unarmed): the next train re-tests it on the fold; sync only for a conflict, a stale red or a real red" };
   }
@@ -211,6 +236,27 @@ export function gateRetestRefusal(statuses) {
   const refused = g?.state === "failure" && g?.creator?.login === "github-actions[bot]" && d.startsWith("= merge-gate refused — ")
     && rows.has("ci=ok") && rows.has("gen=ok") && rows.has("retest=FAIL");
   return { refused, evidence: d };
+}
+
+/**
+ * #8583 A2: would the merge train's screen defer this car ALONE? The screen's own test (merge-train retestBudget with
+ * no car aboard): merge-gate retestBound over the paths the car's merge onto the deploy tip changes, with an empty tip
+ * side (a fold onto the deploy tip), past the gate's RETEST_REFUSE_MS line. Such a car rides only as the lead of a
+ * 1-car fold; the broad-car lane (merge-train.mjs broadLane) gives it one once STARVE_TRAINS trains have named it. A
+ * sync changes neither (#8496: 5.7 h with `land`, three adoptions, synced and still left out), so the verdict names
+ * the lane instead of the train's generic answer. Every doubt (a merge-tree or diff that fails, a bound that errors or
+ * throws) returns null: the car keeps the train's answer, as before. → { ms, files, how, limitMs } | null.
+ */
+export function screenDefersAlone({ tip, head, readGit = git, bound = retestBound, limitMs = RETEST_REFUSE_MS }) {
+  const m = readGit(["merge-tree", "--write-tree", "--no-messages", tip, head]);
+  const tree = m.code === 0 ? String(m.out || "").split("\n")[0].trim() : "";
+  if (!tree) return null;
+  const d = readGit(["diff", "--name-only", tip, tree]);
+  if (d.code !== 0) return null;
+  let b;
+  try { b = bound(String(d.out || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer: [] }); } catch { return null; }
+  if (!b || b.error || !Number.isFinite(b.ms) || !(b.ms > limitMs)) return null;
+  return { ms: b.ms, files: (b.files || []).length, how: String(b.how || "the gate's selection"), limitMs };
 }
 
 /**
@@ -376,7 +422,7 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (mb.error) note0 = note0 ? `${note0}; ${mb.error}` : `${mb.error}: github-dirty cannot be detected`;
     bases = mb.bases;
   }
-  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false, githubDirty = null;
+  let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false, screenAlone = null, githubDirty = null;
   let ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
   const addNote = (t) => { note = note ? `${note}; ${t}` : t; };
   // A sweep hands in the PR it already read (`pull`) and the one deploy-tip read (`deployTip`).
@@ -456,13 +502,14 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
           const p = readPr();
           if (p.error) addNote(`PR unreadable (${p.error}): whether a train can board it is unknown`);
           boardable = carOf(p.pr || null);
+          if (boardable) screenAlone = screenDefersAlone({ tip: tip.out, head: head.out, readGit });
         }
       }
       snap?.save();
     }
   } else if (offline) addNote("offline: CI state not read, only a conflict can be detected");
   const tipNewestAt = behind ? readGit(["log", "-1", "--format=%cI", `${head.out}..${tip.out}`]).out || null : null;
-  const facts = { behind, conflict, unionConflicts, githubDirty, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable };
+  const facts = { behind, conflict, unionConflicts, githubDirty, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable, screenAlone };
   let d = decideSync(facts), merge = null, mergeSkipped = null;
   // tip-crossed: only a green head nothing else decided, and only when the caller asked (it runs gen:check). The
   // merge is merge-gate's own throw-away worktree (no ci time: its retest row is not this verdict's).

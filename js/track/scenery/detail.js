@@ -11,8 +11,13 @@
 const TrackDetail = (function () {
   "use strict";
 
-  // The flags a track build reads. propsHi is the props worker's (structures / city / facade).
-  const NAMES = Object.freeze(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"]);
+  // The flags a track build reads. propsHi is the props worker's (structures / city / facade). On the page they are
+  // GfxQuality.LodLadder's scenery rows; a Worker or Node VM build has no GfxQuality, so it reads the same list here
+  // (tests/unit/quality-preset-phone.test.mjs pins the two equal).
+  let LADDER = null;
+  try { LADDER = GfxQuality.LodLadder; } catch (_) { /* no GfxQuality here */ }
+  const NAMES = Object.freeze(LADDER ? LADDER.scenery.map((s) => s.name)
+    : ["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"]);
   const NONE = Object.freeze({ level: 0, features: Object.freeze(NAMES.reduce((o, n) => { o[n] = false; return o; }, {})) });
 
   // level 0 → every flag false, whatever `feats` says (a phone or HIGH never builds an extra);

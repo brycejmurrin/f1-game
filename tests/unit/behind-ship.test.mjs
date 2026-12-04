@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import {
   SHIP, WARN_BEHIND, measure, reportLine, warningAnnotation,
 } from "../../tools/ci/behind-ship.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 
@@ -53,7 +54,7 @@ test("CLI always exits 0 even when over threshold or unresolved", () => {
       execFileSync("node", ["tools/ci/behind-ship.mjs", "--head", "HEAD", "--ship", "origin/" + SHIP], {
         cwd: ROOT,
         encoding: "utf8",
-        env: { ...process.env, ...extraEnv },
+        env: { ...cleanEnv(), ...extraEnv },
       });
       return 0;
     } catch (e) {

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { liveRunNotice, lookup, LIVE_STATES, holdOf, boardHold, holdNotice, trainCars, trainNotice } from "../../tools/ci/prepush-live-run.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const SHA = "a".repeat(40), OTHER = "b".repeat(40);
 const run = (over) => ({ id: 1, head_sha: SHA, event: "pull_request", status: "in_progress", html_url: "https://x/runs/1", ...over });
@@ -45,7 +46,7 @@ test("lookup: asks for the branch's open PR, then ci.yml runs on the sha; an API
 test("the CLI exits 0 and prints nothing when skipped or given a bad sha", () => {
   const tool = path.resolve("tools/ci/prepush-live-run.mjs");
   for (const [args, env] of [[["--branch", "x", "--sha", SHA], { APEX_PREPUSH_NOTICE: "0" }], [["--branch", "x", "--sha", "nope"], {}], [[], {}]]) {
-    const r = spawnSync(process.execPath, [tool, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+    const r = spawnSync(process.execPath, [tool, ...args], { encoding: "utf8", env: { ...cleanEnv(), ...env } });
     assert.equal(r.status === 0 && r.stdout === "" && r.stderr === "", true, `${args.join(" ")}: ${r.status} ${r.stderr}`);
   }
 });

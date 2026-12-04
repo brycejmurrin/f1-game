@@ -312,9 +312,9 @@ test("capture-set plans contiguous menu and same-track race reuse in recipe orde
 
 test("capture-set warm sessions retain each cell and restart after a clean timeout", async () => {
   const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
-  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const { openWarmRace, runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
   const dir = mkTmpDir("capture-set-warm-");
-  const plan = planCaptureSet({ timeoutS: 30, cells: [
+  const plan = planCaptureSet({ timeoutS: 30, seed: 37, cells: [
     { id: "title", surface: "menu", screen: "title" },
     { id: "settings", surface: "menu", screen: "settings" },
     { id: "visor-clear", surface: "race", visor: "clear" },
@@ -326,7 +326,8 @@ test("capture-set warm sessions retain each cell and restart after a clean timeo
   const result = await runCaptureSet(dir, "00000000-0000-0000-0000-000000000001", plan, {
     now: () => elapsed,
     runCell: async () => assert.fail("all these cells are planned in warm groups"),
-    openWarm: () => {
+    openWarm: (_, __, seed) => {
+      assert.equal(seed, plan.seed);
       const worker = ++session;
       actual.push(["open", worker]);
       return {
@@ -350,6 +351,18 @@ test("capture-set warm sessions retain each cell and restart after a clean timeo
   assert.deepEqual(result.cells.map(({ status }) => status), ["verified", "verified", "verified", "failed", "verified"]);
   assert.equal(result.cells[3].log, "artifacts/capture-sets/00000000-0000-0000-0000-000000000001/visor-clear/capture.log");
   assert.equal(result.cells[4].evidence.path.endsWith("/visor-smoke/shot.png"), true);
+
+  const opened = [], captured = [];
+  const race = await openWarmRace(plan.cells[2], dir, plan.seed, async (shotPlan) => {
+    opened.push(shotPlan.capture.seed);
+    return { close: async () => {}, capture: async (job) => captured.push([job.visor, job.capture.seed]) };
+  });
+  try {
+    await race.capture(plan.cells[2], dir);
+    await race.capture(plan.cells[4], dir);
+  } finally { await race.close(); }
+  assert.deepEqual(opened, [plan.seed]);
+  assert.deepEqual(captured, [["clear", plan.seed], ["smoke", plan.seed]]);
 });
 
 test("capture-set warm cleanup failure preserves bytes without reporting a clean outcome", async () => {
@@ -375,7 +388,7 @@ test("capture-set warm cleanup failure preserves bytes without reporting a clean
 });
 
 test("capture-set warm IPC rejects an unconfined cell and closes without a browser", { timeout: 5000 }, async () => {
-  const child = spawn(process.execPath, [path.join(ROOT, "tools/shot/capture-set.mjs"), "--serve-cells"], {
+  const child = spawn(process.execPath, [path.join(ROOT, "tools/shot/capture-set.mjs"), "--serve-cells", "37"], {
     cwd: ROOT, env: { ...process.env, APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   const closed = once(child, "close");

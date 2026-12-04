@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workflow = fs.readFileSync(
@@ -109,7 +110,7 @@ test("15-F9: the bot never force-pushes a branch it did not create", async () =>
     commitAs("apex-model-bot", "bot/model-import");
     sh(work, "checkout", "-q", "main");
     const run = (branch) => cp.spawnSync("bash", ["-c", `set -euo pipefail\n${guard}\necho "LEASE=\${PUSH_LEASE}"`],
-      { cwd: work, encoding: "utf8", env: { ...process.env, COMMIT_BRANCH: branch } });
+      { cwd: work, encoding: "utf8", env: { ...cleanEnv(), COMMIT_BRANCH: branch } });
 
     const live = run("cursor/someone-elses-live-head");
     assert.equal(live.status, 2, "another session's branch is refused");

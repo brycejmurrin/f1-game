@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 import {
   SLICES, NODE_SLICES, SLICE_COST_P50_SEC, SLICE_SCRIPTS, pick, costs, testFileOwners, ciOutputs, characterizationCircuits,
@@ -223,7 +224,7 @@ test("--github-output writes any_node / driving / slices", () => {
       "tools/ci/pick-unit-slices.mjs", "--github-output",
       "js/circuits/scenery/dijon.js",   // #5241: monaco scenery now owes page-a (logging.spec.js loads monaco)
     ],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: ghOut } },
+    { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), GITHUB_OUTPUT: ghOut } },
   );
   const text = fs.readFileSync(ghOut, "utf8");
   assert.match(text, /^any_node=true$/m);
@@ -252,7 +253,7 @@ test("--github-output writes any_node / driving / slices", () => {
     "tools/ci/pick-unit-slices.mjs", "--github-output",
     "js/circuits/scenery/monaco.js",
     ],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: "" } },
+    { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), GITHUB_OUTPUT: "" } },
   );
   const localSlices = local.split("\n").find((l) => l.startsWith("slices="));
   assert.ok(localSlices);
@@ -409,7 +410,7 @@ test("#5241 G3: the adapted runner honours APEX_VM_PAGE_ONLY and refuses a name 
   try {
     execFileSync("node", ["--test", "tests/unit/adapted-specs.test.mjs"], { cwd: ROOT, encoding: "utf8", stdio: "pipe",
       // NODE_TEST_CONTEXT must be ABSENT, not empty: node --test inside a test file otherwise skips the file and exits 0.
-      env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "NODE_TEST_CONTEXT")),
+      env: { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => k !== "NODE_TEST_CONTEXT")),
         APEX_VM_PAGE_ONLY: ["tests/specs/not-a", "spec.spec.js"].join("-") } });
   } catch (e) { threw = `${e.stdout || ""}${e.stderr || ""}`; }
   assert.match(threw, /not an ADAPTED spec/);
@@ -454,7 +455,7 @@ test("F4 of #3117: the slow guests run on exactly one row whenever slow is sched
     fs.writeFileSync(path.join(tmp, "step.sh"), script);
     const ran = (matrix, skipTf = "") => Object.fromEntries(matrix.map(({ slice }) => [slice, execFileSync("bash", ["-e", "step.sh"], {
       cwd: tmp, encoding: "utf8",
-      env: { ...process.env, PATH: `${path.join(tmp, "bin")}:${process.env.PATH}`, RUNNER_TEMP: tmp, SLICE: slice, NEEDED: "true",
+      env: { ...cleanEnv(), PATH: `${path.join(tmp, "bin")}:${process.env.PATH}`, RUNNER_TEMP: tmp, SLICE: slice, NEEDED: "true",
         SLICE_ROWS: JSON.stringify(matrix), NODE_PLAN_SKIP_TF: skipTf },
     }).split("\n").filter((l) => PAGE_A_GUESTS.some((g) => l.startsWith(`RAN ${g}`)))]));
     const both = rows({ "page-a": "true", slow: "true" });

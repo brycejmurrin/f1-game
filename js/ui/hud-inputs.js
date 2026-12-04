@@ -18,7 +18,7 @@
    canvas is sized like the minimap: CSS box x devicePixelRatio x the band
    zoom x MOVE & SIZE's --hl-s, re-measured only when that key changes.
    REDUCED MOTION (OS flag or APPEARANCE › MOTION: REDUCED): no scrolling
-   trace — three still bars of the current values instead.
+   trace — still bars, or the player's chosen live values.
 
    Pure core (tests/unit/hud-inputs.test.mjs): createTrace (Float32Array ring,
    allocation-free push/get), steerY, levelY. frame(G, player, dtMs) is the
@@ -62,9 +62,10 @@ const HudInputs = (function () {
   const win = typeof window !== "undefined" ? window : null;
   let root = null, cv = null, ctx2 = null, gearEl = null, lastGear = null;
   const mKey = [0, 0, 0, 0, 0, false];   // innerWidth, innerHeight, dpr, --hl-s, CSS zoom (HUD SIZE / fit cap) of the last measure
-  let cssW = 128, cssH = 48, ratio = 1, zAge = 0, zSeen = 1, vw = 0, vh = 0, vDirty = true, fontOn = false;
+  let cssW = 128, cssH = 48, ratio = 1, zAge = 0, zSeen = 1, vw = 0, vh = 0, vDirty = true;
+  let paintedFont = "", paintedMode = "";
   const _rmq = win && win.matchMedia ? win.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  function reduced() { return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(_rmq && _rmq.matches) || !!(doc && doc.documentElement && doc.documentElement.dataset.motion === "reduce"); }
+  function reduced() { return typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() === "reduce" : !!_rmq?.matches || doc?.documentElement?.dataset.motion === "reduce"; }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("inputs");
 
   // One resize handler for the viewport cache (measure) and the open review sheet.
@@ -73,7 +74,7 @@ const HudInputs = (function () {
     root = doc && doc.getElementById("hud-inputs");
     cv = doc && doc.getElementById("hud-inputs-cv");
     gearEl = doc && doc.getElementById("hud-inputs-gear");
-    ctx2 = cv && cv.getContext ? cv.getContext("2d") : null; fontOn = false;
+    ctx2 = cv && cv.getContext ? cv.getContext("2d") : null; paintedFont = "";
     if (win && win.addEventListener) { win.addEventListener("resize", onResize); win.addEventListener("orientationchange", onResize); }
     return !!(root && ctx2);
   }
@@ -95,7 +96,7 @@ const HudInputs = (function () {
     cssW = cv.clientWidth || 128; cssH = cv.clientHeight || 48;
     ratio = Math.max(1, Math.min(4, z * dpr * hl));
     const W = Math.round(cssW * ratio), H = Math.round(cssH * ratio);
-    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; fontOn = false; }
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; paintedFont = ""; }
   }
 
   // Throttle / brake read CvdPalette at paint time, so a COLOUR VISION change
@@ -105,22 +106,34 @@ const HudInputs = (function () {
   function channelColor(channel, fallback) {
     return (typeof HudLayout !== "undefined" && HudLayout.colors?.value("inputs-" + channel)) || fallback;
   }
-  function draw(c) {
+  const modeOf = () => doc.body?.dataset?.hudPanelLayout?.match(/(?:^|\s)inputs-(bars|values)(?=\s|$)/)?.[1] || "trace";
+  function draw(c, mode = modeOf()) {
     const throttleColor = channelColor("throttle", ink("thr"));
     const brakeColor = channelColor("brake", ink("brk"));
     const steeringColor = channelColor("steering", C_STR);
     const w = cssW, h = cssH, pad = 2, lx = w - 9;   // the legend's column at the right
+    paintedMode = mode;
     c.setTransform(ratio, 0, 0, ratio, 0, 0);
     c.clearRect(0, 0, w, h);
     // Assigning ctx.font resolves the canvas's computed style: a forced style/layout pass per 10 Hz draw
-    // (HUD F-07). The font survives clearRect/setTransform; only a bitmap resize (measure) resets it.
-    if (!fontOn) { c.font = "bold 8px sans-serif"; c.textBaseline = "middle"; fontOn = true; }
+    // (HUD F-07). Set it only when changing format or after a bitmap resize.
+    const font = mode === "values" ? "bold 10px sans-serif" : "bold 8px sans-serif";
+    if (font !== paintedFont) { c.font = font; c.textBaseline = "middle"; paintedFont = font; }
+    const n = trace.count;
+    const thrNow = n ? trace.get(trace.thr, n - 1) : 0, brkNow = n ? trace.get(trace.brk, n - 1) : 0, strNow = n ? trace.get(trace.str, n - 1) : 0;
+    if (mode === "values") {
+      const steer = pct(Math.abs(strNow));
+      const arrow = steer === 0 ? "" : strNow < 0 ? "← " : "→ ";
+      const maxWidth = w - 2 * pad;
+      c.fillStyle = throttleColor; c.fillText("T " + pct(thrNow) + "%", pad, h / 6, maxWidth);
+      c.fillStyle = brakeColor; c.fillText("B " + pct(brkNow) + "%", pad, h / 2, maxWidth);
+      c.fillStyle = steeringColor; c.fillText("S " + arrow + steer + "%", pad, h * 5 / 6, maxWidth);
+      return;
+    }
     // centre line (steer zero)
     c.strokeStyle = C_MID; c.lineWidth = 1; c.setLineDash([3, 3]);
     c.beginPath(); c.moveTo(0, h / 2); c.lineTo(lx - 2, h / 2); c.stroke(); c.setLineDash([]);
-    const n = trace.count;
-    const thrNow = n ? trace.get(trace.thr, n - 1) : 0, brkNow = n ? trace.get(trace.brk, n - 1) : 0, strNow = n ? trace.get(trace.str, n - 1) : 0;
-    if (reduced()) {
+    if (reduced() || mode === "bars") {
       // Still bars: throttle and brake from the bottom, steer from the centre line.
       const bw = (lx - 8) / 3;
       c.fillStyle = throttleColor; c.fillRect(2, levelY(thrNow, h, pad), bw - 2, h - pad - levelY(thrNow, h, pad));
@@ -219,6 +232,14 @@ const HudInputs = (function () {
   // REVIEW INPUTS belongs to the pause sheet, independently of HUD visibility.
   // A background document defers its repaint until visible, even when paused.
   if (doc && doc.addEventListener) doc.addEventListener("visibilitychange", flushReviewReset);
+  // Arrange can change the format while solo pause stops the HUD frames.
+  if (doc?.body && typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (!ctx2 || root?.hidden || doc.hidden || doc.visibilityState === "hidden") return;
+      const mode = modeOf();
+      if (mode !== paintedMode) { measure(); draw(ctx2, mode); }
+    }).observe(doc.body, { attributeFilter: ["data-hud-panel-layout"] });
+  }
   function reset(paint = true) {
     const changed = trace.count || acc || drawT || labelT || sampledPlayer !== null
       || sampledGear !== null || sampledLap !== null || lastGear !== null || review && review.open;
