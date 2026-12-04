@@ -1095,7 +1095,7 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. */
 export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null } = {}) {
   const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
-  const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true }));
+  const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
   const open = listPulls(request, "open");
   if (open.error) return { error: `open PRs: ${open.error}` };
   const running = open.rows.filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
@@ -1791,7 +1791,7 @@ async function readStackState({ request, git, x, running, carGate = null }) {
   const onTip = git(["merge-base", "--is-ancestor", x.base, tip]).status === 0;
   const bad = new Map();
   if (!running) {
-    const gateOf = carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true })));
+    const gateOf = carGate || (await import("./merge-gate.mjs").then(({ evaluate }) => (pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true })));
     for (const c of stack.cars) {
       const p = cars.get(c.pr);
       if (!p || p.merged_at || String(p.head?.sha || "").toLowerCase() !== c.head) continue;
