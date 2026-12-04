@@ -62,7 +62,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
 };
 function openTimeTrial(selectDaily, staged) {
   G.flow = "gp"; G.session = "tt";
-  if (selectDaily) G.daily.select(staged?.day, staged?.mode);
+  if (selectDaily) G.daily.select(staged?.day, staged?.mode, staged?.variant);
   else {
     if (staged?.track) G.daily.stop();
     restoreFreePlaySelection();
@@ -81,6 +81,8 @@ function openTimeTrial(selectDaily, staged) {
   G.scheduleFlybyTrack(true);
 }
 $("mb-tt").onclick = () => openTimeTrial(false);
+// EVENING RUN (#8619): the day's Daily plan at dusk or night, shorter, with its own best.
+if ($("mb-evening")) $("mb-evening").onclick = () => openTimeTrial(true, { variant: "evening" });
 async function consumeGhostHash() {
   // Re-check the complete title state after decoding too: Settings leaves the
   // title visible underneath it. A rejected async completion must also re-arm
