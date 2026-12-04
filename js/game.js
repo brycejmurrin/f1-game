@@ -932,7 +932,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // construction — so js/net/netplay.js needs this number too, via G.countdownS.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
-let paused = false;
+let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
 // Player racing-line assist, set by the pause-menu slider. -1..1: 0 = pure
 // manual (default), >0 gently pulls toward the racing line through corners,
 // <0 pushes the car wide. Always an added bias the driver can steer against.
@@ -4337,7 +4337,7 @@ function syncRotateBlocker(moveFocus) {
   // Pause a live race behind the blocker so the field and touch auto-throttle stop.
   // rotateBlockMql as well as the box: a DOM with no stylesheet (the node
   // game-vm harness) reads every display as shown, and would pause every race.
-  if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
+  if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) { setPaused(true, "rotate-block"); rotatePauseOnly = paused; }
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
     const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
@@ -8870,7 +8870,9 @@ function setPortraitOk(on) {
   if (portraitUi.row) SettingRow.paint(portraitUi.row, on ? "on" : "off");
   syncRotateBlocker(true);
 }
-$("rotate-race").onclick = () => { document.body.classList.add("rotate-ok"); setPortraitOk(true); };
+// A race the blocker alone paused resumes; a pause the player took before rotating keeps its card (#8337).
+function racePortrait() { document.body.classList.add("rotate-ok"); if (paused && rotatePauseOnly) setPaused(false, "rotate-ok"); setPortraitOk(true); }
+$("rotate-race").onclick = racePortrait;
 try {
   if (localStorage.getItem("apex26.portraitOk") === "1") document.body.classList.add("rotate-ok");
 } catch (_) { /* no storage: it asks again */ }
@@ -9387,6 +9389,7 @@ function setPaused(p, why) {
   // with the wake lock released (bug-hunt 3, 2026-10-10). The garage is the screen; it stays paused.
   if (p && garageReturn === "pit" && !$("carsetup").hidden) { paused = true; return; }
   if (paused && !p) Input.invalidateRemoteDrive();
+  if (!p) rotatePauseOnly = false;
   if (paused !== !!p) Log.info("game", "Race " + (p ? "paused" : "resumed") + " why=" + (why || "button") + " state=" + state + " raceT=" + raceT.toFixed(1));
   if (paused !== !!p && typeof TouchButtonActions !== "undefined") TouchButtonActions.cancelAll();
   paused = p; GameAudio.resetReplayScrub(); replayBuf.onPause(!!p); // REPLAY overlay while paused

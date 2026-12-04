@@ -1943,6 +1943,7 @@
         "tests/unit/rival-audio.test.mjs",
         "tests/unit/rival-contact-sfx.test.mjs",
         "tests/unit/rival-passby-pool.test.mjs",
+        "tests/unit/rotate-block-resume.test.mjs",
         "tests/unit/spotify-refresh.test.mjs",
         "tests/unit/spotter-lifecycle.test.mjs",
         "tests/unit/tyre-squeal-race-vm.test.mjs",
