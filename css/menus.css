@@ -864,5 +864,6 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
    !important over PHONE LANDSCAPE HOME (menu-destinations.css, a later layer). */
 #menu-buttons[data-home-floor="scroll"] {
   max-height: 100% !important; align-self: stretch !important; align-content: start !important; overflow: hidden auto;
+  overscroll-behavior-y: contain;
 }
 }
