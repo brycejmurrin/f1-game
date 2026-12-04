@@ -10,7 +10,7 @@
         pine, tree, bush, ridge, building, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, modelGroup, prop,
-        cameraTower, sponsorHoarding, signBoard, groundUnder, groundAt, recordBarrier,
+        cameraTower, sponsorHoarding, signBoard, groundUnder, terrainYAt, groundAt, recordBarrier,
         addBox, addCyl, addCone, addFrustum, addPrism } = api;
 
       const PINE = [0.14, 0.30, 0.16], PINE_D = [0.11, 0.24, 0.14];
@@ -444,7 +444,7 @@
           // TRAP B (docs/SCENERY-API.md §2): resample the ground
           // actually under the mast rather than reusing a.c's height.
           const w = vadd(vadd(a.c, a.t, 16), a.r, -6);
-          const wy = groundAt(w[0], w[2]);
+          const wy = terrainYAt(w[0], w[2]);   // raw on purpose: off the ribbon; a miss keeps the anchor (1 miss, #7874)
           if (wy != null) w[1] = wy;
           addCyl(stage, w, 0.14, 9, [0.86, 0.86, 0.88], 6, b);
           addFrustum(stage, vadd(w, a.u, 8.4), 0.95, 0.35, 2.8,
@@ -592,7 +592,7 @@
       cameraTower(K(0.910), -1, 70, { h: 17 });
 
       {
-        const fieldGround = (x, z) => groundAt(x, z, { fallback: groundUnder(x, z) });
+        const fieldGround = (x, z) => terrainYAt(x, z) ?? groundUnder(x, z);   // raw on purpose: off-ribbon rows keep groundUnder (258 misses, #7874)
         // Follow the grade between the two ends of each planting strip.
         const plantRow = (a, offset, length, width, height, color) => {
           const ends = [-0.5, 0.5].map((sign) => {

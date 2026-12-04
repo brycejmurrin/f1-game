@@ -544,7 +544,7 @@
         let hi = a0.c[1];
         for (const alongT of [-4, 0, 4]) {
           const q = vadd(a0.c, a0.t, alongT);
-          const g = groundAt(q[0], q[2]);
+          const g = terrainYAt(q[0], q[2]);   // raw on purpose: 122 m out, past the ribbon; a miss keeps the anchor (3 misses, #7874)
           if (g != null) hi = Math.max(hi, g);
         }
         const lift = hi - a0.c[1] > 0.03 ? hi - a0.c[1] + 0.02 : 0;
