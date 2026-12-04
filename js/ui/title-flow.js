@@ -62,7 +62,7 @@ if ($("mb-vs")) $("mb-vs").onclick = () => {
 };
 function openTimeTrial(selectDaily, staged) {
   G.flow = "gp"; G.session = "tt";
-  if (selectDaily) G.daily.select(staged?.day, staged?.mode);
+  if (selectDaily) G.daily.select(staged?.day, staged?.mode, staged?.variant);
   else {
     if (staged?.track) G.daily.stop();
     restoreFreePlaySelection();

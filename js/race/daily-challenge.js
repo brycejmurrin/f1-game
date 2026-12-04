@@ -3,6 +3,8 @@ const DailyChallenge = (function () {
   "use strict";
 
   const KEY = "daily.v1";   // store adds the apex26. prefix
+  // EVENING RUN (#8619): the day's plan after dark, shorter, with its own store so daily.v1 never moves.
+  const EVENING_KEY = "evening.v1", EVENING_TOD = ["dusk", "night"], EVENING_LAPS = 3;
   const HISTORY_DAYS = 60;
   // Weighted to dry; the rest are game.js WEATHER chips. loadTrack lights night per circuit.
   const WEATHER = ["dry", "dry", "overcast", "wet", "rain", "fog"];
@@ -36,6 +38,11 @@ const DailyChallenge = (function () {
       tod: TOD[pick(day, "tod", TOD.length)],
       seed: Hash32.mix(Hash32.fnv1a("daily:" + day)) || 1,
     };
+  }
+  // The same day's circuit and weather at dusk or night over EVENING_LAPS, its own seed.
+  function eveningPlan(day = dayKey()) {
+    return { ...plan(day), tod: EVENING_TOD[pick(day, "evening", EVENING_TOD.length)],
+      seed: Hash32.mix(Hash32.fnv1a("daily:" + day + ":evening")) || 1, evening: true, laps: EVENING_LAPS };
   }
 
   // Apply one valid lap to the supplied save data. Persistence, badges and
@@ -79,26 +86,28 @@ const DailyChallenge = (function () {
     let active = null;   // the plan of the session being driven, else null
     let savedSeed, savedStream;   // G.seed and the sim stream's position from before the Daily took them over (restored by stop)
 
-    function data() {
-      const raw = store.get(KEY, null);
+    function data(key = KEY) {
+      const raw = store.get(key, null);
       const d = raw && typeof raw === "object" ? raw : {};
       const days = isObj(d.days) ? d.days : {};
       const st = d.streak && typeof d.streak === "object" ? d.streak : {};
       return { days, streak: { count: Number.isInteger(st.count) ? st.count : 0, last: typeof st.last === "string" ? st.last : null } };
     }
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
+    function eveningToday() { const e = data(EVENING_KEY).days[dayKey()]; return isObj(e) ? e : null; }
+    const keyOf = (p) => (p && p.evening ? EVENING_KEY : KEY);
 
     // Stage the plan as a TIME TRIAL without starting it: the picker's DAILY follows the select →
     // NEXT → RACE SETTINGS → RACE! contract; open() is the direct start (title door, hooks).
-    function select(day, mode = "standard") {
-      const p = plan(day);
+    function select(day, mode = "standard", variant) {
+      const p = variant === "evening" ? eveningPlan(day) : plan(day);
       const idx = Tracks.LIST.findIndex((t) => t.id === p.trackId);
       if (idx < 0) return null;
       if (G.records) G.records.restoreDaily();
       G.flow = "gp"; G.timeTrial = true;
       G.trackIdx = idx;
       G.raceWeather = p.weather; G.raceTimeOfDay = p.tod;
-      G.raceLaps = G.ttDistance;
+      G.raceLaps = p.laps || G.ttDistance;
       // The day's seed replaces the session's for this run only: quali-model,
       // reliability and the launch hash draw from G.simSeed(), so leaving it
       // set made every later one-off GP grid depend on having played the Daily.
@@ -124,33 +133,33 @@ const DailyChallenge = (function () {
     // Called from onTTLap for every valid lap of an active daily session.
     function record(lapTime, context = null) {
       if (!active || !(lapTime > 0) || !Number.isFinite(lapTime)) return null;
-      const d = data();
+      const key = keyOf(active), d = data(key);
       const day = active.day;
       const e = recordDay(d, day, lapTime, context);
-      store.set(KEY, d);
-      if (typeof Badges !== "undefined") Badges.onStreak(d.streak.count);   // js/career/badges.js
+      if (key === KEY) store.set(KEY, d); else store.set(EVENING_KEY, d);
+      if (key === KEY && typeof Badges !== "undefined") Badges.onStreak(d.streak.count);   // js/career/badges.js: the Daily streak only
       return e;
     }
 
     // Every share surface describes the same day's class PB, not a slower replay.
     function shareResult() {
       const p = active || plan();
-      const day = data().days[p.day];
+      const day = data(keyOf(p)).days[p.day];
       const context = G.records && G.records.key();
       const e = context ? day && day.classes && day.classes[context] : day;
       const best = e && e.best != null ? e.best : undefined;
       const medal = best != null && typeof Quali !== "undefined" && G.referencePole
         ? Quali.medalFor(best, G.referencePole("medal")) : null;
       return { day: p.day, track: p.trackId, trackName: p.trackName, weather: p.weather,
-        best, medal, streak: liveStreak(), class: p.class || "standard" };
+        best, medal, streak: p.evening ? 0 : liveStreak(), class: p.class || "standard" };
     }
 
     // "APEX 26 DAILY 2026-09-03 · MONZA · 1:21.345 · GOLD · STREAK 4"
     function shareText(medal) {
       const p = active || plan(), result = shareResult();
       const context = G.records && G.records.key();
-      const st = data().streak;
-      const parts = ["APEX 26 DAILY " + p.day, p.trackName.toUpperCase(),
+      const st = data(keyOf(p)).streak;
+      const parts = [(p.evening ? "APEX 26 EVENING RUN " : "APEX 26 DAILY ") + p.day, p.trackName.toUpperCase(),
         result.best != null ? G.fmtTime(result.best) : "NO LAP"];
       if (context) parts.push((p.class === "standard" ? "STANDARD CLASS " : "OPEN CLASS ") + Hash32.fnv1a(context).toString(16));
       // No medal passed: TODAY's, from today's class best. The stored ghost's medal
@@ -158,7 +167,7 @@ const DailyChallenge = (function () {
       // a later Daily on the same circuit and conditions read another day's GOLD.
       if (medal === undefined) medal = result.medal;
       if (medal) parts.push(medal.toUpperCase());
-      if (st.last === p.day && st.count > 0) parts.push("STREAK " + st.count);
+      if (!p.evening && st.last === p.day && st.count > 0) parts.push("STREAK " + st.count);
       return parts.join(" · ");
     }
 
@@ -166,24 +175,25 @@ const DailyChallenge = (function () {
     // sheet draws it at tap time); shareCard() renders and delivers it directly.
     function card(medal) {
       if (typeof ShareCardData === "undefined") throw new Error("Share cards are unavailable");
-      const p = active || plan(), day = data().days[p.day];
+      const p = active || plan(), day = data(keyOf(p)).days[p.day];
       const context = G.records && G.records.key();
       const entry = context ? day && day.classes && day.classes[context] : day;
       const result = shareResult();
       if (medal === undefined) medal = result.medal;
       let link = null;
-      if (typeof ShareCode !== "undefined" && ShareCode.encode) {
+      // A daily share code restages the DAILY plan, not the evening one: the Evening Run card has no link.
+      if (!p.evening && typeof ShareCode !== "undefined" && ShareCode.encode) {
         const encoded = ShareCode.encode("daily", { ...result, medal });
         if (encoded.ok) link = encoded.url;
       }
-      return { model: ShareCardData.fromDaily(p, entry, medal, liveStreak(), { link }), name: "daily-" + p.day, text: shareText(medal) };
+      return { model: ShareCardData.fromDaily(p, entry, medal, result.streak, { link }), name: (p.evening ? "evening-" : "daily-") + p.day, text: shareText(medal) };
     }
     async function shareCard(medal) {
       // ShareCard rides LAZY_RESULTS_SHEET (off the boot wall): load it before the first card.
       if (typeof ShareCard === "undefined" && typeof GameResults !== "undefined" && GameResults.ensureLoaded) await GameResults.ensureLoaded();
       if (typeof ShareCard === "undefined") throw new Error("Share cards are unavailable");
       const c = card(medal), blob = await ShareCard.render(c.model, "portrait");
-      return ShareCard.deliver(blob, "apex26-" + c.name + ".png", { title: "APEX 26 DAILY", text: c.text, url: c.model.link });
+      return ShareCard.deliver(blob, "apex26-" + c.name + ".png", { title: active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY", text: c.text, url: c.model.link });
     }
 
     function stop() {
@@ -203,9 +213,9 @@ const DailyChallenge = (function () {
       return st.count > 0 && (st.last === day || st.last === prevDay(day)) ? st.count : 0;
     }
 
-    return { plan, dayKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
+    return { plan, eveningPlan, eveningToday, dayKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
   }
 
-  return { create, plan, dayKey, prevDay };
+  return { create, plan, eveningPlan, dayKey, prevDay, EVENING_KEY };
 })();
 Object.freeze(DailyChallenge);
