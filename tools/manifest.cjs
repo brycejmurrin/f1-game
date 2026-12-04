@@ -621,6 +621,7 @@ const TRACK_VM = [
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
+  "js/track/core/build-run.js", // TrackBuildRun: build / buildPaced / building, created by Tracks on the first build (#7927)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -1543,6 +1544,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
+  "js/track/core/build-run.js", // TrackBuildRun: call time only (Tracks.build/buildPaced create it; building() is false until then)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",

@@ -131,6 +131,25 @@ test("buildPaced: a newer synchronous build supersedes a paced one in flight, wh
   assert.ok(whole && whole.meshes && whole.total > 0);
 });
 
+// Pinned before the paced-build lifecycle moved to core/build-run.js (#7927 m1): building() is the
+// "a paced build is in flight" flag __apex and the menu read, so it must be false before, true
+// mid-flight, and false again after both an abandon and a clean finish.
+test("building(): true while a paced build is in flight, false after an abandon and after it lands", async () => {
+  const def = Tracks.LIST.find((d) => d.id === "monaco");
+  assert.equal(Tracks.building(), false, "nothing in flight at rest");
+  let alive = true;
+  const paced = Tracks.buildPaced(def, { gfx: recorder().gfx }, () => alive, () => {}, 1);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(Tracks.building(), true, "a paced build is in flight");
+  alive = false;   // the caller walked away (alive() false): the next slice abandons
+  assert.equal(await paced, null);
+  assert.equal(Tracks.building(), false, "an abandoned paced build is no longer in flight");
+  const whole = Tracks.buildPaced(def, { gfx: recorder().gfx }, () => true, () => {}, 50);
+  assert.equal(Tracks.building(), true, "in flight from the first slice");
+  assert.ok((await whole).total > 0);
+  assert.equal(Tracks.building(), false, "a landed paced build is no longer in flight");
+});
+
 // Terrain is a CPU-only child until completion: its yields must exclude time
 // spent painting, and backing out must close it before freeing earlier uploads.
 test("terrain slices exclude suspended frames from the geometry profile", () => {
