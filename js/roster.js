@@ -201,6 +201,7 @@
     "js/perf/three-inspector.js",
     "js/agent/apex.js",
     "js/agent/apex-bridge.js",
+    "js/ui/survey-hud.js",
     "js/agent/bridge-link.js"
   ],
     LAZY_EDGES: [

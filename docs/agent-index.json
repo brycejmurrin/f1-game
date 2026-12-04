@@ -5772,7 +5772,7 @@
     {
       "path": "js/ui/survey-hud.js",
       "global": "SurveyHud",
-      "roster": "tag"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/ui/thumb-trainer.js",

@@ -243,15 +243,14 @@ test("armed and boot tolerate a denied global storage getter, including query ac
 
 test("manifest + game.js boot hook + css-play screen are wired", () => {
   const man = require("../../tools/manifest.cjs");
-  const iSurvey = man.FULL.indexOf("js/ui/survey-hud.js");
-  const iGame = man.FULL.indexOf("js/game.js");
-  const iPicker = man.FULL.indexOf("js/perf/renderer-picker.js");
-  assert.ok(iSurvey >= 0, "survey-hud.js is in FULL");
-  assert.ok(iSurvey < iGame, "SurveyHud loads before game.js");
-  assert.ok(iSurvey < iPicker, "SurveyHud loads before renderer-picker (showUnavailable)");
+  // #8346: off the eager shell; it rides the agent surface (dev origins only).
+  const F = "js/ui/survey-hud.js";
+  assert.deepEqual({ full: man.FULL.includes(F), lazyAgent: man.LAZY_AGENT.includes(F) },
+    { full: false, lazyAgent: true }, "survey-hud.js rides LAZY_AGENT, not the eager FULL shell");
   const game = read("js/game.js");
   // Same line as ship hashchange boot — extra game.js line would over ship ceilings.
-  assert.match(game, /SurveyHud\.boot\(\{ \$, els, document, loadingScreen, canvas \}\)/);
+  // typeof-guarded, and after the agent surface inject that defines it: a player origin never loads it.
+  assert.match(game, /await bootAgentSurface\(\);[\s\S]*typeof SurveyHud !== "undefined"\) SurveyHud\.boot\(\{ \$, els, document, loadingScreen, canvas \}\)/);
   assert.doesNotMatch(game, /SurveyHud\.apply\(/);
   assert.doesNotMatch(game, /SurveyHud\.holdChrome\(/);
   assert.doesNotMatch(game, /SurveyHud\.openPause\(/);
@@ -262,7 +261,6 @@ test("manifest + game.js boot hook + css-play screen are wired", () => {
   assert.match(play, /APEX_SURVEY_HUD=1/);
   assert.match(play, /btn-steer-right/);
   assert.match(play, /polling:\s*100/);
-  assert.match(read("index.html"), /js\/ui\/survey-hud\.js\?v=dev/);
 });
 
 

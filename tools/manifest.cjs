@@ -321,7 +321,6 @@ const FULL = [
   "js/ui/select-screen.js",
   "js/ui/loading-card.js",   // LoadingCard: pure fly budget, card geometry, grid graphic
   "js/ui/loading-screen.js",
-  "js/ui/survey-hud.js",   // APEX_SURVEY_HUD=1: cockpit HUD fixture without race/scenery warm
   "js/ui/scroll-fade.js",
   "js/ui/css-zoom.js",
   "js/ui/ui-shape.js",       // UiShape: the one phone / screen-shape answer (scale, hud-layout, screen-placement, sheet-shape read it)
@@ -1062,6 +1061,7 @@ const LAZY_AGENT = [
   "js/perf/three-inspector.js", // ThreeInspector: opt-in (?inspector=1) dev panel; apex.js boots it at eval (#4978 row 4)
   "js/agent/apex.js",
   "js/agent/apex-bridge.js", // ApexBridge: apex-cmd comments on one GitHub issue (?bridge=<n> + device token), reads __apex at call time
+  "js/ui/survey-hud.js", // SurveyHud: APEX_SURVEY_HUD=1 cockpit HUD fixture; game.js boots it after bootAgentSurface, so a non-dev origin never parses it (#8346)
   "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259)
 ];
 const LAZY_EDGES = [
@@ -2239,7 +2239,6 @@ const FULL_TIERS = {
     "js/ui/select-screen.js": "menu",
     "js/ui/loading-card.js": "race",
     "js/ui/loading-screen.js": "race",
-    "js/ui/survey-hud.js": "race",
     "js/ui/scroll-fade.js": "menu",
     "js/ui/css-zoom.js": "menu",
     "js/ui/ui-shape.js": "menu",
