@@ -321,7 +321,7 @@ test("LP-01: both release sites record what they null (WebGL2 leg), so the repai
 
 // ── #7435 (hunt #5777 R17c, R22) ──────────────────────────────────────────────────────────────────────────────
 test("#7435 R17c: the discard FBO checks walk the framebuffers with no per-call array", () => {
-  const post = read("js/render/three/tlx-post.js");
+  const post = read("js/render/three/tlx-post-discard.js");
   assert.doesNotMatch(code(post), /Object\.values\(d\.framebuffers\)/, "no array built per discard");
   const ownsFb = new Function(`"use strict"; ${fnSource(post, "function ownsFb(fbs, fb) {")}; return ownsFb;`)();
   const a = {}, b = {}, fbs = { 0: a, 7: b };

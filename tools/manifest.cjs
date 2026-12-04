@@ -1021,6 +1021,7 @@ const DEFERRED = {
     "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
+    "js/render/three/tlx-post-discard.js",   // TLXShaders.postDiscard: read when postChain() builds a chain, not at eval
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
     "js/render/three/tlx-util.js",
