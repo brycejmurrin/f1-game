@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { ownerGone, ownerGoneLines, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
+import { ownerGone, ownerGoneLines, ownerless, evaluate, brief, foreignLapsed, foreignLapsedLines, needsOrchRow, needsOrchLines, measureNeedsOrch, ACK_DEADLINE_MIN } from "../../tools/ci/pr-board.mjs";
 
 const S = (id, status) => ({ id, session_status: `SESSION_STATUS_${status}` });
 const SESSIONS = [S("session_017Live0001", "RUNNING"), S("session_017Gone0001", "ARCHIVED"), { id: "session_017Gone0002", status: "archived" }];
@@ -22,7 +22,25 @@ test("ownerGone: archived, missing and none are flagged; live and other hosts ar
   ];
   const gone = ownerGone(rows, SESSIONS);
   assert.deepEqual(gone.map((g) => [g.number, g.why]), [[8005, "archived"], [7971, "archived"], [7999, "missing"], [7991, "none"], [7987, "none"], [7955, "none"]]);
-  assert.equal(ownerGoneLines(gone)[0], "OWNER-GONE #8005 cloud:session_017Gone0001 (archived) → WATCH #8005");
+  assert.equal(ownerGoneLines(gone)[0], "UNOWNED-DEAD #8005 cloud:session_017Gone0001 (archived) → WATCH #8005");
+  assert.equal(ownerGoneLines(gone)[2], "OWNER-GONE #7999 cloud:session_017Never0001 (missing) → WATCH #7999");
+});
+
+// #1780 c7405520684 rank 4 (retro #8584 D1): child-health's DEAD test, not a `cloud:` owner line, decides liveness.
+test("ownerGone: a failed or disconnected owner session is UNOWNED-DEAD", () => {
+  const sessions = [{ id: "session_017Fail0001", status_bucket: "SESSION_STATUS_BUCKET_FAILED" }, { id: "session_017Lost0001", status_bucket: "SESSION_STATUS_BUCKET_WORKING", connection_status: "disconnected" }, ...SESSIONS];
+  const gone = ownerGone([{ number: 1, owner: "cloud:session_017Fail0001" }, { number: 2, owner: "landing cloud:session_017Lost0001" }, { number: 3, owner: "cloud:session_017Live0001" }], sessions);
+  assert.deepEqual(ownerGoneLines(gone), ["UNOWNED-DEAD #1 cloud:session_017Fail0001 (failed) → WATCH #1", "UNOWNED-DEAD #2 landing cloud:session_017Lost0001 (disconnected) → WATCH #2"]);
+});
+
+test("ownerless: the sentinel's reconcile test", () => {
+  const gone = ownerGone([{ number: 1, owner: "cloud:session_017Gone0001" }], SESSIONS)[0];
+  assert.equal(ownerless({ number: 1, owner: "cloud:session_017Gone0001" }, gone), true, "a dead owner with saved sessions");
+  assert.equal(ownerless({ number: 1, owner: "cloud:session_017Gone0001" }), false, "without saved sessions a cloud owner is trusted");
+  for (const owner of ["landing cloud:session_017Live0001", "released cloud:session_017Live0001", "none", "bot:land", "-", ""]) assert.equal(ownerless({ number: 2, owner }), true, owner);
+  assert.equal(ownerless({ number: 3, owner: "cloud:session_017Live0001" }), false);
+  assert.equal(ownerless({ number: 4, owner: "-", draft: true }), null, "a draft is its worker's");
+  assert.equal(ownerless({ number: 5, owner: "codex:thread-1" }), null, "another host: FOREIGN-LAPSED");
 });
 
 test("ownerGone reads the owner evaluate() takes from a real Hand-off block", () => {

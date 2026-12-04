@@ -9,6 +9,7 @@
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage --sessions <list_sessions mine:true> [--blocks <comments.json|txt>] [--json]
+//   node tools/ci/brief.mjs send <orchestrator|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -46,6 +47,13 @@
 // literal `session_…` on the address or MESSAGE ME line. `lineage` (#8019 A2) lists every live session whose parent
 // is ANY orchestrator in the block chain (lib/roles.mjs lineageSessions), the view `children:true` loses at each
 // rotation. Without --blocks both read #1780's comments over the GitHub API.
+// `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
+// rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
+// session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
+// (a session no block names, e.g. the sentinel or a worker, passes through). It prints the resolved id, a `= brief send`
+// line, then the message; --json prints the send_message arguments { session_id, message }. A shell cannot call MCP:
+// the caller passes those to send_message in its next call. A predecessor forwards a stray message the same way
+// (skill handoff, Orchestrator ending).
 // HUMAN STEPS are predicted from `owned`: a CONFIG_PATH (merge-gate.mjs) needs `config-ok` (routine: the orchestrator
 // adds it after reading the diff; PROTECTED: Bryce's own tap, so propose instead), a ratchet file needs `ratchet-raise`.
 // The prediction is added to `humanSteps`, never replaces it.
@@ -77,7 +85,7 @@ import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapA
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -455,6 +463,22 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
+/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; a
+ *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
+ *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
+export function resolveRecipient(to, blocks) {
+  const newest = newestBlock(blocks);
+  const where = newest ? `block at ${newest.at || "?"}` : "";
+  if (to === "orchestrator") {
+    if (!newest?.session) return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };
+    return { session: newest.session, why: `the newest orchestrator (${where})` };
+  }
+  if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
+  if (newest?.session && to !== newest.session && (blocks || []).some((b) => b.session === to))
+    return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
+  return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
+}
+
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
 export function withHold(spec, hold) {
   if (!hold || spec.tip?.state === "paused") return spec;
@@ -521,6 +545,27 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     acts.forEach((a) => log(a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));
     log(`= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
+    return 0;
+  }
+  if (cmd === "send") {
+    const bf = flag(rest, "--blocks");
+    const words = rest.filter((a, i) => a !== "--json" && a !== "--blocks" && rest[i - 1] !== "--blocks");
+    const [to, ...msg] = words;
+    const message = msg.join(" ").trim();
+    if (!to || !message) { log(USAGE); return 2; }
+    let texts;
+    try { if (bf) texts = blockTexts(read(bf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    if (!texts) {
+      const r = fetchBoardTexts({ api, newestOnly: to === "orchestrator" });
+      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
+      texts = r.texts;
+    }
+    const res = resolveRecipient(to, parseOrchestratorBlocks(texts).blocks);
+    if (res.error) { log(`= brief ${res.code} — ${res.error}`); return res.code === "usage" ? 2 : 1; }
+    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
+    log(res.session);
+    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(message);
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
