@@ -270,7 +270,7 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
     // up to maxValues; past it the count is the last one emitted (maxValues+1, then each 1000th).
     if (Object.entries(p.hitsBy).some(([k, n]) => n > (opts.maxValues ?? 20) && !p.flushed.has(k))) {
       Object.assign(p, { hitsExact: false, hitsAtLeast: p.hits,
-        hitsNote: "A vm context (or a killed process) passed maxValues and was not flushed at exit: hits is a lower bound. Raise maxValues for the exact count." });
+        hitsNote: "A vm context (or a killed process) passed maxValues and was not flushed at exit: hits is a lower bound (exact only if it stopped at maxValues+1). Raise maxValues for the exact count." });
     }
     delete p.hitsBy; delete p.flushed;
     if (!p.resolved.length && !p.error) p.warning = `Never resolved: the file was not loaded by this run, it was loaded as an unnamed vm script whose source differs from the working tree, or the line has no breakable statement (try the next line).${opts.vmTopLevel === false ? " vmTopLevel:false skips the pause-binding of unnamed vm scripts." : ""}`;

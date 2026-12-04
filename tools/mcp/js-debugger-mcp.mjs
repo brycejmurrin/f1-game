@@ -166,13 +166,14 @@ async function control(session, a) {
     throw e;
   }
   const p = session.pause;
-  if (a.action === "pause" && p && p.token !== before && p.reason === "other" && !p.hitBreakpoints?.length) p.cause = "pause request (this debugger_control call)";
+  if (a.action === "pause" && p && p.token !== before && p.reason === "other" && !p.hitBreakpoints?.length) p.cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
   return st;
 }
-// Page-only tools refuse up front on another target type instead of failing inside page JavaScript.
+// Window-only tools refuse a Node or worker target up front instead of failing inside its JavaScript
+// (pages, iframes and webviews have a window).
 function pageOnly(session, what) {
   const type = session.target?.type;
-  if (type && type !== "page") throw Error(`${what} needs a page target; the attached target is type ${type}`);
+  if (["node", "worker", "service_worker", "shared_worker"].includes(type)) throw Error(`${what} needs a page target; the attached target is type ${type}`);
 }
 export async function callTool(session, name, args = {}) {
   try {

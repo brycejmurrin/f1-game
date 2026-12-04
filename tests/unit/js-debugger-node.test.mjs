@@ -271,11 +271,14 @@ test("#8554 row 3a: a pause requested by debugger_control is attributed to that 
     await s.attach(endpoint, id);
     assert.ok(await s.waitForPause(3000));
     await s.control("resume", s.pause.token, 0);
-    // Program-started JS (a timer) gives the pause request a statement to stop on.
-    await s.runTool("globalThis.tick = setInterval(() => {}, 20), 1");
+    // Send the pause while program-started JS (a timer's busy loop, not this debugger_run) executes:
+    // Node then interrupts and breaks at once. An idle-loop pause request was timing-dependent on CI.
+    const { operationId } = await s.runTool("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0), 1");
+    await s.waitForOperation({ operationId, timeoutMs: 3000 });
+    await new Promise(r => setTimeout(r, 200));
     const r = (await callTool(s, "debugger_control", { action: "pause", waitMs: 3000 })).structuredContent;
     assert.equal(r.paused, true, JSON.stringify(r));
-    assert.equal(r.pause.cause, "pause request (this debugger_control call)");
+    assert.match(r.pause.cause, /^pause request \(this debugger_control call; inferred/);
     assert.equal(s.pause.cause, r.pause.cause, "debugger_state reads the same cause");
     // Already paused: a second pause request changes nothing and claims nothing new.
     const again = (await callTool(s, "debugger_control", { action: "pause" })).structuredContent;
