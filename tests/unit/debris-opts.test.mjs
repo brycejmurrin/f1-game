@@ -147,8 +147,10 @@ test("a Rapier build that throws degrades debris off instead of rejecting race e
     GameStore: { store: { raw: () => "1" } }, localStorage: { getItem: () => null },
     requestIdleCallback() {}, Log: { warn: (...a) => warns.push(a), info() {} }, setTimeout, clearTimeout,
     __importRapier: () => Promise.resolve(rapier),
+    LazyBundles: { live: () => ({ ensureBundle: () => Promise.resolve(true) }) },   // the pools are evaluated eagerly below
   });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-pools.js") });   // LAZY_DEBRIS, eager here
   vm.runInContext(src, ctx);
   const M = vm.runInContext("DebrisWorld", ctx);
   M.create(G);

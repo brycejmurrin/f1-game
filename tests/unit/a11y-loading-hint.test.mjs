@@ -4,12 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { readCssSource } from "../helpers/css-source.mjs";
 import { createRequire } from "node:module";
 import { cssRules, rulesFor } from "../helpers/css-rules.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 

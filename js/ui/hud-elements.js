@@ -1,6 +1,6 @@
 /* Apex 26 — per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD).
    Extends MAP/GAPS with independent on/off for the other chrome pieces.
-   Store key `hudElements` holds id → "on"|"off" and `relDetail: "full"`.
+   Store key `hudElements` holds visibility, panel layouts and `relDetail: "full"`.
    Missing toggles use the shipped defaults. Applies as space-separated
    body[data-hud-hide~="…"] so CSS can hide without new class tokens (cssClasses ratchet is tight).
    Checklist UI is injected at runtime into #pm-hud-details — zero shellNodes. */
@@ -28,7 +28,7 @@ const HudElements = (function () {
 
   const store = typeof GameStore !== "undefined" ? GameStore.store : null;
   let fullRelative = false;
-  let state = readState();
+  let state;
 
   /** HUD style that decides REL's shipped default. Prefers HudLayout.profile()
    *  (live body class while racing, else the store); falls back in node
@@ -82,24 +82,30 @@ const HudElements = (function () {
     // key keeps its own default (on, or off for the opt-in readouts). REL's
     // default follows the current HUD style.
     const slim = {};
-    let any = false;
     const p = store.get(K, null) ?? defaults();
     for (let i = 0; i < ELEMENTS.length; i++) {
       const id = ELEMENTS[i][0];
-      if (state[id] !== shippedOf(id) || (id === "rel" && (p?.rel === state.rel || (phone() && changedIds.includes(id))))) { slim[id] = state[id]; any = true; }
+      if (state[id] !== shippedOf(id) || (id === "rel" && (p?.rel === state.rel || (phone() && changedIds.includes(id))))) slim[id] = state[id];
     }
-    if (fullRelative) { slim.relDetail = "full"; any = true; }
-    store.set(K, any ? slim : {});
+    if (fullRelative) slim.relDetail = "full";
+    if (p.panelLayouts) slim.panelLayouts = p.panelLayouts;
+    store.set(K, slim);
   }
 
   function compactRelative() {
-    return !fullRelative && typeof document !== "undefined"
-      && !!document.body?.hasAttribute?.("data-helmet-cam") && profileOf() === "standard" && phone();
+    if (typeof document === "undefined") return false;
+    const mode = document.body?.dataset?.hudRelLayout;
+    return mode === "near" || (mode !== "full" && (mode === "auto" || !fullRelative)
+      && !!document.body?.hasAttribute?.("data-helmet-cam") && profileOf() === "standard" && phone());
   }
 
   function setFullRelative(full) {
     if (!store || full === fullRelative) return;
     const next = { ...(store.get(K, null) ?? defaults()) };
+    if (next.panelLayouts?.rel) {
+      const { rel, ...otherPanels } = next.panelLayouts;
+      next.panelLayouts = otherPanels;
+    }
     if (full) next.relDetail = "full";
     else delete next.relDetail;
     const before = applies;

@@ -1,0 +1,1 @@
+Fixed: a radio card you moved with MOVE & SIZE no longer covers the minimap or the TYRES / PLAN widget on a short browser window (852x283 Safari): it steps beside the map, and keeps your spot where there is room (#8623).

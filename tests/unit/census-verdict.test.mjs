@@ -19,12 +19,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { capOverride, verdict, legReport, readArtifacts, main, LEGS, lsDetail, tierGate } from "../../tools/gfx/census-verdict.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const TOOL = path.join(ROOT, "tools/gfx/census-verdict.mjs");
 const WF = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/gpu-census.yml"), "utf8"));
 

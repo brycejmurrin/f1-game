@@ -52,7 +52,7 @@ function world({ roster = {}, failOnce = [], failTimes = {}, body, globals = {},
     els: {},
     // Empty LAZY_TRACK_BUILD: stubs keep ensureScenery from failing the toolkit gate.
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
-    FlybySeq: { solve() {} },
+    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {},
     ...globals,
   });
   ctx.window = ctx;
@@ -374,21 +374,24 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
   const w = world({
     roster: { LAZY_TRACK_BUILD: ["js/track/scenery/build-props.js"], LAZY_TRACK_BUILD_EDGES: [] },
     globals: {
-      TrackBuildProps: undefined, TrackModels: undefined, TrackHiddenFaces: undefined, TrackGraph: undefined,
+      TrackBuildProps: undefined, TrackModels: undefined, TrackHiddenFaces: undefined, TrackGraph: undefined, TrackTerrainQuery: undefined, TrackBuildRun: undefined,
       Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true },
       TrackScenery: { monza() {} },
       Assets: { modelsReady: () => { calls.push("models"); return Promise.resolve(1); } },
     },
     deps: {
-      loadBackendScripts: (files) => {
+      loadBackendScripts: (files, _edges, opts) => {
         const name = [...files][0];
         calls.push("load:" + name);
         if (name.indexOf("build-props") >= 0) return buildHeld.then(() => {
+          for (const f of files) opts.loaded.add(f);   // the real loader records each file a strict load evaluated
           w.ctx.TrackBuildProps = { build() {} };
           w.ctx.TrackModels = {};
           w.ctx.TrackHiddenFaces = {};
           w.ctx.TrackGraph = {};
           w.ctx.FlybySeq = { solve() {} };
+          w.ctx.TrackTerrainQuery = {};
+          w.ctx.TrackBuildRun = {};
           return true;
         });
         return Promise.resolve(true);
@@ -425,7 +428,7 @@ function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"] } = 
     },
     window: { __APEX_BUILD: 4100, LightPresets: {}, __TEST_MODE: agent },
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
-    FlybySeq: { solve() {} },
+    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {},
     PitLane: { _stub: true },
     Tracks: { LIST: [{ id: "monza", custom: true, scenery: () => {} }], circuitPayloadResident: () => true },
     Assets: { modelsReady: () => Promise.resolve(0) },

@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import cp from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
@@ -601,7 +601,6 @@ test("--failing / --only triage: only the moved row, with its --update --fragmen
 // (committed + staged: merge-gate's `merge --no-commit` stages the change it judges), so a file a test writes under a pin dir while the shard runs can never move the verdict (#8464's phantom +5
 // in run 47197412761). The failure message names the files behind the delta. Real git fixture: the module resolves
 // its ROOT from its own location, so the fixture carries a copy of it and a runner (as ratchet-book-own-e2e does).
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SNAP_PIN = "assert." + "match(x, /y/);\n"; // split so this file is no pin itself
 const SNAP_UNIT = ["tests", "unit"].join("/");
 

@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol } from "../../tools/mcp/lsp-mcp.mjs";
 
@@ -70,7 +71,7 @@ test(".mcp.json launches apex-lsp with the repo server", () => {
 });
 
 test("argument errors come back as tool errors before tsc starts", async () => {
-  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics", "lsp_script_edges"]);
+  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics", "lsp_script_edges", "lsp_query_batch"]);
   const never = { prepare() { throw Error("must not start tsc"); } };
   for (const [name, args, re] of [["lsp_symbols", {}, /Missing argument: query/], ["lsp_definition", { sym: "X" }, /Unknown argument: sym/],
     ["lsp_references", { file: "js/game.js" }, /file needs line/], ["nope", {}, /Unknown tool/]]) {
@@ -89,7 +90,15 @@ test("MCP client: manifest edges page in both directions without a TypeScript wo
   assert.deepEqual(tool.inputSchema.required, ["file"]);
 
   const file = "js/ui/settings-export.js";
-  const first = await c.call(tool.name, { file, limit: 1 });
+  let finished = false;
+  const scanning = c.call(tool.name, { file, limit: 1 }).then(result => { finished = true; return result; });
+  await delay(75);
+  const [ping, list, invalid] = await Promise.all([c.req("ping", {}), c.req("tools/list", {}), c.call("lsp_symbols", {})]);
+  assert.deepEqual(ping.result, {});
+  assert.ok(list.result.tools.some(entry => entry.name === tool.name));
+  assert.equal(invalid.content[0].text, "Missing argument: query");
+  assert.equal(finished, false, "metadata and independent typed calls do not wait for cold graph scanning");
+  const first = await scanning;
   assert.equal(first.isError, false, first.content[0].text);
   const { rows, nextOffset, total, bundles } = first.structuredContent;
   assert.equal(bundles[0].name, "FULL");
@@ -143,7 +152,13 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
     assert.equal(response.isError, false, response.content[0].text);
     return response.structuredContent;
   };
-  const before = await page();
+  const pending = page(), duplicate = page();
+  const pendingA = page({ file: a }), pendingB = page({ file: b });
+  const full = await call({ file: lazyScript });
+  assert.equal(full.isError, true);
+  assert.equal(full.content[0].text, "Script edge query queue is full; retry after an active query finishes");
+  const [before, shared] = await Promise.all([pending, duplicate, pendingA, pendingB]);
+  assert.equal(before, shared, "identical pending queries share one worker reply");
   assert.deepEqual(before.rows.map(({ kind }) => kind),
     ["declared", "derived-eval", "derived-call", "guarded", "unresolved", "unresolved"]);
   const byName = Object.fromEntries(before.rows.filter(row => row.global).map(row => [row.global, row]));
@@ -178,6 +193,13 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
   assert.deepEqual((await page({ offset: 1000 })).rows, []);
   assert.equal(lsp.proc, null);
 
+  w(manifest, "process.exit(45);\n");
+  const crashed = await call({ file: reader });
+  assert.equal(crashed.isError, true);
+  assert.equal(crashed.content[0].text, "Script edge worker exited (code 45); retry the query");
+  w(manifest, catalog(b));
+  assert.deepEqual((await page()).rows, afterEdit.rows, "the next query starts a clean graph worker");
+
   fs.unlinkSync(path.join(dir, reader));
   const partial = await page();
   assert.equal(partial.scanErrorCount, 1);
@@ -192,6 +214,53 @@ test("script edge evidence follows edits, keeps ambiguous providers visible and 
     assert.equal(response.isError, true);
     assert.equal(response.content[0].text, diagnostic);
   }
+});
+
+test("MCP client: a batch preserves standalone results and reports errors by item", { timeout: 60000 }, async () => {
+  const c = await sharedMcp();
+  const queries = [
+    { id: "definition", tool: "lsp_definition", args: { symbol: "Liveries.forTeam" } },
+    { id: "excluded", tool: "lsp_diagnostics", args: { file: "js/core/log.js" } },
+    { id: "invalid", tool: "lsp_symbols", args: {} },
+    { id: "hover", tool: "lsp_hover", args: { symbol: "G.wrapS" } },
+  ];
+  const response = await c.call("lsp_query_batch", { queries, budgetMs: 30000 });
+  assert.equal(response.isError, false, response.content[0].text);
+  const { items } = response.structuredContent;
+  assert.deepEqual(items.map(item => [item.id, item.isError]), [["definition", false], ["excluded", true], ["invalid", true], ["hover", false]]);
+  for (const index of [0, 3]) {
+    const { tool, args } = queries[index];
+    assert.equal(items[index].text, (await c.call(tool, args)).content[0].text);
+  }
+  assert.equal(items[1].tool, null);
+  assert.equal(items[2].text, "Missing argument: query");
+});
+
+test("a batch refreshes once and clips aggregate output without retrying actions", async () => {
+  let refreshes = 0, lookups = 0, idleArms = 0;
+  const lsp = {
+    generation: 1,
+    async prepare() { refreshes++; },
+    async outline({ limit }, prepare) { await prepare(); lookups++; assert.equal(limit, 20); return '漢"'.repeat(9000); },
+    armIdle() { idleArms++; },
+  };
+  const queries = Array.from({ length: 6 }, (_, i) => ({ id: `outline-${i}`, tool: "lsp_outline", args: { symbol: "Liveries" } }));
+  const result = await callTool(lsp, "lsp_query_batch", { queries });
+  assert.equal(result.isError, false);
+  assert.equal(refreshes, 1);
+  assert.equal(lookups, 6);
+  assert.equal(idleArms, 1);
+  assert.ok(result.structuredContent.items.every(item => item.truncated && !item.isError));
+  assert.ok(Buffer.byteLength(result.content[0].text) < 13 * 1024);
+
+  const invalid = await callTool(lsp, "lsp_query_batch", { queries: [...queries, queries[0]] });
+  assert.equal(invalid.isError, true);
+  assert.equal(refreshes, 1);
+  const badLimit = await callTool(lsp, "lsp_query_batch", {
+    queries: [{ ...queries[0], args: { ...queries[0].args, limit: 21 } }],
+  });
+  assert.equal(badLimit.structuredContent.items[0].text, "Batch item limit must be at most 20");
+  assert.equal(lookups, 6);
 });
 
 test("MCP client: definition, references and symbols on the real tree", { timeout: 60000 }, async () => {

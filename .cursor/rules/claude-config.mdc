@@ -61,6 +61,11 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
 - `context-cap.py` (Agent) advises on live context against the brief's first `STOP AT` (`<N>k`, or `start+<N>k`
   above the first turn's context) and refuses spawns over the hard cap, or when a capped session has no transcript (a
   transcript with no counted entry yet, a first turn, gets an advisory); `subagent-contract.py` flags a reporter agent's malformed report.
+- Session lifecycle (advisory, never block): `compact-resume.mjs` (SessionStart matcher `compact`) re-injects what a
+  compacted session resumes from (orchestrator / sentinel: `orch-restore.mjs` and the ```orchestrator block summary;
+  others: branch, PR, `**now:**`, ```handoff); `session-report.mjs` (StopFailure, SessionEnd, and context-cap's first
+  soft crossing) comments ONE `DEAD|CAP <session> <pr> <head7> <cause>` line on the session's PR, else on #1780 for an
+  orchestrator or sentinel (a hook cannot `send_message`). Pilot: `docs/notes/COMPACT-IN-PLACE-PILOT-2026-12-04.md`.
 - Advisory: `post-edit.sh` (a `js/` edit that does not parse or staled a generated file), `lsp-hint.py` (the
   apex-lsp call after a bare-symbol code search in any segment of a command, not a grep filtering a pipe; a subagent
   gets the exact `mcp__apex-lsp__lsp_references` call).

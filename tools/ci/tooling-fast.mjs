@@ -858,11 +858,12 @@ export const SYNC_REGEN_SUBJECT = "merge: regenerate derived files on the union 
  * `syncMergePaths` is all-or-nothing: one regenerated digest (tools/shot/scenery-locations.json on 8 of 14 real syncs)
  * or one auto-merged file sent the sync back to the whole branch diff, which the push before it had already verified.
  * Here HEAD is the sync merge, or deploy.mjs's regen commit right on top of it, and `impure` is every path whose merged
- * content neither side verified: a path BOTH sides changed since the merge base (auto-merged, hand-resolved, or one
- * side dropped) and a path whose content is not the tip's (regenerated or hand-edited in the merge).
+ * content neither side verified: a path BOTH sides changed since the merge base (hand-resolved, or one side dropped)
+ * and a path whose content is not the tip's (regenerated or hand-edited in the merge). A both-sides path git merged
+ * with no conflict and HEAD left as git wrote it is `clean`, not impure (cleanAutoMerged).
  * Same refusals as syncMergePaths: a dirty tree, a second parent off the deploy branch, a HEAD already on it.
  * LOCAL ONLY: the CLI ignores it under GITHUB_ACTIONS, so CI's proof of the pushed head is unchanged.
- * @returns {{ paths: string[], impure: string[] }|null}
+ * @returns {{ paths: string[], impure: string[], clean: string[] }|null}
  */
 export function syncMergeScope(root = ROOT, opts = {}) {
   const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -887,10 +888,45 @@ export function syncMergeScope(root = ROOT, opts = {}) {
     const both = names(base, p2).filter((f) => mine.has(f));
     const blob = (rev, f) => { try { return git("rev-parse", "--verify", "-q", `${rev}:${f}`); } catch (_) { return ""; } };
     const notTips = paths.filter((f) => blob("HEAD", f) !== blob(p2, f));
-    return { paths, impure: [...new Set([...both, ...notTips])].sort() };
+    const decided = [...new Set([...both, ...notTips])].sort();
+    // GIT'S OWN CLEAN MERGE IS NOT A DECISION (research-ci row 2, #8583 A4): a both-sides path whose content at HEAD
+    // is exactly what `git merge-tree` writes for p1 + p2 with no conflict was merged by git, not by the syncer, and
+    // CI proves the pushed head. Before, every such path re-ran its own tests: a both-sides tools/manifest.cjs widened
+    // the sync floor to 16-19 min (6 syncs, 92 min). A conflicted, hand-edited or regenerated path stays impure.
+    const clean = cleanAutoMerged(git, p1, p2, decided, (f) => blob("HEAD", f));
+    return { paths, impure: decided.filter((f) => !clean.has(f)), clean: [...clean].sort() };
   } catch (_) {
     return null;
   }
+}
+
+/**
+ * The paths among `candidates` that git merged with no conflict and that HEAD holds unchanged: `git merge-tree
+ * --write-tree` re-runs the merge of p1 and p2 without touching the tree, then each path's blob in its result is
+ * compared with HEAD's. Fail-safe: a merge-tree that cannot run (old git, bad rev) returns an empty set, so every
+ * path stays impure.
+ * @returns {Set<string>}
+ */
+export function cleanAutoMerged(git, p1, p2, candidates, headBlob) {
+  const out = new Set();
+  if (!candidates.length) return out;
+  let text;
+  try { text = git("merge-tree", "--write-tree", "--name-only", "--no-messages", p1, p2); }
+  catch (e) {
+    // Exit 1 is "merged with conflicts": stdout still holds the tree and the conflicted names.
+    if (e && e.status === 1 && e.stdout) text = String(e.stdout).trim();
+    else return out;
+  }
+  const [tree, ...conflicted] = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!/^[0-9a-f]{40,64}$/.test(tree || "")) return out;
+  const conflict = new Set(conflicted);
+  for (const f of candidates) {
+    if (conflict.has(f)) continue;
+    let merged = "";
+    try { merged = git("rev-parse", "--verify", "-q", `${tree}:${f}`); } catch (_) { merged = ""; }
+    if (merged && merged === headBlob(f)) out.add(f);
+  }
+  return out;
 }
 
 /**
@@ -1802,6 +1838,7 @@ if (isMain) {
     changedMeta = scoped ? selectSyncMerge(scoped.paths, { impure: scoped.impure })
       : synced ? selectSyncMerge(synced)
       : { ...selectToolingFastChanged(diff.paths, { diffBase: diff.base.ref }), base: diff.base };
+    if (scoped?.clean?.length) console.log(`[tooling-fast] sync merge: ${scoped.clean.length} both-sides path(s) git merged cleanly (${scoped.clean.slice(0, 6).join(", ")}${scoped.clean.length > 6 ? ", …" : ""}): CI proves them on the pushed head`);
     if (scoped?.impure.length) console.log(`[tooling-fast] sync merge: ${scoped.paths.length} path(s) from the tip, ${scoped.impure.length} decided by the merge (${scoped.impure.slice(0, 6).join(", ")}${scoped.impure.length > 6 ? ", …" : ""}); --no-sync-shortcut selects the branch diff`);
     files0 = changedMeta.files;
     const vm = (changedMeta.vm || []).filter((f) => !files0.includes(f));

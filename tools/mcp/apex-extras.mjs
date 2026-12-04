@@ -48,7 +48,7 @@ import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, c
 import { createEvidencePack } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
-import { apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
+import { apexJobNeedsCleanupDetail, apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
 import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus } from "./job-admission.mjs";
 
@@ -88,8 +88,9 @@ export function createExtras(ctx) {
     knownCircuits, runSpawn, log, mockMode, spawnJob = spawn } = ctx;
   const killJobTree = ctx.killJobTree || killTreeAndWait;
   const spawnChild = ctx.spawnChild || spawn;   // tests inject a fake track-session child
+  const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
   /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
-  const jobExitOk = (job, code) => job.kind === "graph_parity_all" && job.argv?.includes("--json")
+  const jobExitOk = (job, code) => isGraphParityRun(job)
     ? completedGraphParity(readJobEvidenceOutput(job), code)
     : code === 0 || (job.kind === "verify_change_fast" && code === 2);
   const nodeArgv = (rel, ...a) => [process.execPath, path.join(ROOT, "tools", rel), ...a];
@@ -394,7 +395,9 @@ export function createExtras(ctx) {
 
   // ── apex_job_*: long CLIs in the background ───────────────────────────────
   const JOB_DIR = path.join(ROOT, "artifacts", "logs", "apex-jobs");
+  const STATUS_NEEDS_DETAIL = Symbol("apex.job-status-needs-detail");
   const jobs = new Map();
+  const cancellations = new Map();
   let failedAdmissionRelease = null;
   /** The exact id shape jobStart mints: <kind>-<base36 ms>-<pid>-<12 hex>. Anything else names no job. */
   const validJobId = (id) => {
@@ -610,7 +613,17 @@ export function createExtras(ctx) {
     } catch (e) { log(`job manifest write failed: ${e.message}`); return false; }
   };
   const readJobManifest = (id) => {
-    try { return JSON.parse(fs.readFileSync(jobManifestPath(id), "utf8")); } catch { return null; }
+    const file = jobManifestPath(id);
+    let fd;
+    try {
+      const root = fs.realpathSync(ROOT);
+      if (confined(file) !== path.resolve(root, path.relative(ROOT, file))) return null;
+      fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      if (!fs.fstatSync(fd).isFile()) return null;
+      const manifest = JSON.parse(fs.readFileSync(fd, "utf8"));
+      return manifest?.id === id && manifest.kind === JOB_ID_RE.exec(id)?.[1] ? manifest : null;
+    } catch { return null; }
+    finally { if (fd !== undefined) fs.closeSync(fd); }
   };
   const readCancellation = (id) => readJobCancellation(jobCancelPath(id));
   // A marker is authoritative across one-shot and persistent owners. Terminal
@@ -651,7 +664,7 @@ export function createExtras(ctx) {
     const file = jobExitPath(meta.id);
     return confined(file, { mayBeMissing: true }) ? readJobExitReceipt(file) : null;
   };
-  const refreshDiskJob = (meta) => {
+  const refreshDiskJob = (meta, summary) => {
     reconcileCancellation(meta);
     if (meta?.state === "starting") {
       if (!ownerGone(meta.owner)) return meta;
@@ -666,26 +679,33 @@ export function createExtras(ctx) {
     let exit = receipt ?? meta.exit;
     // A live PID whose start differs from the launch record is a reused PID: the job is gone.
     if (receipt == null && alive(meta.pid) && compareJobBirth(meta.birth, processBirth(meta.pid)) !== "different") return meta;
+    // The graph parity exit code also needs its structured verdict to distinguish differences from failure.
+    if (summary && isGraphParityRun(meta)) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
     // Only pre-receipt manifests can fall back to the log; a modern wrapper can
     // die after its child printed a success line but before the child's verdict exists.
-    if (exit == null && !meta.exitReceipt && receipt === undefined) try {
-      const text = fs.readFileSync(confined(meta.log), "utf8");
-      const last = text.trim().split("\n").filter(Boolean).pop() || "";
-      if (/"ok"\s*:\s*true/.test(last)) exit = 0;
-      else if (/"ok"\s*:\s*false/.test(last) || last) exit = exit ?? 1;
-    } catch { /* empty log */ }
+    if (exit == null && !meta.exitReceipt && receipt === undefined) {
+      // Only the full status may read a legacy log and publish an inferred verdict.
+      if (summary) return { ...meta, [STATUS_NEEDS_DETAIL]: true };
+      try {
+        const text = fs.readFileSync(confined(meta.log), "utf8");
+        const last = text.trim().split("\n").filter(Boolean).pop() || "";
+        if (/"ok"\s*:\s*true/.test(last)) exit = 0;
+        else if (/"ok"\s*:\s*false/.test(last) || last) exit = exit ?? 1;
+      } catch { /* empty log */ }
+    }
     meta.state = jobExitOk(meta, exit) ? "done" : "failed";
     meta.exit = exit ?? 1;
     meta.ended = meta.ended || Date.now();
     try { publishManifest(meta.id, meta); } catch { /* */ }
     return meta;
   };
-  const loadDiskJob = (id) => {
+  const loadDiskJob = (id, summary = false) => {
     if (!validJobId(id)) return null;
     try {
-      const raw = JSON.parse(fs.readFileSync(jobManifestPath(id), "utf8"));
+      const file = jobManifestPath(id);
+      const raw = JSON.parse(summary ? readEvidenceBytes(file, JOB_SUMMARY_MANIFEST_BYTES) : fs.readFileSync(file, "utf8"));
       if (!raw || raw.id !== id) return null;
-      return refreshDiskJob(raw);
+      return refreshDiskJob(raw, summary);
     } catch { return null; }
   };
   /** apex_job_status {}: drop finished manifests (+ .log/.err/.exit) ended over 7 days ago; re-judge a `failed` one with no
@@ -721,6 +741,7 @@ export function createExtras(ctx) {
   /** A finished survey's parsed result can run past 100 KB (hud_survey: every cell); a client then drops the whole reply.
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
+  const JOB_SUMMARY_MANIFEST_BYTES = 64 * 1024;
   const JOB_REPORT_CAP = 5 * 1024 * 1024;
   const JOB_RESULT_WINDOW = 64 * 1024;
   const JOB_RESULT_CAP = 5 * 1024 * 1024;
@@ -856,15 +877,24 @@ export function createExtras(ctx) {
     return { truncated: true, bytes, keys: Object.keys(o), ...small, ...(top ? { topFindings: top.rows, findingsTotal: top.total } : {}),
       hint: `full result: ${logRel} (jq on the log); per-cell data is in the report named above` };
   };
+  const jobMetadata = (j) => ({ jobId: j.id, kind: j.kind, state: j.state, exit: j.exit,
+    elapsedMs: (j.ended || Date.now()) - j.started, durable: true });
   const jobView = (j) => {
     j = reconcileCancellation(j);
     // log is the CLI's stdout, with stderr beside it.
     const logRel = j.log.startsWith(ROOT) ? path.relative(ROOT, j.log) : j.log;
     const errRel = j.err ? (j.err.startsWith(ROOT) ? path.relative(ROOT, j.err) : j.err) : (j.stderr || "");
-    return { jobId: j.id, kind: j.kind, state: j.state, exit: j.exit, elapsedMs: (j.ended || Date.now()) - j.started,
-      log: logRel, stderr: errRel, argv: j.argv, durable: true, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
+    return { ...jobMetadata(j), log: logRel, stderr: errRel, argv: j.argv, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
   };
-  const findJob = (id) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
+  const findJob = (id, summary = false) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id, summary);
+  const jobSummary = (job) => ({
+    ok: job.state !== "failed",
+    ...jobMetadata(job),
+    cleanupPending: cleanupPending(job),
+    ...(job[STATUS_NEEDS_DETAIL] ? { state: "unknown", recordedState: job.state, statusNeedsDetail: true } : {}),
+    // Capture-specific child cleanup is logged separately from the durable cancellation marker.
+    ...(apexJobNeedsCleanupDetail(job) ? { cleanupNeedsDetail: true } : {}),
+  });
   const hasJobEvidence = (j) => Object.hasOwn(JOB_EVIDENCE, j.kind) &&
     (j.state === "done" || (j.kind === "capture_set" && j.state === "failed"));
   function jobDetail(j, image, detail) {
@@ -875,7 +905,7 @@ export function createExtras(ctx) {
     if (v.state !== "running" && logAbs) {
       try {
         const evidenceOut = hasJobEvidence(j) ? readJobEvidenceOutput(j) : null;
-        const out = evidenceOut ?? (detail === "diagnosis" || j.kind === "graph_parity_all" && j.argv?.includes("--json")
+        const out = evidenceOut ?? (detail === "diagnosis" || isGraphParityRun(j)
           ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
         if (out != null) v.out = capJobOut(out, v.log);
         if (evidenceOut) {
@@ -1112,12 +1142,14 @@ export function createExtras(ctx) {
       const exitFile = jobExitPath(id);
       const script = [
         'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
+        '[ ! -e "$APEX_JOB_CANCEL_FILE" ] || exit 125',
         '"$@"; c=$?',
         'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
         'exit "$c"',
       ].join("; ");
       child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
-        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile }, stdio: ["pipe", logFd, errFd] });
+        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id) },
+          stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
     // runs, and refreshDiskJob would otherwise have to guess the verdict from the log's last line.
@@ -1175,6 +1207,22 @@ export function createExtras(ctx) {
       return { started, id };
     } catch { return null; }
   };
+  function jobStatusBatch(args) {
+    const ids = args.jobIds;
+    if (args.detail !== "summary" || !Array.isArray(ids) || ids.length < 1 || ids.length > JOB_STATUS_BATCH_MAX ||
+        new Set(ids).size !== ids.length || ["jobId", "state", "kind", "offset", "cursor", "limit", "image", "evidence", "wait"]
+          .some((key) => args[key] !== undefined)) {
+      return refuse("bad_args", "Batch status requires distinct jobIds and detail: summary.",
+        "Pass only jobIds and detail: summary for batch status.");
+    }
+    return toolResult({ ok: true, jobs: Array.from(ids, (id) => {
+      if (typeof id !== "string" || id.length > 80 || !validJobId(id)) {
+        return { jobId: typeof id === "string" ? id.slice(0, 80) : null, ok: false, error: "bad_args" };
+      }
+      const job = findJob(id, true);
+      return job ? jobSummary(job) : { jobId: id, ok: false, error: "unknown_job" };
+    }) });
+  }
   function jobStatus(args) {
     if (!args.jobId) {
       const cursor = args.cursor === undefined ? undefined : decodeJobCursor(args.cursor, args);
@@ -1201,8 +1249,10 @@ export function createExtras(ctx) {
     }
     const id = String(args.jobId);
     if (!validJobId(id)) return badJobId(id);
-    const j = findJob(id);
+    const summary = args.detail === "summary";
+    const j = findJob(id, summary);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
+    if (summary) return toolResult(jobSummary(j), { isError: j.state === "failed" });
     if (args.detail === "retry") return captureSetRetry(j);
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
@@ -1211,10 +1261,14 @@ export function createExtras(ctx) {
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
+    if (args.jobIds !== undefined) return jobStatusBatch(args);
     if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit", "detail"].some((key) => args[key] !== undefined))) {
       return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
     }
-    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job detail requires jobId.", "Pass the job ID and detail: diagnosis or retry.");
+    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job detail requires jobId.", "Pass the job ID and detail: summary, diagnosis, or retry.");
+    if (args.detail === "summary" && ["state", "kind", "offset", "cursor", "limit", "image"].some((key) => args[key] !== undefined)) {
+      return refuse("bad_args", "Job summary has no history or image options.", "Pass a job ID, detail: summary, and optionally wait.");
+    }
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
     }
@@ -1225,7 +1279,10 @@ export function createExtras(ctx) {
   async function waitForJob(args, wait, signal) {
     const t0 = performance.now();
     const deadline = t0 + wait * 1000;
-    const active = () => { const j = reconcileCancellation(jobs.get(String(args.jobId))) || loadDiskJob(String(args.jobId)); return j ? jobActive(j) : false; };
+    const active = () => {
+      const j = findJob(String(args.jobId), args.detail === "summary");
+      return Boolean(j && !j[STATUS_NEEDS_DETAIL] && jobActive(j));
+    };
     let remaining;
     try {
       while (!signal?.aborted && active() && (remaining = deadline - performance.now()) > 0) {
@@ -1248,19 +1305,40 @@ export function createExtras(ctx) {
     } catch { /* leave the reply as it is */ }
     return r;
   }
-  async function jobCancel(args) {
+  function jobCancel(args, signal) {
+    signal?.throwIfAborted();
     const id = String(args.jobId || "");
     if (!validJobId(id)) return badJobId(id);
     let j = jobs.get(id);
-    const disk = !j ? loadDiskJob(id) : null;
-    if (!j && !disk) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists them.");
-    if (!j && disk) {
-      j = { ...disk, child: { pid: disk.pid }, log: path.join(ROOT, String(disk.log)), err: path.join(ROOT, String(disk.stderr || String(disk.log).replace(/\.log$/, ".err"))) };
+    if (!j) {
+      const disk = refreshDiskJob(readJobManifest(id));
+      if (!disk) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists them.");
+      j = { ...disk, child: { pid: disk.pid }, log: path.join(ROOT, String(disk.log)),
+        err: path.join(ROOT, String(disk.stderr || String(disk.log).replace(/\.log$/, ".err"))) };
     }
+    reconcileCancellation(j);
+    if (args.dryRun || mockMode()) {
+      const root = j.child?.pid || j.pid;
+      const canCancel = j.state === "cancelled" || (j.state === "running" &&
+        alive(root) && compareJobBirth(j.birth, processBirth(root)) === "same");
+      return toolResult({ ok: true, dryRun: !!args.dryRun, mock: mockMode() || undefined, jobId: j.id,
+        state: jobView(j).state, wouldCancel: canCancel && jobActive(j) });
+    }
+    // A starting reservation belongs to its publisher. It has no launched
+    // PID yet, so an empty cancellation snapshot could release it falsely.
+    if (j.state === "starting") {
+      return refuse("job_starting", `job ${id} has not published its launch identity`, "Retry once apex_job_status reports a running job.");
+    }
+    const active = cancellations.get(id);
+    if (active) return active;
+    // Once requested, durable cleanup outlives cancellation of this RPC.
+    const pending = Promise.resolve().then(() => cancelJob(j)).finally(() => cancellations.delete(id));
+    cancellations.set(id, pending);
+    return pending;
+  }
+  async function cancelJob(j) {
     let survivors;
     reconcileCancellation(j);
-    // A preview (or mock mode) never signals: it reports what a real cancel would act on.
-    if (args.dryRun || mockMode()) return toolResult({ ok: true, dryRun: !!args.dryRun, mock: mockMode() || undefined, jobId: j.id, state: jobView(j).state, wouldCancel: jobActive(j) });
     if (jobActive(j)) {
       // Snapshot before signalling: descendants can be reparented as soon as
       // the root exits. Keep the snapshot durable if this canceller dies.
@@ -1272,13 +1350,19 @@ export function createExtras(ctx) {
       if (prior === undefined || (prior === null && j.state === "cancelled")) return unknownCleanup();
       if (prior === null) {
         const rootPid = j.child?.pid || j.pid;
-        const root = Number.isInteger(rootPid) && rootPid > 0 && alive(rootPid) ? compareJobBirth(j.birth, processBirth(rootPid)) : "gone";
-        if (root === "unknown") {
-          return refuse("job_identity_unknown", `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
-            "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+        const identityUnknown = () => refuse("job_identity_unknown",
+          `job ${j.id} has no launch identity matching pid ${rootPid}; nothing was signalled`,
+          "Check the process by hand (ps) before stopping it; jobs started by this server record their identity.");
+        if (!alive(rootPid) || compareJobBirth(j.birth, processBirth(rootPid)) !== "same") return identityUnknown();
+        let tree;
+        try { tree = processTree(rootPid, { strict: true }); }
+        catch {
+          return refuse("job_cleanup_unverified", `could not read the owned process tree for ${j.id}`,
+            "Retry once the process table is available.");
         }
-        const tree = root === "same" ? processTree(rootPid) : [];
-        const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities: tree.map((pid) => ({ pid, birth: processBirth(pid) })), complete: false } };
+        const identities = tree.map((pid) => ({ pid, birth: processBirth(pid) }));
+        if (identities[0]?.pid !== rootPid || compareJobBirth(j.birth, identities[0]?.birth) !== "same") return identityUnknown();
+        const marker = { state: "cancelled", ended: Date.now(), exit: j.exit ?? null, cleanup: { pids: tree, identities, complete: false } };
         // First canceller wins; a peer canceller reads the complete marker or none (#5695).
         publishJobFileOnce(jobCancelPath(j.id), marker);
       }
@@ -1430,7 +1514,7 @@ export function createExtras(ctx) {
         return toolResult({ ...b, routed: "apex_job_start profile", hint: "Runs in the background: apex_job_status {jobId, wait:100} until state is done; then `node tools/perf/query.mjs` on the artifact named in the log." });
       },
       apex_job_status: (a, { signal } = {}) => jobStatusWait(a, signal),
-      apex_job_cancel: (a) => jobCancel(a),
+      apex_job_cancel: (a, { signal } = {}) => jobCancel(a, signal),
       apex_ui_fit: (a, o) => uiFit(a, o),
       apex_ui_shot: (a, o) => uiShot(a, o),
     },
@@ -1440,5 +1524,6 @@ export function createExtras(ctx) {
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
 const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
 export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "capture_set", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
+export const JOB_STATUS_BATCH_MAX = 16;
 /** Key apex-tools-mcp uses to hand apex_job_start a pinned HUD argv; unreachable from JSON. */
 export const HUD_JOB_ARGV = Symbol("apex.hudJobArgv");

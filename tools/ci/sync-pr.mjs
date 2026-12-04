@@ -62,6 +62,8 @@ import { localMergeGenCheck } from "./merge-gate.mjs";
 import { syncMergeScope } from "./tooling-fast.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { gitRun, gitMust } from "../lib/git-run.mjs";
+import { pathListsFromSource, planTipCures } from "../lib/conflict-cure.mjs";
+import * as localGenerated from "../lib/generated-paths.mjs";
 import { register, release, stop as stopRun } from "../lib/run-pid.mjs";
 import { capForeground, FOREGROUND_CAP_SEC } from "./wait-for.mjs";
 
@@ -265,6 +267,31 @@ export function localAheadRefusal(prBranch, readGit = git) {
   return { ahead: +n.out, refusal: `local ${prBranch} is ${n.out} commit${+n.out === 1 ? "" : "s"} ahead of ${REMOTE}/${prBranch}; sync-pr would drop ${+n.out === 1 ? "it" : "them"} — push them first (git push -u ${REMOTE} ${prBranch}), then re-run (exit 6)` };
 }
 
+export const PRE_CURE_SUBJECT = "sync: take the tip's cure for paths it made built, retired or generated";
+
+/** THE TIP'S CURES BEFORE THE MERGE (research-ci row 6; tools/lib/conflict-cure.mjs planTipCures). deploy.mjs's
+ *  cureableConflicts reads this BRANCH's generated-paths.mjs, which does not yet name a path the tip has just made
+ *  BUILT (js/roster.js, #8548: four syncs stopped on its modify/delete). So, before mergeDeployTip: ask `git
+ *  merge-tree` which paths will conflict, read the tip's lists, and commit the tip's deletion (BUILT, ON_DEMAND,
+ *  RETIRED) or the tip's copy (GENERATED; the merge's `npm run gen` re-derives it) for each such path on the sync
+ *  branch. Pure git, one ordinary commit; the merge that follows no longer conflicts on them. Anything else is
+ *  left to mergeDeployTip's own cures and refusals. `readGit` and `local` are injectable for tests.
+ *  → { remove, takeTip, commit } | null when there is nothing to take */
+export function preCureTipPaths(tip, readGit = git, local = localGenerated) {
+  const mt = readGit(["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", tip]);
+  if (mt.code !== 1) return null;                                   // 0: clean merge; anything else: let the merge speak
+  const conflicted = mt.out.split("\n").map((l) => l.trim()).filter(Boolean).slice(1);
+  const src = readGit(["show", `${tip}:tools/lib/generated-paths.mjs`]);
+  if (src.code !== 0 || !conflicted.length) return null;
+  const tipTracks = (f) => readGit(["cat-file", "-e", `${tip}:${f}`]).code === 0;
+  const { remove, takeTip } = planTipCures({ conflicted, tip: pathListsFromSource(src.out), local, tipTracks });
+  if (!remove.length && !takeTip.length) return null;
+  if (remove.length) must(readGit(["rm", "-q", "--ignore-unmatch", "--", ...remove]), "take the tip's deletion");
+  if (takeTip.length) must(readGit(["checkout", tip, "--", ...takeTip]), "take the tip's copy of a generated file");
+  must(readGit(["commit", "-q", "-m", `${PRE_CURE_SUBJECT}\n\n${[...remove.map((f) => `removed: ${f}`), ...takeTip.map((f) => `tip copy: ${f}`)].join("\n")}`]), "commit the tip's cures");
+  return { remove, takeTip, commit: must(readGit(["rev-parse", "HEAD"]), "read the cure commit") };
+}
+
 /** Put the working tree back on `startedOn` and SAY WHERE IT IS (2026-10-04).
  *  The failure path logged "tree left on <sync branch>" and then ran an
  *  unchecked `git checkout startedOn`: when that checkout worked the log was
@@ -356,6 +383,8 @@ export async function main() {
   try {
     if (!resume) {
       const fastForward = p.fastForward;
+      const pre = fastForward ? null : preCureTipPaths(tip);
+      if (pre) log(`pre-merge: took the tip's cure on the branch (${[...pre.remove.map((f) => `${f} deleted`), ...pre.takeTip.map((f) => `${f} from the tip`)].join(", ")}) in ${pre.commit.slice(0, 8)}`);
       const merged = fastForward ? "already caught up" : await mergeDeployTip();
       log(fastForward ? "already caught up with the deploy tip — nothing to merge" : `merge: ${merged}`);
       if (verify === "none" && !(fastForward || merged === "merged")) {

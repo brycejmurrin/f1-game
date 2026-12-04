@@ -413,27 +413,43 @@ test("staged-boot honors the SwiftShader opt-out for renderer env as well as set
 });
 
 
-function runMesaFixture(t) {
+function runMesaFixture(t, prelude = "Xvfb() { return 0; }; seq() { echo 1; }; sleep() { :; };", timeout = 2000) {
   const root = fs.mkdtempSync(path.resolve("scratch/mesa-action-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const yml = fs.readFileSync(new URL("../../.github/actions/mesa-xvfb/action.yml", import.meta.url), "utf8");
   // The Xvfb step is the action's LAST run block; the apt install lives in
   // tools/ci/apt-cached-install.sh since #5519 (tests/unit/apt-cached-install.test.mjs).
   const script = yml.split("      run: |\n").at(-1).split("\n").map(line => line.replace(/^        /, "")).join("\n")
-    .replaceAll("/tmp/.X11-unix/X99", path.join(root, "missing-display"));
-  const prelude = "Xvfb() { return 0; }; seq() { echo 1; }; sleep() { :; };";
-  const r = spawnSync("bash", ["-e", "-c", prelude + "\n" + script], {
-    encoding: "utf8", timeout: 2000,
+    .replaceAll("/tmp/.X11-unix/X99", path.join(root, "display"))
+    .replaceAll("/tmp/.X99-lock", path.join(root, "lock"));
+  const r = spawnSync("bash", ["-e", "-c", prelude.replaceAll("$ROOT", root) + "\n" + script], {
+    encoding: "utf8", timeout,
     env: { ...process.env, GITHUB_ENV: path.join(root, "env"), RUNNER_TEMP: root },
   });
   return {r, root};
 }
 
-test("Mesa setup fails before exporting a missing Xvfb display", (t) => {
-  const {r, root} = runMesaFixture(t);
+test("Mesa setup fails before exporting a missing Xvfb display, after one restart", (t) => {
+  const {r, root} = runMesaFixture(t, "Xvfb() { echo start >> $ROOT/starts; }; seq() { echo 1; }; sleep() { :; };");
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
-  assert.equal(r.stdout.trim().split("\n").at(-1), "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s", r.stdout);
+  const lines = r.stdout.trim().split("\n");
+  assert.equal(lines.at(-1), "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s and one restart (10 s)", r.stdout);
+  assert.deepEqual(lines.filter(l => l.startsWith("::warning::")), ["::warning::mesa-xvfb: Xvfb :99 has no socket after 5 s; restarting it once"]);
+  assert.equal(fs.readFileSync(path.join(root, "starts"), "utf8"), "start\nstart\n", "exactly one restart");
   assert.equal(fs.existsSync(path.join(root, "env")), false);
+});
+
+test("Mesa setup restarts a server that made no socket once, then exports DISPLAY (#8594)", (t) => {
+  // The first start never binds its socket (run 47284714054's slow server); the restart binds it.
+  const bind = `python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' $ROOT/display`;
+  const prelude = `Xvfb() { echo start >> $ROOT/starts; [ "$(wc -l < $ROOT/starts)" -ge 2 ] && ${bind}; return 0; }; sleep() { command sleep 0.01; };`;
+  fs.mkdirSync(path.resolve("scratch"), { recursive: true });
+  const {r, root} = runMesaFixture(t, prelude, 15000);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const lines = r.stdout.trim().split("\n");
+  assert.deepEqual(lines.filter(l => l.startsWith("::")), ["::warning::mesa-xvfb: Xvfb :99 has no socket after 5 s; restarting it once"], "one warning, no error");
+  assert.equal(fs.readFileSync(path.join(root, "starts"), "utf8"), "start\nstart\n");
+  assert.equal(fs.readFileSync(path.join(root, "env"), "utf8"), "DISPLAY=:99\n");
 });
 
 test("Mesa action installs through the cached installer and saves only what apt fetched", () => {

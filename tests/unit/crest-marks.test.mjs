@@ -14,11 +14,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { loadCrests, replay, cssOf } from "../../tools/car/crest-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const { LiveryTex: LT, Teams, Liveries, RecCtx } = loadCrests();
 
 // No crest paints a colour outside its palette. (This once allowed three national-flag
