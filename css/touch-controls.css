@@ -1008,6 +1008,9 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
 }
 /* On the measured iPhone profile, the top chrome is above the island. */
 :root:is([data-hud-island="left"], [data-hud-island="right"]) { --hud-island-chrome-inset: 16px; }
+@media (orientation: landscape) {
+  :root[data-hud-island="safe"] { --hud-island-chrome-inset: max(10px, var(--sar)); }
+}
 body.in-race:not(.hud-hidden) > #pausebtn {
   right: var(--hud-island-chrome-inset, calc(10px + var(--sar)));
 }
