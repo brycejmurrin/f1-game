@@ -898,7 +898,7 @@ const HudLayout = (function () {
       if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) continue;
       if (!obs) obs = ctrlRects();
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
-      const push = island === "left" || island === "right" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
+      const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
       const k = keepClear(target, bounds, obs), dx = push + k.dx;
       if (!dx && !k.dy) continue;

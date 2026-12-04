@@ -91,7 +91,8 @@ test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknow
   };
   const right = { type: "landscape-secondary", angle: 270 }, left = { type: "landscape-primary", angle: 90 };
   const rightBounds = { left: 16, right: 828, bottom: 393, cutout: "right" };
-  const leftBounds = { left: 24, right: 828, bottom: 393, cutout: "left" };
+  const leftBounds = { ...rightBounds, cutout: "left" };
+  const sharedBounds = { left: 16, right: 793, bottom: 373, cutout: "both" };
   assert.deepEqual({ ...bounds({ orientation: right }) }, rightBounds);
   assert.deepEqual({ ...bounds({ orientation: left }) }, leftBounds);
   assert.deepEqual({ ...bounds({ orientation: right, preview: "left" }) }, leftBounds);
@@ -104,7 +105,10 @@ test("the opt-in iPhone 15 dock uses the measured side and safe bounds on unknow
   assert.deepEqual({ ...bounds({ userAgent: "Android", orientation: { type: "landscape-primary", angle: 90 } }) },
     { left: 59, right: 793, bottom: 373 });
   assert.equal(bounds({ island: "off" }), null);
-  assert.deepEqual({ ...bounds({ orientation: right, preview: "off" }) }, { left: 59, right: 793, bottom: 373 });
+  assert.deepEqual({ ...bounds({ orientation: right, preview: "off" }) }, sharedBounds);
+  assert.deepEqual({ ...bounds({ orientation: right, island: "iphone15-shared" }) }, sharedBounds);
+  assert.deepEqual({ ...bounds({ orientation: right, island: "iphone15-shared", preview: "left" }) }, leftBounds);
+  assert.deepEqual({ ...bounds({ userAgent: "Android", island: "iphone15-shared" }) }, { left: 59, right: 793, bottom: 373 });
 });
 
 test("clampXY accepts signed offsets while bounding malformed imports", () => {
@@ -308,15 +312,21 @@ test("#8221 left-notch correction keeps both steering targets inside safe insets
     "a second paint does not re-shift the layout");
 });
 
-test("the opt-in iPhone 15 profile permits edge placement below the left cutout", () => {
+test("the three iPhone 15 presets share a reachable steering edge below the cutout", () => {
   const D = loadDock({ "--sal": "59px", "--sar": "59px", "--sab": "20px" });
   const root = D.__doc.documentElement;
   root.clientWidth = 852; root.clientHeight = 393;
-  root.getAttribute = key => key === "data-hud-island" ? "left" : null;
+  let mode;
+  root.getAttribute = key => key === "data-hud-island" ? mode : null;
   const { dock, el } = dockWithButton("btn-steer-left", 71, 272, 92, 92);
-  D.apply("buttons", D.normalize({ buttons: { L: { x: -1, y: -1 } } }), { L: dock });
-  const { left, bottom } = el.getBoundingClientRect();
-  assert.deepEqual([left, bottom], [24, 393]);
+  const bag = D.normalize({ buttons: { L: { x: -1 } } });
+  for (mode of ["shared", "left", "right", "shared"]) {
+    D.apply("buttons", bag, { L: dock });
+    assert.equal(el.getBoundingClientRect().left, 16, mode);
+  }
+  bag.buttons.L.y = .2;
+  D.apply("buttons", bag, { L: dock });
+  assert.equal(el.getBoundingClientRect().left, 52, "raised Shared steering clears the possible left cutout");
 });
 
 test("the right cutout limits a pedal only while its height overlaps the island", () => {
@@ -1201,7 +1211,7 @@ test("notch-side touch editing reaches past browser insets and saves the same pa
   drag(gas, 70, 40);
   const leftRect = steer.getBoundingClientRect();
   const leftGas = gas.getBoundingClientRect();
-  assert.deepEqual([leftRect.left, leftRect.bottom], [24, 393]);
+  assert.deepEqual([leftRect.left, leftRect.bottom], [16, 393]);
   assert.deepEqual([leftGas.right, leftGas.bottom], [836, 393]);
   assert.equal(sets.length, 0, "the edits remain staged");
   field("done").onclick();
