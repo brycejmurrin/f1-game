@@ -1248,6 +1248,8 @@
     "tests/unit/road-lut-frame.test.mjs",
     "tests/unit/road-position-checks.test.mjs",
     "tests/unit/road-reflection-transition.test.mjs",
+    "// #7925 m4: tests/unit files that declare their own ROOT only get fewer (shrink-only); import root.mjs. < 0.1 s.",
+    "tests/unit/root-const-count.test.mjs",
     "tests/unit/rule-numbers-traits.test.mjs",
     "tests/unit/rulebook-guards.test.mjs",
     "tests/unit/run-pid.test.mjs",
