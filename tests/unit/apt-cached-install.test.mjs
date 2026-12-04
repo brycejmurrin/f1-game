@@ -340,5 +340,5 @@ test("every job that uses the mesa-xvfb action checks this repo out whole at the
       }
     }
   }
-  assert.deepEqual(users.sort(), ["browser-group.yml:group", "car-shot.yml:shot", "ci.yml:selected", "ci.yml:smoke", "ci.yml:staged-boot"]);
+  assert.deepEqual(users.sort(), ["base-run.yml:specs", "browser-group.yml:group", "car-shot.yml:shot", "ci.yml:selected", "ci.yml:smoke", "ci.yml:staged-boot"]);
 });

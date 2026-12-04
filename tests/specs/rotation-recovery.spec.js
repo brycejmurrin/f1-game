@@ -129,3 +129,36 @@ test("pause card regains its focused control after a rotation round trip", async
   await expect(page.locator("#pausemenu")).toBeVisible();
   await expect(page.locator("#pm-howto")).toBeFocused();
 });
+
+// #8337 row 1: RACE IN PORTRAIT from a race the blocker alone paused drives on. The pause card
+// (a TopModal) used to open, and UiLayers.anyOpen() then dropped every on-screen GAS press.
+const pressGas = (page) => page.evaluate(() => document.getElementById("btn-throttle")
+  .dispatchEvent(new PointerEvent("pointerdown", { pointerId: 31, pointerType: "touch", clientY: 300, bubbles: true })));
+
+test("RACE IN PORTRAIT resumes a race the blocker paused, and GAS drives", async ({ page }) => {
+  test.setTimeout(300_000);
+  await startPortraitRace(page);
+  await page.locator("#rotate-race").click();
+  await expect(page.locator("#rotate-device")).toBeHidden();
+  await expect(page.locator("#pausemenu")).toBeHidden();
+  expect(await page.locator("#pausemenu").evaluate((el) => el.matches(":modal"))).toBe(false);
+  await pressGas(page);
+  await expect.poll(() => page.evaluate(() => window.__apex.inputState().throttle), { timeout: 10_000 }).toBe(true);
+});
+
+test("a player who paused before rotating gets the card back after RACE IN PORTRAIT", async ({ page }) => {
+  test.setTimeout(300_000);
+  await startPortraitRace(page);
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator("#pausemenu")).toBeVisible();
+  await page.locator("#pm-resume").click();
+  await expect(page.locator("#pausemenu")).toBeHidden();
+  await page.keyboard.press("Escape");   // the player's own pause
+  await expect(page.locator("#pausemenu")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("#rotate-device")).toBeVisible();
+  await expect(page.locator("#pausemenu")).toBeHidden();
+  await page.locator("#rotate-race").click();
+  await expect(page.locator("#rotate-device")).toBeHidden();
+  await expect(page.locator("#pausemenu")).toBeVisible();
+});
