@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 // The real CvdPalette.srgbToLinear (manifest loads cvd-palette first; its other members stay absent here) (#7444).
 const CVD_LIN = (() => {
   const c = vm.createContext({ Math, Number, String });
@@ -50,6 +51,7 @@ function boot(file, extra = {}, dom = {}) {
   ctx.globalThis = ctx; ctx.self = ctx;
   loadUiShape(ctx);
   loadDom(ctx);
+  stubHudLayout(ctx);   // js/ui/hud-elements.js derives its rows from HudLayout.WIDGETS (#7924 m6)
   for (const f of [file].flat()) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }

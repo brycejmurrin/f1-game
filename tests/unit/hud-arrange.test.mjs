@@ -31,7 +31,10 @@ function visibilityPolicy(elements, stored = {}, rows = {}, environment = {}) {
   loadDom(ctx);
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);
-  loadUiShape(ctx); vm.runInContext(POLICY.replace(/^const\b/gm, 'var'), ctx);
+  loadUiShape(ctx);
+  // UiShape.phone() is HudLayout's phone test (#7924 m6): follow the HudElements stub's answer.
+  if (elements && elements.phone) vm.runInContext('UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => HudElements.phone() }));', ctx);
+  vm.runInContext(POLICY.replace(/^const\b/gm, 'var'), ctx);
   return ctx.HudLayout;
 }
 
