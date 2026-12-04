@@ -132,8 +132,8 @@ body[data-shape="tall"] #overlay #menu-buttons #menu-secondary > .bigbtn { flex-
   align-content: safe center; pointer-events: auto;
   container: title-menu / inline-size;
 }
-/* Skewed door tips; the live plate pads it (#5976). */
-html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overlay #menu-buttons { padding-inline: calc(var(--gap) * .375); }
+/* Skewed door tips; the live plate pads it (#5976). Reserve tan(6deg)·h/2 for the tallest door: 3 wrapped lines (#8659). */
+html:not([data-home-live]) :where(body:not(.desktop)[data-shape="wide"]) #overlay #menu-buttons { padding-inline: max(calc(var(--gap) * .375), calc(tan(6deg) / 2 * (3 * 1.08 * .74 * var(--fs-4) * var(--ui-compact-text, 1) + var(--gap) / 3))); }
 /* Button width and layout do not resize the brand or hide its disclaimer (#5167). */
 :where(body:not(.desktop)[data-shape="wide"][data-density="compact"]) #overlay #menu-brand {
   align-self: start; margin-top: calc(4 * var(--vhz));
