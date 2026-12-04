@@ -757,7 +757,7 @@ for (const phase of ['compatible', 'renderState']) {
       return Promise.resolve();
     } };
     ctx._xrActive = false;
-    ctx._xr = ctx.TLXXr.create({ renderer: {}, canvas: {}, camera: null, gl: () => ownGL, remapClipDepth() {},
+    ctx._xr = ctx.TLXXr.create({ renderer: {}, isWebGPU: () => false, canvas: {}, camera: null, gl: () => ownGL, remapClipDepth() {},
       setActive: (on) => { ctx._xrActive = on; } });
     const gfx = vm.runInContext(`({ ${tlx.slice(from, to)} })`, ctx);
     const first = { updateRenderState() {

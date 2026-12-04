@@ -54,7 +54,7 @@ async function postWgsl(features, contactSS = false, search = "") {
   const identity = new THREE.Matrix4().elements;
   let post;
   try {
-    post = T.postChain(THREE, THREE.TSL, { renderer, isMobile: false, chunks: T.chunks(THREE, THREE.TSL), contactSS,
+    post = T.postChain(THREE, THREE.TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, chunks: T.chunks(THREE, THREE.TSL), contactSS,
       shadow: { sunTex: new THREE.DepthTexture(1, 1), S: { enabled: true, lightVP: identity, lampLightVP: identity, lampArmed: false, lampIdx: -1 } },
       viz: null, ssrTag: true, softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 });
   } finally {

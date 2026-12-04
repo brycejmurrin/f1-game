@@ -42,6 +42,9 @@ export { processTree, killTreeAndWait } from "../lib/process-tree.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticsJobSpec } from "./diagnostics-tools.mjs";
 import { carFilterArgv } from "./catalog-discovery.mjs";
 import { captureSetReportPath, planCaptureSet } from "./capture-set-plan.mjs";
+import { planCaptureSetRetry } from "./capture-set-retry.mjs";
+import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, captureSetEvidenceCells,
+  validCaptureCellId } from "./capture-set-evidence.mjs";
 import { createEvidencePack } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
@@ -73,6 +76,7 @@ export const JOB_EVIDENCE_INPUT_SCHEMA = {
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
     role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
+    cellId: CAPTURE_CELL_ID_SCHEMA,
     offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
     version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
@@ -749,7 +753,7 @@ export function createExtras(ctx) {
     const n = fs.readSync(fd, bytes);
     return n === size ? bytes.subarray(0, n) : null;
   });
-  const jobEvidenceUri = (id, role) => `apex://job-evidence/${id}/${role}`;
+  const jobEvidenceUri = (id, role, cellId) => `apex://job-evidence/${id}/${role}${cellId === undefined ? "" : "/" + cellId}`;
   const evidenceLogPath = (j) => {
     const log = evidencePath(path.join(JOB_DIR, `${j.id}.log`));
     return log === evidencePath(j.log) ? log : null;
@@ -794,6 +798,34 @@ export function createExtras(ctx) {
       } else if (!text.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) return null;
       return { ...meta, bytes, text };
     } catch { return null; }
+  }
+  function captureSetCells(job, out, reportEvidence = jobEvidence(job.kind, out, "report")) {
+    if (!out || !reportEvidence || job.kind !== "capture_set" ||
+        (job.state === "done" ? out.state !== "verified" || out.ok !== true : out.state !== "partial" || out.ok !== false)) return [];
+    try {
+      const reportPath = captureSetReportPath(job.argv?.[2]);
+      if (out.report !== reportPath || out.out !== path.dirname(reportPath) ||
+          evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return [];
+      return captureSetEvidenceCells(out, JSON.parse(reportEvidence.text));
+    } catch { return []; }
+  }
+  function captureSetPng(job, out, cell) {
+    const type = EVIDENCE_TYPES.capture;
+    const selected = captureSetCellPath(out.out, cell, type.limit);
+    if (!selected) return null;
+    const file = evidencePath(selected);
+    if (!file || file !== path.resolve(fs.realpathSync(ROOT), selected)) return null;
+    const bytes = readEvidenceBytes(file, type.limit);
+    if (!bytes) return null;
+    const { width, height, sha256 } = cell.evidence;
+    if (bytes.length !== cell.evidence.bytes || createHash("sha256").update(bytes).digest("hex") !== sha256) {
+      return { changed: true };
+    }
+    if (pngBytesProblem(bytes) || bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) return null;
+    const { id: cellId } = cell;
+    return { uri: jobEvidenceUri(job.id, "capture", cellId), cellId, name: `${cellId}.png`,
+      mimeType: type.mimeType, description: type.description, size: bytes.length, bytes, width, height, sha256,
+      ...captureSetCellProvenance(cell) };
   }
   const SEV = { high: 0, medium: 1, low: 2, info: 3 };
   const topFindings = (reportPath, n = 10) => {
@@ -853,6 +885,14 @@ export function createExtras(ctx) {
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
             if (role === "capture") capture = evidence;
+            if (j.kind === "capture_set" && role === "report") {
+              for (const cell of captureSetCells(j, evidenceOut, evidence)) {
+                const image = captureSetPng(j, evidenceOut, cell);
+                if (!image || image.changed) continue;
+                const { uri, name, mimeType, description, size } = image;
+                links.push({ type: "resource_link", uri, name, mimeType, description, size });
+              }
+            }
           }
         }
       } catch { /* no log or evidence */ }
@@ -879,31 +919,78 @@ export function createExtras(ctx) {
     }
     return result;
   }
-  function resolveJobEvidence(j, role) {
-    if (!j || !hasJobEvidence(j) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
-    return jobEvidence(j.kind, readJobEvidenceOutput(j), role);
+  function lookupJobEvidence(j, role, cellId) {
+    if (!j || !hasJobEvidence(j)) return null;
+    if (cellId !== undefined) {
+      if (j.kind !== "capture_set" || role !== "capture" || !validCaptureCellId(cellId)) return null;
+      const out = readJobEvidenceOutput(j);
+      const cell = captureSetCells(j, out).find((candidate) => candidate.id === cellId);
+      return cell ? captureSetPng(j, out, cell) : null;
+    }
+    if (!Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    const evidence = jobEvidence(j.kind, readJobEvidenceOutput(j), role);
+    return evidence ? { ...evidence, uri: jobEvidenceUri(j.id, role) } : null;
+  }
+  function resolveJobEvidence(jobId, role, cellId) {
+    if (typeof jobId !== "string" || !validJobId(jobId) || !Object.hasOwn(EVIDENCE_TYPES, role)) return null;
+    const found = lookupJobEvidence(findJob(jobId), role, cellId);
+    if (!found || found.changed) return null;
+    const { file: _file, ...evidence } = found;
+    return evidence;
+  }
+  function captureSetRetry(job) {
+    if (job.kind !== "capture_set") return refuse("bad_args", "Retry plans require a capture-set job.", "Pass the jobId from apex_capture_set.");
+    const { state, cleanupPending: pending = false } = jobView(job);
+    let out, originalArgs;
+    if (state !== "running" && state !== "starting") {
+      try {
+        const report = captureSetReportPath(job.argv?.[2]);
+        const result = readJobEvidenceOutput(job);
+        if (result?.report === report && result.out === path.dirname(report)) {
+          out = result;
+          originalArgs = JSON.parse(job.argv[3]);
+        }
+      } catch { /* An older or incomplete job may have no usable recipe. */ }
+    }
+    const retryPlan = planCaptureSetRetry(out, { jobState: state, cleanupPending: pending, originalArgs });
+    if (retryPlan.preserved.length) {
+      const cells = captureSetCells(job, out);
+      retryPlan.preserved = retryPlan.preserved.map(({ id }) => {
+        const cell = cells.find(candidate => candidate.id === id);
+        const image = cell && captureSetPng(job, out, cell);
+        if (!image || image.changed) return { id, evidenceUnavailable: true };
+        return { id, evidence: { jobId: job.id, role: "capture", cellId: id, uri: image.uri, version: `sha256:${image.sha256}` } };
+      });
+    }
+    return toolResult({ ok: true, jobId: job.id, kind: job.kind, state, ...(pending && { cleanupPending: true }), retryPlan });
   }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;
-    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})$/.exec(uri);
-    if (!match || match[0] !== uri || !validJobId(match[1]) || !Object.hasOwn(EVIDENCE_TYPES, match[2])) return null;
-    const [, id, role] = match;
-    const evidence = resolveJobEvidence(findJob(id), role);
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9][a-z0-9-]{0,31}))?$/.exec(uri);
+    if (!match || match[0] !== uri) return null;
+    const [, id, role, cellId] = match;
+    const evidence = resolveJobEvidence(id, role, cellId);
     if (!evidence) return null;
     return evidence.text === undefined ? { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") }
       : { uri, mimeType: evidence.mimeType, text: evidence.text };
   }
-  function jobEvidencePage(j, { role, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version }) {
+  function jobEvidencePage(j, { role, cellId, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version }) {
+    if (cellId !== undefined && (role !== "capture" || j.kind !== "capture_set" || !validCaptureCellId(cellId)) ||
+        cellId === undefined && role === "capture" && j.kind === "capture_set") {
+      return refuse("bad_args", "Cell ids select capture-set PNGs only.", "Pass role capture and the cellId from the capture-set evidence link.");
+    }
     if (version !== undefined && !EVIDENCE_VERSION.test(version)) {
       return refuse("bad_args", "Invalid evidence version.", "Pass the version from a prior page unchanged.");
     }
     if (offset > 0 && version === undefined) {
       return refuse("bad_args", "Evidence offsets above zero need a version.", "Start at offset 0, then pass nextOffset and version.");
     }
-    const evidence = resolveJobEvidence(j, role);
+    const evidence = lookupJobEvidence(j, role, cellId);
     if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
       "Check apex_job_status with just the jobId for completed evidence links.");
-    const currentVersion = `sha256:${createHash("sha256").update(evidence.bytes).digest("hex")}`;
+    if (evidence.changed) return refuse("job_evidence_changed", "Capture PNG no longer matches its verified receipt.",
+      "Re-capture the cell to obtain new verified evidence.");
+    const currentVersion = `sha256:${evidence.sha256 ?? createHash("sha256").update(evidence.bytes).digest("hex")}`;
     if (version !== undefined && version !== currentVersion) {
       return refuse("job_evidence_changed", "Job evidence changed since the previous page.", "Restart at offset 0 without the previous version.");
     }
@@ -911,7 +998,8 @@ export function createExtras(ctx) {
     if (offset > totalBytes) return refuse("bad_args", "Evidence offset exceeds the file size.", "Pass nextOffset from a prior page or an offset within totalBytes.");
     const page = evidence.bytes.subarray(offset, offset + limit);
     const end = offset + page.length;
-    return toolResult({ ok: true, jobId: j.id, evidence: { role, uri: jobEvidenceUri(j.id, role), name: evidence.name,
+    return toolResult({ ok: true, jobId: j.id, evidence: { role, uri: evidence.uri, name: evidence.name,
+      ...(cellId === undefined ? {} : { cellId, width: evidence.width, height: evidence.height }),
       mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
       nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
   }
@@ -1115,6 +1203,7 @@ export function createExtras(ctx) {
     if (!validJobId(id)) return badJobId(id);
     const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
+    if (args.detail === "retry") return captureSetRetry(j);
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
@@ -1125,7 +1214,7 @@ export function createExtras(ctx) {
     if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit", "detail"].some((key) => args[key] !== undefined))) {
       return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
     }
-    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job diagnosis requires jobId.", "Pass the job ID and detail: diagnosis.");
+    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job detail requires jobId.", "Pass the job ID and detail: diagnosis or retry.");
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
     }
@@ -1312,6 +1401,7 @@ export function createExtras(ctx) {
   return {
     thumbBlock,
     readJobEvidence,
+    resolveJobEvidence,
     sessionInfo,
     /** Server shutdown: close the track session (it holds the browser lock); resolves once its tree is gone. */
     closeAll(reason) {
@@ -1330,8 +1420,7 @@ export function createExtras(ctx) {
       apex_track: (a, o) => handleTrack(a, o),
       apex_job_start: (a) => jobStart(a),
       apex_capture_set: (a) => captureSet(a),
-      apex_evidence_pack: createEvidencePack({ toolResult, refuse,
-        resolveEvidence: (id, role) => validJobId(id) ? resolveJobEvidence(findJob(id), role) : null }),
+      apex_evidence_pack: createEvidencePack({ toolResult, refuse, resolveEvidence: resolveJobEvidence }),
       // The profiler's direct door: a browser-kind tool (guard lists name it) whose run is the profile job, so the lock is
       // taken for the job's life and apex_job_status watches it.
       apex_profile: (a) => {

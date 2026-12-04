@@ -186,7 +186,7 @@ function postChain(webgpu) {
   vm.runInNewContext(read("js/render/shared/post-common.js"), sb, { filename: absSrc("js/render/shared/post-common.js") });
   vm.runInNewContext(read("js/render/three/tlx-post-discard.js"), sb, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   vm.runInNewContext(read("js/render/three/tlx-post.js"), sb, { filename: absSrc("js/render/three/tlx-post.js") });
-  return sb.TLXShaders.postChain(T, {}, { renderer: { backend: { isWebGPUBackend: !!webgpu }, autoClear: true, setRenderTarget() {} },
+  return sb.TLXShaders.postChain(T, {}, { isWebGPU: () => !!webgpu, renderer: { backend: { isWebGPUBackend: !!webgpu }, autoClear: true, setRenderTarget() {} },
     chunks: {}, shadow: null, traa: true, hdrPeak: 2 });
 }
 
@@ -239,7 +239,7 @@ test("producers: the real shadowX, post chain, lit, sky, LightBudget, LiveryTex 
   await renderer.init();
   t.after(() => renderer.dispose());
   const sys = withFeatures(["csm", "lampShadows"], () => TLXS.shadowSys(THREE, THREE.TSL,
-    { renderer, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
+    { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
   const st0 = sys.x.state();
   assert.deepEqual([st0.csm.on, [...st0.csm.builds], st0.lampX.on, st0.lampX.slots.length], [true, [0, 0], true, 2]);
   assert.deepEqual(st0.lampX.slots.map((s) => s.builds), [0, 0]);

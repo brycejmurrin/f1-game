@@ -260,7 +260,7 @@ async function rig(t, features, tsl = TSL, { webgpu = false, search = null, ...p
   let post;
   try {
     if (search !== null) Object.defineProperty(globalThis, "location", { configurable: true, value: { search } });
-    post = withStore({}, () => T.postChain(THREE, tsl, { renderer, isMobile: false,
+    post = withStore({}, () => T.postChain(THREE, tsl, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false,
       chunks: T.chunks(THREE, TSL), shadow, viz: null, ssrTag: true, softDest: () => null,
       wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0, ...postOpts }));
   } finally {
@@ -534,7 +534,7 @@ test("the chain on (faked) native WebGPU: a velocity attachment, accumulation th
   const Q = gfxQuality("high"), on = new Set(["ssgi", "motionBlur"]);
   globalThis.GfxQuality = { detail: () => 2, FEATURES: Q.FEATURES, feature: (n) => on.has(n) };
   const T = globalThis.TLXShaders;
-  const post = withStore({ "apex26.tlxAgx": "1" }, () => T.postChain(THREE, TSL, { renderer, isMobile: false,
+  const post = withStore({ "apex26.tlxAgx": "1" }, () => T.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false,
     chunks: T.chunks(THREE, TSL), shadow, viz: null, ssrTag: true, traa: true, softDest: () => null,
     wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 }));
   t.after(() => { post.dispose(); renderer.dispose(); delete globalThis.GfxQuality; });

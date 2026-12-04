@@ -35,7 +35,9 @@ const Forecast = (function () {
     if (w in WET_OF && w !== "storm" && hasTM() && TyreModel.wetness) return TyreModel.wetness(w, null);
     return WET_OF[w] || 0;
   }
-  const treadOf = (w) => hasTM() ? TyreModel.treadFor(null, w) : (w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0);
+  // TyreModel.treadFor's ladder for a VM with no tyre model; rule-numbers-traits.test.mjs pins it equal (#7506 phase 11).
+  const treadFallback = (w) => w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0;
+  const treadOf = (w) => hasTM() ? TyreModel.treadFor(null, w) : treadFallback(w);
 
   /** Road wetness `e` s into arc `a` — weather-arc.js wetAt, verbatim maths. */
   function wetAt(a, e) {
@@ -176,6 +178,6 @@ const Forecast = (function () {
   function publish(f) { latest = f || null; }
   function current() { return latest; }
 
-  return { compute, timeline, wetAt, errBound, confidenceFor, publish, current, TAU_WET, TAU_DRY };
+  return { compute, timeline, wetAt, errBound, confidenceFor, publish, current, TAU_WET, TAU_DRY, treadFallback };
 })();
 Object.freeze(Forecast);

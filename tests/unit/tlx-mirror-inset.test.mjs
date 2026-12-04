@@ -93,7 +93,7 @@ test("production mirror fallback declares its gradient sampler through cold/off/
     // cannot first cache GLSL helper functions and then switch backends.
     renderer.render = () => {};
     chain = window.TLXShaders.postChain(THREE, THREE.TSL, {
-      renderer, isMobile: true, chunks: window.TLXShaders.chunks(THREE, THREE.TSL), shadow: null,
+      renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, chunks: window.TLXShaders.chunks(THREE, THREE.TSL), shadow: null,
       softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [192, 96], sceneSamples: 0,
     });
     assert.equal(context.blackTex.minFilter, THREE.LinearFilter);

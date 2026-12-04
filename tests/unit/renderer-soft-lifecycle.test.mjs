@@ -80,7 +80,7 @@ function postHarness(factoryThrows = false) {
   return {
     made,
     create: () => sandbox.window.TLXShaders.postChain(THREE, {}, {
-      renderer, chunks: {}, shadow: null,
+      renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, chunks: {}, shadow: null,
     }),
   };
 }
@@ -167,7 +167,7 @@ test("TLX post sheds SSAO targets after closed presents and does not grow them a
   vm.runInNewContext(read("js/render/three/tlx-post-discard.js"), sandbox, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   vm.runInNewContext(read("js/render/three/tlx-post.js"), sandbox, { filename: absSrc("js/render/three/tlx-post.js") });
   const chain = sandbox.window.TLXShaders.postChain(THREE, {}, {
-    renderer: { backend: {}, autoClear: true, setRenderTarget() {} },
+    renderer: { backend: {}, autoClear: true, setRenderTarget() {} }, isWebGPU: () => false,
     chunks: {}, shadow: null,
   });
   const base = made.targets.filter((t) => t.disposeCount === 0).length;
