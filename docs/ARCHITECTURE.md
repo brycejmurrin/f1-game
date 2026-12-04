@@ -745,6 +745,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
+| `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |
 | `tsl-fx.js` | `TLXShaders` | DEFERRED:three | TLXShaders.fx: the FX materials for the TLX backend (M6). |
 | `tsl-gi.js` | `TLXShaders` | DEFERRED:three | TLXShaders.gi: the desktop-tier screen-space passes of the TLX backend (GTAO, SSGI, DoF, motion blur) and their tier plan. |
