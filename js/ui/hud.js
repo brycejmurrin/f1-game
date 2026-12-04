@@ -449,13 +449,14 @@ function dockButtons() {
 // is 402 px on a 393 px phone, so OT / AERO sat on STEER RIGHT. Scale both by the overlap's share of their widths
 // (css/overlays.css --hud-z-dock-p). DockLayout re-clamps offset buttons non-linearly as the zoom moves (~125 px of
 // slack from a 6 % shrink), so slack never grows k back within one layout: k only steps down until the layout key
-// (viewport, BUTTON SIZE / shape, mirror, edit mode, drive layout, per-control sizes; never the zoomed offsets) changes.
+// (viewport, DockLayout's requested scheme, BUTTON SIZE / shape, mirror, edit mode, drive layout, per-control sizes;
+// never the painted, zoom-clamped offsets) changes.
 let _dockPKey = "";
 function fitPortraitDocks() {
   const de = document.documentElement, s = de.style, P = "--hud-z-dock-p", k0 = +s.getPropertyValue(P) || 1, bd = document.body;
   const box = (d) => [...d.querySelectorAll(".touchbtn:not([hidden])")].reduce((b, e) => { const r = e.getBoundingClientRect(); return r.width ? [Math.min(b[0], r.left), Math.max(b[1], r.right), Math.min(b[2], r.top), Math.max(b[3], r.bottom)] : b; }, [1e9, -1e9, 1e9, -1e9]);
   const a = !Dom.isDesktop() && _dockL?.hasAttribute("data-dock-custom") && matchMedia("(orientation: portrait)").matches && box(_dockL), b = a && box(_dockR);
-  const meet = b && a[2] < b[3] && b[2] < a[3], key = meet && [_vp.w, _vp.h, s.getPropertyValue("--hud-btn-scale"), de.getAttribute("data-btn-shape"), bd.classList.contains("mirror-controls"),
+  const meet = b && a[2] < b[3] && b[2] < a[3], key = meet && [vpW(), vpH(), typeof DockLayout !== "undefined" && DockLayout.requested?.(), s.getPropertyValue("--hud-btn-scale"), de.getAttribute("data-btn-shape"), bd.classList.contains("mirror-controls"),
     bd.getAttribute("data-dock-edit"), _dockL.getAttribute("data-drive-layout"), ...dockButtons().map((e) => e.hidden + e.style.cssText.replace(/translate[^;]*/, ""))].join("|"), same = key === _dockPKey;
   if (meet) _dockPKey = key;
   let k = meet ? Math.max(0.6, Math.min(1, Math.floor(k0 * (1 - (a[1] + FIT_AIR - b[0]) / (a[1] - a[0] + b[1] - b[0])) * 100) / 100)) : 1;
