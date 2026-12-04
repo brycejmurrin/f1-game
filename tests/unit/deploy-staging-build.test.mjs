@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { headSha, pagesBuild, stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -73,7 +74,7 @@ node tools/ci/bump-cache.mjs --apply --at "$BUILD" --root "$SITE"
 sed -i "s|<meta name=\\"apex-build\\" content=\\"$BUILD\\">|<meta name=\\"apex-build\\" content=\\"$BUILD\\">\\n<meta name=\\"apex-sha\\" content=\\"$PUBLISH_SHA\\">|" "$SITE/index.html"
 grep -q 'name="apex-sha"' "$SITE/index.html"
 node tools/ci/bump-cache.mjs --check --json --root "$SITE" > /dev/null`;
-  const r = spawnSync("bash", ["-c", bash], { cwd: ROOT, encoding: "utf8", env: { ...process.env, SITE: a } });
+  const r = spawnSync("bash", ["-c", bash], { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), SITE: a } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(stampStaged(b, { at: BUILD, sha: SHA }), BUILD);
   const walk = (dir, rel = "") => fs.readdirSync(path.join(dir, rel), { withFileTypes: true })

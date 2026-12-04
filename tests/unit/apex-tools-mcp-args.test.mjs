@@ -10,6 +10,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // 2026-10-10: a tool must say what it needs. Ten first calls in one session came back bad_args with no way forward
 // ("arguments must match one of the advertised types", "tool needs file"); the survey dropped `cams` and still said ok.
@@ -72,7 +73,7 @@ test("parity, survey and spec selectors survive local discovery and the configur
   const client = new Client({ name: "selector-schema-test", version: "1" });
   const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
   t.after(() => client.close());
-  await client.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...process.env, APEX_MCP_MOCK: "1" } }));
+  await client.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } }));
   const published = (await client.listTools()).tools;
   const parity = "apex_graph_parity", survey = "apex_shot_survey", specs = "apex_select_specs";
   for (const [name, keys] of [[parity, ["base", "id", "all"]], [survey, ["track", "tracks", "reports"]], [specs, ["files", "since"]]]) {
@@ -251,7 +252,7 @@ test("serve-http answers /healthz and a JSON-RPC tools/list on loopback, then st
   const http = await import("node:http");
   const port = await new Promise((res, rej) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); s.on("error", rej); });
   const { spawn } = await import("node:child_process");
-  const child = spawn(process.execPath, [MCP, "serve-http"], { cwd: ROOT, env: { ...process.env, APEX_MCP_MOCK: "1", APEX_MCP_HTTP_PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(process.execPath, [MCP, "serve-http"], { cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1", APEX_MCP_HTTP_PORT: String(port) }, stdio: ["ignore", "ignore", "pipe"] });
   const req = (method, urlPath, body) => new Promise((res, rej) => {
     const r = http.request({ host: "127.0.0.1", port, path: urlPath, method, headers: body ? { "Content-Type": "application/json" } : {} }, (m) => {
       let d = ""; m.on("data", (c) => (d += c)); m.on("end", () => res({ status: m.statusCode, body: d ? JSON.parse(d) : null }));

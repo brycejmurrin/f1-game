@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ROOT, extrasCtx } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const body = (r) => JSON.parse(r.content[0].text);
 
@@ -63,7 +64,7 @@ process.stdin.on("data", d => { b += d; let i; while ((i = b.indexOf("\\n")) >= 
   console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "tools/list" ? { tools: [] } : { content: [{ type: "text", text }] } })); } });
 `, { mode: 0o755 });
     const run = (flags) => spawnSync(process.execPath, [path.join(ROOT, "tools/mcp/mcp-cli.mjs"), "probe", "--wait", "0", "--eval", "1", ...flags],
-      { encoding: "utf8", env: { ...process.env, APEX_MCP_WRAPPER: fake }, timeout: 30000 });
+      { encoding: "utf8", env: { ...cleanEnv(), APEX_MCP_WRAPPER: fake }, timeout: 30000 });
     const cut = run([]), full = run(["--json"]);
     assert.ok(!cut.stdout.includes(big), "default output is cut at 2500");
     assert.ok(full.stdout.includes(big), `--json prints it whole: ${full.stdout.length} ${full.stderr.slice(0, 200)}`);
