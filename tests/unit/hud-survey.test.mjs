@@ -20,6 +20,7 @@ import { applyCell, bootStore, chromiumArgs, hudFitState, parseArgs, probeWithTr
 import { mutateCaptureScene } from "../../tools/shot/probe-page.mjs";
 import { analyzeSamples, parseArgs as parseLive, summarize } from "../../tools/shot/hud-live-sample.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "tools/shot/hud-survey.mjs");
@@ -27,7 +28,7 @@ const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const run = (args, env = {}) => nodeRun(CLI, args, env, { timeout: 60000 });
 const mcp = (name, args, env = {}) => spawnSync(process.execPath, [MCP, "call", name, JSON.stringify(args)],
-  { cwd: ROOT, encoding: "utf8", timeout: 30000, env: { ...process.env, APEX_MCP_MOCK: "1", ...env } });
+  { cwd: ROOT, encoding: "utf8", timeout: 30000, env: { ...cleanEnv(), APEX_MCP_MOCK: "1", ...env } });
 
 const rec = (key, x, y, w, h, extra = {}) => ({ key, sel: key, role: "hud", exists: true, visible: true, hiddenBy: null,
   x, y, r: x + w, b: y + h, w, h, round: false, cx: x + w / 2, cy: y + h / 2, rr: w / 2, contains: [], minFontPx: 12, ...extra });
@@ -722,7 +723,7 @@ test("MCP: results carry structuredContent, its serialized copy first, and resou
     { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "apex_hud_survey", arguments: { matrix: "leads" } } },
   ];
   const r = spawnSync(process.execPath, [MCP, "serve"], { cwd: ROOT, encoding: "utf8", timeout: 30000,
-    input: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", env: { ...process.env, APEX_MCP_MOCK: "1" } });
+    input: lines.map((l) => JSON.stringify(l)).join("\n") + "\n", env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } });
   const out = r.stdout.trim().split("\n").map((l) => JSON.parse(l));
   const shot = out.find((m) => m.id === 2).result, survey = out.find((m) => m.id === 3).result;
   for (const res of [shot, survey]) {
@@ -879,7 +880,7 @@ test("MCP SDK accepts the HUD mock dry-run plan in full and compact modes", asyn
   const client = new Client({ name: "hud-survey-test", version: "1.0.0" });
   const { command, args } = JSON.parse(read(".mcp.json")).mcpServers["apex-tools"];
   t.after(() => client.close());
-  await client.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...process.env, APEX_MCP_MOCK: "1" } }));
+  await client.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } }));
   await client.listTools(); // Cache the published schemas used by callTool to validate results.
   for (const outputLevel of ["full", "compact"]) {
     const result = await client.callTool({ name: "apex_hud_mock", arguments: {

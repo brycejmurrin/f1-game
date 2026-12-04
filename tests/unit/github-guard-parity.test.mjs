@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const R = "repos/brycejmurrin/f1-game/issues/1";
@@ -18,7 +19,7 @@ function fakeGh() {
   fs.chmodSync(path.join(dir, "gh"), 0o755);
   return dir;
 }
-const envOf = (dir, role, live, files) => ({ ...process.env, PATH: `${dir}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: role,
+const envOf = (dir, role, live, files) => ({ ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: role,
   APEX_ORCH_ENV: "", CLAUDE_CODE_CHILD_SESSION: "", FAKE_LABELS: live.join("\\n"), FAKE_FILES: files.join("\\n") });
 
 function bash(dir, command, { role = "", files = ["js/core/log.js"] } = {}) {

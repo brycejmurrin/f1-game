@@ -14,6 +14,7 @@ import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(ROOT, "tools/ci/ci-pr-base.sh");
@@ -75,7 +76,7 @@ test("Structural guards ignores ship ceiling raises but still rejects a PR raise
     JSON.stringify({ files: { "js/game.js": { lines } } }) + "\n");
   const commit = (message) => { g("add", "-A"); g("commit", "-qm", message); };
   const run = (base, event = "pull_request", mode = "") => cp.spawnSync("bash", ["-e", "-c", shell], {
-    cwd: dir, encoding: "utf8", env: { ...process.env, RATCHET_BASE: base, RATCHET_MODE: mode, EVENT: event },
+    cwd: dir, encoding: "utf8", env: { ...cleanEnv(), RATCHET_BASE: base, RATCHET_MODE: mode, EVENT: event },
   });
   try {
     initRepo(dir, { branch: "main" });
@@ -128,7 +129,7 @@ test("15-F5: a green draft run is reused only on its first attempt and the same 
     const ann = (msg) => JSON.stringify([{ title: "apex-guards", message: msg }]);
     const reuse = (extra = {}) => cp.spawnSync("bash", [script], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_ACTION: "ready_for_review",
+      env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_ACTION: "ready_for_review",
         PR_HEAD_SHA: "a".repeat(40), GITHUB_RUN_ID: "1", CURRENT_BASE: BASE, STUB_ATTEMPT: "1",
         STUB_ANN: ann(`mode=changed base=${BASE}`),
         STUB_JOBS: JSON.stringify({ jobs: [{ id: 5, name: "Structural guards (tooling A)", conclusion: "success" }] }), ...extra },
@@ -162,12 +163,12 @@ test("15-F5: a green draft run is reused only on its first attempt and the same 
     // --record writes the annotation and the step output.
     const out = path.join(dir, "out");
     const rec = cp.spawnSync("bash", [script, "--record"], { encoding: "utf8", cwd: ROOT,
-      env: { ...process.env, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "pull_request", GITHUB_OUTPUT: out, SCOPE_MODE: "full", REUSED_MODE: "" } });
+      env: { ...cleanEnv(), GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "pull_request", GITHUB_OUTPUT: out, SCOPE_MODE: "full", REUSED_MODE: "" } });
     const headTree = cp.execFileSync("git", ["rev-parse", "HEAD^{tree}"], { cwd: ROOT, encoding: "utf8" }).trim();
     assert.match(rec.stdout, new RegExp(`^::notice title=apex-guards::mode=full base=[0-9a-f]{40} tree=${headTree}$`, "m"), rec.stderr);
     assert.equal(fs.readFileSync(out, "utf8"), "guards_mode=full\n");
     const odd = cp.spawnSync("bash", [script, "--record"], { encoding: "utf8", cwd: ROOT,
-      env: { ...process.env, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: "", SCOPE_MODE: "weird" } });
+      env: { ...cleanEnv(), GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "schedule", GITHUB_OUTPUT: "", SCOPE_MODE: "weird" } });
     assert.equal(odd.stdout, `::notice title=apex-guards::mode=unknown base=none tree=${headTree}\n`,
       "an unexpected scope is recorded as unknown, off a PR there is no base; the tree is the checkout's (#6557 P1)");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

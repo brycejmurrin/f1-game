@@ -17,6 +17,7 @@ import {
   parseArgs,
   run,
 } from "../../tools/track/designer-code.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "tools/track/designer-code.mjs");
@@ -27,7 +28,7 @@ const cli = (args, opts = {}) => spawnSync(process.execPath, [CLI, ...args], {
   timeout: 30000,
   maxBuffer: 4 * 1024 * 1024,
   input: opts.input,
-  env: { ...process.env, ...(opts.env || {}) },
+  env: { ...cleanEnv(), ...(opts.env || {}) },
 });
 
 /** A figure-8 that TrackValidate marks RED on crossing (same lattice as the geometry suite). */

@@ -49,6 +49,7 @@ import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
@@ -1501,7 +1502,7 @@ function runVerdict(script, { census, legs, ls = "" }) {
     // cwd = the artifact dir, env = the step's: exactly how the workflow runs it.
     const r = spawnSync(process.execPath, [script], {
       cwd: dir, encoding: "utf8",
-      env: { ...process.env, IMAGE: image, CENSUS_LS: ls, GITHUB_STEP_SUMMARY: path.join(dir, "summary.md") },
+      env: { ...cleanEnv(), IMAGE: image, CENSUS_LS: ls, GITHUB_STEP_SUMMARY: path.join(dir, "summary.md") },
     });
     return { code: r.status, out: (r.stdout || "") + (r.stderr || "") };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

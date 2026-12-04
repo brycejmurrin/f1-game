@@ -13,11 +13,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const AGENTS = path.join(ROOT, ".claude/agents");
 const sh = (rel, payload, env = {}, args = []) => spawnSync("bash", [path.join(ROOT, rel), ...args], {
-  input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, ...env } });
+  input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, ...env } });
 const bashCmd = (command) => ({ tool_name: "Bash", tool_input: { command } });
 const edit = (file) => ({ tool_name: "Edit", tool_input: { file_path: path.join(ROOT, file), old_string: "a", new_string: "b" } });
 const frontmatter = (text) => /^---\n([\s\S]*?)\n---/.exec(text)?.[1] || "";
@@ -254,7 +255,7 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
     fs.copyFileSync(path.join(ROOT, rel), path.join(box, rel));
   }
   const mb = (payload) => spawnSync("bash", [path.join(box, ".claude/hooks/mcp-browser-guard.sh")], {
-    input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: box } });
+    input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: box } });
   const { spawn } = await import("node:child_process");
   const live = (cwd, argv) => spawn(process.execPath, argv, { cwd, stdio: "ignore", detached: true });
   const shown = (pid) => { const t0 = Date.now(); while (Date.now() - t0 < 2000 && !fs.existsSync(`/proc/${pid}/cmdline`)) { /* spin until /proc shows it */ } };
@@ -462,7 +463,7 @@ test("github-mcp-guard.sh: the table — deny merges/arms/writes/cancels/reruns/
 test("Cursor shell-guard allows gh api issue comments and one label, and denies config-ok and a merge", () => {
   const guard = (command) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], {
     // A Cursor worker's view: pin the role off, or an orchestrator environment (APEX_ROLE=orchestrator, e.g. H) lets config-ok through.
-    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: "", APEX_ORCH_ENV: "" } });
+    input: JSON.stringify({ command, cwd: ROOT }), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, APEX_ROLE: "", APEX_ORCH_ENV: "" } });
   const verdict = (command) => {
     const r = guard(command);
     let body = {};

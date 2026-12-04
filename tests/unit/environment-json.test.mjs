@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const ENV_JSON = path.join(ROOT, ".cursor/environment.json");
@@ -62,7 +63,7 @@ fi
 exit 0
 `, true);
   const calls = path.join(dir, "calls");
-  const env = { ...process.env, PATH: path.join(dir, "bin") + path.delimiter + process.env.PATH,
+  const env = { ...cleanEnv(), PATH: path.join(dir, "bin") + path.delimiter + process.env.PATH,
     // Snapshots must include dev tooling even on hosts configured for production.
     NODE_ENV: "production", npm_config_cache: path.join(dir, "npm-cache"),
     APEX_TEST_REAL_NPM: npm.stdout.trim(), APEX_TEST_CALLS: calls,
@@ -176,11 +177,11 @@ test("cloud-agent-install --check-npm-prefix leaves npm prefix off /", (t) => {
   const cloudPath = [cargoBin, "/exec-daemon", ...rest].join(path.delimiter);
   const scrub = { npm_config_prefix: undefined, npm_config_global_prefix: undefined };
   const before = spawnSync("npm", ["config", "get", "prefix"], {
-    encoding: "utf8", env: { ...process.env, PATH: brokenPath, ...scrub },
+    encoding: "utf8", env: { ...cleanEnv(), PATH: brokenPath, ...scrub },
   });
   const r = spawnSync("bash", [script, "--check-npm-prefix"], {
     cwd: dir, encoding: "utf8", timeout: 30000,
-    env: { ...process.env, PATH: brokenPath, ...scrub },
+    env: { ...cleanEnv(), PATH: brokenPath, ...scrub },
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const okLine = r.stdout.split("\n").find((line) => line.startsWith("npm prefix ok:"));
@@ -190,7 +191,7 @@ test("cloud-agent-install --check-npm-prefix leaves npm prefix off /", (t) => {
   assert.ok(reported.length > 1 && reported.startsWith("/"), `expected an absolute nvm prefix, got ${reported}`);
   // Durable check: with Cloud's PATH (cargo bin first) the linked node keeps prefix off /.
   const after = spawnSync("npm", ["config", "get", "prefix"], {
-    encoding: "utf8", env: { ...process.env, PATH: cloudPath, ...scrub },
+    encoding: "utf8", env: { ...cleanEnv(), PATH: cloudPath, ...scrub },
   });
   assert.equal(after.status, 0, after.stderr);
   assert.notEqual(after.stdout.trim(), "/",
@@ -263,7 +264,7 @@ test("SessionStart reuses a discovered browser and routes missing-browser instal
   const browser = put("browser", '#!/bin/sh\nprintf "browser launched\\n" >>"$APEX_TEST_CALLS"\nexit 99\n', true);
   put("tools/env/install-browsers.sh", '#!/bin/sh\nprintf "browser install\\n" >>"$APEX_TEST_CALLS"\nexit 0\n', true);
   const hook = path.join(ROOT, ".claude/hooks/session-start.sh");
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, PATH: path.join(dir, "bin") + path.delimiter + process.env.PATH,
+  const env = { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, PATH: path.join(dir, "bin") + path.delimiter + process.env.PATH,
     APEX_SKIP_SESSION_INSTALL: "", APEX_SKIP_BROWSER_INSTALL: "", APEX_TEST_CALLS: calls, APEX_TEST_BROWSER: browser };
   let result = spawnSync("bash", [hook], { encoding: "utf8", env, timeout: 10000 });
   assert.equal(result.status, 0, result.stderr);
@@ -368,7 +369,7 @@ exit 3
 `);
   const run = (statusJson, extra = {}) => {
     fs.rmSync(log, { force: true });
-    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_STATUS_JSON: statusJson, ...extra };
+    const env = { ...cleanEnv(), PATH: `${dir}${path.delimiter}${process.env.PATH}`, GH_STATUS_JSON: statusJson, ...extra };
     if (!Object.hasOwn(extra, "GH_TOKEN")) env.GH_TOKEN = sentinel;
     env.GITHUB_TOKEN = extra.GITHUB_TOKEN === undefined ? sentinel : extra.GITHUB_TOKEN;
     return spawnSync("bash", [script, "--check-gh-identity"], { encoding: "utf8", env, timeout: 15000 });
@@ -426,7 +427,7 @@ function setupDeployRepo(t) {
   const bare = path.join(dir, "origin.git");
   const work = path.join(dir, "work");
   const env = {
-    ...process.env,
+    ...cleanEnv(),
     GIT_AUTHOR_NAME: "Tip Test", GIT_AUTHOR_EMAIL: "tip@example.com",
     GIT_COMMITTER_NAME: "Tip Test", GIT_COMMITTER_EMAIL: "tip@example.com",
   };

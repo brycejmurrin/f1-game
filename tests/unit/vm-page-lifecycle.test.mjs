@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VmPage } from '../helpers/vm-page.js';
 import vm from 'node:vm';
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const adapter = new URL('../helpers/vm-page.js', import.meta.url).href;
 
@@ -74,7 +75,7 @@ test('VM evaluate rejects timer settlement after the unchanged 60-second deadlin
   assert.deepEqual(calls, { timers: 1, frames: 0 });
 });
 function child(body) {
-  const env = { ...process.env };
+  const env = { ...cleanEnv() };
   delete env.NODE_TEST_CONTEXT;
   // Repo-root scratch/ (gitignored), resolved from the root, not a relative "../../scratch/" ref (cross-file-paths).
   const root = path.join(fileURLToPath(new URL('../../', import.meta.url)), 'scratch');

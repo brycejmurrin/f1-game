@@ -15,6 +15,7 @@ import {
   captureChromiumArgs,
   captureGpuOptions,
 } from "../../tools/lib/browser-workers.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPTS = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
@@ -143,7 +144,7 @@ test("CI retries run isolated at the end of the shard; local runs keep immediate
   const read = (ci) => execFileSync(process.execPath, ["--input-type=module", "-e",
     "const c = (await import(process.argv[1])).default; process.stdout.write(JSON.stringify({ r: c.retries, s: c.retryStrategy }))",
     path.join(ROOT, "playwright.config.js")],
-  { cwd: ROOT, encoding: "utf8", env: { ...process.env, CI: ci ? "true" : "" } });
+  { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), CI: ci ? "true" : "" } });
   assert.deepEqual(JSON.parse(read(true)), { r: 1, s: "isolated" });
   assert.deepEqual(JSON.parse(read(false)), { r: 0, s: "immediate" });
 });

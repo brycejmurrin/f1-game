@@ -445,7 +445,7 @@ async function fakeRun(tests, env) {
     r.onTestBegin(t, { workerIndex: 0 });
     r.onTestEnd(t, { status: "passed", duration: t.ms, steps: [], attachments: [] });
   }
-  const saved = { ...process.env };
+  const saved = { ...process.env }; // raw-env-ok: save/restore around an in-process reporter call, no child
   Object.assign(process.env, env);
   try { await r.onEnd({ status: "passed" }); }
   finally { for (const k of Object.keys(env)) { delete process.env[k]; if (k in saved) process.env[k] = saved[k]; } }

@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const run = (args, opts = {}) => {
@@ -39,7 +40,7 @@ if (tool === "tools/ci/bump-cache.mjs") console.log(JSON.stringify({consistent: 
 else if (tool !== "tools/ci/tooling-fast.mjs") process.exit(90);
 `, { mode: 0o755 });
   }
-  return { ...process.env, PATH: dir + path.delimiter + process.env.PATH };
+  return { ...cleanEnv(), PATH: dir + path.delimiter + process.env.PATH };
 }
 
 // ── verify-change --plan ─────────────────────────────────────────────────────

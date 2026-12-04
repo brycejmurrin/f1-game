@@ -12,6 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SELFTEST = path.join(ROOT, "tools/gfx/gltf-selftest.mjs");
@@ -24,7 +25,7 @@ const verdict = (stdout) => {
   return { fails, last: out.at(-1) };
 };
 const run = (env = {}) => spawnSync(process.execPath, [SELFTEST],
-  { cwd: ROOT, encoding: "utf8", timeout: 60000, env: { ...process.env, ...env } });
+  { cwd: ROOT, encoding: "utf8", timeout: 60000, env: { ...cleanEnv(), ...env } });
 
 test("gltf-selftest passes on the shipped loader", () => {
   const r = run();

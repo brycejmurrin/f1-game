@@ -7,13 +7,14 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 const LIVE_BROWSER = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n"
   + "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-abc --headless\n";
 const call = (args) => spawnSync(process.execPath, [MCP, "call", "apex_eval", JSON.stringify(args)], {
-  encoding: "utf8", cwd: ROOT, timeout: 15000, env: { ...process.env, APEX_BROWSER_LOCK: LOCK, APEX_MCP_MOCK: "0", APEX_MCP_PS: LIVE_BROWSER },
+  encoding: "utf8", cwd: ROOT, timeout: 15000, env: { ...cleanEnv(), APEX_BROWSER_LOCK: LOCK, APEX_MCP_MOCK: "0", APEX_MCP_PS: LIVE_BROWSER },
 });
 
 test("apex_eval {vm:true} runs beside a live browser", () => {
@@ -53,7 +54,7 @@ test("parallel VM calls share two slots and cancellation keeps JSON-RPC ID types
     { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 41 } },
   ].map(message => JSON.stringify(message)).join("\n") + "\n";
   const run = spawnSync(process.execPath, [MCP, "serve"], { input, encoding: "utf8", cwd: ROOT, timeout: 30000,
-    env: { ...process.env, APEX_MCP_MOCK: "0", APEX_MCP_PS: LIVE_BROWSER, APEX_BROWSER_LOCK: LOCK } });
+    env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_MCP_PS: LIVE_BROWSER, APEX_BROWSER_LOCK: LOCK } });
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stderr);
   const replies = new Map(run.stdout.trim().split("\n").map(line => {

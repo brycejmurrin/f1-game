@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly } from "../../tools/check/ratchets.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -618,7 +619,7 @@ function snapFixture(t) {
   const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   const commit = (msg) => commitAll(dir, msg);
   const run = (ci) => JSON.parse(cp.execFileSync("node", ["run.mjs"], { cwd: dir, encoding: "utf8",
-    env: { ...process.env, APEX_RATCHET_BASE_REF: "base", APEX_RATCHET_ABSOLUTE: "", GITHUB_ACTIONS: ci ? "true" : "", CI: "" } }));
+    env: { ...cleanEnv(), APEX_RATCHET_BASE_REF: "base", APEX_RATCHET_ABSOLUTE: "", GITHUB_ACTIONS: ci ? "true" : "", CI: "" } }));
   const git = initRepo(dir, { branch: "main" });
   for (const f of ["ratchets.mjs", "merge-hygiene.mjs"]) put(`tools/check/${f}`, fs.readFileSync(path.join(ROOT, "tools/check", f), "utf8"));
   put("tools/lib/cli-args.mjs", fs.readFileSync(path.join(ROOT, "tools/lib/cli-args.mjs"), "utf8"));

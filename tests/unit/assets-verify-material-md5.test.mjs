@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { encodePNG } from "../../tools/gen/assets.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MAT_LAYERS = 17;
@@ -18,7 +19,7 @@ const md5 = (b) => crypto.createHash("md5").update(b).digest("hex");
 
 function runVerify(dir) {
   return spawnSync(process.execPath, [path.join(ROOT, "tools", "gen", "assets.mjs"), "verify"], {
-    env: { ...process.env, APEX_PACK_DIR: dir },
+    env: { ...cleanEnv(), APEX_PACK_DIR: dir },
     encoding: "utf8",
   });
 }

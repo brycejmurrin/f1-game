@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verdict, summary, ADVISORY } from "../../tools/ci/ci-verdict.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -73,7 +74,7 @@ test("CLI exits 0 on all-success NEEDS and 1 on failure", () => {
       execFileSync("node", ["tools/ci/ci-verdict.mjs", "--json"], {
         cwd: ROOT,
         encoding: "utf8",
-        env: { ...process.env, NEEDS: JSON.stringify(needs) },
+        env: { ...cleanEnv(), NEEDS: JSON.stringify(needs) },
       });
       return 0;
     } catch (e) {
@@ -101,7 +102,7 @@ test("an empty needs payload, or one with no success at all, fails", () => {
 
 test("CLI exits 2 when NEEDS is unset, empty or {} and 1 when everything was skipped", () => {
   const run = (env) => {
-    const e = { ...process.env, ...env };
+    const e = { ...cleanEnv(), ...env };
     if (env.NEEDS === undefined) delete e.NEEDS;
     try {
       execFileSync("node", ["tools/ci/ci-verdict.mjs", "--json"], { cwd: ROOT, encoding: "utf8", env: e, stdio: "pipe" });
@@ -131,7 +132,7 @@ test("the CLI reads REQUIRE_SUCCESS: the same needs JSON passes bare and fails s
   const needs = JSON.stringify({ "guards-a": { result: "success" }, "guards-b": { result: "success" }, "guards-c": { result: "success" }, guards: { result: "success" }, select: { result: "success" },
     smoke: { result: "skipped" }, sweeps: { result: "skipped" }, "node-suites": { result: "skipped" }, "selected-verdict": { result: "success" } });
   const run = (extra) => {
-    try { execFileSync("node", ["tools/ci/ci-verdict.mjs"], { cwd: ROOT, env: { ...process.env, NEEDS: needs, ...extra }, stdio: "pipe" }); return 0; }
+    try { execFileSync("node", ["tools/ci/ci-verdict.mjs"], { cwd: ROOT, env: { ...cleanEnv(), NEEDS: needs, ...extra }, stdio: "pipe" }); return 0; }
     catch (e) { return e.status; }
   };
   assert.equal(run({}), 0);
@@ -142,7 +143,7 @@ test("only an explicit ready browser exemption permits skipped smoke and staged 
   const passed = { result: "success" }, skipped = { result: "skipped" };
   const base = { select: { ...passed, outputs: { browser_exempt: "true" } }, guards: passed, smoke: skipped, "staged-boot": skipped };
   const run = (needs) => {
-    const env = { ...process.env, NEEDS: JSON.stringify(needs), REQUIRE_SUCCESS: "select,guards,smoke,staged-boot" };
+    const env = { ...cleanEnv(), NEEDS: JSON.stringify(needs), REQUIRE_SUCCESS: "select,guards,smoke,staged-boot" };
     try { execFileSync("node", ["tools/ci/ci-verdict.mjs"], { cwd: ROOT, env, stdio: "pipe" }); return 0; }
     catch (e) { return e.status; }
   };

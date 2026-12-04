@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { CIRCUIT_FILTERED_TESTS } from "../../tools/ci/select-specs.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
@@ -22,7 +23,7 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 test("scope(): unset keeps every id in order; set keeps the named ids only", () => {
   const run = (env, ids) => JSON.parse(spawnSync(process.execPath, ["-e",
     `const { scope, scoped } = require("./tools/lib/circuit-scope.cjs"); process.stdout.write(JSON.stringify([scope(${JSON.stringify(ids)}), scoped()]))`],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, APEX_CIRCUITS: env } }).stdout);
+    { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), APEX_CIRCUITS: env } }).stdout);
   assert.deepEqual(run("", ["monza", "spa", "imola"]), [["monza", "spa", "imola"], false]);
   assert.deepEqual(run("imola, monza", ["monza", "spa", "imola"]), [["monza", "imola"], true], "the caller's order, the env's ids");
   assert.deepEqual(run("nowhere", ["monza"]), [[], true], "an unknown id scopes to nothing — the floor then expects 0, never the fleet");
@@ -33,7 +34,7 @@ test("scope(): unset keeps every id in order; set keeps the named ids only", () 
 // "all 0 circuit(s) within the coplanar baseline", `centreline-kinks nosuch --gate` exit 0.
 test("scopeAll() / requireKnown(): an empty match and an unknown id throw; scope() itself still returns []", () => {
   const run = (env, code) => spawnSync(process.execPath, ["-e", code],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, APEX_CIRCUITS: env } });
+    { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), APEX_CIRCUITS: env } });
   const lib = `const L = require("./tools/lib/circuit-scope.cjs");`;
   let r = run("zzz", `${lib} try { L.scopeAll(["monza"], "t"); } catch (e) { process.stderr.write(e.message); process.exit(2); }`);
   assert.equal(r.status, 2); assert.equal(r.stderr.split(" — ")[0], "t: APEX_CIRCUITS=zzz matches none of the 1 circuits");
@@ -49,7 +50,7 @@ test("scopeAll() / requireKnown(): an empty match and an unknown id throw; scope
 
 test("the CLIs refuse a scope or an id that matches nothing (exit non-zero, a clear message)", () => {
   const cli = (env, ...args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: "utf8",
-    env: { ...process.env, APEX_CIRCUITS: env } });
+    env: { ...cleanEnv(), APEX_CIRCUITS: env } });
   // [APEX_CIRCUITS, argv, exit code, the verdict line up to its " — " detail]. float-audit's three --all entry
   // points (default, --foliage, --clip) each go through scopeAll: all three are run, not read.
   const none = "APEX_CIRCUITS=zzz matches none of the " + require("../../tools/manifest.cjs").CIRCUITS.length + " circuits";

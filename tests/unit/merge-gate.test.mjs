@@ -23,6 +23,7 @@ import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
@@ -1172,7 +1173,7 @@ test("land.yml write_gate (WP-L3b): AT is whole seconds and a same-second older 
     // write_gate discards the POST's stdout (#6700), so the stub records each POST in a file.
     const posts = path.join(fs.mkdtempSync(path.join(ROOT, "artifacts", "write-gate-")), "posts");
     fs.writeFileSync(posts, "");
-    const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, AT: "2026-10-27T10:00:05Z", FAKE: fake, FAKE_RUN: run, POSTS: posts } });
+    const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...cleanEnv(), AT: "2026-10-27T10:00:05Z", FAKE: fake, FAKE_RUN: run, POSTS: posts } });
     assert.equal(r.status, 0, r.stderr);
     const posted = fs.readFileSync(posts, "utf8").includes("POSTED");
     fs.rmSync(path.dirname(posts), { recursive: true, force: true });
@@ -1284,7 +1285,7 @@ function runStep(script, env, files = {}) {
     fs.writeFileSync(path.join(dir, rel), text);
   }
   const r = spawnSync("bash", ["-c", `${stub}\nexport -f gh\n${script}`], { encoding: "utf8", cwd: dir,
-    env: { ...process.env, GH_TOKEN: "fixture-read-token", GITHUB_TOKEN: "fixture-read-token", LAND_TOKEN: "", GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "1", DEPLOY_BRANCH,
+    env: { ...cleanEnv(), GH_TOKEN: "fixture-read-token", GITHUB_TOKEN: "fixture-read-token", LAND_TOKEN: "", GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "1", DEPLOY_BRANCH,
       GITHUB_WORKFLOW_REF: `o/r/.github/workflows/land.yml@refs/heads/${DEPLOY_BRANCH}`,
       GATE_REREAD_S: "0", POST_DEADLINE: String(Math.floor(Date.now() / 1000) + 600), RETRY_MAX: String(LAND.env.RETRY_MAX), ...logs, ...env } });
   const out = Object.fromEntries(fs.readFileSync(logs.GITHUB_OUTPUT, "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
@@ -3018,7 +3019,7 @@ const U = (name) => ["tests", "unit", `${name}.test.mjs`].join("/");
 
 test("#5407 retest: a tip merge newer than the CI run's base re-runs the unit tests it touched on the merge result; red, timeout or unreadable refuses", () => {
   const T = scratch("merge-gate-retest-");
-  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const at = (iso) => ({ ...cleanEnv(), GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
   const git = (cwd, env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
   const W = path.join(T, "w");
@@ -3854,7 +3855,7 @@ test("D-045 retest: a credited head is never skipped, and a red re-test refuses"
 test("#8389 #8297 retest: a 600 s suite touched only on the tip is not re-tested for a PR that does not select it, the screen's bound is the row's plan, and a slow suite the PR reaches is refused with a reason, not SIGKILLed", () => {
   const T = scratch("merge-gate-tiponly-");
   const W = path.join(T, "w");
-  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const at = (iso) => ({ ...cleanEnv(), GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
   const git = (env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: W, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
   const J = (n) => ["js", `${n}.js`].join("/");
@@ -4101,7 +4102,7 @@ test("retestBound (#6686 finding 5): the gate's own plan with the tip side unkno
 test("retestBound with a tip side (merge-train-throughput): the screen's bound IS the retest row's plan for the same tip and PR paths, so the screen never accepts a car the row then refuses for breadth", () => {
   const T = scratch("merge-gate-bound-");
   const W = path.join(T, "w");
-  const at = (iso) => ({ ...process.env, GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
+  const at = (iso) => ({ ...cleanEnv(), GIT_COMMITTER_DATE: iso, GIT_AUTHOR_DATE: iso });
   const git = (env, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: W, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(W, rel)), { recursive: true }); fs.writeFileSync(path.join(W, rel), text); };
   const J = (n) => ["js", `${n}.js`].join("/"); // built, so the source-path lint does not read a fixture as a reference

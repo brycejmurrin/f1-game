@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { SELECTED_GATE } from "../../tools/ci/select-specs.mjs";
 import { report, groupSpecs } from "../../tools/ci/ci-coverage.mjs";
 import { ciWorkflow, pagesWorkflow, selectJob, selectedJob, selectStep, shipFilter, rendererJob, rendererFilter, SELECTED_TIMEOUT_MS } from "../helpers/ci-workflow.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("a GREEN run's junit survives — the timings CI already measures", () => {
   /* tools/ci/spec-timings.mjs was written to build a rolling per-test duration
@@ -424,7 +425,7 @@ function runMesaFixture(t) {
   const prelude = "Xvfb() { return 0; }; seq() { echo 1; }; sleep() { :; };";
   const r = spawnSync("bash", ["-e", "-c", prelude + "\n" + script], {
     encoding: "utf8", timeout: 2000,
-    env: { ...process.env, GITHUB_ENV: path.join(root, "env"), RUNNER_TEMP: root },
+    env: { ...cleanEnv(), GITHUB_ENV: path.join(root, "env"), RUNNER_TEMP: root },
   });
   return {r, root};
 }
