@@ -120,3 +120,24 @@ test("TrackBuildProps without TrackGraph is not a resident toolkit: a non-exempt
     } finally { S.TrackGraph = graph; }
   } finally { g.close(); }
 });
+
+// Train #8601 career.spec: `__apex.seed()` before `race()` ran lazyTrackEnsure's sync loadTrack while
+// terrain-query.js was still in flight, and Tracks.terrainY threw "TrackTerrainQuery is not defined" (#7927).
+for (const name of ["TrackTerrainQuery", "TrackBuildRun"]) {
+  test(`TrackBuildProps without ${name} is not a resident toolkit: a non-exempt hook builds nothing and does not throw`, async () => {
+    const g = await createGame({ carMeshes: false });
+    try {
+      const S = g.sandbox, G = g.G, A = S.__apex;
+      assert.ok(S.TrackBuildProps && S[name], `fixture: TrackBuildProps and ${name} are defined`);
+      const held = S[name];
+      S[name] = undefined;   // its script still in flight
+      const n = countBuilds(S);
+      try {
+        assert.equal(S.LazyBundles.live().trackBuildResident(), false);
+        assert.doesNotThrow(() => { A.seed(99); A.physState(); });
+        assert.equal(n.builds, 0, "no build against a half-loaded toolkit");
+        assert.equal(G.track, null);
+      } finally { S[name] = held; }
+    } finally { g.close(); }
+  });
+}
