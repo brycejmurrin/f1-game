@@ -165,11 +165,14 @@ function beforeDeadline(work, timeoutMs) {
 
 // The same durable browser job owns this worker and its Chromium descendants.
 // One request at a time lets the parent enforce the current cell's budget.
-function openWarmProcess(root, logPath, seed) {
+function openWarmProcess(root, logPath, seed, cell, cellDir, plan) {
+  const args = cell.surface === "garage"
+    ? [...captureCellCommand(cell, cellDir, plan, root).slice(1), "--serve-capture-cells"]
+    : [ENTRY, "--serve-cells", String(seed)];
   const log = openSync(logPath, "wx");
   let child;
   try {
-    child = spawn(process.execPath, [ENTRY, "--serve-cells", String(seed)], {
+    child = spawn(process.execPath, args, {
       cwd: root, stdio: ["ignore", log, log, "ipc"],
     });
   } finally { closeSync(log); }
@@ -292,7 +295,7 @@ export async function openWarmRace(cell, dir, seed, openSession) {
   return { close: session.close, capture: (c, out) => session.capture(parse(c, out).jobs[0]) };
 }
 
-async function serveWarmCells(seed) {
+export async function serveCaptureWorker(openSession, validate = (_, dir) => assertOutputDir(dir, ROOT)) {
   if (!process.send) throw new Error("Capture-set warm workers require a parent IPC channel.");
   let opening;
   let closing = false;
@@ -320,11 +323,11 @@ async function serveWarmCells(seed) {
       const { cell, dir } = request;
       let status = {};
       try {
-        assertOutputDir(dir, ROOT);
+        const out = validate(cell, dir);
         console.error(`[capture-set] ${cell.id}`);
-        opening ??= cell.surface === "menu" ? openWarmMenu() : openWarmRace(cell, dir, seed);
+        opening ??= Promise.resolve(openSession(cell, out));
         const session = await opening;
-        await session.capture(cell, dir);
+        await session.capture(cell, out);
       } catch (error) {
         status = { error: "cell_process_failed", message: String(error.message ?? error).split("\n")[0].slice(0, 250) };
       }
@@ -334,6 +337,10 @@ async function serveWarmCells(seed) {
     process.once("disconnect", close);
   });
 }
+
+const cellFailure = (code, error) => ({
+  error: code, message: String(error.message ?? error).split("\n")[0].slice(0, 250),
+});
 
 export async function runCaptureSet(root, id, plan, {
   runCell = runCellProcess, openWarm = runCell === runCellProcess ? openWarmProcess : null,
@@ -357,51 +364,69 @@ export async function runCaptureSet(root, id, plan, {
   for (const group of groupCaptureSetCells(cells)) {
     let warm, warmLog;
     const shared = openWarm && group.length > 1;
+    const garageGroup = group[0].surface === "garage";
+    let useColdGarage = false;
     try {
       for (const cell of group) {
-        const remaining = Math.floor(deadline - now());
+        const cellStart = now();
+        const remaining = Math.floor(deadline - cellStart);
         if (!cleanupComplete || remaining < 1) {
           Object.assign(cell, { status: "skipped", error: cleanupComplete ? "set_timeout" : "cleanup_incomplete" });
+          publish({ ...receipt, state: "running", plan, cells });
           continue;
         }
         const cellDir = join(dir, cell.id);
         mkdirSync(cellDir);
         const timeout = Math.min(remaining, cell.timeoutS * 1000);
-        let log = relative(root, join(cellDir, "capture.log"));
+        const cellDeadline = cellStart + timeout;
+        const coldLog = relative(root, join(cellDir, "capture.log"));
+        const runCold = (budget) => runCell(captureCellCommand(cell, cellDir, plan, root), cellDir, root, budget);
+        let log = coldLog;
+        cell.status = "capturing";
+        publish({ ...receipt, state: "running", plan, cells });
         try {
           let status;
-          if (shared) {
+          if (shared && !useColdGarage) {
             if (!warm) {
-              warmLog = join(cellDir, "capture.log");
-              warm = openWarm(root, warmLog, plan.seed);
+              warmLog = join(cellDir, garageGroup ? "warm-capture.log" : "capture.log");
+              warm = openWarm(root, warmLog, plan.seed, cell, cellDir, plan);
             }
             log = relative(root, warmLog);
-            status = await warm.capture(cell, cellDir, timeout).catch((error) => ({
-              error: "cell_worker_exited", message: String(error.message ?? error).split("\n")[0].slice(0, 250),
-            }));
+            status = await warm.capture(cell, cellDir, timeout).catch((error) => cellFailure("cell_worker_exited", error));
+            if (garageGroup && !status.error) {
+              try { cell.evidence = await verify(root, cellDir, cell, plan); }
+              catch (error) { status = cellFailure("cell_evidence_unverified", error); }
+            }
+            if (status.error) {
+              const closed = await warm.close().catch(() => false);
+              cleanupComplete &&= closed && status.cleanupComplete !== false;
+              warm = null;
+              if (garageGroup) {
+                useColdGarage = true;
+                const remainingCell = Math.floor(cellDeadline - now());
+                if (cleanupComplete && remainingCell > 0) {
+                  log = coldLog;
+                  status = await runCold(remainingCell);
+                }
+              }
+            }
           } else {
-            status = await runCell(captureCellCommand(cell, cellDir, plan, root), cellDir, root, timeout);
+            status = await runCold(timeout);
           }
           if (status.error) {
             Object.assign(cell, status, { status: "failed", log });
-            if (warm) {
-              const closed = await warm.close();
-              cleanupComplete &&= closed;
-              warm = null;
-            }
             cleanupComplete &&= status.cleanupComplete !== false;
           } else {
-            cell.evidence = await verify(root, cellDir, cell, plan);
+            cell.evidence ??= await verify(root, cellDir, cell, plan);
             cell.status = "verified";
           }
         } catch (error) {
-          Object.assign(cell, { status: "failed", error: "cell_evidence_unverified",
-            message: String(error.message ?? error).split("\n")[0].slice(0, 250), log });
+          Object.assign(cell, cellFailure("cell_evidence_unverified", error), { status: "failed", log });
         }
         publish({ ...receipt, state: "running", plan, cells });
       }
     } finally {
-      if (warm) cleanupComplete &&= await warm.close();
+      if (warm) cleanupComplete &&= await warm.close().catch(() => false);
     }
   }
   const verified = cells.filter((cell) => cell.status === "verified").length;
@@ -421,7 +446,8 @@ async function main(argv) {
   if (first === "--serve-cells" && third === undefined) {
     const seed = Number(second ?? CAPTURE_SET_SEED);
     if (!validCaptureSetSeed(seed)) throw new Error("Capture-set worker needs a valid simulation seed.");
-    return serveWarmCells(seed);
+    return serveCaptureWorker((cell, dir) =>
+      cell.surface === "menu" ? openWarmMenu() : openWarmRace(cell, dir, seed));
   }
   if (first === "--menu-cell" && second && third && extra.length === 0) {
     const dir = assertOutputDir(third, ROOT);

@@ -115,7 +115,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync, readFileSync, renameSync, existsSync, rmSync, statSync, realpathSync, watch as fsWatch } from "node:fs";
 import readline from "node:readline";
 import { execFileSync } from "node:child_process";
-import { join, extname, basename, relative, isAbsolute } from "node:path";
+import { join, dirname, extname, basename, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
@@ -125,6 +125,8 @@ import {
   screenshotGameCanvas, mutateCaptureScene, awaitCaptureReady, withCaptureRendering,
 } from "./probe-page.mjs";
 import { captureBrowserDiagnostics } from "./capture-diagnostics.mjs";
+import { serveCaptureWorker } from "./capture-set.mjs";
+import { captureSetReportPath } from "../mcp/capture-set-plan.mjs";
 import { loadParts } from "../car/parts-sweep.mjs";
 import { loadAtlas } from "../car/livery-contrast.mjs";
 import { occlusionMap, hiddenIn } from "../car/flank-occlusion.mjs";
@@ -146,7 +148,7 @@ const OWN_FLAGS = new Set(["--team", "--livery", "--viewport", "--out", "--zoom"
   "--cols", "--json", "--base", "--design", "--zip", "--logos", "--site", "--cdn",
   "--lamp", "--aero", "--target", "--dpr", "--budget", "--baseline",
   "--station", "--pair", "--flat", "--eye", "--look", "--path", "--path-steps", "--clamp", "--fov", "--centre",
-  "--serve", "--watch", "--overlay", "--backend", "--list-cameras", "--capture-evidence"]);
+  "--serve", "--watch", "--overlay", "--backend", "--list-cameras", "--capture-evidence", "--serve-capture-cells"]);
 
 // Bare `--help` used to be silently ignored (OWN_FLAGS only catches `--k=v`
 // unknowns as livery axes) and launch a multi-minute Chromium shoot. Exit
@@ -1220,6 +1222,21 @@ function camFromSpec(spec) {
   return c;
 }
 
+async function bootGaragePage(page, gameUrl, team, installInit) {
+  await page.setViewportSize({ width: vp[0], height: vp[1] });
+  if (installInit) await installProbeInit(page, { backend, team: teamIndex(team) });
+  const tBoot = Date.now();
+  await gotoGame(page, gameUrl, 120000);
+  const boot = ms(tBoot);
+  await page.evaluate(({ t, liv }) => {
+    GameStore.store.set("livery." + t, liv === "shipped" ? GarageDefaults.get("livery." + t) || "default" : liv);
+  }, { t: team, liv: liveries[0] });
+  const tOpen = Date.now();
+  await openGarage(page, { team });
+  await prepareGarageCapture(page);
+  return { boot, open: ms(tOpen) };
+}
+
 /** Debounced file watching over files and directories (recursive). */
 function watchPaths(paths, onChange) {
   let timer = null;
@@ -1560,25 +1577,11 @@ async function walk(browser, srvUrl, dir, side, opts = {}) {
   mkdirSync(dir, { recursive: true });
   const ownPage = !opts.page;
   const page = opts.page || await (opts.context || browser).newPage();
-  const phase = {};
   const rollupEntries = opts.rollupEntries || null;
   const resumeSet = opts.resumeSet || new Set();
   const workTeams = opts.workTeams || teams;
   try {
-    await page.setViewportSize({ width: vp[0], height: vp[1] });
-    if (ownPage) {
-      await installProbeInit(page, { backend, team: teamIndex(workTeams[0]) });
-    }
-    const tBoot = Date.now();
-    await gotoGame(page, srvUrl, 120000);
-    phase.boot = ms(tBoot);
-    await page.evaluate(({ t, liv }) => {
-      GameStore.store.set("livery." + t, liv === "shipped" ? GarageDefaults.get("livery." + t) || "default" : liv);
-    }, { t: workTeams[0], liv: liveries[0] });
-    const tOpen = Date.now();
-    await openGarage(page, { team: workTeams[0] });
-    await prepareGarageCapture(page);
-    phase.open = ms(tOpen);
+    const phase = await bootGaragePage(page, srvUrl, workTeams[0], ownPage);
 
     const shots = [];
     let heads = null;
@@ -1653,6 +1656,64 @@ async function walk(browser, srvUrl, dir, side, opts = {}) {
   } finally {
     if (ownPage && !opts.keepPage) await page.close().catch(() => {});
   }
+}
+
+// Capture-set requests arrive one at a time. Keep a single page and use the
+// same camera, rendering and pixel gates as the standalone garage run.
+function garageCaptureSession(team) {
+  let server, browser, browserEvidence, page, previous;
+  return {
+    async capture(cell, dir) {
+      if (!page) {
+        server = await startStaticServer(repoRoot);
+        browser = await launchChromium({
+          headless: process.env.APEX_HEADED !== "1",
+          args: chromiumArgsForBackend(backend),
+        });
+        browserEvidence = await captureBrowserDiagnostics(browser);
+        page = await browser.newPage();
+        await bootGaragePage(page, server.url, team, true);
+        await switchTeam(page, team);
+        await applyLivery(page, team, liveries[0]);
+      }
+      const cam = camFromSpec(cell.frame);
+      const prevHash = previous?.cam !== cam.key ? previous?.hash : null;
+      const shot = await frame(page, team, liveries[0], cam, dir, {
+        name: "warm", gameVisible: Boolean(previous), prevHash,
+      });
+      if (shot.hash === prevHash) throw new Error("Garage warm capture still shows the previous camera.");
+      writeFileSync(join(dir, `${team}-angles.json`), JSON.stringify({
+        browserEvidence, shots: [{ ...shot, team }],
+      }));
+      previous = shot;
+    },
+    async close() {
+      try { await browser?.close(); }
+      finally { await server?.close(); }
+    },
+  };
+}
+
+function serveGarageCaptureCells() {
+  const setDir = dirname(assertOutputDir(outDir, repoRoot));
+  const expected = join(repoRoot, dirname(captureSetReportPath(basename(setDir))));
+  if (setDir !== expected || teams.length !== 1 || !captureEvidence || !cropOff || backend !== "webgl2" ||
+      vps.length !== 1 || vp[0] !== 1280 || vp[1] !== 720 || dprs.length !== 1 || dprs[0] !== 1) {
+    throw new Error("Garage capture worker needs the fixed capture-set profile.");
+  }
+  const team = teams[0];
+  return serveCaptureWorker(() => garageCaptureSession(team), (cell, dir) => {
+    if (cell?.surface !== "garage" || cell.team !== team ||
+        typeof cell.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(cell.id) ||
+        typeof cell.frame !== "string" || !(Object.hasOwn(CAM_ALIAS, cell.frame) || Object.hasOwn(STATIONS, cell.frame))) {
+      throw new Error("Garage capture worker needs a named camera for its original team.");
+    }
+    const path = assertOutputDir(dir, repoRoot);
+    if (path !== join(setDir, cell.id) || realpathSync(path) !== join(realpathSync(repoRoot), relative(repoRoot, path))) {
+      throw new Error("Garage capture worker needs its own cell directory.");
+    }
+    return path;
+  });
 }
 
 /** `--serve`: one browser, one garage, commands on stdin as JSON lines, one
@@ -1972,6 +2033,7 @@ function validateDesigns() {
   }
 }
 async function main() {
+  if (argvHas("--serve-capture-cells")) return serveGarageCaptureCells();
   validateDesigns();
   const items = designs
     ? designs.map((d) => ({ design: d }))

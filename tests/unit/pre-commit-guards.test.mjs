@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import {
   OK_REL,
   FRESH_MS,
+  checkFloorVerdict,
   checkVerdict,
   runGuards,
   writeOk,
@@ -23,6 +24,9 @@ import {
 } from "../../tools/ci/guards-verdict.mjs";
 import { parseFailures, report as guardsReport } from "../../tools/ci/guards-report.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
+import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
+import { beginVerification, finishVerification, guardRuntime, verificationIdentity, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
+import { BUILT_PATHS } from "../../tools/lib/generated-paths.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELPER = path.join(ROOT, "tools/ci/guards-verdict.mjs");
@@ -91,6 +95,80 @@ test("OK_REL and FRESH_MS define the git hook verdict cache (#2889)", () => {
   const bash = fs.readFileSync(HOOK, "utf8");
   assert.ok(/guards-verdict\.mjs check/.test(bash));
   assert.ok(/apex\.guardTimeout/.test(bash));
+});
+
+test("opt-in floor receipt certifies only fresh complete guards for the exact staged tree and runtime", (t) => {
+  const repo = scratchRepo("guards-floor-receipt-");
+  t.after(repo.rm);
+  const advisoryKeys = ["APEX_DOCS_FIGURES_ADVISORY", "APEX_NOTES_AGE_ADVISORY"];
+  const envKeys = ["CI", "GITHUB_ACTIONS", "NODE_OPTIONS", "APEX_RATCHET_ABSOLUTE", ...advisoryKeys];
+  const env = envKeys.map((key) => [key, process.env[key]]);
+  for (const key of envKeys) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of env) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const guard = writeTinyPass(repo.dir);
+  const other = writeTinyPass(repo.dir, "other.test.mjs");
+  guardRoster(repo.dir, [guard]);
+  fs.writeFileSync(path.join(repo.dir, ".gitignore"), `artifacts/\nnode_modules/\n${BUILT_PATHS.join("\n")}\n`);
+  for (const rel of [...BUILT_PATHS, "node_modules/.package-lock.json"]) {
+    const file = path.join(repo.dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, "fixture\n");
+  }
+  repo.g("add", "-A");
+  repo.g("commit", "-qm", "initial guards");
+  const deployRef = `refs/remotes/origin/${DEPLOY_BRANCH}`;
+  repo.g("update-ref", deployRef, "HEAD");
+  repo.g("commit", "--allow-empty", "-qm", "another guard comparison base");
+  const source = verificationIdentity(repo.dir);
+  const runtime = guardRuntime(repo.dir);
+  const log = path.join(repo.dir, "artifacts/logs/verification-00112233-4455-6677-8899-aabbccddeeff.log");
+  const at = new Date().toISOString();
+  const now = Date.parse(at);
+  const make = ({ files = [guard, other], fullPasses = [guard], endRuntime = runtime, ok = true, notStarted = 0, finish = true } = {}) => {
+    const started = beginVerification({ logPath: log, files, source, runtime, at });
+    fs.writeFileSync(log, `${verificationMarker(started)}\n`);
+    if (finish) finishVerification(started, { logPath: log, source, runtime: endRuntime, fullPasses, ok, notStarted, at });
+  };
+  const hits = (timestamp = now) => checkFloorVerdict({ root: repo.dir, log, now: timestamp }).hit;
+  make();
+  assert.equal(hits(), true);
+  for (const key of advisoryKeys) {
+    process.env[key] = "1";
+    assert.equal(guardRuntime(repo.dir), null, `${key} cannot certify a full guard run`);
+    assert.equal(hits(), false);
+    delete process.env[key];
+  }
+  process.env.APEX_RATCHET_ABSOLUTE = "1";
+  assert.equal(hits(), false, "changing the ratchet comparison scope invalidates the receipt");
+  delete process.env.APEX_RATCHET_ABSOLUTE;
+  repo.g("update-ref", deployRef, "HEAD");
+  assert.equal(verificationIdentity(repo.dir).tree, source.tree);
+  assert.equal(hits(), false, "moving the comparison base invalidates the receipt");
+  repo.g("update-ref", deployRef, "HEAD^1");
+  assert.equal(hits(), true);
+  assert.equal(hits(now + FRESH_MS + 1), false);
+  assert.equal(hits(now - 1), false);
+  fs.appendFileSync(log, "changed log\n");
+  assert.equal(hits(), false);
+  for (const invalid of [
+    { files: [other] }, { fullPasses: [] }, { endRuntime: "different" }, { ok: false }, { notStarted: 1 }, { finish: false },
+  ]) {
+    make(invalid);
+    assert.equal(hits(), false, JSON.stringify(invalid));
+  }
+  make();
+  fs.writeFileSync(path.join(repo.dir, "node_modules/.package-lock.json"), "changed\n");
+  assert.equal(hits(), false);
+  fs.writeFileSync(path.join(repo.dir, "node_modules/.package-lock.json"), "fixture\n");
+  fs.appendFileSync(path.join(repo.dir, other), "// after floor\n");
+  assert.equal(hits(), false, "modified selected input disagrees with the index and receipt");
+  repo.g("add", other);
+  assert.equal(hits(), false, "new staged tree has no floor evidence");
 });
 
 test("check hits a fresh green write-tree and misses after re-stage", () => {
@@ -418,7 +496,8 @@ function nativeHookRepo(t) {
   for (const dir of [".githooks", "tools/ci", "tools/lib", "tools/check", "tools/gen", "tests/unit", "node_modules"]) {
     fs.mkdirSync(path.join(repo.dir, dir), { recursive: true });
   }
-  for (const rel of [".githooks/pre-commit", "tools/ci/guards-verdict.mjs", "tools/lib/cli-args.mjs", "tools/lib/git-run.mjs"]) {
+  for (const rel of [".githooks/pre-commit", "tools/ci/guards-verdict.mjs", "tools/ci/verification-receipt.mjs", "tools/lib/cli-args.mjs",
+    "tools/lib/generated-paths.mjs", "tools/lib/git-run.mjs", "tools/lib/work-tree-id.mjs"]) {
     fs.copyFileSync(path.join(ROOT, rel), path.join(repo.dir, rel));
   }
   fs.chmodSync(path.join(repo.dir, ".githooks/pre-commit"), 0o755);
