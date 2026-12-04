@@ -62,7 +62,8 @@ Endings by audience (steps 1–2 are shared):
 
   The successor's first act is `node tools/ci/orch-restore.mjs` (its scratch/orch/ from GitHub), never a hand rebuild.
   **The predecessor ends within 10 minutes of that block's `at:`** (#8019 D3; predecessors stayed 6–86 min forwarding
-  stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window (the successor, not it,
+  stray SHIP/OPEN lines): it forwards to the successor only what arrives in that window, each message verbatim as
+  `FWD <sender>: <text>` to the session `node tools/ci/brief.mjs send orchestrator "<text>"` resolves (the successor, not it,
   disables its routines), then archives itself (`archive_session` on its own id); a predecessor still live at the successor's first FULL cycle is
   archived by the successor, its unread messages forwarded first.
 - **Quota wall** (a usage-limit warning or a 429 `usage_limit_reached`; six workers died on one at 2026-11-18
