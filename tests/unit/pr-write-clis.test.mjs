@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner } from "../../tools/ci/lib/write-guard.mjs";
-import { main as body, applyOp, openItems } from "../../tools/ci/gh-body.mjs";
+import { main as body, applyOp, applyOps, planOps, openItems } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
-import { main as openPr, claimState } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -148,7 +148,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   const acts = [], out = [];
   const go = (body, env, { getPr, draft = true } = {}) => {
     out.length = 0;
-    return ship(["--pr", "7", "--apply"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
+    return ship(["--pr", "7", "--apply", "--unsubscribed"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
       getPr: getPr || (() => ({ json: { state: "open", draft, labels: [], body } })), getComments: () => ({ json: [] }),
       flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env });
   };
@@ -168,7 +168,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
     ["an example fence naming me ahead of the real one", OWNED + "\n" + OWNED.replace("session_01ME", "session_01OTHER"), ME, "the PR body has more than one ```handoff block; keep only the real one"],
     ["owner names a prefix of me", OWNED.replace("session_01ME", "session_01M"), ME, "the Hand-off owner is cloud:session_01M, not this session (cloud:session_01ME)"],
   ];
-  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(0, 2).map((l) => `  ${l}`)];
+  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(1, 3).map((l) => `  ${l}`)];
   for (const [what, b, env, why] of refused) {
     acts.length = 0;
     assert.equal(go(b, env), 1, what);
@@ -190,7 +190,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
 
 test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the flip and the land POST; hints are gh api REST", () => {
   const acts = [], out = [];
-  const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply"]) => {
+  const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply", "--unsubscribed"]) => {
     pr = { state: "open", ...pr };
     out.length = 0;
     return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: OWNED, ...pr } }), getComments: () => ({ json: [] }),
@@ -213,11 +213,71 @@ test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the 
   assert.deepEqual(acts, [], "nothing written on a closed or merged PR");
   assert.equal(go(0, { draft: true, labels: [] }, ["--pr", "7"]), 0);
   assert.deepEqual(acts, [], "without --apply nothing is written");
-  const [flip, land, both] = nextCalls(7);
+  const [, flip, land, both] = nextCalls(7);
   assert.equal(flip.split("   (")[0], "1. gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review");
   assert.equal(land.split("   (")[0], "2. gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'");
-  assert.equal(both.split(";")[0], "or both in one call: node tools/ci/ship-pr.mjs --pr 7 --apply (the Hand-off owner only)");
+  assert.equal(both.split(";")[0], "or both in one call, after step 0: node tools/ci/ship-pr.mjs --pr 7 --apply --unsubscribed (the Hand-off owner only)");
   assert.equal(planEdit("## Plan\n- [ ] it's open\n- [ ] land: x", "abc", 7)[2].split(" --evidence")[0], "  tick:   node tools/ci/gh-body.mjs --pr 7 --tick 'it'\\''s open'");
+});
+
+test("ship-pr --apply refuses without --unsubscribed before anything runs; a refused gate says re-subscribe (#8502 row 4)", () => {
+  const acts = [], out = [];
+  const go = (argv, code = 0) => { out.length = 0; return ship(argv, { run: () => (acts.push("gate"), code), log: (l) => out.push(l),
+    closing: () => (acts.push("closing"), { ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: OWNED } }),
+    getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: ME }); };
+  assert.equal(go(["--pr", "7", "--apply"]), 1);
+  assert.deepEqual(acts, [], "no gate, no flip, no label");
+  assert.deepEqual(out, ["ship --apply refused #7: call unsubscribe_pr_activity on #7 first, then re-run with --apply --unsubscribed (your own flip and `land` would otherwise wake you for nothing, #8502 row 4). Nothing written."]);
+  assert.equal(go(["--pr", "7", "--apply", "--unsubscribed"], 1), 1);
+  assert.deepEqual(acts, ["closing", "gate"], "a refused gate flips nothing");
+  assert.equal(out[0], "ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #7 again before you end the turn");
+  acts.length = 0;
+  assert.equal(go(["--pr", "7", "--apply", "--unsubscribed"]), 0);
+  assert.deepEqual(acts, ["closing", "gate", "flip", "land"]);
+  assert.equal(out.at(-1), "land requested on #7: refresh the Hand-off (node tools/ci/gh-body.mjs --pr 7 --set 'owner: landing <host>:<id>'), send UNOWNED #7 <head7>, end the turn; GitHub merges it, not you.");
+  assert.equal(nextCalls(7)[0], "0. unsubscribe_pr_activity on #7 FIRST (host tool): your own flip and `land` otherwise wake you for nothing (#8502 row 4)");
+});
+
+test("member-scoped claims: scopedMembers and memberKey read the one grammar; a scoped claim blocks only its members (#8502 row 9)", () => {
+  const c = (body, at = "2026-12-04T00:00:00Z") => ({ body, created_at: at, html_url: "u" });
+  assert.deepEqual(scopedMembers("claims #7 — x:A\nScope: m1, m3 only"), ["1", "3"]);
+  assert.deepEqual(scopedMembers("Pick #8 only"), ["8"]);
+  assert.deepEqual(scopedMembers("members 2 and 4 only"), ["2", "4"]);
+  assert.deepEqual(scopedMembers("claims #7 — x:A"), []);
+  for (const [k, want] of [["m3", "3"], ["3", "3"], ["#03", "3"], ["pick 3", "3"], ["x", null], [null, null]]) assert.equal(memberKey(k), want, String(k));
+  const scoped = [c("claims #7 — x:A\nScope: m1, m3 only")];
+  assert.equal(claimState(scoped, 7).blocking, null, "no member asked: a scoped claim blocks nobody (as before)");
+  assert.equal(claimState(scoped, 7, { member: "m2" }).blocking, null);
+  assert.equal(claimState(scoped, 7, { member: "m3" }).blocking.owner, "x:A");
+  assert.equal(claimState([c("claims #7 — x:A")], 7, { member: "m2" }).blocking.owner, "x:A", "an unscoped claim blocks every member");
+  const st = claimState([c("claims #7 — x:A\nScope: m1 only", "2026-12-04T01:00:00Z"), c("claims #7 — y:B\nScope: m1 only"), c("releases #7 — x:A")], 7, { member: 1 });
+  assert.equal(st.blocking.owner, "y:B", "an owner-named release frees only that owner's member claim");
+  assert.deepEqual(st.live.map((x) => [x.owner, x.at]), [["y:B", "2026-12-04T00:00:00Z"]]);
+});
+
+test("open-pr --member: refuses a member another session holds, opens beside a sibling's member, scopes its own claim", () => {
+  const c = (body) => ({ body, created_at: "2026-12-04T00:00:00Z", html_url: "u" });
+  const go = (comments, member) => {
+    const writes = [], out = [];
+    const call = (p, o) => {
+      if (o) { writes.push([p, o.body]); return { json: { number: 9, html_url: "pr/9", labels: [] } }; }
+      if (p === "issues/7") return { json: { labels: [] } };
+      if (p.startsWith("issues/7/comments")) return { json: comments };
+      return { json: [] };
+    };
+    const code = openPr(["--issue", "7", "--title", "t", "--body-file", "b", "--branch", "claude/x", "--owner", "cloud:me", ...(member ? ["--member", member] : [])],
+      { call, readFile: () => "Refs #7", log: (l) => out.push(l) });
+    return { code, writes, out };
+  };
+  const held = go([c("claims #7 — cloud:other\nScope: m2 only")], "m2");
+  assert.equal(held.code, 1);
+  assert.equal(held.writes.length, 0);
+  assert.equal(held.out[0], "open-pr refused: #7 m2 was claimed first by cloud:other u — an older claim wins: stand down (steward §Lane 1); nothing opened");
+  const sib = go([c("claims #7 — cloud:other\nScope: m2 only")], "3");
+  assert.equal(sib.code, 0);
+  const claim = sib.writes.find(([p]) => p === "issues/7/comments");
+  assert.equal(claim[1].body.split("\n\n---")[0], "claims #7 — cloud:me\n\nScope: m3 only\n\nPR #9");
+  assert.equal(go([], "x").code, 1, "a member with no number refuses");
 });
 
 test("gh-body review cases: a commented handoff example, an empty Plan, CRLF endings and a 4-backtick fence", () => {
@@ -234,6 +294,100 @@ test("gh-body review cases: a commented handoff example, an empty Plan, CRLF end
   const fenced = ["## Plan", "````md", "```", "- [ ] inside", "````", "- [ ] outside"].join("\n");
   assert.deepEqual(openItems(fenced).map((x) => x.text), ["outside"], "a shorter inner fence does not close a 4-backtick fence");
   assert.deepEqual(openItems("## Plan\n<!-- a --> <!-- b\n- [ ] hidden\n-->\n- [ ] shown").map((x) => x.text), ["shown"], "two comments on one line: the second stays open");
+});
+
+test("gh-body append takes a bare checkbox, and tick repairs the `- [ ] [x]` line the old append wrote", () => {
+  const added = (v) => diff(BODY, applyOp(BODY, "append", v).body).added;
+  for (const [v, want] of [["[x] done — abc", "- [x] done — abc"], ["[~] later", "- [~] later"], ["[ ] todo", "- [ ] todo"], ["[X] caps", "- [X] caps"],
+    ["- [x] dashed", "- [x] dashed"], ["* [ ] star", "* [ ] star"], ["plain", "- [ ] plain"], ["[link](u) text", "- [ ] [link](u) text"]]) assert.deepEqual(added(v), [want], v);
+  const bad = "## Plan\n- [ ] [x] shipped — abc\n- [ ] [~] [x] twice\n- [ ] land: x";
+  assert.equal(applyOp(bad, "tick", "shipped").body.split("\n")[1], "- [x] shipped — abc", "the text after the stray box is the prefix");
+  assert.equal(applyOp(bad, "tick", "[x] shipped", { evidence: "def" }).body.split("\n")[1], "- [x] shipped — abc — def", "so is the line as it stands");
+  assert.equal(applyOp(bad, "tick", "twice").body.split("\n")[2], "- [x] twice");
+  assert.equal(applyOp(bad, "drop", "twice", { why: "dup" }).body.split("\n")[2], "- [ ] ~~twice~~ — dropped: dup");
+});
+
+test("gh-body --replace: exactly one body line, by substring or prefix; 0 or 2+ refuse with the candidates", () => {
+  const rep = (p, w) => applyOp(BODY, "replace", p, { with: w });
+  assert.deepEqual(diff(BODY, rep("for gh-post", "- [ ] tests for gh-post and open-pr").body), { removed: ["- [ ] tests for gh-post"], added: ["- [ ] tests for gh-post and open-pr"] });
+  assert.deepEqual(diff(BODY, rep("lib", "[x] lib — def").body), { removed: ["- [x] lib — abc"], added: ["- [x] lib — def"] }, "a ticked line too, and a bare box gains its dash");
+  assert.deepEqual(diff(BODY, rep("next:", "next: ship").body), { removed: ["next: push"], added: ["next: ship"] }, "a Hand-off line");
+  assert.deepEqual(diff(BODY, rep("write gh-body", "- [ ] **now:** write it").body).removed, ["- [ ] **now:** write gh-body"], "the one line that STARTS with it wins over lines that contain it");
+  const two = rep("tests for", "x");
+  assert.equal(two.error, 'replace "tests for" matched 2 body lines; the matches:');
+  assert.deepEqual(two.candidates, ["- [ ] tests for gh-body", "- [ ] tests for gh-post"].map((l) => `    ${l}`));
+  assert.deepEqual([rep("zzz", "x").error, rep("zzz", "x").candidates], ['replace "zzz" matched 0 body lines', []]);
+  assert.equal(rep("an example inside", "x").error, 'replace "an example inside" matched 0 body lines', "a commented line never matches");
+  assert.equal(rep("lib", " ").error, "replace: --with <new line> is required (to remove an item use --drop, never delete)");
+  assert.equal(applyOp("a\r\nb", "replace", "a", { with: "c" }).body, "c\r\nb");
+});
+
+test("gh-body --lease and --head: the owner stays, until = now + duration, 4h cap, --owner when the line has none", () => {
+  const now = Date.parse("2026-12-04T10:00:30Z");
+  const owner = (b) => b.split("\n").find((l) => l.startsWith("owner:"));
+  assert.equal(owner(applyOp(BODY, "lease", "4h", { now }).body), "owner: cloud:s until 2026-12-04T14:00Z");
+  assert.equal(owner(applyOp(BODY, "lease", "90m", { now }).body), "owner: cloud:s until 2026-12-04T11:30Z");
+  assert.equal(owner(applyOp(BODY.replace("cloud:s until 2026-12-01T20:00Z", "landing cloud:s until 2026-12-01T20:00Z (renewed)"), "lease", "1h", { now }).body), "owner: landing cloud:s until 2026-12-04T11:00Z");
+  assert.equal(owner(applyOp(BODY, "lease", "2h", { now, owner: "cursor:bc-1" }).body), "owner: cursor:bc-1 until 2026-12-04T12:00Z", "--owner replaces the id");
+  assert.equal(applyOp(BODY, "lease", "5h", { now }).error, "lease: 5h is over the 4h cap (skill steward §Lane 3)");
+  for (const d of ["", "soon", "0h", "-1h", "4"]) assert.equal(applyOp(BODY, "lease", d, { now }).error, `lease: expected a duration like 4h or 90m, got ${JSON.stringify(d)}`);
+  for (const line of ["owner: none", "owner: released cloud:s", "owner: <host>:<session or agent id> until <ISO UTC>", "next: x"]) {
+    const b = BODY.replace(/^owner:.*$/m, line);
+    assert.equal(applyOp(b, "lease", "4h", { now }).error, "lease: the Hand-off block has no owner to keep; add --owner <host:id>", line);
+    assert.equal(owner(applyOp(b, "lease", "4h", { now, owner: "cloud:n" }).body), "owner: cloud:n until 2026-12-04T14:00Z", line);
+  }
+  assert.equal(applyOp(BODY, "lease", "4h", { now, owner: "me" }).error, 'lease: expected an owner like cloud:session_…, got "me"');
+  assert.equal(applyOp("## Plan\n- [ ] a", "lease", "4h", { now, owner: "cloud:n" }).error, "set: the body has no ```handoff block (PR template §Hand-off)");
+  assert.deepEqual(diff(BODY, applyOp(BODY, "head", true, { sha: "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d" }).body), { removed: ["head: abc"], added: ["head: 1a2b3c4d"] });
+  assert.equal(applyOp(BODY, "head", true, { sha: "" }).error, 'head: git rev-parse HEAD gave ""');
+});
+
+test("gh-body repeated ops: argv order, one PATCH, all or nothing with the failing op named", () => {
+  const p = (argv) => parseArgs(argv, { values: ["--tick", "--evidence", "--drop", "--why", "--replace", "--with", "--lease", "--owner", "--now"], bools: ["--head"], multi: ["--tick", "--evidence", "--drop", "--why", "--replace", "--with", "--lease", "--owner", "--now", "--head"] }).seq;
+  const plan = planOps(p(["--tick", "a", "--evidence", "e1", "--head", "--tick", "b", "--drop", "c", "--evidence", "e2", "--why", "w"]));
+  assert.deepEqual(plan.ops.map((o) => [o.flag, o.value, o.extra]), [["--tick", "a", { evidence: "e1" }], ["--head", true, {}], ["--tick", "b", { evidence: "e2" }], ["--drop", "c", { why: "w" }]]);
+  assert.deepEqual(planOps(p(["--evidence", "e", "--tick", "a", "--tick", "b"])).ops.map((o) => o.extra), [{ evidence: "e" }, {}], "a modifier given first binds to the next op");
+  assert.equal(planOps(p(["--tick", "a", "--why", "w"])).error, "--why goes with --drop");
+  assert.equal(planOps(p(["--with", "x"])).error, "--with goes with --replace");
+  assert.equal(planOps(p(["--owner", "cloud:n", "--tick", "a"])).error, "--owner goes with --lease");
+  assert.equal(planOps(p(["--tick", "a", "--evidence", "1", "--evidence", "2", "--evidence", "3"])).error, "--evidence given twice with no --tick to take it");
+  assert.equal(planOps(p(["--now", "a", "--now", "b"])).error, "--now given twice: once per call");
+  const ok = applyOps(BODY, planOps(p(["--tick", "tests for gh-body", "--tick", "tests for gh-post", "--evidence", "e1", "--evidence", "e2"])).ops);
+  assert.deepEqual(ok.changes.map((c) => c.now), ["- [x] tests for gh-body — e2", "- [x] tests for gh-post — e1"], "the nearest earlier op without one takes the modifier");
+  const bad = applyOps(BODY, planOps(p(["--tick", "tests for gh-body", "--tick", "zzz"])).ops);
+  assert.deepEqual([bad.at, bad.error, bad.body], ['op 2 of 2 (--tick "zzz")', 'tick "zzz" matched 0 open Plan items; the open items:', undefined]);
+
+  const out = [], writes = [];
+  const run = (argv) => { out.length = 0; return body(argv, { get: () => ({ json: { body: BODY } }), patch: (...a) => (writes.push(a), { json: {} }), log: (l) => out.push(l), now: () => Date.parse("2026-12-04T10:00:00Z"), head: () => "feedc0de11223344" }); };
+  assert.equal(run(["--pr", "7", "--append", "[x] one — s1", "--tick", "tests for gh-body", "--evidence", "s2", "--append", "two", "--set", "next: ship", "--set", "note: a",
+    "--replace", "tests for gh-post", "--with", "- [~] tests for gh-post — #9", "--drop", "write gh-body", "--why", "done elsewhere", "--now", "wait for CI", "--lease", "3h", "--head"]), 0, out.join("\n"));
+  assert.equal(writes.length, 1, "ten ops, one PATCH");
+  assert.deepEqual(diff(BODY, writes[0][2]), {
+    removed: ["- [ ] **now:** write gh-body", "- [ ] tests for gh-body", "- [ ] tests for gh-post", "head: abc", "owner: cloud:s until 2026-12-01T20:00Z", "next: push"],
+    added: ["- [ ] ~~**now:** write gh-body~~ — dropped: done elsewhere", "- [x] tests for gh-body — s2", "- [~] tests for gh-post — #9", "- [x] one — s1", "- [ ] two", "- [ ] **now:** wait for CI",
+      "head: feedc0de", "owner: cloud:s until 2026-12-04T13:00Z", "next: ship", "note: a"],
+  });
+  assert.equal(out.at(-1), "gh-body: #7 body updated (10 lines)");
+  const lines = writes[0][2].split("\n");
+  assert.deepEqual(lines.filter((l) => l === "- [x] one — s1" || l === "- [ ] two"), ["- [x] one — s1", "- [ ] two"], "appends keep their argv order");
+  assert.equal(run(["--pr", "7", "--append", "a", "--tick", "write gh-body", "--append", "b"]), 0);
+  assert.deepEqual(writes[1][2].split("\n").slice(5, 6), ["- [x] **now:** write gh-body"]);
+
+  assert.equal(run(["--pr", "7", "--tick", "tests for gh-post", "--set", "next: ship", "--replace", "nowhere", "--with", "x", "--append", "y"]), 1);
+  assert.deepEqual(out, ['gh-body refused (#7, nothing written): op 3 of 4 (--replace "nowhere"): replace "nowhere" matched 0 body lines']);
+  assert.equal(run(["--pr", "7", "--append", "y", "--lease", "9h"]), 1);
+  assert.equal(out[0], 'gh-body refused (#7, nothing written): op 2 of 2 (--lease "9h"): lease: 9h is over the 4h cap (skill steward §Lane 3)');
+  assert.equal(run(["--pr", "7", "--tick", "zzz"]), 1);
+  assert.equal(out[0], 'gh-body refused (#7, nothing written): tick "zzz" matched 0 open Plan items; the open items:', "a single op keeps its line");
+  assert.equal(run(["--pr", "7", "--evidence", "x", "--append", "y"]), 1);
+  assert.deepEqual(out, ["gh-body: --evidence goes with --tick"]);
+  assert.equal(run(["--pr", "7", "--pr", "8", "--append", "y"]), 1, "--pr still never repeats");
+  assert.equal(writes.length, 2, "no refusal wrote anything");
+  assert.equal(run(["--help"]), 0);
+  const help = out[0].split("\n");
+  assert.equal(help[0].split(" ")[0], "EXAMPLES");
+  assert.deepEqual(help.slice(1, 7).map((l) => /--pr 7 (--\w+)/.exec(l)?.[1]), ["--tick", "--now", "--append", "--replace", "--lease", "--set"], "six examples lead the help");
+  assert.deepEqual([/ (--evidence) /.exec(help[1])?.[1], / (--head) /.exec(help[5])?.[1]], ["--evidence", "--head"]);
 });
 
 test("open-pr refuses an older claim by another owner before opening anything", () => {

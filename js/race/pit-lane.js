@@ -283,6 +283,7 @@ var PitLane = (function () {
     const MOVE_M = 36;
     const SERVED_S = 1.2;       // "GO GO GO" lasts this long after the release
     const MERGE_S = 3;          // a car this close behind on the exit is CLOSING
+    const BOX_SHORT_M = 1.5;    // #8345 F1
     // THE FIRST STOP, TAUGHT. Three lines — the road, the line, the gate — each
     // once per session, and none at all once a stop has been completed
     // (apex26.pitTaught). The road, the crest and the gate are in the world
@@ -458,7 +459,7 @@ var PitLane = (function () {
       // past the mark (every stop, both circuits measured).
       if (c.pitState === "out" || c.pitState === "box") return Infinity;
       const togo = toBox(c);
-      if (togo < 0) return Infinity;                 // not in the window, or past the box
+      if (togo < 0) return pastBoxV(c, togo);        // not in the window, or past the box's centre
       const v = Math.sqrt(2 * BOX_BRAKE * Math.max(0, togo - BOX_TOL * 0.5));
       if (v >= CRAWL_V) return v;
       // Not laterally in the box yet: keep crawling (CRAWL_V) so the lateral
@@ -467,6 +468,18 @@ var PitLane = (function () {
       // note in boxSquare for what asking the strict one did to the AI.
       Tracks.sample(G.track, c.s, _smp);
       return inBoxLat(c, _smp.hw || 0, z().side) ? v : CRAWL_V;
+    }
+
+    /** Past the box's centre (#8342 r4): the latch still takes a slow car up to
+     *  boxAt + 2*BOX_TOL, so a "lane" car inside that band that can still get
+     *  down to CRAWL_V before its end crawls (and stops); at the limit it had
+     *  no envelope and drove through. A car too fast to make it, or past the
+     *  whole latch, keeps Infinity and comes round again. */
+    function pastBoxV(c, togo) {
+      const zz = z();
+      if (c.pitState !== "lane" || !(togo >= -BOX_TOL * 2) || !zz || !G.track || !inWindow(zz, c.s, G.track.total)) return Infinity;
+      const v = Math.abs(c.speed || 0);
+      return v * v <= CRAWL_V * CRAWL_V + 2 * BOX_BRAKE * (togo + BOX_TOL * 2) ? CRAWL_V : Infinity;
     }
 
     /** The APPROACH envelope onto the entry line: how fast an armed car may be
@@ -934,8 +947,9 @@ var PitLane = (function () {
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
       // Every plan is re-cut once per lap (replan): the player's reference, and
-      // an AI's own — not a real race's scripted stops, which are the record.
-      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
+      // an AI's own — not a real race's scripted stops, which are the record. The player's waits for
+      // its stop to end (#8345 F3).
+      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local && st === "none" : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
       if (!inWindowOf(c)) {
         // A serviced car keeps "out" down the EXIT ROAD past the exit line, so
         // laneX guides it off the lane where the ribbon blends back (the
@@ -1041,7 +1055,8 @@ var PitLane = (function () {
       // far: a car halted two garages down is not at its crew — and only once
       // slow enough to have actually STOPPED there. Blowing through the box at
       // the limit misses the stop, exactly as it would in the real thing.
-      if (at >= boxAt - BOX_TOL && at <= boxAt + BOX_TOL * 2 && Math.abs(c.speed) < G.vTop() * BOX_SPEED_FRAC) {
+      // BOX_SHORT_M (#8345 F1): a car braked to a halt just short of the window counts.
+      if (at >= boxAt - BOX_TOL - BOX_SHORT_M && at <= boxAt + BOX_TOL * 2 && Math.abs(c.speed) < G.vTop() * BOX_SPEED_FRAC) {
         // AND IN THE LANE. Sampled only here, after the two cheap tests, so the
         // spline read costs one car for one tick per stop. A car stopped on the
         // racing line has not reached its box — the crew is not standing there

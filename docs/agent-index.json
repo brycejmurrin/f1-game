@@ -596,6 +596,7 @@
         "tests/unit/rival-audio.test.mjs",
         "tests/unit/rival-contact-sfx.test.mjs",
         "tests/unit/rival-passby-pool.test.mjs",
+        "tests/unit/rotate-block-resume.test.mjs",
         "tests/unit/spotify-refresh.test.mjs",
         "tests/unit/spotter-lifecycle.test.mjs",
         "tests/unit/tyre-squeal-race-vm.test.mjs",
@@ -748,6 +749,7 @@
         "tests/unit/merge-surveyor.test.mjs",
         "tests/unit/parent-protocol.test.mjs",
         "tests/unit/pre-commit-guards.test.mjs",
+        "tests/unit/readonly-bash-write-flags.test.mjs",
         "tests/unit/rulebook-guards.test.mjs",
         "tests/unit/skill-descriptions.test.mjs",
         "tests/unit/skill-progressive.test.mjs",
@@ -831,6 +833,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -884,6 +887,8 @@
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
+        "tests/unit/pit-replan-in-stop-vm.test.mjs",
+        "tests/unit/pit-short-of-box-vm.test.mjs",
         "tests/unit/pit-wall-trace-vm.test.mjs",
         "tests/unit/player-dynamics-shipped-vm.test.mjs",
         "tests/unit/player-dynamics-vm.test.mjs",
@@ -921,6 +926,7 @@
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
@@ -1001,6 +1007,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -1053,6 +1060,8 @@
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
+        "tests/unit/pit-replan-in-stop-vm.test.mjs",
+        "tests/unit/pit-short-of-box-vm.test.mjs",
         "tests/unit/pit-wall-trace-vm.test.mjs",
         "tests/unit/player-dynamics-shipped-vm.test.mjs",
         "tests/unit/player-dynamics-vm.test.mjs",
@@ -1090,6 +1099,7 @@
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
@@ -1113,6 +1123,7 @@
         "tests/unit/aero-zones-vm.test.mjs",
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/ai-field-spread-full-vm.test.mjs",
+        "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
         "tests/unit/ai-rescue-retire-vm.test.mjs",
@@ -1150,6 +1161,8 @@
         "tests/unit/pace-arming-vm.test.mjs",
         "tests/unit/per-frame-scratch-7602.test.mjs",
         "tests/unit/physics-characterization-vm.test.mjs",
+        "tests/unit/physics-feel-vm.test.mjs",
+        "tests/unit/pit-wall-trace-vm.test.mjs",
         "tests/unit/player-dynamics-shipped-vm.test.mjs",
         "tests/unit/player-dynamics-vm.test.mjs",
         "tests/unit/quali-pace-parity-vm.test.mjs",
@@ -1165,6 +1178,7 @@
         "tests/unit/red-flag-vm.test.mjs",
         "tests/unit/redbull-orbit-clear.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
         "tests/unit/wet-audio-spray-strength-vm.test.mjs",
@@ -1183,7 +1197,6 @@
         "tests/unit/agent-determinism-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
-        "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
         "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
@@ -1212,6 +1225,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -1237,11 +1251,11 @@
         "tests/unit/perf-vm-leak-cycles.test.mjs",
         "tests/unit/persistence-vm.test.mjs",
         "tests/unit/phone-pad-netplay-vm.test.mjs",
-        "tests/unit/physics-feel-vm.test.mjs",
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
-        "tests/unit/pit-wall-trace-vm.test.mjs",
+        "tests/unit/pit-replan-in-stop-vm.test.mjs",
+        "tests/unit/pit-short-of-box-vm.test.mjs",
         "tests/unit/pocket-weekend.test.mjs",
         "tests/unit/quali-absolute-parity-vm.test.mjs",
         "tests/unit/quali-handoff-vm.test.mjs",
@@ -1809,6 +1823,7 @@
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
+        "tests/unit/hud-radio-moved.test.mjs",
         "tests/unit/hud-radio-slot.test.mjs",
         "tests/unit/hud-readouts.test.mjs",
         "tests/unit/hud-relative.test.mjs",
@@ -1912,6 +1927,7 @@
         "tests/unit/settings-one-home.test.mjs",
         "tests/unit/settings-open-perf.test.mjs",
         "tests/unit/settings-schema-consistency.test.mjs",
+        "tests/unit/settings-schema-tags.test.mjs",
         "tests/unit/settings-search.test.mjs",
         "tests/unit/settings-tabs.test.mjs",
         "tests/unit/share-code.test.mjs",
@@ -2866,6 +2882,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/career-backup-merge.js",
+      "global": "CareerBackupMerge",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
       "path": "js/career/career-backup.js",
       "global": "CareerBackup",
       "roster": "LAZY_CAREER_UI"
@@ -2884,6 +2905,11 @@
       "path": "js/career/career-planning.js",
       "global": "CareerPlanning",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/career-setup-ui.js",
+      "global": "CareerSetupUI",
+      "roster": "LAZY_CAREER_UI"
     },
     {
       "path": "js/career/career-ui-boot.js",
@@ -4111,6 +4137,11 @@
       "roster": "LAZY_LEARN"
     },
     {
+      "path": "js/learn-drills/stint.js",
+      "global": "StintDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
       "path": "js/learn-drills/taper.js",
       "global": "TaperDrill",
       "roster": "LAZY_LEARN"
@@ -4499,6 +4530,11 @@
       "path": "js/physics/debris-draw.js",
       "global": "DebrisDraw",
       "roster": "tag"
+    },
+    {
+      "path": "js/physics/debris-pools.js",
+      "global": "DebrisPools",
+      "roster": "LAZY_DEBRIS"
     },
     {
       "path": "js/physics/debris-world.js",
@@ -5206,6 +5242,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/build-run.js",
+      "global": "TrackBuildRun",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/core/def.js",
       "global": "TrackDef",
       "roster": "tag"
@@ -5661,6 +5702,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/results-coach.js",
+      "global": "ResultsCoach",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/ui/results-sheet.js",
       "global": "GameResultsSheet",
       "roster": "LAZY_RESULTS_SHEET"
@@ -5758,7 +5804,7 @@
     {
       "path": "js/ui/survey-hud.js",
       "global": "SurveyHud",
-      "roster": "tag"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/ui/thumb-trainer.js",

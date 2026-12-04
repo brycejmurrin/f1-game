@@ -133,7 +133,8 @@ const DockLayout = (function () {
     const w = root.clientWidth || win.innerWidth, h = root.clientHeight || win.innerHeight;
     if (w !== 852 || h !== 393 || win.devicePixelRatio !== 3 || !/\biPhone\b/.test(win.navigator?.userAgent || "")) return "safe";
     if (setting === "safe") return "safe";
-    if (preview != null) return preview === "left" || preview === "right" ? preview : "safe";
+    if (preview != null) return preview === "left" || preview === "right" ? preview : "shared";
+    if (setting === "iphone15-shared") return "shared";
     // #8058 measured secondary/270 with the island on the right. This mapping
     // is specific to the opted-in iPhone profile.
     const o = win.screen?.orientation;
@@ -144,7 +145,8 @@ const DockLayout = (function () {
   function islandBounds(side, pad) {
     if (!side) return null;
     if (side === "safe") return { left: pad.sal, right: pad.vw - pad.sar, bottom: pad.vh - pad.sab };
-    return { left: side === "right" ? ISLAND_OPEN_INSET : 24, right: 828, bottom: pad.vh, cutout: side };
+    if (side === "shared") return { left: ISLAND_OPEN_INSET, right: pad.vw - pad.sar, bottom: pad.vh - pad.sab, cutout: "both" };
+    return { left: ISLAND_OPEN_INSET, right: 828, bottom: pad.vh, cutout: side };
   }
   function islandHudBand(width) {
     const viewport = typeof window !== "undefined" && window.visualViewport;
@@ -154,20 +156,21 @@ const DockLayout = (function () {
   // Work from the saved widget box. These corrections never enter storage.
   function islandWidget(id, r, bounds, side, width, doc, edge, sideLayout) {
     if (ISLAND_TELEMETRY.has(id) && r.left >= width / 2) {
-      if (side === "right" && r.bottom > ISLAND_EDGE.top) {
+      const rightCutout = side === "right" || side === "shared";
+      if (rightCutout && r.bottom > ISLAND_EDGE.top) {
         bounds.right = Math.min(bounds.right, ISLAND_EDGE.right);
         return 0;
       }
       const inset = ISLAND_OPEN_INSET, shift = 24 - inset;
       bounds.right = Math.min(width - inset, bounds.right + shift);
-      if (side === "right") {
+      if (rightCutout) {
         const band = islandHudBand(width);
         if (edge) bounds.right = band.right;
         bounds.bottom = Math.min(bounds.bottom, band.bottom);
       }
-      return sideLayout ? 0 : shift;
+      return sideLayout || side === "shared" ? 0 : shift;
     }
-    if (side !== "left" || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
+    if ((side !== "left" && side !== "shared") || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
     bounds.left = Math.max(bounds.left, ISLAND_EDGE.left);
     const map = doc.querySelector("#minimap[data-hl-edge]");
     if (!map) return 0;
@@ -304,8 +307,7 @@ const DockLayout = (function () {
       el.style[property] = individual ? tx + "px " + ty + "px" : "translate(" + tx.toFixed(1) + "px, " + ty.toFixed(1) + "px)";
     }
   }
-  function clearCutout(el, g, pad) {
-    const left = pad.island.cutout === "left";
+  function clearCutout(el, g, left) {
     const sign = left ? 1 : -1;
     const home = translations.get(el) || ZERO;
     let needed = 0, room = Infinity;
@@ -371,7 +373,9 @@ const DockLayout = (function () {
           : withinRange(value, side, pad, b.range, p);
         translate(b.el, q.x * sx / b.z, q.y * sy / b.z, true);
       }
-      if (pad.island?.cutout && g) clearCutout(el, g, pad);
+      const cutout = pad.island?.cutout;
+      if (g && (cutout === "left" || cutout === "both")) clearCutout(el, g, true);
+      if (g && (cutout === "right" || cutout === "both")) clearCutout(el, g, false);
     }
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.
@@ -379,12 +383,13 @@ const DockLayout = (function () {
     if (typeof GameHud !== "undefined" && GameHud && GameHud.invalidateFit) GameHud.invalidateFit();
   }
 
+  let arrangeController;
   function create(G, uiScale, previewControls) {
     Log.info("ui", "DockLayout.create");
     const { $, store } = G;
     let toolbar = null, toolbarLoad = null, pending = null;
     let bag = load(store);
-    let editing = false, editSide = "";
+    let editing = false, editSide = "", draftOpen = false;
 
     function schemeOf() {
       const m = (G.getSteerMode && G.getSteerMode()) || "buttons";
@@ -409,7 +414,7 @@ const DockLayout = (function () {
     let shape = applyShape(store && store.get ? store.get(SHAPE_KEY, null) : null);
     function setShape(v) {
       shape = applyShape(v);
-      if (!editing && store && store.set) store.set(SHAPE_KEY, shape === "auto" ? null : shape);
+      if (!draftOpen && store && store.set) store.set(SHAPE_KEY, shape === "auto" ? null : shape);
       if (typeof SettingRow !== "undefined" && SettingRow.paint && $("pm-btnshape")) SettingRow.paint("pm-btnshape", shape, SHAPES);
       toolbar?.paint();
       if (typeof GameHud !== "undefined" && GameHud && GameHud.invalidateFit) GameHud.invalidateFit();
@@ -466,6 +471,16 @@ const DockLayout = (function () {
 
     // restore=false when something else opened a dialog while we were editing:
     // stacking SETTINGS back on top of it would show two.
+    function finishDraft(accept) {
+      if (!draftOpen) return;
+      if (accept) {
+        if (toolbar.shapeChanged()) store?.set?.(SHAPE_KEY, shape === "auto" ? null : shape);
+        if (toolbar.layoutChanged()) save(store, bag);
+      } else toolbar.cancel();
+      draftOpen = false;
+      uiScale?.arrangeScale?.finish(accept);
+      paint();
+    }
     function setEditing(on, restore, accept = restore !== false, entry) {
       if (on && !toolbar) {
         if (typeof DockToolbar !== "undefined") {
@@ -475,8 +490,11 @@ const DockLayout = (function () {
             hasOtherNotch: () => !!otherNotch(), copyNotchLayout,
             docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock: paint, getShape: () => shape, setShape, record,
             refreshScale: () => { uiScale?.applyHudScale(); uiScale?.applyBtnScale(); },
+            scalePrefs: uiScale?.arrangeScale,
             readLayout: () => normalize(bag), restoreLayout: value => { bag = normalize(value); paint(); },
-            close: (accept, restore = true) => setEditing(false, restore, accept),
+            close: (accept, restore = true) => {
+              if (!arrange?.close(accept, restore)) setEditing(false, restore, accept);
+            },
             switchToHud: arrange && ((readEntry, active) => arrange.switchMode("hud", readEntry, active)) });
         } else {
           if (pending || typeof ScriptLoader === "undefined") return;
@@ -499,12 +517,11 @@ const DockLayout = (function () {
       }
       if (!on) cancelPending();
       const was = editing;
-      if (was && !on) {
-        if (accept) {
-          if (toolbar.shapeChanged()) store?.set?.(SHAPE_KEY, shape === "auto" ? null : shape);
-          if (toolbar.layoutChanged()) save(store, bag);
-        } else toolbar.cancel();
+      if (on && !draftOpen) {
+        draftOpen = true;
+        uiScale?.arrangeScale?.begin();
       }
+      if (was && !on && !entry?.suspend) finishDraft(accept);
       editing = !!on;
       if (!editing) editSide = "";
       if (typeof document !== "undefined") {
@@ -548,11 +565,11 @@ const DockLayout = (function () {
       host.insertBefore(tip, btn.nextSibling);
       host.insertBefore(reset, tip.nextSibling);
     })();
-    const arrange = arrangeDoor(G, switchToButtons => HudArrange.create(G, { previewControls, switchToButtons }), {
-      ready: readyTouch,
-      open: entry => setEditing(true, undefined, true, entry),
-      apply: () => setEditing(false),
+    const arrange = arrangeDoor(G, (switchToButtons, close) => HudArrange.create(G, { previewControls, switchToButtons, close }), {
+      ready: readyTouch, loaded: () => typeof DockToolbar !== "undefined",
+      setEditing, finishDraft,
     });
+    arrangeController = arrange;
 
     // BUTTON SHAPE row, injected under BUTTON OPACITY (the shell's node count is
     // at its ceiling, so new SETTINGS chrome is built here, like REPOSITION).
@@ -575,6 +592,7 @@ const DockLayout = (function () {
 
     const repoBtn = $("pm-dock-reposition");
     if (repoBtn) repoBtn.onclick = () => {
+      if (arrange) return arrange.open("buttons", repoBtn);
       setEditing(!editing);
       if (editing && G.announce) G.announce("Drag, size and shape the controls, then DONE.", 3, "coach");
     };
@@ -709,20 +727,43 @@ const DockLayout = (function () {
     tip.className = "adv-help";
     tip.id = "pm-hud-arrange-help";
     tip.textContent = "Drag panels into place or use Tools to resize, align or preview them. Red outlines mark overlaps.";
-    let editor = null, load = null, pendingDoor = null;
+    let editor = null, load = null, pendingDoor = null, session = null;
+    const dialogs = [$("pmsettings"), $("pausemenu")].filter(Boolean);
+    const currentDialog = () => dialogs.find(el => !el.hidden);
     const ready = () => typeof HudArrange !== "undefined" ? Promise.resolve(true)
       : typeof ScriptLoader === "undefined" ? Promise.resolve(false)
       : ScriptLoader.create().load(typeof RetiredCard === "undefined" ? ["js/ui/hud-arrange.js", "js/race/retired-card.js"] : ["js/ui/hud-arrange.js"], [], { strict: true });
     async function switchMode(mode, readEntry, active) {
+      const from = session?.mode;
       const loaded = await (mode === "hud" ? loadHud() : touch.ready());
-      if (!loaded || !active()) return false;
-      const entry = readEntry();
-      if (mode === "hud") {
-        touch.apply();
-        editor.setEditing(true, undefined, true, entry);
-      } else {
-        editor.setEditing(false);
-        touch.open(entry);
+      if (!loaded || !session || session.mode !== from || !active()) return false;
+      const { side } = readEntry();
+      setMode(from, false, false, { suspend: true });
+      const resume = session.visited.has(mode);
+      session.mode = mode;
+      session.visited.add(mode);
+      setMode(mode, true, true, { side, opener: session.opener, resume });
+      return true;
+    }
+    function setMode(mode, on, accept, entry) {
+      if (mode === "hud") editor.setEditing(on, false, accept, entry);
+      else touch.setEditing(on, false, accept, entry);
+    }
+    function close(accept = true, restore = true) {
+      if (!session) return false;
+      const { mode, origin, opener } = session;
+      session = null;
+      const finish = () => {
+        setMode(mode, false, accept);
+        if (mode === "hud") touch.finishDraft(accept);
+        else editor?.finishDraft(accept);
+      };
+      if (G.store?.batch) G.store.batch(finish); else finish();
+      if (restore && origin) {
+        origin.hidden = false;
+        queueMicrotask(() => {
+          if (!session && !opener.closest?.("[hidden], [inert]")) opener.focus?.({ preventScroll: true });
+        });
       }
       return true;
     }
@@ -733,7 +774,7 @@ const DockLayout = (function () {
       return load = Promise.all([ready(), policy]).catch(() => [false]).then(results => {
         load = null;
         editor = results.every(Boolean) && typeof HudArrange !== "undefined"
-          ? make(touch && ((readEntry, active) => switchMode("buttons", readEntry, active))) : null;
+          ? make(touch && ((readEntry, active) => switchMode("buttons", readEntry, active)), touch && close) : null;
         if (!editor) Log.warn("ui", "the ARRANGE HUD editor did not load — the next tap retries");
         return editor;
       });
@@ -747,23 +788,29 @@ const DockLayout = (function () {
       const observer = new MutationObserver(records => {
         if (pendingDoor && records.some(record => record.target === pendingDoor.origin)) cancelDoorOpen();
       });
-      for (const origin of [$("pmsettings"), $("pausemenu")]) {
-        if (origin) observer.observe(origin, { attributes: true, attributeFilter: ["hidden"] });
-      }
+      for (const origin of dialogs) observer.observe(origin, { attributes: true, attributeFilter: ["hidden"] });
     }
-    function openHud(door) {
-      if (editor) { editor.setEditing(!editor.isEditing(), undefined, true, { opener: door }); return; }
+    function open(mode, door) {
+      if (session || door.closest?.("[hidden], [inert]")) return;
+      const origin = currentDialog();
+      const start = () => {
+        if (origin?.hidden || door.closest?.("[hidden], [inert]")) return;
+        if (!touch) return editor.setEditing(!editor.isEditing(), undefined, true, { opener: door });
+        session = { mode, origin, opener: door, visited: new Set([mode]) };
+        setMode(mode, true, true, { opener: door });
+      };
       if (pendingDoor) return;
+      if (mode === "hud" ? editor : touch.loaded?.()) return start();
       door.setAttribute("aria-busy", "true");
-      const origin = [$("pmsettings"), $("pausemenu")].find(el => el && !el.hidden);
       const request = pendingDoor = { door, origin };
-      loadHud().then(next => {
+      (mode === "hud" ? loadHud() : touch.ready()).then(next => {
         if (pendingDoor !== request) return;
         cancelDoorOpen();
-        if (next && !origin?.hidden && !door.closest?.("[hidden]")) next.setEditing(true, undefined, true, { opener: door });
+        if (next) start();
+        else if (mode === "buttons") G.announce?.("Could not open touch controls. Tap again to retry.", 3, "coach");
       });
     }
-    btn.onclick = () => openHud(btn);
+    btn.onclick = () => open("hud", btn);
     host.insertBefore(btn, anchor.nextSibling);
     host.insertBefore(tip, btn.nextSibling);
     const display = $("pm-open-display");
@@ -772,15 +819,17 @@ const DockLayout = (function () {
       arrange.id = "pm-arrange-layout";
       arrange.type = "button";
       arrange.textContent = "ARRANGE HUD & CONTROLS";
-      arrange.onclick = () => openHud(arrange);
+      arrange.onclick = () => open("hud", arrange);
       display.parentNode.insertBefore(arrange, display.nextSibling);
     }
-    return touch ? { switchMode } : btn;
+    return touch ? { open, close, switchMode } : btn;
   }
 
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
     clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
     islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide,
+    openArrange: (mode, opener) => arrangeController?.open(mode, opener),
+    cancelArrange: () => arrangeController?.close(false),
   });
 })();

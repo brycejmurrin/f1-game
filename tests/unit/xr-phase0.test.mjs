@@ -757,7 +757,7 @@ for (const phase of ['compatible', 'renderState']) {
       return Promise.resolve();
     } };
     ctx._xrActive = false;
-    ctx._xr = ctx.TLXXr.create({ renderer: {}, canvas: {}, camera: null, gl: () => ownGL, remapClipDepth() {},
+    ctx._xr = ctx.TLXXr.create({ renderer: {}, isWebGPU: () => false, canvas: {}, camera: null, gl: () => ownGL, remapClipDepth() {},
       setActive: (on) => { ctx._xrActive = on; } });
     const gfx = vm.runInContext(`({ ${tlx.slice(from, to)} })`, ctx);
     const first = { updateRenderState() {
@@ -1461,4 +1461,31 @@ test("XrInput.mapFrame reuses one result per call and rewrites every field (no p
   assert.equal(b.latch, latch, "the caller's latch is still the one handed back");
   b.driving = false;   // xr-session.js pollInput writes this field; the next call must rewrite it
   assert.equal(XrInput.mapFrame([pad(0, 0)], {}).driving, true);
+});
+
+test('#8328 row 4: a session stuck before its first frame reads EXIT VR and the button leaves it', async () => {
+  const pending = deferred(), entered = deferred();
+  const h = xrHarness({ attach: () => { entered.resolve(); return pending.promise; } });
+  const attrs = Object.create(null);
+  let click = null;
+  const btn = { hidden: true, disabled: false, textContent: '', setAttribute(k, v) { attrs[k] = v; },
+    addEventListener(name, fn) { if (name === 'click') click = fn; } };
+  h.ctx.document = { body: { appendChild: (n) => n },
+    createElement: (tag) => (tag === 'button' ? btn : { setAttribute(k, v) { this[k] = v; } }) };
+  h.ctx.XrBoot = undefined;   // the backend gate is covered elsewhere; this is the session label
+  vm.runInContext(read('js/xr/xr-ui.js').replace(/^const\b/gm, 'var'), h.ctx, { filename: absSrc('js/xr/xr-ui.js') });
+  h.ctx.XrSession.seed(true);
+  h.ctx.XrUi.mount(h.ctx.document.body);
+  assert.equal(btn.textContent, 'ENTER VR');
+  const started = h.ctx.XrSession.start();
+  await entered.promise;
+  assert.equal(h.ctx.XrSession.isPresenting(), false, 'no first frame yet');
+  assert.equal(btn.textContent, 'EXIT VR', 'the label follows the granted session');
+  assert.equal(attrs['aria-pressed'], 'true');
+  await click(null);
+  assert.equal(h.ctx.XrSession.getSession(), null, 'the click ended the session instead of re-entering');
+  assert.equal(h.stats().requestCount, 1, 'no second requestSession');
+  pending.resolve();
+  assert.equal(await started, null);
+  assert.equal(btn.textContent, 'ENTER VR');
 });

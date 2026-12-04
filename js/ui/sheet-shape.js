@@ -47,7 +47,7 @@ window.SheetShape = (function () {
   }
 
   /* THE SECOND ANSWER: is the LIST/DETAIL pair on?
-   * `.pane-pair` (css/components.css) is the shared list-detail layout, and the
+   * `.pane-pair` (css/overlays.css) is the shared list-detail layout, and the
    * only thing the three screens using it disagree about is the width at which
    * it turns on — 400px for the garage, 620px for select and career. A container
    * query cannot take a custom property in its condition, so expressing that in

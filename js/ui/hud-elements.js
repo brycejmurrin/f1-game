@@ -1,6 +1,6 @@
 /* Apex 26 — per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD).
    Extends MAP/GAPS with independent on/off for the other chrome pieces.
-   Store key `hudElements` holds id → "on"|"off" and `relDetail: "full"`.
+   Store key `hudElements` holds visibility, panel layouts and `relDetail: "full"`.
    Missing toggles use the shipped defaults. Applies as space-separated
    body[data-hud-hide~="…"] so CSS can hide without new class tokens (cssClasses ratchet is tight).
    Checklist UI is injected at runtime into #pm-hud-details — zero shellNodes. */
@@ -10,32 +10,14 @@ const HudElements = (function () {
   const K = "hudElements";
   // MAP / GAPS / MIRROR keep their own SettingRows (auto/on/off). These are
   // the binary pieces a player often wants to clear one at a time (EA F1 25
-  // per-element HUD toggles).
-  const ELEMENTS = [
-    ["pos", "POSITION"],
-    ["lap", "LAP"],
-    ["time", "LAP TIME"],
-    ["best", "BEST"],
-    ["delta", "DELTA"],
-    ["sectors", "SECTORS"],
-    ["speed", "SPEED"],
-    ["gear", "GEARBOX"],
-    ["energy", "ENERGY"],
-    ["tyre", "TYRES"],
-    ["ot", "OVERTAKE"],
-    ["aero", "AERO"],
-    ["bb", "BRAKE BIAS"],
-    ["limits", "TRACK LIMITS"],
-    ["damage", "DAMAGE"],
-    // OPT-IN readouts (third field "off" = shipped hidden): js/ui/hud-relative.js,
-    // js/ui/hud-strategy.js, js/ui/hud-inputs.js. Stored only when it differs.
-    // REL is the one exception: BROADCAST style ships it ON (timing-board
-    // neighbour list). STANDARD / MINIMAL stay off. Fuel / tyre-temp readouts
-    // are out of scope.
-    ["rel", "RELATIVE", "off"],
-    ["strat", "STRATEGY", "off"],
-    ["inputs", "INPUTS", "off"],
-  ];
+  // per-element HUD toggles). One table (#7924 m6): the rows derive from
+  // HudLayout.WIDGETS (js/ui/hud-layout.js, earlier in the roster): the timing
+  // tower's `parts` first, then each `toggle` piece by its `check` rank.
+  // [id, label, "off" for an `optIn` readout, shipped hidden and stored only
+  // when it differs: js/ui/hud-relative.js, hud-strategy.js, hud-inputs.js].
+  // REL is the one exception: BROADCAST style ships it ON (shippedOf).
+  const W = HudLayout.WIDGETS, ELEMENTS = Object.freeze([...W.flatMap((w) => w.parts || []),
+    ...W.filter((w) => w.toggle).sort((a, b) => a.check - b.check).map((w) => [w.toggle, w.checkLabel || w.label, ...(w.optIn ? ["off"] : [])])]);
   const dflt = (e) => e[2] || "on";
   const PROFS = { standard: 1, minimal: 1, broadcast: 1 };
 
@@ -46,11 +28,11 @@ const HudElements = (function () {
 
   const store = typeof GameStore !== "undefined" ? GameStore.store : null;
   let fullRelative = false;
-  let state = readState();
+  let state;
 
   /** HUD style that decides REL's shipped default. Prefers HudLayout.profile()
-   *  (live body class while racing, else the store); falls back when layout
-   *  has not loaded yet (this file is earlier in the roster). */
+   *  (live body class while racing, else the store); falls back in node
+   *  harnesses that stub HudLayout without profile(). */
   function profileOf() {
     try {
       // typeof on a const still in TDZ throws (HudLayout.apply at eval).
@@ -100,24 +82,30 @@ const HudElements = (function () {
     // key keeps its own default (on, or off for the opt-in readouts). REL's
     // default follows the current HUD style.
     const slim = {};
-    let any = false;
     const p = store.get(K, null) ?? defaults();
     for (let i = 0; i < ELEMENTS.length; i++) {
       const id = ELEMENTS[i][0];
-      if (state[id] !== shippedOf(id) || (id === "rel" && (p?.rel === state.rel || (phone() && changedIds.includes(id))))) { slim[id] = state[id]; any = true; }
+      if (state[id] !== shippedOf(id) || (id === "rel" && (p?.rel === state.rel || (phone() && changedIds.includes(id))))) slim[id] = state[id];
     }
-    if (fullRelative) { slim.relDetail = "full"; any = true; }
-    store.set(K, any ? slim : {});
+    if (fullRelative) slim.relDetail = "full";
+    if (p.panelLayouts) slim.panelLayouts = p.panelLayouts;
+    store.set(K, slim);
   }
 
   function compactRelative() {
-    return !fullRelative && typeof document !== "undefined"
-      && !!document.body?.hasAttribute?.("data-helmet-cam") && profileOf() === "standard" && phone();
+    if (typeof document === "undefined") return false;
+    const mode = document.body?.dataset?.hudRelLayout;
+    return mode === "near" || (mode !== "full" && (mode === "auto" || !fullRelative)
+      && !!document.body?.hasAttribute?.("data-helmet-cam") && profileOf() === "standard" && phone());
   }
 
   function setFullRelative(full) {
     if (!store || full === fullRelative) return;
     const next = { ...(store.get(K, null) ?? defaults()) };
+    if (next.panelLayouts?.rel) {
+      const { rel, ...otherPanels } = next.panelLayouts;
+      next.panelLayouts = otherPanels;
+    }
     if (full) next.relDetail = "full";
     else delete next.relDetail;
     const before = applies;
@@ -245,7 +233,7 @@ const HudElements = (function () {
     list.id = "pm-hud-elements-list";
     for (let i = 0; i < ELEMENTS.length; i++) {
       const id = ELEMENTS[i][0], label = ELEMENTS[i][1];
-      if (id === "rel") {
+      if (ELEMENTS[i][2] && !ELEMENTS[i - 1][2]) {   // before the first opt-in readout (row 0 is never one)
         const heading = document.createElement("p");
         heading.className = "adv-help";
         heading.style.gridColumn = "1 / -1";

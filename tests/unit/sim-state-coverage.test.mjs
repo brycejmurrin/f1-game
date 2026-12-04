@@ -13,12 +13,12 @@
  * own function reads is a local and is not listed.
  *
  * OWNED means: the part is registered by js/core/sim-state.js (checked in the
- * VM), and for a "reset" part, the module's reset() assigns the `let`. A
- * "race" part owns a `let` only through capture/restore; none does yet.
+ * VM), and for a "reset" or "continues" part, the module's reset() assigns the
+ * `let`. A "race" part owns a `let` only through capture/restore; none does yet.
  *
  * Race control (js/race/race-control.js `st`) is one object with
- * snapshot()/load() (#7931 member 1) but no part yet: its registration is
- * #7931 member 2, which moves `st` from KNOWN_UNOWNED to OWNED.
+ * snapshot()/load() (#7931 member 1), owned by the "continues" part
+ * raceControl (#7931 member 2): clear() runs its reset(), st = blankState().
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -34,15 +34,18 @@ const read = (f) => fs.readFileSync(new URL(f, ROOT), "utf8");
 // module must assign every listed let in its reset().
 const OWNED = {
   "js/physics/incident-sim.js": { part: "incidents", lets: ["_fallbacks", "_forced", "_handbacks", "_incidents", "_lastKind", "_promoted", "_seq", "_tick"] },
-  "js/physics/debris-world.js": { part: "debris", lets: ["_active", "_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
-    "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal", "_stepSkips", "_tick"] },
+  "js/physics/debris-world.js": { part: "debris", lets: ["_active", "_stepSkips", "_tick"] },
+  // The pools' counters (LAZY_DEBRIS, #8255): DebrisWorld.reset() calls DebrisPools' reset(), which assigns them.
+  "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
+    "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal"] },
+  "js/race/race-control.js": { part: "raceControl", lets: ["st"] },
 };
 // KNOWN_UNOWNED: file → lets no part owns yet. Shrink-only. A file with none
 // still stays listed: it is in the census.
 const KNOWN_UNOWNED = {
   "js/race/race-control.js": [
     "_s8Done", "allowFlag", "enabled", "flagFell", "gripMemo", "gripWin", "lineCars", "ringCars", "ringOk",
-    "ringTotal", "st", "stopSrc"
+    "ringTotal", "stopSrc"
   ],
   "js/race/damage.js": [],
   "js/race/lap-record.js": ["live"],   // the newest bag current() hands SimState's sectorValid part: a handle, not race state
@@ -60,12 +63,14 @@ const KNOWN_UNOWNED = {
   "js/race/jump-start-penalty.js": ["cueHold", "cueShown"],
   "js/physics/incident-sim.js": ["G", "_c1", "_r2", "_r3", "onLapInvalidated"],
   "js/physics/debris-world.js": [
-    "G", "RAPIER", "_breakBarriers", "_cap", "_capOverride", "_capRev", "_carForce", "_cnx", "_cnz",
-    "_colliderCar", "_drawPoseGen", "_dynCars", "_enabled", "_events", "_floorY", "_furn", "_furnHandles",
-    "_furnList", "_furnS", "_furnSortedFor", "_furnSortedN", "_furnTrack", "_loadErr", "_loadPromise",
-    "_loadState", "_loadTries", "_loadUnsupported", "_marbleCap", "_marbleGripOn", "_marbles", "_mirrors",
-    "_mpH", "_mpHum", "_mpOk", "_mpS", "_mpX", "_panelHandles", "_panels", "_queue", "_slots", "_spallCool",
-    "_worldGen", "_worldTrack", "n", "sourcedTotal", "timer", "world"
+    "G", "RAPIER", "_P", "_breakBarriers", "_capOverride", "_capRev", "_colliderCar", "_drawPoseGen", "_dynCars",
+    "_enabled", "_events", "_floorY", "_furnList", "_furnTrack", "_loadErr", "_loadPromise", "_loadState",
+    "_loadTries", "_loadUnsupported", "_marbleGripOn", "_mirrors", "_mpH", "_mpHum", "_mpOk", "_mpS", "_mpX",
+    "_worldGen", "_worldTrack", "timer", "world"
+  ],
+  "js/physics/debris-pools.js": [
+    "_cap", "_carForce", "_cnx", "_cnz", "_furn", "_furnHandles", "_furnS", "_furnSortedFor", "_furnSortedN",
+    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "n", "sourcedTotal"
   ],
   "js/physics/collide.js": [
     "_arcL", "_arcNB", "_arcWidth", "_colCbLast", "_colCbRub", "_colShifted", "_colTouched", "motion",
@@ -83,7 +88,7 @@ const KNOWN_UNOWNED = {
   "js/physics/ai-band.js": ["_mode"],
   "js/physics/aero-zones.js": ["zones"],
 };
-const UNOWNED_CEILING = 166;   // lower it when an entry goes; never raise it
+const UNOWNED_CEILING = 165;   // lower it when an entry goes; never raise it
 
 function walkNodes(node, visit, parent) {
   if (!node || typeof node.type !== "string") return;
@@ -167,7 +172,7 @@ test("an owned let names a registered part, and a reset part's reset() assigns i
     assert.ok(life[part], `${file}: part ${part} is registered`);
     const live = new Set(stateLets(read(file)));
     for (const l of lets) assert.ok(live.has(l), `${file} ${l}: gone — drop it from OWNED`);
-    if (life[part] === "reset") {
+    if (life[part] === "reset" || life[part] === "continues") {
       const assigned = resetAssigns(read(file));
       for (const l of lets) assert.ok(assigned.has(l), `${file} ${l}: the ${part} part resets it only if reset() assigns it`);
     }

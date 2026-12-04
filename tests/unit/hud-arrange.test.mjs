@@ -31,7 +31,10 @@ function visibilityPolicy(elements, stored = {}, rows = {}, environment = {}) {
   loadDom(ctx);
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);
-  loadUiShape(ctx); vm.runInContext(POLICY.replace(/^const\b/gm, 'var'), ctx);
+  loadUiShape(ctx);
+  // UiShape.phone() is HudLayout's phone test (#7924 m6): follow the HudElements stub's answer.
+  if (elements && elements.phone) vm.runInContext('UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => HudElements.phone() }));', ctx);
+  vm.runInContext(POLICY.replace(/^const\b/gm, 'var'), ctx);
   return ctx.HudLayout;
 }
 
@@ -489,7 +492,7 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
-  assert.equal(tools.textContent, "Arrange");
+  assert.equal(tools.textContent, "Tools");
   assert.equal(tools.getAttribute("aria-expanded"), "false");
   assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
@@ -670,12 +673,13 @@ test("Notch right fits an Edge space readout to the right gutter above the islan
   assert.deepEqual(map.getBoundingClientRect(), mapBefore);
 });
 
-test("Fit keeps custom Notch right Edge space Gaps in the map stack", () => {
-  for (const { island, edge, start, expectedLeft } of [
-    { island: "right", edge: true, start: { left: 28, top: 194 }, expectedLeft: 16 },
-    { island: "right", edge: false, start: { left: 28, top: 194 }, expectedLeft: 192 },
-    { island: "right", edge: true, start: { left: 192, top: 8 }, expectedLeft: 192 },
-    { island: "left", edge: true, start: { left: 28, top: 194 }, expectedLeft: 192 },
+test("Fit puts Gaps beside the top of the map in every phone bank", () => {
+  for (const { island, edge, start } of [
+    { island: "shared", edge: true, start: { left: 28, top: 194 } },
+    { island: "right", edge: true, start: { left: 28, top: 194 } },
+    { island: "right", edge: false, start: { left: 28, top: 194 } },
+    { island: "right", edge: true, start: { left: 192, top: 8 } },
+    { island: "left", edge: true, start: { left: 28, top: 194 } },
   ]) {
     const e = editor("gaps", {
       island, phone: true, layoutWidth: 852, layoutHeight: 393,
@@ -688,8 +692,8 @@ test("Fit keeps custom Notch right Edge space Gaps in the map stack", () => {
     if (edge) e.ids.get("hud-arrange-edge").onclick();
     e.ids.get("hud-arrange-fit").onclick();
     const gaps = e.ids.get("gaps").getBoundingClientRect();
-    assert.ok(Math.abs(gaps.left - expectedLeft) < 1e-6, JSON.stringify({ island, edge, start, gaps }));
-    assert.ok(Math.abs(gaps.top - (expectedLeft === 16 ? 174 : 8)) < 1e-6);
+    assert.ok(Math.abs(gaps.left - 192) < 1e-6, JSON.stringify({ island, edge, start, gaps }));
+    assert.ok(Math.abs(gaps.top - 8) < 1e-6);
   }
 });
 
@@ -723,7 +727,7 @@ test("Fit moves Sectors and Limits together to the notch-left pedal edge and Und
 });
 
 test("Fit preserves stock notch banks, follows edited pedals and honors safe mode", () => {
-  for (const [island, pedalRight, expected] of [["left", 836, 836], ["right", 800, 836], ["left", 804, 804], ["safe", 836, 789]]) {
+  for (const [island, pedalRight, expected] of [["shared", 793, 836], ["left", 836, 836], ["right", 800, 836], ["left", 804, 804], ["safe", 836, 789]]) {
     const e = editor("sectors", {
       island, phone: true, width: 852, height: 393, layoutWidth: 852, layoutHeight: 393,
       insets: { "--sal": "59px", "--sar": "59px", "--sab": "20px" },
@@ -839,7 +843,7 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
   assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
   assert.equal(status.hidden, false);
-  assert.equal(status.textContent, "Could not open touch controls. Tap Save → Controls to retry.");
+  assert.equal(status.textContent, "Could not open touch controls. Tap Controls to retry.");
   assert.equal(button.disabled, false);
   assert.equal(e.doc.activeElement, button);
 });
@@ -1095,6 +1099,13 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
     }
   }
   assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');
+  const appearance = e.ids.get('hud-arrange-vis').parentNode.parentNode;
+  const colors = appearance.children.find(el => el.getAttribute('aria-label')?.startsWith('Color to edit'));
+  const raceButtons = colors.children.find(el => el.tagName === 'OPTGROUP');
+  assert.equal(raceButtons.label, 'Race buttons');
+  assert.deepEqual(raceButtons.children.map(el => el.value), [
+    'camera-fill', 'camera-text', 'camera-border', 'pause-fill', 'pause-text', 'pause-border',
+  ]);
   toggle.onclick();
   assert.equal(tools.hidden, true);
 });

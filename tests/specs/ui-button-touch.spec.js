@@ -1093,6 +1093,76 @@ for (const shape of [
   });
 });
 
+test.describe("Race Arrange workspace", () => {
+  test.use({ ...uiTestOptions({ touch: true, viewport: LANDSCAPE, deviceScaleFactor: 1 }) });
+
+  test("Appearance opens on the first tap and both tabs save only on Apply", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("apex26.steerMode", "buttons"));
+    await page.goto("/");
+    await waitReady(page);
+    await page.evaluate(() => window.__apex.headless(true));
+    await page.locator("#mb-settings").tap();
+    await page.locator("#pm-open-appearance").tap();
+    await page.locator("#appearance-arrange-screen").selectOption("hud");
+    const launcher = page.locator("#appearance-arrange button.arrange-route");
+    expect(await page.evaluate(() => typeof HudArrange)).toBe("undefined");
+    await launcher.tap();
+    await expect(page.locator("#hud-arrange-bar")).toBeVisible();
+    await page.locator("#hud-arrange-cancel").tap();
+    await expect(launcher).toBeFocused();
+    await page.locator("#pm-settings-close").tap();
+    const savedSettings = () => page.evaluate(() => Object.fromEntries([
+      "hudLayout", "dockLayout", "hudBtnScale", "hudScale", "hudBtnShape", "hudBotKeep", "hudIslandLayout",
+    ].map(key => [key, localStorage.getItem("apex26." + key)])));
+    const baseline = await savedSettings();
+    const arrange = page.locator("#pm-arrange-layout");
+    const hudNotch = page.locator("#hud-arrange-notch-guide");
+    const hudElement = page.locator("#hud-arrange-element");
+    const buttons = page.locator("#dock-edit-bar");
+    const control = key => buttons.locator(`[data-k="${key}"]`);
+
+    async function editBothTabs() {
+      await arrange.tap();
+      await hudNotch.selectOption("right");
+      await hudElement.selectOption("map");
+      await page.locator("#hud-arrange-move").tap();
+      await page.locator("#hud-arrange-right").tap();
+      await page.locator("#hud-arrange-switch").tap();
+      await expect(control("notch")).toHaveValue("right");
+      await control("tools").tap();
+      await control("target").selectOption("btn-throttle");
+      await control("section").selectOption("shape");
+      await control("width").selectOption("125");
+      await control("notch").selectOption("off");
+      await control("target").selectOption("all");
+      await control("section").selectOption("size");
+      await control("smaller").tap();
+      expect(await savedSettings()).toEqual(baseline);
+    }
+
+    await editBothTabs();
+    await control("switch").tap();
+    await expect(hudNotch).toHaveValue("off");
+    await expect(hudElement).toHaveValue("map");
+    await page.locator("#hud-arrange-cancel").tap();
+    await expect(arrange).toBeFocused();
+    expect(await savedSettings()).toEqual(baseline);
+
+    await editBothTabs();
+    await page.locator("#dock-edit-done").tap();
+    await expect(arrange).toBeFocused();
+    const saved = await savedSettings();
+    expect(saved.hudLayout).not.toBe(baseline.hudLayout);
+    expect(JSON.parse(saved.hudLayout).byIsland.right).toBeDefined();
+    expect(JSON.parse(saved.dockLayout).byIsland.right.buttons.controls["btn-throttle"].width).toBe(125);
+    expect(saved.hudBtnScale).not.toBe(baseline.hudBtnScale);
+    expect(saved.hudIslandLayout).toBe(baseline.hudIslandLayout);
+    await page.reload();
+    await waitReady(page);
+    expect(await savedSettings()).toEqual(saved);
+  });
+});
+
 test.describe("HUD — ARRANGE HUD on-screen editor", () => {
   // The on-screen editor for MOVE & SIZE (js/ui/hud-arrange.js). Landscape touch:
   // the player this exists for, and the shape where pieces meet the docks.
@@ -1330,6 +1400,8 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
       }
     });
     await page.locator("#pm-hud-arrange").click();
+    // The first tap loads hud-arrange.js through ScriptLoader; data-hl-arr is tagged only once Arrange is on (#8574).
+    await expect(page.locator("#pm-hud-arrange")).toHaveAttribute("aria-pressed", "true");
     await page.evaluate(() => {
       for (const id of ["rel", "strat", "inputs"]) HudLayout.set(id, { s: 200 });
       GameHud.invalidateFit();
@@ -1438,7 +1510,7 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     expect(await page.evaluate(() => HudLayout.get("announce")), "RESET restores the factory placement").toEqual(factory.v);
   });
 
-  test("rotation exits Arrange and keeps restored Settings interactive above Pause", async ({ page }) => {
+  test("rotation exits both Arrange drafts and keeps restored Settings interactive above Pause", async ({ page }) => {
     await page.goto("/");
     await waitReady(page);
     await page.evaluate(() => window.__apex.headless(true));
@@ -1447,8 +1519,22 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await page.locator("#pm-hud-details > summary").click();
     await page.locator("#pm-hud-arrange").click();
     await page.waitForFunction(() => document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
+    const savedLayouts = () => page.evaluate(() =>
+      ["hudLayout", "dockLayout"].map(key => localStorage.getItem("apex26." + key)));
+    const before = await savedLayouts();
+    await page.locator("#hud-arrange-element").selectOption("map");
+    await page.locator("#hud-arrange-move").click();
+    await page.locator("#hud-arrange-right").click();
+    await page.locator("#hud-arrange-switch").click();
+    const control = key => page.locator(`#dock-edit-bar [data-k="${key}"]`);
+    await control("target").selectOption("btn-brake");
+    await control("tools").click();
+    await control("section").selectOption("shape");
+    await control("width").selectOption("125");
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => !document.body.hasAttribute("data-hud-arrange"), null, { polling: 100, timeout: BOOT_MS });
+    await expect(page.locator("#dock-edit-bar")).toBeHidden();
+    await expect(page.locator("#hud-arrange-bar")).toBeHidden();
+    expect(await savedLayouts()).toEqual(before);
     await page.setViewportSize(LANDSCAPE);
     await page.waitForFunction(() => document.getElementById("rotate-device").getAttribute("aria-hidden") === "true", null, { polling: 100, timeout: BOOT_MS });
     await expect(page.locator("#pmsettings")).toBeVisible();

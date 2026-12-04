@@ -1,0 +1,2 @@
+Fixed: The iPhone 15 Shared and notch HUD presets use the same outside steering and telemetry rails. Gaps sits beside the top of the map in all three layouts, long flag labels fit under the map, and expanded telemetry has more room above the driving controls.
+Fixed: The automatic Relative card lines up below race messages on the iPhone 15 layouts and moves beneath Gaps when its rows need more room.

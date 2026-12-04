@@ -24,9 +24,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const GENERATORS = [
@@ -218,6 +217,21 @@ test("docs/DEBUG-HOOKS.md: the hook index names every __apex hook plus the agent
   // Hand sections survived around the block.
   assert.match(doc, /^## Catalog & meta/m);
   assert.match(doc, /^## Agent world view/m);
+});
+
+test("the hook index: a same-line trailing comment summarises its own hook, not the next one (#8329)", async () => {
+  // `ersForecast(o) { … },   // ERS energy forecast …` sat directly above
+  // setPhysics, so the index filed the ERS sentence under setPhysics — and an
+  // agent reaching for an ERS forecast called the hook that writes G.PACE.
+  // The doc is the generator's output (--check above), so the generator is the subject.
+  const { sourceHooks } = await import("../../tools/gen/gen-hooks-table.mjs");
+  const summary = new Map(sourceHooks().map((h) => [h.name, h.summary]));
+  const has = (name, words) => (summary.get(name) || "").includes(words);
+  assert.ok(has("ersForecast", "ERS energy forecast"), `ersForecast: ${summary.get("ersForecast")}`);
+  assert.ok(!has("setPhysics", "ERS"), `setPhysics: ${summary.get("setPhysics")}`);
+  assert.ok(has("seed", "sim RNG position"), `seed: ${summary.get("seed")}`);
+  assert.ok(!has("garageAero", "A/B switch"), `garageAero: ${summary.get("garageAero")}`);
+  assert.ok(has("garagePrewarm", "A/B switch"), `garagePrewarm: ${summary.get("garagePrewarm")}`);
 });
 
 test("the consumer column credits a slider to files that read the TUNE, not to homonyms", () => {

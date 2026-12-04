@@ -18,10 +18,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("tail-light selection reuses capacity through sorting, shrink and regrowth", () => {
   const source = readFileSync(path.join(ROOT, "js/lighting/frame-lights.js"), "utf8");

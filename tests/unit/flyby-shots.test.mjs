@@ -16,15 +16,14 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { gameSource } from "../helpers/game-source.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 import { fleetFindings, variedAudit } from "../helpers/flyby-audit-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
@@ -385,7 +384,7 @@ test("perf P6: solve() resolves the reduce-motion media query once, not every fr
 test("the shipped flyby never puts the eye inside a building", async () => {
   for (const id of CIRCUITS) {
     const bad = await withTrack(id, (track, g) => {
-      const FlybySeq = g.sandbox.FlybySeq, Tracks = g.sandbox.Tracks;
+      const FlybySeq = g.sandbox.FlybySeq, FlybyClear = g.sandbox.FlybyClear, Tracks = g.sandbox.Tracks;
       const hits = [];
       const shots = FlybySeq.DEFAULT;
       FlybySeq.reset();
@@ -399,7 +398,7 @@ test("the shipped flyby never puts the eye inside a building", async () => {
         // the start straight, and the closing low shot was "inside" it. The
         // claim being made is that the camera is over the ROAD, so test THAT —
         // the track's own half-width — instead of exempting it silently.
-        if (FlybySeq.onRoadPose(shot.eye[0]) && FlybySeq.onRoadPose(shot.eye[1])) {
+        if (FlybyClear.onRoadPose(shot.eye[0]) && FlybyClear.onRoadPose(shot.eye[1])) {
           const pr = Tracks.project(track, v.eye[0], v.eye[2], null, v.eye[1]);
           if (!pr || Math.abs(pr.lat) > 12) {
             hits.push(`u=${u.toFixed(2)} shot=${v.id} claims to be on the road but sits ` +
@@ -409,7 +408,7 @@ test("the shipped flyby never puts the eye inside a building", async () => {
         }
         // Everywhere else, a margin of 0: clearEye() already lifted with its own
         // margin, so any containment here means the lift found no way out.
-        const hit = FlybySeq.insideProp(track, v.eye, 0);
+        const hit = FlybyClear.insideProp(track, v.eye, 0);
         if (hit) hits.push(`u=${u.toFixed(2)} shot=${v.id} inside ${hit.kind} ` +
           `(${hit.w}x${hit.h}x${hit.d} at ${hit.x},${hit.y},${hit.z})`);
       }
@@ -544,12 +543,12 @@ test("sparse scenery hulls are not treated as solid", async () => {
   // 5 % fill is a run of kerbing; counting it solid would lift every shot into
   // the sky and the flyby would show nothing but rooftops.
   await withTrack("monza", (track, g) => {
-    const FlybySeq = g.sandbox.FlybySeq;
-    assert.equal(FlybySeq.isSolid({ kind: "structure", fill: 0.05, h: 1.3 }), false);
-    assert.equal(FlybySeq.isSolid({ kind: "structure", fill: 0.6, h: 12 }), true);
-    assert.equal(FlybySeq.isSolid({ kind: "building", h: 14 }), true);
-    assert.equal(FlybySeq.isSolid({ kind: "bush", h: 1.2 }), false);
-    const solid = FlybySeq.blockers(track);
+    const FlybyClear = g.sandbox.FlybyClear;
+    assert.equal(FlybyClear.isSolid({ kind: "structure", fill: 0.05, h: 1.3 }), false);
+    assert.equal(FlybyClear.isSolid({ kind: "structure", fill: 0.6, h: 12 }), true);
+    assert.equal(FlybyClear.isSolid({ kind: "building", h: 14 }), true);
+    assert.equal(FlybyClear.isSolid({ kind: "bush", h: 1.2 }), false);
+    const solid = FlybyClear.blockers(track);
     assert.ok(solid.length > 0, "monza has some solid scenery to avoid");
     assert.ok(solid.length < track.props.list.length,
       "not every prop counts as solid, or the lift has nothing to aim for");
@@ -946,7 +945,7 @@ test("the clearance grid index finds exactly what a full scan finds", async () =
   // insideProp/clearTrees query a grid instead of scanning every box (Monza's
   // turn-first took 1.35 s to plan). Same answer, same first hit, everywhere.
   await withTrack("monza", (track, g) => {
-    const F = g.sandbox.FlybySeq, b = F.blockers(track), B = F.bounds(track);
+    const F = g.sandbox.FlybySeq, C = g.sandbox.FlybyClear, b = C.blockers(track), B = F.bounds(track);
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const scan = (p, m) => { for (const r of b) if (Math.abs(p[0] - r.x) < r.w / 2 + m && Math.abs(p[2] - r.z) < r.d / 2 + m && p[1] > r.y - r.h / 2 - m && p[1] < r.y + r.h / 2 + m) return r; return null; };
     let hits = 0;
@@ -955,7 +954,7 @@ test("the clearance grid index finds exactly what a full scan finds", async () =
       const p = i % 2 ? [pick.x + (rnd() - 0.5) * pick.w * 1.4, pick.y + (rnd() - 0.5) * pick.h, pick.z + (rnd() - 0.5) * pick.d * 1.4]
                       : [B.x + (rnd() - 0.5) * B.rad * 2, rnd() * 40, B.z + (rnd() - 0.5) * B.rad * 2];
       const m = [0, 2.5, 7][i % 3];
-      const want = scan(p, m), got = F.insideProp(track, p, m);
+      const want = scan(p, m), got = C.insideProp(track, p, m);
       assert.equal(got, want, `point ${p.map((v) => v.toFixed(1))} margin ${m}`);
       if (want) hits++;
     }
@@ -1414,4 +1413,26 @@ test("F4: syncPresentation() looks #loading up once, not every frame", () => {
   el.isConnected = false;   // a rebuilt shell: the stale node is dropped
   F.syncPresentation({ sectors: 0, dip: 0, dipMs: 150 }, false);
   assert.equal(lookups, 2);
+});
+
+// #8343 row 6: reset() owns the dip timer syncPresentation armed; a stale timer must not
+// clear the next run's dip.
+test("#8343: reset() clears the loading dip timer and its dip mark", () => {
+  const timers = new Map(); let next = 1;
+  const el = { isConnected: true, dataset: { phase: "run" } };
+  const F = loadFlybyRuntime({
+    setTimeout: (fn) => { timers.set(next, fn); return next++; },
+    clearTimeout: (id) => { timers.delete(id); },
+    document: { getElementById: (id) => (id === "loading" ? el : null) },
+  });
+  F.syncPresentation({ sectors: 0, dip: 1, dipMs: 150 }, true);
+  assert.equal(el.dataset.dip, "", "a cut marks the dip");
+  assert.equal(timers.size, 1, "and arms one timer");
+  F.reset();
+  assert.equal(timers.size, 0, "reset() cancels the armed timer (fails before: it survived)");
+  assert.ok(!("dip" in el.dataset), "and does the timer's job: the dip mark goes with it");
+  F.syncPresentation({ sectors: 0, dip: 1, dipMs: 150 }, true);   // the new run's first cut
+  assert.equal(timers.size, 1);
+  F.reset(); F.reset();   // idempotent with nothing armed
+  assert.equal(timers.size, 0);
 });

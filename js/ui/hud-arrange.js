@@ -136,12 +136,13 @@ const HudArrange = (() => {
     return { l: best.l, t: best.t };
   }
 
-  function create(G, { previewControls, switchToButtons } = {}) {
+  function create(G, { previewControls, switchToButtons, close } = {}) {
     if (typeof document === "undefined" || typeof HudLayout === "undefined" || !HudLayout.ELEMENTS) return null;
     Log.info("ui", "HudArrange.create");
     const { $ } = G;   // game.js's literal-id lookup (no dynamic getElementById here: tree ratchet)
     const ELEMENTS = HudLayout.ELEMENTS;   // [id, label, selector, origin]
-    let editing = false;
+    let editing = false, draftOpen = false;
+    const requestClose = (accept, restore = true) => close ? close(accept, restore) : setEditing(false, restore, accept);
     let drag = null;       // { id, pid, startX, startY, orig }
     let pinch = null;      // { id, pid, d0, s0 } — the second pointer
     const pointers = new Map();   // pointerId -> {x, y}
@@ -155,7 +156,7 @@ const HudArrange = (() => {
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     const history = [], sections = {};
-    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, undo, edgeToggle;
+    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, panelDraft = {}, undo, edgeToggle;
     let toolPanel, sectionPicker, toolSection = "place", referencePick, referenceAction, applyAlignment, referenceChoices = [];
     let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [];
     let phonePreset, useShared, copyNotch;
@@ -167,7 +168,7 @@ const HudArrange = (() => {
     }
     const layoutSnapshot = (side = undefined) => HudLayout.arrangeSnapshot(context.set, context.profile, side);
     const locked = id => !!locks[editSide]?.includes(id);
-    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft},
+    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft}, panels: panelDraft,
       locks: { ...locks }, bankMirrors, colors: HudLayout.colors?.snapshot() });
     function selectIsland(side) {
       editSide = notch.value = side;
@@ -176,14 +177,8 @@ const HudArrange = (() => {
       if (!Object.hasOwn(initial, side)) initial[side] = layoutSnapshot();
     }
     function changedOnAnotherSide() {
-      let changed = false;
-      for (const [side, before] of Object.entries(initial)) {
-        if (side === editSide) continue;
-        document.body.setAttribute("data-hud-edit-island", side);
-        changed ||= JSON.stringify(before) !== JSON.stringify(layoutSnapshot());
-      }
-      document.body.setAttribute("data-hud-edit-island", editSide);
-      return changed;
+      return Object.entries(initial).some(([side, before]) => side !== editSide
+        && JSON.stringify(before) !== JSON.stringify(layoutSnapshot(side === "off" ? "" : side)));
     }
     function remember() {
       const snap = snapshot(), last = history[history.length - 1];
@@ -203,6 +198,7 @@ const HudArrange = (() => {
       selectIsland(previous.side);
       HudLayout.restoreSnapshot(context.set, context.profile, previous.layout);
       visibilityDraft = previous.choices;
+      setPanelDraft(previous.panels);
       locks = previous.locks;
       bankMirrors = previous.bankMirrors;
       HudLayout.colors?.preview(previous.colors);
@@ -219,13 +215,33 @@ const HudArrange = (() => {
       if (!colorPart || selected === colorElement) return;
       colorElement = selected;
       colorPart.textContent = "";
-      for (const part of HudLayout.colors.options(selected)) {
-        const option = document.createElement("option");
-        option.value = part.id;
-        option.textContent = part.label;
-        colorPart.appendChild(option);
+      for (const part of HudLayout.colors.options(selected)) appendOption(colorPart, part.id, part.label);
+      const raceButtons = document.createElement("optgroup");
+      raceButtons.label = "Race buttons";
+      for (const id of ["camera", "pause"]) {
+        for (const part of HudLayout.colors.options(id)) appendOption(raceButtons, part.id, part.label);
       }
+      colorPart.appendChild(raceButtons);
       paintColor();
+    }
+    let panelPicker, panelElement;
+    function setPanelDraft(draft) {
+      panelDraft = draft;
+      HudLayout.colors?.panels?.preview(draft);
+    }
+    function paintPanelPicker() {
+      if (!panelPicker) return;
+      if (selected !== panelElement) {
+        panelElement = selected;
+        const options = HudLayout.colors.panels.choices(selected);
+        panelPicker.hidden = !options.length;
+        panelPicker.textContent = "";
+        if (options.length) {
+          appendOption(panelPicker, "auto", "Layout: Auto");
+          for (const [id, label] of options) appendOption(panelPicker, id, "Layout: " + label);
+        }
+      }
+      if (!panelPicker.hidden) panelPicker.value = HudLayout.colors.panels.value(selected);
     }
 
     const hasEls = () => typeof HudElements !== "undefined" && HudElements && typeof HudElements.isOn === "function";
@@ -306,7 +322,7 @@ const HudArrange = (() => {
       move.setAttribute("aria-controls", "hud-arrange-tools");
       notch = document.createElement("select");
       notch.id = "hud-arrange-notch-guide";
-      notch.setAttribute("aria-label", "Layout and cutout side");
+      notch.setAttribute("aria-label", "Layout to edit");
       notch.setAttribute("data-arrows", "own");
       notch.style.cssText = selectCss;
       for (const side of ["off", "left", "right"]) {
@@ -337,21 +353,26 @@ const HudArrange = (() => {
       }, "hud-arrange-end-preview");
       header.appendChild(endPreview);
       if (switchToButtons) {
-        switchButton = mk("Save → Controls", "Save → Controls. Save HUD edits and arrange touch controls", async () => {
-          const from = context;
-          const active = () => editing && context === from;
+        const hudMode = mk("HUD", "Arrange HUD panels", null, "hud-arrange-mode-hud");
+        hudMode.setAttribute("aria-pressed", "true");
+        hudMode.setAttribute("aria-disabled", "true");
+        header.appendChild(hudMode);
+        switchButton = mk("Controls", "Arrange touch controls", async () => {
+          const generation = focusGeneration;
+          const active = () => editing && generation === focusGeneration;
           switchButton.disabled = true;
           const switched = await switchToButtons(() => ({ side: notch.value, opener }), active);
           switchButton.disabled = false;
           if (!switched && active()) {
-            after("Could not open touch controls. Tap Save → Controls to retry.");
+            after("Could not open touch controls. Tap Controls to retry.");
             switchButton.focus?.();
           }
         }, "hud-arrange-switch");
+        switchButton.setAttribute("aria-pressed", "false");
         header.appendChild(switchButton);
       }
-      header.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
-      const apply = mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done");
+      header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
+      const apply = mk("Apply", "Apply arrangement edits", () => requestClose(true), "hud-arrange-done");
       header.appendChild(apply);
 
       toolPanel = document.createElement("div");
@@ -460,9 +481,22 @@ const HudArrange = (() => {
         ghosts(); after();
       } });
       appearance.appendChild(visibilityRow);
+      if (HudLayout.colors?.panels) {
+        panelPicker = document.createElement("select");
+        panelPicker.id = "hud-arrange-panel-layout";
+        panelPicker.setAttribute("aria-label", "Panel layout");
+        panelPicker.setAttribute("data-arrows", "own");
+        panelPicker.style.cssText = selectCss + "width:200px;max-width:100%;";
+        panelPicker.onchange = () => {
+          remember();
+          setPanelDraft({ ...panelDraft, [selected]: panelPicker.value });
+          after();
+        };
+        appearance.appendChild(panelPicker);
+      }
       if (HudLayout.colors) {
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Color to edit for selected HUD element");
+        colorPart.setAttribute("aria-label", "Color to edit for the selected HUD panel or race buttons");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
@@ -571,6 +605,7 @@ const HudArrange = (() => {
     function paintBar(clash, message, rects) {
       if (!bar) return;
       selectColors();
+      paintPanelPicker();
       const cur = selected ? current(selected) : null;
       if (picker && selected) picker.value = selected;
       const card = HudLayout.cardSizing?.(selected);
@@ -598,7 +633,7 @@ const HudArrange = (() => {
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
-      move.textContent = expanded ? "Close tools" : "Arrange";
+      move.textContent = "Tools";
       move.setAttribute("aria-label", expanded ? "Close tools" : "Open arrange tools. Arrow keys move the selected HUD element");
       move.setAttribute("aria-expanded", String(expanded));
       toolPanel.hidden = !expanded;
@@ -629,14 +664,13 @@ const HudArrange = (() => {
       const r = HudLayout.maxRect ? HudLayout.maxRect(id, el) : el.getBoundingClientRect();
       return { id, l: r.left, t: r.top, r: r.right, b: r.bottom };
     }
-    function cutoutBox() {
-      if (editSide === "off" || document.documentElement.getAttribute?.("data-hud-cutout-guide") === "safe") return null;
-      const s = globalThis.getComputedStyle?.(document.documentElement, "::after");
+    function cutoutBox(side, pseudo) {
+      const s = globalThis.getComputedStyle?.(document.documentElement, pseudo);
       if (!s) return null;
       const w = parseFloat(s.width), h = parseFloat(s.height), t = parseFloat(s.top) - h / 2;
-      const l = editSide === "right" ? layoutWH()[0] - w - parseFloat(s.right) : parseFloat(s.left);
+      const l = side === "right" ? layoutWH()[0] - w - parseFloat(s.right) : parseFloat(s.left);
       if (s.content === "none" || !(w > 0 && h > 0) || !Number.isFinite(l + t)) return null;
-      return { id: "#cutout", l, t, r: l + w, b: t + h };
+      return { id: "#cutout-" + side, l, t, r: l + w, b: t + h };
     }
     function rectsNow() {
       const out = [];
@@ -652,8 +686,14 @@ const HudArrange = (() => {
         const r = el.getBoundingClientRect();
         out.push({ id: "#" + (el.id || el.className), l: r.left, t: r.top, r: r.right, b: r.bottom });
       }
-      const cutout = cutoutBox();
-      if (cutout) out.push(cutout);
+      const root = document.documentElement;
+      if (root.getAttribute?.("data-hud-cutout-guide") !== "safe") {
+        const shared = root.getAttribute?.("data-hud-island") === "shared";
+        const cutout = (shared || editSide !== "off") && cutoutBox(shared ? "left" : editSide, "::after");
+        const other = shared && cutoutBox("right", "::before");
+        if (cutout) out.push(cutout);
+        if (other) out.push(other);
+      }
       return out;
     }
     function markClashes(rects) {
@@ -877,7 +917,7 @@ const HudArrange = (() => {
         r: Math.min(safe.right, Math.max(map.r, w * .34)), b: Math.min(safe.bottom, h * .8) };
       if (axis === "top") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t),
         r: Math.min(safe.right, tower.l - FIT_GAP), b: Math.min(safe.bottom, h * .28) };
-      const band = edge && island === "right" && above && DockLayout.islandHudBand(w);
+      const band = edge && above && DockLayout.islandHudBand(w);
       return { l: Math.max(safe.left, w * .55), t: safe.top,
         r: band ? band.right : Math.min(safe.right, pedalRight), b: Math.min(safe.bottom, band ? band.bottom : h * .55) };
     }
@@ -920,20 +960,15 @@ const HudArrange = (() => {
       const island = document.documentElement.getAttribute?.("data-hud-island");
       const geometry = { w, h, map, tower, island, pedalRight: pedals.length ? envelope(pedals).r : w };
       const above = { ...geometry, above: true };
-      const stock = (island === "left" || island === "right") && canApplyPhoneHud() ? HudLayoutEditor.phoneHelmetPreset(editSide) : {};
+      const stock = island && island !== "safe" && canApplyPhoneHud() ? HudLayoutEditor.phoneHelmetPreset(editSide) : {};
       const matchesStock = id => {
         const value = current(id);
         return stock[id] && Object.entries(stock[id]).every(([key, expected]) => value[key] === expected);
       };
       const stockMap = !stock.map || matchesStock("map"), stockTower = !stock.tower || matchesStock("tower");
       const stockPedals = island !== "left" || !pedals.length || Math.abs(geometry.pedalRight - DockLayout.islandHudBand(w).right) < 1;
-      const gaps = boxes.get("gaps");
-      // Edge space and a position under the map identify a custom left stack.
-      const gapsBelowMap = island === "right" && gaps && current("gaps").edge &&
-        gaps.t >= map.b && gaps.l < map.r && gaps.r > map.l;
       const groups = [
-        ["left", gapsBelowMap ? ["flag", "announce", "gaps"] : ["flag", "announce"]],
-        ["top", gapsBelowMap ? [] : ["gaps"]],
+        ["left", ["flag", "announce"]], ["top", ["gaps"]],
         ["right", ["sectors", "limits"]], ["right", ["tyre", "damage"]],
       ];
       remember();
@@ -949,7 +984,7 @@ const HudArrange = (() => {
           count += stack.length;
           continue;
         }
-        const fitAbove = axis === "right" && island === "right" && stack.every(({ id }) => current(id).edge);
+        const fitAbove = axis === "right" && (island === "right" || island === "shared") && stack.every(({ id }) => current(id).edge);
         const placedStack = stack.length > 1 && !clashes(stack).length &&
           ((fitAbove && placeStack(axis, stack, others, above)) || placeStack(axis, stack, others, geometry));
         if (placedStack) {
@@ -960,16 +995,9 @@ const HudArrange = (() => {
         }
         for (const rect of stack) {
           const obstacles = [...boxes.values()].filter(o => o.id !== rect.id);
-          // A crowded steering row can block Gaps without disturbing the two panels above it.
-          if (axis === "left" && gapsBelowMap && matchesStock(rect.id)
-            && !clashes([rect, ...obstacles]).some(([id]) => id === rect.id)) {
-            count++;
-            continue;
-          }
-          const aboveRoom = axis === "right" && island === "right" && current(rect.id).edge;
+          const aboveRoom = axis === "right" && (island === "right" || island === "shared") && current(rect.id).edge;
           const placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
-            || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right")
-            || (rect.id === "gaps" && gapsBelowMap && placeForFit(rect.id, rect, fitLane("top", rect, geometry), obstacles, false));
+            || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right");
           if (placed) {
             boxes.set(rect.id, placed); count++;
             if (placed !== rect) moved++;
@@ -1083,6 +1111,7 @@ const HudArrange = (() => {
       if (!on) {
         for (const restore of sampleUndo.reverse()) restore();
         sampleUndo = [];
+        HudLayout.colors?.panels?.preview(panelDraft);
         return;
       }
       const q = selector => document.querySelector(selector);
@@ -1163,11 +1192,11 @@ const HudArrange = (() => {
         ["#announce-text", "VSC. SLOW DOWN.\nHOLD POSITION."],
       ]) text(q(selector), value);
       sampleRows(elOf("rel"), [
-        [{ "data-lap": "up" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
+        [{ "data-lap": "up", "data-rel-outer": "" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
         [{}, ["P12", "NOR", "−0.824", "M", ""]],
         [{ "data-self": "", "data-col-row": "" }, ["P13", "YOU", "·", "S", ""]],
         [{}, ["P14", "PIA", "+1.296", "PIT", ""]],
-        [{ "data-lap": "down" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
+        [{ "data-lap": "down", "data-rel-outer": "" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
       ].map(([attributes, cells]) => [{ role: "listitem", ...attributes },
         cells.map((value, i) => ["span", value, ["pos", "code", "gap", "tyre", "lap"][i]])]));
       sampleRows(elOf("strat"), [
@@ -1225,22 +1254,38 @@ const HudArrange = (() => {
       else focus();
     }
 
+    function finishDraft(accept) {
+      if (!draftOpen) return;
+      draftOpen = false;
+      HudLayout.colors?.finish(accept);
+      HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
+        accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
+      if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
+      if (accept && Object.keys(panelDraft).length) HudLayout.colors?.panels?.save(panelDraft);
+      setPanelDraft({});
+      history.length = 0; visibilityDraft = {};
+      HudLayout.holdArrangePreview(false);
+    }
+
     function setEditing(on, restore, accept = true, entry) {
       const was = editing;
       editing = !!on;
       if (editing !== was) focusGeneration++;
       if (editing && !was) {
         ensureBar();
-        expanded = false;
-        toolSection = "place";
-        referencePick.value = referenceAction.value = "";
-        opener = entry?.opener || document.activeElement;
-        context = { set: HudLayout.shown(), profile: HudLayout.profile() };
-        history.length = 0; visibilityDraft = {};
-        locks = {};
-        HudLayout.colors?.preview({});
-        initial = {}; bankMirrors = {};
-        HudLayout.holdArrangePreview(true);
+        if (!draftOpen) {
+          draftOpen = true;
+          expanded = false;
+          toolSection = "place";
+          referencePick.value = referenceAction.value = "";
+          opener = entry?.opener || document.activeElement;
+          context = { set: HudLayout.shown(), profile: HudLayout.profile() };
+          history.length = 0; visibilityDraft = {};
+          locks = {};
+          HudLayout.colors?.preview({});
+          initial = {}; bankMirrors = {};
+          HudLayout.holdArrangePreview(true);
+        }
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
@@ -1252,7 +1297,7 @@ const HudArrange = (() => {
         // OVERTAKE / AERO / BRAKE BIAS are carried by the touch buttons: no box to arrange on touch (#5256).
         const touch = !!document.body.classList && !Dom.isDesktop();
         const rows = ELEMENTS.filter(([id]) => !(touch && TOUCH_CARRIED.includes(id)));
-        selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
+        if (!entry?.resume) selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
         colorElement = undefined;
         picker.textContent = "";
         for (const [id, label] of rows) {
@@ -1268,10 +1313,6 @@ const HudArrange = (() => {
         if (typeof RetiredCard !== "undefined") RetiredCard.preview(false);
         flush();
         setExpandedPreview(false);
-        HudLayout.colors?.finish(accept);
-        HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide], accept && changedOnAnotherSide(), bankMirrors[editSide]);
-        if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
-        history.length = 0; visibilityDraft = {};
         if (reflow) { cancelAnimationFrame(reflow); reflow = 0; }
         document.body.removeAttribute("data-hud-arrange");
         document.body.removeAttribute("data-hud-edit-island");
@@ -1293,7 +1334,7 @@ const HudArrange = (() => {
           preview = null;
         }
         if (restore === false) shown = null; else restoreDialogs();
-        HudLayout.holdArrangePreview(false);
+        if (!entry?.suspend) finishDraft(accept);
         if (HudLayout.apply) HudLayout.apply();
         else HudLayout.fit();
         drag = null; pinch = null; pointers.clear();
@@ -1404,15 +1445,15 @@ const HudArrange = (() => {
     document.addEventListener("lostpointercapture", cancelGesture, true);
     const watched = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     if (watched.length && typeof MutationObserver !== "undefined") {
-      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) setEditing(false, false, false); });
+      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) requestClose(false, false); });
       for (const el of watched) mo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
     }
     if (typeof MutationObserver !== "undefined") {
       const rotate = $("rotate-device");
       const mo = new MutationObserver(() => {
-        if (!editing) return;
-        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) setEditing(false, true, false);
-        else if (rotate && rotate.getAttribute("aria-hidden") === "false") setEditing(false, true, false);
+        if (!draftOpen) return;
+        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) requestClose(false);
+        else if (rotate && rotate.getAttribute("aria-hidden") === "false") requestClose(false);
       });
       mo.observe(document.body, { attributes: true, attributeFilter: ["class", "data-hl-set"] });
       if (rotate) mo.observe(rotate, { attributes: true, attributeFilter: ["aria-hidden"] });
@@ -1428,7 +1469,7 @@ const HudArrange = (() => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setEditing(false, true, false);
+      requestClose(false);
     }, true);
     if (typeof window !== "undefined" && window.addEventListener) {
       const resize = () => {
@@ -1450,7 +1491,7 @@ const HudArrange = (() => {
       }
     }
 
-    return Object.freeze({ setEditing, isEditing: () => editing, selected: () => selected });
+    return Object.freeze({ setEditing, finishDraft, isEditing: () => editing, selected: () => selected });
   }
 
   return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, barSlot, fitBox, create });

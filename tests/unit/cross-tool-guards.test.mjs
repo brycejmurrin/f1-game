@@ -11,10 +11,9 @@ import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const ZERO = "0".repeat(40);
 // Hermetic hooks: the role env a session may carry (APEX_ROLE=orchestrator + APEX_ORCH_ENV, set on an
 // environment by Bryce) flips github-mcp-guard's verdicts, and every spawned hook inherits it. Every hook

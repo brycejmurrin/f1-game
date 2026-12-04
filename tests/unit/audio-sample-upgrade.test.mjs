@@ -19,10 +19,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const SRC_PATH = process.env.APEX_AUDIO_SRC || path.join(ROOT, "js/audio/engine.js");
 const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8"))
@@ -403,4 +402,51 @@ test("the engine sample keeps only its loop window: same samples, loop length an
   const dbg = GameAudio.debug().loop;
   assert.deepEqual([dbg.s, dbg.e], [0, +(li.end - li.start).toFixed(2)]);
   assert.deepEqual(Array.from(dbg.win), [+li.start.toFixed(2), +li.end.toFixed(2)], "debug still names where the window sat in the recording");
+});
+
+// #8567 m1: rebuildCtx dropped the engine when the replacement AudioContext threw; the next init() built none.
+test("a rebuild whose new context throws keeps the engine for the next init()", async () => {
+  let clock = 1000, template, throwNext = false;
+  const contexts = [];
+  const { GameAudio: A, ctx } = boot({
+    Date: { now: () => clock },
+    AudioContext: function () {
+      if (throwNext) { throwNext = false; throw new Error("NotSupportedError"); }
+      const c = { ...template, state: "running", close() { this.state = "closed"; return Promise.resolve(); } };
+      contexts.push(c); return c;
+    },
+  });
+  template = ctx;
+  A.setMusicEnabled(false); A.init(); A.startEngine();
+  assert.equal(A.debug().engineOn, true, "precondition: engine running");
+  contexts[0].state = "interrupted";
+  A.init(); clock += 1000; throwNext = true; A.init();   // the gesture's rebuild meets a throwing constructor
+  assert.equal(contexts.length, 1, "precondition: the replacement context failed");
+  assert.equal(A.debug().engineOn, false, "no context, no graph");
+  A.init();   // audio comes back
+  assert.equal(contexts.length, 2);
+  assert.equal(A.debug().engineOn, true, "the race's engine is rebuilt on the new context");
+  A.stopEngine(); clock += 1000; contexts[1].state = "interrupted";
+  A.init(); clock += 1000; throwNext = true; A.init(); A.init();
+  assert.equal(A.debug().engineOn, false, "a stopped engine is not resurrected by the retry");
+});
+
+// #8567 m2: a throw while the mid-race upgrade builds the sample graph reached the game loop and left the engine off.
+test("a throw during the mid-race sample upgrade stays out of setEngine and keeps a voice", async () => {
+  const { GameAudio: A, counts, release, ctx } = boot();
+  const mkSrc = ctx.createBufferSource;
+  let failNext = false;
+  ctx.createBufferSource = () => { if (failNext) { failNext = false; throw new Error("InvalidStateError"); } return mkSrc(); };
+  A.setMusicEnabled(false); A.init(); A.startEngine();
+  A.setEngine(0.5, 0, false, 0.5, 3, {});
+  await release();
+  assert.equal(A.debug().samplesReady, true, "precondition: samples landed mid-race");
+  failNext = true;
+  assert.doesNotThrow(() => A.setEngine(0.6, 0, false, 0.6, 4, {}), "the upgrade frame must not throw into the loop");
+  A.setEngine(0.6, 0, false, 0.6, 4, {});
+  assert.equal(A.debug().engineOn, true, "the engine voice is back by the next frame");
+  assert.equal(A.debug().usingSamples, false, "on the synth fallback");
+  const src = counts.src;
+  A.setEngine(0.7, 0, false, 0.7, 5, {}); A.setEngine(0.8, 0, false, 0.8, 6, {});
+  assert.equal(counts.src, src, "the failed upgrade is not retried every frame");
 });

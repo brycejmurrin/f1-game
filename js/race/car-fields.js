@@ -323,6 +323,12 @@ const CarFields = (function () {
     // rewound. Nor do the player's ROLE flags: a sample taken during the flying-start hand-over
     // (js/race/flying-start.js, human=false for ~3 s) would otherwise hand the wheel to the AI for the session.
     KEEP_FORWARD: Object.freeze(["penalty", "cuts", "cutWarn", "hits", "wallHits", "hitSev", "human", "local", "isPlayer"]),
+    // THE REPLAY POSE (#7397 D3 A): the fields a pause scrub (js/camera/replay-buf.js) overwrites on a live car and
+    // puts back on resume — placement, its render-interpolation anchors, the pit-box flag and the 0..1 render cues
+    // the ring stores as bytes. One schema: replay-buf's snapLive/restoreLive read this list, nothing else.
+    POSE: Object.freeze(["pitState", "s", "x", "head", "speed", "px", "py", "pz", "steer", "yawVis",
+      "rPrevS", "rPrevX", "rPrevPx", "rPrevPz", "rPrevHead", "rPrevYawVis",
+      "aeroX", "brakeHeat", "throttleDemand", "brakeDemand"]),
   });
 
   /** Give car `c` every late-added field as `undefined` (a no-op for one it already has). Returns `c`.
@@ -559,6 +565,19 @@ const CarFields = (function () {
     return c;
   }
 
+  /** RETIREMENT LEAF (#7930 m8): the one writer of a car's retirement fields. `retire` marks the car out with its
+   * classification `cause` and drops any pending reliability plan (dnfAt), in that order; side effects (parking,
+   * the net report, a takeover release) stay with the caller. `unretire` puts a car back to a fresh runner with no
+   * plan, the Reliability.arm reset. Both return `c`; tests/unit/retire-leaf.test.mjs pins the writes. */
+  function retire(c, cause) {
+    c.retired = true; c.dnf = cause; c.dnfAt = null;
+    return c;
+  }
+  function unretire(c) {
+    c.retired = false; c.dnf = null; c.dnfAt = null; c.dnfWhy = null;
+    return c;
+  }
+
   return { predeclare, warmShape, warmDoubles, KEYS, GROUPS, WARM, WARM_GROUPS, MUTABLE, MUTABLE_GROUPS,
-    resetFor, declareNewRace, RESETS, RESET_GROUPS, OPS, LIVES, CALLER, SNAPSHOT };
+    resetFor, declareNewRace, RESETS, RESET_GROUPS, OPS, LIVES, CALLER, SNAPSHOT, retire, unretire };
 })();

@@ -45,7 +45,8 @@ const FEATURES = Object.freeze({
 // level is renumbered. The extras named here are on only while that flag is set or their Graphics details row says
 // On, never on a phone, and consumed only by TLX on a desktop-class adapter (tlx.js _apexTier). A boot snapshot.
 // rainHi (#7919 A5a): heavier rain streaks in js/fx/particles.js, same drop count and pool (all backends draw them).
-const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1 });
+// lampGlareHi (#7919 m2): a 4-point starburst on lamp halos, TLX glow pass (tsl-fx.js).
+const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }
@@ -71,7 +72,7 @@ function detail() {
   let d = 0;
   try {
     const st = gstore();
-    if (st && !(typeof GLX !== "undefined" && GLX.isMobile)) {
+    if (st && !phoneDetail()) {
       d = DETAIL[st.get("gfxPreset", null)] || 0;
       // A/B and the GPU census (its `ls` input takes no quoted value): apex26.gfxDetail = 0 / 1 / 2 forces the level.
       const o = st.raw("apex26.gfxDetail");

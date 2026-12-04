@@ -19,6 +19,7 @@ const { createGame, settle: vmSettle } = require(path.join(ROOT, "tools/lib/game
 const { install: installFakeAudio } = require("./fake-audio-vm.cjs");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
+const POSE_BY_R = new WeakMap();   // ReplayBuf (frozen) -> its context's CarFields.SNAPSHOT.POSE
 function boot(document, extras = {}) {
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Float32Array, Float64Array, Uint8Array,
@@ -28,7 +29,10 @@ function boot(document, extras = {}) {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  // The scrub's pose schema lives in CarFields.SNAPSHOT.POSE (#7931 m5); it loads standalone.
+  vm.runInContext(src("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });
   vm.runInContext(src("js/camera/replay-buf.js"), ctx, { filename: absSrc("js/camera/replay-buf.js") });
+  POSE_BY_R.set(vm.runInContext("ReplayBuf", ctx), vm.runInContext("CarFields.SNAPSHOT.POSE", ctx));
   return vm.runInContext("ReplayBuf", ctx);
 }
 
@@ -128,7 +132,7 @@ test("instant replay cuts the drone tether on entry, explicit seeks, LAST and ex
         out.r[0] = 1; out.r[1] = 0; out.r[2] = 0;
       }, curvature: () => 0,
     } });
-  for (const file of ["js/core/mat4.js", "js/camera/extra-rigs.js", "js/camera/replay-buf.js"])
+  for (const file of ["js/core/mat4.js", "js/camera/extra-rigs.js", "js/race/car-fields.js", "js/camera/replay-buf.js"])
     vm.runInContext(src(file), ctx, { filename: absSrc(file) });
   const { ExtraRigs, ReplayBuf: R } = vm.runInContext("({ExtraRigs, ReplayBuf})", ctx);
   const c = { s: 0, x: 0, px: 0, py: 0, pz: 0, head: 0, speed: 60 };
@@ -296,6 +300,40 @@ test("scrubbed poses render wholly at recorded positions and yaw for every rende
   assert.ok(Object.hasOwn(field[0], "rPrevX"), "an own undefined history value is preserved");
   assert.equal(Object.hasOwn(field[1], "rPrevPx"), false, "scrub-created history is removed");
   assert.equal(Object.hasOwn(field[1], "yawVis"), false, "scrub-created presentation yaw is removed");
+});
+
+test("scrub round-trip: CarFields.SNAPSHOT.POSE covers every field a scrub writes and restores each one exactly (#7931 m5)", () => {
+  const R = boot(), POSE = POSE_BY_R.get(R);
+  assert.ok(Array.isArray(POSE) && Object.isFrozen(POSE) && new Set(POSE).size === POSE.length, "one frozen, duplicate-free schema");
+  assert.deepEqual(["aeroX", "brakeHeat", "throttleDemand", "brakeDemand", "pitState", "rPrevYawVis"].filter(k => POSE.indexOf(k) < 0), []);
+  const field = cars(3), G = { cars: field, netPlay: { active: () => false } }, api = R.create(G);
+  for (let i = 0; i < R.HZ; i++) {
+    field.forEach((c, j) => Object.assign(c, { s: 10 + i + j, px: i + j, pz: 2 * i, head: 0.01 * i, yawVis: 0.02 * i,
+      aeroX: 0.25, brakeHeat: 0.5, throttleDemand: 0.75, brakeDemand: 0.1 }));
+    api.sample(i / R.HZ, field);
+  }
+  // A live pose that differs from every recorded sample in every schema field; car 2 lacks the optional ones.
+  Object.assign(field[0], { s: 900, x: 1.5, head: 2.5, speed: 77, px: 901, py: 3, pz: 902, steer: 0.3, yawVis: 2.4,
+    rPrevS: 899, rPrevX: 1.4, rPrevPx: 900, rPrevPz: 901, rPrevHead: 2.4, rPrevYawVis: 2.3,
+    aeroX: 1, brakeHeat: 0, throttleDemand: 0, brakeDemand: 1, pitState: "lane" });
+  Object.assign(field[1], { pitState: "box", rPrevX: undefined });
+  delete field[2].steer;
+  const before = field.map(c => ({ ...c }));
+  // Record every key the scrub writes or deletes on a car: each must be a schema field, or a resume leaks it.
+  const touched = new Set();
+  const spy = (c) => new Proxy(c, {
+    set(t, k, v) { touched.add(k); t[k] = v; return true; },
+    deleteProperty(t, k) { touched.add(k); delete t[k]; return true; },
+  });
+  G.cars = field.map(spy);
+  assert.equal(api.beginScrub(false), true);
+  for (const t of [0, 0.25, 0.5, 0.9]) { api.apply(t); api.tickScrub(0.05); }
+  assert.notEqual(field[0].px, before[0].px, "the scrub moved the live car");
+  assert.equal(api.endScrub(), true);
+  assert.deepEqual([...touched].filter(k => POSE.indexOf(k) < 0), [], "fields a scrub wrote that CarFields.SNAPSHOT.POSE does not restore");
+  assert.deepEqual(field, before, "every schema field comes back exactly, absent ones stay absent");
+  assert.equal(Object.hasOwn(field[2], "steer"), false);
+  assert.ok(Object.hasOwn(field[1], "rPrevX"), "an own undefined value is preserved");
 });
 
 test("module never writes Ghost storage and stays under the RAM budget constant", () => {

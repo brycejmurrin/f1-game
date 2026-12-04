@@ -28,10 +28,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
@@ -50,7 +49,7 @@ function makeDisk(seed = {}) {
 
 // The career file stack as save-integrity-phase2.test.mjs boots it.
 const LOAD = ["js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
-  "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
+  "js/career/career-backup-merge.js", "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
 async function boot(seed = {}) {
   const disk = makeDisk(Object.fromEntries(Object.entries(seed).map(([k, v]) => ["apex26." + k, JSON.stringify(v)])));
   const sb = {

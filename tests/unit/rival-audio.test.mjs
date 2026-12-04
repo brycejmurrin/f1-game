@@ -44,7 +44,7 @@ function make(cars) {
 function replayAudio() {
   const sb = { console, Log: { info() {} } }; sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js", "js/audio/rivals.js", "js/camera/replay-buf.js"])
+  for (const file of ["js/core/mat4.js", "js/physics/consts.js", "js/audio/signal.js", "js/audio/rivals.js", "js/race/car-fields.js", "js/camera/replay-buf.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   const { ReplayBuf, RivalAudio } = vm.runInContext("({ ReplayBuf, RivalAudio })", ctx);
   const me = car({ s: 100 }), rival = car({ s: 110, finished: false, dnf: "mechanical", finishT: 17 });

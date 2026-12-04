@@ -13,8 +13,8 @@ function ensureBody() {
 function ensureScreen() {
   if (typeof CareerScreen !== "undefined") { const b = ensureBody(); return b ? b.then((ok) => ok !== false) : Promise.resolve(true); }   // resident screen, body may still be pending or have failed
   if (_load) return _load;
-  const files = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_CAREER_UI) || [];
-  const edges = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_CAREER_UI_EDGES) || [];
+  const R = typeof ApexRoster !== "undefined" ? ApexRoster : {};
+  const files = R.LAZY_CAREER_UI || [], edges = R.LAZY_CAREER_UI_EDGES || [];
   if (!files.length || typeof ScriptLoader === "undefined") {
     Log.warn("ui", "career UI bundle is not in this build");
     return Promise.resolve(false);
@@ -23,18 +23,10 @@ function ensureScreen() {
   const saves = typeof SettingsExport !== "undefined" && SettingsExport.ready ? SettingsExport.ready() : null;
   // Regulations / CareerExperience (LAZY_CAREER) are read by the screen's cards: they land before it mounts.
   const body = ensureBody();
-  _load = Promise.all([ScriptLoader.create().load(files, edges, { strict: true }), saves, body]).then(([ok, , bodyOk]) => {
-    if (!ok || bodyOk === false || typeof CareerScreen === "undefined") {
-      _load = null;
-      Log.warn("ui", "the career UI bundle did not load");
-      return false;
-    }
-    return true;
-  }).catch((e) => {
-    _load = null;
-    Log.warn("ui", "the career UI bundle did not load: " + (e && e.message || e));
-    return false;
-  });
+  const fail = (why) => { _load = null; Log.warn("ui", "the career UI bundle did not load" + why); return false; };
+  _load = Promise.all([ScriptLoader.create().load(files, edges, { strict: true }), saves, body]).then(([ok, , bodyOk]) =>
+    (!ok || bodyOk === false || typeof CareerScreen === "undefined") ? fail("") : true
+  ).catch((e) => fail(": " + (e && e.message || e)));
   return _load;
 }
 

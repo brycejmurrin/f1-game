@@ -4,7 +4,7 @@
 // @section runner
 // @skill steward
 //
-//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" --body-file <file> [--branch <b>] [--lane claude] [--owner cloud:session_…] [--dry-run]
+//   node tools/ci/open-pr.mjs --issue <n> --title "<title>" --body-file <file> [--branch <b>] [--lane claude] [--owner cloud:session_…] [--member <k>] [--dry-run]
 //
 // Skill steward §Open as one command. The body must carry `Closes #<n>` or `Refs #<n>` for the issue. If an open PR
 // already has this branch as its head it is reported (its URL), never duplicated; the label and claim steps still
@@ -13,7 +13,8 @@
 // comment exists. The claim is read FIRST: an older claim by another owner refuses before anything is opened
 // (stand down, steward §Lane 1), unless a later `releases #<n>` voided it or it is scoped to named picks
 // ("pick 8 only", "(PR A: R2, R4)", "(scope: …)"), which blocks no other member (#8252, #8471), or every `PR #<m>` it
-// names has merged. <owner> defaults to this
+// names has merged. With --member <k> (#8502 row 9) a scoped claim blocks the members it names: one on <k> refuses,
+// one on another member does not, and this session's own claim says `Scope: m<k> only`. <owner> defaults to this
 // cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
 // bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
 import { spawnSync } from "node:child_process";
@@ -24,15 +25,18 @@ import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { bodyRefusal, labelRefusal, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
-const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--dry-run]
-  Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.`;
+const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
+  Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
+  --member <k>: claim only member k of an umbrella issue (the claim reads \`Scope: m<k> only\` and blocks no other member).`;
 
 /** The body names the issue in a `Closes #n` / `Fixes #n` / `Resolves #n` / `Refs #n` line. Pure. */
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
-/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252). */
-export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
+/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252).
+ *  The owner is `<host>:<id>` (the claim shape); any other text after the dash is a reason, so the release is bare:
+ *  `releases #8343 — claim hygiene` once read as owner `claim` and voided nothing (#8591 was refused, #8584). */
+export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+([a-z]+:[^\\s,;)]+))?`, "m");
 /** An id a scoped claim names: `8`, `#8`, `m5`, `R7`, `member 3`, `pick 2` (#8471 widened the prefixes). */
 const ID = String.raw`(?:(?:picks?|members?|m|r)\s*)?#?\d+`;
 /** The joiners between ids: `,` `and` `&` `+` `/` `then` (#8471). */
@@ -51,6 +55,18 @@ export const isScoped = (body, n) => {
   const line = String(body || "").split("\n").find((l) => claimRe(n).test(l)) || "";
   return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line);
 };
+/** The member numbers a scoped claim names, as strings ("m1, m3 only" → ["1", "3"], "(PR A: R2, R4)" → ["2", "4"]);
+ *  [] when unscoped or when the scope names no number. Pure. */
+export const scopedMembers = (body, n) => {
+  const ids = (t) => [...String(t).matchAll(new RegExp(ID, "gi"))].map((x) => String(Number(/\d+/.exec(x[0])[0])));
+  const m = SCOPED_RE.exec(String(body || ""));
+  if (m) return ids(m[0]);
+  const line = String(body || "").split("\n").find((l) => claimRe(n).test(l)) || "";
+  const p = /\((?:PR\s+#?\w+|scope)\s*:([^)]*)\)/i.exec(line);
+  return p ? ids(p[1]) : [];
+};
+/** A member id as the claim grammar writes it: "m3", "3", "#3", "pick 3" → "3"; null when it names no number. Pure. */
+export const memberKey = (k) => { const d = /\d+/.exec(String(k ?? "")); return d ? String(Number(d[0])) : null; };
 /** The PR numbers a claim body names as `PR #<n>` (open-pr.mjs writes one into its own claim). Pure. */
 export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)\b/g)].map((m) => Number(m[1]));
 /**
@@ -58,9 +74,10 @@ export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)
  * Returns the BLOCKING claim (the oldest unscoped claim no later release voided) as {owner, url}, or null, plus
  * `scoped` (live scoped claims) and `released` (voided claims) for the log. `merged` (optional, a Set of PR numbers
  * the CALLER read as merged) voids a claim whose body names `PR #<n>` and every such PR is merged (#8471); a voided
- * claim lands in `released` with `merged: [n…]`.
+ * claim lands in `released` with `merged: [n…]`. `member` (optional, #8502 row 9): a scoped claim then blocks when it
+ * names that member. Each claim carries `at` (created_at) and `members`; `live` lists every live claim, oldest first.
  */
-export const claimState = (comments, n, { merged } = {}) => {
+export const claimState = (comments, n, { merged, member = null } = {}) => {
   const live = [], released = [];
   for (const c of comments || []) {
     const body = c.body || "";
@@ -71,12 +88,14 @@ export const claimState = (comments, n, { merged } = {}) => {
     }
     const m = claimRe(n).exec(body);
     if (!m) continue;
-    const claim = { owner: m[1] || "?", url: c.html_url || "", scoped: isScoped(body, n) };
+    const claim = { owner: m[1] || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n) };
     const prs = claimPrs(body);
     if (merged && prs.length && prs.every((p) => merged.has(p))) released.push({ ...claim, merged: prs });
     else live.push(claim);
   }
-  return { blocking: live.find((x) => !x.scoped) || null, scoped: live.filter((x) => x.scoped), released };
+  const k = memberKey(member);
+  const blocks = (x) => !x.scoped || (k !== null && x.members.includes(k));
+  return { blocking: live.find(blocks) || null, scoped: live.filter((x) => x.scoped), released, live };
 };
 /** The blocking claim's owner ("?" when it names none), or null when nothing blocks. Pure. */
 export const firstClaim = (comments, n) => claimState(comments, n).blocking;
@@ -85,7 +104,7 @@ const currentBranch = () => (spawnSync("git", ["branch", "--show-current"], { en
 
 export function main(argv, { call = api, branchOf = currentBranch, readFile = (f) => fs.readFileSync(f, "utf8"), env = process.env, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner"], bools: ["--dry-run"] });
+  const a = parseArgs(argv, { values: ["--issue", "--title", "--body-file", "--branch", "--lane", "--owner", "--member"], bools: ["--dry-run"] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values, n = v["--issue"], dry = a.flags.has("--dry-run");
   if (!/^\d{1,7}$/.test(n || "") || !String(v["--title"] || "").trim() || !v["--body-file"]) { log(USAGE); return 1; }
@@ -99,6 +118,8 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   const why = bodyRefusal(body) || labelRefusal(lane);
   if (why) { log(`open-pr ${why}`); return 1; }
   const owner = v["--owner"] || sessionOwner(env);
+  const member = "--member" in v ? memberKey(v["--member"]) : null;
+  if ("--member" in v && member === null) { log(`open-pr refused: --member ${v["--member"]} names no member number (e.g. 3 or m3)`); return 1; }
 
   // Read the claim BEFORE any write: an older claim by another owner means stand down, with nothing opened.
   const issue = call(`issues/${n}`);
@@ -112,11 +133,11 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
     if (r.error) { log(`open-pr: reading PR #${m} failed: ${r.error}`); return 3; }
     if (r.json?.merged_at) merged.add(m);
   }
-  const state = claimState(comments, n, { merged }), first = state.blocking;
+  const state = claimState(comments, n, { merged, member }), first = state.blocking;
   for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR #${x.merged.join(", #")}` : "released"} (not blocking)`);
-  for (const x of state.scoped) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks (not blocking other members)`);
+  for (const x of state.scoped) if (x !== first) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);
   if (first && first.owner !== owner) {
-    log(`open-pr refused: #${n} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
+    log(`open-pr refused: #${n}${first.scoped ? ` m${member}` : ""} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
     return 1;
   }
 
@@ -136,7 +157,8 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   if (pr && !labelsOf(pr).includes(lane)) steps.push([`label ${lane} on #${pr.number}`, () => call(`issues/${pr.number}/labels`, { method: "POST", body: { labels: [lane] } })]);
   if (!owner) log(`open-pr: no session id (CLAUDE_CODE_REMOTE_SESSION_ID); pass --owner <host>:<id> to claim #${n}`);
   else {
-    if (!first) steps.push([`claim comment on #${n}`, () => call(`issues/${n}/comments`, { method: "POST", body: { body: withFooter(`claims #${n} — ${owner}${pr ? `\n\nPR #${pr.number}` : ""}`) } })]);
+    const scope = member ? `\n\nScope: m${member} only` : "";
+    if (!first) steps.push([`claim comment on #${n}${member ? ` (m${member})` : ""}`, () => call(`issues/${n}/comments`, { method: "POST", body: { body: withFooter(`claims #${n} — ${owner}${scope}${pr ? `\n\nPR #${pr.number}` : ""}`) } })]);
     if (!labelsOf(issue.json).includes("claimed")) steps.push([`label claimed on #${n}`, () => call(`issues/${n}/labels`, { method: "POST", body: { labels: ["claimed"] } })]);
   }
   for (const [what, run] of steps) {

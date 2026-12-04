@@ -1,0 +1,1 @@
+Improved: Arrange HUD & Controls keeps both drafts open when you switch between HUD and Controls. Apply saves both and Cancel discards both. Appearance opens the editor on the first tap, and Settings search can find both editors and the phone cutout setting.

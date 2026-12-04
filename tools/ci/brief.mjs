@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
-//   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>]
+//   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>] [--allow-merged]
 //   node tools/ci/brief.mjs role <role>          (the environment id to pass to create_session; tests/data/fleet-roles.json)
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
@@ -16,12 +16,27 @@
 // checks a brief written by hand, `dup` answers "is someone already on it?" alone.
 //
 // Spec (JSON): { kind: "ISSUE"|"CONTINUE PR"|"DEPLOY-RED"|"TASK", number (issue / PR / run id; a TASK's slug
-//   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, task, evidence, state, profile, stopAndTell,
-//   scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
+//   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
+//   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
-//   env: "worker", permissionMode: "auto" }.
+//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
+// Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
+// rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
+// quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
+// variable nothing is read and nothing blocks (Bryce, 2026-12-04 00:05Z: "Keep current pace"). `model` prints in the
+// LAUNCH block (create_session `model`): default inherited; only sentinel, doc and triage roles (MODEL_ROLE_RE) may
+// set a cheaper one (117 of 131 launches inherited Opus).
 // `render` prints the brief (the text to send), a blank line, then a `LAUNCH:` block: the create_session metadata
 // (env, permission mode, tags), which is not part of the sent text (#7472).
+// Launches measured 2026-12-03 (131 briefs) set the rules below. LINE 1 is BRIEF_HEADER: the harness delivers a brief
+// as a background-task event, so the brief says it is the task and that authority is OWNED/FORBIDDEN and GitHub state,
+// never the ASK quote (2 workers refused their own brief). A read-only TASK or a sentinel is not told to load skill
+// `steward` (26 of 27 were): its output rule is steward references/labels.md §Hunt and survey output. `skills` prints
+// `SKILLS: load skill …` (a skill named on PROFILE: was loaded 0 of 29 times; `render` warns when `profile` names one).
+// `askAt` is printed as given and never invented: only the literal "now" is stamped, with the UTC clock at render time.
+// Refused, in a spec and by `lint`: an askAt more than 60 s in the future (55 briefs; stamp it with `date -u`), the
+// text `allow-protected` (the classifier refuses that hatch in a worker, 5 of 5), and a "merged" report moment on an
+// ISSUE / CONTINUE PR brief (a worker ends at `land`, 113 of 117 asked).
 // `env` is a ROLE from tests/data/fleet-roles.json (or its display name); the brief prints the resolved name, never
 // the id. A literal `env_…` id anywhere in a spec or a brief is refused (#7049): `role` prints the id for the launch.
 // `reap` is the FULL routine's step 0 (lib/roles.mjs reapActs): one `disable trig_…` line per stale routine trigger.
@@ -39,7 +54,10 @@
 // Duplicates: an OPEN pull request whose body closes the issue (`Closes|Fixes|Resolves #n`) or, for CONTINUE PR, a
 // second worker on that PR; and a LIVE session (from a saved `list_sessions` page) tagged `apex:issue-<n>` /
 // `apex:pr-<n>` or titled with the same address. `render` prints the tag to pass to create_session so the next check
-// sees this launch. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
+// sees this launch. `dup --issue` also lists MERGED pull requests that reference the issue (`Closes|Refs #n`, or
+// `(#n …)`, in the title or body; merged after the issue was created; the 200 most recently updated closed PRs) as
+// `MERGED #<pr> <merged_at> <title>` rows and exits 1 (4 launches went to merged work) unless `--allow-merged`: an
+// umbrella issue has merged member PRs, and the rows let the orchestrator check the member. The shell cannot call MCP: save the `list_sessions {mine:true}` result to a file and pass it
 // (`children:true` misses a rotated predecessor's workers, #8019).
 //
 // `lint --routine` (#8019 D1): a routine prompt or an orchestrator hand-off may name a scratch/ path only when a tracked
@@ -59,11 +77,23 @@ import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapA
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
 export const ORCH_ADDRESS = "the session `node tools/ci/brief.mjs orchestrator` prints";
+/** Line 1 of every brief (fixed, at most 240 chars): what this message is and where authority comes from. */
+export const BRIEF_HEADER = "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.";
+/** The PR-lifecycle instruction (ISSUE, CONTINUE PR, DEPLOY-RED, a TASK that edits) and the read-only one. */
+export const STEWARD_LINE = "Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.";
+export const SURVEY_LINE = "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.";
+/** A read-only TASK (auditor, hunter, planner, triage) or the sentinel: no PR lifecycle, so no skill `steward`. Pure. */
+export const isSurvey = (s) => (s.kind === "TASK" && s.readOnly === true) || /sentinel/i.test(String(s.role || ""));
+/** The kinds whose session owns a PR and ends at `land`. */
+export const WORKER_KINDS = Object.freeze(["ISSUE", "CONTINUE PR"]);
+export const SKILL_NAME_RE = /^[a-z0-9][a-z0-9:-]*$/;
+/** An ASK time this far past the clock is a wrong stamp, not skew. */
+export const ASK_SKEW_MS = 60_000;
 export const KINDS = Object.freeze(["ISSUE", "CONTINUE PR", "DEPLOY-RED", "TASK"]);
 export const SLUG_RE = /^[a-z0-9-]+$/;
 /** The default MESSAGE ME ONLY WHEN moments. A worker ends at `land` and never sees the merge (#7409, #7472). */
@@ -84,6 +114,28 @@ export const REQUIRED = Object.freeze([
   ["MESSAGE ME ONLY WHEN:", /^MESSAGE ME ONLY WHEN:\s*\S/m],
 ]);
 
+/** Roles that may launch on a cheaper model than the inherited one (#8502 item 10; .claude/agents/README.md). */
+export const MODEL_ROLE_RE = /sentinel|\bdoc|triage/i;
+export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku"]);
+/** The model a launch passes to create_session: the spec's, else inherited. Pure. */
+export const modelOf = (s) => String(s.model || "inherited").trim();
+/** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
+export const QUOTA_GATED = Object.freeze(["allowed_warning", "rejected"]);
+export const QUOTA_ENV = "APEX_QUOTA";
+/** The quota state the caller passed: --quota=<s> / --quota <s>, else $APEX_QUOTA; "" when neither (no gate). Pure. */
+export function quotaState(argv, env = {}) {
+  const i = argv.findIndex((a) => a === "--quota" || a.startsWith("--quota="));
+  const v = i < 0 ? env[QUOTA_ENV] : argv[i].includes("=") ? argv[i].slice(8) : argv[i + 1];
+  return String(v || "").trim().toLowerCase();
+}
+/** The quota gate: null when the launch may go, else the refusal line. Pure. */
+export function quotaRefusal(spec, state) {
+  if (!QUOTA_GATED.includes(state)) return null;
+  const o = spec.quotaOverride;
+  if (o && String(o.words || "").trim() && String(o.at || "").trim()) return null;
+  return `= brief quota-refused — the rate limit reads ${state}: launch nothing new unless Bryce says so; quote his words and time as quotaOverride: { "words": "…", "at": "…" } (#8502 item 10)`;
+}
+
 const TAG_HEAD = Object.freeze({ "ISSUE": "issue", "CONTINUE PR": "pr", "DEPLOY-RED": "deploy-red", "TASK": "task" });
 export const sessionTag = (kind, n) => `apex:${TAG_HEAD[kind] || "pr"}-${n}`;
 /** The address id: a TASK's slug (`slug`, else `number`), every other kind's number. Pure. */
@@ -103,7 +155,7 @@ export function predictSteps(owned = []) {
 }
 
 /** The spec's list fields and the shape each must have (#8055: `"humanSteps": "none predicted"` crashed render). */
-export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report"]);
+export const LIST_FIELDS = Object.freeze(["owned", "forbidden", "humanSteps", "report", "skills"]);
 /** Shape problems: a non-list where a list of strings is expected, a non-object tip. Checked before anything reads
  *  the spec, so a wrong shape is a usage error naming the field (exit 2), never a TypeError. Pure. */
 export function specShapeProblems(s) {
@@ -118,8 +170,39 @@ export function specShapeProblems(s) {
   return p;
 }
 
-/** Validate a spec; returns the problems (empty = good). Pure. */
-export function specProblems(s, roles = loadRoles()) {
+/** An ASK time as epoch ms: `YYYY-MM-DD[ T]HH:MM[:SS][Z|UTC|±HH:MM]` (no zone reads as UTC) or a bare date; NaN for
+ *  anything else ("now", "~00:35Z"), which is then not judged. Pure. */
+export function parseAskAt(v) {
+  const m = /(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?\s*(Z|UTC|[+-]\d{2}:?\d{2})?)?/i.exec(String(v ?? ""));
+  if (!m) return NaN;
+  const zone = !m[3] || /^(z|utc)$/i.test(m[3]) ? "Z" : m[3].replace(/^([+-]\d{2})(\d{2})$/, "$1:$2");
+  const hm = m[2] || "00:00";
+  return Date.parse(`${m[1]}T${hm.indexOf(":") === 1 ? `0${hm}` : hm}${zone}`);
+}
+/** The UTC stamp `render` writes for askAt: "now". Pure. */
+export const stampUtc = (now) => `${new Date(now).toISOString().slice(0, 16).replace("T", " ")}Z`;
+/** The spec with askAt: "now" replaced by the clock's UTC stamp; any other askAt (or none) is left as it is. Pure. */
+export const stampAskAt = (s, now) => (s && s.askAt === "now" ? { ...s, askAt: stampUtc(now) } : s);
+const futureAsk = (v, now) => { const t = parseAskAt(v); return Number.isFinite(t) && t > now + ASK_SKEW_MS; };
+const ASK_FUTURE = (v) => `askAt is in the future: stamp it with date -u (got "${v}"; or askAt: "now")`;
+const NO_HATCH = "`allow-protected` in a brief: the classifier refuses that hatch in a worker; name the session Bryce must type in, or post a patch with needs-decision";
+const NO_MERGED = 'a "merged" report moment: a worker ends at land and never sees the merge; report "land added"';
+
+/** The skill directories under .claude/skills (what a `profile` must not name). */
+export function skillNames(dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.claude/skills")) {
+  try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; }
+}
+/** Non-fatal spec findings: a `profile` that names a skill (PROFILE is the phone settings export). Pure given `skills`. */
+export function specWarnings(s, skills = skillNames()) {
+  const profile = String(s?.profile || "");
+  const words = profile.toLowerCase().match(/[a-z0-9][a-z0-9-]*/g) || [];
+  const hit = skills.filter((k) => words.includes(k));
+  if (!hit.length || /settings-live-export/.test(profile)) return [];
+  return [`profile names a skill (${hit.join(", ")}): PROFILE is the phone settings export; use \`skills\`: ${JSON.stringify(hit)}`];
+}
+
+/** Validate a spec; returns the problems (empty = good). Pure given `now` (epoch ms; the default is the clock). */
+export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) {
   const p = [];
   if (!s || typeof s !== "object") return ["spec is not an object"];
   const shape = specShapeProblems(s);
@@ -134,6 +217,15 @@ export function specProblems(s, roles = loadRoles()) {
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
   if (s.forbidden != null && !Array.isArray(s.forbidden)) p.push("forbidden must be a list");
+  const model = modelOf(s);
+  if (!MODELS.includes(model) && !/^claude-[a-z0-9.-]+$/.test(model)) p.push(`model must be one of ${MODELS.join(" | ")} or a claude-… id`);
+  else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || ""))) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
+  if (s.quotaOverride != null && (typeof s.quotaOverride !== "object" || !String(s.quotaOverride.words || "").trim() || !String(s.quotaOverride.at || "").trim())) p.push('quotaOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }');
+  const badSkill = (s.skills || []).filter((k) => !SKILL_NAME_RE.test(k));
+  if (badSkill.length) p.push(`skills must be skill names (${badSkill.map((k) => `"${k}"`).join(", ")}): e.g. "skills": ["tune-physics"]`);
+  if (futureAsk(s.askAt, now)) p.push(ASK_FUTURE(s.askAt));
+  if (/allow-protected/.test(JSON.stringify(s))) p.push(NO_HATCH);
+  if (WORKER_KINDS.includes(s.kind) && (s.report || []).some((r) => /\bmerged\b/i.test(r))) p.push(`report: ${NO_MERGED}`);
   const ids = findEnvLiterals(JSON.stringify(s));
   if (ids.length) p.push(`a literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
   else if (!resolveRole(s.env || "worker", roles)) p.push(`env "${s.env}" is not a role in tests/data/fleet-roles.json (${Object.keys(roles).join(" | ")})`);
@@ -145,19 +237,45 @@ export function specProblems(s, roles = loadRoles()) {
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
 export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+/** #8584 B3: apex-lsp resolves js/ only (`symbol not found … covers js/ only: grep those`), so a scope outside js/
+ *  counts with grep, and a scope that spans both names both routes. */
+export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const countFirst = (s) => /hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
+/** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
+export function scopePaths(s, isDir = isRepoDir) {
+  const text = [s.scope, ...(s.owned || []), s.task].map((x) => String(x || "")).join(" ");
+  return [...text.matchAll(/(?<![\w./-])(\.?[A-Za-z][\w.-]*)\/[\w./*{},-]*/g)].filter((m) => isDir(m[1])).map((m) => m[0]);
+}
+/** The FIRST STEP line for a count-first brief: lsp for js/ (or no path named), grep outside it, both when mixed. */
+export function countFirstLine(s, isDir = isRepoDir) {
+  const ps = scopePaths(s, isDir), js = ps.filter((p) => /^js\//.test(p)).length;
+  if (!ps.length || js === ps.length) return COUNT_FIRST;
+  return js ? COUNT_FIRST_MIXED : COUNT_FIRST_GREP;
+}
+/** #8584 B2: the adoption comment as lib/gh-rows.mjs ADOPT_RE reads it, the owner right after the dash and the head
+ *  sha after the owner (32 of 60 adoptions put `at <sha>` before the dash and named no owner). Pure. */
+export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
+  `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
+export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
 export function renderBrief(s, roles = loadRoles()) {
   const env = resolveRole(s.env || "worker", roles);
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
   const tip = s.tip;
   const lines = [
-    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`,
+    BRIEF_HEADER,
+    `${address(s.kind, specId(s))} for the orchestrator (${ORCH_ADDRESS}). ${isSurvey(s) ? SURVEY_LINE : STEWARD_LINE}`,
+    ...((s.skills || []).length ? [`SKILLS: load ${s.skills.map((k) => `skill \`${k}\``).join(", then ")}, before the first edit`] : []),
     "",
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     `TASK: ${s.task}`,
-    ...(countFirst(s) ? [COUNT_FIRST] : []),
+    ...(countFirst(s) ? [countFirstLine(s)] : []),
+    ...(s.kind === "CONTINUE PR" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
@@ -173,6 +291,8 @@ export function renderBrief(s, roles = loadRoles()) {
     "",
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
+    `  model: ${modelOf(s) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s)} (create_session model)`}`,
+    ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
   ];
   return lines.join("\n");
 }
@@ -183,8 +303,9 @@ export function splitLaunch(text) {
   return i < 0 ? { brief: t, launch: "" } : { brief: t.slice(0, i).replace(/\n+$/, ""), launch: t.slice(i) };
 }
 
-/** Lint a written brief: the missing required lines, and any literal env id. Pure. */
-export function lintBrief(text) {
+/** Lint a written brief: the missing required lines, any literal env id or orchestrator session, an ASK time in the
+ *  future, the `allow-protected` hatch, and a "merged" moment on a worker brief. Pure given `now` (epoch ms). */
+export function lintBrief(text, { now = Date.now() } = {}) {
   const t = String(text || "");
   const missing = REQUIRED.filter(([, re]) => !re.test(t)).map(([label]) => label);
   const tip = TIP_RE.exec(t);
@@ -195,6 +316,13 @@ export function lintBrief(text) {
     const hit = /\bsession_[A-Za-z0-9]{6,}\b/.exec(line);
     if (hit) missing.push(`no literal orchestrator session (${hit[0]}): write "${ORCH_ADDRESS}"; the orchestrator rotates (#8019)`);
   }
+  const ask = /^ASK \(([^)\n]*)\)/m.exec(t), askAt = ask ? ask[1].split(",").slice(1).join(",").trim() : "";
+  if (futureAsk(askAt, now)) missing.push(`no future ASK time: ${ASK_FUTURE(askAt)}`);
+  if (/allow-protected/.test(t)) missing.push(`no ${NO_HATCH}`);
+  const bad = BAD_ADOPT_RE.exec(t);
+  if (bad) missing.push(`an adoption line ADOPT_RE reads: \`${adoptLine(/\d+/.exec(bad[0])[0])}\` (owner right after the dash, sha after it; #8584 B2)`);
+  const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
+  if (WORKER_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
   return missing;
 }
@@ -245,6 +373,38 @@ export function duplicates({ kind, number, pulls = [], sessions = [], self = "" 
   return out;
 }
 
+/** Does a PR's title or body reference issue `n` as work on it: a closing keyword, `Refs #n`, or `(#n …)`? Pure. */
+export function refsIssue(p, n) {
+  const text = `${p.title || ""}\n${p.body || ""}`;
+  return closingIssues(p.body).includes(Number(n))
+    || new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\\b:?\\s+#${n}(?!\\d)`, "i").test(text)
+    || new RegExp(`\\(#${n}(?!\\d)[^)\\n]*\\)`).test(text);
+}
+/** MERGED pull requests that reference issue `number`, merged after the issue was created (`createdAt`; unknown:
+ *  every merge counts), newest merge first. `pulls`: closed PR rows (number, title, body, merged_at). Pure.
+ *  @returns {string[]} `MERGED #<pr> <merged_at> <title>` rows */
+export function mergedRefs({ number, pulls = [], createdAt = "" }) {
+  const since = Date.parse(createdAt);
+  return pulls.filter((p) => p && p.merged_at && !(Date.parse(p.merged_at) <= since) && refsIssue(p, number))
+    .sort((a, b) => Date.parse(b.merged_at) - Date.parse(a.merged_at))
+    .map((p) => `MERGED #${p.number} ${p.merged_at} ${String(p.title || "").replace(/\s+/g, " ").trim()}`);
+}
+/** How many pages of closed PRs (100 each, most recently updated first) `dup` reads. */
+export const MERGED_PAGES = 2;
+/** The issue's creation time and the recent closed PRs, GET only. @returns {{ createdAt: string, pulls: object[] } | { error: string }} */
+export function fetchMerged(number, { api = ghApi } = {}) {
+  const issue = api(`issues/${number}`);
+  if (issue.error) return { error: `issue #${number}: ${issue.error}` };
+  const pulls = [];
+  for (let page = 1; page <= MERGED_PAGES; page++) {
+    const r = api(`pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`);
+    if (r.error) return { error: `closed pulls: ${r.error}` };
+    pulls.push(...(r.json || []));
+    if ((r.json || []).length < 100) break;
+  }
+  return { createdAt: issue.json?.created_at || "", pulls };
+}
+
 /** A saved list_sessions result: an array, or { data | sessions: [...] }. */
 export function readSessions(file) {
   return readSessionsText(fs.readFileSync(file, "utf8"));
@@ -274,7 +434,7 @@ export function fetchBoardTexts({ api = ghApi, newestOnly = false } = {}) {
 
 const flag = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
 
-function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
+function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false }) {
   let sessions = [];
   if (sessionsFile) {
     try { sessions = readSessions(sessionsFile); } catch (e) { log(`= brief cannot-judge — ${sessionsFile}: ${e.message}`); return 3; }
@@ -283,7 +443,15 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen }) {
   if (l.error) { log(`= brief cannot-judge — open pulls: ${l.error}`); return 3; }
   const d = duplicates({ kind, number, pulls: l.json || [], sessions });
   if (d.length) { d.forEach((x) => log(x)); log(`= brief duplicate — ${address(kind, number)}: ${d.length} already on it; do not launch`); return 1; }
-  log(`= brief clear — no open PR or live session on ${address(kind, number)}`);
+  let merged = [];
+  if (kind === "ISSUE") {
+    const m = fetchMerged(number, { api });
+    if (m.error) { log(`= brief cannot-judge — merged pulls: ${m.error}`); return 3; }
+    merged = mergedRefs({ number, pulls: m.pulls, createdAt: m.createdAt });
+    merged.forEach((x) => log(x));
+    if (merged.length && !allowMerged) { log(`= brief duplicate — ${address(kind, number)}: ${merged.length} merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)`); return 1; }
+  }
+  log(`= brief clear — no open PR or live session on ${address(kind, number)}${merged.length ? ` (${merged.length} merged PR(s) allowed: --allow-merged)` : ""}`);
   return 0;
 }
 
@@ -294,7 +462,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }) } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), now = Date.now, env = process.env } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -310,7 +478,7 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (!rest[0]) { log(USAGE); return 2; }
     let text;
     try { text = read(rest[0]); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
-    const m = lintBrief(text);
+    const m = lintBrief(text, { now: now() });
     m.forEach((x) => log(`missing: ${x}`));
     log(m.length ? `= brief lint-refused — ${m.length} missing line(s)` : "= brief lint-ok");
     return m.length ? 1 : 0;
@@ -319,11 +487,11 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     const issue = flag(rest, "--issue"), pr = flag(rest, "--pr"), red = flag(rest, "--deploy-red"), slug = flag(rest, "--task");
     if (slug != null) {
       if (!SLUG_RE.test(slug)) { log(USAGE); return 2; }
-      return dupCheck({ kind: "TASK", number: slug, sessionsFile: flag(rest, "--sessions"), log, listOpen });
+      return dupCheck({ kind: "TASK", number: slug, sessionsFile: flag(rest, "--sessions"), log, listOpen, api });
     }
     const number = issue || pr || red;
     if (!(red && !issue && !pr ? /^\d{1,12}$/ : /^\d{1,7}$/).test(number || "")) { log(USAGE); return 2; }
-    return dupCheck({ kind: issue ? "ISSUE" : pr ? "CONTINUE PR" : "DEPLOY-RED", number, sessionsFile: flag(rest, "--sessions"), log, listOpen });
+    return dupCheck({ kind: issue ? "ISSUE" : pr ? "CONTINUE PR" : "DEPLOY-RED", number, sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
   }
   if (cmd === "role") {
     let r;
@@ -392,10 +560,15 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
     const shape = specShapeProblems(spec);
     if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
-    const p = specProblems(spec);
+    spec = stampAskAt(spec, now());
+    const p = specProblems(spec, undefined, { now: now() });
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
+    const q = quotaState(rest, env), refused = quotaRefusal(spec, q);
+    if (refused) { log(refused); return 2; }
+    if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);
+    specWarnings(spec).forEach((x) => log(`warning: ${x}`));
     if (!rest.includes("--no-dup")) {
-      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen });
+      const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen, api, allowMerged: rest.includes("--allow-merged") });
       if (code) return code;
     }
     if (!rest.includes("--no-hold")) {

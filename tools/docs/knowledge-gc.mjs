@@ -11,7 +11,8 @@
  * `DESIGN-PASS-`, `*-AUDIT-`) are refused at any age unless cited. A note is
  * ≤ 40 KB unless tests/data/notes-size-allow.json names it; the allow-lists
  * only shrink (tests/unit/knowledge-retention.test.mjs refuses an entry that
- * is no longer needed). `Re-measure-by: YYYY-MM-DD` past due is reported.
+ * is no longer needed). `Re-measure-by: YYYY-MM-DD` past due is reported, judged
+ * against the deploy base's committer day (remeasureAsOf), never the wall clock.
  *
  * CITED means the note's filename appears in a tracked text file outside the
  * notes tree: AGENTS.md, README.md, `.claude/**`, `docs/*.md`, `docs/plans/**`
@@ -98,6 +99,39 @@ export function ageGate({ advisory = false, changed = null } = {}) {
   if (notes.length) return { strict: true, reason: `this diff touches docs/notes/ (${notes.slice(0, 3).join(", ")}${notes.length > 3 ? ", …" : ""})` };
   return { strict: false, reason: "this diff touches no docs/notes/ path: a note's age is not its fault" };
 }
+
+/** Days of warning before a Re-measure-by date passes (scan().remeasureSoon; the guard prints ::warning::). */
+export const REMEASURE_WARN_DAYS = 2;
+
+/**
+ * The UTC committer day (YYYY-MM-DD) of commit `sha`, or null when git cannot read it. `run` is injectable.
+ * @param {string} sha
+ * @param {{ cwd?: string, run?: typeof execFileSync }} [o]
+ */
+export function commitDay(sha, { cwd = ROOT, run = execFileSync } = {}) {
+  if (!sha) return null;
+  try {
+    const sec = Number(String(run("git", ["show", "-s", "--format=%ct", sha], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).trim());
+    return Number.isFinite(sec) && sec > 0 ? new Date(sec * 1000).toISOString().slice(0, 10) : null;
+  } catch { return null; }
+}
+
+/**
+ * The day a Re-measure-by expiry is judged against. WHY (2026-12-04). At 00:00Z
+ * a 2026-11-19 transcript-review note (Re-measure-by: 2026-12-03) expired
+ * on the wall clock and every commit touching docs/notes/ went red overnight with no change of its own (PR #8501).
+ * Judging against the deploy base (the merge-base with the deploy branch) makes the verdict a function of the
+ * commit: one commit never flips red overnight, and an overdue note still fails once the deploy tip's committer
+ * day passes it (every merge after the date moves the base). No readable base: the wall clock, as before.
+ * @param {{ baseSha?: string | null, today?: string, day?: (sha: string) => string | null }} [q]
+ * @returns {{ asOf: string, source: string }}
+ */
+export function remeasureAsOf({ baseSha = null, today = isoToday(), day = commitDay } = {}) {
+  const d = baseSha ? day(baseSha) : null;
+  return d ? { asOf: d, source: `deploy base ${String(baseSha).slice(0, 8)} committed ${d}` }
+    : { asOf: today, source: `no readable deploy base: the wall clock (${today})` };
+}
+
 const TEXT_EXT = /\.(?:md|mdc|mjs|cjs|js|ts|sh|py|json|ya?ml|html|css|txt|toml|patch)$/;
 // The allow-lists name notes without reading them, so they are not citers either.
 const NOT_A_CITER = /^(?:docs\/notes\/|docs\/archive\/|docs\/research\/|docs\/NOTES-INDEX\.md$|tests\/data\/notes-(?:size|uncited)-allow\.json$|artifacts\/|scratch\/|node_modules\/)/;
@@ -201,10 +235,11 @@ export function kindByName(base) {
 
 /**
  * Pure scan: one row per top-level note plus the verdict lists. `today` and
- * `days` are injectable so a test can pin the clock.
+ * `days` are injectable so a test can pin the clock. `remeasureAsOf` (default
+ * `today`) is the day overdue/remeasureSoon are judged against (remeasureAsOf()).
  */
 export function scan({ today = isoToday(), days = DAYS, files = tracked(), corpus = citerCorpus(files),
-  sizeAllow = readList(SIZE_ALLOW), uncitedAllow = readList(UNCITED_ALLOW) } = {}) {
+  sizeAllow = readList(SIZE_ALLOW), uncitedAllow = readList(UNCITED_ALLOW), remeasureAsOf: asOf = today } = {}) {
   const t0 = Date.parse(today);
   const sizeOk = new Set(sizeAllow), uncitedOk = new Set(uncitedAllow);
   const notes = files.filter((f) => /^docs\/notes\/[^/]+\.md$/.test(f)).sort().map((file) => {
@@ -234,14 +269,17 @@ export function scan({ today = isoToday(), days = DAYS, files = tracked(), corpu
   const stale = uncited.filter((n) => n.age > days && !uncitedOk.has(n.file));
   const refused = uncited.filter((n) => REFUSED_PREFIX.test(n.base) && !uncitedOk.has(n.file));
   const oversize = notes.filter((n) => n.bytes > SIZE_CAP && !sizeOk.has(n.file));
-  const overdue = notes.filter((n) => n.remeasure && Date.parse(n.remeasure) < t0);
+  const tR = Date.parse(asOf);
+  const overdue = notes.filter((n) => n.remeasure && Date.parse(n.remeasure) < tR);
+  const remeasureSoon = notes.filter((n) => n.remeasure && Date.parse(n.remeasure) >= tR
+    && Date.parse(n.remeasure) - tR <= REMEASURE_WARN_DAYS * DAY);
   const missingKind = notes.filter((n) => !n.kind && n.date >= KIND_REQUIRED_FROM);
   const byFile = new Map(notes.map((n) => [n.file, n]));
   const allowStale = {
     size: sizeAllow.filter((f) => !byFile.has(f) || byFile.get(f).bytes <= SIZE_CAP),
     uncited: uncitedAllow.filter((f) => !byFile.has(f) || byFile.get(f).cited || byFile.get(f).pinned),
   };
-  return { today, days, notes, uncited, stale, refused, oversize, overdue, missingKind, allowStale };
+  return { today, days, remeasureAsOf: asOf, notes, uncited, stale, refused, oversize, overdue, remeasureSoon, missingKind, allowStale };
 }
 
 // ---------------------------------------------------------------------------
@@ -447,6 +485,7 @@ function main(argv) {
   const set = new Map([...r.stale, ...r.refused].map((n) => [n.file, n]));
   list(has("--apply") ? "archive" : "stale — uncited past the window; --apply archives", [...set.values()]);
   list("re-measure — Re-measure-by is past due; re-measure or archive", r.overdue, (n) => `${n.file} (${n.remeasure})`);
+  list(`re-measure soon — Re-measure-by within ${REMEASURE_WARN_DAYS} days`, r.remeasureSoon, (n) => `${n.file} (${n.remeasure})`);
   list("oversize — over 40 KB and not in tests/data/notes-size-allow.json", r.oversize, (n) => `${n.file} (${(n.bytes / 1024).toFixed(0)} KB)`);
   list("no Kind: line (required for notes dated from 2026-11-03)", r.missingKind, (n) => n.file);
   list("allow-list entries no longer needed — drop them (shrink-only)", [...r.allowStale.size, ...r.allowStale.uncited], (f) => f);

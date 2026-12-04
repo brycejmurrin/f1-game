@@ -87,13 +87,31 @@ function signature(src, prop) {
   return { sig: name, kind: "value", expr: src.slice(v.range[0], v.range[1]).replace(/\s+/g, " ").slice(0, 60) };
 }
 
-/** The contiguous comment block whose last line sits directly above `line`. */
-function commentAbove(comments, line) {
+/** A comment that follows code on its own first line (`ersForecast(o) { … },   // …`). */
+function isTrailing(src, c) {
+  return src.slice(src.lastIndexOf("\n", c.range[0] - 1) + 1, c.range[0]).trim() !== "";
+}
+
+/**
+ * A hook's summary comment: the contiguous block whose last line sits directly
+ * above it, else a comment trailing its own last line. A trailing comment
+ * belongs to the code before it, never to the hook on the next line (#8329).
+ */
+function hookComment(src, comments, p) {
+  const above = commentAbove(src, comments, p.loc.start.line);
+  if (above.length) return above;
+  const own = comments.find((c) => c.range[0] >= p.range[1] && c.loc.start.line === p.loc.end.line);
+  return own ? [own] : [];
+}
+
+/** The contiguous comment block whose last line sits directly above `line` (trailing comments excluded). */
+function commentAbove(src, comments, line) {
   const block = [];
   let want = line - 1;
   for (let i = comments.length - 1; i >= 0; i--) {
     const c = comments[i];
     if (c.loc.end.line > want) continue;
+    if (isTrailing(src, c)) break;
     if (c.loc.end.line < want) break;
     block.unshift(c);
     want = c.loc.start.line - 1;
@@ -138,7 +156,7 @@ function peeledHooks(spread) {
   if (!ret) throw new Error(`${file}: could not find the object returned by hooks()`);
   return ret.argument.properties.map((p) => {
     if (p.type !== "Property") throw new Error(`${file}:${p.loc.start.line}: unexpected ${p.type} in the hook object`);
-    return { name: keyName(p), line: p.loc.start.line, file, ...signature(src, p), summary: summarise(commentAbove(ast.comments, p.loc.start.line), keyName(p)) };
+    return { name: keyName(p), line: p.loc.start.line, file, ...signature(src, p), summary: summarise(hookComment(src, ast.comments, p), keyName(p)) };
   });
 }
 
@@ -206,7 +224,7 @@ export function sourceHooks() {
     if (peeled) { hooks.push(...peeled); continue; }
     if (p.type !== "Property") throw new Error(`${APEX}:${p.loc.start.line}: unexpected ${p.type} in api — spreads hide hooks from the index`);
     const s = signature(src, p);
-    const summary = summarise(commentAbove(comments, p.loc.start.line), keyName(p));
+    const summary = summarise(hookComment(src, comments, p), keyName(p));
     hooks.push({ name: keyName(p), line: p.loc.start.line, ...s, summary });
   }
   return hooks;

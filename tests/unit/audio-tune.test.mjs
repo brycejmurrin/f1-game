@@ -24,11 +24,10 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 // A REAL device rate. The sub-octave layer derives its frequency from
@@ -2049,7 +2048,7 @@ test("pit limiter follows the lane's own predicate (the exit road too); a red fl
 test("the saved camera's mix is applied at boot, not only on the first camera change", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8");
   const tail = src.slice(src.lastIndexOf("refreshCamBtn();"));
-  assert.match(tail, /GameAudio\.setCameraMix\(CAM_MODES\[G\.camMode\]\.id\)/);
+  assert.match(tail, /GameAudio\.setCameraMix\(activeId\(G\)\)/);
 });
 
 // EVERY CAMERA HAS A MIX. setCameraMix falls back to "chase" for an id CAM_KIND

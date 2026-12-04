@@ -8,7 +8,7 @@ import { DEVICES } from "../../tools/lib/hud-survey-matrix.mjs";
 import { VIEWPORTS } from "../../tools/ui/menu-screens.mjs";
 
 // Menu-only windows: no HUD capture runs on them today. Adding one to DEVICES drops it from here.
-const MENU_ONLY = new Set(["bryce-safari-short", "desktop-macbook-pro-16-m4", "desktop-narrow-860x560",
+const MENU_ONLY = new Set(["desktop-macbook-pro-16-m4", "desktop-narrow-860x560",
   "desktop-portrait-1080x1920"]);
 
 test("every menu viewport id is a HUD device of the same size, or on the menu-only list", () => {

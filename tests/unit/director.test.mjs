@@ -10,11 +10,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { camModesStub } from "../helpers/camera-modes.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
 function boot(globals = {}, bindReplayLoad) {
@@ -79,7 +79,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
   document.body.appendChild(tower);
   let loadReplay, requests = 0;
   const D = boot({ document, HudReadouts: { spdPlate: kph => ({ n: Math.round(kph), unit: "KPH" }) },
-    CamModes: { CAM_MODES: [{ id: "helmet" }, { id: "tv" }] } }, load => { loadReplay = load; });
+    CamModes: camModesStub([{ id: "helmet" }, { id: "tv" }]) }, load => { loadReplay = load; });
   const player = { code: "AAA", rank: 1, lap: 3, speed: 1, prog: 2001 };
   const rival = { code: "BBB", name: "Driver B", rank: 2, lap: 2, speed: 50, prog: 1950 };
   const G = { state: "race", session: "race", hudProfile: "minimal", lapsTarget: 2,
@@ -138,7 +138,7 @@ test("create().tick writes dbgCam from camVantage and never mutates car speed", 
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Map, Set, isFinite,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
-    CamModes: { CAM_MODES: [{ id: "chase" }, { id: "tv", label: "TV", cut: 0.5 }] },
+    CamModes: camModesStub([{ id: "chase" }, { id: "tv", label: "TV", cut: 0.5 }]),
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -170,7 +170,7 @@ test("the live director's battle pick is the same at OVERALL SPEED 0.469 as at p
     const sb = {
       Math, console, Object, Array, Number, String, JSON, Map, Set, isFinite,
       Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
-      CamModes: { CAM_MODES: [{ id: "chase" }, { id: "tv" }] },
+      CamModes: camModesStub([{ id: "chase" }, { id: "tv" }]),
       PhysicsConsts: { VMAX: 72 },
     };
     sb.window = sb;
@@ -202,7 +202,7 @@ test("CAM_MODES places TV before Helmet in the camera cycle", () => {
 });
 
 function cameraScene() {
-  const D = boot({ CamModes: { CAM_MODES: [{ id: "chase" }, { id: "tv" }] } });
+  const D = boot({ CamModes: camModesStub([{ id: "chase" }, { id: "tv" }]) });
   const car = { code: "VER", prog: 100, s: 100, speed: 50 };
   const G = {
     state: "race", paused: false, photoMode: false, camMode: 1,
@@ -300,7 +300,7 @@ function realCamScene() {
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Map, Set, isFinite, parseFloat, parseInt, Float64Array,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
-    Tracks, CamModes: { CAM_MODES: [{ id: "chase" }, { id: "tv" }] },
+    Tracks, CamModes: camModesStub([{ id: "chase" }, { id: "tv" }]),
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
@@ -496,7 +496,7 @@ test("create().tick skips the running-car scan while holding a fresh shot (SHOT_
   };
   const sb = { Math, console, Object, Array, Number, String, JSON, Map, Set, isFinite,
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
-    CamModes: { CAM_MODES: [{ id: "chase" }, { id: "tv", label: "TV", cut: 0.5 }] } };
+    CamModes: camModesStub([{ id: "chase" }, { id: "tv", label: "TV", cut: 0.5 }]) };
   sb.window = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(src("js/race/broadcast.js"), ctx, { filename: absSrc("js/race/broadcast.js") });

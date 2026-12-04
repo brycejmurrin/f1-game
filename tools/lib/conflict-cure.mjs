@@ -103,3 +103,45 @@ export function mergePackageJson(baseText, oursText, theirsText) {
   const r = mergeJson3(parse(baseText), parse(oursText), parse(theirsText));
   return { text: JSON.stringify(r.merged, null, 2) + "\n", conflicts: r.conflicts };
 }
+
+// THE TIP'S LISTS, NOT THE BRANCH'S (research-ci row 6, 2026-12-04; #8583 retro c7404837003). sync-pr.mjs runs on
+// the PR branch, so deploy.mjs's cureableConflicts reads the BRANCH's tools/lib/generated-paths.mjs. A path the tip
+// has just made BUILT is not in that copy yet: js/roster.js left git at #8548, and four of six syncs launched at
+// 06:18Z stopped on `CONFLICT (modify/delete): js/roster.js` (three of them on nothing else: 167 session-min,
+// $5.25). These pure halves read the TIP's lists and name what to do on the branch BEFORE the merge, so the merge
+// itself never sees the conflict:
+//   remove    a path the tip lists as BUILT, ON_DEMAND or RETIRED and no longer tracks: take the tip's deletion
+//             (`git rm`; ensure-built rebuilds a local copy from the merged sources).
+//   takeTip   a path the tip lists as GENERATED that it still tracks: take the tip's copy (a side for the generator
+//             to parse); the merge's own `npm run gen` (deploy.mjs regenerateDerived) re-derives it on the union.
+// Only for paths the branch's own lists do not already cure (cureableConflicts handles those, with the finer cures
+// for the partly generated files); never package.json, index.html or the ratchets, which are partly authored or
+// measured, never wholly regenerated.
+const LIST_NAMES = Object.freeze(["GENERATED_PATHS", "BUILT_PATHS", "ON_DEMAND_PATHS", "RETIRED_PATHS"]);
+const NEVER_WHOLE = Object.freeze(["package.json", "index.html", "tests/data/ratchets.json"]);
+
+/** The four path lists from generated-paths.mjs's SOURCE (as `git show <tip>:tools/lib/generated-paths.mjs` prints
+ *  it), without importing it: `export const NAME = Object.freeze([ "a", "b" ]);`. A list it cannot find is []. */
+export function pathListsFromSource(text) {
+  const out = {};
+  for (const name of LIST_NAMES) {
+    const m = new RegExp(`export\\s+const\\s+${name}\\s*=\\s*Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\)`).exec(String(text || ""));
+    out[name] = m ? [...m[1].matchAll(/["']([^"'\n]+)["']/g)].map((x) => x[1]) : [];
+  }
+  return out;
+}
+
+/** What the branch takes from the tip before a sync merge. `conflicted`: the paths `git merge-tree` cannot merge;
+ *  `tip` / `local`: pathListsFromSource shapes (the branch's may come from its imported module); `tipTracks(f)`:
+ *  does the tip's tree hold f. Pure. → { remove: string[], takeTip: string[] } */
+export function planTipCures({ conflicted = [], tip = {}, local = {}, tipTracks = () => false } = {}) {
+  const has = (lists, names, f) => names.some((n) => (lists[n] || []).includes(f));
+  const gone = ["BUILT_PATHS", "ON_DEMAND_PATHS", "RETIRED_PATHS"];
+  const remove = [], takeTip = [];
+  for (const f of [...new Set(conflicted)]) {
+    if (NEVER_WHOLE.includes(f)) continue;
+    if (has(tip, gone, f) && !has(local, gone, f) && !tipTracks(f)) remove.push(f);
+    else if (has(tip, ["GENERATED_PATHS"], f) && !has(local, ["GENERATED_PATHS"], f) && tipTracks(f)) takeTip.push(f);
+  }
+  return { remove, takeTip };
+}

@@ -11,11 +11,10 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const RACE_ENTRY_PROFILE_STUB = {
   spanAsync: async (_n, fn) => fn(),
@@ -484,12 +483,37 @@ test("existing compilation releases the scene before lamp inputs are resolved", 
   const h = introOverlapHarness({ existingWarm: true, lampSlices: 1 });
   await h.drain();
   assert.equal(h.events.includes("lamps:inputs"), false);
-  assert.equal(h.events.includes("plan:start"), false);
+  assert.equal(h.events.includes("plan:start"), true, "#7918 m5b: CPU-only planning runs under the warm in flight");
   assert.equal(h.events.includes("warm:request"), false);
   h.releaseExistingWarm(); await h.drain();
   assert.equal(h.events.includes("lamps:inputs"), true);
   h.plan.resolve(h.fly); await h.done;
   assert.equal(h.lampSteps(), 1);
+});
+
+test("#7918 m5b: a plan finished under the warm in flight is not re-run after it", async () => {
+  const h = introOverlapHarness({ cold: false, existingWarm: true });
+  await h.drain(); h.plan.resolve(h.fly); await h.drain();
+  assert.equal(h.settled(), false, "readiness still waits for the warm");
+  h.releaseExistingWarm(); await h.done;
+  assert.equal(h.events.filter(e => e === "plan:start").length, 1);
+  assert.strictEqual(h.result().fly, h.fly);
+});
+
+test("#7918 m5b: a plan failure under the warm in flight surfaces once the warm releases, never unhandled", async () => {
+  const h = introOverlapHarness({ cold: false, existingWarm: true, planThrows: true });
+  await h.drain();
+  assert.equal(h.warmLive(), false, "the failed plan retires the warm wait");
+  h.releaseExistingWarm(); await h.done;
+  assert.equal(h.error() && h.error().message, "planning failed immediately");
+  assert.equal(h.events.includes("lamps:inputs"), false);
+});
+
+test("#7918 m5b: cancelled under the warm in flight resolves null with no lamp work", async () => {
+  const h = introOverlapHarness({ cold: false, existingWarm: true });
+  await h.drain(); h.cancel(); h.plan.resolve(null); h.releaseExistingWarm(); await h.done;
+  assert.equal(h.result(), null);
+  assert.equal(h.events.includes("lamps:inputs"), false);
 });
 
 test("canceling a lamp slice cannot run or install its queued continuation", async () => {

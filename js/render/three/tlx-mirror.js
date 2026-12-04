@@ -2,7 +2,7 @@
  * target's shape (A·W14: the scene pass's attachment list, so the mirror reuses the scene's programs), the WebGL2
  * discard list (A-P2) and the capped mip chain with the cockpit glass's LOD latch (A-H5, perf hunt 5 F1). The
  * mirror PASS (mirrorBegin/mirrorEnd, the warm, release) stays in tlx.js, which keeps mirRT / mirCam / _mirReady.
- * create(env): env = { THREE, TSL, renderer, post: () => the live post chain or null, rect: () => the HUD rect
+ * create(env): env = { THREE, TSL, renderer, isWebGPU (tlx.js's one isWebGPU()), post: () => the live post chain or null, rect: () => the HUD rect
  * [x, y, w, h] in 0..1 or null, viewSize: () => [cw, ch] the composite's pixel size }. State is per instance.
  * Loads before tlx.js (DEFERRED.three + DEFERRED_EDGES). */
 "use strict";
@@ -39,7 +39,7 @@ const TLXMirror = (function () {
       if (mrt && rt.textures && rt.textures[1]) {
         const bk = renderer.backend || {};
         rt.texture.name = "output";
-        if (bk.isWebGPUBackend || bk.drawBuffersIndexedExt) rt.textures[1].format = THREE.RedFormat;
+        if (env.isWebGPU() || bk.drawBuffersIndexedExt) rt.textures[1].format = THREE.RedFormat;
         if (tf && tf.tag8) rt.textures[1].type = THREE.UnsignedByteType;
         rt.textures[1].name = "ssrTag";
         rt.textures[1].generateMipmaps = false;

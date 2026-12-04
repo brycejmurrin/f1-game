@@ -8,7 +8,7 @@
  * and presentXR rebinds the camera + viewport per eye. Post / soft-blit stay off while presenting. Closest three
  * example for the forceWebGL path is webgpu_xr_native_layers; we still skip XRManager for matrix control. Do not
  * enable multiview (three #32538 / #32151).
- * create(env): env = { renderer, canvas, camera, gl: () => the WebGL2 context or null, remapClipDepth(out, proj),
+ * create(env): env = { renderer, isWebGPU (tlx.js's one isWebGPU()), canvas, camera, gl: () => the WebGL2 context or null, remapClipDepth(out, proj),
  * setActive(on): mirrors the layer into tlx.js's _xrActive (resize, photo focus and TAA jitter skip on it) }.
  * State is per instance. Loads before tlx.js (DEFERRED.three). */
 "use strict";
@@ -91,7 +91,7 @@ const TLXXr = (function () {
       /** Apply one eye's matrices to the three camera (same path as begin). */
       applyEye(eye) {
         if (!eye) return;
-        const _wgpu = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+        const _wgpu = env.isWebGPU();
         if (eye.proj && eye.view) {
           if (_wgpu) {
             remapClipDepth(projGpu, eye.proj);

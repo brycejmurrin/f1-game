@@ -97,8 +97,68 @@ const HudLayoutEditor = (() => {
     return hiddenReason;
   }
 
+  function createPanelLayouts(store, doc) {
+    const options = {
+      gaps: { inline: "Side by side" }, sectors: { inline: "Across one row" },
+      limits: { stacked: "Label above strikes" }, announce: { compact: "Hide sender line" },
+      tyre: { wear: "Wear only", plan: "Include pit plan" },
+      damage: { stacked: "Diagram above text", diagram: "Diagram only" },
+      rel: { near: "Nearest cars", full: "Full list" }, strat: { next: "Next stop only" },
+    };
+    const key = "hudElements";
+    let draft = {}, paintedRelative;
+    function read(raw = store?.get(key, null)) {
+      const modes = {};
+      for (const [id, choices] of Object.entries(options)) {
+        const mode = raw?.panelLayouts?.[id];
+        if (typeof mode === "string" && Object.hasOwn(choices, mode)) modes[id] = mode;
+      }
+      if (!modes.rel && raw?.relDetail === "full") modes.rel = "full";
+      return modes;
+    }
+    function paint() {
+      const body = doc?.body;
+      if (!body?.dataset) return;
+      const modes = { ...read(), ...draft };
+      const tokens = Object.entries(modes).filter(([, mode]) => mode !== "auto").map(([id, mode]) => id + "-" + mode);
+      if (tokens.length) body.dataset.hudPanelLayout = tokens.join(" ");
+      else delete body.dataset.hudPanelLayout;
+      if (modes.rel) body.dataset.hudRelLayout = modes.rel;
+      else delete body.dataset.hudRelLayout;
+      if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
+      if (modes.rel !== paintedRelative && !body.hasAttribute?.("data-hud-expanded-preview")) {
+        paintedRelative = modes.rel;
+        if (typeof HudRelative !== "undefined") HudRelative.refit?.(true);
+      }
+    }
+    const choices = id => Object.entries(Object.hasOwn(options, id) ? options[id] : {});
+    function save(changes) {
+      if (!store) return;
+      const next = { ...(store.get(key, null) ?? HudElements.defaults()) };
+      const modes = read(next);
+      for (const [id, mode] of Object.entries(changes)) {
+        if (mode === "auto") delete modes[id];
+        else if (choices(id).some(([value]) => value === mode)) modes[id] = mode;
+      }
+      delete next.relDetail;
+      delete next.panelLayouts;
+      if (modes.rel === "full") { next.relDetail = "full"; delete modes.rel; }
+      if (Object.keys(modes).length) next.panelLayouts = modes;
+      store.set(key, next);
+      paint();
+    }
+    store?.subscribe?.(change => { if (change.clear || change.key === key || change.keys?.includes(key)) paint(); });
+    paint();
+    return { choices, value: id => draft[id] ?? read()[id] ?? "auto", save,
+      preview: modes => { draft = modes; paint(); } };
+  }
+
   function createColors(ELEMENTS, store, doc) {
     const parts = [];
+    const mapLines = {
+      "map-sector-1": "SECTOR 1 · Line", "map-sector-2": "SECTOR 2 · Line", "map-sector-3": "SECTOR 3 · Line",
+      "map-pit-line": "PIT LANE · Line", "map-zone": "AERO ZONES · Line",
+    };
     const add = (id, label, selector, property) => parts.push({ id, label, selector, property });
     function panel(id, label, selector, ink = selector) {
       add(id + "-fill", label + " · Background", selector, "background-color");
@@ -153,11 +213,26 @@ const HudLayoutEditor = (() => {
     }
     event("limits-warn", "TRACK LIMIT WARNING", "#hud-limits.limits-warn");
     event("limits-hot", "TRACK LIMIT PENALTY RISK", "#hud-limits.limits-hot");
+    add("limits-dots", "STRIKE DOTS & PENALTY · Text", "#hud-limits .limits-dots", "color");
+    add("limits-stripe", "TRACK LIMITS · Stripe", "#hud-limits:not(.limits-warn, .limits-hot)", "border-left-color");
+    add("limits-warn-stripe", "TRACK LIMIT WARNING · Stripe", "#hud-limits.limits-warn", "border-left-color");
+    add("limits-hot-stripe", "TRACK LIMIT PENALTY RISK · Stripe", "#hud-limits.limits-hot", "border-left-color");
+    for (const [id, label, ink] of [
+      ["camera", "CAMERA BUTTON", "Label"],
+      ["pause", "PAUSE BUTTON", "Icon"],
+    ]) {
+      add(id + "-fill", label + " · Background", ":root", "--hud-" + id + "-fill");
+      add(id + "-text", label + " · " + ink, ":root", "--hud-" + id + "-text");
+      add(id + "-border", label + " · Outline", ":root", "--hud-" + id + "-border");
+    }
     for (const [state, label] of Object.entries({ session: "SESSION BEST", personal: "PERSONAL BEST", slow: "SLOWER SECTOR" })) {
       const row = '#hud-sectors [data-split="' + state + '"]';
       event("sectors-" + state, label, row, row + " .sec-val");
       add("sectors-" + state + "-stripe", label + " · Stripe", row, "border-left-color");
     }
+    add("sectors-label", "SECTOR LABELS · Text", "#hud-sectors .sec-lbl", "color");
+    add("sectors-pending", "PENDING SPLIT · Text", "#hud-sectors .sec-row:not([data-split]) .sec-val", "color");
+    event("announce-badge", "RADIO BADGE", "#announce-num");
     for (const [kind, label] of Object.entries({ race: "RACE RADIO", comm: "COMMENTARY", coach: "COACH", practice: "PRACTICE", info: "INFORMATION", warning: "WARNING", "penalty-warn": "PENALTY WARNING", "penalty-hit": "PENALTY ISSUED", box: "BOX CALL" })) {
       const card = kind === "race" ? "#announce:not([data-kind])" : '#announce[data-kind="' + kind + '"]';
       event("announce-" + kind, label, card, card + " #announce-text");
@@ -188,15 +263,21 @@ const HudLayoutEditor = (() => {
     states("tyre-cue", "#hud-pit", "data-phase", { near: "APPROACHING ENTRY", enter: "HOLD THE LANE", armed: "STOP CALLED", lane: "STAY IN LANE", keep: "RETURN TO LANE", "near-box": "APPROACHING BOX", stop: "STOP HERE", square: "ALIGN CAR", missed: "BOX MISSED", box: "SERVICE", served: "RELEASE", merge: "MERGE", out: "EXIT ROAD" });
     event("tyre-work", "WORK ON CAR", "#hud-work");
     states("gaps-ghost", ".hud-gaps > div", "data-ghost", { fast: "AHEAD OF GHOST", slow: "BEHIND GHOST" });
+    for (const [id, label] of [["ahead", "CAR AHEAD"], ["behind", "CAR BEHIND"]]) {
+      event("gaps-" + id, label, '#hud-gap-' + id + ':not([data-ghost])');
+    }
     event("gaps-tow", "SLIPSTREAM", ".hud-gaps > div[data-tow]");
     event("gaps-window", "RIVAL PIT WINDOW", '.hud-gaps > div[data-pit]:not([data-pit="IN"])::after');
     event("gaps-in", "RIVAL IN PITS", '.hud-gaps > div[data-pit="IN"]::after');
     states("rel-lap", "#hud-rel > div", "data-lap", { up: "LAP AHEAD", down: "LAP BEHIND" });
     event("rel-self", "PLAYER ROW", "#hud-rel > div[data-self]");
+    add("rel-rival-code", "RIVAL DRIVER · Text", '#hud-rel > div:not([data-self]) [data-k="code"]', "color");
+    add("rel-rival-gap", "RIVAL GAP · Text", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color");
     states("strat", "#hud-strat > div", "data-k", { uc: "UNDERCUT", cov: "COVER" });
     for (const [level, label] of [["1", "LIGHT"], ["2", "MODERATE"], ["3", "SEVERE"]]) {
       add("damage-" + level, label + " DAMAGE · Diagram", '#hud-damage [data-lvl="' + level + '"]', "fill");
     }
+    add("damage-outline", "CAR DIAGRAM · Outline", "#hud-damage [data-part]", "stroke");
     // The start gantry and side warnings have no movable piece of their own.
     add("tower-lights", "START LIGHTS · Lit lamp", "#lights .light.on", "background");
     add("tower-countdown", "START COUNTDOWN · Text", "#lights.count::after", "color");
@@ -204,13 +285,15 @@ const HudLayoutEditor = (() => {
     for (const [side, label] of [["l", "LEFT"], ["r", "RIGHT"]]) {
       add("gaps-along-" + side, "CAR ALONGSIDE · " + label, '#hud[data-along~="' + side + '"]::after', "--along-" + side);
     }
-    for (const [name, label] of Object.entries({ ghost: "GHOST CAR", approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
+    for (const [id, label] of Object.entries(mapLines)) add(id, label, null, null);
+    for (const [name, label] of Object.entries({ player: "PLAYER CAR", rivals: "OTHER CARS", ghost: "GHOST CAR",
+      approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
       add("map-" + name, label + " · Marker", null, null);
     }
     for (const channel of ["throttle", "brake", "steering"]) {
       add("inputs-" + channel, channel.toUpperCase() + " · Trace", null, null);
     }
-    let activeColors = {}, edits = null;
+    let activeColors = {}, edits = null, mapRevision = 0;
     let sheet = null;
     function options(element) {
       return parts.filter(part => part.id.startsWith(element + "-") ||
@@ -226,6 +309,7 @@ const HudLayoutEditor = (() => {
         if (value) colors[id] = value;
         else delete colors[id];
       }
+      if (Object.keys(mapLines).some(id => activeColors[id] !== colors[id])) mapRevision++;
       activeColors = colors;
       if (!sheet && Object.keys(colors).length && doc?.head) {
         sheet = doc.createElement("style");
@@ -268,7 +352,8 @@ const HudLayoutEditor = (() => {
       if (accept && changed && store) store.set("hudColors", Object.keys(activeColors).length ? activeColors : null);
       paint();
     }
-    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id],
+    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id], panels: createPanelLayouts(store, doc),
+      get mapRevision() { return mapRevision; },
       snapshot: () => ({ ...edits }), preview: patch => { edits = { ...patch }; paint(); }, finish };
   }
 
@@ -281,22 +366,22 @@ const HudLayoutEditor = (() => {
 
   const PHONE_MODES = [
     ["off", "OFF"], ["safe", "SAFE"], ["iphone15", "AUTO"],
-    ["island-left", "LEFT"], ["island-right", "RIGHT"],
+    ["iphone15-shared", "SHARED"], ["island-left", "LEFT"], ["island-right", "RIGHT"],
   ];
   const PHONE_HELMET = {
     tower: { x: 7.71225, y: 0, s: 63.82815 },
     map: { x: -5.2887323, y: 0, s: 135.9375, edge: true },
     gaps: { x: -0.1338065, y: 0, s: 76, width: 12.9, textSize: 95 },
-    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    flag: { x: -36.9790225, y: 21.63, s: 84, width: 24.314, edge: true },
     announce: { x: -47.1901474, y: 29.75965, s: 64, edge: true },
-    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    tyre: { x: 27.9367314, y: -69.55471, s: 64.61538, edge: true },
     // Reserve a two-line damage slot level with the Limits chip on the iPhone 15.
-    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
-    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
-    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+    damage: { x: -6.3355646, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
+    sectors: { x: 5.2841504, y: -5.633747, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -14.040553, s: 66, width: 16.360791, textSize: 90, edge: true },
   };
   const PHONE_BUTTONS = {
-    L: { x: -0.0640284, y: -0.091546 },
+    L: { x: -0.074928, y: -0.091546 },
     R: { x: -0.0573556, y: -0.0516166 },
     gap: 4,
     controls: {
@@ -316,18 +401,52 @@ const HudLayoutEditor = (() => {
 
   function phoneHelmetPreset(side) {
     const helmet = Object.fromEntries(Object.entries(PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
-    if (side === "left" || side === "right") {
-      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
-      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    if (side !== "left" && side !== "right") {
+      // Shared stores the browser-safe positions. The measured iPhone profile
+      // paints the upper right group farther out without saving that offset.
+      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], 35.10);
+      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], -35.06);
+      return helmet;
     }
+    offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+    offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
     if (side === "right") {
-      // Fill the open strip between the 174 px map and the steering pair at 852 × 393.
-      // Flag, Radio and Gaps start at about y=184, 210 and 243 on the 16 px rail.
+      // Keep Flag and Radio under the 174 px map and Gaps in the top row.
+      helmet.flag = { ...helmet.flag, x: -37.915, y: 21.35, textSize: 86 };
+      helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
+    }
+    return helmet;
+  }
+
+  // The notch banks the previous stock preset saved. Reapplying refreshes an entry that still
+  // matches it and keeps a hand-edited one.
+  const LEGACY_PHONE_HELMET = {
+    ...PHONE_HELMET,
+    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
+    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+  };
+  const LEGACY_STEER_X = { left: -0.0640284, right: -0.0640284 - 8 / 734 };
+
+  function legacyPhoneHelmetPreset(side) {
+    const helmet = Object.fromEntries(Object.entries(LEGACY_PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
+    offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+    offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    if (side === "right") {
       helmet.flag = { ...helmet.flag, x: -38.466, y: 21.35, width: 23, textSize: 86 };
       helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
       helmet.gaps = { ...helmet.gaps, x: -22.19, y: 59.67, s: 64, edge: true };
     }
     return helmet;
+  }
+
+  function sameStock(a, b) {
+    if (!a || !b) return false;
+    const keys = Object.keys(b);
+    return Object.keys(a).length === keys.length && keys.every((key) =>
+      typeof b[key] === "number" ? Math.abs(a[key] - b[key]) < 1e-6 : a[key] === b[key]);
   }
 
   function applyPhonePreset(store) {
@@ -353,17 +472,31 @@ const HudLayoutEditor = (() => {
     const dock = DockLayout.load(store);
     dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
     const leftButtons = { ...dock.buttons, R: { ...PHONE_BUTTONS.R, x: PHONE_BUTTONS.R.x - 8 / 734 } };
-    // Shift steering to the map gutter and keep its Shared height on the 734 × 373 px pad.
+    // Keep steering at the Shared height below the cutout.
     const rightButtons = {
       ...dock.buttons,
-      L: { x: PHONE_BUTTONS.L.x - 8 / 734, y: PHONE_BUTTONS.L.y + 12 / 373 },
+      L: { ...PHONE_BUTTONS.L, y: PHONE_BUTTONS.L.y + 12 / 373 },
     };
     const byIsland = { ...layout?.byIsland };
     dock.byIsland ||= {};
     for (const [side, sideButtons] of [["left", leftButtons], ["right", rightButtons]]) {
       const bank = byIsland[side];
-      if (!bank?.standard?.helmet) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...phoneHelmetPreset(side) } } };
-      (dock.byIsland[side] ||= {}).buttons ??= sideButtons;
+      const saved = bank?.standard?.helmet;
+      const fresh = phoneHelmetPreset(side);
+      if (!saved) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...fresh } } };
+      else {
+        const legacy = legacyPhoneHelmetPreset(side);
+        const refreshed = { ...saved };
+        for (const id of Object.keys(fresh)) if (sameStock(saved[id], legacy[id])) refreshed[id] = fresh[id];
+        byIsland[side] = { ...bank, standard: { ...bank.standard, helmet: refreshed } };
+      }
+      const dockBank = dock.byIsland[side] ||= {};
+      dockBank.buttons ??= sideButtons;
+      // Reapplying replaces the former stock inset without moving hand-edited steering.
+      const steer = dockBank.buttons.L;
+      if (typeof steer?.x === "number" && Math.abs(steer.x - LEGACY_STEER_X[side]) < 1e-6) {
+        dockBank.buttons = { ...dockBank.buttons, L: { ...steer, x: sideButtons.L.x } };
+      }
     }
     return SettingsExport.applySettings({
       format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false },
@@ -401,7 +534,7 @@ const HudLayoutEditor = (() => {
     const fold = el("details", { className: "pm-renderer-sub" }, [sum, body]);
     fold.id = "pm-hudlayout"; mount(fold);   // a plain assignment, so tools/check/shell-ids.mjs sees the mount-once guard's target
     let editing = camera(), editingProf = profile(), sel = IDS[0];
-    const paintSum = () => { sum.textContent = "MOVE & SIZE · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
+    const paintSum = () => { sum.textContent = "EXACT HUD PLACEMENT · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
 
     const help = el("p", { className: "adv-help" });
     body.appendChild(help);
@@ -417,12 +550,12 @@ const HudLayoutEditor = (() => {
       body.appendChild(built.row);
       return built.sel;
     }
-    stepper("pm-hl-island", "PHONE EDGE LAYOUT", PHONE_MODES,
+    stepper("pm-hl-island", "IN-RACE CUTOUT MODE", PHONE_MODES,
       () => store?.get("hudIslandLayout", "off") || "off",
       (value) => store?.set("hudIslandLayout", value));
-    const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Left and Right use that side when it matches the phone. Safe uses browser insets." });
+    const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Shared clears the island on either side. Safe uses browser insets." });
     const phoneStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
-    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "APPLY ALIGNED PHONE PRESET" });
+    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "SET UP IPHONE HUD & TOUCH BUTTONS" });
     phoneApply.onclick = async () => {
       phoneApply.disabled = true;
       try {
@@ -446,10 +579,10 @@ const HudLayoutEditor = (() => {
       }
     };
     body.appendChild(phoneHelp);
-    stepper("pm-hl-cutout-guide", "DEVICE GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
+    stepper("pm-hl-cutout-guide", "PREVIEW CUTOUT GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
       () => store?.get("hudCutoutGuide", "iphone15") || "iphone15",
       (value) => store?.set("hudCutoutGuide", value));
-    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, use Safe under Phone Edge Layout for in-race clearance." }));
+    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, choose Safe for in-race clearance." }));
     body.appendChild(phoneApply);
     body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);

@@ -105,7 +105,7 @@ test("a throwing registrant is logged, the rest still run, and the FIRST error i
 });
 
 // ── Part 2: the race scope inside the real game ────────────────────────────
-// Recorded on 16237b50 (before the migration). gridUp's two watch resets are
+// Recorded on 16237b50 (before the migration). gridUp's two watch resets (the pass-watch registrant at the start's grid phase, #7931 m2) are
 // inside `start` (U1.1 owns gridUp); quit's last two calls are
 // js/perf/menu-quit-tail.js, which runs synchronously in the VM.
 const GOLDEN = {
@@ -113,7 +113,7 @@ const GOLDEN = {
   "restart-red": ["IncidentSim.reset", "DebrisWorld.reset", "DebrisWorld.prime", "scWatch.reset", "blueWatch.reset"],
   "restart-declined": ["IncidentSim.reset", "DebrisWorld.reset", "DebrisWorld.prime"],
   finish: ["IncidentSim.reset", "raceCtl.reset"],   // #7077 K7: takeovers hand back at the flag
-  episode: ["IncidentSim.reset", "raceCtl.reset", "DebrisWorld.reset"],
+  episode: ["IncidentSim.reset", "raceCtl.reset", "DebrisWorld.reset"],   // #7931 m2: one SimState.clear, same order
   quit: ["IncidentSim.reset", "raceCtl.reset", "IncidentSim.reset", "DebrisWorld.reset"],
 };
 
@@ -173,11 +173,11 @@ test("the race scope: registrants, filters and order", async () => {
   const g = await createGame({});
   games.push(g);
   const S = g.sandbox.Scopes;
-  assert.deepEqual(plain(S.ids("race")), ["tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "quit-cams", "pass-watch"]);
+  assert.deepEqual(plain(S.ids("race")), ["tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris", "quit-cams", "pass-watch", "sim-state"]);
   const byWhy = {};
   for (const why of S.WHYS) byWhy[why] = S.describe("race").filter((r) => r.on.includes(why) && !r.phase).map((r) => r.id);
   const phased = S.describe("race").filter((r) => r.phase).map((r) => [r.id, r.phase, [...r.on]]);
-  assert.deepEqual(plain(phased), [["pass-watch", "grid", ["restart-red"]]], "the pass watches clear after the re-grid, not before");
+  assert.deepEqual(plain(phased), [["pass-watch", "grid", ["start", "restart-red"]]], "the pass watches clear at the grid phase of both (one home, #7931 m2)");
   assert.deepEqual(plain(S.describe("race").find((r) => r.id === "debris").enterOn), ["restart-red", "restart-declined"], "a start primes debris later, after makeCars");
   assert.deepEqual(plain(byWhy), {
     start: ["tlx-mem-scope", "results-cam", "incident-sim", "raceCtl", "debris"],
@@ -185,7 +185,7 @@ test("the race scope: registrants, filters and order", async () => {
     "restart-declined": ["incident-sim", "debris"],
     finish: ["tlx-mem-scope", "incident-sim", "raceCtl"],
     quit: ["tlx-mem-scope", "raceCtl", "quit-cams"],
-    episode: ["incident-sim", "raceCtl", "debris"],
+    episode: ["sim-state"],   // #6860 phase 2 B, #7931 m2: WHAT is SimState's
     cut: [],
   });
 });
@@ -194,9 +194,13 @@ test("after a raced episode with a wall hit and a debris burst, two episode exit
   const fresh = await createGame({ track: "monza" });
   games.push(fresh);
   const want = plain(fresh.sandbox.Scopes.snapshot("race"));
-  const g = await createGame({ track: "monza" });
+  // Real Rapier with DEBRIS on: the pools (LAZY_DEBRIS, #8255) exist only once that load lands, so a burst queues.
+  const g = await createGame({ track: "monza", rapier: true });
   games.push(g);
   const a = g.apex, G = g.G;
+  a.debris(true);
+  // Await the load itself: the wasm compiles off-thread, so a settle() turn budget races it (3..6000+ turns).
+  assert.equal(await g.sandbox.DebrisWorld.ready(), true, "Rapier and the debris pools landed");
   a.setInput({ throttle: true, steer: 0 });
   g.step(600);
   a.clearInput();

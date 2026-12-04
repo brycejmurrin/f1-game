@@ -6,6 +6,7 @@
     "DebrisWorld.reset",
     "PitLane.releaseTrack",
     "DrivingCoach.reset",
+    "Scopes.exit race:start/grid",
     "[CarFields.resetFor, OvertakeMode.reset, PitLane.reset] ×22",
     "SkidMarks.reset",
     "Particles.clear",
@@ -38,6 +39,7 @@
   ],
   "episode": [
     "Scopes.exit race:episode",
+    "SimState.clear",
     "IncidentSim.reset",
     "RaceControl.reset",
     "DebrisWorld.reset"

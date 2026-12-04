@@ -745,7 +745,7 @@ function blueFlagCall(ev) {
 // then you are leaving, and not `missed`.
 const PIT_LAMP_GREEN = ["near", "enter", "armed", "lane", "keep", "near-box", "square", "stop", "box"];
 let /** @type {ReturnType<typeof RaceEngineer.create> | null} */ engineer = null;  // RaceEngineer.create(G), same deferral
-function setCautionEnabled(on) { const enabled = raceCtl.setEnabled(on); if (!enabled) redOrder.clear(); return enabled; }
+function setCautionEnabled(on) { return raceCtl.setEnabled(on); }   // syncRedOrder clears redOrder once no red/restart needs it (#8345 F4)
 const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };
 function syncRedOrder() {
   // Auto-clear drops the flag one step before the restart consumes this snapshot.
@@ -932,7 +932,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // construction — so js/net/netplay.js needs this number too, via G.countdownS.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
-let paused = false;
+let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
 // Player racing-line assist, set by the pause-menu slider. -1..1: 0 = pure
 // manual (default), >0 gently pulls toward the racing line through corners,
 // <0 pushes the car wide. Always an added bias the driver can steer against.
@@ -1720,7 +1720,7 @@ function redFlagRestart() {
   resultT = 0; postFinish.since = -1;
   Scopes.exit("race", { why: "restart-red", phase: "grid" });   // pass watches: teleported grid — a give-back or blue-flag clock from before the flag must not run on
   feel.camRoll = 0; camSlipSm = 0; feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1;
-  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0;
+  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
   els.lights.hidden = false;
   for (const l of els.lights.children) l.classList.remove("on");
   lapRec.sectorIdx = player ? sectorAt(player.s) : 0; lapRec.sectorStartT = player ? player.lapTime : 0; lapRec.sectorValid = false;
@@ -1737,8 +1737,7 @@ function gridUp(preOrder) {
   // same slot everywhere. js/net/netplay.js's separateGrid() has to know which
   // it is: the collision it exists to fix can only happen on the P12 branch.
   gridPreOrdered = !!(preOrder && preOrder.length === cars.length);
-  scWatch.reset();
-  blueWatch.reset();
+  Scopes.exit("race", { why: "start", phase: "grid" });   // the pass-watch registrant (one home with the red-flag re-grid)
   const order = preOrder && preOrder.length === cars.length ? preOrder.slice() : (() => {
     // grid jitter: ONE simRnd() draw per car, BEFORE the sort — a random
     // comparator is inconsistent and its draw count engine-defined.
@@ -2663,7 +2662,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2880,7 +2879,7 @@ function netOrder(order) {
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
       // plan off its own seed, so a guest's labels must be the host's verdict.
-      d: c.driverId, t: c.finishT, p: c.penalty, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
+      d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
   }
@@ -2912,7 +2911,7 @@ function netOrder(order) {
     const c = byId.get(e.d);
     if (!c) return;
     if (e.t != null) c.finishT = e.t;
-    if (e.p != null) c.penalty = e.p;
+    if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
     if (e.lap != null) c.lap = e.lap;
     if (typeof e.classified === "boolean") c.classified = e.classified;
   });
@@ -2986,7 +2985,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   if (!netPlay.active() && !cars.some((c) => c.human && c.finished)) {
     for (const c of cars) {
       if (c.human || c.finished || c.retired || c.dnfAt == null || !dnfDue(c)) continue;
-      c.retired = true; c.dnf = c.dnfWhy || "mechanical"; c.dnfAt = null;
+      CarFields.retire(c, c.dnfWhy || "mechanical");
     }
   }
   // classification: finished by time(+penalty), still running by progress, and
@@ -3424,7 +3423,7 @@ const G = {
   redFlagRestart,
   get daily() { return daily; },
   holdCaution: (level, cause) => raceCtl.hold(level, cause),   // a scripted flag (js/race/real-race.js); 0 releases it
-  resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); paceRef().fill(0); },
+  resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); },   // the sim-state registrant: SimState.clear (#7931 m2)
   paceRef: () => paceRef(),   // SimState "pace" (#6860)
   cameraDampingState() {
     return { eye: camEye.slice(), target: camTgt.slice(), fov: camFov,
@@ -3446,7 +3445,7 @@ const G = {
   drills: () => (drills ??= DrillRegistry.create(G, { retry: coach.retry, setDirtyAir: v => { raceDirtyAir = v; }, insights: () => coach.insights })),   // LEARN's drill host (js/learn-drills/registry.js), made on first use (LAZY_LEARN loaded); the LEARN door and __apex.drill* (js/agent/apex-drill.js)
   raceIntro,   // the pre-race screen, for a launch that is not RACE! (js/race/real-race.js: the Data Hub's JUMP IN)
   // OWNER COMMANDS (#6920 U2.4): game.js owns the writes to state / frozen / paused / skyViewOverride; every other module goes through these.
-  cmd: { setState: (next, why) => setState(next, why || "cmd"), pause: (v, why) => setPaused(v, why) },
+  cmd: { setState: (next, why) => setState(next, why || "cmd"), pause: (v, why) => setPaused(v, why), clearRaceControl: () => clearRaceControl() },   // clearRaceControl: SimState "raceControl" clear (#7931 m2)
   agentCtl: {
     freeze: (v) => { frozen = !!v; return frozen; },
     setSkyOverride: (o) => { skyViewOverride = o || null; },
@@ -3549,6 +3548,8 @@ const garagePre = GaragePrebuild.create(G, { gate: _menuGate, setupCam, menuIdle
   ui: () => uiExperience, studio: () => _studio, worldReady: () => menuWorld() });
 const renderSetupPreview = garagePre.timed(setupCam.renderSetupPreview);
 garagePre.start();
+// INTENT PREFETCH (#7706 Phase 4): a press on a door into the garage starts its car and room before the click lands.
+for (const el of [$("mb-garage"), $("sel-car"), $("rs-go")]) el?.addEventListener?.("pointerdown", () => garagePre.intent(el.id), { passive: true });
 // The same prep and program warm on an idle TITLE, once per update on a phone (js/perf/title-warm.js, A·W50).
 const titleWarm = TitleWarm.create(G, { $, ui: () => uiExperience, schedule: () => scheduleFlybyTrack(true), idleMs: MENU_IDLE_MS,
   warmable: () => !!gfx.warm, prepReady: () => { const p = menuPrep(); return p.world && p.done && p.warmed && p.warmFrames === 0 && !p.warming; } });
@@ -3699,13 +3700,24 @@ function introNow() {
 }
 async function awaitIntroWarm(current) {
   return RaceEntryProfile.spanAsync("awaitIntroWarm", async () => {
-    const at = introNow();
+    const at = introNow(), p = { f: null, at };
     while (current() && gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) {
-      if (introNow() - at >= 30000) throw new Error("Shader preparation timed out");
+      if (prepStall(p) >= PREP_STALL_MS || introNow() - at >= PREP_CEIL_MS) throw new Error("Shader preparation timed out");
       await menuSlice();
     }
     return current();
   });
+}
+// PROGRESS-AWARE PREP CAPS (#7706 F3): a cold iPhone WebGPU warm measured 33.9-42.9 s, so a fixed 30 s cap ended
+// a first race on PREPARATION FAILED. The caps now count time with NO progress (a warm stage, a profile mark, a
+// pack change); PREP_CEIL_MS (the hardware intro budget) still ends a run that keeps ticking but never settles.
+const PREP_STALL_MS = 30000, PREP_CEIL_MS = 120000;
+/** Ms since `p`'s fingerprint last changed; `p` ({ f, at }) is the caller's own ledger. */
+function prepStall(p) {
+  const A = globalThis.Assets, s = (A && A.state && A.state()) || {}, t = introNow();
+  const f = [gfx.warming && gfx.warming(), gfx.warmStage && gfx.warmStage(), RaceEntryProfile.progressN && RaceEntryProfile.progressN(), s.uploaded, s.error] + "";
+  if (f !== p.f) { p.f = f; p.at = t; }
+  return t - p.at;
 }
 // THE STUDIO DRIVE-OUT: a prepared world plays the outgoing animation then cuts
 // straight to the flyby. Cold builds/warmups stay behind the build card first:
@@ -3770,7 +3782,7 @@ function studioShown() {
   const soft = gfx.softPresentState && gfx.softPresentState();
   if (soft && soft.shownGen < soft.sceneGen) return;   // WGX's first readback may belong to the previous scene
   const n = _studio.n;
-  _studio.cardUp = false; _studio.at = introNow();
+  _studio.cardUp = false; _studio.at = introNow(); _studio.prepMs = _studio.at - (_studio.openAt || _studio.at);
   RaceEntryProfile.mark("studioShown");   // splits studioDone into studioWait (first garage frame) and driveOut (playback)
   sheetRelease(true);
   loadingScreen.garage(_studio.info, () => studioSkip(n), !!_studio.ready);
@@ -3796,16 +3808,17 @@ function studioClose(n) {
 async function studioDone(live, n) {
   // The car's own clock, not the wall's: a build stall must not cut it off in the doorway.
   // Safety fallback is bounded at 3× the animation's own duration (never shorter than ms),
-  // from the garage's first frame — prep cover time is not the car's time (30 s ceiling).
+  // from the garage's first frame — prep cover time is not the car's time (prepStall: 30 s without progress).
   // Absolute ceiling from openAt still resolves if soft-present / prepare stalls the clock reset.
+  const prog = { f: null, at: 0 };
   while (_studio && _studio.n === n && !_studio.skip && live() && (_studio.cardUp || setupCam.driveOutLeft() > 0)) {
     if (_studio.error) throw _studio.error;
     const driveCap = Math.max(_studio.ms, _studio.ms * 3);
     const elapsed = introNow() - _studio.at;
     const sinceOpen = introNow() - (_studio.openAt || _studio.at);
-    const cap = _studio.cardUp ? 30000 : driveCap;
-    if (elapsed >= cap || sinceOpen >= 30000 + driveCap) {
-      if (_studio.cardUp) throw new Error("Garage preparation timed out");
+    if (_studio.cardUp) {
+      if (prepStall(prog) >= PREP_STALL_MS || sinceOpen >= PREP_CEIL_MS) throw new Error("Garage preparation timed out");
+    } else if (elapsed >= driveCap || sinceOpen >= Math.max(PREP_STALL_MS, _studio.prepMs || 0) + driveCap) {
       break;   // only after ≥ animation duration (or intro budget above)
     }
     await menuSlice();
@@ -3839,12 +3852,16 @@ async function introPrepare(live, key, info, n, cold) {
   return RaceEntryProfile.spanAsync("introPrepare", async () => {
     let failed = false;
     const current = () => !failed && live();
-    if (gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued())) && !(await awaitIntroWarm(current))) return null;
-    if (!current()) return null;
-    const lamps = _atmo.prebakeLamps();
+    // #7918 m5b: the flyby plan only reads the circuit, so it runs under a warm already in flight (RACE! mid menu
+    // warm); lamp inputs still wait for that warm to release the scene.
+    const prior = gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()));
     const plan = RaceEntryProfile.spanAsync("introPlan", () => introPlan(current, key, info, n))
       .catch((e) => { failed = true; throw e; });
+    plan.catch(() => {});   // handled: awaited below; an early return must not leave it unhandled
     try {
+      if (prior && !(await awaitIntroWarm(current))) { await plan; return null; }
+      if (!current()) { await plan; return null; }
+      const lamps = _atmo.prebakeLamps();
       const [fly] = await Promise.all([plan, (async () => {
         await RaceEntryProfile.spanAsync("introWarmPrograms", async () => {
           await Promise.resolve();
@@ -4191,23 +4208,25 @@ const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && is
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before
-// the field swap. Look modules up at call time: tests stub DebrisWorld.reset on the sandbox. A start's
-// pass-watch clear is gridUp's (U1.1 territory); the debris prime of a start stays after makeCars.
-// #6860 phase 2 (decision B): 'episode' becomes ONE registrant calling SimState.clear(G) — WHAT is SimState's.
+// the field swap. Look modules up at call time: tests stub DebrisWorld.reset on the sandbox. The pass
+// watches clear at the "grid" phase of a start (gridUp) and of a red-flag restart: one home. The debris prime of a start stays after makeCars.
+// 'episode' is ONE registrant calling SimState.clear(G) (#6860 phase 2, decision B; #7931 m2) — WHAT is SimState's.
 // results-cam stays FIRST (a montage / ceremony is restored before the field is replaced). Left explicit: director.reset (its setCamMode needs startRaceBody's state), resultsCam.reset in startRaceFromSheet / quitToMenu / garageBack (not whys, or ordered among menu teardown).
 Scopes.register("race", { id: "tlx-mem-scope", on: ["start", "finish", "quit"], exit: (c) => globalThis.TLXShaders?.memScope?.set(c.why === "start" ? "race" : "home") });   // tlxMem scope rides the bus (#6958)
 Scopes.register("race", { id: "results-cam", on: ["start"], exit: () => { resultsCam.reset(); RaceCeremony.resetLive(); } });
-Scopes.register("race", { id: "incident-sim", on: ["start", "restart-red", "restart-declined", "finish", "episode"], touches: ["takeovers"],
+Scopes.register("race", { id: "incident-sim", on: ["start", "restart-red", "restart-declined", "finish"], touches: ["takeovers"],
   exit: () => IncidentSim.reset(), snapshot: () => { const s = IncidentSim.status(); return { owned: s.owned, count: s.count }; } });
-Scopes.register("race", { id: "raceCtl", on: ["start", "finish", "episode", "quit"], touches: ["caution"],
-  exit: () => { raceCtl.reset(); redOrder.clear(); }, snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
-Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "restart-red", "restart-declined", "episode"],
+Scopes.register("race", { id: "raceCtl", on: ["start", "finish", "quit"], touches: ["caution"],
+  exit: () => clearRaceControl(), snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
+function clearRaceControl() { raceCtl.reset(); redOrder.clear(); }   // the raceCtl registrant and SimState's raceControl part
+Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "restart-red", "restart-declined"],
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
 Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
-Scopes.register("race", { id: "pass-watch", on: ["restart-red"], phase: "grid", touches: ["passes"],
+Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.
 const collide = Collide.create(G, collideFx, (c) => realRace.owns(c));
@@ -4328,6 +4347,7 @@ function syncRotateBlocker(moveFocus) {
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
   box.setAttribute("aria-hidden", active ? "false" : "true");
+  if (active && typeof DockLayout !== "undefined") DockLayout.cancelArrange?.();
   // The pause CARD and an active blocker never share the screen. #pausemenu is
   // a modal <dialog> (TopModal), so left open it sits in the top layer ABOVE
   // the z-9000 blocker — visually over it, and refusing focus to anything
@@ -4343,7 +4363,7 @@ function syncRotateBlocker(moveFocus) {
     const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
-    els.pausemenu.hidden = hide;
+    els.pausemenu.hidden = hide; if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
   if (active && moveFocus) requestAnimationFrame(() => {
@@ -4561,9 +4581,9 @@ function update(dt) {
       // The card refreshes every ANN_MIN_S; its squelch and speech only on the first show and then every 30 s.
       if (banner.t <= 0) { const t = performance.now(), loud = !(t - announce._waitAt < 30000); if (loud) announce._waitAt = t; announce("WAITING FOR PLAYERS…", 1, "info", null, !loud); }
     } else {
-      countT += dt;
+      countT = StartLights.tape.count(countT, dt);   // += dt; a replayed start's lamps from its tape (#6860 phase 3)
     }
-    const lit = Math.min(COUNTDOWN_S, Math.floor(countT));
+    const lit = Math.min(COUNTDOWN_S, Math.floor(countT)), due = netStart ? null : StartLights.tape.due();
     jumpStartPenalty.tickGrid(player);   // LIFT — WAIT FOR LIGHTS while a fined throttle is held (#5775 R7)
     if (lit > lightsLit) {
       // Light EVERY lamp up to `lit`, not just the newest. countT can advance
@@ -4572,7 +4592,7 @@ function update(dt) {
       // busy building its circuit rejoins the sequence part-way through — and
       // lighting only children[lit-1] left the earlier lamps dark forever. The
       // guest saw an unlit gantry and then, abruptly, a green track.
-      for (let i = lightsLit; i < lit; i++) if (els.lights.children[i]) els.lights.children[i].classList.add("on");   // a harness gantry may be short
+      for (let i = lightsLit; i < lit; i++) { StartLights.tape.lamp(i); if (els.lights.children[i]) els.lights.children[i].classList.add("on"); }   // a harness gantry may be short
       lightsLit = lit;
       if (soundOn) GameAudio.lightOn(lit - 1);
       if (lit === 1) Input.calibrate();
@@ -4580,7 +4600,8 @@ function update(dt) {
       // start can't be timed and lights-out is a genuine reaction moment.
       if (lit === COUNTDOWN_S && !netStart) feel.startHold = 0.2 + simRnd() * 1.8;
     }
-    if (lightsLit === COUNTDOWN_S && countT > COUNTDOWN_S + feel.startHold) {
+    if (lightsLit === COUNTDOWN_S && (due ?? countT > COUNTDOWN_S + feel.startHold)) {
+      StartLights.tape.green();
       setState("race", feel.restartPending ? "restart-green" : "lights-out");
       GfxEscalation.resetReloadBudget();
       if (!feel.restartPending) raceT = 0;   // a red-flag restart resumes the clock the flag stopped
@@ -5606,7 +5627,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
-    } else if (c.human && state === "race") {
+    } else if (c.human && state === "race" && (pitV < 0 || !c.pitArmed)) {   // a called stop braked short of its box reversed away from it (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);
@@ -6631,9 +6652,7 @@ function rescuePlayer(c) {
 // speed taken out.
 function retireCar(c, reason) {
   incidentSim.release(c);   // same as rescuePlayer — drop a live Rapier takeover
-  c.retired = true;
-  c.dnf = reason || "mechanical";
-  c.dnfAt = null;
+  CarFields.retire(c, reason || "mechanical");
   // The owner's word, on the reliable channel: nothing else carries it and a
   // rival left "running" holds the other screen's result to the hard cap. The
   // HOST owns its AI too: a guest posed it running, raced into it, scored it.
@@ -8871,7 +8890,9 @@ function setPortraitOk(on) {
   if (portraitUi.row) SettingRow.paint(portraitUi.row, on ? "on" : "off");
   syncRotateBlocker(true);
 }
-$("rotate-race").onclick = () => { document.body.classList.add("rotate-ok"); setPortraitOk(true); };
+// A race the blocker alone paused resumes; a pause the player took before rotating keeps its card (#8337).
+function racePortrait() { document.body.classList.add("rotate-ok"); if (paused && rotatePauseOnly) setPaused(false, "rotate-ok"); setPortraitOk(true); }
+$("rotate-race").onclick = racePortrait;
 try {
   if (localStorage.getItem("apex26.portraitOk") === "1") document.body.classList.add("rotate-ok");
 } catch (_) { /* no storage: it asks again */ }
@@ -9388,6 +9409,7 @@ function setPaused(p, why) {
   // with the wake lock released (bug-hunt 3, 2026-10-10). The garage is the screen; it stays paused.
   if (p && garageReturn === "pit" && !$("carsetup").hidden) { paused = true; return; }
   if (paused && !p) Input.invalidateRemoteDrive();
+  if (!paused || !p) rotatePauseOnly = !!p && why === "rotate-block";   // set on entry, so a direct `paused = false` (quit, race start) never leaves it stale
   if (paused !== !!p) Log.info("game", "Race " + (p ? "paused" : "resumed") + " why=" + (why || "button") + " state=" + state + " raceT=" + raceT.toFixed(1));
   if (paused !== !!p && typeof TouchButtonActions !== "undefined") TouchButtonActions.cancelAll();
   paused = p; GameAudio.resetReplayScrub(); replayBuf.onPause(!!p); // REPLAY overlay while paused

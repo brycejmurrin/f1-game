@@ -15,7 +15,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { firstDiff } from "../../tools/gen/gen-lib.mjs";
 import { ensureOnDemand } from "../../tools/gen/ensure-built.mjs";
 import { renderCoverage } from "../../tools/docs/gen-coverage-table.mjs";
@@ -23,7 +22,7 @@ import {
   agentHelpFromSource, flattenHooks, renderIndex, renderHookPage, renderImpact, buildIndex, buildImpactMap, IMPACT_TARGET,
 } from "../../tools/docs/gen-agent-index.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const node = process.execPath;
 

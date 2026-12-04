@@ -22,7 +22,8 @@
  *                      <!-- @gen-shell:controller --> … <!-- /@gen-shell:controller -->
  *   sw.js              // @gen-shell:sw-optional … // /@gen-shell:sw-optional
  *                      // @gen-shell:sw-lazy-agent … // /@gen-shell:sw-lazy-agent
- *   js/roster.js       the whole file (one global, ApexRoster)
+ *   js/roster.js       the whole file (one global, ApexRoster); a gitignored BUILT_PATHS output
+ *                      (rendered by tools/gen/gen-roster.mjs; --check rebuilds it, refuses a tracked copy)
  *
  * The `?v=` token on every tag in the REPO is the literal `dev`: hashes are
  * stamped by the deploy (pages.yml runs `bump-cache --apply --at N --root
@@ -37,7 +38,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { ROOT, isMain, firstDiff } from "./gen-lib.mjs";
+import { ROOT, isMain, firstDiff, ensureFile } from "./gen-lib.mjs";
+import { TARGET as ROSTER_TARGET, generate as rosterGenerate, trackedInGit as rosterTracked } from "./gen-roster.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../manifest.cjs");
@@ -52,7 +54,7 @@ export const DEV_TOKEN = "dev";
  *  right on the same run that first writes the file. */
 const hashText = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 export function digest(rel) {
-  if (rel === "js/roster.js") return hashText(rosterSource());
+  if (rel === "js/roster.js") return hashText(rosterGenerate());
   return hashText(fs.readFileSync(path.join(ROOT, rel)));
 }
 
@@ -257,7 +259,7 @@ export function swOptionalFiles() {
     ...MANIFEST.LAZY_WORKER, ...MANIFEST.LAZY_EDITOR, ...(MANIFEST.LAZY_XR || []),
     ...(MANIFEST.LAZY_CAM_EDITOR || []), ...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []),
     ...(MANIFEST.LAZY_UI_PRESETS || []), ...(MANIFEST.LAZY_SAVES_DATA || []),
-    ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []),
+    ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []), ...(MANIFEST.LAZY_DEBRIS || []),
     ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []), ...(MANIFEST.LAZY_DECAL_CACHE || []),
   ];
 }
@@ -300,6 +302,7 @@ function swOptionalBlock() {
     ["LAZY_REAL_RACE — the Data Hub real-race engine (JUMP IN / WATCH / HIGHLIGHTS)", MANIFEST.LAZY_REAL_RACE || []],
     ["LEARN — the Learn modal and bare lesson assets", [...MANIFEST.LAZY_LEARN, ...MANIFEST.SW_LEARN]],
     ["LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill", MANIFEST.LAZY_DRILL_FORK || []],
+    ["LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)", MANIFEST.LAZY_DEBRIS || []],
     ["LOCALES — manifest only until a non-English language ships", MANIFEST.SW_LOCALES || []],
   ];
   const out = [];
@@ -342,57 +345,6 @@ function swLazyAgentBlock() {
   return `  const LAZY_AGENT = ${JSON.stringify(MANIFEST.LAZY_AGENT)};\n`;
 }
 
-function rosterSource() {
-  const pretty = (v) => JSON.stringify(v, null, 2).replace(/\n/g, "\n  ");
-  const fields = [
-    ["DEFERRED", MANIFEST.DEFERRED], ["DEFERRED_EDGES", MANIFEST.DEFERRED_EDGES],
-    ["LAZY_AGENT", MANIFEST.LAZY_AGENT], ["LAZY_EDGES", MANIFEST.LAZY_EDGES],
-    ["LAZY_DEV", MANIFEST.LAZY_DEV],
-    ["LAZY_PERF", MANIFEST.LAZY_PERF], ["LAZY_PERF_EDGES", MANIFEST.LAZY_PERF_EDGES],
-    ["LAZY_REAL_RACE", MANIFEST.LAZY_REAL_RACE], ["LAZY_REAL_RACE_EDGES", MANIFEST.LAZY_REAL_RACE_EDGES],
-    ["LAZY_LEARN", MANIFEST.LAZY_LEARN], ["LAZY_DRILL_FORK", MANIFEST.LAZY_DRILL_FORK],
-    ["LAZY_RACE", MANIFEST.LAZY_RACE],
-    ["LAZY_RACE_SESSION", MANIFEST.LAZY_RACE_SESSION],
-    ["LAZY_RACE_SESSION_EDGES", MANIFEST.LAZY_RACE_SESSION_EDGES],
-    ["CIRCUITS_DIR", MANIFEST.CIRCUITS_DIR],
-    ["SCENERY_DIR", MANIFEST.SCENERY_DIR],
-    ["LAZY_AUDIO", MANIFEST.LAZY_AUDIO], ["LAZY_AUDIO_EDGES", MANIFEST.LAZY_AUDIO_EDGES],
-    ["LAZY_DATA", MANIFEST.LAZY_DATA], ["LAZY_DATA_EDGES", MANIFEST.LAZY_DATA_EDGES],
-    ["LAZY_NET", MANIFEST.LAZY_NET], ["LAZY_NET_EDGES", MANIFEST.LAZY_NET_EDGES],
-    ["LAZY_EDITOR", MANIFEST.LAZY_EDITOR], ["LAZY_EDITOR_EDGES", MANIFEST.LAZY_EDITOR_EDGES],
-    ["LAZY_XR", MANIFEST.LAZY_XR], ["LAZY_XR_EDGES", MANIFEST.LAZY_XR_EDGES],
-    ["LAZY_CAM_EDITOR", MANIFEST.LAZY_CAM_EDITOR], ["LAZY_CAM_EDITOR_EDGES", MANIFEST.LAZY_CAM_EDITOR_EDGES],
-    ["LAZY_CAREER_UI", MANIFEST.LAZY_CAREER_UI], ["LAZY_CAREER_UI_EDGES", MANIFEST.LAZY_CAREER_UI_EDGES],
-    ["LAZY_CAREER", MANIFEST.LAZY_CAREER], ["LAZY_CAREER_EDGES", MANIFEST.LAZY_CAREER_EDGES],
-    ["LAZY_UI_PRESETS", MANIFEST.LAZY_UI_PRESETS], ["LAZY_UI_PRESETS_EDGES", MANIFEST.LAZY_UI_PRESETS_EDGES],
-    ["LAZY_SAVES_DATA", MANIFEST.LAZY_SAVES_DATA], ["LAZY_SAVES_DATA_EDGES", MANIFEST.LAZY_SAVES_DATA_EDGES],
-    ["LAZY_RESULTS_SHEET", MANIFEST.LAZY_RESULTS_SHEET], ["LAZY_RESULTS_SHEET_EDGES", MANIFEST.LAZY_RESULTS_SHEET_EDGES],
-    ["LAZY_GFX_HI", MANIFEST.LAZY_GFX_HI], ["LAZY_GFX_HI_EDGES", MANIFEST.LAZY_GFX_HI_EDGES],
-    ["LAZY_PACK_DECODE", MANIFEST.LAZY_PACK_DECODE], ["LAZY_PACK_DECODE_EDGES", MANIFEST.LAZY_PACK_DECODE_EDGES],
-    ["LAZY_DECAL_CACHE", MANIFEST.LAZY_DECAL_CACHE], ["LAZY_DECAL_CACHE_EDGES", MANIFEST.LAZY_DECAL_CACHE_EDGES],
-    ["LAZY_TRACK_BUILD", MANIFEST.LAZY_TRACK_BUILD], ["LAZY_TRACK_BUILD_EDGES", MANIFEST.LAZY_TRACK_BUILD_EDGES],
-    ["LAZY_GARAGE_EXTERIOR", MANIFEST.LAZY_GARAGE_EXTERIOR],
-    // The build Worker's importScripts list, "@circuits" expanded in page order
-    // so the worker's Tracks.LIST indexes exactly as the page's does.
-    ["TRACK_VM", MANIFEST.TRACK_VM.flatMap((e) => (e === "@circuits" ? MANIFEST.CIRCUITS.map(MANIFEST.circuitPath) : [e]))],
-    // …and the worker's own extras after it (assets.js: the baked model pack).
-    ["TRACK_WORKER_EXTRA", MANIFEST.TRACK_WORKER_EXTRA],
-  ];
-  return [
-    "// js/roster.js — GENERATED by tools/gen/gen-shell.mjs from tools/manifest.cjs. Do not edit.",
-    "// The tagless rosters js/game.js injects at runtime (deferred backends, the",
-    "// agent surface, the race payload, the data hub, the multiplayer stack) and",
-    "// the eval-order edges inside each. Edit the manifest, then regenerate.",
-    "(function () {",
-    '  "use strict";',
-    "  self.ApexRoster = Object.freeze({",
-    ...fields.map(([k, v]) => `    ${k}: ${pretty(v)},`),
-    "  });",
-    "})();",
-    "",
-  ].join("\n");
-}
-
 // ---------------------------------------------------------------------------
 
 /** Generated content for every target, keyed by repo-relative path. */
@@ -418,13 +370,15 @@ export function generate() {
   sw = replaceMarked(sw, "// @gen-shell:sw-optional", "// /@gen-shell:sw-optional", swOptionalBlock());
   sw = replaceMarked(sw, "// @gen-shell:sw-required-lazy", "// /@gen-shell:sw-required-lazy", swRequiredLazyBlock());
   sw = replaceMarked(sw, "// @gen-shell:sw-lazy-agent", "// /@gen-shell:sw-lazy-agent", swLazyAgentBlock());
-  return { "index.html": html, "tools/carview.html": carview, "cockpit-view.html": cockpitViewPage(), "controller.html": controller, "overlay.html": overlay, "bench.html": marked("bench.html"), "sw.js": sw, "js/roster.js": rosterSource() };
+  return { "index.html": html, "tools/carview.html": carview, "cockpit-view.html": cockpitViewPage(), "controller.html": controller, "overlay.html": overlay, "bench.html": marked("bench.html"), "sw.js": sw, "js/roster.js": rosterGenerate() };
 }
 
-/** Targets whose committed bytes differ from a fresh generation. */
+/** Targets whose committed bytes differ from a fresh generation. The roster is a build product, not a committed
+ *  target: ensure-built (and `--check`) rebuilds its local copy, so it is never reported here. */
 export function stale() {
   const out = [];
   for (const [rel, content] of Object.entries(generate())) {
+    if (rel === ROSTER_TARGET) continue;
     const abs = path.join(ROOT, rel);
     const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "";
     if (current !== content) out.push({ rel, diff: firstDiff(current, content) });
@@ -442,6 +396,12 @@ export function main(argv = process.argv.slice(2)) {
   const check = argv.includes("--check");
   const drift = stale();
   if (check) {
+    if (rosterTracked()) {
+      process.stdout.write(`${ROSTER_TARGET}: tracked by git, but it is a build product (BUILT_PATHS, gitignored). Untrack it: git rm --cached ${ROSTER_TARGET}\n`);
+      return 1;
+    }
+    const was = ensureFile(path.join(ROOT, ROSTER_TARGET), rosterGenerate());
+    if (was !== "fresh") process.stdout.write(`${ROSTER_TARGET}: was ${was}; rebuilt (a build product, not committed)\n`);
     if (!drift.length) { process.stdout.write("gen-shell: every block up to date\n"); return 0; }
     for (const d of drift) process.stdout.write(`${d.rel}: STALE — run \`node tools/gen/gen-shell.mjs\`\n${d.diff}\n`);
     return 1;

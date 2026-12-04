@@ -4,10 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST } from "../../tools/ci/brief.mjs";
+import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST,
+  adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -24,8 +27,9 @@ test("render: hunters, reviewers, auditors, verifiers and read-only briefs get t
   const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
     ["planner", { readOnly: true, owned: [] }, 1]];
   assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
-  assert.deepEqual(first({ role: "code-hunter" }), [COUNT_FIRST]);
-  const lines = renderBrief({ ...SPEC, role: "code-hunter" }).split("\n");
+  const JS = { owned: ["js/core/log.js"] };
+  assert.deepEqual(first({ role: "code-hunter", ...JS }), [COUNT_FIRST], "a js/ scope counts with apex-lsp");
+  const lines = renderBrief({ ...SPEC, role: "code-hunter", ...JS }).split("\n");
   const taskAt = lines.findIndex((l) => l.startsWith("TASK:"));
   assert.equal(lines[taskAt + 1], COUNT_FIRST, "right after TASK");
   assert.deepEqual(lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })).missing ?? lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })), lintBrief(renderBrief(SPEC)).missing ?? lintBrief(renderBrief(SPEC)));
@@ -33,7 +37,8 @@ test("render: hunters, reviewers, auditors, verifiers and read-only briefs get t
 
 test("render: every required line, the predicted config-ok, the tip state and the session tag; and it lints clean", () => {
   const b = renderBrief(SPEC);
-  assert.equal(b.split("\n")[0], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.");
+  assert.equal(b.split("\n")[0], BRIEF_HEADER, "line 1 says what the message is");
+  assert.equal(b.split("\n")[1], "ISSUE 6400 for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.");
   assert.ok(!/session_/.test(b), "a rendered brief names no orchestrator session: it rotates (#8019 A1)");
   assert.equal(lineOf(b, "HUMAN STEPS:"), "HUMAN STEPS: config-ok (routine: tools/ci/tip-alarm.mjs, .github/workflows/tip-alarm.yml): the orchestrator adds it after reading the diff; send the head sha once pushed");
   assert.equal(lineOf(b, "TIP:"), "TIP: paused at c1e4f959 — commit locally; open the PR after my tip-green: message");
@@ -134,7 +139,7 @@ test("brief duplicates and ready-sweep agree on closing declarations", () => {
 test("main: render refuses a duplicate launch, dup and lint exit codes, a missing sessions file warns", () => {
   const files = { "spec.json": JSON.stringify(SPEC), "brief.txt": renderBrief(SPEC), "s.json": JSON.stringify({ data: [{ id: "session_x", tags: ["apex:issue-6400"], status_bucket: "working" }] }) };
   const read = (f) => { if (!(f in files)) throw new Error(`ENOENT ${f}`); return files[f]; };
-  const run = (argv, pulls = []) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read, listOpen: () => ({ json: pulls }), readHold: () => null }); return [rc, out.join("\n")]; };
+  const run = (argv, pulls = []) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read, listOpen: () => ({ json: pulls }), api: NO_MERGED_API, readHold: () => null }); return [rc, out.join("\n")]; };
   let [rc, out] = run(["render", "--spec", "spec.json"]);
   assert.equal(rc, 0, out);
   assert.equal(out.split("\n")[0], "warning: no --sessions file: live sessions NOT checked (save list_sessions {mine:true} and pass it)");
@@ -169,7 +174,8 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   for (const [kind, spec] of Object.entries(KIND_SPECS)) {
     assert.deepEqual(specProblems(spec), [], kind);
     const { brief, launch } = splitLaunch(renderBrief(spec));
-    assert.equal(brief.split("\n")[0], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). Load skill \`steward\` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.`);
+    assert.equal(brief.split("\n")[0], BRIEF_HEADER, kind);
+    assert.equal(brief.split("\n")[1], `${kind} ${kind === "TASK" ? "hunt-orchestration" : spec.number} for the orchestrator (${ORCH_ADDRESS}). ${kind === "TASK" ? SURVEY_LINE : STEWARD_LINE}`);
     assert.deepEqual(lintBrief(brief), [], kind);
     assert.equal(launch.split("\n")[1], `  env: worker ("${loadRoles().worker.name}") · permission_mode auto · tags ["${tags[kind]}"]`, kind);
     assert.equal(sessionTag(kind, kind === "TASK" ? spec.slug : spec.number), tags[kind]);
@@ -206,7 +212,8 @@ test("the documented brief template is the tool's output: its fence lints clean 
   assert.notEqual(text, fence, "the fence's address placeholder");
   assert.deepEqual(lintBrief(text), []);
   const order = (t) => t.split("\n").map((l) => (/^([A-Z][A-Z ]+?)(?: \(|:)/.exec(l) || [])[1]).filter(Boolean);
-  const full = { ...KIND_SPECS.TASK, ask: "a", askAt: "t", evidence: "e", profile: "p" };
+  const full = { ...KIND_SPECS.TASK, ask: "a", askAt: "t", evidence: "e", profile: "p", skills: ["s"] };
+  assert.equal(text.split("\n")[0], BRIEF_HEADER, "the fence opens with the tool's line 1");
   assert.deepEqual(order(splitLaunch(text).brief), order(splitLaunch(renderBrief(full)).brief), "the fence is in the tool's line order");
   assert.equal(splitLaunch(text).launch.split("\n")[0], "LAUNCH: (create_session metadata; not part of the sent text)", "the fence shows the LAUNCH: block the tool prints");
   assert.deepEqual(fence.match(/\[\d+\]/g), ["[16]", "[6]", "[8]"], "the rank cites are kept");
@@ -215,13 +222,164 @@ test("the documented brief template is the tool's output: its fence lints clean 
 test("report cadence: the default MESSAGE moments never ask for a merge; worker-prompt defers to the brief", () => {
   assert.deepEqual([...DEFAULT_REPORT], ["blocked", "refused (facts only)", "a decision is needed", "land added (PR open; GitHub merges)", "handing off"], "no \"merged\" moment: a worker ends at land");
   assert.equal(lineOf(renderBrief(SPEC), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: ${DEFAULT_REPORT.join(", ")} (send_message to ${ORCH_ADDRESS})`);
-  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["merged"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: merged (send_message to ${ORCH_ADDRESS})`, "an explicit report list still wins");
+  assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${ORCH_ADDRESS})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
 });
 
+// ── launch provenance and lint (131 launches measured 2026-12-03) ──
+// The GitHub reads `dup --issue` makes, answered from fixtures: no test here touches the network.
+const mergedApi = (pulls, created_at = "2026-12-01T00:00:00Z", calls = []) => (p) => {
+  calls.push(p);
+  if (/^issues\/\d+$/.test(p)) return { json: { created_at } };
+  if (p.startsWith("pulls?state=closed")) return { json: p.endsWith("page=1") ? pulls : [] };
+  return { error: `unexpected ${p}` };
+};
+const NO_MERGED_API = mergedApi([]);
+const NOW = Date.parse("2026-12-03T12:00:00Z");
+
+test("line 1 is the fixed provenance sentence, at most 240 chars: the task, the harness label, authority from OWNED/FORBIDDEN and GitHub", () => {
+  assert.ok(BRIEF_HEADER.length <= 240, `${BRIEF_HEADER.length} chars`);
+  assert.equal(BRIEF_HEADER, "This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.");
+  const lines = renderBrief(SPEC).split("\n");
+  assert.equal(lines[0], BRIEF_HEADER, "one line, before ROLE and ASK");
+  assert.equal(lines.filter((l) => l === BRIEF_HEADER).length, 1);
+});
+
+test("a read-only TASK and the sentinel get the survey output rule, never `load skill steward`; ISSUE, CONTINUE PR and DEPLOY-RED keep it", () => {
+  const second = (spec) => renderBrief(spec).split("\n")[1];
+  for (const role of ["auditor", "hunter", "planner", "triage"]) {
+    const b = renderBrief({ ...KIND_SPECS.TASK, role });
+    assert.deepEqual(b.split("\n").filter((l) => l.split("skill `steward`").length > 1), [], `${role}: no line tells it to load steward`);
+    assert.equal(second({ ...KIND_SPECS.TASK, role }), `TASK hunt-orchestration for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`);
+  }
+  assert.equal(SURVEY_LINE, "Output rule: `.claude/skills/steward/references/labels.md` §Hunt and survey output, unless this brief names another output; AGENTS.md binds; this brief adds only task facts.");
+  assert.equal(second({ ...SPEC, role: "PR sentinel" }), `ISSUE 6400 for the orchestrator (${ORCH_ADDRESS}). ${SURVEY_LINE}`, "the sentinel role, whatever its kind");
+  for (const kind of ["ISSUE", "CONTINUE PR", "DEPLOY-RED"]) assert.ok(second(KIND_SPECS[kind]).endsWith(STEWARD_LINE), kind);
+  const editing = { ...KIND_SPECS.TASK, readOnly: false, owned: ["docs/PHYSICS.md"] };
+  assert.equal(isSurvey(editing), false);
+  assert.ok(second(editing).endsWith(STEWARD_LINE), "a TASK that edits owns a PR: it keeps steward");
+});
+
+test("skills: a SKILLS line right after the address line; PROFILE stays the settings export and a skill name there warns", () => {
+  const lines = renderBrief({ ...SPEC, skills: ["tune-physics", "agent-view"] }).split("\n");
+  assert.equal(lines[2], "SKILLS: load skill `tune-physics`, then skill `agent-view`, before the first edit");
+  assert.equal(lines[3], "", "then the blank line and ROLE");
+  assert.equal(renderBrief({ ...SPEC, skills: ["css-play"] }).split("\n")[2], "SKILLS: load skill `css-play`, before the first edit");
+  assert.equal(lineOf(renderBrief(SPEC), "SKILLS:"), undefined, "no skills, no line");
+  assert.equal(lineOf(renderBrief({ ...SPEC, skills: [] }), "SKILLS:"), undefined);
+  assert.deepEqual(lintBrief(renderBrief({ ...SPEC, skills: ["tune-physics"] })), []);
+  assert.deepEqual(specProblems({ ...SPEC, skills: "tune-physics" }), ['skills must be a list of strings (got string "tune-physics"); e.g. "skills": ["…"]']);
+  assert.deepEqual(specProblems({ ...SPEC, skills: ["Tune Physics"] }), ['skills must be skill names ("Tune Physics"): e.g. "skills": ["tune-physics"]']);
+  const names = ["tune-physics", "css-play", "steward"];
+  assert.deepEqual(specWarnings({ profile: "tune-physics" }, names), ['profile names a skill (tune-physics): PROFILE is the phone settings export; use `skills`: ["tune-physics"]']);
+  assert.deepEqual(specWarnings({ profile: "skill `css-play`, then steward" }, names).length, 1);
+  assert.deepEqual(specWarnings({ profile: "newest tests/data/settings-live-export-2026-11-26.json, dated 2026-11-26" }, names), []);
+  assert.deepEqual(specWarnings({}, names), []);
+  assert.equal(specWarnings({ profile: "steward" }).length, 1, "the default list is the directories under .claude/skills");
+  assert.deepEqual(specProblems({ ...SPEC, profile: "tune-physics" }), [], "a warning, never a refusal");
+  const out = [];
+  const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold"], { log: (l) => out.push(l), read: () => JSON.stringify({ ...SPEC, profile: "steward" }), now: () => NOW });
+  assert.equal(rc, 0, out.join("\n"));
+  assert.equal(out[0], 'warning: profile names a skill (steward): PROFILE is the phone settings export; use `skills`: ["steward"]');
+  assert.equal(lineOf(out.join("\n"), "PROFILE:"), "PROFILE: steward", "printed as given");
+});
+
+test("askAt: more than 60 s past the injected clock is refused, in a spec and in a written brief; an unreadable time is not judged", () => {
+  const future = 'askAt is in the future: stamp it with date -u (got "2026-12-03 12:02Z"; or askAt: "now")';
+  assert.deepEqual(specProblems({ ...SPEC, askAt: "2026-12-03 12:02Z" }, undefined, { now: NOW }), [future]);
+  assert.deepEqual(specProblems({ ...SPEC, askAt: "2026-12-03 12:01Z" }, undefined, { now: NOW }), [], "60 s of skew passes");
+  assert.deepEqual(specProblems({ ...SPEC, askAt: "2026-12-03T11:59:00Z" }, undefined, { now: NOW }), []);
+  assert.equal(specProblems({ ...SPEC, askAt: "2026-12-03T04:30:00-08:00" }, undefined, { now: NOW }).length, 1, "an offset is read (12:30Z)");
+  assert.equal(specProblems({ ...SPEC, askAt: "2026-12-04" }, undefined, { now: NOW }).length, 1, "a bare date is its 00:00Z");
+  for (const loose of ["now", "~00:35Z", "this morning", undefined]) assert.deepEqual(specProblems({ ...SPEC, askAt: loose }, undefined, { now: NOW }), [], String(loose));
+  assert.equal(parseAskAt("2026-11-25 02:47Z"), Date.parse("2026-11-25T02:47:00Z"));
+  assert.equal(parseAskAt("2026-11-25 2:47"), Date.parse("2026-11-25T02:47:00Z"), "no zone reads as UTC");
+  assert.ok(Number.isNaN(parseAskAt("now")));
+  const b = renderBrief({ ...SPEC, askAt: "2026-12-03 12:02Z" });
+  assert.deepEqual(lintBrief(b, { now: NOW }), [`no future ASK time: ${future}`]);
+  assert.deepEqual(lintBrief(b, { now: NOW + 120_000 }), []);
+  const files = { s: JSON.stringify({ ...SPEC, askAt: "2026-12-03 12:02Z" }), b };
+  const run = (argv) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), read: (f) => files[f], now: () => NOW }); return [rc, out]; };
+  assert.deepEqual(run(["render", "--spec", "s", "--no-dup", "--no-hold"]), [1, [`spec: ${future}`, "= brief spec-refused — 1 problem(s)"]]);
+  assert.equal(run(["lint", "b"])[0], 1, "main passes its clock to lint");
+});
+
+test("render never invents an ASK time: none stays none, and only askAt: \"now\" is stamped from the clock", () => {
+  assert.equal(lineOf(renderBrief({ ...SPEC, askAt: undefined }), "ASK"), `ASK (Bryce's words): "fix all of those"`);
+  assert.deepEqual(stampAskAt({ askAt: "now" }, NOW), { askAt: "2026-12-03 12:00Z" });
+  const given = { askAt: "2026-11-25 02:47Z" }, none = { ask: "x" };
+  assert.equal(stampAskAt(given, NOW), given);
+  assert.equal(stampAskAt(none, NOW), none);
+  const render = (spec) => { const out = []; const rc = main(["render", "--spec", "s", "--no-dup", "--no-hold"], { log: (l) => out.push(l), read: () => JSON.stringify(spec), now: () => NOW }); return [rc, lineOf(out.join("\n"), "ASK")]; };
+  assert.deepEqual(render({ ...SPEC, askAt: "now" }), [0, `ASK (Bryce's words, 2026-12-03 12:00Z): "fix all of those"`]);
+  assert.deepEqual(render({ ...SPEC, askAt: undefined }), [0, `ASK (Bryce's words): "fix all of those"`]);
+  assert.deepEqual(render({ ...SPEC, ask: undefined, askAt: undefined }), [0, undefined]);
+});
+
+test("the `allow-protected` hatch in a brief is refused: a worker cannot open it", () => {
+  const hatch = ["allow", "protected"].join("-");
+  const msg = "`allow-protected` in a brief: the classifier refuses that hatch in a worker; name the session Bryce must type in, or post a patch with needs-decision";
+  assert.deepEqual(specProblems({ ...SPEC, task: `touch .claude/${hatch}, then edit the hook` }), [msg]);
+  assert.deepEqual(specProblems({ ...SPEC, humanSteps: [`rm .claude/${hatch} after`] }), [msg], "any field");
+  assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^TASK:.*$/m, `TASK: touch .claude/${hatch} first`)), [`no ${msg}`]);
+  assert.deepEqual(lintBrief(renderBrief(SPEC)), [], "PROTECTED_CONFIG_PATH on the FORBIDDEN line is not the hatch");
+});
+
+test("a \"merged\" report moment is refused for ISSUE and CONTINUE PR (a worker ends at land); a TASK may name it", () => {
+  const msg = 'a "merged" report moment: a worker ends at land and never sees the merge; report "land added"';
+  for (const kind of ["ISSUE", "CONTINUE PR"]) {
+    const spec = { ...KIND_SPECS[kind], report: ["blocked", "the PR is merged or closed"] };
+    assert.deepEqual(specProblems(spec), [`report: ${msg}`], kind);
+    assert.deepEqual(lintBrief(splitLaunch(renderBrief(spec)).brief), [`no ${msg}`], kind);
+  }
+  const task = { ...KIND_SPECS.TASK, report: ["PR #12 merged"] };
+  assert.deepEqual(specProblems(task), []);
+  assert.deepEqual(lintBrief(splitLaunch(renderBrief(task)).brief), []);
+  assert.deepEqual(specProblems({ ...SPEC, report: [...DEFAULT_REPORT] }), [], '"GitHub merges" in the default list is not a merged moment');
+  assert.deepEqual(lintBrief(renderBrief(SPEC).replace(/^STATE:.*$/m, "x").replace(/^TASK:.*$/m, "TASK: redo what #12 merged")), [], "only the MESSAGE ME line is read");
+});
+
+test("dup: MERGED pull requests that reference the issue are rows and a duplicate; --allow-merged lets an umbrella issue through", () => {
+  const pulls = [
+    { number: 8401, title: "tip alarm (#6400 phase 1)", body: "", merged_at: "2026-12-02T10:00:00Z" },
+    { number: 8402, title: "tip alarm\nfollow-up", body: "Goal\n\nCloses #6400", merged_at: "2026-12-02T12:00:00Z" },
+    { number: 8403, title: "docs", body: "Refs #6400", merged_at: "2026-12-02T11:00:00Z" },
+    { number: 8404, title: "closed unmerged", body: "Closes #6400", merged_at: null },
+    { number: 8405, title: "older work", body: "Closes #6400", merged_at: "2026-11-30T23:00:00Z" },
+    { number: 8406, title: "another issue (#64001 phase 2)", body: "see #6400; Refs #64001", merged_at: "2026-12-02T13:00:00Z" },
+  ];
+  const rows = ["MERGED #8402 2026-12-02T12:00:00Z tip alarm follow-up", "MERGED #8403 2026-12-02T11:00:00Z docs", "MERGED #8401 2026-12-02T10:00:00Z tip alarm (#6400 phase 1)"];
+  assert.deepEqual(mergedRefs({ number: 6400, pulls, createdAt: "2026-12-01T00:00:00Z" }), rows, "merged, referencing, after the issue was created; newest first");
+  assert.equal(mergedRefs({ number: 6400, pulls }).length, 4, "an unknown creation time counts every merge");
+  assert.deepEqual(mergedRefs({ number: 640, pulls, createdAt: "2026-12-01T00:00:00Z" }), [], "#640 is not #6400");
+  assert.equal(refsIssue({ title: "x", body: "mentions #6400 in passing" }, 6400), false, "a bare mention is not a reference");
+  const calls = [];
+  const run = (argv, api = mergedApi(pulls, "2026-12-01T00:00:00Z", calls)) => { const out = []; const rc = main(argv, { log: (l) => out.push(l), listOpen: () => ({ json: [] }), api, read: () => JSON.stringify(SPEC), readHold: () => null }); return [rc, out]; };
+  let [rc, out] = run(["dup", "--issue", "6400"]);
+  assert.equal(rc, 1, "the tool's duplicate status");
+  assert.deepEqual(out.slice(1), [...rows, "= brief duplicate — ISSUE 6400: 3 merged PR(s) reference it; do not launch (an umbrella issue with work left: check each row, then --allow-merged)"]);
+  assert.deepEqual(calls, ["issues/6400", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1"], "GET only; a short page ends the walk");
+  [rc, out] = run(["dup", "--issue", "6400", "--allow-merged"]);
+  assert.equal(rc, 0);
+  assert.deepEqual(out.slice(1), [...rows, "= brief clear — no open PR or live session on ISSUE 6400 (3 merged PR(s) allowed: --allow-merged)"]);
+  [rc, out] = run(["render", "--spec", "s"]);
+  assert.equal(rc, 1, "render refuses the launch too");
+  assert.equal(lineOf(out.join("\n"), "STOP AT:"), undefined);
+  assert.equal(run(["render", "--spec", "s", "--allow-merged"])[0], 0);
+  assert.equal(run(["dup", "--issue", "6400"], () => ({ error: "HTTP 401" }))[0], 3, "an unreadable API is cannot-judge");
+  const before = calls.length;
+  assert.equal(run(["dup", "--pr", "6349"])[0], 0);
+  assert.equal(run(["dup", "--task", "hunt-x"])[0], 0);
+  assert.equal(calls.length, before, "only an ISSUE reads merged PRs");
+  const page = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, title: "t", body: "", merged_at: null }));
+  const walked = [];
+  const two = fetchMerged(7, { api: (p) => { walked.push(p); return /^issues/.test(p) ? { json: { created_at: "2026-12-01T00:00:00Z" } } : { json: page }; } });
+  assert.equal(two.pulls.length, 200);
+  assert.deepEqual(walked.slice(1).map((p) => p.slice(-6)), ["page=1", "page=2"], "the first 2 pages, never more");
+});
+
 // ── fleet roles (#7049) ──
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 // Built so this file itself holds no literal: the guard scans skills, and docs scans may scan tests.
 const FAKE_ID = ["env", "01AAAAAAAAAAAAAAAAAAAAAAAA"].join("_");
@@ -427,4 +585,48 @@ test("a string where a list is expected is a usage error naming the field, never
   assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
   assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
   assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
+});
+
+// #8584 B2 (the adoption line) and B3 (a count-first step outside js/).
+const CONT = {
+  kind: "CONTINUE PR", number: 8526, role: "worker", task: "sync and land", scope: "ONE PR",
+  owned: ["tools/ci/brief.mjs"], forbidden: [], stopAt: "start+150k", tip: { state: "green", sha: "c8eca723aa" },
+};
+
+test("B2: the CONTINUE brief prints the adoption line, and ADOPT_RE reads its PR and owner once filled in", () => {
+  const b = renderBrief({ ...CONT, head: "bf258191deadbeef" });
+  const adopt = lineOf(b, "ADOPT:");
+  assert.ok(adopt, "a CONTINUE PR brief carries an ADOPT: line");
+  const shown = /`(adopts PR [^`]+)`/.exec(adopt)[1];
+  assert.equal(shown, "adopts PR #8526 — <host>:<your session id> head bf25819");
+  const m = ADOPT_RE.exec(shown.replace("<host>:<your session id>", "cloud:session_01X"));
+  assert.deepEqual([m[1], m[2]], ["8526", "cloud:session_01X"]);
+  assert.equal(lineOf(renderBrief(CONT), "ADOPT:").includes("head <head sha7>"), true, "no head in the spec: a placeholder");
+  assert.equal(lineOf(renderBrief({ ...CONT, kind: "ISSUE" }), "ADOPT:"), undefined, "only a CONTINUE PR adopts");
+  assert.deepEqual(lintBrief(b), [], "the rendered brief lints clean");
+});
+
+test("B2: adoptLine is the shape ADOPT_RE reads; lint refuses the sha-before-dash shape from the retro", () => {
+  const m = ADOPT_RE.exec(adoptLine(8428, "cloud:session_A", "bf258191"));
+  assert.deepEqual([m[1], m[2]], ["8428", "cloud:session_A"]);
+  const ok = renderBrief(CONT);
+  const bad = `${ok}\nFirst: comment adopts PR #8428 at head bf258191 — cloud:session_A (orchestrator CONTINUE)`;
+  const miss = lintBrief(bad);
+  assert.ok(miss.some((x) => x.includes("adopts PR #8428 — <host>:<session id>")), miss.join("\n"));
+  assert.ok(!ADOPT_RE.test("adopts PR #8428 at head bf258191 — cloud:session_A"), "why: ADOPT_RE cannot read that shape");
+});
+
+test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside js/, both when mixed", () => {
+  const isDir = (seg) => ["js", "tools", "tests", ".claude"].includes(seg);
+  const line = (over) => countFirstLine({ role: "pr-reviewer", scope: "", owned: [], task: "", ...over }, isDir);
+  assert.equal(line({}), COUNT_FIRST, "no path named: unchanged");
+  assert.equal(line({ owned: ["js/core/log.js"] }), COUNT_FIRST);
+  assert.equal(line({ scope: "tools/ci merge-train", owned: ["tools/ci/merge-train.mjs"] }), COUNT_FIRST_GREP);
+  assert.equal(line({ owned: ["js/core/log.js", "tools/ci/brief.mjs"] }), COUNT_FIRST_MIXED);
+  assert.equal(line({ task: "review and/or fix" }), COUNT_FIRST, "a slash that names no repo dir is no path");
+  assert.deepEqual(scopePaths({ scope: "the .claude/skills/steward/ refs", owned: [] }, isDir), [".claude/skills/steward/"]);
+  assert.deepEqual([COUNT_FIRST_GREP, COUNT_FIRST_MIXED, COUNT_FIRST].map((l) => [l.includes("grep -rnw"), l.includes("lsp_")]),
+    [[true, false], [true, true], [false, true]], "outside js/ apex-lsp answers `symbol not found`");
+  const b = renderBrief({ ...CONT, kind: "ISSUE", role: "pr-reviewer", owned: ["tools/ci/merge-train.mjs"] });
+  assert.equal(lineOf(b, "FIRST STEP:"), COUNT_FIRST_GREP, "renderBrief uses the real repo dirs");
 });

@@ -66,7 +66,7 @@ serve `js/` and `css/` from the working tree.
 
 AGENTS.md rule 3 (the command and the circuit case); the docs-only fast path for prose. No agent runs a browser spec
 locally (AGENTS.md rule 5): the specs `pick-tests` / `select-specs` name are proven
-by the ready PR's `selected` legs, and a whole group runs on the pushed branch with
+by the `selected` legs of the merge train the PR boards (D-061), and a whole group runs on the pushed branch with
 `node tools/ci/remote-group.mjs <group>` when Bryce opts in (the group names are the ones
 `pick-tests` prints):
 
@@ -82,7 +82,9 @@ the whole floor when the diff touches `tools/`, `tests/`, `.github/` or
 impact map, and listed unit tests that share a basename with and directly
 reference a changed game source also qualify for changed-file selection. See
 `guardsScope` in `tools/ci/tooling-fast.mjs`. Marking a PR ready starts the full tier on that
-head. The browser exemption applies only when every changed path qualifies as
+head, minus the `selected` browser legs, which it defers to the merge train (D-061): the train runs
+them on its fold, and the gate lands a deferred PR only as a train car (`ci=TRAIN` when gated alone).
+A PR with `priority` or `deploy:red` on its ready run (or on a later push) runs its legs itself. The browser exemption applies only when every changed path qualifies as
 documentation or an audited Node-only path. A mixed diff containing a runtime
 change or an unknown path takes the normal browser route. Draft deferral
 provides no execution evidence for the ready verdict.

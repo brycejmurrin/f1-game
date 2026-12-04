@@ -197,7 +197,7 @@ test("post lazy targets use their logical rect on first activation and reopening
     },
   };
   const identity = new THREE.Matrix4().elements;
-  const post = ctx.TLXShaders.postChain(THREE, THREE.TSL, { renderer,
+  const post = ctx.TLXShaders.postChain(THREE, THREE.TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend,
     fixedTargets: true, vp: VP, isMobile: false,
     chunks: ctx.TLXShaders.chunks(THREE, THREE.TSL),
     shadow: { sunTex: new THREE.DepthTexture(1, 1),
@@ -259,7 +259,7 @@ function postFixture() {
     setRenderTarget(t) { target = t; }, getRenderTarget() { return target; } };
   const create = (opts = {}) => {
     const n = groups.length, first = rootReaders.length;
-    const p = ctx.TLXShaders.postChain(RealThree, RealThree.TSL, { renderer, isMobile: true,
+    const p = ctx.TLXShaders.postChain(RealThree, RealThree.TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true,
       chunks: ctx.TLXShaders.chunks(RealThree, RealThree.TSL), fixedTargets: true, vp: VP,
       shadow: null, wantSpatialUpscale: () => false, ...opts });
     if (groups.length === n) groups.push(rootReaders.slice(first)); // baseline factory has no scope

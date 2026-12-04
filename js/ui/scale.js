@@ -52,16 +52,20 @@ const UiScale = (() => {
   // env() is what <html>'s INLINE style holds (the wishes applyScale writes; 0 = unset); env(true) is what the
   // cascade resolves (the css/tokens.css media default when unset; 0 without a CSSOM). Never writes. The snapshot is
   // frozen and `rev` moves only when a value changes, so a no-op read hands back the same object.
-  const ENV_VARS = Object.freeze({ ui: "--ui-scale", hud: "--hud-scale", btn: "--hud-btn-scale" });
+  // The pairs come from the settings schema's `hud` tag (#7924 m5; SettingsDefaults, boot), read at the first env():
+  // {ui, hud, btn} -> css var.
+  let ENV_VARS = null;
+  const envVars = () => ENV_VARS || (ENV_VARS = Object.freeze(Object.fromEntries(SettingsDefaults.tagged("hud").map((k) => {
+    const t = SettingsDefaults.tag(k, "hud"); return [t.env, t.css]; }))));
   const envLast = { inline: null, css: null };
   let envRev = 0;
   function env(computed) {
     const kind = computed ? "css" : "inline", prev = envLast[kind];
     let src = null;
     try { const root = document.documentElement; src = computed ? getComputedStyle(root) : root.style; } catch (_) { /* no DOM / CSSOM */ }
-    const o = { ui: 0, hud: 0, btn: 0 };
-    for (const k in ENV_VARS) { const v = src && src.getPropertyValue ? parseFloat(src.getPropertyValue(ENV_VARS[k])) : NaN; o[k] = v > 0 ? v : 0; }
-    if (prev && prev.ui === o.ui && prev.hud === o.hud && prev.btn === o.btn) return prev;
+    const vars = envVars(), o = {};
+    for (const k in vars) { const v = src && src.getPropertyValue ? parseFloat(src.getPropertyValue(vars[k])) : NaN; o[k] = v > 0 ? v : 0; }
+    if (prev && Object.keys(vars).every((k) => prev[k] === o[k])) return prev;
     return (envLast[kind] = Object.freeze({ ...o, css: !!computed, rev: ++envRev }));
   }
   /** The menus' resolved zoom (#7344 item 4): --ui-scale as the cascade paints it, 1 when unknown. */
@@ -69,6 +73,21 @@ const UiScale = (() => {
   function create(G) {
     Log.info("ui", "UiScale.create");
     const { $, els, store } = G;
+    let arrangeDraft = null;
+    const readScale = key => arrangeDraft?.has(key) ? arrangeDraft.get(key) : store.get(key, null);
+    const writeScale = (key, value) => arrangeDraft ? arrangeDraft.set(key, value) : store.set(key, value);
+    const arrangeScale = {
+      get: readScale, set: writeScale,
+      begin() { arrangeDraft = new Map(); },
+      finish(accept) {
+        const values = arrangeDraft;
+        arrangeDraft = null;
+        if (accept && values) for (const [key, value] of values) {
+          if (!Object.is(value, store.get(key, null))) store.set(key, value);
+        }
+        refreshFit();
+      },
+    };
 
     // The menus, readouts and touch controls each own a CSS zoom variable.
     // Write overrides to documentElement, where tokens.css computes dependent
@@ -110,7 +129,7 @@ const UiScale = (() => {
       return 100;
     }
     const scalePct = (k) => {
-      const v = store.get(k, null);
+      const v = readScale(k);
       return typeof v === "number" ? scaleSnap(v, k) : scaleDefaultFor(k);
     };
     // UI SIZE: full top (the row names this sheet's zoom); a phone stops at 50 % (#5452; 70 under #5235).
@@ -128,13 +147,13 @@ const UiScale = (() => {
       return r.max > held.max ? sz(key, held.max) : (held.max = r.max, r);
     };
     // Moving one slider pins the OTHER's wish to what it paints: freed room never grows it.
-    const isSet = (key) => typeof store.get(key, null) === "number";
-    const pinPainted = (key) => { const r = rowFor(key); if (isSet(key) && r.value < scalePct(key)) store.set(key, r.value); };
+    const isSet = (key) => typeof readScale(key) === "number";
+    const pinPainted = (key) => { const r = rowFor(key); if (isSet(key) && r.value < scalePct(key)) writeScale(key, r.value); };
     const fromSlider = (key, v) => { const r = rowFor(key); return Math.max(r.min, Math.min(r.max, scaleSnap(+v || scaleDefaultFor(key), key))); };
     let uiRowAgain = 0;
     const applyUiRow = () => applyScale("uiScale", "--ui-scale", "pm-uiscale");
     function applyScale(key, prop, inputId) {
-      const stored = store.get(key, null);
+      const stored = readScale(key);
       // The property is always CLAMPED and step-snapped: an out-of-range value can reach storage from an older build
       // or a direct edit, and this runs on every boot. THE SLIDER IS WHAT PAINTS (#5206): its range is what this
       // window can paint, and the stored wish stays until the player moves it.
@@ -177,7 +196,7 @@ const UiScale = (() => {
     // number, so freed room never grows it; it lapses once HUD SIZE changes by any route. fitHud reads --hud-bot-keep.
     function applyHudScale() {
       applyScale("hudScale", "--hud-scale", "pm-hudscale");
-      const k = store.get("hudBotKeep", null), z = k && k.hud === scalePct("hudScale") && isSet("hudScale") ? String(k.bot / 100) : "";
+      const k = readScale("hudBotKeep"), z = k && k.hud === scalePct("hudScale") && isSet("hudScale") ? String(k.bot / 100) : "";
       if (cssWas.keep !== z) { cssWas.keep = z; const r = document.documentElement; if (z) r.style.setProperty("--hud-bot-keep", z); else r.style.removeProperty("--hud-bot-keep"); }
     }
     // The touch dock keeps its own fixed default and explicit override.
@@ -245,12 +264,13 @@ const UiScale = (() => {
     applyPanelOpacity();
     const btnEl = $("pm-btnscale");
     if (btnEl) btnEl.oninput = (e) => {
-      store.batch(() => {
-        const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-        if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+      const resize = () => {
+        const h = rowFor("hudScale"), c = fitCaps(), k = readScale("hudBotKeep"), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
+        if (!(k && k.hud === h.value) && isSet("hudScale")) writeScale("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
         pinPainted("hudScale");
-        store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
-      });
+        writeScale("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      };
+      if (arrangeDraft) resize(); else store.batch(resize);
       refreshFit();
     };
     // Revert restores this axis's independent default.
@@ -409,7 +429,7 @@ const UiScale = (() => {
       },
     });
 
-    return { setScale, applyResMode, applyUiScale, applyHudScale, applyBtnScale, applyBtnOpacity, applyPanelOpacity, applyUpscale, upscaleOn,
+    return { setScale, applyResMode, applyUiScale, applyHudScale, applyBtnScale, applyBtnOpacity, applyPanelOpacity, applyUpscale, upscaleOn, arrangeScale,
              applyOcclusion, occlusionOn, occlusionSupported };
   }
   /** fitHud's --hud-cap ("top bot pedals steer steerKeep btnFloor" zooms; 9 = no limit) -> object or null. */
@@ -449,5 +469,5 @@ const UiScale = (() => {
   // A phone's UI SIZE FLOOR (#5452, Bryce 2026-11-11: "Down to 50 %"; it was 70 under #5235, which left the slider
   // stuck at its left end). A stored value under it is raised to it on load; one above it (his 61) is kept.
   const UI_PHONE_MIN = 50;
-  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps, env, current, ENV_VARS };
+  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps, env, current, envVars };
 })();

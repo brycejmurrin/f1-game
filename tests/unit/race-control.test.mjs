@@ -38,7 +38,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8");
+const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8");
 
 // The module declares `const RaceControl`, which lands in the context's global
 // LEXICAL scope rather than on the global object — so it is read back by
@@ -717,6 +717,21 @@ test("sixteen settled hazards raise RED, which outranks the safety car and holds
   assert.equal(rc.info().phase, "stopping");
   assert.equal(rc.otEnabled(), false);
   assert.equal(rc.takeRestart(), false, "no restart while the flag is out");
+});
+
+test("CAUTIONS off mid-red does not drop the flag: the procedure still ends in ONE restart request (#8345 F4)", () => {
+  const rc = load({ active: () => true, hazards: () => hazards(16, 2) }).create(makeCtx());
+  run(rc, 1);
+  assert.equal(rc.info().level, 4);
+  rc.setEnabled(false);
+  assert.equal(rc.info().enabled, false);
+  assert.equal(rc.info().level, 4, "the red stays out: nothing has re-gridded the stopped field yet");
+  assert.equal(rc.takeRestart(), false);
+  run(rc, 14);
+  assert.equal(rc.info().level, 0, "the procedure ends the flag");
+  assert.equal(rc.takeRestart(), true, "…with the restart request");
+  run(rc, 60);
+  assert.equal(rc.info().level, 0, "and with CAUTIONS off no new flag is raised");
 });
 
 test("one scraping car's settled debris can call a safety car but never a red flag", () => {

@@ -17,10 +17,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function harness({ motion, latest = undefined, realTelemetry = false, drivers = [], sessions, scheduleOnline = true,
                    emptyMeeting = null, emptyYear = null, clock = null, globals = {} } = {}) {
@@ -98,6 +97,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   const meetingYears = [];
   let cancels = 0, scheduleCalls = 0;
   const F1API = {
+    placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),   // F1API owns the label (#7932 10a)
     // Counts SCHEDULE loads: a load whose year is empty also asks for last season (schedule(year - 1)).
     schedule: (year) => { if (year == null) scheduleCalls++; return scheduleOnline ? Promise.resolve([]) : Promise.reject(new Error("offline")); },
     latestSession: () => defer("latestSession", LATEST),

@@ -155,6 +155,7 @@
     "LAZY_DECAL_CACHE": "door: car-draw's first desktop 2048 livery ask (never a phone)",
     "LAZY_LEARN": "door: the title's Learn door",
     "LAZY_DRILL_FORK": "door: a strategy (kind:sim) drill",
+    "LAZY_DEBRIS": "door: DebrisWorld._load (DEBRIS on), beside the Rapier import",
     "LAZY_DEV": "door: ?gfxdebug=1 only",
     "LAZY_PERF": "P1: idle after boot (SoakRun / BenchRun)",
     "LAZY_REAL_RACE": "door: real-race / WATCH",

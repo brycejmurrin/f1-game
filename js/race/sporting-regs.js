@@ -60,28 +60,31 @@ const SportingRegs = (function () {
   // The HUD letter IS the compound class (TyreModel.codeForLife): S/M/H are the
   // dry specifications, I/W the wet ones. The stint log (TyreModel.fit) is the
   // one record of what a car actually ran, grid set included.
-  const DRY = ["S", "M", "H"];
-  const WET = ["I", "W"];
   const SUSPENDED_PEN_S = 30;
   const DSQ_WHY = "one dry compound";
   const SUSPENDED_WHY = DSQ_WHY + " (race suspended)";
 
-  /** {dry: distinct dry compounds run, wet: any intermediate/wet set run}. */
-  function compoundsRun(log) {
-    const seen = new Set();
-    let wet = false;
-    for (const e of Array.isArray(log) ? log : []) {
-      const code = e && e.code;
-      if (DRY.indexOf(code) >= 0) seen.add(code);
-      else if (WET.indexOf(code) >= 0) wet = true;
+  // Each id → its specification: 1..3 dry (a planner class names the same spec as
+  // its HUD code; AiStrategy.stintPlan sequences in classes), 0 a wet-weather set.
+  const SPEC = Object.freeze({ S: 1, M: 2, H: 3, soft: 1, medium: 2, hard: 3, I: 0, W: 0, inter: 0, wet: 0 });
+  /** B6.3.6, ONE predicate for the planner's filter and the verdict at the flag
+   *  (#7506 phase 11): met when `used` holds a wet-weather set (running one lifts
+   *  the obligation) or two distinct dry specifications. Entries are compound ids
+   *  (S/M/H/I/W or soft/medium/hard/inter/wet) or stint-log rows carrying `.code`.
+   *  No allocation: the planner calls it per sequence. */
+  function compoundRuleMet(used) {
+    let first = 0;
+    for (let i = 0; i < (used ? used.length : 0); i++) {
+      const e = used[i], id = typeof e === "string" ? e : e && e.code;
+      const s = Object.hasOwn(SPEC, id) ? SPEC[id] : -1;
+      if (s === 0) return true;
+      if (s > 0) { if (!first) first = s; else if (s !== first) return true; }
     }
-    return { dry: seen.size, wet };
+    return false;
   }
-  /** True when this log breaks B6.3.6: fewer than two dry compounds and no
-   *  wet-weather set (running one lifts the obligation). */
+  /** True when this stint log breaks B6.3.6 (compoundRuleMet, negated). */
   function compoundShort(log) {
-    const r = compoundsRun(log);
-    return !r.wet && r.dry < 2;
+    return !compoundRuleMet(log);
   }
   /** The verdict for ONE car at the flag: null, {dsq}, or {penaltyS}.
    *  `o.applies`: the race is one the rule covers; `o.suspended`: it ended
@@ -182,8 +185,8 @@ const SportingRegs = (function () {
         if (!owed.length) { t = 0; ev = { type: "cleared" }; }
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
-        // by the finished player must not clear the debt. Charge it now.
-        else if (p.finished || (t -= dt) <= 0) {
+        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569).
+        else if (p.finished || (!inPit(p) && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: passPenaltyS(n) };
@@ -337,11 +340,10 @@ const SportingRegs = (function () {
     return c.penalty;
   }
 
-  // Compound / caution / blue-flag scalars stay module-local. compoundsRun,
-  // compoundVerdict and passPenaltyS stay module-local too: the short/apply/watch
-  // APIs own them.
+  // Compound / caution / blue-flag scalars stay module-local. compoundVerdict
+  // and passPenaltyS stay module-local too: the short/apply/watch APIs own them.
   return Object.freeze({
-    compoundShort, applyCompoundRule,
+    compoundRuleMet, compoundShort, applyCompoundRule,
     exempt, createPassWatch, champOrder,
     createBlueFlagWatch, blueFlagCar, blueSuppressed, BLUE_KEEP_S,
     jumpStartEarlyThrottle, jumpStartFastLaunch,
