@@ -2033,7 +2033,7 @@ test("targeted suspect: planTrain puts the one car the failing test names alone 
     fs.writeFileSync(path.join(f.dir, UNIT), dePipe(`spawn("node", ["tools|ci/tool.mjs", "js|x.js"]);\n`));
     const now = Date.parse("2026-11-25T12:00:00Z");
     const result = (units) => `\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure", ...(units ? { units } : {}) })} -->`;
-    const red = (units) => ({ number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r" }, base: { ref: DEPLOY },
+    const red = (units) => ({ number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r", repo: { full_name: REPO } }, base: { ref: DEPLOY },
       labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [1, 2, 3, 4].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) + result(units) });
     const requestWith = (r) => (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [r] : [] } : f.request(p, o));
     const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
@@ -2128,13 +2128,13 @@ test("the red close's units round-trip: result mark → pastTrains redTests → 
   const body = `${renderManifest({ base: sha("a"), cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure", units: [UNIT, "../x", dePipe("tests|specs/a.spec.js")] })} -->`;
   assert.deepEqual(trainResult(body), { outcome: "red", why: "CI failure", units: [UNIT] });
   assert.deepEqual(cleanSig([dePipe("tests|unit/a.test.mjs"), dePipe("tests|unit/../b.test.mjs")]), [dePipe("tests|unit/a.test.mjs")]);
-  const past = pastTrains([{ head: { ref: "train/t-8547" }, closed_at: "2026-12-04T04:20:00Z", merged_at: null, body }]);
+  const past = pastTrains([{ head: { ref: "train/t-8547", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: "2026-12-04T04:20:00Z", merged_at: null, body }]);
   assert.deepEqual([past[0].base, past[0].redTests], [sha("a"), [UNIT]]);
   const now = Date.parse("2026-12-04T04:40:00Z");
   const h = trainHistory(past, { now });
   assert.deepEqual([h.cap, h.suspects.size], [4, 8], "trainHistory itself still halves; planTrain narrows it");
   assert.equal(lastClose(past, { now }), past[0]);
-  const merged = pastTrains([{ head: { ref: "train/t-1" }, closed_at: "2026-12-04T04:30:00Z", merged_at: "2026-12-04T04:30:00Z", body }]);
+  const merged = pastTrains([{ head: { ref: "train/t-1", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: "2026-12-04T04:30:00Z", merged_at: "2026-12-04T04:30:00Z", body }]);
   assert.equal(merged[0].redTests, undefined, "a merged train records no red tests");
   assert.equal(lastClose([...merged, ...past], { now }), past[0], "the newest red or stale close, as trainHistory picks it");
 });
