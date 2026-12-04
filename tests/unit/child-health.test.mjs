@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, deadOwnedPrs, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, deadOwnedPrs, isSentinel, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -202,10 +202,47 @@ test("CLI: --board feeds LAND-RED offline and its rows set exit 1", () => {
   fs.writeFileSync(path.join(dir, "kids2.txt"), SESSIONS);
   fs.writeFileSync(path.join(dir, "prs2.json"), JSON.stringify([pr(9, `landing claude:session_aliveCCCC until ${past}`, ["land"])]));
   fs.writeFileSync(path.join(dir, "board.json"), JSON.stringify({ rows: [{ number: 9, ci: "failure", failing: [], merge: { state: "none" } }] }));
-  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids2.txt"), "--prs", path.join(dir, "prs2.json")];
+  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids2.txt"), "--prs", path.join(dir, "prs2.json"), "--watching", "#9"];
   const withBoard = spawnSync(process.execPath, [...args, "--board", path.join(dir, "board.json")], { encoding: "utf8" });
   assert.equal(withBoard.status, 1, withBoard.stderr);
   assert.equal(withBoard.stdout.trim().split("\n").pop(), `LAND-RED #9 owner landing claude:session_aliveCCCC lapsed (until ${past}) · ci failure → NUDGE: send_message session_aliveCCCC: its land PR #9 is red past its until-time`);
   const without = spawnSync(process.execPath, args, { encoding: "utf8" });
   assert.equal(without.status, 0, "--prs without --board skips LAND-RED");
+});
+
+test("UNOWNED-UNWATCHED: a ready land PR with no live owner and no watcher (#8502 item 6)", () => {
+  const kids = sessionsFrom(SESSIONS).map((r) => classifyChild(r));
+  const prs = [
+    pr(1, "landing claude:session_aliveCCCC until 2026-12-03T12:00Z", ["land"]),  // owner left at land
+    pr(2, "claude:session_aliveCCCC until 2099-01-01T00:00Z", ["land"]),          // live owner still holds it
+    pr(3, "claude:session_failedBBBB", ["land"]),                                  // dead owner
+    pr(4, "none", ["land"]),                                                       // no owner session
+    { ...pr(5, "landing claude:session_aliveCCCC", ["land"]), draft: true },       // a draft is the worker's
+    pr(6, "landing claude:session_aliveCCCC", []),                                 // ready, no land
+    pr(7, "released claude:session_aliveCCCC", ["land"]),                          // handed back
+  ];
+  const rows = unwatchedLandPrs(kids, prs);
+  assert.deepEqual(rows.map((r) => [r.pr, r.why]), [[1, "owner landing"], [3, "owner dead (unknown)"], [4, "no owner session"], [7, "owner released"]]);
+  assert.equal(unwatchedLines(rows)[0], "UNOWNED-UNWATCHED #1 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #1");
+
+  const sentinelRow = { id: "session_sentFFFF", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], status_bucket: "SESSION_STATUS_BUCKET_IDLE" };
+  assert.ok(isSentinel(sentinelRow) && !isSentinel(row("session_x", "IDLE")));
+  const withSentinel = [...kids, classifyChild(sentinelRow)];
+  assert.deepEqual(unwatchedLandPrs(withSentinel, prs), [], "a live sentinel reconciles every ownerless land PR");
+  const listed = unwatchedLandPrs(withSentinel, prs, { watching: watchingSet("#1, #3 7") });
+  assert.deepEqual(listed.map((r) => [r.pr, r.next]), [[4, "send WATCH #4 to sentinel session_sentFFFF"]]);
+  const deadSentinel = classifyChild({ ...sentinelRow, status_bucket: "SESSION_STATUS_BUCKET_FAILED" });
+  assert.equal(unwatchedLandPrs([...kids, deadSentinel], prs).length, 4, "a dead sentinel watches nothing");
+});
+
+test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
+  const dir = path.resolve("artifacts/tmp/child-health-test");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "kids3.txt"), SESSIONS);
+  fs.writeFileSync(path.join(dir, "prs3.json"), JSON.stringify([pr(8431, "landing claude:session_aliveCCCC", ["land"])]));
+  const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids3.txt"), "--prs", path.join(dir, "prs3.json")];
+  const r = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout.trim().split("\n").pop(), /^UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC \(owner landing\) → launch a PR sentinel/);
+  assert.equal(spawnSync(process.execPath, [...args, "--watching", "8431"], { encoding: "utf8" }).status, 0);
 });
