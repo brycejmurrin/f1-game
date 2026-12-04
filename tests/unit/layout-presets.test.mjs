@@ -79,6 +79,7 @@ function boot({ stored = {}, studio = true, dropScreen = null, phone = false } =
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
   if (dropScreen) vm.runInContext(`ScreenLooks = Object.assign({}, ScreenLooks, { SCREENS: ScreenLooks.SCREENS.filter((s) => s.id !== ${JSON.stringify(dropScreen)}) });`, ctx, { filename: "layout-presets.test:drop-screen" });
   ensureM4(ctx);
+  run("js/data/settings-defaults.js");   // SHAPE_KEYS reads the schema tags (#7924 m5)
   run("js/ui/layout-presets.js");
   const g = (n) => vm.runInContext(n, ctx, { filename: "layout-presets.test:eval" });
   const flush = () => { while (timers.length) timers.shift().fn(); };

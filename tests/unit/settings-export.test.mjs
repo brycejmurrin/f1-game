@@ -2992,7 +2992,13 @@ test("Reset Appearance preserves Garage looks across reload", () => {
   for (const [key, value] of Object.entries(looks)) assert.equal(reloaded.GameStore.store.raw(key), value, key);
 
   assert.equal(reloaded.SettingsExport.resetSettings("files").ok, true);
-  for (const key of Object.keys(looks)) assert.equal(reloaded.GameStore.store.raw(key), null, key);
+  // Reset removes the override; raw() then answers the shipped default for a key settings-defaults.js names
+  // (store.js raw), as on the page where that boot script always loads (the dom harness loads it too, #7924 m5).
+  const SD = vm.runInContext("typeof SettingsDefaults === 'undefined' ? null : SettingsDefaults", reloaded.sb);
+  for (const key of Object.keys(looks)) {
+    assert.equal(reloaded.disk.has("apex26." + key), false, key + " override removed");
+    assert.equal(reloaded.GameStore.store.raw(key), SD && SD.has(key) ? SD.get(key) : null, key);
+  }
 });
 
 test("refused reset restores previous preferences and reports failure", () => {
