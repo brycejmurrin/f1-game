@@ -71,6 +71,10 @@ test("stamping the pedal at the turn-in and holding it locks the fronts: the run
   assert.equal(r.clean, false);
   assert.equal(r.reason, "locked the fronts");
   assert.equal(r.medal, null);
+  // #8330 row 8: a failed run saves no best (value 0); the measured rim use stays on the card.
+  assert.equal(r.value, 0, "a failed run scores value 0");
+  assert.ok(Number.isFinite(r.rimPct), "rimPct " + r.rimPct);
+  assert.equal(r.metrics[0][1], r.rimPct.toFixed(0), "the card's rim-use row is the measurement");
 });
 
 test("learn-drill-refs.json grip: GRIP_RUNS, the tiers follow by the rule, and grip.js ships them", () => {
