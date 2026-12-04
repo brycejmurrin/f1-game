@@ -142,6 +142,7 @@ export function workflowMethods() {
       executionTimeoutMs = 600000, frames = 1, maxLocals = 40, resume = false, keep = !resume }) {
       const client = this.connected(), generation = this.attachGeneration;
       const current = () => this.assertAttachment(client, generation);
+      if (trigger) this.requireRunCapacity();
       if (!keep) validateTemporaryPositions(this, breakpoints, "Temporary break workflow", "breakpoint");
       if (this.pause && trigger) await this.verifyPause();
       current();
@@ -280,6 +281,7 @@ export function workflowMethods() {
     async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }, task) {
       const client = this.connected(), generation = this.attachGeneration;
       this.notPaused();
+      if (trigger) this.requireRunCapacity();
       validateTemporaryPositions(this, logpoints, "Collection", "logpoint");
       const set = [];
       const current = () => this.assertAttachment(client, generation);

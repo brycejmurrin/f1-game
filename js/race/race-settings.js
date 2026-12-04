@@ -751,11 +751,11 @@ const RaceSettings = (function () {
     function stageDraft() {
       if (!netRoom) {
         const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
-        const key = [G.flow, G.session, G.trackIdx, daily && daily.day,
+        const key = [G.flow, G.session, G.trackIdx, daily && (daily.evening ? daily.day + "e" : daily.day),
           G.season && G.season.round].join(":");
         if (key !== draftKey) {
           draftKey = key;
-          G.raceLaps = isTimeTrial() ? TT_LAPS : SeasonCal.formatLaps(GAME_LAPS);
+          G.raceLaps = isTimeTrial() ? (daily && daily.laps) || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS);   // an Evening Run is shorter (#8619)
           // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
           const t = isTimeTrial() && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
           G.raceWeather = c ? c.weather : "dry";

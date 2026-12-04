@@ -90,14 +90,16 @@ function normalizeCell(cell) {
   return { ...common, track, fraction, raceCamera, visor };
 }
 
-/** Capture work must stay in recipe order. Menu cells share a viewport, and
- * only consecutive race cells on the same track share a loaded race. */
+/** Consecutive menu cells share a viewport. A warm race must keep the same
+ * track, and a warm garage must keep the same team. */
 export function groupCaptureSetCells(cells) {
   const groups = [];
   for (const cell of cells) {
     const previous = groups.at(-1)?.[0];
-    const compatible = previous && (cell.surface === "menu" && previous.surface === "menu" ||
-      cell.surface === "race" && previous.surface === "race" && cell.track === previous.track);
+    const compatible = previous?.surface === cell.surface && (
+      cell.surface === "menu" || cell.surface === "race" && cell.track === previous.track ||
+      cell.surface === "garage" && cell.team === previous.team
+    );
     if (compatible) groups.at(-1).push(cell);
     else groups.push([cell]);
   }

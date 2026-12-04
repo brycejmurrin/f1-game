@@ -71,13 +71,13 @@ for (const geo of GEOS) {
         const boot = await measure(page);
         expect(boot.frames, "the fit settled").toBeGreaterThan(0);
         // THE ROWS (#5199): one composition on every landscape phone, whatever the profile.
-        // CONTINUE is shown so the retention pair is whole (a fresh profile has no last session).
+        // CONTINUE is shown so the retention row is whole (a fresh profile has no last session).
         if (!prof.sweep) {
           await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
           const withContinue = await measure(page);
           const rows = {};
           for (const d of withContinue.m.doors) (rows[Math.round(d.t)] ||= []).push(d.id);
-          expect(Object.values(rows).slice(0, 2), "Career has the top row, with Continue and Daily below").toEqual([["mb-career"], ["mb-continue", "mb-daily"]]);
+          expect(Object.values(rows).slice(0, 2), "Career has the top row, with Continue, Daily and Evening Run below").toEqual([["mb-career"], ["mb-continue", "mb-daily", "mb-evening"]]);
           // offsetWidth excludes the Racing skin's skewed corners, and measures the full clickable tile.
           const widths = await page.evaluate(() => ["mb-career", "menu-retention"].map(id => document.getElementById(id).offsetWidth));
           expect(Math.abs(widths[0] - widths[1]), "Career spans the entire retention row").toBeLessThanOrEqual(1);

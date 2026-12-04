@@ -193,6 +193,29 @@ const sourceLanguage = file => /\.(?:[cm]?js|[cm]?ts)$/.test(file);
 const quotedKeyOffset = node => node.type === "Literal" && typeof node.value === "string" ? 1 : 0;
 const objectName = n => n?.type === "Identifier" ? n.name : n?.type === "MemberExpression" && !n.computed ? `${objectName(n.object)}.${objectName(n.property)}` : "";
 const iife = n => n?.type === "CallExpression" && ["FunctionExpression", "ArrowFunctionExpression"].includes(n.callee?.type) ? n.callee : null;
+const GLOBAL_OBJECT_NAMES = ["window", "self", "globalThis"];
+
+function qualifiedPattern(names, allowHost = false) {
+  const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
+  const member = (name, capture = false) => {
+    const key = capture ? `(${name})` : name;
+    return `\\s*(?:\\??\\.\\s*${key}(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"${key}"|'${key}')\\s*\\])`;
+  };
+  const receiver = allowHost ? `(?:(?<host>${GLOBAL_OBJECT_NAMES.join("|")})${member(head)}|${head}(?![\\w$]))` : `${head}(?![\\w$])`;
+  const chain = parts.map((name, index) => member(name, index === parts.length - 1)).join("");
+  return new RegExp(`(?<![\\w$])${receiver}${chain}`, "gd");
+}
+
+function qualifiedMemberIndex(match) {
+  const [dotted, doubleQuoted, singleQuoted] = match.indices.slice(-3);
+  return (dotted || doubleQuoted || singleQuoted)[0];
+}
+
+function startsQualifiedReceiver(source, index) {
+  let before = index - 1;
+  while (before >= 0 && /\s/.test(source[before])) before--;
+  return source[before] !== "." || source.slice(before - 2, before + 1) === "...";
+}
 
 // B9 (2026-11-20): a typo (`Career.inCarer`, `Carer`) ended at "not found" with no way forward. Near names by edit
 // distance (1 edit under 6 characters, else 2), with the first letter's case kept.
@@ -584,8 +607,10 @@ export class Lsp {
     return t.lexicalRefs = refs;
   }
   isGlobalHead(file, node, head) {
-    if (node?.type === "MemberExpression" && !node.computed && node.object?.type === "Identifier" && node.object.name === "window" && node.property?.name === head)
-      return this.isGlobalHead(file, node.object, "window");
+    if (node?.type === "MemberExpression" && node.object?.type === "Identifier" && GLOBAL_OBJECT_NAMES.includes(node.object.name)) {
+      const member = node.computed ? node.property.value : node.property.name;
+      return member === head && this.isGlobalHead(file, node.object, node.object.name);
+    }
     if (node?.type !== "Identifier" || node.name !== head) return false;
     const refs = this.lexicalRefs(file);
     return refs.has(node.range[0]) && refs.get(node.range[0]) === null;
@@ -1421,7 +1446,7 @@ export class Lsp {
   }
   // Each symbol resolves to CANDIDATE query positions, tried in order until the
   // checker answers: `Name` → its exact-name declarations (top-level first);
-  // `Head.member` → its first code uses in js/ (never inside a comment or string),
+  // `Head.member` → its first unshadowed uses in js/ (including optional and quoted access),
   // then a member symbol in Head's file; file+line → that position alone.
   async candidates({ symbol, file, line, column }) {
     if (file) {
@@ -1475,20 +1500,37 @@ export class Lsp {
       if (top.length > 1 && top.some(s => !selfAlias(s))) top = top.filter(s => !selfAlias(s));
       return { cands: hits.map(at), parts, top: (top.length ? top : hits).map(at) };
     }
-    const re = new RegExp(`\\b${parts.map(p => p.replace(/[$]/g, "\\$")).join("\\??\\.")}\\b`, "g");
+    if (parts.length === 2 && this.facadeOf(parts[0])) return { cands, parts, uses: 0 };
+    const heads = (await this.symbols(parts[0])).filter(s => s.name === parts[0] && !s.containerName);
+    const head = heads[0];
+    let hasGlobal;
+    const knownGlobal = () => hasGlobal ??= heads.some(s => {
+      const { file, line0, col0 } = at(s);
+      if (!this.inProject(file)) return false;
+      const binding = this.lexicalRefs(file).get(this.textOf(file).starts[line0] + col0);
+      return binding?.scope.type === "global";
+    }) || Boolean(this.windowDecl(parts[0]));
+    const re = qualifiedPattern(parts, true);
     for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts")).sort()) {
-      const { text, lines } = this.textOf(f);
-      if (!text.includes(symbol.replace("?.", "."))) continue;
-      for (let i = 0; i < lines.length && cands.length < CANDIDATES; i++) {
-        for (const m of lines[i].matchAll(re)) {
-          if (this.nonCode(f, i, m.index)) continue;
-          cands.push({ file: f, line0: i, col0: m.index + m[0].length - name.length });
-          break;
-        }
+      const { text } = this.textOf(f);
+      if (!text.includes(parts[0]) || !text.includes(name)) continue;
+      let lastLine = -1;
+      for (const match of text.matchAll(re)) {
+        if (!startsQualifiedReceiver(text, match.index)) continue;
+        const receiver = this.posOf(f, match.index);
+        if (this.nonCode(f, receiver.line0, receiver.col0)) continue;
+        const refs = this.lexicalRefs(f), binding = refs.get(match.index);
+        if (refs.size && !refs.has(match.index)) continue; // A nested property cannot be the receiver binding.
+        // A local instance like pits.update remains queryable when no classic global owns the receiver name.
+        if (binding && (match.groups.host || (binding.scope.type !== "global" && knownGlobal()))) continue;
+        const { line0, col0 } = this.posOf(f, qualifiedMemberIndex(match));
+        if (line0 === lastLine) continue;
+        cands.push({ file: f, line0, col0 });
+        lastLine = line0;
+        if (cands.length >= CANDIDATES) break;
       }
       if (cands.length >= CANDIDATES) break;
     }
-    const head = (await this.symbols(parts[0])).find(s => s.name === parts[0] && !s.containerName);
     const uses = cands.length;
     if (head && parts.length === 2) for (const declaration of this.moduleDeclarations(this.rel(head.location.uri), parts[0])) {
       const file = this.rel(head.location.uri), properties = this.objectMembers(file, declaration.init).nodes;
@@ -2376,18 +2418,12 @@ export function fileScopedSymbol(lsp, a) {
   };
   const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
   if (names.length > 1) {
-    const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
-    const member = name => `\\s*(?:\\??\\.\\s*(${name})(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"(${name})"|'(${name})')\\s*\\])`;
-    const qualified = new RegExp(`(?<![\\w$])${head}(?![\\w$])${parts.map(member).join("")}`, "gd");
     let index = 0;
-    for (const match of source.matchAll(qualified)) {
-      let before = match.index - 1;
-      while (before >= 0 && /\s/.test(source[before])) before--;
-      if (mask[match.index] || source[before] === ".") continue;
-      const [dotted, doubleQuoted, singleQuoted] = match.indices.slice(-3);
-      const [pos] = dotted || doubleQuoted || singleQuoted;
+    for (const match of source.matchAll(qualifiedPattern(names))) {
+      if (mask[match.index] || !startsQualifiedReceiver(source, match.index)) continue;
+      const pos = qualifiedMemberIndex(match);
       while (starts[index + 1] <= pos) index++;
-      if ((dotted && mask[pos]) || (a.line != null && index !== a.line - 1)) continue;
+      if ((match.indices.at(-3) && mask[pos]) || (a.line != null && index !== a.line - 1)) continue;
       return locate(index, pos - starts[index]);
     }
   } else {

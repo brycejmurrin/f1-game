@@ -1,16 +1,158 @@
 // mcp-smoke.test.mjs — six-wrapper shell probe (no Chromium).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { GAME_REL } from "../helpers/game-source.mjs";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { checkHostedCanary } from "../../tools/mcp/check-chat-contract.mjs";
+import { DIGEST_FORMAT, inputSchemaDigest } from "../../tools/mcp/doctor-catalog.mjs";
 import { smokePlan, realCalls } from "../../tools/mcp/mcp-smoke.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SMOKE = path.join(ROOT, "tools/mcp/mcp-smoke.mjs");
 const SH = path.join(ROOT, "tools/mcp/apex-tools-mcp.sh");
+
+const CANARY_HEAD = "a".repeat(40);
+const CANARY_START = "2026-10-01T00:00:00.000Z";
+const CANARY_CALLS = new Map([
+  ["apex_tools__apex_status", {args: {outputLevel: "full"}, body: {ok: true, lock: {held: false},
+    server: {checkout: CANARY_HEAD, startedAt: CANARY_START, stale: false}}}],
+  ["apex_lsp__lsp_script_edges", {args: {file: GAME_REL, kind: "declared", limit: 1}, body: {file: GAME_REL, kind: "declared", rows: []}}],
+  ["js_debugger__debugger_state", {args: {evidenceOnly: true}, body: {scope: "debugger-session", evidenceReceipts: []}}],
+]);
+
+function hostedCanaryFixture() {
+  const families = ["apex-tools", "apex-lsp", "js-debugger", "gateway", "playwright-official", "chrome-devtools"];
+  const tools = [...CANARY_CALLS.keys(), "f1_gateway_contract", "playwright_official__unused", "chrome_devtools__unused"]
+    .map(name => ({name, inputSchema: {type: "object", properties: {}}}));
+  const receipt = () => ({receiptVersion: 1, observedAt: new Date().toISOString(), digestFormat: DIGEST_FORMAT,
+    apex: {checkout: CANARY_HEAD, startedAt: CANARY_START, stale: false}, apexBinding: "same_client", toolCount: tools.length,
+    families: families.map(name => ({name, available: true, count: 1})),
+    schemaDigests: tools.map(tool => ({name: tool.name, digest: inputSchemaDigest(tool.inputSchema)}))});
+  return {tools, receipt};
+}
+
+test("hosted canary lists and calls only the read-only routes on one Streamable HTTP session", async t => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const server = new Server({name: "canary-fixture", version: "1"}, {capabilities: {tools: {}}});
+  const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});
+  const calls = [], requests = [];
+  server.setRequestHandler(ListToolsRequestSchema, () => ({tools}));
+  server.setRequestHandler(CallToolRequestSchema, ({params}) => {
+    calls.push([params.name, params.arguments]);
+    const body = params.name === "f1_gateway_contract" ? receipt() : CANARY_CALLS.get(params.name)?.body;
+    return {content: [], structuredContent: body};
+  });
+  await server.connect(transport);
+  const http = createServer((req, res) => {
+    requests.push([req.method, req.headers["mcp-session-id"]]);
+    return transport.handleRequest(req, res);
+  });
+  await new Promise(resolve => http.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await server.close();
+    await new Promise(resolve => http.close(resolve));
+  });
+  const endpoint = `http://127.0.0.1:${http.address().port}`;
+  const {stdout} = await promisify(execFile)(process.execPath, [path.join(ROOT, "tools/mcp/check-chat-contract.mjs"),
+    "--hosted-canary", endpoint + "/mcp", "--expected-checkout", CANARY_HEAD],
+  {timeout: 15000, env: {...process.env, APEX_HOSTED_CANARY_TOKEN: ""}});
+  const result = JSON.parse(stdout);
+  assert.equal(result.ok, true);
+  assert.equal(result.endpoint, endpoint);
+  assert.equal(result.activation.checkout, CANARY_HEAD);
+  assert.deepEqual(result.probes.map(probe => probe.status), ["pass", "pass", "pass"]);
+  const sessions = new Set(requests.map(([, id]) => id).filter(Boolean));
+  assert.equal(sessions.size, 1);
+  assert.deepEqual(requests.filter(([method]) => method === "DELETE"), [["DELETE", [...sessions][0]]]);
+  assert.deepEqual(calls, [...CANARY_CALLS].map(([name, {args}]) => [name, args]).concat([
+    ["f1_gateway_contract", {includeDigests: true}],
+  ]));
+});
+
+test("hosted canary rejects an Apex restart between the probe and the contract", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const client = {
+    listTools: async () => ({tools}),
+    callTool: async ({name}) => {
+      if (name !== "f1_gateway_contract") return {structuredContent: CANARY_CALLS.get(name).body};
+      const native = receipt();
+      native.apex.startedAt = "2026-10-01T00:01:00.000Z";
+      return {structuredContent: native};
+    },
+  };
+  const result = await checkHostedCanary(client, CANARY_HEAD);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.probes.map(probe => probe.status), ["pass", "pass", "pass"]);
+  assert.deepEqual(result.activation.issues, [{severity: "fail", code: "apex_probe_connection_changed"}]);
+});
+
+test("hosted canary bounds a stalled initialized notification and releases its session", async t => {
+  const server = new Server({name: "canary-stall", version: "1"}, {capabilities: {tools: {}}});
+  const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});
+  let notifiedSession, deletedSession;
+  await server.connect(transport);
+  const http = createServer(async (req, res) => {
+    if (req.method === "DELETE") deletedSession = req.headers["mcp-session-id"];
+    if (req.method !== "POST") return transport.handleRequest(req, res);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (body.method === "notifications/initialized") {
+      notifiedSession = req.headers["mcp-session-id"];
+      return;
+    }
+    return transport.handleRequest(req, res, body);
+  });
+  await new Promise(resolve => http.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    await server.close();
+    http.closeAllConnections();
+    await new Promise(resolve => http.close(resolve));
+  });
+  await assert.rejects(promisify(execFile)(process.execPath, [path.join(ROOT, "tools/mcp/check-chat-contract.mjs"),
+    "--hosted-canary", `http://127.0.0.1:${http.address().port}/mcp`, "--expected-checkout", CANARY_HEAD],
+  {timeout: 15000, env: {...process.env, APEX_HOSTED_CANARY_TOKEN: ""}}), error => {
+    assert.equal(error.code, 1);
+    assert.equal(JSON.parse(error.stdout).reason, "connection_unverified");
+    return true;
+  });
+  assert.equal(typeof notifiedSession, "string");
+  assert.equal(deletedSession, notifiedSession);
+});
+
+test("advertised canary failures are distinct from stale checkout and missing routes", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const apex = "apex_tools__apex_status", lsp = "apex_lsp__lsp_script_edges", debuggerTool = "js_debugger__debugger_state";
+  const client = {
+    listTools: async ({cursor} = {}) => cursor ? {tools: tools.slice(2).filter(tool => tool.name !== debuggerTool)}
+      : {tools: tools.slice(0, 2), nextCursor: "more"},
+    callTool: async ({name}) => {
+      if (name === apex) return {isError: true, content: [{type: "text", text: "private failure detail"}]};
+      if (name === lsp) throw Error("private network detail");
+      return {structuredContent: {...receipt(), apex: {checkout: "b".repeat(40), stale: false}}};
+    },
+  };
+  const result = await checkHostedCanary(client, CANARY_HEAD);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.probes.map(({name, status, reason}) => [name, status, reason]), [
+    [apex, "fail", "tool_error"], [lsp, "fail", "request_failed"], [debuggerTool, "unavailable", undefined],
+  ]);
+  assert.ok(result.activation.issues.some(issue => issue.code === "checkout_mismatch"));
+  assert.equal(JSON.stringify(result).includes("private"), false);
+  client.listTools = async () => ({tools: [], nextCursor: "repeat"});
+  assert.equal((await checkHostedCanary(client, CANARY_HEAD)).reason, "catalog_unverified");
+});
 
 test("bootstrap preserves machine-readable smoke evidence separately from console output", () => {
   const fixture = fs.mkdtempSync(path.join(ROOT, "scratch/mcp-bootstrap-evidence-"));
@@ -159,6 +301,9 @@ test("smoke --real: tree tools only, judged on ok + a result, exit 0 in mock mod
   });
   const names = realTools(JSON.parse(lt.stdout));
   assert.ok(names.includes("apex_status") && names.includes("apex_pick_tests"));
+  const safeModes = realCalls(JSON.parse(lt.stdout), { only: ["apex_sim_trace", "apex_evidence_pack"] });
+  assert.deepEqual(safeModes.find(([name]) => name === "apex_sim_trace")[1], {op: "record", dryRun: true});
+  assert.equal(safeModes.find(([name]) => name === "apex_evidence_pack")[1].exportBundle, undefined);
   for (const n of ["apex_shot", "apex_eval", "apex_track", "apex_garage", "apex_hud_shot", ...REAL_SKIP]) assert.ok(!names.includes(n), `${n} is not a real-smoke tool`);
   assert.equal(judgeReal({ ok: true, out: { a: 1 } }).pass, true);
   assert.equal(judgeReal({ ok: true, out: null }).pass, false, "ok:true with nothing to show is a fail");
@@ -310,4 +455,79 @@ test("--real graph parity measures against a real base, and a reported mismatch 
   assert.equal(judgeParity({ ok: false, exit: 1, stdout: "FAIL monza: x\n0/1 tracks at parity with abc~1" }, 1).pass, true);
   assert.equal(judgeParity({ ok: false, error: "bad_args", message: "vacuously" }, 1).pass, false, "a refusal is not a run");
   assert.equal(judgeParity({ ok: true, exit: 0, out: null, stdout: "1/1 tracks at parity with abc~1" }, 0).pass, true);
+});
+
+// apex-tools-mcp.sh process handling (#8565): a SIGTERM to the wrapper pid reaches node,
+// a refused `call` is not labelled a loader error, and a real load failure keeps the npm hint.
+const HINT = /node entry crashed|loader error/;
+
+// A zombie (exited, not yet reaped by a container init) counts as gone.
+const alive = (pid) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return false; }
+};
+
+test("a refused call prints its bad_args JSON and no loader-error hint (#8565 row 2)", () => {
+  const r = spawnSync("bash", [SH, "call", "apex_catalog", '{"kind":"--bad"}'], {
+    encoding: "utf8", timeout: 60_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.notEqual(r.status, 0, "a refusal still exits non-zero");
+  assert.equal(JSON.parse(r.stdout).error, "bad_args");
+  assert.doesNotMatch(r.stderr, HINT);
+});
+
+test("a node entry that fails to load still gets the npm install hint", () => {
+  const root = mkTmpDir("apex-wrap-");
+  fs.mkdirSync(path.join(root, "tools/mcp"), { recursive: true });
+  for (const f of ["apex-tools-mcp.sh", "mcp-preflight.sh"]) {
+    fs.copyFileSync(path.join(ROOT, "tools/mcp", f), path.join(root, "tools/mcp", f));
+  }
+  fs.writeFileSync(path.join(root, "tools/mcp/apex-tools-mcp.mjs"), 'import "apex-no-such-package-8565";\n');
+  const r = spawnSync("bash", [path.join(root, "tools/mcp/apex-tools-mcp.sh"), "help"], {
+    encoding: "utf8", timeout: 30_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ERR_MODULE_NOT_FOUND/);
+  assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
+});
+
+// SKIP-OK: finding the wrapper's node child reads /proc (Linux only; CI and cloud boxes are Linux).
+test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: !fs.existsSync("/proc/self/task") }, async () => {
+  // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that
+  // reads EOF when bash dies, which ends node by the stdio-close path and would
+  // pass on the old wrapper too. Only the forwarded signal may end node here.
+  const fifo = path.join(mkTmpDir("apex-sig-"), "stdin");
+  execFileSync("mkfifo", [fifo]);
+  const inFd = fs.openSync(fifo, "r+");
+  const w = spawn("bash", [SH, "serve"], {
+    stdio: [inFd, "pipe", "pipe"], env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  w.stderr.resume();
+  let nodePid = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("no initialize reply in 30 s")), 30_000);
+      let out = "";
+      w.stdout.on("data", (d) => {
+        out += d;
+        if (out.includes('"id":1')) { clearTimeout(t); resolve(); }
+      });
+      w.on("exit", () => { clearTimeout(t); reject(new Error("wrapper exited early")); });
+      fs.writeSync(inFd, `${JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+      })}\n`);
+    });
+    const kids = fs.readFileSync(`/proc/${w.pid}/task/${w.pid}/children`, "utf8").trim().split(/\s+/).map(Number);
+    nodePid = kids.find((p) => /apex-tools-mcp\.mjs/.test(fs.readFileSync(`/proc/${p}/cmdline`, "utf8"))) || 0;
+    assert.ok(nodePid, `node child of the wrapper (children: ${kids.join(",")})`);
+    process.kill(w.pid, "SIGTERM");
+    const deadline = Date.now() + 2_000;
+    while (alive(nodePid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(alive(nodePid), false, "node outlived the wrapper's SIGTERM by 2 s");
+  } finally {
+    if (nodePid && alive(nodePid)) process.kill(nodePid, "SIGKILL");
+    if (w.exitCode === null) w.kill("SIGKILL");
+    fs.closeSync(inFd);
+  }
 });

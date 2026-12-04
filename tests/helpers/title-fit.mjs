@@ -18,12 +18,12 @@
  */
 import { BRYCE_WINDOWS, LEGACY_EXPORT, ownerStore } from "../../tools/lib/bryce-phone.mjs";
 
-// A clean phone and the owner's legacy export both keep Career on its own row and Continue / Daily
-// together beneath it. The six play buttons share two or three columns, or join Watch / Data in
+// A clean phone and the owner's legacy export both keep Career on its own row and Continue / Daily /
+// Evening Run together beneath it (#8659). The six play buttons share two or three columns, or join Watch / Data in
 // four columns in the shortest tier. Learn shares the Create row in that tier. Every composition
 // includes Continue and keeps the tap floor.
 const cell = (name, w) => ({ name, w: w.width, h: w.height, insets: { ...w.insets } });
-const ROWS6 = [1, 2, 4, 4, 4, 4], ROWS7 = [1, 2, 3, 3, 3, 3, 4], ROWS8 = [1, 2, 2, 2, 2, 3, 3, 4];
+const ROWS6 = [1, 3, 4, 4, 4, 4], ROWS7 = [1, 3, 3, 3, 3, 3, 4], ROWS8 = [1, 3, 2, 2, 2, 3, 3, 4];
 export const GEOS = [
   { ...cell("852x393-standalone", BRYCE_WINDOWS.standalone), rows: ROWS7, freshRows: ROWS7, floor: true },
   { ...cell(`${BRYCE_WINDOWS.safari.width}x${BRYCE_WINDOWS.safari.height}-safari`, BRYCE_WINDOWS.safari), rows: ROWS7, freshRows: ROWS6, floor: true },

@@ -202,6 +202,11 @@ if [ "${RATCHET_RED:-}" != 1 ] && node tools/ci/guards-verdict.mjs check; then
   exit 0
 fi
 require_index_worktree_match || exit 1
+if [ "${RATCHET_RED:-}" != 1 ] && [ -n "${APEX_FLOOR_GUARD_LOG:-}" ] \
+  && node tools/ci/guards-verdict.mjs check --floor-log "$APEX_FLOOR_GUARD_LOG"; then
+  echo "pre-commit: code commit — ratchets checked, then reused complete staged-tree guards from tooling-fast." >&2
+  exit 0
+fi
 # Every failing guard with its fix command, not the last 20 grep lines (finding 4).
 guards_red() {
   echo "pre-commit: BLOCKED — npm run test:guards is red (AGENTS.md §Verification 3). Log: $LOG" >&2

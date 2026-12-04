@@ -150,6 +150,8 @@ test("daily encode/decode", () => {
   assert.equal(decoded.day, "2026-10-10");
   assert.equal(decoded.best, 81.234);
   assert.equal(decoded.streak, 3);
+  // #8619: an Evening Run result never encodes as a daily code (it would restage the plain Daily).
+  assert.equal(ShareCode.encode("daily", { day: "2026-10-10", track: "monza", best: 74.25, evening: true }).ok, false);
 });
 
 // #5887 (audit A4): a daily link from another day opens the recipient's own daily (title-flow

@@ -25,6 +25,11 @@ run is long, hung, or targets a worker.
   script; then reload.
 - A `timeoutMs` deadline leaves the op `timedOut` but tracked; page JS is not
   cancelled and its late result still lands.
+- Node target: Node dispatches no inspector command (cancel, pause) while a `debugger_run`
+  expression is still executing, so `cancel` times out and the loop runs to its end (#8554,
+  Node 22). A loop the program started (timer, I/O) is cancelled at once: start long work as
+  `setTimeout(...)` inside `debugger_run`. Page targets: not re-tested here (no browser).
+- `debugger_profile hitch` and `debugger_listeners` need a page target and refuse a Node one.
 
 ## Node tests (one call, parallel)
 

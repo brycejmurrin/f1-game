@@ -25,6 +25,7 @@ const MIN_ARGS = {
   apex_claude_agents: { verb: "capabilities" },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
+  apex_sim_trace: { op: "record", dryRun: true },
   apex_track_model_usage: { track: "spa" },
   apex_frame_report: { track: "monza" },
   apex_shot_survey: { track: "monza" },
@@ -525,4 +526,15 @@ test("capture_shot admits typed render settings and rejects an invalid timeout",
   assert.deepEqual(valid.argv.slice(7), ["--backend", "webgl2", "--gpu", "swiftshader",
     "--width", "640", "--height", "360", "--dpr", "1", "--tod", "day", "--clear"]);
   assert.equal(invalid.error, "bad_args");
+});
+
+// #8563 row 2: `out:"artifacts"` passed assertSafeOut, so a job wrote its cells straight into the shared root.
+test("assertSafeOut refuses the bare artifacts/ and scratch/ roots but keeps paths inside them", async () => {
+  const { assertSafeOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  for (const root of ["artifacts", "scratch", "artifacts/", "./scratch", "artifacts/x/.."]) {
+    assert.throws(() => assertSafeOut(root), (e) => e.message === "path_escaped", root);
+  }
+  assert.equal(assertSafeOut("artifacts/hud-mock/x"), path.join(ROOT, "artifacts/hud-mock/x"));
+  assert.equal(assertSafeOut("scratch/a.png"), path.join(ROOT, "scratch/a.png"));
+  assert.throws(() => assertSafeOut("artifacts/../tools"), (e) => e.message === "path_escaped");
 });

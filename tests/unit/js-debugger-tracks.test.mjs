@@ -118,6 +118,159 @@ test("T9: Cdp keeps a timed-out call's id so the late response reaches the handl
   socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify({ id: 1, result: { result: { value: 9 } } }) }));
   assert.deepEqual(got, [null, { result: { value: 9 } }]); assert.equal(c.pending.size, 0);
 });
+test("run capacity counts abandoned work through timeout, cancellation and object-group cleanup", async t => {
+  const socket = new EventTarget();
+  socket.readyState = 1;
+  socket.close = () => {};
+  const client = new Cdp(socket);
+  const endpoint = "http://127.0.0.1:9222";
+  const session = new DebugSession({ discover: async () => [{ type: "page", id: "t", url: "about:blank",
+    webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/t" }], open: async () => client });
+  t.after(() => session.detach());
+  const sendReply = msg => socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(msg) }));
+  const dispatched = [];
+  let heldGroup, heldCleanup;
+  socket.send = wire => {
+    const msg = JSON.parse(wire);
+    if (msg.method === "Runtime.evaluate" && msg.params.expression === "unsent()") throw Error("fixture send failed");
+    dispatched.push(msg);
+    if (msg.method === "Runtime.evaluate" && msg.params.expression === "hold()") return;
+    if (msg.method === "Runtime.releaseObjectGroup" && msg.params.objectGroup === heldGroup) { heldCleanup = msg.id; return; }
+    queueMicrotask(() => sendReply({ id: msg.id, result: {} }));
+  };
+  await session.attach(endpoint, "t");
+  const { limit } = session.state().runCapacity;
+  for (let i = 0; i < limit; i++) session.run("hold()", false, 5);
+  const held = dispatched.filter(msg => msg.params.expression === "hold()");
+  heldGroup = held[0].params.objectGroup;
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const state = session.state(true);
+  assert.equal(state.operations.length, 10);
+  assert.equal(state.operations.at(-1).timedOut, true);
+  assert.equal(client.pending.size, limit);
+  assert.deepEqual(state.runCapacity, { inUse: limit, limit });
+  const before = dispatched.length;
+  const blocked = await callTool(session, "debugger_run", { expression: "blocked()" });
+  assert.equal(blocked.isError, true);
+  assert.equal(blocked.structuredContent.error,
+    `Debugger run capacity is full (${limit} unsettled executions or cleanup groups). Check debugger_state; wait for replies or detach.`);
+  assert.equal(dispatched.length, before);
+  assert.deepEqual(session.state(true).operations, state.operations);
+  const ack = await callTool(session, "debugger_control", { action: "cancel" });
+  assert.equal(ack.structuredContent.operations.at(-1).cancelRequested, true);
+  assert.equal(ack.structuredContent.runCapacity.inUse, limit);
+
+  sendReply({ id: held[0].id, error: { message: "Execution was terminated" } });
+  assert.ok(heldCleanup);
+  assert.equal(session.state().runCapacity.inUse, limit, "the termination reply does not acknowledge group cleanup");
+  sendReply({ id: heldCleanup, result: {} });
+  await new Promise(setImmediate);
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  assert.equal(session.state().operations.some(op => op.id === 1), false, "a late reply never resurrects an evicted row");
+  heldGroup = undefined;
+
+  sendReply({ id: held[1].id, error: { message: "Cannot find execution context" } });
+  await new Promise(setImmediate);
+  assert.equal(session.state().runCapacity.inUse, limit - 2, "a definitive CDP error settles transport ownership");
+  const unsent = await callTool(session, "debugger_run", { expression: "unsent()" });
+  assert.equal(unsent.isError, false, "run retains its immediate operation-ID contract");
+  assert.equal(session.state().runCapacity.inUse, limit - 2, "failed sends leave no remote cleanup group");
+  assert.equal(session.state(true).operations.at(-1).status, "unknown");
+
+  const accepted = await callTool(session, "debugger_run", { expression: "hold()" });
+  assert.equal(accepted.isError, false);
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  await session.detach();
+  assert.equal(client.pending.size, 0);
+  assert.equal(session.state().runCapacity.inUse, 0);
+});
+
+test("late cleanup acknowledgments free run capacity only for the current attachment", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const socket = new EventTarget();
+  socket.readyState = 1;
+  socket.close = () => {};
+  const client = new Cdp(socket);
+  const endpoint = "http://127.0.0.1:9222";
+  const session = new DebugSession({ discover: async () => [{ type: "page", id: "t", url: "about:blank",
+    webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/t" }], open: async () => client });
+  const sendReply = msg => socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(msg) }));
+  const held = [];
+  let holdCleanup = true;
+  socket.send = wire => {
+    const msg = JSON.parse(wire);
+    if (msg.method === "Runtime.releaseObjectGroup" && holdCleanup) { held.push(msg.id); return; }
+    const result = msg.method === "Runtime.evaluate" ? { result: { type: "number", value: 1 } } : {};
+    queueMicrotask(() => sendReply({ id: msg.id, result }));
+  };
+  t.after(() => { holdCleanup = false; return session.detach(); });
+  await session.attach(endpoint, "t");
+  const { limit } = session.state().runCapacity;
+  for (let i = 0; i < limit; i++) session.run("1");
+  await new Promise(setImmediate);
+  assert.equal(held.length, limit);
+  t.mock.timers.tick(1001);
+  await new Promise(setImmediate);
+  assert.equal(session.state().runCapacity.inUse, limit);
+  const lastOperation = session.operations.get(limit);
+  assert.ok(lastOperation.cleanupError);
+  assert.throws(() => session.run("2"), /capacity is full/);
+
+  sendReply({ id: held[0], error: { message: "cleanup refused" } });
+  assert.equal(session.state().runCapacity.inUse, limit);
+  sendReply({ id: held.at(-1), result: {} });
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  assert.equal(lastOperation.cleanupError, undefined);
+
+  // Detach advances the attachment generation before closing the socket.
+  holdCleanup = false;
+  const detaching = session.detach();
+  sendReply({ id: held[1], result: {} });
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  await detaching;
+  assert.equal(session.state().runCapacity.inUse, 0);
+  assert.equal(client.pending.size, 0);
+});
+
+test("async ancestry is opt-in, bounded, local to a pause and exposes no handles", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  const frameFromEvent = { functionName: "scheduled", url: frame.url, scriptId: "s1", lineNumber: 3, columnNumber: 2,
+    callFrameId: "must-not-leak" };
+  const trace = { description: "await", callFrames: [frameFromEvent], parent: {
+    description: "timer", callFrames: [frameFromEvent], parentId: { id: "external-stack" },
+  } };
+  c.emit("Debugger.paused", { reason: "other", callFrames: [frame], asyncStackTrace: trace });
+  const count = c.calls.length;
+  const normal = (await callTool(s, "debugger_state")).structuredContent;
+  assert.equal(normal.pause.asyncStack, undefined);
+  const read = async () => (await callTool(s, "debugger_state", { includeAsyncStack: true })).structuredContent.pause;
+  const { asyncStack } = await read();
+  assert.deepEqual(asyncStack, { segments: ["await", "timer"].map(description => ({ description,
+    frames: [{ functionName: "scheduled", url: frame.url, scriptId: "s1", line: 4, column: 3 }],
+  })), truncated: false, externalParent: true });
+  assert.equal(c.calls.length, count, "opt-in stack state is already in the pause event");
+
+  const largeFrame = { ...frameFromEvent, url: "\u0000".repeat(1000) };
+  c.emit("Debugger.paused", { reason: "other", callFrames: [frame], asyncStackTrace: {
+    description: "many frames", callFrames: new Array(100).fill(largeFrame),
+  } });
+  const bounded = (await read()).asyncStack;
+  assert.equal(bounded.truncated, true);
+  assert.ok(bounded.segments[0].frames.length > 0 && bounded.segments[0].frames.length < 32);
+  assert.ok(Buffer.byteLength(JSON.stringify(bounded)) <= 12 * 1024);
+
+  let deep = { callFrames: [] };
+  for (let i = 0; i < 10; i++) deep = { parent: deep, callFrames: [] };
+  c.emit("Debugger.paused", { reason: "other", callFrames: [frame], asyncStackTrace: deep });
+  assert.equal((await read()).asyncStack.segments.length, 8);
+  assert.equal((await read()).asyncStack.truncated, true);
+
+  c.emit("Debugger.resumed");
+  assert.equal(await read(), null);
+  paused(c);
+  assert.equal((await read()).asyncStack, undefined);
+});
 test("T10: state reports pageUnresponsive and distinguishes a termination request from its result", async () => {
   const { s, c } = await attached();
   let ended;

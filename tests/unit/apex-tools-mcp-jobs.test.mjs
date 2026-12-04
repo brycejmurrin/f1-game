@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
@@ -204,6 +205,11 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   const [first, binary, listed] = ask(evidence(shot, "report", { limit: split }), evidence(shot, "shot"), ["tools/list", {}]);
   const firstPage = first.result.structuredContent.evidence;
   const firstVersion = `sha256:${createHash("sha256").update(reportBytes).digest("hex")}`;
+  const pinnedReportUri = `${reportUri}?version=${firstVersion}`;
+  const [pinnedReport, malformedPin, duplicatePin] = ask(get(pinnedReportUri), get(`${reportUri}?version=invalid`),
+    get(`${pinnedReportUri}&version=${firstVersion}`));
+  assert.deepEqual(pinnedReport.result.contents, [{ uri: pinnedReportUri, mimeType: "application/json", text: report }]);
+  assert.deepEqual([malformedPin, duplicatePin].map(({ error }) => error.code), [-32002, -32002]);
   assert.deepEqual(JSON.parse(first.result.content[0].text), first.result.structuredContent);
   assert.deepEqual([firstPage.uri, firstPage.offset, firstPage.bytes, firstPage.totalBytes, firstPage.nextOffset, firstPage.version],
     [reportUri, 0, split, reportBytes.length, split, firstVersion]);
@@ -211,9 +217,9 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual(Buffer.from(firstPage.data, "base64"), reportBytes.subarray(0, split));
   assert.deepEqual(Buffer.from(binary.result.structuredContent.evidence.data, "base64"), png);
   const { detail: publishedDetail, evidence: published } = listed.result.tools.find((tool) => tool.name === "apex_job_status").inputSchema.properties;
-  assert.deepEqual(publishedDetail.enum, ["summary", "diagnosis", "retry", "evidence_index"]);
+  assert.deepEqual(publishedDetail.enum, ["summary", "diagnosis", "retry", "evidence_index", "capture_progress"]);
   assert.deepEqual(published.required, ["role"]);
-  assert.deepEqual(Object.keys(published.properties), ["role", "cellId", "offset", "limit", "version"]);
+  assert.deepEqual(Object.keys(published.properties), ["role", "cellId", "offset", "limit", "version", "checkpoint"]);
   assert.equal(published.properties.cellId.type, "string");
 
   const [middle, eof, ...invalid] = ask(evidence(shot, "report", { offset: firstPage.nextOffset, version: firstVersion, limit: 16384 }),
@@ -237,11 +243,12 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
 
   const changedReport = report.replace("observed", "modified");
   fs.writeFileSync(file("report.json"), changedReport);
-  const [changed, changedResource, wrongJob, wrongEvidenceRole] = ask(evidence(shot, "report", { offset: split, version: firstVersion }),
-    get(reportUri), evidence(failed, "report"), evidence(mock, "shot"));
+  const [changed, changedResource, stalePinnedResource, wrongJob, wrongEvidenceRole] = ask(evidence(shot, "report", { offset: split, version: firstVersion }),
+    get(reportUri), get(pinnedReportUri), evidence(failed, "report"), evidence(mock, "shot"));
   assert.equal(changed.result.structuredContent.error, "job_evidence_changed");
   assert.equal(Object.hasOwn(changed.result.structuredContent, "evidence"), false);
   assert.equal(changedResource.result.contents[0].text, changedReport);
+  assert.equal(stalePinnedResource.error.code, -32002);
   assert.deepEqual([wrongJob, wrongEvidenceRole].map(({ result }) => result.structuredContent.error),
     ["job_evidence_unavailable", "job_evidence_unavailable"]);
 
@@ -1202,6 +1209,9 @@ test("capture-set partial durable job exposes exact native report and verified c
   assert.deepEqual(bay.read, { jobId: start.jobId, evidence: { role: "capture", cellId: "bay", version } });
   assert.equal(body(handlers.apex_job_status(bay.read)).evidence.version, version);
   assert.equal(pngOpens, 1);
+  assert.equal(bay.pinnedUri, `${bay.uri}?version=${version}`);
+  assert.deepEqual(readJobEvidence(bay.pinnedUri), { uri: bay.pinnedUri, mimeType: "image/png", blob: png.toString("base64") });
+  assert.equal(pngOpens, 2);
   trackingOpens.mock.restore();
 
   assert.deepEqual(reply.content.filter((item) => item.type === "resource_link").map(({ uri }) => uri),
@@ -1246,6 +1256,7 @@ test("capture-set partial durable job exposes exact native report and verified c
   const source = { jobId: start.jobId, role: "capture", cellId: "bay", version: first.version };
   const pack = body(await handlers.apex_evidence_pack({ sources: [source], contactSheet: false }));
   assert.equal(pack.entries[0].uri, first.uri);
+  assert.equal(pack.entries[0].pinnedUri, bay.pinnedUri);
   assert.deepEqual(pack.entries[0].read.arguments, { jobId: start.jobId, evidence: { role: "capture", cellId: "bay", version: first.version } });
 
   const reportPath = path.join(dir, start.report);
@@ -1255,6 +1266,7 @@ test("capture-set partial durable job exposes exact native report and verified c
   assert.deepEqual(body(evidenceIndex()).evidenceIndex, index, "the receipt is still available after on-disk drift");
   assert.equal(body(handlers.apex_job_status(bay.read)).error, "job_evidence_changed");
   assert.equal(readJobEvidence(captureUri("bay")), null);
+  assert.equal(readJobEvidence(bay.pinnedUri), null);
   assert.equal(statusPage({ role: "capture", cellId: "bay", offset: first.nextOffset, version: first.version }).error, "job_evidence_changed");
   fs.rmSync(modifiedPath);
   fs.symlinkSync(path.join(dir, report.cells[0].evidence.path), modifiedPath);
@@ -1263,6 +1275,97 @@ test("capture-set partial durable job exposes exact native report and verified c
   fs.writeFileSync(reportPath, JSON.stringify(report));
   assert.equal(readJobEvidence(captureUri("title")), null, "report and durable job result must agree");
   assert.equal(body(evidenceIndex()).error, "job_evidence_unavailable");
+});
+
+test("capture checkpoints retain versioned cell reads after a worker exits before terminal stdout", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const { default: sharp } = await import("sharp");
+  const root = mkTmpDir("capture-checkpoint-");
+  const child = Object.assign(new EventEmitter(), { pid: process.pid, unref() {} });
+  const { ctx } = extrasCtx({ ROOT: root, spawnJob: () => child });
+  const { handlers } = createExtras(ctx);
+  const body = (result) => JSON.parse(result.content[0].text);
+  const start = body(handlers.apex_capture_set({ cells: mixedCaptureCells.slice(0, 2) }));
+  const plan = planCaptureSet(JSON.parse(start.argv[3]));
+  const report = path.join(root, start.report);
+  const image = "shot.png";
+  const png = await sharp({ create: { width: 1280, height: 720, channels: 3, background: "#137704" } }).png().toBuffer();
+  const paused = Promise.withResolvers(), resume = Promise.withResolvers();
+  const worker = runCaptureSet(root, start.argv[2], plan, {
+    async runCell(_, dir) {
+      if (path.basename(dir) === "settings") { paused.resolve(); await resume.promise; }
+      fs.writeFileSync(path.join(dir, image), png);
+      return {};
+    },
+    async verify(base, dir) {
+      return { path: path.relative(base, path.join(dir, image)), width: 1280, height: 720, bytes: png.length,
+        sha256: createHash("sha256").update(png).digest("hex") };
+    },
+  });
+  const { handlers: reopened, readJobEvidence } = createExtras(ctx);
+  const status = (args) => body(reopened.apex_job_status({ jobId: start.jobId, ...args }));
+  const progress = () => status({ detail: "capture_progress" });
+  try {
+    await Promise.race([paused.promise, worker.then(() => assert.fail("worker never reached the second cell"))]);
+    const open = fs.openSync;
+    let pngOpens = 0;
+    const tracker = t.mock.method(fs, "openSync", (file, ...options) => {
+      if (typeof file === "string" && file.endsWith(".png")) pngOpens++;
+      return open(file, ...options);
+    });
+    try {
+      const working = progress();
+      assert.equal(working.state, "running");
+      assert.equal(working.captureProgress.source, "checkpoint");
+      assert.equal(working.captureProgress.recipeDigest, start.recipe.digest);
+      const [ready, active] = working.captureProgress.cells;
+      assert.deepEqual([ready.cellId, ready.status, ready.width, ready.height], ["title", "verified", 1280, 720]);
+      assert.deepEqual(active, { cellId: "settings", status: "capturing" });
+      assert.equal(pngOpens, 0, "checkpoint status does not open PNGs");
+      assert.equal(status({ detail: "evidence_index" }).error, "job_evidence_unavailable");
+
+      child.emit("exit", null, "SIGTERM");
+      const after = progress();
+      assert.equal(after.state, "failed");
+      assert.deepEqual(after.captureProgress, working.captureProgress, "the last checkpoint survives a reopen and premature exit");
+      assert.equal(after.cleanupVerified, undefined);
+      assert.equal(status({ detail: "retry" }).retryPlan.reason, "report-not-terminal");
+      assert.equal(readJobEvidence(`apex://job-evidence/${start.jobId}/capture/title`), null);
+      assert.equal(status({ evidence: { role: "capture", cellId: "title", checkpoint: true } }).error, "bad_args");
+      const evidence = (overrides) => body(reopened.apex_job_status({
+        ...ready.read, evidence: { ...ready.read.evidence, ...overrides },
+      }));
+      const page = evidence({ limit: 16384 }).evidence;
+      assert.deepEqual(Buffer.from(page.data, "base64"), png);
+      assert.equal(page.checkpoint, true);
+      assert.equal(page.version, ready.read.evidence.version);
+      assert.equal(evidence({ version: `sha256:${"0".repeat(64)}` }).error, "job_evidence_changed");
+
+      const checkpoint = JSON.parse(fs.readFileSync(report));
+      const saved = JSON.stringify(checkpoint);
+      const file = path.join(root, checkpoint.cells[0].evidence.path);
+      fs.writeFileSync(file, Buffer.from("changed"));
+      assert.equal(evidence().error, "job_evidence_changed");
+      fs.writeFileSync(file, png);
+      for (const corrupt of [
+        { ...checkpoint, report: checkpoint.report.replace(start.argv[2], randomUUID()) },
+        { ...checkpoint, recipe: { ...checkpoint.recipe, digest: `sha256:${"1".repeat(64)}` } },
+        { ...checkpoint, cells: [...checkpoint.cells].reverse() },
+        { ...checkpoint, padding: "x".repeat(64 * 1024) },
+      ]) {
+        fs.writeFileSync(report, JSON.stringify(corrupt));
+        assert.equal(progress().error, "job_evidence_unavailable");
+        assert.equal(evidence().error, "job_evidence_unavailable");
+      }
+      fs.writeFileSync(report, saved);
+      assert.equal(evidence().evidence.version, page.version);
+    } finally { tracker.mock.restore(); }
+  } finally {
+    resume.resolve();
+    await worker;
+  }
 });
 
 test("capture-set garage evidence distinguishes requested frame from live team and pose", async (t) => {
@@ -1333,4 +1436,172 @@ test("a running job has no inferred failure or verified renderer", () => {
   assert.equal(detail.phase, "present");
   assert.equal(detail.failure, null);
   assert.equal(detail.observed, undefined);
+});
+
+// #8563 row 3: a failed running-state manifest publish removed the manifest but left the empty .log/.err behind.
+test("a failed running-manifest publish removes the job's log and stderr and releases the lock", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-publish-fail-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const dir = path.join(fake, "artifacts/logs/apex-jobs");
+  const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {}, stdin: { on() {}, end() {} } });
+  // Inject the publish failure: a directory where the manifest goes makes its atomic rename fail.
+  const spawnJob = () => {
+    const manifest = fs.readdirSync(dir).find((f) => f.endsWith(".json") && fs.statSync(path.join(dir, f)).isFile());
+    fs.rmSync(path.join(dir, manifest)); fs.mkdirSync(path.join(dir, manifest, "blocker"), { recursive: true });
+    return child;
+  };
+  // float_all holds no browser lock; survey_track does, and the failed start must release it exactly once.
+  for (const [args, locks] of [[{ kind: "float_all" }, 0], [{ kind: "survey_track", track: "monza" }, 1]]) {
+    const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob });
+    const { handlers } = createExtras(ctx);
+    const r = JSON.parse(handlers.apex_job_start(args).content[0].text);
+    assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+    const left = fs.readdirSync(dir).filter((f) => /\.(log|err)$/.test(f));
+    assert.deepEqual(left, [], `${args.kind}: no orphan .log/.err under artifacts/logs/apex-jobs/`);
+    assert.equal(released.n, locks, `${args.kind}: browser lock released ${locks} time(s)`);
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  }
+});
+
+// #8563 row 3: a capture lease transfer that throws must reach the same cleanup (the catch once called the
+// shadowed local `log`, a path string, and the TypeError escaped before cleanupPrelaunch ran).
+test("a capture_shot whose lease transfer throws removes its log and stderr and releases the lock once", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload, writeLock } = await import("../../tools/mcp/job-admission.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-lease-fail-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const dir = path.join(fake, "artifacts/logs/apex-jobs");
+  const lock = path.join(fake, "capture.lock");
+  const child = Object.assign(new EventEmitter(), { pid: process.pid, unref() {}, stdin: { on() {}, end() {} } });
+  const logged = [];
+  const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob: () => child, captureLockPath: () => lock,
+    acquireLock: (tool) => writeLock(lock, lockPayload(tool)), log: (line) => logged.push(line),
+    bindCaptureLease: () => { throw new Error("lease rename failed"); } });
+  const r = JSON.parse(createExtras(ctx).handlers.apex_job_start({ kind: "capture_shot", track: "monza" }).content[0].text);
+  assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => /\.(log|err|json)$/.test(f)), [], "no orphan job files");
+  assert.equal(released.n, 1, "browser lock released once");
+  assert.ok(logged.some((l) => l.includes("capture lease publication failed: lease rename failed")), logged.join("\n"));
+});
+
+test("capture request receipts recover one reserved launch across independent owners", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { captureRequestFiles, processBirth, takeJobAdmission } = await import("../../tools/mcp/job-admission.mjs");
+  const dir = mkTmpDir("capture-requests-");
+  const originalListeners = new Set(process.listeners("exit"));
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!originalListeners.has(listener)) process.off("exit", listener);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const jobDir = path.join(dir, "artifacts/logs/apex-jobs");
+  const revision = "a".repeat(40);
+  const requestId = "capture-request-public-1234";
+  const shotRequestId = "capture-shot-request-5678";
+  const intendedPlan = { requestId, cells: [{ id: "private-cell", surface: "race" }] };
+  const read = (reply) => JSON.parse(reply.content[0].text);
+  const createOwner = (options) => createExtras(extrasCtx({ ROOT: dir, captureRequestRevision: () => revision, ...options }).ctx).handlers;
+  const peer = createOwner({ acquireLock: () => assert.fail("recovery must skip browser admission"),
+    spawnJob: () => assert.fail("recovery must skip spawn") });
+  const gates = [], launched = [];
+  let lookupDuringSpawn, replayDuringSpawn;
+  const owner = createOwner({ spawnJob: (_cmd, args) => {
+    if (!launched.length) {
+      lookupDuringSpawn = read(peer.apex_job_status({ requestId }));
+      replayDuringSpawn = read(peer.apex_capture_set(intendedPlan));
+    }
+    const stdin = Object.assign(new EventEmitter(), { end: value => gates.push(value) });
+    const child = Object.assign(new EventEmitter(), { pid: 2147483647, stdin, unref() {} });
+    launched.push({ args, child });
+    return child;
+  } });
+
+  const started = read(owner.apex_capture_set(intendedPlan));
+  assert.equal(started.requestState, "launch_committed");
+  assert.equal(lookupDuringSpawn.requestState, "pending");
+  assert.equal(lookupDuringSpawn.jobId, started.jobId);
+  assert.equal(replayDuringSpawn.jobId, started.jobId);
+  assert.equal(replayDuringSpawn.report, started.report);
+  assert.equal(read(peer.apex_job_status({ requestId })).jobId, started.jobId);
+  assert.equal(read(peer.apex_job_status({ requestId, wait: 1 })).error, "bad_args");
+  const release = takeJobAdmission(path.join(jobDir, ".admission"), { pid: process.pid, birth: processBirth(process.pid) }, processBirth);
+  try {
+    const same = read(peer.apex_capture_set({ ...started.recipe.args, requestId }));
+    assert.equal(same.reused, true);
+    assert.equal(same.jobId, started.jobId);
+    assert.equal(same.report, started.report);
+    assert.equal(Object.hasOwn(same, "recipe"), false);
+    assert.equal(read(peer.apex_capture_set({ ...intendedPlan, seed: 2 })).error, "job_request_conflict");
+  } finally { release(); }
+  const occupied = [jid("float_all", 981), jid("verify_all", 982)];
+  for (const id of occupied) {
+    fs.writeFileSync(path.join(jobDir, `${id}.json`), JSON.stringify({ id, kind: id.split("-")[0], state: "starting",
+      owner: { pid: process.pid, birth: processBirth(process.pid) }, started: Date.now() }));
+  }
+  assert.equal(read(peer.apex_capture_set({ ...intendedPlan, requestId: "new-capture-when-busy" })).error, "jobs_busy");
+  assert.equal(read(peer.apex_capture_set(intendedPlan)).jobId, started.jobId);
+  for (const id of occupied) fs.rmSync(path.join(jobDir, `${id}.json`));
+  const otherRevision = createOwner({ captureRequestRevision: () => "b".repeat(40) });
+  assert.equal(read(otherRevision.apex_capture_set(intendedPlan)).error, "job_request_conflict");
+  assert.equal(read(otherRevision.apex_job_status({ requestId })).jobId, started.jobId);
+
+  const { reservation, outcome } = captureRequestFiles(jobDir, requestId);
+  assert.deepEqual(JSON.parse(fs.readFileSync(reservation, "utf8")), {
+    version: 1, jobId: started.jobId, kind: "capture_set", revision, report: started.report,
+    inputDigest: captureIdentity({ kind: "capture_set", inputs: started.recipe.args }),
+  });
+  fs.rmSync(outcome); // Simulate an interrupted sender that never published the gate outcome.
+  fs.rmSync(path.join(jobDir, `${started.jobId}.json`)); // Retained receipts are independent of job history.
+  const restarted = createOwner({ spawnJob: () => assert.fail("pending receipts must prevent a restart from launching again") });
+  assert.equal(read(restarted.apex_capture_set(intendedPlan)).requestState, "pending");
+  assert.equal(read(restarted.apex_job_status({ requestId })).jobId, started.jobId);
+  launched[0].child.emit("exit", 0, null);
+
+  const shot = read(owner.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza" }));
+  const sameShot = read(peer.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza", frac: 0.2, view: "park" }));
+  assert.equal(shot.jobId, sameShot.jobId);
+  assert.equal(read(peer.apex_job_start({ requestId: shotRequestId, kind: "capture_shot", track: "monza", frac: 0.3 })).error, "job_request_conflict");
+  assert.equal(read(peer.apex_job_start({ requestId, kind: "capture_shot", track: "monza" })).error, "job_request_conflict");
+  assert.deepEqual(gates, ["go\n", "go\n"]);
+  assert.equal(launched[0].args.includes(requestId), false);
+  assert.equal(launched[1].args.includes(shotRequestId), false);
+  launched[1].child.emit("exit", 0, null);
+
+  const failedId = "capture-spawn-failed-fixture";
+  const failedOwner = createOwner({ spawnJob: () => { throw Error("sensitive fixture launch path"); } });
+  const failed = read(failedOwner.apex_capture_set({ ...intendedPlan, requestId: failedId }));
+  assert.equal(failed.error, "job_spawn_failed");
+  assert.equal(failed.requestState, "not_started");
+  assert.equal(JSON.stringify(failed).includes("sensitive fixture"), false);
+  assert.equal(read(peer.apex_job_status({ requestId: failedId })).jobId, failed.jobId);
+  assert.equal(read(peer.apex_capture_set({ ...intendedPlan, requestId: failedId })).error, "job_request_not_started");
+  fs.writeFileSync(captureRequestFiles(jobDir, failedId).reservation, "{\"version\":1");
+  assert.equal(read(peer.apex_capture_set({ ...intendedPlan, requestId: failedId })).error, "job_request_receipt_unavailable");
+});
+
+test("capture request IDs are discoverable and dry-run calls reserve no receipt", () => {
+  const names = ["apex_capture_set", "apex_job_start", "apex_job_status"];
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  for (const name of names) {
+    const info = listed.find((tool) => tool.name === name).inputSchema.properties.requestId;
+    assert.equal(info.minLength, 16);
+    assert.equal(info.maxLength, 96);
+  }
+  const requestId = randomUUID();
+  const short = "short";
+  const [{ body: set }, { body: shot }, { body: lookup }, { body: wrongKind }, { body: invalid }] = callTools([
+    [names[0], { cells: mixedCaptureCells, requestId, dryRun: true }],
+    [names[1], { kind: "capture_shot", track: "monza", requestId, dryRun: true }],
+    [names[2], { requestId }],
+    [names[1], { kind: "float_all", requestId, dryRun: true }],
+    [names[2], { requestId: short }],
+  ]);
+  assert.equal(set.dryRun, true);
+  assert.equal(shot.dryRun, true);
+  assert.equal(Object.hasOwn(set.recipe.args, "requestId"), false);
+  assert.equal(JSON.stringify(shot).includes(requestId), false);
+  assert.deepEqual(lookup, { ok: true, requestState: "not_found" });
+  assert.equal(wrongKind.error, "bad_args");
+  assert.equal(invalid.error, "bad_args");
+  assert.equal(JSON.stringify(invalid).includes(short), false);
 });

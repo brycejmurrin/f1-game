@@ -32,7 +32,7 @@ import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
-import { lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
+import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
@@ -41,6 +41,7 @@ import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
 import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
 import { createEvidenceCompare, EVIDENCE_COMPARE_SCHEMA } from "./apex-evidence-compare.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
+import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
@@ -463,7 +464,7 @@ const CATALOG = [
     name: "apex_capture_set",
     kind: "browser",
     description: "Browser (one durable lock) — exact 1280×720 menu, garage and helmet/visor PNGs in a single job. dryRun plans without a browser. Poll apex_job_status for verified cells and report. Skill: survey-ui-matrix.",
-    inputSchema: CAPTURE_SET_SCHEMA,
+    inputSchema: { ...CAPTURE_SET_SCHEMA, properties: { ...CAPTURE_SET_SCHEMA.properties, requestId: CAPTURE_REQUEST_ID_SCHEMA } },
   },
   {
     name: "apex_ui_mission_plan",
@@ -802,6 +803,12 @@ const CATALOG = [
     },
   },
   {
+    name: "apex_sim_trace",
+    kind: "tree",
+    description: "Tree — record up to 300 fixed-tick Node VM states in a local receipt, or compare two pinned receipts offline for the first changed tick and fields. No browser. Skill: agent-view.",
+    inputSchema: SIM_TRACE_SCHEMA,
+  },
+  {
     name: "apex_frame_report",
     week: 5,
     kind: "tree",
@@ -1015,6 +1022,7 @@ const CATALOG = [
       additionalProperties: false,
       properties: {
         kind: { type: "string", enum: JOB_KINDS },
+        requestId: { ...CAPTURE_REQUEST_ID_SCHEMA, description: "Optional request ID for capture_shot. Recover it with apex_job_status {requestId}." },
         frac: { type: "number", minimum: 0, maximum: 1, description: "capture_shot: lap fraction, default 0.2." },
         view: { type: "string", enum: ["park", "eye", "orbit", "cinematic", "trackside"], description: "capture_shot: camera preset." },
         gpu: { type: "string", enum: ["swiftshader", "llvmpipe", "hardware", "lavapipe"], description: "capture_shot: graphics implementation, default swiftshader." },
@@ -1059,8 +1067,9 @@ const CATALOG = [
   {
     name: "apex_evidence_pack",
     kind: "tree",
-    description: "Tree — combine ordered saved job evidence in a manifest with version-pinned original reads and an optional JPEG contact sheet. Use outputLevel:full for the inline preview. No browser.",
+    description: "Tree — combine saved evidence with pinned original reads, an optional JPEG contact sheet and opt-in immutable bundle export. Use outputLevel:full for the inline preview. No browser.",
     inputSchema: EVIDENCE_PACK_SCHEMA,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "apex_evidence_compare",
@@ -1074,6 +1083,7 @@ const CATALOG = [
     kind: "tree",
     description: "Tree — background job verdict, progress and logs. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
+      requestId: { ...CAPTURE_REQUEST_ID_SCHEMA, description: "Read a capture receipt by request ID. Omit jobId, waits, evidence and filters." },
       jobIds: { type: "array", minItems: 1, maxItems: JOB_STATUS_BATCH_MAX, uniqueItems: true, items: { type: "string", maxLength: 80 }, description: "Ordered summary snapshots. Requires detail:summary. Omit jobId, wait, filters, paging, image and evidence." },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
       kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
@@ -1081,7 +1091,7 @@ const CATALOG = [
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
-      detail: { type: "string", enum: ["summary", "diagnosis", "retry", "evidence_index"], description: "Summary returns job metadata. With one jobId, evidence_index lists recorded capture-set cells and versioned read arguments without opening PNGs." },
+      detail: { type: "string", enum: ["summary", "diagnosis", "retry", "evidence_index", "capture_progress"], description: "Summary returns job metadata. With one jobId, evidence_index lists terminal capture-set cells. capture_progress lists the last saved capture-set checkpoint, including completed cells after interruption. Both include versioned read arguments without opening PNGs." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
@@ -1175,13 +1185,15 @@ function badArgs(message, fix) {
   });
 }
 
+/** An OUTPUT path (file or directory) strictly inside artifacts/ or scratch/: the bare root is refused, since a
+ *  job given it writes its cells straight into the shared root (#8563 row 2; same rule as underScratchOrArtifacts). */
 export function assertSafeOut(raw) {
   const s = String(raw || "");
   if (!s) badArgs("empty output path", "Pass a path under artifacts/ or scratch/.");
   const resolved = path.resolve(ROOT, s);
   const ok = [ARTIFACTS_DIR, SCRATCH_DIR].some((base) => {
     const rel = path.relative(base, resolved);
-    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
   });
   if (!ok) {
     throw Object.assign(new Error("path_escaped"), {
@@ -1213,7 +1225,7 @@ export function assertSafeOut(raw) {
     let realBase;
     try { realBase = fs.realpathSync(base); } catch { realBase = base; }
     const rel = path.relative(realBase, real);
-    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
   });
   if (!realInside) throw Object.assign(new Error("path_escaped"), {
     refuse: refuse("path_escaped", `output symlink escapes artifacts/ or scratch/ (got ${s})`, "Use an output directory inside the permitted roots."),
@@ -2486,6 +2498,13 @@ function dryRunBody(name, argv, env = {}) {
 }
 
 const AGENT_VM_MAX_REPLY_BYTES = 48 * 1024;
+function simulationTraceReceipt(result) {
+  if (result.isError) return result;
+  const { out, durationMs } = result.structuredContent;
+  if (out?.ok !== true) return refuse("trace_invalid_result", "The trace process returned no complete result.", "Check the local checkout and retry.");
+  return toolResult({ ...out, durationMs });
+}
+
 function agentReceipt(result, vm) {
   const mode = vm ? "vm" : "browser";
   const renderer = vm ? null : "three";
@@ -2792,14 +2811,18 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const kind = toolKind(known);
   // The pinned VM routes stay local and take no browser lock or occupancy gate.
   const agent = name === "apex_agent";
-  const vm = name === "apex_track_model_usage" || args.vm === true && (agent || name === "apex_eval");
+  const simTrace = name === "apex_sim_trace";
+  const vm = name === "apex_track_model_usage" || (simTrace && args.op === "record") || args.vm === true && (agent || name === "apex_eval");
   const locks = kind === "browser" && !vm;
   const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
   if (gated) return gated;
 
-  let argv;
+  let argv, tracePlan;
   try {
-    argv = buildArgv(name, args);
+    if (simTrace) {
+      tracePlan = planSimulationTrace(args);
+      argv = [...nodeTool("mcp/apex-sim-trace.mjs"), JSON.stringify(args)];
+    } else argv = buildArgv(name, args);
   } catch (e) {
     if (e.refuse) return e.refuse;
     return refuse("bad_args", String(e.message || e), "See the tool inputSchema.");
@@ -2813,6 +2836,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // browser job included). status and stop launch nothing and stay tree: stop must work while the browser is up.
   const launchesBrowser = name === "apex_debug_chrome" && args.action === "start";
   if (args.dryRun) {
+    if (tracePlan) return toolResult({ ok: true, dryRun: true, browser: false, ...tracePlan });
     if ((locks || launchesBrowser) && !mockMode()) {
       const busy = occupancyRefuse();
       if (busy) return busy;
@@ -2856,8 +2880,9 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     }
     activeVmRunners++;
     // runSpawn settles after cancellation cleanup, so a disconnected client cannot free the slot early.
-    const run = runSpawn(argv, { timeoutMs: agent ? 60000 : browserTimeoutMs(name, args), env, signal }).finally(() => activeVmRunners--);
-    return agent ? run.then((r) => agentReceipt(r, true)) : run;
+    const run = runSpawn(argv, { timeoutMs: agent || simTrace ? 60000 : browserTimeoutMs(name, args), env, signal }).finally(() => activeVmRunners--);
+    if (agent) return run.then((r) => agentReceipt(r, true));
+    return simTrace ? run.then(simulationTraceReceipt) : run;
   }
   if (kind === "browser") {
     const took = acquireLock(name);
@@ -2891,6 +2916,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // phase passed, remaining browser groups are not-run — never a tool crash).
   const allowExit = name === "apex_verify_change_fast" ? new Set([0, 2]) : null;
   const run = runSpawn(argv, { timeoutMs, allowExit, env, signal });
+  if (simTrace) return run.then(simulationTraceReceipt);
   if (name === "apex_graph_parity") return run.then((result) => {
     const body = JSON.parse(result.content[0].text);
     if (body.error) return result;
@@ -2909,7 +2935,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 // wrap here; derive honest hints from the catalog instead of restating them per
 // tool. Clients treat these as untrusted hints, so they are self-description,
 // not a permission boundary — the pins and the lock remain the real guards.
-const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer"]);
+const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // apex_cursor_agents reads the Cursor API (2026-11-03: its write verbs left the MCP surface).
 const OPEN_WORLD = new Set(["apex_cursor_agents"]);
@@ -2988,6 +3014,10 @@ const OUTPUT_SCHEMAS = {
     inputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_agent: { ...CLI_RESULT_SCHEMA, properties: { ...CLI_RESULT_SCHEMA.properties,
     mode: { type: "string", enum: ["browser", "vm"] }, renderer: { enum: ["three", null] } } },
+  apex_sim_trace: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), browser: S("boolean"),
+    op: { enum: ["record", "compare"] }, recipe: S("object"), receipt: S("object"),
+    verdict: { enum: ["equal", "different", "incomparable"] }, firstDifference: S("object"),
+    error: S("string"), message: S("string"), fix: S("string") } },
   apex_doctor: cliOut({ ok: S("boolean"), mode: S("string"), checks: S("array"), summary: S("object") }),
   apex_pick_tests: cliOut({ reason: S("string"), receipts: S("array"), unclaimed: S("array"), files: S("array"), groups: S("array") }),
   apex_select_specs: cliOut({ reason: S("string"), changed: S("number"), groups: S("array"), selected: S("array"), skipped: S("array"),
@@ -2996,10 +3026,11 @@ const OUTPUT_SCHEMAS = {
     shellBuild: S("number"), versionJson: S("number") }),
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
   apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"), jobId: S("string"), kind: S("string"),
-    state: S("string"), elapsedMs: S("number"), cleanupPending: S("boolean"), cleanupVerified: S("boolean"),
+    state: S("string"), requestState: { enum: ["not_found", "pending", "launch_committed", "not_started"] },
+    elapsedMs: S("number"), cleanupPending: S("boolean"), cleanupVerified: S("boolean"),
     cleanupNeedsDetail: S("boolean"), statusNeedsDetail: S("boolean"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
-    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), evidenceIndex: S("object"), diagnosis: S("object"), retryPlan: S("object"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), evidenceIndex: S("object"), captureProgress: S("object"), diagnosis: S("object"), retryPlan: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
   apex_track_model_usage: cliOut({ ok: S("boolean"), track: S("string"), browser: S("boolean"), mode: S("string"), source: S("object"),
     summary: S("object"), fallback: S("string"), rows: S("array"), total: S("integer"), offset: S("integer"), limit: S("integer"),
@@ -3075,6 +3106,9 @@ function denseSchema(t) {
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
   const schema = denseSchema(t);
+  if (t.name === "apex_sim_trace") {
+    for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);
+  }
   if (t.name === "apex_job_status") {
     schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
     schema.properties.jobIds = compactSchema(t.inputSchema.properties.jobIds);
@@ -3087,6 +3121,7 @@ function publishedInputSchema(t) {
     schema.properties.cells.items = compactSchema(CAPTURE_SET_SCHEMA.properties.cells.items, 0, true);
     schema.properties.viewport = compactSchema(CAPTURE_SET_SCHEMA.properties.viewport, 0, true);
   }
+  if (t.inputSchema.properties.requestId) schema.properties.requestId = compactSchema(t.inputSchema.properties.requestId);
   return schema;
 }
 function listTools(compact = true) {
